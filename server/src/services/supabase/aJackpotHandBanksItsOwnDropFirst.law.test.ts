@@ -5,7 +5,7 @@
  * the bbj_contributions receipt before it existed, refused with "no confirmed
  * payout destination" and paged CRITICAL. See bankThisHandsPendingDrop.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const rpc = vi.fn();
 const from = vi.fn();
 const raiseFinancialAlert = vi.fn();
@@ -40,6 +40,10 @@ let rows: Record<string, Row[]>;
 let bankingHolds: number;
 let settle: ReturnType<typeof vi.fn>;
 let claim: ReturnType<typeof vi.fn>;
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   vi.clearAllMocks();

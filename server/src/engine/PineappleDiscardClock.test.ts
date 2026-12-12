@@ -26,7 +26,10 @@ import { ServerTableEngine } from './ServerTableEngine.js';
 
 const TABLE = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
 
-afterEach(() => vi.restoreAllMocks());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 function harness(stage = 'pineapple_discard') {
   const engine = new ServerTableEngine(TABLE) as any;

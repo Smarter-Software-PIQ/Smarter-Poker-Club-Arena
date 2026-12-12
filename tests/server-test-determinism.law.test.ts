@@ -177,6 +177,7 @@ describe('server test determinism guard', () => {
     // Chicago, and every engine build failed prequalification overnight.
     const bare = analyzeTestSource(
       `
+      afterEach(() => { vi.useRealTimers(); });
       it('rescues the lone human', async () => {
         vi.useFakeTimers();
         await vi.advanceTimersByTimeAsync(2000);
@@ -185,17 +186,19 @@ describe('server test determinism guard', () => {
       'server/src/engine/NewBareFakeClock.test.ts'
     );
     expect(bare.clockTimeSet).toBe(false);
-    expect(bare.fakeClockLines).toEqual([3]);
+    expect(bare.fakeClockLines).toEqual([4]);
     const violations = evaluateDeterminism([bare], { files: {} });
     expect(violations).toHaveLength(1);
     expect(violations[0].kind).toBe('new_unset_fake_clock');
-    expect(violations[0].message).toContain('never sets a time');
+    expect(violations[0].message).toContain('never sets a deterministic time');
 
     for (const pinned of [
-      `vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-06T18:00:00Z'));`,
-      `vi.useFakeTimers({ now: new Date('2026-12-06T18:00:00Z') });`,
-      `vi.useFakeTimers({ toFake: ['setTimeout'], now: 1_796_580_000_000 });`,
-      `vi.useFakeTimers(); vi.spyOn(Date, 'now').mockReturnValue(1_796_580_000_000);`,
+      `afterEach(() => vi.useRealTimers()); vi.useFakeTimers(); vi.setSystemTime(new Date('2026-12-06T18:00:00Z'));`,
+      `afterEach(() => vi.useRealTimers()); vi.useFakeTimers({ now: new Date('2026-12-06T18:00:00Z') });`,
+      `afterEach(() => vi.useRealTimers()); vi.useFakeTimers({ toFake: ['setTimeout'], now: 1_796_580_000_000 });`,
+      `afterEach(() => { vi.useRealTimers(); vi.restoreAllMocks(); }); vi.useFakeTimers(); vi.spyOn(Date, 'now').mockReturnValue(1_796_580_000_000);`,
+      // ES6 shorthand `{ now }` must be accepted without false positives.
+      `afterEach(() => vi.useRealTimers()); const now = Date.UTC(2026, 11, 11, 18, 0, 0); vi.useFakeTimers({ now, toFake: ['Date'] });`,
     ]) {
       const analysis = analyzeTestSource(pinned, 'server/src/engine/PinnedFakeClock.test.ts');
       expect(analysis.clockTimeSet, pinned).toBe(true);
@@ -206,8 +209,11 @@ describe('server test determinism guard', () => {
 
   it('ratchets grandfathered unset fake clocks: no growth, and a fixed file must leave the baseline', () => {
     const relPath = 'server/src/engine/OldBareFakeClock.test.ts';
-    const two = analyzeTestSource(`vi.useFakeTimers();\nvi.useFakeTimers();`, relPath);
-    expect(two.fakeClockLines).toEqual([1, 2]);
+    const two = analyzeTestSource(
+      `afterEach(() => vi.useRealTimers());\nvi.useFakeTimers();\nvi.useFakeTimers();`,
+      relPath
+    );
+    expect(two.fakeClockLines).toEqual([2, 3]);
 
     expect(
       evaluateDeterminism([two], {
@@ -220,11 +226,136 @@ describe('server test determinism guard', () => {
     });
     expect(grown.map((v: { kind: string }) => v.kind)).toEqual(['unset_fake_clock_exceeded']);
 
-    const fixed = analyzeTestSource(`vi.useFakeTimers({ now: 0 });`, relPath);
+    const fixed = analyzeTestSource(
+      `afterEach(() => vi.useRealTimers());\nvi.useFakeTimers({ now: 0 });`,
+      relPath
+    );
     const stale = evaluateDeterminism([fixed], {
       files: { [relPath]: { dateNow: 0, mathRandom: 0, fakeClock: 2 } },
     });
     expect(stale.map((v: { kind: string }) => v.kind)).toEqual(['stale_baseline']);
+  });
+
+  it('catches all 12 adversarial non-determinism bypasses, shouldAdvanceTime: true, and uncleaned fake timers/spies', () => {
+    const checkFails = (src: string, expectedKind?: string) => {
+      const a = analyzeTestSource(src, 'server/src/engine/Adversarial.test.ts');
+      const v = evaluateDeterminism([a], { files: {} });
+      expect(v.length, `expected violation for:\n${src}`).toBeGreaterThan(0);
+      if (expectedKind) {
+        expect(
+          v.some((item: { kind: string }) => item.kind === expectedKind),
+          `expected ${expectedKind}, got ${JSON.stringify(v)} for:\n${src}`
+        ).toBe(true);
+      }
+      return { a, v };
+    };
+
+    // (1) new Date() with 0 args (while explicit fixed Date is allowed)
+    checkFails(`const d = new Date();`, 'new_unpinned');
+    expect(
+      evaluateDeterminism(
+        [
+          analyzeTestSource(
+            `const d = new Date('2026-12-11T18:00:00Z');`,
+            'server/src/engine/Ok.test.ts'
+          ),
+        ],
+        { files: {} }
+      )
+    ).toEqual([]);
+
+    // (2) Destructured, bracketed, and bound Math.random
+    checkFails(`const { random } = Math; const r = random();`, 'new_unpinned');
+    checkFails(`const r = Math['random']();`, 'new_unpinned');
+    checkFails(`const fn = Math.random.bind(Math);`, 'new_unpinned');
+
+    // (3) crypto.randomUUID / randomInt / randomBytes (global and imported)
+    checkFails(`const id = crypto.randomUUID();`, 'new_cryptoRandom');
+    checkFails(
+      `import { randomInt, randomBytes } from 'node:crypto'; randomInt(10); randomBytes(8);`,
+      'new_cryptoRandom'
+    );
+
+    // (4) Real setTimeout(..., >0) sleep without fake timers
+    checkFails(`await new Promise((r) => setTimeout(r, 50));`, 'new_realSleep');
+
+    // (5) process.hrtime and process.hrtime.bigint()
+    checkFails(`const t = process.hrtime();`, 'new_hrtime');
+    checkFails(`const t = process.hrtime.bigint();`, 'new_hrtime');
+
+    // (6) Fake clock pinned to live wall clock
+    checkFails(
+      `afterEach(() => vi.useRealTimers()); vi.useFakeTimers({ now: Date.now() });`,
+      'new_unset_fake_clock'
+    );
+    checkFails(
+      `afterEach(() => vi.useRealTimers()); vi.useFakeTimers(); vi.setSystemTime(new Date());`,
+      'new_unset_fake_clock'
+    );
+
+    // (7) vi.spyOn(Date, 'now') in test 1 must NOT silence unpinned Date.now() in test 2
+    checkFails(
+      `
+      afterEach(() => vi.restoreAllMocks());
+      describe('scoped spies', () => {
+        it('pins in test 1', () => {
+          vi.spyOn(Date, 'now').mockReturnValue(1_700_000_000_000);
+          expect(Date.now()).toBe(1_700_000_000_000);
+        });
+        it('forgets to pin in test 2', () => {
+          expect(Date.now()).toBeGreaterThan(0);
+        });
+      });
+      `,
+      'new_unpinned'
+    );
+
+    // (8) Aliased, destructured, and Reflect.apply Date.now
+    checkFails(`const nowFn = Date.now; nowFn();`, 'new_unpinned');
+    checkFails(`const { now } = Date; now();`, 'new_unpinned');
+    checkFails(`Reflect.apply(Date.now, Date, []);`, 'new_unpinned');
+
+    // (9) Second describe calling bare vi.useFakeTimers() must NOT be masked by first describe
+    checkFails(
+      `
+      afterEach(() => vi.useRealTimers());
+      describe('first', () => {
+        beforeEach(() => { vi.useFakeTimers(); vi.setSystemTime(Date.UTC(2026, 11, 11, 18, 0, 0)); });
+        it('ok', () => expect(Date.now()).toBeGreaterThan(0));
+      });
+      describe('second', () => {
+        beforeEach(() => { vi.useFakeTimers(); });
+        it('bare fake clock', () => expect(Date.now()).toBeGreaterThan(0));
+      });
+      `,
+      'new_unset_fake_clock'
+    );
+
+    // (10) Date['now'](), toLocaleString(), getTimezoneOffset()
+    checkFails(`const t = Date['now']();`, 'new_unpinned');
+    checkFails(`const s = new Date('2026-12-11T18:00:00Z').toLocaleString();`, 'new_unpinned');
+    checkFails(`const tz = new Date('2026-12-11T18:00:00Z').getTimezoneOffset();`, 'new_unpinned');
+
+    // (11) Bogus short @determinism-exempt reason (< 15 chars) must NOT exempt
+    checkFails(`// @determinism-exempt: x\nconst t = Date.now();`, 'invalid_exempt');
+    checkFails(`// @determinism-exempt: x\nconst t = Date.now();`, 'new_unpinned');
+
+    // (12) globalThis.Date / globalThis['Date']
+    checkFails(`const D = globalThis.Date;`, 'new_unpinned');
+    checkFails(`const D = globalThis['Date'];`, 'new_unpinned');
+
+    // shouldAdvanceTime: true is flagged as wall-clock dependent
+    checkFails(
+      `afterEach(() => vi.useRealTimers()); vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0), shouldAdvanceTime: true });`,
+      'new_shouldAdvanceTime'
+    );
+
+    // Missing afterEach/afterAll/finally cleanup for fake timers and clock spies
+    checkFails(
+      `vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });`,
+      'new_uncleanedTimers'
+    );
+    checkFails(`vi.spyOn(Date, 'now').mockReturnValue(123456);`, 'new_uncleanedTimers');
   });
 
   it('passes cleanly on the real repository tree with zero violations', () => {
