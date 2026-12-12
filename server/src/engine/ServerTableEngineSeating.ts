@@ -2139,15 +2139,20 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
     const seat = this.seatedPlayers.find((p) => p.user_id === userId);
     if (seat?.occupancy_id) this.leaveHeldByClock.set(userId, seat.occupancy_id);
     this.chipContinuity.markBlindOff(userId, true);
-    this.syncLightningBlindOffToDb(userId, seat?.occupancy_id);
     if (!this.isLightningAnchorNow()) {
+      this.detachTableWork(
+        'setCashSessionBlindOff',
+        setCashSessionBlindOff(this.tableId, userId, true)
+      );
       this.disconnectEngine.markClientSitOut(this.tableId, userId);
       this.sitOutLeaver(userId, this.foldLeaverNow(userId));
     } else {
       // A Lightning blind off is dealt in the pool, which refuses any sat-out
       // anchor seat (SITTING_OUT). Clear in-memory sit-out alongside the
-      // database's fn_cash_session_set_blind_off so a sat-out eviction that
-      // transitions into blind off never deadlocks the seat.
+      // database's fn_cash_session_set_blind_off (retried automatically across
+      // maintenance freeze or transient RPC failures via syncLightningBlindOffToDb)
+      // so a sat-out eviction that transitions into blind off never deadlocks.
+      this.syncLightningBlindOffToDb(userId, seat?.occupancy_id);
       if (this.disconnectEngine.isSittingOut(this.tableId, userId)) {
         this.disconnectEngine.sitBack(this.tableId, userId);
       }
