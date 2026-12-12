@@ -9,7 +9,8 @@
 --      sandbox verification RPC behind `GET /api/commander/floor/sandbox-status`.
 --   2. Club Arena installed operator UI doors `fn_ca_integrity_review_queue`
 --      and `fn_ca_integrity_escalate_pair` (20261211150730 + 20261211232145),
---      both gated on `public.fn_caller_session_is_live()`.
+--      both authenticated-executable doors gated on `public.fn_caller_session_is_live()`
+--      and `fn_ca_can_review_club_integrity_queue(p_club_id)`.
 -- None of the three is a Club Arena fleet-wide sweep check, yet
 -- `fn_ca_orphaned_checks()` listed all three at 06:18 UTC, opening drift
 -- incident `5725b8a4` past its 20-minute deadline on the morning digest.
@@ -18,18 +19,21 @@
 --   1. `public` is shared across products. `fn_ca_orphaned_checks()` excluded
 --      `trivia_` and `pnm_` prefixes and non-`fn_` `_v<digits>` World Hub RPCs,
 --      but omitted the `commander_` product prefix (Club Commander).
---   2. Every authenticated operator/role/money RPC door now calls
---      `public.fn_caller_session_is_live()` (20261211015845 / 20261211232145),
---      which raises SESSION_REVOKED (28000) under pg_cron. Zero of 145
---      live-session functions are scheduled sweeps; they are interactive doors
---      by construction.
+--   2. Every browser/operator-callable money, role, and review RPC door now
+--      grants EXECUTE to `authenticated` and invokes `public.fn_caller_session_is_live()`
+--      (20261211015845 / 20261211232145). Zero of 145 live-session doors are
+--      scheduled sweeps; they are interactive caller-scoped doors by construction.
+--      Requiring `has_function_privilege('authenticated', p.oid, 'EXECUTE')`
+--      alongside `p.prosrc ~ 'fn_caller_session_is_live\s*\('` keeps any
+--      service_role-only security-posture audit that inspects `fn_caller_session_is_live`
+--      fully monitored.
 --   3. No build-time CI law checked new migration functions against
 --      `fn_ca_orphaned_checks()` before merge.
 --
 -- What changes
 --   1. `fn_ca_orphaned_checks()` structurally excludes `^commander_` product
---      RPCs and functions gated on `fn_caller_session_is_live`, while keeping
---      every older rule verbatim and monitoring all real Club Arena checks.
+--      RPCs and `authenticated`-executable RPCs invoking `fn_caller_session_is_live()`,
+--      while keeping every older rule verbatim and monitoring all real Club Arena checks.
 --   2. Explicit audit-trail rows are inserted idempotently into
 --      `public.ca_check_sweep_exemptions` for all three functions.
 --   3. Build-time CI law `tests/an-interactive-door-or-commander-rpc-is-not-an-unrun-check.law.test.ts`
@@ -37,7 +41,7 @@
 --      block unscheduled/unexempted check functions before merge.
 
 -- @replaces-md5: public.fn_ca_orphaned_checks()=b1b9c861edafb4fcede097c9f00738e7
--- @live-proof: md5(pg_get_functiondef('public.fn_ca_orphaned_checks()'::regprocedure)) = 'b4cf9e0de537f9f1511b81924e98ca7b' AND (SELECT count(*) = 3 FROM public.ca_check_sweep_exemptions WHERE proname IN ('commander_floor_sandbox_audit', 'fn_ca_integrity_review_queue', 'fn_ca_integrity_escalate_pair')) AND NOT EXISTS (SELECT 1 FROM public.fn_ca_orphaned_checks())
+-- @live-proof: md5(pg_get_functiondef('public.fn_ca_orphaned_checks()'::regprocedure)) = '017f27b1667e17a378553ff7cc7b5b98' AND (SELECT count(*) = 3 FROM public.ca_check_sweep_exemptions WHERE proname IN ('commander_floor_sandbox_audit', 'fn_ca_integrity_review_queue', 'fn_ca_integrity_escalate_pair')) AND NOT EXISTS (SELECT 1 FROM public.fn_ca_orphaned_checks())
 
 BEGIN;
 SET LOCAL lock_timeout = '1s';
@@ -93,11 +97,15 @@ AS $function$
           app-called RPC or helper, not a fleet-wide scheduled sweep. */
        AND pg_get_function_identity_arguments(p.oid) !~ '(p_actor|p_op_id|p_case_id|p_request_id|p_value|p_session_id)'
        /* AN INTERACTIVE SESSION-GATED RPC IS A DOOR, NOT A SWEEP (2026-12-12).
-          A function gated on fn_caller_session_is_live() requires a live user
-          JWT session and raises SESSION_REVOKED (28000) under pg_cron, so it
-          can never be a scheduled sweep (fn_ca_integrity_review_queue and
-          fn_ca_integrity_escalate_pair opened drift 5725b8a4). */
-       AND position('fn_caller_session_is_live' IN p.prosrc) = 0
+          An authenticated-executable RPC that invokes fn_caller_session_is_live()
+          is a browser/operator door requiring a live caller session (20261211015845),
+          not a service_role scheduled sweep (fn_ca_integrity_review_queue and
+          fn_ca_integrity_escalate_pair opened drift 5725b8a4). Requiring
+          authenticated EXECUTE keeps service_role posture audits monitored. */
+       AND NOT (
+         has_function_privilege('authenticated', p.oid, 'EXECUTE')
+         AND p.prosrc ~ 'fn_caller_session_is_live\s*\('
+       )
   )
   SELECT c.pn, c.ar,
          'exists but nothing runs it: no cron entry, not called by fn_ca_conservation_sweep, and no exemption reason'
@@ -119,9 +127,9 @@ VALUES
   ('commander_floor_sandbox_audit',
    'Club Commander floor sandbox verification RPC (pages/api/floor/sandbox-status.js, service_role only, takes p_venue); live room sandbox guard, not a Club Arena chip-ledger sweep check'),
   ('fn_ca_integrity_review_queue',
-   'Club Arena operator UI reader door (20261211150730/20261211232145, gated on fn_caller_session_is_live() and p_club_id); answers an interactive operator review request, not a scheduled sweep'),
+   'Club Arena operator UI reader door (20261211150730/20261211232145, authenticated-executable, gated on fn_caller_session_is_live() and p_club_id); answers an interactive operator review request, not a scheduled sweep'),
   ('fn_ca_integrity_escalate_pair',
-   'Club Arena operator UI decision door (20261211150730/20261211232145, gated on fn_caller_session_is_live() and p_club_id); opens anti_cheat_flags rows on operator action, not a scheduled sweep')
+   'Club Arena operator UI decision door (20261211150730/20261211232145, authenticated-executable, gated on fn_caller_session_is_live() and p_club_id); opens anti_cheat_flags rows on operator action, not a scheduled sweep')
 ON CONFLICT (proname) DO NOTHING;
 
 REVOKE ALL ON FUNCTION public.fn_ca_orphaned_checks() FROM PUBLIC, anon, authenticated;
@@ -129,7 +137,7 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_orphaned_checks() TO service_role;
 
 DO $post$
 BEGIN
-  IF md5(pg_get_functiondef('public.fn_ca_orphaned_checks()'::regprocedure)) <> 'b4cf9e0de537f9f1511b81924e98ca7b' THEN
+  IF md5(pg_get_functiondef('public.fn_ca_orphaned_checks()'::regprocedure)) <> '017f27b1667e17a378553ff7cc7b5b98' THEN
     RAISE EXCEPTION 'fn_ca_orphaned_checks post-image mismatch: got %',
       md5(pg_get_functiondef('public.fn_ca_orphaned_checks()'::regprocedure));
   END IF;

@@ -514,12 +514,16 @@ def main() -> int:
             IF NOT public.fn_caller_session_is_live() THEN RAISE EXCEPTION 'SESSION_REVOKED' USING ERRCODE = '28000'; END IF;
             RETURN '{}'::jsonb;
           END $$;
+          REVOKE ALL ON FUNCTION public.fn_ca_integrity_review_queue(uuid, text, integer, integer) FROM PUBLIC, anon;
+          GRANT EXECUTE ON FUNCTION public.fn_ca_integrity_review_queue(uuid, text, integer, integer) TO authenticated, service_role;
           CREATE OR REPLACE FUNCTION public.fn_ca_integrity_escalate_pair(p_club_id uuid, p_kind text, p_player_a uuid, p_player_b uuid, p_severity text DEFAULT 'medium', p_note text DEFAULT NULL)
           RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER AS $$
           BEGIN
             IF NOT public.fn_caller_session_is_live() THEN RAISE EXCEPTION 'SESSION_REVOKED' USING ERRCODE = '28000'; END IF;
             RETURN '{}'::jsonb;
           END $$;
+          REVOKE ALL ON FUNCTION public.fn_ca_integrity_escalate_pair(uuid, text, uuid, uuid, text, text) FROM PUBLIC, anon;
+          GRANT EXECUTE ON FUNCTION public.fn_ca_integrity_escalate_pair(uuid, text, uuid, uuid, text, text) TO authenticated, service_role;
           INSERT INTO public.ca_drift_incidents (id, source, status)
           VALUES ('5725b8a4-1376-4f5c-8f1b-692c28bf294d', 'fn_ca_orphaned_checks_watch', 'open');
           INSERT INTO public.financial_alerts (id, source, resolved)
@@ -545,8 +549,9 @@ def main() -> int:
         assert run_psql(str(sock), "SELECT resolved::text || '|' || (length(coalesce(resolution,'')) > 0)::text FROM public.financial_alerts WHERE id = '5725b8a4-0000-4000-8000-000000000001';") == "true|true"
 
         # Structural proof WITHOUT exemptions: brand-new commander_* and
-        # fn_caller_session_is_live doors never reopen false drift; real
-        # unscheduled Club Arena checks STILL trigger detection!
+        # authenticated-executable fn_caller_session_is_live() doors never reopen
+        # false drift; BOTH real unscheduled Club Arena checks AND a service_role-only
+        # posture audit referencing fn_caller_session_is_live STILL trigger detection!
         run_psql(str(sock), """
           CREATE OR REPLACE FUNCTION public.commander_future_table_audit(p_venue integer)
           RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb; $$;
@@ -556,11 +561,22 @@ def main() -> int:
             IF NOT public.fn_caller_session_is_live() THEN RAISE EXCEPTION 'SESSION_REVOKED' USING ERRCODE = '28000'; END IF;
             RETURN '{}'::jsonb;
           END $$;
+          REVOKE ALL ON FUNCTION public.fn_ca_future_session_integrity_door(uuid) FROM PUBLIC, anon;
+          GRANT EXECUTE ON FUNCTION public.fn_ca_future_session_integrity_door(uuid) TO authenticated, service_role;
+          CREATE OR REPLACE FUNCTION public.fn_ca_session_gate_posture_audit()
+          RETURNS integer LANGUAGE sql SECURITY DEFINER AS $$
+            SELECT count(*)::int FROM pg_proc WHERE prosrc LIKE '%fn_caller_session_is_live()%';
+          $$;
+          REVOKE ALL ON FUNCTION public.fn_ca_session_gate_posture_audit() FROM PUBLIC, anon, authenticated;
+          GRANT EXECUTE ON FUNCTION public.fn_ca_session_gate_posture_audit() TO service_role;
           CREATE OR REPLACE FUNCTION public.fn_ca_unscheduled_real_integrity_check()
           RETURNS integer LANGUAGE sql AS $$ SELECT 0; $$;
         """)
-        assert run_psql(str(sock), "SELECT proname FROM public.fn_ca_orphaned_checks();") == "fn_ca_unscheduled_real_integrity_check"
-        run_psql(str(sock), "DROP FUNCTION public.fn_ca_unscheduled_real_integrity_check();")
+        detected = run_psql(str(sock), "SELECT string_agg(proname, ',' ORDER BY proname) FROM public.fn_ca_orphaned_checks();")
+        assert detected == "fn_ca_session_gate_posture_audit,fn_ca_unscheduled_real_integrity_check", (
+            f"expected both real unscheduled checks (including service_role posture audit), got {detected!r}"
+        )
+        run_psql(str(sock), "DROP FUNCTION public.fn_ca_unscheduled_real_integrity_check(); DROP FUNCTION public.fn_ca_session_gate_posture_audit();")
 
         # Verify 20261212160015 @live-proof evaluates true and grants stay service_role only
         live_proof_1212 = None

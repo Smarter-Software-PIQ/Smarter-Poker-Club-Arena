@@ -38,7 +38,8 @@ const ROOT = files.find((f) =>
 
 const DETECTOR = /CREATE\s+OR\s+REPLACE\s+FUNCTION\s+public\.fn_ca_orphaned_checks\(\)/;
 const COMMANDER_PREFIX_RULE = "AND p.proname !~ '^commander_'";
-const LIVE_SESSION_DOOR_RULE = "AND position('fn_caller_session_is_live' IN p.prosrc) = 0";
+const LIVE_SESSION_PRIV_RULE = "has_function_privilege('authenticated', p.oid, 'EXECUTE')";
+const LIVE_SESSION_CALL_RULE = "p.prosrc ~ 'fn_caller_session_is_live\\s*\\('";
 
 const RECENT_FROM = '20261211000000';
 const CALLER_WINDOW_FROM = '20261201000000';
@@ -63,7 +64,7 @@ interface ParsedFn {
 
 function extractPublicFunctions(sql: string, file: string): ParsedFn[] {
   const out: ParsedFn[] = [];
-  const headerRe = /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.([a-z0-9_]+)\s*\(/gi;
+  const headerRe = /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?([a-z0-9_]+)\s*\(/gi;
   const asRe = /\bAS\s+(\$[A-Za-z0-9_]*\$)/i;
   let m: RegExpExecArray | null;
   while ((m = headerRe.exec(sql)) !== null) {
@@ -76,7 +77,7 @@ function extractPublicFunctions(sql: string, file: string): ParsedFn[] {
       i++;
     }
     const args = sql.slice(headerRe.lastIndex, i - 1);
-    const tail = sql.slice(i, i + 500);
+    const tail = sql.slice(i, i + 4000);
     const am = asRe.exec(tail);
     if (!am) {
       headerRe.lastIndex = i;
@@ -96,7 +97,9 @@ function extractPublicFunctions(sql: string, file: string): ParsedFn[] {
   return out;
 }
 
-function matchesOrphanCandidate(fn: Pick<ParsedFn, 'name' | 'args' | 'ret' | 'body'>): boolean {
+function matchesOrphanCandidate(
+  fn: Pick<ParsedFn, 'name' | 'args' | 'ret' | 'body'> & { authenticatedExecutable?: boolean }
+): boolean {
   if (/\bRETURNS\s+trigger\b/i.test(fn.ret)) return false;
   if (!/(conservation|_check$|_audit$|_watch$|integrity)/.test(fn.name)) return false;
   if (fn.name.includes('selftest')) return false;
@@ -104,7 +107,7 @@ function matchesOrphanCandidate(fn: Pick<ParsedFn, 'name' | 'args' | 'ret' | 'bo
   if (/^commander_/.test(fn.name)) return false;
   if (!fn.name.startsWith('fn_') && /_v[0-9]+$/.test(fn.name)) return false;
   if (/(p_actor|p_op_id|p_case_id|p_request_id|p_value|p_session_id)/.test(fn.args)) return false;
-  if (fn.body.includes('fn_caller_session_is_live')) return false;
+  if (fn.authenticatedExecutable && /fn_caller_session_is_live\s*\(/.test(fn.body)) return false;
   return true;
 }
 
@@ -116,7 +119,7 @@ describe('an interactive door or commander RPC is not an unrun check (2026-12-12
       '-- @replaces-md5: public.fn_ca_orphaned_checks()=b1b9c861edafb4fcede097c9f00738e7'
     );
     expect(sql).toContain(
-      "md5(pg_get_functiondef('public.fn_ca_orphaned_checks()'::regprocedure)) = 'b4cf9e0de537f9f1511b81924e98ca7b'"
+      "md5(pg_get_functiondef('public.fn_ca_orphaned_checks()'::regprocedure)) = '017f27b1667e17a378553ff7cc7b5b98'"
     );
     expect(sql).toContain(
       'REVOKE ALL ON FUNCTION public.fn_ca_orphaned_checks() FROM PUBLIC, anon, authenticated;'
@@ -129,7 +132,8 @@ describe('an interactive door or commander RPC is not an unrun check (2026-12-12
   it('the newest detector definition carries commander_ and live-session exclusions while preserving every older rule', () => {
     const sql = newestDefining(DETECTOR);
     expect(sql).toContain(COMMANDER_PREFIX_RULE);
-    expect(sql).toContain(LIVE_SESSION_DOOR_RULE);
+    expect(sql).toContain(LIVE_SESSION_PRIV_RULE);
+    expect(sql).toContain(LIVE_SESSION_CALL_RULE);
     expect(sql).toContain("p.proname ~ '(conservation|_check$|_audit$|_watch$|integrity)'");
     expect(sql).toContain("p.proname !~ '^(trivia_|pnm_)'");
     expect(sql).toContain("AND (p.proname LIKE 'fn\\_%' OR p.proname !~ '_v[0-9]+$')");
@@ -174,8 +178,19 @@ describe('an interactive door or commander RPC is not an unrun check (2026-12-12
         args: 'p_club_id uuid, p_kind text',
         ret: 'RETURNS jsonb',
         body: 'IF NOT public.fn_caller_session_is_live() THEN RAISE EXCEPTION ...; END IF;',
+        authenticatedExecutable: true,
       })
     ).toBe(false);
+    // A service_role-only posture audit that inspects fn_caller_session_is_live MUST stay monitored!
+    expect(
+      matchesOrphanCandidate({
+        name: 'fn_ca_session_gate_posture_audit',
+        args: '',
+        ret: 'RETURNS integer',
+        body: "SELECT count(*) FROM pg_proc WHERE prosrc LIKE '%fn_caller_session_is_live%';",
+        authenticatedExecutable: false,
+      })
+    ).toBe(true);
     // Real Club Arena unscheduled checks MUST stay candidates!
     expect(
       matchesOrphanCandidate({
