@@ -22,7 +22,7 @@
     "scripts/ci/fixtures/weekly-quality-typed-source-maps/current-boundaries.sql": "1756c8ad591066dcb67d1f58c2527d3ae6e274cfa3ec1c17d0c67a507255494c",
     "scripts/ci/fixtures/weekly-statement-indexed-quality/installer-authorities.sql": "6f889b3bfba8638bc2a52c2b43cf639cd17e8c483aedd0d512f1aa2022e15f2f",
     "scripts/ci/fixtures/weekly-statement-indexed-quality/schema.sql": "268e8e2056fd532ad6f1680aeec5b5e27f7c18f532daaf727a759d9ccf7a8f38",
-    "scripts/ci/migration-concurrent-preamble.mjs": "0e6dfe0a56ab5b89e58c43265ab68e80e71130e6eb8a78e882c4e1bf8ff3c9f5",
+    "scripts/ci/migration-concurrent-preamble.mjs": "b0b89146a02949dcce150f18cd7635367267fe9e320210b7185960a05fc20ea8",
     "scripts/ci/test-tournament-source-identity-cover-postgres.py": "8e26f6c6bbd36a77d7f743e696358d9dcd616eaf41ef564b64ac716c67cb6d01",
     "supabase/migrations/20261029020140_weekly_fee_source_identities_retain_their_tournament_and_rak.sql": "062ca87b4f99f5f42860fa3ee2ec91302d56ed9c9e9aec1c62f83111c4d5b7b0",
     "tests/tournament-source-identities-keep-narrow-physical-coverage.law.test.ts": "6ed10fe466e78fec94cebcd3b1f005d73183908f52cae2dad52897832da59715"
@@ -211,5 +211,11 @@
     "before": "0b0300df63add91b99c6944959704a7e7c8184e330ce991456f79c5d33c1fe2d",
     "after": "bc640a1735f6833dc735edd26e5664f2aec8787fd883263b4aee2f45325a3b51",
     "review": "Reviewed exact diff. Imports executeWithLockTimeoutRetry alongside waitForPreDdlLocks from scripts/ci/migration-pre-lock-wait.mjs and wraps only ordinary single-transaction migrations (ordinaryTransaction && file !== WHEEL_WALLET_CUTOVER) so that a cleanly rolled-back SQLSTATE 55P03 (lock_timeout, zero committed work) runs ROLLBACK, re-checks break-window / release-freeze / fn_ca_break_window_refuses_migrations admission, sleeps bounded backoff (10s, 20s; max 2 retries), re-runs waitForPreDdlLocks, and retries inside the same invocation. Non-55P03 errors (57014, 55000, 42501, 42601, 25P04, 08*), committed work, aborted/frozen runs, concurrent index preambles, cash HASH recovery, settlement/accounting/thaw/window routes, atomic history binding, and transaction_timeout bounds are unchanged. Reason: run 47147540928 hit 55P03 after a 57s autovacuum ShareUpdateExclusiveLock on chip_ledger outlasted the 15s pre-lock cap. Unit tests: tests/unit/applyMigrationPreLockWait.test.ts. No financial, native-fixture or production qualification is restamped or claimed."
+  },
+  "concurrentUniqueIndexPreamble20261212": {
+    "path": "scripts/ci/migration-concurrent-preamble.mjs",
+    "before": "0e6dfe0a56ab5b89e58c43265ab68e80e71130e6eb8a78e882c4e1bf8ff3c9f5",
+    "after": "b0b89146a02949dcce150f18cd7635367267fe9e320210b7185960a05fc20ea8",
+    "review": "Reviewed exact 4-line diff. Adds optional non-capturing (?:UNIQUE\\s+)? to INDEX_STATEMENT (and updates doc/refusal message) so CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS on public or smarter_private tables is admitted in the sanctioned concurrent preamble, satisfying tests/phase4-db-headroom-and-migration-hygiene.law.test.ts without blocking existing tables. Still strictly requires CONCURRENTLY and IF NOT EXISTS, restricts schema to public or smarter_private, preserves capture groups (name/schema/table), and rejects non-index statements before BEGIN;. Existing non-unique concurrent indexes, BBJ budget, break-window check, and tournament source identity cover inputs are byte-for-byte unchanged. Unit tests: tests/unit/applyMigrationConcurrentPreamble.test.ts (25/25 PASS). No financial, native-fixture or production qualification is restamped or claimed."
   }
 }
