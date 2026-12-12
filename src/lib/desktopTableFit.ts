@@ -423,6 +423,8 @@ export function subscribeDesktopZoomHintDismissed(listener: () => void): () => v
 export function _resetDesktopTableFitStoreForTests(): void {
   cachedMode = null;
   cachedHintDismissed = null;
+  deferredInstallPrompt = null;
+  writeBootInstallPrompt(null);
 }
 
 // ─── DESKTOP PWA INSTALL PROMPT STORE ─────────────────────────────────────────
@@ -506,14 +508,17 @@ export async function promptDesktopPwaInstall(): Promise<'accepted' | 'dismissed
   try {
     await promptEvent.prompt();
     const choice = await promptEvent.userChoice;
-    if (choice.outcome === 'accepted') {
-      deferredInstallPrompt = null;
-      writeBootInstallPrompt(null);
-      notifyInstallListeners();
-    }
     return choice.outcome;
   } catch {
     return 'unavailable';
+  } finally {
+    if (deferredInstallPrompt === promptEvent) {
+      deferredInstallPrompt = null;
+    }
+    if (readBootInstallPrompt() === promptEvent) {
+      writeBootInstallPrompt(null);
+    }
+    notifyInstallListeners();
   }
 }
 
