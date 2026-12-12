@@ -78,6 +78,24 @@ export function shouldSkipPrompt(store: KeyStore | null, userId: string, day: st
   }
 }
 
+export function safeLocalStore(): KeyStore | null {
+  try {
+    return typeof window !== 'undefined' ? window.localStorage : null;
+  } catch {
+    return null;
+  }
+}
+
+export function hasOpenModalDialog(): boolean {
+  try {
+    return (
+      typeof document !== 'undefined' && Boolean(document.querySelector('[aria-modal="true"]'))
+    );
+  } catch {
+    return false;
+  }
+}
+
 export function markPrompted(store: KeyStore | null, userId: string, day: string): void {
   if (!userId) return;
   try {

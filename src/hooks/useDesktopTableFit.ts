@@ -38,9 +38,10 @@ function readViewport(): {
   outerW: number;
   dpr: number;
   visualScale: number;
+  finePointer: boolean;
 } {
   if (typeof window === 'undefined') {
-    return { w: 1024, h: 768, outerW: 1024, dpr: 1, visualScale: 1 };
+    return { w: 1024, h: 768, outerW: 1024, dpr: 1, visualScale: 1, finePointer: false };
   }
   return {
     w: window.innerWidth,
@@ -48,6 +49,7 @@ function readViewport(): {
     outerW: window.outerWidth || window.innerWidth,
     dpr: window.devicePixelRatio || 1,
     visualScale: window.visualViewport?.scale ?? 1,
+    finePointer: window.matchMedia?.('(pointer: fine)').matches === true,
   };
 }
 
@@ -93,7 +95,8 @@ export function useDesktopTableFit(
         prev.h === next.h &&
         prev.outerW === next.outerW &&
         prev.dpr === next.dpr &&
-        prev.visualScale === next.visualScale
+        prev.visualScale === next.visualScale &&
+        prev.finePointer === next.finePointer
           ? prev
           : next
       );
@@ -243,8 +246,9 @@ export function useDesktopTableFit(
         mode: tileMode === 'interactive' ? 'auto' : mode,
         disabled: disabled || tileMode === 'legacy',
         allowCompactSlot: tileMode === 'interactive',
+        finePointer: viewport.finePointer,
       }),
-    [viewport.w, viewport.h, slot.w, slot.h, mode, disabled, tileMode]
+    [viewport.w, viewport.h, viewport.finePointer, slot.w, slot.h, mode, disabled, tileMode]
   );
 
   const stageStyle = useMemo<CSSProperties | undefined>(() => {

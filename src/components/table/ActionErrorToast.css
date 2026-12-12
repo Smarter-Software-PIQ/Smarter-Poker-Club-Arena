@@ -1,9 +1,5 @@
 .action-error-toast-container {
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  transform: translate(-50%, -50%);
-  z-index: 1000;
+  order: -2;
   pointer-events: none; /* Let clicks pass through except for the specific buttons inside */
   display: flex;
   justify-content: center;
@@ -25,7 +21,9 @@
     0 8px 32px rgba(0, 0, 0, 0.5),
     inset 0 1px 1px rgba(255, 255, 255, 0.05);
   animation: slide-up-fade 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
-  max-width: 320px;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  max-width: min(100%, 320px);
 }
 
 /* Metal frame styling for consistency */

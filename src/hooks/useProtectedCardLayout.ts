@@ -889,8 +889,14 @@ export function useProtectedCardLayout(
       // keep them clear of neighbors, bounties, and the board via placeHiddenFans.
       // Compact <=480px compatibility layouts keep their established outboard fans.
       const desktopInwardFans = window.innerWidth >= 769 && window.innerHeight > 500;
+      const desktopFineShortInwardFans =
+        window.innerWidth >= 769 &&
+        window.innerHeight >= 360 &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(pointer: fine)').matches;
       const inwardFans =
         desktopInwardFans ||
+        desktopFineShortInwardFans ||
         (window.innerWidth > 480 &&
           window.innerWidth <= 640 &&
           window.innerHeight > window.innerWidth &&

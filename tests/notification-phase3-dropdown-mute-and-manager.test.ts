@@ -82,4 +82,30 @@ describe('Club Arena Phase 3: Muted Notifications manager & bell dropdown per-ty
     expect(dropdownSrc).toMatch(/\/api\/poker\/notifications/);
     expect(dropdownSrc).toMatch(/data-testid="ca-dropdown-mute-error"/);
   });
+
+  it('TODO upgrades: auto-dismisses Undo bar, adds dropdown Muted manager, and enforces read/is_read + AppBadge parity', () => {
+    const pageSrc = fs.readFileSync(path.join(ROOT, 'src/pages/NotificationsPage.tsx'), 'utf8');
+    expect(pageSrc).toMatch(/setTimeout\(\(\) => setUndoMute\(null\), 8000\)/);
+
+    const dropdownSrc = fs.readFileSync(
+      path.join(ROOT, 'src/components/navigation/NotificationDropdown.tsx'),
+      'utf8'
+    );
+    expect(dropdownSrc).toMatch(/setTimeout\(\(\) => setUndoMute\(null\), 8000\)/);
+    expect(dropdownSrc).toMatch(/data-testid="ca-dropdown-muted-manager-trigger"/);
+    expect(dropdownSrc).toMatch(/data-testid="ca-dropdown-muted-manager-panel"/);
+
+    const svcSrc = fs.readFileSync(path.join(ROOT, 'src/services/NotificationService.ts'), 'utf8');
+    expect(svcSrc).toMatch(/Boolean\(data\.read \|\| data\.is_read\)/);
+    expect(svcSrc).toMatch(/is_read:\s*false/);
+    expect(svcSrc).toMatch(/\.not\('is_read', 'is', true\)/);
+
+    const headerStoreSrc = fs.readFileSync(
+      path.join(ROOT, 'src/stores/useHeaderDataStore.ts'),
+      'utf8'
+    );
+    expect(headerStoreSrc).toMatch(
+      /UNREAD_DM_COUNT_CHANGED[\s\S]*?syncAppBadge\(get\(\)\.notificationCount \+ event\.payload\.count\)/
+    );
+  });
 });
