@@ -319,7 +319,7 @@ reads is now a settings change, not a release.
 ### 3.1 What it is
 
 A 1:1 clone of the serving engine on its own Hetzner host
-(`club-arena-engine-standby`, `5.161.236.0`, SSH only, pinned host key in
+(`club-arena-engine-standby-cx53`, `49.13.232.218`, SSH only, pinned host key in
 `backup-engine.yml`), running against an isolated database copy: production's
 schema restored from a read-only `pg_dump`, plus a horse-only seed
 (`server/standby/seed-extract.py`). The host holds no production credential,
