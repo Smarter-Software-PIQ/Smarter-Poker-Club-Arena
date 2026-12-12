@@ -531,3 +531,135 @@
     animation: none;
   }
 }
+
+/* ── Long-press / options sheet + undo bar ─────────────────────────── */
+
+.arena-workspace .ca-notif__options {
+  flex: 0 0 auto;
+  width: 34px;
+  height: 34px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  background: transparent;
+  border: none;
+  color: rgba(214, 232, 255, 0.65);
+  cursor: pointer;
+  border-radius: 8px;
+}
+
+.arena-workspace .ca-notif__options:hover,
+.arena-workspace .ca-notif__options:focus-visible {
+  color: #ffffff;
+  background: rgba(255, 255, 255, 0.08);
+}
+
+.arena-workspace .ca-notif__undoBar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 12px;
+  padding: 10px 14px;
+  font-size: 13px;
+  color: #e8f1ff;
+}
+
+.arena-workspace .ca-notif__undoActions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.arena-workspace .ca-notif__undoBtn {
+  background: transparent;
+  border: none;
+  color: #58a6ff;
+  font-weight: 700;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 4px 8px;
+}
+
+.arena-workspace .ca-notif__undoClose {
+  background: transparent;
+  border: none;
+  color: rgba(214, 232, 255, 0.7);
+  font-size: 12px;
+  cursor: pointer;
+  padding: 4px 6px;
+}
+
+.arena-workspace .ca-notif__sheetBackdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 10050;
+  background: rgba(3, 8, 16, 0.68);
+  display: flex;
+  align-items: flex-end;
+  justify-content: center;
+  padding: 12px;
+}
+
+.arena-workspace .ca-notif__sheet {
+  width: 100%;
+  max-width: 480px;
+  padding: 16px 14px 14px;
+  background: #0d1b2c;
+  border-radius: 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.arena-workspace .ca-notif__sheetTitle {
+  font-size: 13px;
+  color: rgba(214, 232, 255, 0.72);
+  padding: 0 6px 10px;
+  border-bottom: 1px solid rgba(255, 255, 255, 0.1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.arena-workspace .ca-notif__sheetItem {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+  padding: 12px 10px;
+  border-radius: 10px;
+  border: none;
+  background: rgba(255, 255, 255, 0.04);
+  color: #f3f7ff;
+  text-align: left;
+  cursor: pointer;
+}
+
+.arena-workspace .ca-notif__sheetItem:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.09);
+}
+
+.arena-workspace .ca-notif__sheetItemLabel {
+  font-size: 15px;
+  font-weight: 600;
+}
+
+.arena-workspace .ca-notif__sheetItemSub {
+  font-size: 12px;
+  color: rgba(214, 232, 255, 0.7);
+}
+
+.arena-workspace .ca-notif__sheetCancel {
+  width: 100%;
+  margin-top: 4px;
+  padding: 11px 12px;
+  border-radius: 10px;
+  border: none;
+  background: rgba(255, 255, 255, 0.1);
+  color: #ffffff;
+  font-size: 15px;
+  font-weight: 600;
+  cursor: pointer;
+}

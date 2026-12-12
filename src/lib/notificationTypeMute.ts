@@ -1,0 +1,181 @@
+export const LONG_PRESS_MS = 500;
+export const LONG_PRESS_MOVE_PX = 10;
+
+export interface NotificationMuteTarget {
+  key: string;
+  label: string;
+}
+
+const LABELS: Record<string, string> = {
+  new_message: 'New Messages',
+  incoming_call: 'Incoming Calls',
+  missed_call: 'Missed Calls',
+  friend_request: 'Friend Requests',
+  friend_accept: 'Friend Accepted',
+  new_follow: 'New Followers',
+  like: 'Post Likes',
+  comment: 'Comments',
+  mention: 'Mentions',
+  live: 'Going Live',
+  live_invite: 'Stream Invites',
+  live_gift: 'Gifts Received',
+  video_library_upload: 'Channel Videos',
+  home_game_new: 'New Home Games',
+  home_game_rsvp: 'Game RSVPs',
+  home_game_reminder: 'Game Reminders',
+  home_game_cancelled: 'Game Cancelled',
+  home_group_announcement: 'Group Announcements',
+  home_group_friend_joined: 'Friends Joining',
+  home_group_request: 'Membership Requests',
+  club_announcement: 'Club Announcements',
+  table_invite: 'Table Invites',
+  seat_open: 'Seat Available',
+  tournament_starting: 'Tournament Starting',
+  nightly_invites: 'Nightly Invites',
+  late_reg_closing: 'Late Reg Closing',
+  venue_alert: 'Venue Alerts',
+  personal_assistant_audit_complete: 'Leak Finder Audits',
+  personal_assistant_review_due: 'Study Reviews Due',
+  personal_assistant_weekly_digest: 'Weekly Coaching Digest',
+  diamond_received: 'Diamonds Received',
+  bonus: 'Bonuses',
+  achievement: 'Achievements',
+  daily_challenge: 'Daily Challenges',
+  academy_reminder: 'Poker Academy Reminders',
+  vip: 'VIP Status',
+  venue_claim: 'Venue Claims',
+  system: 'System And Security',
+  cashier: 'Cashier And Credit',
+};
+
+const ALIASES: Record<string, string> = {
+  message: 'new_message',
+  dm: 'new_message',
+  messenger_message: 'new_message',
+  call_incoming: 'incoming_call',
+  call_missed: 'missed_call',
+  friend_accepted: 'friend_accept',
+  follow: 'new_follow',
+  home_post_like: 'like',
+  home_post_comment: 'comment',
+  reel_like: 'like',
+  reel_comment: 'comment',
+  live_started: 'live',
+  going_live: 'live',
+  home_game_rsvp_confirmed: 'home_game_rsvp',
+  home_game_new_follower: 'home_group_friend_joined',
+  home_game_host_broadcast: 'home_group_announcement',
+  home_group_announcement_followed: 'home_group_announcement',
+  home_group_approved: 'home_group_request',
+  home_group_pending_request: 'home_group_request',
+  home_group_banned: 'home_group_request',
+  home_group_hidden: 'home_group_request',
+  home_group_stale_warning: 'home_group_request',
+  home_badges_earned: 'achievement',
+  venue_claim_approved: 'venue_claim',
+  vip_lapse: 'vip',
+  vip_stipend: 'vip',
+  page_completion_nudge: 'system',
+  welcome_back_chips: 'bonus',
+  promo_play_through: 'bonus',
+  welcome_back_club_nudge: 'bonus',
+  welcome_back_play_nudge: 'bonus',
+  ticket_received: 'bonus',
+  late_reg: 'late_reg_closing',
+  game_threshold: 'venue_alert',
+  geofence_alert: 'venue_alert',
+  pnm_follow_update: 'venue_alert',
+  page_update: 'venue_alert',
+  waitlist_seat_open: 'seat_open',
+  waitlist_offer_expired: 'seat_open',
+  waitlist_ready: 'seat_open',
+  seat_available: 'seat_open',
+  cashout_request: 'cashier',
+  cashout_request_escrow: 'cashier',
+  cashout_overdue: 'cashier',
+  cashout_prebreach_warning: 'cashier',
+  cashout_approved: 'cashier',
+  cashout_cancelled: 'cashier',
+  cashout_denied: 'cashier',
+  cashout_expired_refund: 'cashier',
+  credit_request: 'cashier',
+  credit_approved: 'cashier',
+  credit_denied: 'cashier',
+  credit_cancelled: 'cashier',
+  settlement_dispute_filed: 'cashier',
+  dispute_resolved: 'cashier',
+  accounting_invoice: 'cashier',
+  weekly_rakeback_credit: 'cashier',
+  agent_weekly_statement: 'cashier',
+  invoice_reminder: 'cashier',
+  diamond_spin_settlement: 'cashier',
+  chip_request: 'cashier',
+  notice_board_mention: 'club_announcement',
+  notice_board_reply: 'club_announcement',
+  club_invite_joined: 'club_announcement',
+  club_join_request: 'club_announcement',
+  club_role_changed: 'club_announcement',
+  member_joined: 'club_announcement',
+  tournament_blinding_off: 'tournament_starting',
+  tournament_resumed: 'tournament_starting',
+  tournament_cash: 'tournament_starting',
+  tournament_reminder_15m: 'tournament_starting',
+  trivia_nightly_reminder: 'tournament_starting',
+  trivia_round_open: 'tournament_starting',
+  trivia_nightly_invite: 'nightly_invites',
+  bankroll_challenge_ended: 'daily_challenge',
+};
+
+const UNGATED = new Set(['admin_test', 'self_test', 'diagnostic']);
+
+export function resolveNotificationMuteTarget(
+  notification: { type?: string | null } | null | undefined
+): NotificationMuteTarget | null {
+  const raw = typeof notification?.type === 'string' ? notification.type.trim() : '';
+  if (!raw || UNGATED.has(raw)) return null;
+  const key = LABELS[raw] ? raw : ALIASES[raw];
+  if (!key || !LABELS[key]) return null;
+  return { key, label: LABELS[key] };
+}
+
+export async function fetchMutedNotificationTypes(
+  token: string,
+  request: typeof fetch = fetch
+): Promise<Set<string>> {
+  if (!token) return new Set();
+  const res = await request('/api/notifications/push-types', {
+    method: 'GET',
+    headers: { Authorization: `Bearer ${token}` },
+    cache: 'no-store',
+  });
+  if (!res.ok) throw new Error('Could Not Load Notification Preferences');
+  const data = (await res.json()) as { prefs?: Record<string, unknown> };
+  const prefs = data?.prefs && typeof data.prefs === 'object' ? data.prefs : {};
+  return new Set(
+    Object.entries(prefs)
+      .filter(([, enabled]) => enabled === false)
+      .map(([key]) => key)
+  );
+}
+
+export async function setNotificationTypeEnabled(
+  key: string,
+  enabled: boolean,
+  token: string,
+  request: typeof fetch = fetch
+): Promise<unknown> {
+  if (!key || !token) throw new Error('Missing Notification Preference Key Or Sign In');
+  const res = await request('/api/notifications/push-types', {
+    method: 'PATCH',
+    headers: {
+      'Content-Type': 'application/json',
+      Authorization: `Bearer ${token}`,
+    },
+    body: JSON.stringify({ key, enabled }),
+  });
+  const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
+  if (!res.ok || data?.ok === false || data?.error) {
+    throw new Error(data?.error || 'Could Not Save Notification Preference');
+  }
+  return data;
+}
