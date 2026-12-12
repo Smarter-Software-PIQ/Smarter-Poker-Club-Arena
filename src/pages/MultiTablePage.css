@@ -609,6 +609,143 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   color: #fff;
 }
 
+.multi-table-grid__pane-btn--muted {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fecaca;
+}
+
+/* Inactive-pane frame pacing (PR 3B): pause decorative ambient pulses on
+   unfocused non-acting desktop grid panes so the active/acting table runs at
+   smooth 60 fps on budget laptops without delaying turn cues or card deals. */
+.multi-table-grid__cell--idle-pane {
+  contain: layout style paint;
+}
+
+.multi-table-grid__cell--idle-pane .seat__avatar-ring,
+.multi-table-grid__cell--idle-pane .pot-display,
+.multi-table-grid__cell--idle-pane .card-image__unreadable {
+  animation-play-state: paused;
+}
+
+/* Pop-out popup-blocker fallback banner (PR 3B) */
+.multi-table-page__popout-blocked {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  background: rgba(11, 18, 32, 0.96);
+  border-bottom: 1px solid rgba(69, 173, 255, 0.32);
+  color: #e4e7ec;
+  font-size: 0.78rem;
+  font-weight: 600;
+  z-index: 26;
+}
+
+.multi-table-page__popout-blocked-copy {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.multi-table-page__popout-blocked-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.multi-table-page__popout-blocked-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #dce5ef;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.multi-table-page__popout-blocked-btn--primary {
+  border-color: rgba(69, 173, 255, 0.65);
+  background: rgba(69, 173, 255, 0.22);
+  color: #eaf6ff;
+}
+
+/* Desktop Action-First Urgent Queue Strip (PR 3B — user-triggered only) */
+.multi-table-page__urgent-strip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+  background: rgba(7, 13, 24, 0.96);
+  border-bottom: 1px solid rgba(69, 173, 255, 0.24);
+  z-index: 24;
+  overflow-x: auto;
+}
+
+.multi-table-page__urgent-kicker {
+  flex-shrink: 0;
+  font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #8fd2ff;
+  white-space: nowrap;
+}
+
+.multi-table-page__urgent-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.multi-table-page__urgent-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(69, 173, 255, 0.48);
+  background: rgba(69, 173, 255, 0.14);
+  color: #e6f0fb;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.multi-table-page__urgent-pill--active {
+  border-color: rgba(63, 185, 80, 0.72);
+  background: rgba(63, 185, 80, 0.2);
+  color: #f4f8fc;
+}
+
+.multi-table-page__urgent-pill--critical {
+  border-color: rgba(239, 68, 68, 0.85);
+  background: rgba(239, 68, 68, 0.24);
+  color: #fee2e2;
+}
+
+.multi-table-page__urgent-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.multi-table-page__urgent-clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  color: #ffffff;
+}
+
 /* Loading state in tile view */
 .multi-table-loading {
   display: flex;
