@@ -515,7 +515,11 @@ export async function fetchVoiceIceConfig(): Promise<VoiceIceConfig> {
       // The endpoint is authenticated on purpose (an open credential mint is an
       // open relay), so with no session there is nothing to ask with. Returning
       // early also keeps every test that has no session off the network.
-      const { data } = await supabase.auth.getSession();
+      const { data, error } = await supabase.auth.getSession();
+      if (error) {
+        reportError(error, 'VoiceSignalService.fetchVoiceIceConfig.session');
+        return VOICE_ICE_FALLBACK;
+      }
       const token = data?.session?.access_token;
       if (!token) return VOICE_ICE_FALLBACK;
 
@@ -735,11 +739,12 @@ export class TableVoiceSession {
     let failure: VoiceError | null = null;
     let ownSeat = 0;
     try {
-      const { data: table } = await supabase
+      const { data: table, error: tableError } = await supabase
         .from('tables')
         .select('id, tournament_id')
         .eq('id', this.tableId)
         .maybeSingle();
+      if (tableError) throw tableError;
 
       if (table && (table as { tournament_id?: string | null }).tournament_id) {
         failure = {
@@ -749,13 +754,14 @@ export class TableVoiceSession {
       }
 
       if (!failure) {
-        const { data: seat } = await supabase
+        const { data: seat, error: seatError } = await supabase
           .from('table_seats')
           .select('seat_number')
           .eq('table_id', this.tableId)
           .eq('user_id', this.userId)
           .is('left_at', null)
           .maybeSingle();
+        if (seatError) throw seatError;
         const seatNumber = Number((seat as { seat_number?: unknown } | null)?.seat_number);
         if (Number.isInteger(seatNumber) && seatNumber > 0) ownSeat = seatNumber;
         if (!seat) {

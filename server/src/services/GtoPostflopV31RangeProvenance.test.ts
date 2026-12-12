@@ -262,7 +262,7 @@ describe('V31 live store refuses cells without valid range provenance', () => {
     expect(gtoPostflopV31RangeRefusals()).toEqual({});
   });
   it('a transient read failure is retried on the short backoff, not after the 6 hour refresh', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     transport.rpc.mockResolvedValue({ data: [structuredClone(CELL)], error: null });
     transport.registration
       .mockRejectedValueOnce(new Error('connection reset'))

@@ -952,6 +952,7 @@ describe('the next stage resumes (resumeStageLifecycle)', () => {
     tables?: unknown[];
     liveSeats?: unknown[];
   }) {
+    let nextInsertedTableSeq = 0;
     const db = fakeDb({
       tables: {
         tournaments: () => ({ data: opts.row ?? { ...baggedRow }, error: null }),
@@ -967,7 +968,7 @@ describe('the next stage resumes (resumeStageLifecycle)', () => {
         }),
         tables: (q) =>
           q.op === 'insert'
-            ? { data: { id: `new-table-${Math.random().toString(36).slice(2, 8)}` }, error: null }
+            ? { data: { id: `new-table-${++nextInsertedTableSeq}` }, error: null }
             : { data: opts.tables ?? [], error: null },
         table_seats: () => ({ data: opts.liveSeats ?? [], error: null }),
       },

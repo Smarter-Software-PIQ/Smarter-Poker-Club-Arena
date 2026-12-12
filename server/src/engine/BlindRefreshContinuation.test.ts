@@ -73,7 +73,7 @@ test('successful actual blind refresh applies metadata and emits only when chang
   expect(e.events()).toHaveBeenCalledTimes(1);
 });
 test('budget timeout does not release actual continuation; stop waits for delayed read and discards its result', async () => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   const e = create();
   let resolve!: (v: any) => void;
   io.loadTournamentBlinds.mockImplementation(() => new Promise((r) => (resolve = r)));
@@ -122,7 +122,7 @@ test('delayed original reply cannot emit or update after actual process-slot rep
   expect(replacement.events()).not.toHaveBeenCalled();
 });
 test('stop during retry backoff retains continuation and prevents another read', async () => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   const e = create();
   io.loadTournamentBlinds.mockRejectedValue(Error('fetch failed'));
   const pending = e.refresh();
@@ -163,7 +163,7 @@ test('a reassigned tournament discards the prior event reply even on the same me
   expect(e.events()).not.toHaveBeenCalled();
 });
 test('a reassigned tournament stops retries for the prior event', async () => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   const e = create();
   io.loadTournamentBlinds.mockRejectedValueOnce(Error('fetch failed')).mockResolvedValueOnce(fresh);
   const pending = e.refresh();
@@ -175,7 +175,7 @@ test('a reassigned tournament stops retries for the prior event', async () => {
   expect(e.events()).not.toHaveBeenCalled();
 });
 test('current owner preserves the existing transient retry and successful update', async () => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   const e = create();
   io.loadTournamentBlinds.mockRejectedValueOnce(Error('fetch failed')).mockResolvedValueOnce(fresh);
   const pending = e.refresh();

@@ -786,11 +786,13 @@ export default function ClubDetailPage() {
         const mUserIds = memberData.map((m: any) => m.user_id);
         const memberProfileMap: Record<string, any> = {};
         if (mUserIds.length > 0) {
-          const { data: mProfiles } = await supabase
+          const { data: mProfiles, error: mProfilesError } = await supabase
             .from('profiles')
             .select(`id, ${PLAYER_NAME_COLUMNS}`)
             .in('id', mUserIds);
-          if (mProfiles) {
+          if (mProfilesError) {
+            reportError(mProfilesError, 'ClubDetailPage.member_profiles_fetch');
+          } else if (mProfiles) {
             for (const p of mProfiles) memberProfileMap[p.id] = p;
           }
         }
@@ -809,9 +811,13 @@ export default function ClubDetailPage() {
 
         // Update member count with LIVE RPC count (not members.length which is capped at .limit(500))
         try {
-          const { data: counts } = await supabase.rpc('fn_batch_club_member_counts', {
-            p_club_ids: [resolvedId],
-          });
+          const { data: counts, error: countsError } = await supabase.rpc(
+            'fn_batch_club_member_counts',
+            {
+              p_club_ids: [resolvedId],
+            }
+          );
+          if (countsError) throw countsError;
           if (counts && counts.length > 0) {
             setClub((prev) =>
               prev ? { ...prev, memberCount: Number(counts[0].member_count) } : null

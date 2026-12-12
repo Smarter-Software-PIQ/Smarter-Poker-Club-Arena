@@ -145,10 +145,14 @@ class UnionServiceClass {
       supabase.from('union_admins').select('union_id').eq('user_id', userId),
       // Path 3: unions via club membership → union_clubs
       (async () => {
-        const { data: memberClubs } = await supabase
+        const { data: memberClubs, error: memberClubsError } = await supabase
           .from('club_members')
           .select('club_id')
           .eq('user_id', userId);
+        if (memberClubsError) {
+          reportError(memberClubsError, 'UnionService.getUserUnions.member_clubs');
+          throw memberClubsError;
+        }
         if (!memberClubs || memberClubs.length === 0) return { data: [] as { union_id: string }[] };
         const clubIds = memberClubs.map((m) => m.club_id);
         return supabase.from('union_clubs').select('union_id').in('club_id', clubIds);
@@ -195,12 +199,16 @@ class UnionServiceClass {
     // Fetch full union data for any unions not already in the map (single batch query)
     const idsToFetch = uniqueMissingIds.filter((id) => !unionMap.has(id));
     if (idsToFetch.length > 0) {
-      const { data: batchUnions } = await supabase
+      const { data: batchUnions, error: batchError } = await supabase
         .from('unions')
         .select(
           'id, slug, name, description, owner_id, avatar_url, is_public, member_count, club_count, total_rake, settings, created_at, updated_at, level, player_level, hierarchy_level, total_players, hierarchy_units, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next'
         )
         .in('id', idsToFetch);
+      if (batchError) {
+        reportError(batchError, 'UnionService.getUserUnions.batch_unions');
+        throw batchError;
+      }
       if (batchUnions) {
         batchUnions.forEach((u) => unionMap.set(u.id, u));
       }
@@ -213,10 +221,11 @@ class UnionServiceClass {
       try {
         const unionIds = unions.map((u) => u.id);
         // Single batch: get all union_clubs rows for these unions
-        const { data: ucRows } = await supabase
+        const { data: ucRows, error: ucError } = await supabase
           .from('union_clubs')
           .select('union_id, club_id')
           .in('union_id', unionIds);
+        if (ucError) throw ucError;
 
         if (ucRows && ucRows.length > 0) {
           // Live club counts per union
@@ -231,9 +240,13 @@ class UnionServiceClass {
 
           // Live member counts: use SECURITY DEFINER RPC (bypasses RLS for accurate cross-club totals)
           if (allClubIds.length > 0) {
-            const { data: counts } = await supabase.rpc('fn_batch_club_member_counts', {
-              p_club_ids: allClubIds,
-            });
+            const { data: counts, error: countsError } = await supabase.rpc(
+              'fn_batch_club_member_counts',
+              {
+                p_club_ids: allClubIds,
+              }
+            );
+            if (countsError) throw countsError;
 
             const memberCountMap = new Map<string, number>();
             for (const row of counts || []) {
@@ -259,6 +272,7 @@ class UnionServiceClass {
           }
         }
       } catch (e) {
+        reportError(e, 'UnionService.getUserUnions.live_counts');
         console.warn('[UnionService] Live union count enrichment failed (using stale counts):', e);
       }
     }
@@ -396,10 +410,11 @@ class UnionServiceClass {
     if (adminUserIds.length > 0) {
       try {
         // Public name columns only: a legal name is its owner's (ruling 25).
-        const { data: profiles } = await supabase
+        const { data: profiles, error: profilesError } = await supabase
           .from('profiles')
           .select(`id, ${PLAYER_NAME_COLUMNS}`)
           .in('id', adminUserIds);
+        if (profilesError) throw profilesError;
         for (const p of profiles || []) {
           nameMap.set(p.id, playerDisplayName(p));
         }
@@ -534,9 +549,13 @@ class UnionServiceClass {
     if (clubIds.length > 0) {
       // Member counts — one grouped RPC (status filter matches the old per-club query).
       try {
-        const { data: counts } = await supabase.rpc('fn_batch_club_member_counts', {
-          p_club_ids: clubIds,
-        });
+        const { data: counts, error: countsError } = await supabase.rpc(
+          'fn_batch_club_member_counts',
+          {
+            p_club_ids: clubIds,
+          }
+        );
+        if (countsError) throw countsError;
         for (const row of counts || []) memberCounts.set(row.club_id, Number(row.member_count));
       } catch (err) {
         reportError(err, 'UnionService.memberCountQuery');
@@ -551,12 +570,13 @@ class UnionServiceClass {
         // which is not in clubIds. So the union dashboard reported 0 weekly rake
         // while the union was actively raking (600 rake-wallet credits in 15
         // minutes at the time this was found). Include the union itself.
-        const { data: rakeData } = await supabase
+        const { data: rakeData, error: rakeError } = await supabase
           .from('rake_records')
           .select('club_id, rake_amount')
           .in('club_id', [...clubIds, unionId])
           .gte('created_at', oneWeekAgo)
           .limit(QUERY_LIMITS.BULK);
+        if (rakeError) throw rakeError;
         for (const r of rakeData || []) {
           weeklyRakes.set(
             r.club_id,
@@ -572,10 +592,11 @@ class UnionServiceClass {
     if (ownerIds.length > 0) {
       try {
         // Public name columns only: a legal name is its owner's (ruling 25).
-        const { data: profiles } = await supabase
+        const { data: profiles, error: profilesError } = await supabase
           .from('profiles')
           .select(`id, ${PLAYER_NAME_COLUMNS}`)
           .in('id', ownerIds);
+        if (profilesError) throw profilesError;
         for (const p of profiles || []) {
           ownerNames.set(p.id, playerDisplayName(p));
         }
@@ -744,11 +765,15 @@ class UnionServiceClass {
 
        Summed without de-duplication, matching unions.member_count: the RPC
        returns one row per club and a player in two clubs is two memberships. */
-    const { data: perClubCounts } = await supabase.rpc('fn_batch_club_member_counts', {
+    const { data: counts, error } = await supabase.rpc('fn_batch_club_member_counts', {
       p_club_ids: clubIds,
     });
-    const totalPlayers = Array.isArray(perClubCounts)
-      ? perClubCounts.reduce(
+    if (error) {
+      reportError(error, 'UnionService.getStats.member_counts', { unionId });
+      throw error;
+    }
+    const totalPlayers = Array.isArray(counts)
+      ? counts.reduce(
           (sum: number, row: { member_count: number | string }) =>
             sum + Number(row.member_count ?? 0),
           0

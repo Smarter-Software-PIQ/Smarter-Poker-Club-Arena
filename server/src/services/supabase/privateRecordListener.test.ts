@@ -15,7 +15,7 @@ const flush = async () => {
 afterEach(() => vi.useRealTimers());
 describe('private record LISTEN lifecycle', () => {
   it('requires installed source, dedicated session, rejects malformed signals and resyncs on reconnect', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const clients: Fake[] = [];
     const changed = vi.fn();
     const ready = vi.fn();
@@ -59,7 +59,7 @@ describe('private record LISTEN lifecycle', () => {
     await listener.stop();
   });
   it('bounds a blackholed socket probe on the existing heartbeat and cleans it on stop', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const ready = vi.fn();
     const client = new Fake();
     const listener = new PrivateRecordListener(
@@ -84,7 +84,7 @@ describe('private record LISTEN lifecycle', () => {
   });
 
   it('never advertises capability from a socket when the source is missing', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const ready = vi.fn();
     const listener = new PrivateRecordListener(
       vi.fn(),
@@ -103,7 +103,7 @@ describe('private record LISTEN lifecycle', () => {
     await vi.runAllTimersAsync();
   });
   it('reports unavailable when the first credential resolution fails without a socket', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const ready = vi.fn();
     const open = vi.fn();
     const listener = new PrivateRecordListener(

@@ -29,7 +29,7 @@ let engine: DisconnectEngine;
 let events: string[];
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   events = [];
   engine = new DisconnectEngine(new PreciseActionTimer(), (e) => events.push(e.type));
   engine.registerPlayer(TABLE, PLAYER);

@@ -192,10 +192,18 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
         // club_members.chip_balance is the live pool - it is what
         // fn_club_chip_circulation() counts - and it is already being read here
         // for the club count, so this costs no extra round trip.
-        const { data: memberships } = await supabase
+        const { data: memberships, error: membershipsError } = await supabase
           .from('club_members')
           .select('user_id, club_id, chip_balance')
           .in('user_id', playerIds);
+
+        if (membershipsError) {
+          reportError(membershipsError, 'PlayerSearch.memberships_fetch_error');
+          if (isMounted.current) {
+            setSearchError('Could Not Load Player Club Balances. Please Try Again.');
+          }
+          return;
+        }
 
         if (memberships) {
           memberships.forEach((m) => {

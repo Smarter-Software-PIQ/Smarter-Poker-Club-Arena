@@ -387,7 +387,7 @@
     "tests/components/cashier-cashout-generations.test.tsx": "59a5713cda117104b0a95c621acb9535fceac1edeb347392c8c301a8b168b9dc",
     "tests/components/cashout-own-event-acknowledgment.test.tsx": "1755de4f15bd49984533911a5f87d028c6c6285e1488ffb208fed20b217ed98a",
     "tests/unit/FinancialAlertServiceRead.test.ts": "2e9f47a08edbc96afb48d026dbec4fdf55b12a07bcb1f8cbc924af3b13ff4934",
-    "tests/unit/discardedErrorReadRatchet.test.ts": "4f0187a147e0986dead94c3727628b6262acf6e30aaf5e67c5712fc5f3299bef",
+    "tests/unit/discardedErrorReadRatchet.test.ts": "51ba0dcc62be16177dfb6905eb890be82cd72655a6ee456d862e921c7a6949f1",
     "tests/fixtures/correction-writer-authority/README.md": "9ac3f0c9954e25e93d357df32611e4cc08dd40d6b7a81df68537481a27c1a4b2",
     "tests/fixtures/correction-writer-authority/accepted-authority-supplement.sql": "af0366d687755efc1bd8c5b7534d7b3e0059c14f8dabcbe05e68121f3aa40fae",
     "tests/fixtures/correction-writer-authority/authority-regression.sql": "0786d373254eb6cd874577b8eb2cab16d82ec46c492d29d59288ed483a3ea939",
@@ -9271,6 +9271,19 @@
         "kind": "sha256",
         "previous": "4faed6fab4a8eac765219b794e555edf9186064bc19b7ba02c8bc9f0572c1fca",
         "current": "dd7be5731e59386948dc74f0aa494437f2e47d1c0221e34abb7bb3d097befb2c"
+      }
+    ],
+    "financialRecertification": false,
+    "executionPerformed": false
+  },
+  "waveOClientErrorReadRatchetZeroed_20261212": {
+    "reason": "Wave O client hardening bound and handled all remaining 88 silently-discarded Supabase read errors across 50 client files (components, pages, hooks, lib, utils, and services), failing closed on money/security gates, preserving cached UI state on transient read errors, and clearing tests/unit/discardedErrorReadRatchet.test.ts BASELINE to empty (0 remaining across all of src/). No baseline was widened and no existing financial assertion or SQL source changed.",
+    "changes": [
+      {
+        "path": "tests/unit/discardedErrorReadRatchet.test.ts",
+        "kind": "sha256",
+        "previous": "4f0187a147e0986dead94c3727628b6262acf6e30aaf5e67c5712fc5f3299bef",
+        "current": "51ba0dcc62be16177dfb6905eb890be82cd72655a6ee456d862e921c7a6949f1"
       }
     ],
     "financialRecertification": false,

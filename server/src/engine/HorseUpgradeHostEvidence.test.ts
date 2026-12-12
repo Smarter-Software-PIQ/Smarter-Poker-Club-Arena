@@ -65,7 +65,7 @@ describe('upgrade 08: a run-it-twice choice or answer is one event for the Horse
   // the offer's equity is read, so the counters and the per-Horse event fire when the answer
   // is sent. The stub mirrors HorseUpgradeSideGameCounters.test.ts and runs the timers.
   async function schedule(o: { variant: string; tournament: boolean; piloted?: string }) {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const proto = ServerTableEngine.prototype as any;
     const ids = [id(1), id(2), id(3), HUMAN];
     proto.scheduleHorseRITResponses.call(
@@ -93,7 +93,6 @@ describe('upgrade 08: a run-it-twice choice or answer is one event for the Horse
       ids
     );
     await vi.advanceTimersByTimeAsync(5_000);
-    vi.useRealTimers();
   }
 
   it('records the chooser and each answering Horse once, in the hand variant and lane, and no person', async () => {
@@ -130,7 +129,7 @@ describe('upgrade 08: an insurance offer is one event, and its answer is the sam
     offers?: unknown[];
     tournament?: boolean;
   }) {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const answers: string[] = [];
     (ServerTableEngine.prototype as any).scheduleHorseInsuranceResponse.call(
       {

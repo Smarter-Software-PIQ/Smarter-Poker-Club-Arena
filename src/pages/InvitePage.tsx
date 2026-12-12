@@ -222,13 +222,14 @@ export default function InvitePage() {
             }
           }
 
-          const { data: membership } = await supabase
+          const { data: membership, error: membershipError } = await supabase
             .from('club_members')
             .select('user_id, status')
             .eq('club_id', clubData.id)
             .eq('user_id', user.id)
             .maybeSingle();
 
+          if (membershipError) throw membershipError;
           if (getIsMounted && !getIsMounted()) return;
           // A 'pending' row is a queued approval request, NOT full membership —
           // show the "awaiting approval" state instead of "you're a member".

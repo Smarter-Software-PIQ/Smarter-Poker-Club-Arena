@@ -170,7 +170,7 @@ describe('Club Arena accessibility foundation', () => {
     expect(pageSource).toContain('aria-describedby={descriptionId}');
     expect(railBodySource).toContain('aria-label="Club Operations Sections"');
     expect(railBodySource).toContain("aria-current={isActive ? 'page' : undefined}");
-    expect(railSource).toContain("lazy(() => import('./ClubOperationsRailBody'))");
+    expect(railSource).toContain("lazyWithRetry(() => import('./ClubOperationsRailBody'))");
     expect(layoutSource).toContain(
       '{showGlobalHeader && !immersiveGame && <ClubOperationsRail />}'
     );

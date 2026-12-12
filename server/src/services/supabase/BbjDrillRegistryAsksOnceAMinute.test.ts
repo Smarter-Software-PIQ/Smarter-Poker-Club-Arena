@@ -31,7 +31,7 @@ function rows(result: { data?: { table_id: string }[]; error?: { message: string
 }
 
 beforeEach(() => {
-  vi.useFakeTimers({ shouldAdvanceTime: true });
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0), shouldAdvanceTime: true });
   from.mockReset();
   reportError.mockReset();
   __resetBbjDrillRegistryForTests();

@@ -177,11 +177,12 @@ export default function PlayerInviteModal({
       if (!isMounted.current || seq !== searchSeqRef.current) return;
 
       // Filter out players already in club
-      const { data: existingMembers } = await supabase
+      const { data: existingMembers, error: existingError } = await supabase
         .from('club_members')
         .select('user_id')
         .eq('club_id', await resolveClubUUID(clubId));
 
+      if (existingError) throw existingError;
       if (!isMounted.current || seq !== searchSeqRef.current) return;
 
       const existingIds = new Set(existingMembers?.map((m) => m.user_id) || []);
@@ -278,13 +279,16 @@ export default function PlayerInviteModal({
 
       // player_number is what the redemption RPC matches on; the raw user id
       // works too and is the fallback when a profile has no number yet.
-      const { data: profile } = await supabase
+      const { data: profile, error: profileError } = await supabase
         .from('profiles')
         .select('player_number')
         .eq('id', agentUserId)
         .maybeSingle();
 
       if (!isMounted.current || seq !== inviteSeqRef.current) return;
+      if (profileError) {
+        reportError(profileError, 'PlayerInviteModal.profile_lookup_failed');
+      }
 
       const ref = referralIdFor(profile?.player_number) || agentUserId;
       let link = `${publicOrigin()}/hub/club-arena/invite/${resolvedClubId}?ref=${ref}`;

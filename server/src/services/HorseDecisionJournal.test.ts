@@ -356,7 +356,7 @@ describe('bounded isolated Horse journal publisher', () => {
     await p.stop();
   });
   it('bounds an unacknowledged writer and shutdown without calling it durable', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const w = new FakeWorker(),
       notes: string[] = [],
       p = new HorseDecisionJournalPublisher(w, (x) => notes.push(x));
@@ -1526,7 +1526,7 @@ describe('capacity is a condition: the journal pauses at its quota and says so',
   it.each(CAPACITY_REASONS)(
     'pauses on %s, keeps its queue, re-probes and replays the same records once when room returns',
     async (reason) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
       // Count THIS publisher's pause/resume lines, not every journal line in
       // the worker. A publisher left by an earlier test keeps a real 1 s
@@ -1680,7 +1680,7 @@ describe('capacity is a condition: the journal pauses at its quota and says so',
     }
   });
   it('an integrity refusal stays terminal: ack_mismatch fails, never pauses, never probes', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const w = new FakeWorker(),
@@ -2112,7 +2112,7 @@ describe('a writer that never said READY never started', () => {
     }
   }, 15_000);
   it('a writer that was once ready and then keeps dying is still retry_exhausted', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     try {
       const a = new FakeWorker(),

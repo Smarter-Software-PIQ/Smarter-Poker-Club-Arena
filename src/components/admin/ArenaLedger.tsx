@@ -76,7 +76,7 @@ export default function ArenaLedger({ clubId, maxEntries = 200 }: ArenaLedgerPro
 
     try {
       // Fetch audit logs
-      const { data: auditData } = await supabase
+      const { data: auditData, error: auditError } = await supabase
         .from('audit_trail')
         .select('id, action, actor_id, details:after_state, created_at')
         .eq('club_id', clubId)
@@ -84,12 +84,16 @@ export default function ArenaLedger({ clubId, maxEntries = 200 }: ArenaLedgerPro
         .limit(maxEntries);
 
       // Fetch messages
-      const { data: msgData } = await supabase
+      const { data: msgData, error: msgError } = await supabase
         .from('messages')
         .select('id, content, sender_id, created_at')
         .eq('club_id', clubId)
         .order('created_at', { ascending: false })
         .limit(50);
+
+      if (auditError) reportError(auditError, 'ArenaLedger.audit_fetch_error');
+      if (msgError) reportError(msgError, 'ArenaLedger.messages_fetch_error');
+      if (auditError && msgError) return;
 
       const auditEntries: LedgerEntry[] = (auditData || []).map((a) => ({
         id: `audit-${a.id}`,
@@ -109,12 +113,15 @@ export default function ArenaLedger({ clubId, maxEntries = 200 }: ArenaLedgerPro
         createdAt: m.created_at,
       }));
 
-      // Combine and sort by time (newest first)
-      const combined = [...auditEntries, ...msgEntries].sort(
-        (a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime()
-      );
-
-      if (isMounted.current) setEntries(combined.slice(0, maxEntries));
+      if (isMounted.current) {
+        setEntries((prev) => {
+          const nextAudit = auditError ? prev.filter((e) => e.type === 'audit') : auditEntries;
+          const nextMsg = msgError ? prev.filter((e) => e.type === 'message') : msgEntries;
+          return [...nextAudit, ...nextMsg]
+            .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime())
+            .slice(0, maxEntries);
+        });
+      }
     } catch (err) {
       reportError(err, 'ArenaLedger.Fetch_error');
     } finally {

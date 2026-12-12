@@ -8,7 +8,7 @@
  * conditions that gate the tab (`showTab`, `hasData`, `isOwnProfile`) stay in
  * the page, where `printing` can override them for the dossier.
  */
-import { Suspense, lazy, useMemo, type ReactNode } from 'react';
+import { Suspense, useMemo, type ReactNode } from 'react';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import LeakPanel from '../../components/stats/LeakPanel';
 import type { AdvancedStatsInput } from '../../components/stats/AdvancedStatsSummary';
@@ -38,10 +38,14 @@ import {
   type TournamentSummary,
 } from './types';
 
-const StatsCharts = lazy(() => import('../../components/stats/StatsCharts'));
-const BankrollTracker = lazy(() => import('../../components/stats/BankrollTracker'));
-const SessionHistory = lazy(() => import('../../components/stats/SessionHistory'));
-const AdvancedStatsSummary = lazy(() => import('../../components/stats/AdvancedStatsSummary'));
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+
+const StatsCharts = lazyWithRetry(() => import('../../components/stats/StatsCharts'));
+const BankrollTracker = lazyWithRetry(() => import('../../components/stats/BankrollTracker'));
+const SessionHistory = lazyWithRetry(() => import('../../components/stats/SessionHistory'));
+const AdvancedStatsSummary = lazyWithRetry(
+  () => import('../../components/stats/AdvancedStatsSummary')
+);
 
 const HAND_MODE_OPTIONS: [HandMode, string][] = [
   ['biggest_won', 'Biggest Cash Wins'],

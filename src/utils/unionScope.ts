@@ -12,6 +12,7 @@
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { sanitizePostgrestFilterValue } from './postgrestFilter';
+import { reportError } from './errorReporter';
 
 const unionCache = new Map<string, string | null>();
 
@@ -27,7 +28,15 @@ masterBus.subscribe('AUTH_STATE_CHANGED', () => {
 /** Resolve the union_id (or null) for a club UUID, cached for the session. */
 export async function resolveClubUnionId(clubUuid: string): Promise<string | null> {
   if (unionCache.has(clubUuid)) return unionCache.get(clubUuid) ?? null;
-  const { data } = await supabase.from('clubs').select('union_id').eq('id', clubUuid).maybeSingle();
+  const { data, error } = await supabase
+    .from('clubs')
+    .select('union_id')
+    .eq('id', clubUuid)
+    .maybeSingle();
+  if (error) {
+    reportError(error, 'unionScope.resolveClubUnionId');
+    return null;
+  }
   const unionId = (data?.union_id as string | null) ?? null;
   unionCache.set(clubUuid, unionId);
   return unionId;

@@ -385,13 +385,17 @@ export const PermissionService = {
     // Union admin can manage clubs in their unions
     if (userPerms.contexts.unionIds && userPerms.contexts.unionIds.length > 0) {
       // Club-to-union membership lives in union_clubs (union_id, club_id).
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('union_clubs')
         .select('union_id')
         .eq('club_id', await resolveClubUUID(clubId))
         .in('union_id', userPerms.contexts.unionIds);
 
-      if (data && data.length > 0) return true;
+      if (error) {
+        reportError(error, 'PermissionService.canManageClub.union_clubs', { userId, clubId });
+      } else if (data && data.length > 0) {
+        return true;
+      }
     }
 
     // Club owner can manage their own clubs

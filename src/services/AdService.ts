@@ -261,7 +261,11 @@ export const AdService = {
     clubId?: string | null
   ): Promise<void> {
     try {
-      const { data: auth } = await supabase.auth.getSession();
+      const { data: auth, error: authError } = await supabase.auth.getSession();
+      if (authError) {
+        reportError(authError, 'AdService.logEvent.session_read', { slot, eventType });
+        return;
+      }
       const userId = auth?.session?.user?.id;
       if (!userId) return;
       const { error } = await supabase.from('ad_event').insert({

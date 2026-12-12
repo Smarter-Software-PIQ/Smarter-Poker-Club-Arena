@@ -87,6 +87,7 @@ async function hand(opts: {
   option?: boolean;
 }) {
   vi.useFakeTimers({
+    now: Date.UTC(2026, 11, 11, 18, 0, 0),
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
   });
   // Host delay RNG does not seed the cryptographic deck. Keep the canonical

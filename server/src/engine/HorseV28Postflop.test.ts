@@ -141,8 +141,11 @@ describe('nlhNutStatus - playing the board flush', () => {
 // Mind B2/B3/B5/B6/B8 — the opponent-model fixes.
 // ═══════════════════════════════════════════════════════════════════════════
 describe('HorseMind - the reads mean what their names say', () => {
+  let nextActionTimestamp = 1_700_000_000_000;
+
   beforeEach(() => {
     HorseMind.reset();
+    nextActionTimestamp = 1_700_000_000_000;
   });
 
   const act = (
@@ -158,7 +161,7 @@ describe('HorseMind - the reads mean what their names say', () => {
       userId,
       action,
       amount,
-      timestamp: Math.random() * 1e12,
+      timestamp: ++nextActionTimestamp,
       ...extra,
     }) as unknown as ActionRecord;
 

@@ -254,11 +254,12 @@ export const CreditService = {
     let agentName = 'Unknown';
     try {
       if (agent.user_id) {
-        const { data: profile } = await supabase
+        const { data: profile, error: profileError } = await supabase
           .from('profiles')
           .select(PLAYER_NAME_COLUMNS)
           .eq('id', agent.user_id)
           .maybeSingle();
+        if (profileError) throw profileError;
         agentName = playerDisplayName(profile);
       }
     } catch (e) {
@@ -298,12 +299,16 @@ export const CreditService = {
   ): Promise<boolean> {
     // Resolve the agent row for this (user, club). Club owners/admins can read their
     // club's agents under the consolidated agents SELECT policy.
-    const { data: agentRow } = await supabase
+    const { data: agentRow, error: agentErr } = await supabase
       .from('agents')
       .select('id')
       .eq('user_id', userId)
       .eq('club_id', clubId)
       .maybeSingle();
+    if (agentErr) {
+      reportError(agentErr, 'CreditService.setCreditLine.agent_lookup', { userId, clubId });
+      throw agentErr;
+    }
     if (!agentRow?.id) throw new Error('No agent found for this club');
 
     // agents is service-role-write-only under RLS, so a direct client update silently
@@ -557,20 +562,23 @@ export const CreditService = {
     // Fetch agent display name separately (safe — no FK hint needed)
     let agentName = 'Unknown';
     try {
-      const { data: agentData } = await supabase
+      const { data: agentData, error: agentErr } = await supabase
         .from('agents')
         .select('user_id')
         .eq('id', agentId)
         .maybeSingle();
+      if (agentErr) throw agentErr;
       if (agentData?.user_id) {
-        const { data: profile } = await supabase
+        const { data: profile, error: profileErr } = await supabase
           .from('profiles')
           .select(PLAYER_NAME_COLUMNS)
           .eq('id', agentData.user_id)
           .maybeSingle();
+        if (profileErr) throw profileErr;
         agentName = playerDisplayName(profile);
       }
     } catch (e) {
+      reportError(e, 'CreditService.getAgentInvoices.agent_name', { agentId });
       /* non-critical — agent name lookup is a nice-to-have */
     }
 

@@ -100,7 +100,7 @@ describe('the production scheduler is sized for I/O-bound sweeps', () => {
   });
 
   it('drains a backlog of latency-bound sweeps at cap / latency, not four at a time', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     // One sweep = a chain of ten 250 ms round trips, the production shape.
     const ROUND_TRIP_MS = 250;
     const ROUND_TRIPS = 10;

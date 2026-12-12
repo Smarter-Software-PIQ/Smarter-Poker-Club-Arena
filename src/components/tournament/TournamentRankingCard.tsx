@@ -33,6 +33,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { shareButtonLabel, shareFile, shareLink, tournamentShareUrl } from '../../lib/share';
+import { reportError } from '../../utils/errorReporter';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
@@ -457,12 +458,17 @@ export default function TournamentRankingCard({
         // value, no network, no hang when GoTrue is slow.
         const uid = readLocalSession()?.userId;
         if (!uid) return;
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('profiles')
           .select(`${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, player_number`)
           .eq('id', uid)
           .maybeSingle();
-        if (cancelled || !data) return;
+        if (cancelled) return;
+        if (error) {
+          reportError(error, 'TournamentRankingCard.profile_load');
+          return;
+        }
+        if (!data) return;
         setProfile({
           /* Was `data.display_name || data.username`, which is how this card
              came to greet Dan as "Marcus Chen" - a seed-data value sitting in

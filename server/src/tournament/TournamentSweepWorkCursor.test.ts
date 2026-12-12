@@ -3,7 +3,7 @@ import { TournamentSweepWorkCursor } from './TournamentSweepWorkCursor.js';
 
 describe('TournamentSweepWorkCursor', () => {
   it('keeps successful 5.1-second stages and eventually reaches every tail stage', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const cursor = new TournamentSweepWorkCursor();
       const executed: number[] = [];

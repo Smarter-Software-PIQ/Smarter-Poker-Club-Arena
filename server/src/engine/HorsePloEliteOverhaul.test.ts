@@ -2079,7 +2079,7 @@ describe('V86 4. Bully-Breaker Anti-LAG counter-system, Hydrator, Personas, Top-
 
     // 2. HorseSessionRotator $2/$5+ (bb = 5) PLO top-up at 70% buy-in (< 0.80 threshold, > 0.45 legacy threshold)
     const now = Date.parse('2026-11-10T20:00:00Z');
-    vi.useFakeTimers({ now, toFake: ['Date'] });
+    vi.useFakeTimers({ now: now, toFake: ['Date'] });
     for (const m of ['log', 'warn', 'error'] as const)
       vi.spyOn(console, m).mockImplementation(() => {});
     vi.spyOn(Math, 'random').mockReturnValue(0.1); // < TOPUP_PROB
@@ -3730,7 +3730,7 @@ describe('V86 6. Round-2 Hardening, Boundary Safety, & End-to-End Live Worker ->
     // 5. HorseSessionRotator: (a) fails closed when chip_ledger pagination is incomplete (!ledgerComplete),
     //    and (b) executes partial permitted reload (>= 0.5 * buyIn) on 200bb-max $2/$5 PLO tables!
     const now = Date.parse('2026-11-10T21:00:00Z');
-    vi.useFakeTimers({ now, toFake: ['Date'] });
+    vi.useFakeTimers({ now: now, toFake: ['Date'] });
     for (const m of ['log', 'warn', 'error'] as const)
       vi.spyOn(console, m).mockImplementation(() => {});
     vi.spyOn(Math, 'random').mockReturnValue(0.1);

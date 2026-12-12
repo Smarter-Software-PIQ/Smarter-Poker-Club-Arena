@@ -168,7 +168,7 @@ it('replays a privately retained activation after publication was interrupted wi
   ]);
 });
 it('starts the full paid clock after an eight-second retain delay and restores an unpublished allocation without charging again', async () => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   const { e, retained, release, dispatch } = fixture();
   e.tableInfo = {};
   e.noteOwnClientClaim = () => {};

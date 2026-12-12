@@ -1078,11 +1078,13 @@ function AuditLogTab({ clubId }: { clubId: string }) {
 
         const profileMap: Record<string, string> = {};
         if (allIds.length > 0) {
-          const { data: profiles } = await supabase
+          const { data: profiles, error: profilesError } = await supabase
             .from('profiles')
             .select(`id, ${PLAYER_NAME_COLUMNS}`)
             .in('id', allIds);
-          if (profiles) {
+          if (profilesError) {
+            reportError(profilesError, 'AdminDashboardPage.audit_profiles_fetch');
+          } else if (profiles) {
             profiles.forEach((p: ProfileRow) => {
               profileMap[p.id] = playerDisplayName(p);
             });
@@ -1554,11 +1556,19 @@ function SettingsTab({ clubId }: { clubId: string }) {
     (async () => {
       try {
         const uuid = await resolveClubUUID(clubId);
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('clubs')
           .select('settings')
           .eq('id', uuid)
           .maybeSingle();
+        if (error) {
+          reportError(error, 'AdminDashboardPage.settings_load');
+          if (isMounted.current) {
+            setErr(safeErrorMessage(error));
+            setLoading(false);
+          }
+          return;
+        }
         if (isMounted.current) {
           setSettings(data?.settings || {});
           setLoading(false);
@@ -1676,12 +1686,14 @@ function HierarchyTab({ clubId }: { clubId: string }) {
       const treeData = data || [];
       if (treeData.length > 0) {
         const treeUserIds = treeData.map((m: HierarchyNode) => m.user_id);
-        const { data: treeProfiles } = await supabase
+        const { data: treeProfiles, error: treeProfilesError } = await supabase
           .from('profiles')
           .select(`id, ${PLAYER_NAME_COLUMNS}`)
           .in('id', treeUserIds);
         const treeProfileMap: Record<string, any> = {};
-        if (treeProfiles) {
+        if (treeProfilesError) {
+          reportError(treeProfilesError, 'AdminDashboardPage.hierarchy_profiles_fetch');
+        } else if (treeProfiles) {
           for (const p of treeProfiles) treeProfileMap[p.id] = p;
         }
         for (const m of treeData) {
@@ -1894,11 +1906,19 @@ function BrandingTab({ clubId }: { clubId: string }) {
     (async () => {
       try {
         const uuid = await resolveClubUUID(clubId);
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('clubs')
           .select('color_theme')
           .eq('id', uuid)
           .maybeSingle();
+        if (error) {
+          reportError(error, 'AdminDashboardPage.branding_load');
+          if (isMounted.current) {
+            setErr(safeErrorMessage(error));
+            setLoading(false);
+          }
+          return;
+        }
         if (isMounted.current) {
           setTheme(data?.color_theme || {});
           setLoading(false);
@@ -2673,19 +2693,20 @@ function ClubAdminDashboard({
         }
 
         if (!targetClub) {
-          const { data: mems } = await supabase
+          const { data: mems, error: memsError } = await supabase
             .from('club_members')
             .select('club_id, role')
             .eq('user_id', userId)
             .in('role', ['owner', 'co_owner', 'admin', 'manager'])
             .order('joined_at', { ascending: true });
+          if (memsError) throw memsError;
           targetClub = pickPreferredClubId((mems || []).map((m) => m.club_id));
         }
 
         if (targetClub && !cancelled) {
           setClubId(targetClub);
           // Verify role
-          const { data: memRole } = await supabase
+          const { data: memRole, error: roleError } = await supabase
             .from('club_members')
             .select('role')
             .eq('club_id', targetClub)
@@ -2693,6 +2714,7 @@ function ClubAdminDashboard({
             .maybeSingle();
 
           if (cancelled) return;
+          if (roleError) throw roleError;
           if (memRole) {
             setRole(memRole.role);
             if (!['owner', 'co_owner', 'admin', 'manager'].includes(memRole.role)) {

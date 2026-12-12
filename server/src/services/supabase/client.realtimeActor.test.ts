@@ -143,7 +143,7 @@ describe('shared Realtime callbacks retain registration authority', () => {
   it.each(['phx_close', 'phx_error'] as const)(
     'service subscription status callback can dispatch manager B on %s from socket A',
     (event) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       vi.spyOn(supabase.realtime, 'connect').mockImplementation(() => {});
       const c = channel();
       const rejoin = vi.spyOn(c, '_rejoin').mockImplementation(() => {});
@@ -166,7 +166,7 @@ describe('shared Realtime callbacks retain registration authority', () => {
   );
 
   it('subscription status keeps a manager registration scoped to that manager', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.spyOn(supabase.realtime, 'connect').mockImplementation(() => {});
     const c = channel();
     vi.spyOn(c, '_rejoin').mockImplementation(() => {});

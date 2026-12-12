@@ -573,39 +573,49 @@ export default function UnionDashboardPage() {
          (is_bot mirrors profiles.is_horse and must not reach a player), and
          PostgREST expands `*` to every column, withheld ones included - which
          fails the whole read with 42501. This page uses exactly these. */
-      const { data: agentRows } = await supabase
+      const { data: agentRows, error: agentRowsError } = await supabase
         .from('club_members')
         .select('user_id, club_id, role, status, commission_rate')
         .in('club_id', clubIds)
         .in('role', ['agent', 'sub_agent', 'super_agent']);
 
-      // Batch-fetch profiles (no FK between club_members and profiles)
-      if (agentRows && agentRows.length > 0) {
-        const agentUserIds = [...new Set(agentRows.map((a: any) => a.user_id))];
-        const { data: agentProfiles } = await supabase
-          .from('profiles')
-          .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
-          .in('id', agentUserIds);
-        const agentProfileMap: Record<string, any> = {};
-        if (agentProfiles) {
-          for (const p of agentProfiles) agentProfileMap[p.id] = p;
+      if (agentRowsError) {
+        reportError(agentRowsError, 'UnionDashboardPage.load_agents');
+      } else {
+        // Batch-fetch profiles (no FK between club_members and profiles)
+        if (agentRows && agentRows.length > 0) {
+          const agentUserIds = [...new Set(agentRows.map((a: any) => a.user_id))];
+          const { data: agentProfiles, error: agentProfilesError } = await supabase
+            .from('profiles')
+            .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
+            .in('id', agentUserIds);
+          const agentProfileMap: Record<string, any> = {};
+          if (agentProfilesError) {
+            reportError(agentProfilesError, 'UnionDashboardPage.load_agent_profiles');
+          } else if (agentProfiles) {
+            for (const p of agentProfiles) agentProfileMap[p.id] = p;
+          }
+          // Attach profiles to agent rows
+          for (const agent of agentRows) {
+            (agent as any).profiles = agentProfileMap[agent.user_id] || null;
+          }
         }
-        // Attach profiles to agent rows
-        for (const agent of agentRows) {
-          (agent as any).profiles = agentProfileMap[agent.user_id] || null;
-        }
-      }
 
-      loadedAgents = agentRows || [];
-      if (isCurrent()) setAgents(loadedAgents);
+        loadedAgents = agentRows || [];
+        if (isCurrent()) setAgents(loadedAgents);
+      }
     }
 
     // Load admins
-    const { data: adminRows } = await supabase
+    const { data: adminRows, error: adminRowsError } = await supabase
       .from('union_admins')
       .select(`*, profile:user_id(${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url)`)
       .eq('union_id', uid);
-    if (isCurrent()) setAdmins(adminRows || []);
+    if (adminRowsError) {
+      reportError(adminRowsError, 'UnionDashboardPage.load_admins');
+    } else if (isCurrent()) {
+      setAdmins(adminRows || []);
+    }
 
     // Load wallets
     const { data: walletRow, error: walletError } = await supabase
@@ -626,7 +636,7 @@ export default function UnionDashboardPage() {
     // BBJ UNIFICATION 2026-07-21: the shared jackpot lives in the union's
     // bbj_pools row (engine-fed contributions + manual funding + payouts) —
     // NOT in union_wallets.bbj_wallet. Load it for the BBJ tiles.
-    const { data: poolRow } = await supabase
+    const { data: poolRow, error: poolError } = await supabase
       .from('bbj_pools')
       .select(
         'id, main_balance, backup_balance, promo_balance, total_contributed, total_paid_out, hit_count, last_hit_at, last_hit_amount, mini_enabled, mini_reserve_floor'
@@ -634,7 +644,11 @@ export default function UnionDashboardPage() {
       .eq('union_id', uid)
       .eq('status', 'active')
       .maybeSingle();
-    if (isCurrent()) setBbjPool(poolRow);
+    if (poolError) {
+      reportError(poolError, 'UnionDashboardPage.load_bbj_pool');
+    } else if (isCurrent()) {
+      setBbjPool(poolRow);
+    }
 
     // 2026-08-19: the comment here claimed "settlement_periods is a global
     // table (no club_id column)". That is wrong — it has club_id, and both
@@ -652,15 +666,19 @@ export default function UnionDashboardPage() {
     periodQuery = unionClubIds.length
       ? periodQuery.in('club_id', unionClubIds)
       : periodQuery.eq('union_id', uid);
-    const { data: periods } = await periodQuery;
-    if (isCurrent()) setRecentPeriods(periods || []);
+    const { data: periods, error: periodsError } = await periodQuery;
+    if (periodsError) {
+      reportError(periodsError, 'UnionDashboardPage.load_periods');
+    } else if (isCurrent()) {
+      setRecentPeriods(periods || []);
+    }
 
     // ── Weekly union<->club player P&L settlements (added 2026-08-19) ──
     // Until now the weekly square-up had NO readable surface anywhere in the
     // app: a union admin could not see what was collected, what was paid, or
     // why a period was parked for review. A money process nobody can inspect
     // is a money process nobody trusts.
-    const { data: pnlRows } = await supabase
+    const { data: pnlRows, error: pnlError } = await supabase
       .from('union_pnl_settlements')
       .select(
         'id, period_start, period_end, status, total_collected, total_paid, total_unpaid, club_results, settled_at'
@@ -668,7 +686,11 @@ export default function UnionDashboardPage() {
       .eq('union_id', uid)
       .order('period_start', { ascending: false })
       .limit(12);
-    if (isCurrent()) setPnlSettlements(pnlRows || []);
+    if (pnlError) {
+      reportError(pnlError, 'UnionDashboardPage.load_pnl_settlements');
+    } else if (isCurrent()) {
+      setPnlSettlements(pnlRows || []);
+    }
   };
 
   // ── Initial Load ───────────────────────────────────────────
@@ -2321,11 +2343,14 @@ export default function UnionDashboardPage() {
                             // strand chips if the second call failed. Now one
                             // atomic SECURITY DEFINER RPC with the union-lead
                             // check and both ledger rows inside.
-                            const { data: clubName } = await supabase
+                            const { data: clubName, error: clubNameError } = await supabase
                               .from('clubs')
                               .select('name')
                               .eq('id', targetId)
                               .maybeSingle();
+                            if (clubNameError) {
+                              reportError(clubNameError, 'UnionDashboardPage.clawback_club_name');
+                            }
                             const { data: cbRes, error: cbErr } = await supabase.rpc(
                               'fn_union_clawback_from_club',
                               {

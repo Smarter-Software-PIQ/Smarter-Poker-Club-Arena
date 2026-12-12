@@ -22,7 +22,7 @@ function receipt(payload: any) {
 }
 describe('horse funding acknowledges a bound receipt, not a transport guess', () => {
   beforeEach(() => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     mocks.rpc.mockReset();
     mocks.report.mockReset();
   });

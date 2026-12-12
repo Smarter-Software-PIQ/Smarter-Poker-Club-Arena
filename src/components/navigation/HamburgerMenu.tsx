@@ -624,13 +624,18 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
       try {
         const resolvedId = await resolveClubUUID(clubId!);
         if (!isMounted) return;
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('clubs')
           .select(
             'member_count, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next'
           )
           .eq('id', resolvedId)
           .maybeSingle();
+
+        if (error) {
+          reportError(error, 'HamburgerMenu.fetchClubLevel');
+          return;
+        }
 
         if (data && isMounted) {
           setClubLevelInfo(

@@ -204,7 +204,7 @@ async function sweep(manager: any, signal = new AbortController().signal): Promi
 describe('the batch the sweep prepared is the batch it records', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   });
   afterEach(() => vi.useRealTimers());
 

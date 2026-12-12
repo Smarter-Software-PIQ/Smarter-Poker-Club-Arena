@@ -54,7 +54,7 @@ afterEach(() => {
 /** A publisher whose every writer is silent (never READY) until the test
  * makes one answer. `spawned` lists every writer it was handed, first included. */
 const setup = () => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
   const first = new Writer(),
     spawned: Writer[] = [first],
@@ -166,7 +166,7 @@ describe('a writer that never said READY is started again', () => {
   });
 
   it('a writer module that cannot load (error then exit at once) re-arms once a minute, not in a loop', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     let started = 0;
     const dying = (): Writer => {
@@ -194,7 +194,7 @@ describe('a writer that never said READY is started again', () => {
 
   it('a publisher with no restart at all still stays unavailable: nothing is pretended', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const a = new Writer(),
       startFailed = vi.fn(),
       p = new HorseDecisionJournalPublisher(a, () => {}, { onStartFailed: startFailed });

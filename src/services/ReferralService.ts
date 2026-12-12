@@ -151,11 +151,13 @@ class ReferralService {
     try {
       const code = await this.getOrCreateCode(userId);
 
-      const { data: redemptions } = await supabase
+      const { data: redemptions, error: redemptionsError } = await supabase
         .from('referral_redemptions')
         .select('diamonds_awarded_referrer')
         .eq('referrer_id', userId)
         .limit(QUERY_LIMITS.BULK);
+
+      if (redemptionsError) throw redemptionsError;
 
       const totalReferrals = redemptions?.length || 0;
       const totalDiamondsEarned = (redemptions || []).reduce(

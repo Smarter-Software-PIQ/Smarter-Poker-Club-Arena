@@ -215,7 +215,7 @@ describe('private hole-card writes batch one synchronous deal', () => {
   });
 
   it('retries the immutable whole batch and reports recovery for every affected player', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const engine = setup();
     const rpc = vi
@@ -247,7 +247,7 @@ describe('private hole-card writes batch one synchronous deal', () => {
   });
 
   it('owns thrown RPC errors and resolves all callers after a successful retry', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.spyOn(console, 'warn').mockImplementation(() => {});
     const engine = setup();
     const rpc = vi
@@ -298,7 +298,7 @@ describe('private hole-card writes batch one synchronous deal', () => {
   it.each(['retired', 'next hand'])(
     'does not retry or emit stale recovery after %s',
     async (reason) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       vi.spyOn(console, 'warn').mockImplementation(() => {});
       const engine = setup();
       const rpc = vi

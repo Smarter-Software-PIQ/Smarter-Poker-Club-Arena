@@ -65,7 +65,7 @@ afterEach(() => {
 
 describe('Pineapple discard worker ownership', () => {
   it('routes a normal horse discard through the worker after the visible delay', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.spyOn(Math, 'random').mockReturnValue(0);
     let owes = true;
     const performDiscard = vi.fn(() => {
@@ -102,7 +102,7 @@ describe('Pineapple discard worker ownership', () => {
   });
 
   it('aborts an in-flight job on teardown and stale-discards its late result', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.spyOn(Math, 'random').mockReturnValue(0);
     let resolve!: (value: ReturnType<typeof workerResult>) => void;
     let submittedSnapshot: { generation: number; fence: string } | null = null;

@@ -191,7 +191,7 @@ describe('a time bank works on a discard', () => {
 
 describe('the sweep folds only the seats that are genuinely out of time', () => {
   it('redeems an armed bank at discard expiry instead of folding the player', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const engine = harness();
     const base = openRound(engine, 1_000);
     engine.pineappleDiscardDeadlines.delete(2);
@@ -217,7 +217,7 @@ describe('the sweep folds only the seats that are genuinely out of time', () => 
   });
 
   it('revalidates an armed Lifetime bank at discard expiry before extending', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const engine = harness();
     openRound(engine, 1_000);
     engine.pineappleDiscardDeadlines.delete(2);
@@ -242,7 +242,7 @@ describe('the sweep folds only the seats that are genuinely out of time', () => 
   });
 
   it('fails closed when Lifetime is revoked while an armed discard clock is running', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const engine = harness();
     openRound(engine, 1_000);
     engine.pineappleDiscardDeadlines.delete(2);
@@ -294,7 +294,7 @@ describe('the sweep folds only the seats that are genuinely out of time', () => 
   });
 
   it('does not even ask about a seat that settled by another path', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const engine = harness();
     const now = Date.now();
     engine.pineappleDiscardBaseDeadlineMs = now;
@@ -311,7 +311,7 @@ describe('the sweep folds only the seats that are genuinely out of time', () => 
   });
 
   it('folds an expired seat and leaves an extended one alone', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const engine = harness();
     const now = Date.now();
     engine.pineappleDiscardBaseDeadlineMs = now;

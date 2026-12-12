@@ -9,11 +9,11 @@
  * the page, where `printing` can override them for the dossier.
  */
 import './StatsReadouts.css';
-import { lazy } from 'react';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import { CHIP_STATS, type StatsClubId, type StatsScope } from '../../services/statsScope';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const HoleCardHeatmap = lazy(() => import('../../components/stats/HoleCardHeatmap'));
+const HoleCardHeatmap = lazyWithRetry(() => import('../../components/stats/HoleCardHeatmap'));
 
 export interface HandsTabProps {
   /** The asset the page reads: chips, or Diamonds in the Diamond Arena. */

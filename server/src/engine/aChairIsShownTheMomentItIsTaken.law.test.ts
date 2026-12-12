@@ -186,7 +186,7 @@ describe('a committed buy-in is shown before the player is dealt in', () => {
 
 describe('the + tap shows the face for the sixty-second buy-in window', () => {
   it('shows a buying-in chair with no chips, then closes it when the window ends', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const e = midHandTable();
     const verdict = await e.noteSeatArrival('tapper', { state: 'hold', seatNumber: 5 });
     expect(verdict).toMatchObject({ ok: true });

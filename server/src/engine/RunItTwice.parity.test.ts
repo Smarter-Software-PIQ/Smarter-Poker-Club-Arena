@@ -100,7 +100,7 @@ afterEach(() => {
 
 describe('rit_offer - one shared 10s countdown on the wire', () => {
   it('carries the configured timeoutSeconds and a wall-clock deadline_ts', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const { e, runoutEvent, emitted } = atAllIn();
     const before = Date.now();
 
@@ -117,7 +117,7 @@ describe('rit_offer - one shared 10s countdown on the wire', () => {
 
 describe('consent progress - live checkmarks and the accept banner', () => {
   it('broadcasts rit_response_update per accept and rit_all_accepted immediately on unanimity', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const { e, runoutEvent, emitted } = atAllIn();
 
     e.handleAllInRunout(runoutEvent, e.seatedPlayers);
@@ -428,7 +428,7 @@ describe('RIT IS CASH-ONLY (Dan 2026-08-26) - with an integer backstop behind th
   }
 
   it('a tournament all-in gets NO offer - the engine is configured off, as Base does', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const players = mkPlayers([500, 500]);
     const events: HandEvent[] = [];
     const hc = new HandController(cfg(), players, 1);

@@ -2,21 +2,6 @@
   "schemaVersion": 1,
   "description": "Closed ratchet baseline of pre-existing server/src test files with unpinned Date.now() or Math.random(), or with vi.useFakeTimers() calls in a file that never sets a time (fakeClock). New files must be zero; entries may only shrink or be removed.",
   "files": {
-    "server/src/benchmark/ALeagueDecisionStateIsProductions.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/benchmark/HorseLeagueComputeProcessBoundary.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
-    "server/src/benchmark/HorseLeagueComputeWorker.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
     "server/src/benchmark/HorseLeagueProcessPriority.integration.test.ts": {
       "dateNow": 2,
       "mathRandom": 0
@@ -29,62 +14,13 @@
       "dateNow": 32,
       "mathRandom": 0
     },
-    "server/src/cluster/aCommittedPlanReachesItsFeederBeforeTheDeal.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 7
-    },
     "server/src/engine/aCarriedSitOutTakesItsTableFirst.law.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
     },
-    "server/src/engine/aChairIsShownTheMomentItIsTaken.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/ADiamondCashHandSendsItsRakeFacts.test.ts": {
-      "dateNow": 1,
-      "mathRandom": 0
-    },
-    "server/src/engine/AFixedLimitFailedDecisionCallsAGoodPrice.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/AHorseDecisionErrorIsWritten.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/aHorseFallbackIsCountedByReason.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/AHorseWholeStackRaiseIsNotACall.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/ALateFastAnswerAfterItsSecondLookIsRetired.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/AnAcceptedHorseDecisionCountsItsOptionReceipts.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/engine/aReservedHandHeldForTheBreakIsParked.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
-    },
-    "server/src/engine/aRetainedOriginalUnderAnUnclaimedMoveIsReleasedByTheLastPause.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 3
     },
     "server/src/engine/aRetainedOriginalWaitsForTheHandForHandRound.law.test.ts": {
       "dateNow": 1,
@@ -101,29 +37,6 @@
     "server/src/engine/aSelectedPackShipsItsEvidence.law.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
-    },
-    "server/src/engine/aStandingRetainedHandRefusalHoldsTheTable.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/ATournamentClaimsNoManualBomb.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 1
-    },
-    "server/src/engine/BBJEventsSurviveAReconnect.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 1
-    },
-    "server/src/engine/BlindRefreshContinuation.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 4
-    },
-    "server/src/engine/CashBustGapHardening.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 5
     },
     "server/src/engine/CashDealGap.test.ts": {
       "dateNow": 1,
@@ -153,65 +66,17 @@
       "dateNow": 2,
       "mathRandom": 0
     },
-    "server/src/engine/ClosedDiamondCashAdmission.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/CooperativeHandTimers.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 3
-    },
     "server/src/engine/DealStepBudget.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
-    },
-    "server/src/engine/DiamondAcceptedHandPipeline.test.ts": {
-      "dateNow": 1,
-      "mathRandom": 0
-    },
-    "server/src/engine/DirectAdmissionLifecycle.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
     },
     "server/src/engine/DisconnectEngine.test.ts": {
       "dateNow": 8,
       "mathRandom": 0
     },
-    "server/src/engine/EngineLeaseProofDeadline.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 8
-    },
     "server/src/engine/EngineLifecycleDiagnostics.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
-    },
-    "server/src/engine/EngineTeardownOwnership.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/HandSettlementAlertIdentity.test.ts": {
-      "dateNow": 1,
-      "mathRandom": 0
-    },
-    "server/src/engine/holdJitterDoesNotStackOntoRest.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 4
-    },
-    "server/src/engine/HorseActionSpaceFreedom.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
-    "server/src/engine/horseDecision/aFallbackSaysWhichPathRejectedIt.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
     },
     "server/src/engine/horseDecision/lane.test.ts": {
       "dateNow": 1,
@@ -245,21 +110,6 @@
       "dateNow": 1,
       "mathRandom": 0
     },
-    "server/src/engine/horseDecision/styleSwitchDelivery.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/horseDecision/theDecisionDeadlineIsTheTurnClock.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 5
-    },
-    "server/src/engine/horseDecision/v31ReloadControl.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/engine/horseDecision/workerRuntime.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
@@ -273,14 +123,6 @@
       "mathRandom": 0
     },
     "server/src/engine/HorseFeatureAuthority.test.ts": {
-      "dateNow": 1,
-      "mathRandom": 0
-    },
-    "server/src/engine/HorseMindDecisionEffects.test.ts": {
-      "dateNow": 3,
-      "mathRandom": 2
-    },
-    "server/src/engine/HorseMultiwayMzone.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
     },
@@ -316,60 +158,13 @@
       "dateNow": 1,
       "mathRandom": 0
     },
-    "server/src/engine/HorsePloEliteOverhaul.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
     "server/src/engine/HorseQualifiedAuthority.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
     },
-    "server/src/engine/HorseRealtimeTurnReliability.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 3
-    },
-    "server/src/engine/HorseRiverEndgame.test.ts": {
-      "dateNow": 1,
-      "mathRandom": 0
-    },
-    "server/src/engine/HorseRunItTwiceFailurePaths.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/HorseRunItTwicePriced.test.ts": {
-      "dateNow": 1,
-      "mathRandom": 0
-    },
-    "server/src/engine/HorseSchedulerCanonicalCommit.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/HorseTournamentTimeBankF06.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/HorseUpgradeHostEvidence.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
-    "server/src/engine/HorseUpgradeSideGameCounters.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/engine/HorseV23.test.ts": {
       "dateNow": 3,
       "mathRandom": 0
-    },
-    "server/src/engine/HorseV28Postflop.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 1
     },
     "server/src/engine/HorseV37Satellites.test.ts": {
       "dateNow": 1,
@@ -378,10 +173,6 @@
     "server/src/engine/IcmModel.test.ts": {
       "dateNow": 2,
       "mathRandom": 0
-    },
-    "server/src/engine/KillPotEngine.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 1
     },
     "server/src/engine/LeaveAndSitOutEviction.test.ts": {
       "dateNow": 2,
@@ -400,16 +191,6 @@
       "mathRandom": 0,
       "fakeClock": 1
     },
-    "server/src/engine/OriginalShowdownCadence.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/OriginalTimeBankPublication.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/engine/PacedAllInRunout.test.ts": {
       "dateNow": 2,
       "mathRandom": 0
@@ -417,60 +198,6 @@
     "server/src/engine/ParkedTimeBank.test.ts": {
       "dateNow": 10,
       "mathRandom": 0
-    },
-    "server/src/engine/Phase9FullSeatOffer.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/Phase9FullSeatRefusal.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/PineappleAcceptedDiscardChain.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
-    "server/src/engine/PineappleDiscardClock.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 5
-    },
-    "server/src/engine/PineappleDiscardFold.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
-    "server/src/engine/PineappleDiscardJoinContrast.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/PineappleDiscardWorkerOwnership.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
-    "server/src/engine/PlayerActionContext.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/PostHandStepRetry.test.ts": {
-      "dateNow": 1,
-      "mathRandom": 0
-    },
-    "server/src/engine/PresenceDoesNotOutliveTheSeat.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/PrivateHoleCardBatch.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 3
     },
     "server/src/engine/RabbitHuntReveal.behaviour.test.ts": {
       "dateNow": 7,
@@ -496,31 +223,6 @@
       "dateNow": 2,
       "mathRandom": 0
     },
-    "server/src/engine/RitTelemetryCompleteness.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/RunItTwice.offerpath.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 5
-    },
-    "server/src/engine/RunItTwice.parity.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 3
-    },
-    "server/src/engine/RunItTwiceTerminalBoundary.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
-    "server/src/engine/SitOutClockAndEviction.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/engine/TableWatchdog.test.ts": {
       "dateNow": 19,
       "mathRandom": 0
@@ -528,16 +230,6 @@
     "server/src/engine/TeardownReconcile.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
-    },
-    "server/src/engine/TheCashDealDoesNotWaitForTheRecount.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/engine/TheCashManifestRidesTheRest.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
     },
     "server/src/engine/theCoreThatLimitsEverythingIsANumber.test.ts": {
       "dateNow": 2,
@@ -551,19 +243,9 @@
       "dateNow": 3,
       "mathRandom": 0
     },
-    "server/src/engine/theQuietTournamentTableBacksOff.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 4
-    },
     "server/src/engine/TimeBankEngine.manualcountdown.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
-    },
-    "server/src/engine/TimeBankVip.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
     },
     "server/src/engine/TournamentAllInGapHardening.law.test.ts": {
       "dateNow": 1,
@@ -572,36 +254,6 @@
     "server/src/engine/TournamentBlindSnapshot.test.ts": {
       "dateNow": 3,
       "mathRandom": 0
-    },
-    "server/src/engine/TransportDisconnectGrace.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/F06LeaseReaperOwnership.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/GameServerLeaseRenewalSupervision.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/GameServerLeaseRenewalWedge.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 4
-    },
-    "server/src/GameServerRealtimeOwnership.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/GameServerWedgedPassNamesTheHalf.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
     },
     "server/src/handlers/health.test.ts": {
       "dateNow": 1,
@@ -619,87 +271,9 @@
       "dateNow": 2,
       "mathRandom": 0
     },
-    "server/src/lightning/AHorseAccountsOwnClientDrivesItsLightningSeat.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/lightning/AHorseThatIsAlreadyFoldingFoldsRightAway.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/lightning/anEarlyFoldNeedsTheFoldThrough.regression.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/lightning/LightningFoldTiming.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/lightning/LightningFormWorker.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 6
-    },
-    "server/src/lightning/LightningHandHost.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 7
-    },
-    "server/src/lightning/LightningHorseCommitTelemetry.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/lightning/LightningHorseFallbackReason.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/lightning/LightningHorseJournalCoordinate.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/lightning/LightningHorsePlanExactAcceptance.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 6
-    },
-    "server/src/lightning/LightningHorseVpipLedgerHost.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/lightning/LightningJournalIdentity.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/lightning/LightningManualTimeBank.test.ts": {
       "dateNow": 2,
       "mathRandom": 0
-    },
-    "server/src/lightning/LightningObserverProjection.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 1
-    },
-    "server/src/lightning/LightningOperatorEvents.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0
-    },
-    "server/src/lightning/LightningPhase12LoadChaos.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/lightning/LightningPhase13RolloutDrain.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
     },
     "server/src/lightning/LightningPhase6Remediation.test.ts": {
       "dateNow": 0,
@@ -710,26 +284,6 @@
       "dateNow": 0,
       "mathRandom": 0,
       "fakeClock": 6
-    },
-    "server/src/lightning/LightningPhase9ReconnectApp.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 7
-    },
-    "server/src/lightning/LightningPoolVpipJudge.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/lightning/LightningSavedProfilePresence.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/lightning/LightningShadowWorker.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 4
     },
     "server/src/lightning/LightningUpgradeCounters.test.ts": {
       "dateNow": 2,
@@ -743,46 +297,13 @@
       "dateNow": 2,
       "mathRandom": 0
     },
-    "server/src/maintenance/maintenanceThawV3.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/maintenance/theLastHandPays.test.ts": {
-      "dateNow": 1,
-      "mathRandom": 0
-    },
-    "server/src/maintenance/theRestartGateNamesItsTables.law.test.ts": {
-      "dateNow": 1,
-      "mathRandom": 0
-    },
     "server/src/MultiTablePlay.server.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
     },
-    "server/src/observability/memoryGovernor.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/observability/StatsHealthMonitor.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
-    "server/src/services/AdaptiveRefreshLoop.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 4
-    },
     "server/src/services/aFinalizedPoolIsNotFilled.test.ts": {
       "dateNow": 6,
       "mathRandom": 0
-    },
-    "server/src/services/aFrozenTickIsStillOwed.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
     },
     "server/src/services/aHumansOpponentSeatIsKeptForPeople.test.ts": {
       "dateNow": 4,
@@ -808,31 +329,12 @@
       "dateNow": 2,
       "mathRandom": 0
     },
-    "server/src/services/CommerceRenewalConsumer.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/engineAlerts.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/services/engineLifecycleLog.test.ts": {
       "dateNow": 2,
       "mathRandom": 0
     },
     "server/src/services/F06Runtime.test.ts": {
       "dateNow": 3,
-      "mathRandom": 0
-    },
-    "server/src/services/FeeQueueTerminalRejection.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/FleetAlarms.test.ts": {
-      "dateNow": 1,
       "mathRandom": 0
     },
     "server/src/services/FloorParkWatch.test.ts": {
@@ -843,62 +345,13 @@
       "dateNow": 2,
       "mathRandom": 0
     },
-    "server/src/services/GtoChartLoader.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/GtoPostflopV31LoaderBoundary.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/GtoPostflopV31RangeProvenance.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/services/headsUpWaitModeHold.test.ts": {
       "dateNow": 7,
       "mathRandom": 0
     },
-    "server/src/services/horseAdaptiveJournal/commitmentReceipt.validation.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/HorseAdaptiveJournalWorker.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/services/horseCorrectiveReview/kernelIssuer.test.ts": {
       "dateNow": 6,
       "mathRandom": 0
-    },
-    "server/src/services/HorseDailyAudit.test.ts": {
-      "dateNow": 1,
-      "mathRandom": 0
-    },
-    "server/src/services/HorseDecisionJournal.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 4
-    },
-    "server/src/services/horseDecisionJournal/aWriterThatNeverSaidReadyIsStartedAgain.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 3
-    },
-    "server/src/services/horseDecisionJournal/holdCannotStarve.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/horseDecisionJournal/inodeBudgetAndCoalescing.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
     },
     "server/src/services/horseDecisionJournal/retentionIsGuaranteedByTime.test.ts": {
       "dateNow": 2,
@@ -918,24 +371,11 @@
       "mathRandom": 0,
       "fakeClock": 1
     },
-    "server/src/services/HorseLearningQueueHealth.test.ts": {
-      "dateNow": 1,
-      "mathRandom": 0
-    },
-    "server/src/services/HorseMindPersistence.retry.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/services/HorseOwnPublicHistory.test.ts": {
       "dateNow": 3,
       "mathRandom": 0
     },
     "server/src/services/HorsePooledPublicBootstrap.test.ts": {
-      "dateNow": 1,
-      "mathRandom": 0
-    },
-    "server/src/services/HorseReferenceAgreementReport.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
     },
@@ -947,16 +387,6 @@
       "dateNow": 4,
       "mathRandom": 0
     },
-    "server/src/services/HorseUnrootedReadersAuthority.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/leadership.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
     "server/src/services/LeaseCompletionRevision.test.ts": {
       "dateNow": 2,
       "mathRandom": 0
@@ -965,16 +395,6 @@
       "dateNow": 0,
       "mathRandom": 0,
       "fakeClock": 1
-    },
-    "server/src/services/lightningFoldSession.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 4
-    },
-    "server/src/services/lightningLaneSession.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
     },
     "server/src/services/MttTicketQuotaRecovery.test.ts": {
       "dateNow": 3,
@@ -988,36 +408,6 @@
       "dateNow": 2,
       "mathRandom": 0
     },
-    "server/src/services/playerHud/PlayerHudBetaList.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/playerHud/PlayerHudEntitlement.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/playerHud/PlayerHudGames.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/playerHud/PlayerHudPositionToday.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/ProducerShutdownOwnership.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/rakeSpecGuard.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/services/spinsAreObservable.law.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
@@ -1026,182 +416,29 @@
       "dateNow": 2,
       "mathRandom": 0
     },
-    "server/src/services/StableHandTags.test.ts": {
-      "dateNow": 1,
-      "mathRandom": 0
-    },
-    "server/src/services/supabase/aJackpotHandBanksItsOwnDropFirst.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/supabase/BBJCollectionAtomicReceipt.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/supabase/BbjDrillRegistryAsksOnceAMinute.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/supabase/BBJPayoutIsPaidOrQueued.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/supabase/client.realtimeActor.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
-    "server/src/services/supabase/clientDeadline.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/supabase/dbReplyMetrics.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/supabase/engineChangeFeed.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
-    "server/src/services/supabase/eventDatabaseBulkhead.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/supabase/handHistory.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 11
-    },
-    "server/src/services/supabase/handOutboxListener.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/supabase/handOutboxMetrics.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/services/supabase/handPostCommitChainSingleFlight.test.ts": {
       "dateNow": 2,
       "mathRandom": 0
-    },
-    "server/src/services/supabase/handProjection.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 17
-    },
-    "server/src/services/supabase/horseFundingReceipts.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/supabase/paginationLifecycle.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/supabase/privateRecordGatewayAccess.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/supabase/privateRecordListener.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 4
-    },
-    "server/src/services/supabase/TournamentStackPersistenceBoundary.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
     },
     "server/src/services/theFleetNobodyIsRunning.test.ts": {
       "dateNow": 2,
       "mathRandom": 0
     },
-    "server/src/services/theFleetReportsWhatItCannotFinish.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/TheJackpotQueueWriterIsRegisteredAtBoot.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/theLeaseHeartbeatHasItsOwnLogin.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/theSeatFirstBoardWaitsForAPerson.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 4
-    },
     "server/src/services/timeBankBroadcast.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
-    },
-    "server/src/services/TournamentLaunchLateness.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/services/TournamentProgressMetrics.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
     },
     "server/src/services/tournamentsAreObservable.law.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
     },
-    "server/src/testing/horseRegression/daily/source.test.mjs": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/testing/horseRegression/merged/RetainedResponseParity.candidate.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/tournament/AbandonedGenerationAdoption.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
     },
-    "server/src/tournament/aBreakExclusionParksTheTable.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 3
-    },
     "server/src/tournament/aBreakNeverOffersTwoMembersOneChair.law.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
-    },
-    "server/src/tournament/aBustReachesItsBountyInFewerTrips.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/tournament/aDeadManagerCannotRecurseTheScheduler.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
-    "server/src/tournament/AFencedManagerStandsDown.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
     },
     "server/src/tournament/aFinishedChestHoldsNothing.law.test.ts": {
       "dateNow": 8,
@@ -1215,39 +452,9 @@
       "dateNow": 1,
       "mathRandom": 0
     },
-    "server/src/tournament/anIoBoundSweepIsNotRationedLikeACpuBoundOne.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/tournament/anUnclaimedBreakSourceIsRebuilt.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
-    "server/src/tournament/aPauseAManagerArmedIsAPauseItGivesBack.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/tournament/aPkoBustReadsItsEvidenceInTwoTrips.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/tournament/aPkoBustWaitsOnlyOnItsMoney.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/tournament/aQuarantinedStopIsRetriedOnItsOwnSchedule.test.ts": {
       "dateNow": 3,
       "mathRandom": 0
-    },
-    "server/src/tournament/aRebuyWindowDoesNotStarveTheBalancer.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
     },
     "server/src/tournament/aRefusedFinishIsNotAStalledOne.law.test.ts": {
       "dateNow": 3,
@@ -1257,11 +464,6 @@
       "dateNow": 1,
       "mathRandom": 0
     },
-    "server/src/tournament/aShutdownNeverWaitsForAClubsFinishQueue.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/tournament/aStalledEliminationSweepHandsTheEventOn.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
@@ -1270,19 +472,9 @@
       "dateNow": 1,
       "mathRandom": 0
     },
-    "server/src/tournament/aStrandedManagerStopDoesNotKeepTheEvent.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/tournament/aStuckTableHandsTheEventOn.test.ts": {
       "dateNow": 5,
       "mathRandom": 0
-    },
-    "server/src/tournament/aTournamentManagerNeverHangsComingOutOfABreak.law.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
     },
     "server/src/tournament/aTournamentMoveCarriesPresence.test.ts": {
       "dateNow": 5,
@@ -1300,19 +492,9 @@
       "dateNow": 2,
       "mathRandom": 0
     },
-    "server/src/tournament/CommittedTerminalCleanupContinuation.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 3
-    },
     "server/src/tournament/F06OriginalManagerFlow.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
-    },
-    "server/src/tournament/HandForHandBreakOwnership.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
     },
     "server/src/tournament/LateTicketDiscovery.test.ts": {
       "dateNow": 1,
@@ -1322,15 +504,6 @@
       "dateNow": 1,
       "mathRandom": 0
     },
-    "server/src/tournament/MultiDayStageLifecycle.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 1
-    },
-    "server/src/tournament/PR4392SweepFairness.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/tournament/ResumeCurrentStatus.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
@@ -1339,48 +512,13 @@
       "dateNow": 9,
       "mathRandom": 0
     },
-    "server/src/tournament/SatelliteSettlementDeadline.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
     "server/src/tournament/TerminalWinnerSequence.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
     },
-    "server/src/tournament/TheBatchTheSweepPreparedIsTheBatchItRecords.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/tournament/TheSweepAsksIndependentQuestionsTogether.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 2
-    },
-    "server/src/tournament/TournamentEliminationScheduler.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 12
-    },
     "server/src/tournament/TournamentFormatCompatibility.test.ts": {
       "dateNow": 1,
       "mathRandom": 0
-    },
-    "server/src/tournament/TournamentLeaseProofDeadline.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 11
-    },
-    "server/src/tournament/TournamentLifecycleEpoch.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
-    },
-    "server/src/tournament/TournamentSweepWorkCursor.test.ts": {
-      "dateNow": 0,
-      "mathRandom": 0,
-      "fakeClock": 1
     },
     "server/src/transport/aSilentPeerCannotHoldShutdown.law.test.ts": {
       "dateNow": 2,

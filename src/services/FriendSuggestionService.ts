@@ -224,10 +224,11 @@ class FriendSuggestionServiceClass {
       const profileMap: Record<string, ProfileRow> = {};
       if (userIds.length > 0) {
         try {
-          const { data: profiles } = await supabase
+          const { data: profiles, error: profilesError } = await supabase
             .from('profiles')
             .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url`)
             .in('id', [...new Set(userIds)]);
+          if (profilesError) throw profilesError;
           if (profiles) {
             for (const p of profiles) profileMap[p.id] = p as ProfileRow;
           }
