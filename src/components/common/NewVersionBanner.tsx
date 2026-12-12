@@ -1,5 +1,6 @@
 /**
- * NEW VERSION AVAILABLE (2026-12-01; 4-hour prompt cooldown 2026-12-11).
+ * NEW VERSION AVAILABLE (2026-12-01; 4-hour prompt cooldown 2026-12-11;
+ * UX, table deferral, settle grace, auto-dismiss & tab dedupe 2026-12-12).
  *
  * Measured 2026-12-01: the owner's open Club Arena tabs were running builds
  * up to three days old, so every fix published in between missed them until
@@ -8,19 +9,28 @@
  * an old build was never told a newer one exists.
  *
  * This compares the running build (src/lib/buildIdentity.ts) with the build
- * production serves (readServedBuildId, the same build-info.json reader chunk
+ * production serves (readServedBuildInfo, the one build-info.json reader chunk
  * recovery uses), only at natural moments: page load, the tab becoming
  * visible, the browser coming back online, and at most once per
- * NEW_VERSION_CHECK_FLOOR_MS while visible. Never while hidden.
+ * NEW_VERSION_CHECK_FLOOR_MS while visible. Never while hidden. Fresh answers
+ * are shared across open tabs via BroadcastChannel (BUILD_INFO_TAB_CHANNEL)
+ * and localStorage so multi-tab players make one check per interval.
  *
- * When they differ it shows a small, non-blocking banner, strictly limited to
- * at most once every NEW_VERSION_PROMPT_COOLDOWN_MS (4 hours) across builds,
- * tabs, dismissals and reloads (persisted in localStorage with an in-memory
- * fallback if storage refuses writes). It reloads on its own ONLY when nobody
- * can lose anything: the tab is hidden, or it returns after at least
- * NEW_VERSION_AWAY_RELOAD_MS hidden, AND no table is open
- * (src/lib/liveTableHold.ts, tables stay live on every route), AND no page
- * holds unsaved work (src/lib/navigationGuard.ts), AND the route is not a
+ * When a newer build is served, the visible top-anchored banner (below
+ * #global-header and --mtt-ticker-h so bottom waitlist and table controls are
+ * never covered) is strictly limited to at most once every
+ * NEW_VERSION_PROMPT_COOLDOWN_MS (4 hours) across builds, tabs, dismissals and
+ * reloads. It waits out fresh-load grace (NEW_VERSION_FRESH_LOAD_GRACE_MS) and
+ * CDN propagation grace (NEW_VERSION_BUILD_SETTLE_MS from `built_at`), stays
+ * deferred while any live table is open (surfacing in the lobby once tables
+ * close, and hiding immediately if a table opens), auto-dismisses after
+ * NEW_VERSION_AUTO_DISMISS_MS (pausing on hover/focus), and dismisses on
+ * Escape.
+ *
+ * It reloads on its own ONLY when nobody can lose anything: the tab is hidden,
+ * or it returns after at least NEW_VERSION_AWAY_RELOAD_MS hidden, AND no table
+ * is open (src/lib/liveTableHold.ts, tables stay live on every route), AND no
+ * page holds unsaved work (src/lib/navigationGuard.ts), AND the route is not a
  * cashier route. It never loops: the SHA a reload was made for is kept in
  * sessionStorage, and if the reloaded document is still not that build (CDN
  * lag) it does not reload on its own for that SHA again.
@@ -30,28 +40,98 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { IS_NATIVE_BUILD } from '../../lib/appBase';
 import { DEV_BUILD_ID, runningBuildId } from '../../lib/buildIdentity';
-import { hasLiveTables } from '../../lib/liveTableHold';
+import { hasLiveTables, onLiveTableHoldChange } from '../../lib/liveTableHold';
 import { hasUnsavedWork } from '../../lib/navigationGuard';
-import { hardReload, readServedBuildId } from '../../utils/lazyWithRetry';
+import {
+  BUILD_INFO_TAB_CHANNEL,
+  openTabChannel,
+  sharedAnswerIsFresh,
+  type TabChannel,
+} from '../../lib/tabShare';
+import { hardReload, readServedBuildInfo, type ServedBuildInfo } from '../../utils/lazyWithRetry';
 
 export const NEW_VERSION_CHECK_FLOOR_MS = 10 * 60_000;
 export const NEW_VERSION_AWAY_RELOAD_MS = 5 * 60_000;
 export const NEW_VERSION_PROMPT_COOLDOWN_MS = 4 * 60 * 60_000;
+export const NEW_VERSION_FRESH_LOAD_GRACE_MS = 2 * 60_000;
+export const NEW_VERSION_BUILD_SETTLE_MS = 2 * 60_000;
+export const NEW_VERSION_AUTO_DISMISS_MS = 20_000;
 export const NEW_VERSION_RELOADED_FOR_KEY = 'ca-new-version-reloaded-for';
 export const NEW_VERSION_LAST_PROMPT_AT_KEY = 'ca-new-version-last-prompt-at';
+export const NEW_VERSION_LAST_CHECK_KEY = 'ca-new-version-last-check';
 
 const PROTECTED_ROUTE =
   /\/(cashier|wallet|settlement|credit-admin|financial-admin|finance|financials|create-table)(?:[-/]|$)/;
 const TABLE_ROUTE = /\/table(?:\/|$)/;
 
+interface SharedBuildInfoMessage {
+  kind: 'served-build-info';
+  v: 1;
+  sha: string;
+  builtAt: number | null;
+  readAt: number;
+}
+
 function tabIsHidden(): boolean {
   return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+function isLiveTableActive(): boolean {
+  return hasLiveTables() || TABLE_ROUTE.test(window.location.pathname);
 }
 
 function parsePromptTimestamp(raw: string | null): number | null {
   if (raw === null || raw.trim() === '') return null;
   const parsed = Number(raw);
   return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+}
+
+function parseSharedBuildInfo(data: unknown): SharedBuildInfoMessage | null {
+  if (!data || typeof data !== 'object') return null;
+  const m = data as Record<string, unknown>;
+  if (m.kind !== 'served-build-info' || m.v !== 1) return null;
+  if (typeof m.sha !== 'string' || m.sha.trim() === '') return null;
+  if (
+    m.builtAt !== null &&
+    (typeof m.builtAt !== 'number' || !Number.isFinite(m.builtAt) || m.builtAt < 0)
+  ) {
+    return null;
+  }
+  if (typeof m.readAt !== 'number' || !Number.isFinite(m.readAt) || m.readAt < 0) return null;
+  return {
+    kind: 'served-build-info',
+    v: 1,
+    sha: m.sha.trim(),
+    builtAt: m.builtAt,
+    readAt: m.readAt,
+  };
+}
+
+function readCachedBuildInfo(): SharedBuildInfoMessage | null {
+  try {
+    const raw = localStorage.getItem(NEW_VERSION_LAST_CHECK_KEY);
+    if (!raw) return null;
+    return parseSharedBuildInfo(JSON.parse(raw));
+  } catch {
+    return null;
+  }
+}
+
+function writeCachedBuildInfo(msg: SharedBuildInfoMessage): void {
+  try {
+    localStorage.setItem(NEW_VERSION_LAST_CHECK_KEY, JSON.stringify(msg));
+  } catch {
+    /* storage unavailable: tabs still check normally */
+  }
+}
+
+function canAdoptSharedInfo(msg: SharedBuildInfoMessage, mountedAt: number): boolean {
+  if (!sharedAnswerIsFresh(msg.readAt, NEW_VERSION_CHECK_FLOOR_MS)) return false;
+  // A pre-boot cache entry naming a different SHA could predate a deploy that
+  // this freshly opened tab ALREADY loaded; never treat it as newer without
+  // asking production directly.
+  if (msg.sha !== runningBuildId() && msg.readAt < mountedAt) return false;
+  return true;
 }
 
 function reloadedFor(): string | null {
@@ -78,7 +158,7 @@ function reloadInto(sha: string, force = false): void {
 export function autoReloadBlocker(
   sha: string
 ): 'live-table' | 'unsaved-work' | 'cashier' | 'already-reloaded' | null {
-  if (hasLiveTables() || TABLE_ROUTE.test(window.location.pathname)) return 'live-table';
+  if (isLiveTableActive()) return 'live-table';
   if (hasUnsavedWork()) return 'unsaved-work';
   if (PROTECTED_ROUTE.test(window.location.pathname)) return 'cashier';
   if (reloadedFor() === sha) return 'already-reloaded';
@@ -89,14 +169,20 @@ function NewVersionWatcher() {
   const [served, setServed] = useState<string | null>(null);
   const [promptVisible, setPromptVisible] = useState(false);
   const servedRef = useRef<string | null>(null);
+  const servedBuiltAtRef = useRef<number | null>(null);
   const dismissedRef = useRef<string | null>(null);
   const promptVisibleRef = useRef(false);
   const promptOpenedAtRef = useRef<number | null>(null);
   const fallbackLastPromptAtRef = useRef<number | null>(null);
+  const mountedAtRef = useRef(Date.now());
   const lastCheckAt = useRef(Number.NEGATIVE_INFINITY);
   const hiddenSince = useRef<number | null>(null);
   const inFlight = useRef(false);
+  const interactingRef = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const graceTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const autoDismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const channelRef = useRef<TabChannel | null>(null);
   const mounted = useRef(false);
 
   const readLastPromptAt = useCallback((): number | null => {
@@ -131,23 +217,78 @@ function NewVersionWatcher() {
     [readLastPromptAt]
   );
 
+  const clearGraceTimer = useCallback(() => {
+    if (graceTimer.current !== null) clearTimeout(graceTimer.current);
+    graceTimer.current = null;
+  }, []);
+
+  const clearAutoDismissTimer = useCallback(() => {
+    if (autoDismissTimer.current !== null) clearTimeout(autoDismissTimer.current);
+    autoDismissTimer.current = null;
+  }, []);
+
   const hidePrompt = useCallback(() => {
+    clearGraceTimer();
+    clearAutoDismissTimer();
+    interactingRef.current = false;
     promptVisibleRef.current = false;
     promptOpenedAtRef.current = null;
     setPromptVisible(false);
+  }, [clearAutoDismissTimer, clearGraceTimer]);
+
+  const armAutoDismiss = useCallback(() => {
+    clearAutoDismissTimer();
+    if (!mounted.current || !promptVisibleRef.current || interactingRef.current || tabIsHidden()) {
+      return;
+    }
+    autoDismissTimer.current = setTimeout(() => {
+      autoDismissTimer.current = null;
+      if (!mounted.current || !promptVisibleRef.current || interactingRef.current) return;
+      hidePrompt();
+    }, NEW_VERSION_AUTO_DISMISS_MS);
+  }, [clearAutoDismissTimer, hidePrompt]);
+
+  const promptWaitMs = useCallback((now: number): number => {
+    const freshWait = Math.max(0, mountedAtRef.current + NEW_VERSION_FRESH_LOAD_GRACE_MS - now);
+    const builtAt = servedBuiltAtRef.current;
+    // Ignore future-skewed server clocks (builtAt > now) so a client clock
+    // behind UTC can never lock out update notifications indefinitely.
+    const settleWait =
+      builtAt !== null && builtAt <= now
+        ? Math.max(0, builtAt + NEW_VERSION_BUILD_SETTLE_MS - now)
+        : 0;
+    return Math.max(freshWait, settleWait);
   }, []);
 
   const tryShowPrompt = useCallback(() => {
-    // Only show when the user can actually see it, and at most once per
-    // NEW_VERSION_PROMPT_COOLDOWN_MS across builds, tabs, dismissals and reloads.
-    if (!mounted.current || tabIsHidden() || promptVisibleRef.current) return;
+    clearGraceTimer();
+    // Only show when visible, no live table is open, not already showing,
+    // past fresh-load & CDN settle grace, and outside the 4-hour cooldown.
+    if (
+      !mounted.current ||
+      tabIsHidden() ||
+      promptVisibleRef.current ||
+      servedRef.current === null ||
+      isLiveTableActive()
+    ) {
+      return;
+    }
     const now = Date.now();
     if (isPromptCoolingDown(now)) return;
+    const wait = promptWaitMs(now);
+    if (wait > 0) {
+      graceTimer.current = setTimeout(() => {
+        graceTimer.current = null;
+        tryShowPrompt();
+      }, wait);
+      return;
+    }
     recordPromptAt(now);
     promptVisibleRef.current = true;
     promptOpenedAtRef.current = now;
     setPromptVisible(true);
-  }, [isPromptCoolingDown, recordPromptAt]);
+    armAutoDismiss();
+  }, [armAutoDismiss, clearGraceTimer, isPromptCoolingDown, promptWaitMs, recordPromptAt]);
 
   const autoReload = useCallback((sha: string): boolean => {
     if (dismissedRef.current === sha) return false;
@@ -156,41 +297,69 @@ function NewVersionWatcher() {
     return true;
   }, []);
 
+  const applyServedInfo = useCallback(
+    (info: ServedBuildInfo, readAt: number, awayMs: number) => {
+      lastCheckAt.current = readAt;
+      if (info.sha === runningBuildId()) {
+        servedRef.current = null;
+        servedBuiltAtRef.current = null;
+        setServed(null);
+        hidePrompt();
+        return;
+      }
+      servedRef.current = info.sha;
+      servedBuiltAtRef.current = info.builtAt;
+      setServed(info.sha);
+      if ((tabIsHidden() || awayMs >= NEW_VERSION_AWAY_RELOAD_MS) && autoReload(info.sha)) {
+        return;
+      }
+      tryShowPrompt();
+    },
+    [autoReload, hidePrompt, tryShowPrompt]
+  );
+
   const check = useCallback(
     async (awayMs: number): Promise<void> => {
       if (tabIsHidden() || inFlight.current) return;
       if (Date.now() - lastCheckAt.current < NEW_VERSION_CHECK_FLOOR_MS) return;
+      const cached = readCachedBuildInfo();
+      if (
+        cached !== null &&
+        cached.readAt > lastCheckAt.current &&
+        canAdoptSharedInfo(cached, mountedAtRef.current)
+      ) {
+        applyServedInfo({ sha: cached.sha, builtAt: cached.builtAt }, cached.readAt, awayMs);
+        return;
+      }
       inFlight.current = true;
-      let sha: string | null;
+      let info: ServedBuildInfo | null;
       try {
-        sha = await readServedBuildId();
+        info = await readServedBuildInfo();
       } finally {
         inFlight.current = false;
       }
       if (!mounted.current) return;
       // Unreadable says nothing about staleness and must not burn the 10-minute
       // floor (so a subsequent `online` event right after wake still checks).
-      if (sha === null) {
+      if (info === null) {
         if (awayMs >= NEW_VERSION_AWAY_RELOAD_MS && servedRef.current !== null) {
           autoReload(servedRef.current);
         }
         return;
       }
-      lastCheckAt.current = Date.now();
-      if (sha === runningBuildId()) {
-        servedRef.current = null;
-        setServed(null);
-        hidePrompt();
-        return;
-      }
-      servedRef.current = sha;
-      setServed(sha);
-      if ((tabIsHidden() || awayMs >= NEW_VERSION_AWAY_RELOAD_MS) && autoReload(sha)) {
-        return;
-      }
-      tryShowPrompt();
+      const readAt = Date.now();
+      const shared: SharedBuildInfoMessage = {
+        kind: 'served-build-info',
+        v: 1,
+        sha: info.sha,
+        builtAt: info.builtAt,
+        readAt,
+      };
+      writeCachedBuildInfo(shared);
+      channelRef.current?.post(shared);
+      applyServedInfo(info, readAt, awayMs);
     },
-    [autoReload, hidePrompt, tryShowPrompt]
+    [applyServedInfo, autoReload]
   );
 
   const schedule = useCallback(() => {
@@ -207,6 +376,7 @@ function NewVersionWatcher() {
 
   useEffect(() => {
     mounted.current = true;
+    mountedAtRef.current = Date.now();
     const run = (awayMs: number) => {
       void check(awayMs).finally(schedule);
     };
@@ -215,11 +385,14 @@ function NewVersionWatcher() {
         hiddenSince.current = Date.now();
         if (timer.current !== null) clearTimeout(timer.current);
         timer.current = null;
+        clearGraceTimer();
+        clearAutoDismissTimer();
         if (servedRef.current !== null) autoReload(servedRef.current);
         return;
       }
       const away = hiddenSince.current === null ? 0 : Date.now() - hiddenSince.current;
       hiddenSince.current = null;
+      if (promptVisibleRef.current) armAutoDismiss();
       // Inside the check floor, a newer build already known still counts.
       if (
         servedRef.current !== null &&
@@ -244,20 +417,70 @@ function NewVersionWatcher() {
         hidePrompt();
       }
     };
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || !promptVisibleRef.current || servedRef.current === null) return;
+      dismissedRef.current = servedRef.current;
+      recordPromptAt(Date.now());
+      hidePrompt();
+    };
+    const syncLiveTableState = (held: boolean) => {
+      if (held) {
+        if (promptVisibleRef.current) hidePrompt();
+        else clearGraceTimer();
+        return;
+      }
+      if (servedRef.current === null) return;
+      if (tabIsHidden()) {
+        autoReload(servedRef.current);
+      } else {
+        tryShowPrompt();
+      }
+    };
+    const onPopState = () => syncLiveTableState(isLiveTableActive());
+    const stopLiveTableWatch = onLiveTableHoldChange(syncLiveTableState);
+    const onSharedBuildInfo = (data: unknown) => {
+      if (!mounted.current) return;
+      const msg = parseSharedBuildInfo(data);
+      if (!msg || msg.readAt <= lastCheckAt.current) return;
+      if (!canAdoptSharedInfo(msg, mountedAtRef.current)) return;
+      applyServedInfo({ sha: msg.sha, builtAt: msg.builtAt }, msg.readAt, 0);
+      schedule();
+    };
+    channelRef.current = openTabChannel(BUILD_INFO_TAB_CHANNEL, onSharedBuildInfo);
     hiddenSince.current = tabIsHidden() ? Date.now() : null;
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('online', onOnline);
     window.addEventListener('storage', onStorage);
+    window.addEventListener('keydown', onKeyDown);
+    window.addEventListener('popstate', onPopState);
     run(0);
     return () => {
       mounted.current = false;
+      stopLiveTableWatch();
+      channelRef.current?.close();
+      channelRef.current = null;
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('online', onOnline);
       window.removeEventListener('storage', onStorage);
+      window.removeEventListener('keydown', onKeyDown);
+      window.removeEventListener('popstate', onPopState);
       if (timer.current !== null) clearTimeout(timer.current);
       timer.current = null;
+      clearGraceTimer();
+      clearAutoDismissTimer();
     };
-  }, [autoReload, check, hidePrompt, schedule, tryShowPrompt]);
+  }, [
+    applyServedInfo,
+    armAutoDismiss,
+    autoReload,
+    check,
+    clearAutoDismissTimer,
+    clearGraceTimer,
+    hidePrompt,
+    recordPromptAt,
+    schedule,
+    tryShowPrompt,
+  ]);
 
   if (served === null || !promptVisible) return null;
   return (
@@ -265,10 +488,29 @@ function NewVersionWatcher() {
       role="status"
       aria-live="polite"
       data-testid="new-version-banner"
+      data-placement="top"
+      onMouseEnter={() => {
+        interactingRef.current = true;
+        clearAutoDismissTimer();
+      }}
+      onMouseLeave={() => {
+        interactingRef.current = false;
+        armAutoDismiss();
+      }}
+      onFocus={() => {
+        interactingRef.current = true;
+        clearAutoDismissTimer();
+      }}
+      onBlur={(event) => {
+        if (!event.currentTarget.contains(event.relatedTarget as Node | null)) {
+          interactingRef.current = false;
+          armAutoDismiss();
+        }
+      }}
       style={{
         position: 'fixed',
+        top: 'calc(var(--ca-global-header-height, calc(env(safe-area-inset-top, 0px) + 56px)) + var(--mtt-ticker-h, 0px) + 12px)',
         left: '50%',
-        bottom: 'calc(env(safe-area-inset-bottom, 0px) + 16px)',
         transform: 'translateX(-50%)',
         zIndex: 10050,
         display: 'flex',
@@ -299,6 +541,7 @@ function NewVersionWatcher() {
           color: '#fff',
           fontWeight: 600,
           cursor: 'pointer',
+          whiteSpace: 'nowrap',
         }}
       >
         Reload
@@ -317,6 +560,7 @@ function NewVersionWatcher() {
           background: 'transparent',
           color: '#fff',
           cursor: 'pointer',
+          whiteSpace: 'nowrap',
         }}
       >
         Later
