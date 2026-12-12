@@ -36,7 +36,7 @@ describe('BBJ corner banners without close controls', () => {
 
   it('retains the jackpot-hit celebration alongside both plates', () => {
     const { container } = render(<BadBeatJackpot {...props} isHit />);
-    expect(container.querySelector('.bbj-hit-overlay')).toBeInTheDocument();
+    expect(container.querySelector('.toast-container .bbj-hit-overlay')).toBeInTheDocument();
     expect(screen.getByText('HIT!')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: mainName, exact: true })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: miniName, exact: true })).toBeInTheDocument();

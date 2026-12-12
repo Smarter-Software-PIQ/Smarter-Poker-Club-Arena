@@ -18,7 +18,6 @@ vi.mock('../src/services/SoundService', () => ({
 }));
 vi.mock('../src/services/tableWarmup', () => ({ warmTable: vi.fn() }));
 import { BBJHitAnnouncer } from '../src/components/bbj/BBJHitAnnouncer';
-import { MilestoneToast } from '../src/components/common/MilestoneToast';
 
 function Location() {
   return <output data-testid="destination">{useLocation().pathname}</output>;
@@ -80,17 +79,10 @@ describe('attention alert destinations', () => {
     }
   });
 
-  it('achievement attention opens the achievements page on an explicit gesture', () => {
-    render(
-      <MemoryRouter>
-        <MilestoneToast />
-        <Location />
-      </MemoryRouter>
-    );
-    act(() => handlers.get('MILESTONE_UNLOCKED')?.({ milestoneName: 'First Win' }));
-    expect(screen.getByTestId('destination').textContent).toBe('/');
-    fireEvent.keyDown(screen.getByRole('button', { name: /First Win/ }), { key: 'Enter' });
-    expect(screen.getByTestId('destination').textContent).toBe('/achievements');
+  it('keeps achievements accessible without interrupting the player', () => {
+    const app = readFileSync('src/App.tsx', 'utf8');
+    expect(app).toContain('path="achievements"');
+    expect(app).not.toContain('MilestoneToast');
   });
 
   it('shared attention toasts activate by keyboard once and dismissal never navigates', () => {
