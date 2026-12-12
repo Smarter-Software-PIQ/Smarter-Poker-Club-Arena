@@ -139,6 +139,16 @@ export function streetHint(option) {
 }
 
 /**
+ * KEPT receipts (lead-19 record19 2026-12-11): the people-measured facing-bet prices write a receipt where they KEPT the
+ * incoming action that the old prior would have changed, as `<option>:<a>><a>` (before = after; a changed receipt
+ * always reads before != after). Their price only calls or folds, so a kept call (or whole-stack call) means OFF folds.
+ */
+export const KEPT_CALL_OFF_FOLDS = new Set([
+  'omahaFacingBetPriorIsPeopleMeasured',
+  'omahaRiverFacingBetPriorIsPeopleMeasured',
+]);
+
+/**
  * One receipt hand -> the changed decisions it carries, each { street, from, to, value|null, why }.
  * hand: { id, bb, players: [{s, u, h}], acts, facts: [{u, inv, ret, ev}], receipt, decisions }
  */
@@ -191,7 +201,17 @@ export function changedDecisions(hand) {
     }
     const realised = (Number(f.ret) - Number(f.inv) + a.invBefore) / bb;
     const adj = f.ev === null || f.ev === undefined ? realised : Number(f.ev) + a.invBefore / bb;
-    if (rc.from === 'fold' && rc.to !== 'fold')
+    const keptCall = rc.from === rc.to && rc.to !== 'fold' && KEPT_CALL_OFF_FOLDS.has(rc.option);
+    if (keptCall)
+      out.push({
+        ...base,
+        street: a.street,
+        value: adj,
+        realised,
+        kept: true,
+        why: 'kept: OFF folds: worth 0 from here',
+      });
+    else if (rc.from === 'fold' && rc.to !== 'fold')
       out.push({
         ...base,
         street: a.street,
