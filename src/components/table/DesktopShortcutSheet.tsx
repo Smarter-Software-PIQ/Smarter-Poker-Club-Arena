@@ -8,6 +8,7 @@
  */
 
 import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import { SpadeConsole } from '../console/SpadeConsole';
 import {
   DEFAULT_DESKTOP_HOTKEYS,
   getDesktopPreferences,
@@ -182,258 +183,268 @@ export function DesktopShortcutSheet({
         aria-modal="true"
         aria-label="Desktop Shortcuts And Controls"
       >
-        <div className="desktop-shortcut-sheet__header">
-          <h2 className="desktop-shortcut-sheet__title">Desktop Shortcuts And Controls</h2>
-          <button
-            type="button"
-            className="desktop-shortcut-sheet__close"
-            onClick={onClose}
-            aria-label="Close Desktop Shortcuts"
-          >
-            Close
-          </button>
-        </div>
+        <SpadeConsole
+          onClose={onClose}
+          as="div"
+          eyebrow="Desktop Table"
+          title="Desktop Shortcuts And Controls"
+          crest="flat"
+          pill={tab === 'shortcuts' ? 'Keys' : 'Controls'}
+          pillInk="blue"
+          foot="foot"
+        >
+          <div className="desktop-shortcut-sheet__tabs" role="tablist">
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'shortcuts'}
+              className={`desktop-shortcut-sheet__tab${tab === 'shortcuts' ? ' desktop-shortcut-sheet__tab--active' : ''}`}
+              onClick={() => setTab('shortcuts')}
+            >
+              Shortcuts
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={tab === 'controls'}
+              className={`desktop-shortcut-sheet__tab${tab === 'controls' ? ' desktop-shortcut-sheet__tab--active' : ''}`}
+              onClick={() => setTab('controls')}
+            >
+              Controls And Presets
+            </button>
+          </div>
 
-        <div className="desktop-shortcut-sheet__tabs" role="tablist">
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'shortcuts'}
-            className={`desktop-shortcut-sheet__tab${tab === 'shortcuts' ? ' desktop-shortcut-sheet__tab--active' : ''}`}
-            onClick={() => setTab('shortcuts')}
-          >
-            Shortcuts
-          </button>
-          <button
-            type="button"
-            role="tab"
-            aria-selected={tab === 'controls'}
-            className={`desktop-shortcut-sheet__tab${tab === 'controls' ? ' desktop-shortcut-sheet__tab--active' : ''}`}
-            onClick={() => setTab('controls')}
-          >
-            Controls And Presets
-          </button>
-        </div>
-
-        {tab === 'shortcuts' ? (
-          <div className="desktop-shortcut-sheet__body">
-            <div className="desktop-shortcut-sheet__section">
-              <div className="desktop-shortcut-sheet__section-head">
-                <span className="desktop-shortcut-sheet__section-title">Custom Action Hotkeys</span>
-                <button
-                  type="button"
-                  className="desktop-shortcut-sheet__ghost-btn"
-                  onClick={() => {
-                    setCapturing(null);
-                    setCaptureError(null);
-                    updateDesktopPreferences({ hotkeys: DEFAULT_DESKTOP_HOTKEYS }, userId);
-                  }}
-                >
-                  Reset Keys
-                </button>
-              </div>
-              {captureError && (
-                <div className="desktop-shortcut-sheet__notice" role="status">
-                  {captureError}
+          {tab === 'shortcuts' ? (
+            <div className="desktop-shortcut-sheet__body">
+              <div className="desktop-shortcut-sheet__section">
+                <div className="desktop-shortcut-sheet__section-head">
+                  <span className="desktop-shortcut-sheet__section-title">
+                    Custom Action Hotkeys
+                  </span>
+                  <button
+                    type="button"
+                    className="desktop-shortcut-sheet__ghost-btn"
+                    onClick={() => {
+                      setCapturing(null);
+                      setCaptureError(null);
+                      updateDesktopPreferences({ hotkeys: DEFAULT_DESKTOP_HOTKEYS }, userId);
+                    }}
+                  >
+                    Reset Keys
+                  </button>
                 </div>
-              )}
-              <div className="desktop-shortcut-sheet__bind-list">
-                {BINDABLE_LABELS.map((item) => {
-                  const isWaiting = capturing === item.key;
-                  const bound = prefs.hotkeys[item.key];
-                  return (
-                    <div key={item.key} className="desktop-shortcut-sheet__bind-row">
-                      <span className="desktop-shortcut-sheet__bind-label">{item.label}</span>
-                      <button
-                        type="button"
-                        className={`desktop-shortcut-sheet__keycap-btn${isWaiting ? ' desktop-shortcut-sheet__keycap-btn--capturing' : ''}`}
-                        onClick={() => {
-                          setCaptureError(null);
-                          setCapturing(isWaiting ? null : item.key);
-                        }}
-                      >
-                        {isWaiting ? 'Press A Key' : bound.toUpperCase()}
-                      </button>
-                    </div>
-                  );
-                })}
-              </div>
-            </div>
-
-            <div className="desktop-shortcut-sheet__section">
-              <span className="desktop-shortcut-sheet__section-title">
-                Mouse And Keyboard Reference
-              </span>
-              <div className="desktop-shortcut-sheet__ref-list">
-                {REFERENCE_SHORTCUTS.map((row) => (
-                  <div key={row.keys} className="desktop-shortcut-sheet__ref-row">
-                    <span className="desktop-shortcut-sheet__ref-keys">{row.keys}</span>
-                    <span className="desktop-shortcut-sheet__ref-desc">{row.desc}</span>
+                {captureError && (
+                  <div className="desktop-shortcut-sheet__notice" role="status">
+                    {captureError}
                   </div>
-                ))}
-              </div>
-            </div>
-          </div>
-        ) : (
-          <div className="desktop-shortcut-sheet__body">
-            <div className="desktop-shortcut-sheet__section">
-              <span className="desktop-shortcut-sheet__section-title">Custom Bet Presets</span>
-              <label className="desktop-shortcut-sheet__field">
-                <span className="desktop-shortcut-sheet__field-label">
-                  Preflop Multipliers (Three BB Values)
-                </span>
-                <input
-                  type="text"
-                  className="desktop-shortcut-sheet__input"
-                  value={preflopDraft}
-                  onChange={(e) => setPreflopDraft(e.target.value)}
-                  aria-label="Preflop Bet Multipliers"
-                />
-              </label>
-              <label className="desktop-shortcut-sheet__field">
-                <span className="desktop-shortcut-sheet__field-label">
-                  Postflop Pot Percentages (Three Values)
-                </span>
-                <input
-                  type="text"
-                  className="desktop-shortcut-sheet__input"
-                  value={postflopDraft}
-                  onChange={(e) => setPostflopDraft(e.target.value)}
-                  aria-label="Postflop Pot Percentages"
-                />
-              </label>
-              <div className="desktop-shortcut-sheet__btn-row">
-                <button
-                  type="button"
-                  className="desktop-shortcut-sheet__primary-btn"
-                  onClick={handleApplyPresets}
-                >
-                  Apply Presets
-                </button>
-                <button
-                  type="button"
-                  className="desktop-shortcut-sheet__ghost-btn"
-                  onClick={handleClearPresets}
-                >
-                  Use Default Presets
-                </button>
-              </div>
-              {presetMessage && (
-                <div className="desktop-shortcut-sheet__notice" role="status">
-                  {presetMessage}
+                )}
+                <div className="desktop-shortcut-sheet__bind-list">
+                  {BINDABLE_LABELS.map((item) => {
+                    const isWaiting = capturing === item.key;
+                    const bound = prefs.hotkeys[item.key];
+                    return (
+                      <div key={item.key} className="desktop-shortcut-sheet__bind-row">
+                        <span className="desktop-shortcut-sheet__bind-label">{item.label}</span>
+                        <button
+                          type="button"
+                          className={`desktop-shortcut-sheet__keycap-btn${isWaiting ? ' desktop-shortcut-sheet__keycap-btn--capturing' : ''}`}
+                          onClick={() => {
+                            setCaptureError(null);
+                            setCapturing(isWaiting ? null : item.key);
+                          }}
+                        >
+                          {isWaiting ? 'Press A Key' : bound.toUpperCase()}
+                        </button>
+                      </div>
+                    );
+                  })}
                 </div>
-              )}
-            </div>
+              </div>
 
-            <div className="desktop-shortcut-sheet__section">
-              <span className="desktop-shortcut-sheet__section-title">Desktop Display Options</span>
-              <div className="desktop-shortcut-sheet__toggle-list">
+              <div className="desktop-shortcut-sheet__section">
+                <span className="desktop-shortcut-sheet__section-title">
+                  Mouse And Keyboard Reference
+                </span>
+                <div className="desktop-shortcut-sheet__ref-list">
+                  {REFERENCE_SHORTCUTS.map((row) => (
+                    <div key={row.keys} className="desktop-shortcut-sheet__ref-row">
+                      <span className="desktop-shortcut-sheet__ref-keys">{row.keys}</span>
+                      <span className="desktop-shortcut-sheet__ref-desc">{row.desc}</span>
+                    </div>
+                  ))}
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="desktop-shortcut-sheet__body">
+              <div className="desktop-shortcut-sheet__section">
+                <span className="desktop-shortcut-sheet__section-title">Custom Bet Presets</span>
+                <label className="desktop-shortcut-sheet__field">
+                  <span className="desktop-shortcut-sheet__field-label">
+                    Preflop Multipliers (Three BB Values)
+                  </span>
+                  <input
+                    type="text"
+                    className="desktop-shortcut-sheet__input"
+                    value={preflopDraft}
+                    onChange={(e) => setPreflopDraft(e.target.value)}
+                    aria-label="Preflop Bet Multipliers"
+                  />
+                </label>
+                <label className="desktop-shortcut-sheet__field">
+                  <span className="desktop-shortcut-sheet__field-label">
+                    Postflop Pot Percentages (Three Values)
+                  </span>
+                  <input
+                    type="text"
+                    className="desktop-shortcut-sheet__input"
+                    value={postflopDraft}
+                    onChange={(e) => setPostflopDraft(e.target.value)}
+                    aria-label="Postflop Pot Percentages"
+                  />
+                </label>
+                <div className="desktop-shortcut-sheet__btn-row">
+                  <button
+                    type="button"
+                    className="desktop-shortcut-sheet__primary-btn"
+                    onClick={handleApplyPresets}
+                  >
+                    Apply Presets
+                  </button>
+                  <button
+                    type="button"
+                    className="desktop-shortcut-sheet__ghost-btn"
+                    onClick={handleClearPresets}
+                  >
+                    Use Default Presets
+                  </button>
+                </div>
+                {presetMessage && (
+                  <div className="desktop-shortcut-sheet__notice" role="status">
+                    {presetMessage}
+                  </div>
+                )}
+              </div>
+
+              <div className="desktop-shortcut-sheet__section">
+                <span className="desktop-shortcut-sheet__section-title">
+                  Desktop Display Options
+                </span>
+                <div className="desktop-shortcut-sheet__toggle-list">
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={prefs.showPotOddsAndSpr}
+                    className="desktop-shortcut-sheet__toggle-row"
+                    onClick={() =>
+                      updateDesktopPreferences(
+                        { showPotOddsAndSpr: !prefs.showPotOddsAndSpr },
+                        userId
+                      )
+                    }
+                  >
+                    <span className="desktop-shortcut-sheet__toggle-label">
+                      Inline Pot Odds And SPR
+                    </span>
+                    <span
+                      className={`desktop-shortcut-sheet__toggle-pill${prefs.showPotOddsAndSpr ? ' desktop-shortcut-sheet__toggle-pill--on' : ''}`}
+                    >
+                      {prefs.showPotOddsAndSpr ? 'On' : 'Off'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={prefs.actOnHoveredTable}
+                    className="desktop-shortcut-sheet__toggle-row"
+                    onClick={() =>
+                      updateDesktopPreferences(
+                        { actOnHoveredTable: !prefs.actOnHoveredTable },
+                        userId
+                      )
+                    }
+                  >
+                    <span className="desktop-shortcut-sheet__toggle-label">
+                      Act On Hovered Table
+                    </span>
+                    <span
+                      className={`desktop-shortcut-sheet__toggle-pill${prefs.actOnHoveredTable ? ' desktop-shortcut-sheet__toggle-pill--on' : ''}`}
+                    >
+                      {prefs.actOnHoveredTable ? 'On' : 'Off'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={prefs.highContrastDeck}
+                    className="desktop-shortcut-sheet__toggle-row"
+                    onClick={() =>
+                      updateDesktopPreferences(
+                        { highContrastDeck: !prefs.highContrastDeck },
+                        userId
+                      )
+                    }
+                  >
+                    <span className="desktop-shortcut-sheet__toggle-label">
+                      High-Contrast Desktop Deck
+                    </span>
+                    <span
+                      className={`desktop-shortcut-sheet__toggle-pill${prefs.highContrastDeck ? ' desktop-shortcut-sheet__toggle-pill--on' : ''}`}
+                    >
+                      {prefs.highContrastDeck ? 'On' : 'Off'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={prefs.landscapeMode}
+                    className="desktop-shortcut-sheet__toggle-row"
+                    onClick={() =>
+                      updateDesktopPreferences({ landscapeMode: !prefs.landscapeMode }, userId)
+                    }
+                  >
+                    <span className="desktop-shortcut-sheet__toggle-label">
+                      Widescreen Landscape Felt
+                    </span>
+                    <span
+                      className={`desktop-shortcut-sheet__toggle-pill${prefs.landscapeMode ? ' desktop-shortcut-sheet__toggle-pill--on' : ''}`}
+                    >
+                      {prefs.landscapeMode ? 'On' : 'Off'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={prefs.leftDockOpen}
+                    className="desktop-shortcut-sheet__toggle-row"
+                    onClick={() =>
+                      updateDesktopPreferences({ leftDockOpen: !prefs.leftDockOpen }, userId)
+                    }
+                  >
+                    <span className="desktop-shortcut-sheet__toggle-label">
+                      Left Wing Info Dock
+                    </span>
+                    <span
+                      className={`desktop-shortcut-sheet__toggle-pill${prefs.leftDockOpen ? ' desktop-shortcut-sheet__toggle-pill--on' : ''}`}
+                    >
+                      {prefs.leftDockOpen ? 'On' : 'Off'}
+                    </span>
+                  </button>
+                </div>
+              </div>
+
+              <div className="desktop-shortcut-sheet__footer">
                 <button
                   type="button"
-                  role="switch"
-                  aria-checked={prefs.showPotOddsAndSpr}
-                  className="desktop-shortcut-sheet__toggle-row"
-                  onClick={() =>
-                    updateDesktopPreferences(
-                      { showPotOddsAndSpr: !prefs.showPotOddsAndSpr },
-                      userId
-                    )
-                  }
+                  className="desktop-shortcut-sheet__danger-btn"
+                  onClick={handleResetAll}
                 >
-                  <span className="desktop-shortcut-sheet__toggle-label">
-                    Inline Pot Odds And SPR
-                  </span>
-                  <span
-                    className={`desktop-shortcut-sheet__toggle-pill${prefs.showPotOddsAndSpr ? ' desktop-shortcut-sheet__toggle-pill--on' : ''}`}
-                  >
-                    {prefs.showPotOddsAndSpr ? 'On' : 'Off'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={prefs.actOnHoveredTable}
-                  className="desktop-shortcut-sheet__toggle-row"
-                  onClick={() =>
-                    updateDesktopPreferences(
-                      { actOnHoveredTable: !prefs.actOnHoveredTable },
-                      userId
-                    )
-                  }
-                >
-                  <span className="desktop-shortcut-sheet__toggle-label">Act On Hovered Table</span>
-                  <span
-                    className={`desktop-shortcut-sheet__toggle-pill${prefs.actOnHoveredTable ? ' desktop-shortcut-sheet__toggle-pill--on' : ''}`}
-                  >
-                    {prefs.actOnHoveredTable ? 'On' : 'Off'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={prefs.highContrastDeck}
-                  className="desktop-shortcut-sheet__toggle-row"
-                  onClick={() =>
-                    updateDesktopPreferences({ highContrastDeck: !prefs.highContrastDeck }, userId)
-                  }
-                >
-                  <span className="desktop-shortcut-sheet__toggle-label">
-                    High-Contrast Desktop Deck
-                  </span>
-                  <span
-                    className={`desktop-shortcut-sheet__toggle-pill${prefs.highContrastDeck ? ' desktop-shortcut-sheet__toggle-pill--on' : ''}`}
-                  >
-                    {prefs.highContrastDeck ? 'On' : 'Off'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={prefs.landscapeMode}
-                  className="desktop-shortcut-sheet__toggle-row"
-                  onClick={() =>
-                    updateDesktopPreferences({ landscapeMode: !prefs.landscapeMode }, userId)
-                  }
-                >
-                  <span className="desktop-shortcut-sheet__toggle-label">
-                    Widescreen Landscape Felt
-                  </span>
-                  <span
-                    className={`desktop-shortcut-sheet__toggle-pill${prefs.landscapeMode ? ' desktop-shortcut-sheet__toggle-pill--on' : ''}`}
-                  >
-                    {prefs.landscapeMode ? 'On' : 'Off'}
-                  </span>
-                </button>
-                <button
-                  type="button"
-                  role="switch"
-                  aria-checked={prefs.leftDockOpen}
-                  className="desktop-shortcut-sheet__toggle-row"
-                  onClick={() =>
-                    updateDesktopPreferences({ leftDockOpen: !prefs.leftDockOpen }, userId)
-                  }
-                >
-                  <span className="desktop-shortcut-sheet__toggle-label">Left Wing Info Dock</span>
-                  <span
-                    className={`desktop-shortcut-sheet__toggle-pill${prefs.leftDockOpen ? ' desktop-shortcut-sheet__toggle-pill--on' : ''}`}
-                  >
-                    {prefs.leftDockOpen ? 'On' : 'Off'}
-                  </span>
+                  Reset Desktop Layout
                 </button>
               </div>
             </div>
-
-            <div className="desktop-shortcut-sheet__footer">
-              <button
-                type="button"
-                className="desktop-shortcut-sheet__danger-btn"
-                onClick={handleResetAll}
-              >
-                Reset Desktop Layout
-              </button>
-            </div>
-          </div>
-        )}
+          )}
+        </SpadeConsole>
       </div>
     </div>
   );

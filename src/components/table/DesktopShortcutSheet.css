@@ -22,47 +22,12 @@
   max-height: calc(100dvh - 32px);
   display: flex;
   flex-direction: column;
-  border-radius: 14px;
-  border: 1px solid rgba(143, 210, 255, 0.28);
-  background: #0b1220;
-  box-shadow: 0 20px 56px rgba(0, 0, 0, 0.75);
   color: #e6f0fb;
-  overflow: hidden;
+  overflow-y: auto;
 }
 
-.desktop-shortcut-sheet__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  padding: 14px 16px;
-  border-bottom: 1px solid rgba(255, 255, 255, 0.08);
-}
-
-.desktop-shortcut-sheet__title {
-  margin: 0;
-  font-size: 16px;
-  font-weight: 800;
-  color: #f4f8fc;
-}
-
-.desktop-shortcut-sheet__close {
-  appearance: none;
-  border: 1px solid rgba(255, 255, 255, 0.18);
-  border-radius: 8px;
-  background: rgba(255, 255, 255, 0.06);
-  color: #dce5ef;
-  font-size: 12px;
-  font-weight: 700;
-  padding: 6px 12px;
-  cursor: pointer;
-}
-
-.desktop-shortcut-sheet__close:focus-visible,
-.desktop-shortcut-sheet__close:active {
-  border-color: rgba(143, 210, 255, 0.6);
-  background: rgba(69, 173, 255, 0.2);
-  color: #fff;
+.desktop-shortcut-sheet .sc {
+  --sc-max: 520px;
 }
 
 .desktop-shortcut-sheet__tabs {
