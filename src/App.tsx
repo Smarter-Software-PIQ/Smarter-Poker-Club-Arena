@@ -10,7 +10,6 @@ import { DIAMOND_GAME_TITLES } from './utils/diamondGameTitles';
 
 import { Suspense, useState, useEffect } from 'react';
 import { Routes, Route, Navigate, useLocation } from 'react-router-dom';
-import StaffTwoFactorPromptGate from './components/security/StaffTwoFactorPromptGate';
 import { lazyWithRetry } from './utils/lazyWithRetry';
 import ClubBrandRedirect from './components/common/ClubBrandRedirect';
 const SessionSummaryHost = lazyWithRetry(() => import('./components/session/SessionSummaryHost'));
@@ -35,6 +34,11 @@ import GlobalWaitlistListener from './components/common/GlobalWaitlistListener';
 // Lazy: the message alerts host (tab title count, alerts ask) is not needed
 // for first paint. Live message pop-ups are the Messenger dock's.
 const MessageAlertsHost = lazyWithRetry(() => import('./components/common/MessageAlertsHost'));
+// Staff two-factor prompt (2026-12-11): out of the entry chunk; the gate itself
+// renders nothing off staff paths and loads the prompt only on them.
+const StaffTwoFactorPromptGate = lazyWithRetry(
+  () => import('./components/security/StaffTwoFactorPromptGate')
+);
 // Its own chunk: the note dialog host and its store stay out of the entry
 // chunk every player downloads before first paint (entry-chunk-delta).
 const PlayerNoteDialogHost = lazyWithRetry(
@@ -821,7 +825,9 @@ function FullApp() {
             <RouteSeo />
             {/* Staff with no authenticator: a once-a-day, non-blocking
                 "Protect Your Club" prompt in staff areas (2026-12-11). */}
-            <StaffTwoFactorPromptGate />
+            <Suspense fallback={null}>
+              <StaffTwoFactorPromptGate />
+            </Suspense>
             <Routes>
               {/* ═══════════════════════════════════════════════════════════════
                         PUBLIC ROUTES (No Auth Required)
