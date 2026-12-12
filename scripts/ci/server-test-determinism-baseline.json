@@ -14,6 +14,10 @@
       "dateNow": 32,
       "mathRandom": 0
     },
+    "server/src/engine/CashoutDeparturePostgres.test.ts": {
+      "dateNow": 2,
+      "mathRandom": 0
+    },
     "server/src/engine/ChipConservation.property.test.ts": {
       "dateNow": 0,
       "mathRandom": 1
