@@ -1,15 +1,13 @@
-import { Suspense, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import type { BonusReplay } from '../../services/DiamondReplayService';
 import { bonusReplayTitle } from '../../services/DiamondReplayService';
 import { useMeasuredWidth } from '../../hooks/useMeasuredWidth';
 import { getAnimationSpeed } from '../../utils/animationSpeed';
 import { crashMultiplierCents, multiplierLabel } from '../../utils/diamondGamesFairness';
-import { lazyWithRetry } from '../../utils/lazyWithRetry';
+import PlinkoBoard from '../plinko/PlinkoBoard';
+import CrashCurve from '../crash/CrashCurve';
+import ChoiceScene from './ChoiceScene';
 import styles from './BonusReplay.module.css';
-
-const PlinkoBoard = lazyWithRetry(() => import('../plinko/PlinkoBoard'));
-const CrashCurve = lazyWithRetry(() => import('../crash/CrashCurve'));
-const ChoiceScene = lazyWithRetry(() => import('./ChoiceScene'));
 
 /** Presentation of an immutable receipt; this component never calls a game RPC. */
 export default function BonusReplayPlayer({ replay }: { replay: BonusReplay }) {
@@ -116,63 +114,61 @@ export default function BonusReplayPlayer({ replay }: { replay: BonusReplay }) {
         </p>
       </header>
       <div className={styles.stage} ref={measure}>
-        <Suspense fallback={null}>
-          {replay.game === 'plinko' ? (
-            <PlinkoBoard
-              key={epoch}
-              width={width}
-              multipliersCents={replay.data.multipliers_cents}
-              path={null}
-              dropKey={epoch}
-              batchPathBits={epoch ? paths : null}
-              restingSlot={null}
-              onProgress={(count) => {
-                if (activeRun.current === epoch) setLanded(count);
-              }}
-              onLanded={complete}
-            />
-          ) : replay.game === 'crash' ? (
-            <CrashCurve
-              key={epoch}
-              width={width}
-              height={Math.max(260, Math.min(520, width * 0.7))}
-              phase={terminal ? replay.data.status : playing ? 'open' : 'idle'}
-              growthK={replay.data.growth_k}
-              capCents={replay.data.cap_cents}
-              startedAtLocalMs={null}
-              replayElapsedMs={elapsed}
-              finalCents={
-                terminal
-                  ? (replay.data.cashout_cents ??
-                    Math.min(replay.data.cap_cents, replay.data.crash_cents))
-                  : null
-              }
-              cashoutCents={terminal ? replay.data.cashout_cents : null}
-              crashCents={terminal ? replay.data.crash_cents : null}
-              autoCashoutCents={replay.data.auto_cashout_cents}
-              onSettled={terminal ? complete : undefined}
-            />
-          ) : (
-            <ChoiceScene
-              key={epoch}
-              game={replay.game}
-              picked={replay.data.picked.slice(0, choices)}
-              phase={terminal ? replay.data.status : epoch ? 'open' : 'idle'}
-              mines={terminal ? replay.data.mine_cells : null}
-              roadEnd={terminal ? replay.data.road_end : null}
-              // A contract-6 road carries its own ladder; older roads paint the table.
-              ladder={
-                replay.game === 'crossing' && replay.data.street_multipliers
-                  ? replay.data.street_multipliers.map((m) => Math.round(m * 100))
-                  : undefined
-              }
-              busy
-              onPick={() => undefined}
-              roundId={`replay-${epoch}`}
-              onSettled={terminal ? complete : undefined}
-            />
-          )}
-        </Suspense>
+        {replay.game === 'plinko' ? (
+          <PlinkoBoard
+            key={epoch}
+            width={width}
+            multipliersCents={replay.data.multipliers_cents}
+            path={null}
+            dropKey={epoch}
+            batchPathBits={epoch ? paths : null}
+            restingSlot={null}
+            onProgress={(count) => {
+              if (activeRun.current === epoch) setLanded(count);
+            }}
+            onLanded={complete}
+          />
+        ) : replay.game === 'crash' ? (
+          <CrashCurve
+            key={epoch}
+            width={width}
+            height={Math.max(260, Math.min(520, width * 0.7))}
+            phase={terminal ? replay.data.status : playing ? 'open' : 'idle'}
+            growthK={replay.data.growth_k}
+            capCents={replay.data.cap_cents}
+            startedAtLocalMs={null}
+            replayElapsedMs={elapsed}
+            finalCents={
+              terminal
+                ? (replay.data.cashout_cents ??
+                  Math.min(replay.data.cap_cents, replay.data.crash_cents))
+                : null
+            }
+            cashoutCents={terminal ? replay.data.cashout_cents : null}
+            crashCents={terminal ? replay.data.crash_cents : null}
+            autoCashoutCents={replay.data.auto_cashout_cents}
+            onSettled={terminal ? complete : undefined}
+          />
+        ) : (
+          <ChoiceScene
+            key={epoch}
+            game={replay.game}
+            picked={replay.data.picked.slice(0, choices)}
+            phase={terminal ? replay.data.status : epoch ? 'open' : 'idle'}
+            mines={terminal ? replay.data.mine_cells : null}
+            roadEnd={terminal ? replay.data.road_end : null}
+            // A contract-6 road carries its own ladder; older roads paint the table.
+            ladder={
+              replay.game === 'crossing' && replay.data.street_multipliers
+                ? replay.data.street_multipliers.map((m) => Math.round(m * 100))
+                : undefined
+            }
+            busy
+            onPick={() => undefined}
+            roundId={`replay-${epoch}`}
+            onSettled={terminal ? complete : undefined}
+          />
+        )}
       </div>
       <p className={styles.progress} role="status">
         {replay.game === 'plinko'

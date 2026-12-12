@@ -48,15 +48,7 @@ import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
 import { retryFetch } from '../utils/retryFetch';
 import { useIsMounted } from '../hooks/useIsMounted';
-/**
- * ONE LAZY CHUNK PER TAB (Stats Page Programme phase 2, 2026-09-04).
- *
- * recharts (120 KB gzipped) and every panel used to be lazy one by one while
- * the markup of all eight tabs sat inline in this file. The tabs are their
- * own modules now, so the default Overview visit downloads the page plus one
- * tab, and a panel is only ever requested by the tab that draws it. The
- * per-panel lazies inside each tab keep the chart split from 2026-08-25.
- */
+/** ONE LAZY CHUNK PER TAB (Stats Page Programme phase 2): tabs load via lazyWithRetry. */
 const RakeTab = lazyWithRetry(() => import('./stats/RakeTab'));
 const OverviewTab = lazyWithRetry(() => import('./stats/OverviewTab'));
 const PerformanceTab = lazyWithRetry(() => import('./stats/PerformanceTab'));
@@ -73,8 +65,7 @@ const ExactCashSessionsPanel = lazyWithRetry(
   () => import('../components/stats/ExactCashSessionsPanel')
 );
 const WorkspaceTab = lazyWithRetry(() => import('./stats/WorkspaceTab'));
-/* The Smarter HUD study section (2026-12-03). It renders nothing unless the engine
-   answers the player's own packet, which it does only while its option is on. */
+/* Smarter HUD study section (own profile only when enabled). */
 const LeaksSection = lazyWithRetry(() => import('../components/stats/leaks/LeaksSection'));
 // My Notes (Smarter HUD wave 3): the player's own notes and tags, searchable; own profile only.
 const MyNotesCard = lazyWithRetry(() => import('../components/stats/MyNotesCard'));

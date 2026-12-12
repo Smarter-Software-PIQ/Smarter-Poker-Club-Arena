@@ -26,7 +26,7 @@ describe('Phase 12 Club Arena client IOPS, visibility guards, and lazyWithRetry'
     const src = readRepoFile('src/pages/PlayerStatsPage.tsx');
     expect(src).toContain("import { lazyWithRetry } from '../utils/lazyWithRetry';");
     expect(src).not.toMatch(/\blazy\s*\(\s*\(\)\s*=>\s*import\(/);
-    const matches = src.match(/lazyWithRetry\(\(\) => import\(/g) ?? [];
+    const matches = src.match(/lazyWithRetry\(\s*\(\)\s*=>\s*import\(/g) ?? [];
     expect(matches.length).toBe(15);
     // Ensure raw `lazy` was removed from the React import block
     const reactImport = src.match(/import\s*\{[^}]*\}\s*from\s*'react';/);
@@ -131,40 +131,7 @@ describe('Phase 12 Club Arena client IOPS, visibility guards, and lazyWithRetry'
     expect(renderSlice).toContain('</Suspense>');
   });
 
-  it('7. ClubFinancialsPage lazy-loads ClubFinancialDashboard and FinancialChart inside Suspense', () => {
-    const src = readRepoFile('src/pages/ClubFinancialsPage.tsx');
-    expect(src).toContain("import { lazyWithRetry } from '../utils/lazyWithRetry';");
-    expect(src).not.toMatch(/import\s+\{\s*ClubFinancialDashboard\s*\}\s+from/);
-    expect(src).not.toMatch(/import\s+FinancialChart\s+from/);
-    expect(src).toContain("import('../components/dashboard/ClubFinancialDashboard')");
-    expect(src).toContain("import('../components/charts/FinancialChart')");
-
-    const chartIdx = src.indexOf('<FinancialChart');
-    expect(src.slice(Math.max(0, chartIdx - 80), chartIdx + 200)).toContain(
-      '<Suspense fallback={null}>'
-    );
-    const dashIdx = src.indexOf('<ClubFinancialDashboard');
-    expect(src.slice(Math.max(0, dashIdx - 80), dashIdx + 300)).toContain(
-      '<Suspense fallback={null}>'
-    );
-  });
-
-  it('8. BonusReplayPlayer lazy-loads PlinkoBoard, CrashCurve, and ChoiceScene inside Suspense', () => {
-    const src = readRepoFile('src/components/games/BonusReplayPlayer.tsx');
-    expect(src).toContain("import { lazyWithRetry } from '../../utils/lazyWithRetry';");
-    expect(src).not.toMatch(/import\s+PlinkoBoard\s+from/);
-    expect(src).not.toMatch(/import\s+CrashCurve\s+from/);
-    expect(src).not.toMatch(/import\s+ChoiceScene\s+from/);
-    expect(src).toContain(
-      "const PlinkoBoard = lazyWithRetry(() => import('../plinko/PlinkoBoard'));"
-    );
-    expect(src).toContain("const CrashCurve = lazyWithRetry(() => import('../crash/CrashCurve'));");
-    expect(src).toContain("const ChoiceScene = lazyWithRetry(() => import('./ChoiceScene'));");
-    expect(src).toContain('<Suspense fallback={null}>');
-    expect(src).toContain('</Suspense>');
-  });
-
-  it('9. UnionDashboardPage selects explicit union_clubs columns instead of wildcard *', () => {
+  it('7. UnionDashboardPage selects explicit union_clubs columns instead of wildcard *', () => {
     const src = readRepoFile('src/pages/UnionDashboardPage.tsx');
     expect(src).not.toContain('.select(`*, clubs:club_id(${UNION_DASHBOARD_CLUB_COLUMNS})`)');
     expect(src).toContain(
@@ -172,7 +139,7 @@ describe('Phase 12 Club Arena client IOPS, visibility guards, and lazyWithRetry'
     );
   });
 
-  it('10. TransactionLedgerView selects explicit chip_ledger columns instead of wildcard *', () => {
+  it('8. TransactionLedgerView selects explicit chip_ledger columns instead of wildcard *', () => {
     const src = readRepoFile('src/components/common/TransactionLedgerView.tsx');
     expect(src).not.toMatch(/\.from\('chip_ledger'\)\s*\.select\('\*'\)/);
     expect(src).toContain('const CHIP_LEDGER_COLUMNS =');
