@@ -25,7 +25,7 @@ const fx = vi.hoisted(() => ({
   ledgers: [] as Array<{ data: unknown; error: unknown }>,
   calls: [] as Array<{ fn: string; args: Record<string, unknown> }>,
   ownerClaimReply: null as Answer | null,
-  ownerClaimsReply: null as Answer | null,
+  ownerClaimsReply: null as Answer | (() => Answer) | null,
   toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() },
   blobs: [] as Blob[],
 }));
@@ -136,25 +136,10 @@ vi.mock('../src/lib/supabase', () => ({
       if (fn === 'fn_cancel_owner_wallet_claim')
         return Promise.resolve({ data: { success: true, status: 'cancelled' }, error: null });
       if (fn === 'fn_owner_wallet_claims') {
+        if (typeof fx.ownerClaimsReply === 'function')
+          return Promise.resolve(fx.ownerClaimsReply());
         if (fx.ownerClaimsReply) return Promise.resolve(fx.ownerClaimsReply);
-        const cancelled = fx.calls.some((call) => call.fn === 'fn_cancel_owner_wallet_claim');
-        return Promise.resolve({
-          data: [
-            {
-              op_id: 'e87426b1-aff2-4cb9-a607-23dc72570a44',
-              holder_id: P1,
-              source: 'player_wallet',
-              destination: 'club_bank',
-              requested_amount: 20,
-              collected_amount: 5,
-              outstanding_amount: cancelled ? 0 : 15,
-              cancelled_amount: cancelled ? 15 : 0,
-              opened_at: '2026-12-06T04:00:00Z',
-              status: cancelled ? 'cancelled' : 'pending',
-            },
-          ],
-          error: null,
-        });
+        return Promise.resolve({ data: [], error: null });
       }
       if (fn === 'fn_owner_wallet_claim_back')
         return Promise.resolve(
@@ -748,14 +733,119 @@ describe('owner claim entry points', () => {
     });
   });
   it('reads, releases and refreshes an outstanding claim without reclaiming an installment twice', async () => {
+    fx.ownerClaimsReply = () => {
+      const cancelled = fx.calls.some((call) => call.fn === 'fn_cancel_owner_wallet_claim');
+      return {
+        data: [
+          {
+            op_id: 'e87426b1-aff2-4cb9-a607-23dc72570a44',
+            club_id: CLUB,
+            holder_id: P1,
+            source: 'player_wallet',
+            destination: 'club_bank',
+            requested_amount: 20,
+            collected_amount: 5,
+            outstanding_amount: cancelled ? 0 : 15,
+            cancelled_amount: cancelled ? 15 : 0,
+            opened_at: '2026-12-06T04:00:00Z',
+            status: cancelled ? 'cancelled' : 'partially_collected',
+          },
+        ],
+        error: null,
+      };
+    };
     openCashier({ walletType: 'agent_wallet' });
     fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
-    fireEvent.click(screen.getByRole('button', { name: 'Pending And Recent Claims' }));
+    const toggle = await screen.findByRole('button', {
+      name: /Pending And Recent Claims \(1 Active · 15 Remaining\)/,
+    });
+    fireEvent.click(toggle);
     fireEvent.click(await screen.findByRole('button', { name: 'Release Remaining 15' }));
     await screen.findByText('Released 15');
     expect(screen.getByText(/Requested 20 · Collected 5 · Outstanding 0/)).toBeInTheDocument();
     expect(sends('fn_cancel_owner_wallet_claim')).toHaveLength(1);
     expect(sends('fn_owner_wallet_claim_back')).toHaveLength(0);
+  });
+  it('blocks duplicate open claims on the selected wallet, auto-expands claims on mount, and unblocks after release', async () => {
+    fx.ownerClaimsReply = () => {
+      const cancelled = fx.calls.some((call) => call.fn === 'fn_cancel_owner_wallet_claim');
+      return {
+        data: [
+          {
+            op_id: 'e87426b1-aff2-4cb9-a607-23dc72570a44',
+            club_id: CLUB,
+            holder_id: P1,
+            source: 'player_wallet',
+            destination: 'agent_wallet',
+            requested_amount: 25.58,
+            collected_amount: 0,
+            outstanding_amount: cancelled ? 0 : 25.58,
+            cancelled_amount: cancelled ? 25.58 : 0,
+            opened_at: '2026-12-12T00:52:18Z',
+            status: cancelled ? 'cancelled' : 'queued',
+          },
+        ],
+        error: null,
+      };
+    };
+    openCashier({ walletType: 'agent_wallet' });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
+    await pick(/kingfish/i);
+    // Auto-expands on matching active claim and blocks duplicate submit.
+    expect(await screen.findByText('Active Claim On Selected Wallet')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /An Active Claim For 25\.58 Is Already Open On This Wallet/
+    );
+    fireEvent.change(screen.getByLabelText('Chips To Claim Back'), { target: { value: '10' } });
+    expect(plate('Confirm')).toBeDisabled();
+    fireEvent.click(screen.getByRole('button', { name: 'Release Remaining 25.58' }));
+    await screen.findByText('Released 25.58');
+    await waitFor(() => expect(plate('Confirm')).toBeEnabled());
+  });
+  it('expands claims and stays open on a server open_claim_exists race refusal or partial collection', async () => {
+    const onClose = vi.fn();
+    let submitted = false;
+    fx.ownerClaimReply = {
+      data: {
+        success: false,
+        code: 'open_claim_exists',
+        error: 'An Active Claim For 25.58 Is Already Open On This Wallet.',
+      },
+      error: null,
+    };
+    fx.ownerClaimsReply = () => ({
+      data: submitted
+        ? [
+            {
+              op_id: 'e87426b1-aff2-4cb9-a607-23dc72570a44',
+              club_id: CLUB,
+              holder_id: P1,
+              source: 'player_wallet',
+              destination: 'agent_wallet',
+              requested_amount: 25.58,
+              collected_amount: 0,
+              outstanding_amount: 25.58,
+              opened_at: '2026-12-12T00:52:18Z',
+              status: 'queued',
+            },
+          ]
+        : [],
+      error: null,
+    });
+    openCashier({ walletType: 'agent_wallet', onClose });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
+    await pick(/kingfish/i);
+    fireEvent.change(screen.getByLabelText('Chips To Claim Back'), { target: { value: '20' } });
+    await waitFor(() => expect(plate('Confirm')).toBeEnabled());
+    submitted = true;
+    fireEvent.click(plate('Confirm'));
+    // Shortfall confirmation shows the queue preview right inside the confirm box.
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /At Least 15 Will Be Collected From Future Available Chips/
+    );
+    fireEvent.click(plate('Yes, Claim It'));
+    expect(await screen.findByText('Active Claim On Selected Wallet')).toBeInTheDocument();
+    expect(onClose).not.toHaveBeenCalled();
   });
   it('warns and keeps the modal open with pending claims expanded when an owner claim collects 0', async () => {
     const onClose = vi.fn();
@@ -772,23 +862,26 @@ describe('owner claim entry points', () => {
       },
       error: null,
     };
-    fx.ownerClaimsReply = {
-      data: [
-        {
-          op_id: '26372465-baf5-44a1-bb86-198e7835d4e0',
-          holder_id: P1,
-          source: 'player_wallet',
-          destination: 'agent_wallet',
-          requested_amount: 5,
-          collected_amount: 0,
-          outstanding_amount: 5,
-          opened_at: '2026-12-12T00:52:18Z',
-          status: 'pending_review',
-          last_error: 'Promo chips locked',
-        },
-      ],
+    fx.ownerClaimsReply = () => ({
+      data: sends('fn_owner_wallet_claim_back').length
+        ? [
+            {
+              op_id: '26372465-baf5-44a1-bb86-198e7835d4e0',
+              club_id: CLUB,
+              holder_id: P1,
+              source: 'player_wallet',
+              destination: 'agent_wallet',
+              requested_amount: 5,
+              collected_amount: 0,
+              outstanding_amount: 5,
+              opened_at: '2026-12-12T00:52:18Z',
+              status: 'pending_review',
+              last_error: 'Promo chips locked',
+            },
+          ]
+        : [],
       error: null,
-    };
+    });
     openCashier({ walletType: 'agent_wallet', onClose });
     fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
     await pick(/donkey/i);
@@ -806,9 +899,10 @@ describe('owner claim entry points', () => {
     expect(await screen.findByText('Needs Review: Promo chips locked')).toBeInTheDocument();
   });
   it.each(['agent_wallet', 'club_bank', 'promo_wallet'] as const)(
-    'collects an arbitrary amount from the member in the %s cashier',
+    'collects an arbitrary amount from the member in the %s cashier and stays open while outstanding remains',
     async (walletType) => {
-      openCashier({ walletType });
+      const onClose = vi.fn();
+      openCashier({ walletType, onClose });
       fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
       expect(screen.queryByText(/Nothing To Claim Back/)).toBeNull();
       await pick(/kingfish/i);
@@ -833,6 +927,12 @@ describe('owner claim entry points', () => {
           undefined,
           expect.any(String)
         )
+      );
+      // Partially collected claim keeps modal open with OwnerWalletClaims expanded.
+      expect(onClose).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: /Pending And Recent Claims/ })).toHaveAttribute(
+        'aria-expanded',
+        'true'
       );
     }
   );

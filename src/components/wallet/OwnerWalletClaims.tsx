@@ -1,17 +1,21 @@
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { supabase } from '../../lib/supabase';
 import { reportError } from '../../utils/errorReporter';
 import {
   CLAIM_SOURCE_LABELS,
+  findOpenOwnerClaim,
+  isOpenOwnerClaim,
   ownerClaimPendingNote,
-  type ClaimSource,
+  summarizeOpenOwnerClaims,
+  type OpenOwnerClaimSummary,
+  type OwnerClaimWalletSource,
 } from '../../services/ownerWalletClaim';
 import { exactChipFigure } from '../../utils/cashierAmount';
 import { CLAIM_DESTINATION_LABELS, type ClaimDestination } from './claimReturnWallets';
 
 function isPositiveClaimAmount(
   text: string | undefined,
-  value: string | number | undefined
+  value: string | number | null | undefined
 ): boolean {
   const raw = text ?? value;
   if (raw === undefined || raw === null) return false;
@@ -19,12 +23,12 @@ function isPositiveClaimAmount(
   return Number.isFinite(numeric) && numeric > 0;
 }
 
-const sourceLabels = {
+const sourceLabels: Record<OwnerClaimWalletSource, string> = {
   ...CLAIM_SOURCE_LABELS,
   club_bank: 'Club Bank',
   club_promo_wallet: 'Club Promo Wallet',
 };
-const destinationLabels = {
+const destinationLabels: Record<ClaimDestination | 'union_bank' | 'union_promo_wallet', string> = {
   ...CLAIM_DESTINATION_LABELS,
   union_bank: 'Union Bank',
   union_promo_wallet: 'Union Promo Wallet',
@@ -36,25 +40,15 @@ const statusLabels: Record<string, string> = {
   cancelled: 'Released',
   pending_review: 'Pending Review',
 };
-interface Claim {
-  op_id: string;
-  holder_id: string;
+interface Claim extends OpenOwnerClaimSummary {
   holder_name?: string;
-  source: ClaimSource | 'club_bank' | 'club_promo_wallet';
   destination: ClaimDestination | 'union_bank' | 'union_promo_wallet';
-  requested_amount: string | number;
-  collected_amount: string | number;
-  outstanding_amount: string | number;
   cancelled_amount?: string | number;
-  requested_amount_text?: string;
-  collected_amount_text?: string;
-  outstanding_amount_text?: string;
   cancelled_amount_text?: string;
-  opened_at: string;
-  status: string;
   last_error?: string | null;
   pending_reason?: string | null;
   promo_restricted_amount?: number | string | null;
+  promo_locks_released?: number | string | null;
   earlier_open_claims?: number | string | null;
   earlier_open_outstanding?: number | string | null;
 }
@@ -65,12 +59,20 @@ export default function OwnerWalletClaims({
   memberName,
   actionClassName,
   autoExpandKey = 0,
+  selectedClubId = null,
+  selectedHolderId = null,
+  selectedSource = null,
+  onOpenClaimsChange,
 }: {
   clubId?: string | null;
   unionId?: string;
   memberName: (id: string) => string | undefined;
   actionClassName: string;
   autoExpandKey?: number;
+  selectedClubId?: string | null;
+  selectedHolderId?: string | null;
+  selectedSource?: OwnerClaimWalletSource | null;
+  onOpenClaimsChange?: (claims: OpenOwnerClaimSummary[]) => void;
 }) {
   const [expanded, setExpanded] = useState(autoExpandKey > 0);
   const [rows, setRows] = useState<Claim[] | null>(null);
@@ -83,11 +85,15 @@ export default function OwnerWalletClaims({
   const scopeRef = useRef(scopeKey);
   const loadSeqRef = useRef(0);
   const prevAutoExpandKeyRef = useRef(autoExpandKey);
+  const onOpenClaimsChangeRef = useRef(onOpenClaimsChange);
+  onOpenClaimsChangeRef.current = onOpenClaimsChange;
+  const lastAutoExpandedClaimRef = useRef<string | null>(null);
   useEffect(() => {
     mounted.current = true;
     return () => {
       mounted.current = false;
       loadSeqRef.current += 1;
+      onOpenClaimsChangeRef.current?.([]);
     };
   }, []);
   useEffect(() => {
@@ -97,6 +103,7 @@ export default function OwnerWalletClaims({
       setRows(null);
       setError('');
       setCancelling('');
+      onOpenClaimsChangeRef.current?.([]);
     }
   }, [scopeKey]);
   useEffect(() => {
@@ -111,9 +118,9 @@ export default function OwnerWalletClaims({
       loadSeqRef.current += 1;
       setRows(null);
       setError('');
+      onOpenClaimsChangeRef.current?.([]);
       return;
     }
-    if (!expanded) return;
     let live = true;
     const seq = ++loadSeqRef.current;
     const activeScope = scopeKey;
@@ -131,8 +138,11 @@ export default function OwnerWalletClaims({
           mounted.current &&
           seq === loadSeqRef.current &&
           scopeRef.current === activeScope
-        )
-          setRows(data);
+        ) {
+          const loaded = data as Claim[];
+          setRows(loaded);
+          onOpenClaimsChangeRef.current?.(loaded.filter(isOpenOwnerClaim));
+        }
       } catch (err) {
         reportError(err, 'OwnerWalletClaims.load');
         if (
@@ -147,7 +157,31 @@ export default function OwnerWalletClaims({
     return () => {
       live = false;
     };
-  }, [expanded, clubId, unionId, scopeKey, revision]);
+  }, [clubId, unionId, scopeKey, revision]);
+
+  const openClaims = useMemo(() => (rows ?? []).filter(isOpenOwnerClaim), [rows]);
+  const openSummary = useMemo(() => summarizeOpenOwnerClaims(openClaims), [openClaims]);
+  const activeForSelected = useMemo(
+    () =>
+      findOpenOwnerClaim(openClaims, {
+        clubId: selectedClubId ?? clubId,
+        holderId: selectedHolderId,
+        source: selectedSource,
+      }),
+    [openClaims, selectedClubId, clubId, selectedHolderId, selectedSource]
+  );
+
+  useEffect(() => {
+    if (activeForSelected) {
+      if (lastAutoExpandedClaimRef.current !== activeForSelected.op_id) {
+        lastAutoExpandedClaimRef.current = activeForSelected.op_id;
+        setExpanded(true);
+      }
+    } else {
+      lastAutoExpandedClaimRef.current = null;
+    }
+  }, [activeForSelected]);
+
   async function release(claim: Claim) {
     if (inFlight.current) return;
     const activeScope = scopeRef.current;
@@ -170,6 +204,10 @@ export default function OwnerWalletClaims({
       if (mounted.current && scopeRef.current === activeScope) setCancelling('');
     }
   }
+  const toggleLabel =
+    openSummary.count > 0
+      ? `Pending And Recent Claims (${openSummary.count} Active · ${openSummary.totalOutstandingText} Remaining)`
+      : 'Pending And Recent Claims';
   return (
     <section aria-label="Owner Wallet Claims">
       <button
@@ -178,7 +216,7 @@ export default function OwnerWalletClaims({
         aria-expanded={expanded}
         onClick={() => setExpanded(!expanded)}
       >
-        Pending And Recent Claims
+        {toggleLabel}
       </button>
       {expanded && (
         <>
@@ -202,11 +240,20 @@ export default function OwnerWalletClaims({
               claim.cancelled_amount_text,
               claim.cancelled_amount
             );
+            const hasPromoLocksReleased = isPositiveClaimAmount(
+              undefined,
+              claim.promo_locks_released
+            );
             const pendingNote =
               hasOutstanding || claim.last_error ? ownerClaimPendingNote(claim) : '';
+            const isSelectedActive = activeForSelected?.op_id === claim.op_id;
             return (
-              <section key={claim.op_id}>
+              <section
+                key={claim.op_id}
+                data-active-for-selected={isSelectedActive ? 'true' : undefined}
+              >
                 <strong>{claim.holder_name || memberName(claim.holder_id) || 'Club Member'}</strong>
+                {isSelectedActive && <div>Active Claim On Selected Wallet</div>}
                 <div>
                   {sourceLabels[claim.source] ?? claim.source} To{' '}
                   {destinationLabels[claim.destination] ?? claim.destination}
@@ -222,6 +269,9 @@ export default function OwnerWalletClaims({
                   Outstanding{' '}
                   {exactChipFigure(claim.outstanding_amount_text ?? claim.outstanding_amount)}
                 </div>
+                {hasPromoLocksReleased && (
+                  <div>Promo Locks Released {exactChipFigure(claim.promo_locks_released!)}</div>
+                )}
                 {pendingNote && <div>{pendingNote}</div>}
                 {hasCancelled && (
                   <div>

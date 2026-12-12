@@ -129,6 +129,7 @@ beforeEach(() => {
   sendToClub.mockResolvedValue({ success: true });
   rpc.mockImplementation((fn: string) => {
     if (fn === 'fn_union_player_directory') return pageable({ data: roster, error: null });
+    if (fn === 'fn_owner_wallet_claims') return Promise.resolve({ data: [], error: null });
     if (fn === 'fn_union_send_to_member')
       return Promise.resolve({ data: { success: true }, error: null });
     return Promise.resolve({ data: null, error: null });
@@ -155,7 +156,8 @@ describe('UnionWalletModal', () => {
             })
           : previous(fn, args)
       );
-      render(<UnionWalletModal {...base} walletKey={key} />);
+      const onClose = vi.fn();
+      render(<UnionWalletModal {...base} onClose={onClose} walletKey={key} />);
       fireEvent.click(await screen.findByText(new RegExp(`^${name}$`, 'i')));
       fireEvent.click(
         await screen.findByRole('button', { name: new RegExp(`pull back from ${name}`, 'i') })
@@ -178,8 +180,51 @@ describe('UnionWalletModal', () => {
         )
       );
       expect(await screen.findByRole('status')).toHaveTextContent(/2,475.25 remains due/i);
+      // Partially collected claim stays open with OwnerWalletClaims expanded on the pull sheet.
+      expect(onClose).not.toHaveBeenCalled();
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: /Pending And Recent Claims/ })).toHaveAttribute(
+          'aria-expanded',
+          'true'
+        )
+      );
     }
   );
+
+  it('blocks duplicate open claims directly on the UnionWalletModal pull sheet and shows the active claim', async () => {
+    sourceState.unionOwner = '11111111-1111-4111-8111-111111111111';
+    const previous = rpc.getMockImplementation()!;
+    rpc.mockImplementation((fn: string, args: unknown) =>
+      fn === 'fn_owner_wallet_claims'
+        ? Promise.resolve({
+            data: [
+              {
+                op_id: '7db82b52-29e7-483f-8f1b-b7241e238171',
+                club_id: 'c-2',
+                holder_id: 'u-2',
+                source: 'player_wallet',
+                destination: 'union_bank',
+                requested_amount: 300,
+                collected_amount: 97.9,
+                outstanding_amount: 202.1,
+                opened_at: '2026-12-12T00:52:18Z',
+                status: 'partially_collected',
+              },
+            ],
+            error: null,
+          })
+        : previous(fn, args)
+    );
+    render(<UnionWalletModal {...base} walletKey="chips" />);
+    fireEvent.click(await screen.findByText(/^Fish$/i));
+    fireEvent.click(await screen.findByRole('button', { name: /pull back from Fish/i }));
+    expect(await screen.findByText('Active Claim On Selected Wallet')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      /An Active Claim For 202\.10 Is Already Open On This Wallet/
+    );
+    fireEvent.change(screen.getByPlaceholderText('Amount'), { target: { value: '50' } });
+    expect(screen.getByRole('button', { name: /^pull from Fish$/i })).toBeDisabled();
+  });
 
   it('keeps the modal open and shows an alert when an owner claim collects 0 chips immediately', async () => {
     sourceState.unionOwner = '11111111-1111-4111-8111-111111111111';

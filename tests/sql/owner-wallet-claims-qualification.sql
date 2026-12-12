@@ -61,23 +61,30 @@ BEGIN
     result := public.fn_owner_wallet_claim_back(club,holder,91,'player_wallet','club_bank','Partial test',partial_op);
     IF result->>'success' IS DISTINCT FROM 'false' THEN RAISE EXCEPTION 'Conflicting key accepted'; END IF;
 
+    -- A second concurrent open claim on the same (club, holder, source_wallet)
+    -- MUST be refused fail-closed while partial_op is still open (20261212061157).
     result := public.fn_owner_wallet_claim_back(club,holder,10,'player_wallet','club_bank','Later test',later_op);
-    IF result->>'status' IS DISTINCT FROM 'queued' OR (result->>'amount')::numeric IS DISTINCT FROM 0 THEN
-        RAISE EXCEPTION 'Empty wallet did not queue: %',result;
+    IF result->>'success' IS DISTINCT FROM 'false'
+       OR result->>'code' IS DISTINCT FROM 'open_claim_exists'
+       OR result->>'existing_op_id' IS DISTINCT FROM partial_op::text THEN
+        RAISE EXCEPTION 'Duplicate open claim on same wallet was not refused: %',result;
     END IF;
     -- This test recycles chips the fixture just collected. The transfer is
     -- part of this transaction, as are the following worker passes.
     result := public.fn_club_bank_send(club,holder,45,'player_wallet','Fixture funding',gen_random_uuid());
     IF result->>'success' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Fixture funding failed: %',result; END IF;
-    UPDATE smarter_private.owner_wallet_claims SET next_attempt='-infinity' WHERE op_id IN (partial_op,later_op);
-    PERFORM smarter_private.settle_due_owner_wallet_claims(2);
+    UPDATE smarter_private.owner_wallet_claims SET next_attempt='-infinity' WHERE op_id = partial_op;
+    PERFORM smarter_private.settle_due_owner_wallet_claims(1);
     SELECT receipt INTO STRICT result FROM public.cashier_rpc_operation_intents WHERE operation_id=partial_op;
     IF result->>'status' IS DISTINCT FROM 'collected' OR (result->>'amount')::numeric IS DISTINCT FROM 90 THEN
-        RAISE EXCEPTION 'Older claim was not funded first: %',result;
+        RAISE EXCEPTION 'Older claim was not settled cleanly: %',result;
     END IF;
-    SELECT receipt INTO STRICT result FROM public.cashier_rpc_operation_intents WHERE operation_id=later_op;
-    IF (result->>'amount')::numeric IS DISTINCT FROM 5 OR (result->>'outstanding_amount')::numeric IS DISTINCT FROM 5 THEN
-        RAISE EXCEPTION 'Remainder was not assigned to next claim: %',result;
+    -- Once partial_op is fully collected, the same later_op can now open and collect the remaining 5.
+    result := public.fn_owner_wallet_claim_back(club,holder,10,'player_wallet','club_bank','Later test',later_op);
+    IF result->>'status' IS DISTINCT FROM 'partially_collected'
+       OR (result->>'amount')::numeric IS DISTINCT FROM 5
+       OR (result->>'outstanding_amount')::numeric IS DISTINCT FROM 5 THEN
+        RAISE EXCEPTION 'Follow-up claim after full collection failed: %',result;
     END IF;
 
     SELECT count(*) INTO operations FROM smarter_private.owner_wallet_claim_installments WHERE claim_op IN (partial_op,later_op);

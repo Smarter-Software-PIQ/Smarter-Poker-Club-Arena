@@ -1,10 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import {
+  findOpenOwnerClaim,
+  isOpenClaimExistsRefusal,
+  isOpenOwnerClaim,
   memberClaimRpc,
   ownerClaimAmount,
+  ownerClaimOpenWalletMessage,
   ownerClaimPendingNote,
   ownerClaimReceipt,
   ownerClaimQueuePreview,
+  summarizeOpenOwnerClaims,
 } from '../../src/services/ownerWalletClaim';
 
 describe('Owner wallet claim receipts', () => {
@@ -123,9 +128,91 @@ describe('Owner wallet claim receipts', () => {
       'My Agent Wallet'
     );
     expect(partialPromo.queuedOnly).toBe(false);
+    expect(partialPromo.hasOutstanding).toBe(true);
     expect(partialPromo.message).toBe(
       'Collected 92.90 Into My Agent Wallet. 207.10 Remains Due From Future Available Chips (5 Promo-Locked In Wallet).'
     );
+
+    const complete = ownerClaimReceipt(
+      { collected_amount: 50, outstanding_amount: 0 },
+      50,
+      'Club Bank'
+    );
+    expect(complete.queuedOnly).toBe(false);
+    expect(complete.hasOutstanding).toBe(false);
+  });
+
+  it('matches, summarizes and formats active open owner claims using exact cents', () => {
+    const claims = [
+      {
+        op_id: 'op-1',
+        club_id: 'club-a',
+        holder_id: 'user-1',
+        source: 'player_wallet' as const,
+        destination: 'agent_wallet',
+        requested_amount: 25.58,
+        collected_amount: 0,
+        outstanding_amount: 25.58,
+        opened_at: '2026-12-12T00:52:18Z',
+        status: 'queued',
+      },
+      {
+        op_id: 'op-2',
+        club_id: 'club-a',
+        holder_id: 'user-2',
+        source: 'player_wallet' as const,
+        destination: 'agent_wallet',
+        requested_amount: 300,
+        collected_amount: 97.9,
+        outstanding_amount: 202.1,
+        opened_at: '2026-12-12T00:55:00Z',
+        status: 'partially_collected',
+      },
+      {
+        op_id: 'op-closed',
+        club_id: 'club-a',
+        holder_id: 'user-1',
+        source: 'player_wallet' as const,
+        destination: 'agent_wallet',
+        requested_amount: 12.79,
+        collected_amount: 12.79,
+        outstanding_amount: 0,
+        opened_at: '2026-12-12T00:40:00Z',
+        status: 'collected',
+      },
+    ];
+    expect(claims.filter(isOpenOwnerClaim).map((c) => c.op_id)).toEqual(['op-1', 'op-2']);
+    expect(summarizeOpenOwnerClaims(claims)).toEqual({
+      count: 2,
+      totalOutstandingText: '227.68',
+    });
+    expect(
+      findOpenOwnerClaim(claims, {
+        clubId: 'club-a',
+        holderId: 'user-1',
+        source: 'player_wallet',
+      })?.op_id
+    ).toBe('op-1');
+    expect(
+      findOpenOwnerClaim(claims, {
+        clubId: 'club-a',
+        holderId: 'user-1',
+        source: 'agent_wallet',
+      })
+    ).toBeNull();
+    expect(
+      findOpenOwnerClaim(claims, {
+        clubId: 'club-b',
+        holderId: 'user-1',
+        source: 'player_wallet',
+      })
+    ).toBeNull();
+    expect(ownerClaimOpenWalletMessage(claims[0])).toBe(
+      'An Active Claim For 25.58 Is Already Open On This Wallet. Wait For It To Collect Or Release It Below Before Starting Another.'
+    );
+    expect(isOpenClaimExistsRefusal({ success: false, code: 'open_claim_exists' })).toBe(true);
+    expect(isOpenClaimExistsRefusal({ success: false, code: 'other' })).toBe(false);
+    expect(isOpenClaimExistsRefusal({ success: true, code: 'open_claim_exists' })).toBe(false);
   });
 
   it('formats pending notes for OwnerWalletClaims rows including last_error and queue reasons', () => {

@@ -1,0 +1,3 @@
+# tests/owner-wallet-claim-single-open-per-wallet.law.test.ts
+
+At most one active open owner wallet claim may exist per (club_id, holder_id, source_wallet): partial unique index smarter_private.owner_claims_one_open_per_wallet and serialized check-and-refuse in public.fn_owner_wallet_claim_back (20261212061157) refuse duplicate open claims fail-closed with code open_claim_exists while preserving exact op_id replay and auto-cancelling orphaned claims after ownership transfer; OwnerWalletClaims loads on mount and auto-expands on matching active claims, and all three Cashiers block duplicate open claims, stay open on any outstanding remainder, and require explicit confirmation before creating a future auto-collect balance.

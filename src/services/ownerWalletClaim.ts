@@ -5,6 +5,7 @@ export function memberClaimRpc(role: string) {
 }
 
 export interface OwnerClaimReceipt {
+  code?: string | null;
   collected_amount?: number | string;
   outstanding_amount?: number | string;
   cancelled_amount?: number | string;
@@ -13,9 +14,20 @@ export interface OwnerClaimReceipt {
   cancelled_amount_text?: string;
   pending_reason?: string | null;
   promo_restricted_amount?: number | string | null;
+  promo_locks_released?: number | string | null;
   earlier_open_claims?: number | string | null;
   earlier_open_outstanding?: number | string | null;
   last_error?: string | null;
+  existing_op_id?: string | null;
+  existing_requested_amount?: number | string | null;
+  existing_collected_amount?: number | string | null;
+  existing_outstanding_amount?: number | string | null;
+  existing_requested_amount_text?: string | null;
+  existing_collected_amount_text?: string | null;
+  existing_outstanding_amount_text?: string | null;
+  existing_opened_at?: string | null;
+  existing_actor_is_caller?: boolean | null;
+  existing_same_scope?: boolean | null;
 }
 
 // Preserve hundredths across JSON and PostgREST for amounts above the normal cashier range.
@@ -99,7 +111,8 @@ export function ownerClaimReceipt(
     );
   }
   const base = `Collected ${exactChipFigure(collected!)} Into ${destination}.`;
-  const queuedOnly = collectedCents === 0n && outstandingCents > 0n && releasedCents === 0n;
+  const hasOutstanding = outstandingCents > 0n && releasedCents === 0n;
+  const queuedOnly = collectedCents === 0n && hasOutstanding;
   const promoAmount = positiveChipFigure(receipt.promo_restricted_amount);
   const earlierCount = positiveCount(receipt.earlier_open_claims);
   const earlierOutstanding = positiveChipFigure(receipt.earlier_open_outstanding);
@@ -134,6 +147,7 @@ export function ownerClaimReceipt(
   return {
     collected: Number(collected),
     queuedOnly,
+    hasOutstanding,
     message,
   };
 }
@@ -145,12 +159,96 @@ export const OWNER_CLAIM_SOURCES = [
   'member_promo_wallet',
 ] as const;
 export type ClaimSource = (typeof OWNER_CLAIM_SOURCES)[number];
+export type OwnerClaimWalletSource = ClaimSource | 'club_bank' | 'club_promo_wallet';
 export const CLAIM_SOURCE_LABELS: Record<ClaimSource, string> = {
   player_wallet: 'Player Wallet',
   agent_wallet: 'Agent Wallet',
   promo_wallet: 'Agent Promo Wallet',
   member_promo_wallet: 'Member Promo Wallet',
 };
+
+export interface OpenOwnerClaimSummary {
+  op_id: string;
+  club_id?: string | null;
+  union_id?: string | null;
+  holder_id: string;
+  source: OwnerClaimWalletSource;
+  destination: string;
+  requested_amount: string | number;
+  collected_amount: string | number;
+  outstanding_amount: string | number;
+  requested_amount_text?: string;
+  collected_amount_text?: string;
+  outstanding_amount_text?: string;
+  opened_at: string;
+  status: string;
+}
+
+function centsOrZero(input: string | number | undefined): bigint {
+  try {
+    return ownerClaimCents(input);
+  } catch {
+    const numeric = Number(input);
+    if (!Number.isFinite(numeric) || numeric <= 0) return 0n;
+    return BigInt(Math.round(numeric * 100));
+  }
+}
+
+export function isOpenOwnerClaim(
+  claim: Pick<OpenOwnerClaimSummary, 'outstanding_amount' | 'outstanding_amount_text' | 'status'>
+): boolean {
+  if (claim.status === 'cancelled' || claim.status === 'collected') return false;
+  return centsOrZero(claim.outstanding_amount_text ?? claim.outstanding_amount) > 0n;
+}
+
+export function findOpenOwnerClaim(
+  claims: readonly OpenOwnerClaimSummary[],
+  target: {
+    clubId?: string | null;
+    holderId?: string | null;
+    source?: string | null;
+  }
+): OpenOwnerClaimSummary | null {
+  if (!target.holderId || !target.source) return null;
+  return (
+    claims.find((claim) => {
+      if (!isOpenOwnerClaim(claim)) return false;
+      if (claim.holder_id !== target.holderId || claim.source !== target.source) return false;
+      if (target.clubId && claim.club_id && claim.club_id !== target.clubId) return false;
+      return true;
+    }) ?? null
+  );
+}
+
+export function summarizeOpenOwnerClaims(claims: readonly OpenOwnerClaimSummary[]): {
+  count: number;
+  totalOutstandingText: string;
+} {
+  let count = 0;
+  let totalCents = 0n;
+  for (const claim of claims) {
+    if (!isOpenOwnerClaim(claim)) continue;
+    count += 1;
+    totalCents += centsOrZero(claim.outstanding_amount_text ?? claim.outstanding_amount);
+  }
+  const amount =
+    (totalCents / 100n).toString() + '.' + (totalCents % 100n).toString().padStart(2, '0');
+  return {
+    count,
+    totalOutstandingText: exactChipFigure(amount),
+  };
+}
+
+export function isOpenClaimExistsRefusal(
+  response: { success?: boolean; code?: string | null } | null | undefined
+): boolean {
+  return Boolean(response && response.success === false && response.code === 'open_claim_exists');
+}
+
+export function ownerClaimOpenWalletMessage(claim: OpenOwnerClaimSummary): string {
+  const remaining = exactChipFigure(claim.outstanding_amount_text ?? claim.outstanding_amount);
+  return `An Active Claim For ${remaining} Is Already Open On This Wallet. Wait For It To Collect Or Release It Below Before Starting Another.`;
+}
 
 /** An owner can request more than is held. Only quote a shortfall to an exact cent. */
 export function ownerClaimQueuePreview(
