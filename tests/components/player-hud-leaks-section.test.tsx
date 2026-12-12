@@ -182,7 +182,7 @@ describe('the section is #SmarterDesign and the page mounts it once', () => {
   it('PlayerStatsPage mounts it lazily, for the player viewing their own stats only', () => {
     const page = read('src/pages/PlayerStatsPage.tsx');
     expect(page).toContain(
-      "const LeaksSection = lazy(() => import('../components/stats/leaks/LeaksSection'));"
+      "const LeaksSection = lazyWithRetry(() => import('../components/stats/leaks/LeaksSection'));"
     );
     expect(page.match(/<LeaksSection /g)?.length).toBe(1);
     expect(page).toMatch(

@@ -19,6 +19,9 @@ import { compactChips } from '../../utils/format';
 import './TransactionLedgerView.css';
 import './TransactionLedgerArena.css';
 
+const CHIP_LEDGER_COLUMNS =
+  'id, performed_by, from_type, from_entity_id, from_label, to_type, to_entity_id, to_label, amount, category, description, created_at, club_id, union_id';
+
 interface LedgerEntry {
   id: string;
   performed_by: string;
@@ -328,7 +331,7 @@ export default function TransactionLedgerView({
 
       let query = supabase
         .from('chip_ledger')
-        .select('*')
+        .select(CHIP_LEDGER_COLUMNS)
         .order('created_at', { ascending: false })
         .limit(limit);
 
