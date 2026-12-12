@@ -3358,9 +3358,9 @@
    ═══════════════════════════════════════════════════════════════════════════════ */
 
 @media (prefers-reduced-motion: reduce) {
-  .table-page *,
-  .table-page *::before,
-  .table-page *::after {
+  .table-page *:not([data-motion='keep']):not([data-motion='keep'] *),
+  .table-page *:not([data-motion='keep']):not([data-motion='keep'] *)::before,
+  .table-page *:not([data-motion='keep']):not([data-motion='keep'] *)::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
