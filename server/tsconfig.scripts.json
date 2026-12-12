@@ -1,11 +1,11 @@
 {
-  "// why": "server/scripts/*.ts are operator CLIs outside tsconfig.json's rootDir (src), so no CI job compiled them until 2026-10-31. This config type-checks every script. scripts/qualification/** is excluded: those are vitest files that import test-only globals and carried 36 pre-existing errors when this was added; they are run, not compiled, by their own harness.",
+  "// why": "server/scripts/*.ts are operator CLIs outside tsconfig.json's rootDir (src), so no CI job compiled them until 2026-10-31. This config type-checks every script. scripts/qualification/** is excluded: those are vitest files that import test-only globals and carried 36 pre-existing errors when this was added; they are run, not compiled, by their own harness. src/engine/horseOptions/declared/*.opts.ts are listed because nothing imports them: each adds a declared option's HorseDecideOpts field by module augmentation, and without them a script that reaches HorseLogic.ts does not see the field (2026-12-11, CLAUDE.md 10.89).",
   "extends": "./tsconfig.json",
   "compilerOptions": {
     "noEmit": true,
     "rootDir": ".",
     "types": ["node"]
   },
-  "include": ["scripts/**/*.ts", "src/**/*.d.ts"],
+  "include": ["scripts/**/*.ts", "src/**/*.d.ts", "src/engine/horseOptions/declared/*.opts.ts"],
   "exclude": ["node_modules", "dist", "scripts/qualification/**"]
 }

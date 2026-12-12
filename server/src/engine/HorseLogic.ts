@@ -26320,6 +26320,7 @@ export class HorseLogic {
       if (
         tele &&
         opts.holdemTournamentBlindDefenceIsRobustlyPriced === true &&
+        opts.holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds !== true &&
         decision !== beforeRaiseDefence
       ) {
         const robust = holdemRaiseDefenceOfLastDecision()?.robust;
@@ -26330,6 +26331,27 @@ export class HorseLogic {
               : robust.action === 'call'
                 ? 'holdem_tournament_blind_defence_robust_call'
                 : 'holdem_tournament_blind_defence_robust_all_in',
+            { action: beforeRaiseDefence.action, amount: beforeRaiseDefence.amount ?? null },
+            { action: decision.action, amount: decision.amount ?? null }
+          );
+      }
+      // holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds (default OFF): the per-hand receipt of a decision it
+      // replaced (the option-off decision and its own). Receipt only: the decision is not read or changed here.
+      if (
+        tele &&
+        opts.holdemTournamentBlindDefenceJamIsPricedOnMeasuredFolds === true &&
+        decision !== beforeRaiseDefence
+      ) {
+        const pend = holdemRaiseDefenceOfLastDecision();
+        if (pend?.robust?.action)
+          noteDecisionRuleReceipt(
+            pend.measuredJam?.jam
+              ? 'holdem_tournament_blind_defence_measured_jam_all_in'
+              : pend.robust.action === 'fold'
+                ? 'holdem_tournament_blind_defence_measured_jam_robust_fold'
+                : pend.robust.action === 'call'
+                  ? 'holdem_tournament_blind_defence_measured_jam_robust_call'
+                  : 'holdem_tournament_blind_defence_measured_jam_robust_all_in',
             { action: beforeRaiseDefence.action, amount: beforeRaiseDefence.amount ?? null },
             { action: decision.action, amount: decision.amount ?? null }
           );
