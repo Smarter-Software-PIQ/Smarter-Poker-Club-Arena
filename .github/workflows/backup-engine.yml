@@ -735,7 +735,7 @@ jobs:
     # turn touched no copy and tested nothing (incident 076ff467, 2026-11-20).
     outputs:
       turn: ${{ steps.turn.outputs.acquired }}
-      deferred: ${{ (steps.dedupe.outputs.deferred == '1' || steps.turn.outputs.superseded == '1' || steps.late_inherit.outputs.inherited == '1' || steps.due.outputs.deferred == '1' || steps.late_priority.outputs.deferred == '1') && '1' || '' }}
+      deferred: ${{ (steps.dedupe.outputs.deferred == '1' || steps.control_yield.outputs.deferred == '1' || steps.turn.outputs.superseded == '1' || steps.late_inherit.outputs.inherited == '1' || steps.due.outputs.deferred == '1' || steps.late_priority.outputs.deferred == '1') && '1' || '' }}
       sha: ${{ steps.due.outputs.sha || steps.late_retarget.outputs.sha || needs.plan.outputs.sha }}
       control_sha: ${{ steps.late_retarget.outputs.control_sha || needs.plan.outputs.control_sha }}
       stepped_down: ${{ steps.due.outputs.sha != '' && '1' || '' }}
@@ -828,9 +828,46 @@ jobs:
             { echo "### Backup Engine"; echo ""; echo "- DEFERRED \`$SHA\` (cycle \`$AFTER_CYCLE\`): active \`push\` run \`${active_run:-unknown}\` is already certifying this exact SHA; host not queued, no status written."; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
             echo "deferred=1" >> "$GITHUB_OUTPUT"
           fi
+      - name: Yield push run if CONTROL_INPUTS already diverged on origin/main
+        id: control_yield
+        if: github.event_name == 'push' && needs.plan.outputs.freeze_baseline != '1' && needs.plan.outputs.priority != 'booking'
+        env:
+          SHA: ${{ needs.plan.outputs.sha }}
+          EVENT: ${{ github.event_name }}
+          FREEZE_BASELINE: ${{ needs.plan.outputs.freeze_baseline }}
+          PLAN_PRIORITY: ${{ needs.plan.outputs.priority }}
+        run: |
+          set -euo pipefail
+          # EARLY CONTROL_INPUTS YIELD (2026-12-11): if origin/main already moved
+          # CONTROL_INPUTS past this push commit, projection(SHA) != projection(main)
+          # so select-daily-engine.py can never select SHA. Stand down cleanly before
+          # acquiring ca-backup (fail-open on any unreadable git/projection answer).
+          if [ "${EVENT:-}" = push ] && [ "${FREEZE_BASELINE:-}" != 1 ] && [ "${PLAN_PRIORITY:-}" != booking ] && [ -f scripts/ci/read-engine-prequalification.py ]; then
+            if git fetch -q origin +refs/heads/main:refs/remotes/origin/main 2>/dev/null; then
+              main_head=$(git rev-parse --verify --quiet refs/remotes/origin/main^{commit} 2>/dev/null || echo '')
+              if [[ "$main_head" =~ ^[0-9a-f]{40}$ ]] && [ "$main_head" != "$SHA" ] && git merge-base --is-ancestor "$SHA" "$main_head" 2>/dev/null; then
+                ctrl_diff=$(python3 -B -c '
+          import hashlib, runpy, sys
+          m = runpy.run_path("scripts/ci/read-engine-prequalification.py")
+          a = m["projection"](sys.argv[1])
+          b = m["projection"](sys.argv[2])
+          if a and b:
+              ha = hashlib.sha256(a.encode("utf-8")).hexdigest()
+              hb = hashlib.sha256(b.encode("utf-8")).hexdigest()
+              print(f"diff:{ha[:12]}:{hb[:12]}" if ha != hb else "same")
+          ' "$SHA" "$main_head" 2>/dev/null || echo '')
+                if [[ "$ctrl_diff" == diff:* ]]; then
+                  echo "SUPERSEDED: CONTROL_INPUTS projection of $SHA is already superseded by origin/main ($main_head, $ctrl_diff); standing down cleanly before acquiring ca-backup."
+                  { echo "### Backup Engine"; echo ""; echo "- SUPERSEDED \`$SHA\` before host lease: \`CONTROL_INPUTS\` projection diverged from \`origin/main\` (\`$main_head\`, \`$ctrl_diff\`); stood down cleanly, no certificate written."; } >> "${GITHUB_STEP_SUMMARY:-/dev/null}"
+                  echo "deferred=1" >> "$GITHUB_OUTPUT"
+                  exit 0
+                fi
+              fi
+            fi
+          fi
       - name: Acquire exclusive Backup host turn
         id: turn
-        if: steps.dedupe.outputs.deferred != '1'
+        if: steps.dedupe.outputs.deferred != '1' && steps.control_yield.outputs.deferred != '1'
         env:
           SSH_KEY: ${{ secrets.HETZNER_SSH_PRIVATE_KEY }}
           GH_TOKEN: ${{ github.token }}
