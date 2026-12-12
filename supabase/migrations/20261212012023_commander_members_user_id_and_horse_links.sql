@@ -1,4 +1,4 @@
--- @live-proof: EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='commander_members' AND column_name='user_id' AND data_type='uuid') AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.commander_members'::regclass AND conname='commander_members_user_id_fkey' AND contype='f') AND EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND tablename='commander_members' AND indexname='uq_commander_members_venue_user_id') AND EXISTS (SELECT 1 FROM pg_indexes WHERE schemaname='public' AND tablename='commander_members' AND indexname='idx_commander_members_user_id')
+-- @live-proof: EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema='public' AND table_name='commander_members' AND column_name='user_id' AND data_type='uuid') AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.commander_members'::regclass AND conname='commander_members_user_id_fkey' AND contype='f') AND EXISTS (SELECT 1 FROM pg_constraint WHERE conrelid='public.commander_members'::regclass AND conname='uq_commander_members_venue_user_id' AND contype='u')
 -- 20261212012023_commander_members_user_id_and_horse_links
 --
 -- Reserved by scripts/reserve-migration-version.sh on 2026-12-12 01:20:23 UTC.
@@ -13,10 +13,12 @@
 --
 -- What this changes:
 --   1. Adds nullable public.commander_members.user_id referencing
---      public.profiles(id) ON DELETE SET NULL.
---   2. Adds a partial unique index per (venue_id, user_id) when user_id is not
---      null so one player account cannot be linked twice in the same venue,
---      plus a partial reverse-lookup index on (user_id).
+--      public.profiles(id) ON DELETE SET NULL (two-phase NOT VALID + VALIDATE).
+--   2. Adds a UNIQUE (venue_id, user_id) constraint (NULLS DISTINCT by default
+--      in PostgreSQL, so multiple unlinked members per venue are permitted while
+--      one player account cannot be linked twice in the same venue). The
+--      concurrent partial reverse-lookup index on (user_id) follows in its own
+--      migration file.
 --   3. Deterministically links all existing unlinked test club members
 --      (146 rows across 7 venues measured on 2026-12-12) to distinct available
 --      horse profiles (is_horse IS TRUE AND horse_status = 'available', 1,000
@@ -39,13 +41,18 @@ ALTER TABLE public.commander_members
 ALTER TABLE public.commander_members
   VALIDATE CONSTRAINT commander_members_user_id_fkey;
 
-CREATE UNIQUE INDEX IF NOT EXISTS uq_commander_members_venue_user_id
-  ON public.commander_members (venue_id, user_id)
-  WHERE user_id IS NOT NULL;
-
-CREATE INDEX IF NOT EXISTS idx_commander_members_user_id
-  ON public.commander_members (user_id)
-  WHERE user_id IS NOT NULL;
+DO $uq$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1 FROM pg_constraint
+     WHERE conrelid = 'public.commander_members'::regclass
+       AND conname = 'uq_commander_members_venue_user_id'
+  ) THEN
+    ALTER TABLE public.commander_members
+      ADD CONSTRAINT uq_commander_members_venue_user_id
+      UNIQUE (venue_id, user_id);
+  END IF;
+END $uq$;
 
 WITH unlinked_members AS (
   SELECT id, row_number() OVER (ORDER BY venue_id, created_at NULLS LAST, id) AS rn

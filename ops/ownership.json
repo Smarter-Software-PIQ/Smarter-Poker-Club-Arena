@@ -185,7 +185,8 @@
       "paths": [
         "supabase/migrations/20261211152000_commander_venue_membership_rewards.sql",
         "supabase/migrations/20261211190000_commander_rewards_session_cap_and_expired_play.sql",
-        "supabase/migrations/20261212012023_commander_members_user_id_and_horse_links.sql"
+        "supabase/migrations/20261212012023_commander_members_user_id_and_horse_links.sql",
+        "supabase/migrations/20261212021935_commander_members_user_id_index.sql"
       ],
       "functions": ["commander_member_play_rewards", "commander_record_reward_seat"]
     },
