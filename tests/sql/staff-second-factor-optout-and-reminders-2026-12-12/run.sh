@@ -107,7 +107,7 @@ GRANT EXECUTE ON FUNCTION public.fn_caller_session_is_live() TO authenticated, s
 
 CREATE TABLE public.notifications (
   id uuid DEFAULT gen_random_uuid() PRIMARY KEY,
-  user_id uuid NOT NULL,
+  user_id uuid NOT NULL REFERENCES public.profiles(id) ON DELETE CASCADE,
   type text NOT NULL,
   title text NOT NULL,
   message text,
@@ -115,7 +115,7 @@ CREATE TABLE public.notifications (
   read boolean DEFAULT false,
   is_read boolean DEFAULT false,
   action_url text,
-  actor_id uuid,
+  actor_id uuid REFERENCES public.profiles(id),
   link text,
   created_at timestamptz DEFAULT now()
 );
@@ -130,6 +130,7 @@ COOWNER=44444444-4444-4444-4444-444444444444
 ADMIN=55555555-5555-5555-5555-555555555555
 PLAYER=22222222-2222-2222-2222-222222222222
 OTHER=66666666-6666-6666-6666-666666666666
+ORPHAN=88888888-8888-8888-8888-888888888888
 CLUB=33333333-3333-3333-3333-333333333333
 CLUB2=77777777-7777-7777-7777-777777777777
 SID_OWNER=aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaa1
@@ -157,6 +158,7 @@ SID_DEAD=deaddead-dead-dead-dead-deaddeaddead
     ('$CLUB', '$OWNER', 'owner', 'active'),
     ('$CLUB', '$COOWNER', 'co_owner', 'active'),
     ('$CLUB', '$ADMIN', 'admin', 'active'),
+    ('$CLUB', '$ORPHAN', 'admin', 'active'),
     ('$CLUB', '$PLAYER', 'player', 'active'),
     ('$CLUB2', '$OTHER', 'owner', 'active');
 "

@@ -163,16 +163,17 @@ VOLATILE SECURITY DEFINER
 SET search_path TO 'pg_catalog', 'public', 'auth'
 AS $function$
 DECLARE
-  v_actor      uuid;
-  v_club_name  text;
-  v_last_at    timestamptz;
-  v_now        timestamptz := now();
-  v_factors    regclass;
-  v_targets    uuid[];
-  v_target     uuid;
-  v_reminded   integer := 0;
-  v_link       text;
-  c_unenrolled constant text :=
+  v_actor         uuid;
+  v_actor_profile uuid;
+  v_club_name     text;
+  v_last_at       timestamptz;
+  v_now           timestamptz := now();
+  v_factors       regclass;
+  v_targets       uuid[];
+  v_target        uuid;
+  v_reminded      integer := 0;
+  v_link          text;
+  c_unenrolled    constant text :=
     'WITH staff AS (
        SELECT DISTINCT s.user_id
          FROM (
@@ -185,7 +186,8 @@ DECLARE
               AND COALESCE(cm.status::text, ''active'') IN (''active'', ''approved'')
          ) s
         WHERE s.user_id IS NOT NULL
-          AND s.user_id <> $2)';
+          AND s.user_id <> $2
+          AND EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = s.user_id))';
 BEGIN
   IF NOT public.fn_caller_session_is_live() THEN
     RAISE EXCEPTION 'SESSION_REVOKED: this session is signed out - sign in again' USING ERRCODE = '28000';
@@ -239,6 +241,7 @@ BEGIN
   END IF;
 
   v_link := '/hub/club-arena/clubs/' || p_club_id::text || '/settings#settings-two-factor';
+  SELECT p.id INTO v_actor_profile FROM public.profiles p WHERE p.id = v_actor;
   FOREACH v_target IN ARRAY v_targets LOOP
     INSERT INTO public.notifications (user_id, type, title, message, link, action_url, data, actor_id)
     VALUES (
@@ -250,7 +253,7 @@ BEGIN
       v_link,
       v_link,
       jsonb_build_object('club_id', p_club_id, 'reason', 'staff_two_factor_reminder'),
-      v_actor
+      v_actor_profile
     );
   END LOOP;
 
