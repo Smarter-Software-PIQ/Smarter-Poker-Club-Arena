@@ -16,9 +16,11 @@
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { copyToClipboard } from '../../lib/copyToClipboard';
 import { SpadeConsole } from '../console/SpadeConsole';
 import {
   CODE_LENGTH,
+  discardUnverifiedTotpFactor,
   findVerifiedTotpFactor,
   groupSecret,
   normalizeCode,
@@ -51,9 +53,12 @@ export function SecondFactorDialog({ mfa, purpose, onDone }: SecondFactorDialogP
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [refusal, setRefusal] = useState<string | null>(null);
+  const [copyState, setCopyState] = useState<'idle' | 'copied' | 'failed'>('idle');
   const finished = useRef(false);
   const busyRef = useRef(false);
   const loadSeqRef = useRef(0);
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pendingFactorIdRef = useRef<string | null>(null);
   const codeRef = useRef<HTMLInputElement | null>(null);
   const trapRef = useFocusTrap<HTMLDivElement>(true);
 
@@ -61,6 +66,7 @@ export function SecondFactorDialog({ mfa, purpose, onDone }: SecondFactorDialogP
     finished.current = false;
     return () => {
       finished.current = true;
+      if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
     };
   }, []);
 
@@ -68,9 +74,14 @@ export function SecondFactorDialog({ mfa, purpose, onDone }: SecondFactorDialogP
     (token: string | null) => {
       if (finished.current) return;
       finished.current = true;
+      const pending = pendingFactorIdRef.current;
+      pendingFactorIdRef.current = null;
+      if (!token && pending) {
+        void discardUnverifiedTotpFactor(mfa, pending);
+      }
       onDone(token);
     },
-    [onDone]
+    [mfa, onDone]
   );
 
   const beginEnrolment = useCallback(async () => {
@@ -78,10 +89,15 @@ export function SecondFactorDialog({ mfa, purpose, onDone }: SecondFactorDialogP
     busyRef.current = true;
     setBusy(true);
     setRefusal(null);
+    setCopyState('idle');
     setCode('');
     try {
       const enrolment = await startTotpEnrolment(mfa);
-      if (finished.current) return;
+      if (finished.current) {
+        void discardUnverifiedTotpFactor(mfa, enrolment.factorId);
+        return;
+      }
+      pendingFactorIdRef.current = enrolment.factorId;
       setStage({ kind: 'enrol', enrolment });
     } catch {
       if (finished.current) return;
@@ -91,6 +107,20 @@ export function SecondFactorDialog({ mfa, purpose, onDone }: SecondFactorDialogP
       if (!finished.current) setBusy(false);
     }
   }, [mfa]);
+
+  const copySecret = useCallback(async (secret: string) => {
+    if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
+    const copied = await copyToClipboard(secret);
+    if (finished.current) return;
+    if (copied) {
+      setCopyState('copied');
+      copyTimerRef.current = setTimeout(() => {
+        if (!finished.current) setCopyState('idle');
+      }, 2500);
+    } else {
+      setCopyState('failed');
+    }
+  }, []);
 
   const load = useCallback(async () => {
     if (finished.current || busyRef.current) return;
@@ -269,6 +299,25 @@ export function SecondFactorDialog({ mfa, purpose, onDone }: SecondFactorDialogP
               <code className="second-factor__key" aria-label="Manual Key">
                 {groupSecret(stage.enrolment.secret)}
               </code>
+              <div className="second-factor__key-actions">
+                <button
+                  type="button"
+                  className="second-factor__action"
+                  onClick={() => void copySecret(stage.enrolment.secret)}
+                >
+                  {copyState === 'copied' ? 'Copied' : 'Copy Key'}
+                </button>
+                {stage.enrolment.uri && (
+                  <a className="second-factor__action" href={stage.enrolment.uri}>
+                    Open Authenticator App
+                  </a>
+                )}
+              </div>
+              {copyState === 'failed' && (
+                <p className="second-factor__copy-note" role="status">
+                  Copy Unavailable. Select Key Above.
+                </p>
+              )}
             </div>
           )}
           {(stage.kind === 'verify' || stage.kind === 'enrol') && (
@@ -291,7 +340,7 @@ export function SecondFactorDialog({ mfa, purpose, onDone }: SecondFactorDialogP
                 inputMode="numeric"
                 autoComplete="one-time-code"
                 pattern="[0-9]*"
-                maxLength={CODE_LENGTH}
+                maxLength={12}
                 value={code}
                 disabled={busy}
                 aria-invalid={refusal ? true : undefined}

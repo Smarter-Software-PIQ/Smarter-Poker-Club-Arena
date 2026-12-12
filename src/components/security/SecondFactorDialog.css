@@ -15,13 +15,14 @@
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 16px;
+  padding: max(16px, env(safe-area-inset-top)) max(16px, env(safe-area-inset-right))
+    max(16px, env(safe-area-inset-bottom)) max(16px, env(safe-area-inset-left));
   background: rgb(0 0 0 / 90%);
 }
 
 .second-factor-dialog.ac-popup {
   width: min(100%, 400px);
-  max-height: calc(100dvh - 32px);
+  max-height: calc(100dvh - max(32px, env(safe-area-inset-top) + env(safe-area-inset-bottom)));
   overflow-y: auto;
   padding: 0 !important;
   border: 0 !important;
@@ -71,7 +72,7 @@
   width: 100%;
   box-sizing: border-box;
   padding: 10px 8px;
-  margin: 0 0 12px;
+  margin: 0 0 8px;
   background: #040d17;
   border: 1px solid #476079;
   color: #74dfff;
@@ -83,6 +84,49 @@
   text-align: center;
   overflow-wrap: anywhere;
   user-select: all;
+}
+
+.second-factor__key-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  width: 100%;
+  margin: 0 0 12px;
+}
+
+.second-factor__action {
+  flex: 1 1 120px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 44px;
+  padding: 8px 10px;
+  box-sizing: border-box;
+  background: #0b1b2e;
+  border: 1px solid #476079;
+  color: #dce5ef;
+  font:
+    700 12px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.02em;
+  text-align: center;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.second-factor__action:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}
+
+.second-factor__copy-note {
+  margin: -6px 0 10px;
+  color: #9fbacc;
+  font:
+    12px/1.3 Arial,
+    sans-serif;
+  text-align: center;
 }
 
 .second-factor__form {
@@ -106,6 +150,7 @@
     Menlo,
     monospace;
   letter-spacing: 0.4em;
+  text-indent: 0.4em;
   text-align: center;
 }
 

@@ -79,8 +79,13 @@ export async function stepUpWhenAsked(
 ): Promise<Response> {
   if (!(await isSecondFactorRefusal(refused))) return refused;
   const token = await askOnce();
-  if (!token) return refused;
-  const headers = new Headers(init?.headers);
+  if (!token || init?.signal?.aborted || (input instanceof Request && input.signal?.aborted)) {
+    return refused;
+  }
+  const headers = new Headers(input instanceof Request ? input.headers : undefined);
+  if (init?.headers) {
+    new Headers(init.headers).forEach((value, key) => headers.set(key, value));
+  }
   headers.set('Authorization', `Bearer ${token}`);
   return resend(input, { ...init, headers });
 }
