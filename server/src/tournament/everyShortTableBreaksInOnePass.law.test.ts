@@ -464,6 +464,8 @@ describe('fresh breaks cannot stop play for a rebuy decision', () => {
   it.each(['prefetch', 'direct'])(
     'keeps the 37th registration through the %s read',
     async (mode) => {
+      const pinnedNowMs = Date.UTC(2026, 11, 11, 18, 0, 0);
+      vi.spyOn(Date, 'now').mockReturnValue(pinnedNowMs);
       const board = [6, 7, 7, 8, 8].map((n, i) => table(i, n));
       const m = manager(board);
       m.tournamentCache = { free_buy: false };
@@ -496,7 +498,7 @@ describe('fresh breaks cannot stop play for a rebuy decision', () => {
       if (mode === 'prefetch')
         m.lastLiveBoardPrefetch = {
           epoch: m.balanceBoardEpoch,
-          capturedAtMs: Date.now(),
+          capturedAtMs: pinnedNowMs,
           tablesById: new Map(tables.map((t) => [t.id, t])),
           seats,
           roster,
