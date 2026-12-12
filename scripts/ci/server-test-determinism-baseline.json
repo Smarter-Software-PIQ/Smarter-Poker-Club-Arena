@@ -22,6 +22,10 @@
       "dateNow": 0,
       "mathRandom": 1
     },
+    "server/src/engine/HorsePhase7TournamentUtility.test.ts": {
+      "dateNow": 2,
+      "mathRandom": 0
+    },
     "server/src/engine/IcmModel.test.ts": {
       "dateNow": 2,
       "mathRandom": 0

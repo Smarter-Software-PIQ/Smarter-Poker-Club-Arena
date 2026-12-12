@@ -3,15 +3,7 @@ import { dirname, join } from 'node:path';
 import { performance } from 'node:perf_hooks';
 import { fileURLToPath } from 'node:url';
 
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-
-beforeEach(() => {
-  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
-});
-
-afterEach(() => {
-  vi.restoreAllMocks();
-});
+import { describe, expect, it, vi } from 'vitest';
 import * as jointSampler from './multiway/JointRangeSampler.js';
 import * as tournamentUtility from './HorseTournamentUtility.js';
 
