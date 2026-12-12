@@ -3,6 +3,8 @@
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
 -- remote branch, so it cannot collide with another agent's in-flight work.
 --
+-- @live-proof: (SELECT count(*) FROM pg_policies WHERE schemaname = 'public' AND policyname IN ('social_media_follows_its_post', 'social_post_comments_follow_their_post', 'social_likes_follow_their_post', 'social_story_views_author_and_viewer', 'venue_checkins_owner_and_friends')) = 5
+--
 -- WHAT THIS CHANGES, AND WHY:
 --
 -- Security attack-copy scan, 2026-12-11. social_posts hides a post from anyone
