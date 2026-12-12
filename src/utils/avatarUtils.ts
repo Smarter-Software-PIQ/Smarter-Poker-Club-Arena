@@ -2,21 +2,23 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  *  Avatar Display Utilities
  * ═══════════════════════════════════════════════════════════════════════════════
- * Resolves avatar URLs with fallback to DiceBear identicons.
+ * Resolves avatar URLs through the single canonical Shadow Ninja fallback chain.
  */
 
+import { getAvatarWithFallback } from './avatarGenerator';
+
 /**
- * Resolve an avatar URL for display, falling back to a generated identicon.
+ * Resolve an avatar URL for display, normalizing library/table paths,
+ * upgrading legacy letter-monogram SVGs, and defaulting to Shadow Ninja.
  * @param url - The user's avatar_url from the database
- * @param fallbackId - A unique ID (user_id) used to generate a consistent identicon
+ * @param fallbackId - A unique ID (user_id) retained for call-site compatibility
  */
 export function resolveAvatarDisplay(url?: string | null, fallbackId?: string): string {
-  if (url && url.trim()) return url;
-  return `https://api.dicebear.com/7.x/identicon/svg?seed=${fallbackId || 'anon'}`;
+  return getAvatarWithFallback(url, fallbackId || 'anon', 'Player');
 }
 
 /**
- * Get initials from a display name for avatar placeholders.
+ * Get initials from a display name for non-avatar text placeholders.
  * @param name - Display name or username
  * @returns 1-2 character initials string
  */

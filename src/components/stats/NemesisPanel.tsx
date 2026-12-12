@@ -33,7 +33,7 @@ import { useNavigate } from 'react-router-dom';
 import StatsFactsService, { type OpponentFlow } from '../../services/StatsFactsService';
 import { CHIP_STATS, type StatsClubId, type StatsScope } from '../../services/statsScope';
 import './NemesisPanel.css';
-import { sizedStorageUrl } from '../../utils/avatarGenerator';
+import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { compactChips } from '../../utils/format';
 
 interface Props {
@@ -45,33 +45,21 @@ interface Props {
   clubId?: StatsClubId;
 }
 
-function initials(name: string | null): string {
-  if (!name) return '?';
-  const parts = name.trim().split(/\s+/).filter(Boolean);
-  if (parts.length === 0) return '?';
-  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
-  return (parts[0][0] + parts[parts.length - 1][0]).toUpperCase();
-}
-
 function chips(n: number): string {
   return compactChips(Math.abs(n));
 }
 
 function Avatar({ flow }: { flow: OpponentFlow }) {
-  if (flow.avatar_url) {
-    return (
-      <img
-        className="nemesis-avatar"
-        src={sizedStorageUrl(flow.avatar_url, 40)}
-        alt=""
-        loading="lazy"
-      />
-    );
-  }
   return (
-    <span className="nemesis-avatar nemesis-avatar-fallback" aria-hidden="true">
-      {initials(flow.username)}
-    </span>
+    <img
+      className="nemesis-avatar"
+      src={getAvatarWithFallback(flow.avatar_url, flow.opponent_id, flow.username || 'Player', 40)}
+      alt=""
+      loading="lazy"
+      onError={(e) => {
+        (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
+      }}
+    />
   );
 }
 

@@ -39,6 +39,7 @@ import { useSpinsWallet } from '../hooks/useSpinsWallet';
 import TransactionLedgerView from '../components/common/TransactionLedgerView';
 import { getUnionLevel } from '../utils/clubLevels';
 import { reportError } from '../utils/errorReporter';
+import { generateDefaultAvatar, getAvatarWithFallback } from '../utils/avatarGenerator';
 import UnionOpsPanel from '../components/union/UnionOpsPanel';
 import UnionClubGovernance from '../components/union/UnionClubGovernance';
 
@@ -3261,13 +3262,20 @@ export default function UnionDashboardPage() {
                       {admins.map((admin) => (
                         <tr key={admin.user_id}>
                           <td style={{ display: 'flex', alignItems: 'center', gap: '8px' }}>
-                            {admin.profile?.avatar_url && (
-                              <img
-                                src={admin.profile.avatar_url}
-                                alt=""
-                                style={{ width: 28, height: 28, borderRadius: '50%' }}
-                              />
-                            )}
+                            <img
+                              src={getAvatarWithFallback(
+                                admin.profile?.avatar_url,
+                                admin.user_id,
+                                admin.profile ? playerDisplayName(admin.profile) : 'Admin',
+                                28
+                              )}
+                              alt=""
+                              loading="lazy"
+                              style={{ width: 28, height: 28, borderRadius: '50%' }}
+                              onError={(e) => {
+                                (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
+                              }}
+                            />
                             {admin.profile
                               ? playerDisplayName(admin.profile)
                               : admin.user_id?.slice(0, 8)}

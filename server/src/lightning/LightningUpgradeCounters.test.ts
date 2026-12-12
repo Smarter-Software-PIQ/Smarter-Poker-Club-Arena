@@ -96,8 +96,8 @@ describe('upgrade 08: the seven-deuce game reaching a Lightning Horse turn is co
       actions: [],
       generation: 1,
       fence: 'upgrade-counter-fixture',
-      turnStartMs: Date.now(),
-      now: Date.now(),
+      turnStartMs: Date.UTC(2026, 11, 11, 18, 0, 0),
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
       ...extra,
     };
     const answer = await decideLightningHorse(turn, new AbortController().signal, () => {

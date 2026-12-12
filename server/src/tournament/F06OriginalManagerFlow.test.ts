@@ -1572,7 +1572,7 @@ it.each(['durable', 'legacy', 'changed hash', 'changed permit', 'changed evidenc
         expect(replacement.f06CurrentPermit.recoveryState()).toBe('attempted');
         f.manager.wireEliminationWake(replacement);
         f.manager.abandonedGenerationAskedAt.set(originalGeneration, {
-          at: Date.now(),
+          at: Date.UTC(2026, 11, 11, 18, 0, 0),
           ask: 'refused',
         });
         replacement.handCompleteCallback(source, []);

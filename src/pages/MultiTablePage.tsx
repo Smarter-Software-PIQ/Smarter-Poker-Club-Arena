@@ -2432,7 +2432,6 @@ export default function MultiTablePage() {
    */
   const [realtimeDown, setRealtimeDown] = useState(false);
   useMasterBusSubscription('WS_DISCONNECTED', () => setRealtimeDown(true));
-  useMasterBusSubscription('WS_RECONNECTING', () => setRealtimeDown(true));
   useMasterBusSubscription('WS_CONNECTED', () => {
     setRealtimeDown(false);
     // Dan 2026-08-28 bug 1: a reconnect is exactly when this client's picture

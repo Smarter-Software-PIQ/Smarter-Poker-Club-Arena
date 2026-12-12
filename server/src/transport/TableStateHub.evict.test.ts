@@ -16,9 +16,11 @@ vi.mock('../services/supabase/handFacts.js', () => ({
 
 import { TableStateHub, type HubSubscriber } from './TableStateHub.js';
 
+let nextSubId = 0;
+
 function mkSub(buffered: number): HubSubscriber & { sent: string[]; evicted: number } {
   const sub = {
-    id: Math.random().toString(36).slice(2),
+    id: `sub-${++nextSubId}`,
     readyState: 1,
     bufferedAmount: buffered,
     sent: [] as string[],

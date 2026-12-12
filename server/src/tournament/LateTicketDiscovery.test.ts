@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { GameServer } from '../GameServer.js';
 import { HorseTopUpPass } from '../services/TournamentRecurringService.js';
 import { supabase } from '../services/supabase.js';
@@ -6,6 +6,9 @@ import { reportError } from '../services/errorReporter.js';
 const state = vi.hoisted(() => ({ frozen: false }));
 vi.mock('../maintenance/freezeState.js', () => ({ isMaintenanceFrozen: () => state.frozen }));
 vi.mock('../services/errorReporter.js', () => ({ reportError: vi.fn() }));
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
 afterEach(() => {
   state.frozen = false;
   vi.restoreAllMocks();

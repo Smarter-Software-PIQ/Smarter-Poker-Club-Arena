@@ -14,7 +14,7 @@
  * may stop it still do: a finished event, a stopped manager and an aborted
  * sweep.
  */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const transport = vi.hoisted(() => ({
   from: vi.fn(),
@@ -69,6 +69,7 @@ const admit = (TournamentManager.prototype as any).admitCommittedCapacityTables 
 
 describe('a seated late-registration table is never starved by the sweep budget', () => {
   beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
     transport.from.mockReset();
     transport.rpc.mockReset();
     transport.report.mockReset();
@@ -79,6 +80,9 @@ describe('a seated late-registration table is never starved by the sweep budget'
       data: { ok: true, requested: 1, newly_admitted: 1 },
       error: null,
     });
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('starts the dealer and acknowledges the receipt with the work budget spent', async () => {

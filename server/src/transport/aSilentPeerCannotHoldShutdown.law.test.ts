@@ -49,9 +49,9 @@ describe('a silent WebSocket peer cannot hold engine shutdown', () => {
     (client as unknown as { _socket: { pause(): void } })._socket.pause();
     await vi.waitFor(() => expect(inner.wss.clients.size).toBe(1));
 
-    const started = Date.now();
+    const started = performance.now();
     await server.close();
-    const elapsed = Date.now() - started;
+    const elapsed = performance.now() - started;
 
     expect(elapsed).toBeLessThan(SHUTDOWN_CLOSE_GRACE_MS + 2_000);
     expect(inner.wss.clients.size).toBe(0);

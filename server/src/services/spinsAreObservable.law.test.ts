@@ -12,7 +12,7 @@
  * life was a human typing SQL during the 2026-08-31 audit. These pins are the
  * contract that keeps it watched.
  */
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 // The failure is an explicit fixture even when this checkout has live credentials.
 vi.mock('./supabase.js', () => ({
   supabase: {
@@ -63,6 +63,13 @@ const seeded = (over: Partial<SpinMetricsSnapshot> = {}): SpinMetrics => {
   };
   return m;
 };
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 describe('the engine exposes spin gauges', () => {
   it('emits every gauge with HELP and TYPE', () => {

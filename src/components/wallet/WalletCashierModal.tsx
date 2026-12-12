@@ -2380,17 +2380,24 @@ export default function WalletCashierModal({
                             aria-disabled={block ? true : undefined}
                             title={block ? block.reason : undefined}
                           >
-                            {/* A photograph when there is one; no grey placeholder
-                                square when there is not - the name identifies
-                                the member. */}
-                            {m.avatar_url && (
-                              <img
-                                className="cbc-member-avatar"
-                                src={m.avatar_url}
-                                alt=""
-                                loading="lazy"
-                              />
-                            )}
+                            <img
+                              className="cbc-member-avatar"
+                              src={getAvatarWithFallback(
+                                m.avatar_url,
+                                m.user_id,
+                                m.name || 'Player',
+                                36
+                              )}
+                              alt=""
+                              loading="lazy"
+                              onError={(event) => {
+                                event.currentTarget.onerror = null;
+                                event.currentTarget.src = generateAvatarSvg(
+                                  m.user_id,
+                                  m.name || '?'
+                                );
+                              }}
+                            />
                             <div className="cbc-member-info">
                               <span className="cbc-member-name">
                                 {titleCase(m.name)}

@@ -224,6 +224,7 @@ describe('topUpWithHorses honours the hold', () => {
   }
 
   beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
     rpcMock.mockReset();
     reportErrorMock.mockReset();
     rpcMock.mockImplementation(async (name: string) => {

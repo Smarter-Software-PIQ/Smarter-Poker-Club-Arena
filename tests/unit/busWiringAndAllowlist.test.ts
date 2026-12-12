@@ -63,14 +63,16 @@ describe('bus-wiring CI gate and allowlist lockstep', () => {
       resolve(ROOT, 'tests/unit/noDeadBusSubscriptions.test.ts'),
       'utf8'
     );
-    const knownDeadBlock = lawTest.match(/const KNOWN_DEAD = new Set\(\[([\s\S]*?)\]\);/);
+    const knownDeadBlock = lawTest.match(
+      /const KNOWN_DEAD = new Set(?:<string>)?\(\[([\s\S]*?)\]\);/
+    );
     expect(knownDeadBlock).not.toBeNull();
     const knownDeadNames = [...(knownDeadBlock?.[1] ?? '').matchAll(/'([A-Z0-9_]+)'/g)]
       .map((m) => m[1])
       .sort();
 
     expect(allowlistNames).toEqual(knownDeadNames);
-    expect(allowlistNames.length).toBeLessThanOrEqual(7);
+    expect(allowlistNames).toEqual([]);
   });
 });
 

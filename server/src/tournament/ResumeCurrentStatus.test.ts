@@ -4,6 +4,7 @@ import { GameServer } from '../GameServer.js';
 import { supabase } from '../services/supabase.js';
 
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
   vi.spyOn(console, 'log').mockImplementation(() => {});
 });
 afterEach(() => vi.restoreAllMocks());

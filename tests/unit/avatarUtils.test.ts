@@ -5,27 +5,35 @@
  */
 import { describe, it, expect } from 'vitest';
 import { resolveAvatarDisplay, getInitials } from '../../src/utils/avatarUtils';
+import { AVATAR_ART_REVISION } from '../../src/lib/avatarArtRevision';
+import { generateAvatarSvg, generateDefaultAvatar } from '../../src/utils/avatarGenerator';
+
+const NINJA_URL = `https://smarter.poker/avatars/table/free_ninja@2x.webp?art=${AVATAR_ART_REVISION}`;
 
 describe('resolveAvatarDisplay', () => {
-  it('should return the URL when provided', () => {
+  it('should return an external URL unchanged when provided', () => {
     const result = resolveAvatarDisplay('https://example.com/avatar.png');
     expect(result).toBe('https://example.com/avatar.png');
   });
 
-  it('should return a fallback for null URL', () => {
-    const result = resolveAvatarDisplay(null, 'user-123');
-    expect(result).toBeDefined();
-    expect(typeof result).toBe('string');
+  it('should normalize relative /avatars/table/* paths to the World Hub origin with art revision', () => {
+    expect(resolveAvatarDisplay('/avatars/table/free_ninja@2x.webp', 'user-1')).toBe(NINJA_URL);
+    expect(
+      resolveAvatarDisplay('/avatars/table/custom_slacky_14b3e77af33d@2x.webp', 'slacky')
+    ).toBe('https://smarter.poker/avatars/table/custom_slacky_14b3e77af33d@2x.webp');
   });
 
-  it('should return a fallback for undefined URL', () => {
-    const result = resolveAvatarDisplay(undefined, 'user-456');
-    expect(result).toBeDefined();
+  it('should return Shadow Ninja (never DiceBear) for null, undefined, or empty URLs', () => {
+    for (const empty of [null, undefined, '', '   ']) {
+      const result = resolveAvatarDisplay(empty, 'user-123');
+      expect(result).toBe(NINJA_URL);
+      expect(result).not.toContain('dicebear');
+    }
   });
 
-  it('should return a fallback for empty string', () => {
-    const result = resolveAvatarDisplay('', 'user-789');
-    expect(result).toBeDefined();
+  it('should upgrade legacy generated letter-monogram SVGs to Shadow Ninja', () => {
+    expect(resolveAvatarDisplay(generateAvatarSvg('user-1', 'Slacky'), 'user-1')).toBe(NINJA_URL);
+    expect(resolveAvatarDisplay(generateDefaultAvatar(), 'user-2')).toBe(NINJA_URL);
   });
 });
 
