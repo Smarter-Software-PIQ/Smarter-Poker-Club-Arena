@@ -117,6 +117,7 @@ export interface TableStateHubMemoryStats {
   observedActive: number;
   observedFinished: number;
   pendingRailbirdFlushes: number;
+  aliasBooks: number;
 }
 
 /**
@@ -907,8 +908,16 @@ export class TableStateHub {
       this.projections.delete(tableId);
     }
     this.observedHands.clear(tableId);
+    const book = this.aliasBooks.get(tableId);
+    book?.clearCache();
     const room = this.rooms.get(tableId);
-    if (!room) return;
+    if (!room) {
+      if (book) {
+        book.declared = false;
+        this.dropInferredAliases(tableId);
+      }
+      return;
+    }
     this.clearRailbirdTimer(room);
     room.railbirdDirty = false;
     room.coalescedRailbirds.clear();
@@ -920,9 +929,11 @@ export class TableStateHub {
       // Review fix 2026-08-25: the event-seq counter goes with the room, or
       // long-lived processes accumulate one entry per dead table forever.
       this.eventSeqs.delete(tableId);
+      if (book) book.declared = false;
       this.dropInferredAliases(tableId);
       return;
     }
+    if (book) book.declared = false;
     room.lastSnapshot = null;
     room.lastSnapshotJson = null;
     room.lazySnapshotProvider = null;
@@ -937,6 +948,7 @@ export class TableStateHub {
     } catch {
       /* delivery is best-effort; the room reset is the point */
     }
+    book?.clearCache();
   }
 
   // ─── Metrics helpers — used by /health and tests ───────────────────────────
@@ -1004,6 +1016,7 @@ export class TableStateHub {
       observedActive: observed.active,
       observedFinished: observed.finished,
       pendingRailbirdFlushes,
+      aliasBooks: this.aliasBooks.size,
     };
   }
 
@@ -1079,8 +1092,12 @@ export class TableStateHub {
     if (this.retained.size === 0) return;
     for (const [tableId, list] of this.retained) {
       const live = list.filter((e) => e.replayUntil > now);
-      if (live.length === 0) this.retained.delete(tableId);
-      else if (live.length !== list.length) this.retained.set(tableId, live);
+      if (live.length === 0) {
+        this.retained.delete(tableId);
+        if (!this.rooms.has(tableId)) this.dropInferredAliases(tableId);
+      } else if (live.length !== list.length) {
+        this.retained.set(tableId, live);
+      }
     }
   }
 
