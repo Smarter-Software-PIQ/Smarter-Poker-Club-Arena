@@ -142,7 +142,6 @@ DECLARE
   v_inserted boolean;
   v_wm       timestamptz;
   v_newest   timestamptz;
-  v_at       timestamptz;
   v_event_providers text[];
 BEGIN
   IF p_trigger IS NULL OR p_trigger NOT IN ('scheduled', 'on-demand', 'probe') THEN
@@ -171,37 +170,43 @@ BEGIN
     EXECUTE 'SELECT public.fn_security_decoy_resolve_quiet()';
   END IF;
 
-  CREATE TEMP TABLE IF NOT EXISTS pg_temp.provider_account_incoming (
-    provider text, kind text, item_key text, fingerprint text, detail jsonb, severity text, summary text
-  ) ON COMMIT DROP;
-  DELETE FROM pg_temp.provider_account_incoming WHERE true;
-  INSERT INTO pg_temp.provider_account_incoming
-  SELECT i->>'provider', i->>'kind', left(i->>'key', 300), left(i->>'fingerprint', 128),
-         coalesce(i->'detail', '{}'), coalesce(nullif(i->>'severity', ''), 'critical'), left(i->>'summary', 300)
-    FROM jsonb_array_elements(coalesce(p_items, '[]')) i
-   WHERE (i->>'provider') || ':' || (i->>'kind') = ANY (v_complete)
-     AND nullif(i->>'key', '') IS NOT NULL AND nullif(i->>'fingerprint', '') IS NOT NULL;
-
   FOREACH v_pair IN ARRAY v_complete LOOP
     v_provider := split_part(v_pair, ':', 1);
     v_kind := split_part(v_pair, ':', 2);
     IF NOT EXISTS (SELECT 1 FROM smarter_private.provider_account_items WHERE provider = v_provider AND kind = v_kind) THEN
       -- First complete listing of this kind: it becomes the baseline, silently.
       INSERT INTO smarter_private.provider_account_items (provider, kind, item_key, fingerprint, detail)
-      SELECT DISTINCT ON (item_key) provider, kind, item_key, fingerprint, detail
-        FROM pg_temp.provider_account_incoming WHERE provider = v_provider AND kind = v_kind
+      SELECT DISTINCT ON (left(i->>'key', 300))
+             i->>'provider', i->>'kind', left(i->>'key', 300), left(i->>'fingerprint', 128),
+             coalesce(i->'detail', '{}')
+        FROM jsonb_array_elements(coalesce(p_items, '[]')) i
+       WHERE (i->>'provider') = v_provider AND (i->>'kind') = v_kind
+         AND (i->>'provider') || ':' || (i->>'kind') = ANY (v_complete)
+         AND nullif(i->>'key', '') IS NOT NULL AND nullif(i->>'fingerprint', '') IS NOT NULL
       ON CONFLICT DO NOTHING;
       v_baselined := v_baselined || v_pair;
       CONTINUE;
     END IF;
 
     FOR r IN
+      WITH incoming AS (
+        SELECT i->>'provider' AS provider,
+               i->>'kind' AS kind,
+               left(i->>'key', 300) AS item_key,
+               left(i->>'fingerprint', 128) AS fingerprint,
+               coalesce(i->'detail', '{}') AS detail,
+               coalesce(nullif(i->>'severity', ''), 'critical') AS severity,
+               left(i->>'summary', 300) AS summary
+          FROM jsonb_array_elements(coalesce(p_items, '[]')) i
+         WHERE (i->>'provider') = v_provider AND (i->>'kind') = v_kind
+           AND (i->>'provider') || ':' || (i->>'kind') = ANY (v_complete)
+           AND nullif(i->>'key', '') IS NOT NULL AND nullif(i->>'fingerprint', '') IS NOT NULL
+      )
       SELECT DISTINCT ON (n.item_key) n.*, b.fingerprint AS old_fingerprint, b.detail AS old_detail,
              CASE WHEN b.item_key IS NULL THEN 'new' WHEN b.fingerprint <> n.fingerprint THEN 'changed' END AS change
-        FROM pg_temp.provider_account_incoming n
+        FROM incoming n
         LEFT JOIN smarter_private.provider_account_items b
           ON b.provider = n.provider AND b.kind = n.kind AND b.item_key = n.item_key
-       WHERE n.provider = v_provider AND n.kind = v_kind
     LOOP
       IF r.change IS NOT NULL THEN
         v_findings := v_findings + 1;
@@ -231,8 +236,14 @@ BEGIN
     FOR r IN
       SELECT b.* FROM smarter_private.provider_account_items b
        WHERE b.provider = v_provider AND b.kind = v_kind
-         AND NOT EXISTS (SELECT 1 FROM pg_temp.provider_account_incoming n
-                          WHERE n.provider = b.provider AND n.kind = b.kind AND n.item_key = b.item_key)
+         AND NOT EXISTS (
+           SELECT 1
+             FROM jsonb_array_elements(coalesce(p_items, '[]')) i
+            WHERE (i->>'provider') = b.provider AND (i->>'kind') = b.kind
+              AND (i->>'provider') || ':' || (i->>'kind') = ANY (v_complete)
+              AND nullif(i->>'key', '') IS NOT NULL AND nullif(i->>'fingerprint', '') IS NOT NULL
+              AND left(i->>'key', 300) = b.item_key
+         )
     LOOP
       IF v_pair = ANY (v_removal) THEN
         v_findings := v_findings + 1;
