@@ -143,6 +143,8 @@ DECLARE
   v_wm       timestamptz;
   v_newest   timestamptz;
   v_event_providers text[];
+  v_decoy_fn regprocedure;
+  v_decoy_sql text;
 BEGIN
   IF p_trigger IS NULL OR p_trigger NOT IN ('scheduled', 'on-demand', 'probe') THEN
     RAISE EXCEPTION 'PROVIDER_WATCH_INVALID: trigger must be scheduled, on-demand or probe' USING ERRCODE = '22023';
@@ -166,8 +168,16 @@ BEGIN
   GET DIAGNOSTICS v_resolved = ROW_COUNT;
 
   -- Decoy alerts of quiet sources resolve on this daily call too (if installed).
-  IF to_regprocedure('public.fn_security_decoy_resolve_quiet()') IS NOT NULL THEN
-    EXECUTE 'SELECT public.fn_security_decoy_resolve_quiet()';
+  v_decoy_fn := to_regprocedure('public.fn_security_decoy_resolve_quiet()');
+  IF v_decoy_fn IS NOT NULL THEN
+    SELECT format('SELECT %I.%I()', n.nspname, p.proname)
+      INTO v_decoy_sql
+      FROM pg_catalog.pg_proc p
+      JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace
+     WHERE p.oid = v_decoy_fn;
+    IF v_decoy_sql IS NOT NULL THEN
+      EXECUTE v_decoy_sql;
+    END IF;
   END IF;
 
   FOREACH v_pair IN ARRAY v_complete LOOP
