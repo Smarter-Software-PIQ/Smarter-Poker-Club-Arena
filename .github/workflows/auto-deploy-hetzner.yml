@@ -1234,17 +1234,30 @@ jobs:
           RESULT_EMITTED=false
           name_release_exit() {
             local rc=$?
-            local doors=''
+            local doors='' refusal=''
             if [ "$RESULT_EMITTED" != true ]; then
               # A window-migration door the host found still missing inside
               # the break names itself in the receipt, not only in a log.
               if [ -r "$RUNNER_TEMP/engine-release-${RUN_KEY:-}.log" ]; then
                 doors="$(sed -n 's/.*FATAL: WINDOW MIGRATION DOORS REFUSED: //p' \
                   "$RUNNER_TEMP/engine-release-${RUN_KEY:-}.log" | tail -1 | tr -d '\r' | cut -c1-300)"
+                # THE RECEIPT NAMES THE HOST'S OWN REFUSAL (2026-12-11). Seven
+                # refused cutovers in thirty days (Nov 12, 19 x2, Dec 3, 8, 10)
+                # were all recorded as "failed at stage observe (exit 1)", each
+                # a different host cause (Dec 8: no restart certificate with
+                # enough proof time; Dec 10: foreign runtime ownership is
+                # unreadable) readable only in the Actions log. The transaction's
+                # first FATAL is the cause; observe's FATAL only reports it.
+                # sed quits at the first match itself (no head, no SIGPIPE in
+                # this pipefail trap), and an empty read leaves the old line.
+                refusal="$(sed -n '/\[engine-release-transaction\] FATAL: /{s/.*\[engine-release-transaction\] FATAL: //p;q;}' \
+                  "$RUNNER_TEMP/engine-release-${RUN_KEY:-}.log" | tr -d '\r\n' | cut -c1-200 || true)"
               fi
               echo "result=failed:$RELEASE_STAGE" >> "$GITHUB_OUTPUT"
               if [ -n "$doors" ]; then
                 echo "failed_stage=$RELEASE_STAGE (exit $rc): window migration doors refused: $doors" >> "$GITHUB_OUTPUT"
+              elif [ -n "$refusal" ]; then
+                echo "failed_stage=$RELEASE_STAGE (exit $rc): host refused: $refusal" >> "$GITHUB_OUTPUT"
               else
                 echo "failed_stage=$RELEASE_STAGE (exit $rc)" >> "$GITHUB_OUTPUT"
               fi
