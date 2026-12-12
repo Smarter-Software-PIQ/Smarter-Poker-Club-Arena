@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { soundService } from '../../services/SoundService';
-import { getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { generateAvatarSvg, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { compactChips } from '../../utils/format';
 import './HeadsUpOverlay.css';
 
@@ -129,8 +129,19 @@ export const HeadsUpOverlay: React.FC<HeadsUpOverlayProps> = ({
                 alt=""
                 src={getAvatarWithFallback(player.avatar, player.userId, player.username, 200)}
                 onError={(event) => {
-                  const fallback = getAvatarWithFallback(null, player.userId, player.username);
-                  if (event.currentTarget.src !== fallback) event.currentTarget.src = fallback;
+                  const defaultNinja = getAvatarWithFallback(null, player.userId, player.username);
+                  if (
+                    event.currentTarget.src !== defaultNinja &&
+                    !event.currentTarget.dataset.ninjaTried
+                  ) {
+                    event.currentTarget.dataset.ninjaTried = '1';
+                    event.currentTarget.src = defaultNinja;
+                    return;
+                  }
+                  const svgFallback = generateAvatarSvg(player.username, player.userId);
+                  if (event.currentTarget.src !== svgFallback) {
+                    event.currentTarget.src = svgFallback;
+                  }
                 }}
               />
               <div className="hu-contender__plate">

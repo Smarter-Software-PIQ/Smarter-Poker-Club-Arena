@@ -19,7 +19,11 @@ import { useToast } from '../common/Toast';
 import { masterBus } from '../../core/MasterBus';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import styles from './FriendSuggestions.module.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import {
+  generateDefaultAvatar,
+  getAvatarWithFallback,
+  getDefaultPokerAvatarUrl,
+} from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 
 export default function FriendSuggestions({ arena }: { arena?: boolean } = {}) {
@@ -159,7 +163,15 @@ export default function FriendSuggestions({ arena }: { arena?: boolean } = {}) {
                 <img
                   loading="lazy"
                   decoding="async"
-                  src={suggestion.avatarUrl || generateDefaultAvatar()}
+                  src={
+                    suggestion.avatarUrl
+                      ? getAvatarWithFallback(
+                          suggestion.avatarUrl,
+                          suggestion.userId,
+                          suggestion.username
+                        )
+                      : getDefaultPokerAvatarUrl()
+                  }
                   alt={suggestion.username}
                   className={styles.avatar}
                   onError={(e) => {
