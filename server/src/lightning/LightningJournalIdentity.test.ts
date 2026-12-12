@@ -177,6 +177,7 @@ it.each([
     // Host and PreciseActionTimer capture their clock at construction. Keep
     // them and the scheduler on one isolated clock before constructing either.
     vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     const clock = () => Date.now();

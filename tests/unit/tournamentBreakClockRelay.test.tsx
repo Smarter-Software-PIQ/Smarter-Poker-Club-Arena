@@ -184,3 +184,15 @@ it('does not carry a fully loaded old break into a pending next tournament', asy
   await act(async () => next.resolve({ name: 'New Tournament', on_break: false }));
   expect(container.querySelector('.tc-name')?.textContent).toBe('New Tournament');
 });
+
+it('coalesces paired TOURNAMENT_BREAK_END and BREAK_END into one refresh read', async () => {
+  const id = 'clock-relay-single-refresh';
+  reads.tournament.mockResolvedValue({ name: 'Coalesced', on_break: true });
+  render(<TournamentClock tournamentId={id} />);
+  await act(async () => {});
+  const callsBeforeBreakEnd = reads.tournament.mock.calls.length;
+  expect(callsBeforeBreakEnd).toBe(1);
+
+  await act(async () => relayTournamentEvent(id, { type: 'break_ended', payload: { level: 3 } }));
+  expect(reads.tournament.mock.calls.length - callsBeforeBreakEnd).toBe(1);
+});

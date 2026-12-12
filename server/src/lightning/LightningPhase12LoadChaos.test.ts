@@ -445,7 +445,7 @@ describe('surge protection: 20 join within 1 s, 100 during a promotion, 500 duri
   }
 
   it('admission micro-batching: a burst of arrivals shares one pass inside the window, never a pass each', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const { LightningClusterWorker, LIGHTNING_ADMISSION_COALESCE_MS } =
         await import('./LightningClusterWorker.js');

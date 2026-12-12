@@ -4197,8 +4197,16 @@ export default function MultiTablePage() {
     let cancelled = false;
     (async () => {
       try {
-        const { data } = await supabase.from('tables').select('id, club_id').in('id', unresolved);
-        if (cancelled || !data) return;
+        const { data, error } = await supabase
+          .from('tables')
+          .select('id, club_id')
+          .in('id', unresolved);
+        if (cancelled) return;
+        if (error) {
+          reportError(error, 'MultiTablePage.club_lookup');
+          return;
+        }
+        if (!data) return;
         for (const row of data as { id: string; club_id: string | null }[]) {
           if (row.club_id) clubLookupCacheRef.current.set(row.id, row.club_id);
         }

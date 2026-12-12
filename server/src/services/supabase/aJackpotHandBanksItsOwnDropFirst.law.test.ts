@@ -43,7 +43,11 @@ let claim: ReturnType<typeof vi.fn>;
 
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.useFakeTimers({ shouldAdvanceTime: true, advanceTimeDelta: 1000 });
+  vi.useFakeTimers({
+    now: Date.UTC(2026, 11, 11, 18, 0, 0),
+    shouldAdvanceTime: true,
+    advanceTimeDelta: 1000,
+  });
   bankingHolds = 0;
   rows = {
     bbj_payouts: [],

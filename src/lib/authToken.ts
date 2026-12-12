@@ -22,6 +22,7 @@
  */
 
 import { readLocalSession, getTokenExpiry } from './authUtils';
+import { reportError } from '../utils/errorReporter';
 
 /** Refresh when less than this many ms of validity remain. */
 const EXPIRY_MARGIN_MS = 60_000;
@@ -66,7 +67,11 @@ export function initAuthTokenCache(): void {
       const generation = authGeneration;
       void supabase.auth
         .getSession()
-        .then(({ data }) => {
+        .then(({ data, error }) => {
+          if (error) {
+            reportError(error, 'authToken.initAuthTokenCache');
+            return;
+          }
           if (generation === authGeneration && data.session?.access_token) {
             adoptToken(data.session.access_token);
           }
@@ -105,9 +110,12 @@ export async function getFreshAccessToken(): Promise<string | null> {
   const generation = authGeneration;
   try {
     const { supabase } = await import('./supabase');
-    const { data } = await supabase.auth.getSession();
+    const { data, error } = await supabase.auth.getSession();
+    if (error) {
+      reportError(error, 'authToken.getFreshAccessToken');
+    }
     if (generation !== authGeneration) return getCachedAccessToken();
-    const t = data.session?.access_token ?? null;
+    const t = error ? null : (data.session?.access_token ?? null);
     if (t) {
       adoptToken(t);
       return t;

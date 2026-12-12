@@ -29,6 +29,90 @@ export const TURN_FOCUS_GUARD_MS = 250;
 export const TABLE_POPOUT_CHANNEL_NAME = 'sp_club_arena_table_windows_v1';
 export const TABLE_POPOUT_WINDOW_WIDTH = 620;
 export const TABLE_POPOUT_WINDOW_HEIGHT = 980;
+export const POPOUT_GEOMETRY_STORAGE_KEY = 'sp_desktop_popout_geometry_v1';
+
+export interface StoredPopoutGeometry {
+  readonly left: number;
+  readonly top: number;
+  readonly width: number;
+  readonly height: number;
+}
+
+export function clearStoredPopoutGeometries(): void {
+  if (typeof window === 'undefined') return;
+  try {
+    window.localStorage.removeItem(POPOUT_GEOMETRY_STORAGE_KEY);
+  } catch {
+    // Ignore storage failures.
+  }
+}
+
+export function readStoredPopoutGeometry(slotKey: string): StoredPopoutGeometry | null {
+  if (typeof window === 'undefined' || !slotKey) return null;
+  try {
+    const raw = window.localStorage.getItem(POPOUT_GEOMETRY_STORAGE_KEY);
+    if (!raw) return null;
+    const map = JSON.parse(raw) as Record<string, unknown>;
+    const entry = map?.[slotKey] as Record<string, unknown> | undefined;
+    if (!entry || typeof entry !== 'object') return null;
+    const left = Number(entry.left);
+    const top = Number(entry.top);
+    const width = Number(entry.width);
+    const height = Number(entry.height);
+    if (
+      !Number.isFinite(left) ||
+      !Number.isFinite(top) ||
+      !Number.isFinite(width) ||
+      !Number.isFinite(height) ||
+      width < 420 ||
+      height < 540
+    ) {
+      return null;
+    }
+    return {
+      left: Math.round(left),
+      top: Math.round(top),
+      width: Math.round(width),
+      height: Math.round(height),
+    };
+  } catch {
+    return null;
+  }
+}
+
+export function saveStoredPopoutGeometry(slotKey: string, geom: StoredPopoutGeometry): void {
+  if (typeof window === 'undefined' || !slotKey) return;
+  if (
+    !Number.isFinite(geom.left) ||
+    !Number.isFinite(geom.top) ||
+    !Number.isFinite(geom.width) ||
+    !Number.isFinite(geom.height) ||
+    geom.width < 420 ||
+    geom.height < 540
+  ) {
+    return;
+  }
+  try {
+    const raw = window.localStorage.getItem(POPOUT_GEOMETRY_STORAGE_KEY);
+    const map: Record<string, StoredPopoutGeometry> = raw ? JSON.parse(raw) : {};
+    map[slotKey] = {
+      left: Math.round(geom.left),
+      top: Math.round(geom.top),
+      width: Math.round(geom.width),
+      height: Math.round(geom.height),
+    };
+    // Cap stored keys to prevent unbounded localStorage growth.
+    const keys = Object.keys(map);
+    if (keys.length > 16) {
+      for (const oldKey of keys.slice(0, keys.length - 16)) {
+        delete map[oldKey];
+      }
+    }
+    window.localStorage.setItem(POPOUT_GEOMETRY_STORAGE_KEY, JSON.stringify(map));
+  } catch {
+    // Ignore storage quota / private-mode failures.
+  }
+}
 
 export interface DesktopGridLayout {
   readonly interactive: boolean;

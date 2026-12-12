@@ -1306,7 +1306,11 @@ export interface BusPayloadMap {
       /** 2026-12-11: copy viewport/scale/table diagnostics to clipboard. */
       | 'COPY_DISPLAY_INFO'
       /** 2026-12-11: open the active desktop table in an aspect-locked pop-out window. */
-      | 'POP_OUT_TABLE';
+      | 'POP_OUT_TABLE'
+      /** 2026-12-12: open the desktop keyboard shortcuts and controls sheet. */
+      | 'OPEN_DESKTOP_SHORTCUTS'
+      /** 2026-12-12: reset all desktop layout, size, preset, and hotkey overrides. */
+      | 'RESET_DESKTOP_LAYOUT';
   };
   // Table settings open
   TABLE_SETTINGS_OPEN: { tableId: string };
@@ -1314,10 +1318,24 @@ export interface BusPayloadMap {
   HAMBURGER_TOGGLE: Record<string, unknown>;
   MENU_STATE_CHANGED: { isOpen: boolean };
   // Tournament break events
-  BREAK_START: { tournamentId: string; durationMinutes?: number; resumeAt?: string };
-  BREAK_END: { tournamentId: string };
-  TOURNAMENT_BREAK: { tournamentId: string; level?: number; durationMinutes?: number };
-  TOURNAMENT_BREAK_END: { tournamentId: string };
+  BREAK_START: {
+    tournamentId: string;
+    durationMinutes?: number;
+    resumeAt?: string;
+    breakEndsAt?: string;
+    level?: number;
+    nextLevel?: number;
+  };
+  BREAK_END: { tournamentId: string; level?: number };
+  TOURNAMENT_BREAK: {
+    tournamentId: string;
+    level?: number;
+    nextLevel?: number;
+    durationMinutes?: number;
+    resumeAt?: string;
+    breakEndsAt?: string;
+  };
+  TOURNAMENT_BREAK_END: { tournamentId: string; level?: number };
   // Satellite tournament completion
   SATELLITE_COMPLETE: {
     tournamentId: string;

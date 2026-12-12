@@ -155,7 +155,7 @@ describe('shared-state producer launch ownership', () => {
   });
 
   it('owns a fired Rakeback catch-up settlement', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const gate = deferred<void>();
       const settler = new RakebackSettlerService() as unknown as {

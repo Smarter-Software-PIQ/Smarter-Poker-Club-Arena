@@ -1,17 +1,22 @@
-import { beforeEach, describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
 const m = vi.hoisted(() => ({ rpc: vi.fn(), response: vi.fn() }));
 vi.mock('./supabase.js', () => ({ supabase: { rpc: m.rpc } }));
 import { readLearningQueueHealth as read } from './HorseLearningQueueHealth.js';
+const PINNED_NOW = Date.UTC(2026, 11, 11, 18, 0, 0);
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(Date, 'now').mockReturnValue(PINNED_NOW);
   m.rpc.mockReturnValue({ abortSignal: m.response });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 describe('one-budget learning queue health', () => {
   it('reads both independent queue populations within one RPC deadline', async () => {
     const shared = {
       version: 1,
       status: 'snapshot',
-      sampledAtMs: Date.now(),
+      sampledAtMs: PINNED_NOW,
       unfinished: 0,
       queued: 0,
       leased: 0,

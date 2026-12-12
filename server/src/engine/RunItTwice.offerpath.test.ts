@@ -134,7 +134,7 @@ afterEach(() => {
 
 describe('RIT offer path (the part production actually runs)', () => {
   it('THE OFFER FIRES: a 2-way all-in on a RIT cash table emits rit_offer', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const { e, runoutEvent, emitted, players } = atAllIn();
 
     e.handleAllInRunout(runoutEvent, e.seatedPlayers);
@@ -148,7 +148,7 @@ describe('RIT offer path (the part production actually runs)', () => {
   });
 
   it('THE RESPONSES LAND: every all-in player answers and the offer is ACCEPTED', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const { e, runoutEvent } = atAllIn();
 
     // Watch the engine's own lifecycle events. Polling isActive() later is
@@ -171,7 +171,7 @@ describe('RIT offer path (the part production actually runs)', () => {
   });
 
   it('IT ACTUALLY RUNS TWICE: the wait resolves into a multi-board runout', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const { e, runoutEvent, events } = atAllIn();
     const resolved = vi.fn();
     e.dealAndResolveRIT = (...a: unknown[]) => resolved(...a);
@@ -187,7 +187,7 @@ describe('RIT offer path (the part production actually runs)', () => {
   });
 
   it('A LOPSIDED ALL-IN RUNS ONCE: the same two Horses do not agree at 95/5', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     expect(WILLING).toHaveLength(2);
     const { e, runoutEvent } = atAllIn([500, 500], [0.95, 0.05]);
     const resolved = vi.fn();
@@ -203,7 +203,7 @@ describe('RIT offer path (the part production actually runs)', () => {
   });
 
   it('THE MONEY MOVES: a real 2-way all-in runs multiple boards and pays out', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const { e, runoutEvent, events, players } = atAllIn([500, 500]);
     const startingChips = players.reduce((n, p) => n + p.stack, 0);
 

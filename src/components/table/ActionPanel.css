@@ -1926,6 +1926,14 @@
 }
 
 /* Keyboard shortcut hints */
+.action-panel .action-btn__odds {
+  font-size: 10.5px;
+  font-weight: 600;
+  opacity: 0.78;
+  margin-top: 1px;
+  line-height: 1.1;
+}
+
 .action-panel .action-btn__shortcut {
   position: relative;
   z-index: 2;
@@ -1963,6 +1971,24 @@
     color: #fff;
     border-color: rgba(255, 255, 255, 0.58);
     background: rgba(0, 0, 0, 0.52);
+  }
+}
+
+/* 2-in-1 touchscreen Windows laptops (Surface/XPS): support mice/trackpads
+   even when the OS reports primary touch pointer. */
+@media (any-hover: hover) and (any-pointer: fine) {
+  .action-panel .action-btn__shortcut {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 16px;
+    padding: 0 4px;
+    border: 1px solid rgba(255, 255, 255, 0.26);
+    border-radius: 4px;
+    background: rgba(0, 0, 0, 0.34);
+    color: rgba(255, 255, 255, 0.72);
+    font-weight: 700;
+    line-height: 1.35;
   }
 }
 

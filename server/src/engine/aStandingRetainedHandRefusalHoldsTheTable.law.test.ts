@@ -234,7 +234,7 @@ describe('GameServer holds a refused cash table and says so once', () => {
   };
 
   beforeEach(() => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     starts = [];
     created = [];
     vi.spyOn(errors, 'reportError').mockImplementation(() => {});

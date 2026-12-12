@@ -114,7 +114,7 @@ describe('actual V31 loader transport boundaries', () => {
     );
   });
   it('an explicit failed attempt does not arm a retry', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       transport.rpc.mockResolvedValueOnce({ data: null, error: { message: 'explicit_failure' } });
       await expect(loadGtoPostflopV31Once()).resolves.toEqual({ ok: false, count: 0 });

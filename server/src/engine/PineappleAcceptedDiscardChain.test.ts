@@ -312,13 +312,13 @@ async function throughTheWorker(
     h.runtime.receive(request);
     await h.runtime.drain();
   } finally {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   }
   return { ...h, last: h.messages.at(-1) };
 }
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   vi.clearAllMocks();
   answerCheck();
 });

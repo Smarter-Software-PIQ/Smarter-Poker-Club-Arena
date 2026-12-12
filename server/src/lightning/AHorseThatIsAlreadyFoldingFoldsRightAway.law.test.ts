@@ -87,6 +87,7 @@ function fake() {
   // setImmediate stays real so flush() lets promises settle WITHOUT any clock
   // time passing: a fold seen after flush() alone had no think time.
   vi.useFakeTimers({
+    now: Date.UTC(2026, 11, 11, 18, 0, 0),
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
   });
 }

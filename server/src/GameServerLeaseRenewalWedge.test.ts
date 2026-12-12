@@ -77,7 +77,7 @@ describe('a wedged lease renewal pass does not stop every later pass', () => {
   });
 
   it('releases the slot when a pass never settles, so the next tick runs', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.spyOn(console, 'error').mockImplementation(() => {});
     let started = 0;
     const server = await buildRenewer(() => {
@@ -109,7 +109,7 @@ describe('a wedged lease renewal pass does not stop every later pass', () => {
   });
 
   it('a late pass cannot clear the slot its successor now owns', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.spyOn(console, 'error').mockImplementation(() => {});
     let release!: () => void;
     let started = 0;
@@ -158,7 +158,7 @@ describe('a wedged lease renewal pass does not stop every later pass', () => {
  */
 describe('the loop does not wait for a pass that was already abandoned', () => {
   it('starts the next pass after the abandon deadline, even though the first never settles', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.spyOn(console, 'error').mockImplementation(() => {});
     vi.spyOn(console, 'warn').mockImplementation(() => {});
 
@@ -198,7 +198,7 @@ describe('the loop does not wait for a pass that was already abandoned', () => {
   });
 
   it('still runs back-to-back at the ordinary cadence when passes settle', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let started = 0;
     let live = true;
     const server = await buildLoopRunner(

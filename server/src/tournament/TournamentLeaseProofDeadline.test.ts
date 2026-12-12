@@ -74,7 +74,7 @@ afterEach(() => {
 
 describe('tournament lease proof deadline', () => {
   it('distinguishes an expired heartbeat answer from a missing answer and clears a successful retry', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     _setTournamentLeaseMonotonicNowForTests(() => 1_000);
     const manager = new LeaseDeadlineHarness(20_000);
     manager.activate();
@@ -89,7 +89,7 @@ describe('tournament lease proof deadline', () => {
   });
 
   it('names invalid received proof separately from an unavailable manager generation', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     _setTournamentLeaseMonotonicNowForTests(() => 1_000);
     const manager = new LeaseDeadlineHarness(20_000);
     manager.activate();
@@ -105,7 +105,7 @@ describe('tournament lease proof deadline', () => {
   });
 
   it('refuses a late renewal before an overdue expiry timer has run', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let now = 0;
     _setTournamentLeaseMonotonicNowForTests(() => now);
     const manager = new LeaseDeadlineHarness(20_000);
@@ -118,7 +118,7 @@ describe('tournament lease proof deadline', () => {
   });
 
   it('fail-stops the manager at its conservative monotonic deadline', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let now = 0;
     _setTournamentLeaseMonotonicNowForTests(() => now);
     const manager = new LeaseDeadlineHarness(20_000);
@@ -135,7 +135,7 @@ describe('tournament lease proof deadline', () => {
   });
 
   it('re-arms only for the same generation before authority expires', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let now = 0;
     _setTournamentLeaseMonotonicNowForTests(() => now);
     const manager = new LeaseDeadlineHarness(20_000);
@@ -159,7 +159,7 @@ describe('tournament lease proof deadline', () => {
   });
 
   it('fences a delayed continuation before its timer callback gets CPU time', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let now = 0;
     _setTournamentLeaseMonotonicNowForTests(() => now);
     const manager = new LeaseDeadlineHarness(20_000);
@@ -180,7 +180,7 @@ describe('tournament lease proof deadline', () => {
   });
 
   it('keeps the exact manager generation alive throughout a shutdown drain longer than 20s', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let now = 0;
     _setTournamentLeaseMonotonicNowForTests(() => now);
     const manager = new LeaseDeadlineHarness(20_000);
@@ -204,7 +204,7 @@ describe('tournament lease proof deadline', () => {
   });
 
   it('never shortens proof when concurrent heartbeat responses complete out of order', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let now = 0;
     _setTournamentLeaseMonotonicNowForTests(() => now);
     const manager = new LeaseDeadlineHarness(20_000);
@@ -286,7 +286,7 @@ class ConnectedManager extends TournamentManager {
   }
 }
 async function connectedRenewal(authority: EngineLeaseAuthority = proof(10_000)) {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   let now = 0;
   _setTournamentLeaseMonotonicNowForTests(() => now);
   _setEngineLeaseMonotonicNowForTests(() => now);
@@ -345,7 +345,7 @@ describe('connected tournament renewal with a retained F06 dealer', () => {
   it.each(['revalidation', 'move RPC', 'failed move RPC'] as const)(
     'keeps a live manager lease while its stopped F06 source awaits %s',
     async (phase) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       let now = 0;
       _setTournamentLeaseMonotonicNowForTests(() => now);
       _setEngineLeaseMonotonicNowForTests(() => now);
@@ -727,7 +727,7 @@ describe('connected tournament renewal while one zombie-killed dealer is being r
   const SIBLING_TABLE = 'cccccccc-0000-4000-8000-000000000004';
 
   async function zombieRenewal(siblingDeadline = 20_000) {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let now = 0;
     _setTournamentLeaseMonotonicNowForTests(() => now);
     _setEngineLeaseMonotonicNowForTests(() => now);

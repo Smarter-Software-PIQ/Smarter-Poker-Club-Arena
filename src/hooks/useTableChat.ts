@@ -295,7 +295,7 @@ export function useTableChat(
     const shownRowIds = new Set<string>();
 
     const loadMessages = async () => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('table_chat')
         .select('id, table_id, user_id, message, created_at, message_type')
         .eq('table_id', tableId)
@@ -303,6 +303,10 @@ export function useTableChat(
         .limit(50);
 
       if (!isMounted) return;
+      if (error) {
+        reportError(error, 'useTableChat.loadMessages');
+        return;
+      }
       if (data) {
         for (const m of data as any[]) if (m?.id) shownRowIds.add(String(m.id));
         const formatted = data.reverse().map((m: any) => {

@@ -3,7 +3,7 @@ import { CooperativeHandTimers } from './CooperativeHandTimers.js';
 afterEach(() => vi.useRealTimers());
 describe('native hand timer residual custody', () => {
   it('preserves remaining time and callback identity through multiple owners', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const timers = new CooperativeHandTimers();
     const fire = vi.fn();
     timers.set(fire, 1000);
@@ -22,7 +22,7 @@ describe('native hand timer residual custody', () => {
     expect(fire).toHaveBeenCalledTimes(1);
   });
   it('cancels by the original handle after rearming and supports timers born held', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const timers = new CooperativeHandTimers();
     timers.hold('one');
     const fire = vi.fn();
@@ -34,7 +34,7 @@ describe('native hand timer residual custody', () => {
     expect(fire).not.toHaveBeenCalled();
   });
   it('shutdown retires original callbacks without executing them', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const timers = new CooperativeHandTimers();
     const fire = vi.fn();
     timers.set(fire, 10);

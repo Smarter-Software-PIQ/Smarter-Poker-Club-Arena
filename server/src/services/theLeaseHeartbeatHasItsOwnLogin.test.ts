@@ -206,7 +206,7 @@ describe('a stalled PostgREST pool no longer costs the fleet its leases', () => 
 
 describe('reading the credential', () => {
   it('a read that fails is asked again; the session upgrades when it answers', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let vaultAnswers = false;
     stalledPool(async () =>
       vaultAnswers

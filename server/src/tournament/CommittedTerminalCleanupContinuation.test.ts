@@ -70,7 +70,7 @@ describe('the first committed terminal cleanup failure retains its own causal wa
   it.each(['MTT', 'SNG', 'SPIN', 'SATELLITE', 'FINAL_TABLE_DEAL'])(
     '%s reaches cleanup after one transient refusal without another hand or money call',
     async (format) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       vi.mocked(requestTournamentTerminalReceipt).mockResolvedValue(receipt as never);
       const m = manager(format, true);
       let admissions = 0;
@@ -121,7 +121,7 @@ describe('the first committed terminal cleanup failure retains its own causal wa
   );
 
   it('does not schedule a successful or stopped cleanup', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const m = manager('MTT', false);
     const wake = vi.spyOn(m, 'requestUrgentEliminationSweepAfter');
     expect(await m.cleanupCommittedTournament(receipt)).toBe(true);
@@ -136,7 +136,7 @@ describe('adopted original cleanup starts before ordinary scheduler admission', 
   it.each(['places', 'proposal_deal', 'legacy_deal', 'satellite', 'satellite_qualifiers'] as const)(
     '%s registers only its committed cleanup after the first physical refusal',
     async (kind) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       const m = manager('MTT', true);
       const identity: any = { kind, tournamentId: TOURNAMENT, observedWinnerId: WINNER };
       if (kind === 'proposal_deal')

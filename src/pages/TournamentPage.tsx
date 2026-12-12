@@ -666,12 +666,13 @@ export default function TournamentPage() {
     let isMounted = true;
     (async () => {
       try {
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('tournament_players')
           .select('id')
           .eq('tournament_id', selectedTournament.id)
           .eq('user_id', currentUser.id)
           .maybeSingle();
+        if (error) throw error;
         if (isMounted && revision === membershipRevision.current) setIsRegistered(!!data);
       } catch (e) {
         reportError(e, 'TournamentPage.Registration_sync_error');

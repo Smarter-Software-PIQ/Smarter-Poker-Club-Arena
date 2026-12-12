@@ -1,5 +1,5 @@
 /**
- * NEW VERSION AVAILABLE (2026-12-01).
+ * NEW VERSION AVAILABLE (2026-12-01; 4-hour prompt cooldown 2026-12-11).
  *
  * Measured 2026-12-01: the owner's open Club Arena tabs were running builds
  * up to three days old, so every fix published in between missed them until
@@ -13,9 +13,12 @@
  * visible, the browser coming back online, and at most once per
  * NEW_VERSION_CHECK_FLOOR_MS while visible. Never while hidden.
  *
- * When they differ it shows a small, non-blocking banner. It reloads on its
- * own ONLY when nobody can lose anything: the tab is hidden, or it returns
- * after at least NEW_VERSION_AWAY_RELOAD_MS hidden, AND no table is open
+ * When they differ it shows a small, non-blocking banner, strictly limited to
+ * at most once every NEW_VERSION_PROMPT_COOLDOWN_MS (4 hours) across builds,
+ * tabs, dismissals and reloads (persisted in localStorage with an in-memory
+ * fallback if storage refuses writes). It reloads on its own ONLY when nobody
+ * can lose anything: the tab is hidden, or it returns after at least
+ * NEW_VERSION_AWAY_RELOAD_MS hidden, AND no table is open
  * (src/lib/liveTableHold.ts, tables stay live on every route), AND no page
  * holds unsaved work (src/lib/navigationGuard.ts), AND the route is not a
  * cashier route. It never loops: the SHA a reload was made for is kept in
@@ -33,7 +36,9 @@ import { hardReload, readServedBuildId } from '../../utils/lazyWithRetry';
 
 export const NEW_VERSION_CHECK_FLOOR_MS = 10 * 60_000;
 export const NEW_VERSION_AWAY_RELOAD_MS = 5 * 60_000;
+export const NEW_VERSION_PROMPT_COOLDOWN_MS = 4 * 60 * 60_000;
 export const NEW_VERSION_RELOADED_FOR_KEY = 'ca-new-version-reloaded-for';
+export const NEW_VERSION_LAST_PROMPT_AT_KEY = 'ca-new-version-last-prompt-at';
 
 const PROTECTED_ROUTE =
   /\/(cashier|wallet|settlement|credit-admin|financial-admin|finance|financials|create-table)(?:[-/]|$)/;
@@ -41,6 +46,12 @@ const TABLE_ROUTE = /\/table(?:\/|$)/;
 
 function tabIsHidden(): boolean {
   return typeof document !== 'undefined' && document.visibilityState === 'hidden';
+}
+
+function parsePromptTimestamp(raw: string | null): number | null {
+  if (raw === null || raw.trim() === '') return null;
+  const parsed = Number(raw);
+  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
 }
 
 function reloadedFor(): string | null {
@@ -76,18 +87,73 @@ export function autoReloadBlocker(
 
 function NewVersionWatcher() {
   const [served, setServed] = useState<string | null>(null);
-  const [dismissed, setDismissed] = useState<string | null>(null);
+  const [promptVisible, setPromptVisible] = useState(false);
   const servedRef = useRef<string | null>(null);
   const dismissedRef = useRef<string | null>(null);
+  const promptVisibleRef = useRef(false);
+  const promptOpenedAtRef = useRef<number | null>(null);
+  const fallbackLastPromptAtRef = useRef<number | null>(null);
   const lastCheckAt = useRef(Number.NEGATIVE_INFINITY);
   const hiddenSince = useRef<number | null>(null);
   const inFlight = useRef(false);
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mounted = useRef(false);
 
-  const autoReload = useCallback((sha: string) => {
-    if (dismissedRef.current === sha) return;
-    if (autoReloadBlocker(sha) === null) reloadInto(sha);
+  const readLastPromptAt = useCallback((): number | null => {
+    try {
+      const stored = parsePromptTimestamp(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY));
+      const fallback = fallbackLastPromptAtRef.current;
+      if (stored !== null && fallback !== null) return Math.max(stored, fallback);
+      return stored ?? fallback;
+    } catch {
+      return fallbackLastPromptAtRef.current;
+    }
+  }, []);
+
+  const recordPromptAt = useCallback((now: number): void => {
+    try {
+      localStorage.setItem(NEW_VERSION_LAST_PROMPT_AT_KEY, String(now));
+      fallbackLastPromptAtRef.current = null;
+    } catch {
+      fallbackLastPromptAtRef.current = now;
+    }
+  }, []);
+
+  const isPromptCoolingDown = useCallback(
+    (now: number): boolean => {
+      const last = readLastPromptAt();
+      if (last === null) return false;
+      const elapsed = now - last;
+      // Ignore future timestamps (e.g. system clock stepped backwards) so the
+      // banner cannot be locked out indefinitely.
+      return elapsed >= 0 && elapsed < NEW_VERSION_PROMPT_COOLDOWN_MS;
+    },
+    [readLastPromptAt]
+  );
+
+  const hidePrompt = useCallback(() => {
+    promptVisibleRef.current = false;
+    promptOpenedAtRef.current = null;
+    setPromptVisible(false);
+  }, []);
+
+  const tryShowPrompt = useCallback(() => {
+    // Only show when the user can actually see it, and at most once per
+    // NEW_VERSION_PROMPT_COOLDOWN_MS across builds, tabs, dismissals and reloads.
+    if (!mounted.current || tabIsHidden() || promptVisibleRef.current) return;
+    const now = Date.now();
+    if (isPromptCoolingDown(now)) return;
+    recordPromptAt(now);
+    promptVisibleRef.current = true;
+    promptOpenedAtRef.current = now;
+    setPromptVisible(true);
+  }, [isPromptCoolingDown, recordPromptAt]);
+
+  const autoReload = useCallback((sha: string): boolean => {
+    if (dismissedRef.current === sha) return false;
+    if (autoReloadBlocker(sha) !== null) return false;
+    reloadInto(sha);
+    return true;
   }, []);
 
   const check = useCallback(
@@ -114,13 +180,17 @@ function NewVersionWatcher() {
       if (sha === runningBuildId()) {
         servedRef.current = null;
         setServed(null);
+        hidePrompt();
         return;
       }
       servedRef.current = sha;
       setServed(sha);
-      if (tabIsHidden() || awayMs >= NEW_VERSION_AWAY_RELOAD_MS) autoReload(sha);
+      if ((tabIsHidden() || awayMs >= NEW_VERSION_AWAY_RELOAD_MS) && autoReload(sha)) {
+        return;
+      }
+      tryShowPrompt();
     },
-    [autoReload]
+    [autoReload, hidePrompt, tryShowPrompt]
   );
 
   const schedule = useCallback(() => {
@@ -152,29 +222,44 @@ function NewVersionWatcher() {
       hiddenSince.current = null;
       // Inside the check floor, a newer build already known still counts.
       if (
-        away >= NEW_VERSION_AWAY_RELOAD_MS &&
         servedRef.current !== null &&
         Date.now() - lastCheckAt.current < NEW_VERSION_CHECK_FLOOR_MS
       ) {
-        autoReload(servedRef.current);
+        if (away >= NEW_VERSION_AWAY_RELOAD_MS && autoReload(servedRef.current)) {
+          return;
+        }
+        tryShowPrompt();
       }
       run(away);
     };
     const onOnline = () => run(0);
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== NEW_VERSION_LAST_PROMPT_AT_KEY || !promptVisibleRef.current) return;
+      const updatedAt = parsePromptTimestamp(event.newValue);
+      if (
+        updatedAt !== null &&
+        promptOpenedAtRef.current !== null &&
+        updatedAt > promptOpenedAtRef.current
+      ) {
+        hidePrompt();
+      }
+    };
     hiddenSince.current = tabIsHidden() ? Date.now() : null;
     document.addEventListener('visibilitychange', onVisibility);
     window.addEventListener('online', onOnline);
+    window.addEventListener('storage', onStorage);
     run(0);
     return () => {
       mounted.current = false;
       document.removeEventListener('visibilitychange', onVisibility);
       window.removeEventListener('online', onOnline);
+      window.removeEventListener('storage', onStorage);
       if (timer.current !== null) clearTimeout(timer.current);
       timer.current = null;
     };
-  }, [autoReload, check, schedule]);
+  }, [autoReload, check, hidePrompt, schedule, tryShowPrompt]);
 
-  if (served === null || served === dismissed) return null;
+  if (served === null || !promptVisible) return null;
   return (
     <div
       role="status"
@@ -202,7 +287,10 @@ function NewVersionWatcher() {
       <span style={{ fontWeight: 600 }}>New Version Available</span>
       <button
         type="button"
-        onClick={() => reloadInto(served, true)}
+        onClick={() => {
+          recordPromptAt(Date.now());
+          reloadInto(served, true);
+        }}
         style={{
           padding: '6px 12px',
           borderRadius: 8,
@@ -219,7 +307,8 @@ function NewVersionWatcher() {
         type="button"
         onClick={() => {
           dismissedRef.current = served;
-          setDismissed(served);
+          recordPromptAt(Date.now());
+          hidePrompt();
         }}
         style={{
           padding: '6px 12px',

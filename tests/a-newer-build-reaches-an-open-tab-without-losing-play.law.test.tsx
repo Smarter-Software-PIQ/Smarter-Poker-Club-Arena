@@ -1,12 +1,17 @@
 /**
- * LAW: an open tab learns of a newer build, and reloads into it on its own
- * only when nothing can be lost (2026-12-01).
+ * LAW: an open tab learns of a newer build, prompts at most once every 4 hours,
+ * and reloads into it on its own only when nothing can be lost (2026-12-01;
+ * 4-hour prompt cooldown added 2026-12-11).
  *
  * Measured 2026-12-01: the owner's open Club Arena tabs ran builds up to three
  * days old, so published fixes did not reach them until a manual reload.
- * src/components/common/NewVersionBanner.tsx compares the running build
- * (VITE_APP_VERSION, src/lib/buildIdentity.ts) with build-info.json `ca_sha`
- * at natural moments only, shows "New Version Available", and auto-reloads
+ * Measured 2026-12-11: with frequent deploys, the "New Version Available"
+ * Reload/Later popup appeared far too often (every 10-30 minutes as new builds
+ * shipped or tabs remounted). src/components/common/NewVersionBanner.tsx
+ * compares the running build (VITE_APP_VERSION, src/lib/buildIdentity.ts) with
+ * build-info.json `ca_sha` at natural moments only, limits the visible
+ * "New Version Available" banner to at most once every 4 hours (persisted in
+ * localStorage across builds, tabs, dismissals and reloads), and auto-reloads
  * only while hidden (or back after >= 5 minutes hidden) with no live table,
  * no unsaved work and no cashier route, never twice for the same SHA.
  */
@@ -29,6 +34,8 @@ vi.mock('../src/lib/appBase', async (importOriginal) => {
 import NewVersionBanner, {
   NEW_VERSION_AWAY_RELOAD_MS,
   NEW_VERSION_CHECK_FLOOR_MS,
+  NEW_VERSION_LAST_PROMPT_AT_KEY,
+  NEW_VERSION_PROMPT_COOLDOWN_MS,
   NEW_VERSION_RELOADED_FOR_KEY,
 } from '../src/components/common/NewVersionBanner';
 import { holdLiveTables } from '../src/lib/liveTableHold';
@@ -79,6 +86,7 @@ beforeEach(() => {
   vi.spyOn(window.location, 'reload').mockImplementation(reload);
   window.history.replaceState({}, '', '/hub/club-arena/clubs/kings-club');
   sessionStorage.clear();
+  localStorage.clear();
 });
 
 afterEach(() => {
@@ -137,7 +145,7 @@ describe('New Version Available', () => {
     expect(reload).toHaveBeenCalledTimes(1);
   });
 
-  it('auto-reloads a tab that comes back after five minutes hidden', async () => {
+  it('auto-reloads a tab that comes back after five minutes hidden without burning the 4-hour prompt cooldown', async () => {
     await mount();
     setVisibility('hidden');
     served = NEWER;
@@ -147,6 +155,7 @@ describe('New Version Available', () => {
     await flush();
     expect(fetchMock).toHaveBeenCalledTimes(2);
     expect(reload).toHaveBeenCalledTimes(1);
+    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBeNull();
   });
 
   it('does not auto-reload a tab back after less than five minutes hidden', async () => {
@@ -218,6 +227,7 @@ describe('New Version Available', () => {
     setVisibility('visible');
     served = NEWEST;
     await flush(NEW_VERSION_CHECK_FLOOR_MS);
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
     setVisibility('hidden');
     await flush();
     expect(reload).toHaveBeenCalledTimes(1);
@@ -300,17 +310,155 @@ describe('New Version Available', () => {
     expect(fetchMock).toHaveBeenCalledTimes(3);
   });
 
-  it('Later hides the banner until a different newer build is served', async () => {
+  it('limits the popup to at most once every 4 hours even when newer builds ship after Later', async () => {
+    const FOUR_HOURS_MS = 4 * 60 * 60_000;
+    expect(NEW_VERSION_PROMPT_COOLDOWN_MS).toBe(FOUR_HOURS_MS);
+
     served = NEWER;
     await mount();
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+
+    // Dismiss 5 seconds after showing so the 4-hour cooldown extends 5 seconds
+    // past the 4h timer tick from mount.
+    await flush(5_000);
     fireEvent.click(screen.getByRole('button', { name: 'Later' }));
     expect(screen.queryByTestId('new-version-banner')).toBeNull();
-    await flush(NEW_VERSION_CHECK_FLOOR_MS);
-    expect(fetchMock).toHaveBeenCalledTimes(2);
-    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+
+    // Even when brand-new builds ship 10 minutes later and throughout the next
+    // 3h 59m 55s, the popup must not reappear.
     served = NEWEST;
     await flush(NEW_VERSION_CHECK_FLOOR_MS);
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+
+    served = 'd'.repeat(40);
+    await flush(FOUR_HOURS_MS - NEW_VERSION_CHECK_FLOOR_MS - 5_000);
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+
+    // Once at least 4 hours have elapsed since dismissal, the popup may appear
+    // once again and starts a fresh 4-hour cooldown.
+    await flush(NEW_VERSION_CHECK_FLOOR_MS);
     expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+
+    served = 'e'.repeat(40);
+    await flush(NEW_VERSION_CHECK_FLOOR_MS);
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+  });
+
+  it('Reload starts a 4-hour cooldown across documents when another build ships soon after', async () => {
+    const FOUR_HOURS_MS = 4 * 60 * 60_000;
+    served = NEWER;
+    await mount();
+    fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
+    await flush();
+    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBe(String(Date.now()));
+
+    // Simulate reloading into NEWER, then NEWEST publishing 10 minutes later.
+    cleanup();
+    vi.stubEnv('VITE_APP_VERSION', NEWER);
+    served = NEWEST;
+    await flush(NEW_VERSION_CHECK_FLOOR_MS);
+    await mount();
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+
+    // Still suppressed just before 4 hours, allowed once 4 hours have passed.
+    await flush(FOUR_HOURS_MS - 2 * NEW_VERSION_CHECK_FLOOR_MS);
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+    await flush(NEW_VERSION_CHECK_FLOOR_MS);
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+  });
+
+  it('suppresses popups in a second tab or remount for 4 hours once shown', async () => {
+    served = NEWER;
+    await mount();
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+
+    // Remount (or open another tab) 5 minutes later without clicking Later:
+    // must not pop up again within 4 hours.
+    cleanup();
+    await flush(5 * 60_000);
+    await mount();
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+  });
+
+  it('hides an open banner when another tab dismisses or reloads via storage event', async () => {
+    served = NEWER;
+    await mount();
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+
+    await flush(5_000);
+    const updated = String(Date.now());
+    localStorage.setItem(NEW_VERSION_LAST_PROMPT_AT_KEY, updated);
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: NEW_VERSION_LAST_PROMPT_AT_KEY,
+          newValue: updated,
+        })
+      );
+    });
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+  });
+
+  it('still enforces the 4-hour cooldown in memory when localStorage refuses writes', async () => {
+    const FOUR_HOURS_MS = 4 * 60 * 60_000;
+    vi.spyOn(localStorage, 'setItem').mockImplementation(() => {
+      throw new DOMException('quota exceeded', 'QuotaExceededError');
+    });
+
+    served = NEWER;
+    await mount();
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+    fireEvent.click(screen.getByRole('button', { name: 'Later' }));
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+
+    served = NEWEST;
+    await flush(NEW_VERSION_CHECK_FLOOR_MS);
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+
+    await flush(FOUR_HOURS_MS - NEW_VERSION_CHECK_FLOOR_MS);
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+  });
+
+  it('ignores corrupted or future-skewed prompt timestamps instead of locking out the banner', async () => {
+    localStorage.setItem(NEW_VERSION_LAST_PROMPT_AT_KEY, 'not-a-timestamp');
+    served = NEWER;
+    await mount();
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+
+    cleanup();
+    localStorage.setItem(NEW_VERSION_LAST_PROMPT_AT_KEY, String(Date.now() + 60 * 60_000));
+    await mount();
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+  });
+
+  it('does not burn the 4-hour prompt cooldown if the tab hides while the version check is in flight', async () => {
+    releases.push(holdLiveTables());
+    let resolveFetch!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+
+    render(<NewVersionBanner />);
+    await act(async () => {
+      setVisibility('hidden');
+      resolveFetch(new Response(JSON.stringify({ ca_sha: NEWER }), { status: 200 }));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBeNull();
+
+    await act(async () => {
+      setVisibility('visible');
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBe(String(Date.now()));
   });
 
   it('native builds skip the feature entirely', async () => {
