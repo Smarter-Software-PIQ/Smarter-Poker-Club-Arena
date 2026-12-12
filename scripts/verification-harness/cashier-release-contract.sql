@@ -25,6 +25,7 @@ DECLARE
   v_promo_all_sources_installed boolean;
   v_promo_hardening_installed boolean;
   v_owner_claims_installed boolean;
+  v_owner_claim_hardening_installed boolean;
   v_staff_2fa_installed boolean;
   v_def text;
   c_staff_2fa_guard constant text := E'\n  -- Staff action: second factor when its policy row says so (20261211030036).\n'
@@ -305,6 +306,12 @@ BEGIN
   -- install order gives the same result (proved read-only on production
   -- 2026-12-11: inserting both texts in either order and removing this one
   -- reproduces 20261211015845's successor hashes exactly).
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261212052543'
+       AND name = 'owner_wallet_claim_live_promo_check_and_strict_fifo_settleme'
+  ) INTO v_owner_claim_hardening_installed;
+
   SELECT EXISTS (
     SELECT FROM supabase_migrations.schema_migrations
      WHERE version = '20261211030036'
@@ -889,7 +896,10 @@ BEGIN
       jsonb_build_object('signature', 'public.fn_owner_wallet_claims(uuid,uuid)',
         'hash', '62cf3cb39ba31cca96923a7280253b83'),
       jsonb_build_object('signature', 'public.fn_cancel_owner_wallet_claim(uuid)',
-        'hash', '442b3f33cba65cd523de02658013be87')
+        -- 20261212052543 adds fn_ca_require_second_factor(), fn_caller_session_is_live()
+        -- and strips stale pending_reason diagnostic keys on cancellation.
+        'hash', CASE WHEN v_owner_claim_hardening_installed THEN '86a28d197c8f1abceaf16cdad5d01915'
+                     ELSE '442b3f33cba65cd523de02658013be87' END)
     )) LOOP
       v_oid := to_regprocedure(v_item->>'signature');
       IF v_oid IS NULL OR md5(CASE WHEN v_staff_2fa_installed
