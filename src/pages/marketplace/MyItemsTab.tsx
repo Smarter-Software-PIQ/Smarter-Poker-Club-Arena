@@ -196,7 +196,9 @@ export default function MyItemsTab({
     try {
       const {
         data: { session: initiatingSession },
+        error: initSessionError,
       } = await supabase.auth.getSession();
+      if (initSessionError) throw initSessionError;
       if (!isCurrent() || initiatingSession?.user?.id !== expectedUserId) {
         throw new Error('The Signed-In Player Changed Before This Request Started.');
       }
@@ -208,7 +210,12 @@ export default function MyItemsTab({
       }
       const {
         data: { session: confirmedSession },
+        error: confirmSessionError,
       } = await supabase.auth.getSession();
+      if (confirmSessionError) {
+        reportError(confirmSessionError, 'MyItemsTab.redeem.confirmedSession');
+        return;
+      }
       if (!isCurrent() || confirmedSession?.user?.id !== expectedUserId) return;
       // fn_redeem_shop_item now grants a real entitlement and reports it back.
       const g = data?.granted as

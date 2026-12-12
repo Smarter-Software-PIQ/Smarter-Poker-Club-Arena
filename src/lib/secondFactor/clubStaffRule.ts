@@ -86,11 +86,17 @@ export const supabaseRuleApi: RuleApi = {
 };
 
 /** What the owner is told when the switch or reminder is refused. Never a raw SQL message. */
-export function refusalText(err: { message?: string; code?: string } | null | undefined): string {
+export function refusalText(
+  err: { message?: string; code?: string } | null | undefined,
+  context: 'rule' | 'remind' = 'rule'
+): string {
   const msg = String(err?.message || '');
   const counted = msg.match(/STAFF_NOT_ALL_ENROLLED:\s*(\d+)\s+of\s+(\d+)/i);
   if (counted) {
     return `Only ${counted[1]} Of ${counted[2]} Staff Have Two-Factor. Every Owner, Co-Owner And Admin Must Turn It On First.`;
+  }
+  if (err?.code === '28000' || msg.startsWith('SESSION_REVOKED')) {
+    return 'Your Session Has Ended. Sign In Again To Change This Rule.';
   }
   if (msg.startsWith('REMINDER_COOLDOWN')) {
     return 'Staff Were Already Reminded In The Last 24 Hours. Try Again Later.';
@@ -99,7 +105,11 @@ export function refusalText(err: { message?: string; code?: string } | null | un
     return 'Confirm Your Authenticator Code To Change This Rule.';
   }
   if (err?.code === '42501' || msg.startsWith('NOT_CLUB_OWNER')) {
-    return 'Only The Club Owner Can Change This Rule.';
+    return context === 'remind'
+      ? 'Only The Club Owner Can Remind Club Staff.'
+      : 'Only The Club Owner Can Change This Rule.';
   }
-  return 'The Staff Two-Factor Rule Could Not Be Changed. Try Again.';
+  return context === 'remind'
+    ? 'Could Not Send Staff Reminder. Try Again.'
+    : 'The Staff Two-Factor Rule Could Not Be Changed. Try Again.';
 }

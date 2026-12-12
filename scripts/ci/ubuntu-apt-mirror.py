@@ -30,8 +30,12 @@ HOST = re.compile(r"https?://([^/\s]+)")
 # Ubuntu mirror returned Hit), `apt-get update` inside `playwright install
 # --with-deps` aborts. Disabling only that unrelated pre-installed source keeps
 # Ubuntu and PGDG repositories intact and immune to packages.microsoft.com 403s.
-UNRELATED_THIRD_PARTY_URI = re.compile(r"https?://packages\.microsoft\.com(?:/|\s|$)")
+UNRELATED_THIRD_PARTY_URI = re.compile(
+    r"https?://packages\.microsoft\.com(?::443)?(?:/|\s|$)",
+    re.IGNORECASE,
+)
 DISABLED_THIRD_PARTY_MARK = "ca-disabled: unrelated runner repo (packages.microsoft.com)"
+DEB822_FIELD = re.compile(r"^([A-Za-z0-9][A-Za-z0-9-]*)\s*:(.*)$")
 ENABLED_FIELD = re.compile(r"^Enabled\s*:\s*(\S+)\s*$", re.IGNORECASE)
 # An idle connection fails over to the next mirror instead of holding the
 # install until its job bound (apt's default idle timeout is 120 s per fetch
@@ -199,6 +203,96 @@ def rewrite_sources(root: Path, shared: list = ()) -> int:
     return changed
 
 
+def _disable_deb822_stanza(chunk: str, filename: str) -> str:
+    """Parse one DEB822 .sources stanza with column-0 fields and folded continuations.
+
+    Fail closed on mixed-URI stanzas (containing both packages.microsoft.com and
+    unrelated URIs like Ubuntu) or unrecognized layouts that mention
+    packages.microsoft.com outside a valid URIs: field.
+    """
+    lines = chunk.splitlines(keepends=True)
+    fields: list[dict] = []
+    non_comment_text_parts: list[str] = []
+    unrecognized_line = False
+    for idx, line in enumerate(lines):
+        stripped_eol = line.rstrip("\r\n")
+        if not stripped_eol.strip() or stripped_eol.startswith("#"):
+            continue
+        if stripped_eol[0] in (" ", "\t"):
+            # Indented continuation line folds into the immediately preceding field.
+            if not fields:
+                unrecognized_line = True
+                non_comment_text_parts.append(stripped_eol)
+                continue
+            fields[-1]["indices"].append(idx)
+            fields[-1]["values"].append(stripped_eol.strip())
+            non_comment_text_parts.append(stripped_eol)
+            continue
+        field_match = DEB822_FIELD.match(stripped_eol)
+        if not field_match:
+            unrecognized_line = True
+            non_comment_text_parts.append(stripped_eol)
+            continue
+        fields.append(
+            {
+                "name": field_match.group(1).lower(),
+                "indices": [idx],
+                "values": [field_match.group(2).strip()],
+            }
+        )
+        non_comment_text_parts.append(stripped_eol)
+
+    full_active = "\n".join(non_comment_text_parts)
+    mentions_ms = bool(UNRELATED_THIRD_PARTY_URI.search(full_active))
+
+    uri_tokens: list[str] = []
+    for field in fields:
+        if field["name"] == "uris":
+            folded = " ".join(v for v in field["values"] if v)
+            uri_tokens.extend(folded.split())
+
+    ms_uris = [u for u in uri_tokens if UNRELATED_THIRD_PARTY_URI.search(u)]
+    other_uris = [u for u in uri_tokens if not UNRELATED_THIRD_PARTY_URI.search(u)]
+
+    if mentions_ms and (unrecognized_line or not ms_uris):
+        raise RuntimeError(
+            f"unrecognized packages.microsoft.com DEB822 stanza layout in {filename}"
+        )
+    if not ms_uris:
+        return chunk
+    if other_uris:
+        raise RuntimeError(
+            f"refusing to disable mixed-URI stanza in {filename}: contains both "
+            f"packages.microsoft.com and unrelated URIs ({', '.join(other_uris)})"
+        )
+
+    enabled_fields = [f for f in fields if f["name"] == "enabled"]
+    if enabled_fields:
+        out_lines = list(lines)
+        changed = False
+        drop_indices: set[int] = set()
+        for ef in enabled_fields:
+            val = " ".join(v for v in ef["values"] if v).strip().lower()
+            if val == "no":
+                continue
+            first_idx = ef["indices"][0]
+            first_line = out_lines[first_idx]
+            eol = "\r\n" if first_line.endswith("\r\n") else ("\n" if first_line.endswith("\n") else "")
+            out_lines[first_idx] = f"Enabled: no{eol}"
+            for cont_idx in ef["indices"][1:]:
+                drop_indices.add(cont_idx)
+            changed = True
+        if not changed:
+            return chunk
+        return "".join(l for i, l in enumerate(out_lines) if i not in drop_indices)
+
+    out_lines = list(lines)
+    if out_lines and not out_lines[-1].endswith("\n"):
+        out_lines[-1] += "\n"
+    out_lines.append(f"# {DISABLED_THIRD_PARTY_MARK}\nEnabled: no\n")
+    return "".join(out_lines)
+
+
 def disable_unrelated_third_party_sources(root: Path) -> list:
     """Disable unrelated pre-installed packages.microsoft.com APT sources so
     403/5xx CDN outages there never break Ubuntu or Playwright package installs.
@@ -216,36 +310,7 @@ def disable_unrelated_third_party_sources(root: Path) -> list:
                 if not chunk or re.fullmatch(r"\r?\n[ \t]*\r?\n", chunk):
                     rebuilt.append(chunk)
                     continue
-                lines = chunk.splitlines(keepends=True)
-                has_ms_uri = any(
-                    line.partition("#")[0].lstrip().lower().startswith("uris:")
-                    and UNRELATED_THIRD_PARTY_URI.search(line.partition("#")[0])
-                    for line in lines
-                )
-                if not has_ms_uri:
-                    rebuilt.append(chunk)
-                    continue
-                already_disabled = False
-                replaced_enabled = False
-                out_lines = []
-                for line in lines:
-                    active = line.partition("#")[0]
-                    match = ENABLED_FIELD.match(active.strip())
-                    if match:
-                        if match.group(1).lower() == "no":
-                            already_disabled = True
-                            out_lines.append(line)
-                        else:
-                            eol = "\r\n" if line.endswith("\r\n") else ("\n" if line.endswith("\n") else "")
-                            out_lines.append(f"Enabled: no{eol}")
-                            replaced_enabled = True
-                    else:
-                        out_lines.append(line)
-                if not already_disabled and not replaced_enabled:
-                    if out_lines and not out_lines[-1].endswith("\n"):
-                        out_lines[-1] += "\n"
-                    out_lines.append(f"# {DISABLED_THIRD_PARTY_MARK}\nEnabled: no\n")
-                rebuilt.append("".join(out_lines))
+                rebuilt.append(_disable_deb822_stanza(chunk, path.name))
             after = "".join(rebuilt)
         else:
             out_lines = []

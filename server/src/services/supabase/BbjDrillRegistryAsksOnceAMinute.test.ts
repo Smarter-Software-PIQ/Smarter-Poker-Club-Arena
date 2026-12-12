@@ -11,7 +11,7 @@
  * These pin the replacement and, more importantly, pin that it is only ever a
  * FILTER: it can delay a drill, never cause one.
  */
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { blankNonCode } from '../../testHelpers/sourceWindow.js';
 
 const from = vi.fn();
@@ -29,6 +29,10 @@ import {
 function rows(result: { data?: { table_id: string }[]; error?: { message: string } }) {
   return { select: () => ({ is: async () => result }) };
 }
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 
 beforeEach(() => {
   vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0), shouldAdvanceTime: true });

@@ -998,15 +998,46 @@ export default function MultiTablePage() {
   );
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const onResize = () => {
+    const settleTimers = new Set<number>();
+    const clearSettleTimers = () => {
+      for (const id of settleTimers) window.clearTimeout(id);
+      settleTimers.clear();
+    };
+    const syncDims = () => {
       setViewportDims((prev) =>
         prev.w === window.innerWidth && prev.h === window.innerHeight
           ? prev
           : { w: window.innerWidth, h: window.innerHeight }
       );
     };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    const syncDimsSettled = () => {
+      syncDims();
+      clearSettleTimers();
+      for (const delay of [120, 320]) {
+        const id = window.setTimeout(() => {
+          settleTimers.delete(id);
+          syncDims();
+        }, delay);
+        settleTimers.add(id);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncDimsSettled();
+    };
+    window.addEventListener('resize', syncDims);
+    window.addEventListener('pageshow', syncDimsSettled);
+    document.addEventListener('fullscreenchange', syncDimsSettled);
+    document.addEventListener('visibilitychange', onVisibility);
+    const fsMql = window.matchMedia?.('(display-mode: fullscreen)');
+    fsMql?.addEventListener?.('change', syncDimsSettled);
+    return () => {
+      clearSettleTimers();
+      window.removeEventListener('resize', syncDims);
+      window.removeEventListener('pageshow', syncDimsSettled);
+      document.removeEventListener('fullscreenchange', syncDimsSettled);
+      document.removeEventListener('visibilitychange', onVisibility);
+      fsMql?.removeEventListener?.('change', syncDimsSettled);
+    };
   }, []);
   const desktopPrefs = useSyncExternalStore(
     subscribeDesktopPreferences,

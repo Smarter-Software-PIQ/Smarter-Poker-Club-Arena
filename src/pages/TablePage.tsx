@@ -2993,7 +2993,7 @@ function LiveTablePage({
   // (1366x768, 1080p @ 125%–150% Windows scale, zoomed Chrome, half-screen
   // windows) at clean 9-max proportions with zero overlap. No-op on phones,
   // tablets (<= 768px), phone landscape, tile view, and tall native monitors.
-  const desktopFit = useDesktopTableFit(pageRootRef);
+  const desktopFit = useDesktopTableFit(pageRootRef, false, isVisible);
   const desktopFitRef = useRef(desktopFit);
   desktopFitRef.current = desktopFit;
 
@@ -7331,6 +7331,11 @@ function LiveTablePage({
   // reshape of the table artwork.
   const tableScalerRef = useRef<HTMLDivElement | null>(null);
   const [scalerSize, setScalerSize] = useState<{ w: number; h: number }>({ w: 320, h: 571 });
+  const [measuredScalerLeft, setMeasuredScalerLeft] = useState<{
+    left: number;
+    forStageW: number;
+    forScalerW: number;
+  } | null>(null);
   useProtectedCardLayout(
     tableScalerRef,
     JSON.stringify([
@@ -7352,8 +7357,12 @@ function LiveTablePage({
       tableState.heroSeat,
       tableState.dealerSeat,
       desktopPrefs.landscapeMode,
+      desktopFit.fit.active,
+      desktopFit.fit.stageWidthPx,
+      desktopFit.fit.stageHeightPx,
       desktopFit.fit.scale,
       Boolean(isTiledGrid),
+      Boolean(isVisible),
     ]),
     `${tableId}:${tableState.handNumber ?? 0}`
   );
@@ -7585,7 +7594,11 @@ function LiveTablePage({
         // Precedence is unchanged and still short-circuits in the same order:
         // club staff, then union staff, then platform admin. Only the union
         // pair stays lazy, because it needs club.union_id.
-        const [{ data: membership }, { data: club }, { data: profile }] = await Promise.all([
+        const [
+          { data: membership, error: membershipErr },
+          { data: club, error: clubErr },
+          { data: profile, error: profileErr },
+        ] = await Promise.all([
           supabase
             .from('club_members')
             .select('role')
@@ -7595,6 +7608,9 @@ function LiveTablePage({
           supabase.from('clubs').select('union_id').eq('id', clubId).maybeSingle(),
           supabase.from('profiles').select('is_admin').eq('id', userId).maybeSingle(),
         ]);
+        if (membershipErr) reportError(membershipErr, 'TablePage.observerChat.membership');
+        if (clubErr) reportError(clubErr, 'TablePage.observerChat.club');
+        if (profileErr) reportError(profileErr, 'TablePage.observerChat.profile');
 
         if (membership) {
           const role = membership.role?.toLowerCase() || '';
@@ -7609,15 +7625,18 @@ function LiveTablePage({
         // fetched in the parallel batch above.
         if (club?.union_id) {
           // Union owner lives on unions.owner_id; union staff live in union_admins.
-          const [{ data: unionRow }, { data: unionAdmin }] = await Promise.all([
-            supabase.from('unions').select('owner_id').eq('id', club.union_id).maybeSingle(),
-            supabase
-              .from('union_admins')
-              .select('role')
-              .eq('union_id', club.union_id)
-              .eq('user_id', userId)
-              .maybeSingle(),
-          ]);
+          const [{ data: unionRow, error: unionErr }, { data: unionAdmin, error: unionAdminErr }] =
+            await Promise.all([
+              supabase.from('unions').select('owner_id').eq('id', club.union_id).maybeSingle(),
+              supabase
+                .from('union_admins')
+                .select('role')
+                .eq('union_id', club.union_id)
+                .eq('user_id', userId)
+                .maybeSingle(),
+            ]);
+          if (unionErr) reportError(unionErr, 'TablePage.observerChat.union');
+          if (unionAdminErr) reportError(unionAdminErr, 'TablePage.observerChat.unionAdmin');
 
           const unionRole = unionAdmin?.role?.toLowerCase() || '';
           if (unionRow?.owner_id === userId || ['owner', 'co_owner', 'admin'].includes(unionRole)) {
@@ -10033,15 +10052,18 @@ function LiveTablePage({
     let cancelled = false;
     (async () => {
       try {
-        const [{ data: membership }, { data: club }] = await Promise.all([
-          supabase
-            .from('club_members')
-            .select('role')
-            .eq('club_id', clubId)
-            .eq('user_id', userId)
-            .maybeSingle(),
-          supabase.from('clubs').select('owner_id').eq('id', clubId).maybeSingle(),
-        ]);
+        const [{ data: membership, error: membershipErr }, { data: club, error: clubErr }] =
+          await Promise.all([
+            supabase
+              .from('club_members')
+              .select('role')
+              .eq('club_id', clubId)
+              .eq('user_id', userId)
+              .maybeSingle(),
+            supabase.from('clubs').select('owner_id').eq('id', clubId).maybeSingle(),
+          ]);
+        if (membershipErr) reportError(membershipErr, 'TablePage.clubStaff.membership');
+        if (clubErr) reportError(clubErr, 'TablePage.clubStaff.club');
         if (cancelled) return;
         const role = membership?.role?.toLowerCase() || '';
         setIsClubStaff(club?.owner_id === userId || ['owner', 'co_owner', 'admin'].includes(role));
@@ -16665,7 +16687,11 @@ function LiveTablePage({
         .select(PLAYER_NAME_COLUMNS)
         .eq('id', userId)
         .maybeSingle()
-        .then(({ data }) => {
+        .then(({ data, error }) => {
+          if (error) {
+            reportError(error, 'TablePage.heroProfile');
+            return;
+          }
           if (data) setHeroProfile(data);
         });
     }
@@ -25153,6 +25179,12 @@ function LiveTablePage({
       : typeof window === 'undefined'
         ? 1024
         : window.innerWidth;
+  // When Desktop Auto-Fit scales `.table-page__stage`, `.table-scaler` and its
+  // seats lay out inside the stage's canonical coordinate space (`stageWidthPx`),
+  // never the smaller outer viewport (`desktopFit.viewportWidth`). Passing the
+  // outer viewport into fitSeatToViewport / seatPodPx clamped right-side seats
+  // inward onto the felt and board on split-screen windows.
+  const seatStageWidth = desktopFit.fit.active ? desktopFit.fit.stageWidthPx : seatViewportWidth;
   /* IS THE HERO AT THIS TABLE (Lightning transition, phase 1). One answer for
      every decision that changes the felt's shape: the seat taper here and
      `data-hero` on the page root (which the phone spectator layout,
@@ -25203,17 +25235,18 @@ function LiveTablePage({
   const sharedScalerSize = useMemo<TableScalerSize | null>(() => {
     if (scalerSize.w <= 0 || scalerSize.h <= 0) return null;
     const isPortraitViewport =
+      !desktopFit.fit.active &&
       typeof window !== 'undefined' &&
       window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
       window.innerHeight > window.innerWidth;
     return {
       w: scalerSize.w,
       h: scalerSize.h,
-      railBets: seatViewportWidth <= 480 && scalerSize.h > scalerSize.w,
+      railBets: !desktopFit.fit.active && seatStageWidth <= 480 && scalerSize.h > scalerSize.w,
       portraitTags: isPortraitViewport,
       portraitTaper: tablePerspectiveTaper === 0 ? 0 : undefined,
     };
-  }, [scalerSize.w, scalerSize.h, seatViewportWidth, tablePerspectiveTaper]);
+  }, [scalerSize.w, scalerSize.h, seatStageWidth, desktopFit.fit.active, tablePerspectiveTaper]);
   /* The face of the hero's waiting chair between Lightning hands, worked out
      once rather than per seat (lightningStandInIdentity). Null at a Classic
      table, whose stand-in chair is untouched. */
@@ -25226,18 +25259,70 @@ function LiveTablePage({
         avatarUrl: heroAvatarUrl,
       })
     : null;
-  // Layout, never paint: see scalerLayoutLeftPx (Danimal's collapsed ring,
-  // 2026-11-05). Rounded so sub-pixel noise does not re-fit the ring.
-  const scalerLayoutLeft = scalerLayoutLeftPx(tableScalerRef.current);
-  const canvasLeftPx = scalerLayoutLeft === undefined ? undefined : Math.round(scalerLayoutLeft);
+  // Layout, never paint: read scalerLayoutLeftPx AFTER React commits any
+  // stage/viewport/dock/visibility change (never stale pre-commit offsetLeft,
+  // and never 0 from a `display: none` hidden multi-table tab). When fullscreen
+  // exits back to split-screen or to a prior window whose unscaled scaler size
+  // matches the old window, ResizeObserver on `.table-scaler` does not fire;
+  // this layout effect synchronously reconciles both scalerSize and offsetLeft
+  // before the browser paints.
+  useLayoutEffect(() => {
+    if (!isVisible) return;
+    const syncScalerLayout = () => {
+      const el = tableScalerRef.current;
+      if (!el || el.clientWidth <= 0 || el.clientHeight <= 0) return;
+      const w = el.clientWidth;
+      const h = el.clientHeight;
+      setScalerSize((prev) =>
+        Math.abs(prev.w - w) < 1 && Math.abs(prev.h - h) < 1 ? prev : { w, h }
+      );
+      const rawLeft = scalerLayoutLeftPx(tableScalerRef.current);
+      if (rawLeft === undefined) return;
+      const rounded = Math.round(rawLeft);
+      setMeasuredScalerLeft((prev) =>
+        prev &&
+        prev.left === rounded &&
+        prev.forStageW === seatStageWidth &&
+        Math.abs(prev.forScalerW - w) < 1
+          ? prev
+          : { left: rounded, forStageW: seatStageWidth, forScalerW: w }
+      );
+    };
+    syncScalerLayout();
+    if (typeof window === 'undefined') return;
+    const rafId = window.requestAnimationFrame(syncScalerLayout);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [
+    isVisible,
+    desktopFit.fit.active,
+    desktopFit.fit.stageWidthPx,
+    desktopFit.fit.stageHeightPx,
+    desktopFit.fit.scale,
+    desktopFit.slotWidth,
+    desktopFit.slotHeight,
+    desktopFit.viewportWidth,
+    desktopFit.viewportHeight,
+    seatStageWidth,
+    scalerSize.w,
+    scalerSize.h,
+    isDesktopLandscapeActive,
+    isRightWingOpen,
+    showDesktopLeftDock,
+  ]);
+  const canvasLeftPx =
+    measuredScalerLeft &&
+    measuredScalerLeft.forStageW === seatStageWidth &&
+    Math.abs(measuredScalerLeft.forScalerW - scalerSize.w) < 1
+      ? measuredScalerLeft.left
+      : undefined;
   const seatPositions = useMemo(() => {
     const canvasLeft = canvasLeftPx;
     return seatRotationMap.map(({ pos }) =>
       fitSeatToViewport(
         pos,
         { ...scalerSize, portraitTaper: tablePerspectiveTaper },
-        seatViewportWidth,
-        seatPodPx(seatViewportWidth, isHeroSeat(pos), scalerSize.w, {
+        seatStageWidth,
+        seatPodPx(seatStageWidth, isHeroSeat(pos), scalerSize.w, {
           seats: seatRotationMap.length,
           canvasHeightPx: scalerSize.h,
         }),
@@ -25245,7 +25330,7 @@ function LiveTablePage({
         seatRotationMap.length
       )
     );
-  }, [seatRotationMap, scalerSize, seatViewportWidth, tablePerspectiveTaper, canvasLeftPx]);
+  }, [seatRotationMap, scalerSize, seatStageWidth, tablePerspectiveTaper, canvasLeftPx]);
   // Published for the deferred chip flights; the ref is declared far above
   // (see seatPositionsRef) so the event handlers can read it.
   seatPositionsRef.current = seatPositions;
@@ -28261,7 +28346,11 @@ function LiveTablePage({
       .select('diamond_cost')
       .eq('feature', 'time_bank_seconds')
       .maybeSingle()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (error) {
+          reportError(error, 'TablePage.timeBankPricing');
+          return;
+        }
         const cost = Number((data as { diamond_cost?: number } | null)?.diamond_cost);
         if (alive && Number.isFinite(cost) && cost >= 0) setTimeBankDiamondCost(cost);
       });
@@ -28279,7 +28368,11 @@ function LiveTablePage({
     void ownProfile(userId)
       .select('diamonds')
       .maybeSingle()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (error) {
+          reportError(error, 'TablePage.timeBankDiamondBalance');
+          return;
+        }
         const d = Number((data as { diamonds?: number } | null)?.diamonds);
         if (alive && Number.isFinite(d)) setDiamondBalance(d);
       });
@@ -31043,26 +31136,31 @@ function LiveTablePage({
                  2026-10-22). SeatSlot.css reads it on the revealed row. */
               '--sp-board-card-w': `${boardCardWidthPx(
                 scalerSize.w,
-                seatViewportWidth,
-                seatViewportWidth <= 480 &&
+                seatStageWidth,
+                !desktopFit.fit.active &&
+                  seatStageWidth <= 480 &&
                   scalerSize.h > scalerSize.w &&
                   tablePerspectiveTaper !== 0,
                 isDesktopLandscapeActive
               )}px`,
               '--sp-tabled-card-w': `${tabledCardWidthPx(
                 scalerSize.w,
-                seatViewportWidth,
-                seatViewportWidth <= 480 &&
+                seatStageWidth,
+                !desktopFit.fit.active &&
+                  seatStageWidth <= 480 &&
                   scalerSize.h > scalerSize.w &&
                   tablePerspectiveTaper !== 0,
                 tableState.maxPlayers,
                 /* Portrait viewports to 768px reserve the same dense-ring
-                   PLO5/PLO6 lane as a phone (useProtectedCardLayout). */
-                typeof window !== 'undefined' && window.innerHeight > window.innerWidth,
+                   PLO5/PLO6 lane as a phone (useProtectedCardLayout). Scaled
+                   desktop stages always use the desktop stage lane. */
+                !desktopFit.fit.active &&
+                  typeof window !== 'undefined' &&
+                  window.innerHeight > window.innerWidth,
                 isDesktopLandscapeActive
               )}px`,
               '--sp-table-taper':
-                seatViewportWidth <= 480 && scalerSize.h > scalerSize.w
+                !desktopFit.fit.active && seatStageWidth <= 480 && scalerSize.h > scalerSize.w
                   ? portraitTableTransform({ ...scalerSize, portraitTaper: tablePerspectiveTaper })
                   : 'none',
             } as React.CSSProperties
@@ -32228,19 +32326,19 @@ function LiveTablePage({
             // Hero-ness comes from the ring POSITION, exactly as the
             // .seat-wrapper--hero tag below does, never from a seat index - an
             // index means a different chair on every ring.
-            const seatPod = seatPodPx(
-              typeof window === 'undefined' ? Infinity : window.innerWidth,
-              isHeroSeat(pos),
-              scalerSize.w,
-              { seats: seatPositions.length, canvasHeightPx: scalerSize.h }
-            );
+            const seatPod = seatPodPx(seatStageWidth, isHeroSeat(pos), scalerSize.w, {
+              seats: seatPositions.length,
+              canvasHeightPx: scalerSize.h,
+            });
             const dx = 50 - pos.x;
             const dy = 50 - pos.y;
             const markerSize = {
               ...scalerSize,
-              railBets: seatViewportWidth <= 480 && scalerSize.h > scalerSize.w,
+              railBets:
+                !desktopFit.fit.active && seatStageWidth <= 480 && scalerSize.h > scalerSize.w,
               portraitTags:
-                seatViewportWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
+                !desktopFit.fit.active &&
+                seatStageWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
                 typeof window !== 'undefined' &&
                 window.innerHeight > window.innerWidth,
               portraitTaper: tablePerspectiveTaper,

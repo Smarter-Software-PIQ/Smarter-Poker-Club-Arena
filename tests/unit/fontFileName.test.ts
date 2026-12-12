@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { fontFileName } from '../../scripts/lib/font-file-name.mjs';
+import { rewriteFontCssUrls } from '../../scripts/self-host-fonts.mjs';
 
 describe('a self-hosted font file name', () => {
   it('keeps the name the font pool already holds for a normal gstatic URL', () => {
@@ -51,5 +52,46 @@ describe('a self-hosted font file name', () => {
       )
     ).toBe('inter-v19-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7.woff2');
     expect(() => fontFileName(kit, 'not-bytes' as unknown as Uint8Array)).toThrow(TypeError);
+  });
+
+  it('rejects special directory names, dotfiles, and fonts.css collisions under /s/', () => {
+    for (const url of [
+      'https://fonts.gstatic.com/s/..',
+      'https://fonts.gstatic.com/s/.',
+      'https://fonts.gstatic.com/s/.hidden.woff2',
+      'https://fonts.gstatic.com/s/fonts.css',
+      'https://fonts.gstatic.com/s/inter/v19/not-woff2.txt',
+    ]) {
+      expect(fontFileName(url)).toMatch(/^gstatic-[0-9a-f]{20}\.woff2$/);
+    }
+  });
+
+  it('rewrites prefix-overlapping font URLs longest-first inside url(...) delimiters without corruption', () => {
+    const shortUrl = 'https://fonts.gstatic.com/l/font?kit=abc';
+    const longUrl = 'https://fonts.gstatic.com/l/font?kit=abcdef';
+    const css = [
+      `@font-face { src: url(${shortUrl}) format('woff2'); }`,
+      `@font-face { src: url("${longUrl}") format('woff2'); }`,
+      `@font-face { src: url('${longUrl}') format('woff2'); }`,
+      `/* comment mentioning ${shortUrl} should stay untouched */`,
+    ].join('\n');
+    const rewritten = rewriteFontCssUrls(
+      css,
+      new Map([
+        [shortUrl, '/hub/club-arena/fonts/gstatic-short.woff2'],
+        [longUrl, '/hub/club-arena/fonts/gstatic-long.woff2'],
+      ])
+    );
+    expect(rewritten).toContain(
+      "src: url(/hub/club-arena/fonts/gstatic-short.woff2) format('woff2');"
+    );
+    expect(rewritten).toContain(
+      'src: url("/hub/club-arena/fonts/gstatic-long.woff2") format(\'woff2\');'
+    );
+    expect(rewritten).toContain(
+      "src: url('/hub/club-arena/fonts/gstatic-long.woff2') format('woff2');"
+    );
+    expect(rewritten).not.toContain('gstatic-short.woff2def');
+    expect(rewritten).toContain(`/* comment mentioning ${shortUrl} should stay untouched */`);
   });
 });

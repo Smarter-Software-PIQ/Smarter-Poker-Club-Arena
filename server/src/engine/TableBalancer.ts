@@ -253,6 +253,25 @@ export const SHORT_TABLE_PLAYERS = 3;
  */
 export type TableBreakPolicy = 'fill' | 'reserve_spare_seat';
 
+/** Every held registration consumes a chair, even after its live seat left. */
+export function freeBreakSeats(table: BalancerTable): number {
+  return Math.max(0, table.maxSeats - table.playerCount - (table.reservedSeats?.length ?? 0));
+}
+
+/**
+ * A whole-table break requires one funded seat per active registration.
+ * A bust removes the seat before the rebuy or elimination resolves. Parking
+ * that source now would block its dealer for a manifest it cannot submit.
+ * This is only a planning check. The database still verifies the exact roster.
+ */
+function readyBreakSource(table: BalancerTable): boolean {
+  return (
+    !table.reservedSeats?.length &&
+    table.playerCount === table.players.length &&
+    table.players.every((p) => Number.isFinite(p.stack) && p.stack > 0)
+  );
+}
+
 /**
  * The chair a moving player takes at `table`, by blind position (see
  * TableBalancer.findOpenSeat for the rule). A pure function of the table, so
@@ -545,40 +564,27 @@ export class TableBalancer {
     allTables: BalancerTable[],
     policy: TableBreakPolicy = 'reserve_spare_seat'
   ): boolean {
-    if (allTables.length <= 1) return false;
+    if (allTables.length <= 1 || !readyBreakSource(table)) return false;
     if (table.playerCount === 0) return true;
 
     const targets = allTables.filter((t) => t.tableId !== table.tableId && t.playerCount > 0);
     if (targets.length === 0) return false;
 
-    if (policy === 'fill') {
-      // A FULL TABLE IS THE ROOM STANDARD (2026-12-10, see TableBreakPolicy).
-      // The table breaks the moment its players fit in the chairs the other
-      // tables really have free: every seat counts, less any chair a roster
-      // row still holds (the move door refuses those). Only the emptiest
-      // table is the candidate, so the answer is stable across passes, and a
-      // short table keeps its own pre-existing rule.
-      const fillCapacity = targets.reduce(
-        (s, t) => s + Math.max(0, t.maxSeats - t.playerCount - (t.reservedSeats?.length ?? 0)),
-        0
-      );
-      if (fillCapacity < table.playerCount) return false;
-      if (this.isEmptiestTable(table, allTables)) return true;
-      return table.playerCount <= SHORT_TABLE_PLAYERS;
-    }
-
-    const seatsFree = (t: BalancerTable, reserve: number) =>
-      Math.max(0, t.maxSeats - reserve - t.playerCount);
-
-    // Physical seats. Never break a table whose players do not fit — that
-    // strands players at a table nothing looks at again.
-    const hardCapacity = targets.reduce((s, t) => s + seatsFree(t, 0), 0);
+    // Short tables and the last merge can spend spare seats, never held chairs.
+    const hardCapacity = targets.reduce((sum, target) => sum + freeBreakSeats(target), 0);
     if (hardCapacity < table.playerCount) return false;
+
+    if (policy === 'fill') {
+      return table.playerCount <= SHORT_TABLE_PLAYERS || this.isEmptiestTable(table, allTables);
+    }
 
     // Last merge: one table survives, take every seat it has.
     if (targets.length === 1) return true;
 
-    const softCapacity = targets.reduce((s, t) => s + seatsFree(t, 1), 0);
+    const softCapacity = targets.reduce(
+      (sum, target) => sum + Math.max(0, freeBreakSeats(target) - 1),
+      0
+    );
     if (softCapacity >= table.playerCount && this.isEmptiestTable(table, allTables)) return true;
 
     // A table this short breaks as soon as its players physically fit, which is
@@ -591,7 +597,9 @@ export class TableBalancer {
    * Empty tables are excluded — they take the unconditional break above.
    */
   private isEmptiestTable(table: BalancerTable, allTables: BalancerTable[]): boolean {
-    const contenders = allTables.filter((t) => t.playerCount > 0);
+    // A pending source may receive a player in another chair, but cannot
+    // win the tie and prevent an independent legal consolidation.
+    const contenders = allTables.filter((t) => t.playerCount > 0 && readyBreakSource(t));
     const min = Math.min(...contenders.map((t) => t.playerCount));
     if (table.playerCount !== min) return false;
     const tied = contenders
@@ -605,6 +613,7 @@ export class TableBalancer {
    * Generate moves to break a table and distribute its players to other tables.
    */
   breakTable(table: BalancerTable, otherTables: BalancerTable[]): MoveInstruction[] {
+    if (!readyBreakSource(table)) return [];
     const moves: MoveInstruction[] = [];
     const targets = [...otherTables].sort((a, b) => a.playerCount - b.playerCount);
     /* A SHORT TABLE IS MERGED, NOT PAIRED (2026-10-02).

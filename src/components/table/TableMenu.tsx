@@ -568,7 +568,11 @@ export function TableMenu({
         .select('is_vip, tier')
         .eq('id', user.id)
         .maybeSingle()
-        .then(({ data }) => {
+        .then(({ data, error }) => {
+          if (error) {
+            reportError(error, 'TableMenu.vipRead');
+            return;
+          }
           if (data) setIsVip(data.is_vip || data.tier === 'vip' || false);
         });
     }

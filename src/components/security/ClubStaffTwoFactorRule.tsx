@@ -142,6 +142,7 @@ export function ClubStaffTwoFactorRule({
           tone: 'live',
           text: 'All Other Club Staff Already Have Two-Factor On. Turn Yours On Above.',
         });
+        void refresh();
       } else {
         setNote({
           tone: 'live',
@@ -153,7 +154,10 @@ export function ClubStaffTwoFactorRule({
       }
     } catch (err) {
       if (!mountedRef.current || changeSeqRef.current !== changeSeq) return;
-      setNote({ tone: 'error', text: refusalText(err as { message?: string; code?: string }) });
+      setNote({
+        tone: 'error',
+        text: refusalText(err as { message?: string; code?: string }, 'remind'),
+      });
     } finally {
       if (changeSeqRef.current === changeSeq) {
         busyRef.current = false;

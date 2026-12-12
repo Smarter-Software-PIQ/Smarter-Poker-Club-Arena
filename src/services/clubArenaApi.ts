@@ -74,7 +74,9 @@ export async function callClubArenaApi<T = Record<string, unknown>>(
 ): Promise<T & { success: true }> {
   const {
     data: { session },
+    error: sessionError,
   } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
   const token = session?.access_token;
   if (!token) throw new Error('Not authenticated');
   if (opts.expectedUserId && session?.user?.id !== opts.expectedUserId) {

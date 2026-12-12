@@ -209,7 +209,9 @@ export default function MarketplacePage() {
         if (!silent) setLoading(true);
         const {
           data: { session },
+          error: sessionError,
         } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
         const token = session?.access_token;
         if (!token || session?.user?.id !== expectedAccountId) {
           throw new Error('Not authenticated');

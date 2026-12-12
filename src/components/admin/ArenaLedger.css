@@ -219,3 +219,14 @@
 .arena-ledger__footer-live {
   color: #22c55e;
 }
+
+.arena-ledger__error {
+  margin: 8px 16px 0;
+  padding: 8px 12px;
+  border-radius: 8px;
+  border: 1px solid rgba(239, 68, 68, 0.35);
+  background: rgba(239, 68, 68, 0.12);
+  color: #fca5a5;
+  font-size: 12px;
+  font-weight: 600;
+}

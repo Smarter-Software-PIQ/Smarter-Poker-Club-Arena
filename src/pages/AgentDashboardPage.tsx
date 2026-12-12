@@ -237,6 +237,7 @@ function AgentDashboardContent() {
     cashoutsAvailable || (cashoutsRechecking && cashoutRowsScope.current?.() === true);
   const cashoutRowsVerifiedRef = useRef(false);
   const [pendingCashouts, setPendingCashouts] = useState<CashoutRequest[]>([]);
+  const [pendingCashoutsTruncated, setPendingCashoutsTruncated] = useState(false);
   const [commissions, setCommissions] = useState<AgentCommission[]>([]);
   const [recentTx, setRecentTx] = useState<ChipTransaction[]>([]);
 
@@ -510,6 +511,10 @@ function AgentDashboardContent() {
         }));
 
         // cashout_requests schema: player_id (not user_id), player_note (not notes), no payment_method
+        // Fetch oldest pending cashouts first (FIFO) with +1 sentinel so any queue
+        // exceeding 200 surfaces a visible truncation notice instead of silently
+        // dropping the oldest waiting requests.
+        const PENDING_CASHOUT_LIMIT = 200;
         const { data: cashouts, error: cashoutError } = await retryFetch(
           () =>
             supabase
@@ -517,8 +522,8 @@ function AgentDashboardContent() {
               .select('id, player_id, club_id, amount, status, player_note, created_at, updated_at')
               .eq('club_id', uuid)
               .eq('status', 'pending')
-              .order('created_at', { ascending: false })
-              .limit(200)
+              .order('created_at', { ascending: true })
+              .limit(PENDING_CASHOUT_LIMIT + 1)
               .then((r) => r),
           { maxRetries: 2, isMountedRef: mountedRef }
         );
@@ -527,6 +532,11 @@ function AgentDashboardContent() {
           cashoutRowsCurrent.current = null;
           throw cashoutError;
         }
+        const rawCashouts = (cashouts || []) as CashoutRequest[];
+        const cashoutsTruncated = rawCashouts.length > PENDING_CASHOUT_LIMIT;
+        const visibleCashouts = cashoutsTruncated
+          ? rawCashouts.slice(0, PENDING_CASHOUT_LIMIT)
+          : rawCashouts;
 
         // Get commission history
         const { data: comms, error: commsError } = await retryFetch(
@@ -582,7 +592,8 @@ function AgentDashboardContent() {
         cashoutRowsVerifiedRef.current = true;
         setCashoutsAvailable(true);
         setPlayers(enrichedPlayers);
-        setPendingCashouts(cashouts || []);
+        setPendingCashouts(visibleCashouts);
+        setPendingCashoutsTruncated(cashoutsTruncated);
         setCommissions(commissionRows);
         loadedCommissionCountRef.current = commissionRows.length;
         setCommissionsHasMore((comms || []).length > commissionWindow);
@@ -602,7 +613,7 @@ function AgentDashboardContent() {
             // landed. Whole arrays, so a cache hit and a fresh load agree.
             JSON.stringify({
               players: enrichedPlayers,
-              pendingCashouts: cashouts || [],
+              pendingCashouts: visibleCashouts,
               commissions: commissionRows,
               recentTx: txRows,
               agents: agentList,
@@ -661,7 +672,7 @@ function AgentDashboardContent() {
       }
 
       if (!targetClub) {
-        const { data: mems } = await retryFetch(
+        const { data: mems, error: memsError } = await retryFetch(
           () =>
             supabase
               .from('club_members')
@@ -674,6 +685,14 @@ function AgentDashboardContent() {
               .then((r) => r),
           { maxRetries: 2, isMountedRef: mountedRef }
         );
+        if (memsError) {
+          reportError(memsError, 'AgentDashboardPage.init.memberships');
+          if (!cancelled) {
+            setError('Could Not Load Your Clubs. Try Again.');
+            setLoading(false);
+          }
+          return;
+        }
         targetClub = pickPreferredClubId((mems || []).map((m: { club_id: string }) => m.club_id));
       }
 
@@ -1524,8 +1543,18 @@ function AgentDashboardContent() {
         <section className="arena-case arena-ops-case" aria-label="Pending Cashout Requests">
           <h2 className="arena-section-title">
             Pending Cashout Requests
-            <small>{cashoutsShown ? `${pendingCashouts.length} Pending` : 'Unavailable'}</small>
+            <small>
+              {cashoutsShown
+                ? `${pendingCashouts.length}${pendingCashoutsTruncated ? '+' : ''} Pending`
+                : 'Unavailable'}
+            </small>
           </h2>
+
+          {pendingCashoutsTruncated && cashoutsShown && (
+            <p className="arena-ops-copy" role="status" data-testid="cashouts-truncation-notice">
+              Showing The Oldest 200 Pending Cashout Requests. Process Earlier Requests To See More.
+            </p>
+          )}
 
           {decisions.error && <p role="status">{decisions.error}</p>}
           {cashoutsRechecking && !cashoutsAvailable && (
