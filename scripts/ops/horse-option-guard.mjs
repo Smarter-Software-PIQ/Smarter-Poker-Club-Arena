@@ -10,19 +10,37 @@
  *
  * Usage: node scripts/ops/horse-option-guard.mjs [--until ISO] [--days 14] [--json] [--sql]
  *          [--near-only] [--from-json file] [--replay guard.json ...] [--supabase-workdir dir]
- * Exit 0 no option WATCH or ROLLBACK-FLAG, 1 one is, 64 bad arguments, 70 a failed read.
+ *          [--v2] [--cache dir] [--save-bundle file] [--replay-root dir] [--decisions]
+ *   --v2 (docs/ops/horse-option-guard-v2.md): every kind of change valued, ON played minus OFF estimated
+ *   (horse-option-guard-v2-lib.mjs). Without it the first version runs, unchanged. With --v2: --from-json reads a saved bundle ({options, hands, shown, freq}); --save-bundle writes one (it holds user ids
+ *   and showdown cards: a local evidence folder only); --replay-root reads the replay path's output
+ *   (horse-live-options-replay.sh --out) and values its changed decisions with the same code; --decisions keeps every
+ *   valued decision in the --json output.
+ * Exit 0 no option WATCH or ROLLBACK-FLAG (v2: ROLLBACK-CANDIDATE), 1 one is, 64 bad arguments, 70 a failed read.
  */
 import { createHash } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { queryReadOnly } from './horse-exploit-report.mjs';
+import { writeFileSync } from 'node:fs';
 import {
   GUARD_DAYS,
   buildGuardSql,
   formatGuardText,
   guardReport,
 } from './horse-option-guard-lib.mjs';
+import {
+  calibrationTable,
+  combineLayers,
+  formatCalibration,
+  formatLayeredGuardText,
+  guardReportV2,
+  pricingContext,
+  rankVerdict,
+  VERDICTS_V2,
+} from './horse-option-guard-v2-lib.mjs';
+import { calibrationOf, fetchBundle, readReplayRoot, replayRecordOf } from './horse-option-guard-v2-io.mjs';
 
 const EXIT_USAGE = 64;
 const EXIT_FAILED = 70;
@@ -39,6 +57,12 @@ export function parseArgs(argv) {
     fromJson: null,
     replay: [],
     supabaseWorkdir: null,
+    v2: false,
+    cache: null,
+    saveBundle: null,
+    replayRoot: null,
+    calibration: null,
+    decisions: false,
   };
   const args = Array.isArray(argv) ? argv : [];
   const need = (i, n) => {
@@ -61,6 +85,12 @@ export function parseArgs(argv) {
     } else if (a === '--from-json') o.fromJson = need(++i, a);
     else if (a === '--replay') o.replay.push(need(++i, a));
     else if (a === '--supabase-workdir') o.supabaseWorkdir = need(++i, a);
+    else if (a === '--v2') o.v2 = true;
+    else if (a === '--cache') o.cache = need(++i, a);
+    else if (a === '--save-bundle') o.saveBundle = need(++i, a);
+    else if (a === '--replay-root') o.replayRoot = need(++i, a);
+    else if (a === '--calibration') o.calibration = need(++i, a);
+    else if (a === '--decisions') o.decisions = true;
     else if (a === '-h' || a === '--help') o.help = true;
     else throw new Error(`Unknown argument: ${a}`);
   }
@@ -81,6 +111,7 @@ export function runCli(argv, deps = {}) {
     stdout(readFileSync(new URL(import.meta.url), 'utf8').split('*/')[0]);
     return 0;
   }
+  if (o.v2) return runV2(o, { stdout, stderr, deps });
   try {
     const untilMs = o.until ?? (deps.now ? deps.now() : Date.now());
     const sql = buildGuardSql({ untilMs, days: o.days });
@@ -112,6 +143,95 @@ export function runCli(argv, deps = {}) {
       );
     else stdout(formatGuardText(rows, { untilMs, days: o.days, replays }));
     return rows.some((r) => r.verdict === 'WATCH' || r.verdict === 'ROLLBACK-FLAG') ? 1 : 0;
+  } catch (e) {
+    stderr(`Failed: ${e instanceof Error ? e.message : String(e)}`);
+    return EXIT_FAILED;
+  }
+}
+
+const DAY = 86_400_000;
+/** v2: fetch (or read) the bundle, value every changed decision, report. */
+export function runV2(o, { stdout, stderr, deps }) {
+  try {
+    const untilMs = o.until ?? (deps.now ? deps.now() : Date.now());
+    const sinceMs = untilMs - o.days * DAY;
+    const bundle = o.fromJson
+      ? JSON.parse(readFileSync(o.fromJson, 'utf8'))
+      : (deps.fetchBundle ?? fetchBundle)({
+          sinceMs,
+          untilMs,
+          historySinceMs: sinceMs - 14 * DAY,
+          options: 'recent',
+          recentDays: o.days,
+          cache: o.cache,
+          query: deps.query ?? queryReadOnly,
+          supabaseWorkdir: o.supabaseWorkdir,
+          log: (m) => stderr(m),
+        });
+    if (o.saveBundle) writeFileSync(o.saveBundle, JSON.stringify(bundle));
+    if (!bundle || !Array.isArray(bundle.options) || !Array.isArray(bundle.hands))
+      throw new Error('unexpected bundle');
+    const ctx = pricingContext(bundle.shown ?? [], bundle.freq ?? []);
+    // the calibration gate: estimated lines are used only where the estimator reproduces what really happened
+    const cal = deps.calibration
+      ? { table: deps.calibration, file: 'given', hands: 0 }
+      : calibrationOf({ file: o.calibration, replayRoot: o.replayRoot, ctx, calibrate: calibrationTable });
+    ctx.calibration = cal.table;
+    const recs = guardReportV2(bundle.hands, bundle.options, ctx, hashKey);
+    // the replay path (horse-live-options-replay.sh --out <root>): each option judged from its switch ON
+    const onAt = new Map(bundle.options.map((x) => [x.option, x.on_at]));
+    const rps = o.replayRoot
+      ? readReplayRoot(o.replayRoot, [...onAt.keys()], {
+          sinceOf: (opt) => Math.max(sinceMs, Date.parse(onAt.get(opt) ?? 0) || sinceMs),
+          untilMs,
+        })
+      : {};
+    const record = o.replayRoot ? replayRecordOf(o.replayRoot, [...onAt.keys()]) : null;
+    for (const [opt, rp] of Object.entries(rps))
+      if (rp.hands) rp.row = guardReportV2(rp.hands, [{ option: opt, on_at: onAt.get(opt) ?? null }], ctx, hashKey)[0];
+    const rows = recs
+      .map((rec) => {
+        const rp = rps[rec.option] ?? null;
+        return { option: rec.option, onSince: rec.onSince, rec, rp, ...combineLayers(rec, rp), nearZ: Math.min(rec.nearZ ?? 99, rp?.row?.nearZ ?? 99) };
+      })
+      .sort((a, b) => rankVerdict(b.verdict) - rankVerdict(a.verdict) || a.nearZ - b.nearZ || a.option.localeCompare(b.option));
+    if (o.nearOnly) {
+      for (const r of rows)
+        if (r.verdict !== 'OK' || r.nearZ < -1) stdout(`${r.option} ${new Date(r.onSince).toISOString()}`);
+      return 0;
+    }
+    const strip = (r) => {
+      if (!r) return r;
+      const { decisions, ...rest } = r;
+      return o.decisions ? r : rest;
+    };
+    if (o.json)
+      stdout(
+        JSON.stringify(
+          {
+            untilMs,
+            days: o.days,
+            version: 2,
+            replayBetReadRecord: record,
+            calibration: { file: cal.file, hands: cal.hands ?? 0, lines: Object.fromEntries(cal.table) },
+            rows: rows.map((r) => ({
+              ...r,
+              rec: strip(r.rec),
+              rp: r.rp ? { status: r.rp.status, nodes: r.rp.nodes, changed: r.rp.changed, neither: r.rp.neither, row: strip(r.rp.row) } : null,
+            })),
+          },
+          null,
+          2
+        )
+      );
+    else {
+      stdout(formatLayeredGuardText(rows, { untilMs, days: o.days }));
+      stdout('');
+      stdout(`Bet-read record read by the replay: ${record ? record.text : 'no replay was read'}.`);
+      stdout('');
+      stdout(cal.file ? `${formatCalibration(cal.table)}\n\nCalibration sample: ${cal.hands} hands of the replay's base file.` : 'Estimator calibration: no known-ground file, so every estimated line is uncalibrated (NOT JUDGEABLE).');
+    }
+    return rows.some((r) => VERDICTS_V2.indexOf(r.verdict) >= VERDICTS_V2.indexOf('WATCH')) ? 1 : 0;
   } catch (e) {
     stderr(`Failed: ${e instanceof Error ? e.message : String(e)}`);
     return EXIT_FAILED;

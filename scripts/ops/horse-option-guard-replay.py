@@ -139,7 +139,23 @@ def mse(x):
 
 
 # ---------------------------------------------------------------- mkjob
-def mkjob(ext, out):
+def acted_nodes(base, keys, prefixes):
+    """(hand, ord) of every base-replay node where one of an option's acted receipts fired (any seed)."""
+    keys = set(keys); prefixes = tuple(prefixes); hit = set()
+    op = gzip.open if base.endswith('.gz') else open
+    for l in op(base, 'rt'):
+        if not l.strip(): continue
+        r = json.loads(l)
+        arms = r.get('arms')
+        if not arms: continue
+        for arm in arms.values():
+            rc = arm.get('receipts') or []
+            if any(x in keys or (prefixes and x.startswith(prefixes)) for x in rc):
+                hit.add((r['hand'], r['ord'])); break
+    return hit
+
+
+def mkjob(ext, out, only=None, variants=None, tournaments_only=False):
     def cardobj(x):
         if isinstance(x, str):
             m = re.match(r"^(10|[2-9TJQKA])([cdhs])$", x.strip(), re.I)
@@ -152,6 +168,8 @@ def mkjob(ext, out):
         l = l.strip()
         if not l: continue
         h = json.loads(l)
+        if variants and h.get('variant') not in variants: continue
+        if tournaments_only and not h.get('tournamentId'): continue
         hc = h.get('horseHoleCards') or {}
         for k, v in list(hc.items()):
             if isinstance(v, list): hc[k] = [cardobj(c) for c in v]
@@ -159,6 +177,7 @@ def mkjob(ext, out):
               for a in h['actions']
               if a.get('origin') == 'horse_policy' and a.get('stage') in ('preflop', 'flop', 'turn', 'river')
               and isinstance(a.get('publicNode'), dict) and a['publicNode'].get('status') == 'captured' and a.get('userId') in hc]
+        if only is not None: ns = [n for n in ns if (h['handId'], n['ord']) in only]
         if ns: hands.append({'hand': h, 'nodes': ns}); nodes += len(ns)
     json.dump({'hands': hands}, open(out, 'w'))
     print('job hands', len(hands), 'nodes', nodes)
@@ -480,6 +499,11 @@ if __name__ == '__main__':
     ap = argparse.ArgumentParser()
     sub = ap.add_subparsers(dest='cmd', required=True)
     m = sub.add_parser('mkjob'); m.add_argument('--ext', required=True); m.add_argument('--out', required=True)
+    m.add_argument('--base', help='a base replay output: keep only the nodes where an acted receipt fired')
+    m.add_argument('--keys', default='', help='acted receipt keys, comma separated (with --base)')
+    m.add_argument('--prefixes', default='', help='acted receipt prefixes, comma separated (with --base)')
+    m.add_argument('--variants', default='', help='keep only hands of these game variants, comma separated')
+    m.add_argument('--tournaments-only', action='store_true', help='keep only tournament hands')
     v = sub.add_parser('value'); v.add_argument('--replay', required=True); v.add_argument('--full', required=True)
     v.add_argument('--option', required=True); v.add_argument('--since', required=True); v.add_argument('--mix-since', required=True)
     v.add_argument('--json')
@@ -487,6 +511,11 @@ if __name__ == '__main__':
     v.add_argument('--mix-until', help='end of the legacy shown mix (reproduce a past tripwire run only)')
     sub.add_parser('selftest')
     a = ap.parse_args()
-    if a.cmd == 'mkjob': mkjob(a.ext, a.out)
+    if a.cmd == 'mkjob':
+        only = None
+        if a.base:
+            only = acted_nodes(a.base, [k for k in a.keys.split(',') if k], [k for k in a.prefixes.split(',') if k])
+            print('acted nodes', len(only))
+        mkjob(a.ext, a.out, only, [v for v in a.variants.split(',') if v] or None, a.tournaments_only)
     elif a.cmd == 'value': value(a)
     else: selftest()
