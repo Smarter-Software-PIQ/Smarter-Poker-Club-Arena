@@ -84,8 +84,16 @@ function scan() {
  *     every snapshot, and handleBuyTimeBanks reports its own purchase from the
  *     RPC result. Nothing depends on these handlers running.
  *   ACTION_REJECTED / ACTION_TIMER_STARTED / ACTION_TIMER_EXPIRED /
- *   STATE_INTEGRITY_VIOLATION / WS_RECONNECTING / TRANSACTION_LOGGED
+ *   STATE_INTEGRITY_VIOLATION / WS_RECONNECTING
  *     Superseded by the server-authoritative snapshot during the migration.
+ *
+ * REVIVED 2026-12-12, and removed from this list: TRANSACTION_LOGGED.
+ * `useRealtimeFinancials` already published TRANSACTION_LOGGED on every
+ * FINANCIAL_UPDATE carrying a `ledgerEntry`, but hid behind an obsolete
+ * `(masterBus as unknown as { emit: ... }).emit(...)` cast that predated
+ * `TRANSACTION_LOGGED` joining `BusEventType`. Replacing that cast with a
+ * typed `masterBus.emit('TRANSACTION_LOGGED', ...)` restores type safety and
+ * makes the live producer visible to both this law test and `check-bus-wiring`.
  *
  * REVIVED 2026-08-28, and removed from this list: HAND_WON and SHOWDOWN_START.
  * Their entry above claimed the snapshot superseded them, and that was wrong
@@ -140,7 +148,6 @@ const KNOWN_DEAD = new Set([
   'STATE_INTEGRITY_VIOLATION',
   'TIME_BANK_EXTENDED',
   'TIME_BANK_EXTENSION_DENIED',
-  'TRANSACTION_LOGGED',
   'WS_RECONNECTING',
 ]);
 
