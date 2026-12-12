@@ -6171,7 +6171,6 @@
 
   .table-page--desktop-stage .seat.seat--hero {
     --seat-avatar-hero-ratio: 1.3333;
-    --sp-card2-w: clamp(50px, calc(var(--table-w, 380px) * 0.139), 100px);
   }
 
   .table-page--desktop-stage .seat__cards--hero.seat__cards--revealed:has(> :nth-child(4)),

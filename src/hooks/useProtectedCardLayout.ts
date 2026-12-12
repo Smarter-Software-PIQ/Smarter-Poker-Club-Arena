@@ -160,19 +160,21 @@ export function useProtectedCardLayout(
     // chairs carry no `--top` tag, and before 2026-11-22 they were left on the
     // felt by CSS alone.
     const topPods = () =>
-      Array.from(
-        scaler.querySelectorAll<HTMLElement>(
-          (!isDesktopStage() && topChairRailViewport(window.innerWidth, window.innerHeight)) ||
-            (page.getAttribute('data-seats') === '6' &&
-              (isDesktopStage() || page.getBoundingClientRect().width > 480)) ||
-            (!isDesktopStage() &&
-              page.getAttribute('data-seats') === '9' &&
-              matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)')
-                .matches)
-            ? '.seat-wrapper--cap, .seat-wrapper--top'
-            : '.seat-wrapper--top'
-        )
-      );
+      isDesktopStage() && page.getAttribute('data-seats') !== '6'
+        ? Array.from(scaler.querySelectorAll<HTMLElement>('.seat-wrapper--top'))
+        : Array.from(
+            scaler.querySelectorAll<HTMLElement>(
+              topChairRailViewport(window.innerWidth, window.innerHeight) ||
+                (page.getAttribute('data-seats') === '6' &&
+                  (isDesktopStage() || page.getBoundingClientRect().width > 480)) ||
+                (page.getAttribute('data-seats') === '9' &&
+                  matchMedia(
+                    '(min-width: 481px) and (max-width: 640px) and (orientation: portrait)'
+                  ).matches)
+                ? '.seat-wrapper--cap, .seat-wrapper--top'
+                : '.seat-wrapper--top'
+            )
+          );
     const wagers = () => Array.from(scaler.querySelectorAll<HTMLElement>('.seat__bet-chips'));
     // A new hand mounts its blind nodes before portraits decode and before
     // deal animations release the joint allocator. Give them a valid initial
@@ -925,7 +927,7 @@ export function useProtectedCardLayout(
           });
       }
       // Dan 2026-11-22: every top chair stands on its rail (topChairRail.ts).
-      const railRule = !desktopStage && topChairRailViewport(window.innerWidth, window.innerHeight);
+      const railRule = topChairRailViewport(window.innerWidth, window.innerHeight);
       const railRest = topChairRest(
         page.getAttribute('data-seats'),
         window.innerWidth,
@@ -1098,7 +1100,7 @@ export function useProtectedCardLayout(
           // station, so they sit level. topChairRail.ts.
           const station = parseFloat(railLine(entry.pod));
           const plate = entry.pod.querySelector('.seat__info')?.getBoundingClientRect();
-          if (railRule && plate && stationIsOnTheTopRail(station)) {
+          if (!desktopStage && railRule && plate && stationIsOnTheTopRail(station)) {
             const ring = scaler.getBoundingClientRect();
             entry.shift = topChairRailShift({
               ringTop: ring.top,
@@ -3078,7 +3080,13 @@ export function useProtectedCardLayout(
       }
       if (!phoneMarkers) placeRows(true);
       if (!phoneMarkers) clearWagersOfNoteMarkers();
-      if (!phoneMarkers && inwardFans) placeHiddenFans(scaler, page, pageBox, scale);
+      if (
+        !phoneMarkers &&
+        inwardFans &&
+        scaler.querySelector('.seat__cards--opponent:not(.seat__cards--revealed)')
+      ) {
+        placeHiddenFans(scaler, page, pageBox, scale);
+      }
       // Once the original finite allocation is complete, later actions place
       // their own cards/chips around the chairs instead of moving a player.
       artwork.lock();
@@ -3106,12 +3114,19 @@ export function useProtectedCardLayout(
       }
       promoteWagers();
     };
+    const isHiddenByDisplayNone = () => {
+      let node: Element | null = scaler;
+      while (node) {
+        if (getComputedStyle(node).display === 'none') return true;
+        node = node.parentElement;
+      }
+      return false;
+    };
     const place = (...args: Parameters<typeof placeBase>) => {
       // Never measure or mutate cached layout state while a multi-table tab is
       // hidden (`display: none` reports a 0x0 rect, which would otherwise poison
       // settled caches and opponent shifts until a full reload).
-      const scalerRect = scaler.getBoundingClientRect();
-      if (scalerRect.width <= 0 || scalerRect.height <= 0) return;
+      if (isHiddenByDisplayNone()) return;
       const keepPaint = mobilePaint.current.key === mobilePaintKey(scaler, page as HTMLElement);
       const restorePaint = retainMobilePaint(scaler);
       resetMobileAvatarPaint(scaler, true);
