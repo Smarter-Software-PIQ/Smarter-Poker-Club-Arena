@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { unionWalletIntentRpc } from '../helpers/unionWalletIntentRpc';
@@ -269,5 +271,67 @@ describe('OwnerWalletClaims & UnionWalletModal hardening (#13247)', () => {
     });
 
     expect(onClose).not.toHaveBeenCalled();
+  });
+
+  it('surfaces maintenance freeze (55006), revoked session (28000), 2FA (P0428) and server refusals on Release Remaining', async () => {
+    const cases: Array<{
+      reply: { data: unknown; error: unknown };
+      expected: RegExp;
+    }> = [
+      {
+        reply: { data: null, error: { code: '55006', message: 'PLATFORM_FROZEN: maintenance' } },
+        expected: /Short Maintenance Break/i,
+      },
+      {
+        reply: { data: null, error: { code: '28000', message: 'SESSION_REVOKED: signed out' } },
+        expected: /Session Has Signed Out/i,
+      },
+      {
+        reply: { data: null, error: { code: 'P0428', message: 'SECOND_FACTOR_REQUIRED: aal2' } },
+        expected: /Confirm Your Authenticator Code/i,
+      },
+      {
+        reply: { data: { success: false, error: 'Claim Is Already Settled' }, error: null },
+        expected: /Claim Is Already Settled/i,
+      },
+    ];
+
+    for (const c of cases) {
+      fx.rpc.mockReset();
+      fx.rpc.mockImplementation((fn: string) => {
+        if (fn === 'fn_owner_wallet_claims') {
+          return Promise.resolve({ data: [CLAIM_ROW], error: null });
+        }
+        if (fn === 'fn_cancel_owner_wallet_claim') {
+          return Promise.resolve(c.reply);
+        }
+        return Promise.resolve({ data: null, error: null });
+      });
+
+      const view = render(
+        <OwnerWalletClaims
+          clubId="club-a"
+          memberName={() => undefined}
+          actionClassName="btn"
+          autoExpandKey={1}
+        />
+      );
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Release Remaining 100' }));
+      expect(await screen.findByRole('alert')).toHaveTextContent(c.expected);
+      view.unmount();
+    }
+  });
+
+  it('CashierTradePage claimBack and claimToBank sanitize errors via safeErrorMessage', () => {
+    const src = readFileSync(
+      join(__dirname, '..', '..', 'src', 'pages', 'CashierTradePage.tsx'),
+      'utf8'
+    );
+    expect(src).toContain("reportError(e, 'CashierTradePage.claimBack');");
+    expect(src).toContain("reportError(e, 'CashierTradePage.claimToBank');");
+    expect(src).not.toContain("toast?.error?.((e as Error).message || 'Claim Back Failed')");
+    const matches = src.match(/safeErrorMessage\(e,\s*'Claim Back Failed'\)/g) ?? [];
+    expect(matches.length).toBeGreaterThanOrEqual(2);
   });
 });

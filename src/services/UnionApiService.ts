@@ -210,8 +210,12 @@ export const unionApi = {
     });
   },
   /** Move chips from the union bank into the shared BBJ jackpot pool. */
-  fundBbjPool(unionId: string, amount: number, notes?: string) {
-    return callUnionApi('union-wallet', { action: 'fund_bbj_pool', unionId, amount, notes });
+  fundBbjPool(unionId: string, amount: number, notes?: string, idempotencyKey?: string) {
+    return callUnionApi(
+      'union-wallet',
+      { action: 'fund_bbj_pool', unionId, amount, notes },
+      { idempotencyKey }
+    );
   },
   /**
    * Move chips into the union's Spin reserve wallet, the capital every Spin
@@ -221,23 +225,29 @@ export const unionApi = {
    * function behind this reads a missing source as an operator deposit and
    * MINTS the chips, so there is deliberately no way to omit it from here.
    *
-   * callUnionApi sends a fresh X-Idempotency-Key per call, which the endpoint
-   * passes to the RPC as its op id. Two deliberate clicks are two funds; a
-   * retry of one request is one.
+   * callUnionApi sends a fresh X-Idempotency-Key per call unless the caller
+   * supplies its durable retry key, which the endpoint passes to the RPC as
+   * its op id. Two deliberate clicks are two funds; a retry of one request
+   * with the same idempotencyKey is one.
    */
   fundSpinReserve(
     unionId: string,
     amount: number,
     fromWallet: 'promo_wallet' | 'rake_wallet' | 'chip_balance',
-    notes?: string
+    notes?: string,
+    idempotencyKey?: string
   ) {
-    return callUnionApi('union-wallet', {
-      action: 'fund_spin_reserve',
-      unionId,
-      amount,
-      fromWallet,
-      notes,
-    });
+    return callUnionApi(
+      'union-wallet',
+      {
+        action: 'fund_spin_reserve',
+        unionId,
+        amount,
+        fromWallet,
+        notes,
+      },
+      { idempotencyKey }
+    );
   },
 
   // ── Treasury detail reads (Dan 2026-08-24) ────────────────────────────────
