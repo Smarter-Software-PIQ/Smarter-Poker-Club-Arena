@@ -23,6 +23,16 @@ SHARED_MARK = "ca-shared: scripts/ci/ubuntu-apt-mirrors.txt"
 SHARED_LIST = Path(__file__).resolve().with_name("ubuntu-apt-mirrors.txt")
 SHARED_URI = re.compile(r"https?://[a-z0-9.-]+/ubuntu/?")
 HOST = re.compile(r"https?://([^/\s]+)")
+# GitHub hosted Ubuntu images pre-install Microsoft's third-party APT repo
+# (packages.microsoft.com). No CI job here installs packages from it, yet when
+# Microsoft's CDN returns 403 Forbidden (observed 2026-12-11 run 48899117444,
+# Diamond playfield shard 3/3, exit code 100 on all 3 attempts even while every
+# Ubuntu mirror returned Hit), `apt-get update` inside `playwright install
+# --with-deps` aborts. Disabling only that unrelated pre-installed source keeps
+# Ubuntu and PGDG repositories intact and immune to packages.microsoft.com 403s.
+UNRELATED_THIRD_PARTY_URI = re.compile(r"https?://packages\.microsoft\.com(?:/|\s|$)")
+DISABLED_THIRD_PARTY_MARK = "ca-disabled: unrelated runner repo (packages.microsoft.com)"
+ENABLED_FIELD = re.compile(r"^Enabled\s*:\s*(\S+)\s*$", re.IGNORECASE)
 # An idle connection fails over to the next mirror instead of holding the
 # install until its job bound (apt's default idle timeout is 120 s per fetch
 # and a stalled mirror can hold a whole install for tens of minutes).
@@ -189,6 +199,73 @@ def rewrite_sources(root: Path, shared: list = ()) -> int:
     return changed
 
 
+def disable_unrelated_third_party_sources(root: Path) -> list:
+    """Disable unrelated pre-installed packages.microsoft.com APT sources so
+    403/5xx CDN outages there never break Ubuntu or Playwright package installs.
+    Idempotent; leaves Ubuntu, PGDG, and all other repositories untouched."""
+    paths = [root / "sources.list"]
+    parts = root / "sources.list.d"
+    paths += sorted(parts.glob("*.list")) + sorted(parts.glob("*.sources"))
+    disabled_files = []
+    for path in (p for p in paths if p.is_file()):
+        before = path.read_text()
+        if path.suffix == ".sources":
+            stanzas = re.split(r"(\r?\n[ \t]*\r?\n)", before)
+            rebuilt = []
+            for chunk in stanzas:
+                if not chunk or re.fullmatch(r"\r?\n[ \t]*\r?\n", chunk):
+                    rebuilt.append(chunk)
+                    continue
+                lines = chunk.splitlines(keepends=True)
+                has_ms_uri = any(
+                    line.partition("#")[0].lstrip().lower().startswith("uris:")
+                    and UNRELATED_THIRD_PARTY_URI.search(line.partition("#")[0])
+                    for line in lines
+                )
+                if not has_ms_uri:
+                    rebuilt.append(chunk)
+                    continue
+                already_disabled = False
+                replaced_enabled = False
+                out_lines = []
+                for line in lines:
+                    active = line.partition("#")[0]
+                    match = ENABLED_FIELD.match(active.strip())
+                    if match:
+                        if match.group(1).lower() == "no":
+                            already_disabled = True
+                            out_lines.append(line)
+                        else:
+                            eol = "\r\n" if line.endswith("\r\n") else ("\n" if line.endswith("\n") else "")
+                            out_lines.append(f"Enabled: no{eol}")
+                            replaced_enabled = True
+                    else:
+                        out_lines.append(line)
+                if not already_disabled and not replaced_enabled:
+                    if out_lines and not out_lines[-1].endswith("\n"):
+                        out_lines[-1] += "\n"
+                    out_lines.append(f"# {DISABLED_THIRD_PARTY_MARK}\nEnabled: no\n")
+                rebuilt.append("".join(out_lines))
+            after = "".join(rebuilt)
+        else:
+            out_lines = []
+            for line in before.splitlines(keepends=True):
+                active, _marker, comment = line.partition("#")
+                if (
+                    DISABLED_THIRD_PARTY_MARK not in comment
+                    and active.strip()
+                    and UNRELATED_THIRD_PARTY_URI.search(active)
+                ):
+                    out_lines.append(f"# {DISABLED_THIRD_PARTY_MARK}: {line.lstrip()}")
+                else:
+                    out_lines.append(line)
+            after = "".join(out_lines)
+        if after != before:
+            path.write_text(after)
+            disabled_files.append(path.name)
+    return disabled_files
+
+
 REWRITTEN_HOSTS: set = set()
 
 
@@ -205,7 +282,9 @@ if __name__ == "__main__":
         print("Ubuntu mirror rotated; now first: " + (", ".join(rotated) or "no multi-host mirrorlist"))
         raise SystemExit(0)
     count = rewrite_sources(args.root, shared_mirrors(args.mirrors))
+    disabled = disable_unrelated_third_party_sources(args.root)
     bounded = bound_fetches(args.root)
     hosts = ", ".join(sorted(REWRITTEN_HOSTS)) or "none (already primary)"
+    disabled_note = f"; disabled third-party sources: {', '.join(disabled)}" if disabled else ""
     print(f"Ubuntu primary HTTPS mirror: updated {count} source files; cloud mirrors replaced: {hosts}; "
-          f"bounded fetches {'set' if bounded else 'already set'}")
+          f"bounded fetches {'set' if bounded else 'already set'}{disabled_note}")
