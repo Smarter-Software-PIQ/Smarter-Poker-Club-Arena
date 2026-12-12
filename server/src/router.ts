@@ -742,7 +742,10 @@ export function createRouter(
     // Authenticated, in-memory, 204. See handlers/clientEvent.ts.
     if (method === 'POST' && url === '/client-event') {
       const body = await readBody(req);
-      return handleClientEvent(req, res, body);
+      return handleClientEvent(req, res, body, {
+        resolveTableContext: (userId, tableId) =>
+          gameServer.getTableEngine(tableId)?.rtaHumanSeatContext?.(userId) ?? null,
+      });
     }
     // Dan 2026-08-23: pagehide/app-freeze beacon. Marks the player AWAY (blind
     // cap armed) without removing them — see handlers/away.ts.
