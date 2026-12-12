@@ -10,9 +10,10 @@
  *      `-- @live-proof:` predicate to true.
  *   3. `fn_ca_midway_weekly_catalog()` and `tournament_schedules` upgrade ONLY
  *      schedule `099ac5a4` (to `Nightly 35K (NLH)` / 35,000 GTD, raising active
- *      Midway weekly guarantees from 141,750 to 231,750 across 14 active series
- *      and 66 starts) and its two inactive feeders (`f54d66e4`, `f44bc95c`,
- *      keeping `active = false`), preserving mandatory rebuy add-on terms.
+ *      Midway weekly guarantees by +90,000 from 170,250 to 260,250 across 20
+ *      active series and 102 starts) and its two inactive feeders (`f54d66e4`,
+ *      `f44bc95c`, keeping `active = false`), preserving mandatory rebuy
+ *      add-on terms.
  *   4. Tonight's entered RUNNING late-reg instance (`f17a32d8`), Monday's
  *      entered REGISTERING instance (`149204c6`), future unentered open
  *      instances, and non-terminal satellites targeting the Nightly upgrade,
@@ -144,16 +145,12 @@ function buildBaselineCatalog(): unknown[] {
     },
   });
 
-  // 2-14. 13 other active series -> 60 starts/wk and 21,750 weekly GTD
-  // (total active = 14 series, 66 starts, 141,750 GTD).
-  // 12 series with 5 starts/wk * 350 = 21,000, plus 1 series with 1 start/wk * 750 = 750 -> wait: 12*5=60? No, 12*5=60 + 1 = 61.
-  // Use 11 series * 5 starts * 300 = 55 starts, 16,500 GTD; 1 series * 4 starts * 1,000 = 4 starts, 4,000 GTD; 1 series * 1 start * 1,250 = 1 start, 1,250 GTD.
-  // Total: 11+1+1 = 13 series, 55+4+1 = 60 starts, 16,500+4,000+1,250 = 21,750 GTD.
-  // Plus Nightly (1 series, 6 starts, 120,000 GTD) => 14 active series, 66 starts, 141,750 GTD!
+  // 2-20. 19 other active series -> 96 starts/wk and 50,250 weekly GTD
+  // (total active = 20 series, 102 starts, 170,250 GTD matching live production;
+  // after Nightly +15,000 * 6 = +90,000 -> 20 series, 102 starts, 260,250 GTD).
   const otherActives: Array<{ days: number[]; gtd: number }> = [
-    ...Array.from({ length: 11 }, () => ({ days: [1, 2, 3, 4, 5], gtd: 300 })),
-    { days: [1, 2, 3, 4], gtd: 1000 },
-    { days: [0], gtd: 1250 },
+    ...Array.from({ length: 18 }, () => ({ days: [1, 2, 3, 4, 5], gtd: 500 })),
+    { days: [1, 2, 3, 4, 5, 6], gtd: 875 },
   ];
   otherActives.forEach((spec, i) => {
     const id = `10000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`;
@@ -221,8 +218,8 @@ function buildBaselineCatalog(): unknown[] {
     });
   }
 
-  // 17-145. 129 other inactive entries -> total 145
-  for (let i = 0; i < 129; i += 1) {
+  // 23-145. 123 other inactive entries -> total 145
+  for (let i = 0; i < 123; i += 1) {
     const id = `20000000-0000-4000-8000-${String(i + 1).padStart(12, '0')}`;
     entries.push({
       id,

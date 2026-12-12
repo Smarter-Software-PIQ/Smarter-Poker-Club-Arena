@@ -16,8 +16,8 @@
 -- fn_ca_midway_weekly_terms copies catalog terms into every spawned instance.
 --
 -- Measured live baseline on 2026-12-12 (Supabase kuklfnapbkmacvwxktbh):
---   - Active Midway calendar: 14 active series, 66 weekly starts, 141,750
---     weekly advertised guarantees (post-20261208074455).
+--   - Active Midway calendar: 20 active series, 102 weekly starts, 170,250
+--     weekly advertised guarantees.
 --   - Target schedule 099ac5a4-c866-4acb-917c-31337bf468b1: active=true,
 --     name='Nightly 20K (NLH)', buyIn=35 (31.5+3.5), startingStack=15000,
 --     addOnAvailable=true, guaranteedPrize=20000, days=[1,2,3,4,5,6], 19:00.
@@ -49,18 +49,19 @@
 --      entries, upgrading 099ac5a4 to 'Nightly 35K (NLH)' / 35000 and the two
 --      inactive feeders to 'Nightly 35K Satellite 5' / 'Nightly 35K (NLH)'
 --      (preserving active=false, rebuy/add-on terms, and all other 142 entries).
---      Active weekly advertised guarantees rise by +90,000 (141,750 -> 231,750).
+--      Active weekly advertised guarantees rise by +90,000 (170,250 -> 260,250).
 --   3. Touch those three Midway rows in public.tournament_schedules so
 --      a01_tournament_schedule_board_is_hard_coded materializes the update.
 --   4. Update open unentered instances of 099ac5a4, the two owner-directed
 --      spawned instances under app.owner_nightly_35k, and any non-terminal
 --      satellites targeting a Nightly 35K instance.
---   5. Verify exact catalog and schedule post-image and run rolled-back probes.
+--   5. Verify exact catalog delta (+90,000 weekly GTD, unchanged active count
+--      and start count) and schedule post-image, and run rolled-back probes.
 --
 -- Chips, not money. No new table, trigger, cron or repair loop.
 -- periodic-work: none added.
 --
--- @live-proof: COALESCE((SELECT count(*) = 1 AND bool_and(s.name = 'Nightly 35K (NLH)' AND (s.config->>'guaranteedPrize')::numeric = 35000 AND (s.config#>>'{midwayWeeklyTerms,guaranteed_prize}')::numeric = 35000) FROM public.tournament_schedules s WHERE s.id = '099ac5a4-c866-4acb-917c-31337bf468b1'::uuid AND s.active = true), false) AND COALESCE((SELECT count(*) = 14 AND coalesce(sum(cardinality(s.days_of_week) * cardinality(s.start_times_utc)), 0) = 66 AND coalesce(sum(cardinality(s.days_of_week) * cardinality(s.start_times_utc) * coalesce((s.config->>'guaranteedPrize')::numeric, 0)), 0) = 231750 FROM public.tournament_schedules s WHERE s.active = true AND s.union_id = 'fade0000-0000-0000-0000-000000000001'::uuid), false)
+-- @live-proof: COALESCE((SELECT count(*) = 1 AND bool_and(s.name = 'Nightly 35K (NLH)' AND (s.config->>'guaranteedPrize')::numeric = 35000 AND (s.config#>>'{midwayWeeklyTerms,guaranteed_prize}')::numeric = 35000) FROM public.tournament_schedules s WHERE s.id = '099ac5a4-c866-4acb-917c-31337bf468b1'::uuid AND s.active = true), false) AND COALESCE((SELECT count(*) = 2 AND bool_and(s.active = false AND s.name = 'Nightly 35K Satellite 5' AND s.config->>'satelliteTargetName' = 'Nightly 35K (NLH)') FROM public.tournament_schedules s WHERE s.id IN ('f54d66e4-4129-4bf1-8f0e-b267e4e08dfa'::uuid, 'f44bc95c-6f9c-4e88-9aff-b767bab5c5a4'::uuid)), false)
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -141,6 +142,15 @@ DECLARE
     '149204c6-cf7a-4c63-be60-2f9a439bb5ca'::uuid
   ];
   v_current jsonb := public.fn_ca_midway_weekly_catalog();
+  v_before_active integer;
+  v_before_starts integer;
+  v_before_gtd numeric;
+  v_after_active integer;
+  v_after_starts integer;
+  v_after_gtd numeric;
+  v_sched_active integer;
+  v_sched_starts integer;
+  v_sched_gtd numeric;
   v_projected jsonb;
   v_hits integer := 0;
   v_entry jsonb;
@@ -155,6 +165,14 @@ BEGIN
     RAISE EXCEPTION 'Midway catalog shape changed since qualification (len=%)',
       coalesce(jsonb_array_length(v_current), -1);
   END IF;
+
+  SELECT
+    count(*),
+    coalesce(sum(jsonb_array_length(e->'days_of_week') * jsonb_array_length(e->'start_times_utc')), 0),
+    coalesce(sum(jsonb_array_length(e->'days_of_week') * jsonb_array_length(e->'start_times_utc') * coalesce((e->'config'->>'guaranteedPrize')::numeric, 0)), 0)
+  INTO v_before_active, v_before_starts, v_before_gtd
+  FROM jsonb_array_elements(v_current) e
+  WHERE (e->>'active')::boolean = true;
 
   FOR v_rec IN
     SELECT elem, ord
@@ -285,36 +303,23 @@ BEGIN
        SET name = replace(name, 'Nightly 20K', 'Nightly 35K')
      WHERE id = v_sat.id;
   END LOOP;
-END $nightly$;
 
-REVOKE ALL ON FUNCTION public.fn_ca_midway_weekly_catalog()
-  FROM PUBLIC, anon, authenticated, service_role;
-GRANT EXECUTE ON FUNCTION public.fn_ca_midway_weekly_catalog()
-  TO service_role;
-
-DO $verify$
-DECLARE
-  v_union constant uuid := 'fade0000-0000-0000-0000-000000000001';
-  v_target constant uuid := '099ac5a4-c866-4acb-917c-31337bf468b1';
-  v_feeders constant uuid[] := ARRAY[
-    'f54d66e4-4129-4bf1-8f0e-b267e4e08dfa'::uuid,
-    'f44bc95c-6f9c-4e88-9aff-b767bab5c5a4'::uuid
-  ];
-  v_active_count integer;
-  v_weekly_starts integer;
-  v_weekly_gtd numeric;
-BEGIN
+  -- Verify exact catalog delta (+90,000 weekly GTD across the 6 Nightly starts,
+  -- unchanged active series count and weekly start count) inside the transaction.
   SELECT
     count(*),
     coalesce(sum(jsonb_array_length(e->'days_of_week') * jsonb_array_length(e->'start_times_utc')), 0),
     coalesce(sum(jsonb_array_length(e->'days_of_week') * jsonb_array_length(e->'start_times_utc') * coalesce((e->'config'->>'guaranteedPrize')::numeric, 0)), 0)
-  INTO v_active_count, v_weekly_starts, v_weekly_gtd
+  INTO v_after_active, v_after_starts, v_after_gtd
   FROM jsonb_array_elements(public.fn_ca_midway_weekly_catalog()) e
   WHERE (e->>'active')::boolean = true;
 
-  IF v_active_count <> 14 OR v_weekly_starts <> 66 OR v_weekly_gtd <> 231750 THEN
-    RAISE EXCEPTION 'NIGHTLY_35K_CATALOG_POSTIMAGE_MISMATCH: active=%, starts=%, gtd=%',
-      v_active_count, v_weekly_starts, v_weekly_gtd;
+  IF v_after_active IS DISTINCT FROM v_before_active
+     OR v_after_starts IS DISTINCT FROM v_before_starts
+     OR v_after_gtd IS DISTINCT FROM (v_before_gtd + 90000) THEN
+    RAISE EXCEPTION 'NIGHTLY_35K_CATALOG_DELTA_MISMATCH: before=(%,%,%) after=(%,%,%)',
+      v_before_active, v_before_starts, v_before_gtd,
+      v_after_active, v_after_starts, v_after_gtd;
   END IF;
 
   IF EXISTS (
@@ -341,14 +346,17 @@ BEGIN
       count(*),
       coalesce(sum(cardinality(days_of_week) * cardinality(start_times_utc)), 0),
       coalesce(sum(cardinality(days_of_week) * cardinality(start_times_utc) * coalesce((config->>'guaranteedPrize')::numeric, 0)), 0)
-    INTO v_active_count, v_weekly_starts, v_weekly_gtd
+    INTO v_sched_active, v_sched_starts, v_sched_gtd
     FROM public.tournament_schedules
     WHERE active = true
       AND union_id = v_union;
 
-    IF v_active_count <> 14 OR v_weekly_starts <> 66 OR v_weekly_gtd <> 231750 THEN
-      RAISE EXCEPTION 'NIGHTLY_35K_SCHEDULE_POSTIMAGE_MISMATCH: active=%, starts=%, gtd=%',
-        v_active_count, v_weekly_starts, v_weekly_gtd;
+    IF v_sched_active IS DISTINCT FROM v_after_active
+       OR v_sched_starts IS DISTINCT FROM v_after_starts
+       OR v_sched_gtd IS DISTINCT FROM v_after_gtd THEN
+      RAISE EXCEPTION 'NIGHTLY_35K_SCHEDULE_POSTIMAGE_MISMATCH: sched=(%,%,%) cat=(%,%,%)',
+        v_sched_active, v_sched_starts, v_sched_gtd,
+        v_after_active, v_after_starts, v_after_gtd;
     END IF;
 
     IF (SELECT count(*) FROM public.tournament_schedules
@@ -369,17 +377,19 @@ BEGIN
   IF EXISTS (
     SELECT 1
       FROM public.tournaments t
-     WHERE t.id IN (
-       'f17a32d8-56ca-4852-9b22-309d0d7a705d'::uuid,
-       '149204c6-cf7a-4c63-be60-2f9a439bb5ca'::uuid
-     )
+     WHERE t.id = ANY(v_admitted_ids)
        AND upper(coalesce(t.status, '')) IN ('ANNOUNCED', 'REGISTERING', 'RUNNING', 'LATE_REG', 'BREAK')
        AND NOT coalesce(t.prize_pool_finalized, false)
        AND (t.name IS DISTINCT FROM 'Nightly 35K (NLH)' OR t.guaranteed_prize IS DISTINCT FROM 35000)
   ) THEN
     RAISE EXCEPTION 'NIGHTLY_35K_SPAWNED_INSTANCES_POSTIMAGE_MISMATCH';
   END IF;
-END $verify$;
+END $nightly$;
+
+REVOKE ALL ON FUNCTION public.fn_ca_midway_weekly_catalog()
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_ca_midway_weekly_catalog()
+  TO service_role;
 
 -- @probe-for: public.fn_ca_midway_weekly_catalog
 DO $probe$
