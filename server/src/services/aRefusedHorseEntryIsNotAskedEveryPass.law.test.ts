@@ -19,8 +19,14 @@ import {
 
 vi.mock('../maintenance/freezeState.js', () => ({ isMaintenanceFrozen: () => false }));
 vi.mock('./errorReporter.js', () => ({ reportError: vi.fn() }));
-beforeEach(() => vi.mocked(reportError).mockClear());
-afterEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 11, 18, 0, 0) });
+  vi.mocked(reportError).mockClear();
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 
 const T = 'bbbbbbbb-2222-4222-8222-222222222222';
 const horse = (id: string) => ({ id, display_name: id, username: id, use_real_name: false });

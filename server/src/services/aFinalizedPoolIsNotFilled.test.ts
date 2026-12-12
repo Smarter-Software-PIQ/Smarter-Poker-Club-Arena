@@ -97,6 +97,7 @@ describe('1. a finalized prize pool is not filled', () => {
   let warn: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
     rpcMock.mockReset();
     reportErrorMock.mockReset();
     rpcMock.mockImplementation(async (name: string) => {
@@ -307,6 +308,7 @@ describe('2. the held-empty hold is the human window', () => {
   let pick: ReturnType<typeof vi.spyOn>;
 
   beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
     rpcMock.mockReset();
     rpcMock.mockImplementation(async (name: string) => {
       if (name === 'fn_tournament_primary_table') return { data: TABLE, error: null };

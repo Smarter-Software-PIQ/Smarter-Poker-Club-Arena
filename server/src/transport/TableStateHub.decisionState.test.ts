@@ -1,5 +1,12 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TableStateHub, type HubSubscriber } from './TableStateHub.js';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const TABLE = 'cash-table';
 const SOFT = 256 * 1024;

@@ -142,6 +142,7 @@ vi.mock('../engine/strandedTeardownOwnership.js', () => ({
 }));
 
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
   reported.length = 0;
   vi.spyOn(console, 'info').mockImplementation(() => {});
   vi.spyOn(console, 'log').mockImplementation(() => {});

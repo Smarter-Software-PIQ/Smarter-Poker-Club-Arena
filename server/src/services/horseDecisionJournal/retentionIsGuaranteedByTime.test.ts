@@ -3,7 +3,7 @@
    minimum retention and the disk keeps its floor; old segments are retired
    for bytes exactly as before; a disk at the floor breaks the guarantee by
    name; hard quotas never yield. */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lstatSync, mkdtempSync, readdirSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,6 +20,9 @@ import {
 const H = 3_600_000;
 const folders: string[] = [];
 const stores: HorseDecisionJournalStore[] = [];
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
 afterEach(() => {
   vi.restoreAllMocks();
   for (const s of stores.splice(0))

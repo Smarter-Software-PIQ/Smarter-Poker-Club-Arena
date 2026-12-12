@@ -1271,7 +1271,7 @@ it.each(['confirmed', 'lost-reply'])(
       isRunning: () => true,
       emit: vi.fn(),
       store: { save: vi.fn(), clear: vi.fn() },
-      now: () => Date.now(),
+      now: () => Date.UTC(2026, 11, 11, 18, 0, 0),
     } as any);
     maintenance.phase = 'counting_down';
     if (outcome === 'lost-reply') {
