@@ -1,0 +1,314 @@
+-- 20261212010840_owner_wallet_claim_settlement_survives_session_gate_and_expl.sql
+--
+-- Version reserved by scripts/new-migration.mjs against origin/main and every
+-- remote branch, so it cannot collide with another agent's in-flight work.
+--
+-- OWNER WALLET CLAIM SETTLEMENT SURVIVES THE LIVE-SESSION GATE AND EXPLAINS PENDING CLAIMS
+-- (2026-12-11, incident reported on Kings Club / Donkey 25.58 claim back)
+--
+-- WHAT BROKE AND WHY:
+--   1. smarter_private.settle_due_owner_wallet_claims (created in 20261206045003
+--      and run every minute by pg_cron job ca-settle-outstanding-owner-wallet-claims)
+--      impersonated the original club/union owner by setting
+--        request.jwt.claims = {"sub": c.actor_id, "role": "authenticated"}
+--        request.jwt.claim.role = 'authenticated'
+--      with no session_id. On 2026-12-11, 20261211015845 gated
+--      public.fn_club_wallet_claim_back, public.fn_union_clawback_from_club and
+--      public.fn_union_clawback_promo_from_club with public.fn_caller_session_is_live().
+--      Because settle_due_owner_wallet_claims set role = 'authenticated' without
+--      a session_id, fn_caller_is_engine() returned false and fn_caller_session_is_live()
+--      raised SQLSTATE 28000 (SESSION_REVOKED) on every queued settlement. The
+--      stuck head-of-line claim then caused collect_owner_wallet_claim's FIFO
+--      check to set available := 0 for every subsequent claim on the same wallet.
+--   2. smarter_private.collect_owner_wallet_claim returned collected = 0 with an
+--      empty last_receipt whenever chips were promo-locked, blocked behind an
+--      earlier open claim, or held during maintenance, giving the cashier UI no
+--      reason to explain why zero chips moved.
+--
+-- THE FIX:
+--   1. smarter_private.settle_due_owner_wallet_claims requires trusted server
+--      context (public.fn_caller_is_engine()) at entry and sets only the
+--      verified original actor's sub claim with request.jwt.claim.role = ''
+--      (neither 'authenticated' nor 'service_role'). Thus:
+--        - auth.uid() = c.actor_id (matched to cashier_rpc_operation_intents),
+--        - auth.role() IS NULL -> fn_caller_is_engine() = true ->
+--          fn_caller_session_is_live() = true and fn_ca_second_factor_required() = false
+--          (the owner's live session and 2FA were already verified at creation by
+--          fn_owner_wallet_claim_back, and owner_claim_authorized is re-verified
+--          under lock for every installment),
+--        - request.jwt.claims->>'role' is NOT 'service_role', so zz_freeze_guard
+--          (fn_refuse_while_frozen) still enforces fn_platform_frozen().
+--   2. smarter_private.collect_owner_wallet_claim records pending_reason
+--      ('platform_frozen' | 'earlier_claim_queued' | 'promo_restricted' |
+--      'insufficient_balance'), promo_restricted_amount, earlier_open_claims
+--      and earlier_open_outstanding in last_receipt whenever collected < requested,
+--      and strips those keys once fully collected. owner_claim_receipt merges
+--      last_receipt automatically so no hash-pinned public RPC changes.
+--
+-- COST: 2 CREATE OR REPLACE FUNCTION statements in smarter_private inside one
+-- transaction; no table DDL, no hot-table lock.
+-- Native proof: tests/sql/owner-wallet-claim-settlement-session-gate/run.sh.
+-- Law test: tests/owner-wallet-claim-settlement-survives-session-gate.law.test.ts.
+--
+-- ROLLBACK: restore the 20261206045003 definitions of
+-- smarter_private.settle_due_owner_wallet_claims(integer) and
+-- smarter_private.collect_owner_wallet_claim(uuid).
+--
+-- @live-proof: md5(pg_get_functiondef('smarter_private.settle_due_owner_wallet_claims(integer)'::regprocedure)) = 'd342085a658d816a37ee4e966e669b2e'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.collect_owner_wallet_claim(uuid)'::regprocedure)) = '2c2cf6dacfbd05c5ca7efa5bea58d434'
+-- @live-proof: NOT has_function_privilege('authenticated', 'smarter_private.settle_due_owner_wallet_claims(integer)', 'EXECUTE') AND NOT has_function_privilege('service_role', 'smarter_private.settle_due_owner_wallet_claims(integer)', 'EXECUTE')
+
+BEGIN;
+SET LOCAL lock_timeout = '2s';
+SET LOCAL statement_timeout = '8s';
+
+DO $pre$
+BEGIN
+  IF md5(pg_get_functiondef('smarter_private.settle_due_owner_wallet_claims(integer)'::regprocedure))
+       IS DISTINCT FROM 'fc56fd57243031e761399b195245c360' THEN
+    RAISE EXCEPTION 'Pre-image differs for smarter_private.settle_due_owner_wallet_claims(integer)';
+  END IF;
+  IF md5(pg_get_functiondef('smarter_private.collect_owner_wallet_claim(uuid)'::regprocedure))
+       IS DISTINCT FROM '0033f071f1923352b9df90d2ba0b261b' THEN
+    RAISE EXCEPTION 'Pre-image differs for smarter_private.collect_owner_wallet_claim(uuid)';
+  END IF;
+END
+$pre$;
+
+CREATE OR REPLACE FUNCTION smarter_private.collect_owner_wallet_claim(p_op uuid)
+RETURNS jsonb LANGUAGE plpgsql SET search_path=pg_catalog AS $f$
+DECLARE
+  c smarter_private.owner_wallet_claims%ROWTYPE;
+  available numeric;
+  restricted numeric:=0;
+  older_count integer:=0;
+  older_outstanding numeric:=0;
+  pending_reason text;
+  installment numeric;
+  installment_op uuid;
+  result jsonb;
+  diag jsonb;
+BEGIN
+  SELECT * INTO STRICT c FROM smarter_private.owner_wallet_claims WHERE op_id=p_op FOR UPDATE;
+  IF auth.uid() IS DISTINCT FROM c.actor_id THEN
+    RAISE EXCEPTION 'Owner claim actor mismatch' USING ERRCODE='42501';
+  END IF;
+  IF c.collected=c.requested OR c.cancelled_at IS NOT NULL THEN RETURN smarter_private.owner_claim_receipt(c); END IF;
+
+  -- A pending empty wallet or maintenance break needs no table, hierarchy or gameplay locks.
+  IF public.fn_platform_frozen() THEN
+    diag:=jsonb_build_object('pending_reason','platform_frozen','promo_restricted_amount',0,
+      'earlier_open_claims',0,'earlier_open_outstanding',0);
+    UPDATE smarter_private.owner_wallet_claims
+       SET next_attempt=clock_timestamp()+interval '1 minute',
+           last_receipt=coalesce(last_receipt,'{}'::jsonb)||diag
+     WHERE op_id=c.op_id RETURNING * INTO c;
+    RETURN smarter_private.owner_claim_receipt(c);
+  END IF;
+  IF NOT (CASE WHEN c.source_wallet IN ('club_bank','club_promo_wallet') THEN
+       EXISTS (SELECT FROM public.clubs b WHERE b.id=c.club_id
+       AND CASE WHEN c.source_wallet='club_bank' THEN b.chip_treasury ELSE b.promo_balance END>0)
+     WHEN c.source_wallet IN ('player_wallet','member_promo_wallet') THEN
+       EXISTS (SELECT FROM public.club_members m WHERE m.club_id=c.club_id AND m.user_id=c.holder_id
+          AND CASE WHEN c.source_wallet='player_wallet' THEN m.chip_balance ELSE m.promo_balance END>0)
+     ELSE EXISTS (SELECT FROM public.agents a WHERE a.club_id=c.club_id AND a.user_id=c.holder_id
+          AND CASE WHEN c.source_wallet='agent_wallet' THEN a.agent_wallet_balance ELSE a.promo_wallet_balance END>0) END) THEN
+    diag:=jsonb_build_object('pending_reason','insufficient_balance','promo_restricted_amount',0,
+      'earlier_open_claims',0,'earlier_open_outstanding',0);
+    UPDATE smarter_private.owner_wallet_claims
+       SET last_error=NULL,next_attempt=clock_timestamp()+interval '1 minute',
+           last_receipt=coalesce(last_receipt,'{}'::jsonb)||diag
+     WHERE op_id=c.op_id RETURNING * INTO c;
+    RETURN smarter_private.owner_claim_receipt(c);
+  END IF;
+  -- Match the established claim ordering. An ownership transfer or club move
+  -- cannot race the authorization check for an installment.
+  PERFORM pg_advisory_xact_lock(hashtextextended('agent-agreement:'||c.club_id::text,0));
+  PERFORM pg_advisory_xact_lock(hashtextextended('cashier-hierarchy:'||c.club_id::text,0));
+  IF c.union_id IS NOT NULL THEN
+    PERFORM 1 FROM public.unions WHERE id=c.union_id FOR SHARE;
+    PERFORM 1 FROM public.union_clubs WHERE union_id=c.union_id AND club_id=c.club_id FOR SHARE;
+    PERFORM 1 FROM public.union_wallets WHERE union_id=c.union_id FOR UPDATE;
+  END IF;
+  PERFORM 1 FROM public.clubs WHERE id=c.club_id FOR UPDATE;
+  IF NOT smarter_private.owner_claim_authorized(c.club_id,c.union_id,c.actor_id) THEN
+    RAISE EXCEPTION 'Claim authority has changed' USING ERRCODE='42501';
+  END IF;
+  SELECT count(*)::integer,coalesce(sum(older.requested-older.collected),0)
+    INTO older_count,older_outstanding
+    FROM smarter_private.owner_wallet_claims older
+   WHERE older.club_id=c.club_id
+     AND older.holder_id=c.holder_id AND older.source_wallet=c.source_wallet
+     AND older.collected<older.requested AND older.cancelled_at IS NULL AND (older.opened_at,older.op_id)<(c.opened_at,c.op_id)
+     AND smarter_private.owner_claim_authorized(older.club_id,older.union_id,older.actor_id);
+  IF older_count>0 THEN
+    available:=0;
+  ELSIF c.source_wallet IN ('club_bank','club_promo_wallet') THEN
+    SELECT CASE WHEN c.source_wallet='club_promo_wallet' THEN b.promo_balance
+      ELSE greatest(0,coalesce(b.chip_treasury,0)-CASE WHEN EXISTS (
+          SELECT FROM public.chip_transactions opening WHERE opening.club_id=b.id
+          AND opening.transaction_type='club_opening_grant') THEN 100000 ELSE 0 END) END
+      INTO STRICT available FROM public.clubs b WHERE b.id=c.club_id;
+  ELSIF c.source_wallet IN ('player_wallet','member_promo_wallet') THEN
+    SELECT CASE WHEN c.source_wallet='player_wallet' THEN cm.chip_balance ELSE cm.promo_balance END INTO STRICT available FROM public.club_members cm
+      WHERE cm.club_id=c.club_id AND cm.user_id=c.holder_id FOR UPDATE;
+  ELSE
+    SELECT CASE c.source_wallet WHEN 'agent_wallet' THEN a.agent_wallet_balance ELSE a.promo_wallet_balance END
+      INTO STRICT available FROM public.agents a WHERE a.club_id=c.club_id AND a.user_id=c.holder_id FOR UPDATE;
+  END IF;
+  IF coalesce(available,0)>0 AND c.source_wallet IN ('player_wallet','agent_wallet') THEN
+    restricted:=coalesce(public.fn_ca_promo_restricted_at(c.club_id,c.holder_id,c.source_wallet,c.holder_id),0);
+    available:=greatest(0,available-restricted);
+  END IF;
+  -- The canonical cashier posts at most one billion per installment. The
+  -- instruction remains open for larger amounts and for later credits.
+  installment:=least(c.requested-c.collected,greatest(0,coalesce(available,0)),1000000000);
+  IF installment>0 THEN
+    installment_op:=md5('owner-wallet-claim:'||c.op_id::text||':'||c.collected::text)::uuid;
+    IF c.union_id IS NULL AND c.source_wallet<>'member_promo_wallet' THEN
+      result:=public.fn_club_wallet_claim_back(c.club_id,c.holder_id,installment,c.source_wallet,
+                      c.destination,c.reason,installment_op,NULL);
+    ELSE
+      result:=smarter_private.collect_union_owner_claim(c.club_id,c.holder_id,c.source_wallet,
+                       c.destination,installment,c.reason,installment_op,c.actor_id,c.union_id);
+    END IF;
+    IF result->>'success' IS DISTINCT FROM 'true' OR NULLIF(result->>'transaction_id','') IS NULL
+       OR (result->>'amount')::numeric IS DISTINCT FROM installment THEN
+      RAISE EXCEPTION 'Claim installment refused: %',coalesce(result->>'error','Receipt did not match');
+    END IF;
+    INSERT INTO smarter_private.owner_wallet_claim_installments(installment_op,claim_op,transaction_id,amount)
+      VALUES(installment_op,c.op_id,(result->>'transaction_id')::uuid,installment);
+    c.last_receipt:=result;
+  END IF;
+  IF c.collected+installment<c.requested THEN
+    pending_reason:=CASE
+      WHEN older_count>0 THEN 'earlier_claim_queued'
+      WHEN restricted>0 THEN 'promo_restricted'
+      ELSE 'insufficient_balance'
+    END;
+    c.last_receipt:=coalesce(c.last_receipt,'{}'::jsonb)||jsonb_build_object(
+      'pending_reason',pending_reason,
+      'promo_restricted_amount',round(restricted,2),
+      'earlier_open_claims',older_count,
+      'earlier_open_outstanding',round(older_outstanding,2));
+  ELSE
+    c.last_receipt:=coalesce(c.last_receipt,'{}'::jsonb)
+      -ARRAY['pending_reason','promo_restricted_amount','earlier_open_claims','earlier_open_outstanding'];
+  END IF;
+  UPDATE smarter_private.owner_wallet_claims
+     SET collected=collected+installment,last_error=NULL,last_receipt=c.last_receipt,
+         next_attempt=clock_timestamp()+interval '1 minute'
+   WHERE op_id=c.op_id RETURNING * INTO c;
+  RETURN smarter_private.owner_claim_receipt(c);
+END
+$f$;
+REVOKE ALL ON FUNCTION smarter_private.collect_owner_wallet_claim(uuid) FROM PUBLIC,anon,authenticated,service_role;
+
+CREATE OR REPLACE FUNCTION smarter_private.settle_due_owner_wallet_claims(p_limit integer DEFAULT 50)
+RETURNS integer LANGUAGE plpgsql SET search_path=pg_catalog SET lock_timeout='1s' AS $f$
+DECLARE
+  c smarter_private.owner_wallet_claims%ROWTYPE;
+  r jsonb;
+  visited integer:=0;
+  deadline timestamptz:=clock_timestamp()+interval '2 seconds';
+  previous_claims text:=current_setting('request.jwt.claims',true);
+  previous_sub text:=current_setting('request.jwt.claim.sub',true);
+  previous_role text:=current_setting('request.jwt.claim.role',true);
+BEGIN
+  IF NOT public.fn_caller_is_engine() THEN
+    RAISE EXCEPTION 'Owner claim settlement requires trusted server context' USING ERRCODE='42501';
+  END IF;
+  FOR c IN SELECT q.* FROM smarter_private.owner_wallet_claims q
+    WHERE q.collected<q.requested AND q.cancelled_at IS NULL AND q.next_attempt<=clock_timestamp()
+    ORDER BY q.next_attempt,q.opened_at LIMIT greatest(0,least(p_limit,100)) FOR UPDATE SKIP LOCKED
+  LOOP
+    BEGIN
+      IF NOT EXISTS(SELECT FROM public.cashier_rpc_operation_intents i WHERE i.operation_id=c.op_id
+         AND i.actor_user_id=c.actor_id AND i.club_id=c.club_id AND i.action='owner_wallet_claim'
+         AND i.operation_intent @> jsonb_build_object('actor',c.actor_id,'club',c.club_id,'source_user',c.holder_id,
+               'action','owner_wallet_claim','amount',c.requested,'source',c.source_wallet,'destination',c.destination,'union_id',c.union_id)
+         AND coalesce(nullif(btrim(i.operation_intent->>'reason'),''),'Owner chip claim')=c.reason
+         AND i.receipt->>'success'='true' AND i.receipt->>'op_id'=c.op_id::text
+         AND (i.receipt->>'requested_amount')::numeric=c.requested) THEN
+           RAISE EXCEPTION 'Missing original owner instruction'; END IF;
+      -- Bind only auth.uid() to the verified original actor; leave role unset
+      -- so fn_caller_session_is_live() passes (pg_cron has no browser session)
+      -- while zz_freeze_guard still enforces fn_platform_frozen().
+      PERFORM set_config('request.jwt.claims',jsonb_build_object('sub',c.actor_id)::text,true);
+      PERFORM set_config('request.jwt.claim.sub',c.actor_id::text,true);
+      PERFORM set_config('request.jwt.claim.role','',true);
+      r:=smarter_private.collect_owner_wallet_claim(c.op_id);
+      PERFORM public.fn_cashier_exact_intent_finish(c.op_id,r);
+    EXCEPTION WHEN OTHERS THEN
+      UPDATE smarter_private.owner_wallet_claims
+         SET last_error=left(SQLERRM,240),next_attempt=clock_timestamp()+interval '2 minutes'
+       WHERE op_id=c.op_id RETURNING * INTO c;
+      UPDATE public.cashier_rpc_operation_intents
+         SET receipt=smarter_private.owner_claim_receipt(c)
+       WHERE operation_id=c.op_id AND actor_user_id=c.actor_id AND action='owner_wallet_claim'
+           AND club_id=c.club_id AND receipt IS NOT NULL AND receipt->>'op_id'=c.op_id::text
+           AND receipt->>'success'='true' AND receipt->'requested_amount'=to_jsonb(c.requested);
+    END;
+    PERFORM set_config('request.jwt.claims',coalesce(previous_claims,''),true);
+    PERFORM set_config('request.jwt.claim.sub',coalesce(previous_sub,''),true);
+    PERFORM set_config('request.jwt.claim.role',coalesce(previous_role,''),true);
+    visited:=visited+1;
+    EXIT WHEN clock_timestamp()>=deadline;
+  END LOOP;
+  RETURN visited;
+END
+$f$;
+REVOKE ALL ON FUNCTION smarter_private.settle_due_owner_wallet_claims(integer) FROM PUBLIC,anon,authenticated,service_role;
+
+DO $post_images$
+BEGIN
+  IF md5(pg_get_functiondef('smarter_private.settle_due_owner_wallet_claims(integer)'::regprocedure))
+       IS DISTINCT FROM 'd342085a658d816a37ee4e966e669b2e' THEN
+    RAISE EXCEPTION 'Post-image differs for smarter_private.settle_due_owner_wallet_claims(integer)';
+  END IF;
+  IF md5(pg_get_functiondef('smarter_private.collect_owner_wallet_claim(uuid)'::regprocedure))
+       IS DISTINCT FROM '2c2cf6dacfbd05c5ca7efa5bea58d434' THEN
+    RAISE EXCEPTION 'Post-image differs for smarter_private.collect_owner_wallet_claim(uuid)';
+  END IF;
+END
+$post_images$;
+
+-- @probe-for: smarter_private.settle_due_owner_wallet_claims
+DO $probe$
+BEGIN
+  PERFORM set_config('request.jwt.claims',
+    jsonb_build_object('role','authenticated','sub',gen_random_uuid())::text,true);
+  PERFORM set_config('request.jwt.claim.role','authenticated',true);
+  BEGIN
+    PERFORM smarter_private.settle_due_owner_wallet_claims(0);
+    RAISE EXCEPTION 'Owner claim worker accepted an authenticated caller';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  PERFORM set_config('request.jwt.claims','',true);
+  PERFORM set_config('request.jwt.claim.role','',true);
+  IF smarter_private.settle_due_owner_wallet_claims(0) IS DISTINCT FROM 0 THEN
+    RAISE EXCEPTION 'Owner claim worker did not accept zero-limit trusted probe';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
+-- @probe-for: smarter_private.collect_owner_wallet_claim
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM smarter_private.collect_owner_wallet_claim(gen_random_uuid());
+    RAISE EXCEPTION 'collect_owner_wallet_claim accepted an unknown op_id';
+  EXCEPTION WHEN no_data_found THEN
+    NULL;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
+
+COMMIT;
