@@ -16,7 +16,7 @@
  * #SmarterDesign section: an arena-case with an arena-section-title, chrome
  * readouts and one lit key. Renders nothing for anyone but the owner.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { ArenaReadings, ArenaState } from '../ops/ArenaOps';
 import {
   refusalText,
@@ -44,30 +44,71 @@ export function ClubStaffTwoFactorRule({
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [busy, setBusy] = useState(false);
   const [note, setNote] = useState<{ tone: 'live' | 'error'; text: string } | null>(null);
+  const mountedRef = useRef(true);
+  const busyRef = useRef(false);
+  const reqSeqRef = useRef(0);
+  const changeSeqRef = useRef(0);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      reqSeqRef.current += 1;
+      changeSeqRef.current += 1;
+    };
+  }, []);
 
   const refresh = useCallback(async () => {
     if (!clubId || !isOwner) return;
+    const seq = ++reqSeqRef.current;
     try {
-      setLoad({ kind: 'ready', value: await api.read(clubId) });
+      const value = await api.read(clubId);
+      if (!mountedRef.current || reqSeqRef.current !== seq) return;
+      setLoad({ kind: 'ready', value });
     } catch {
+      if (!mountedRef.current || reqSeqRef.current !== seq) return;
       setLoad({ kind: 'failed' });
     }
   }, [api, clubId, isOwner]);
 
   useEffect(() => {
+    reqSeqRef.current += 1;
+    changeSeqRef.current += 1;
+    busyRef.current = false;
+    setBusy(false);
+    setNote(null);
+    if (!clubId || !isOwner) {
+      setLoad({ kind: 'loading' });
+      return undefined;
+    }
+    setLoad({ kind: 'loading' });
     void refresh();
-  }, [refresh]);
+    return () => {
+      reqSeqRef.current += 1;
+      changeSeqRef.current += 1;
+    };
+  }, [clubId, isOwner, refresh]);
 
   if (!isOwner || !clubId) return null;
 
   const value = load.kind === 'ready' ? load.value : null;
 
+  const retry = () => {
+    setLoad({ kind: 'loading' });
+    setNote(null);
+    void refresh();
+  };
+
   const change = async (enforce: boolean) => {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
+    const seq = ++reqSeqRef.current;
+    const changeSeq = ++changeSeqRef.current;
     setBusy(true);
     setNote(null);
     try {
       const next = await api.set(clubId, enforce);
+      if (!mountedRef.current || reqSeqRef.current !== seq) return;
       setLoad({ kind: 'ready', value: next });
       setNote({
         tone: 'live',
@@ -76,10 +117,14 @@ export function ClubStaffTwoFactorRule({
           : 'Two-Factor Is No Longer Required For This Club’s Staff',
       });
     } catch (err) {
+      if (!mountedRef.current || reqSeqRef.current !== seq) return;
       setNote({ tone: 'error', text: refusalText(err as { message?: string; code?: string }) });
       void refresh();
     } finally {
-      setBusy(false);
+      if (changeSeqRef.current === changeSeq) {
+        busyRef.current = false;
+        if (mountedRef.current) setBusy(false);
+      }
     }
   };
 
@@ -102,7 +147,7 @@ export function ClubStaffTwoFactorRule({
           tone="error"
           title="Staff Two-Factor Could Not Load"
           actions={
-            <button type="button" onClick={() => void refresh()}>
+            <button type="button" onClick={retry}>
               Try Again
             </button>
           }

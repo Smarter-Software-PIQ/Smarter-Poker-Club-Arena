@@ -128,12 +128,40 @@ describe('LAW 2 - sockets held per address', () => {
     expect(guard.admitAddress('198.51.100.4', sock(), 'multi').admitted).toBe(true);
   });
 
-  it('a socket already destroyed is not counted', () => {
+  it('a socket already destroyed is not counted and leaves no close listener', () => {
     const { guard } = clockedGuard();
     const s = new FakeSocket();
     s.destroyed = true;
     guard.admitAddress('198.51.100.9', s as never, 'channel');
     expect(guard.socketsHeldByAddress('198.51.100.9')).toBe(0);
+    expect(s.listenerCount('close')).toBe(0);
+  });
+
+  it('canonicalises IPv4-mapped IPv6, whitespace, and IPv6 casing into one bucket', () => {
+    const { guard } = clockedGuard();
+    const held: FakeSocket[] = [];
+    for (let i = 0; i < ATTEMPTS_PER_ADDRESS_PER_MINUTE; i++) {
+      const s = new FakeSocket();
+      const variant =
+        i % 3 === 0 ? '203.0.113.42' : i % 3 === 1 ? '::ffff:203.0.113.42' : ' 203.0.113.42 ';
+      expect(guard.admitAddress(variant, s as never, 'table').admitted).toBe(true);
+      s.close();
+    }
+    expect(guard.admitAddress('::FFFF:203.0.113.42', sock(), 'table')).toEqual({
+      admitted: false,
+      limit: 'address_attempts',
+      hardDrop: false,
+    });
+    const s1 = new FakeSocket();
+    const s2 = new FakeSocket();
+    held.push(s1, s2);
+    expect(guard.admitAddress('2001:DB8::1', s1 as never, 'multi').admitted).toBe(true);
+    expect(guard.admitAddress('2001:db8::1', s2 as never, 'multi').admitted).toBe(true);
+    expect(guard.socketsHeldByAddress('2001:db8::1')).toBe(2);
+    expect(guard.socketsHeldByAddress('2001:DB8::1')).toBe(2);
+    s1.close();
+    s2.close();
+    expect(guard.socketsHeldByAddress('2001:db8::1')).toBe(0);
   });
 });
 
@@ -184,6 +212,17 @@ describe('LAW 5 - windows reset and bookkeeping is bounded', () => {
     guard.prune();
     const internals = guard as unknown as { accountAttempts: Map<string, unknown> };
     expect(internals.accountAttempts.size).toBe(0);
+  });
+
+  it('refreshing an expired window moves the key to the back so eviction drops older entries first', () => {
+    const { guard, advance } = clockedGuard();
+    guard.admitAccount('u-first', 'multi');
+    advance(30_000);
+    guard.admitAccount('u-second', 'multi');
+    advance(35_000); // u-first's window expired (>60s), u-second's has not (35s)
+    guard.admitAccount('u-first', 'multi');
+    const internals = guard as unknown as { accountAttempts: Map<string, unknown> };
+    expect([...internals.accountAttempts.keys()]).toEqual(['u-second', 'u-first']);
   });
 });
 

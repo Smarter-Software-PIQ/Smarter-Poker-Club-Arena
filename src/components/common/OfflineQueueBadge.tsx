@@ -11,32 +11,51 @@ import { OfflineQueueService } from '../../services/OfflineQueueService';
 
 export default function OfflineQueueBadge() {
   const [queueSize, setQueueSize] = useState(0);
-  const [isOnline, setIsOnline] = useState(navigator.onLine);
+  const [isOnline, setIsOnline] = useState(() =>
+    typeof navigator !== 'undefined' ? navigator.onLine : true
+  );
 
   useEffect(() => {
+    let cancelled = false;
+    let checking = false;
+
     // Check queue size periodically when offline
     const check = async () => {
-      const size = await OfflineQueueService.getCount();
-      setQueueSize(size);
-      setIsOnline(navigator.onLine);
+      if (cancelled || checking) return;
+      checking = true;
+      try {
+        const size = await OfflineQueueService.getCount();
+        if (cancelled) return;
+        setQueueSize(size);
+        if (typeof navigator !== 'undefined') setIsOnline(navigator.onLine);
+      } catch {
+        /* getCount already falls back to 0; guard any unexpected mock/host throw */
+      } finally {
+        checking = false;
+      }
     };
 
-    check();
-    const interval = setInterval(check, 2000);
+    void check();
+    const interval = setInterval(() => {
+      void check();
+    }, 2000);
 
     const goOnline = () => {
+      if (cancelled) return;
       setIsOnline(true);
-      check();
+      void check();
     };
     const goOffline = () => {
+      if (cancelled) return;
       setIsOnline(false);
-      check();
+      void check();
     };
 
     window.addEventListener('online', goOnline);
     window.addEventListener('offline', goOffline);
 
     return () => {
+      cancelled = true;
       clearInterval(interval);
       window.removeEventListener('online', goOnline);
       window.removeEventListener('offline', goOffline);

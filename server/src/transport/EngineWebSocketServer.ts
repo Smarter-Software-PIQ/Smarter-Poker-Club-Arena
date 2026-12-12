@@ -791,6 +791,10 @@ export class EngineWebSocketServer {
               );
               return;
             }
+            if (!upgradeSocketOpen(socket)) {
+              socket.destroy();
+              return;
+            }
             const userId = auth.userId;
             const muxAccountVerdict = this.floodGuard.admitAccount(userId, 'multi');
             if (!muxAccountVerdict.admitted) {

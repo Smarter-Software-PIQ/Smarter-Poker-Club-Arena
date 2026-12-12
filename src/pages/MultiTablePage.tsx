@@ -2838,9 +2838,13 @@ export default function MultiTablePage() {
       isPopout,
       onMessage: (msg) => {
         if (msg.type === 'POPOUT_OPENED') {
-          setMutedIds((prev) => (prev.includes(msg.tableId) ? prev : [...prev, msg.tableId]));
+          if (!isPopout) {
+            setMutedIds((prev) => (prev.includes(msg.tableId) ? prev : [...prev, msg.tableId]));
+          }
         } else if (msg.type === 'POPOUT_CLOSED') {
-          setMutedIds((prev) => prev.filter((id) => id !== msg.tableId));
+          if (!isPopout) {
+            setMutedIds((prev) => prev.filter((id) => id !== msg.tableId));
+          }
         } else if (msg.type === 'POPOUT_MUTE_SYNC') {
           setMutedIds((prev) => {
             const has = prev.includes(msg.tableId);
@@ -2895,20 +2899,26 @@ export default function MultiTablePage() {
       }, 250);
     };
 
+    let closedSent = false;
     const onUnload = () => {
+      if (closedSent) return;
       persistPopoutGeometry();
       const currentId = tablesRef.current[activeIndexRef.current]?.id;
       if (currentId) {
+        closedSent = true;
         relay.announceClosed(currentId);
       }
     };
 
     window.addEventListener('resize', onResize);
     window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('pagehide', onUnload);
     return () => {
       if (resizeTimer) clearTimeout(resizeTimer);
       window.removeEventListener('resize', onResize);
       window.removeEventListener('beforeunload', onUnload);
+      window.removeEventListener('pagehide', onUnload);
+      onUnload();
       relay.destroy();
       popoutRelayRef.current = null;
     };
@@ -5100,10 +5110,18 @@ export default function MultiTablePage() {
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
-          target.isContentEditable)
+          target.isContentEditable ||
+          Boolean(
+            target.closest?.(
+              'input, textarea, select, [contenteditable="true"], [role="textbox"], [role="combobox"], [role="searchbox"]'
+            )
+          ))
       ) {
         return;
       }
+      // An open modal dialog (Buy-In, Cashier, Settings, Hand Detail, 2FA, etc.)
+      // owns all keyboard traversal and shortcuts; never reorder or switch tables behind it.
+      const modalOpen = () => Boolean(document.querySelector('[aria-modal="true"]'));
       const lightningKey = lightningShortcut(e, readLightningPrefs().shortcutModifier);
       if (
         lightningKey === 'nextUrgent' ||
@@ -5112,7 +5130,7 @@ export default function MultiTablePage() {
       ) {
         if (
           tableBlocksLightningNavigation() ||
-          document.querySelector('[aria-modal="true"]') ||
+          modalOpen() ||
           !lightningCapabilities(detectLightningPlatform(readLightningPlatformSignals())).hotkeys
         )
           return;
@@ -5157,6 +5175,7 @@ export default function MultiTablePage() {
         !e.metaKey &&
         (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
       ) {
+        if (modalOpen()) return;
         e.preventDefault();
         const cur = activeIndexRef.current;
         const t = tablesRef.current[cur];

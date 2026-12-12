@@ -379,6 +379,75 @@ describe('useLightningSessionEnd', () => {
     await waitFor(() => expect(screen.getByTestId('pend').textContent).toBe('ended'));
     expect(pendingRef!.current).toBe(false);
   });
+
+  it('switching rooms while an earlier RPC is in flight asks for the new room and ignores the stale reply', async () => {
+    let resolveFirst!: (v: { data: unknown; error: unknown }) => void;
+    let resolveSecond!: (v: { data: unknown; error: unknown }) => void;
+    rpc
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveFirst = resolve;
+        })
+      )
+      .mockReturnValueOnce(
+        new Promise((resolve) => {
+          resolveSecond = resolve;
+        })
+      );
+
+    const onStillOpen = vi.fn();
+    function SwitchProbe({ roomId, roomClosed }: { roomId: string; roomClosed: unknown }) {
+      const { ended } = useLightningSessionEnd({
+        clusterId: CLUSTER,
+        roomId,
+        roomClosed,
+        onStillOpen,
+      });
+      return <div data-testid="sw">{ended ? `${ended.timedOut}|${ended.stopped}` : 'none'}</div>;
+    }
+
+    const view = render(<SwitchProbe roomId={POOL} roomClosed={{ code: 4404, seq: 1 }} />);
+    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
+
+    // Switch to POOL_B while POOL's RPC is still in flight
+    view.rerender(<SwitchProbe roomId={POOL_B} roomClosed={{ code: 4404, seq: 2 }} />);
+    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(2));
+
+    // Stale first RPC resolves as open — must NOT fire onStillOpen or clear POOL_B
+    resolveFirst({
+      data: { ...TIMED_OUT_ROW, pool_session_id: POOL, state: 'active', exit_reason: null },
+      error: null,
+    });
+    await Promise.resolve();
+    expect(onStillOpen).not.toHaveBeenCalled();
+
+    // Second RPC resolves for POOL_B
+    resolveSecond({
+      data: { ...TIMED_OUT_ROW, pool_session_id: POOL_B, exit_reason: 'stop_playing' },
+      error: null,
+    });
+    await waitFor(() => expect(screen.getByTestId('sw').textContent).toBe('false|true'));
+  });
+
+  it('unmounting while an RPC is in flight ignores the late reply', async () => {
+    let resolveRpc!: (v: { data: unknown; error: unknown }) => void;
+    rpc.mockReturnValueOnce(
+      new Promise((resolve) => {
+        resolveRpc = resolve;
+      })
+    );
+    const onStillOpen = vi.fn();
+    const view = render(<Probe roomClosed={{ code: 4404 }} onStillOpen={onStillOpen} />);
+    await waitFor(() => expect(rpc).toHaveBeenCalledTimes(1));
+    view.unmount();
+
+    resolveRpc({
+      data: { ...TIMED_OUT_ROW, state: 'active', exit_reason: null },
+      error: null,
+    });
+    await Promise.resolve();
+    expect(onStillOpen).not.toHaveBeenCalled();
+  });
 });
 
 // ─── 4. The notice and the page wiring ─────────────────────────────────────

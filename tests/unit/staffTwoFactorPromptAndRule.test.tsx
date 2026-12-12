@@ -175,4 +175,103 @@ describe('ClubStaffTwoFactorRule', () => {
     expect(container.innerHTML).toBe('');
     expect(b.read).not.toHaveBeenCalled();
   });
+
+  it('prevents same-frame double-submit via busyRef and ignores stale clubId reads after switch', async () => {
+    let resolveSet!: (v: {
+      staff_total: number;
+      staff_enrolled: number;
+      ready: boolean;
+      enforce: boolean;
+    }) => void;
+    let resolveClubA!: (v: {
+      staff_total: number;
+      staff_enrolled: number;
+      ready: boolean;
+      enforce: boolean;
+    }) => void;
+    const read = vi.fn((clubId: string) => {
+      if (clubId === 'club-a') {
+        return new Promise<{
+          staff_total: number;
+          staff_enrolled: number;
+          ready: boolean;
+          enforce: boolean;
+        }>((r) => {
+          resolveClubA = r;
+        });
+      }
+      return Promise.resolve({ staff_total: 4, staff_enrolled: 4, ready: true, enforce: false });
+    });
+    const set = vi.fn(
+      () =>
+        new Promise<{
+          staff_total: number;
+          staff_enrolled: number;
+          ready: boolean;
+          enforce: boolean;
+        }>((r) => {
+          resolveSet = r;
+        })
+    );
+    const { rerender } = render(
+      <ClubStaffTwoFactorRule clubId="club-a" isOwner api={{ read, set }} />
+    );
+    // Switch clubs before club-a's read resolves
+    rerender(<ClubStaffTwoFactorRule clubId="club-b" isOwner api={{ read, set }} />);
+    expect(await screen.findByText('4 Of 4')).toBeInTheDocument();
+
+    // Late club-a resolution must not overwrite club-b's state
+    resolveClubA({ staff_total: 2, staff_enrolled: 1, ready: false, enforce: false });
+    await new Promise((r) => setTimeout(r, 15));
+    expect(screen.getByText('4 Of 4')).toBeInTheDocument();
+
+    // Rapid double-click within the same tick must invoke set() only once
+    const btn = screen.getByRole('button', { name: 'Require Two-Factor For Staff' });
+    fireEvent.click(btn);
+    fireEvent.click(btn);
+    expect(set).toHaveBeenCalledTimes(1);
+
+    resolveSet({ staff_total: 4, staff_enrolled: 4, ready: true, enforce: true });
+    expect(
+      await screen.findByText('Two-Factor Is Now Required For This Club’s Staff')
+    ).toBeInTheDocument();
+  });
+
+  it('dismisses StaffTwoFactorPrompt on leaving staff area or pressing Escape (not behind modal)', async () => {
+    const store = memoryStore();
+    const view = render(
+      <StaffTwoFactorPromptView
+        readUserId={async () => 'u-esc'}
+        readStatus={async () => ({ prompt_enrollment: true })}
+        store={store}
+        pathname="/clubs/kings/settings"
+      />
+    );
+    expect(await screen.findByText('Protect Your Club: Turn On Two-Factor')).toBeInTheDocument();
+
+    // Escape while an aria-modal dialog is present must not dismiss the prompt
+    const modal = document.createElement('div');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(screen.getByText('Protect Your Club: Turn On Two-Factor')).toBeInTheDocument();
+    modal.remove();
+
+    // Leaving the staff area hides the prompt
+    view.rerender(
+      <StaffTwoFactorPromptView
+        readUserId={async () => 'u-esc'}
+        readStatus={async () => ({ prompt_enrollment: true })}
+        store={store}
+        pathname="/clubs/kings/lobby"
+      />
+    );
+    expect(screen.queryByText('Protect Your Club: Turn On Two-Factor')).toBeNull();
+    view.unmount();
+
+    // Case-insensitive count refusal parsing
+    expect(refusalText({ message: 'STAFF_NOT_ALL_ENROLLED: 1 of 4 staff' })).toBe(
+      'Only 1 Of 4 Staff Have Two-Factor. Every Owner, Co-Owner And Admin Must Turn It On First.'
+    );
+  });
 });
