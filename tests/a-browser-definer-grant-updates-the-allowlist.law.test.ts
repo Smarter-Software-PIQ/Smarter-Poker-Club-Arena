@@ -239,7 +239,7 @@ describe('LAW: a browser-executable parameterless SECURITY DEFINER grant updates
     expect(findUnallowlistedBrowserDefinerGrants(triggerAndScopedSql)).toEqual([]);
   });
 
-  it('the fn_ca_emergency_money_freeze_active allowlist migration exists and probes fn_ca_browser_reachable_telemetry()', () => {
+  it('the fn_ca_emergency_money_freeze_active allowlist migration exists and probes its O(1) pg_proc + allowlist predicate without a full-catalog scan', () => {
     const files = existsSync(MIGRATIONS_DIR)
       ? readdirSync(MIGRATIONS_DIR).filter((f) =>
           f.includes('allowlist_fn_ca_emergency_money_freeze_active')
@@ -250,7 +250,9 @@ describe('LAW: a browser-executable parameterless SECURITY DEFINER grant updates
     expect(sql).toContain('INSERT INTO public.ca_browser_definer_allowlist');
     expect(sql).toContain("'fn_ca_emergency_money_freeze_active'");
     expect(sql).toContain('DO $probe$');
-    expect(sql).toContain('fn_ca_browser_reachable_telemetry()');
+    expect(sql).toContain("p.pronamespace = 'public'::regnamespace");
+    expect(sql).toContain("p.proname = 'fn_ca_emergency_money_freeze_active'");
+    expect(sql).not.toMatch(/\bFROM\s+(?:public\.)?fn_ca_browser_reachable_telemetry\s*\(/i);
   });
 
   it('every migration from 2026-12-12 onward satisfies the browser definer allowlist law', () => {

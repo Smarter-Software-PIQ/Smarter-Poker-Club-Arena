@@ -54,16 +54,17 @@ VALUES (
 )
 ON CONFLICT (proname) DO NOTHING;
 
--- Inline post-apply verification proving the allowlist entry is backed by the
--- real SECURITY DEFINER helper, fn_platform_frozen() still calls it, and
--- telemetry-exposure's live check no longer flags it.
+-- Inline O(1) post-apply verification proving the allowlist entry is backed by
+-- the real SECURITY DEFINER helper, fn_platform_frozen() still calls it, and
+-- the exact telemetry-exposure exclusion predicate against pg_proc for this
+-- function now returns zero rows (without scanning the full pg_proc catalog).
 DO $probe$
 DECLARE
   v_oid oid;
   v_prosecdef boolean;
   v_provolatile "char";
   v_allowlisted integer;
-  v_exposed integer;
+  v_unallowlisted_target integer;
 BEGIN
   v_oid := to_regprocedure('public.fn_ca_emergency_money_freeze_active()');
   IF v_oid IS NULL THEN
@@ -92,13 +93,26 @@ BEGIN
     RAISE EXCEPTION 'ALLOWLIST_ROW_MISSING: expected 1 row for fn_ca_emergency_money_freeze_active, found %', v_allowlisted;
   END IF;
 
-  IF to_regprocedure('public.fn_ca_browser_reachable_telemetry()') IS NOT NULL THEN
-    SELECT count(*) INTO v_exposed
-      FROM public.fn_ca_browser_reachable_telemetry() t
-     WHERE t.proname = 'fn_ca_emergency_money_freeze_active';
-    IF v_exposed <> 0 THEN
-      RAISE EXCEPTION 'TELEMETRY_EXPOSURE_STILL_OPEN: fn_ca_emergency_money_freeze_active still reported by fn_ca_browser_reachable_telemetry()';
-    END IF;
+  -- Exact targeted predicate of public.fn_ca_browser_reachable_telemetry()
+  -- scoped to p.pronamespace = 'public'::regnamespace AND p.proname = ...
+  -- (O(1) index probe on pg_proc_proname_args_nsp_index + PK lookup on
+  -- ca_browser_definer_allowlist, <5ms inside the 8s install timeout).
+  SELECT count(*) INTO v_unallowlisted_target
+    FROM pg_proc p
+   WHERE p.pronamespace = 'public'::regnamespace
+     AND p.proname = 'fn_ca_emergency_money_freeze_active'
+     AND p.prosecdef
+     AND (
+       has_function_privilege('anon', p.oid, 'EXECUTE')
+       OR has_function_privilege('authenticated', p.oid, 'EXECUTE')
+     )
+     AND NOT EXISTS (
+       SELECT 1
+         FROM public.ca_browser_definer_allowlist a
+        WHERE a.proname = p.proname
+     );
+  IF v_unallowlisted_target <> 0 THEN
+    RAISE EXCEPTION 'TELEMETRY_EXPOSURE_STILL_OPEN: fn_ca_emergency_money_freeze_active still matches browser-reachable definer predicate';
   END IF;
 END $probe$;
 
