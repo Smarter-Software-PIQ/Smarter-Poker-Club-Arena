@@ -26,6 +26,7 @@ DECLARE
   v_promo_hardening_installed boolean;
   v_owner_claims_installed boolean;
   v_owner_claim_hardening_installed boolean;
+  v_union_clawback_hardened_installed boolean;
   v_staff_2fa_installed boolean;
   v_def text;
   c_staff_2fa_guard constant text := E'\n  -- Staff action: second factor when its policy row says so (20261211030036).\n'
@@ -311,6 +312,11 @@ BEGIN
      WHERE version = '20261212052543'
        AND name = 'owner_wallet_claim_live_promo_check_and_strict_fifo_settleme'
   ) INTO v_owner_claim_hardening_installed;
+
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261212223500'
+  ) INTO v_union_clawback_hardened_installed;
 
   SELECT EXISTS (
     SELECT FROM supabase_migrations.schema_migrations
@@ -776,7 +782,11 @@ BEGIN
     jsonb_build_object(
       'signature', 'public.fn_union_clawback_from_club(uuid,uuid,numeric,text,uuid)',
       -- 20261211015845 adds the live-session guard as the first statement.
+      -- 20261212223500 locks union_wallets -> clubs FOR UPDATE, enforces the
+      -- 100,000 floor inside UPDATE, resets autoskip on NOT FOUND, checks
+      -- scale/ceiling, and pins search_path=public, pg_temp + lock_timeout=5s.
       'session_gate_successor_hash', '02be058a6b044071d0d71a5cfe66fe71',
+      'union_clawback_hardened_hash', '30f4695ec1e2af229b9548ecf36c2fd7',
       'hash', 'f7bcdc0eab243e9372d28a3aab5f80b6',
       'search_path', 'search_path=public'
     ),
@@ -833,6 +843,10 @@ BEGIN
     END IF;
     IF v_promo_op_lock_installed AND v_item ? 'op_lock_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'op_lock_successor_hash');
+    END IF;
+    IF v_union_clawback_hardened_installed AND v_item ? 'union_clawback_hardened_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'union_clawback_hardened_hash');
+      v_item := v_item - 'search_path';
     END IF;
     v_oid := to_regprocedure(v_item ->> 'signature');
     IF v_oid IS NULL THEN
