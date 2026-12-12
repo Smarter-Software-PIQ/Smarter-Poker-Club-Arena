@@ -275,6 +275,7 @@ export function UnionWalletModal({
   /** Synchronous guard for two taps that arrive before React paints `busy`. */
   const busyRef = useRef(false);
   const [notice, setNotice] = useState<{ ok: boolean; text: string } | null>(null);
+  const [ownerClaimsAutoExpand, setOwnerClaimsAutoExpand] = useState(0);
   const toast = useOptionalToast();
   const [liveBalance, setLiveBalance] = useState(balance);
   const [reserveLedger, setReserveLedger] = useState<
@@ -316,9 +317,14 @@ export function UnionWalletModal({
     setSheetOpen(false);
     setNotice(null);
     setAmount('');
+    setOwnerClaimsAutoExpand(0);
   }, []);
   const sheetOpenRef = useRef(false);
   sheetOpenRef.current = sheetOpen;
+
+  useEffect(() => {
+    if (!isOpen) setOwnerClaimsAutoExpand(0);
+  }, [isOpen]);
 
   useEffect(() => {
     if (!isOpen) return;
@@ -934,6 +940,7 @@ export function UnionWalletModal({
           if (receipt.queuedOnly) {
             outcome.queued = receipt.message;
             setNotice({ ok: false, text: receipt.message });
+            setOwnerClaimsAutoExpand((n) => n + 1);
           } else {
             succeed(receipt.message);
           }
@@ -973,7 +980,7 @@ export function UnionWalletModal({
       toast?.success(outcome.confirmed);
       onClose();
     } else if (outcome.queued) {
-      toast?.warning?.(outcome.queued);
+      (toast?.warning ?? toast?.info)?.(outcome.queued);
     }
   }, [
     toast,
@@ -1280,6 +1287,21 @@ export function UnionWalletModal({
                       {notice.text}
                     </div>
                   )}
+                  {mode === 'pull' &&
+                    ownUnion &&
+                    memberClaimDestination &&
+                    ownerClaimsAutoExpand > 0 && (
+                      <OwnerWalletClaims
+                        key={`sheet:${unionId}:${user?.id}`}
+                        unionId={unionId}
+                        actionClassName="uwm-kind"
+                        autoExpandKey={ownerClaimsAutoExpand}
+                        memberName={(id) => {
+                          const member = roster.find((row) => row.user_id === id);
+                          return member?.display_name || member?.username || undefined;
+                        }}
+                      />
+                    )}
                 </SpadeConsole>
               </div>
             </div>
@@ -1533,6 +1555,7 @@ export function UnionWalletModal({
                     key={`${unionId}:${user?.id}`}
                     unionId={unionId}
                     actionClassName="uwm-kind"
+                    autoExpandKey={ownerClaimsAutoExpand}
                     memberName={(id) => {
                       const member = roster.find((row) => row.user_id === id);
                       return member?.display_name || member?.username || undefined;

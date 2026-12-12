@@ -46,6 +46,7 @@ interface Claim {
   promo_restricted_amount?: number | string | null;
   earlier_open_claims?: number | string | null;
   earlier_open_outstanding?: number | string | null;
+  promo_locks_released?: number | string | null;
 }
 
 export default function OwnerWalletClaims({
@@ -167,6 +168,9 @@ export default function OwnerWalletClaims({
                   {exactChipFigure(claim.outstanding_amount_text ?? claim.outstanding_amount)}
                 </div>
                 {pendingNote && <div>{pendingNote}</div>}
+                {Number(claim.promo_locks_released) > 0 && (
+                  <div>Promo Locks Released {exactChipFigure(claim.promo_locks_released!)}</div>
+                )}
                 {Number(claim.cancelled_amount) > 0 && (
                   <div>
                     Released{' '}

@@ -7,6 +7,7 @@ import { webcrypto } from 'node:crypto';
  */
 import { act, cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { masterBus } from '../src/core/MasterBus';
 
 type Answer = { data: unknown; error: unknown };
 
@@ -241,6 +242,7 @@ beforeEach(() => {
   fx.toast.error.mockClear();
   fx.toast.warning.mockClear();
   fx.toast.info.mockClear();
+  vi.mocked(masterBus.emit).mockClear();
 });
 afterEach(() => {
   cleanup();
@@ -804,6 +806,76 @@ describe('owner claim entry points', () => {
     expect(fx.toast.success).not.toHaveBeenCalled();
     expect(onClose).not.toHaveBeenCalled();
     expect(await screen.findByText('Needs Review: Promo chips locked')).toBeInTheDocument();
+    // In-modal receipt banner uses alert role / warning styling when collected === 0.
+    expect(
+      screen
+        .getAllByRole('alert')
+        .some((el) => /No Available Chips Collected Now/i.test(el.textContent || ''))
+    ).toBe(true);
+    expect(
+      vi.mocked(masterBus.emit).mock.calls.some(([event]) => event === 'CHIPS_DISTRIBUTED')
+    ).toBe(false);
+  });
+
+  it('displays Promo Locks Released and insufficient_balance notes inside OwnerWalletClaims and refreshes when already expanded', async () => {
+    fx.ownerClaimsReply = {
+      data: [
+        {
+          op_id: 'op-promo-released',
+          holder_id: P1,
+          source: 'player_wallet',
+          destination: 'agent_wallet',
+          requested_amount: 25.58,
+          collected_amount: 25.58,
+          outstanding_amount: 0,
+          promo_locks_released: 12.79,
+          opened_at: '2026-12-12T01:00:00.000Z',
+          status: 'collected',
+        },
+        {
+          op_id: 'op-seated',
+          holder_id: P1,
+          source: 'player_wallet',
+          destination: 'agent_wallet',
+          requested_amount: 20,
+          collected_amount: 0,
+          outstanding_amount: 20,
+          pending_reason: 'insufficient_balance',
+          opened_at: '2026-12-12T01:05:00.000Z',
+          status: 'queued',
+        },
+      ],
+      error: null,
+    };
+    fx.ownerClaimReply = {
+      data: {
+        success: true,
+        collected_amount: 0,
+        outstanding_amount: 5,
+        pending_reason: 'insufficient_balance',
+      },
+      error: null,
+    };
+    openCashier({ walletType: 'agent_wallet' });
+    fireEvent.click(await screen.findByRole('tab', { name: 'Claim Back' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Pending And Recent Claims' }));
+    expect(await screen.findByText('Promo Locks Released 12.79')).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        'Waiting For Chips To Enter This Wallet (For Example, When Seated Table Chips Return).'
+      )
+    ).toBeInTheDocument();
+    const callsBefore = fx.calls.filter((c) => c.fn === 'fn_owner_wallet_claims').length;
+    await pick(/kingfish/i);
+    fireEvent.change(screen.getByLabelText('Chips To Claim Back'), { target: { value: '5' } });
+    await waitFor(() => expect(plate('Confirm')).toBeEnabled());
+    fireEvent.click(plate('Confirm'));
+    fireEvent.click(plate('Yes, Claim It'));
+    await waitFor(() =>
+      expect(fx.calls.filter((c) => c.fn === 'fn_owner_wallet_claims').length).toBeGreaterThan(
+        callsBefore
+      )
+    );
   });
   it.each(['agent_wallet', 'club_bank', 'promo_wallet'] as const)(
     'collects an arbitrary amount from the member in the %s cashier',
