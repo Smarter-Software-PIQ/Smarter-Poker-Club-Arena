@@ -57,7 +57,7 @@ import { formatRelativeShort } from '@/lib/date';
 import { titleCase } from '../../utils/titleCase';
 import './AgentCashoutPanel.css';
 import { reportError } from '../../utils/errorReporter';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { ClubPageSection } from '../club/ClubPageSection';
 import './AgentCashoutArena.css';
@@ -622,9 +622,6 @@ function AgentCashoutContent({
                     )}
                     alt=""
                     className="acp-face-img"
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
-                    }}
                   />
                 </span>
                 <span className="acp-who">

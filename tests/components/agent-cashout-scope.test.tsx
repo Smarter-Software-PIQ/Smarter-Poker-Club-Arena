@@ -77,7 +77,10 @@ vi.mock('../../src/utils/settlementLock', () => ({
 }));
 vi.mock('../../src/utils/clubIdResolver', () => ({ resolveClubUUID: async (id: string) => id }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
-vi.mock('../../src/utils/avatarGenerator', () => ({ generateDefaultAvatar: () => '' }));
+vi.mock('../../src/utils/avatarGenerator', () => ({
+  generateDefaultAvatar: () => '',
+  getAvatarWithFallback: (url?: string | null) => url || '/avatars/table/free_ninja@2x.webp',
+}));
 vi.mock('../../src/lib/date', () => ({ formatRelativeShort: () => 'Recently' }));
 vi.mock('../../src/core/MasterBus', () => ({
   masterBus: {
