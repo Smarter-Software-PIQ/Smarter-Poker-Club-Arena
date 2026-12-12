@@ -158,9 +158,41 @@ export function normalizeDesktopPreferences(raw: unknown): DesktopPreferences {
 
 const cachedByKey = new Map<string, DesktopPreferences>();
 const listeners = new Set<() => void>();
+let storageListenerAttached = false;
 
 function notifyListeners(): void {
-  for (const fn of listeners) fn();
+  for (const fn of [...listeners]) fn();
+}
+
+function handleDesktopPreferencesStorage(event: StorageEvent): void {
+  if (event.key === null) {
+    cachedByKey.clear();
+    notifyListeners();
+    return;
+  }
+  if (!event.key.startsWith(`${STORAGE_PREFIX}:`)) return;
+  if (event.newValue === null) {
+    cachedByKey.set(event.key, DEFAULT_DESKTOP_PREFERENCES);
+  } else {
+    try {
+      cachedByKey.set(event.key, normalizeDesktopPreferences(JSON.parse(event.newValue)));
+    } catch {
+      cachedByKey.set(event.key, DEFAULT_DESKTOP_PREFERENCES);
+    }
+  }
+  notifyListeners();
+}
+
+function attachStorageListener(): void {
+  if (storageListenerAttached || typeof window === 'undefined') return;
+  storageListenerAttached = true;
+  window.addEventListener('storage', handleDesktopPreferencesStorage);
+}
+
+function detachStorageListener(): void {
+  if (!storageListenerAttached || typeof window === 'undefined') return;
+  storageListenerAttached = false;
+  window.removeEventListener('storage', handleDesktopPreferencesStorage);
 }
 
 export function getDesktopPreferences(userId?: string | null): DesktopPreferences {
@@ -237,25 +269,42 @@ export function resetAllDesktopPreferences(userId?: string | null): DesktopPrefe
 }
 
 export function subscribeDesktopPreferences(listener: () => void): () => void {
+  if (listeners.size === 0) attachStorageListener();
   listeners.add(listener);
   return () => {
     listeners.delete(listener);
+    if (listeners.size === 0) detachStorageListener();
   };
 }
 
 export function _resetDesktopPreferencesStoreForTests(): void {
   cachedByKey.clear();
+  listeners.clear();
+  detachStorageListener();
   cachedFinePointer = null;
-  finePointerListenersAttached = false;
   finePointerListeners.clear();
+  detachFinePointerListeners();
 }
 
 // ─── 2-IN-1 WINDOWS TOUCHSCREEN LAPTOP FINE-POINTER DETECTOR ──────────────────
 
 let cachedFinePointer: boolean | null = null;
 let finePointerListenersAttached = false;
-let finePointerHandler: ((e: PointerEvent) => void) | null = null;
 const finePointerListeners = new Set<() => void>();
+
+function handleFinePointerMove(e: PointerEvent): void {
+  if (e.pointerType === 'mouse' || e.pointerType === 'pen') {
+    if (cachedFinePointer !== true) {
+      cachedFinePointer = true;
+      for (const fn of [...finePointerListeners]) fn();
+    }
+  } else if (e.pointerType === 'touch') {
+    if (cachedFinePointer !== false) {
+      cachedFinePointer = false;
+      for (const fn of [...finePointerListeners]) fn();
+    }
+  }
+}
 
 function detectInitialFinePointer(): boolean {
   if (typeof window === 'undefined') return false;
@@ -270,29 +319,13 @@ function detectInitialFinePointer(): boolean {
 function attachFinePointerListeners(): void {
   if (finePointerListenersAttached || typeof window === 'undefined') return;
   finePointerListenersAttached = true;
-  finePointerHandler = (e: PointerEvent) => {
-    if (e.pointerType === 'mouse' || e.pointerType === 'pen') {
-      if (cachedFinePointer !== true) {
-        cachedFinePointer = true;
-        for (const fn of finePointerListeners) fn();
-      }
-    } else if (e.pointerType === 'touch') {
-      if (cachedFinePointer !== false) {
-        cachedFinePointer = false;
-        for (const fn of finePointerListeners) fn();
-      }
-    }
-  };
-  window.addEventListener('pointermove', finePointerHandler, { passive: true });
+  window.addEventListener('pointermove', handleFinePointerMove, { passive: true });
 }
 
-function detachFinePointerListenersIfIdle(): void {
-  if (!finePointerListenersAttached || finePointerListeners.size > 0) return;
-  if (typeof window !== 'undefined' && finePointerHandler) {
-    window.removeEventListener('pointermove', finePointerHandler);
-  }
-  finePointerHandler = null;
+function detachFinePointerListeners(): void {
+  if (!finePointerListenersAttached || typeof window === 'undefined') return;
   finePointerListenersAttached = false;
+  window.removeEventListener('pointermove', handleFinePointerMove);
 }
 
 export function hasDesktopFinePointer(): boolean {
@@ -307,7 +340,7 @@ export function subscribeDesktopFinePointer(listener: () => void): () => void {
   finePointerListeners.add(listener);
   return () => {
     finePointerListeners.delete(listener);
-    detachFinePointerListenersIfIdle();
+    if (finePointerListeners.size === 0) detachFinePointerListeners();
   };
 }
 

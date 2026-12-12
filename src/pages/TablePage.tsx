@@ -20092,72 +20092,11 @@ function LiveTablePage({
      (updateSettings -> applyGateChanges), in both directions, so this route
      carried nothing that one does not. Nothing at the table reads that cache. */
 
-  // ── Bus Listeners: Phase 8 — Action Rejection + Timer Events ──
-  useMasterBusSubscription('ACTION_REJECTED', (payload: any) => {
-    if (payload.tableId !== tableId) return;
-    if (payload.playerId === userId) {
-      showActionError({
-        error: payload.reason || 'Invalid action',
-        code: payload.code,
-        hint: payload.hint,
-      });
-    }
-  });
-
-  useMasterBusSubscription('ACTION_TIMER_STARTED', (payload: any) => {
-    if (payload.tableId !== tableId) return;
-    setTableState((prev) => {
-      const nextStartTime =
-        payload.startTime ??
-        payload.startedAt ??
-        (typeof payload.deadline === 'number'
-          ? payload.deadline -
-            (typeof payload.durationMs === 'number' && payload.durationMs > 0
-              ? payload.durationMs
-              : actionTimeSeconds * 1000)
-          : serverNow());
-      const sameTurn =
-        payload.playerId === prev.actionTimerPlayerId &&
-        typeof prev.actionTimerStartTime === 'number' &&
-        Math.abs(nextStartTime - prev.actionTimerStartTime) <= 50;
-      return {
-        ...prev,
-        actionTimerDeadline: payload.deadline,
-        /**
-         * Dan 2026-08-18: the countdown ring drained far faster than the real
-         * 15s clock. SeatSlot computes the ring duration as
-         * (deadline - startTime), but this handler only ever wrote the
-         * DEADLINE — actionTimerStartTime stayed undefined/stale, so the
-         * animation duration collapsed. Record the start alongside it: prefer
-         * the server's own value, else derive it from the deadline and the
-         * table's action clock so the ring always spans the true turn length.
-         */
-        /* The engine's own duration before the table's: a bomb pot turn is 25s
-           (Dan 2026-10-17), and deriving its start from the table's 15s clock
-           would draw a ring that empties ten seconds before the real deadline. */
-        actionTimerStartTime: nextStartTime,
-        actionTimerPlayerId: payload.playerId,
-        isTimeBankActive: sameTurn ? prev.isTimeBankActive : false,
-      };
-    });
-  });
-
-  useMasterBusSubscription('ACTION_TIMER_EXPIRED', (payload: any) => {
-    if (payload.tableId !== tableId) return;
-    setTableState((prev) => ({
-      ...prev,
-      actionTimerDeadline: undefined,
-      actionTimerStartTime: undefined,
-      actionTimerPlayerId: undefined,
-      isTimeBankActive: false,
-    }));
-  });
-
-  useMasterBusSubscription('STATE_INTEGRITY_VIOLATION', (payload: any) => {
-    if (payload.tableId !== tableId) return;
-    reportError(payload.violations, 'TablePage._INTEGRITY_VIOLATION_hand_payloadhandNum');
-  });
-
+  // Superseded Phase 8 listeners (ACTION_REJECTED, ACTION_TIMER_STARTED,
+  // ACTION_TIMER_EXPIRED, STATE_INTEGRITY_VIOLATION) were removed once action
+  // rejections moved to direct RPC/WS responses, turn timers moved to
+  // authoritative snapshots + TURN_CHANGE/HAND_STARTED, and integrity alerts
+  // stayed server-side.
   useMasterBusSubscription('SESSION_STATS_UPDATE', (payload: any) => {
     if (payload.tableId !== tableId) return;
     setTableState((prev) => ({
@@ -20288,21 +20227,9 @@ function LiveTablePage({
     persistTimeBankState
   );
 
-  useMasterBusSubscription('TIME_BANK_EXTENDED', (payload: any) => {
-    if (payload.tableId !== tableId || payload.playerId !== userId) return;
-    setTimeBanksRemaining(payload.usesRemaining ?? 0);
-    setTimeBankTimeRemaining(payload.remainingSeconds ?? 0);
-    const msg =
-      payload.diamondsCharged > 0
-        ? `Time Bank Extended! (${payload.diamondsCharged} diamonds)`
-        : 'Time Bank Extended! (VIP)';
-    toast?.success?.(msg);
-  });
-
-  useMasterBusSubscription('TIME_BANK_EXTENSION_DENIED', (payload: any) => {
-    if (payload.tableId !== tableId || payload.playerId !== userId) return;
-    toast?.error?.('Not enough Diamonds for Time Bank extension');
-  });
+  // TIME_BANK_EXTENDED and TIME_BANK_EXTENSION_DENIED listeners were removed:
+  // handleBuyTimeBanks reports purchase/refusal results directly from the RPC
+  // response, and snapshots mirror time_bank_remaining / time_bank_uses_remaining.
 
   useMasterBusSubscription('STRADDLE_TOGGLED', (payload: any) => {
     if (payload.tableId !== tableId || payload.playerId !== userId) return;
