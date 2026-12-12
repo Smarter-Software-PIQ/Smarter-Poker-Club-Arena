@@ -558,12 +558,16 @@ export default function ClubDetailPage() {
           const pendingIds = pendingRows.map((m: any) => m.user_id).filter(Boolean);
           const pendingAvatarMap: Record<string, string | null> = {};
           if (pendingIds.length > 0) {
-            const { data: pendingProfiles } = await supabase
+            const { data: pendingProfiles, error: pendingProfilesError } = await supabase
               .from('profiles')
               .select('id, avatar_url:arena_avatar_url')
               .in('id', pendingIds);
-            for (const p of pendingProfiles || []) {
-              pendingAvatarMap[p.id] = p.avatar_url ?? null;
+            if (pendingProfilesError) {
+              reportError(pendingProfilesError, 'ClubDetailPage.pending_member_profiles_fetch');
+            } else {
+              for (const p of pendingProfiles || []) {
+                pendingAvatarMap[p.id] = p.avatar_url ?? null;
+              }
             }
           }
           if (!isMounted) return;
