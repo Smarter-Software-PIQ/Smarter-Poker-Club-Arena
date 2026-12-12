@@ -73,7 +73,13 @@ describe('fleet floor alarms honour the lowest designed cap in fn_cash_hourly_ta
   const { file, sql } = newestCashHourlyRangeSql();
   const hi = parseIntArray(sql, 'hi');
   const whi = parseIntArray(sql, 'whi');
-  const lowestDesignedCap = Math.min(...hi, ...whi);
+  // The daily closed window (owner order 2026-12-10, 20261210172301): hours 4
+  // and 5 may be exactly 0, which the engine reads as a designed closed window
+  // (floor target 0, tests/a-designed-cash-closed-window-is-not-an-outage.law.test.ts),
+  // not as a floor. The lowest designed cap is taken over the open hours.
+  const CLOSED_HOURS = new Set([4, 5]);
+  const openHours = (xs: number[]) => xs.filter((v, h) => !(CLOSED_HOURS.has(h) && v === 0));
+  const lowestDesignedCap = Math.min(...openHours(hi), ...openHours(whi));
 
   it('DealRateVerifier FLEET_FLOOR_TABLES does not exceed the lowest designed hourly cash cap', () => {
     const src = readFileSync(VERIFIER_PATH, 'utf8');

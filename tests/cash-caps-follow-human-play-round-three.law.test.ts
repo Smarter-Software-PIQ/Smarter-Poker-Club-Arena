@@ -31,6 +31,8 @@ const ROOT = join(__dirname, '..');
 const MIGRATIONS = join(ROOT, 'supabase/migrations');
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
 const FILE = '20261207045821_cash_caps_follow_human_play_round_three.sql';
+const OWNER_HOURS_FILE =
+  '20261210164850_cash_tables_follow_the_owner_hours_and_human_tables_never_co.sql';
 const MIGRATION = read(`supabase/migrations/${FILE}`);
 const PREDECESSOR = read(
   'supabase/migrations/20261205234624_weekday_early_morning_runs_two_cash_tables.sql'
@@ -135,6 +137,10 @@ describe('cash caps follow human play, round 3', () => {
   it('no later migration raises an hour above this schedule', () => {
     const later = readdirSync(MIGRATIONS)
       .filter((f) => f.endsWith('.sql') && f > FILE)
+      // The owner's 2026-12-10 hours (20261210164850) replace this ceiling; that
+      // schedule and every later one is pinned by
+      // tests/cash-tables-follow-the-owner-hours.law.test.ts.
+      .filter((f) => f < OWNER_HOURS_FILE)
       .sort()
       .filter((f) =>
         /CREATE OR REPLACE FUNCTION\s+public\.fn_cash_hourly_table_range\b/i.test(
@@ -149,7 +155,16 @@ describe('cash caps follow human play, round 3', () => {
         expect(hi[h], `${f} weekday hour ${h}`).toBeLessThanOrEqual(HI[h]);
         expect(whi[h], `${f} weekend hour ${h}`).toBeLessThanOrEqual(Math.floor(HI[h] * 1.2));
       }
-      expect(Math.min(...hi, ...whi), `${f} lowest cap`).toBeGreaterThanOrEqual(2);
+      // The daily closed window (owner order 2026-12-10, 20261210172301): hours
+      // 4 and 5 may be exactly 0 and nothing else; every other hour keeps 2.
+      for (let h = 0; h < 24; h++) {
+        if (h === 4 || h === 5) {
+          expect(hi[h] === 0 || hi[h] >= 2, `${f} weekday hour ${h}`).toBe(true);
+          expect(whi[h] === 0 || whi[h] >= 2, `${f} weekend hour ${h}`).toBe(true);
+        } else {
+          expect(Math.min(hi[h], whi[h]), `${f} lowest cap hour ${h}`).toBeGreaterThanOrEqual(2);
+        }
+      }
     }
   });
 });

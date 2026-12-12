@@ -1,0 +1,10 @@
+{
+  "_owner": "20261210172301_horse_only_cash_closes_from_four_to_six_and_seats_four_horse.sql (PROMISED, pending Apply Merged Migration install). Declares fn_cash_closed_window_horse_limit and updates fn_cash_hourly_table_range, fn_cash_hourly_table_admit, fn_cash_hourly_table_admissions and fn_cash_hourly_call_admissible.",
+  "functions": [
+    "fn_cash_closed_window_horse_limit",
+    "fn_cash_hourly_table_range",
+    "fn_cash_hourly_table_admit",
+    "fn_cash_hourly_table_admissions",
+    "fn_cash_hourly_call_admissible"
+  ]
+}
