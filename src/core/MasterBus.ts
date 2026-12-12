@@ -1314,10 +1314,24 @@ export interface BusPayloadMap {
   HAMBURGER_TOGGLE: Record<string, unknown>;
   MENU_STATE_CHANGED: { isOpen: boolean };
   // Tournament break events
-  BREAK_START: { tournamentId: string; durationMinutes?: number; resumeAt?: string };
-  BREAK_END: { tournamentId: string };
-  TOURNAMENT_BREAK: { tournamentId: string; level?: number; durationMinutes?: number };
-  TOURNAMENT_BREAK_END: { tournamentId: string };
+  BREAK_START: {
+    tournamentId: string;
+    durationMinutes?: number;
+    resumeAt?: string;
+    breakEndsAt?: string;
+    level?: number;
+    nextLevel?: number;
+  };
+  BREAK_END: { tournamentId: string; level?: number };
+  TOURNAMENT_BREAK: {
+    tournamentId: string;
+    level?: number;
+    nextLevel?: number;
+    durationMinutes?: number;
+    resumeAt?: string;
+    breakEndsAt?: string;
+  };
+  TOURNAMENT_BREAK_END: { tournamentId: string; level?: number };
   // Satellite tournament completion
   SATELLITE_COMPLETE: {
     tournamentId: string;

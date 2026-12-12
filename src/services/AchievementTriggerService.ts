@@ -167,6 +167,10 @@ class AchievementTriggerServiceClass {
       }
     }
 
+    for (const ach of result.triggeredAchievements) {
+      this.announce(userId, ach, 0);
+    }
+
     return result;
   }
 
@@ -188,6 +192,10 @@ class AchievementTriggerServiceClass {
     const higherResult = await achievementService.incrementProgress(userId, 'friends_25');
     if (higherResult.unlocked && higherResult.achievement) {
       result.triggeredAchievements.push(higherResult.achievement);
+    }
+
+    for (const ach of result.triggeredAchievements) {
+      this.announce(userId, ach, 0);
     }
 
     return result;

@@ -100,21 +100,24 @@ export function relayTournamentEvent(
         tournamentId,
         durationMinutes,
         breakEndsAt: typeof endsAtRaw === 'string' ? endsAtRaw : undefined,
-        level: data.level,
-        nextLevel: data.nextLevel,
+        level: typeof data.level === 'number' ? data.level : undefined,
+        nextLevel: typeof data.nextLevel === 'number' ? data.nextLevel : undefined,
       };
       if (fresh(startPayload)) {
-        masterBus.emit('TOURNAMENT_BREAK', startPayload as never);
-        masterBus.emit('BREAK_START', startPayload as never);
+        masterBus.emit('TOURNAMENT_BREAK', startPayload);
+        masterBus.emit('BREAK_START', startPayload);
       }
       break;
     }
 
     case 'break_ended': {
-      const endPayload = { tournamentId, level: data.level };
+      const endPayload = {
+        tournamentId,
+        level: typeof data.level === 'number' ? data.level : undefined,
+      };
       if (fresh(endPayload)) {
-        masterBus.emit('TOURNAMENT_BREAK_END', endPayload as never);
-        masterBus.emit('BREAK_END', endPayload as never);
+        masterBus.emit('TOURNAMENT_BREAK_END', endPayload);
+        masterBus.emit('BREAK_END', endPayload);
       }
       break;
     }
