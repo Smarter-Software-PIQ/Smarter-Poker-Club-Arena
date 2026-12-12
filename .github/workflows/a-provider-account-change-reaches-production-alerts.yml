@@ -1,0 +1,38 @@
+name: A provider account change reaches Production Alerts
+
+# Migration 20261212000543 (security swarm item 2). Runs
+# tests/sql/provider-account-watch-2026-12-11/run.sh against a throwaway
+# PostgreSQL 17 cluster, never production: the first run only baselines, then
+# a new, changed or (for rulesets, members, roles) removed item alerts once, a
+# kind that was not listed completely is never diffed, history events never
+# alert, a new superuser login role is critical, and no browser role reaches
+# any of it. Any migration change runs it. No timer: pull_request only.
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - supabase/migrations/**
+      - tests/sql/provider-account-watch-2026-12-11/**
+      - .github/workflows/a-provider-account-change-reaches-production-alerts.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: a-provider-account-change-reaches-production-alerts-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  a-provider-account-change-reaches-production-alerts:
+    name: A provider account change reaches Production Alerts
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+      - name: Install PostgreSQL 17 from the signed PGDG source only
+        uses: ./.github/actions/install-postgres-17
+      - name: The first run baselines; every later change alerts once
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+          TMPDIR: ${{ runner.temp }}
+        run: bash tests/sql/provider-account-watch-2026-12-11/run.sh
