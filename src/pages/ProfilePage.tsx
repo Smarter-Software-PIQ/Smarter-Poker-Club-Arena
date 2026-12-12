@@ -41,7 +41,7 @@ import styles from './ProfilePage.module.css';
 
 import { useIsMounted } from '../hooks/useIsMounted';
 import { holdUnsavedWork } from '../lib/navigationGuard';
-import { generateDefaultAvatar } from '../utils/avatarGenerator';
+import { DEFAULT_POKER_AVATAR_URL, generateDefaultAvatar } from '../utils/avatarGenerator';
 import { reportError } from '../utils/errorReporter';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { formatPopupText } from '../utils/popupStyle';
@@ -1731,7 +1731,7 @@ export default function ProfilePage() {
         isOpen={showAvatarGallery}
         onClose={() => setShowAvatarGallery(false)}
         userId={user.id}
-        currentAvatarUrl={user.arenaAvatarUrl || generateDefaultAvatar()}
+        currentAvatarUrl={user.arenaAvatarUrl || DEFAULT_POKER_AVATAR_URL}
         isVip={isVIP}
         onAvatarChanged={(newUrl) => {
           // The gallery also emits PLAYER_APPEARANCE_CHANGED, which the

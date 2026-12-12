@@ -126,6 +126,7 @@ it('browser artwork fixtures match the exact measured retina library', async () 
   const { readFileSync } = await import('node:fs');
   const { createHash } = await import('node:crypto');
   for (const [file, slug] of [
+    ['tests/e2e/fixtures/table-art/free_ninja@2x.webp', 'ninja'],
     ['tests/e2e/fixtures/table-art/vip_wolf@2x.webp', 'wolf'],
     ['tests/e2e/fixtures/table-art/vip_aztec_warrior@2x.webp', 'aztec_warrior'],
     ['tests/fixtures/mobile-avatar-geometry/free_penguin@2x.webp', 'penguin'],

@@ -27,7 +27,12 @@ import {
 } from '../../stores/useClubMessageStore';
 import { STORAGE_KEYS } from '../../lib/storage';
 import { persistIdentity } from '../../lib/cachedIdentity';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import {
+  DEFAULT_POKER_AVATAR_URL,
+  generateDefaultAvatar,
+  getAvatarWithFallback,
+  getDefaultPokerAvatarUrl,
+} from '../../utils/avatarGenerator';
 import { preloadRoute } from '../../utils/ChunkPreloader';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { TableSettingsPanel } from '../table/TableSettingsPanel';
@@ -1319,8 +1324,17 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
             <img
               loading="lazy"
               decoding="async"
-              src={avatarUrl || generateDefaultAvatar()}
+              src={
+                avatarUrl
+                  ? getAvatarWithFallback(avatarUrl, user?.id || 'me', userName || 'Player', 48)
+                  : getDefaultPokerAvatarUrl()
+              }
               alt=""
+              onError={(e) => {
+                const image = e.currentTarget;
+                image.onerror = null;
+                image.src = generateDefaultAvatar();
+              }}
               style={{
                 width: 48,
                 height: 48,
@@ -1979,7 +1993,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           isOpen={showAvatarGallery}
           onClose={() => setShowAvatarGallery(false)}
           userId={user.id}
-          currentAvatarUrl={avatarUrl || generateDefaultAvatar()}
+          currentAvatarUrl={avatarUrl || DEFAULT_POKER_AVATAR_URL}
           isVip={isVIP}
         />
       )}

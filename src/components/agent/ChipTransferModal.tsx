@@ -405,6 +405,7 @@ export default function ChipTransferModal({
           `
                     user_id,
                     role,
+                    chip_balance,
                     users:user_id(
                         id,
                         username,
@@ -422,26 +423,13 @@ export default function ChipTransferModal({
       const { data, error: queryError } = await query;
       if (queryError) throw queryError;
 
-      // Get wallet balances for all recipients
-      const recipientIds = (data || []).map((m: any) => m.users?.id).filter(Boolean);
       /* ═══ THE AGENT WAS SHOWN SIX-DAY-OLD BALANCES (fixed 2026-08-27) ═══
          This read the retired global wallet table, frozen since 2026-08-21,
-         to decide what each recipient already holds - the number an agent
-         looks at when choosing how many chips to send. Measured that day, one
-         player read 3,313,727.73 there against a true 34,818.60. It reads the
-         live club-scoped pool now, and scopes to THIS club, which is also the
-         only balance that means anything in a club-chip transfer. */
-      const { data: wallets } = await supabase
-        .from('club_members')
-        .select('user_id, chip_balance')
-        .in('user_id', recipientIds)
-        .eq('club_id', resolvedClub);
-
-      const walletMap: Record<string, number> = {};
-      (wallets || []).forEach((w: any) => {
-        walletMap[w.user_id] = Number(w.chip_balance ?? 0) || 0;
-      });
-
+         to decide what each recipient already holds. It now reads the live
+         club-scoped `chip_balance` directly from the same `club_members`
+         select above, eliminating the redundant unchunked `.in('user_id', ...)`
+         query that failed on large clubs (HTTP 414) and sent `.in([])` when
+         a club had zero eligible recipients. */
       const recipientList: Recipient[] = (data || [])
         .filter((m: any) => m.users?.id)
         .map((m: any) => ({
@@ -449,7 +437,7 @@ export default function ChipTransferModal({
           username: m.users.username || 'Unknown',
           avatar_url: m.users.avatar_url || '',
           role: m.role,
-          balance: walletMap[m.users.id] || 0,
+          balance: Number(m.chip_balance ?? 0) || 0,
         }))
         .sort((a: Recipient, b: Recipient) => {
           // Sort: agents first, then players

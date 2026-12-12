@@ -99,7 +99,9 @@ const BASELINE = new Map<string, number>([
      rather than being deleted so a reintroduction is a diff on this line. */
   ['src/pages/BadBeatJackpotPage.tsx', 0],
   ['src/components/social/PlayerActivityFeed.tsx', 4],
-  ['src/components/agent/ChipTransferModal.tsx', 2],
+  // 2 -> 1 in Wave N: removed the redundant unchunked club_members balance read
+  // (chip_balance is now selected directly in the primary recipient query).
+  ['src/components/agent/ChipTransferModal.tsx', 1],
   ['src/services/VoiceSignalService.ts', 3],
   // 3 -> 1 on 2026-09-20: submitDispute and withdrawDispute stopped doing raw
   // table writes and now call fn_dispute_submit / fn_dispute_withdraw, which
