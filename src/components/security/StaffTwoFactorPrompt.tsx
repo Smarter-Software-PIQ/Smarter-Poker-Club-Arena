@@ -77,7 +77,11 @@ export function StaffTwoFactorPromptView({
   const staffArea = isStaffArea(pathname);
 
   useEffect(() => {
-    if (!staffArea || visible || dialog) return undefined;
+    if (!staffArea) {
+      setVisible(false);
+      return undefined;
+    }
+    if (visible || dialog) return undefined;
     let cancelled = false;
     (async () => {
       try {
@@ -99,6 +103,17 @@ export function StaffTwoFactorPromptView({
     // Re-checked when the person moves into a staff area.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [staffArea, pathname]);
+
+  useEffect(() => {
+    if (!visible || dialog) return undefined;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')) return;
+      setVisible(false);
+    };
+    document.addEventListener('keydown', onKey);
+    return () => document.removeEventListener('keydown', onKey);
+  }, [visible, dialog]);
 
   const later = useCallback(() => setVisible(false), []);
   const turnOn = useCallback(() => {

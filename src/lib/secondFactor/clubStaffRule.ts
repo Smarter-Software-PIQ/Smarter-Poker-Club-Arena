@@ -25,13 +25,29 @@ function failure(error: RpcError): Error & { code?: string } {
   return e;
 }
 
+function parseReadiness(data: unknown): StaffTwoFactorReadiness {
+  if (!data || typeof data !== 'object') {
+    throw failure({ message: 'Invalid Staff Two-Factor Readiness Payload' });
+  }
+  const r = data as Partial<StaffTwoFactorReadiness>;
+  if (
+    typeof r.staff_total !== 'number' ||
+    typeof r.staff_enrolled !== 'number' ||
+    typeof r.ready !== 'boolean' ||
+    typeof r.enforce !== 'boolean'
+  ) {
+    throw failure({ message: 'Invalid Staff Two-Factor Readiness Payload' });
+  }
+  return r as StaffTwoFactorReadiness;
+}
+
 export const supabaseRuleApi: RuleApi = {
   async read(clubId) {
     const { data, error } = await supabase.rpc('fn_ca_club_staff_second_factor_readiness', {
       p_club_id: clubId,
     });
     if (error) throw failure(error);
-    return data as StaffTwoFactorReadiness;
+    return parseReadiness(data);
   },
   async set(clubId, enforce) {
     const { data, error } = await supabase.rpc('fn_ca_set_club_staff_second_factor_rule', {
@@ -39,14 +55,14 @@ export const supabaseRuleApi: RuleApi = {
       p_enforce: enforce,
     });
     if (error) throw failure(error);
-    return data as StaffTwoFactorReadiness;
+    return parseReadiness(data);
   },
 };
 
 /** What the owner is told when the switch is refused. Never a raw SQL message. */
 export function refusalText(err: { message?: string; code?: string } | null | undefined): string {
   const msg = String(err?.message || '');
-  const counted = msg.match(/STAFF_NOT_ALL_ENROLLED:\s*(\d+) Of (\d+)/);
+  const counted = msg.match(/STAFF_NOT_ALL_ENROLLED:\s*(\d+)\s+of\s+(\d+)/i);
   if (counted) {
     return `Only ${counted[1]} Of ${counted[2]} Staff Have Two-Factor. Every Owner, Co-Owner And Admin Must Turn It On First.`;
   }

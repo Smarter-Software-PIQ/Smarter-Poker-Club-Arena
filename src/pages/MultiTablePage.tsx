@@ -2771,23 +2771,31 @@ export default function MultiTablePage() {
   const [mutedIds, setMutedIds] = useState<string[]>([]);
 
   useEffect(() => {
+    const isPopout = isPopoutTableWindow();
     const unsubscribe = subscribeTablePopoutChannel((msg) => {
+      if (isPopout) return;
       if (msg.type === 'POPOUT_OPENED') {
         setMutedIds((prev) => (prev.includes(msg.tableId) ? prev : [...prev, msg.tableId]));
       } else if (msg.type === 'POPOUT_CLOSED') {
         setMutedIds((prev) => prev.filter((id) => id !== msg.tableId));
       }
     });
-    if (!isPopoutTableWindow()) return unsubscribe;
-    const onUnload = () => {
+    if (!isPopout) return unsubscribe;
+    let closedSent = false;
+    const notifyClosed = () => {
+      if (closedSent) return;
       const currentId = tablesRef.current[activeIndexRef.current]?.id;
       if (currentId) {
+        closedSent = true;
         postTablePopoutMessage({ type: 'POPOUT_CLOSED', tableId: currentId, senderId: 'popout' });
       }
     };
-    window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('beforeunload', notifyClosed);
+    window.addEventListener('pagehide', notifyClosed);
     return () => {
-      window.removeEventListener('beforeunload', onUnload);
+      window.removeEventListener('beforeunload', notifyClosed);
+      window.removeEventListener('pagehide', notifyClosed);
+      notifyClosed();
       unsubscribe();
     };
   }, []);
@@ -4933,10 +4941,18 @@ export default function MultiTablePage() {
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
-          target.isContentEditable)
+          target.isContentEditable ||
+          Boolean(
+            target.closest?.(
+              'input, textarea, select, [contenteditable="true"], [role="textbox"], [role="combobox"], [role="searchbox"]'
+            )
+          ))
       ) {
         return;
       }
+      // An open modal dialog (Buy-In, Cashier, Settings, Hand Detail, 2FA, etc.)
+      // owns all keyboard traversal and shortcuts; never reorder or switch tables behind it.
+      const modalOpen = () => Boolean(document.querySelector('[aria-modal="true"]'));
       const lightningKey = lightningShortcut(e, readLightningPrefs().shortcutModifier);
       if (
         lightningKey === 'nextUrgent' ||
@@ -4945,7 +4961,7 @@ export default function MultiTablePage() {
       ) {
         if (
           tableBlocksLightningNavigation() ||
-          document.querySelector('[aria-modal="true"]') ||
+          modalOpen() ||
           !lightningCapabilities(detectLightningPlatform(readLightningPlatformSignals())).hotkeys
         )
           return;
@@ -4972,6 +4988,7 @@ export default function MultiTablePage() {
         !e.metaKey &&
         (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
       ) {
+        if (modalOpen()) return;
         e.preventDefault();
         const cur = activeIndexRef.current;
         const t = tablesRef.current[cur];

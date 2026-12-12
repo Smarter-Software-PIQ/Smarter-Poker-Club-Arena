@@ -95,8 +95,20 @@ const FLOOD_ALERT_COMPONENT = 'engine-websocket';
 
 const LOOPBACK_OR_UNKNOWN = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1', 'unknown', '']);
 
-function usableAddress(ip: string | null | undefined): ip is string {
-  return typeof ip === 'string' && !LOOPBACK_OR_UNKNOWN.has(ip.trim().toLowerCase());
+/**
+ * Canonicalises an address so whitespace, IPv6 casing, and IPv4-mapped IPv6
+ * (`::ffff:203.0.113.7` vs `203.0.113.7`) share one bucket, and returns null
+ * for loopback or unknown placeholders.
+ */
+function normalizeAddress(ip: string | null | undefined): string | null {
+  if (typeof ip !== 'string') return null;
+  let norm = ip.trim().toLowerCase();
+  if (LOOPBACK_OR_UNKNOWN.has(norm)) return null;
+  if (norm.startsWith('::ffff:')) {
+    norm = norm.slice('::ffff:'.length);
+    if (LOOPBACK_OR_UNKNOWN.has(norm)) return null;
+  }
+  return norm;
 }
 
 export class ConnectionFloodGuard {
@@ -128,30 +140,31 @@ export class ConnectionFloodGuard {
     socket: UpgradeSocket,
     path: FloodPath
   ): FloodVerdict {
-    if (!usableAddress(ip)) return { admitted: true };
-    const attempts = this.bump(this.addressAttempts, ip);
+    const addr = normalizeAddress(ip);
+    if (!addr) return { admitted: true };
+    const attempts = this.bump(this.addressAttempts, addr);
     if (attempts > ATTEMPTS_PER_ADDRESS_PER_MINUTE) {
       const hardDrop = attempts > HARD_DROP_ATTEMPTS_PER_ADDRESS_PER_MINUTE;
-      this.recordRefusal('address_attempts', path, `ip:${ip}`);
+      this.recordRefusal('address_attempts', path, `ip:${addr}`);
       return { admitted: false, limit: 'address_attempts', hardDrop };
     }
-    const held = this.addressSockets.get(ip) ?? 0;
+    const held = this.addressSockets.get(addr) ?? 0;
     if (held >= SOCKETS_PER_ADDRESS) {
-      this.recordRefusal('address_sockets', path, `ip:${ip}`);
+      this.recordRefusal('address_sockets', path, `ip:${addr}`);
       return { admitted: false, limit: 'address_sockets', hardDrop: false };
     }
-    this.addressSockets.set(ip, held + 1);
+    // A socket that is already gone emits nothing more: never count it or attach a listener.
+    if (socket.destroyed) return { admitted: true };
+    this.addressSockets.set(addr, held + 1);
     let released = false;
     const release = (): void => {
       if (released) return;
       released = true;
-      const n = (this.addressSockets.get(ip) ?? 1) - 1;
-      if (n <= 0) this.addressSockets.delete(ip);
-      else this.addressSockets.set(ip, n);
+      const n = (this.addressSockets.get(addr) ?? 1) - 1;
+      if (n <= 0) this.addressSockets.delete(addr);
+      else this.addressSockets.set(addr, n);
     };
     socket.once('close', release);
-    // A socket that is already gone emits nothing more.
-    if (socket.destroyed) release();
     return { admitted: true };
   }
 
@@ -167,7 +180,8 @@ export class ConnectionFloodGuard {
 
   /** Sockets currently counted against one address (tests and diagnostics). */
   socketsHeldByAddress(ip: string): number {
-    return this.addressSockets.get(ip) ?? 0;
+    const addr = normalizeAddress(ip);
+    return addr ? (this.addressSockets.get(addr) ?? 0) : 0;
   }
 
   /**
@@ -246,7 +260,13 @@ export class ConnectionFloodGuard {
     const now = this.now();
     let w = map.get(key);
     if (!w || now - w.start >= WINDOW_MS) {
-      if (!w && map.size >= MAX_TRACKED_SOURCES) this.evictOldest(map);
+      if (w) {
+        // Delete before re-inserting so Map iteration order strictly reflects
+        // window start time and evictOldest() never evicts a freshly-reset key.
+        map.delete(key);
+      } else if (map.size >= MAX_TRACKED_SOURCES) {
+        this.evictOldest(map);
+      }
       w = { start: now, count: 0 };
       map.set(key, w);
     }
@@ -265,6 +285,9 @@ export class ConnectionFloodGuard {
     this.refusedTotal.set(key, (this.refusedTotal.get(key) ?? 0) + 1);
     const now = this.now();
     this.lastRefusalAt = now;
+    // While an alert is already firing, lastRefusalAt keeps it alive and no
+    // per-refusal scan over recent[] is needed (avoids O(N) GC churn under flood).
+    if (this.alertFiring) return;
     this.recent.push({ at: now, source });
     // The alert window needs at most this many entries to decide.
     if (this.recent.length > ALERT_REFUSALS_IN_WINDOW * 4) {

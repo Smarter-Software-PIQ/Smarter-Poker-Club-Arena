@@ -83,27 +83,85 @@ export function useDesktopTableFit(
   useEffect(() => {
     const el = pageRootRef.current;
     if (!el) return;
-    const syncSlot = (w: number, h: number) => {
+    let cancelled = false;
+
+    const readTileMode = (): 'none' | 'legacy' | 'interactive' => {
       const tileCell = el.closest('.multi-table-grid__cell');
-      const nextTileMode: 'none' | 'legacy' | 'interactive' = !tileCell
-        ? 'none'
-        : tileCell.classList.contains('multi-table-grid__cell--interactive')
-          ? 'interactive'
-          : 'legacy';
+      if (!tileCell) return 'none';
+      return tileCell.classList.contains('multi-table-grid__cell--interactive')
+        ? 'interactive'
+        : 'legacy';
+    };
+
+    const syncSlot = (w: number, h: number) => {
+      if (cancelled) return;
+      const nextTileMode = readTileMode();
       setTileMode((prev) => (prev === nextTileMode ? prev : nextTileMode));
       if (w > 0 && h > 0) {
         setSlot((prev) => (Math.abs(prev.w - w) < 1 && Math.abs(prev.h - h) < 1 ? prev : { w, h }));
       }
     };
-    syncSlot(el.clientWidth || viewport.w, el.clientHeight || viewport.h);
-    if (typeof ResizeObserver === 'undefined') return;
-    const ro = new ResizeObserver((entries) => {
-      const r = entries[0]?.contentRect;
-      if (!r || r.width <= 0 || r.height <= 0) return;
-      syncSlot(r.width, r.height);
-    });
-    ro.observe(el);
-    return () => ro.disconnect();
+
+    const initialTileMode = readTileMode();
+    const initialW =
+      el.clientWidth > 0 ? el.clientWidth : initialTileMode === 'none' ? readViewport().w : 0;
+    const initialH =
+      el.clientHeight > 0 ? el.clientHeight : initialTileMode === 'none' ? readViewport().h : 0;
+    syncSlot(initialW, initialH);
+
+    let ro: ResizeObserver | null = null;
+    if (typeof ResizeObserver !== 'undefined') {
+      ro = new ResizeObserver((entries) => {
+        if (cancelled) return;
+        const r = entries[0]?.contentRect;
+        if (!r || r.width <= 0 || r.height <= 0) return;
+        syncSlot(r.width, r.height);
+      });
+      ro.observe(el);
+    }
+
+    let mo: MutationObserver | null = null;
+    const tileCell = el.closest('.multi-table-grid__cell');
+    if (tileCell && typeof MutationObserver !== 'undefined') {
+      mo = new MutationObserver(() => {
+        if (cancelled) return;
+        syncSlot(el.clientWidth, el.clientHeight);
+      });
+      mo.observe(tileCell, { attributes: true, attributeFilter: ['class'] });
+    }
+
+    return () => {
+      cancelled = true;
+      ro?.disconnect();
+      mo?.disconnect();
+    };
+  }, [pageRootRef]);
+
+  // Re-check tileMode when the viewport resizes across desktop grid breakpoints
+  // without tearing down the ResizeObserver on every pixel of drag-resize.
+  useEffect(() => {
+    const el = pageRootRef.current;
+    if (!el) return;
+    const tileCell = el.closest('.multi-table-grid__cell');
+    const nextTileMode: 'none' | 'legacy' | 'interactive' = !tileCell
+      ? 'none'
+      : tileCell.classList.contains('multi-table-grid__cell--interactive')
+        ? 'interactive'
+        : 'legacy';
+    setTileMode((prev) => (prev === nextTileMode ? prev : nextTileMode));
+    if (el.clientWidth > 0 && el.clientHeight > 0) {
+      setSlot((prev) =>
+        Math.abs(prev.w - el.clientWidth) < 1 && Math.abs(prev.h - el.clientHeight) < 1
+          ? prev
+          : { w: el.clientWidth, h: el.clientHeight }
+      );
+    } else if (nextTileMode === 'none' && viewport.w > 0 && viewport.h > 0) {
+      setSlot((prev) =>
+        Math.abs(prev.w - viewport.w) < 1 && Math.abs(prev.h - viewport.h) < 1
+          ? prev
+          : { w: viewport.w, h: viewport.h }
+      );
+    }
   }, [pageRootRef, viewport.w, viewport.h]);
 
   const fit = useMemo(

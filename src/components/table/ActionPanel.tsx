@@ -866,6 +866,7 @@ export default function ActionPanel({
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
       if (amountTypingRef.current) return; // the input owns Escape while it is open
+      if (document.querySelector('[aria-modal="true"]')) return; // a modal dialog owns Escape
       setIsRaiseMode(false);
     };
 
@@ -1184,6 +1185,7 @@ export default function ActionPanel({
    * which in POT-LIMIT is the pot cap, not the stack.
    */
   function armOrConfirmAllIn() {
+    if (isFocusGuarded()) return;
     if (!allInArmed) {
       haptic.light();
       setAllInArmed(true);
@@ -1194,7 +1196,6 @@ export default function ActionPanel({
       }, ALL_IN_ARM_MS);
       return;
     }
-    if (isFocusGuarded()) return;
     disarmAllIn();
     haptic.strong();
     onAction('allin', allInThreshold);

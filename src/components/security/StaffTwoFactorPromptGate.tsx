@@ -4,11 +4,12 @@
  * when the path is a staff area, so a player's pages and the entry bundle
  * carry none of it. 2026-12-11.
  */
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { useLocation } from 'react-router-dom';
 import { STAFF_AREA } from '../../lib/secondFactor/staffPrompt';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const StaffTwoFactorPromptView = lazy(() =>
+const StaffTwoFactorPromptView = lazyWithRetry(() =>
   import('./StaffTwoFactorPrompt').then((m) => ({ default: m.StaffTwoFactorPromptView }))
 );
 

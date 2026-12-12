@@ -1055,6 +1055,9 @@ export const SeatSlot = memo(
     // Desktop mouse-only nameplate hover quick-inspect (zero DOM at rest so
     // resting seat markup and mobile touch behavior stay byte-identical).
     const [plateHovered, setPlateHovered] = useState(false);
+    useEffect(() => {
+      setPlateHovered(false);
+    }, [player?.id, player?.isHero, player?.status]);
 
     /**
      * Dan 2026-08-23: "when a player folds, their blue countdown light should
@@ -3686,15 +3689,16 @@ export const SeatSlot = memo(
           inert={foldIdentityHidden}
           aria-hidden={foldIdentityHidden || undefined}
           onPointerEnter={
-            !player.isHero
+            !player.isHero && !foldIdentityHidden
               ? (e) => {
                   if (e.pointerType === 'mouse') setPlateHovered(true);
                 }
               : undefined
           }
           onPointerLeave={!player.isHero ? () => setPlateHovered(false) : undefined}
+          onPointerCancel={!player.isHero ? () => setPlateHovered(false) : undefined}
         >
-          {!player.isHero && plateHovered && (
+          {!player.isHero && !foldIdentityHidden && plateHovered && (
             <div className="seat__hover-inspect" role="tooltip">
               <span className="seat__hover-inspect-name">{player.name?.trim() || 'Player'}</span>
               {!player.stackPending && (

@@ -55,6 +55,7 @@ import { EngineWebSocketServer } from './transport/EngineWebSocketServer.js';
 import {
   connectionFloodGuard,
   startConnectionFloodSweep,
+  stopConnectionFloodSweep,
 } from './transport/connectionFloodGuard.js';
 import { ChannelWebSocketServer } from './transport/ChannelWebSocketServer.js';
 import { channelHub } from './hub/ChannelHub.js';
@@ -681,6 +682,7 @@ async function performShutdown(): Promise<void> {
     ? beginShutdownStep('leader startup', () => leaderStartOperation)
     : Promise.resolve<ShutdownStepResult>({ step: 'leader startup', status: 'fulfilled' });
   const localStops = [
+    beginShutdownStep('connection flood sweep', () => stopConnectionFloodSweep()),
     beginShutdownStep('Player Session Revocations', () => unsubscribePlayerRevocations()),
     beginShutdownStep('HTTP server', closeHttpServer),
     beginShutdownStep('internal liveness server', closeInternalLivenessServer),

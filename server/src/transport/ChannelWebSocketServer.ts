@@ -89,7 +89,12 @@ import {
   SHUTDOWN_CLOSE_GRACE_MS,
   extractClientIp,
 } from './EngineWebSocketServer.js';
-import { connectionFloodGuard, refuseFlood } from './connectionFloodGuard.js';
+import {
+  connectionFloodGuard,
+  refuseFlood,
+  type ConnectionFloodGuard,
+} from './connectionFloodGuard.js';
+import { upgradeSocketOpen } from './upgradeSocketGuard.js';
 
 /** B13: how long a club-membership verdict may be reused. */
 const CLUB_MEMBERSHIP_TTL_MS = 60_000;
@@ -290,7 +295,9 @@ export class ChannelWebSocketServer {
     private readonly tournamentAccess: (
       tournamentId: string,
       userId: string
-    ) => Promise<TournamentViewerVerdict> = tournamentViewerVerdict
+    ) => Promise<TournamentViewerVerdict> = tournamentViewerVerdict,
+    /** Connection flood guard (injectable for isolated tests; defaults to shared singleton). */
+    private readonly floodGuard: ConnectionFloodGuard = connectionFloodGuard
   ) {
     this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_PAYLOAD_BYTES });
   }
@@ -321,11 +328,7 @@ export class ChannelWebSocketServer {
 
       // Connection flood guard (2026-12-11): the same shared limits as the
       // table and multi sockets, before the protocol gate and the token.
-      const floodVerdict = connectionFloodGuard.admitAddress(
-        extractClientIp(req),
-        socket,
-        'channel'
-      );
+      const floodVerdict = this.floodGuard.admitAddress(extractClientIp(req), socket, 'channel');
       if (!floodVerdict.admitted) {
         refuseFlood(this.wss, req, socket, head, floodVerdict, release);
         return;
@@ -387,8 +390,12 @@ export class ChannelWebSocketServer {
             );
             return;
           }
+          if (!upgradeSocketOpen(socket)) {
+            socket.destroy();
+            return;
+          }
           const userId = auth.userId;
-          const accountVerdict = connectionFloodGuard.admitAccount(userId, 'channel');
+          const accountVerdict = this.floodGuard.admitAccount(userId, 'channel');
           if (!accountVerdict.admitted) {
             refuseFlood(this.wss, req, socket, head, accountVerdict, release);
             return;
