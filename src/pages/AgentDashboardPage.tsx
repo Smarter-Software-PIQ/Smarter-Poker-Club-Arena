@@ -437,20 +437,37 @@ function AgentDashboardContent() {
             isClubStaff(membership.role) || m.agent_id === user.id || m.referred_by === user.id
         );
 
-        // Get profiles for all relevant users
-        const allUserIds = (downline || []).map((m: DownlineMember) => m.user_id).filter(Boolean);
+        // Get profiles for all relevant users (chunked to avoid HTTP 414 on large clubs)
+        const allUserIds = Array.from(
+          new Set((downline || []).map((m: DownlineMember) => m.user_id).filter(Boolean))
+        );
         const profileMap: Record<string, AgentProfile> = {};
         if (allUserIds.length > 0) {
-          const { data: profiles, error: profilesError } = await retryFetch(
-            () =>
-              supabase
-                .from('profiles')
-                .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
-                .in('id', allUserIds)
-                .then((r) => r),
-            { maxRetries: 2, isMountedRef: mountedRef }
+          const CHUNK_SIZE = 100;
+          const idChunks: string[][] = [];
+          for (let i = 0; i < allUserIds.length; i += CHUNK_SIZE) {
+            idChunks.push(allUserIds.slice(i, i + CHUNK_SIZE));
+          }
+
+          const profileResults = await Promise.all(
+            idChunks.map((chunk) =>
+              retryFetch(
+                () =>
+                  supabase
+                    .from('profiles')
+                    .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
+                    .in('id', chunk)
+                    .then((r) => r),
+                { maxRetries: 2, isMountedRef: mountedRef }
+              )
+            )
           );
-          if (profilesError) throw profilesError;
+          const profiles: AgentProfile[] = [];
+          for (const { data: chunkProfiles, error: profilesError } of profileResults) {
+            if (profilesError) throw profilesError;
+            if (chunkProfiles) profiles.push(...(chunkProfiles as AgentProfile[]));
+          }
+
           // Who is online now (the presence door) and when each played here
           // last (this club's player_stats). Either may fail on its own; the
           // panel then shows nobody online / no hand played, never an error.
@@ -459,26 +476,31 @@ function AgentDashboardContent() {
             return new Map<string, boolean>();
           });
           const lastPlayed = new Map<string, string>();
-          const { data: played, error: playedError } = await supabase
-            .from('player_stats')
-            .select('user_id, updated_at')
-            .eq('club_id', uuid)
-            .in('user_id', allUserIds);
-          if (playedError) reportError(playedError, 'AgentDashboardPage.lastPlayed');
-          for (const row of (played || []) as { user_id: string; updated_at: string | null }[]) {
-            const prior = lastPlayed.get(row.user_id);
-            if (row.updated_at && (!prior || row.updated_at > prior)) {
-              lastPlayed.set(row.user_id, row.updated_at);
+          const playedResults = await Promise.all(
+            idChunks.map((chunk) =>
+              supabase
+                .from('player_stats')
+                .select('user_id, updated_at')
+                .eq('club_id', uuid)
+                .in('user_id', chunk)
+            )
+          );
+          for (const { data: played, error: playedError } of playedResults) {
+            if (playedError) reportError(playedError, 'AgentDashboardPage.lastPlayed');
+            for (const row of (played || []) as { user_id: string; updated_at: string | null }[]) {
+              const prior = lastPlayed.get(row.user_id);
+              if (row.updated_at && (!prior || row.updated_at > prior)) {
+                lastPlayed.set(row.user_id, row.updated_at);
+              }
             }
           }
-          if (profiles)
-            profiles.forEach((p: AgentProfile) => {
-              profileMap[p.id] = {
-                ...p,
-                online: presence.get(p.id) === true,
-                last_played: lastPlayed.get(p.id),
-              };
-            });
+          profiles.forEach((p: AgentProfile) => {
+            profileMap[p.id] = {
+              ...p,
+              online: presence.get(p.id) === true,
+              last_played: lastPlayed.get(p.id),
+            };
+          });
         }
 
         // Enrich players with profiles
@@ -496,6 +518,7 @@ function AgentDashboardContent() {
               .eq('club_id', uuid)
               .eq('status', 'pending')
               .order('created_at', { ascending: false })
+              .limit(200)
               .then((r) => r),
           { maxRetries: 2, isMountedRef: mountedRef }
         );

@@ -89,4 +89,43 @@ describe('the union treasury opens on the Cashier desk (sweep 2026-10-17)', () =
     fireEvent.click(within(desk).getByRole('button', { name: 'Move Funds' }));
     await waitFor(() => expect(api.bbjBackupTransfer).toHaveBeenCalledWith('u', 100, 'promo'));
   });
+
+  it('prevents concurrent backup transfers on synchronous double-click and unlocks in finally', async () => {
+    let resolveTransfer!: (value: { message: string }) => void;
+    api.bbjBackupTransfer.mockImplementationOnce(
+      () =>
+        new Promise<{ message: string }>((resolve) => {
+          resolveTransfer = resolve;
+        })
+    );
+    const onClose = vi.fn();
+    render(<UnionTreasuryDetailModal isOpen onClose={onClose} unionId="u" mode="backup" />);
+    const desk = await screen.findByRole('dialog', { name: 'Backup Jackpot' });
+    await within(desk).findByText('Move Money Out Of Backup');
+    fireEvent.change(within(desk).getByLabelText('Amount To Move'), { target: { value: '250' } });
+
+    const moveBtn = within(desk).getByRole('button', { name: 'Move Funds' });
+    // Fire two synchronous clicks before React re-renders disabled state.
+    fireEvent.click(moveBtn);
+    fireEvent.click(moveBtn);
+    expect(api.bbjBackupTransfer).toHaveBeenCalledTimes(1);
+
+    // Escape must not close the desk while the transfer is in flight.
+    fireEvent.keyDown(window, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+
+    resolveTransfer({ message: 'Moved 250 To Main' });
+    await waitFor(() => expect(api.bbjDetail).toHaveBeenCalledTimes(2));
+    await waitFor(() => expect(within(desk).getByLabelText('Amount To Move')).toHaveValue(null));
+
+    // Lock is released in finally so a subsequent transfer can run (even after an error).
+    api.bbjBackupTransfer.mockRejectedValueOnce(new Error('network blip'));
+    fireEvent.change(within(desk).getByLabelText('Amount To Move'), { target: { value: '50' } });
+    fireEvent.click(within(desk).getByRole('button', { name: 'Move Funds' }));
+    await within(desk).findByText('network blip');
+
+    api.bbjBackupTransfer.mockResolvedValueOnce({ message: 'Moved 50 To Main' });
+    fireEvent.click(within(desk).getByRole('button', { name: 'Move Funds' }));
+    await waitFor(() => expect(api.bbjBackupTransfer).toHaveBeenCalledTimes(3));
+  });
 });
