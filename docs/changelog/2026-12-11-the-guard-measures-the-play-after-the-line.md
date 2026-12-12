@@ -16,3 +16,12 @@ streets to come, and the Horse's own policy answering them.
   prints the table before and after, by street.
 
 Report only. No switch, no engine change.
+
+## Later the same evening: the full SE, size calibration, and when a candidate rests on one person
+
+- **Full SE.** A rollback candidate carries a full SE: the larger of the decisions' SE and a 50-draw bootstrap of the
+  whole valuation (hands, response rates, shown ranges and the measured play after the line refitted in each draw).
+- **Size changes.** A change of size only is valued only when both sizes are calibrated on their own, per street and
+  size bucket.
+- **Rule.** ROLLBACK-CANDIDATE needs all people 2 full SE below zero over >= 30. The page then says either that the
+  arm without the top person agrees (n >= 10) or that the result rests on one person.

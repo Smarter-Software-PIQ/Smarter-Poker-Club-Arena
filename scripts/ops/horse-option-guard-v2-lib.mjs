@@ -316,7 +316,10 @@ export function judgeOption(option, hands, decs, hashKey, { fullSe = null } = {}
   const people = decs.filter((d) => d.group === 'person');
   const horses = decs.filter((d) => d.group === 'horse');
   // the full SE (bootstrap of the whole valuation) replaces the decisions-only SE when it was computed
-  const withSe = (st, se) => (se === null || se === undefined || !st.n ? st : { ...st, seDecisions: st.se, se });
+  // never narrower than the decisions-only SE: a bootstrap that spreads less than the decisions do (two arms of the
+  // same line moving together) does not make an option more certain than its own decisions say
+  const withSe = (st, se) =>
+    se === null || se === undefined || !st.n ? st : { ...st, seDecisions: st.se, seBootstrap: se, se: Math.max(se, st.se ?? 0) };
   const all = withSe(pv(people), fullSe?.all);
   const withoutTop = withSe(pv(people.filter((d) => !d.withTop)), fullSe?.withoutTop);
   const topOnly = pv(people.filter((d) => d.withTop));
@@ -346,7 +349,7 @@ export function judgeOption(option, hands, decs, hashKey, { fullSe = null } = {}
   // it rests on one person
   const agrees = withoutTop.n >= 10 && withoutTop.mean !== null && Math.sign(withoutTop.mean) === Math.sign(all.mean);
   const restsOnOnePerson = verdict === 'ROLLBACK-CANDIDATE' && !agrees;
-  const seWord = fullSe ? `full SE from ${fullSe.draws} bootstrap draws (hands, response rates, shown ranges and the measured play after the line refitted in each)` : 'SE from the decisions only (no bootstrap was run)';
+  const seWord = fullSe ? `full SE: the larger of the decisions' SE and ${fullSe.draws} bootstrap draws (hands, response rates, shown ranges and the measured play after the line refitted in each)` : 'SE from the decisions only (no bootstrap was run)';
   const note =
     verdict === 'ROLLBACK-CANDIDATE'
       ? `${restsOnOnePerson ? `RESTS ON ONE PERSON (without the top person ${msV(withoutTop)})` : `without the top person agrees: ${msV(withoutTop)}`}; ${seWord}`

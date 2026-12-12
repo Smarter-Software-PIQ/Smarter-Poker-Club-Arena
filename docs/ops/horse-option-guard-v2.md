@@ -103,16 +103,34 @@ Every page prints which record its replays read; a page that says "the LONG reco
 
 ## Verdict
 
-- **ROLLBACK-CANDIDATE**: the valued changed decisions against people are below zero by more than 2 standard errors
-  over at least 30, with all people or without the top person (the person in most of the option's changed hands).
+- **ROLLBACK-CANDIDATE** (lead-19 rule, Dec 11) requires all of the following:
+  - The valued changed decisions against **all people** are below zero by more than 2 **full** standard errors over at
+    least 30 decisions.
+  - Either the arm without the top person agrees in sign with n >= 10, or the page says plainly that the result
+    **RESTS ON ONE PERSON**.
+  - The arm without the top person alone can raise an option to WATCH, never higher.
+- **The full SE** is bootstrapped (50 draws) for every option the decisions-only SE makes a candidate. In each draw:
+  - every hand gets a Poisson(1) weight from its id;
+  - every response count is redrawn;
+  - the shown ranges, response rates and measured play after the line (cross-fit kept) are refitted;
+  - the option is valued again.
+
+  The full SE is the larger of the bootstrap spread and the decisions-only SE: it is never narrower than what the
+  decisions themselves say. The page says which SE each candidate used.
+
 - **WATCH**: below zero by more than 1 standard error over at least 30, or by more than 2 on fewer than 30.
 - **OK**: otherwise.
 - **NOT JUDGEABLE**: nothing could be valued against people; the reason is printed in plain words.
 
+**A change of size only** (the same line at two sizes) is valued only when both sizes are calibrated on their own:
+predicted minus realised, on decisions where Horses really bet or raised that size bucket on that street, within 1 SE
+over >= 30.
+
 When both layers valued something the verdict is the worse of the two. The layers read the same hands: they are two
 readings, never two samples to add. Decisions against Horses are reported apart and never set the verdict.
 
-The standard error holds the spread between decisions and each estimate's own variance.
+The decisions-only standard error holds the spread between decisions and each estimate's own variance, including the
+variance of the measured continuation term it used.
 
 ## What it cannot do (read before quoting a number)
 

@@ -962,8 +962,13 @@ describe('the full SE and the rollback rule (lead-19, Dec 11 6:05 PM)', () => {
     const wide = judgeOption('optX', [], decs, key, {
       fullSe: { all: 0.6, withoutTop: null, draws: 50 },
     });
-    expect(wide.people.all).toMatchObject({ se: 0.6 });
+    expect(wide.people.all).toMatchObject({ se: 0.6, seBootstrap: 0.6 });
     expect(wide.verdict).toBe('WATCH');
+    // a bootstrap narrower than the decisions never narrows the SE
+    const narrow = judgeOption('optX', [], decs, key, {
+      fullSe: { all: 0.0001, withoutTop: null, draws: 50 },
+    });
+    expect(narrow.people.all.se).toBeCloseTo(narrow.people.all.seDecisions!, 12);
   });
   it('the bootstrap refits the valuation in each draw and gives a spread', () => {
     const ctx = ctxWith(1, 9) as Record<string, unknown>;
