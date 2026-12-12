@@ -125,7 +125,7 @@ interface FeedNotification {
 }
 
 /** Only confirmed display data may replace the account's last good feed. */
-function isFeedRow(value: unknown): value is FeedNotification {
+function isFeedNotification(value: unknown): value is FeedNotification {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const row = value as Record<string, unknown>;
   if (typeof row.id !== 'string' || !row.id.trim()) return false;
@@ -248,7 +248,8 @@ function readCache(userId: string | null): FeedNotification[] {
     const raw = localStorage.getItem(CACHE_KEY + userId);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every(isFeedRow)) return [];
+    if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every(isFeedNotification))
+      return [];
     if (typeof parsed[0]._cache_ts !== 'number') return [];
     const age = Date.now() - parsed[0]._cache_ts;
     if (!Number.isFinite(age) || age < 0 || age >= CACHE_TTL_MS) return [];
@@ -342,7 +343,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [connectionStatus, setConnectionStatus] = useState('Connecting');
   const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
-  const [actionSheetNotif, setActionSheetNotif] = useState<FeedRow | null>(null);
+  const [actionSheetNotif, setActionSheetNotif] = useState<FeedNotification | null>(null);
   const [mutedTypeKeys, setMutedTypeKeys] = useState<Set<string>>(() => new Set());
   const [mutingTypeKey, setMutingTypeKey] = useState<string | null>(null);
   const [undoMute, setUndoMute] = useState<NotificationMuteTarget | null>(null);
@@ -369,7 +370,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   }, [actionSheetNotif]);
 
   const openActionSheet = useCallback(
-    (row: FeedRow) => {
+    (row: FeedNotification) => {
       clearLongPress();
       setActionSheetNotif(row);
       if (!userId) return;
@@ -393,7 +394,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   );
 
   const startLongPress = useCallback(
-    (row: FeedRow, e: React.TouchEvent) => {
+    (row: FeedNotification, e: React.TouchEvent) => {
       clearLongPress();
       const touch = e.touches?.[0];
       if (!touch) return;
@@ -546,7 +547,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             if (
               !json?.success ||
               !Array.isArray(json.notifications) ||
-              !json.notifications.every(isFeedRow) ||
+              !json.notifications.every(isFeedNotification) ||
               new Set(json.notifications.map((row: FeedNotification) => row.id)).size !==
                 json.notifications.length
             ) {
