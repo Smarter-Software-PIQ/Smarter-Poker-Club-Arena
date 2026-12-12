@@ -110,6 +110,16 @@ expect "$(su "SELECT concat_ws('|', payload->>'component', payload->>'route', le
   "world-hub|/api/cron/horse-posts|64|curl/8.4|01a09b86-5ba8-7290-8657-1041f13dd3ca|critical|firing" "the alert carries component, route, address hash, user agent and the fleet address"
 expect "$(su "SELECT count(*) FROM (SELECT payload::text t FROM public.operational_alert_events UNION ALL SELECT row_to_json(u)::text FROM smarter_private.security_decoy_uses u) x WHERE t LIKE '%198.51.100.7%' OR t LIKE '%203.0.113.9%'")" "0" "the raw address is stored nowhere"
 
+# 6b. Resolution: a source quiet for a full clock hour resolves; a source
+# still active does not; the fleet's investigation state is untouched.
+su "UPDATE smarter_private.security_decoy_uses SET hour_bucket = hour_bucket - interval '3 hours'; UPDATE public.operational_alert_events SET payload = jsonb_set(payload, '{hour}', to_jsonb(((payload->>'hour')::timestamptz - interval '3 hours')))" >/dev/null
+expect_match "$(use "$FP1" world-hub /api/cron/horse-posts 203.0.113.9)" '"alerted": true' "a source active again later alerts again"
+expect "$(svc "SELECT public.fn_security_decoy_resolve_quiet()")" "0" "nothing more to resolve (the use above already resolved the quiet ones)"
+expect "$(su "SELECT count(*) FROM public.operational_alert_events WHERE source = 'security-decoy' AND status = 'resolved'")" "3" "every quiet source's alert is resolved"
+expect "$(su "SELECT count(*) FROM public.operational_alert_events WHERE source = 'security-decoy' AND status = 'firing'")" "1" "the active source's alert still fires"
+expect "$(su "SELECT count(DISTINCT investigation_status) || investigation_status FROM public.operational_alert_events WHERE source = 'security-decoy' GROUP BY investigation_status")" "1new" "resolution leaves triage to the fleet"
+expect_match "$(call authenticated "SELECT public.fn_security_decoy_resolve_quiet()")" "permission denied" "a browser cannot resolve alerts"
+
 # 7. Flood.
 su "DELETE FROM smarter_private.security_decoy_uses; DELETE FROM public.operational_alert_events" >/dev/null
 for i in $(seq 1 40); do use "$FP1" world-hub /api/cron/x "192.0.2.$i" >/dev/null; done

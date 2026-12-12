@@ -44,9 +44,12 @@
 --     the component, route, address hash and user agent. Past 30 sources in
 --     one hour every further source is still recorded but shares ONE flood
 --     alert for that hour, so a botnet cannot flood the inbox.
+--   public.fn_security_decoy_resolve_quiet()  resolves (status 'resolved')
+--     the firing decoy alerts of every source that has been quiet for a full
+--     clock hour; investigation_status is left to the fleet.
 --   public.fn_security_decoy_register(value_sha256, label, planted_where)
 --     the operator's door (scripts/ops/register-decoy-credential.mjs).
---   All three: SECURITY DEFINER, search_path pinned, EXECUTE revoked from
+--   All four: SECURITY DEFINER, search_path pinned, EXECUTE revoked from
 --   PUBLIC, anon and authenticated and granted to service_role only. Probed
 --   below inside always-undone subtransactions.
 --
@@ -168,6 +171,40 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_security_decoy_register(text, text, text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_security_decoy_register(text, text, text) TO service_role;
 
+-- ── Resolution: a source that has gone quiet ────────────────────────────────
+-- A decoy-use alert reports activity, so it resolves when that activity has
+-- stopped: no use from the same source in the current or the previous clock
+-- hour. The flood alert resolves the same way once its hour is two hours old.
+-- Resolution never touches investigation_status: the Production Alerts fleet
+-- still triages every row. Called by fn_security_decoy_record_use on every
+-- decoy use and by the daily provider account watch; no timer of its own.
+CREATE OR REPLACE FUNCTION public.fn_security_decoy_resolve_quiet()
+RETURNS integer
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = pg_catalog, public
+AS $function$
+DECLARE
+  v_cutoff timestamptz := date_trunc('hour', clock_timestamp()) - interval '1 hour';
+  v_count  integer;
+BEGIN
+  UPDATE public.operational_alert_events e
+     SET status = 'resolved',
+         payload = e.payload || jsonb_build_object('resolved_at', clock_timestamp(),
+           'resolution', 'no further use of a decoy credential from this source for a full clock hour')
+   WHERE e.source = 'security-decoy' AND e.status = 'firing'
+     AND CASE WHEN pg_input_is_valid(e.payload->>'hour', 'timestamp with time zone')
+              THEN (e.payload->>'hour')::timestamptz < v_cutoff ELSE false END
+     AND NOT EXISTS (
+       SELECT 1 FROM smarter_private.security_decoy_uses u
+        WHERE u.address_hash = e.payload->>'address_hash' AND u.hour_bucket >= v_cutoff);
+  GET DIAGNOSTICS v_count = ROW_COUNT;
+  RETURN v_count;
+END;
+$function$;
+REVOKE ALL ON FUNCTION public.fn_security_decoy_resolve_quiet() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_security_decoy_resolve_quiet() TO service_role;
+
 -- ── A use ───────────────────────────────────────────────────────────────────
 CREATE OR REPLACE FUNCTION public.fn_security_decoy_record_use(
   p_fingerprint text, p_component text, p_route text, p_address text, p_user_agent text
@@ -201,6 +238,7 @@ BEGIN
     RETURN jsonb_build_object('decoy', false);
   END IF;
 
+  PERFORM public.fn_security_decoy_resolve_quiet();
   SELECT pepper INTO v_pepper FROM smarter_private.security_decoy_settings WHERE singleton;
   v_hash := encode(extensions.hmac(convert_to(v_address, 'UTF8'), v_pepper, 'sha256'), 'hex');
 
