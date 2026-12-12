@@ -1,0 +1,11 @@
+{
+  "_why": "Workflows in the LOCKED release-custody area (ops/ownership.json) change only through the release custodian (CLAUDE.md 13, Custodian Checklist). Their actions are pinned in a custodian change, which removes each entry here; scripts/ci/check-actions-pinned.mjs fails if a listed file is already fully pinned or no longer exists, so this list only shrinks.",
+  "files": {
+    ".github/workflows/auto-deploy-hetzner.yml": "release-custody lane (locked): pin through the release custodian in a merge window",
+    ".github/workflows/backup-engine.yml": "release-custody lane (locked): pin through the release custodian in a merge window",
+    ".github/workflows/engine-drill.yml": "release-custody lane (locked): pin through the release custodian in a merge window",
+    ".github/workflows/engine-rollback-drill.yml": "release-custody lane (locked): pin through the release custodian in a merge window",
+    ".github/workflows/evening-release-plan.yml": "release-custody lane (locked): pin through the release custodian in a merge window",
+    ".github/workflows/stage-engine-release.yml": "release-custody lane (locked): pin through the release custodian in a merge window"
+  }
+}

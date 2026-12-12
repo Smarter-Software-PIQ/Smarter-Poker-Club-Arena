@@ -36,7 +36,7 @@
  * is. The resolver says which; this file only repeats it.
  */
 
-import { Suspense, lazy, useCallback, useEffect, useRef, useState } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AdService,
   isExternalAdClick,
@@ -46,12 +46,13 @@ import {
 import type { AdSlot, HouseAd } from '../../services/AdService';
 import { openInBrowser } from '../../lib/openExternal';
 import { reportError } from '../../utils/errorReporter';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import './HouseAdRotator.css';
 
 /* The full-screen popup is fetched on the first tap, not before first paint.
    Every player downloads the rotator; only the ones who tap an advert need
    the popup, and a tap is a gesture with a beat of time in it. */
-const AdInterstitial = lazy(() => import('./AdInterstitial'));
+const AdInterstitial = lazyWithRetry(() => import('./AdInterstitial'));
 
 /** Per-surface creative shape. The number is the CSS aspect-ratio. */
 export const AD_SURFACE_RATIO: Record<AdSlot, string> = {

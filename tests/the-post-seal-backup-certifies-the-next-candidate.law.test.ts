@@ -21,6 +21,7 @@ import { dirname, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
 import { parse } from 'yaml';
 import { afterAll, describe, expect, it } from 'vitest';
+import { sameAction } from './support/pinnedActions';
 
 const read = (p: string) => readFileSync(resolve(__dirname, '..', p), 'utf8');
 const backup = parse(read('.github/workflows/backup-engine.yml'));
@@ -170,7 +171,11 @@ function runPlan(env: NodeJS.ProcessEnv) {
 describe('the post-seal Backup certifies the next candidate (O24)', () => {
   it('is wired after the unchanged custody proof and plans nothing when the next step names nothing', () => {
     const ids = planJob.steps.map((s: any) => s.id ?? s.uses);
-    expect(ids.slice(0, 4)).toEqual(['seal', 'actions/checkout@v4', 'next', 'plan']);
+    expect(
+      ids
+        .slice(0, 4)
+        .map((id: string) => (sameAction(id, 'actions/checkout@v4') ? 'actions/checkout@v4' : id))
+    ).toEqual(['seal', 'actions/checkout@v4', 'next', 'plan']);
     const checkout = planJob.steps[1];
     expect(checkout.if).toBe(next.if);
     expect(next.if).toBe(
