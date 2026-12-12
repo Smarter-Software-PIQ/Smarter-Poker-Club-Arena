@@ -184,6 +184,9 @@ function NewVersionWatcher() {
   const autoDismissTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const channelRef = useRef<TabChannel | null>(null);
   const mounted = useRef(false);
+  const effectGenRef = useRef(0);
+  const bannerRef = useRef<HTMLDivElement | null>(null);
+  const previousFocusRef = useRef<HTMLElement | null>(null);
 
   const readLastPromptAt = useCallback((): number | null => {
     try {
@@ -197,11 +200,11 @@ function NewVersionWatcher() {
   }, []);
 
   const recordPromptAt = useCallback((now: number): void => {
+    fallbackLastPromptAtRef.current = now;
     try {
       localStorage.setItem(NEW_VERSION_LAST_PROMPT_AT_KEY, String(now));
-      fallbackLastPromptAtRef.current = null;
     } catch {
-      fallbackLastPromptAtRef.current = now;
+      /* in-memory fallback already records `now` */
     }
   }, []);
 
@@ -230,10 +233,26 @@ function NewVersionWatcher() {
   const hidePrompt = useCallback(() => {
     clearGraceTimer();
     clearAutoDismissTimer();
+    const active =
+      typeof document !== 'undefined' ? (document.activeElement as HTMLElement | null) : null;
+    const focusInsideBanner = Boolean(active && bannerRef.current?.contains(active));
+    const restoreTarget = previousFocusRef.current;
+    previousFocusRef.current = null;
     interactingRef.current = false;
     promptVisibleRef.current = false;
     promptOpenedAtRef.current = null;
     setPromptVisible(false);
+    if (focusInsideBanner) {
+      if (
+        restoreTarget &&
+        restoreTarget.isConnected &&
+        !bannerRef.current?.contains(restoreTarget)
+      ) {
+        restoreTarget.focus();
+      } else {
+        active?.blur();
+      }
+    }
   }, [clearAutoDismissTimer, clearGraceTimer]);
 
   const armAutoDismiss = useCallback(() => {
@@ -331,14 +350,16 @@ function NewVersionWatcher() {
         applyServedInfo({ sha: cached.sha, builtAt: cached.builtAt }, cached.readAt, awayMs);
         return;
       }
+      const gen = effectGenRef.current;
+      const readAt = Date.now();
       inFlight.current = true;
       let info: ServedBuildInfo | null;
       try {
         info = await readServedBuildInfo();
       } finally {
-        inFlight.current = false;
+        if (gen === effectGenRef.current) inFlight.current = false;
       }
-      if (!mounted.current) return;
+      if (!mounted.current || gen !== effectGenRef.current) return;
       // Unreadable says nothing about staleness and must not burn the 10-minute
       // floor (so a subsequent `online` event right after wake still checks).
       if (info === null) {
@@ -347,7 +368,14 @@ function NewVersionWatcher() {
         }
         return;
       }
-      const readAt = Date.now();
+      // Another tab may have broadcast a fresher answer while this fetch was in
+      // flight; never overwrite it with our older read.
+      if (readAt <= lastCheckAt.current) {
+        if (awayMs >= NEW_VERSION_AWAY_RELOAD_MS && servedRef.current !== null) {
+          autoReload(servedRef.current);
+        }
+        return;
+      }
       const shared: SharedBuildInfoMessage = {
         kind: 'served-build-info',
         v: 1,
@@ -375,14 +403,19 @@ function NewVersionWatcher() {
   }, [check]);
 
   useEffect(() => {
+    const gen = ++effectGenRef.current;
     mounted.current = true;
+    inFlight.current = false;
     mountedAtRef.current = Date.now();
     const run = (awayMs: number) => {
-      void check(awayMs).finally(schedule);
+      void check(awayMs).finally(() => {
+        if (mounted.current && gen === effectGenRef.current) schedule();
+      });
     };
     const onVisibility = () => {
       if (tabIsHidden()) {
         hiddenSince.current = Date.now();
+        interactingRef.current = false;
         if (timer.current !== null) clearTimeout(timer.current);
         timer.current = null;
         clearGraceTimer();
@@ -406,25 +439,49 @@ function NewVersionWatcher() {
       run(away);
     };
     const onOnline = () => run(0);
+    const onSharedBuildInfo = (data: unknown) => {
+      if (!mounted.current || gen !== effectGenRef.current) return;
+      const msg = parseSharedBuildInfo(data);
+      if (!msg || msg.readAt <= lastCheckAt.current) return;
+      if (!canAdoptSharedInfo(msg, mountedAtRef.current)) return;
+      applyServedInfo({ sha: msg.sha, builtAt: msg.builtAt }, msg.readAt, 0);
+      schedule();
+    };
     const onStorage = (event: StorageEvent) => {
+      if (event.key === NEW_VERSION_LAST_CHECK_KEY && event.newValue) {
+        try {
+          onSharedBuildInfo(JSON.parse(event.newValue));
+        } catch {
+          /* ignore malformed storage payloads from other tabs */
+        }
+        return;
+      }
       if (event.key !== NEW_VERSION_LAST_PROMPT_AT_KEY || !promptVisibleRef.current) return;
       const updatedAt = parsePromptTimestamp(event.newValue);
       if (
         updatedAt !== null &&
         promptOpenedAtRef.current !== null &&
-        updatedAt > promptOpenedAtRef.current
+        updatedAt >= promptOpenedAtRef.current
       ) {
         hidePrompt();
       }
     };
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape' || !promptVisibleRef.current || servedRef.current === null) return;
+      if (
+        event.defaultPrevented ||
+        event.key !== 'Escape' ||
+        !promptVisibleRef.current ||
+        servedRef.current === null
+      ) {
+        return;
+      }
       dismissedRef.current = servedRef.current;
       recordPromptAt(Date.now());
       hidePrompt();
     };
     const syncLiveTableState = (held: boolean) => {
-      if (held) {
+      if (!mounted.current || gen !== effectGenRef.current) return;
+      if (held || isLiveTableActive()) {
         if (promptVisibleRef.current) hidePrompt();
         else clearGraceTimer();
         return;
@@ -438,14 +495,6 @@ function NewVersionWatcher() {
     };
     const onPopState = () => syncLiveTableState(isLiveTableActive());
     const stopLiveTableWatch = onLiveTableHoldChange(syncLiveTableState);
-    const onSharedBuildInfo = (data: unknown) => {
-      if (!mounted.current) return;
-      const msg = parseSharedBuildInfo(data);
-      if (!msg || msg.readAt <= lastCheckAt.current) return;
-      if (!canAdoptSharedInfo(msg, mountedAtRef.current)) return;
-      applyServedInfo({ sha: msg.sha, builtAt: msg.builtAt }, msg.readAt, 0);
-      schedule();
-    };
     channelRef.current = openTabChannel(BUILD_INFO_TAB_CHANNEL, onSharedBuildInfo);
     hiddenSince.current = tabIsHidden() ? Date.now() : null;
     document.addEventListener('visibilitychange', onVisibility);
@@ -455,7 +504,13 @@ function NewVersionWatcher() {
     window.addEventListener('popstate', onPopState);
     run(0);
     return () => {
+      effectGenRef.current += 1;
       mounted.current = false;
+      inFlight.current = false;
+      interactingRef.current = false;
+      promptVisibleRef.current = false;
+      promptOpenedAtRef.current = null;
+      previousFocusRef.current = null;
       stopLiveTableWatch();
       channelRef.current?.close();
       channelRef.current = null;
@@ -485,8 +540,11 @@ function NewVersionWatcher() {
   if (served === null || !promptVisible) return null;
   return (
     <div
+      ref={bannerRef}
       role="status"
       aria-live="polite"
+      aria-atomic="true"
+      aria-label="New Version Available"
       data-testid="new-version-banner"
       data-placement="top"
       onMouseEnter={() => {
@@ -497,7 +555,11 @@ function NewVersionWatcher() {
         interactingRef.current = false;
         armAutoDismiss();
       }}
-      onFocus={() => {
+      onFocus={(event) => {
+        const from = event.relatedTarget as HTMLElement | null;
+        if (from && !event.currentTarget.contains(from)) {
+          previousFocusRef.current = from;
+        }
         interactingRef.current = true;
         clearAutoDismissTimer();
       }}
