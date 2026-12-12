@@ -57,7 +57,7 @@ function fixture() {
 }
 describe('original weekly financial pause ownership', () => {
   it('keeps a future row quiet, announces at 03:58 and captures the live hand only at 04:00', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const f = fixture();
     try {
       f.setNow(-300000);
@@ -255,7 +255,7 @@ describe('original weekly financial pause ownership', () => {
   });
 
   it('re-arms announcement, money, and expiry timers on -2ms early wakeup instead of firing early or dropping expiry', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const f = fixture();
     try {
       f.setNow(-300_000);
@@ -298,7 +298,7 @@ describe('original weekly financial pause ownership', () => {
   });
 
   it('cancels a re-armed deadline-floor timer cleanly on stop()', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const f = fixture();
     try {
       f.setNow(-300_000);
@@ -347,7 +347,7 @@ describe('the real table keeps payout and maintenance ownership separate', () =>
 describe('an actual table park is the admission event', () => {
   it('does not let the generic safety timer lift the owned financial pause', async () => {
     const { ServerTableEngine } = await import('../engine/ServerTableEngine.js');
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const e = new ServerTableEngine('aaaaaaaa-1111-2222-3333-444444444444') as any;
       e.running = true;

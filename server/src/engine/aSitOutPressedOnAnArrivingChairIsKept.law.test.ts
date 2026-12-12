@@ -42,7 +42,13 @@ describe('LAW: an arriving chair keeps its sit-out press (behaviour)', () => {
       )
     ).toEqual([
       { userId: 'u1', occupancyId: 'occ-1', sittingOut: true, requestedByClient: true, at: 1_000 },
-      { userId: 'u2', occupancyId: 'occ-2', sittingOut: false, requestedByClient: false, at: 1_100 },
+      {
+        userId: 'u2',
+        occupancyId: 'occ-2',
+        sittingOut: false,
+        requestedByClient: false,
+        at: 1_100,
+      },
     ]);
     expect(intents.take([{ user_id: 'u1', occupancy_id: 'occ-1' }], 4_000)).toEqual([]);
   });
@@ -59,7 +65,13 @@ describe('LAW: an arriving chair keeps its sit-out press (behaviour)', () => {
     intents.record('u1', 'occ-1', true, 1_000, true);
     intents.record('u1', 'occ-1', false, 1_500, false);
     expect(intents.take([{ user_id: 'u1', occupancy_id: 'occ-1' }], 2_000)).toEqual([
-      { userId: 'u1', occupancyId: 'occ-1', sittingOut: false, requestedByClient: false, at: 1_500 },
+      {
+        userId: 'u1',
+        occupancyId: 'occ-1',
+        sittingOut: false,
+        requestedByClient: false,
+        at: 1_500,
+      },
     ]);
     intents.record('u2', 'occ-9', true, 0);
     expect(
@@ -91,67 +103,72 @@ describe('LAW: an arriving chair keeps its sit-out press (behaviour)', () => {
   });
 
   it('awaits all due sitOutAndWait calls, preserves requestedByClient, and re-queues only transient persist failures', async () => {
-    const engine = Object.create(ServerTableEngineSeating.prototype) as any;
-    engine.tableId = 't-arrival';
-    engine.arrivalSitOutIntents = new ArrivalSitOutIntents();
-    engine.seatedPlayers = [
-      { user_id: 'u-client', occupancy_id: 'occ-c' },
-      { user_id: 'u-internal', occupancy_id: 'occ-i' },
-      { user_id: 'u-transient', occupancy_id: 'occ-t' },
-      { user_id: 'u-refused', occupancy_id: 'occ-r' },
-    ];
-    const now = Date.now();
-    engine.arrivalSitOutIntents.record('u-client', 'occ-c', true, now, true);
-    engine.arrivalSitOutIntents.record('u-internal', 'occ-i', false, now, false);
-    engine.arrivalSitOutIntents.record('u-transient', 'occ-t', true, now, true);
-    engine.arrivalSitOutIntents.record('u-refused', 'occ-r', true, now, true);
+    const fixedNow = Date.UTC(2026, 11, 11, 18, 0, 0);
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(fixedNow);
+    try {
+      const engine = Object.create(ServerTableEngineSeating.prototype) as any;
+      engine.tableId = 't-arrival';
+      engine.arrivalSitOutIntents = new ArrivalSitOutIntents();
+      engine.seatedPlayers = [
+        { user_id: 'u-client', occupancy_id: 'occ-c' },
+        { user_id: 'u-internal', occupancy_id: 'occ-i' },
+        { user_id: 'u-transient', occupancy_id: 'occ-t' },
+        { user_id: 'u-refused', occupancy_id: 'occ-r' },
+      ];
+      engine.arrivalSitOutIntents.record('u-client', 'occ-c', true, fixedNow, true);
+      engine.arrivalSitOutIntents.record('u-internal', 'occ-i', false, fixedNow, false);
+      engine.arrivalSitOutIntents.record('u-transient', 'occ-t', true, fixedNow, true);
+      engine.arrivalSitOutIntents.record('u-refused', 'occ-r', true, fixedNow, true);
 
-    let resolveClient!: (v: { success: boolean }) => void;
-    const calls: Array<{ userId: string; sittingOut: boolean; proof: unknown }> = [];
-    engine.sitOutAndWait = vi.fn((userId: string, sittingOut: boolean, proof: unknown) => {
-      calls.push({ userId, sittingOut, proof });
-      if (userId === 'u-client') {
-        return new Promise((resolve) => {
-          resolveClient = resolve;
-        });
-      }
-      if (userId === 'u-transient') {
-        return Promise.reject(new Error('Persist sit-out failed: connection reset'));
-      }
-      if (userId === 'u-refused') {
-        return Promise.reject(Object.assign(new Error('refused'), { code: 'P2S01' }));
-      }
-      return Promise.resolve({ success: true });
-    });
+      let resolveClient!: (v: { success: boolean }) => void;
+      const calls: Array<{ userId: string; sittingOut: boolean; proof: unknown }> = [];
+      engine.sitOutAndWait = vi.fn((userId: string, sittingOut: boolean, proof: unknown) => {
+        calls.push({ userId, sittingOut, proof });
+        if (userId === 'u-client') {
+          return new Promise((resolve) => {
+            resolveClient = resolve;
+          });
+        }
+        if (userId === 'u-transient') {
+          return Promise.reject(new Error('Persist sit-out failed: connection reset'));
+        }
+        if (userId === 'u-refused') {
+          return Promise.reject(Object.assign(new Error('refused'), { code: 'P2S01' }));
+        }
+        return Promise.resolve({ success: true });
+      });
 
-    let settled = false;
-    const pending = engine.applyArrivalSitOutIntents().then(() => {
-      settled = true;
-    });
-    await Promise.resolve();
-    expect(settled).toBe(false);
+      let settled = false;
+      const pending = engine.applyArrivalSitOutIntents().then(() => {
+        settled = true;
+      });
+      await Promise.resolve();
+      expect(settled).toBe(false);
 
-    resolveClient({ success: true });
-    await pending;
-    expect(settled).toBe(true);
+      resolveClient({ success: true });
+      await pending;
+      expect(settled).toBe(true);
 
-    expect(calls).toEqual([
-      { userId: 'u-client', sittingOut: true, proof: { requestedByClient: true } },
-      { userId: 'u-internal', sittingOut: false, proof: undefined },
-      { userId: 'u-transient', sittingOut: true, proof: { requestedByClient: true } },
-      { userId: 'u-refused', sittingOut: true, proof: { requestedByClient: true } },
-    ]);
-    // Only the transient persist failure with matching unexpired occupancy was re-queued.
-    expect(engine.arrivalSitOutIntents.size).toBe(1);
-    expect(engine.arrivalSitOutIntents.take(engine.seatedPlayers)).toEqual([
-      {
-        userId: 'u-transient',
-        occupancyId: 'occ-t',
-        sittingOut: true,
-        requestedByClient: true,
-        at: now,
-      },
-    ]);
+      expect(calls).toEqual([
+        { userId: 'u-client', sittingOut: true, proof: { requestedByClient: true } },
+        { userId: 'u-internal', sittingOut: false, proof: undefined },
+        { userId: 'u-transient', sittingOut: true, proof: { requestedByClient: true } },
+        { userId: 'u-refused', sittingOut: true, proof: { requestedByClient: true } },
+      ]);
+      // Only the transient persist failure with matching unexpired occupancy was re-queued.
+      expect(engine.arrivalSitOutIntents.size).toBe(1);
+      expect(engine.arrivalSitOutIntents.take(engine.seatedPlayers, fixedNow)).toEqual([
+        {
+          userId: 'u-transient',
+          occupancyId: 'occ-t',
+          sittingOut: true,
+          requestedByClient: true,
+          at: fixedNow,
+        },
+      ]);
+    } finally {
+      nowSpy.mockRestore();
+    }
   });
 });
 
