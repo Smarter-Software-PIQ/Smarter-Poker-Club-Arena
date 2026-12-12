@@ -62,6 +62,14 @@ import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import PushEnableBanner from '../components/notifications/PushEnableBanner';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import PageBar from '../components/help/PageBar';
+import {
+  LONG_PRESS_MS,
+  LONG_PRESS_MOVE_PX,
+  resolveNotificationMuteTarget,
+  fetchMutedNotificationTypes,
+  setNotificationTypeEnabled,
+  type NotificationMuteTarget,
+} from '../lib/notificationTypeMute';
 import '../components/ops/ArenaOps.css';
 import './NotificationsPage.css';
 import { leaveForHub, openInBrowser } from '../lib/openExternal';
@@ -117,7 +125,7 @@ interface FeedNotification {
 }
 
 /** Only confirmed display data may replace the account's last good feed. */
-function isFeedRow(value: unknown): value is FeedNotification {
+function isFeedNotification(value: unknown): value is FeedNotification {
   if (!value || typeof value !== 'object' || Array.isArray(value)) return false;
   const row = value as Record<string, unknown>;
   if (typeof row.id !== 'string' || !row.id.trim()) return false;
@@ -240,7 +248,8 @@ function readCache(userId: string | null): FeedNotification[] {
     const raw = localStorage.getItem(CACHE_KEY + userId);
     if (!raw) return [];
     const parsed = JSON.parse(raw);
-    if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every(isFeedRow)) return [];
+    if (!Array.isArray(parsed) || parsed.length === 0 || !parsed.every(isFeedNotification))
+      return [];
     if (typeof parsed[0]._cache_ts !== 'number') return [];
     const age = Date.now() - parsed[0]._cache_ts;
     if (!Number.isFinite(age) || age < 0 || age >= CACHE_TTL_MS) return [];
@@ -334,6 +343,118 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   const [actionError, setActionError] = useState<string | null>(null);
   const [connectionStatus, setConnectionStatus] = useState('Connecting');
   const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
+  const [actionSheetNotif, setActionSheetNotif] = useState<FeedNotification | null>(null);
+  const [mutedTypeKeys, setMutedTypeKeys] = useState<Set<string>>(() => new Set());
+  const [mutingTypeKey, setMutingTypeKey] = useState<string | null>(null);
+  const [undoMute, setUndoMute] = useState<NotificationMuteTarget | null>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touchOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const suppressNextTapRef = useRef(false);
+
+  const clearLongPress = useCallback(() => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => () => clearLongPress(), [clearLongPress]);
+
+  useEffect(() => {
+    if (!actionSheetNotif) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') setActionSheetNotif(null);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [actionSheetNotif]);
+
+  const openActionSheet = useCallback(
+    (row: FeedNotification) => {
+      clearLongPress();
+      setActionSheetNotif(row);
+      if (!userId) return;
+      void (async () => {
+        try {
+          const { data, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError) {
+            console.warn('[Notifications] session read failed:', sessionError.message);
+            return;
+          }
+          const session = data?.session;
+          if (!session?.access_token || session.user?.id !== userId) return;
+          const muted = await fetchMutedNotificationTypes(session.access_token);
+          setMutedTypeKeys(muted);
+        } catch (err) {
+          console.warn('[Notifications] pref load failed:', (err as Error)?.message || err);
+        }
+      })();
+    },
+    [clearLongPress, userId]
+  );
+
+  const startLongPress = useCallback(
+    (row: FeedNotification, e: React.TouchEvent) => {
+      clearLongPress();
+      const touch = e.touches?.[0];
+      if (!touch) return;
+      touchOriginRef.current = { x: touch.clientX, y: touch.clientY };
+      longPressTimerRef.current = setTimeout(() => {
+        longPressTimerRef.current = null;
+        suppressNextTapRef.current = true;
+        try {
+          navigator.vibrate?.(15);
+        } catch {
+          /* unsupported */
+        }
+        openActionSheet(row);
+      }, LONG_PRESS_MS);
+    },
+    [clearLongPress, openActionSheet]
+  );
+
+  const moveLongPress = useCallback(
+    (e: React.TouchEvent) => {
+      if (!longPressTimerRef.current) return;
+      const touch = e.touches?.[0];
+      if (!touch) return;
+      const dx = Math.abs(touch.clientX - touchOriginRef.current.x);
+      const dy = Math.abs(touch.clientY - touchOriginRef.current.y);
+      if (dx > LONG_PRESS_MOVE_PX || dy > LONG_PRESS_MOVE_PX) {
+        clearLongPress();
+      }
+    },
+    [clearLongPress]
+  );
+
+  const handleToggleTypeMute = useCallback(
+    async (target: NotificationMuteTarget, nextEnabled: boolean) => {
+      if (!target?.key || mutingTypeKey) return;
+      setMutingTypeKey(target.key);
+      setActionError(null);
+      try {
+        const { data, error: sessionError } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
+        const token = data?.session?.access_token;
+        if (!token) throw new Error('Could Not Verify Your Sign In.');
+        await setNotificationTypeEnabled(target.key, nextEnabled, token);
+        setMutedTypeKeys((prev) => {
+          const next = new Set(prev);
+          if (nextEnabled) next.delete(target.key);
+          else next.add(target.key);
+          return next;
+        });
+        setActionSheetNotif(null);
+        setUndoMute(nextEnabled ? null : target);
+      } catch (err) {
+        console.warn('[Notifications] type mute failed:', (err as Error)?.message || err);
+        setActionError('Could Not Update Notification Preference. Please Try Again.');
+      } finally {
+        setMutingTypeKey(null);
+      }
+    },
+    [mutingTypeKey]
+  );
   const [filter, setFilter] = usePlayerPreference<'all' | 'unread'>(
     'NotificationsPage:filter',
     'all'
@@ -426,7 +547,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             if (
               !json?.success ||
               !Array.isArray(json.notifications) ||
-              !json.notifications.every(isFeedRow) ||
+              !json.notifications.every(isFeedNotification) ||
               new Set(json.notifications.map((row: FeedNotification) => row.id)).size !==
                 json.notifications.length
             ) {
@@ -779,6 +900,34 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         subscribed or the player has explicitly turned push off. */}
       <PushEnableBanner />
 
+      {undoMute && (
+        <div
+          className="ca-notif__undoBar arena-case arena-ops-case"
+          role="status"
+          data-testid="ca-notif-mute-undo-bar"
+        >
+          <span>{`Turned Off ${undoMute.label} Notifications`}</span>
+          <div className="ca-notif__undoActions">
+            <button
+              type="button"
+              className="ca-notif__undoBtn"
+              disabled={mutingTypeKey === undoMute.key}
+              onClick={() => void handleToggleTypeMute(undoMute, true)}
+            >
+              Undo
+            </button>
+            <button
+              type="button"
+              className="ca-notif__undoClose"
+              aria-label="Dismiss Notice"
+              onClick={() => setUndoMute(null)}
+            >
+              Close
+            </button>
+          </div>
+        </div>
+      )}
+
       {actionError && (
         <div className="ca-notif__actionError arena-case arena-ops-case" role="alert">
           <p>{actionError}</p>
@@ -860,11 +1009,29 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                   className={rowClass}
                   data-notif-id={n.id}
                   aria-busy={deletingIds.has(n.id) || undefined}
+                  onTouchStart={(e) => startLongPress(n, e)}
+                  onTouchMove={moveLongPress}
+                  onTouchEnd={clearLongPress}
+                  onTouchCancel={clearLongPress}
+                  onContextMenu={(e) => {
+                    e.preventDefault();
+                    openActionSheet(n);
+                  }}
                 >
                   <button
                     type="button"
                     className={`ca-notif__tap${clickable ? ' ca-notif__tap--clickable' : ''}`}
-                    onClick={clickable ? () => handleTap(n) : undefined}
+                    onClick={
+                      clickable
+                        ? () => {
+                            if (suppressNextTapRef.current) {
+                              suppressNextTapRef.current = false;
+                              return;
+                            }
+                            handleTap(n);
+                          }
+                        : undefined
+                    }
                     disabled={!clickable}
                     aria-label={
                       clickable
@@ -918,6 +1085,27 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                   </button>
                   <button
                     type="button"
+                    className="ca-notif__options"
+                    title="Notification Options"
+                    aria-label="Notification Options"
+                    onClick={() => {
+                      openActionSheet(n);
+                    }}
+                  >
+                    <svg
+                      width="16"
+                      height="16"
+                      viewBox="0 0 24 24"
+                      fill="currentColor"
+                      aria-hidden="true"
+                    >
+                      <circle cx="5" cy="12" r="2" />
+                      <circle cx="12" cy="12" r="2" />
+                      <circle cx="19" cy="12" r="2" />
+                    </svg>
+                  </button>
+                  <button
+                    type="button"
                     className="ca-notif__delete"
                     title="Dismiss"
                     aria-label={`Dismiss ${n.title || n.message || 'Notification'}`}
@@ -950,6 +1138,69 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           })
         )}
       </div>
+
+      {actionSheetNotif &&
+        (() => {
+          const muteTarget = resolveNotificationMuteTarget(actionSheetNotif);
+          const isMuted = muteTarget ? mutedTypeKeys.has(muteTarget.key) : false;
+          const busy = Boolean(muteTarget && mutingTypeKey === muteTarget.key);
+          return (
+            <div
+              className="ca-notif__sheetBackdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Notification Options"
+              data-testid="ca-notif-action-sheet"
+              onClick={() => setActionSheetNotif(null)}
+            >
+              <div className="ca-notif__sheet arena-case" onClick={(e) => e.stopPropagation()}>
+                <div className="ca-notif__sheetTitle">
+                  {actionSheetNotif.actor_name || actionSheetNotif.title || 'Notification'}
+                </div>
+
+                {muteTarget && (
+                  <button
+                    type="button"
+                    className="ca-notif__sheetItem"
+                    disabled={busy}
+                    onClick={() => void handleToggleTypeMute(muteTarget, isMuted)}
+                  >
+                    <span className="ca-notif__sheetItemLabel">
+                      {isMuted
+                        ? `Turn On ${muteTarget.label} Notifications`
+                        : `Don't Receive ${muteTarget.label} Notifications`}
+                    </span>
+                    <span className="ca-notif__sheetItemSub">
+                      {isMuted
+                        ? 'Resume Receiving These Notifications.'
+                        : 'Stop Receiving These Notifications. You Can Re-Enable Anytime In Settings.'}
+                    </span>
+                  </button>
+                )}
+
+                <button
+                  type="button"
+                  className="ca-notif__sheetItem"
+                  onClick={() => {
+                    const targetId = actionSheetNotif.id;
+                    setActionSheetNotif(null);
+                    void handleDelete(targetId);
+                  }}
+                >
+                  <span className="ca-notif__sheetItemLabel">Remove This Notification</span>
+                </button>
+
+                <button
+                  type="button"
+                  className="ca-notif__sheetCancel"
+                  onClick={() => setActionSheetNotif(null)}
+                >
+                  Cancel
+                </button>
+              </div>
+            </div>
+          );
+        })()}
     </div>
   );
 }
