@@ -69,7 +69,7 @@ const PREFERRED_SEAT_RINGS: readonly { ring: keyof DesktopPreferredSeats; label:
 ];
 
 const FOCUSABLE_SELECTOR =
-  'button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
+  'button:not([disabled]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
 export function DesktopShortcutSheet({
   isOpen,
