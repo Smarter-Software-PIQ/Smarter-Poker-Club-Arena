@@ -368,27 +368,29 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [actionSheetNotif]);
 
-  useEffect(() => {
-    if (!userId) {
-      setMutedTypeKeys(new Set());
-      return;
-    }
-    let cancelled = false;
-    void (async () => {
-      try {
-        const { data } = await supabase.auth.getSession();
-        const token = data?.session?.access_token;
-        if (!token || cancelled) return;
-        const muted = await fetchMutedNotificationTypes(token);
-        if (!cancelled) setMutedTypeKeys(muted);
-      } catch {
-        /* default-on fallback; explicit toggle persists authoritatively */
-      }
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [userId]);
+  const openActionSheet = useCallback(
+    (row: FeedRow) => {
+      clearLongPress();
+      setActionSheetNotif(row);
+      if (!userId) return;
+      void (async () => {
+        try {
+          const { data, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError) {
+            console.warn('[Notifications] session read failed:', sessionError.message);
+            return;
+          }
+          const session = data?.session;
+          if (!session?.access_token || session.user?.id !== userId) return;
+          const muted = await fetchMutedNotificationTypes(session.access_token);
+          setMutedTypeKeys(muted);
+        } catch (err) {
+          console.warn('[Notifications] pref load failed:', (err as Error)?.message || err);
+        }
+      })();
+    },
+    [clearLongPress, userId]
+  );
 
   const startLongPress = useCallback(
     (row: FeedRow, e: React.TouchEvent) => {
@@ -404,10 +406,10 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         } catch {
           /* unsupported */
         }
-        setActionSheetNotif(row);
+        openActionSheet(row);
       }, LONG_PRESS_MS);
     },
-    [clearLongPress]
+    [clearLongPress, openActionSheet]
   );
 
   const moveLongPress = useCallback(
@@ -1012,8 +1014,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                   onTouchCancel={clearLongPress}
                   onContextMenu={(e) => {
                     e.preventDefault();
-                    clearLongPress();
-                    setActionSheetNotif(n);
+                    openActionSheet(n);
                   }}
                 >
                   <button
@@ -1087,8 +1088,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                     title="Notification Options"
                     aria-label="Notification Options"
                     onClick={() => {
-                      clearLongPress();
-                      setActionSheetNotif(n);
+                      openActionSheet(n);
                     }}
                   >
                     <svg
