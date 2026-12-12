@@ -1,0 +1,3 @@
+# tests/an-interactive-door-or-commander-rpc-is-not-an-unrun-check.law.test.ts
+
+`fn_ca_orphaned_checks()` excludes `commander_*` Club Commander product RPCs and `authenticated`-executable interactive doors invoking `fn_caller_session_is_live()` (keeping `service_role`-only posture audits monitored), registers explicit exemptions for `commander_floor_sandbox_audit`, `fn_ca_integrity_review_queue`, and `fn_ca_integrity_escalate_pair` (drift `5725b8a4`), and scans `supabase/migrations/` at build time so no future migration can merge an unscheduled, unexempted check that will wake up `fn_ca_orphaned_checks_watch()`.
