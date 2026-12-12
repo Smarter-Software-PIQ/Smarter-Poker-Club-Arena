@@ -388,6 +388,13 @@ function NotificationFeed({ userId }: { userId: string | null }) {
 
   useEffect(() => () => clearLongPress(), [clearLongPress]);
 
+  // Auto-dismiss Undo bar after 8s so it does not linger across a session
+  useEffect(() => {
+    if (!undoMute) return;
+    const timer = setTimeout(() => setUndoMute(null), 8000);
+    return () => clearTimeout(timer);
+  }, [undoMute]);
+
   useEffect(() => {
     if (!actionSheetNotif && !showMutedManager) return;
     const onKeyDown = (e: KeyboardEvent) => {
