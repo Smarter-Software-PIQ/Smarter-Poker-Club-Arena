@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const transport = vi.hoisted(() => ({
   rpc: vi.fn(),
   from: vi.fn(() => {
@@ -54,6 +54,11 @@ function engine() {
 
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 for (const path of ['eviction', 'busted'] as const) {
   describe(`engine/service integration: ${path}`, () => {

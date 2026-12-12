@@ -67,6 +67,7 @@ const wake = {
 };
 
 beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   transport.from.mockReset();
   transport.rpc.mockReset();
   transport.report.mockReset();
@@ -88,6 +89,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   setMaintenanceFrozen(false);
+  vi.useRealTimers();
   vi.restoreAllMocks();
 });
 

@@ -103,9 +103,9 @@ it.skipIf(process.platform !== 'linux')(
     } finally {
       if (attempted) {
         // A timed-out Docker client does not prove its unique fixture exited.
-        const deadline = Date.now() + 5000;
+        const deadline = performance.now() + 5000;
         const docker = (args: string[]) => {
-          const remaining = deadline - Date.now();
+          const remaining = Math.ceil(deadline - performance.now());
           expect(remaining).toBeGreaterThan(0);
           const result = spawnSync('docker', args, {
             encoding: 'utf8',

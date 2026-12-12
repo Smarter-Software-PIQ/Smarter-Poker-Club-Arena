@@ -1,5 +1,13 @@
 import { EventEmitter } from 'node:events';
-import { expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 import { LiveHorseDecisionWorkerClient, type WorkerLike } from './client.js';
 import { HORSE_HISTORY_RETRY_COOLDOWN_MS } from './ownPublicHistory.js';
 import { horseJournalJson } from '../../services/horseDecisionJournal/record.js';

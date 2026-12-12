@@ -12,7 +12,7 @@
        quota still never yields; readers and tools still get no guarantee.
    Lowering the default, or weakening the floor so a longer guarantee could
    fill the engine host's disk, fails here. */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { mkdtempSync, readdirSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -32,6 +32,9 @@ const GiB = 1024 * 1024 * 1024;
 const live = runtimeHorseJournalWriterArchiveOptions('/j', {});
 const folders: string[] = [];
 const stores: HorseDecisionJournalStore[] = [];
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
 afterEach(() => {
   vi.restoreAllMocks();
   for (const s of stores.splice(0))

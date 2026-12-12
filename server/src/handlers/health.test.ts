@@ -23,10 +23,12 @@ describe('handleHealth', () => {
   // `disabled` when no journal directory is configured, so a body read through
   // the default carries the section. The routing verdict never reads it.
   beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
     vi.stubEnv('HORSE_DECISION_JOURNAL_DIR', '');
     resetHorseDecisionLatencyForTest();
   });
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     resetHorseDecisionLatencyForTest();
   });

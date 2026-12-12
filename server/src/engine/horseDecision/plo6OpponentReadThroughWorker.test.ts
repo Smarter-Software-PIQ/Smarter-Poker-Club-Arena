@@ -16,7 +16,11 @@
  * the decision used is "observed raiser" for the potter and "presumption
  * disproved" for the limper, whose one raise does not change that.
  */
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
 import { HandController } from '../HandController.js';
 import { HorseMind, readScopeOf } from '../HorseMind.js';
 import { maniacRaiseWidth, MANIAC_MIN_RAISE_WIDTH } from '../HorseOpponentExploit.js';

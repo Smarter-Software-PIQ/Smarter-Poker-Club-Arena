@@ -1,20 +1,22 @@
 /**
- * "PROTECT YOUR CLUB: TURN ON TWO-FACTOR" (2026-12-11, security wave 2).
+ * "PROTECT YOUR CLUB: TURN ON TWO-FACTOR" (2026-12-11, security wave 2;
+ * updated 2026-12-12: "No" permanently opts out).
  *
  * A club owner, co-owner or admin who opens a staff area (Club Settings,
  * Operations, Finance, Control, Members, the Cashier, Club Data, Applicants,
  * Agents, Table Management, Change History, Roster Export, Settlement, Admin)
- * and has no verified authenticator factor sees this once per day
- * (America/Chicago day, per account, on this device). It never blocks the
- * page: a thin #SmarterDesign case pinned above the footer with Turn On and
- * Later. Turn On opens the same enrolment dialog the staff doors and Club
- * Settings use (SecondFactorDialog); Later hides it until tomorrow.
+ * and has no verified authenticator factor sees this at most once per day
+ * (America/Chicago day, per account, on this device) until they either turn on
+ * two-factor or click No. It never blocks the page: a thin #SmarterDesign case
+ * pinned above the footer with Turn On and No. Turn On opens the same
+ * enrolment dialog the staff doors and Club Settings use (SecondFactorDialog);
+ * No hides it and permanently suppresses future prompts for this account.
  *
  * Whether to show it comes from fn_ca_my_second_factor_status() (migration
  * 20261211030036), which only ever describes the caller: `prompt_enrollment`
  * is true for a staff account with no verified factor.
  */
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
 import { SecondFactorDialog } from './SecondFactorDialog';
@@ -23,10 +25,14 @@ import '../lobby/ArenaWorkspace.css';
 import '../ops/ArenaOps.css';
 import './StaffTwoFactorPrompt.css';
 import {
+  PROMPT_DECLINED_VALUE,
+  PROMPT_KEY_PREFIX,
   isStaffArea,
+  markPromptDeclined,
   markPrompted,
   promptDay,
-  promptedToday,
+  promptDeclined,
+  shouldSkipPrompt,
   type KeyStore,
 } from '../../lib/secondFactor/staffPrompt';
 
@@ -74,6 +80,8 @@ export function StaffTwoFactorPromptView({
   const [visible, setVisible] = useState(false);
   const [dialog, setDialog] = useState(false);
   const [done, setDone] = useState<string | null>(null);
+  const activeUserIdRef = useRef<string | null>(null);
+  const declinedUsersRef = useRef<Set<string>>(new Set());
   const staffArea = isStaffArea(pathname);
 
   useEffect(() => {
@@ -88,9 +96,17 @@ export function StaffTwoFactorPromptView({
         const userId = await readUserId();
         if (!userId || cancelled) return;
         const day = promptDay(now());
-        if (promptedToday(store, userId, day)) return;
+        if (declinedUsersRef.current.has(userId) || shouldSkipPrompt(store, userId, day)) return;
         const status = await readStatus();
-        if (cancelled || status?.prompt_enrollment !== true) return;
+        if (
+          cancelled ||
+          status?.prompt_enrollment !== true ||
+          declinedUsersRef.current.has(userId) ||
+          promptDeclined(store, userId)
+        ) {
+          return;
+        }
+        activeUserIdRef.current = userId;
         markPrompted(store, userId, day);
         setVisible(true);
       } catch {
@@ -115,7 +131,29 @@ export function StaffTwoFactorPromptView({
     return () => document.removeEventListener('keydown', onKey);
   }, [visible, dialog]);
 
-  const later = useCallback(() => setVisible(false), []);
+  useEffect(() => {
+    if (!visible || dialog || typeof window === 'undefined') return undefined;
+    const onStorage = (e: StorageEvent) => {
+      const activeUserId = activeUserIdRef.current;
+      if (!activeUserId) return;
+      if (e.key === PROMPT_KEY_PREFIX + activeUserId && e.newValue === PROMPT_DECLINED_VALUE) {
+        declinedUsersRef.current.add(activeUserId);
+        setVisible(false);
+      }
+    };
+    window.addEventListener('storage', onStorage);
+    return () => window.removeEventListener('storage', onStorage);
+  }, [visible, dialog]);
+
+  const decline = useCallback(() => {
+    const activeUserId = activeUserIdRef.current;
+    if (activeUserId) {
+      declinedUsersRef.current.add(activeUserId);
+      markPromptDeclined(store, activeUserId);
+    }
+    setVisible(false);
+  }, [store]);
+
   const turnOn = useCallback(() => {
     setVisible(false);
     setDialog(true);
@@ -152,8 +190,8 @@ export function StaffTwoFactorPromptView({
               <button type="button" onClick={turnOn}>
                 Turn On
               </button>
-              <button type="button" onClick={later}>
-                Later
+              <button type="button" onClick={decline}>
+                No
               </button>
             </div>
           </aside>

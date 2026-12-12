@@ -18,7 +18,11 @@
  * entries, and cancelling them would cause the exact freeze this guards
  * against. That case is the third test and it is the important one.
  */
-import { describe, it, expect, afterEach } from 'vitest';
+import { beforeEach, describe, it, expect, afterEach, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
 import { ServerTableEngine } from './ServerTableEngine.js';
 import { deadlineScheduler } from './DeadlineScheduler.js';
 
@@ -26,6 +30,7 @@ const TABLE = 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee';
 
 afterEach(() => {
   deadlineScheduler.cancelAll(TABLE);
+  vi.restoreAllMocks();
 });
 
 const arm = (eventId: string) =>

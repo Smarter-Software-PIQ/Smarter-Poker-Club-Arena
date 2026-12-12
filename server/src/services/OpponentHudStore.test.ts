@@ -675,9 +675,9 @@ describe('OpponentHudStore: owner requirements (15 seconds on every seat change;
       expect(drainFires().map((f) => f.feature)).toContain('opponent_hud_packet_opponent_missing');
       deps.tick(1);
       // the decision is answered at once on the population read, never waiting on the store
-      const t0 = Date.now();
+      const t0 = performance.now();
       expect(ask(store, 1).opponentHud!.opp[U(1)]).toBeUndefined();
-      expect(Date.now() - t0).toBeLessThan(50);
+      expect(performance.now() - t0).toBeLessThan(50);
       expect(drainFires().map((f) => f.feature)).toContain('opponent_hud_packet_opponent_late');
       store.tickAlerts();
       expect(alerts).toContainEqual(['OpponentHudProfileLate', true]);

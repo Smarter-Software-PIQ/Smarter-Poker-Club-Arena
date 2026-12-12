@@ -176,6 +176,7 @@ function handThatDoesNot(moment: 'lost' | 'won' | 'all_in', from = 1): number {
 }
 
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
   _setSpeakChanceForTests(null);
   _resetTableTalkForTests();
   _resetGesturesForTests();
@@ -194,6 +195,7 @@ beforeEach(() => {
 afterEach(() => {
   _setHumanPacingForTests(true);
   _setAudienceForTests(null);
+  vi.restoreAllMocks();
 });
 
 describe('what a horse throws is what a person can throw', () => {

@@ -2,7 +2,11 @@ import {
   registerPublicObserver,
   inspectObserverReads,
 } from '../../testing/horseRegression/plan/fixture.js';
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
 import { HandController } from '../HandController.js';
 import { HorseMind, readScopeOf } from '../HorseMind.js';
 import {

@@ -3,6 +3,7 @@ import OwnerWalletClaims from '../components/wallet/OwnerWalletClaims';
 import {
   memberClaimRpc,
   ownerClaimAmount,
+  ownerClaimExactInput,
   ownerClaimReceipt,
   ownerClaimQueuePreview,
   findOpenOwnerClaim,
@@ -905,6 +906,9 @@ function CashierTradeWorkspace() {
   } | null>(null);
   const [claimWalletReload, setClaimWalletReload] = useState(0);
   const [ownerClaimsAutoExpand, setOwnerClaimsAutoExpand] = useState(0);
+  useEffect(() => {
+    if (!claimOpen) setOwnerClaimsAutoExpand(0);
+  }, [claimOpen, clubUuid]);
   const [openOwnerClaims, setOpenOwnerClaims] = useState<OpenOwnerClaimSummary[]>([]);
   const [confirmingQueuedClaim, setConfirmingQueuedClaim] = useState(false);
   /** Double tap on a roster row opens Player Management (Dan 2026-10-15). */
@@ -8030,7 +8034,9 @@ function CashierTradeWorkspace() {
                       disabled={
                         mgmtClaiming || claimWalletBalance === null || claimWalletBalance <= 0
                       }
-                      onClick={() => setMgmtClaimAmount(String(claimWalletBalance ?? 0))}
+                      onClick={() =>
+                        setMgmtClaimAmount(ownerClaimExactInput(claimWalletBalance ?? 0))
+                      }
                     >
                       Claim All{' '}
                       {claimWalletBalance === null

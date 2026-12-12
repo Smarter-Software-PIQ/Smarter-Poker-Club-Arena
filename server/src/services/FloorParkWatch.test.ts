@@ -7,7 +7,7 @@
  * half the floor, and pin that a missing, failed, malformed or stale read
  * silences nothing.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 const builder = {
   select: vi.fn(),
@@ -45,12 +45,16 @@ function gauge(name: string): number | null {
 }
 
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
   raised.length = 0;
   watch.resetFloorParkWatchForTests();
   builder.select.mockReset().mockReturnValue(builder);
   builder.in.mockReset().mockReturnValue(builder);
   builder.eq.mockReset().mockReturnValue(builder);
   builder.gt.mockReset().mockResolvedValue({ count: 0, error: null });
+});
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe('the share is read, never assumed', () => {

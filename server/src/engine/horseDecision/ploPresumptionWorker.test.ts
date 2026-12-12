@@ -1,6 +1,10 @@
 /** Shared Omaha presumption through the actual worker. Owner update 2026-10-27:
  * public evidence and game context drive the same strategy for all opponents. */
-import { afterEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
 import { HandController } from '../HandController.js';
 import { HorseMind } from '../HorseMind.js';
 import {

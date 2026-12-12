@@ -270,7 +270,13 @@ describe('P12.3 maniac pressure (2026-10-22) requires fresh qualification of eve
       RETIRED_2026_10_22_PHASE12_SELECTIONS.pineapple!,
       RETIRED_2026_10_22_PHASE12_SELECTIONS.short_deck!,
     ]) {
-      expect(admitHorsePhase12ReleaseAuthority(previous.variant, Date.now(), previous)).toEqual({
+      expect(
+        admitHorsePhase12ReleaseAuthority(
+          previous.variant,
+          Date.UTC(2026, 11, 11, 18, 0, 0),
+          previous
+        )
+      ).toEqual({
         status: 'refused',
         reason: 'policy_digest_mismatch',
         transient: false,
@@ -401,7 +407,11 @@ describe('P12.3 maniac pressure (2026-10-22) requires fresh qualification of eve
         ...base,
         withdrawn: { at: '2026-10-12T12:00:00.000Z', reason: 'condition_b_lost_after_rake' },
       };
-      const release = admitHorsePhase12ReleaseAuthority(variant, Date.now(), withdrawn);
+      const release = admitHorsePhase12ReleaseAuthority(
+        variant,
+        Date.UTC(2026, 11, 11, 18, 0, 0),
+        withdrawn
+      );
       expect(release, variant).toEqual({
         status: 'withdrawn',
         approvalGeneration: base.approvalGeneration,

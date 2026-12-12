@@ -330,6 +330,7 @@ export function UnionWalletModal({
     setSheetOpen(false);
     setNotice(null);
     setAmount('');
+    setOwnerClaimsAutoExpand(0);
   }, []);
   const sheetOpenRef = useRef(false);
   sheetOpenRef.current = sheetOpen;

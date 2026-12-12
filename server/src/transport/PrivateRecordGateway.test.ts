@@ -133,7 +133,10 @@ describe('independent private record gateway', () => {
     expect(received).toEqual([]);
   });
   it('sends an application heartbeat so the browser watchdog does not discard an idle healthy link', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    vi.useFakeTimers({
+      toFake: ['setInterval', 'clearInterval'],
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+    });
     const f = await fixture();
     const ws = f.connect();
     await once(ws, 'open');
@@ -454,7 +457,10 @@ describe('independent private record gateway', () => {
   });
 
   it('heartbeat safely retires peers whose send throws without uncaught exceptions', async () => {
-    vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval'] });
+    vi.useFakeTimers({
+      toFake: ['setInterval', 'clearInterval'],
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+    });
     const f = await fixture();
     const internal = f.gateway as unknown as {
       peers: Map<WebSocket, unknown>;
@@ -510,11 +516,9 @@ describe('independent private record gateway', () => {
     server.listen(0, '127.0.0.1');
     await once(server, 'listening');
     const address = server.address() as { port: number };
-    const ws = new WebSocket(
-      `ws://127.0.0.1:${address.port}/ws/channel`,
-      ['bearer', oldToken],
-      { origin: 'https://smarter.poker' }
-    );
+    const ws = new WebSocket(`ws://127.0.0.1:${address.port}/ws/channel`, ['bearer', oldToken], {
+      origin: 'https://smarter.poker',
+    });
     ws.on('error', () => {});
     cleanups.push(async () => {
       ws.terminate();
@@ -525,7 +529,11 @@ describe('independent private record gateway', () => {
     await within(once(ws, 'open'));
     const ready = frame(ws);
     ws.send(JSON.stringify({ type: 'JOIN_PRIVATE_RECORD', topic }));
-    expect(await within(ready)).toMatchObject({ type: 'PRIVATE_RECORD_STATUS', topic, ready: true });
+    expect(await within(ready)).toMatchObject({
+      type: 'PRIVATE_RECORD_STATUS',
+      topic,
+      ready: true,
+    });
     expect(seenAuthTokens.length).toBeGreaterThan(0);
     expect(seenAuthTokens.every((t) => t === oldToken)).toBe(true);
     seenAuthTokens.length = 0;
