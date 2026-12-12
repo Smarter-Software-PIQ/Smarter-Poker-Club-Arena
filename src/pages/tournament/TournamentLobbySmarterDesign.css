@@ -482,6 +482,24 @@
 }
 .tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
   .details-content
+  .rk-nums
+  .rk-bb {
+  color: #c2dced;
+}
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
+  .rk-nums
+  .rk-delta--up {
+  color: #74dfff;
+}
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
+  .rk-nums
+  .rk-delta--down {
+  color: #ffb4b4;
+}
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
   .tl-avatar {
   border: 1px solid #476079;
   background: #040d17;
