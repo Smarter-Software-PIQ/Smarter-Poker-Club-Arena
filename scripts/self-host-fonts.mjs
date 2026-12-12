@@ -101,9 +101,11 @@ async function main() {
   let bytes = 0;
   for (const url of fontUrls) {
     // e.g. https://fonts.gstatic.com/s/inter/v19/xyz.woff2 -> inter-v19-xyz.woff2;
-    // a kit URL (/l/font?kit=...) is named by its hash (lib/font-file-name.mjs).
-    const name = fontFileName(url);
+    // a kit URL (/l/font?kit=...) is content-addressed by URL + bytes
+    // (lib/font-file-name.mjs) so edge-POP byte drift never collides in the
+    // origin's immutable append-only pool/fonts/ directory.
     const buf = await fetchFontInput(url, { kind: 'woff2', userAgent: UA });
+    const name = fontFileName(url, buf);
     writeFileSync(path.join(fontsDir, name), buf);
     bytes += buf.length;
     externalInputs.files.push({ url, sha256: fontInputHash(buf), bytes: buf.length });

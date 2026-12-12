@@ -622,4 +622,55 @@ exit 0
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  // 2026-12-11 run 48899117444 (Diamond playfield shard 3/3): all Ubuntu mirrors
+  // returned Hit, yet `npx playwright install chromium --with-deps` exited 100 on
+  // all 3 attempts because the pre-installed Microsoft repo returned 403 Forbidden.
+  it('disables unrelated pre-installed packages.microsoft.com sources idempotently without touching Ubuntu or PGDG', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ca-apt-ms-'));
+    try {
+      mkdirSync(join(root, 'sources.list.d'));
+      const ubuntu = join(root, 'sources.list.d', 'ubuntu.sources');
+      const pgdg = join(root, 'sources.list.d', 'pgdg.list');
+      const msList = join(root, 'sources.list.d', 'microsoft-prod.list');
+      const msSources = join(root, 'sources.list.d', 'microsoft-prod.sources');
+      const ubuntuText =
+        'Types: deb\nURIs: https://archive.ubuntu.com/ubuntu\nSuites: noble\nComponents: main\n';
+      const pgdgText =
+        'deb [signed-by=/etc/apt/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt noble-pgdg main\n';
+      writeFileSync(ubuntu, ubuntuText);
+      writeFileSync(pgdg, pgdgText);
+      writeFileSync(
+        msList,
+        'deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/ubuntu/24.04/prod noble main\n'
+      );
+      writeFileSync(
+        msSources,
+        'Types: deb\nURIs: https://packages.microsoft.com/ubuntu/24.04/prod\nSuites: noble\nComponents: main\nEnabled: yes\n'
+      );
+
+      const run = () =>
+        execFileSync('python3', ['scripts/ci/ubuntu-apt-mirror.py', '--root', root], {
+          encoding: 'utf8',
+        });
+      const first = run();
+      expect(first).toContain('disabled third-party sources:');
+      expect(first).toContain('microsoft-prod.list');
+      expect(first).toContain('microsoft-prod.sources');
+      expect(readFileSync(ubuntu, 'utf8')).toBe(ubuntuText);
+      expect(readFileSync(pgdg, 'utf8')).toBe(pgdgText);
+      expect(readFileSync(msList, 'utf8')).toMatch(
+        /^# ca-disabled: unrelated runner repo \(packages\.microsoft\.com\): deb \[arch=amd64/
+      );
+      expect(readFileSync(msSources, 'utf8')).toContain('Enabled: no');
+      expect(readFileSync(msSources, 'utf8')).not.toContain('Enabled: yes');
+
+      // Idempotent on second run.
+      const second = run();
+      expect(second).not.toContain('disabled third-party sources:');
+      expect(readFileSync(msList, 'utf8').match(/ca-disabled:/g)).toHaveLength(1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
 });
