@@ -41,7 +41,7 @@ jobs:
       FLEET_TURN_CENSUS_JSON: ${{ toJSON(github.event.client_payload.turn_census) }}
     steps:
       - name: Checkout protected observer control
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -131,7 +131,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout the protected receiver control
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -146,7 +146,7 @@ jobs:
         run: python3 -B scripts/ci/withdraw-waiting-engine-release.py
       - name: Retain the exact original receipt or bounded diagnostic
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: engine-withdrawal-${{ github.run_id }}
           path: |
@@ -172,7 +172,7 @@ jobs:
       selected_serving_sha: ${{ steps.preparation.outputs.selected_serving_sha }}
     steps:
       - name: Checkout the requested immutable commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.client_payload.ref_sha }}
           fetch-depth: 0
@@ -334,11 +334,11 @@ jobs:
       # it never carries a witness.
       not_observed: ${{ steps.retired.outputs.not_observed || steps.predecessor.outputs.not_observed || steps.not_observed_trap.outputs.not_observed }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
       # The announcement does not wait for this job. A predecessor inside its
@@ -528,7 +528,7 @@ jobs:
     permissions:
       contents: read
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -560,13 +560,13 @@ jobs:
             exit "$code"
           fi
       - if: steps.correlate.outputs.outcome == 'sealed'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: sealed-spectator-${{ github.run_id }}-${{ github.run_attempt }}
           path: sealed-spectator.json
           if-no-files-found: error
       - if: steps.correlate.outputs.outcome == 'not-observed'
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: spectator-not-observed-${{ github.run_id }}-${{ github.run_attempt }}
           path: spectator-not-observed.json
@@ -593,12 +593,12 @@ jobs:
       conditional_migrations: ${{ steps.doors.outputs.conditional_migrations || '' }}
     steps:
       - name: Checkout the requested immutable commit
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ needs.preflight.outputs.target_sha }}
 
       - name: Use the production Node major
-        uses: actions/setup-node@v4
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -686,7 +686,7 @@ jobs:
 
       - name: Checkout the exact workflow control and authenticated main history
         id: checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
           fetch-depth: 0
@@ -1200,7 +1200,7 @@ jobs:
       - name: Retain pre-cutover /health baseline snapshot
         if: steps.pre_cutover_health.outputs.captured == 'true'
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: pre-cutover-health-${{ github.run_id }}-${{ github.run_attempt }}
           path: ${{ runner.temp }}/pre-cutover-health-${{ github.run_id }}-${{ github.run_attempt }}.json
@@ -1612,7 +1612,7 @@ jobs:
       - name: Retain cutover baseline diff artifact
         if: steps.baseline_diff.outcome != 'skipped'
         continue-on-error: true
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: cutover-baseline-diff-${{ github.run_id }}-${{ github.run_attempt }}
           path: |
@@ -1854,7 +1854,7 @@ jobs:
       contents: read
     steps:
       - name: Checkout the exact workflow control
-        uses: actions/checkout@v4
+        uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.sha }}
 
@@ -2103,7 +2103,7 @@ jobs:
           jq -c .body "$RUNNER_TEMP/certification-intent.json" > "$RUNNER_TEMP/certification-dispatch.json"
           echo "nonce=$(jq -r .nonce "$RUNNER_TEMP/certification-intent.json")" >> "$GITHUB_OUTPUT"
       - name: Publish the intent on this exact run attempt
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: dispatch-intents-${{ github.run_attempt }}
           path: ${{ runner.temp }}/dispatch-intents
@@ -2114,7 +2114,7 @@ jobs:
         # Never fatal: the next step falls back to the job token.
         continue-on-error: true
         timeout-minutes: 3
-        uses: actions/create-github-app-token@v3
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           app-id: ${{ vars.AUTOPILOT_APP_ID }}
           private-key: ${{ secrets.AUTOPILOT_APP_PRIVATE_KEY }}
