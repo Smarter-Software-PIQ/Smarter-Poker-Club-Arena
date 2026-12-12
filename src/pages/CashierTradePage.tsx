@@ -195,7 +195,7 @@ import {
   cashierAmountInputValue,
 } from '../utils/cashierAmount';
 import { titleCase } from '../utils/titleCase';
-import { generateAvatarSvg } from '../utils/avatarGenerator';
+import { generateAvatarSvg, getAvatarWithFallback } from '../utils/avatarGenerator';
 import { readCashierBalances } from '../services/cashierBalanceRead';
 import {
   buildTournamentTicketItem,
@@ -417,7 +417,7 @@ function CashierPlayerCard({
     <section className={styles.playerCard} aria-label="Selected Player">
       <img
         className={styles.playerCardAvatar}
-        src={row.avatarUrl || generateAvatarSvg(row.userId, row.name || '?')}
+        src={getAvatarWithFallback(row.avatarUrl, row.userId, row.name || '?', 44)}
         alt=""
         onError={(event) => {
           const image = event.currentTarget;
@@ -5858,7 +5858,7 @@ function CashierTradeWorkspace() {
                         </label>
                         <span className={styles.rosterPortrait}>
                           <img
-                            src={r.avatarUrl || generateAvatarSvg(r.userId, r.name || '?')}
+                            src={getAvatarWithFallback(r.avatarUrl, r.userId, r.name || '?', 44)}
                             alt=""
                             className={styles.avatar}
                             onError={(event) => {
@@ -7667,8 +7667,13 @@ function CashierTradeWorkspace() {
                           <div className={styles.modalTargetRow} key={r.userId}>
                             <img
                               className={styles.modalTargetAvatar}
-                              src={r.avatarUrl || generateAvatarSvg(r.userId, r.name || '?')}
+                              src={getAvatarWithFallback(r.avatarUrl, r.userId, r.name || '?', 44)}
                               alt=""
+                              onError={(event) => {
+                                const image = event.currentTarget;
+                                image.onerror = null;
+                                image.src = generateAvatarSvg(r.userId, r.name || '?');
+                              }}
                             />
                             <span className={styles.modalTargetName}>
                               {r.name}
@@ -8085,11 +8090,18 @@ function CashierTradeWorkspace() {
                               </label>
                               <img
                                 className={styles.modalTargetAvatar}
-                                src={
-                                  rosterById.get(row.to_user_id)?.avatarUrl ||
-                                  generateAvatarSvg(row.to_user_id, row.to_name || '?')
-                                }
+                                src={getAvatarWithFallback(
+                                  rosterById.get(row.to_user_id)?.avatarUrl,
+                                  row.to_user_id,
+                                  row.to_name || '?',
+                                  44
+                                )}
                                 alt=""
+                                onError={(event) => {
+                                  const image = event.currentTarget;
+                                  image.onerror = null;
+                                  image.src = generateAvatarSvg(row.to_user_id, row.to_name || '?');
+                                }}
                               />
                               <div className={styles.rowInfo}>
                                 <span className={styles.rowName}>{row.to_name}</span>

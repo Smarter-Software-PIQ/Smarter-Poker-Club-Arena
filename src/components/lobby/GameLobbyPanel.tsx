@@ -48,6 +48,7 @@ import { cashBuyInRange } from '../../lib/cashBuyIn';
 import { tournamentService, type TournamentWithArena } from '../../services/TournamentService';
 import { fetchCashGameLobby, waitingListRows } from '../../services/cashGameLobby';
 import { waitlistService } from '../../services/WaitlistService';
+import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { tableService } from '../../services/TableService';
 import { supabase } from '../../lib/supabase';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
@@ -1236,7 +1237,12 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
                         >
                           {taken && (
                             <PlayerAvatar
-                              src={taken.avatarUrl}
+                              src={getAvatarWithFallback(
+                                taken.avatarUrl,
+                                taken.user_id || String(n),
+                                mine ? 'You' : 'Seat ' + n,
+                                32
+                              )}
                               name={mine ? 'You' : 'Seat ' + n}
                               size="xs"
                             />

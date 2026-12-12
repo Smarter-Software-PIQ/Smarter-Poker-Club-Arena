@@ -7,7 +7,7 @@ import { useAuthUser } from '../../hooks/useAuthUser';
    page section; standings on their own print in the thin chrome case. */
 import { ClubPageSection as SpadeConsole } from '../club/ClubPageSection';
 import { compactChips } from '../../utils/format';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 import styles from './LeaderboardCard.module.css';
 
@@ -112,20 +112,21 @@ function LeaderboardCardInner({
       </span>
       <div className={styles.player}>
         <div className={styles.avatar}>
-          {entry.avatarUrl ? (
-            <img
-              loading="lazy"
-              decoding="async"
-              src={entry.avatarUrl}
-              alt=""
-              onError={(event) => {
-                event.currentTarget.onerror = null;
-                event.currentTarget.src = generateDefaultAvatar();
-              }}
-            />
-          ) : (
-            <span>{(entry.displayName || entry.username || '?')[0]?.toUpperCase()}</span>
-          )}
+          <img
+            loading="lazy"
+            decoding="async"
+            src={getAvatarWithFallback(
+              entry.avatarUrl,
+              entry.userId,
+              entry.displayName || entry.username || '?',
+              40
+            )}
+            alt=""
+            onError={(event) => {
+              event.currentTarget.onerror = null;
+              event.currentTarget.src = generateDefaultAvatar();
+            }}
+          />
         </div>
         <span className={styles.name}>
           {entry.displayName || entry.username}

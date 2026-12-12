@@ -158,7 +158,7 @@ import { downloadBlob } from '../../utils/downloadCsv';
 import { statementCsvCell } from '../../utils/cashierStatementCsv';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { compactChips, formatWalletChips } from '../../utils/format';
-import { generateAvatarSvg } from '../../utils/avatarGenerator';
+import { generateAvatarSvg, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 
 type DestinationWallet = CashierDestination;
@@ -2221,10 +2221,12 @@ export default function WalletCashierModal({
                       >
                         <img
                           className={transferStyles.playerCardAvatar}
-                          src={
-                            recipient.avatar_url ||
-                            generateAvatarSvg(recipient.user_id, recipient.name)
-                          }
+                          src={getAvatarWithFallback(
+                            recipient.avatar_url,
+                            recipient.user_id,
+                            recipient.name,
+                            44
+                          )}
                           alt=""
                           onError={(event) => {
                             event.currentTarget.onerror = null;

@@ -293,7 +293,7 @@ describe('the Hierarchy tab keeps every figure, word, region and control', () =>
           "hooks": [],
         },
         "regions": [],
-        "text": "3 Agents Expand All Collapse All Refresh ▼ S Super One Super Agent 12 Players 1 Sub-Agents 18,400.50 Balance 35.0% Commission active Send Chips C Child Two Agent 3 Players 0 Sub-Agents 1,000.00 Balance 20.0% Commission active Send Chips H Held Three Sub-Agent 0 Players 0 Sub-Agents 1,234,567.89 Balance 12.5% Commission suspended ● Super Agent ● Agent ● Sub-Agent",
+        "text": "3 Agents Expand All Collapse All Refresh ▼ Super One Super Agent 12 Players 1 Sub-Agents 18,400.50 Balance 35.0% Commission active Send Chips Child Two Agent 3 Players 0 Sub-Agents 1,000.00 Balance 20.0% Commission active Send Chips Held Three Sub-Agent 0 Players 0 Sub-Agents 1,234,567.89 Balance 12.5% Commission suspended ● Super Agent ● Agent ● Sub-Agent",
       }
     `);
   });

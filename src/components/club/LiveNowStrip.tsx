@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import './LiveNowStrip.css';
 import type { LiveSeat } from '../../lib/clubLiveSeats';
-import { generateAvatarSvg, sizedStorageUrl } from '../../utils/avatarGenerator';
+import { generateAvatarSvg, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { withStakes } from '../../utils/tableEyebrow';
 import { titleCase } from '../../utils/titleCase';
 
@@ -71,20 +71,16 @@ const LiveNowStrip = memo(function LiveNowStrip({
                 title="Watch At Table"
               >
                 <span className="members-live-now__avatar" aria-hidden="true">
-                  {seat.avatar_url ? (
-                    <img
-                      src={sizedStorageUrl(seat.avatar_url, 48)}
-                      alt=""
-                      loading="lazy"
-                      onError={(event) => {
-                        const image = event.currentTarget;
-                        image.onerror = null;
-                        image.src = generateAvatarSvg(seat.user_id, name);
-                      }}
-                    />
-                  ) : (
-                    <span>{name[0]?.toUpperCase() ?? '?'}</span>
-                  )}
+                  <img
+                    src={getAvatarWithFallback(seat.avatar_url, seat.user_id, name, 48)}
+                    alt=""
+                    loading="lazy"
+                    onError={(event) => {
+                      const image = event.currentTarget;
+                      image.onerror = null;
+                      image.src = generateAvatarSvg(seat.user_id, name);
+                    }}
+                  />
                 </span>
                 <span className="members-live-now__text">
                   <span className="members-live-now__name">{name}</span>

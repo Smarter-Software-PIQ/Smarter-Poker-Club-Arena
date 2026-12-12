@@ -297,7 +297,7 @@ describe('the Friends page prints the same surface after its frames move', () =>
       {
         "controls": [
           "button|button|Activity|aria-selected=false",
-          "button|button|BButtonMasherOffline|",
+          "button|button|ButtonMasherOffline|",
           "button|button|Challenges|aria-selected=false",
           "button|button|Challenge|",
           "button|button|Challenge|",
@@ -307,12 +307,12 @@ describe('the Friends page prints the same surface after its frames move', () =>
           "button|button|Message|",
           "button|button|Message|",
           "button|button|Open Messenger|",
-          "button|button|PPlayer Profile UnavailableConnection Record Only|disabled",
-          "button|button|RRiverRatOnline Now|",
+          "button|button|Player Profile UnavailableConnection Record Only|disabled",
           "button|button|Remove|",
           "button|button|Remove|",
           "button|button|Remove|",
           "button|button|Requests1|aria-selected=false",
+          "button|button|RiverRatOnline Now|",
           "input|search||value=",
         ],
         "money": {
@@ -360,7 +360,7 @@ describe('the Friends page prints the same surface after its frames move', () =>
           "button|button|Decline|",
           "button|button|Find Players|",
           "button|button|Friends3|aria-selected=false",
-          "button|button|NNutPeddlerWants To Connect|",
+          "button|button|NutPeddlerWants To Connect|",
           "button|button|Open Messenger|",
           "button|button|Requests1|aria-selected=true",
         ],

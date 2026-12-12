@@ -10,6 +10,7 @@
 import { useId, useState, type ReactNode } from 'react';
 import { chips, chipsCompact, ordinal, type TournamentTabProps } from './types';
 import PlayerAvatar from '../../avatars/PlayerAvatar';
+import { getAvatarWithFallback } from '../../../utils/avatarGenerator';
 import WatchAtTableButton from '../../club/WatchAtTableButton';
 import { myPlayerStatusText, type MyPlayersSummary } from './myPlayersSummary';
 import '../../../styles/tournament-lobby-3d.css';
@@ -105,7 +106,7 @@ export default function MyPlayersCard({
             <li key={p.userId} className={`mp-card__row mp-card__row--${p.state}`}>
               <span className="mp-card__player">
                 <PlayerAvatar
-                  src={p.avatarUrl ?? undefined}
+                  src={getAvatarWithFallback(p.avatarUrl, p.userId, p.username, 36)}
                   name={p.username}
                   size="sm"
                   showLevelBadge={false}

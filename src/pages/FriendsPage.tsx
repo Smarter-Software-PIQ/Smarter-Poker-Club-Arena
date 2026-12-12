@@ -21,7 +21,7 @@ import { exportToCSV } from '../lib/export';
 import { holdUnsavedWork, mayLeaveCurrentPage } from '../lib/navigationGuard';
 import { supabase } from '../lib/supabase';
 import { readPresence } from '../lib/ownProfile';
-import { generateAvatarSvg, sizedStorageUrl } from '../utils/avatarGenerator';
+import { generateAvatarSvg, getAvatarWithFallback } from '../utils/avatarGenerator';
 import { reportError } from '../utils/errorReporter';
 import { sanitizePostgrestFilterValue } from '../utils/postgrestFilter';
 import { fetchAllRows, type PagedResult } from '../utils/fetchAllRows';
@@ -1071,22 +1071,23 @@ function FriendGroup({
 function FriendAvatar({ friend }: { friend: Friend }) {
   return (
     <span className="friend-avatar">
-      {friend.avatar_url ? (
-        <img
-          src={sizedStorageUrl(friend.avatar_url, 56)}
-          alt=""
-          loading="lazy"
-          onError={(event) => {
-            event.currentTarget.onerror = null;
-            event.currentTarget.src = generateAvatarSvg(
-              friend.user_id || friend.username,
-              friend.username
-            );
-          }}
-        />
-      ) : (
-        <span aria-hidden="true">{friend.username[0]?.toUpperCase()}</span>
-      )}
+      <img
+        src={getAvatarWithFallback(
+          friend.avatar_url,
+          friend.user_id || friend.username,
+          friend.username,
+          56
+        )}
+        alt=""
+        loading="lazy"
+        onError={(event) => {
+          event.currentTarget.onerror = null;
+          event.currentTarget.src = generateAvatarSvg(
+            friend.user_id || friend.username,
+            friend.username
+          );
+        }}
+      />
       {friend.is_online && <i aria-label="Online" />}
     </span>
   );
