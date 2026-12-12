@@ -32,6 +32,7 @@
 import type { IncomingMessage } from 'http';
 import { supabase } from '../services/supabase.js';
 import { playerSessionVerdict } from '../services/PlayerSessionAccess.js';
+import { noteRefusedCredential, requestAddress } from '../security/decoyCredentials.js';
 
 const AUTH_CACHE_TTL_MS = 60_000; // 60s — tradeoff: faster response vs less-fresh revocation
 const authCache = new Map<string, { userId: string; expiresAt: number }>();
@@ -83,7 +84,16 @@ export async function authenticateRequest(
   });
   inFlight.set(token, p);
   const identity = await p;
-  if (!identity) return null;
+  if (!identity) {
+    // A refused bearer may be a planted decoy (security/decoyCredentials.ts):
+    // record it; the answer is the same refusal.
+    noteRefusedCredential(token, {
+      route: req.url || 'unknown',
+      address: requestAddress(req),
+      userAgent: req.headers['user-agent'],
+    });
+    return null;
+  }
   return (await playerSessionVerdict(identity.userId, token)) === 'alive' ? identity : null;
 }
 

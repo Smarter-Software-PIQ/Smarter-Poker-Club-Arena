@@ -151,6 +151,12 @@
       "kind": "twin-event",
       "via": "reliability drill resolved twin"
     },
+    "security-decoy": {
+      "kind": "in-function",
+      "resolvers": ["fn_security_decoy_resolve_quiet"],
+      "since": "20261211234233 (security swarm item 1)",
+      "condition": "no further use of a decoy credential from the alert's source for a full clock hour"
+    },
     "sp-critical-pager": {
       "kind": "in-function",
       "resolvers": ["fn_sp_critical_scan"],

@@ -29,6 +29,8 @@
 /src/lib/deadSessionRefusal.ts
 /src/lib/forgetEndedSession.ts
 /server/src/http/auth.ts
+/server/src/security/
+/scripts/ops/register-decoy-credential.mjs
 /server/src/http/allowedOrigins.ts
 /server/src/http/rateLimit.ts
 /server/src/transport/EngineWebSocketServer.ts

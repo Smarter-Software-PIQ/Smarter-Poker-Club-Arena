@@ -60,6 +60,7 @@ import { handleGetActions, handleGetState } from './handlers/state.js';
 import { handleVoiceIce } from './handlers/voice.js';
 import type { ChannelHub } from './hub/ChannelHub.js';
 import type { TableStateHubMemoryStats } from './transport/TableStateHub.js';
+import { noteRefusedCredential, requestAddress } from './security/decoyCredentials.js';
 
 // ─── Internal API key (set in Hetzner env, same secret used by World Hub) ─────
 
@@ -181,7 +182,17 @@ function verifyInternalKey(req: IncomingMessage): boolean {
     .update(parts[1] ?? '')
     .digest();
   const expected = createHash('sha256').update(INTERNAL_API_KEY).digest();
-  return timingSafeEqual(offered, expected);
+  const ok = timingSafeEqual(offered, expected);
+  // A refused key may be a planted decoy: record it (one alert per source per
+  // hour, security/decoyCredentials.ts). The refusal itself is unchanged.
+  if (!ok) {
+    noteRefusedCredential(parts[1], {
+      route: req.url || 'unknown',
+      address: requestAddress(req),
+      userAgent: req.headers['user-agent'],
+    });
+  }
+  return ok;
 }
 
 /**
