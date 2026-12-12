@@ -240,12 +240,12 @@
 }
 .tournament-details .rw-row .rw-prize {
   font:
-    800 19px/1.05 'Arial Narrow',
+    800 clamp(17px, 4.6vw, 19px) / 1.05 'Arial Narrow',
     Arial,
     sans-serif;
 }
 .tournament-details .rw-row.rw-row--p1 .rw-prize {
-  font-size: 21px;
+  font-size: clamp(19px, 5vw, 21px);
 }
 .tournament-details .rw-row .rw-rank {
   font:

@@ -121,7 +121,7 @@
 .rw-row {
   box-sizing: border-box;
   position: relative;
-  grid-template-columns: 54px 1fr auto;
+  grid-template-columns: 54px minmax(0, 1fr) auto;
   min-height: 50px;
   overflow: hidden;
 }
@@ -139,12 +139,30 @@
 .rw-row__mid {
   display: flex;
   align-items: center;
-  gap: 7px;
+  gap: 6px;
   min-width: 0;
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
+}
+
+/* When a place row carries both a stacked player/pct block (.rw-who) and a
+   bubble/status tag (.rw-tag), stack the tag cleanly beneath .rw-who so the
+   player name always keeps the full middle track at 375px without wrapping
+   unpredictably when an inline note marker appears. */
+.rw-row__mid:has(.rw-who) {
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 3px;
+}
+
+.rw-row__mid:has(.rw-who) .rw-who {
+  max-width: 100%;
 }
 
 .rw-row__mid .tl-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font:
     700 17px/1.1 'Arial Narrow',
     Arial,
@@ -215,6 +233,11 @@
 
 .rw-list .rw-row--combined-plan {
   grid-template-columns: 54px minmax(0, 1fr) fit-content(32%);
+}
+
+.rw-list--satellite-results .rw-row__mid,
+.rw-row--combined-plan .rw-row__mid {
+  flex-wrap: wrap;
 }
 
 .rw-row--combined-plan .tl-name,
@@ -327,18 +350,28 @@
    RESPONSIVE — 375px is the design target, wider screens get more air
    ───────────────────────────────────────────────────────────────────────── */
 
-@media (max-width: 359px) {
+@media (max-width: 480px) {
   .rw-row {
-    grid-template-columns: 46px 1fr auto;
-  }
-  .rw-pool__value {
-    font-size: 22px;
+    grid-template-columns: 44px minmax(0, 1fr) auto;
+    gap: 8px;
   }
   .rw-prize {
     font-size: 17px;
   }
   .rw-row--p1 .rw-prize {
     font-size: 19px;
+  }
+  .rw-row--p2 .rw-prize {
+    font-size: 18px;
+  }
+}
+
+@media (max-width: 359px) {
+  .rw-row {
+    grid-template-columns: 40px minmax(0, 1fr) auto;
+  }
+  .rw-pool__value {
+    font-size: 22px;
   }
 }
 

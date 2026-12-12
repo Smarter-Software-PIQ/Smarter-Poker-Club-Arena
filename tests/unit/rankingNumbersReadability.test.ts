@@ -106,6 +106,8 @@ describe('ranking chip counts and BB counts stay readable across themes', () => 
     expect(UNIONS).toMatch(/\.un-player\s*\{[\s\S]*?box-sizing:\s*border-box/);
     expect(UNIONS).toMatch(/\.un-player__id\s+\.tl-sub\s*\{[\s\S]*?var\(--tl-player-detail-size/);
     expect(REWARDS).toMatch(/\.rw-row\s*\{[\s\S]*?box-sizing:\s*border-box/);
+    expect(REWARDS).toMatch(/\.rw-row__mid\s*\{[\s\S]*?flex-wrap:\s*nowrap/);
+    expect(REWARDS).toMatch(/\.rw-row__mid:has\(\.rw-who\)\s*\{[\s\S]*?flex-direction:\s*column/);
     expect(REWARDS).toMatch(/\.rw-prize\s*\{[\s\S]*?19px/);
     expect(ENTRIES).toMatch(/\.et-row\s*\{[\s\S]*?box-sizing:\s*border-box/);
     expect(ENTRIES).toMatch(/grid-template-columns:\s*minmax\(34px,\s*auto\)/);
