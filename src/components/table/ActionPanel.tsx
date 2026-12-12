@@ -200,11 +200,15 @@ interface ActionPanelProps {
    * reference.
    */
   onRaiseModeChange?: (open: boolean) => void;
+  /** Whether this table pane is the focused/active table (gates global Enter/Esc/digit capture). */
+  isActive?: boolean;
   /** Desktop multi-tabling anti-misclick guard (250ms absorption after turn
    *  arrival or pane focus switch so rapid clicks never hit the wrong table). */
   focusGuardEnabled?: boolean;
   /** Monotonic counter bumped when this table pane receives focus. */
   focusActivationKey?: number;
+  /** Optional parent-owned timestamp when the focus/turn guard was armed (covers conditional mount on turn arrival). */
+  focusGuardArmedAtMs?: number | null;
   /** Optional custom desktop hotkey badge labels (defaults F / C / R / A). */
   hotkeyLabels?: Partial<{ fold: string; call: string; raise: string; allIn: string }>;
   /** Hero's remaining stack for desktop SPR readout when showPotOdds is enabled. */
@@ -608,8 +612,10 @@ export default function ActionPanel({
   showStackInBB = false,
   displayBigBlind,
   onRaiseModeChange,
+  isActive = true,
   focusGuardEnabled = false,
   focusActivationKey,
+  focusGuardArmedAtMs = null,
   hotkeyLabels,
   heroStack,
 }: ActionPanelProps) {
@@ -635,8 +641,11 @@ export default function ActionPanel({
   prevFocusKeyRef.current = focusActivationKey;
 
   const isFocusGuarded = useCallback(
-    () => focusGuardEnabled && isTurnFocusGuardActive(turnGuardArmedAtRef.current),
-    [focusGuardEnabled]
+    () =>
+      focusGuardEnabled &&
+      (isTurnFocusGuardActive(turnGuardArmedAtRef.current) ||
+        isTurnFocusGuardActive(focusGuardArmedAtMs)),
+    [focusGuardEnabled, focusGuardArmedAtMs]
   );
   /* An amount in big blinds when the player reads the table in BB and the
      felt knows its big blind; null otherwise, and the caller prints chips. */
@@ -899,12 +908,16 @@ export default function ActionPanel({
     };
 
     host.addEventListener('pointerdown', onPointerDown, true);
-    document.addEventListener('keydown', onKey, true);
+    if (isActive) {
+      document.addEventListener('keydown', onKey, true);
+    }
     return () => {
       host.removeEventListener('pointerdown', onPointerDown, true);
-      document.removeEventListener('keydown', onKey, true);
+      if (isActive) {
+        document.removeEventListener('keydown', onKey, true);
+      }
     };
-  }, [isRaiseMode]);
+  }, [isRaiseMode, isActive]);
   // Phase 2 T1-03: spec §5.2 — tapping the amount opens a numeric keyboard.
   // amountTyping toggles the inline input; amountDraft holds the raw text
   // while the user types so we don't fight their cursor mid-edit. Commit on
@@ -1331,7 +1344,7 @@ export default function ActionPanel({
   // the exact amount editor without clicking (keeping top-row 1-4 free for
   // the 4 bet presets in useTableKeyboard). Enter confirms a non-all-in raise.
   useEffect(() => {
-    if (!isRaiseMode || !isMyTurn) return;
+    if (!isRaiseMode || !isMyTurn || !isActive) return;
     const onDirectKey = (e: KeyboardEvent) => {
       if (amountTypingRef.current) return;
       if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
@@ -1378,7 +1391,7 @@ export default function ActionPanel({
     };
     document.addEventListener('keydown', onDirectKey);
     return () => document.removeEventListener('keydown', onDirectKey);
-  }, [isRaiseMode, isMyTurn, raiseAmount, allInThreshold, handleConfirmRaise]);
+  }, [isRaiseMode, isMyTurn, isActive, raiseAmount, allInThreshold, handleConfirmRaise]);
 
   const setPreset = useCallback(
     (value: number) => {

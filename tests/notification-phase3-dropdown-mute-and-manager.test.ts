@@ -1,0 +1,111 @@
+import { describe, expect, it } from 'vitest';
+import fs from 'node:fs';
+import path from 'node:path';
+import { listMutedNotificationTargets } from '../src/lib/notificationTypeMute';
+
+const ROOT = process.cwd();
+
+describe('Club Arena Phase 3: Muted Notifications manager & bell dropdown per-type mute', () => {
+  it('maps muted type keys to ordered targets and skips unknown keys', () => {
+    expect(listMutedNotificationTargets(new Set())).toEqual([]);
+    expect(listMutedNotificationTargets(null)).toEqual([]);
+
+    const targets = listMutedNotificationTargets(new Set(['comment', 'like', 'not_real']));
+    expect(targets).toEqual([
+      { key: 'like', label: 'Post Likes' },
+      { key: 'comment', label: 'Comments' },
+    ]);
+  });
+
+  it('NotificationsPage renders Muted Notifications manager and per-row Muted pill', () => {
+    const src = fs.readFileSync(path.join(ROOT, 'src/pages/NotificationsPage.tsx'), 'utf8');
+    expect(src).toMatch(/listMutedNotificationTargets/);
+    expect(src).toMatch(/data-testid="ca-notif-muted-manager-trigger"/);
+    expect(src).toMatch(/data-testid="ca-notif-muted-manager-sheet"/);
+    expect(src).toMatch(/data-testid="ca-notif-row-muted-pill"/);
+    expect(src).toMatch(/Muted Notifications/);
+    expect(src).toMatch(/Turn On/);
+  });
+
+  it('NotificationDropdown supports long-press and options per-type mute with Undo', () => {
+    const src = fs.readFileSync(
+      path.join(ROOT, 'src/components/navigation/NotificationDropdown.tsx'),
+      'utf8'
+    );
+    expect(src).toMatch(/resolveNotificationMuteTarget/);
+    expect(src).toMatch(/setNotificationTypeEnabled/);
+    expect(src).toMatch(/onTouchStart/);
+    expect(src).toMatch(/onContextMenu/);
+    expect(src).toMatch(/Don't Receive \$\{muteTarget\.label\} Notifications/);
+    expect(src).toMatch(/Turn On \$\{muteTarget\.label\} Notifications/);
+    expect(src).toMatch(/data-testid="ca-dropdown-mute-undo-bar"/);
+  });
+
+  it('maps all 15 audited live production notification types in lockstep with World Hub', async () => {
+    const { resolveNotificationMuteTarget } = await import('../src/lib/notificationTypeMute');
+    const expected: Array<[string, string]> = [
+      ['rakeback_received', 'cashier'],
+      ['settlement', 'cashier'],
+      ['financial_attestation', 'cashier'],
+      ['accounting_invoice_detail', 'cashier'],
+      ['financial_digest', 'cashier'],
+      ['club_monthly_pnl', 'cashier'],
+      ['financial_incident', 'cashier'],
+      ['weekly_payout_report', 'cashier'],
+      ['union_statements_issued', 'cashier'],
+      ['weekly_horse_promo_report', 'cashier'],
+      ['weekly_settlement_summary', 'cashier'],
+      ['club_invite_signup', 'club_announcement'],
+      ['club_invite_verified', 'club_announcement'],
+      ['weekly_wire_published', 'system'],
+      ['monthly_magazine_published', 'system'],
+    ];
+    for (const [raw, key] of expected) {
+      expect(resolveNotificationMuteTarget({ type: raw })?.key).toBe(key);
+    }
+  });
+
+  it('hardens NotificationsPage and NotificationDropdown for cross-surface sync, modal errors, and Realtime visibility', () => {
+    const pageSrc = fs.readFileSync(path.join(ROOT, 'src/pages/NotificationsPage.tsx'), 'utf8');
+    expect(pageSrc).toMatch(/NOTIFICATION_PREFS_CHANGED/);
+    expect(pageSrc).toMatch(/mutedManagerTrapRef/);
+    expect(pageSrc).toMatch(/mutedHydratedRef/);
+    expect(pageSrc).toMatch(/ca-notif__sheetError/);
+
+    const dropdownSrc = fs.readFileSync(
+      path.join(ROOT, 'src/components/navigation/NotificationDropdown.tsx'),
+      'utf8'
+    );
+    expect(dropdownSrc).toMatch(/NOTIFICATION_PREFS_CHANGED/);
+    expect(dropdownSrc).toMatch(/muteBusyRef/);
+    expect(dropdownSrc).toMatch(/mutePrefsSeqRef/);
+    expect(dropdownSrc).toMatch(/\/api\/poker\/notifications/);
+    expect(dropdownSrc).toMatch(/data-testid="ca-dropdown-mute-error"/);
+  });
+
+  it('TODO upgrades: auto-dismisses Undo bar, adds dropdown Muted manager, and enforces read/is_read + AppBadge parity', () => {
+    const pageSrc = fs.readFileSync(path.join(ROOT, 'src/pages/NotificationsPage.tsx'), 'utf8');
+    expect(pageSrc).toMatch(/setTimeout\(\(\) => setUndoMute\(null\), 8000\)/);
+
+    const dropdownSrc = fs.readFileSync(
+      path.join(ROOT, 'src/components/navigation/NotificationDropdown.tsx'),
+      'utf8'
+    );
+    expect(dropdownSrc).toMatch(/setTimeout\(\(\) => setUndoMute\(null\), 8000\)/);
+    expect(dropdownSrc).toMatch(/data-testid="ca-dropdown-muted-manager-trigger"/);
+    expect(dropdownSrc).toMatch(/data-testid="ca-dropdown-muted-manager-panel"/);
+
+    const svcSrc = fs.readFileSync(path.join(ROOT, 'src/services/NotificationService.ts'), 'utf8');
+    expect(svcSrc).toMatch(/Boolean\(data\.read \|\| data\.is_read\)/);
+    expect(svcSrc).toMatch(/is_read:\s*false/);
+    expect(svcSrc).toMatch(/\.not\('is_read', 'is', true\)/);
+
+    const headerStoreSrc = fs.readFileSync(
+      path.join(ROOT, 'src/stores/useHeaderDataStore.ts'),
+      'utf8'
+    );
+    expect(headerStoreSrc).toMatch(
+      /UNREAD_DM_COUNT_CHANGED[\s\S]*?syncAppBadge\(get\(\)\.notificationCount \+ event\.payload\.count\)/
+    );
+  });
+});

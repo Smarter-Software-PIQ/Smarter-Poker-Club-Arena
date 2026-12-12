@@ -7,7 +7,7 @@ name: Storage Backup (Encrypted, Incremental)
 # (about 9 GB: avatars, club logos, messenger media, bankroll receipts,
 # operator exports, the horse cold archive) had no copy anywhere but Supabase.
 # This job copies every new or changed object to the Backup host
-# (5.161.236.0, /var/lib/club-arena-storage-backup/current), encrypted on the
+# (49.13.232.218, /var/lib/club-arena-storage-backup/current), encrypted on the
 # runner to the backup public key in scripts/dr/storage-backup-public-key.asc,
 # so the host holds ciphertext only and never a file name. The private key is
 # never in GitHub or on the host (docs/dr/STORAGE-BACKUP.md).
@@ -52,8 +52,8 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  BACKUP_HOST: 5.161.236.0
-  BACKUP_HOST_KEY: '5.161.236.0 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIRbg+oBuQofVZ4KWwVB9IK0vPU26+DjidHmQQ3Dprom'
+  BACKUP_HOST: 49.13.232.218
+  BACKUP_HOST_KEY: '49.13.232.218 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIADwK1hOHZuD/E7vHt8xAyruwBv5E/nbwdIhHOCVaYvq'
   BACKUP_ROOT: /var/lib/club-arena-storage-backup/current
 
 jobs:

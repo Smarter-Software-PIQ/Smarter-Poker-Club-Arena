@@ -666,7 +666,8 @@
     0 3px 10px rgba(0, 0, 0, 0.72);
 }
 
-.table-page[data-desktop-high-contrast='1'] .card-image--back .card-back {
-  border: 2px solid rgba(255, 255, 255, 0.82);
-  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.78);
+.table-page[data-desktop-high-contrast='1'] .card-image--back .card-back,
+.table-page[data-desktop-high-contrast='1'] .seat .card-image--back .card-back {
+  border: 2px solid rgba(255, 255, 255, 0.88) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.82) !important;
 }

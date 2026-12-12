@@ -146,11 +146,12 @@ export function portraitBoardWidthOfFeltPct(taper = PORTRAIT_TABLE_TAPER): numbe
 export function boardCardWidthPx(
   scalerW: number,
   viewportW: number,
-  portraitTaper: boolean
+  portraitTaper: boolean,
+  landscape = false
 ): number {
   if (!(scalerW > 0)) return 0;
-  const felt = (scalerW * FELT_WINDOW.width) / 100;
-  const rowPct = portraitTaper ? portraitBoardWidthOfFeltPct() : 95;
+  const felt = landscape ? scalerW * 0.84 : (scalerW * FELT_WINDOW.width) / 100;
+  const rowPct = landscape ? 54 : portraitTaper ? portraitBoardWidthOfFeltPct() : 95;
   const gap = viewportW <= 480 ? 2 : viewportW <= 1024 ? 4 : 6;
   return Math.max(0, Math.round((((felt * rowPct) / 100 - 4 * gap) / 5) * 10) / 10);
 }
@@ -188,14 +189,14 @@ export function tabledCardWidthPx(
   viewportW: number,
   portrait: boolean,
   seats: number,
-  portraitViewport = false
+  portraitViewport = false,
+  landscape = false
 ): number {
   const denseLane =
     seats >= 8 &&
     (viewportW <= 480 || (portraitViewport && viewportW <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX));
-  return viewportW <= 340 || denseLane
-    ? Math.min(boardCardWidthPx(scalerW, viewportW, portrait), Math.max(20, scalerW * 0.078))
-    : boardCardWidthPx(scalerW, viewportW, portrait);
+  const boardW = boardCardWidthPx(scalerW, viewportW, portrait, landscape);
+  return viewportW <= 340 || denseLane ? Math.min(boardW, Math.max(20, scalerW * 0.078)) : boardW;
 }
 export function portraitTableTransform(size: Size): string {
   if (!(size.w > 0 && size.h > 0)) return 'none';
@@ -980,7 +981,7 @@ export const HERO_CHIP_LIFT_WIDTH_PCT = 6;
  * the hero further out still, which would need the lift more, not less.
  */
 export function isHeroSeat(seat: Pos): boolean {
-  return seat.y >= 100 && seat.x === 50;
+  return seat.x === 50 && seat.y >= 90;
 }
 
 /**

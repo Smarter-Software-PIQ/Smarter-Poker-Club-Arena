@@ -1195,8 +1195,19 @@ export function UnionWalletModal({
     setClaimSource('player_wallet');
     setNotice(null);
     setAmount('');
+    setOwnerClaimsAutoExpand(0);
     setSheetOpen(true);
   };
+  // Single active surface guard: never mount both the pull-sheet and ledger
+  // OwnerWalletClaims instances simultaneously, preventing duplicate reads.
+  const activeOwnerClaimsSurface: 'sheet' | 'ledger' | null =
+    !readOnly && ownUnion && Boolean(memberClaimDestination)
+      ? sheetOpen && mode === 'pull'
+        ? 'sheet'
+        : !sheetOpen && mode === 'ledger'
+          ? 'ledger'
+          : null
+      : null;
   const dockLine = readOnly
     ? 'Read Only'
     : mode === 'ledger'
@@ -1407,7 +1418,7 @@ export function UnionWalletModal({
                     )}
                   </div>
 
-                  {mode === 'pull' && ownUnion && memberClaimDestination && (
+                  {activeOwnerClaimsSurface === 'sheet' && (
                     <OwnerWalletClaims
                       key={`pull:${unionId}:${user?.id}`}
                       unionId={unionId}
@@ -1483,6 +1494,7 @@ export function UnionWalletModal({
                   onClick: () => {
                     setSheetOpen(false);
                     setNotice(null);
+                    setOwnerClaimsAutoExpand(0);
                     setMode((m) => (m === 'ledger' ? 'send' : 'ledger'));
                   },
                   disabled: busy,
@@ -1697,7 +1709,7 @@ export function UnionWalletModal({
 
             {mode === 'ledger' && (
               <>
-                {ownUnion && memberClaimDestination && (
+                {activeOwnerClaimsSurface === 'ledger' && (
                   <OwnerWalletClaims
                     key={`${unionId}:${user?.id}`}
                     unionId={unionId}

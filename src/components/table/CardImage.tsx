@@ -287,16 +287,37 @@ export function CardImage({
   useLayoutEffect(() => {
     const canvas = artworkRef.current;
     if (!canvas) return;
+    if (loading !== 'eager' || imagePath === null) {
+      delete canvas.dataset.cardArtworkReady;
+      delete canvas.dataset.cardArtworkUrl;
+      if (canvas.width !== 0) canvas.width = 0;
+      if (canvas.height !== 0) canvas.height = 0;
+      return;
+    }
+    let rafId = 0;
     const paint = () => {
-      if (loading === 'eager' && imagePath !== null) drawDecodedCardImage(imagePath, canvas);
+      drawDecodedCardImage(imagePath, canvas);
+    };
+    const schedulePaint = () => {
+      if (rafId !== 0) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        paint();
+      });
     };
     paint();
     // Table switches and responsive layouts change the actual card resolution.
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(paint);
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedulePaint);
     observer?.observe(canvas.parentElement ?? canvas);
     return () => {
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
       observer?.disconnect();
       delete canvas.dataset.cardArtworkReady;
+      delete canvas.dataset.cardArtworkUrl;
       canvas.width = 0;
       canvas.height = 0;
     };

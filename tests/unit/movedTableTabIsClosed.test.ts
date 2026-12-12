@@ -126,13 +126,10 @@ describe('the seat rebuild prunes, not just adds', () => {
     );
   });
 
-  it('tells the player instead of closing a table silently', () => {
-    expect(CODE).toContain('Closed A Table You Are No Longer Seated At.');
-    expect(CODE).toContain('seatRebuildNotice.previousSeatedIds');
-    // House popup rule: no em dashes in popup text.
-    const toastArgs = CODE.match(/'Closed A Table[^']*'/g) ?? [];
-    expect(toastArgs.length).toBeGreaterThan(0);
-    for (const t of toastArgs) expect(t).not.toMatch(/—/);
+  it('prunes closed tables quietly but warns about missing live seats', () => {
+    expect(CODE).not.toContain('Closed A Table You Are No Longer Seated At.');
+    expect(CODE).toContain('seatRebuildNotice.liveSeatIds');
+    expect(CODE).toContain('if (missing > 0)');
   });
 });
 

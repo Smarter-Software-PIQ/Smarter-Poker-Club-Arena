@@ -89,6 +89,8 @@ export interface UseTableKeyboardOptions {
 
   // Toggle callbacks
   onToggleSound?: () => void;
+  /** Optional per-table mute toggle (M key in multi-table mode; Shift+M stays global sound). */
+  onToggleTableMute?: () => void;
   // FIX 199: onToggleHandStrength REMOVED — not allowed for live online gameplay
   onClosePanel?: () => void;
   /**
@@ -227,6 +229,24 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
         return;
       }
 
+      // ── Shift+M: Global Mute/Unmute All Sound (works even in Lightning rooms) ──
+      if (
+        key === 'm' &&
+        e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.repeat &&
+        !e.isComposing &&
+        !opts.isSpectator &&
+        !opts.isModalOpen &&
+        !domModalOpen
+      ) {
+        e.preventDefault();
+        opts.onToggleSound?.();
+        return;
+      }
+
       // Any open ARIA or native modal dialog owns the keyboard across ALL tables
       // (not only Lightning).
       if (domModalOpen) return;
@@ -283,7 +303,11 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
           case 'm':
             if (opts.isModalOpen) return;
             e.preventDefault();
-            opts.onToggleSound?.();
+            if (opts.onToggleTableMute) {
+              opts.onToggleTableMute();
+            } else {
+              opts.onToggleSound?.();
+            }
             return;
           // FIX 199: 'h' key for hand strength REMOVED — not allowed for live play
           case 'b':

@@ -639,6 +639,7 @@ jobs:
       superseded_by: ${{ steps.release.outputs.superseded_by || '' }}
       verified: ${{ steps.verify.outputs.verified || 'false' }}
       canary_passed: ${{ steps.canary.outputs.passed || '' }}
+      freeze_drain_summary: ${{ steps.freeze_drain_summary.outputs.summary || '' }}
       shipped: ${{ (steps.release.outputs.result == 'sealed' || steps.release.outputs.result == 'already-released') && steps.verify.outputs.verified == 'true' && steps.canary.outputs.passed != 'false' }}
     env:
       HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
@@ -1637,7 +1638,7 @@ jobs:
         continue-on-error: true
         run: |
           set -euo pipefail
-          [ -n "${GITHUB_STEP_SUMMARY:-}" ] || exit 0
+          [ -n "${GITHUB_STEP_SUMMARY:-}" ] || [ -n "${GITHUB_OUTPUT:-}" ] || exit 0
           HIST_LINE=''
           LOG_FILE="${RUNNER_TEMP:-}/engine-release-${RUN_KEY:-}.log"
           if [ -r "$LOG_FILE" ]; then
@@ -1647,7 +1648,7 @@ jobs:
             HIST_LINE="$(timeout --signal=TERM --kill-after=2s 10s "$HSSH" "journalctl -u 'club-arena-engine-release-v1@$RUN_KEY.service' --no-pager -o cat -n 400 2>/dev/null | grep '\\[engine-release-transaction\\] freezeDrainHistogram: ' | tail -1 || true" 2>/dev/null || true)"
           fi
           [ -n "$HIST_LINE" ] || exit 0
-          SUMMARY_LINE="$(python3 -B - "$HIST_LINE" <<'PY' 2>/dev/null || true
+          PARSED_LINES="$(python3 -B - "$HIST_LINE" <<'PY' 2>/dev/null || true
           import json, sys
           raw = sys.argv[1].strip()
           marker = "freezeDrainHistogram: "
@@ -1681,10 +1682,16 @@ jobs:
           blockers = pick_num("remainingBlockers", sum(1 for r in top if isinstance(r, dict) and r.get("drained") is False))
           suffix = " (timed out)" if data.get("timedOut") is True else ""
           print(f"- **Freeze-Drain Histogram:** p50=`{p50}s`, p95=`{p95}s`, max=`{max_s}s`, samples=`{samples}`, remaining blockers=`{blockers}`{suffix}")
+          print(f"p50={p50}s p95={p95}s max={max_s}s ({samples} tables)")
           PY
           )"
-          if [ -n "$SUMMARY_LINE" ]; then
+          SUMMARY_LINE="$(printf '%s\n' "$PARSED_LINES" | sed -n '1p')"
+          COMPACT_LINE="$(printf '%s\n' "$PARSED_LINES" | sed -n '2p')"
+          if [ -n "${GITHUB_STEP_SUMMARY:-}" ] && [ -n "$SUMMARY_LINE" ]; then
             printf '\n%s\n' "$SUMMARY_LINE" >> "$GITHUB_STEP_SUMMARY" || true
+          fi
+          if [ -n "${GITHUB_OUTPUT:-}" ] && [ -n "$COMPACT_LINE" ]; then
+            echo "summary=$COMPACT_LINE" >> "$GITHUB_OUTPUT" || true
           fi
 
       - name: Surface audit receipt backup checksum in job summary
@@ -2251,6 +2258,7 @@ jobs:
           EXIT_STAGE: ${{ needs.deploy.outputs.exit_stage }}
           EXIT_ERROR: ${{ needs.deploy.outputs.exit_error }}
           SUPERSEDED_BY: ${{ needs.deploy.outputs.superseded_by }}
+          FREEZE_DRAIN_SUMMARY: ${{ needs.deploy.outputs.freeze_drain_summary }}
           DEPLOY_RESULT: ${{ needs.deploy.result }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
@@ -2276,8 +2284,12 @@ jobs:
                 --jq '[.commits[].commit.message | split("\n")[0] | capture("\\(#(?<n>[0-9]+)\\)$")? | "#" + .n] | unique | join(", ")') || prs='(unreadable)'
               [ -n "$prs" ] || prs='(none)'
             fi
-            body=$(printf 'Cycle: %s\nResult: SEALED\nSealed SHA: `%s`\nPrevious seal: `%s`\nIncluded PRs since previous seal: %s\nReceiver: %s\n' \
-              "$cycle" "$ENGINE_SHA" "${previous:-unknown}" "$prs" "$RUN_URL")
+            drain_suffix=''
+            if [ -n "${FREEZE_DRAIN_SUMMARY:-}" ]; then
+              drain_suffix=" | Drain: ${FREEZE_DRAIN_SUMMARY}"
+            fi
+            body=$(printf 'Cycle: %s\nResult: SEALED%s\nSealed SHA: `%s`\nPrevious seal: `%s`\nIncluded PRs since previous seal: %s\nReceiver: %s\n' \
+              "$cycle" "$drain_suffix" "$ENGINE_SHA" "${previous:-unknown}" "$prs" "$RUN_URL")
           else
             reason="${RELEASE_RESULT:-not completed}; stage ${FAILED_STAGE:-${EXIT_STAGE:-unknown}}"
             [ -z "$EXIT_ERROR" ] || reason="$reason; $EXIT_ERROR"

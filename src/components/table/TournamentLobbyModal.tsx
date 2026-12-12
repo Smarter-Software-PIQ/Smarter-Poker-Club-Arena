@@ -50,6 +50,7 @@
 
 import { useEffect, useRef, type TouchEvent } from 'react';
 import TournamentDetails from '../../pages/tournament/TournamentDetails';
+import type { FollowTournamentPlayer } from '../../utils/followTournamentPlayer';
 import './TournamentLobbyModal.css';
 
 export interface TournamentLobbyModalProps {
@@ -57,6 +58,8 @@ export interface TournamentLobbyModalProps {
   tournamentId: string | undefined;
   /** The table this popup is open over. See TournamentDetails `currentTableId`. */
   currentTableId?: string;
+  /** Actively followed tournament player when opened from a spectated table. */
+  followedPlayer?: FollowTournamentPlayer;
   onClose: () => void;
   /** Open this tab (a new `seq` re-applies it). See TournamentDetails. */
   requestedTab?: { tab: string; seq: number };
@@ -68,6 +71,7 @@ export function TournamentLobbyModal({
   isOpen,
   tournamentId,
   currentTableId,
+  followedPlayer,
   onClose,
   requestedTab,
 }: TournamentLobbyModalProps) {
@@ -209,6 +213,7 @@ export function TournamentLobbyModal({
             suppressAutoOpenTable
             onClose={onClose}
             currentTableId={currentTableId}
+            followedPlayer={followedPlayer}
             requestedTab={requestedTab}
           />
         </div>

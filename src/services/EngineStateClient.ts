@@ -490,6 +490,12 @@ export class EngineStateClient {
    * before against any engine that has not shipped this yet.
    */
   private restartWindowUntil = 0;
+  /**
+   * True after an explicit 4429 CLOSE_RATE_LIMITED verdict until a connection
+   * opens cleanly; prevents an announced restart window from clamping reconnect
+   * delay down to flat RESTART_POLL_MS and hammering the server past hard-drop.
+   */
+  private rateLimitedBackoff = false;
   private reconnectTimer: number | null = null;
   private intentionalClose = false;
 
@@ -583,6 +589,7 @@ export class EngineStateClient {
     if (this.ws !== null && this.ws.readyState <= 1 /* OPEN or CONNECTING */) return;
     this.intentionalClose = false;
     this.retryCount = 0;
+    this.rateLimitedBackoff = false;
     // Dan 2026-08-21 (never-die failsafe): the instant the browser reports
     // the network is back, skip whatever backoff is pending and reconnect NOW.
     if (this.onOnline === null && typeof window !== 'undefined') {
@@ -708,6 +715,7 @@ export class EngineStateClient {
     this.connectionGeneration++;
     this.armTokenRenewal(null);
     this.intentionalClose = true;
+    this.rateLimitedBackoff = false;
     this.tokenWait?.abort();
     this.tokenWait = null;
     // Review fix 2026-08-25: no queued frame may fire onSnapshot/onEvent
@@ -898,6 +906,7 @@ export class EngineStateClient {
       // frames must not precede (or dedupe against) this connection's.
       this.resetInbox();
       this.retryCount = 0;
+      this.rateLimitedBackoff = false;
       this.handshakeFailures = 0;
       this.unansweredResyncs = 0;
       this.setStatus('connected');
@@ -1048,6 +1057,7 @@ export class EngineStateClient {
       // rejoining the thundering herd at the fast end of the ladder.
       if (e.code === CLOSE_RATE_LIMITED) {
         this.retryCount = Math.max(this.retryCount, 4);
+        this.rateLimitedBackoff = true;
         // Capacity has an explicit verdict. It is not a failed auth handshake.
         this.scheduleReconnect();
         return;
@@ -2052,12 +2062,22 @@ export class EngineStateClient {
     } else {
       this.setStatus('reconnecting');
     }
-    const base = waitingOutARestart
+    let base = waitingOutARestart
       ? RESTART_POLL_MS
       : Math.min(
           this.opts.initialDelay * Math.pow(2, Math.min(this.retryCount, 10) - 1),
           this.opts.maxDelay
         );
+    // An explicit 4429 CLOSE_RATE_LIMITED must ALWAYS back off exponentially
+    // past RESTART_POLL_MS even during an announced restart window until a
+    // connection opens cleanly, so venue/CGNAT clients do not exceed hard-drop.
+    if (this.rateLimitedBackoff) {
+      const rateLimitedBase = Math.min(
+        this.opts.initialDelay * Math.pow(2, Math.min(this.retryCount, 10) - 1),
+        this.opts.maxDelay
+      );
+      base = Math.max(base, rateLimitedBase);
+    }
     const jitter = Math.random() * base * 0.3;
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;

@@ -51,8 +51,8 @@ describe('PR 3A — desktop preferences, hotkeys, wheel normalization, bet typin
     updateDesktopPreferences(
       {
         hotkeys: { fold: 'z', call: 'x', raise: 'v', allIn: 'n', cheatSheet: '/' },
-        customPreflopPresets: [2.2, 2.5, 3],
-        customPostflopPresets: [0.33, 0.5, 0.75],
+        customPreflopPresets: [2.2, 2.5, 3, 3.5],
+        customPostflopPresets: [33, 50, 75, 100],
         showPotOddsAndSpr: true,
         landscapeMode: true,
       },
@@ -60,7 +60,8 @@ describe('PR 3A — desktop preferences, hotkeys, wheel normalization, bet typin
     );
 
     expect(getDesktopPreferences('user-a').hotkeys.fold).toBe('z');
-    expect(getDesktopPreferences('user-a').customPreflopPresets).toEqual([2.2, 2.5, 3]);
+    expect(getDesktopPreferences('user-a').customPreflopPresets).toEqual([2.2, 2.5, 3, 3.5]);
+    expect(getDesktopPreferences('user-a').customPostflopPresets).toEqual([33, 50, 75, 100]);
     // Account B stays completely isolated on shared desktop browsers.
     expect(getDesktopPreferences('user-b')).toEqual(DEFAULT_DESKTOP_PREFERENCES);
 
@@ -68,8 +69,10 @@ describe('PR 3A — desktop preferences, hotkeys, wheel normalization, bet typin
     expect(
       sanitizeHotkeys({ fold: 'x', call: 'x', raise: 'r', allIn: 'a', cheatSheet: '?' })
     ).toEqual(DEFAULT_DESKTOP_HOTKEYS);
-    expect(sanitizeCustomPresets([0.5, 2, 3], 'preflop')).toBeNull();
-    expect(sanitizeCustomPresets([0.33, 0.5, 0.75], 'postflop')).toEqual([0.33, 0.5, 0.75]);
+    expect(sanitizeCustomPresets([0.5, 2, 3, 4], 'preflop')).toBeNull();
+    // Legacy 3-slot fractional postflop presets migrate cleanly to 4-slot actionController percentages.
+    expect(sanitizeCustomPresets([0.33, 0.5, 0.75], 'postflop')).toEqual([33, 50, 75, 100]);
+    expect(sanitizeCustomPresets([2.2, 2.5, 3], 'preflop')).toEqual([2.2, 2.5, 3, 3.5]);
 
     // 1-click Reset Desktop Layout clears size preset, zoom hint dismissal, popout coords & prefs.
     setDesktopTableSizeMode('large');

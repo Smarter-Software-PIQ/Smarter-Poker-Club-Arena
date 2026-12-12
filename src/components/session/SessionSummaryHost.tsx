@@ -449,7 +449,18 @@ export function SessionSummaryHost() {
     };
 
     void check();
-    const interval = window.setInterval(() => void check(), 3000);
+    const interval = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void check();
+    }, 3000);
+    const handleVisibilityChange = () => {
+      if (!stopped && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void check();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
     // The followed leave has landed: correct the card now, not at the next tick.
     const offLanded = masterBus.subscribe('SEAT_CASHED_OUT', (event) => {
       const landed = event?.payload;
@@ -463,12 +474,18 @@ export function SessionSummaryHost() {
     const cap = window.setTimeout(() => {
       stopped = true;
       window.clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       offLanded();
     }, 180_000);
     return () => {
       stopped = true;
       window.clearInterval(interval);
       window.clearTimeout(cap);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       offLanded();
     };
   }, [payload]);

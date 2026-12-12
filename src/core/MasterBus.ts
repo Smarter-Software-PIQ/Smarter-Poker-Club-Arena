@@ -224,6 +224,7 @@ export type BusEventType =
   | 'WHEEL_SPIN_RESULT'
   | 'DAILY_RESET_AVAILABLE'
   | 'NOTIFICATION_DISMISSED'
+  | 'NOTIFICATION_PREFS_CHANGED'
   // Q3: Social, Messaging & Discovery events
   | 'USER_BLOCKED'
   | 'USER_UNBLOCKED'
@@ -457,7 +458,7 @@ export interface BusPayloadMap {
   /** Dan 2026-11-01: the tournament LOBBY button sits in the top action bar's
    *  right corner (MultiTablePage's strip), so it asks the tournament table it
    *  is labelling, by id, to open the TournamentLobbyModal it owns. */
-  OPEN_TOURNAMENT_LOBBY: { tableId: string };
+  OPEN_TOURNAMENT_LOBBY: { tableId: string; tab?: string };
   /** Dan 2026-08-21: a seat could not be opened because the player is at
    *  the 4-table cap. TournamentAutoSeat turns this into the large popup. */
   TABLE_CAP_BLOCKED: { tableId: string };
@@ -981,6 +982,7 @@ export interface BusPayloadMap {
   WHEEL_SPIN_RESULT: { segmentId: string; amount: number; type: string };
   DAILY_RESET_AVAILABLE: { date: string };
   NOTIFICATION_DISMISSED: { notificationId: string };
+  NOTIFICATION_PREFS_CHANGED: { userId: string; key: string; enabled: boolean };
   // Q3: Social, Messaging & Discovery payloads
   USER_BLOCKED: { userId: string; blockedUserId: string };
   USER_UNBLOCKED: { userId: string; unblockedUserId: string };

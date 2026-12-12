@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -326,6 +328,13 @@ describe('NotificationsPage long-press mute & options sheet hardening (#13261)',
       if (url === '/api/notifications/push-types' && (!init?.method || init.method === 'GET')) {
         getPrefsCount += 1;
         if (getPrefsCount === 1) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ prefs: {} }),
+          });
+        }
+        if (getPrefsCount === 2) {
           return new Promise((resolve) => {
             resolveSlowPrefs = resolve;
           });
@@ -345,7 +354,38 @@ describe('NotificationsPage long-press mute & options sheet hardening (#13261)',
     const { rerender } = mountPage();
     await flush();
 
-    // Open sheet (slow GET starts), immediately click Mute (PATCH succeeds -> seat_open muted).
+    // Open sheet #1 (slow GET #1 stays pending -> mute button MUST be disabled until resolved).
+    fireEvent.click(screen.getAllByRole('button', { name: 'Notification Options' })[0]);
+    await flush();
+    const pendingMuteBtn = screen.getByRole('button', {
+      name: /Don't Receive Seat Available Notifications/i,
+    });
+    expect(pendingMuteBtn).toBeDisabled();
+
+    // Cancel and re-open (fast GET #2 settles -> mute button enables), then click Mute (PATCH succeeds).
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel' }));
+    await flush();
+    fireEvent.click(screen.getAllByRole('button', { name: 'Notification Options' })[0]);
+    await flush();
+    const resolvedMuteBtn = screen.getByRole('button', {
+      name: /Turn On Seat Available Notifications/i,
+    });
+    expect(resolvedMuteBtn).not.toBeDisabled();
+    fireEvent.click(resolvedMuteBtn);
+    await flush();
+
+    // Now the stale first GET resolves claiming nothing is muted -> must be ignored.
+    await act(async () => {
+      resolveSlowPrefs({ ok: true, status: 200, json: async () => ({ prefs: {} }) });
+    });
+    await flush();
+
+    // Re-mute seat_open so the Undo bar is visible, then switch account -> nothing bleeds into account-b.
+    fx.fetch.mockImplementationOnce(async () => ({
+      ok: true,
+      status: 200,
+      json: async () => ({ prefs: {} }),
+    }));
     fireEvent.click(screen.getAllByRole('button', { name: 'Notification Options' })[0]);
     await flush();
     fireEvent.click(
@@ -353,12 +393,6 @@ describe('NotificationsPage long-press mute & options sheet hardening (#13261)',
     );
     await flush();
     expect(screen.getByTestId('ca-notif-mute-undo-bar')).toBeTruthy();
-
-    // Now the stale initial GET resolves claiming nothing is muted -> must be ignored.
-    await act(async () => {
-      resolveSlowPrefs({ ok: true, status: 200, json: async () => ({ prefs: {} }) });
-    });
-    await flush();
 
     // Switch account -> Undo bar and muted state from account-a must NEVER bleed into account-b.
     fx.user = { id: 'account-b' };
@@ -370,5 +404,94 @@ describe('NotificationsPage long-press mute & options sheet hardening (#13261)',
     await flush();
     expect(screen.queryByTestId('ca-notif-mute-undo-bar')).toBeNull();
     expect(screen.queryByTestId('ca-notif-action-sheet')).toBeNull();
+  });
+
+  it('keeps 3-column grid layout, 44px options target, iOS touch-callout suppression, and bottom safe-area inset', () => {
+    const css = readFileSync(resolve(process.cwd(), 'src/pages/NotificationsPage.css'), 'utf8');
+
+    const rowBlock = css.match(/\.arena-workspace\s+\.ca-notif__row\s*\{[^}]*\}/);
+    expect(rowBlock?.[0]).toMatch(/grid-template-columns:\s*minmax\(0,\s*1fr\)\s+44px\s+44px\s*;/);
+
+    const optionsBlock = css.match(/\.arena-workspace\s+\.ca-notif__options\s*\{[^}]*\}/);
+    expect(optionsBlock?.[0]).toMatch(/width:\s*44px\s*;/);
+    expect(optionsBlock?.[0]).toMatch(/height:\s*44px\s*;/);
+
+    const tapBlock = css.match(/\.arena-workspace\s+\.ca-notif__tap\s*\{[^}]*\}/);
+    expect(tapBlock?.[0]).toMatch(/-webkit-touch-callout:\s*none\s*;/);
+    expect(tapBlock?.[0]).toMatch(/-webkit-user-select:\s*none\s*;/);
+    expect(tapBlock?.[0]).toMatch(/(?:^|[\s;])user-select:\s*none\s*;/);
+
+    const backdropBlock = css.match(/\.arena-workspace\s+\.ca-notif__sheetBackdrop\s*\{[^}]*\}/);
+    expect(backdropBlock?.[0]).toMatch(/env\(safe-area-inset-bottom/);
+  });
+
+  it('does not arm long-press when touchStart originates inside .ca-notif__options or .ca-notif__delete', async () => {
+    const { container } = mountPage();
+    await flush();
+
+    const optionsBtn = container.querySelector(
+      '[data-notif-id="n-seat"] .ca-notif__options'
+    ) as HTMLElement;
+    const optionsSvg = optionsBtn.querySelector('svg') as SVGElement;
+    const deleteBtn = container.querySelector(
+      '[data-notif-id="n-seat"] .ca-notif__delete'
+    ) as HTMLElement;
+    expect(optionsBtn).toBeTruthy();
+    expect(optionsSvg).toBeTruthy();
+    expect(deleteBtn).toBeTruthy();
+
+    fireEvent.touchStart(optionsBtn, { touches: [{ clientX: 20, clientY: 20 }] });
+    await flush(LONG_PRESS_MS + 50);
+    expect(screen.queryByTestId('ca-notif-action-sheet')).toBeNull();
+
+    fireEvent.touchStart(optionsSvg, { touches: [{ clientX: 20, clientY: 20 }] });
+    await flush(LONG_PRESS_MS + 50);
+    expect(screen.queryByTestId('ca-notif-action-sheet')).toBeNull();
+
+    fireEvent.touchStart(deleteBtn, { touches: [{ clientX: 20, clientY: 20 }] });
+    await flush(LONG_PRESS_MS + 50);
+    expect(screen.queryByTestId('ca-notif-action-sheet')).toBeNull();
+  });
+
+  it('disables the mute toggle while fetchMutedNotificationTypes is pending and enables once resolved', async () => {
+    let resolvePrefs!: (res: unknown) => void;
+    fx.fetch.mockImplementation((url: string, init?: RequestInit) => {
+      if (url.includes('/api/notifications/feed')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, notifications: FEED_ROWS }),
+        });
+      }
+      if (url === '/api/notifications/push-types' && (!init?.method || init.method === 'GET')) {
+        return new Promise((resolve) => {
+          resolvePrefs = resolve;
+        });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({ ok: true }) });
+    });
+
+    mountPage();
+    await flush();
+
+    fireEvent.click(screen.getAllByRole('button', { name: 'Notification Options' })[0]);
+    await flush();
+
+    const initialBtn = screen.getByRole('button', {
+      name: /Don't Receive Seat Available Notifications/i,
+    });
+    expect(initialBtn).toBeDisabled();
+    // Cancel stays clickable while preferences are loading.
+    expect(screen.getByRole('button', { name: 'Cancel' })).not.toBeDisabled();
+
+    await act(async () => {
+      resolvePrefs({ ok: true, status: 200, json: async () => ({ prefs: { seat_open: false } }) });
+    });
+    await flush();
+
+    const resolvedBtn = screen.getByRole('button', {
+      name: /Turn On Seat Available Notifications/i,
+    });
+    expect(resolvedBtn).not.toBeDisabled();
   });
 });

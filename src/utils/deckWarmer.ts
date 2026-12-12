@@ -71,34 +71,73 @@ export function decodedCardImageUrl(url: string): string {
 
 /** Paint retained decoded pixels, rather than starting another image load on mount. */
 export function drawDecodedCardImage(url: string, canvas: HTMLCanvasElement): boolean {
+  const image = decoded.get(url);
+  if (!image || !image.naturalWidth || !image.naturalHeight) {
+    delete canvas.dataset.cardArtworkReady;
+    delete canvas.dataset.cardArtworkUrl;
+    canvas.width = 0;
+    canvas.height = 0;
+    return false;
+  }
+  const box = canvas.parentElement ?? canvas;
+  // Hidden multi-table tabs have display:none (0x0 client box); do not allocate a
+  // full-resolution native backing store (~3MB/card) while hidden — ResizeObserver
+  // paints the exact display size the instant the player switches to that tab.
+  if (
+    canvas.isConnected &&
+    !box.clientWidth &&
+    !box.clientHeight &&
+    typeof box.closest === 'function' &&
+    box.closest(
+      '.multi-table-page__table-slot:not(.multi-table-page__table-slot--active), .multi-table-page--hidden'
+    )
+  ) {
+    delete canvas.dataset.cardArtworkReady;
+    delete canvas.dataset.cardArtworkUrl;
+    if (canvas.width !== 0) canvas.width = 0;
+    if (canvas.height !== 0) canvas.height = 0;
+    return false;
+  }
+  const scale =
+    box.clientWidth && box.clientHeight
+      ? Math.min(box.clientWidth / image.naturalWidth, box.clientHeight / image.naturalHeight)
+      : 1;
+  const density = window.devicePixelRatio || 1;
+  const ratio = Math.min(1, scale * density);
+  const nextW = Math.max(1, Math.round(image.naturalWidth * ratio));
+  const nextH = Math.max(1, Math.round(image.naturalHeight * ratio));
+  // Skip redundant backing-store wipe + GPU upload when identical card & pixel size are already painted.
+  if (
+    canvas.dataset.cardArtworkReady === 'true' &&
+    canvas.dataset.cardArtworkUrl === url &&
+    canvas.width === nextW &&
+    canvas.height === nextH
+  ) {
+    return true;
+  }
   delete canvas.dataset.cardArtworkReady;
+  delete canvas.dataset.cardArtworkUrl;
   canvas.width = 0;
   canvas.height = 0;
-  const image = decoded.get(url);
-  if (!image || !image.naturalWidth || !image.naturalHeight) return false;
   try {
     // CSS shrinking a full-size canvas uses compositor sampling, unlike an img's
     // filtered reduction. Fine court-card lines then alias into distorted faces.
     // Reduce once at the displayed device resolution with high-quality filtering.
-    // Hidden tables retain native pixels until ResizeObserver sees their real size.
-    const box = canvas.parentElement ?? canvas;
-    const scale =
-      box.clientWidth && box.clientHeight
-        ? Math.min(box.clientWidth / image.naturalWidth, box.clientHeight / image.naturalHeight)
-        : 1;
-    const density = window.devicePixelRatio || 1;
-    const ratio = Math.min(1, scale * density);
-    canvas.width = Math.max(1, Math.round(image.naturalWidth * ratio));
-    canvas.height = Math.max(1, Math.round(image.naturalHeight * ratio));
+    // Detached/test surfaces retain native pixels until ResizeObserver sees a real size.
+    canvas.width = nextW;
+    canvas.height = nextH;
     const context = canvas.getContext('2d');
     if (!context) throw new Error('card_artwork_context_unavailable');
     context.imageSmoothingEnabled = true;
     context.imageSmoothingQuality = 'high';
     context.drawImage(image, 0, 0, canvas.width, canvas.height);
     canvas.dataset.cardArtworkReady = 'true';
+    canvas.dataset.cardArtworkUrl = url;
     return true;
   } catch {
     // A failed draw must not retain an old card or claim artwork readiness.
+    delete canvas.dataset.cardArtworkReady;
+    delete canvas.dataset.cardArtworkUrl;
     canvas.width = 0;
     canvas.height = 0;
     return false;

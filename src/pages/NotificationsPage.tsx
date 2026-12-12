@@ -66,6 +66,7 @@ import PageBar from '../components/help/PageBar';
 import {
   LONG_PRESS_MS,
   LONG_PRESS_MOVE_PX,
+  listMutedNotificationTargets,
   resolveNotificationMuteTarget,
   fetchMutedNotificationTypes,
   setNotificationTypeEnabled,
@@ -347,15 +348,33 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
   const [actionSheetNotif, setActionSheetNotif] = useState<FeedNotification | null>(null);
   const [mutedTypeKeys, setMutedTypeKeys] = useState<Set<string>>(() => new Set());
+  const [loadingMutePrefs, setLoadingMutePrefs] = useState(false);
   const [mutingTypeKey, setMutingTypeKey] = useState<string | null>(null);
   const [undoMute, setUndoMute] = useState<NotificationMuteTarget | null>(null);
+  const [showMutedManager, setShowMutedManager] = useState(false);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressScrollCleanupRef = useRef<(() => void) | null>(null);
   const touchOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
   const suppressNextTapRef = useRef<{ id: string; until: number } | null>(null);
   const muteBusyRef = useRef(false);
   const mutePrefsSeqRef = useRef(0);
+  const mutedHydratedRef = useRef(false);
   const actionSheetTrapRef = useFocusTrap<HTMLDivElement>(Boolean(actionSheetNotif));
+  const mutedManagerTrapRef = useFocusTrap<HTMLDivElement>(showMutedManager);
+
+  useEffect(() => {
+    if (!userId || typeof masterBus.subscribe !== 'function') return;
+    return masterBus.subscribe('NOTIFICATION_PREFS_CHANGED', (event) => {
+      const payload = event?.payload;
+      if (payload?.userId !== userId || !payload?.key) return;
+      setMutedTypeKeys((prev) => {
+        const next = new Set(prev);
+        if (payload.enabled) next.delete(payload.key);
+        else next.add(payload.key);
+        return next;
+      });
+    });
+  }, [userId]);
 
   const clearLongPress = useCallback(() => {
     if (longPressTimerRef.current) {
@@ -370,17 +389,25 @@ function NotificationFeed({ userId }: { userId: string | null }) {
 
   useEffect(() => () => clearLongPress(), [clearLongPress]);
 
+  // Auto-dismiss Undo bar after 8s so it does not linger across a session
   useEffect(() => {
-    if (!actionSheetNotif) return;
+    if (!undoMute) return;
+    const timer = setTimeout(() => setUndoMute(null), 8000);
+    return () => clearTimeout(timer);
+  }, [undoMute]);
+
+  useEffect(() => {
+    if (!actionSheetNotif && !showMutedManager) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !muteBusyRef.current) {
         e.preventDefault();
         setActionSheetNotif(null);
+        setShowMutedManager(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [actionSheetNotif]);
+  }, [actionSheetNotif, showMutedManager]);
 
   const openActionSheet = useCallback(
     (row: FeedNotification) => {
@@ -388,8 +415,12 @@ function NotificationFeed({ userId }: { userId: string | null }) {
       const owner = ownerRef.current;
       if (!owner?.active) return;
       setActionSheetNotif(row);
-      if (!userId) return;
+      if (!userId) {
+        setLoadingMutePrefs(false);
+        return;
+      }
       const seq = ++mutePrefsSeqRef.current;
+      setLoadingMutePrefs(true);
       void (async () => {
         try {
           const { data, error: sessionError } = await supabase.auth.getSession();
@@ -412,6 +443,10 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         } catch (err) {
           if (!owner.active || ownerRef.current !== owner) return;
           console.warn('[Notifications] pref load failed:', (err as Error)?.message || err);
+        } finally {
+          if (owner.active && ownerRef.current === owner && seq === mutePrefsSeqRef.current) {
+            setLoadingMutePrefs(false);
+          }
         }
       })();
     },
@@ -421,6 +456,8 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   const startLongPress = useCallback(
     (row: FeedNotification, e: React.TouchEvent) => {
       clearLongPress();
+      const targetEl = e.target instanceof Element ? e.target : null;
+      if (targetEl?.closest('.ca-notif__options, .ca-notif__delete')) return;
       if (e.touches.length !== 1) return;
       const touch = e.touches[0];
       if (!touch) return;
@@ -496,6 +533,11 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           if (nextEnabled) next.delete(target.key);
           else next.add(target.key);
           return next;
+        });
+        masterBus.emit('NOTIFICATION_PREFS_CHANGED', {
+          userId,
+          key: target.key,
+          enabled: nextEnabled,
         });
         setActionSheetNotif(null);
         setUndoMute((prev) => (nextEnabled ? (prev?.key === target.key ? null : prev) : target));
@@ -622,6 +664,23 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             owner.hasSnapshot = true;
             setError(null);
             setLoading(false);
+            if (!mutedHydratedRef.current) {
+              mutedHydratedRef.current = true;
+              const prefSeq = ++mutePrefsSeqRef.current;
+              void fetchMutedNotificationTypes(session.access_token, fetch, owner.controller.signal)
+                .then((muted) => {
+                  if (
+                    owner.active &&
+                    ownerRef.current === owner &&
+                    prefSeq === mutePrefsSeqRef.current
+                  ) {
+                    setMutedTypeKeys(muted);
+                  }
+                })
+                .catch(() => {
+                  /* default-on fallback; opening action sheet retries */
+                });
+            }
           } catch (err) {
             if (!isCurrent() || owner.pending || owner.mutations.size > 0) continue;
             console.warn('[Notifications] refresh failed:', (err as Error)?.message || err);
@@ -943,6 +1002,22 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           </button>
         </div>
         <div className="ca-notif__actions arena-switch arena-ops-keys">
+          {(() => {
+            const visibleMutedCount = listMutedNotificationTargets(mutedTypeKeys).length;
+            if (visibleMutedCount === 0) return null;
+            return (
+              <button
+                type="button"
+                data-testid="ca-notif-muted-manager-trigger"
+                onClick={() => {
+                  setActionError(null);
+                  setShowMutedManager(true);
+                }}
+              >
+                {`Muted (${visibleMutedCount})`}
+              </button>
+            );
+          })()}
           <button type="button" onClick={() => navigate('/settings?tab=notifications')}>
             Alert Controls
           </button>
@@ -1153,7 +1228,21 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                         <span className="ca-notif__actor">{n.actor_name || n.title}</span>{' '}
                         {n.message}
                       </div>
-                      <div className="ca-notif__time">{timeAgo(n.created_at)}</div>
+                      <div className="ca-notif__timeRow">
+                        <span className="ca-notif__time">{timeAgo(n.created_at)}</span>
+                        {(() => {
+                          const rowMuteTarget = resolveNotificationMuteTarget(n);
+                          if (!rowMuteTarget || !mutedTypeKeys.has(rowMuteTarget.key)) return null;
+                          return (
+                            <span
+                              className="ca-notif__mutedPill"
+                              data-testid="ca-notif-row-muted-pill"
+                            >
+                              Muted
+                            </span>
+                          );
+                        })()}
+                      </div>
                     </div>
 
                     {unread && <span className="ca-notif__dot" aria-label="Unread" />}
@@ -1238,11 +1327,17 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                   {actionSheetNotif.actor_name || actionSheetNotif.title || 'Notification'}
                 </div>
 
+                {actionError && (
+                  <div className="ca-notif__sheetError" role="alert">
+                    {actionError}
+                  </div>
+                )}
+
                 {muteTarget && (
                   <button
                     type="button"
                     className="ca-notif__sheetItem"
-                    disabled={busy}
+                    disabled={busy || loadingMutePrefs}
                     onClick={() => void handleToggleTypeMute(muteTarget, isMuted)}
                   >
                     <span className="ca-notif__sheetItemLabel">
@@ -1280,6 +1375,61 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                   }}
                 >
                   Cancel
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      {showMutedManager &&
+        (() => {
+          const mutedTargets = listMutedNotificationTargets(mutedTypeKeys);
+          const managerBusy = mutingTypeKey !== null;
+          return (
+            <div
+              ref={mutedManagerTrapRef}
+              className="ca-notif__sheetBackdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Muted Notifications"
+              aria-busy={managerBusy || undefined}
+              data-testid="ca-notif-muted-manager-sheet"
+              onClick={() => {
+                if (!muteBusyRef.current) setShowMutedManager(false);
+              }}
+            >
+              <div className="ca-notif__sheet arena-case" onClick={(e) => e.stopPropagation()}>
+                <div className="ca-notif__sheetTitle">Muted Notifications</div>
+                {actionError && (
+                  <div className="ca-notif__sheetError" role="alert">
+                    {actionError}
+                  </div>
+                )}
+                {mutedTargets.length === 0 ? (
+                  <div className="ca-notif__sheetEmpty">No Notification Types Are Muted.</div>
+                ) : (
+                  mutedTargets.map((target) => (
+                    <div key={target.key} className="ca-notif__mutedRow">
+                      <span className="ca-notif__sheetItemLabel">{target.label}</span>
+                      <button
+                        type="button"
+                        className="ca-notif__mutedTurnOn"
+                        disabled={managerBusy}
+                        onClick={() => void handleToggleTypeMute(target, true)}
+                      >
+                        Turn On
+                      </button>
+                    </div>
+                  ))
+                )}
+                <button
+                  type="button"
+                  className="ca-notif__sheetCancel"
+                  disabled={managerBusy}
+                  onClick={() => {
+                    if (!muteBusyRef.current) setShowMutedManager(false);
+                  }}
+                >
+                  Done
                 </button>
               </div>
             </div>
