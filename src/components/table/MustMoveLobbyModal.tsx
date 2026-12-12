@@ -238,7 +238,9 @@ export function MustMoveLobbyModal({
            returns early on `dest === tableId`). The seat is reserved
            server-side either way and the buy-in door is the table's own, so the
            player has to be told which table is now theirs. */
-        toast.success(`Seat Reserved At ${labelFor(r.table_id) ?? r.table_name ?? 'Your Table'}.`);
+        toast.success(`Seat Reserved At ${labelFor(r.table_id) ?? r.table_name ?? 'Your Table'}.`, {
+          vital: true,
+        });
         onClose();
         onGoToTable?.(r.table_id);
       } else {

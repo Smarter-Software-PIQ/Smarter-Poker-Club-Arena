@@ -69,6 +69,7 @@ import { SpadeConsole } from '../console/SpadeConsole';
 import './HandHistoryPanel.css';
 import { downloadBlob } from '../../utils/downloadCsv';
 import { copyText } from '../../lib/share';
+import { toPokerStarsHand } from '../../utils/pokerStarsExport';
 import { reportError } from '../../utils/errorReporter';
 import { useOptionalToast } from '../common/Toast';
 
@@ -203,6 +204,10 @@ export interface HandHistoryPanelProps {
   onReplay?: (hand: HandRecord) => void;
   /** Open the Hand Detail modal AT the hand passed in. */
   onOpenDetail?: (hand: HandRecord) => void;
+  /** Suppresses widescreen right-wing docking (e.g. inside tiled multi-table grid panes). */
+  disableDesktopDock?: boolean;
+  /** Optional 1-click right-wing switcher back to Table Chat when docked on desktop. */
+  onSwitchToChat?: () => void;
 }
 
 function formatTime(ts: number): string {
@@ -386,7 +391,11 @@ function HandEntry({
   const heroParticipated = isHero;
   const toast = useOptionalToast();
   const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const [pt4CopyStatus, setPt4CopyStatus] = useState<'idle' | 'copied' | 'unsupported' | 'failed'>(
+    'idle'
+  );
   const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const pt4CopyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -395,6 +404,10 @@ function HandEntry({
       if (copyTimerRef.current !== null) {
         window.clearTimeout(copyTimerRef.current);
         copyTimerRef.current = null;
+      }
+      if (pt4CopyTimerRef.current !== null) {
+        window.clearTimeout(pt4CopyTimerRef.current);
+        pt4CopyTimerRef.current = null;
       }
     };
   }, []);
@@ -426,6 +439,52 @@ function HandEntry({
       }, 2400);
     }
   }, [hand, toast]);
+
+  const handleCopyPokerStars = useCallback(async () => {
+    if (pt4CopyTimerRef.current !== null) {
+      window.clearTimeout(pt4CopyTimerRef.current);
+      pt4CopyTimerRef.current = null;
+    }
+    const exported = toPokerStarsHand(hand.replay, {
+      handNumber: hand.handNumber,
+      tableName: hand.tableName,
+      playedAt: hand.timestamp,
+      heroUserId: heroId,
+      maxSeats: hand.tableMaxSeats ?? undefined,
+      isTournament: Boolean(hand.tournamentId),
+    });
+    if (!exported.faithful) {
+      setPt4CopyStatus('unsupported');
+      toast?.info?.('PokerStars Format Unavailable For This Hand Type');
+      pt4CopyTimerRef.current = window.setTimeout(() => {
+        pt4CopyTimerRef.current = null;
+        if (mountedRef.current) setPt4CopyStatus('idle');
+      }, 2400);
+      return;
+    }
+    let ok = false;
+    try {
+      ok = await copyText(exported.text, 'HandHistoryPanel.copy_pt4_ps');
+    } catch (error) {
+      reportError(error, 'HandHistoryPanel.copy_pt4_ps');
+      ok = false;
+    }
+    if (!mountedRef.current) return;
+    if (ok) {
+      setPt4CopyStatus('copied');
+      pt4CopyTimerRef.current = window.setTimeout(() => {
+        pt4CopyTimerRef.current = null;
+        if (mountedRef.current) setPt4CopyStatus('idle');
+      }, 1800);
+    } else {
+      setPt4CopyStatus('failed');
+      toast?.error?.('Could Not Copy Tracker Hand');
+      pt4CopyTimerRef.current = window.setTimeout(() => {
+        pt4CopyTimerRef.current = null;
+        if (mountedRef.current) setPt4CopyStatus('idle');
+      }, 2400);
+    }
+  }, [hand, heroId, toast]);
 
   return (
     <div
@@ -521,6 +580,20 @@ function HandEntry({
                   ? 'Copy Failed'
                   : 'Copy Hand'}
             </button>
+            <button
+              type="button"
+              className="hh-entry__btn"
+              onClick={() => void handleCopyPokerStars()}
+              aria-label="Copy PokerStars And PokerTracker Hand History"
+            >
+              {pt4CopyStatus === 'copied'
+                ? 'PT4 Copied'
+                : pt4CopyStatus === 'unsupported'
+                  ? 'Format Unavailable'
+                  : pt4CopyStatus === 'failed'
+                    ? 'Copy Failed'
+                    : 'Copy PT4 / PS'}
+            </button>
             {onOpenDetail && (
               <button type="button" className="hh-entry__btn" onClick={() => onOpenDetail(hand)}>
                 Open Hand Detail
@@ -551,6 +624,8 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
   viewerSeated = true,
   onReplay,
   onOpenDetail,
+  disableDesktopDock = false,
+  onSwitchToChat,
 }: HandHistoryPanelProps) {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   /* Index-keyed, not appended: an out-of-order timer used to mark the wrong
@@ -838,16 +913,17 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
   // Widescreen desktop side-wing docking (>= 1280x600): keep Hand History non-modal
   // so table hotkeys stay active right beside the docked drawer; phones/tablets
   // (< 1280px) keep the full modal focus-trap and backdrop dismiss.
-  const [isDockedDesktop, setIsDockedDesktop] = useState(
+  const [viewportDocked, setViewportDocked] = useState(
     () => typeof window !== 'undefined' && window.innerWidth >= 1280 && window.innerHeight >= 600
   );
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncDock = () =>
-      setIsDockedDesktop(window.innerWidth >= 1280 && window.innerHeight >= 600);
+      setViewportDocked(window.innerWidth >= 1280 && window.innerHeight >= 600);
     window.addEventListener('resize', syncDock);
     return () => window.removeEventListener('resize', syncDock);
   }, []);
+  const isDockedDesktop = !disableDesktopDock && viewportDocked;
   const isDockedDesktopRef = useRef(isDockedDesktop);
   isDockedDesktopRef.current = isDockedDesktop;
   useEffect(() => {
@@ -917,12 +993,12 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
   return (
     <>
       <div
-        className="hh-backdrop"
+        className={`hh-backdrop${disableDesktopDock ? ' hh-backdrop--undocked' : ''}`}
         onClick={isDockedDesktop ? undefined : onClose}
         aria-hidden="true"
       />
       <div
-        className="hh-panel"
+        className={`hh-panel${disableDesktopDock ? ' hh-panel--undocked' : ''}`}
         ref={panelRef}
         tabIndex={-1}
         role="dialog"
@@ -965,6 +1041,25 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
             },
           }}
         >
+          {isDockedDesktop && onSwitchToChat && (
+            <div className="hh-panel__wing-bar" role="group" aria-label="Right Wing Panels">
+              <button
+                type="button"
+                className="hh-panel__wing-tab hh-panel__wing-tab--active"
+                aria-pressed="true"
+              >
+                Hands
+              </button>
+              <button
+                type="button"
+                className="hh-panel__wing-tab"
+                onClick={onSwitchToChat}
+                aria-pressed="false"
+              >
+                Chat
+              </button>
+            </div>
+          )}
           {stats && (
             <div className="hh-panel__stats" aria-label={`Last ${stats.hands} Hands At This Table`}>
               <div className="hh-panel__stats-scope">Last {stats.hands} Hands At This Table</div>

@@ -121,9 +121,9 @@ describe('LAW: the viewer decision comes first (wiring)', () => {
     expect(api).toMatch(/Math\.min\(actionCallTimeoutMs\(\), Math\.max\(500, budgetLeft\)\)/);
   });
 
-  it('the player is told when the link is slow and before a third missed clock', () => {
+  it('frame timing stays silent and a missed turn still warns before sit-out', () => {
     const page = read('src/pages/TablePage.tsx');
-    expect(page).toMatch(/toast\.warning\(SLOW_CONNECTION_MESSAGE/);
+    expect(page).not.toMatch(/SLOW_CONNECTION_MESSAGE|stepSlowConnection|currentFrameLagMs/);
     expect(page).toMatch(/toast\.warning\(STILL_HERE_MESSAGE/);
     expect(read('src/utils/serverClock.ts')).toMatch(/export function currentFrameLagMs/);
   });

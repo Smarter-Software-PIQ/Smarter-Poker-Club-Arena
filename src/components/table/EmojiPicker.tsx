@@ -218,7 +218,7 @@ export function EmojiPicker({ isOpen, onClose, onSelect, position }: EmojiPicker
         // Only announce a charge when one actually happened — an owned pack
         // costs nothing and must not claim it did.
         if (result.charged > 0) {
-          toast.info(`${result.charged} Diamonds Charged For The Emoji Pack.`);
+          toast.info(`${result.charged} Diamonds Charged For The Emoji Pack.`, { vital: true });
         }
         setAccessUserId(requestedUserId);
         setIsVIP(true);

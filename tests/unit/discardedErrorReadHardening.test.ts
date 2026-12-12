@@ -73,6 +73,7 @@ function chainReturning(result: unknown) {
     'gte',
     'lte',
     'is',
+    'not',
     'or',
     'order',
     'limit',
