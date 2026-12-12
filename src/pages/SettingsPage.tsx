@@ -21,6 +21,7 @@ import { identityDNA } from '../core/IdentityDNA';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { readLocalSession } from '../lib/authUtils';
+import { copyToClipboard } from '../lib/copyToClipboard';
 /**
  * Push, 2026-08-27. This page used to call
  * `notificationService.requestPermission()`, which does nothing but await
@@ -944,14 +945,11 @@ export default function SettingsPage() {
   };
 
   const handleCopy2FASecret = async () => {
-    try {
-      if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
-        throw new Error('Clipboard unavailable');
-      }
-      await navigator.clipboard.writeText(totpSecret);
+    const copied = await copyToClipboard(totpSecret);
+    if (copied) {
       setTotpCopied(true);
       toast.success('Key copied to clipboard.');
-    } catch {
+    } else {
       toast.error('Copy unavailable. Select the key above.');
     }
   };

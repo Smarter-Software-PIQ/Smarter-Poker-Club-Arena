@@ -16,6 +16,7 @@
  */
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { copyToClipboard } from '../../lib/copyToClipboard';
 import { SpadeConsole } from '../console/SpadeConsole';
 import {
   CODE_LENGTH,
@@ -109,18 +110,15 @@ export function SecondFactorDialog({ mfa, purpose, onDone }: SecondFactorDialogP
 
   const copySecret = useCallback(async (secret: string) => {
     if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
-    try {
-      if (typeof navigator === 'undefined' || !navigator.clipboard?.writeText) {
-        throw new Error('Clipboard Unavailable');
-      }
-      await navigator.clipboard.writeText(secret);
-      if (finished.current) return;
+    const copied = await copyToClipboard(secret);
+    if (finished.current) return;
+    if (copied) {
       setCopyState('copied');
       copyTimerRef.current = setTimeout(() => {
         if (!finished.current) setCopyState('idle');
       }, 2500);
-    } catch {
-      if (!finished.current) setCopyState('failed');
+    } else {
+      setCopyState('failed');
     }
   }, []);
 
