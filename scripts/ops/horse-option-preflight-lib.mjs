@@ -830,6 +830,9 @@ export const SERVER_OPTION_LAWS = Object.freeze([
   'src/engine/everyShadowOptionKnowsItsActedReceipts.law.test.ts',
   'src/engine/horseDecision/everyUpgradeHasALiveSwitch.law.test.ts',
   'src/engine/HorseHandOptionReceipts.law.test.ts',
+  // an ON-capable option must record a per-hand rule receipt (HAND_OPTION_RULE_RECEIPTS); hosted CI ran it, this did
+  // not (#13224 went red on it after a clean preflight)
+  'src/engine/aLaneOptionNamesItsChangesPerHand.law.test.ts',
   'src/engine/HorseDataLedger.test.ts',
   'src/engine/HorseOptionSwitch.test.ts',
   'src/engine/HorseOptionSwitchMigrationLists.test.ts',
