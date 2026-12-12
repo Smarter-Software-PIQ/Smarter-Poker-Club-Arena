@@ -423,7 +423,11 @@ export default function SettingsPage() {
     if (authUser?.id) {
       supabase.auth
         .getSession()
-        .then(({ data: { session } }) => {
+        .then(({ data: { session }, error: sessionError }) => {
+          if (sessionError) {
+            console.warn('[SettingsPage] Failed to fetch user session:', sessionError);
+            return;
+          }
           if (isMounted && session?.user?.email) setUserEmail(session.user.email);
         })
         .catch((e) => console.warn('[SettingsPage] Failed to fetch user session:', e));
@@ -769,6 +773,7 @@ export default function SettingsPage() {
            server success signs the player out; a refusal is shown verbatim
            and the account stays exactly as it was. */
         const sessionRes = await supabase.auth.getSession();
+        if (sessionRes.error) throw sessionRes.error;
         const token = sessionRes.data?.session?.access_token;
         if (!token) throw new Error('Sign in again before closing your account.');
         const res = await fetch('/api/auth/delete-account', {

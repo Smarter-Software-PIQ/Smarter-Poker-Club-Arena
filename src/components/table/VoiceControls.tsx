@@ -83,6 +83,7 @@ export function VoiceControls({ tableId, userId }: VoiceControlsProps) {
     setTalkMode,
     join,
     leave,
+    retry,
     startTalking,
     stopTalking,
   } = voice;
@@ -171,9 +172,30 @@ export function VoiceControls({ tableId, userId }: VoiceControlsProps) {
   // would flash on every chat open for a player who cannot use voice anyway.
   if (status === 'checking' && !isJoined && !error) return null;
 
-  // Not allowed here. One quiet line, never a button that cannot work.
+  // Not allowed here. One quiet line, never a button that cannot work — except
+  // transient 'signalling-failed' checks, which offer an explicit Retry button.
   if (!isAvailable && !isJoined) {
     if (!error) return null;
+    if (error.code === 'signalling-failed') {
+      return (
+        <span
+          className="voice-controls voice-controls--note"
+          title={error.message}
+          role="status"
+          aria-label={error.message}
+        >
+          <span>{SHORT_REASON[error.code]}</span>
+          <button
+            type="button"
+            className="voice-controls__mode"
+            disabled={status === 'checking'}
+            onClick={() => void retry()}
+          >
+            Retry
+          </button>
+        </span>
+      );
+    }
     return (
       <span
         className="voice-controls voice-controls--note"

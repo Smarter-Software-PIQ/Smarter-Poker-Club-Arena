@@ -263,9 +263,16 @@ it('stops after a refund response if the captured account changed', async () => 
   expect(supabase.rpc).not.toHaveBeenCalledWith('fn_member_leave_to_treasury', expect.anything());
 });
 
-it('refuses departure after cancelling a full 100-row page so remaining escrow cannot be stranded', async () => {
-  pendingCashoutRows = Array.from({ length: 100 }, (_, i) => row(`cashout-${i + 1}`));
+it('refuses departure when more than 100 pending cashouts exist (limit 101 sentinel) so remaining escrow cannot be stranded', async () => {
+  pendingCashoutRows = Array.from({ length: 101 }, (_, i) => row(`cashout-${i + 1}`));
   await expect(leaveClub('club-1')).rejects.toThrow(/100/i);
   expect(cancelCashout).toHaveBeenCalledTimes(100);
   expect(supabase.rpc).not.toHaveBeenCalledWith('fn_member_leave_to_treasury', expect.anything());
+});
+
+it('completes departure cleanly when exactly 100 pending cashouts exist (no false page-cap refusal)', async () => {
+  pendingCashoutRows = Array.from({ length: 100 }, (_, i) => row(`cashout-${i + 1}`));
+  await expect(leaveClub('club-1')).resolves.toBeUndefined();
+  expect(cancelCashout).toHaveBeenCalledTimes(100);
+  expect(supabase.rpc).toHaveBeenCalledWith('fn_member_leave_to_treasury', expect.anything());
 });

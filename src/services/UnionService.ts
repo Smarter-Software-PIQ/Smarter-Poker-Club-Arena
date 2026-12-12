@@ -160,32 +160,37 @@ class UnionServiceClass {
     ]);
 
     // Extract owned unions
-    const owned =
-      ownedResult.status === 'fulfilled' && !ownedResult.value.error
-        ? ownedResult.value.data || []
-        : [];
-    if (ownedResult.status === 'fulfilled' && ownedResult.value.error) {
+    if (ownedResult.status === 'rejected') {
+      reportError(ownedResult.reason, 'UnionService.getMyUnions.owned_unions');
+      throw ownedResult.reason;
+    }
+    if (ownedResult.value.error) {
+      reportError(ownedResult.value.error, 'UnionService.getMyUnions.owned_unions');
       throw ownedResult.value.error;
     }
+    const owned = ownedResult.value.data || [];
 
-    // Extract admin union IDs
-    const adminOf =
-      adminResult.status === 'fulfilled' && !adminResult.value.error
-        ? adminResult.value.data || []
-        : [];
+    // Extract admin union IDs — report errors instead of silently discarding them
+    let adminOf: { union_id: string }[] = [];
+    if (adminResult.status === 'rejected') {
+      reportError(adminResult.reason, 'UnionService.getMyUnions.admin_unions');
+    } else if (adminResult.value.error) {
+      reportError(adminResult.value.error, 'UnionService.getMyUnions.admin_unions');
+    } else {
+      adminOf = adminResult.value.data || [];
+    }
 
-    // Extract club-membership union IDs
+    // Extract club-membership union IDs — report errors instead of silently discarding them
     let memberUnionIds: string[] = [];
-    if (memberResult.status === 'fulfilled') {
+    if (memberResult.status === 'rejected') {
+      reportError(memberResult.reason, 'UnionService.getMyUnions.member_unions');
+    } else if ('error' in memberResult.value && memberResult.value.error) {
+      reportError(memberResult.value.error, 'UnionService.getMyUnions.member_unions');
+    } else {
       const ucRows = memberResult.value.data;
       if (ucRows && ucRows.length > 0) {
         memberUnionIds = [...new Set(ucRows.map((r: any) => r.union_id))];
       }
-    } else {
-      console.warn(
-        '[UnionService] Failed to resolve unions via club membership:',
-        memberResult.reason
-      );
     }
 
     // Combine and dedupe
@@ -207,9 +212,12 @@ class UnionServiceClass {
         .in('id', idsToFetch);
       if (batchError) {
         reportError(batchError, 'UnionService.getUserUnions.batch_unions');
-        throw batchError;
-      }
-      if (batchUnions) {
+        // Preserve already-loaded owned unions when the owner path succeeded;
+        // only throw when there are no owned unions to return.
+        if (owned.length === 0) {
+          throw batchError;
+        }
+      } else if (batchUnions) {
         batchUnions.forEach((u) => unionMap.set(u.id, u));
       }
     }

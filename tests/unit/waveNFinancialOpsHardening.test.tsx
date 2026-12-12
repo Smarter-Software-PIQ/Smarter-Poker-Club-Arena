@@ -6,8 +6,6 @@
  * 3. AdminDashboardPage DashboardTab monotonic sequence guard on clubId switch (club-a -> club-b)
  *    + head: true exact counts on 30-day club_members and cashout_requests.
  */
-import { readFileSync } from 'node:fs';
-import { join } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -341,7 +339,7 @@ describe('1. UnionDashboardPage synchronous busy locks & !user guard', () => {
     const depGate = deferred<{ data: unknown; error: null }>();
     wireUnionOwnerMocks({ depositDeferred: depGate });
 
-    render(
+    const { rerender } = render(
       <MemoryRouter initialEntries={[`/unions/${IDS.UNION}/operations?tab=wallet`]}>
         <Routes>
           <Route path="/unions/:unionId/operations" element={<UnionDashboardPage />} />
@@ -394,25 +392,25 @@ describe('1. UnionDashboardPage synchronous busy locks & !user guard', () => {
       WAIT
     );
 
-    // Static pin: deposit handler checks !user?.id before calling fn_union_deposit_from_wallet
-    // and no longer uses the non-null assertion `user!.id`.
-    const src = readFileSync(
-      join(__dirname, '..', '..', 'src', 'pages', 'UnionDashboardPage.tsx'),
-      'utf8'
+    // Behavioral guard: if auth user disappears (signed out mid-session),
+    // the Deposit surface is immediately revoked and cannot invoke fn_union_deposit_from_wallet.
+    state.authUser = null;
+    rerender(
+      <MemoryRouter initialEntries={[`/unions/${IDS.UNION}/operations?tab=wallet`]}>
+        <Routes>
+          <Route path="/unions/:unionId/operations" element={<UnionDashboardPage />} />
+        </Routes>
+      </MemoryRouter>
     );
-    const depositSlice = src.slice(
-      src.indexOf('Deposit To Union Bank'),
-      src.indexOf('FUND SPIN RESERVE')
-    );
-    expect(depositSlice).toContain('if (!user?.id)');
-    expect(depositSlice).not.toContain('user!.id');
+    await waitFor(() => expect(screen.queryByText('Deposit To Union Bank')).toBeNull(), WAIT);
+    expect(state.rpcCalls.filter((c) => c.name === 'fn_union_deposit_from_wallet')).toHaveLength(2);
   });
 
   it('prevents concurrent clawbacks on synchronous double-click', async () => {
     const cbGate = deferred<{ data: unknown; error: null }>();
     wireUnionOwnerMocks({ clawbackDeferred: cbGate });
 
-    render(
+    const { rerender } = render(
       <MemoryRouter initialEntries={[`/unions/${IDS.UNION}/operations?tab=wallet`]}>
         <Routes>
           <Route path="/unions/:unionId/operations" element={<UnionDashboardPage />} />
@@ -651,7 +649,7 @@ describe('2. Large-club .in() resilience (ChipTransferModal + AgentDashboardPage
     expect(statsQueries.map((q) => q.ins[0]?.values.length)).toEqual([100, 100, 55]);
 
     const cashoutQuery = state.queries.find((q) => q.table === 'cashout_requests');
-    expect(cashoutQuery?.limit).toBe(200);
+    expect(cashoutQuery?.limit).toBe(201);
   });
 });
 

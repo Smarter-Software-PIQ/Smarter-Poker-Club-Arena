@@ -718,7 +718,11 @@ export default function ClubSettingsPage() {
         // and null data. The .then below only reads `data`, so the failure was
         // invisible and the player number silently never rendered.
         .maybeSingle()
-        .then(({ data }) => {
+        .then(({ data, error }) => {
+          if (error) {
+            reportError(error, 'ClubSettingsPage.playerNumberRead');
+            return;
+          }
           if (isMounted && data) {
             setPlayerNumber(referralIdFor(data.player_number));
           }

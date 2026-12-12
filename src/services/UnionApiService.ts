@@ -31,7 +31,9 @@ async function callUnionApi<T = Record<string, unknown>>(
 ): Promise<ApiResult & T> {
   const {
     data: { session },
+    error: sessionError,
   } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
   const token = session?.access_token;
   if (!token) throw new Error('Not authenticated');
 
