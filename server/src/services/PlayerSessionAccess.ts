@@ -46,67 +46,37 @@ const REVOKED_CLUB_MEMBER_STATUSES = new Set([
   'rejected',
 ]);
 
-const SUSPENDED_ACCOUNT_STATUSES = new Set(['banned', 'suspended', 'closed', 'disabled']);
-
-/** Extract userId when a Sign Out Everywhere security audit row commits. */
-export function extractSignOutEverywhereUserId(payload: {
-  new?: Record<string, unknown> | null;
-}): string | null {
-  const row = payload?.new;
-  if (!row || typeof row !== 'object') return null;
-  if (row.event !== 'sign_out_everywhere' || row.outcome !== 'revoked') return null;
-  return typeof row.user_id === 'string' && row.user_id.length > 0 ? row.user_id : null;
-}
-
-/** Extract (userId, clubId) when a club blacklist or member kick/suspend event commits. */
+/**
+ * Extract (userId, clubId) when a `public.club_members` row is deleted or
+ * transitions out of active membership (matching ChannelWebSocketServer's
+ * membership gate: `is_active === true && membership_lifecycle_status === 'active'`).
+ */
 export function extractClubAccessRevocation(
-  table: 'club_blacklist' | 'club_members',
   eventType: string,
   payload: { new?: Record<string, unknown> | null; old?: Record<string, unknown> | null }
 ): { userId: string; clubId: string | null } | null {
-  if (table === 'club_blacklist') {
-    const row = payload?.new;
-    if (!row || typeof row !== 'object') return null;
-    if (row.is_active === false) return null;
-    const userId = typeof row.user_id === 'string' ? row.user_id : null;
-    const clubId = typeof row.club_id === 'string' ? row.club_id : null;
-    return userId ? { userId, clubId } : null;
-  }
   if (eventType === 'DELETE') {
     const row = payload?.old;
     if (!row || typeof row !== 'object') return null;
-    const userId = typeof row.user_id === 'string' ? row.user_id : null;
-    const clubId = typeof row.club_id === 'string' ? row.club_id : null;
+    const userId = typeof row.user_id === 'string' && row.user_id.length > 0 ? row.user_id : null;
+    const clubId = typeof row.club_id === 'string' && row.club_id.length > 0 ? row.club_id : null;
     return userId ? { userId, clubId } : null;
   }
   const row = payload?.new;
   if (!row || typeof row !== 'object') return null;
   const status = typeof row.status === 'string' ? row.status.toLowerCase() : '';
-  const banned = row.is_banned === true || REVOKED_CLUB_MEMBER_STATUSES.has(status);
-  if (!banned) return null;
-  const userId = typeof row.user_id === 'string' ? row.user_id : null;
-  const clubId = typeof row.club_id === 'string' ? row.club_id : null;
+  const lifecycle =
+    typeof row.membership_lifecycle_status === 'string'
+      ? row.membership_lifecycle_status.toLowerCase()
+      : null;
+  const revoked =
+    row.is_active === false ||
+    (lifecycle !== null && lifecycle !== 'active') ||
+    REVOKED_CLUB_MEMBER_STATUSES.has(status);
+  if (!revoked) return null;
+  const userId = typeof row.user_id === 'string' && row.user_id.length > 0 ? row.user_id : null;
+  const clubId = typeof row.club_id === 'string' && row.club_id.length > 0 ? row.club_id : null;
   return userId ? { userId, clubId } : null;
-}
-
-/** Extract userId when a profile transitions to banned/suspended/closed. */
-export function extractAccountSuspensionUserId(payload: {
-  new?: Record<string, unknown> | null;
-}): string | null {
-  const row = payload?.new;
-  if (!row || typeof row !== 'object') return null;
-  const status =
-    typeof row.account_status === 'string'
-      ? row.account_status.toLowerCase()
-      : typeof row.status === 'string'
-        ? row.status.toLowerCase()
-        : '';
-  const suspended =
-    row.is_banned === true || row.is_suspended === true || SUSPENDED_ACCOUNT_STATUSES.has(status);
-  if (!suspended) return null;
-  const userId =
-    typeof row.id === 'string' ? row.id : typeof row.user_id === 'string' ? row.user_id : null;
-  return userId && userId.length > 0 ? userId : null;
 }
 
 /** Explicit transaction event, no correctness/repair polling or scheduled work. */
@@ -148,49 +118,28 @@ export function subscribePlayerSessionRevocations(
 }
 
 /**
- * Prompt club-kick / club-ban / account-suspension push subscription.
- * Avoids waiting up to REAUTH_INTERVAL_MS (5 minutes) before closing or
- * evicting sockets after a staff kick, blacklist insert, or account suspension.
+ * Prompt club-kick / club-ban / membership-deactivation push subscription on
+ * `public.club_members` (which is published in `supabase_realtime`).
+ * Avoids waiting up to REAUTH_INTERVAL_MS (5 minutes) before rechecking table
+ * access or evicting club channel rooms. Session-wide revocations (Sign Out
+ * Everywhere / account lockouts) are already propagated via
+ * `public.ca_player_session_revocations` in `subscribePlayerSessionRevocations`.
  */
 export function subscribePlayerAccessRevocations(handlers: {
-  onSignOutEverywhere?: (userId: string) => void;
   onClubAccessRevoked: (userId: string, clubId: string | null) => void;
-  onAccountSuspended: (userId: string) => void;
+  onRecovered?: (isCurrent: () => boolean) => void;
 }): () => void {
-  let disposed = false;
+  let disposed = false,
+    subscribed = false,
+    generation = 0;
   const channel = supabase
     .channel('engine-player-access-revocations')
-    .on(
-      'postgres_changes',
-      { event: 'INSERT', schema: 'public', table: 'account_security_events' },
-      (payload) => {
-        if (disposed) return;
-        const userId = extractSignOutEverywhereUserId(
-          payload as { new?: Record<string, unknown> | null }
-        );
-        if (userId) handlers.onSignOutEverywhere?.(userId);
-      }
-    )
-    .on(
-      'postgres_changes',
-      { event: '*', schema: 'public', table: 'club_blacklist' },
-      (payload) => {
-        if (disposed) return;
-        const hit = extractClubAccessRevocation(
-          'club_blacklist',
-          String((payload as { eventType?: string }).eventType ?? 'INSERT'),
-          payload as { new?: Record<string, unknown> | null; old?: Record<string, unknown> | null }
-        );
-        if (hit) handlers.onClubAccessRevoked(hit.userId, hit.clubId);
-      }
-    )
     .on(
       'postgres_changes',
       { event: 'UPDATE', schema: 'public', table: 'club_members' },
       (payload) => {
         if (disposed) return;
         const hit = extractClubAccessRevocation(
-          'club_members',
           'UPDATE',
           payload as { new?: Record<string, unknown> | null; old?: Record<string, unknown> | null }
         );
@@ -203,23 +152,27 @@ export function subscribePlayerAccessRevocations(handlers: {
       (payload) => {
         if (disposed) return;
         const hit = extractClubAccessRevocation(
-          'club_members',
           'DELETE',
           payload as { new?: Record<string, unknown> | null; old?: Record<string, unknown> | null }
         );
         if (hit) handlers.onClubAccessRevoked(hit.userId, hit.clubId);
       }
     )
-    .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'profiles' }, (payload) => {
+    .subscribe((status) => {
       if (disposed) return;
-      const userId = extractAccountSuspensionUserId(
-        payload as { new?: Record<string, unknown> | null }
-      );
-      if (userId) handlers.onAccountSuspended(userId);
-    })
-    .subscribe();
+      if (status !== 'SUBSCRIBED') {
+        subscribed = false;
+        generation++;
+        return;
+      }
+      if (subscribed) return;
+      subscribed = true;
+      const original = ++generation;
+      handlers.onRecovered?.(() => !disposed && subscribed && generation === original);
+    });
   return () => {
     disposed = true;
+    generation++;
     void supabase.removeChannel(channel);
   };
 }

@@ -200,6 +200,60 @@ describe('RealtimeCollusionGuard', () => {
       )
     ).toBe(FP_2);
   });
+
+  it('checkArrival does not plant phantom seats before commitSeat is called post-admission', () => {
+    const flags: IntegrityFlagRow[] = [];
+    const guard = new RealtimeCollusionGuard({
+      sink: (row) => {
+        flags.push(row);
+      },
+      now: () => 1_700_000_000_000,
+    });
+
+    // Alice passes checkArrival, but her upgrade aborts before commitSeat runs.
+    const preCheck = guard.checkArrival({
+      userId: ALICE,
+      tableId: TABLE_A,
+      clubId: CLUB_1,
+      clientIp: '198.51.100.77',
+      deviceFingerprint: FP_1,
+      ipRestricted: true,
+    });
+    expect(preCheck.blocked).toBe(false);
+    expect(preCheck.flagged).toBe(false);
+
+    // Bob arriving from the same IP/fp must NOT see a phantom Alice seat.
+    const bobCheck = guard.checkArrival({
+      userId: BOB,
+      tableId: TABLE_A,
+      clubId: CLUB_1,
+      clientIp: '198.51.100.77',
+      deviceFingerprint: FP_1,
+      ipRestricted: true,
+    });
+    expect(bobCheck.blocked).toBe(false);
+    expect(bobCheck.flagged).toBe(false);
+    expect(flags).toHaveLength(0);
+
+    // Once Bob is actually admitted (commitSeat), a subsequent Charlie is blocked.
+    guard.commitSeat({
+      userId: BOB,
+      tableId: TABLE_A,
+      clubId: CLUB_1,
+      clientIp: '198.51.100.77',
+      deviceFingerprint: FP_1,
+    });
+    const charlieCheck = guard.checkArrival({
+      userId: ALICE,
+      tableId: TABLE_A,
+      clubId: CLUB_1,
+      clientIp: '198.51.100.77',
+      deviceFingerprint: FP_1,
+      ipRestricted: true,
+    });
+    expect(charlieCheck.blocked).toBe(true);
+    expect(charlieCheck.reason).toBe('collusion_same_device');
+  });
 });
 
 describe('RtaBehavioralMonitor (flag-only, never auto-banning)', () => {
@@ -302,5 +356,43 @@ describe('RtaBehavioralMonitor (flag-only, never auto-banning)', () => {
     expect(flags).toHaveLength(1);
     expect(flags[0].flag_type).toBe('bot_pattern');
     expect(flags[0].severity).toBe('low');
+  });
+
+  it('throttles focus bursts and keys focus cooldown per userId even across rotated tableIds', () => {
+    const flags: IntegrityFlagRow[] = [];
+    let now = 1_700_000_000_000;
+    const monitor = new RtaBehavioralMonitor({
+      sink: (row) => {
+        flags.push(row);
+      },
+      now: () => now,
+    });
+
+    // Sub-5s burst across 20 random tableIds -> throttled to 1 sample, never flags.
+    for (let i = 0; i < 20; i++) {
+      now += 100;
+      monitor.recordFocusTelemetry({
+        userId: ALICE,
+        tableId: `00000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+        clubId: CLUB_1,
+        event: 'visibility_hidden',
+        duringTurn: true,
+      });
+    }
+    expect(flags).toHaveLength(0);
+
+    // Sustained >5s-spaced events across distinct tableIds emit at most ONE flag per 6h cooldown.
+    for (let i = 0; i < 24; i++) {
+      now += 6_000;
+      monitor.recordFocusTelemetry({
+        userId: ALICE,
+        tableId: `11111111-0000-4000-8000-${String(i).padStart(12, '0')}`,
+        clubId: CLUB_1,
+        event: 'visibility_hidden',
+        duringTurn: true,
+      });
+    }
+    expect(flags).toHaveLength(1);
+    expect(flags[0].flag_type).toBe('bot_pattern');
   });
 });

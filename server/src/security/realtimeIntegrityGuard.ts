@@ -94,6 +94,7 @@ const PLACEHOLDER_FPS = new Set(['unknown', 'null', 'undefined', 'none', '000000
 
 const FLAG_COOLDOWN_MS = 6 * 60 * 60_000; // 6 hours per (key)
 const MAX_COOLDOWN_ENTRIES = 10_000;
+const MAX_TRACKED_TABLES = 5_000;
 const MAX_TRACKED_RTA_SESSIONS = 5_000;
 const MAX_TIMING_WINDOW = 30;
 const MIN_TIMING_SAMPLES = 15;
@@ -103,6 +104,7 @@ const ROBOTIC_MEAN_MAX_MS = 15_000;
 const FAST_ACTION_MS = 250;
 const FAST_ACTION_MIN_COUNT = 12;
 const FOCUS_WINDOW_MS = 15 * 60_000;
+const FOCUS_MIN_INTERVAL_MS = 5_000;
 const FOCUS_TURN_MIN_EVENTS = 8;
 const FOCUS_TURN_CORRELATION_MIN = 0.7;
 
@@ -178,11 +180,12 @@ export class RealtimeCollusionGuard {
   }
 
   /**
-   * Evaluate an arriving human seat/connection at `tableId`.
-   * Horses (`isHorse: true`) are immediately passed through untouched.
-   * When not blocked, the participant is recorded as active on the table.
+   * Check an arriving human seat/connection against active seats on `tableId`
+   * WITHOUT mutating `this.tables`. Call `commitSeat()` only after the socket
+   * or subscription is registered with its close/unsubscribe teardown so
+   * aborted upgrades or socket-cap refusals can never leave phantom seats.
    */
-  evaluateArrival(input: CollusionParticipant): CollusionEvaluation {
+  checkArrival(input: CollusionParticipant): CollusionEvaluation {
     if (input.isHorse === true) {
       return { blocked: false, flagged: false, reason: null, matches: [] };
     }
@@ -191,7 +194,7 @@ export class RealtimeCollusionGuard {
     const fpNorm = normalizeDeviceFingerprint(input.deviceFingerprint);
     const now = this.now();
 
-    let tableMap = this.tables.get(input.tableId);
+    const tableMap = this.tables.get(input.tableId);
     const matches: CollusionMatch[] = [];
 
     if (tableMap && (ipNorm || fpNorm)) {
@@ -223,26 +226,57 @@ export class RealtimeCollusionGuard {
       }
     }
 
-    if (!blocked && (ipNorm || fpNorm)) {
-      if (!tableMap) {
-        tableMap = new Map();
-        this.tables.set(input.tableId, tableMap);
-      }
-      tableMap.set(input.userId, {
-        userId: input.userId,
-        clubId: input.clubId,
-        ipNorm,
-        fpNorm,
-        updatedAt: now,
-      });
-    }
-
     return {
       blocked,
       flagged: matches.length > 0,
       reason,
       matches,
     };
+  }
+
+  /**
+   * Record an admitted human participant on `tableId`. Must only be called once
+   * the connection/subscription is live and wired to call `releaseSeat()`.
+   */
+  commitSeat(
+    input: Pick<
+      CollusionParticipant,
+      'userId' | 'tableId' | 'clubId' | 'clientIp' | 'deviceFingerprint' | 'isHorse'
+    >
+  ): void {
+    if (input.isHorse === true) return;
+    const ipNorm = isUsableIp(input.clientIp) ? input.clientIp.trim().toLowerCase() : null;
+    const fpNorm = normalizeDeviceFingerprint(input.deviceFingerprint);
+    if (!ipNorm && !fpNorm) return;
+
+    let tableMap = this.tables.get(input.tableId);
+    if (!tableMap) {
+      if (this.tables.size >= MAX_TRACKED_TABLES) {
+        const oldest = this.tables.keys().next().value;
+        if (oldest !== undefined) this.tables.delete(oldest);
+      }
+      tableMap = new Map();
+      this.tables.set(input.tableId, tableMap);
+    }
+    tableMap.set(input.userId, {
+      userId: input.userId,
+      clubId: input.clubId,
+      ipNorm,
+      fpNorm,
+      updatedAt: this.now(),
+    });
+  }
+
+  /**
+   * Single-step check + commit helper for callers that own immediate teardown.
+   * Transport upgrade paths should use `checkArrival()` + post-admission `commitSeat()`.
+   */
+  evaluateArrival(input: CollusionParticipant): CollusionEvaluation {
+    const verdict = this.checkArrival(input);
+    if (!verdict.blocked) {
+      this.commitSeat(input);
+    }
+    return verdict;
   }
 
   releaseSeat(tableId: string, userId: string): void {
@@ -314,6 +348,7 @@ interface RtaFocusState {
 export class RtaBehavioralMonitor {
   private readonly timing = new Map<string, RtaTimingState>();
   private readonly focus = new Map<string, RtaFocusState>();
+  private readonly focusLastAcceptedAt = new Map<string, number>();
   private readonly cooldowns = new Map<string, number>();
   private readonly sink: IntegrityFlagSink;
   private readonly now: () => number;
@@ -389,7 +424,7 @@ export class RtaBehavioralMonitor {
           status: 'open',
           reason: `[rta-telemetry:low-variance-timing] Abnormal low-variance decision cadence across ${recent.length} decisions (mean=${Math.round(mean)}ms, cv=${cv.toFixed(3)}; flag-only review)`,
         },
-        `${sample.tableId}|${sample.userId}|bot_timing`,
+        `${sample.userId}|bot_timing`,
         now
       );
       return { flagged: true, signal: 'bot_timing' };
@@ -406,7 +441,7 @@ export class RtaBehavioralMonitor {
           status: 'open',
           reason: `[rta-telemetry:fast-complex-actions] ${state.fastComplexCount} consecutive sub-${FAST_ACTION_MS}ms bet/raise/call decisions (flag-only review)`,
         },
-        `${sample.tableId}|${sample.userId}|bot_speed`,
+        `${sample.userId}|bot_speed`,
         now
       );
       return { flagged: true, signal: 'bot_speed' };
@@ -418,6 +453,9 @@ export class RtaBehavioralMonitor {
   /**
    * Non-blocking client focus-loss / tab-switch telemetry.
    * Flags repeated focus loss strongly correlated with active decision turns.
+   * State, throttling, and cooldowns are keyed strictly per `userId` (never
+   * per client-supplied tableId) so rotating tableIds cannot amplify DB writes
+   * or evict other players' state.
    */
   recordFocusTelemetry(sample: FocusTelemetrySample): {
     flagged: boolean;
@@ -425,7 +463,17 @@ export class RtaBehavioralMonitor {
   } {
     if (sample.isHorse === true) return { flagged: false };
     const now = sample.now ?? this.now();
-    const key = `${sample.tableId ?? 'global'}|${sample.userId}`;
+    const key = sample.userId;
+    const prevAccepted = this.focusLastAcceptedAt.get(key);
+    if (prevAccepted !== undefined && now - prevAccepted < FOCUS_MIN_INTERVAL_MS) {
+      return { flagged: false };
+    }
+    if (this.focusLastAcceptedAt.size >= MAX_TRACKED_RTA_SESSIONS) {
+      const oldest = this.focusLastAcceptedAt.keys().next().value;
+      if (oldest !== undefined) this.focusLastAcceptedAt.delete(oldest);
+    }
+    this.focusLastAcceptedAt.set(key, now);
+
     let state = this.focus.get(key);
     if (!state) {
       if (this.focus.size >= MAX_TRACKED_RTA_SESSIONS) {
@@ -438,8 +486,9 @@ export class RtaBehavioralMonitor {
         events: [],
       };
       this.focus.set(key, state);
-    } else if (sample.clubId) {
-      state.clubId = sample.clubId;
+    } else {
+      if (sample.clubId !== undefined) state.clubId = sample.clubId;
+      if (sample.tableId !== null) state.tableId = sample.tableId;
     }
 
     const cutoff = now - FOCUS_WINDOW_MS;
@@ -462,7 +511,7 @@ export class RtaBehavioralMonitor {
           status: 'open',
           reason: `[rta-telemetry:focus-loss-correlation] ${onTurnCount}/${state.events.length} focus-loss (${sample.event}) events occurred on active turn within 15m (flag-only review)`,
         },
-        `${state.tableId ?? 'global'}|${sample.userId}|bot_pattern`,
+        `${sample.userId}|bot_pattern`,
         now
       );
       return { flagged: true, signal: 'bot_pattern' };

@@ -208,6 +208,8 @@ const engineWs = new EngineWebSocketServer({
   onRenderAck: (tableId, userId, handId, resumed) => {
     gameServer.lightningRooms.renderAck(tableId, userId, handId, resumed);
   },
+  isHorseUser: (userId, tableId) =>
+    Boolean(tableId && gameServer.getTableEngine(tableId)?.isSeatedHorse(userId)),
 });
 
 // Lightning Phase 6 remediation: an ended pool session's room has its sockets closed.
@@ -269,23 +271,9 @@ const unsubscribePlayerRevocations = subscribePlayerSessionRevocations(
   }
 );
 const unsubscribePlayerAccessRevocations = subscribePlayerAccessRevocations({
-  onSignOutEverywhere: (userId) => {
-    void Promise.all([
-      engineWs.revokePlayerSessions(userId),
-      channelWs.revokePlayerSessions(userId),
-    ]).catch((error) => reportError(error, 'PlayerAccess.sign_out_everywhere_delivery_unknown'));
-  },
   onClubAccessRevoked: (userId, clubId) => {
     engineWs.recheckUserTableAccess(userId);
     channelWs.revokeClubAccess(userId, clubId);
-  },
-  onAccountSuspended: (userId) => {
-    engineWs.recheckUserTableAccess(userId);
-    channelWs.revokeClubAccess(userId, null);
-    void Promise.all([
-      engineWs.revokePlayerSessions(userId),
-      channelWs.revokePlayerSessions(userId),
-    ]).catch((error) => reportError(error, 'PlayerAccess.suspension_delivery_unknown'));
   },
 });
 

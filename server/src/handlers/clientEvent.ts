@@ -35,6 +35,16 @@ export interface ClientEventDeps {
   authenticate?: (req: IncomingMessage) => Promise<{ userId: string } | null>;
   record?: typeof recordClientConnectionEvent;
   recordFocusTelemetry?: typeof rtaBehavioralMonitor.recordFocusTelemetry;
+  /**
+   * Authoritative server-side lookup verifying `userId` currently holds a
+   * non-Horse seat at `tableId`, returning the table's real `clubId` and
+   * whether it is currently `userId`'s turn. Client-supplied `clubId` and
+   * `duringTurn` are never trusted.
+   */
+  resolveTableContext?: (
+    userId: string,
+    tableId: string
+  ) => { clubId: string | null; duringTurn: boolean } | null;
 }
 
 export async function handleClientEvent(
@@ -57,36 +67,40 @@ export async function handleClientEvent(
   record(auth.userId, normalizeReason(reason));
 
   // Non-blocking RTA focus-loss telemetry (flag-only; never blocks or bans).
+  // Requires authoritative server-side confirmation that the caller is seated
+  // at `tableId` so forged tableId/clubId payloads can never poison queues or
+  // bypass per-user rate/cooldown limits.
   if (
-    reason === 'tab_blur_on_turn' ||
-    reason === 'visibility_hidden_on_turn' ||
-    reason === 'tab_blur' ||
-    reason === 'visibility_hidden'
+    deps.resolveTableContext &&
+    (reason === 'tab_blur_on_turn' ||
+      reason === 'visibility_hidden_on_turn' ||
+      reason === 'tab_blur' ||
+      reason === 'visibility_hidden')
   ) {
     const rawTableId =
       typeof body?.tableId === 'string' && UUID_RE.test(body.tableId) ? body.tableId : null;
-    const rawClubId =
-      typeof body?.clubId === 'string' && UUID_RE.test(body.clubId) ? body.clubId : null;
-    const event =
-      reason === 'visibility_hidden_on_turn' || reason === 'visibility_hidden'
-        ? 'visibility_hidden'
-        : 'blur';
-    const duringTurn =
-      reason === 'tab_blur_on_turn' ||
-      reason === 'visibility_hidden_on_turn' ||
-      body?.duringTurn === true;
-    const recordFocus =
-      deps.recordFocusTelemetry ?? ((sample) => rtaBehavioralMonitor.recordFocusTelemetry(sample));
-    try {
-      recordFocus({
-        userId: auth.userId,
-        tableId: rawTableId,
-        clubId: rawClubId,
-        event,
-        duringTurn,
-      });
-    } catch {
-      /* telemetry is strictly non-blocking */
+    if (rawTableId) {
+      const seatCtx = deps.resolveTableContext(auth.userId, rawTableId);
+      if (seatCtx) {
+        const event =
+          reason === 'visibility_hidden_on_turn' || reason === 'visibility_hidden'
+            ? 'visibility_hidden'
+            : 'blur';
+        const recordFocus =
+          deps.recordFocusTelemetry ??
+          ((sample) => rtaBehavioralMonitor.recordFocusTelemetry(sample));
+        try {
+          recordFocus({
+            userId: auth.userId,
+            tableId: rawTableId,
+            clubId: seatCtx.clubId,
+            event,
+            duringTurn: seatCtx.duringTurn,
+          });
+        } catch {
+          /* telemetry is strictly non-blocking */
+        }
+      }
     }
   }
 

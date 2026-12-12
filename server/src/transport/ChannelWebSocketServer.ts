@@ -264,13 +264,17 @@ export class ChannelWebSocketServer {
   public revokeClubAccess(userId: string, clubId?: string | null): number {
     const normalizedClubId =
       typeof clubId === 'string' && UUID_RE.test(clubId) ? clubId.toLowerCase() : null;
+    const prefix = `${userId}|`;
     if (normalizedClubId) {
       this.clubMembershipCache.delete(`${userId}|${normalizedClubId}`);
     } else {
-      const prefix = `${userId}|`;
       for (const key of Array.from(this.clubMembershipCache.keys())) {
         if (key.startsWith(prefix)) this.clubMembershipCache.delete(key);
       }
+    }
+    // Club membership loss also invalidates cached club tournament access verdicts.
+    for (const key of Array.from(this.tournamentAccessCache.keys())) {
+      if (key.startsWith(prefix)) this.tournamentAccessCache.delete(key);
     }
     let evicted = 0;
     for (const [ws, conn] of Array.from(this.connections)) {
@@ -289,19 +293,10 @@ export class ChannelWebSocketServer {
           }
         }
       } else {
-        for (const pendingClubId of Array.from(conn.clubJoins.keys())) {
-          this.cancelClubJoin(conn, pendingClubId);
-        }
         evicted++;
-        try {
-          ws.close(4403, 'access:revoked');
-        } catch {
-          try {
-            ws.terminate();
-          } catch {
-            /* ignore */
-          }
-        }
+        // Retire immediately so connections, pending joins, channelHub presence,
+        // and half-open TCP peers are cleaned up deterministically.
+        this.retireConnection(ws, 4403, 'access:revoked');
       }
     }
     return evicted;

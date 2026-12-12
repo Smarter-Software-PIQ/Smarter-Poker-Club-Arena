@@ -54,6 +54,8 @@ export interface ActionEngine {
   awaitActionPersistence?(): Promise<void>;
   /** Monotonic per-table telemetry seq of the last internal action recorded on this engine. */
   getLastActionTimingSeq?(): number | null;
+  /** Optional synchronous non-Horse seat check for authoritative RTA telemetry context. */
+  rtaHumanSeatContext?(userId: string): { clubId: string | null; duringTurn: boolean } | null;
   handlePlayerAction(
     userId: string,
     action: string,
@@ -204,15 +206,19 @@ export async function handleAction(
           ? body.decisionMs
           : null;
       if (decisionMs !== null) {
-        try {
-          rtaBehavioralMonitor.recordDecisionTiming({
-            userId,
-            tableId,
-            action: String(action),
-            decisionMs,
-          });
-        } catch {
-          /* telemetry is strictly non-blocking */
+        const seatCtx = engine.rtaHumanSeatContext ? engine.rtaHumanSeatContext(userId) : undefined;
+        if (seatCtx !== null) {
+          try {
+            rtaBehavioralMonitor.recordDecisionTiming({
+              userId,
+              tableId,
+              clubId: seatCtx?.clubId ?? null,
+              action: String(action),
+              decisionMs,
+            });
+          } catch {
+            /* telemetry is strictly non-blocking */
+          }
         }
       }
     }
