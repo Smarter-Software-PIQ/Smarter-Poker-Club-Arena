@@ -140,8 +140,17 @@ class StorageBackupTest(unittest.TestCase):
     def setUpClass(cls):
         os.environ['no_proxy'] = os.environ['NO_PROXY'] = '127.0.0.1,localhost'
         cls.tmp = Path(tempfile.mkdtemp(prefix='sbtest-'))
-        cls.gnupg = cls.tmp / 'gnupg'
-        cls.gnupg.mkdir(mode=0o700)
+        # gpg-agent creates Unix sockets under GNUPGHOME; macOS sun_path is capped at 104 bytes.
+        # Keep all backup/restore test data in TMPDIR (cls.tmp) and only shorten GNUPGHOME if needed.
+        candidate_gnupg = cls.tmp / 'gnupg'
+        if len(str(candidate_gnupg)) > 65:
+            cls.gnupg = Path(tempfile.mkdtemp(prefix='sbgpg-', dir='/tmp'))
+            os.chmod(cls.gnupg, 0o700)
+            cls._gnupg_external = True
+        else:
+            cls.gnupg = candidate_gnupg
+            cls.gnupg.mkdir(mode=0o700)
+            cls._gnupg_external = False
         env = {**os.environ, 'GNUPGHOME': str(cls.gnupg)}
         subprocess.run(['gpg', '--batch', '--passphrase', '', '--quick-gen-key', 'Fixture <fixture@example.invalid>',
                         'ed25519', 'sign', 'never'], check=True, env=env, capture_output=True)
@@ -155,6 +164,8 @@ class StorageBackupTest(unittest.TestCase):
     @classmethod
     def tearDownClass(cls):
         subprocess.run(['gpgconf', '--kill', 'all'], env={**os.environ, 'GNUPGHOME': str(cls.gnupg)}, capture_output=True)
+        if getattr(cls, '_gnupg_external', False):
+            shutil.rmtree(cls.gnupg, ignore_errors=True)
         shutil.rmtree(cls.tmp, ignore_errors=True)
 
     def setUp(self):
@@ -379,6 +390,61 @@ class StorageBackupTest(unittest.TestCase):
             got = self.store.objects[key]['data']
             self.assertEqual(hashlib.sha256(got).hexdigest(), hashlib.sha256(want_bytes).hexdigest(), key)
             self.assertEqual(got, want_bytes, key)
+
+    def test_flush_persists_sha256_in_index_and_restore_refuses_missing_sha256_by_default(self):
+        # D1-1 regression proof: flush() persists sha256 into index.json so a
+        # resumed run carries sha256 into the new manifest even when blobs were
+        # copied in an earlier interrupted run, and run_restore() fails closed
+        # when no sha256 digest exists unless allow_legacy_missing_sha256=True.
+        payload = b'voice-clip-payload-with-digest-proof'
+        want_sha = hashlib.sha256(payload).hexdigest()
+        self.store.buckets['academy-voice'] = {'id': 'academy-voice', 'public': False}
+        self.store.put('academy-voice', 'lesson/clip-1.mp3', payload, 'audio/mpeg')
+        oid = self.store.objects[('academy-voice', 'lesson/clip-1.mp3')]['id']
+        self.backup(only_buckets={'academy-voice'}, batch_bytes=1)
+
+        idx = json.loads((self.target_dir / 'index.json').read_text(encoding='utf-8'))
+        versions = idx['objects'][oid]['versions']
+        self.assertEqual(len(versions), 1)
+        ver, ver_meta = next(iter(versions.items()))
+        self.assertEqual(ver_meta.get('sha256'), want_sha)
+
+        # Simulate an interrupted first run: delete all manifests while keeping
+        # blobs and index.json, then run a resumed backup. The resumed run skips
+        # re-copying the object (already in index.json) yet STILL emits sha256
+        # into its manifest.
+        for mf in (self.target_dir / 'manifests').glob('*.json.gpg'):
+            mf.unlink()
+        s2 = self.backup(only_buckets={'academy-voice'})
+        self.assertEqual(s2['copied'], 0)
+        self.assertEqual(s2['in_manifest'], 1)
+        m, shas = sb.load_manifests(self.target_dir, str(self.gnupg), None, 'latest')
+        self.assertEqual(m['objects'][0]['id'], oid)
+        self.assertEqual(m['objects'][0].get('sha256'), want_sha)
+        self.assertEqual(shas.get((oid, ver)), want_sha)
+
+        # Now strip sha256 from both manifest and index.json to model a legacy
+        # pre-fix backup; restore MUST refuse by default, and allow only with
+        # allow_legacy_missing_sha256=True.
+        del idx['objects'][oid]['versions'][ver]['sha256']
+        (self.target_dir / 'index.json').write_text(json.dumps(idx, sort_keys=True), encoding='utf-8')
+        m['objects'][0].pop('sha256', None)
+        for mf in (self.target_dir / 'manifests').glob('*.json.gpg'):
+            mf.unlink()
+        sb.encrypt_bytes(
+            json.dumps(m, sort_keys=True).encode(),
+            self.target_dir / 'manifests' / f'{m["taken_at"]}.json.gpg',
+            str(self.pub),
+            str(self.gnupg),
+        )
+        del self.store.objects[('academy-voice', 'lesson/clip-1.mp3')]
+        refused = self.restore(buckets={'academy-voice'}, apply=True)
+        self.assertEqual((refused['restored'], refused['refused']), (0, 1))
+        self.assertNotIn(('academy-voice', 'lesson/clip-1.mp3'), self.store.objects)
+
+        allowed = self.restore(buckets={'academy-voice'}, apply=True, allow_legacy_missing_sha256=True)
+        self.assertEqual((allowed['restored'], allowed['refused']), (1, 0))
+        self.assertEqual(self.store.objects[('academy-voice', 'lesson/clip-1.mp3')]['data'], payload)
 
     def test_cli_refuses_without_credentials_in_the_environment(self):
         env = {k: v for k, v in os.environ.items() if k not in ('SUPABASE_URL', 'SUPABASE_SERVICE_ROLE_KEY')}
