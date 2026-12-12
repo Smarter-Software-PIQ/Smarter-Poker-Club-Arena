@@ -19,6 +19,7 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
 import { supabase } from '../../lib/supabase';
+import { usePromptTurn } from '../../lib/promptLane';
 import { SecondFactorDialog } from './SecondFactorDialog';
 import type { MfaApi } from '../../lib/secondFactor/totp';
 import '../lobby/ArenaWorkspace.css';
@@ -27,11 +28,13 @@ import './StaffTwoFactorPrompt.css';
 import {
   PROMPT_DECLINED_VALUE,
   PROMPT_KEY_PREFIX,
+  hasOpenModalDialog,
   isStaffArea,
   markPromptDeclined,
   markPrompted,
   promptDay,
   promptDeclined,
+  safeLocalStore,
   shouldSkipPrompt,
   type KeyStore,
 } from '../../lib/secondFactor/staffPrompt';
@@ -46,6 +49,8 @@ export interface StaffTwoFactorPromptDeps {
   mfa?: MfaApi;
   /** Test seam: the path, when rendered outside a router. */
   pathname?: string;
+  /** Test seam: subscribe to sign-out events to auto-close the prompt/dialog. */
+  subscribeSignOut?: (onSignOut: () => void) => () => void;
 }
 
 async function defaultUserId(): Promise<string | null> {
@@ -61,21 +66,33 @@ async function defaultStatus(): Promise<{ prompt_enrollment?: boolean }> {
   return (data || {}) as { prompt_enrollment?: boolean };
 }
 
-function localStore(): KeyStore | null {
+function defaultSubscribeSignOut(onSignOut: () => void): () => void {
   try {
-    return typeof window !== 'undefined' ? window.localStorage : null;
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || !session?.user?.id) {
+        onSignOut();
+      }
+    });
+    return () => {
+      try {
+        data?.subscription?.unsubscribe();
+      } catch {
+        /* ignore teardown errors */
+      }
+    };
   } catch {
-    return null;
+    return () => {};
   }
 }
 
 export function StaffTwoFactorPromptView({
   readUserId = defaultUserId,
   readStatus = defaultStatus,
-  store = localStore(),
+  store = safeLocalStore(),
   now = () => new Date(),
   mfa,
   pathname = '',
+  subscribeSignOut = defaultSubscribeSignOut,
 }: StaffTwoFactorPromptDeps) {
   const [visible, setVisible] = useState(false);
   const [dialog, setDialog] = useState(false);
@@ -83,16 +100,18 @@ export function StaffTwoFactorPromptView({
   const activeUserIdRef = useRef<string | null>(null);
   const declinedUsersRef = useRef<Set<string>>(new Set());
   const staffArea = isStaffArea(pathname);
+  const turn = usePromptTurn('staff-2fa', visible && !dialog);
 
   useEffect(() => {
     if (!staffArea) {
       setVisible(false);
       return undefined;
     }
-    if (visible || dialog) return undefined;
+    if (visible || dialog || !turn.clear) return undefined;
     let cancelled = false;
     (async () => {
       try {
+        if (hasOpenModalDialog()) return;
         const userId = await readUserId();
         if (!userId || cancelled) return;
         const day = promptDay(now());
@@ -102,7 +121,8 @@ export function StaffTwoFactorPromptView({
           cancelled ||
           status?.prompt_enrollment !== true ||
           declinedUsersRef.current.has(userId) ||
-          promptDeclined(store, userId)
+          promptDeclined(store, userId) ||
+          hasOpenModalDialog()
         ) {
           return;
         }
@@ -116,20 +136,30 @@ export function StaffTwoFactorPromptView({
     return () => {
       cancelled = true;
     };
-    // Re-checked when the person moves into a staff area.
+    // Re-checked when the person moves into a staff area or the prompt lane clears.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [staffArea, pathname]);
+  }, [staffArea, pathname, turn.clear]);
 
   useEffect(() => {
-    if (!visible || dialog) return undefined;
+    if (!visible && !dialog) return undefined;
+    return subscribeSignOut(() => {
+      activeUserIdRef.current = null;
+      setVisible(false);
+      setDialog(false);
+      setDone(null);
+    });
+  }, [visible, dialog, subscribeSignOut]);
+
+  useEffect(() => {
+    if (!visible || !turn.onScreen || dialog) return undefined;
     const onKey = (e: KeyboardEvent) => {
       if (e.key !== 'Escape') return;
-      if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')) return;
+      if (hasOpenModalDialog()) return;
       setVisible(false);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [visible, dialog]);
+  }, [visible, turn.onScreen, dialog]);
 
   useEffect(() => {
     if (!visible || dialog || typeof window === 'undefined') return undefined;
@@ -171,7 +201,7 @@ export function StaffTwoFactorPromptView({
 
   return (
     <>
-      {visible && (
+      {visible && turn.onScreen && (
         <div className="arena-workspace staff-2fa-prompt-host">
           <aside
             className="arena-case staff-2fa-prompt"

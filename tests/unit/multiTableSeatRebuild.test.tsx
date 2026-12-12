@@ -812,18 +812,14 @@ describe('Rendered MultiTable authoritative seat rebuild', () => {
     }
   );
 
-  it('reports the committed zero-seat closure exactly once under StrictMode', async () => {
+  it('quietly removes the closed table after a zero-seat result under StrictMode', async () => {
     render(<React.StrictMode>{page()}</React.StrictMode>);
     await waitFor(() => expect(state.reads.length).toBe(2));
     for (const read of [...state.reads]) await settle(read, ['A']);
     state.toast.info.mockClear();
     await settle(await reconnect(), []);
     expect(screen.queryByTestId('felt-A')).toBeNull();
-    expect(state.toast.info).toHaveBeenCalledTimes(1);
-    expect(state.toast.info).toHaveBeenCalledWith(
-      'Closed A Table You Are No Longer Seated At.',
-      6000
-    );
+    expect(state.toast.info).not.toHaveBeenCalled();
   });
 });
 

@@ -3512,6 +3512,19 @@
   }
 }
 
+/* Fine-pointer desktop/laptop short viewports (360–500px tall at >= 769px wide,
+   e.g. 1366x768 @ 150% or 1280x720 @ 125–150%): keep full desktop scaler cap
+   and tournament top-reserve reclamation without affecting touch phones. */
+@media (min-width: 769px) and (min-height: 360px) and (max-height: 500px) and (pointer: fine) {
+  .table-scaler {
+    max-width: 600px;
+  }
+
+  .table-page--tournament .table-container {
+    --sp-table-top: calc(48px + var(--sp-page-inset-top));
+  }
+}
+
 @media (min-width: 1024px) {
   .table-scaler {
     max-width: 720px;
@@ -5395,6 +5408,20 @@ button.post-bb-overlay-button {
   --sp-page-h: 800px;
 }
 
+/* Match the felt's vertical budget to the scaled stage's actual container
+   height (eliminating dead vertical gaps on ultrawide monitors, manual presets,
+   and width-bound 1x3 multi-table panes) using pure CSS container units with
+   zero JS-written custom properties and zero state selectors. */
+.table-page--desktop-stage > .table-page__stage {
+  container-type: size;
+}
+
+@supports (height: 100cqh) {
+  .table-page--desktop-stage .table-page__stage .table-container {
+    --sp-page-h: 100cqh;
+  }
+}
+
 /* Short-viewport safety for unscaled modals on 570–700px desktop screens. */
 @media (min-width: 769px) and (max-height: 760px) {
   .table-page .modal-content,
@@ -5495,15 +5522,38 @@ html.reduced-effects .table-page .seat__info {
    portrait mobile geometry or static felt reserves.
    ═══════════════════════════════════════════════════════════════════════════════ */
 @media (min-width: 1100px) and (min-height: 600px) {
-  .table-page.table-page--desktop-landscape .table-scaler,
-  .table-page.table-page--desktop-landscape.table-page--short-match .table-scaler,
-  .table-page.table-page--desktop-landscape[data-seats] .table-scaler {
+  .table-page--desktop-landscape .table-scaler,
+  .table-page--desktop-landscape.table-page--short-match .table-scaler,
+  .table-page--desktop-landscape[data-seats] .table-scaler {
     aspect-ratio: 16 / 10;
     height: min(calc(100% - 16px), 650px, 53.75vw);
     width: auto;
     max-width: min(1040px, 86vw);
     max-height: calc(100% - 16px);
     margin-top: 0 !important;
+  }
+
+  /* Keep the landscape oval and outer seats strictly clear of open widescreen
+     side wings (right Chat / Hand History wing and left Session / Tournament dock).
+     Specificity stays <= 4 so SharedTableStage.css (specificity 5) strictly outranks. */
+  .table-page--desktop-landscape[data-desktop-right-wing='1'] .table-scaler {
+    margin-right: 348px;
+    max-width: min(1040px, calc(100vw - 396px));
+    height: min(calc(100% - 16px), 650px, calc((100vw - 396px) * 10 / 16));
+  }
+
+  .table-page--desktop-landscape[data-desktop-left-dock='1'] .table-scaler {
+    margin-left: 312px;
+    max-width: min(1040px, calc(100vw - 360px));
+    height: min(calc(100% - 16px), 650px, calc((100vw - 360px) * 10 / 16));
+  }
+
+  .table-page--desktop-landscape[data-desktop-left-dock='1'][data-desktop-right-wing='1']
+    .table-scaler {
+    margin-left: 308px;
+    margin-right: 356px;
+    max-width: min(1040px, calc(100vw - 700px));
+    height: min(calc(100% - 16px), 650px, calc((100vw - 700px) * 10 / 16));
   }
 
   .table-page--desktop-landscape .table-art {

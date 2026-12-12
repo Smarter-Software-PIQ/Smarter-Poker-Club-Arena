@@ -1,63 +1,89 @@
-import { render, screen, fireEvent, cleanup } from '@testing-library/react';
+import { act, render, screen, fireEvent, cleanup } from '@testing-library/react';
 import { afterEach, expect, it, vi } from 'vitest';
 import { ToastProvider, useToast } from '../../src/components/common/Toast';
-function Trigger() {
+import { useNoticeBar } from '../../src/components/common/useNoticeBar';
+import BBJHitNotification from '../../src/components/bbj/BBJHitNotification';
+import { ActionErrorToast } from '../../src/components/table/ActionErrorToast';
+
+function Table({ pinned = false, active = true }) {
+  const bar = useNoticeBar(pinned, true);
   const toast = useToast();
-  return <button onClick={() => toast.info('Test Notice')}>Notify</button>;
+  return (
+    <>
+      <div className="table-page" data-lightning-hud="true">
+        <div ref={pinned ? undefined : bar} data-height="76" />
+        <button className="chat-collapsed" data-height="700" />
+        <button onClick={() => toast.warning('Hand Still Pending')}>Notify</button>
+        <ActionErrorToast
+          active={active}
+          errorData={{ error: 'Raise Too Small' }}
+          onClear={() => {}}
+        />
+      </div>
+      {pinned && <div ref={bar} data-height="89" />}
+    </>
+  );
 }
+
 afterEach(() => {
   cleanup();
-  document.querySelector('#toast-table-fixture')?.remove();
   vi.restoreAllMocks();
-});
-it('positions a Lightning notice below the actual messenger and follows resize', () => {
-  const table = document.createElement('div');
-  table.id = 'toast-table-fixture';
-  table.className = 'table-page';
-  table.dataset.lightningHud = 'true';
-  const messenger = document.createElement('button');
-  messenger.className = 'chat-collapsed';
-  table.append(messenger);
-  document.body.append(table);
-  let bottom = 172;
-  vi.spyOn(messenger, 'getClientRects').mockImplementation(
-    () => [{ bottom }] as unknown as DOMRectList
-  );
-  vi.spyOn(messenger, 'getBoundingClientRect').mockImplementation(() => ({ bottom }) as DOMRect);
-  render(
-    <ToastProvider>
-      <Trigger />
-    </ToastProvider>
-  );
-  fireEvent.click(screen.getByText('Notify'));
-  expect(screen.getByRole('region', { name: 'Notifications' }).style.top).toBe('180px');
-  bottom = 126;
-  fireEvent(window, new Event('resize'));
-  expect(screen.getByRole('region', { name: 'Notifications' }).style.top).toBe('134px');
+  vi.useRealTimers();
 });
 
-it('keeps a notification visible when Messenger is at the bottom viewport edge', () => {
-  const table = document.createElement('div');
-  table.id = 'toast-table-fixture';
-  table.className = 'table-page';
-  table.dataset.lightningHud = 'true';
-  const messenger = document.createElement('button');
-  messenger.className = 'chat-collapsed';
-  table.append(messenger);
-  document.body.append(table);
-  vi.spyOn(messenger, 'getClientRects').mockImplementation(() => [{}] as unknown as DOMRectList);
-  vi.spyOn(messenger, 'getBoundingClientRect').mockImplementation(
-    () => ({ top: window.innerHeight - 44, bottom: window.innerHeight }) as DOMRect
-  );
-  vi.spyOn(HTMLElement.prototype, 'scrollHeight', 'get').mockReturnValue(64);
-  render(
-    <ToastProvider>
-      <Trigger />
+it('follows the visible action strip on resize and pinning, independently of the Lightning chat button', () => {
+  let extra = 0;
+  vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (
+    this: HTMLElement
+  ) {
+    return { height: Number(this.dataset.height) + extra } as DOMRect;
+  });
+  const height = () => document.body.style.getPropertyValue('--ca-notice-bar-height');
+  const { rerender, unmount } = render(
+    <ToastProvider playing>
+      <Table />
     </ToastProvider>
   );
   fireEvent.click(screen.getByText('Notify'));
-  const container = screen.getByRole('region', { name: 'Notifications' });
-  expect(Number.parseFloat(container.style.top)).toBe(window.innerHeight - 116);
-  expect(container.style.maxHeight).toContain('30dvh');
-  expect(Number.parseFloat(container.style.top) + 64).toBeLessThan(window.innerHeight - 44);
+  expect(height()).toBe('76px');
+  extra = 11.4;
+  fireEvent(window, new Event('resize'));
+  expect(height()).toBe('88px');
+  rerender(
+    <ToastProvider playing>
+      <Table pinned active={false} />
+    </ToastProvider>
+  );
+  expect(height()).toBe('101px');
+  expect(screen.queryByRole('alert')).toBeNull();
+  unmount();
+  expect(height()).toBe('');
+});
+
+it('keeps the BBJ card, action error and toasts in the same top stack without stealing another table’s action', () => {
+  vi.useFakeTimers();
+  const onObserve = vi.fn();
+  const onDone = vi.fn();
+  render(
+    <ToastProvider playing>
+      <Table />
+      <BBJHitNotification
+        winnerName="Player"
+        amount={100}
+        tableName="Other Table"
+        onObserve={onObserve}
+        onDone={onDone}
+      />
+    </ToastProvider>
+  );
+  fireEvent.click(screen.getByText('Notify'));
+  const stack = screen.getByRole('region', { name: 'Notifications' });
+  for (const selector of ['.bbj-hit', '.action-error-toast-container', '.toast']) {
+    expect(stack.querySelector(selector)).toBeTruthy();
+  }
+  expect(stack.style.bottom).toBe('');
+  fireEvent.click(screen.getByRole('button', { name: /Bad Beat Jackpot/ }));
+  expect(onObserve).toHaveBeenCalledOnce();
+  act(() => vi.advanceTimersByTime(3421));
+  expect(onDone).toHaveBeenCalledOnce();
 });

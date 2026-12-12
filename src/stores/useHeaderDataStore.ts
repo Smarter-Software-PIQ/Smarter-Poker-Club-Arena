@@ -384,6 +384,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
         .eq('user_id', userId)
         .or('read.eq.false,read.is.null,is_read.eq.false,is_read.is.null');
       if (error) throw error;
+      masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true });
       return true;
     } catch (error) {
       reportError(error, 'useHeaderDataStore.clear_unread_notifications');
@@ -871,6 +872,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
         if (event.payload.count === get().unreadMessages) return;
         set({ unreadMessages: event.payload.count });
         persistCount('ca-msg-count', event.payload.count);
+        syncAppBadge(get().notificationCount + event.payload.count);
       }
     });
 

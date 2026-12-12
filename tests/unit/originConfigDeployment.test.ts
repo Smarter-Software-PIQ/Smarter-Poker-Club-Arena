@@ -53,9 +53,16 @@ describe('the origin Caddyfile is a reviewed disaster-recovery declaration', () 
     );
     expect(active).toContain('header X-Content-Type-Options "nosniff"');
     expect(active).toContain('header Referrer-Policy "strict-origin-when-cross-origin"');
+    expect(active).toContain('header Content-Security-Policy "');
+    expect(active).toContain("frame-ancestors 'self'");
+    expect(active).toContain("object-src 'none'");
+    expect(active).toContain('header X-Frame-Options "SAMEORIGIN"');
+    expect(active).toContain('header Permissions-Policy "');
+    expect(active).toContain('header Cross-Origin-Opener-Policy "same-origin-allow-popups"');
+    expect(active).toContain('header Cross-Origin-Resource-Policy "same-site"');
     expect(active).toContain('header -Server');
     expect(active).toContain('header /sw-bus.js Service-Worker-Allowed "/hub/club-arena"');
-    expect(active).not.toMatch(/X-Frame-Options/i);
+    expect(active).not.toMatch(/X-Frame-Options\s+"?DENY/i);
   });
 });
 

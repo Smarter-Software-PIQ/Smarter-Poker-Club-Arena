@@ -26,6 +26,7 @@ import { reportError } from '../../utils/errorReporter';
 import {
   LONG_PRESS_MS,
   LONG_PRESS_MOVE_PX,
+  listMutedNotificationTargets,
   resolveNotificationMuteTarget,
   fetchMutedNotificationTypes,
   setNotificationTypeEnabled,
@@ -73,6 +74,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
   const [mutingTypeKey, setMutingTypeKey] = useState<string | null>(null);
   const [undoMute, setUndoMute] = useState<NotificationMuteTarget | null>(null);
   const [muteError, setMuteError] = useState<string | null>(null);
+  const [showMutedPanel, setShowMutedPanel] = useState(false);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressScrollCleanupRef = useRef<(() => void) | null>(null);
   const touchOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -204,6 +206,13 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     notificationsRef.current = notifications;
   }, [notifications]);
 
+  // Auto-dismiss Undo bar after 8s so it does not linger across a session
+  useEffect(() => {
+    if (!undoMute) return;
+    const timer = setTimeout(() => setUndoMute(null), 8000);
+    return () => clearTimeout(timer);
+  }, [undoMute]);
+
   useEffect(() => {
     activeUserIdRef.current = user?.id ?? null;
     loadSeqRef.current += 1;
@@ -223,6 +232,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     setMutingTypeKey(null);
     setUndoMute(null);
     setMuteError(null);
+    setShowMutedPanel(false);
     if (user?.id) {
       void loadNotifications(user.id, loadSeqRef.current);
     } else {
@@ -623,8 +633,48 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
         <div className={styles.dropdown}>
           <div className={styles.header}>
             <h4>Notifications</h4>
-            {unreadCount > 0 && <button onClick={markAllAsRead}>Mark All Read</button>}
+            <div className={styles.headerActions}>
+              {(() => {
+                const mutedCount = listMutedNotificationTargets(mutedTypeKeys).length;
+                if (mutedCount === 0) return null;
+                return (
+                  <button
+                    type="button"
+                    className={styles.mutedTriggerBtn}
+                    data-testid="ca-dropdown-muted-manager-trigger"
+                    onClick={() => setShowMutedPanel((prev) => !prev)}
+                  >
+                    {`Muted (${mutedCount})`}
+                  </button>
+                );
+              })()}
+              {unreadCount > 0 && <button onClick={markAllAsRead}>Mark All Read</button>}
+            </div>
           </div>
+
+          {showMutedPanel &&
+            (() => {
+              const mutedTargets = listMutedNotificationTargets(mutedTypeKeys);
+              if (mutedTargets.length === 0) return null;
+              return (
+                <div className={styles.mutedPanel} data-testid="ca-dropdown-muted-manager-panel">
+                  <div className={styles.mutedPanelTitle}>Muted Notifications</div>
+                  {mutedTargets.map((target) => (
+                    <div key={target.key} className={styles.mutedPanelRow}>
+                      <span>{target.label}</span>
+                      <button
+                        type="button"
+                        className={styles.mutedTurnOnBtn}
+                        disabled={mutingTypeKey === target.key}
+                        onClick={() => void handleToggleTypeMute(target, true)}
+                      >
+                        Turn On
+                      </button>
+                    </div>
+                  ))}
+                </div>
+              );
+            })()}
 
           {muteError && (
             <div className={styles.errorBar} role="alert" data-testid="ca-dropdown-mute-error">

@@ -138,6 +138,21 @@ const TournamentDockArt = memo(function TournamentDockArt() {
   );
 });
 
+export interface TournamentHudSnapshot {
+  levelNumber: number | null;
+  isBreak: boolean;
+  currentBlindsLabel: string | null;
+  nextBlindsLabel: string | null;
+  levelEndsAtMs: number | null;
+  isClockPaused: boolean;
+  playersRemaining: number | null;
+  averageStack: number | null;
+  heroRank: number | null;
+  currentSmallBlind: number | null;
+  currentBigBlind: number | null;
+  currentAnte: number | null;
+}
+
 interface TournamentHUDProps {
   tournamentId: string;
   /** Optional override; if omitted the HUD derives it from live player rows. */
@@ -163,6 +178,9 @@ interface TournamentHUDProps {
   /** Tapping the dock asks the page to flip `collapsed`. */
   onToggleCollapsed?: () => void;
   onClose?: () => void;
+  /** Optional structural snapshot callback so DesktopLeftDock shares the exact
+   *  same server-authoritative tournament data without issuing duplicate reads. */
+  onSnapshot?: (snapshot: TournamentHudSnapshot | null) => void;
 }
 
 /**
@@ -873,7 +891,8 @@ function areTournamentHudPropsEqual(
     (prev.collapsed ?? false) === (next.collapsed ?? false) &&
     (prev.closed ?? false) === (next.closed ?? false) &&
     Boolean(prev.onToggleCollapsed) === Boolean(next.onToggleCollapsed) &&
-    Boolean(prev.onClose) === Boolean(next.onClose)
+    Boolean(prev.onClose) === Boolean(next.onClose) &&
+    Boolean(prev.onSnapshot) === Boolean(next.onSnapshot)
   );
 }
 
@@ -888,6 +907,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   closed = false,
   onToggleCollapsed,
   onClose,
+  onSnapshot,
 }: TournamentHUDInnerProps) {
   // Rank always needs the full field, even when a caller supplies Left / Avg.
   const readsField = true;
@@ -896,6 +916,9 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   const [field, setField] = useState<(HudField & { key: string }) | null>(null);
   const [, setTick] = useState(0); // forces a 1s re-render for the countdown
   const feedRef = useRef<HudFeed | null>(null);
+  const onSnapshotRef = useRef(onSnapshot);
+  onSnapshotRef.current = onSnapshot;
+  const lastSnapshotRef = useRef<{ sig: string; endsAtMs: number | null } | null>(null);
 
   // Only this owner's answers are ever drawn: a row read for another event or
   // another account is not this bar's row, however recently it arrived.
@@ -1028,6 +1051,130 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
      and how far the field is from them, with the left over when there is one.
      The same read Rewards prints; nothing for any other event. */
   const satellitePlan = useSatellitePlanFor(hidden ? null : row).plan;
+
+  const nowMs = serverNow();
+  const levelState = row ? tournamentService.getCurrentLevelState(row, nowMs) : null;
+  const cur = levelState?.currentLevel ?? null;
+  const next = levelState?.nextLevel ?? null;
+  const pause = row && running ? hudPause(row, nowMs) : ({ kind: 'none' } as HudPause);
+  const paused = pause.kind !== 'none';
+  /** A break row written into the blind ladder itself. */
+  const ladderBreak = !!cur?.isBreak;
+  const isBreak = paused || ladderBreak;
+  const remaining =
+    levelState && Number.isFinite(levelState.timeRemainingSeconds)
+      ? Math.max(0, levelState.timeRemainingSeconds)
+      : 0;
+  const pauseSeconds =
+    pause.kind !== 'none' && pause.endsAtMs !== null
+      ? Math.max(0, (pause.endsAtMs - nowMs) / 1000)
+      : null;
+  const fieldNow = field && field.key === scopeKey ? field : null;
+  const shownPlayers =
+    playersRemaining !== undefined ? playersRemaining : (fieldNow?.remaining ?? undefined);
+  // An average stack is whole chips whoever supplies it (Dan 2026-11-14).
+  const shownAvg =
+    averageStack !== undefined ? Math.trunc(averageStack) : (fieldNow?.avgStack ?? undefined);
+  /** Dan 2026-08-30: "IT SHOULD ALSO SAY YOUR CURRENT RANK AFTER THE COUNTDOWN
+      CLOCK AND BEFORE HOW MANY ARE LEFT." Null while the hero holds no live
+      stack in this event (observer, eliminated). */
+  const shownRank = fieldNow?.rank ?? null;
+
+  const isClockPaused = Boolean(!running || paused || maintenanceClockFrozen());
+  const snapshotEndsAtMs = !row
+    ? null
+    : pause.kind !== 'none'
+      ? pause.endsAtMs
+      : running && !maintenanceClockFrozen()
+        ? Math.round((nowMs + remaining * 1000) / 1000) * 1000
+        : null;
+  const snapshotCurrentBlinds =
+    ladderBreak || !cur ? null : `${fmtChips(cur.smallBlind)} / ${fmtChips(cur.bigBlind)}`;
+  const snapshotNextBlinds = next
+    ? next.isBreak
+      ? 'Break'
+      : `${fmtChips(next.smallBlind)} / ${fmtChips(next.bigBlind)}${next.ante > 0 ? ` Ante ${fmtChips(next.ante)}` : ''}`
+    : null;
+  const snapshotLevelNumber = levelState ? levelState.levelIndex + 1 : null;
+  const snapshotSig = row
+    ? JSON.stringify([
+        scopeKey,
+        snapshotLevelNumber,
+        isBreak,
+        snapshotCurrentBlinds,
+        snapshotNextBlinds,
+        isClockPaused,
+        shownPlayers ?? null,
+        shownAvg ?? null,
+        shownRank ?? null,
+        cur?.smallBlind ?? null,
+        cur?.bigBlind ?? null,
+        cur?.ante ?? null,
+        snapshotEndsAtMs !== null,
+      ])
+    : '';
+
+  useEffect(() => {
+    const cb = onSnapshotRef.current;
+    if (!cb) return;
+    if (hidden || !row) {
+      if (lastSnapshotRef.current !== null) {
+        lastSnapshotRef.current = null;
+        cb(null);
+      }
+      return;
+    }
+    const prev = lastSnapshotRef.current;
+    const endsShifted =
+      prev === null ||
+      (prev.endsAtMs === null) !== (snapshotEndsAtMs === null) ||
+      (prev.endsAtMs !== null &&
+        snapshotEndsAtMs !== null &&
+        Math.abs(snapshotEndsAtMs - prev.endsAtMs) >= 2000);
+    if (prev && prev.sig === snapshotSig && !endsShifted) return;
+    lastSnapshotRef.current = { sig: snapshotSig, endsAtMs: snapshotEndsAtMs };
+    cb({
+      levelNumber: snapshotLevelNumber,
+      isBreak,
+      currentBlindsLabel: snapshotCurrentBlinds,
+      nextBlindsLabel: snapshotNextBlinds,
+      levelEndsAtMs: snapshotEndsAtMs,
+      isClockPaused,
+      playersRemaining: shownPlayers ?? null,
+      averageStack: shownAvg ?? null,
+      heroRank: shownRank ?? null,
+      currentSmallBlind: cur?.smallBlind ?? null,
+      currentBigBlind: cur?.bigBlind ?? null,
+      currentAnte: cur?.ante ?? null,
+    });
+  }, [
+    hidden,
+    row,
+    snapshotSig,
+    snapshotEndsAtMs,
+    snapshotLevelNumber,
+    isBreak,
+    snapshotCurrentBlinds,
+    snapshotNextBlinds,
+    isClockPaused,
+    shownPlayers,
+    shownAvg,
+    shownRank,
+    cur?.smallBlind,
+    cur?.bigBlind,
+    cur?.ante,
+  ]);
+
+  useEffect(
+    () => () => {
+      if (lastSnapshotRef.current !== null) {
+        lastSnapshotRef.current = null;
+        onSnapshotRef.current?.(null);
+      }
+    },
+    []
+  );
+
   if (hidden) return null;
   /* The row has not been read yet (or the read is failing and being retried).
      The page has already reserved the dock's band and stood the action bar on
@@ -1061,19 +1208,8 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       </div>
     );
   }
+  const activeLevelState = levelState!;
 
-  const nowMs = serverNow();
-  const levelState = tournamentService.getCurrentLevelState(row, nowMs);
-  const cur = levelState.currentLevel;
-  const next = levelState.nextLevel;
-  const pause = running ? hudPause(row, nowMs) : ({ kind: 'none' } as HudPause);
-  const paused = pause.kind !== 'none';
-  /** A break row written into the blind ladder itself. */
-  const ladderBreak = !!cur?.isBreak;
-  const isBreak = paused || ladderBreak;
-  const remaining = Number.isFinite(levelState.timeRemainingSeconds)
-    ? Math.max(0, levelState.timeRemainingSeconds)
-    : 0;
   const isCurrentBba =
     !ladderBreak &&
     cur !== null &&
@@ -1083,21 +1219,6 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
     cur.ante > 0 &&
     cur.bigBlind > 0 &&
     cur.ante === cur.bigBlind;
-  const pauseSeconds =
-    pause.kind !== 'none' && pause.endsAtMs !== null
-      ? Math.max(0, (pause.endsAtMs - nowMs) / 1000)
-      : null;
-
-  const fieldNow = field && field.key === scopeKey ? field : null;
-  const shownPlayers =
-    playersRemaining !== undefined ? playersRemaining : (fieldNow?.remaining ?? undefined);
-  // An average stack is whole chips whoever supplies it (Dan 2026-11-14).
-  const shownAvg =
-    averageStack !== undefined ? Math.trunc(averageStack) : (fieldNow?.avgStack ?? undefined);
-  /** Dan 2026-08-30: "IT SHOULD ALSO SAY YOUR CURRENT RANK AFTER THE COUNTDOWN
-      CLOCK AND BEFORE HOW MANY ARE LEFT." Null while the hero holds no live
-      stack in this event (observer, eliminated). */
-  const shownRank = fieldNow?.rank ?? null;
 
   // Urgency color for the countdown (last 60s of a level).
   const timerColor = remaining <= 60 ? '#ff5b6e' : remaining <= 120 ? '#ffd700' : '#45adff';
@@ -1124,7 +1245,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
     .filter(Boolean)
     .join(' · ');
 
-  const levelText = isBreak ? 'Break' : `Level ${levelState.levelIndex + 1}`;
+  const levelText = isBreak ? 'Break' : `Level ${activeLevelState.levelIndex + 1}`;
   const blindsText =
     ladderBreak || !cur ? '-' : `${fmtChips(cur.smallBlind)} / ${fmtChips(cur.bigBlind)}`;
   /* One line. Collapsed, it IS the dock: the three figures a player glances
@@ -1231,7 +1352,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
           <div className={`tournament-dock__seg${isBreak ? ' tournament-dock__seg--break' : ''}`}>
             <span className="tournament-dock__label">{isBreak ? 'Break' : 'Level'}</span>
             <span className="tournament-dock__value">
-              {isBreak ? '\u25C7' : levelState.levelIndex + 1}
+              {isBreak ? '\u25C7' : activeLevelState.levelIndex + 1}
             </span>
           </div>
 

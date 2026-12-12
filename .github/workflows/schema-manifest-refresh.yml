@@ -282,6 +282,7 @@ jobs:
           # 39 anchored days still hashed the same; the job was red because
           # eight new days had been attested since 2026-09-10 and nothing had
           # committed them.
+          UNANCHORED_BACKLOG_WARNS_AT: '7'
           UNANCHORED_BACKLOG_FAILS_AT: '14'
           # AND A BACKLOG NOBODY IS TOLD ABOUT IS THE SAME BLIND SPOT AGAIN.
           #
@@ -331,6 +332,14 @@ jobs:
           # crossed it still reaches the issue rather than only the red run.
           if [ "$NEW" -ge "$BACKLOG_ISSUE_AT" ]; then
             echo "backlog_alarm=yes" >> "$GITHUB_OUTPUT"
+          fi
+
+          if [ "$NEW" -ge "$UNANCHORED_BACKLOG_WARNS_AT" ] && [ "$NEW" -lt "$UNANCHORED_BACKLOG_FAILS_AT" ]; then
+            DAYS_LEFT=$((UNANCHORED_BACKLOG_FAILS_AT - NEW))
+            echo "::warning title=Ledger anchor::Early warning: ${NEW} day(s) behind (warn threshold ${UNANCHORED_BACKLOG_WARNS_AT}, hard failure in ${DAYS_LEFT} day(s) at ${UNANCHORED_BACKLOG_FAILS_AT}). Run scripts/ci/anchor-ledger-days.mjs and commit docs/attestation/chip-ledger-days.tsv before the ${UNANCHORED_BACKLOG_FAILS_AT}-day bound."
+            if [ -n "${GITHUB_STEP_SUMMARY:-}" ]; then
+              printf '### Ledger anchor early warning\n\n`docs/attestation/chip-ledger-days.tsv` is **%s day(s) behind** (warn threshold: `%s` days; hard failure at `%s` days, `%s` day(s) remaining). Run `node scripts/ci/anchor-ledger-days.mjs` and commit the updated TSV.\n' "$NEW" "$UNANCHORED_BACKLOG_WARNS_AT" "$UNANCHORED_BACKLOG_FAILS_AT" "$DAYS_LEFT" >> "$GITHUB_STEP_SUMMARY"
+            fi
           fi
 
           if [ "$NEW" -ge "$UNANCHORED_BACKLOG_FAILS_AT" ]; then

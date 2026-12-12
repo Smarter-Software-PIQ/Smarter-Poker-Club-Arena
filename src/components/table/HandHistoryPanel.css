@@ -574,21 +574,56 @@
 
 /* Widescreen desktop side-wing docking (2026-12-11): keep the right-hand
    drawer non-blocking beside the centered felt so players can review previous
-   hands while continuing to act on the live table. Placed before the phone and
-   standalone header-padding blocks so source-order laws remain intact. */
+   hands while continuing to act on the live table. Suppressed via --undocked
+   inside tiled multi-table grid panes so drawers never escape over sibling
+   tables. Placed before the phone and standalone header-padding blocks so
+   source-order laws remain intact. */
 @media (min-width: 1280px) and (min-height: 600px) {
-  .hh-backdrop {
+  .hh-backdrop:not(.hh-backdrop--undocked) {
     background: transparent;
     pointer-events: none;
   }
 
-  .hh-panel {
+  .hh-panel:not(.hh-panel--undocked) {
     top: calc(var(--sp-tabbar-h, 52px) + 8px);
     right: 8px;
     bottom: 8px;
     width: min(360px, calc((100vw - 600px) / 2 - 12px));
     min-width: 300px;
   }
+}
+
+.hh-panel__wing-bar {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 6px;
+  padding: 0 0 8px;
+}
+
+.hh-panel__wing-tab {
+  appearance: none;
+  min-height: 32px;
+  padding: 5px 8px;
+  border: 1px solid rgba(143, 212, 255, 0.24);
+  border-radius: 6px;
+  background: rgba(11, 24, 40, 0.72);
+  color: #9aa5b3;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  text-transform: none;
+  cursor: pointer;
+}
+
+.hh-panel__wing-tab--active {
+  border-color: rgba(143, 212, 255, 0.56);
+  background: rgba(69, 173, 255, 0.18);
+  color: #e6f0fb;
+}
+
+.hh-panel__wing-tab:focus-visible {
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
 }
 
 /* ── The phone sheet: 75dvh on the bottom, with a backdrop to tap ─────── */
