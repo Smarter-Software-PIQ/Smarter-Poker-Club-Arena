@@ -5,6 +5,8 @@
 
 import React, { useState, useEffect, useCallback } from 'react';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
+import { TopNotice } from '../common/TopNotice';
+import { isRetiredNotice } from '../common/noticePolicy';
 import './InAppAlerts.css';
 
 export interface Alert {
@@ -19,10 +21,18 @@ export interface Alert {
   };
 }
 
+function isVisibleAlert(alert: Omit<Alert, 'id'>) {
+  return (
+    (alert.type === 'error' || alert.type === 'warning' || !!alert.action) &&
+    !isRetiredNotice(alert.title) &&
+    !isRetiredNotice(alert.message)
+  );
+}
+
 interface InAppAlertsProps {
   alerts: Alert[];
   onDismiss: (id: string) => void;
-  position?: 'top' | 'bottom' | 'top-right' | 'bottom-right';
+  position?: 'top' | 'top-right';
 }
 
 export const InAppAlerts: React.FC<InAppAlertsProps> = ({
@@ -30,29 +40,16 @@ export const InAppAlerts: React.FC<InAppAlertsProps> = ({
   onDismiss,
   position = 'top-right',
 }) => {
-  const [visibleItems, setVisibleItems] = useState<Set<string>>(new Set());
-
-  useEffect(() => {
-    alerts.forEach((alert, i) => {
-      setTimeout(() => setVisibleItems((prev) => new Set(prev).add(alert.id)), i * 60);
-    });
-  }, [alerts]);
-
+  const visible = alerts.filter(isVisibleAlert);
+  if (!visible.length) return null;
   return (
-    <div className={`in-app-alerts position-${position}`}>
-      {alerts.map((alert, i) => (
-        <div
-          key={alert.id}
-          style={{
-            opacity: visibleItems.has(alert.id) ? 1 : 0,
-            transform: visibleItems.has(alert.id) ? 'translateY(0)' : 'translateY(8px)',
-            transition: 'all 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
-          }}
-        >
-          <AlertItem alert={alert} onDismiss={() => onDismiss(alert.id)} />
-        </div>
-      ))}
-    </div>
+    <TopNotice>
+      <div className={`in-app-alerts position-${position}`}>
+        {visible.map((alert) => (
+          <AlertItem key={alert.id} alert={alert} onDismiss={() => onDismiss(alert.id)} />
+        ))}
+      </div>
+    </TopNotice>
   );
 };
 
@@ -60,18 +57,18 @@ const AlertItem: React.FC<{ alert: Alert; onDismiss: () => void }> = ({ alert, o
   const [isExiting, setIsExiting] = useState(false);
 
   useEffect(() => {
-    if (alert.duration !== 0) {
-      const timer = setTimeout(() => {
-        handleDismiss();
-      }, alert.duration || 5000);
-      return () => clearTimeout(timer);
-    }
+    const timer = setTimeout(() => setIsExiting(true), alert.duration || 5000);
+    return () => clearTimeout(timer);
   }, [alert.duration]);
+  const dismissRef = React.useRef(onDismiss);
+  dismissRef.current = onDismiss;
+  useEffect(() => {
+    if (!isExiting) return;
+    const timer = setTimeout(() => dismissRef.current(), 300);
+    return () => clearTimeout(timer);
+  }, [isExiting]);
 
-  const handleDismiss = useCallback(() => {
-    setIsExiting(true);
-    setTimeout(onDismiss, 300);
-  }, [onDismiss]);
+  const handleDismiss = () => setIsExiting(true);
 
   const getTypeIcon = () => {
     switch (alert.type) {
@@ -113,6 +110,7 @@ export const useAlerts = () => {
 
   const addAlert = useCallback((alert: Omit<Alert, 'id'>) => {
     const id = Date.now().toString();
+    if (!isVisibleAlert(alert)) return id;
     setAlerts((prev) => [...prev, { ...alert, id }]);
     return id;
   }, []);
@@ -139,7 +137,7 @@ export const useAlerts = () => {
         type: 'error',
         title,
         message: message === undefined ? undefined : safeErrorMessage(message),
-        duration: 0,
+        duration: 5000,
       });
     },
     [addAlert]

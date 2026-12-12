@@ -1323,12 +1323,14 @@ export function ThemeSettingsModal({
     setCheckoutReturn(null);
 
     if (checkoutReturn === 'canceled') {
-      toast.info('Checkout Canceled. No Charge Was Made; Your Design Is Still Waiting.');
+      toast.info('Checkout Canceled. No Charge Was Made; Your Design Is Still Waiting.', {
+        vital: true,
+      });
       return;
     }
 
     setCheckoutBalanceSyncUserId(userId);
-    toast.success(`Payment Received. Restoring ${asset.name}.`);
+    toast.success(`Payment Received. Restoring ${asset.name}.`, { vital: true });
     const refresh = () => void loadDiamonds(userId, { force: true });
     refresh();
     checkoutPollTimersRef.current = [1_500, 5_000, 12_000].map((delay, index) =>
@@ -1786,7 +1788,7 @@ export function ThemeSettingsModal({
             : 'server_refused',
         });
         if (reason.toLowerCase().includes('insufficient')) {
-          toast.info('Add Diamonds To Finish Unlocking This Design.');
+          toast.info('Add Diamonds To Finish Unlocking This Design.', { vital: true });
           void loadDiamonds(requestedUserId, { force: true });
           rememberTableStudioCheckoutIntent({
             userId: requestedUserId,
@@ -1855,7 +1857,8 @@ export function ThemeSettingsModal({
             : 'Design Restored'
           : applied
             ? `${pending.name} Purchased And Applied`
-            : `${pending.name} Purchased`
+            : `${pending.name} Purchased`,
+        { vital: true }
       );
     } catch (error) {
       if (!isCurrentPurchase()) return;

@@ -108,13 +108,8 @@ export function recordServerTime(serverTimeMs: number | undefined | null): void 
  * The offset above is the BEST one-way sample ever seen. Each new sample's
  * excess over it is how much later than that best case this frame arrived:
  * network delay plus the time this device took to get round to reading it.
- * That is exactly the delay between the engine starting a player's clock and
- * the player being able to see it, so it is what the slow-connection warning
- * reads. Coachtim68, 2026-12-06: his frames ran 3 to 7 seconds late and
- * nothing at the table told him.
- *
- * The median of the recent samples, so one slow frame does not raise the
- * warning and one fast frame does not clear it.
+ * This is timing data only. Late frames do not establish that the player
+ * has a slow network.
  */
 const LAG_WINDOW_MS = 20_000;
 const LAG_MIN_SAMPLES = 3;
