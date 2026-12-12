@@ -44,7 +44,7 @@ fail() { echo "FAIL: $*"; exit 1; }
 expect() { local got=$1 want=$2 what=$3; [ "$got" = "$want" ] || fail "$what: expected [$want], got [$got]"; echo "ok - $what"; }
 expect_match() { local got=$1 pat=$2 what=$3; echo "$got" | grep -q -- "$pat" || fail "$what: expected /$pat/, got [$got]"; echo "ok - $what"; }
 alerts() { su "SELECT count(*) FROM public.operational_alert_events WHERE source = 'provider-account-watch' $1"; }
-observe() { svc "SELECT public.fn_provider_watch_observe('scheduled', '$1'::jsonb, '$2'::jsonb, '$3'::jsonb)"; }
+observe() { svc "SELECT public.fn_provider_account_observe('scheduled', '$1'::jsonb, '$2'::jsonb, '$3'::jsonb)"; }
 
 COV='{"complete":["github:ruleset","vercel:token","vercel:member"],"alert_on_removal":["github:ruleset","vercel:member"],"events_complete":["vercel"],"endpoints":{"github:/user/keys":403}}'
 I1='[{"provider":"github","kind":"ruleset","key":"wh:1","fingerprint":"r1"},{"provider":"github","kind":"ruleset","key":"wh:2","fingerprint":"r2"},{"provider":"vercel","kind":"token","key":"t1","fingerprint":"a"},{"provider":"vercel","kind":"member","key":"u1","fingerprint":"OWNER"}]'
@@ -59,27 +59,27 @@ for pass in 1 2; do
   grep -q "provider account watch: installed" "$WORK/install-$pass.txt" || { cat "$WORK/install-$pass.txt"; fail "install $pass said nothing"; }
 done
 echo "ok - installs, and a second install changes nothing"
-for t in provider_watch_items provider_watch_cursors provider_watch_events_seen provider_watch_runs; do
+for t in provider_account_items provider_account_cursors provider_account_events_seen provider_account_runs; do
   expect "$(su "SELECT count(*) FROM smarter_private.$t")" "0" "the probes left nothing in $t"
 done
 expect "$(alerts "")" "0" "the probes left no alert"
 
 # 3. Authority.
 for r in anon authenticated; do
-  expect_match "$(call $r "SELECT public.fn_provider_watch_observe('scheduled', '[]', '[]', '{}')")" "permission denied" "$r cannot record an observation"
-  expect_match "$(call $r "SELECT public.fn_provider_watch_database_roles()")" "permission denied" "$r cannot read the role snapshot"
-  for t in provider_watch_items provider_watch_runs; do
+  expect_match "$(call $r "SELECT public.fn_provider_account_observe('scheduled', '[]', '[]', '{}')")" "permission denied" "$r cannot record an observation"
+  expect_match "$(call $r "SELECT public.fn_provider_account_database_roles()")" "permission denied" "$r cannot read the role snapshot"
+  for t in provider_account_items provider_account_runs; do
     expect_match "$(call $r "SELECT count(*) FROM smarter_private.$t")" "permission denied" "$r cannot read $t"
   done
 done
-expect_match "$(svc "SELECT count(*) FROM smarter_private.provider_watch_items")" "permission denied" "service_role reaches the baseline only through the function"
+expect_match "$(svc "SELECT count(*) FROM smarter_private.provider_account_items")" "permission denied" "service_role reaches the baseline only through the function"
 
 # 4. First run: baseline, silently.
 r=$(observe "$I1" "$E1" "$COV")
 expect_match "$r" '"findings": 0' "the first run raises nothing"
 expect_match "$r" 'github:ruleset' "and records what it baselined"
 expect "$(alerts "")" "0" "no alert on the first run"
-expect "$(su "SELECT count(*) FROM smarter_private.provider_watch_items")" "4" "every item is the baseline"
+expect "$(su "SELECT count(*) FROM smarter_private.provider_account_items")" "4" "every item is the baseline"
 
 # 5. Changes.
 I2='[{"provider":"github","kind":"ruleset","key":"wh:1","fingerprint":"r1-bypass-added","detail":{"bypass_actors":[1]}},{"provider":"vercel","kind":"token","key":"t2","fingerprint":"b","summary":"New Vercel token: deploy-bot"},{"provider":"vercel","kind":"member","key":"u1","fingerprint":"OWNER"}]'
@@ -96,7 +96,7 @@ expect_match "$(observe "$I2" '[]' "$COV")" '"findings": 0' "the same snapshot a
 # 6. Incomplete kind.
 COV_PARTIAL='{"complete":["vercel:token","vercel:member"],"alert_on_removal":["github:ruleset","vercel:member"],"events_complete":[]}'
 expect_match "$(observe '[{"provider":"vercel","kind":"token","key":"t2","fingerprint":"b"},{"provider":"vercel","kind":"member","key":"u1","fingerprint":"OWNER"}]' '[]' "$COV_PARTIAL")" '"findings": 0' "a kind not listed completely is not diffed (no false removal)"
-expect "$(su "SELECT count(*) FROM smarter_private.provider_watch_items WHERE provider = 'github'")" "1" "and its baseline is kept"
+expect "$(su "SELECT count(*) FROM smarter_private.provider_account_items WHERE provider = 'github'")" "1" "and its baseline is kept"
 
 # 7. Events.
 E2='[{"provider":"vercel","id":"ev0","type":"user-token-created","at":"2026-11-30T00:00:00Z","sensitive":true},{"provider":"vercel","id":"ev2","type":"team-member-role-update","at":"2026-12-05T00:00:00Z","sensitive":true,"summary":"Vercel role changed"},{"provider":"vercel","id":"ev3","type":"deployment","at":"2026-12-05T00:01:00Z","sensitive":false}]'
@@ -111,12 +111,12 @@ expect "$(alerts "AND status = 'firing'")" "0" "earlier runs' alerts are resolve
 expect "$(su "SELECT string_agg(DISTINCT investigation_status, ',') FROM public.operational_alert_events WHERE source = 'provider-account-watch'")" "new" "triage is left to the fleet"
 
 # 9. Database roles.
-ROLES=$(svc "SELECT public.fn_provider_watch_database_roles()")
+ROLES=$(svc "SELECT public.fn_provider_account_database_roles()")
 expect_match "$ROLES" '"key": "service_role"' "the role snapshot lists the roles"
 RCOV='{"complete":["supabase:database-role"],"alert_on_removal":["supabase:database-role"],"events_complete":[]}'
 expect_match "$(observe "$ROLES" '[]' "$RCOV")" '"findings": 0' "the first role snapshot is the baseline"
 su "CREATE ROLE sneaky LOGIN SUPERUSER" >/dev/null
-ROLES=$(svc "SELECT public.fn_provider_watch_database_roles()")
+ROLES=$(svc "SELECT public.fn_provider_account_database_roles()")
 expect_match "$(observe "$ROLES" '[]' "$RCOV")" '"findings": 1' "a new superuser login role is found"
 expect "$(alerts "AND payload->>'key' = 'sneaky' AND severity = 'critical'")" "1" "as one critical alert"
 
@@ -129,6 +129,6 @@ expect_match "$(observe '[{"provider":"vercel","kind":"access-client","key":"p1|
 expect_match "$(observe '[{"provider":"vercel","kind":"access-client","key":"p1|new-laptop","fingerprint":"seen"}]' '[]' "$ACOV")" '"findings": 1' "a new client acting is found once"
 
 # 10. Coverage.
-expect "$(su "SELECT coverage->'endpoints'->>'github:/user/keys' FROM smarter_private.provider_watch_runs ORDER BY id LIMIT 1")" "403" "every run records what each endpoint answered"
+expect "$(su "SELECT coverage->'endpoints'->>'github:/user/keys' FROM smarter_private.provider_account_runs ORDER BY id LIMIT 1")" "403" "every run records what each endpoint answered"
 
 echo "PASS: provider account watch native proof"

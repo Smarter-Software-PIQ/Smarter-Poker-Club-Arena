@@ -16,17 +16,17 @@
 --
 -- WHAT THIS ADDS (all in smarter_private, service role only through the
 -- functions below; RLS on, no browser grant):
---   provider_watch_items    the baseline: one row per (provider, kind, key)
+--   provider_account_items    the baseline: one row per (provider, kind, key)
 --     with a fingerprint of everything that matters about it (a ruleset's
 --     rules and bypass actors, a member's role, a token's scopes...).
---   provider_watch_cursors  per provider, the newest audit event already
+--   provider_account_cursors  per provider, the newest audit event already
 --     judged, so an event is alerted once and history is never replayed.
---   provider_watch_events_seen  event ids already judged (60 days).
---   provider_watch_runs     every run: trigger, what each endpoint answered
+--   provider_account_events_seen  event ids already judged (60 days).
+--   provider_account_runs     every run: trigger, what each endpoint answered
 --     (coverage), counts, the kinds baselined. Gaps (an endpoint the
 --     credential cannot read) are recorded here, never guessed around.
 --
---   public.fn_provider_watch_observe(trigger, items, events, coverage)
+--   public.fn_provider_account_observe(trigger, items, events, coverage)
 --     For each (provider, kind) the run listed COMPLETELY: the first time,
 --     every item becomes the baseline and nothing alerts (the first run must
 --     not alert on everything); afterwards a new key, a changed fingerprint,
@@ -41,7 +41,7 @@
 --     addressed to the Production Alerts fleet. A run first resolves (status
 --     only) the alerts of earlier runs: by then the change is the baseline,
 --     and investigation_status stays with the fleet.
---   public.fn_provider_watch_database_roles()  the database's own login and
+--   public.fn_provider_account_database_roles()  the database's own login and
 --     privilege surface (pg_roles + memberships) as watch items, for the
 --     job to include as provider 'supabase', kind 'database-role'.
 --   Both SECURITY DEFINER, search_path pinned, EXECUTE revoked from PUBLIC,
@@ -56,7 +56,7 @@
 -- Native proof: tests/sql/provider-account-watch-2026-12-11/run.sh.
 -- Pinned by tests/a-provider-account-change-reaches-production-alerts.law.test.ts.
 --
--- @live-proof: to_regclass('smarter_private.provider_watch_items') IS NOT NULL AND to_regclass('smarter_private.provider_watch_runs') IS NOT NULL AND has_function_privilege('service_role', 'public.fn_provider_watch_observe(text,jsonb,jsonb,jsonb)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_provider_watch_observe(text,jsonb,jsonb,jsonb)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_provider_watch_database_roles()', 'EXECUTE')
+-- @live-proof: to_regclass('smarter_private.provider_account_items') IS NOT NULL AND to_regclass('smarter_private.provider_account_runs') IS NOT NULL AND has_function_privilege('service_role', 'public.fn_provider_account_observe(text,jsonb,jsonb,jsonb)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_provider_account_observe(text,jsonb,jsonb,jsonb)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_provider_account_database_roles()', 'EXECUTE')
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -74,7 +74,7 @@ BEGIN
 END
 $pre$;
 
-CREATE TABLE IF NOT EXISTS smarter_private.provider_watch_items (
+CREATE TABLE IF NOT EXISTS smarter_private.provider_account_items (
   provider     text NOT NULL CHECK (provider ~ '^[a-z][a-z0-9-]{1,30}$'),
   kind         text NOT NULL CHECK (kind ~ '^[a-z][a-z0-9-]{1,60}$'),
   item_key     text NOT NULL CHECK (char_length(item_key) BETWEEN 1 AND 300),
@@ -84,17 +84,17 @@ CREATE TABLE IF NOT EXISTS smarter_private.provider_watch_items (
   last_seen    timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (provider, kind, item_key)
 );
-CREATE TABLE IF NOT EXISTS smarter_private.provider_watch_cursors (
+CREATE TABLE IF NOT EXISTS smarter_private.provider_account_cursors (
   provider   text PRIMARY KEY,
   watermark  timestamptz NOT NULL
 );
-CREATE TABLE IF NOT EXISTS smarter_private.provider_watch_events_seen (
+CREATE TABLE IF NOT EXISTS smarter_private.provider_account_events_seen (
   provider  text NOT NULL,
   event_id  text NOT NULL CHECK (char_length(event_id) BETWEEN 1 AND 200),
   seen_at   timestamptz NOT NULL DEFAULT clock_timestamp(),
   PRIMARY KEY (provider, event_id)
 );
-CREATE TABLE IF NOT EXISTS smarter_private.provider_watch_runs (
+CREATE TABLE IF NOT EXISTS smarter_private.provider_account_runs (
   id         bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY,
   at         timestamptz NOT NULL DEFAULT clock_timestamp(),
   trigger    text NOT NULL CHECK (trigger IN ('scheduled', 'on-demand', 'probe')),
@@ -106,19 +106,19 @@ CREATE TABLE IF NOT EXISTS smarter_private.provider_watch_runs (
 DO $rls$
 DECLARE t text;
 BEGIN
-  FOREACH t IN ARRAY ARRAY['provider_watch_items', 'provider_watch_cursors', 'provider_watch_events_seen', 'provider_watch_runs'] LOOP
+  FOREACH t IN ARRAY ARRAY['provider_account_items', 'provider_account_cursors', 'provider_account_events_seen', 'provider_account_runs'] LOOP
     EXECUTE format('ALTER TABLE smarter_private.%I ENABLE ROW LEVEL SECURITY', t);
     EXECUTE format('REVOKE ALL ON smarter_private.%I FROM PUBLIC, anon, authenticated, service_role', t);
   END LOOP;
 END
 $rls$;
 
-COMMENT ON TABLE smarter_private.provider_watch_items IS
-  'Provider account watch baseline (20261212000543): one row per watched item, with the fingerprint of what matters about it. Read and written only by fn_provider_watch_observe.';
-COMMENT ON TABLE smarter_private.provider_watch_runs IS
+COMMENT ON TABLE smarter_private.provider_account_items IS
+  'Provider account watch baseline (20261212000543): one row per watched item, with the fingerprint of what matters about it. Read and written only by fn_provider_account_observe.';
+COMMENT ON TABLE smarter_private.provider_account_runs IS
   'Provider account watch runs (20261212000543), with what each provider endpoint answered (coverage gaps recorded, never guessed around).';
 
-CREATE OR REPLACE FUNCTION public.fn_provider_watch_observe(
+CREATE OR REPLACE FUNCTION public.fn_provider_account_observe(
   p_trigger text, p_items jsonb, p_events jsonb, p_coverage jsonb
 ) RETURNS jsonb
 LANGUAGE plpgsql
@@ -153,7 +153,7 @@ BEGIN
     RAISE EXCEPTION 'PROVIDER_WATCH_INVALID: at most 2,000 items and 1,000 events, as arrays' USING ERRCODE = '22023';
   END IF;
 
-  INSERT INTO smarter_private.provider_watch_runs (trigger, coverage, observed)
+  INSERT INTO smarter_private.provider_account_runs (trigger, coverage, observed)
   VALUES (p_trigger, coalesce(p_coverage, '{}'), jsonb_array_length(coalesce(p_items, '[]')))
   RETURNING id INTO v_run;
 
@@ -171,11 +171,11 @@ BEGIN
     EXECUTE 'SELECT public.fn_security_decoy_resolve_quiet()';
   END IF;
 
-  CREATE TEMP TABLE IF NOT EXISTS pg_temp.provider_watch_incoming (
+  CREATE TEMP TABLE IF NOT EXISTS pg_temp.provider_account_incoming (
     provider text, kind text, item_key text, fingerprint text, detail jsonb, severity text, summary text
   ) ON COMMIT DROP;
-  DELETE FROM pg_temp.provider_watch_incoming;
-  INSERT INTO pg_temp.provider_watch_incoming
+  DELETE FROM pg_temp.provider_account_incoming WHERE true;
+  INSERT INTO pg_temp.provider_account_incoming
   SELECT i->>'provider', i->>'kind', left(i->>'key', 300), left(i->>'fingerprint', 128),
          coalesce(i->'detail', '{}'), coalesce(nullif(i->>'severity', ''), 'critical'), left(i->>'summary', 300)
     FROM jsonb_array_elements(coalesce(p_items, '[]')) i
@@ -185,11 +185,11 @@ BEGIN
   FOREACH v_pair IN ARRAY v_complete LOOP
     v_provider := split_part(v_pair, ':', 1);
     v_kind := split_part(v_pair, ':', 2);
-    IF NOT EXISTS (SELECT 1 FROM smarter_private.provider_watch_items WHERE provider = v_provider AND kind = v_kind) THEN
+    IF NOT EXISTS (SELECT 1 FROM smarter_private.provider_account_items WHERE provider = v_provider AND kind = v_kind) THEN
       -- First complete listing of this kind: it becomes the baseline, silently.
-      INSERT INTO smarter_private.provider_watch_items (provider, kind, item_key, fingerprint, detail)
+      INSERT INTO smarter_private.provider_account_items (provider, kind, item_key, fingerprint, detail)
       SELECT DISTINCT ON (item_key) provider, kind, item_key, fingerprint, detail
-        FROM pg_temp.provider_watch_incoming WHERE provider = v_provider AND kind = v_kind
+        FROM pg_temp.provider_account_incoming WHERE provider = v_provider AND kind = v_kind
       ON CONFLICT DO NOTHING;
       v_baselined := v_baselined || v_pair;
       CONTINUE;
@@ -198,8 +198,8 @@ BEGIN
     FOR r IN
       SELECT DISTINCT ON (n.item_key) n.*, b.fingerprint AS old_fingerprint, b.detail AS old_detail,
              CASE WHEN b.item_key IS NULL THEN 'new' WHEN b.fingerprint <> n.fingerprint THEN 'changed' END AS change
-        FROM pg_temp.provider_watch_incoming n
-        LEFT JOIN smarter_private.provider_watch_items b
+        FROM pg_temp.provider_account_incoming n
+        LEFT JOIN smarter_private.provider_account_items b
           ON b.provider = n.provider AND b.kind = n.kind AND b.item_key = n.item_key
        WHERE n.provider = v_provider AND n.kind = v_kind
     LOOP
@@ -215,10 +215,10 @@ BEGIN
               'provider', v_provider, 'kind', v_kind, 'key', r.item_key, 'change', r.change,
               'detail', r.detail, 'previous', r.old_detail, 'run_id', v_run, 'target_task_id', c_task));
         EXCEPTION WHEN OTHERS THEN
-          RAISE WARNING 'provider_watch_alert_failed SQLSTATE=%', SQLSTATE;
+          RAISE WARNING 'provider_account_alert_failed SQLSTATE=%', SQLSTATE;
         END;
       END IF;
-      INSERT INTO smarter_private.provider_watch_items AS b (provider, kind, item_key, fingerprint, detail)
+      INSERT INTO smarter_private.provider_account_items AS b (provider, kind, item_key, fingerprint, detail)
       VALUES (r.provider, r.kind, r.item_key, r.fingerprint, r.detail)
       ON CONFLICT (provider, kind, item_key) DO UPDATE
          SET fingerprint = EXCLUDED.fingerprint, detail = EXCLUDED.detail, last_seen = clock_timestamp();
@@ -229,9 +229,9 @@ BEGIN
     CONTINUE WHEN v_pair = ANY (v_keep);
 
     FOR r IN
-      SELECT b.* FROM smarter_private.provider_watch_items b
+      SELECT b.* FROM smarter_private.provider_account_items b
        WHERE b.provider = v_provider AND b.kind = v_kind
-         AND NOT EXISTS (SELECT 1 FROM pg_temp.provider_watch_incoming n
+         AND NOT EXISTS (SELECT 1 FROM pg_temp.provider_account_incoming n
                           WHERE n.provider = b.provider AND n.kind = b.kind AND n.item_key = b.item_key)
     LOOP
       IF v_pair = ANY (v_removal) THEN
@@ -246,10 +246,10 @@ BEGIN
               'provider', v_provider, 'kind', v_kind, 'key', r.item_key, 'change', 'removed',
               'previous', r.detail, 'run_id', v_run, 'target_task_id', c_task));
         EXCEPTION WHEN OTHERS THEN
-          RAISE WARNING 'provider_watch_alert_failed SQLSTATE=%', SQLSTATE;
+          RAISE WARNING 'provider_account_alert_failed SQLSTATE=%', SQLSTATE;
         END;
       END IF;
-      DELETE FROM smarter_private.provider_watch_items
+      DELETE FROM smarter_private.provider_account_items
        WHERE provider = r.provider AND kind = r.kind AND item_key = r.item_key;
     END LOOP;
   END LOOP;
@@ -257,12 +257,12 @@ BEGIN
   -- Events. Only providers whose event listing was complete this run.
   v_event_providers := ARRAY(SELECT jsonb_array_elements_text(coalesce(p_coverage->'events_complete', '[]')));
   FOREACH v_provider IN ARRAY v_event_providers LOOP
-    SELECT watermark INTO v_wm FROM smarter_private.provider_watch_cursors WHERE provider = v_provider;
+    SELECT watermark INTO v_wm FROM smarter_private.provider_account_cursors WHERE provider = v_provider;
     SELECT max((ev->>'at')::timestamptz) INTO v_newest
       FROM jsonb_array_elements(coalesce(p_events, '[]')) ev
      WHERE ev->>'provider' = v_provider AND pg_input_is_valid(ev->>'at', 'timestamp with time zone');
     IF v_wm IS NULL THEN
-      INSERT INTO smarter_private.provider_watch_cursors (provider, watermark)
+      INSERT INTO smarter_private.provider_account_cursors (provider, watermark)
       VALUES (v_provider, coalesce(v_newest, clock_timestamp()));
       v_baselined := v_baselined || (v_provider || ':events');
       CONTINUE;
@@ -273,7 +273,7 @@ BEGIN
          AND pg_input_is_valid(ev->>'at', 'timestamp with time zone')
          AND (ev->>'at')::timestamptz > v_wm
     LOOP
-      INSERT INTO smarter_private.provider_watch_events_seen (provider, event_id)
+      INSERT INTO smarter_private.provider_account_events_seen (provider, event_id)
       VALUES (v_provider, left(e->>'id', 200))
       ON CONFLICT DO NOTHING
       RETURNING true INTO v_inserted;
@@ -289,26 +289,26 @@ BEGIN
               'provider', v_provider, 'kind', 'event', 'event_type', e->>'type', 'event_id', e->>'id',
               'at', e->>'at', 'detail', coalesce(e->'detail', '{}'), 'run_id', v_run, 'target_task_id', c_task));
         EXCEPTION WHEN OTHERS THEN
-          RAISE WARNING 'provider_watch_alert_failed SQLSTATE=%', SQLSTATE;
+          RAISE WARNING 'provider_account_alert_failed SQLSTATE=%', SQLSTATE;
         END;
       END IF;
       v_inserted := NULL;
     END LOOP;
     IF v_newest IS NOT NULL AND v_newest > v_wm THEN
-      UPDATE smarter_private.provider_watch_cursors SET watermark = v_newest WHERE provider = v_provider;
+      UPDATE smarter_private.provider_account_cursors SET watermark = v_newest WHERE provider = v_provider;
     END IF;
   END LOOP;
-  DELETE FROM smarter_private.provider_watch_events_seen WHERE seen_at < clock_timestamp() - interval '60 days';
+  DELETE FROM smarter_private.provider_account_events_seen WHERE seen_at < clock_timestamp() - interval '60 days';
 
-  UPDATE smarter_private.provider_watch_runs SET findings = v_findings, baselined = v_baselined WHERE id = v_run;
+  UPDATE smarter_private.provider_account_runs SET findings = v_findings, baselined = v_baselined WHERE id = v_run;
   RETURN jsonb_build_object('run_id', v_run, 'findings', v_findings, 'baselined', to_jsonb(v_baselined),
                             'resolved_earlier', v_resolved);
 END;
 $function$;
-REVOKE ALL ON FUNCTION public.fn_provider_watch_observe(text, jsonb, jsonb, jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_provider_watch_observe(text, jsonb, jsonb, jsonb) TO service_role;
+REVOKE ALL ON FUNCTION public.fn_provider_account_observe(text, jsonb, jsonb, jsonb) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_provider_account_observe(text, jsonb, jsonb, jsonb) TO service_role;
 
-CREATE OR REPLACE FUNCTION public.fn_provider_watch_database_roles()
+CREATE OR REPLACE FUNCTION public.fn_provider_account_database_roles()
 RETURNS jsonb
 LANGUAGE sql
 STABLE
@@ -332,23 +332,23 @@ AS $function$
        WHERE r.rolname !~ '^pg_'
     ) x;
 $function$;
-REVOKE ALL ON FUNCTION public.fn_provider_watch_database_roles() FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_provider_watch_database_roles() TO service_role;
+REVOKE ALL ON FUNCTION public.fn_provider_account_database_roles() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_provider_account_database_roles() TO service_role;
 
 -- ── Probes (always undone) ──────────────────────────────────────────────────
--- @probe-for: public.fn_provider_watch_observe
+-- @probe-for: public.fn_provider_account_observe
 DO $probe$
 DECLARE
   cov jsonb := '{"complete": ["probe:thing"], "alert_on_removal": ["probe:thing"], "events_complete": ["probe"]}';
   r1 jsonb; r2 jsonb;
 BEGIN
-  r1 := public.fn_provider_watch_observe('probe',
+  r1 := public.fn_provider_account_observe('probe',
     '[{"provider":"probe","kind":"thing","key":"a","fingerprint":"1"}]',
     '[{"provider":"probe","id":"e1","type":"x","at":"2026-01-01T00:00:00Z","sensitive":true}]', cov);
   IF (r1->>'findings')::int <> 0 THEN
     RAISE EXCEPTION 'PROVIDER_WATCH_PROBE: the first run must only baseline, got %', r1;
   END IF;
-  r2 := public.fn_provider_watch_observe('probe',
+  r2 := public.fn_provider_account_observe('probe',
     '[{"provider":"probe","kind":"thing","key":"a","fingerprint":"2"},{"provider":"probe","kind":"thing","key":"b","fingerprint":"1"}]',
     '[{"provider":"probe","id":"e2","type":"x","at":"2026-01-02T00:00:00Z","sensitive":true}]', cov);
   IF (r2->>'findings')::int <> 3 THEN
@@ -359,10 +359,10 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
--- @probe-for: public.fn_provider_watch_database_roles
+-- @probe-for: public.fn_provider_account_database_roles
 DO $probe$
 BEGIN
-  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.fn_provider_watch_database_roles()) x
+  IF NOT EXISTS (SELECT 1 FROM jsonb_array_elements(public.fn_provider_account_database_roles()) x
                   WHERE x->>'key' = 'service_role') THEN
     RAISE EXCEPTION 'PROVIDER_WATCH_PROBE: the role snapshot does not list service_role';
   END IF;

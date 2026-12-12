@@ -18,8 +18,8 @@ const sql = read(`supabase/migrations/${FILE}`);
 describe('a provider account change reaches Production Alerts', () => {
   it('both functions are service-role only', () => {
     for (const sig of [
-      'fn_provider_watch_observe(text, jsonb, jsonb, jsonb)',
-      'fn_provider_watch_database_roles()',
+      'fn_provider_account_observe(text, jsonb, jsonb, jsonb)',
+      'fn_provider_account_database_roles()',
     ]) {
       expect(sql).toContain(
         `REVOKE ALL ON FUNCTION public.${sig} FROM PUBLIC, anon, authenticated;`
