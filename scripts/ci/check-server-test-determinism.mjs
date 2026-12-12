@@ -57,6 +57,19 @@ export const SERVER_TEST_ROOTS = [
 const TEST_FILE_RE = /\.(?:test|spec)\.(?:ts|tsx|mts|cts|js|jsx|mjs|cjs)$/;
 const MIN_EXEMPT_REASON_LEN = 15;
 
+// Sound, lossless token pre-filter: if NONE of these tokens (or JS \u/\x escapes
+// that could spell one) appear anywhere in the source text, the AST walker
+// mathematically cannot match any clock, RNG, timer, spy, or exemption pattern.
+const DETERMINISM_PREFILTER_RE =
+  /Date|random|crypto|hrtime|setTimeout|setInterval|useFakeTimers|setSystemTime|spyOn|stubGlobal|determinism-exempt|Locale|Timezone|performance|\\u|\\x/;
+const GLOBAL_OBJECT_TOKEN_RE = /\b(?:globalThis|window|self|global)\b/;
+
+export function mightContainDeterminismSignal(source) {
+  if (DETERMINISM_PREFILTER_RE.test(source)) return true;
+  if (GLOBAL_OBJECT_TOKEN_RE.test(source) && /\bMath\b/.test(source)) return true;
+  return false;
+}
+
 const GLOBAL_OBJECTS = new Set(['globalThis', 'window', 'self', 'global']);
 const CRYPTO_RANDOM_METHODS = new Set(['randomUUID', 'randomInt', 'randomBytes']);
 const LOCALE_DATE_METHODS = new Set([
@@ -501,11 +514,32 @@ function collectCleanupInfo(sf) {
   return { hasTimerCleanupInHookOrFinally, hasSpyCleanupInHookOrFinally };
 }
 
-export function analyzeTestSource(source, relPath = '<memory>') {
+export function analyzeTestSource(source, relPath = '<memory>', options = {}) {
+  const forceParse = Boolean(options?.forceParse);
+  if (!forceParse && !mightContainDeterminismSignal(source)) {
+    return {
+      relPath,
+      exempt: false,
+      invalidExemptLines: [],
+      clockPinned: false,
+      randomPinned: false,
+      clockTimeSet: false,
+      dateNowLines: [],
+      mathRandomLines: [],
+      fakeClockLines: [],
+      shouldAdvanceTimeLines: [],
+      cryptoRandomLines: [],
+      hrtimeLines: [],
+      realSleepLines: [],
+      uncleanedTimerLines: [],
+    };
+  }
+
   const sf = ts.createSourceFile(relPath, source, ts.ScriptTarget.Latest, true, scriptKindFor(relPath));
-  const { exempt, invalidExemptLines } = parseExemptComments(source, sf);
+  const { exempt, invalidExemptLines } = source.includes('@determinism-exempt:')
+    ? parseExemptComments(source, sf)
+    : { exempt: false, invalidExemptLines: [] };
   const { cryptoFnImports, cryptoObjImports } = collectCryptoImports(sf);
-  const { hasTimerCleanupInHookOrFinally, hasSpyCleanupInHookOrFinally } = collectCleanupInfo(sf);
 
   const dateNowLines = [];
   const mathRandomLines = [];
@@ -847,7 +881,8 @@ export function analyzeTestSource(source, relPath = '<memory>') {
   analyzeContainer(sf, null, 'file');
 
   const uncleanedTimerLines = [];
-  if (!exempt) {
+  if (!exempt && (allUseFakeTimersLines.length > 0 || allClockOrRngSpyLines.length > 0)) {
+    const { hasTimerCleanupInHookOrFinally, hasSpyCleanupInHookOrFinally } = collectCleanupInfo(sf);
     if (allUseFakeTimersLines.length > 0 && !hasTimerCleanupInHookOrFinally) {
       uncleanedTimerLines.push(...allUseFakeTimersLines);
     }
@@ -1088,13 +1123,16 @@ export function buildBaseline(analyses) {
 }
 
 export function runCheck({ rootDir = REPO_ROOT, baselinePath = DEFAULT_BASELINE_PATH } = {}) {
+  const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
+  const baseFiles = baseline?.files ?? {};
   const relPaths = collectServerTestFiles(rootDir);
   const analyses = relPaths.map((relPath) =>
-    analyzeTestSource(readFileSync(join(rootDir, relPath), 'utf8'), relPath)
+    analyzeTestSource(readFileSync(join(rootDir, relPath), 'utf8'), relPath, {
+      forceParse: Object.prototype.hasOwnProperty.call(baseFiles, relPath),
+    })
   );
-  const baseline = JSON.parse(readFileSync(baselinePath, 'utf8'));
   const violations = evaluateDeterminism(analyses, baseline);
-  return { scanned: relPaths.length, grandfathered: Object.keys(baseline.files ?? {}).length, violations, analyses };
+  return { scanned: relPaths.length, grandfathered: Object.keys(baseFiles).length, violations, analyses };
 }
 
 if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {

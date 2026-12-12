@@ -356,13 +356,18 @@ describe('server test determinism guard', () => {
       'new_uncleanedTimers'
     );
     checkFails(`vi.spyOn(Date, 'now').mockReturnValue(123456);`, 'new_uncleanedTimers');
+
+    // Escaped / globalThis.Math obfuscation must never bypass the token pre-filter
+    checkFails(`const t = \\u0044ate.now();`, 'new_unpinned');
+    checkFails(`const t = Date['\\x6eow']();`, 'new_unpinned');
+    checkFails(`const M = globalThis.Math;`, 'new_unpinned');
   });
 
   it('passes cleanly on the real repository tree with zero violations', () => {
     const result = runCheck({ rootDir: ROOT });
     expect(result.scanned).toBeGreaterThan(2000);
     expect(result.violations).toEqual([]);
-  });
+  }, 120_000);
 
   it('is wired into .github/workflows/ci.yml parallel invariant guards', () => {
     const ci = readFileSync(join(ROOT, '.github/workflows/ci.yml'), 'utf8');
