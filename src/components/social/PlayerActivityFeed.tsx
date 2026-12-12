@@ -4,7 +4,7 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useIsMounted } from '../../hooks/useIsMounted';
 import { supabase } from '../../lib/supabase';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
@@ -38,10 +38,19 @@ function relativeTime(iso: string): string {
 export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) {
   const [items, setItems] = useState<ActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const isMounted = useIsMounted();
+  const reqSeqRef = useRef(0);
 
   const loadActivity = useCallback(async () => {
-    if (!userId) return;
+    if (!userId) {
+      setItems([]);
+      setLoadError(null);
+      setLoading(false);
+      return;
+    }
+    const seq = ++reqSeqRef.current;
+    const isCurrent = () => isMounted.current && seq === reqSeqRef.current;
     setLoading(true);
     try {
       const achItems: ActivityItem[] = [];
@@ -137,9 +146,19 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
         });
       }
 
-      if (achError && chalError && spinsError && rewardsError) return;
+      if (!isCurrent()) return;
 
-      if (isMounted.current) {
+      if (achError && chalError && spinsError && rewardsError) {
+        setLoadError('Could Not Refresh Recent Activity');
+        return;
+      }
+      setLoadError(
+        achError || chalError || spinsError || rewardsError
+          ? 'Some Activity Could Not Be Refreshed'
+          : null
+      );
+
+      if (isCurrent()) {
         setItems((prev) => {
           const merged = [
             ...(achError ? prev.filter((i) => i.id.startsWith('ach-')) : achItems),
@@ -153,14 +172,27 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
       }
     } catch (err) {
       reportError(err, 'PlayerActivityFeed.load_error');
+      if (isCurrent()) {
+        setLoadError('Could Not Refresh Recent Activity');
+      }
+    } finally {
+      if (isCurrent()) setLoading(false);
     }
-    if (isMounted.current) setLoading(false);
-  }, [userId]);
+  }, [userId, isMounted]);
 
-  // Load on mount and when userId changes
+  // Load on mount and when userId changes — clear previous user's items immediately
   useEffect(() => {
-    if (!userId) return;
-    loadActivity();
+    reqSeqRef.current += 1;
+    setItems([]);
+    setLoadError(null);
+    if (!userId) {
+      setLoading(false);
+      return;
+    }
+    void loadActivity();
+    return () => {
+      reqSeqRef.current += 1;
+    };
   }, [userId, loadActivity]);
 
   // Auto-refresh when gamification events fire
@@ -188,7 +220,13 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
     return (
       <div className="paf-container">
         <h3 className="paf-title">Recent Activity</h3>
-        <p className="paf-empty">No Recent Activity Yet. Start Playing!</p>
+        {loadError ? (
+          <p className="paf-error" role="alert">
+            {loadError}
+          </p>
+        ) : (
+          <p className="paf-empty">No Recent Activity Yet. Start Playing!</p>
+        )}
       </div>
     );
   }
@@ -196,6 +234,11 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
   return (
     <div className="paf-container">
       <h3 className="paf-title">Recent Activity</h3>
+      {loadError && (
+        <p className="paf-error" role="alert">
+          {loadError}
+        </p>
+      )}
       <div className="paf-list">
         {items.map((item, i) => (
           <div key={item.id} className="paf-item" style={{ animationDelay: `${i * 60}ms` }}>

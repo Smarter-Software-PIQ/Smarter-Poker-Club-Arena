@@ -190,3 +190,54 @@ describe('fill policy simulation: tables stay full while the field busts', () =>
     });
   }
 });
+
+describe('a pending bust cannot make a table disposable', () => {
+  const b = new TableBalancer();
+
+  it.each([6, 8, 9])('waits for the actual last elimination at %i-max', (max) => {
+    const source = table('a', max - 3, max, [max]);
+    const field = [source, ...[1, 2, 3].map((i) => table(String(i), max - 1, max))];
+    // Make the vacancies exactly match the live seats at the source.
+    // The pending registration puts the field one over capacity.
+    if (max > 6) field.push(table('d', max - (max - 6), max));
+    const before = structuredClone(field);
+    expect(field.some((t) => b.shouldBreakTable(t, field, 'fill'))).toBe(false);
+    expect(b.breakTable(source, field.slice(1))).toEqual([]);
+    expect(field).toEqual(before);
+    // Rebuy into another table consumes one real vacancy.
+    const rebought = structuredClone(field);
+    rebought[0].reservedSeats = [];
+    rebought[1] = table('1', max, max);
+    expect(rebought.some((t) => b.shouldBreakTable(t, rebought, 'fill'))).toBe(false);
+    // Elimination instead releases the registration. The original fit is legal now.
+    source.reservedSeats = [];
+    expect(b.shouldBreakTable(source, field, 'fill')).toBe(true);
+  });
+
+  it.each(['fill', 'reserve_spare_seat'] as const)(
+    '%s protects short and final sources, too',
+    (policy) => {
+      for (const invalid of ['reserved', 'zero', 'unknown']) {
+        const src = table('a', 2);
+        if (invalid === 'reserved') src.reservedSeats = [3, 4];
+        else src.players[0].stack = invalid === 'zero' ? 0 : NaN;
+        const dst = table('b', 6);
+        expect(b.shouldBreakTable(src, [src, dst], policy)).toBe(false);
+        expect(b.breakTable(src, [dst])).toEqual([]);
+        expect(dst.playerCount).toBe(6);
+      }
+      const src = table('a', 3);
+      const dst = table('b', 6, 9, [8]);
+      expect(b.shouldBreakTable(src, [src, dst], policy)).toBe(false);
+    }
+  );
+
+  it('still merges a ready table when a smaller source is waiting and space is real', () => {
+    const field = [table('a', 4, 9, [9]), table('b', 5), table('c', 6)];
+    for (const policy of ['fill', 'reserve_spare_seat'] as const) {
+      expect(
+        field.filter((t) => b.shouldBreakTable(t, field, policy)).map((t) => t.tableId)
+      ).toEqual(['b']);
+    }
+  });
+});

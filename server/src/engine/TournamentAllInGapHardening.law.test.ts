@@ -42,8 +42,42 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0), shouldAdvanceTime: true });
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
 });
+
+async function runWithFakeTimers<T>(work: Promise<T>, stepMs = 10, maxSteps = 500): Promise<T> {
+  let settled = false;
+  let value!: T;
+  let error: unknown;
+  let rejected = false;
+  work.then(
+    (v) => {
+      settled = true;
+      value = v;
+    },
+    (e) => {
+      settled = true;
+      rejected = true;
+      error = e;
+    }
+  );
+  for (let i = 0; i < maxSteps && !settled; i++) {
+    await vi.advanceTimersByTimeAsync(stepMs);
+  }
+  if (!settled) throw new Error('fake-timer work did not settle');
+  if (rejected) throw error;
+  return value;
+}
+
+async function dealsTheNextHandWithFakeTimers(f: ReturnType<typeof fixture>, stepMs = 10) {
+  const deal = f.engine.dealHand(f.seats);
+  for (let i = 0; i < 600 && f.started.mock.calls.length === 0; i++) {
+    await vi.advanceTimersByTimeAsync(stepMs);
+  }
+  expect(f.started).toHaveBeenCalledOnce();
+  f.engine.activeHandWaitRelease?.release('fixture_done');
+  await runWithFakeTimers(deal, stepMs);
+}
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 
@@ -137,7 +171,7 @@ describe('Root Cause 1: fn_f06_hand_number_state is prefetched in parallel insid
     });
 
     const prep = f.engine.prepareNextHand();
-    await new Promise((r) => setTimeout(r, 10));
+    await vi.advanceTimersByTimeAsync(10);
     // All three independent preparation reads started in parallel without waiting for each other.
     expect(events).toEqual(['alloc:start', 'state:start', 'roster:start']);
     releaseState();
@@ -180,7 +214,7 @@ describe('Root Cause 1: fn_f06_hand_number_state is prefetched in parallel insid
 
     f.engine.prepareTimeBankReads(f.seats);
     // Let the rejected prefetch settle without causing an unhandledRejection.
-    await new Promise((r) => setTimeout(r, 15));
+    await vi.advanceTimersByTimeAsync(15);
 
     const extras = await f.engine.takePreparedTimeBankExtras([f.seats[0].user_id]);
     expect(fetchExtras).toHaveBeenCalledTimes(2);
@@ -276,8 +310,8 @@ describe('Root Cause 3: F06 begin & seq-1 leads eliminate wasted idle sleep unde
     const REST = H.NEXT_HAND_REST_MS;
     const armedAt = Date.now();
     f.engine.armNextHandRest(REST);
-    await f.engine.awaitNextHandRestLead();
-    await f.dealsTheNextHand();
+    await runWithFakeTimers(f.engine.awaitNextHandRestLead());
+    await dealsTheNextHandWithFakeTimers(f);
     const gap = f.startedAt[0] - armedAt;
     // Before fix (1250 / 650): slept 250 ms idle + 200 ms idle before seq-1 -> ~1,750 ms (+250 ms over rest).
     // After fix (1500 / 1000): zero wasted idle sleep -> lands right on REST (<= REST + 120 ms).
@@ -383,7 +417,7 @@ describe('Root Cause 4: no duplicate post-hold bust handCompleteCallback and zer
       engine.awaitsTournamentMoveClaim.mockReturnValue(true);
     };
     const settle = async () => {
-      for (let i = 0; i < 4; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+      for (let i = 0; i < 4; i++) await vi.advanceTimersByTimeAsync(0);
     };
     return { m, engines, park, settle };
   }

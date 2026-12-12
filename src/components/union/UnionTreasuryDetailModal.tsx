@@ -205,37 +205,47 @@ export default function UnionTreasuryDetailModal({
   const [dest, setDest] = useState<'main' | 'promo'>('main');
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const loadSeqRef = useRef(0);
   const isMounted = useIsMounted();
 
   const isBbj = mode === 'bbj' || mode === 'backup';
 
   const load = useCallback(async () => {
     if (!unionId) return;
+    const seq = ++loadSeqRef.current;
+    const isCurrent = () => isMounted.current && seq === loadSeqRef.current;
     setLoading(true);
     setNotice(null);
     try {
       if (isBbj) {
         const d = await unionApi.bbjDetail(unionId);
-        if (isMounted.current) setBbj(d as unknown as BbjDetail);
+        if (isCurrent()) setBbj(d as unknown as BbjDetail);
       } else {
         const d = await unionApi.rakeDetail(unionId);
-        if (isMounted.current) setRake(d as unknown as RakeDetail);
+        if (isCurrent()) setRake(d as unknown as RakeDetail);
       }
     } catch (e) {
       reportError(e, 'UnionTreasuryDetail.load');
-      if (isMounted.current) {
+      if (isCurrent()) {
         setNotice({
           ok: false,
           text: e instanceof Error ? e.message : 'Could Not Load This Treasury.',
         });
       }
     } finally {
-      if (isMounted.current) setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
   }, [unionId, isBbj, isMounted]);
 
   useEffect(() => {
-    if (isOpen) void load();
+    if (isOpen) {
+      void load();
+    } else {
+      loadSeqRef.current += 1;
+    }
+    return () => {
+      loadSeqRef.current += 1;
+    };
   }, [isOpen, load]);
 
   // Escape closes. Bound only while open so it cannot swallow the key from

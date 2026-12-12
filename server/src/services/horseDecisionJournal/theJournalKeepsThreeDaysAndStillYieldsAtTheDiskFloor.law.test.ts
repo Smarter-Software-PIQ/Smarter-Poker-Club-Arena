@@ -13,7 +13,7 @@
    Lowering the default, or weakening the floor so a longer guarantee could
    fill the engine host's disk, fails here. */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { mkdtempSync, readdirSync, rmSync, utimesSync } from 'node:fs';
+import { lstatSync, mkdtempSync, readdirSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { HorseDecisionJournalStore } from './store.js';
@@ -95,7 +95,24 @@ const journal = (diskFloorBytes: number, maxSegments = 1_000) => {
     const t = (Date.now() - ageMs) / 1000;
     for (const f of readdirSync(segments)) utimesSync(join(segments, f), t, t);
   };
-  return { make, age };
+  const appendFresh = (store: HorseDecisionJournalStore, record: HorseJournalRecord) => {
+    let before: Set<string>;
+    try {
+      before = new Set(readdirSync(segments));
+    } catch {
+      before = new Set();
+    }
+    store.append(record);
+    const t = Date.now() / 1000;
+    try {
+      for (const f of readdirSync(segments)) {
+        if (!before.has(f)) utimesSync(join(segments, f), t, t);
+      }
+    } catch {
+      /* segments dir absent */
+    }
+  };
+  return { make, age, appendFresh, segments };
 };
 
 describe('the Horse decision journal keeps three days and still yields at the disk floor', () => {
@@ -145,13 +162,13 @@ describe('the Horse decision journal keeps three days and still yields at the di
 
   it('the ring keeps segments 31 h and 71 h old past its byte allocation while the disk has room', () => {
     for (const hours of [31, 71]) {
-      const { make, age } = journal(1);
+      const { make, age, appendFresh } = journal(1);
       const first = make();
-      for (let i = 1; i <= 6; i++) first.append(rec(i));
+      for (let i = 1; i <= 6; i++) appendFresh(first, rec(i));
       age(hours * H);
       first.close();
       const s = make();
-      for (let i = 7; i <= 9; i++) s.append(rec(i));
+      for (let i = 7; i <= 9; i++) appendFresh(s, rec(i));
       const a = s.storageStats().archive!;
       expect(a.segments).toBe(9);
       expect(a.retiredSegments).toBe(0);
@@ -161,24 +178,28 @@ describe('the Horse decision journal keeps three days and still yields at the di
   });
 
   it('segments older than 72 h are retired for bytes with no breach', () => {
-    const { make, age } = journal(1);
+    const { make, age, appendFresh, segments } = journal(1);
     const first = make();
-    for (let i = 1; i <= 6; i++) first.append(rec(i));
+    for (let i = 1; i <= 6; i++) appendFresh(first, rec(i));
     age(73 * H);
     first.close();
     const s = make();
-    for (let i = 7; i <= 9; i++) s.append(rec(i));
+    for (let i = 7; i <= 9; i++) appendFresh(s, rec(i));
     const a = s.storageStats().archive!;
     expect(a.retiredSegments).toBeGreaterThanOrEqual(3);
     expect(a.segments).toBeGreaterThanOrEqual(3);
     expect(a.retentionBreaches).toBe(0);
+    const left = readdirSync(segments).map((f) => lstatSync(join(segments, f)));
+    expect(
+      left.filter((st) => 0 <= Date.now() - st.mtimeMs && Date.now() - st.mtimeMs < H).length
+    ).toBe(3);
   });
 
   it('under the disk floor the guarantee yields: young segments are retired and the breach is named', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { make } = journal(Number.MAX_SAFE_INTEGER);
+    const { make, appendFresh } = journal(Number.MAX_SAFE_INTEGER);
     const s = make();
-    for (let i = 1; i <= 8; i++) s.append(rec(i));
+    for (let i = 1; i <= 8; i++) appendFresh(s, rec(i));
     const a = s.storageStats().archive!;
     // Bytes bind again, as with no guarantee at all: the disk cannot be filled by it.
     expect(a.segments).toBeLessThanOrEqual(4);
@@ -193,9 +214,9 @@ describe('the Horse decision journal keeps three days and still yields at the di
 
   it('a hard quota (segments) still never yields to the 72 hour guarantee', () => {
     vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { make } = journal(1, 4);
+    const { make, appendFresh } = journal(1, 4);
     const s = make();
-    for (let i = 1; i <= 9; i++) s.append(rec(i));
+    for (let i = 1; i <= 9; i++) appendFresh(s, rec(i));
     const a = s.storageStats().archive!;
     expect(a.segments).toBeLessThanOrEqual(4);
     expect(a.retiredSegments).toBeGreaterThan(0);

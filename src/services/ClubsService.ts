@@ -700,7 +700,7 @@ export async function leaveClub(clubId: string): Promise<void> {
     .eq('club_id', resolvedId)
     .eq('player_id', userId)
     .eq('status', 'pending')
-    .limit(PENDING_CASHOUT_LEAVE_LIMIT);
+    .limit(PENDING_CASHOUT_LEAVE_LIMIT + 1);
 
   assertCurrent();
   if (pendingErr) {
@@ -710,7 +710,10 @@ export async function leaveClub(clubId: string): Promise<void> {
     );
   }
 
-  for (const row of pendingCashouts ?? []) {
+  const hasMorePendingCashouts = (pendingCashouts?.length ?? 0) > PENDING_CASHOUT_LEAVE_LIMIT;
+  const pendingCashoutBatch = (pendingCashouts ?? []).slice(0, PENDING_CASHOUT_LEAVE_LIMIT);
+
+  for (const row of pendingCashoutBatch) {
     assertCurrent();
     const amount = Number(row.amount);
     if (
@@ -744,9 +747,9 @@ export async function leaveClub(clubId: string): Promise<void> {
     assertCurrent();
   }
 
-  if ((pendingCashouts?.length ?? 0) >= PENDING_CASHOUT_LEAVE_LIMIT) {
+  if (hasMorePendingCashouts) {
     throw new Error(
-      'You had 100 or more pending cashout requests. The first 100 were cancelled; please leave again so no escrowed chips are stranded.'
+      'You had more than 100 pending cashout requests. The first 100 were cancelled; please leave again so no escrowed chips are stranded.'
     );
   }
 

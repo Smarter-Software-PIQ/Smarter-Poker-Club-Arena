@@ -87,15 +87,19 @@ class ClubMessagingPermissionsClass {
       if (ulErr) reportError(ulErr, 'ClubMessagingPermissions.getUserClubRole_union_link');
 
       if (unionLink?.union_id) {
-        const [{ data: unionRow }, { data: unionAdmin }] = await Promise.all([
-          supabase.from('unions').select('owner_id').eq('id', unionLink.union_id).maybeSingle(),
-          supabase
-            .from('union_admins')
-            .select('role')
-            .eq('union_id', unionLink.union_id)
-            .eq('user_id', userId)
-            .maybeSingle(),
-        ]);
+        const [{ data: unionRow, error: unionErr }, { data: unionAdmin, error: unionAdminErr }] =
+          await Promise.all([
+            supabase.from('unions').select('owner_id').eq('id', unionLink.union_id).maybeSingle(),
+            supabase
+              .from('union_admins')
+              .select('role')
+              .eq('union_id', unionLink.union_id)
+              .eq('user_id', userId)
+              .maybeSingle(),
+          ]);
+        if (unionErr) reportError(unionErr, 'ClubMessagingPermissions.getUserClubRole_union');
+        if (unionAdminErr)
+          reportError(unionAdminErr, 'ClubMessagingPermissions.getUserClubRole_union_admin');
 
         if (unionRow?.owner_id === userId) {
           return { userId, clubId, role: 'union_owner' };

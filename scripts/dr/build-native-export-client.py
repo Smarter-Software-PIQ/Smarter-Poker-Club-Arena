@@ -10,6 +10,7 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import signal
 import subprocess
 import tarfile
 import tempfile
@@ -30,6 +31,30 @@ def _has_mounted_external_ancestor(directory, floor):
         current = current.parent
 
 
+def _handle_sigterm(_signum, _frame):
+    raise SystemExit(143)
+
+
+def _stop_process(proc):
+    if proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+    except OSError:
+        return
+    try:
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 def _atomic_write_text(path, content):
     tmp = path.with_name(path.name + '.tmp')
     fd = os.open(tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
@@ -39,7 +64,7 @@ def _atomic_write_text(path, content):
             handle.flush()
             os.fsync(handle.fileno())
         os.replace(tmp, path)
-    except Exception:
+    except BaseException:
         try:
             tmp.unlink()
         except FileNotFoundError:
@@ -84,7 +109,7 @@ def download_verified_archive(work, url=URL, expected_sha=ARCHIVE_SHA, max_bytes
         if hasher.hexdigest() != expected_sha:
             raise RuntimeError('Pinned PostgreSQL source checksum differs')
         os.replace(partial, archive)
-    except Exception:
+    except BaseException:
         try:
             partial.unlink()
         except FileNotFoundError:
@@ -131,9 +156,16 @@ def build(args):
 
     def run(command, name, cwd=tree, env=environment, timeout=180):
         with (work / (name + '.log')).open('xb') as log:
-            result = subprocess.run([str(arg) for arg in command], cwd=cwd, env=env,
-                                    stdout=log, stderr=subprocess.STDOUT, timeout=timeout)
-        if result.returncode:
+            proc = subprocess.Popen([str(arg) for arg in command], cwd=cwd, env=env,
+                                    stdout=log, stderr=subprocess.STDOUT)
+            try:
+                returncode = proc.wait(timeout=timeout)
+            except BaseException:
+                _stop_process(proc)
+                raise
+            finally:
+                _stop_process(proc)
+        if returncode:
             raise RuntimeError('Native client stage failed: ' + name)
 
     transformation = ROOT / 'scripts/verification-harness/leaderboard-native-function-batch.mjs'
@@ -170,6 +202,7 @@ def build(args):
 
 
 if __name__ == '__main__':
+    signal.signal(signal.SIGTERM, _handle_sigterm)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--scratch', required=True)
     parser.add_argument('--pg-bin', default='/opt/homebrew/bin')

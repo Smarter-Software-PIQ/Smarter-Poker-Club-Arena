@@ -325,7 +325,12 @@ export function startApproveListener(): void {
   try {
     supabase.auth
       .getSession()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (error) {
+          console.warn('[activeLogin] getSession failed:', error);
+          approveListenerUp = false;
+          return;
+        }
         if (epoch !== approveListenerEpoch) return;
         const uid = data.session?.user?.id;
         if (!uid) {
@@ -609,7 +614,11 @@ function promptNewDeviceFallback(): void {
     w.remove();
     void supabase
       .rpc('ca_register_new_device', { p_device_id: getDeviceId(), p_label: defaultLabel() })
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (error) {
+          console.warn('[activeLogin] ca_register_new_device failed:', error);
+          return;
+        }
         const a = (data ?? {}) as ClaimAnswer;
         if (a.ok !== false) {
           rememberDevice(a.device_id);
