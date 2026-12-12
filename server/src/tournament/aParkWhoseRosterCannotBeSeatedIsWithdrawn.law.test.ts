@@ -9,8 +9,8 @@
  * A park waited for seats, so 62 players were dealt nothing for an hour.
  *
  * Industry standard: a table is broken only when its players can be seated
- * at once; otherwise it keeps playing. A park that has not begun and whose
- * roster has found no seats for UNPLACEABLE_PARK_GRACE_MS is withdrawn through
+ * at once; otherwise it keeps playing. An unbegun park that has already
+ * waited UNPLACEABLE_PARK_GRACE_MS and lacks seats is withdrawn through
  * fn_f06_withdraw_unplaceable_park, its dealer is stopped and readmitted, and
  * nothing is withdrawn on any other refusal or when the database finds room.
  *
@@ -271,3 +271,49 @@ it('claims a null-custody park before withdrawing an unplaceable five-player sou
   expect(f.manager.readmitContinuedNoStartTable).toHaveBeenCalledWith(source, f.engine);
   expect(f.manager.durableTournamentBreaks.has(breakId)).toBe(false);
 });
+it('a long hand consumes the original park grace, including across a custody change', async () => {
+  const f = fixture('withdrawn', id(70));
+  Object.assign(f.park, { park_created_at: new Date(Date.now() - 41_000).toISOString() });
+  await f.manager.recoverTournamentBreak(f.park);
+  expect(names(f.calls).filter((n) => n !== 'fn_f06_break_state')).toEqual([
+    'fn_f06_claim_custody',
+    'fn_f06_withdraw_unplaceable_park',
+  ]);
+  expect(f.manager.readmitContinuedNoStartTable).toHaveBeenCalledTimes(1);
+});
+
+it('only the remaining grace is scheduled and a fresh manager cannot restart it', async () => {
+  let now = Date.parse('2026-12-12T21:01:20Z');
+  vi.spyOn(Date, 'now').mockImplementation(() => now);
+  const f = fixture();
+  Object.assign(f.park, { park_created_at: new Date(now - 20_000).toISOString() });
+  await f.manager.recoverTournamentBreak(f.park);
+  expect(f.manager.requestUrgentEliminationSweepAfter).toHaveBeenCalledWith(10_000);
+  expect(names(f.calls)).not.toContain('fn_f06_withdraw_unplaceable_park');
+  now += 9_999;
+  f.manager.unplaceableParkSince.clear();
+  await f.manager.recoverTournamentBreak(f.park);
+  expect(names(f.calls)).not.toContain('fn_f06_withdraw_unplaceable_park');
+  now += 1;
+  await f.manager.recoverTournamentBreak(f.park);
+  expect(names(f.calls).filter((n) => n === 'fn_f06_withdraw_unplaceable_park')).toHaveLength(1);
+});
+
+it('even an old park cannot stop a dealer when the database finds room', async () => {
+  const f = fixture('roster_fits');
+  Object.assign(f.park, { park_created_at: new Date(Date.now() - 90_000).toISOString() });
+  await f.manager.recoverTournamentBreak(f.park);
+  expect(names(f.calls)).toContain('fn_f06_withdraw_unplaceable_park');
+  expect(f.stop).not.toHaveBeenCalled();
+  expect(f.manager.readmitContinuedNoStartTable).not.toHaveBeenCalled();
+});
+
+it.each(['bad-time', '2100-01-01T00:00:00Z'])(
+  'does not infer elapsed grace from %s',
+  (park_created_at) => {
+    const f = fixture();
+    f.manager.unplaceableParkSince.set(breakId, Date.now() - 90_000);
+    expect(f.manager.unplaceableGraceElapsed({ ...f.park, park_created_at })).toBe(false);
+    expect(f.manager.unplaceableParkSince.size).toBe(1);
+  }
+);

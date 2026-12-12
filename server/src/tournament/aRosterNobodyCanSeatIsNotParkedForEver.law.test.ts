@@ -11,7 +11,7 @@
  * (fn_f06_withdraw_unplaceable_park) was reachable only from discovery, which
  * that custody fences out; it had never fired in production.
  *
- * A stopped original whose roster has found no seats for
+ * A stopped original whose roster still lacks seats after
  * UNPLACEABLE_PARK_GRACE_MS is withdrawn under its own custody and its dealer
  * readmitted; a field the database finds room in still waits and then breaks
  * the table; the last table whose continuation cannot read its witness is
@@ -61,7 +61,11 @@ function destinations(freed = 0) {
   });
 }
 
-async function fixture(openTables: string[], withdrawRefusal: string | null = null) {
+async function fixture(
+  openTables: string[],
+  withdrawRefusal: string | null = null,
+  createdAt?: string
+) {
   let durable: any = null;
   let original: any = null;
   const calls: string[] = [];
@@ -153,6 +157,7 @@ async function fixture(openTables: string[], withdrawRefusal: string | null = nu
         ok: true,
         reason: null,
         break_id: p.p_break_id,
+        ...(createdAt ? { park_created_at: createdAt } : {}),
         tournament_id: event,
         source_table_id: source,
         lifecycle: '1',
@@ -402,5 +407,15 @@ it('a successor admitting the last table over a sealed hand claims and withdraws
     'fn_f06_withdraw_unplaceable_park',
   ]);
   expect(f.state().state).toBe('withdrawn_before_manifest');
+  expect(f.server.tournamentRetirementCustody.admissionAllowed(source)).toBe(true);
+});
+
+it('the stopped-original path also counts the hand already spent under the park', async () => {
+  const f = await fixture(openField, null, new Date(Date.now() - 41_000).toISOString());
+  await f.manager.recoverF06OriginalAdmissions();
+  expect(f.calls).toContain('fn_f06_withdraw_unplaceable_park');
+  expect(f.calls).not.toContain('fn_f06_begin_break');
+  expect(f.state().state).toBe('withdrawn_before_manifest');
+  expect(f.manager.readmitContinuedNoStartTable).toHaveBeenCalledWith(source, f.engine);
   expect(f.server.tournamentRetirementCustody.admissionAllowed(source)).toBe(true);
 });

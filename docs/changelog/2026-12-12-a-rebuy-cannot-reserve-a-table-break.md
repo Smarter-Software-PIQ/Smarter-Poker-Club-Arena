@@ -24,7 +24,28 @@ subtracts held seats from both capacity checks. The manager discards fresh
 proposals invalidated by another bust, including during its asynchronous
 table read. An unknown previous request retains its original identity.
 The existing rebuy, re-entry and elimination paths supply the next decision.
-No change to payment, withdrawal, movement custody, grace or timing budgets.
+Payment, movement custody and the detector budgets are unchanged.
+
+## A break request can outlive the hand
+
+From November 29 through the December 12 review, 114 of 121 withdrawn
+requests overlapped a pending rebuy at the source, across 48 tournaments.
+There were 25 before #13071 and 89 afterward. These counts establish that
+the defect predates that policy. They do not measure a rate. The 159
+associated rebuy decisions matched 159 distinct receipts, ledger entries
+and wallet transaction references by tournament, participant, operation
+and a five-second window on either side of resolution.
+
+All seven other requests preceded the end of a hand on the source table.
+A valid proposal can lose its destination seats while that hand finishes.
+Both discovery and recovery of a stopped dealer started the full 30 seconds
+again when they observed a shortage. The database already supplies the
+original park time. Both paths now use the remaining time on that same
+30-second clock, including across a manager change. Older responses without
+a timestamp keep first-refusal timing. Invalid or future timestamps cannot
+authorize an exit. Elapsed time only allows the existing database check.
+It still requires exact custody, no manifest and insufficient capacity.
+When the database finds room the dealer is never stopped for withdrawal.
 
 ## Why the money summary included a delay
 

@@ -2209,8 +2209,7 @@ export class TournamentManager extends TournamentManagerEliminations {
                 let exit: NoStartExit | null = null;
                 for (const candidate of exits) {
                   // A bust being recorded may free the chairs this roster needs.
-                  if (candidate === 'withdraw' && !this.unplaceableGraceElapsed(owned.break_id))
-                    continue;
+                  if (candidate === 'withdraw' && !this.unplaceableGraceElapsed(owned)) continue;
                   this.pendingNoStartContinuations.set(owned.break_id, {
                     state: owned,
                     engine,
@@ -2672,9 +2671,8 @@ export class TournamentManager extends TournamentManagerEliminations {
    * around them played. Industry standard is that a table is broken only
    * when its players can be seated at once; otherwise it keeps playing.
    *
-   * So a park that has not begun, and whose roster has found no seats for
-   * UNPLACEABLE_PARK_GRACE_MS (long enough for a bust being recorded to free
-   * its chair), is withdrawn through fn_f06_withdraw_unplaceable_park. The
+   * So when a park has not begun, has already waited UNPLACEABLE_PARK_GRACE_MS
+   * and still lacks seats, ask fn_f06_withdraw_unplaceable_park to withdraw it. The
    * database proves the park never began and that the other tables really
    * have fewer free seats than the roster, writes the receipt, and moves
    * nothing. The dealer is then stopped and readmitted exactly as after a
@@ -2685,14 +2683,31 @@ export class TournamentManager extends TournamentManagerEliminations {
 
   private readonly unplaceableParkSince = new Map<string, number>();
 
-  /** True once this park has found no seats for UNPLACEABLE_PARK_GRACE_MS. */
-  private unplaceableGraceElapsed(breakId: string): boolean {
+  /**
+   * Grace belongs to the durable park. A hand can be in progress when the
+   * request is recorded. Starting another 30 seconds at its boundary (or on
+   * adoption) freezes an already unplaceable table for a second full wait.
+   * Age allows only the existing database check under exact custody.
+   */
+  private unplaceableGraceElapsed(state: TournamentTableBreakState): boolean {
     const now = Date.now();
-    const since = this.unplaceableParkSince.get(breakId);
-    if (since === undefined) this.unplaceableParkSince.set(breakId, now);
-    if (since !== undefined && now - since >= TournamentManager.UNPLACEABLE_PARK_GRACE_MS)
-      return true;
-    this.requestUrgentEliminationSweepAfter(TournamentManager.UNPLACEABLE_PARK_GRACE_MS);
+    let since: number;
+    if (state.park_created_at !== undefined) {
+      since = Date.parse(state.park_created_at);
+      // Never use a local observation in place of a malformed durable clock.
+      if (!Number.isFinite(since) || since > now) {
+        this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
+        return false;
+      }
+      this.unplaceableParkSince.delete(state.break_id);
+    } else {
+      // Older RPCs supply no creation time. Keep first-refusal semantics.
+      since = this.unplaceableParkSince.get(state.break_id) ?? now;
+      this.unplaceableParkSince.set(state.break_id, since);
+    }
+    const remaining = TournamentManager.UNPLACEABLE_PARK_GRACE_MS - (now - since);
+    if (remaining <= 0) return true;
+    this.requestUrgentEliminationSweepAfter(remaining);
     return false;
   }
 
@@ -2708,13 +2723,7 @@ export class TournamentManager extends TournamentManagerEliminations {
       this.unplaceableParkSince.delete(state.break_id);
       return false;
     }
-    const now = Date.now();
-    const since = this.unplaceableParkSince.get(state.break_id);
-    if (since === undefined) this.unplaceableParkSince.set(state.break_id, now);
-    if (since === undefined || now - since < TournamentManager.UNPLACEABLE_PARK_GRACE_MS) {
-      this.requestUrgentEliminationSweepAfter(TournamentManager.UNPLACEABLE_PARK_GRACE_MS);
-      return false;
-    }
+    if (!this.unplaceableGraceElapsed(state)) return false;
     // A break that has begun elsewhere may be about to take or free seats the
     // database counts differently from this board; decide after it settles.
     for (const other of this.durableTournamentBreaks.values())
