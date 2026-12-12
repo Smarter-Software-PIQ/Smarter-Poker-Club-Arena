@@ -3,7 +3,7 @@ import {
   createCompletedF06DiagnosticWindow,
   appendCompletedF06DiagnosticWindow,
 } from '../tournament/completedF06Custody.js';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ServerTableEngine } from './ServerTableEngine.js';
 import * as base from './ServerTableEngineBase.js';
 import * as manager from '../tournament/TournamentManager.js';
@@ -45,6 +45,10 @@ function engine(n: number): any {
   value.flushSnapshot = vi.fn().mockResolvedValue(undefined);
   return value;
 }
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+
 afterEach(() => vi.restoreAllMocks());
 
 describe('bounded engine lifecycle observations', () => {

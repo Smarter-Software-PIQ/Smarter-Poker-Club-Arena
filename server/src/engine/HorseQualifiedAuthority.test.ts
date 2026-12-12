@@ -172,7 +172,11 @@ describe('protected-release authority admission', () => {
     const bytes = readFileSync(new URL(`../../../${selection.evidencePath}`, import.meta.url));
     expect(createHash('sha256').update(bytes).digest('hex')).toBe(selection.evidenceSha256);
     expect(
-      admitHorseQualifiedAuthority(selection, repositoryEvidenceReader, Date.now())
+      admitHorseQualifiedAuthority(
+        selection,
+        repositoryEvidenceReader,
+        Date.UTC(2026, 11, 11, 18, 0, 0)
+      )
     ).toMatchObject({ status: selection.withdrawn ? 'withdrawn' : 'admitted' });
   });
 });

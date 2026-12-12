@@ -9,7 +9,7 @@ import {
   buildHorseDecisionKey,
   validatedHorsePolicySamplingKey,
 } from './horseDecision/protocol.js';
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createHash } from 'node:crypto';
 import {
   canonical,
@@ -42,7 +42,15 @@ const hash = (x: unknown) =>
     .update(JSON.stringify(canonical(x)))
     .digest('hex');
 const bh = (x: Buffer) => createHash('sha256').update(x).digest('hex');
-const now = Date.now();
+const now = Date.UTC(2026, 11, 11, 18, 0, 0);
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: now });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 const domain: HorseFeatureDomain = {
   variant: 'plo4',
   mode: 'cash',

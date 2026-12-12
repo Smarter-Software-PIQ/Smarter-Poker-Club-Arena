@@ -164,7 +164,13 @@ async function parkLandsBetweenReservationAndDeal() {
     });
   };
   const attempt = { started: false, cause: null as string | null };
-  const run = f.e.runOriginalController(f.roster, f.controller, 55574170, Date.now(), attempt);
+  const run = f.e.runOriginalController(
+    f.roster,
+    f.controller,
+    55574170,
+    Date.UTC(2026, 11, 11, 18, 0, 0),
+    attempt
+  );
   await vi.waitFor(() => expect(retaining).toBe(true));
   f.e.pauseForMaintenance(420_000);
   acknowledge();
@@ -236,7 +242,8 @@ it.each([
   if (scenario === 'retention-unconfirmed') e.preparedOriginalRetentionUnconfirmed = true;
   if (scenario === 'permit-replaced') e.handCount = 55574171;
   if (scenario === 'owner-lost') e.lifecycleCanMutate = () => false;
-  if (scenario === 'continuation-batch') e.handContinuation = { isUnretained: () => false, close: () => {} };
+  if (scenario === 'continuation-batch')
+    e.handContinuation = { isUnretained: () => false, close: () => {} };
   expect(e.isPreparedOriginalHeldForMaintenance()).toBe(false);
   expect(census(e).snapshot().unparkedReasons).toMatchObject({ cards_in_air: 1 });
   e.handContinuation = null;

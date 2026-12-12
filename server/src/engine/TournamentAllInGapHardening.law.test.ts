@@ -39,7 +39,11 @@
  *      with the same streak >= 2 OR active concurrency (`>= minPerEvent`) rule
  *      already used for `congested` eliminates false-congestion parking.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0), shouldAdvanceTime: true });
+});
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 

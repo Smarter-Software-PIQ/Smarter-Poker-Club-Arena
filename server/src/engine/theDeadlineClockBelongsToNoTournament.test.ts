@@ -90,10 +90,12 @@ describe('the deadline clock belongs to no tournament', () => {
   let consoleError: MockInstance;
 
   beforeEach(() => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0), shouldAdvanceTime: true });
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
   afterEach(() => {
+    vi.useRealTimers();
     scheduler?.stop();
     scheduler = null;
     consoleError.mockRestore();
