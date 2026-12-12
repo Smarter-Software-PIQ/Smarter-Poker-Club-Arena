@@ -1,0 +1,1 @@
+Daily Bonus now shows today's prize first on entry and on the bonus page. A chrome hourglass illustrates Time Bank, the calendar shows reward art, and the Bonus Spin Rules disclosure keeps instructions available below the live rewards.

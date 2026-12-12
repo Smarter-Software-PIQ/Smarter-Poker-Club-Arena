@@ -1,6 +1,13 @@
 {
   "money": {
     "figures": [
+      "+5",
+      "×1",
+      "Rabbit Hunts · 7 Days",
+      "+15",
+      "3",
+      "+25",
+      "+10",
       "12",
       "×1.5",
       "×1.8 On Day 14",
@@ -16,20 +23,29 @@
       "Day 13",
       "+42",
       "+49",
-      "+5",
-      "×1",
-      "Rabbit Hunts · 7 Days",
-      "+15",
-      "3",
-      "+25",
-      "+10",
-      "Every Tenth Streak Day Adds One 100 Diamond Bonus Spin. Claim It Here, Then Use It In Your Club. Your Welcome Spin Stays Separate.",
       "2 Shields Held. Each Covers One Missed Day",
       "+10 Diamonds · +40s Time Bank",
       "35",
-      "110"
+      "110",
+      "Every Tenth Streak Day Adds One 100 Diamond Bonus Spin. Claim It Here, Then Use It In Your Club. Your Welcome Spin Stays Separate."
     ],
     "hooks": [
+      "data-kind=diamonds",
+      "data-art=diamonds",
+      "data-state=claimed",
+      "data-kind=rabbit_hunts",
+      "data-art=rabbit_hunts",
+      "data-state=claimed",
+      "data-kind=mystery",
+      "data-art=diamonds",
+      "data-state=claimed",
+      "data-kind=diamonds",
+      "data-art=diamonds",
+      "data-state=claimed",
+      "data-kind=diamonds",
+      "data-art=diamonds",
+      "data-state=locked",
+      "data-vip=true",
       "data-state=done",
       "data-state=done",
       "data-state=done",
@@ -39,29 +55,18 @@
       "data-protected=true",
       "data-state=upcoming",
       "data-state=upcoming",
-      "data-chest=true",
-      "data-kind=diamonds",
-      "data-state=claimed",
-      "data-kind=rabbit_hunts",
-      "data-state=claimed",
-      "data-kind=mystery",
-      "data-state=claimed",
-      "data-kind=diamonds",
-      "data-state=claimed",
-      "data-kind=diamonds",
-      "data-state=locked",
-      "data-vip=true"
+      "data-chest=true"
     ]
   },
-  "text": "Streak | Day | 12 | Shield Covered Yesterday | Multiplier | ×1.5 | ×1.8 On Day 14 | Resets In | <time> | Day 8 | +7 | Day 9 | +14 | Spin | +21 | Day 11 | +28 | Day 12 | +35 | Day 13 | +42 | Chest | +49 | Diamonds | +5 | Diamonds Credited | Claimed | Rabbit Hunt | ×1 | Rabbit Hunts · 7 Days | Claimed | Mystery Tile | +15 | Diamonds Credited | Lucky Roll × | 3 | Claimed | Diamonds | +25 | Diamonds Credited | Claimed | VIP Bonus | +10 | Diamonds | VIP Members Only | Bonus Spin | Every Tenth Streak Day Adds One 100 Diamond Bonus Spin. Claim It Here, Then Use It In Your Club. Your Welcome Spin Stays Separate. | Spins | Streak | Streak Locked In For Today. | Shield | 2 Shields Held. Each Covers One Missed Day | , Good Until <date>. | Tomorrow | +10 Diamonds · +40s Time Bank | Daily Cap | 35 | / | 110 | Diamonds Today",
+  "text": "Diamonds | +5 | Diamonds Credited | Claimed | Rabbit Hunt | ×1 | Rabbit Hunts · 7 Days | Claimed | Mystery Tile | +15 | Diamonds Credited | Lucky Roll × | 3 | Claimed | Diamonds | +25 | Diamonds Credited | Claimed | VIP Bonus | +10 | Diamonds | VIP Members Only | Streak | Day | 12 | Shield Covered Yesterday | Multiplier | ×1.5 | ×1.8 On Day 14 | Resets In | <time> | Day 8 | +7 | Day 9 | +14 | Spin | +21 | Day 11 | +28 | Day 12 | +35 | Day 13 | +42 | Chest | +49 | Spins | Streak | Streak Locked In For Today. | Shield | 2 Shields Held. Each Covers One Missed Day | , Good Until <date>. | Tomorrow | +10 Diamonds · +40s Time Bank | Daily Cap | 35 | / | 110 | Diamonds Today | Bonus Spin Rules | Every Tenth Streak Day Adds One 100 Diamond Bonus Spin. Claim It Here, Then Use It In Your Club. Your Welcome Spin Stays Separate.",
   "regions": [
-    "div||Day 12 Streak",
-    "ol||This Week",
     "article||Diamonds, +5 Diamonds",
     "article||Rabbit Hunt, ×1 Rabbit Hunts",
     "article||Mystery Tile, +15 Diamonds",
     "article||Diamonds, +25 Diamonds",
-    "article||VIP Bonus, +10 Diamonds"
+    "article||VIP Bonus, +10 Diamonds",
+    "div||Day 12 Streak",
+    "ol||This Week"
   ],
   "controls": [
     "button|button|Use Bonus Spin|"
