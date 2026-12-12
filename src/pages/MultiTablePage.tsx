@@ -33,6 +33,7 @@ import { arenaDisplayText } from '../lib/arenaDisplay/text';
  * Legacy URL: /table/:tableId still routes here with a single table
  */
 
+import { useNoticeBar } from '../components/common/useNoticeBar';
 import React, {
   useState,
   useCallback,
@@ -1217,7 +1218,6 @@ export default function MultiTablePage() {
   const [seatRebuildNotice, setSeatRebuildNotice] = useState<{
     request: number;
     isCurrent: () => boolean;
-    previousSeatedIds: string[];
     liveSeatIds: string[];
   } | null>(null);
   const deliveredSeatNoticeRef = useRef<typeof seatRebuildNotice>(null);
@@ -1259,16 +1259,8 @@ export default function MultiTablePage() {
     if (!seatRebuildNotice.isCurrent()) return;
     // Observe the committed result. State updaters remain pure under StrictMode.
     const committedIds = new Set(tables.map((tab) => tab.id));
-    const closed = seatRebuildNotice.previousSeatedIds.filter((id) => !committedIds.has(id)).length;
     const missing = seatRebuildNotice.liveSeatIds.filter((id) => !committedIds.has(id)).length;
-    if (closed > 0) {
-      toast.info(
-        closed === 1
-          ? 'Closed A Table You Are No Longer Seated At.'
-          : 'Closed ' + closed + ' Tables You Are No Longer Seated At.',
-        6000
-      );
-    }
+    // Prune departed seats quietly. Only a live seat the player cannot see needs attention.
     if (missing > 0) {
       toast.info(
         'You Have ' +
@@ -1280,7 +1272,7 @@ export default function MultiTablePage() {
           ' At A Time). Close A Table To Bring ' +
           (missing === 1 ? 'It' : 'Them') +
           ' In.',
-        7000
+        { vital: true, duration: 7000 }
       );
     }
   }, [seatRebuildNotice, tables, toast]);
@@ -1581,7 +1573,7 @@ export default function MultiTablePage() {
             }
           }, 250);
         }
-        setSeatRebuildNotice({ request, isCurrent, previousSeatedIds, liveSeatIds: ids });
+        setSeatRebuildNotice({ request, isCurrent, liveSeatIds: ids });
         /* Server truth has landed (round 3). The drill-in restore waits on this
          so a restored lobby tab is placed BESIDE the player's real seats
          rather than racing them for the last slot — and so it never wins that
@@ -1669,7 +1661,8 @@ export default function MultiTablePage() {
       if (!claimMoveAnnouncement(announcedMovesRef.current, fromId, destinationId)) return;
       const say = (name: string) => {
         // The destination-name read can finish after the user changes tabs.
-        if (isVisibleMove()) toast.info(`You've Been Moved To ${name}`, 6000);
+        if (isVisibleMove())
+          toast.info(`You've Been Moved To ${name}`, { vital: true, duration: 6000 });
       };
       if (knownName) {
         say(knownName);
@@ -3075,7 +3068,10 @@ export default function MultiTablePage() {
                five-minute clock that ends with the seat gone and the stack
                cashed out. The tab now carries the countdown, but the toast is
                what the player is looking at in the moment they tap. */
-            toast.info(sitOutStartedMessage(tablesRef.current, tabId), 3500);
+            toast.info(sitOutStartedMessage(tablesRef.current, tabId), {
+              vital: true,
+              duration: 3500,
+            });
           } else {
             toast.error(res?.error || 'Could Not Sit Out', 4000);
           }
@@ -3128,7 +3124,7 @@ export default function MultiTablePage() {
               cashCount === 1 ? 'Seat Is' : 'Seats Are'
             } Held For Up To 5 Minutes.`
           : `Sitting Out At ${ok} ${ok === 1 ? 'Table' : 'Tables'}`,
-        4500
+        { vital: true, duration: 4500 }
       );
     }
     if (ok < live.length) toast.error('Some Tables Could Not Sit Out', 4000);
@@ -5736,6 +5732,7 @@ export default function MultiTablePage() {
     return () => body.removeAttribute('data-ca-live-tables');
   }, [liveTableCount]);
 
+  const noticeBar = useNoticeBar(hidden, tables.length > 0);
   const pinnedBarVisible = hidden && tables.length >= 1;
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -5915,7 +5912,10 @@ export default function MultiTablePage() {
        * work (a guard written against anchors that quietly stopped matching).
        */}
       {hidden && tables.length >= 1 && (
-        <div className="multi-table-page__tab-bar-wrapper multi-table-page__tab-bar-wrapper--pinned">
+        <div
+          ref={noticeBar}
+          className="multi-table-page__tab-bar-wrapper multi-table-page__tab-bar-wrapper--pinned"
+        >
           <TableTabBar
             tabs={tabInfos}
             activeTabId={activeTableId}
@@ -5945,8 +5945,7 @@ export default function MultiTablePage() {
        * table would be two controls saying the same thing in one screen.
        *
        * Urgency is different in kind: it is a countdown the player is about to
-       * lose money to, it wants to be loud, and the dock sits at the BOTTOM,
-       * within thumb reach, while the strip is at the top. Keeping it for that
+       * lose money to, it wants to be loud, and it belongs just below the action strip. Keeping it for that
        * case only is why `dock.kind === 'urgent'` replaced `!== 'none'`.
        */}
       {hidden && dock.kind === 'urgent' && (
@@ -5965,6 +5964,7 @@ export default function MultiTablePage() {
             mid-hand, which is what the old >1 condition did. */}
         {tables.length >= 1 && (
           <div
+            ref={hidden ? undefined : noticeBar}
             className={`multi-table-page__tab-bar-wrapper${
               (activeClusterId || activeIsTournament) && !isTileView
                 ? ' multi-table-page__tab-bar-wrapper--with-lobby'

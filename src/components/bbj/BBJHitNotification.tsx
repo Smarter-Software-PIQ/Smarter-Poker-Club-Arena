@@ -3,20 +3,8 @@
  *  BAD BEAT JACKPOT — THE HIT NOTIFICATION
  * ═══════════════════════════════════════════════════════════════════════════
  *
- * Dan 2026-08-26, verbatim: "it should stay on screen for 3 seconds, and
- * should EXPLODE with animations in the bottom right corner before auto
- * disappearing."
- *
- * What this replaces: a plain 10-second text toast in the shared toast stack.
- * A jackpot is the rarest event on the platform and it read like a system
- * message about a failed upload.
- *
- * WHY IT IS ITS OWN COMPONENT rather than a fancier toast: the toast stack is
- * a queue - it holds messages until earlier ones expire, stacks them, and is
- * deliberately styled to be uniform. A jackpot must land the moment it
- * happens, in one fixed place, at a size the queue would never allow. Sharing
- * the stack would also mean a routine "seat taken" notice could push the
- * jackpot down the screen, which is precisely backwards.
+ * The three-second hit card joins the top stack under the action strip.
+ * Its animation and observe button stay independent of ordinary toast timers.
  *
  * WHEN IT SHOWS is not decided here. `shouldAnnounceBbjHit` (lib/bbjHitOnce)
  * owns that, and it is the fix for the replay bug - see that file. This
@@ -25,10 +13,10 @@
  *
  * ACCESSIBILITY: `role="status"` + `aria-live="polite"` announces the win
  * without stealing focus mid-hand. It is `pointer-events: none` except for
- * the observe button, so a celebration can never eat a fold click - the
- * bottom-right corner is close to the action bar on a phone.
+ * the observe button, so a celebration can never eat a fold click.
  */
 
+import { TopNotice } from '../common/TopNotice';
 import React, { useEffect, useRef, useState } from 'react';
 import { prefersReducedMotion } from '../../utils/animationSpeed';
 import './BBJHitNotification.css';
@@ -63,9 +51,9 @@ export interface BBJHitNotificationProps {
  * visibly stutter. Same reasoning as the per-seat breathing phase in SeatSlot.
  */
 const SHARDS = Array.from({ length: 20 }, (_, i) => {
-  // Fan the shards over a 210-degree arc pointing up and left, away from the
+  // Fan the shards over a 210-degree arc pointing down and left, away from the
   // screen corner - a burst that fires into the corner is half wasted.
-  const angle = 130 + (i / 19) * 210;
+  const angle = 20 + (i / 19) * 210;
   const distance = 60 + ((i * 37) % 70);
   return {
     angle,
@@ -117,50 +105,52 @@ export function BBJHitNotification({
       : money(amount);
 
   return (
-    <div
-      className={`bbj-hit${leaving ? ' bbj-hit--leaving' : ''}${reduced ? ' bbj-hit--still' : ''}`}
-      role="status"
-      aria-live="polite"
-      /* BBJ audit 2026-09-05: this interpolated `money` - the FORMATTER - so a
+    <TopNotice>
+      <div
+        className={`bbj-hit${leaving ? ' bbj-hit--leaving' : ''}${reduced ? ' bbj-hit--still' : ''}`}
+        role="status"
+        aria-live="polite"
+        /* BBJ audit 2026-09-05: this interpolated `money` - the FORMATTER - so a
          screen reader heard the function's source instead of the amount. */
-      aria-label={`Bad Beat Jackpot Hit. ${winnerName} Won ${amountText}${asset === 'diamonds' ? '' : ' Chips'} On ${tableName}.`}
-    >
-      {!reduced && (
-        <div className="bbj-hit__burst" aria-hidden="true">
-          {SHARDS.map((s, i) => (
-            <span
-              key={i}
-              className={`bbj-hit__shard bbj-hit__shard--${s.hue}`}
-              style={
-                {
-                  '--bbj-angle': `${s.angle}deg`,
-                  '--bbj-dist': `${s.distance}px`,
-                  '--bbj-spin': `${s.spin}deg`,
-                  '--bbj-delay': `${s.delay}ms`,
-                } as React.CSSProperties
-              }
-            />
-          ))}
-        </div>
-      )}
-
-      <button
-        type="button"
-        className="bbj-hit__card"
-        onClick={onObserve}
-        /* Not a button when there is nowhere to go - a dead control that
-           looks pressable is worse than a plain card. */
-        disabled={!onObserve}
+        aria-label={`Bad Beat Jackpot Hit. ${winnerName} Won ${amountText}${asset === 'diamonds' ? '' : ' Chips'} On ${tableName}.`}
       >
-        <span className="bbj-hit__title">Bad Beat Jackpot</span>
-        <span className="bbj-hit__amount">{amountText}</span>
-        <span className="bbj-hit__who">{winnerName}</span>
-        <span className="bbj-hit__where">
-          {tableName}
-          {onObserve ? ' - Tap To Observe' : ''}
-        </span>
-      </button>
-    </div>
+        {!reduced && (
+          <div className="bbj-hit__burst" aria-hidden="true">
+            {SHARDS.map((s, i) => (
+              <span
+                key={i}
+                className={`bbj-hit__shard bbj-hit__shard--${s.hue}`}
+                style={
+                  {
+                    '--bbj-angle': `${s.angle}deg`,
+                    '--bbj-dist': `${s.distance}px`,
+                    '--bbj-spin': `${s.spin}deg`,
+                    '--bbj-delay': `${s.delay}ms`,
+                  } as React.CSSProperties
+                }
+              />
+            ))}
+          </div>
+        )}
+
+        <button
+          type="button"
+          className="bbj-hit__card"
+          onClick={onObserve}
+          /* Not a button when there is nowhere to go - a dead control that
+           looks pressable is worse than a plain card. */
+          disabled={!onObserve}
+        >
+          <span className="bbj-hit__card-title">Bad Beat Jackpot</span>
+          <span className="bbj-hit__card-amount">{amountText}</span>
+          <span className="bbj-hit__who">{winnerName}</span>
+          <span className="bbj-hit__where">
+            {tableName}
+            {onObserve ? ' - Tap To Observe' : ''}
+          </span>
+        </button>
+      </div>
+    </TopNotice>
   );
 }
 

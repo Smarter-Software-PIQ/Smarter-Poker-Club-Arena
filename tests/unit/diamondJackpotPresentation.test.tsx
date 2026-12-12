@@ -102,7 +102,11 @@ it('paid Diamond celebration names the wallet, while chip celebrations retain ta
     soundsAllowed: false,
   };
   const { rerender } = render(<BBJCelebration {...props} asset="diamonds" />);
+  expect(screen.getByRole('dialog').closest('.toast-container')).toBeTruthy();
   expect(screen.getByText('Diamonds Added Directly To Your Diamond Wallet!')).toBeTruthy();
+  rerender(<BBJCelebration {...props} asset="diamonds" active={false} />);
+  expect(screen.queryByRole('dialog')).toBeNull();
+  rerender(<BBJCelebration {...props} asset="diamonds" />);
   expect(screen.queryByText('Chips Added Directly To Your Table Balance!')).toBeNull();
   rerender(<BBJCelebration {...props} asset="chips" />);
   expect(screen.getByText('Chips Added Directly To Your Table Balance!')).toBeTruthy();

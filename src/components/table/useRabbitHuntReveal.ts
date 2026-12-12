@@ -205,7 +205,7 @@ export function useRabbitHuntReveal({
         /* Every paying path says what it took. The player must never spend
            something and be told nothing. */
         if (result.diamondsSpent && result.diamondsSpent > 0) {
-          toast.info(`${result.diamondsSpent} Diamonds Charged`);
+          toast.info(`${result.diamondsSpent} Diamonds Charged`, { vital: true });
         } else if (typeof result.vipRemaining === 'number') {
           /* Dan 2026-08-30: "YOU DO NOT NEED A POP UP IN THE BOTTOM RIGHT
              CORNER 'ALERTING YOU' HOW MANY RABBIT HUNTS YOU HAVE LEFT." The

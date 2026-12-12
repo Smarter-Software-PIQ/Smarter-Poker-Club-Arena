@@ -18,6 +18,7 @@
  * Read-only: it never mutates seats, it only asks the container to navigate.
  */
 
+import { TopNotice } from '../common/TopNotice';
 import { formatGameTitle } from '../../utils/formatGameTitle';
 import './LiveTablesBar.css';
 
@@ -35,29 +36,31 @@ export default function LiveTablesBar({ tables, urgent, onReturn }: LiveTablesBa
 
   if (urgent) {
     return (
-      <button
-        className="live-tables-bar live-tables-bar--urgent"
-        onClick={() => onReturn(urgent.tableId)}
-        title="Your Turn - Return To The Table"
-        /* Audit 2026-08-25: this dock is the ONLY signal a player browsing the
+      <TopNotice>
+        <button
+          className="live-tables-bar live-tables-bar--urgent"
+          onClick={() => onReturn(urgent.tableId)}
+          title="Your Turn - Return To The Table"
+          /* Audit 2026-08-25: this dock is the ONLY signal a player browsing the
            cashier gets that a hand is about to be folded out from under them,
            and it appeared with no announcement at all. `assertive`, because by
            definition there are seconds left; the label carries the table name
            so the announcement is actionable rather than "action needed". */
-        aria-live="assertive"
-        aria-atomic="true"
-      >
-        <span className="live-tables-bar__dot live-tables-bar__dot--urgent" aria-hidden="true">
-          ●
-        </span>
-        <span className="live-tables-bar__label">
-          Action Needed - {formatGameTitle(urgent.name)}
-        </span>
-        {urgent.secondsLeft !== undefined && (
-          <span className="live-tables-bar__timer">{urgent.secondsLeft}s</span>
-        )}
-        <span className="live-tables-bar__cta">Act Now →</span>
-      </button>
+          aria-live="assertive"
+          aria-atomic="true"
+        >
+          <span className="live-tables-bar__dot live-tables-bar__dot--urgent" aria-hidden="true">
+            ●
+          </span>
+          <span className="live-tables-bar__label">
+            Action Needed - {formatGameTitle(urgent.name)}
+          </span>
+          {urgent.secondsLeft !== undefined && (
+            <span className="live-tables-bar__timer">{urgent.secondsLeft}s</span>
+          )}
+          <span className="live-tables-bar__cta">Act Now →</span>
+        </button>
+      </TopNotice>
     );
   }
 
@@ -69,16 +72,18 @@ export default function LiveTablesBar({ tables, urgent, onReturn }: LiveTablesBa
     tables.length === 1 ? formatGameTitle(tables[0].name) : `${tables.length} Live Tables`;
 
   return (
-    <button
-      className="live-tables-bar"
-      onClick={() => onReturn(tables[0].id)}
-      title="Return To Your Live Tables"
-    >
-      <span className="live-tables-bar__dot" aria-hidden="true">
-        ●
-      </span>
-      <span className="live-tables-bar__label">{label}</span>
-      <span className="live-tables-bar__cta">Return To Game →</span>
-    </button>
+    <TopNotice>
+      <button
+        className="live-tables-bar"
+        onClick={() => onReturn(tables[0].id)}
+        title="Return To Your Live Tables"
+      >
+        <span className="live-tables-bar__dot" aria-hidden="true">
+          ●
+        </span>
+        <span className="live-tables-bar__label">{label}</span>
+        <span className="live-tables-bar__cta">Return To Game →</span>
+      </button>
+    </TopNotice>
   );
 }

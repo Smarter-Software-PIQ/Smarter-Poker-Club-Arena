@@ -641,7 +641,9 @@ describe('ThemeSettingsModal hardening', () => {
         expect.objectContaining({ userId: 'user-1', gameType: 'ALL' })
       )
     );
-    expect(mocks.toast.success).toHaveBeenCalledWith('Neon City Purchased And Applied');
+    expect(mocks.toast.success).toHaveBeenCalledWith('Neon City Purchased And Applied', {
+      vital: true,
+    });
   });
 
   it('reconciles an idempotent purchase receipt without reporting another Diamond spend', async () => {
@@ -659,7 +661,9 @@ describe('ThemeSettingsModal hardening', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Buy For 350/ }));
 
     await waitFor(() =>
-      expect(mocks.toast.success).toHaveBeenCalledWith('Design Restored And Applied')
+      expect(mocks.toast.success).toHaveBeenCalledWith('Design Restored And Applied', {
+        vital: true,
+      })
     );
     expect(vi.mocked(masterBus.emit)).not.toHaveBeenCalledWith('DIAMOND_SPENT', expect.anything());
   });
@@ -751,7 +755,9 @@ describe('ThemeSettingsModal hardening', () => {
       )
     );
     expect(mocks.applyAppearance).toHaveBeenCalledTimes(1);
-    expect(mocks.toast.success).toHaveBeenCalledWith('Neon City Purchased And Applied');
+    expect(mocks.toast.success).toHaveBeenCalledWith('Neon City Purchased And Applied', {
+      vital: true,
+    });
     expect(purchaseCalls()[0]?.[1]).toEqual(
       expect.objectContaining({ p_user_id: 'account-a', p_request_id: expect.any(String) })
     );
@@ -797,7 +803,9 @@ describe('ThemeSettingsModal hardening', () => {
     expect(await screen.findByRole('dialog', { name: 'Unlock Neon City' })).toBeVisible();
     expect(screen.getByRole('button', { name: 'Syncing Diamond Balance...' })).toBeDisabled();
     expect(mocks.loadDiamonds).toHaveBeenCalledWith('user-1', { force: true });
-    expect(mocks.toast.success).toHaveBeenCalledWith('Payment Received. Restoring Neon City.');
+    expect(mocks.toast.success).toHaveBeenCalledWith('Payment Received. Restoring Neon City.', {
+      vital: true,
+    });
     expect(window.location.search).toBe('?club=club-1');
 
     act(() => useWalletStore.setState({ diamonds: 500 }));
@@ -833,7 +841,8 @@ describe('ThemeSettingsModal hardening', () => {
 
     expect(await screen.findByRole('dialog', { name: 'Unlock Neon City' })).toBeVisible();
     expect(mocks.toast.info).toHaveBeenCalledWith(
-      'Checkout Canceled. No Charge Was Made; Your Design Is Still Waiting.'
+      'Checkout Canceled. No Charge Was Made; Your Design Is Still Waiting.',
+      { vital: true }
     );
     expect(mocks.loadDiamonds).not.toHaveBeenCalledWith('user-1', { force: true });
   });
@@ -852,7 +861,9 @@ describe('ThemeSettingsModal hardening', () => {
     fireEvent.click(await screen.findByRole('button', { name: /Buy For 350/ }));
 
     expect(await screen.findByRole('dialog', { name: 'Diamond Store' })).toBeVisible();
-    expect(mocks.toast.info).toHaveBeenCalledWith('Add Diamonds To Finish Unlocking This Design.');
+    expect(mocks.toast.info).toHaveBeenCalledWith('Add Diamonds To Finish Unlocking This Design.', {
+      vital: true,
+    });
   });
 
   it('unlocks an already-open catalog when another device delivers an entitlement', async () => {
@@ -1080,8 +1091,12 @@ describe('ThemeSettingsModal hardening', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Neon City, Purchase Or VIP Required' }));
     fireEvent.click(await screen.findByRole('button', { name: /Buy For 350/ }));
 
-    await waitFor(() => expect(mocks.toast.success).toHaveBeenCalledWith('Neon City Purchased'));
-    expect(mocks.toast.success).not.toHaveBeenCalledWith('Neon City Purchased And Applied');
+    await waitFor(() =>
+      expect(mocks.toast.success).toHaveBeenCalledWith('Neon City Purchased', { vital: true })
+    );
+    expect(mocks.toast.success).not.toHaveBeenCalledWith('Neon City Purchased And Applied', {
+      vital: true,
+    });
     expect(mocks.toast.error).toHaveBeenCalledWith('Could Not Save Your Theme. Please Try Again.');
   });
 

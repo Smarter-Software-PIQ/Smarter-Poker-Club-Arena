@@ -9,6 +9,7 @@
  * - "Jackpot Hit" celebration animation
  */
 
+import { TopNotice } from '../common/TopNotice';
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import './BadBeatJackpot.css';
 import { jackpotChips, jackpotTotalAtPercent } from '../../utils/jackpotExact';
@@ -183,24 +184,26 @@ export function BadBeatJackpot({
 
       {/* Hit Animation Overlay */}
       {isHit && (
-        <div className="bbj-hit-overlay">
-          <div className="bbj-hit-content">
-            <div className="bbj-hit__title">BAD BEAT JACKPOT</div>
-            <div className="bbj-hit__subtitle">HIT!</div>
-            <div className="bbj-hit__amount">
-              {currency}
-              {asset === 'diamonds'
-                ? Math.trunc(amount).toLocaleString('en-US')
-                : jackpotChips(amount)}
-            </div>
-            <div className="bbj-hit__particles">
-              {/* CSS particles handled in stylesheet */}
-              {[...Array(20)].map((_, i) => (
-                <div key={i} className="bbj-particle" />
-              ))}
+        <TopNotice>
+          <div className="bbj-hit-overlay" role="status">
+            <div className="bbj-hit-content">
+              <div className="bbj-hit__title">BAD BEAT JACKPOT</div>
+              <div className="bbj-hit__subtitle">HIT!</div>
+              <div className="bbj-hit__amount">
+                {currency}
+                {asset === 'diamonds'
+                  ? Math.trunc(amount).toLocaleString('en-US')
+                  : jackpotChips(amount)}
+              </div>
+              <div className="bbj-hit__particles">
+                {/* CSS particles handled in stylesheet */}
+                {[...Array(20)].map((_, i) => (
+                  <div key={i} className="bbj-particle" />
+                ))}
+              </div>
             </div>
           </div>
-        </div>
+        </TopNotice>
       )}
     </>
   );

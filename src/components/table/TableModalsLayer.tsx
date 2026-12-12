@@ -1131,7 +1131,7 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
                 ? diamondJackpotStake?.payout_percent
                 : getBBJPayoutPercentForBB(safeBB(blinds))
             }
-            isHit={showBBJ}
+            isHit={isActive && showBBJ && !(showBBJCelebration && bbjCelebrationData)}
             onOpenDetails={() => setShowBBJDetails(true)}
             miniAmount={bbjMiniAmount}
             miniQualifyingHand={bbjMiniInfo.eligible ? bbjMiniInfo.shortLabel : null}
@@ -1159,6 +1159,7 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
       {bbjCelebrationData && (
         <BBJCelebration
           visible={showBBJCelebration}
+          active={isActive}
           asset={jackpotAsset}
           chipDestination={bbjCelebrationData.chipDestination}
           totalPayout={bbjCelebrationData.totalPayout}
