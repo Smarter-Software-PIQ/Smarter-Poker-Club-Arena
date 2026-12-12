@@ -63,8 +63,16 @@ describe('getAvatarWithFallback', () => {
     expect(out).toContain('/storage/v1/render/image/public/');
     expect(out).toContain('width=88'); // 2x the CSS box
   });
-  it('falls back to a data-URI monogram when there is no avatar', () => {
-    expect(getAvatarWithFallback(null, 'seed', 'Two Words')).toMatch(/^data:image\/svg\+xml,/);
+  it('defaults to the Shadow Ninja table avatar when there is no avatar', () => {
+    expect(getAvatarWithFallback(null, 'seed', 'Two Words')).toBe(
+      `https://smarter.poker/avatars/table/free_ninja@2x.webp?art=${AVATAR_ART_REVISION}`
+    );
+    expect(getAvatarWithFallback('', 'seed', 'Two Words')).toBe(
+      `https://smarter.poker/avatars/table/free_ninja@2x.webp?art=${AVATAR_ART_REVISION}`
+    );
+    expect(getAvatarWithFallback(undefined, 'seed', 'Two Words')).toBe(
+      `https://smarter.poker/avatars/table/free_ninja@2x.webp?art=${AVATAR_ART_REVISION}`
+    );
   });
   it('sizedStorageUrl leaves non-storage URLs alone', () => {
     expect(sizedStorageUrl('/avatars/table/free_shark.webp', 44)).toBe(
