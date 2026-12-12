@@ -8040,7 +8040,11 @@ export abstract class TournamentManagerBase {
       // stages. Only resumeStage() may take it back to RUNNING, through the
       // stage-resume receipt; a launch must never touch it.
       if (['COMPLETING', 'COMPLETED', 'CANCELLED', 'BAGGED'].includes(tournament.status)) {
-        if (tournament.status === 'COMPLETED' || tournament.status === 'CANCELLED') {
+        if (
+          tournament.status === 'COMPLETED' ||
+          tournament.status === 'CANCELLED' ||
+          tournament.status === 'BAGGED'
+        ) {
           forgetTournamentLevel(this.tournamentId);
           forgetTournamentSpentLevelBanks(this.tournamentId);
         }
@@ -9554,7 +9558,11 @@ export abstract class TournamentManagerBase {
       // GameServer's existing exact-manager teardown; never await our own
       // lifecycle operation or infer a payment receipt from this status.
       if (tournament.status !== 'RUNNING') {
-        if (tournament.status === 'COMPLETED' || tournament.status === 'CANCELLED') {
+        if (
+          tournament.status === 'COMPLETED' ||
+          tournament.status === 'CANCELLED' ||
+          tournament.status === 'BAGGED'
+        ) {
           forgetTournamentLevel(this.tournamentId);
           forgetTournamentSpentLevelBanks(this.tournamentId);
         }
@@ -10352,6 +10360,8 @@ export abstract class TournamentManagerBase {
 
     if (outcome.kind === 'ok') {
       this.stageBagCommitted = true;
+      forgetTournamentLevel(this.tournamentId);
+      forgetTournamentSpentLevelBanks(this.tournamentId);
       const facts = outcome.data;
       console.log(
         `[Tournament:${this.tournamentId.slice(0, 8)}] DAY ${stageNo} BAGGED - ${Number(facts.players ?? 0).toLocaleString()} players, ${Number(facts.total_chips ?? 0).toLocaleString()} chips; next stage ${String(facts.next_stage_start_utc ?? 'unscheduled')}`

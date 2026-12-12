@@ -47,6 +47,7 @@ import {
 } from './upgradeSocketGuard.js';
 import {
   connectionFloodGuard,
+  isLoopbackAddress,
   refuseFlood,
   type ConnectionFloodGuard,
 } from './connectionFloodGuard.js';
@@ -235,19 +236,30 @@ export function framePlatformOf(raw: unknown): ClientDevicePlatform | null {
   return raw === 'desktop' || raw === 'tablet' || raw === 'mobile' ? raw : null;
 }
 
-// Round 70 + 67/190: extract real client IP from x-forwarded-for chain.
-// Caddy sits in front of the engine, so socket.remoteAddress is always
-// 127.0.0.1. The forwarded header carries the real chain.
+// Round 70 + 67/190 + Wave Q hardening: extract real client IP.
+// Only trust x-forwarded-for when the direct TCP peer is a trusted local proxy
+// (Caddy on loopback: 127.0.0.1, ::1, ::ffff:127.0.0.1, ::ffff:7f00:1), and
+// read the RIGHTMOST hop added by the trusted proxy rather than the
+// attacker-controllable leftmost hop. On direct non-loopback connections,
+// ignore x-forwarded-for completely and return socket.remoteAddress.
 export function extractClientIp(req: IncomingMessage): string | null {
-  const fwd = req.headers['x-forwarded-for'];
-  if (typeof fwd === 'string' && fwd.length > 0) {
-    return fwd.split(',')[0]?.trim() ?? null;
+  const sockAddr =
+    (req.socket as unknown as { remoteAddress?: string } | undefined)?.remoteAddress?.trim() ||
+    null;
+  if (sockAddr && isLoopbackAddress(sockAddr)) {
+    const fwd = req.headers['x-forwarded-for'];
+    const rawChain = typeof fwd === 'string' ? fwd : Array.isArray(fwd) ? fwd.join(',') : '';
+    if (rawChain.length > 0) {
+      const parts = rawChain
+        .split(',')
+        .map((part) => part.trim())
+        .filter((part) => part.length > 0);
+      if (parts.length > 0) {
+        return parts[parts.length - 1]!;
+      }
+    }
   }
-  if (Array.isArray(fwd) && fwd.length > 0) {
-    return String(fwd[0]).split(',')[0]?.trim() ?? null;
-  }
-  const sockAddr = (req.socket as unknown as { remoteAddress?: string }).remoteAddress;
-  return sockAddr ?? null;
+  return sockAddr;
 }
 
 /**
@@ -255,10 +267,11 @@ export function extractClientIp(req: IncomingMessage): string | null {
  * forward a real client address. Two players must never be treated as sharing a
  * connection just because we failed to learn either of their addresses.
  */
-const UNUSABLE_IPS = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1', 'unknown', '']);
-
 export function isUsableClientIp(ip: string | null | undefined): ip is string {
-  return typeof ip === 'string' && !UNUSABLE_IPS.has(ip.trim().toLowerCase());
+  if (typeof ip !== 'string') return false;
+  const trimmed = ip.trim().toLowerCase();
+  if (!trimmed || trimmed === 'unknown') return false;
+  return !isLoopbackAddress(trimmed);
 }
 
 // ─── Types ────────────────────────────────────────────────────────────────────
@@ -931,6 +944,11 @@ export class EngineWebSocketServer {
             !this.tableExists(tableId) &&
             !(this.ensureTable && (await this.ensureTable(tableId)))
           ) {
+            // Viewer is authenticated and authorized for this table; rejection
+            // is solely because the table (e.g. a tournament table still
+            // resuming after cutover) is not loaded yet. Refund the account
+            // attempt so waiting for resume does not trip account flood limits.
+            this.floodGuard.refundAccountAttempt(auth.userId);
             refuseUpgradeWithStatus(
               socket,
               'HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n'

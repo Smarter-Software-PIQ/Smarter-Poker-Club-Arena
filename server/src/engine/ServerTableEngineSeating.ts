@@ -1594,15 +1594,40 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
     }
   }
 
+  /**
+   * Tight per-pass budget for applying queued arrival sit-out intents so a
+   * stalled or slow DB persist cannot freeze the dealing/wait loop or trip
+   * the 45s stall watchdog.
+   */
+  protected static readonly ARRIVAL_SITOUT_APPLY_BUDGET_MS = 4_000;
+
+  /**
+   * Synchronous reentry marker set only while `applyArrivalSitOutIntents()`
+   * enters `sitOutAndWait()` so the arrival intent's own invocation does not
+   * clear or advance its own occupancy generation, while any newer external
+   * `sitOutAndWait()` call immediately supersedes it.
+   */
+  private applyingArrivalIntentKey: string | null = null;
+
   protected override async applyArrivalSitOutIntents(): Promise<void> {
     const due = this.arrivalSitOutIntents.take(this.seatedPlayers);
     if (due.length === 0) return;
-    await Promise.allSettled(
+    this.setLoopPhase('apply_arrival_sitout_intents');
+    this.markProgress();
+    const work = Promise.allSettled(
       due.map(async (intent) => {
         const { userId, occupancyId, sittingOut, requestedByClient } = intent;
         const proof = requestedByClient ? { requestedByClient: true } : undefined;
+        const key = `${this.tableId}:${userId}:${occupancyId}`;
         try {
-          const result = await this.sitOutAndWait(userId, sittingOut, proof);
+          this.applyingArrivalIntentKey = key;
+          let pending: Promise<{ success: boolean; [k: string]: unknown }>;
+          try {
+            pending = this.sitOutAndWait(userId, sittingOut, proof);
+          } finally {
+            this.applyingArrivalIntentKey = null;
+          }
+          const result = await pending;
           if (!result.success) {
             console.warn(
               `[ServerTableEngine:${this.tableId}] arrival sit-out for ${userId} not applied: ${String(result.error ?? '')}`
@@ -1621,6 +1646,23 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
         }
       })
     );
+    try {
+      await this.withStepBudget(
+        'apply_arrival_sitout_intents',
+        ServerTableEngineSeating.ARRIVAL_SITOUT_APPLY_BUDGET_MS,
+        work
+      );
+    } catch (err) {
+      // Budget exceeded: keep the dealing/wait loop moving instead of stalling
+      // the table. In-flight sitOutAndWait promises remain serialized in
+      // explicitSitOutRequests and will settle or fail/requeue asynchronously.
+      console.warn(
+        `[ServerTableEngine:${this.tableId}] arrival sit-out pass exceeded ${ServerTableEngineSeating.ARRIVAL_SITOUT_APPLY_BUDGET_MS}ms budget; continuing loop`
+      );
+      reportError(err, `ServerTableEngine.${this.tableId}.arrival_sitout_budget_exceeded`);
+    } finally {
+      this.markProgress();
+    }
   }
 
   private readonly explicitSitOutRequests = new Map<
@@ -1637,6 +1679,12 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
     const occupancy = this.seatedPlayers.find((p) => p.user_id === userId)?.occupancy_id;
     if (!occupancy) return this.answerUnadoptedSeatSitOut(userId, sittingOut, proof);
     const key = `${this.tableId}:${userId}:${occupancy}`;
+    if (this.applyingArrivalIntentKey !== key) {
+      // Any direct press on an adopted chair supersedes queued arrival intents
+      // and advances the per-occupancy generation so a transiently failing
+      // in-flight arrival apply can never re-queue and reverse this press.
+      this.arrivalSitOutIntents?.clear(userId, occupancy);
+    }
     const prior = this.explicitSitOutRequests.get(key) ?? Promise.resolve();
     const current = prior
       .catch(() => undefined)

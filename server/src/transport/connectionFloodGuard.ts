@@ -1,3 +1,4 @@
+import { isIP } from 'node:net';
 import type { WebSocket, WebSocketServer } from 'ws';
 import type { IncomingMessage } from 'node:http';
 import {
@@ -47,10 +48,23 @@ import {
 export const ATTEMPTS_PER_ADDRESS_PER_MINUTE = 120;
 /** Past this many attempts in the same minute the address is dropped without a handshake. */
 export const HARD_DROP_ATTEMPTS_PER_ADDRESS_PER_MINUTE = ATTEMPTS_PER_ADDRESS_PER_MINUTE * 4;
-/** Sockets (upgrading or open, all engine socket paths together) one address may hold. */
-export const SOCKETS_PER_ADDRESS = 100;
+/**
+ * Sockets (upgrading or open, all engine socket paths together) one address may hold.
+ * Sized for venue/CGNAT density (e.g. 50 4-tabling players holding table + channel
+ * sockets behind one NAT IPv4) while staying well below abuse flood levels.
+ */
+export const SOCKETS_PER_ADDRESS = 250;
 /** Upgrade attempts one signed-in account may make per minute. */
 export const ATTEMPTS_PER_ACCOUNT_PER_MINUTE = 60;
+/**
+ * Post-boot cutover grace window (ms): during the first 90s after process boot,
+ * attempt caps are multiplied by `BOOT_GRACE_ATTEMPT_MULTIPLIER` so legitimate
+ * players reconnecting across an announced cutover behind one venue/CGNAT IP do
+ * not trip 4429/429 while tournament tables finish resuming.
+ */
+export const BOOT_GRACE_WINDOW_MS = 90_000;
+/** Attempt-limit multiplier applied during `BOOT_GRACE_WINDOW_MS`. */
+export const BOOT_GRACE_ATTEMPT_MULTIPLIER = 3;
 
 /** Refusals inside ALERT_WINDOW_MS that make a wave worth an operational alert. */
 export const ALERT_REFUSALS_IN_WINDOW = 200;
@@ -93,22 +107,213 @@ export interface FloodAlertSink {
 export const FLOOD_ALERT_NAME = 'ClubArenaEngineConnectionFlood';
 const FLOOD_ALERT_COMPONENT = 'engine-websocket';
 
-const LOOPBACK_OR_UNKNOWN = new Set(['127.0.0.1', '::1', '::ffff:127.0.0.1', 'unknown', '']);
+export interface ConnectionFloodGuardOptions {
+  /**
+   * Epoch ms until which attempt caps use `bootGraceMultiplier`.
+   * Defaults to `now() + BOOT_GRACE_WINDOW_MS`; pass `0` to disable boot grace.
+   */
+  bootGraceUntil?: number;
+  /** Attempt-limit multiplier while inside the boot grace window (default 3). */
+  bootGraceMultiplier?: number;
+}
+
+const IPV4_WITH_PORT_RE = /^(\d{1,3}(?:\.\d{1,3}){3}):\d+$/;
+
+function stripAddressDecorations(raw: string): string {
+  let s = raw.trim().toLowerCase();
+  if (s.startsWith('[')) {
+    const closeIdx = s.indexOf(']');
+    if (closeIdx > 1) {
+      const rest = s.slice(closeIdx + 1);
+      if (rest === '' || /^:\d+$/.test(rest)) {
+        s = s.slice(1, closeIdx);
+      }
+    }
+  } else {
+    const v4Port = IPV4_WITH_PORT_RE.exec(s);
+    if (v4Port) s = v4Port[1]!;
+  }
+  const zoneIdx = s.indexOf('%');
+  if (zoneIdx !== -1) s = s.slice(0, zoneIdx);
+  return s;
+}
+
+function parseIpv6Groups(raw: string): number[] | null {
+  let normalized = raw;
+  if (normalized.includes('.')) {
+    const lastColon = normalized.lastIndexOf(':');
+    if (lastColon === -1) return null;
+    const v4Part = normalized.slice(lastColon + 1);
+    if (isIP(v4Part) !== 4) return null;
+    const octets = v4Part.split('.').map(Number);
+    const hi = ((octets[0]! << 8) | octets[1]!).toString(16);
+    const lo = ((octets[2]! << 8) | octets[3]!).toString(16);
+    normalized = `${normalized.slice(0, lastColon)}:${hi}:${lo}`;
+  }
+  const halves = normalized.split('::');
+  if (halves.length > 2) return null;
+  let parts: string[];
+  if (halves.length === 2) {
+    const left = halves[0] ? halves[0].split(':') : [];
+    const right = halves[1] ? halves[1].split(':') : [];
+    const missing = 8 - left.length - right.length;
+    if (missing < 0) return null;
+    parts = [...left, ...Array<string>(missing).fill('0'), ...right];
+  } else {
+    parts = normalized.split(':');
+    if (parts.length !== 8) return null;
+  }
+  const groups: number[] = [];
+  for (const part of parts) {
+    if (!/^[0-9a-f]{1,4}$/.test(part)) return null;
+    groups.push(parseInt(part, 16));
+  }
+  return groups;
+}
+
+/** RFC 5952 canonical lowercase compressed IPv6 string from 8 16-bit groups. */
+function formatIpv6Groups(groups: readonly number[]): string {
+  let bestStart = -1;
+  let bestLen = 0;
+  let curStart = -1;
+  let curLen = 0;
+  for (let i = 0; i < 8; i++) {
+    if (groups[i] === 0) {
+      if (curStart === -1) {
+        curStart = i;
+        curLen = 1;
+      } else {
+        curLen++;
+      }
+      if (curLen > bestLen) {
+        bestStart = curStart;
+        bestLen = curLen;
+      }
+    } else {
+      curStart = -1;
+      curLen = 0;
+    }
+  }
+  if (bestLen < 2) {
+    return groups.map((g) => g.toString(16)).join(':');
+  }
+  const left = groups
+    .slice(0, bestStart)
+    .map((g) => g.toString(16))
+    .join(':');
+  const right = groups
+    .slice(bestStart + bestLen)
+    .map((g) => g.toString(16))
+    .join(':');
+  return `${left}::${right}`;
+}
+
+function unwrapIpv4Mapped(groups: readonly number[]): [number, number, number, number] | null {
+  if (
+    groups[0] === 0 &&
+    groups[1] === 0 &&
+    groups[2] === 0 &&
+    groups[3] === 0 &&
+    groups[4] === 0 &&
+    groups[5] === 0xffff
+  ) {
+    return [
+      (groups[6]! >> 8) & 0xff,
+      groups[6]! & 0xff,
+      (groups[7]! >> 8) & 0xff,
+      groups[7]! & 0xff,
+    ];
+  }
+  return null;
+}
 
 /**
- * Canonicalises an address so whitespace, IPv6 casing, and IPv4-mapped IPv6
- * (`::ffff:203.0.113.7` vs `203.0.113.7`) share one bucket, and returns null
- * for loopback or unknown placeholders.
+ * Structurally checks whether an address string resolves to IPv4 loopback
+ * (`127.0.0.0/8`), IPv6 loopback (`::1`), or IPv4-mapped loopback in either
+ * dotted (`::ffff:127.0.0.1`) or hex (`::ffff:7f00:1`) notation, including
+ * bracketed `[::1]:port` and zone-qualified forms.
  */
-function normalizeAddress(ip: string | null | undefined): string | null {
-  if (typeof ip !== 'string') return null;
-  let norm = ip.trim().toLowerCase();
-  if (LOOPBACK_OR_UNKNOWN.has(norm)) return null;
-  if (norm.startsWith('::ffff:')) {
-    norm = norm.slice('::ffff:'.length);
-    if (LOOPBACK_OR_UNKNOWN.has(norm)) return null;
+export function isLoopbackAddress(ip: string | null | undefined): boolean {
+  if (typeof ip !== 'string') return false;
+  const cleaned = stripAddressDecorations(ip);
+  if (!cleaned) return false;
+  const family = isIP(cleaned);
+  if (family === 4) {
+    return Number(cleaned.split('.')[0]) === 127;
   }
-  return norm;
+  if (family === 6) {
+    const groups = parseIpv6Groups(cleaned);
+    if (!groups) return false;
+    const mapped = unwrapIpv4Mapped(groups);
+    if (mapped) return mapped[0] === 127;
+    return (
+      groups[0] === 0 &&
+      groups[1] === 0 &&
+      groups[2] === 0 &&
+      groups[3] === 0 &&
+      groups[4] === 0 &&
+      groups[5] === 0 &&
+      groups[6] === 0 &&
+      groups[7] === 1
+    );
+  }
+  return false;
+}
+
+/**
+ * Structurally canonicalises an IP address for flood bucketing:
+ * - strips whitespace, brackets, port, and IPv6 zone IDs (`%eth0`);
+ * - unwraps both dotted (`::ffff:203.0.113.7`) and hex (`::ffff:cb00:7107`)
+ *   IPv4-mapped IPv6 addresses to canonical IPv4;
+ * - returns null for loopback (checked POST-parse, including `::ffff:7f00:1`
+ *   and `0:0:0:0:0:0:0:1`), unspecified (`::` / `0.0.0.0`), or `unknown`;
+ * - canonicalises compressed/expanded IPv6 and buckets global/ULA IPv6 to `/64`
+ *   so `/128` host-bit rotation shares one bucket.
+ */
+export function normalizeAddress(ip: string | null | undefined): string | null {
+  if (typeof ip !== 'string') return null;
+  const cleaned = stripAddressDecorations(ip);
+  if (!cleaned || cleaned === 'unknown') return null;
+
+  const family = isIP(cleaned);
+  if (family === 4) {
+    const octets = cleaned.split('.').map(Number);
+    if (octets[0] === 127) return null;
+    if (octets[0] === 0 && octets[1] === 0 && octets[2] === 0 && octets[3] === 0) return null;
+    return `${octets[0]}.${octets[1]}.${octets[2]}.${octets[3]}`;
+  }
+  if (family === 6) {
+    const groups = parseIpv6Groups(cleaned);
+    if (!groups) return cleaned;
+    const mapped = unwrapIpv4Mapped(groups);
+    if (mapped) {
+      if (mapped[0] === 127) return null;
+      if (mapped[0] === 0 && mapped[1] === 0 && mapped[2] === 0 && mapped[3] === 0) return null;
+      return `${mapped[0]}.${mapped[1]}.${mapped[2]}.${mapped[3]}`;
+    }
+    const allZero = groups.every((g) => g === 0);
+    if (allZero) return null;
+    const isV6Loopback =
+      groups[0] === 0 &&
+      groups[1] === 0 &&
+      groups[2] === 0 &&
+      groups[3] === 0 &&
+      groups[4] === 0 &&
+      groups[5] === 0 &&
+      groups[6] === 0 &&
+      groups[7] === 1;
+    if (isV6Loopback) return null;
+    // Link-local (fe80::/10) keeps canonical host form (zone ID already stripped);
+    // global unicast and ULA IPv6 are bucketed by their /64 prefix to prevent
+    // /128 host-bit rotation from bypassing rate/socket limits.
+    const isLinkLocal = (groups[0]! & 0xffc0) === 0xfe80;
+    const isMulticast = (groups[0]! & 0xff00) === 0xff00;
+    if (isLinkLocal || isMulticast) {
+      return formatIpv6Groups(groups);
+    }
+    return `${formatIpv6Groups([groups[0]!, groups[1]!, groups[2]!, groups[3]!, 0, 0, 0, 0])}/64`;
+  }
+  return cleaned;
 }
 
 export class ConnectionFloodGuard {
@@ -120,14 +325,34 @@ export class ConnectionFloodGuard {
   private recent: Array<{ at: number; source: string }> = [];
   private alertFiring = false;
   private lastRefusalAt = 0;
+  private readonly bootGraceUntil: number;
+  private readonly bootGraceMultiplier: number;
 
   constructor(
     private readonly now: () => number = Date.now,
-    private alertSink: FloodAlertSink | null = null
-  ) {}
+    private alertSink: FloodAlertSink | null = null,
+    options?: ConnectionFloodGuardOptions
+  ) {
+    this.bootGraceUntil =
+      options?.bootGraceUntil !== undefined
+        ? options.bootGraceUntil
+        : this.now() + BOOT_GRACE_WINDOW_MS;
+    const mult = options?.bootGraceMultiplier ?? BOOT_GRACE_ATTEMPT_MULTIPLIER;
+    this.bootGraceMultiplier =
+      Number.isFinite(mult) && mult >= 1 ? mult : BOOT_GRACE_ATTEMPT_MULTIPLIER;
+  }
 
   setAlertSink(sink: FloodAlertSink | null): void {
     this.alertSink = sink;
+  }
+
+  /** True while the post-boot cutover reconnect grace multiplier is active. */
+  isInBootGrace(): boolean {
+    return this.now() < this.bootGraceUntil;
+  }
+
+  private attemptMultiplier(): number {
+    return this.isInBootGrace() ? this.bootGraceMultiplier : 1;
   }
 
   /**
@@ -143,8 +368,9 @@ export class ConnectionFloodGuard {
     const addr = normalizeAddress(ip);
     if (!addr) return { admitted: true };
     const attempts = this.bump(this.addressAttempts, addr);
-    if (attempts > ATTEMPTS_PER_ADDRESS_PER_MINUTE) {
-      const hardDrop = attempts > HARD_DROP_ATTEMPTS_PER_ADDRESS_PER_MINUTE;
+    const mult = this.attemptMultiplier();
+    if (attempts > ATTEMPTS_PER_ADDRESS_PER_MINUTE * mult) {
+      const hardDrop = attempts > HARD_DROP_ATTEMPTS_PER_ADDRESS_PER_MINUTE * mult;
       this.recordRefusal('address_attempts', path, `ip:${addr}`);
       return { admitted: false, limit: 'address_attempts', hardDrop };
     }
@@ -171,11 +397,30 @@ export class ConnectionFloodGuard {
   /** Called once per upgrade right after the token resolved to an account. */
   admitAccount(userId: string, path: FloodPath): FloodVerdict {
     const attempts = this.bump(this.accountAttempts, userId);
-    if (attempts > ATTEMPTS_PER_ACCOUNT_PER_MINUTE) {
+    if (attempts > ATTEMPTS_PER_ACCOUNT_PER_MINUTE * this.attemptMultiplier()) {
       this.recordRefusal('account_attempts', path, `user:${userId}`);
       return { admitted: false, limit: 'account_attempts', hardDrop: false };
     }
     return { admitted: true };
+  }
+
+  /**
+   * Refund one account attempt charged in the current minute window when an
+   * authorized viewer was rejected solely because a table is still booting /
+   * resuming (HTTP 404 after `authorizeConnection` allowed the viewer).
+   */
+  refundAccountAttempt(userId: string): void {
+    const w = this.accountAttempts.get(userId);
+    if (!w) return;
+    if (this.now() - w.start >= WINDOW_MS) {
+      this.accountAttempts.delete(userId);
+      return;
+    }
+    if (w.count > 1) {
+      w.count--;
+    } else {
+      this.accountAttempts.delete(userId);
+    }
   }
 
   /** Sockets currently counted against one address (tests and diagnostics). */
