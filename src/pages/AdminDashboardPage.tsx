@@ -886,12 +886,16 @@ function PlatformHeadroomCard({ clubId }: { clubId: string }) {
         <span style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
           <span
             className={
-              headroom.ready_for_2xl_connections
+              headroom.ready_for_2xl_connections && headroom.ready_for_2xl_compute === true
                 ? 'admin-badge admin-badge-green'
                 : 'admin-badge admin-badge-yellow'
             }
           >
-            {headroom.ready_for_2xl_connections ? '2XL Ready' : 'Watch Connections'}
+            {headroom.ready_for_2xl_connections && headroom.ready_for_2xl_compute === true
+              ? '2XL Ready'
+              : headroom.ready_for_2xl_connections
+                ? 'Hold On 4XL'
+                : 'Watch Connections'}
           </span>
           <button
             type="button"
@@ -954,25 +958,33 @@ function PlatformHeadroomCard({ clubId }: { clubId: string }) {
               : `${formatCompactBytes(headroom.unused_large_indexes_bytes ?? 0)} Reclaimable`}
           </div>
         </div>
-        {headroom.ready_for_2xl_compute != null && (
-          <div className="admin-stat-card">
-            <div className="admin-stat-label">2XL Compute Gate</div>
-            <div className="admin-stat-value">
-              {headroom.ready_for_2xl_compute ? 'Ready For 2XL' : 'Hold On 4XL'}
-            </div>
-            <div className="admin-stat-detail">
-              {`Peak Mem: ${
-                headroom.mem_used_peak_pct != null
-                  ? `${Number(headroom.mem_used_peak_pct).toFixed(1)}%`
-                  : 'N/A'
-              } | Read IOPS: ${
-                headroom.read_iops_peak != null ? fmt(headroom.read_iops_peak) : 'N/A'
-              } | Peak Conns: ${
-                headroom.connections_peak != null ? fmt(headroom.connections_peak) : 'N/A'
-              }`}
-            </div>
+        <div className="admin-stat-card">
+          <div className="admin-stat-label">2XL Compute Gate</div>
+          <div className="admin-stat-value">
+            {headroom.ready_for_2xl_compute === true
+              ? 'Ready For 2XL'
+              : headroom.ready_for_2xl_compute === false
+                ? 'Hold On 4XL'
+                : 'Awaiting 24h Telemetry'}
           </div>
-        )}
+          <div className="admin-stat-detail">
+            {`Day: ${headroom.infra_day ?? 'N/A'} | Peak Mem: ${
+              headroom.mem_used_peak_pct != null
+                ? `${Number(headroom.mem_used_peak_pct).toFixed(1)}%`
+                : 'N/A'
+            } | Read IOPS: ${
+              headroom.read_iops_peak != null ? fmt(headroom.read_iops_peak) : 'N/A'
+            } | Peak Conns: ${
+              headroom.connections_peak != null ? fmt(headroom.connections_peak) : 'N/A'
+            } | Swap: ${
+              headroom.swap_used_peak_mb != null ? `${fmt(headroom.swap_used_peak_mb)} MB` : 'N/A'
+            } | Free Disk Min: ${
+              headroom.fs_avail_gb_min != null
+                ? `${Number(headroom.fs_avail_gb_min).toFixed(0)} GB`
+                : 'N/A'
+            }`}
+          </div>
+        </div>
       </div>
 
       {topTables.length > 0 && (

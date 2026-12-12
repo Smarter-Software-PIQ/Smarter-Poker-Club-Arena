@@ -7182,23 +7182,29 @@ function ClubHomePageContent({
       />
 
       <Suspense fallback={null}>
-        {club && !isAutomaticArena && (
-          <ShareInviteSheet
-            isOpen={showShareSheet}
-            quickStart={quickStartInvite}
-            onClose={() => {
-              setShowShareSheet(false);
-              setQuickStartInvite(false);
-            }}
-            clubId={club.id}
-            clubName={club.name}
-            clubNumber={club.club_id}
-            inviterAlias={playerDisplayName(currentUser, 'arena')}
-            canSeeClubStats={
-              isOwner ||
-              ['co_owner', 'admin', 'super_agent', 'agent', 'sub_agent'].includes(String(userRole))
-            }
-          />
+        {showShareSheet && (
+          <>
+            {club && !isAutomaticArena && (
+              <ShareInviteSheet
+                isOpen={showShareSheet}
+                quickStart={quickStartInvite}
+                onClose={() => {
+                  setShowShareSheet(false);
+                  setQuickStartInvite(false);
+                }}
+                clubId={club.id}
+                clubName={club.name}
+                clubNumber={club.club_id}
+                inviterAlias={playerDisplayName(currentUser, 'arena')}
+                canSeeClubStats={
+                  isOwner ||
+                  ['co_owner', 'admin', 'super_agent', 'agent', 'sub_agent'].includes(
+                    String(userRole)
+                  )
+                }
+              />
+            )}
+          </>
         )}
       </Suspense>
       {showOpeningWizard &&

@@ -110,7 +110,7 @@ export default function BlacklistManagerPage() {
       const resolvedClubId = await resolveClubUUID(clubId);
       const { data, error: fetchError } = await supabase
         .from('blacklists')
-        .select('*')
+        .select('id, club_id, union_id, user_id, reason, banned_by, banned_at, expires_at')
         .eq('club_id', resolvedClubId)
         .order('banned_at', { ascending: false });
       if (!isCurrent()) return;
