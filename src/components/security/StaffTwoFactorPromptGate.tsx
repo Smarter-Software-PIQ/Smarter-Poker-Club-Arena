@@ -6,9 +6,7 @@
  */
 import { lazy, Suspense } from 'react';
 import { useLocation } from 'react-router-dom';
-
-const STAFF_AREA =
-  /^\/(?:clubs\/[^/]+\/(?:operations|finance|control|members|settings|cashier|data|applicants|agents|table-management|change-history|roster-export|settlement|agent-dashboard)|cashier|admin|agent-management)(?:\/|$)/;
+import { STAFF_AREA } from '../../lib/secondFactor/staffPrompt';
 
 const StaffTwoFactorPromptView = lazy(() =>
   import('./StaffTwoFactorPrompt').then((m) => ({ default: m.StaffTwoFactorPromptView }))

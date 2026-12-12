@@ -17,62 +17,13 @@
  * readouts and one lit key. Renders nothing for anyone but the owner.
  */
 import { useCallback, useEffect, useState } from 'react';
-import { supabase } from '../../lib/supabase';
 import { ArenaReadings, ArenaState } from '../ops/ArenaOps';
-
-export interface StaffTwoFactorReadiness {
-  staff_total: number;
-  staff_enrolled: number;
-  ready: boolean;
-  enforce: boolean;
-}
-
-export interface RuleApi {
-  read(clubId: string): Promise<StaffTwoFactorReadiness>;
-  set(clubId: string, enforce: boolean): Promise<StaffTwoFactorReadiness>;
-}
-
-type RpcError = { message?: string; code?: string } | null;
-
-function failure(error: RpcError): Error & { code?: string } {
-  const e = new Error(error?.message || 'Request Failed') as Error & { code?: string };
-  e.code = error?.code;
-  return e;
-}
-
-export const supabaseRuleApi: RuleApi = {
-  async read(clubId) {
-    const { data, error } = await supabase.rpc('fn_ca_club_staff_second_factor_readiness', {
-      p_club_id: clubId,
-    });
-    if (error) throw failure(error);
-    return data as StaffTwoFactorReadiness;
-  },
-  async set(clubId, enforce) {
-    const { data, error } = await supabase.rpc('fn_ca_set_club_staff_second_factor_rule', {
-      p_club_id: clubId,
-      p_enforce: enforce,
-    });
-    if (error) throw failure(error);
-    return data as StaffTwoFactorReadiness;
-  },
-};
-
-/** What the owner is told when the switch is refused. Never a raw SQL message. */
-export function refusalText(err: { message?: string; code?: string } | null | undefined): string {
-  const msg = String(err?.message || '');
-  const counted = msg.match(/STAFF_NOT_ALL_ENROLLED:\s*(\d+) Of (\d+)/);
-  if (counted) {
-    return `Only ${counted[1]} Of ${counted[2]} Staff Have Two-Factor. Every Owner, Co-Owner And Admin Must Turn It On First.`;
-  }
-  if (err?.code === 'P0428' || msg.startsWith('SECOND_FACTOR_REQUIRED')) {
-    return 'Confirm Your Authenticator Code To Change This Rule.';
-  }
-  if (err?.code === '42501' || msg.startsWith('NOT_CLUB_OWNER')) {
-    return 'Only The Club Owner Can Change This Rule.';
-  }
-  return 'The Staff Two-Factor Rule Could Not Be Changed. Try Again.';
-}
+import {
+  refusalText,
+  supabaseRuleApi,
+  type RuleApi,
+  type StaffTwoFactorReadiness,
+} from '../../lib/secondFactor/clubStaffRule';
 
 export interface ClubStaffTwoFactorRuleProps {
   clubId: string | null | undefined;

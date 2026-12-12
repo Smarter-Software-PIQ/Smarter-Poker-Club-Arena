@@ -10,17 +10,10 @@
  */
 import { describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
-import {
-  StaffTwoFactorPromptView,
-  isStaffArea,
-  promptDay,
-  PROMPT_KEY_PREFIX,
-} from '../../src/components/security/StaffTwoFactorPrompt';
-import {
-  ClubStaffTwoFactorRule,
-  refusalText,
-  type RuleApi,
-} from '../../src/components/security/ClubStaffTwoFactorRule';
+import { StaffTwoFactorPromptView } from '../../src/components/security/StaffTwoFactorPrompt';
+import { isStaffArea, promptDay, PROMPT_KEY_PREFIX } from '../../src/lib/secondFactor/staffPrompt';
+import { ClubStaffTwoFactorRule } from '../../src/components/security/ClubStaffTwoFactorRule';
+import { refusalText, type RuleApi } from '../../src/lib/secondFactor/clubStaffRule';
 import type { MfaApi } from '../../src/lib/secondFactor/totp';
 
 function memoryStore() {
