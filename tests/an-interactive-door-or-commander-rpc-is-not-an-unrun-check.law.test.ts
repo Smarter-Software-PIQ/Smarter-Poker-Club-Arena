@@ -65,7 +65,7 @@ interface ParsedFn {
 function extractPublicFunctions(sql: string, file: string): ParsedFn[] {
   const out: ParsedFn[] = [];
   const headerRe = /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+(?:public\.)?([a-z0-9_]+)\s*\(/gi;
-  const asRe = /\bAS\s+(\$[A-Za-z0-9_]*\$)/i;
+  const asRe = /\bAS\s+(\$[A-Za-z0-9_]*\$)/gi;
   let m: RegExpExecArray | null;
   while ((m = headerRe.exec(sql)) !== null) {
     const name = m[1].toLowerCase();
@@ -77,15 +77,16 @@ function extractPublicFunctions(sql: string, file: string): ParsedFn[] {
       i++;
     }
     const args = sql.slice(headerRe.lastIndex, i - 1);
-    const tail = sql.slice(i, i + 4000);
-    const am = asRe.exec(tail);
-    if (!am) {
+    asRe.lastIndex = i;
+    const am = asRe.exec(sql);
+    const nextSemi = sql.indexOf(';', i);
+    if (!am || (nextSemi >= 0 && nextSemi < am.index)) {
       headerRe.lastIndex = i;
       continue;
     }
-    const ret = tail.slice(0, am.index);
+    const ret = sql.slice(i, am.index);
     const tag = am[1];
-    const bodyStart = i + am.index + am[0].length;
+    const bodyStart = am.index + am[0].length;
     const bodyEnd = sql.indexOf(tag, bodyStart);
     if (bodyEnd < 0) {
       headerRe.lastIndex = i;
