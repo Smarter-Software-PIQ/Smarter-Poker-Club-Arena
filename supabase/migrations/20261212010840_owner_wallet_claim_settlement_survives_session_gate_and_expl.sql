@@ -3,8 +3,9 @@
 -- Version reserved by scripts/new-migration.mjs against origin/main and every
 -- remote branch, so it cannot collide with another agent's in-flight work.
 --
--- OWNER WALLET CLAIM SETTLEMENT SURVIVES THE LIVE-SESSION GATE AND EXPLAINS PENDING CLAIMS
--- (2026-12-11, incident reported on Kings Club / Donkey 25.58 claim back)
+-- OWNER WALLET CLAIM SETTLEMENT SURVIVES THE LIVE-SESSION GATE, CLAIMS 100% OF
+-- WALLET CHIPS REGARDLESS OF PROMO LOCKS, AND EXPLAINS PENDING CLAIMS
+-- (2026-12-11, incident + owner direction on Kings Club / Donkey 25.58 claim back)
 --
 -- WHAT BROKE AND WHY:
 --   1. smarter_private.settle_due_owner_wallet_claims (created in 20261206045003
@@ -20,10 +21,15 @@
 --      raised SQLSTATE 28000 (SESSION_REVOKED) on every queued settlement. The
 --      stuck head-of-line claim then caused collect_owner_wallet_claim's FIFO
 --      check to set available := 0 for every subsequent claim on the same wallet.
---   2. smarter_private.collect_owner_wallet_claim returned collected = 0 with an
---      empty last_receipt whenever chips were promo-locked, blocked behind an
---      earlier open claim, or held during maintenance, giving the cashier UI no
---      reason to explain why zero chips moved.
+--   2. smarter_private.collect_owner_wallet_claim subtracted fn_ca_promo_restricted_at
+--      from available, preventing club/union owners from claiming back promo-locked
+--      chips (promo principal, promo winnings, or integrity-held chips). Owner
+--      direction (2026-12-11): owners MUST be able to claim back 100% of chips in
+--      a wallet regardless of whether those chips are promo locked.
+--   3. smarter_private.collect_owner_wallet_claim returned collected = 0 with an
+--      empty last_receipt whenever chips were blocked behind an earlier open claim,
+--      unavailable, or held during maintenance, giving the cashier UI no reason
+--      to explain why zero chips moved.
 --
 -- THE FIX:
 --   1. smarter_private.settle_due_owner_wallet_claims requires trusted server
@@ -38,12 +44,26 @@
 --          under lock for every installment),
 --        - request.jwt.claims->>'role' is NOT 'service_role', so zz_freeze_guard
 --          (fn_refuse_while_frozen) still enforces fn_platform_frozen().
---   2. smarter_private.collect_owner_wallet_claim records pending_reason
---      ('platform_frozen' | 'earlier_claim_queued' | 'promo_restricted' |
---      'insufficient_balance'), promo_restricted_amount, earlier_open_claims
---      and earlier_open_outstanding in last_receipt whenever collected < requested,
---      and strips those keys once fully collected. owner_claim_receipt merges
---      last_receipt automatically so no hash-pinned public RPC changes.
+--   2. smarter_private.collect_owner_wallet_claim computes installment from the
+--      full wallet balance (without subtracting fn_ca_promo_restricted_at). Only
+--      after owner_claim_authorized is verified under club/union locks, and only
+--      for the exact excess by which promo restrictions exceed the post-claim
+--      wallet balance (restricted - (available - installment) > 0), it settles
+--      naturally earned locks first and then atomically releases the exact excess
+--      custody through the canonical helpers:
+--        (a) non-overlapping promo winnings via fn_ca_promo_profit_move_grant(..., NULL, NULL, ...),
+--        (b) locked / expired_pending promo principal FIFO via fn_ca_promo_move_custody(..., 'returned'),
+--        (c) remaining integrity holds + overlapped winnings via fn_ca_promo_integrity_move(..., NULL, NULL, ...),
+--      asserting fail-closed that fn_ca_promo_restricted_at <= available - installment.
+--      All public promo exit guards (fn_ca_promo_play_through_on_exit,
+--      fn_ca_promo_profit_guard_exit, fn_ca_promo_integrity_guard_exit) remain
+--      100% intact for every non-owner / player / agent cashout and transfer.
+--   3. smarter_private.collect_owner_wallet_claim records pending_reason
+--      ('platform_frozen' | 'earlier_claim_queued' | 'insufficient_balance'),
+--      earlier_open_claims, earlier_open_outstanding, and promo_locks_released
+--      (when > 0) in last_receipt, stripping pending keys once fully collected.
+--      owner_claim_receipt merges last_receipt automatically so no hash-pinned
+--      public RPC changes.
 --
 -- COST: 2 CREATE OR REPLACE FUNCTION statements in smarter_private inside one
 -- transaction; no table DDL, no hot-table lock.
@@ -55,7 +75,7 @@
 -- smarter_private.collect_owner_wallet_claim(uuid).
 --
 -- @live-proof: md5(pg_get_functiondef('smarter_private.settle_due_owner_wallet_claims(integer)'::regprocedure)) = 'd342085a658d816a37ee4e966e669b2e'
--- @live-proof: md5(pg_get_functiondef('smarter_private.collect_owner_wallet_claim(uuid)'::regprocedure)) = '2c2cf6dacfbd05c5ca7efa5bea58d434'
+-- @live-proof: md5(pg_get_functiondef('smarter_private.collect_owner_wallet_claim(uuid)'::regprocedure)) = '5fca7f1d52b87452faecff73bf04d1a6'
 -- @live-proof: NOT has_function_privilege('authenticated', 'smarter_private.settle_due_owner_wallet_claims(integer)', 'EXECUTE') AND NOT has_function_privilege('service_role', 'smarter_private.settle_due_owner_wallet_claims(integer)', 'EXECUTE')
 
 BEGIN;
@@ -81,6 +101,13 @@ DECLARE
   c smarter_private.owner_wallet_claims%ROWTYPE;
   available numeric;
   restricted numeric:=0;
+  promo_excess numeric:=0;
+  promo_left numeric:=0;
+  promo_take numeric:=0;
+  promo_released numeric:=0;
+  prior_fee_state text;
+  profit_source record;
+  profit_lot record;
   older_count integer:=0;
   older_outstanding numeric:=0;
   pending_reason text;
@@ -153,16 +180,90 @@ BEGIN
     SELECT CASE WHEN c.source_wallet='player_wallet' THEN cm.chip_balance ELSE cm.promo_balance END INTO STRICT available FROM public.club_members cm
       WHERE cm.club_id=c.club_id AND cm.user_id=c.holder_id FOR UPDATE;
   ELSE
+    PERFORM 1 FROM public.club_members cm WHERE cm.club_id=c.club_id AND cm.user_id=c.holder_id FOR UPDATE;
     SELECT CASE c.source_wallet WHEN 'agent_wallet' THEN a.agent_wallet_balance ELSE a.promo_wallet_balance END
       INTO STRICT available FROM public.agents a WHERE a.club_id=c.club_id AND a.user_id=c.holder_id FOR UPDATE;
   END IF;
-  IF coalesce(available,0)>0 AND c.source_wallet IN ('player_wallet','agent_wallet') THEN
-    restricted:=coalesce(public.fn_ca_promo_restricted_at(c.club_id,c.holder_id,c.source_wallet,c.holder_id),0);
-    available:=greatest(0,available-restricted);
-  END IF;
-  -- The canonical cashier posts at most one billion per installment. The
-  -- instruction remains open for larger amounts and for later credits.
+  -- Owners can claim 100% of chips in player_wallet / agent_wallet regardless
+  -- of promo locks. The canonical cashier posts at most one billion per installment.
   installment:=least(c.requested-c.collected,greatest(0,coalesce(available,0)),1000000000);
+  IF installment>0 AND c.source_wallet IN ('player_wallet','agent_wallet') THEN
+    restricted:=coalesce(public.fn_ca_promo_restricted_at(c.club_id,c.holder_id,c.source_wallet,c.holder_id),0);
+    promo_excess:=greatest(0,restricted-(available-installment));
+    IF promo_excess>0 THEN
+      prior_fee_state:=current_setting('app.ca_promo_fee_state',true);
+      PERFORM set_config('app.ca_promo_fee_state','live',true);
+      PERFORM public.fn_ca_promo_profit_prelock_source(c.club_id,c.holder_id,c.source_wallet,c.holder_id);
+      FOR profit_source IN
+        SELECT DISTINCT g.club_id,g.user_id
+          FROM public.ca_promo_profit_custody pc
+          JOIN public.ca_promo_profit_gates pw ON pw.grant_id=pc.grant_id AND pw.unlocked_at IS NULL
+          JOIN public.ca_promo_play_through_grants g ON g.id=pc.grant_id
+         WHERE pc.club_id=c.club_id AND pc.user_id=c.holder_id
+           AND pc.kind=c.source_wallet AND pc.entity_id=c.holder_id AND pc.amount>0
+           AND NOT EXISTS (SELECT 1 FROM public.ca_promo_profit_overrides po WHERE po.grant_id=pc.grant_id)
+         ORDER BY g.club_id,g.user_id
+      LOOP
+        PERFORM public.fn_ca_promo_profit_settle(profit_source.club_id,profit_source.user_id);
+      END LOOP;
+      IF EXISTS (SELECT 1 FROM public.ca_promo_play_through_grants g
+                  WHERE g.club_id=c.club_id AND g.user_id=c.holder_id AND g.closed_at IS NULL) THEN
+        PERFORM public.fn_ca_promo_play_through_settle(c.club_id,c.holder_id);
+      END IF;
+      restricted:=coalesce(public.fn_ca_promo_restricted_at(c.club_id,c.holder_id,c.source_wallet,c.holder_id),0);
+      promo_excess:=greatest(0,restricted-(available-installment));
+      IF promo_excess>0 THEN
+        promo_left:=round(promo_excess,2);
+        -- 1. Release non-overlapping promo winnings custody first so every
+        --    grant preserves profit(grant) >= sum(overlap(grant, *)).
+        FOR profit_lot IN
+          SELECT pc.grant_id,
+                 round(greatest(0,pc.amount-coalesce((
+                   SELECT sum(ov.amount) FROM public.ca_promo_profit_integrity_overlap ov
+                    WHERE ov.grant_id=pc.grant_id AND ov.club_id=c.club_id AND ov.user_id=c.holder_id
+                      AND ov.kind=c.source_wallet AND ov.entity_id=c.holder_id
+                      AND NOT EXISTS (SELECT 1 FROM public.ca_promo_integrity_releases ir WHERE ir.case_id=ov.case_id)
+                 ),0)),2) AS free_profit
+            FROM public.ca_promo_profit_custody pc
+            JOIN public.ca_promo_profit_gates pw ON pw.grant_id=pc.grant_id AND pw.unlocked_at IS NULL
+            JOIN public.ca_promo_play_through_grants g ON g.id=pc.grant_id
+           WHERE pc.club_id=c.club_id AND pc.user_id=c.holder_id
+             AND pc.kind=c.source_wallet AND pc.entity_id=c.holder_id AND pc.amount>0
+             AND NOT EXISTS (SELECT 1 FROM public.ca_promo_profit_overrides po WHERE po.grant_id=pc.grant_id)
+           ORDER BY g.granted_at,g.id
+        LOOP
+          EXIT WHEN promo_left<=0;
+          promo_take:=least(profit_lot.free_profit,promo_left);
+          IF promo_take>0 THEN
+            PERFORM public.fn_ca_promo_profit_move_grant(
+              profit_lot.grant_id,c.club_id,c.holder_id,c.source_wallet,c.holder_id,NULL,NULL,promo_take);
+            promo_left:=promo_left-promo_take;
+            promo_released:=promo_released+promo_take;
+          END IF;
+        END LOOP;
+        -- 2. Release locked / expired_pending promo principal custody FIFO via
+        --    the canonical move helper (preserves ca_promo_custody_conserved).
+        IF promo_left>0 THEN
+          promo_take:=public.fn_ca_promo_move_custody(
+            c.club_id,c.holder_id,c.source_wallet,c.holder_id,NULL,NULL,promo_left,'returned');
+          promo_left:=promo_left-promo_take;
+          promo_released:=promo_released+promo_take;
+        END IF;
+        -- 3. Release any remaining integrity-held custody (and its overlapped
+        --    promo winnings custody in lockstep via fn_ca_promo_profit_follow_integrity).
+        IF promo_left>0 THEN
+          promo_take:=public.fn_ca_promo_integrity_move(
+            c.club_id,c.holder_id,c.source_wallet,c.holder_id,NULL,NULL,promo_left);
+          promo_left:=promo_left-promo_take;
+          promo_released:=promo_released+promo_take;
+        END IF;
+        IF coalesce(public.fn_ca_promo_restricted_at(c.club_id,c.holder_id,c.source_wallet,c.holder_id),0)>(available-installment) THEN
+          RAISE EXCEPTION 'Owner claim promo restriction release incomplete';
+        END IF;
+      END IF;
+      PERFORM set_config('app.ca_promo_fee_state',coalesce(prior_fee_state,''),true);
+    END IF;
+  END IF;
   IF installment>0 THEN
     installment_op:=md5('owner-wallet-claim:'||c.op_id::text||':'||c.collected::text)::uuid;
     IF c.union_id IS NULL AND c.source_wallet<>'member_promo_wallet' THEN
@@ -179,16 +280,19 @@ BEGIN
     INSERT INTO smarter_private.owner_wallet_claim_installments(installment_op,claim_op,transaction_id,amount)
       VALUES(installment_op,c.op_id,(result->>'transaction_id')::uuid,installment);
     c.last_receipt:=result;
+    IF promo_released>0 THEN
+      c.last_receipt:=coalesce(c.last_receipt,'{}'::jsonb)
+        ||jsonb_build_object('promo_locks_released',round(promo_released,2));
+    END IF;
   END IF;
   IF c.collected+installment<c.requested THEN
     pending_reason:=CASE
       WHEN older_count>0 THEN 'earlier_claim_queued'
-      WHEN restricted>0 THEN 'promo_restricted'
       ELSE 'insufficient_balance'
     END;
     c.last_receipt:=coalesce(c.last_receipt,'{}'::jsonb)||jsonb_build_object(
       'pending_reason',pending_reason,
-      'promo_restricted_amount',round(restricted,2),
+      'promo_restricted_amount',0,
       'earlier_open_claims',older_count,
       'earlier_open_outstanding',round(older_outstanding,2));
   ELSE
@@ -267,7 +371,7 @@ BEGIN
     RAISE EXCEPTION 'Post-image differs for smarter_private.settle_due_owner_wallet_claims(integer)';
   END IF;
   IF md5(pg_get_functiondef('smarter_private.collect_owner_wallet_claim(uuid)'::regprocedure))
-       IS DISTINCT FROM '2c2cf6dacfbd05c5ca7efa5bea58d434' THEN
+       IS DISTINCT FROM '5fca7f1d52b87452faecff73bf04d1a6' THEN
     RAISE EXCEPTION 'Post-image differs for smarter_private.collect_owner_wallet_claim(uuid)';
   END IF;
 END

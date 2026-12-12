@@ -754,7 +754,10 @@ export function UnionWalletModal({
     /* A confirmed movement toasts and closes the wallet (Dan, 2026-10-22):
        the operator never has to X off a finished pull or send. Refusals and
        unknown outcomes stay on screen with their reason. */
-    const outcome: { confirmed: string | null } = { confirmed: null };
+    const outcome: { confirmed: string | null; queued: string | null } = {
+      confirmed: null,
+      queued: null,
+    };
     const succeed = (text: string) => {
       outcome.confirmed = text;
       setNotice({ ok: true, text });
@@ -928,7 +931,12 @@ export function UnionWalletModal({
           if (data?.success !== true)
             throw new Error('Owner Claim Receipt Is Missing. Retry The Same Claim.');
           const receipt = ownerClaimReceipt(data, exactAmount, walletLabel);
-          succeed(receipt.message);
+          if (receipt.queuedOnly) {
+            outcome.queued = receipt.message;
+            setNotice({ ok: false, text: receipt.message });
+          } else {
+            succeed(receipt.message);
+          }
           // Replayed instructions may already be included in the displayed balance.
           if (
             data.destination_balance_after != null &&
@@ -964,6 +972,8 @@ export function UnionWalletModal({
     if (outcome.confirmed) {
       toast?.success(outcome.confirmed);
       onClose();
+    } else if (outcome.queued) {
+      toast?.warning?.(outcome.queued);
     }
   }, [
     toast,
