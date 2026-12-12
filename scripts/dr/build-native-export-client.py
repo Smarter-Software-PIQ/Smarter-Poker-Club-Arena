@@ -93,6 +93,27 @@ def download_verified_archive(work, url=URL, expected_sha=ARCHIVE_SHA, max_bytes
     return archive
 
 
+def resolve_pkg_config_flags(environment):
+    """Query pkg-config for libzstd/openssl build flags.
+
+    On Ubuntu Linux, headers in /usr/include and libs in default system paths
+    legitimately exit 0 with empty stdout for --cflags and --libs-only-L.
+    Rely on pkg-config's exit code to detect missing packages rather than
+    rejecting empty flag output.
+    """
+    for variable, flag in [('CPPFLAGS', '--cflags'), ('LDFLAGS', '--libs-only-L')]:
+        try:
+            value = subprocess.run(
+                ['pkg-config', flag, 'libzstd', 'openssl'],
+                check=True, capture_output=True, text=True, timeout=15,
+            )
+        except subprocess.CalledProcessError as err:
+            raise RuntimeError(
+                'pkg-config failed for libzstd/openssl (' + variable + ')'
+            ) from err
+        environment[variable] = value.stdout.strip()
+
+
 def build(args):
     parent = owned_parent(args.scratch)
     if not Path(args.pg_bin).is_dir():
@@ -122,13 +143,7 @@ def build(args):
     os.replace(patched, native_source)
     # Scoped pkg-config directories avoid shadowing the native source's own
     # pg_config headers with an unrelated Homebrew/PostgreSQL installation.
-    for variable, flag in [('CPPFLAGS', '--cflags'), ('LDFLAGS', '--libs-only-L')]:
-        value = subprocess.run(['pkg-config', flag, 'libzstd', 'openssl'],
-                               check=True, capture_output=True, text=True, timeout=15)
-        flags = value.stdout.strip()
-        if not flags:
-            raise RuntimeError('pkg-config returned empty ' + variable + ' for libzstd/openssl')
-        environment[variable] = flags
+    resolve_pkg_config_flags(environment)
     run(['./configure', '--prefix=' + str(prefix), '--without-icu', '--without-readline',
          '--with-zstd', '--with-ssl=openssl'], 'configure')
     run(['make', '-C', 'src/backend', 'generated-headers'], 'headers')

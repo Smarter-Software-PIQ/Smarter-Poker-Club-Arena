@@ -215,6 +215,25 @@ with tempfile.TemporaryDirectory() as td:
     mod._atomic_write_text(receipt, '{"ok": true}\\n')
     assert receipt.read_text() == '{"ok": true}\\n'
     assert not (work / 'qualification.json.tmp').exists()
+
+    # 5. Linux pkg-config legitimately exits 0 with empty CPPFLAGS/LDFLAGS when
+    #    headers/libs live in default system directories; non-zero still fails closed.
+    env_linux = {}
+    ok_empty = mod.subprocess.CompletedProcess(['pkg-config'], 0, stdout='\\n', stderr='')
+    with unittest.mock.patch.object(mod.subprocess, 'run', return_value=ok_empty):
+        mod.resolve_pkg_config_flags(env_linux)
+    assert env_linux == {'CPPFLAGS': '', 'LDFLAGS': ''}
+
+    with unittest.mock.patch.object(
+        mod.subprocess,
+        'run',
+        side_effect=mod.subprocess.CalledProcessError(1, ['pkg-config']),
+    ):
+        try:
+            mod.resolve_pkg_config_flags({})
+            raise AssertionError('expected missing pkg-config failure')
+        except RuntimeError as err:
+            assert 'pkg-config failed for libzstd/openssl (CPPFLAGS)' in str(err)
 `;
     const res = spawnSync('python3', ['-B', '-c', program], { encoding: 'utf8' });
     expect(res.status, res.stderr + res.stdout).toBe(0);
