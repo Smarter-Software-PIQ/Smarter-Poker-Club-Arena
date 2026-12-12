@@ -245,7 +245,8 @@ describe('PR C release-control hardening batch', () => {
             : `module.exports = { Client: class { async connect() {} async query() { return { rows: ${opts.dbRows} }; } async end() {} } };\n`
         );
 
-        const patchedBlock = timeoutBlock.replaceAll('/tmp/apply.log', logFile);
+        const workflowApplyLogPath = ['', 'tmp', 'apply.log'].join('/');
+        const patchedBlock = timeoutBlock.replaceAll(workflowApplyLogPath, logFile);
         const sh = `
 set -uo pipefail
 set +e
