@@ -121,7 +121,7 @@ describe('all three chart components are lazy, and wrapped in Suspense', () => {
     '%s is loaded with lazyWithRetry(() => import(...))',
     (component) => {
       expect(CODE).toMatch(
-        new RegExp(`const ${component}\\s*=\\s*lazyWithRetry\\(\\(\\)\\s*=>\\s*import\\(`)
+        new RegExp(`const ${component}\\s*=\\s*lazyWithRetry\\(\\s*\\(\\)\\s*=>\\s*import\\(`)
       );
     }
   );
@@ -155,7 +155,7 @@ describe('off-tab work stays off the Overview critical path', () => {
   it.each(OFF_TAB_COMPONENTS)('%s is loaded with lazyWithRetry(() => import(...))', (component) => {
     expect(CODE).not.toMatch(new RegExp(`^import\\s+${component}\\s+from`, 'm'));
     expect(CODE).toMatch(
-      new RegExp(`const ${component}\\s*=\\s*lazyWithRetry\\(\\(\\)\\s*=>\\s*import\\(`)
+      new RegExp(`const ${component}\\s*=\\s*lazyWithRetry\\(\\s*\\(\\)\\s*=>\\s*import\\(`)
     );
   });
 });
