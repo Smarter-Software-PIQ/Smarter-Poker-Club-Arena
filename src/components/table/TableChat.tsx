@@ -12,7 +12,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import './TableChat.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { useButtonImage } from '../../hooks/useButtonImage';
 import QuickChatPresets from './QuickChatPresets';
 /**
@@ -164,19 +164,20 @@ function MessageRow({ message, isOwnMessage, isNew = false }: MessageRowProps) {
     >
       {!isOwnMessage && (
         <div className="chat-message__avatar">
-          {message.playerAvatar ? (
-            <img
-              loading="lazy"
-              decoding="async"
-              src={message.playerAvatar}
-              alt="Player Avatar"
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = generateDefaultAvatar();
-              }}
-            />
-          ) : (
-            <span>{message.playerName?.[0]?.toUpperCase() || '?'}</span>
-          )}
+          <img
+            loading="lazy"
+            decoding="async"
+            src={getAvatarWithFallback(
+              message.playerAvatar,
+              message.playerId || message.playerName || 'player',
+              message.playerName || '?',
+              32
+            )}
+            alt="Player Avatar"
+            onError={(e) => {
+              (e.target as HTMLImageElement).src = generateDefaultAvatar();
+            }}
+          />
         </div>
       )}
       <div className="chat-message__bubble">

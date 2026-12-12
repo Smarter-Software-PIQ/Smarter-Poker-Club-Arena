@@ -12,7 +12,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { haptic } from '../../services/SoundService';
 import './LeaderboardPanel.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { compactChips } from '../../utils/format';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
@@ -118,19 +118,15 @@ function PlayerRow({ player, index = 0 }: PlayerRowProps) {
 
       <div className="leaderboard-row__player">
         <div className="leaderboard-row__avatar">
-          {player.avatar ? (
-            <img
-              loading="lazy"
-              decoding="async"
-              src={player.avatar}
-              alt=""
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = generateDefaultAvatar();
-              }}
-            />
-          ) : (
-            <span>{player.playerName[0]?.toUpperCase()}</span>
-          )}
+          <img
+            loading="lazy"
+            decoding="async"
+            src={getAvatarWithFallback(player.avatar, player.playerId, player.playerName, 40)}
+            alt=""
+            onError={(e) => {
+              (e.target as HTMLImageElement).src = generateDefaultAvatar();
+            }}
+          />
         </div>
         <div className="leaderboard-row__info">
           <span className="leaderboard-row__name">

@@ -76,7 +76,7 @@ import {
 } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-import { sizedStorageUrl, generateAvatarSvg } from '../../utils/avatarGenerator';
+import { getAvatarWithFallback, generateAvatarSvg } from '../../utils/avatarGenerator';
 import { useClubGameHost } from '../../hooks/useClubGameHost';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { resolveClubUUID, isUUID } from '../../utils/clubIdResolver';
@@ -4760,28 +4760,21 @@ export default function ClubDataPage({
                       </span>
 
                       <div className={styles.avatarWrap}>
-                        {pl.avatar_url ? (
-                          <img
-                            className={styles.avatar}
-                            src={sizedStorageUrl(pl.avatar_url, 40)}
-                            alt=""
-                            loading="lazy"
-                            onError={(e) => {
-                              e.currentTarget.onerror = null;
-                              e.currentTarget.src = generateAvatarSvg(
-                                pl.user_id,
-                                pl.username || '?'
-                              );
-                            }}
-                          />
-                        ) : (
-                          <span
-                            className={`sc-ink--silver ${styles.avatarFallback}`}
-                            aria-hidden="true"
-                          >
-                            {(pl.username || '?').slice(0, 1).toUpperCase()}
-                          </span>
-                        )}
+                        <img
+                          className={styles.avatar}
+                          src={getAvatarWithFallback(
+                            pl.avatar_url,
+                            pl.user_id,
+                            pl.username || '?',
+                            40
+                          )}
+                          alt=""
+                          loading="lazy"
+                          onError={(e) => {
+                            e.currentTarget.onerror = null;
+                            e.currentTarget.src = generateAvatarSvg(pl.user_id, pl.username || '?');
+                          }}
+                        />
                       </div>
 
                       <div className={styles.rowMain}>

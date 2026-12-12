@@ -5,7 +5,7 @@ import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../../utils/playerDispla
 import { masterBus } from '../../core/MasterBus';
 import { useToast } from '../common/Toast';
 import './WaitlistManager.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 
 interface VisibleItemsState {
@@ -273,19 +273,20 @@ export const WaitlistManager: React.FC<WaitlistManagerProps> = ({
             >
               <span className="position">#{entry.position}</span>
               <div className="entry-avatar">
-                {entry.avatarUrl ? (
-                  <img
-                    loading="lazy"
-                    decoding="async"
-                    src={entry.avatarUrl}
-                    alt={entry.displayName}
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                    }}
-                  />
-                ) : (
-                  <span>{(entry.displayName || '?')[0]}</span>
-                )}
+                <img
+                  loading="lazy"
+                  decoding="async"
+                  src={getAvatarWithFallback(
+                    entry.avatarUrl,
+                    entry.userId || entry.id,
+                    entry.displayName || '?',
+                    40
+                  )}
+                  alt={entry.displayName}
+                  onError={(e) => {
+                    (e.target as HTMLImageElement).src = generateDefaultAvatar();
+                  }}
+                />
               </div>
               <div className="entry-info">
                 <div className="entry-name">{entry.displayName}</div>

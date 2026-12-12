@@ -17,7 +17,7 @@ import { versionedTableAvatarArt } from '../lib/avatarArtRevision';
 
 import { supabase } from '../lib/supabase';
 import { reportError, reportWarning } from '../utils/errorReporter';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../utils/avatarGenerator';
+import { getAvatarWithFallback, getDefaultPokerAvatarUrl } from '../utils/avatarGenerator';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
 import { resolveVipStatus } from '../utils/vipStatus';
 import {
@@ -98,8 +98,8 @@ function isOwnUploadedAvatar(url: string, userId: string): boolean {
   );
 }
 
-/** Default avatar — deterministic SVG when no real image exists */
-const DEFAULT_AVATAR_SVG = generateDefaultAvatar();
+/** Default avatar — Shadow Ninja poker avatar when no real image exists */
+const DEFAULT_POKER_AVATAR = getDefaultPokerAvatarUrl();
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // SERVICE
@@ -525,15 +525,13 @@ class AvatarServiceClass {
         .maybeSingle();
 
       if (error || !data?.avatar_url) {
-        /* The initials on a generated avatar are a name too - "DB" over a seat
-           is the same disclosure as "Dan Bekavac" beside it. */
         return getAvatarWithFallback(null, userId, playerDisplayName(data));
       }
 
-      return data.avatar_url;
+      return getAvatarWithFallback(data.avatar_url, userId, playerDisplayName(data));
     } catch (err) {
       reportError(err, 'AvatarService.Error');
-      return DEFAULT_AVATAR_SVG;
+      return DEFAULT_POKER_AVATAR;
     }
   }
 
@@ -556,8 +554,7 @@ class AvatarServiceClass {
         for (const profile of data) {
           avatarMap.set(
             profile.id,
-            profile.avatar_url ||
-              getAvatarWithFallback(null, profile.id, playerDisplayName(profile))
+            getAvatarWithFallback(profile.avatar_url, profile.id, playerDisplayName(profile))
           );
         }
       }
@@ -701,10 +698,10 @@ class AvatarServiceClass {
   }
 
   /**
-   * Get the default avatar SVG (for components that need a sync fallback)
+   * Get the default poker avatar URL (Shadow Ninja) for components needing a sync fallback
    */
   getDefaultAvatarUrl(): string {
-    return DEFAULT_AVATAR_SVG;
+    return DEFAULT_POKER_AVATAR;
   }
 
   // ═════════════════════════════════════════════════════════════════════════

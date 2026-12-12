@@ -45,7 +45,7 @@ import { holdUnsavedWork } from '../lib/navigationGuard';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import { sizedStorageUrl, generateAvatarSvg } from '../utils/avatarGenerator';
+import { getAvatarWithFallback, generateAvatarSvg } from '../utils/avatarGenerator';
 import { masterBus } from '../core/MasterBus';
 import { useRosterWalletUpdates } from '../hooks/useRosterWalletUpdates';
 import { useMasterBusSubscriptions } from '../hooks/useMasterBusSubscription';
@@ -1061,7 +1061,6 @@ export default function MemberManagementPage() {
   const wallets = detail!.capabilities.can_view_financials ? detail!.wallets : null;
   const counts = detail!.capabilities.can_view_financials ? detail!.downline : null;
   const alias = identity!.alias || 'Unknown';
-  const initial = alias[0]?.toUpperCase() ?? '?';
 
   return (
     <div className="member-mgmt-page arena-workspace">
@@ -1093,22 +1092,23 @@ export default function MemberManagementPage() {
           <span className="mm-eyebrow">Member Profile</span>
           <div className="mm-identity">
             <div className={`mm-avatar${avatarLit ? ' mm-avatar--online' : ''}`}>
-              {identity!.avatar_url ? (
-                <img
-                  src={sizedStorageUrl(identity!.avatar_url!, 96)}
-                  alt=""
-                  loading="lazy"
-                  onError={(e) => {
-                    e.currentTarget.onerror = null;
-                    e.currentTarget.src = generateAvatarSvg(
-                      userId || 'member',
-                      identity!.alias || '?'
-                    );
-                  }}
-                />
-              ) : (
-                <span>{initial}</span>
-              )}
+              <img
+                src={getAvatarWithFallback(
+                  identity!.avatar_url,
+                  userId || 'member',
+                  identity!.alias || '?',
+                  96
+                )}
+                alt=""
+                loading="lazy"
+                onError={(e) => {
+                  e.currentTarget.onerror = null;
+                  e.currentTarget.src = generateAvatarSvg(
+                    userId || 'member',
+                    identity!.alias || '?'
+                  );
+                }}
+              />
             </div>
 
             <div className="mm-identity__main">

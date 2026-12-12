@@ -49,7 +49,11 @@ import { useAuthUser } from '../hooks/useAuthUser';
 import { useDebounce } from '../hooks/useDebounce';
 import { supabase } from '../lib/supabase';
 import { PlayerSearchService, type PlayerSearchResult } from '../services/PlayerSearchService';
-import { generateAvatarSvg, sizedStorageUrl } from '../utils/avatarGenerator';
+import {
+  generateAvatarSvg,
+  getAvatarWithFallback,
+  sizedStorageUrl,
+} from '../utils/avatarGenerator';
 import { formatBuyInShort } from '../utils/buyIn';
 import { reportError } from '../utils/errorReporter';
 import { DAY_COMPLETE_LABEL, isBaggedStatus } from '../utils/multiDaySchedule';
@@ -1113,14 +1117,15 @@ export default function SearchPage() {
                           >
                             <span className={styles.avatar}>
                               <img
-                                src={
-                                  player.avatar_url
-                                    ? sizedStorageUrl(player.avatar_url, 56)
-                                    : generateAvatarSvg(player.id, name, 112)
-                                }
+                                src={getAvatarWithFallback(player.avatar_url, player.id, name, 56)}
                                 alt=""
                                 loading="lazy"
                                 decoding="async"
+                                onError={(event) => {
+                                  const image = event.currentTarget;
+                                  image.onerror = null;
+                                  image.src = generateAvatarSvg(player.id, name, 112);
+                                }}
                               />
                               <i
                                 className={styles.presence}

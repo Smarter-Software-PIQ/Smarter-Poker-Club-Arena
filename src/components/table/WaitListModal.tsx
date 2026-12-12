@@ -28,7 +28,7 @@ import {
   setAutoBuyInOnWaitlistSeat,
 } from '../../lib/waitlistUx';
 import './WaitListModal.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -350,19 +350,20 @@ export function WaitListModal({
                     <span className="wl-player__position sc-ink--blue">#{player.position}</span>
                     <span className="wl-player__who">
                       <span className="wl-player__avatar" aria-hidden="true">
-                        {player.avatar ? (
-                          <img
-                            loading="lazy"
-                            decoding="async"
-                            src={player.avatar}
-                            alt=""
-                            onError={(e) => {
-                              (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                            }}
-                          />
-                        ) : (
-                          <span>{player.playerName[0]?.toUpperCase()}</span>
-                        )}
+                        <img
+                          loading="lazy"
+                          decoding="async"
+                          src={getAvatarWithFallback(
+                            player.avatar,
+                            player.playerId,
+                            player.playerName,
+                            36
+                          )}
+                          alt=""
+                          onError={(e) => {
+                            (e.target as HTMLImageElement).src = generateDefaultAvatar();
+                          }}
+                        />
                       </span>
                       <span className="wl-player__name sc-ink--silver">
                         {player.playerName}

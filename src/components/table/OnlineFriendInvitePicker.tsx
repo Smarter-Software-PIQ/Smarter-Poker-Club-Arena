@@ -20,6 +20,7 @@ import { useIsMounted } from '../../hooks/useIsMounted';
 import { useProfilePresence } from '../../hooks/useProfilePresence';
 import { playerDisplayName } from '../../utils/playerDisplayName';
 import { PlayerAvatar } from '../avatars/PlayerAvatar';
+import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { SpadeConsole } from '../console/SpadeConsole';
 import {
   buildTableInviteTargetKey,
@@ -435,7 +436,12 @@ export function OnlineFriendInvitePicker({
               >
                 <div className="friend-invite-picker__avatar-wrap">
                   <PlayerAvatar
-                    src={contact.avatarUrl}
+                    src={getAvatarWithFallback(
+                      contact.avatarUrl,
+                      contact.userId,
+                      contact.displayName,
+                      36
+                    )}
                     name={contact.displayName}
                     size="sm"
                     vipTier={contact.vipTier}
