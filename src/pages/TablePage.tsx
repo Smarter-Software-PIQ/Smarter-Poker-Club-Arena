@@ -857,7 +857,7 @@ import {
   fetchMyHandsOwed,
   noteHandsOwedAt,
 } from '../lib/hitAndRun';
-import { TournamentHUD } from '../components/tournament/TournamentHUD';
+import { TournamentHUD, type TournamentHudSnapshot } from '../components/tournament/TournamentHUD';
 import { EquityBadgeLayer, type EquityBadge } from '../components/table/EquityBadgeLayer';
 import type { EquitySpot } from '../lib/equityBadgePlacement';
 import {
@@ -1912,6 +1912,9 @@ function LiveTablePage({
   const wasActiveForFocusGuardRef = useRef(isActive);
   const wasHeroTurnForFocusGuardRef = useRef(false);
   const isDesktopLandscapeActiveRef = useRef(false);
+  const isRightWingDockedRef = useRef(false);
+  const [tournamentDockSnapshot, setTournamentDockSnapshot] =
+    useState<TournamentHudSnapshot | null>(null);
   useEffect(() => {
     if (isMultiTable && isActive && !wasActiveForFocusGuardRef.current && !focusViaDirectClick) {
       focusGuardArmedAtRef.current = Date.now();
@@ -7332,18 +7335,25 @@ function LiveTablePage({
     tableScalerRef,
     JSON.stringify([
       tableState.players.map(
-        (p) =>
+        (p, idx) =>
           p && [
             p.id,
             Boolean(p.showCards || p.status === 'all_in') && (p.holeCards?.length ?? 0) > 0
               ? p.holeCards?.length
               : 0,
+            (p.holeCards?.length ?? 0) > 0 ? 1 : 0,
+            p.status,
+            (tableState.lastBetAmounts[idx] ?? 0) > 0 ? 1 : 0,
           ]
       ),
       tableState.communityCards,
       tableState.communityCards2,
       tableState.communityCards3,
       tableState.heroSeat,
+      tableState.dealerSeat,
+      desktopPrefs.landscapeMode,
+      desktopFit.fit.scale,
+      Boolean(isTiledGrid),
     ]),
     `${tableId}:${tableState.handNumber ?? 0}`
   );
@@ -16565,6 +16575,7 @@ function LiveTablePage({
         setShowSettings(true);
         break;
       case 'HAND_HISTORY':
+        if (isRightWingDockedRef.current) setIsChatCollapsed(true);
         setShowHandHistory(true);
         break;
       case 'HELP':
@@ -25060,6 +25071,49 @@ function LiveTablePage({
   });
   const isRightWingDocked =
     !isTiledGrid && desktopFit.viewportWidth >= 1280 && desktopFit.viewportHeight >= 600;
+  isRightWingDockedRef.current = isRightWingDocked;
+  const isRightWingOpen =
+    isRightWingDocked &&
+    ((socialFeaturesAllowed && !isChatCollapsed && !isChatMuted) || showHandHistory);
+  const handleToggleTableChat = () => {
+    const nextCollapsed = !isChatCollapsed;
+    if (!nextCollapsed && isRightWingDockedRef.current) {
+      setShowHandHistory(false);
+    }
+    setIsChatCollapsed(nextCollapsed);
+  };
+  const handleSwitchRightWingToHands = () => {
+    setIsChatCollapsed(true);
+    setShowHandHistory(true);
+  };
+  const handleSwitchRightWingToChat = () => {
+    setShowHandHistory(false);
+    setIsChatCollapsed(false);
+  };
+  const hasBbjBanner =
+    isBbjPlateShown({
+      gameType: tableState.gameType,
+      isTournament: tableState.isTournament,
+      tournamentId: tableState.tournamentId,
+      maxPlayers: Number(tableState.maxPlayers) || 0,
+    }) &&
+    (tableState.arenaAsset !== 'diamonds' || Boolean(diamondJackpot?.enabled));
+  const desktopHeroStack =
+    tableState.heroSeat > 0 ? Number(tableState.players[tableState.heroSeat - 1]?.stack) || 0 : 0;
+  const desktopMaxOppStack = tableState.players.reduce((max, p, idx) => {
+    if (!p || idx + 1 === tableState.heroSeat || p.status === 'sitting_out') return max;
+    const st = Number(p.stack) || 0;
+    return st > max ? st : max;
+  }, 0);
+  const desktopEffectiveStack =
+    desktopHeroStack > 0 && desktopMaxOppStack > 0
+      ? Math.min(desktopHeroStack, desktopMaxOppStack)
+      : null;
+  const parsedSmallBlind = parseFloat(String(tableState.blinds || '').split('/')[0]);
+  const desktopSmallBlind =
+    Number.isFinite(parsedSmallBlind) && parsedSmallBlind > 0
+      ? parsedSmallBlind
+      : safeBB(tableState.blinds) / 2;
   const closeUndockedRightWings = () => {
     if (!isRightWingDocked) {
       setIsChatCollapsed(true);
@@ -33129,6 +33183,7 @@ function LiveTablePage({
             closed={tournamentDockClosed}
             onToggleCollapsed={toggleTournamentDock}
             onClose={() => setTournamentDockClosed(true)}
+            onSnapshot={setTournamentDockSnapshot}
           />
         </TableErrorBoundary>
       )}
@@ -34262,36 +34317,11 @@ function LiveTablePage({
         actually ships it gets its own gate here.
       */}
       {/*
-        CASH GAMES ONLY (Dan 2026-08-27, binding): table chat must not appear on
-        an MTT, a Spin, a Sit-n-Go or a heads-up table. The test itself lives at
-        `socialFeaturesAllowed` (declared beside the seat bubbles), because the
-        chat sheet, the seat bubbles and the voice mesh mounted inside this same
-        sheet must never disagree about where they are allowed to exist — three
-        copies of one condition is three places for it to be edited apart.
+        CASH GAMES ONLY (Dan 2026-08-27, binding): TableChat lives directly under
+        .table-page (outside .table-page__stage) so desktop Auto-Fit stage scaling
+        never shrinks or clips the docked right-wing chat panel while mobile
+        keeps identical geometry (.table-page__stage is display: contents).
       */}
-      {socialFeaturesAllowed && (
-        <TableErrorBoundary componentName="TableChat" subPanel>
-          <TableChat
-            messages={chatMessages}
-            onSendMessage={handleSendChatMessage}
-            myPlayerId={userId}
-            tableId={tableId}
-            isCollapsed={isChatCollapsed}
-            onToggleCollapse={() => setIsChatCollapsed(!isChatCollapsed)}
-            placeholder={
-              isChatBanned
-                ? 'Chat Is Off At This Table'
-                : canChatAsObserver
-                  ? 'Say Something...'
-                  : 'Observers Cannot Chat'
-            }
-            isMuted={isChatMuted}
-            onUnmute={() => setIsChatMuted(false)}
-            isDisabled={isChatBanned || !canChatAsObserver}
-            unreadCount={unreadCount}
-          />
-        </TableErrorBoundary>
-      )}
       {/* Bible V8 §11.1: emoji_enabled gate — skips reactions overlay entirely. */}
       {v8Settings.emoji_enabled && (
         <TableErrorBoundary componentName="TableReactions">
@@ -34329,6 +34359,8 @@ function LiveTablePage({
          route case is untouched. */
       className={`table-page${tableState.isTournament ? ' table-page--tournament' : ''}${tableState.isTournament && (tournamentFormat === 'spin' || (tournamentFormat === 'sng' && Number(tableState.maxPlayers) === 2)) ? ' table-page--short-match' : ''}${embeddedTableId ? ' table-page--embedded' : ''}${desktopFit.fit.active && desktopFit.fit.stageClass ? ` ${desktopFit.fit.stageClass}` : ''}${isDesktopLandscapeActive ? ' table-page--desktop-landscape' : ''}${isAllInMode ? ' table-page--allin-mode' : ''}${heroPromptedToAct ? ' table-page--hero-turn' : ''}${winnerBandActive ? ' table-page--winner-flash' : ''}${isModalActive ? ' table-page--modal-active' : ''}`}
       data-desktop-high-contrast={desktopPrefs.highContrastDeck ? '1' : undefined}
+      data-desktop-left-dock={showDesktopLeftDock ? '1' : undefined}
+      data-desktop-right-wing={isRightWingOpen ? '1' : undefined}
       /* Dan 2026-08-24: a spectator has no hero plate hanging below the
          scaler, so the --sp-hero-clear bottom reserve is dead space for them.
          CSS collapses it via [data-hero='false'] (see TablePage.css). */
@@ -34665,6 +34697,31 @@ function LiveTablePage({
         }}
       />
       {tablePageStage}
+      {socialFeaturesAllowed && (
+        <TableErrorBoundary componentName="TableChat" subPanel>
+          <TableChat
+            messages={chatMessages}
+            onSendMessage={handleSendChatMessage}
+            myPlayerId={userId}
+            tableId={tableId}
+            isCollapsed={isChatCollapsed}
+            onToggleCollapse={handleToggleTableChat}
+            placeholder={
+              isChatBanned
+                ? 'Chat Is Off At This Table'
+                : canChatAsObserver
+                  ? 'Say Something...'
+                  : 'Observers Cannot Chat'
+            }
+            isMuted={isChatMuted}
+            onUnmute={() => setIsChatMuted(false)}
+            isDisabled={isChatBanned || !canChatAsObserver}
+            unreadCount={unreadCount}
+            disableDesktopDock={Boolean(isTiledGrid)}
+            onSwitchToHands={isRightWingDocked ? handleSwitchRightWingToHands : undefined}
+          />
+        </TableErrorBoundary>
+      )}
       {isActive && desktopFit.zoomHint.showHint && (
         <div className="desktop-fit-hint" role="status" aria-live="polite">
           <span className="desktop-fit-hint__text">
@@ -34701,15 +34758,15 @@ function LiveTablePage({
         blindsLabel={tableState.blinds || ''}
         ante={Number(tableState.ante) || 0}
         bigBlind={safeBB(tableState.blinds)}
-        heroStack={
-          tableState.heroSeat > 0
-            ? Number(tableState.players[tableState.heroSeat - 1]?.stack) || 0
-            : 0
-        }
+        smallBlind={desktopSmallBlind}
+        heroStack={desktopHeroStack}
+        effectiveStack={desktopEffectiveStack}
         seatedCount={tableState.players.filter(Boolean).length}
         maxPlayers={Number(tableState.maxPlayers) || MAX_SUPPORTED_SEATS}
         pot={Number(tableState.pot) || 0}
         handNumber={Number(tableState.handNumber) || 0}
+        hasBbjBanner={hasBbjBanner}
+        tournamentSnapshot={tableState.isTournament ? tournamentDockSnapshot : null}
         sessionStats={tableId ? sessionStatsService.getStats(tableId) : null}
         onOpenTournamentLobby={
           tableState.isTournament && tableState.tournamentId
@@ -35814,6 +35871,12 @@ function LiveTablePage({
         handHistoryState={handHistoryState}
         handHistoryViewerSeated={tableState.heroSeat > 0 || heroSeatRef.current > 0}
         onCloseHandHistory={handleCloseHandHistory}
+        disableHandHistoryDesktopDock={Boolean(isTiledGrid)}
+        onSwitchHandHistoryToChat={
+          isRightWingDocked && socialFeaturesAllowed && !isChatMuted
+            ? handleSwitchRightWingToChat
+            : undefined
+        }
         onReplay={(hand) => {
           setReplaySubjectId(hand.id);
           setShowHandDetail(false);
