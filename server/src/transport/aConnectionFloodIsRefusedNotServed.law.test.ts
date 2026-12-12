@@ -48,16 +48,21 @@ vi.mock('../hub/ChannelHub.js', () => ({
   },
 }));
 
-import { EngineWebSocketServer } from './EngineWebSocketServer.js';
+import { EngineWebSocketServer, extractClientIp } from './EngineWebSocketServer.js';
 import {
   ConnectionFloodGuard,
   ATTEMPTS_PER_ADDRESS_PER_MINUTE,
   HARD_DROP_ATTEMPTS_PER_ADDRESS_PER_MINUTE,
   SOCKETS_PER_ADDRESS,
   ATTEMPTS_PER_ACCOUNT_PER_MINUTE,
+  BOOT_GRACE_WINDOW_MS,
+  BOOT_GRACE_ATTEMPT_MULTIPLIER,
   ALERT_REFUSALS_IN_WINDOW,
   ALERT_QUIET_MS,
   FLOOD_ALERT_NAME,
+  normalizeAddress,
+  isLoopbackAddress,
+  type ConnectionFloodGuardOptions,
   type FloodAlertSink,
 } from './connectionFloodGuard.js';
 
@@ -73,10 +78,13 @@ class FakeSocket extends EventEmitter {
 }
 const sock = () => new FakeSocket() as never;
 
-function clockedGuard(sink: FloodAlertSink | null = null) {
+function clockedGuard(
+  sink: FloodAlertSink | null = null,
+  options: ConnectionFloodGuardOptions = { bootGraceUntil: 0 }
+) {
   let t = 1_800_000_000_000;
-  const guard = new ConnectionFloodGuard(() => t, sink);
-  return { guard, advance: (ms: number) => (t += ms) };
+  const guard = new ConnectionFloodGuard(() => t, sink, options);
+  return { guard, advance: (ms: number) => (t += ms), now: () => t };
 }
 
 describe('LAW 1 - attempts per address', () => {
@@ -288,7 +296,7 @@ describe('LAW 7 - limits stay far above the measured real peaks (2026-12-11)', (
 describe('LAW 8 - the engine refuses over a real socket and serves everyone else', () => {
   let http: Server;
   let port: number;
-  const guard = new ConnectionFloodGuard();
+  const guard = new ConnectionFloodGuard(undefined, null, { bootGraceUntil: 0 });
   const verifyToken = vi.fn(async () => ({ userId: 'u1' }));
   const authorizeConnection = vi.fn(async () => ({
     allowed: true,
@@ -383,5 +391,260 @@ describe('LAW 8 - the engine refuses over a real socket and serves everyone else
   it('a different account from a different address is served normally', async () => {
     verifyToken.mockImplementationOnce(async () => ({ userId: 'u2' }));
     expect(await connect('/ws/multi', '198.51.100.21')).toEqual({ kind: 'open' });
+  });
+
+  it('spoofed leftmost X-Forwarded-For (127.0.0.1, attacker) buckets the rightmost proxy hop and cannot bypass flood protection', async () => {
+    const attackerIp = '203.0.113.155';
+    for (let i = 0; i < ATTEMPTS_PER_ADDRESS_PER_MINUTE; i++) {
+      const s = new FakeSocket();
+      guard.admitAddress(attackerIp, s as never, 'multi');
+      s.close();
+    }
+    const outcome = await connect('/ws/multi', `127.0.0.1, ${attackerIp}`);
+    expect(outcome).toEqual({ kind: 'close', code: 4429, reason: 'flood:address_attempts' });
+    expect(verifyToken).not.toHaveBeenCalled();
+  });
+});
+
+// ─── Pin 9: Cutover reconnect storm & booting-table 404 account refund ──────
+
+describe('LAW 9 - cutover reconnect storms survive post-boot grace while abuse floods are still refused', () => {
+  it('admits multi-tabling players behind one venue/CGNAT IP during boot grace, still refuses floods above cap, and restores steady limits after grace', () => {
+    let t = 1_800_000_000_000;
+    const guard = new ConnectionFloodGuard(() => t, null);
+    expect(guard.isInBootGrace()).toBe(true);
+    expect(SOCKETS_PER_ADDRESS).toBeGreaterThanOrEqual(250);
+
+    // Simulate 25 4-tabling players behind one venue/CGNAT IPv4:
+    // each holds 5 sockets (4 tables + 1 channel = 125 sockets) and retries
+    // once during the cutover window (250 attempts inside 60s).
+    const venueIp = '198.51.100.77';
+    const openSockets: FakeSocket[] = [];
+    for (let p = 0; p < 25; p++) {
+      for (let sIdx = 0; sIdx < 5; sIdx++) {
+        // First retry while tournament table is booting (closes immediately)
+        const retrySock = new FakeSocket();
+        expect(
+          guard.admitAddress(venueIp, retrySock as never, sIdx === 0 ? 'channel' : 'table').admitted
+        ).toBe(true);
+        retrySock.close();
+        // Second attempt succeeds and stays open
+        const liveSock = new FakeSocket();
+        expect(
+          guard.admitAddress(venueIp, liveSock as never, sIdx === 0 ? 'channel' : 'table').admitted
+        ).toBe(true);
+        openSockets.push(liveSock);
+      }
+    }
+    expect(guard.socketsHeldByAddress(venueIp)).toBe(125);
+
+    // An abuse flood ABOVE the boot-grace cap (3x steady state) is STILL refused.
+    const floodIp = '203.0.113.200';
+    const graceCap = ATTEMPTS_PER_ADDRESS_PER_MINUTE * BOOT_GRACE_ATTEMPT_MULTIPLIER;
+    const graceHardDrop = HARD_DROP_ATTEMPTS_PER_ADDRESS_PER_MINUTE * BOOT_GRACE_ATTEMPT_MULTIPLIER;
+    for (let i = 0; i < graceCap; i++) {
+      const s = new FakeSocket();
+      expect(guard.admitAddress(floodIp, s as never, 'table').admitted).toBe(true);
+      s.close();
+    }
+    expect(guard.admitAddress(floodIp, sock(), 'table')).toEqual({
+      admitted: false,
+      limit: 'address_attempts',
+      hardDrop: false,
+    });
+    for (let i = graceCap + 1; i < graceHardDrop; i++) {
+      guard.admitAddress(floodIp, sock(), 'table');
+    }
+    expect(guard.admitAddress(floodIp, sock(), 'table')).toEqual({
+      admitted: false,
+      limit: 'address_attempts',
+      hardDrop: true,
+    });
+
+    // Once BOOT_GRACE_WINDOW_MS (90s) elapses and the minute window rolls,
+    // steady-state limits apply again.
+    t += BOOT_GRACE_WINDOW_MS + 60_000;
+    expect(guard.isInBootGrace()).toBe(false);
+    const postGraceIp = '203.0.113.201';
+    for (let i = 0; i < ATTEMPTS_PER_ADDRESS_PER_MINUTE; i++) {
+      const s = new FakeSocket();
+      expect(guard.admitAddress(postGraceIp, s as never, 'table').admitted).toBe(true);
+      s.close();
+    }
+    expect(guard.admitAddress(postGraceIp, sock(), 'table')).toEqual({
+      admitted: false,
+      limit: 'address_attempts',
+      hardDrop: false,
+    });
+    for (const s of openSockets) s.close();
+  });
+
+  it('refunds account_attempts when an authorized player hits HTTP 404 on a booting/unloaded tournament table, but NOT when unauthorized', async () => {
+    const bootGuard = new ConnectionFloodGuard(undefined, null, { bootGraceUntil: 0 });
+    let loaded = false;
+    let allowed = true;
+    const verifyToken = vi.fn(async () => ({ userId: 'u-tourney' }));
+    const authorizeConnection = vi.fn(async () => ({
+      allowed,
+      reason: allowed ? 'club_member' : 'table_not_found',
+      clubId: 'c1',
+      banned: false,
+      ipRestricted: false,
+    }));
+
+    const http = createServer((_req, res) => {
+      res.statusCode = 404;
+      res.end();
+    });
+    const server = new EngineWebSocketServer({
+      hub: { subscribe: vi.fn(), unsubscribe: vi.fn(), resync: vi.fn() } as never,
+      tableExists: (id: string) => id === TABLE && loaded,
+      verifyToken,
+      authorizeConnection,
+      floodGuard: bootGuard,
+    } as never);
+    (server as unknown as { logConnectionAudit: unknown }).logConnectionAudit = vi.fn();
+    server.attach(http);
+    await new Promise<void>((r) => http.listen(0, '127.0.0.1', r));
+    const port = (http.address() as AddressInfo).port;
+
+    const connectBoot = (ip: string) =>
+      new Promise<
+        | { kind: 'close'; code: number; reason: string }
+        | { kind: 'http'; status: number }
+        | { kind: 'open' }
+      >((resolve) => {
+        const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/table/${TABLE}`, ['bearer', JWT], {
+          headers: { 'x-forwarded-for': ip },
+        });
+        const done = (o: any) => {
+          resolve(o);
+          ws.terminate();
+        };
+        ws.on('open', () => setTimeout(() => done({ kind: 'open' }), 100));
+        ws.on('unexpected-response', (_req, res) =>
+          done({ kind: 'http', status: res.statusCode ?? 0 })
+        );
+        ws.on('close', (code, reason) => done({ kind: 'close', code, reason: reason.toString() }));
+        ws.on('error', () => {});
+      });
+
+    try {
+      // Pre-fill account to just 1 below limit so any unrefunded attempt trips 4429 immediately.
+      for (let i = 0; i < ATTEMPTS_PER_ACCOUNT_PER_MINUTE - 1; i++) {
+        bootGuard.admitAccount('u-tourney', 'table');
+      }
+
+      // 5 consecutive 404s while the tournament table is still resuming: each
+      // attempt is refunded, so none of them trip 4429 flood:account_attempts!
+      for (let i = 0; i < 5; i++) {
+        expect(await connectBoot('198.51.100.81')).toEqual({ kind: 'http', status: 404 });
+      }
+
+      // The table finishes resuming -> the player connects cleanly.
+      loaded = true;
+      expect(await connectBoot('198.51.100.81')).toEqual({ kind: 'open' });
+
+      // Unauthorized 404s (authorizeConnection returns allowed=false) are NOT refunded:
+      // the next attempt past ATTEMPTS_PER_ACCOUNT_PER_MINUTE trips 4429.
+      loaded = false;
+      allowed = false;
+      expect(await connectBoot('198.51.100.82')).toEqual({
+        kind: 'close',
+        code: 4429,
+        reason: 'flood:account_attempts',
+      });
+    } finally {
+      await new Promise<void>((r) => http.close(() => r()));
+    }
+  });
+});
+
+// ─── Pin 10: XFF spoofing resistance & structural IPv6 /64 canonicalization ─
+
+describe('LAW 10 - XFF spoofing resistance and structural IPv6 /64 canonicalization', () => {
+  it('extractClientIp trusts rightmost XFF hop ONLY from loopback proxies and ignores XFF from non-loopback peers', () => {
+    const fakeReq = (remoteAddress: string | undefined, xff?: string | string[]) =>
+      ({
+        socket: { remoteAddress },
+        headers: xff === undefined ? {} : { 'x-forwarded-for': xff },
+      }) as never;
+
+    // Loopback proxies (IPv4, IPv6, dotted & hex IPv4-mapped) -> rightmost hop
+    expect(extractClientIp(fakeReq('127.0.0.1', '127.0.0.1, 198.51.100.7'))).toBe('198.51.100.7');
+    expect(extractClientIp(fakeReq('::1', '127.0.0.1, 203.0.113.9, 198.51.100.8'))).toBe(
+      '198.51.100.8'
+    );
+    expect(extractClientIp(fakeReq('::ffff:127.0.0.1', '127.0.0.1, 198.51.100.9'))).toBe(
+      '198.51.100.9'
+    );
+    expect(extractClientIp(fakeReq('::ffff:7f00:1', '127.0.0.1, 198.51.100.10'))).toBe(
+      '198.51.100.10'
+    );
+    expect(extractClientIp(fakeReq('127.0.0.1', ['127.0.0.1', '203.0.113.1, 198.51.100.11']))).toBe(
+      '198.51.100.11'
+    );
+
+    // Direct non-loopback peer -> XFF is completely ignored!
+    expect(extractClientIp(fakeReq('203.0.113.50', '127.0.0.1'))).toBe('203.0.113.50');
+    expect(extractClientIp(fakeReq('203.0.113.50', '198.51.100.7'))).toBe('203.0.113.50');
+    expect(extractClientIp(fakeReq('2001:db8::5', '127.0.0.1, 198.51.100.7'))).toBe('2001:db8::5');
+    // Missing remoteAddress -> never trusts XFF
+    expect(extractClientIp(fakeReq(undefined, '198.51.100.7'))).toBeNull();
+  });
+
+  it('normalizes expanded/compressed IPv6, hex IPv4-mapped, bracketed host:port, zone IDs, and buckets global IPv6 to /64', () => {
+    // IPv6 /64 bucketing
+    expect(normalizeAddress('2001:db8:1:2::1')).toBe('2001:db8:1:2::/64');
+    expect(normalizeAddress('2001:db8:1:2::2')).toBe('2001:db8:1:2::/64');
+    expect(normalizeAddress('2001:db8:1:2:dead:beef:cafe:1234')).toBe('2001:db8:1:2::/64');
+    expect(normalizeAddress('2001:db8:1:3::1')).toBe('2001:db8:1:3::/64');
+
+    // Expanded vs compressed + bracketed with port
+    expect(normalizeAddress('2001:0db8::1')).toBe('2001:db8::/64');
+    expect(normalizeAddress('2001:0db8:0000:0000:0000:0000:0000:0001')).toBe('2001:db8::/64');
+    expect(normalizeAddress('2001:db8::1')).toBe('2001:db8::/64');
+    expect(normalizeAddress('[2001:db8::1]:443')).toBe('2001:db8::/64');
+
+    // Hex & dotted IPv4-mapped IPv6
+    expect(normalizeAddress('::ffff:7f00:1')).toBeNull();
+    expect(normalizeAddress('::ffff:127.0.0.1')).toBeNull();
+    expect(normalizeAddress('0:0:0:0:0:ffff:7f00:0001')).toBeNull();
+    expect(normalizeAddress('::ffff:cb00:7107')).toBe('203.0.113.7');
+    expect(normalizeAddress('::ffff:203.0.113.7')).toBe('203.0.113.7');
+    expect(normalizeAddress('[::ffff:cb00:7107]:8443')).toBe('203.0.113.7');
+    expect(normalizeAddress('203.0.113.7:54321')).toBe('203.0.113.7');
+
+    // Loopback post-parse detection
+    expect(isLoopbackAddress('::ffff:7f00:1')).toBe(true);
+    expect(isLoopbackAddress('0:0:0:0:0:0:0:1')).toBe(true);
+    expect(isLoopbackAddress('[::1]:8080')).toBe(true);
+    expect(isLoopbackAddress('127.0.0.2')).toBe(true);
+    expect(normalizeAddress('0:0:0:0:0:0:0:1')).toBeNull();
+    expect(normalizeAddress('127.0.0.2')).toBeNull();
+
+    // Zone IDs stripped on link-local IPv6
+    expect(normalizeAddress('fe80::1%eth0')).toBe('fe80::1');
+    expect(normalizeAddress('fe80:0000:0000:0000:0000:0000:0000:0001%en0')).toBe('fe80::1');
+    expect(normalizeAddress('[fe80::1%eth0]:443')).toBe('fe80::1');
+  });
+
+  it('IPv6 /64 rotation shares ONE flood bucket and refuses attempts past the limit', () => {
+    const { guard } = clockedGuard();
+    for (let i = 0; i < ATTEMPTS_PER_ADDRESS_PER_MINUTE; i++) {
+      const s = new FakeSocket();
+      // Every attempt rotates the /128 host suffix inside the same /64 prefix.
+      const rotated = `2001:db8:1:2::${(i + 1).toString(16)}`;
+      expect(guard.admitAddress(rotated, s as never, 'table').admitted).toBe(true);
+      s.close();
+    }
+    // The very next host address in the same /64 is refused!
+    expect(guard.admitAddress('2001:db8:1:2::ffff', sock(), 'table')).toEqual({
+      admitted: false,
+      limit: 'address_attempts',
+      hardDrop: false,
+    });
+    // A different /64 is completely unaffected.
+    expect(guard.admitAddress('2001:db8:1:3::1', sock(), 'table').admitted).toBe(true);
   });
 });

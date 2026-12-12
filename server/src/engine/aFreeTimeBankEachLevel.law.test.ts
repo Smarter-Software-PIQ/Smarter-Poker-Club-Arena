@@ -2,7 +2,7 @@
  * ONE FREE TIME BANK PER TOURNAMENT LEVEL (Dan 2026-12-06, binding):
  *   "SURE GIVE EACH PLAYER ONE TIME BANK PER LEVEL, (THEY DO NOT CARRY OVER)"
  *
- * Pinned here:
+ * Pinned here (behavioral — drives real TimeBankEngine & TournamentManagerBase):
  *  - every player at a tournament table gets one whole 20s bank per level;
  *  - it is spent before the player's own banks and costs them nothing;
  *  - it works for a player whose own pool is empty;
@@ -10,14 +10,20 @@
  *  - a player moved to another table of the same tournament does not collect
  *    a second one on the same level;
  *  - what is saved (paid uses) never includes it;
- *  - the per-street cap of 2 still holds.
+ *  - the per-street cap of 2 still holds;
+ *  - TournamentManagerBase publishes Level 0 before launching tables and clears
+ *    both the level registry and O(1) per-tournament spentLevelBanks on
+ *    committed BAGGED stage end and terminal retirement, leaving other
+ *    tournaments untouched;
+ *  - stale spentLevelBanks entries absent from tournamentLevelRegistry for > 2h
+ *    are pruned automatically while active tournaments remain intact.
  */
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   TimeBankEngine,
+  SPENT_LEVEL_BANKS_STALE_TTL_MS,
   forgetTournamentSpentLevelBanks,
+  pruneStaleSpentLevelBanks,
   type TimeBankEvent,
 } from './TimeBankEngine.js';
 import { PreciseActionTimer } from './PreciseActionTimer.js';
@@ -26,17 +32,128 @@ import {
   publishTournamentLevel,
   tournamentLevelFor,
 } from '../tournament/tournamentLevelRegistry.js';
+import { TournamentLifecycleEpoch } from '../tournament/TournamentLifecycleEpoch.js';
+import { setMaintenanceFrozen } from '../maintenance/freezeState.js';
+
+let TournamentManagerBase: (typeof import('../tournament/TournamentManagerBase.js'))['TournamentManagerBase'];
+let supabase: (typeof import('../services/supabase.js'))['supabase'];
+let tableStateHub: (typeof import('../transport/TableStateHub.js'))['tableStateHub'];
 
 const T1 = 't1';
 const T2 = 't2';
 const EVENT = 'tournament-1';
+const FIXED_NOW = Date.UTC(2026, 11, 12, 12, 0, 0);
 const noop = () => {};
 
 function engine(events: TimeBankEvent[] = []) {
   return new TimeBankEngine(new PreciseActionTimer(), (e) => events.push(e));
 }
 
-afterEach(() => TimeBankEngine.resetLevelBankLedgerForTests());
+beforeAll(async () => {
+  process.env.SUPABASE_SERVICE_ROLE_KEY ||= 'test-placeholder-key';
+  ({ TournamentManagerBase } = await import('../tournament/TournamentManagerBase.js'));
+  ({ supabase } = await import('../services/supabase.js'));
+  ({ tableStateHub } = await import('../transport/TableStateHub.js'));
+});
+
+beforeEach(() => {
+  setMaintenanceFrozen(false);
+});
+
+afterEach(() => {
+  setMaintenanceFrozen(false);
+  TimeBankEngine.resetLevelBankLedgerForTests();
+  forgetTournamentLevel(EVENT);
+  forgetTournamentLevel(`${EVENT}0`);
+  forgetTournamentLevel('t-bagged');
+  forgetTournamentLevel('t-other-live');
+  forgetTournamentLevel('t-resume-lvl0');
+  forgetTournamentLevel('t-terminal');
+  vi.restoreAllMocks();
+});
+
+function installFakeSupabase(handlers: {
+  tables?: Record<string, (filters: Record<string, unknown>) => unknown>;
+  rpc?: Record<string, (args: any) => unknown>;
+}) {
+  vi.spyOn(supabase, 'from').mockImplementation(((name: string) => {
+    const filters: Record<string, unknown> = {};
+    const answer = async () =>
+      (await handlers.tables?.[name]?.(filters)) ?? { data: null, error: null };
+    const chain: any = new Proxy(
+      {},
+      {
+        get(_target, prop) {
+          if (typeof prop === 'symbol') return undefined;
+          if (prop === 'then')
+            return (resolve: (v: unknown) => unknown, reject: (e: unknown) => unknown) =>
+              answer().then(resolve, reject);
+          if (prop === 'maybeSingle') return () => answer();
+          return (...args: unknown[]) => {
+            if (['eq', 'in', 'gt', 'is', 'lt'].includes(String(prop))) {
+              filters[String(args[0])] = args[1];
+            }
+            return chain;
+          };
+        },
+      }
+    );
+    return chain;
+  }) as never);
+  vi.spyOn(
+    supabase as unknown as { rpc: (n: string, a: any) => Promise<any> },
+    'rpc'
+  ).mockImplementation((async (name: string, args: any) => {
+    const handler = handlers.rpc?.[name];
+    if (!handler) return { data: null, error: { message: `unexpected rpc ${name}` } };
+    return handler(args);
+  }) as never);
+}
+
+function makeManager(tournamentId: string, overrides: Record<string, unknown> = {}) {
+  const epoch = new TournamentLifecycleEpoch();
+  const mgr: any = Object.assign(Object.create(TournamentManagerBase.prototype), {
+    tournamentId,
+    tournamentLeaseGeneration: 'lease-gen-1',
+    tournamentLeaseProofDeadlineMonotonicMs: Number.MAX_SAFE_INTEGER,
+    lifecycleEpoch: epoch,
+    lifecycleTimeouts: new Set(),
+    lifecycleJobs: new Set(),
+    tableEngineRecoveryAttempts: new Map(),
+    tableEngines: new Map(),
+    running: true,
+    onBreak: false,
+    addOnBreakActive: false,
+    handForHandActive: false,
+    isProcessingEliminations: false,
+    blindTimer: null,
+    blindStartTimer: null,
+    pendingBlindTransition: null,
+    blindClockTerminalCommitted: false,
+    blindClockNeedsThawResync: false,
+    multiDayPlan: null,
+    stageEndPause: null,
+    stageBagInFlight: false,
+    stageBagCommitted: false,
+    stageBagHeldReason: null,
+    stageBagRedrives: 0,
+    stageThawUnsubscribe: null,
+    stageBagFrozenRetryUsed: false,
+    stageBagAskAgainWhenSettled: false,
+    stageResumeInProgress: false,
+    currentLevel: 0,
+    lastObservedHandCompletedAtMs: FIXED_NOW,
+    blindTimerStartedAt: FIXED_NOW - 600_000,
+    stalledLevelHoldAnnouncedFor: new Set(),
+    broadcast: vi.fn(async () => true),
+    stop: vi.fn(() => Promise.resolve()),
+    standDownForDatabaseFence: vi.fn(),
+    armTournamentLeaseExpiryTimer: vi.fn(),
+    ...overrides,
+  });
+  const lifecycle = epoch.begin();
+  return { mgr, lifecycle };
+}
 
 describe('one free time bank per tournament level', () => {
   it('gives a player with no banks of their own one whole bank, free', () => {
@@ -150,7 +267,7 @@ describe('one free time bank per tournament level', () => {
     expect(tbe.hasTimeBank(T1, 'u')).toBe(false);
   });
 
-  it('forgets spent level-bank ledger entries for only the specified terminal tournament', () => {
+  it('forgets spent level-bank ledger entries in O(1) for only the specified tournament', () => {
     const tbe = engine();
     const otherEvent = `${EVENT}0`;
     tbe.initializePlayer(T1, 'u1', { remainingSeconds: 0, usesRemaining: 0 });
@@ -169,7 +286,6 @@ describe('one free time bank per tournament level', () => {
 
     expect(forgetTournamentSpentLevelBanks('')).toBe(0);
     expect(forgetTournamentSpentLevelBanks(EVENT)).toBe(2);
-    // Prefix-similar tournament id is untouched.
     expect(forgetTournamentSpentLevelBanks(EVENT)).toBe(0);
 
     const fresh1 = engine();
@@ -177,6 +293,7 @@ describe('one free time bank per tournament level', () => {
     fresh1.applyLevelBank(T1, EVENT, 0, ['u1']);
     expect(fresh1.hasTimeBank(T1, 'u1')).toBe(true);
 
+    // Prefix-similar tournament id is completely untouched.
     const fresh2 = engine();
     fresh2.initializePlayer(T2, 'u1', { remainingSeconds: 0, usesRemaining: 0 });
     fresh2.applyLevelBank(T2, otherEvent, 0, ['u1']);
@@ -184,40 +301,182 @@ describe('one free time bank per tournament level', () => {
     expect(forgetTournamentSpentLevelBanks(otherEvent)).toBe(1);
   });
 
-  it('publishes Level 0 before launching tables and cleans registry & spent ledger on stop/terminal', () => {
-    publishTournamentLevel(EVENT, 0);
-    expect(tournamentLevelFor(EVENT)).toBe(0);
-    forgetTournamentLevel(EVENT);
-    expect(tournamentLevelFor(EVENT)).toBeNull();
+  it('prunes spentLevelBanks entries absent from tournamentLevelRegistry for > 2h while keeping active tournaments', () => {
+    let now = FIXED_NOW;
+    vi.spyOn(Date, 'now').mockImplementation(() => now);
+    const activeEvent = 't-other-live';
+    const staleEvent = EVENT;
 
-    const baseSrc = readFileSync(
-      resolve(__dirname, '../tournament/TournamentManagerBase.ts'),
-      'utf8'
-    );
-    const startAt = baseSrc.indexOf('private async startLifecycle(');
-    const startTablesAt = baseSrc.indexOf('// Start table engines', startAt);
-    expect(startAt).toBeGreaterThan(0);
-    expect(startTablesAt).toBeGreaterThan(startAt);
-    const beforeStartTables = baseSrc.slice(startAt, startTablesAt);
-    expect(beforeStartTables).toContain(
-      'publishTournamentLevel(this.tournamentId, this.currentLevel)'
-    );
+    publishTournamentLevel(activeEvent, 2);
+    publishTournamentLevel(staleEvent, 2);
 
-    const stageResumeAt = baseSrc.indexOf('private async driveStageResume(');
-    const stageResumeEnd = baseSrc.indexOf('DAY ${target.stageNo} RESUMED', stageResumeAt);
-    expect(stageResumeEnd).toBeGreaterThan(stageResumeAt);
-    expect(baseSrc.slice(stageResumeAt, stageResumeEnd)).toContain(
-      'publishTournamentLevel(this.tournamentId, this.currentLevel)'
-    );
+    const tbe = engine();
+    tbe.initializePlayer(T1, 'u-active', { remainingSeconds: 0, usesRemaining: 0 });
+    tbe.initializePlayer(T2, 'u-stale', { remainingSeconds: 0, usesRemaining: 0 });
+    tbe.applyLevelBank(T1, activeEvent, 2, ['u-active']);
+    tbe.activate(T1, 'u-active', noop);
+    tbe.playerActed(T1, 'u-active');
 
-    const stopAt = baseSrc.indexOf('  stop(): Promise<void> {');
-    const stopEnd = baseSrc.indexOf('  protected async stopAndWait()', stopAt);
-    expect(stopEnd).toBeGreaterThan(stopAt);
-    expect(baseSrc.slice(stopAt, stopEnd)).toContain('forgetTournamentLevel(this.tournamentId)');
+    tbe.applyLevelBank(T2, staleEvent, 2, ['u-stale']);
+    tbe.activate(T2, 'u-stale', noop);
+    tbe.playerActed(T2, 'u-stale');
 
-    const terminalAt = baseSrc.indexOf('protected retireBlindClockAfterCommittedTerminal()');
-    const terminalBody = baseSrc.slice(terminalAt, baseSrc.indexOf('\n  }\n', terminalAt));
-    expect(terminalBody).toContain('forgetTournamentLevel(this.tournamentId)');
-    expect(terminalBody).toContain('forgetTournamentSpentLevelBanks(this.tournamentId)');
+    // Stale tournament leaves the registry (e.g. lease handoff / stop) while active stays registered.
+    forgetTournamentLevel(staleEvent);
+
+    // Exactly at 2h boundary: not yet stale.
+    now += SPENT_LEVEL_BANKS_STALE_TTL_MS;
+    expect(pruneStaleSpentLevelBanks(now)).toBe(0);
+    const checkBefore = engine();
+    checkBefore.initializePlayer(T2, 'u-stale', { remainingSeconds: 0, usesRemaining: 0 });
+    checkBefore.applyLevelBank(T2, staleEvent, 2, ['u-stale']);
+    expect(checkBefore.hasTimeBank(T2, 'u-stale')).toBe(false);
+
+    // Advance > 2h past last touch: stale tournament is pruned, active tournament survives.
+    now += SPENT_LEVEL_BANKS_STALE_TTL_MS + 1;
+    expect(pruneStaleSpentLevelBanks(now)).toBe(1);
+    expect(forgetTournamentSpentLevelBanks(staleEvent)).toBe(0);
+
+    // Active tournament's ledger is still intact.
+    const checkActive = engine();
+    checkActive.initializePlayer(T1, 'u-active', { remainingSeconds: 0, usesRemaining: 0 });
+    checkActive.applyLevelBank(T1, activeEvent, 2, ['u-active']);
+    expect(checkActive.hasTimeBank(T1, 'u-active')).toBe(false);
+    expect(forgetTournamentSpentLevelBanks(activeEvent)).toBe(1);
+  });
+
+  it('TournamentManagerBase clears tournamentLevelRegistry and spentLevelBanks on committed BAGGED stage end without touching other tournaments', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED_NOW);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(tableStateHub, 'emitEvent').mockImplementation(() => {});
+
+    const baggedId = 't-bagged';
+    const otherId = 't-other-live';
+    publishTournamentLevel(baggedId, 3);
+    publishTournamentLevel(otherId, 3);
+
+    const tbe = engine();
+    tbe.initializePlayer(T1, 'p1', { remainingSeconds: 0, usesRemaining: 0 });
+    tbe.initializePlayer(T1, 'p2', { remainingSeconds: 0, usesRemaining: 0 });
+    tbe.initializePlayer(T2, 'p-other', { remainingSeconds: 0, usesRemaining: 0 });
+    tbe.applyLevelBank(T1, baggedId, 3, ['p1', 'p2']);
+    tbe.activate(T1, 'p1', noop);
+    tbe.playerActed(T1, 'p1');
+    tbe.activate(T1, 'p2', noop);
+    tbe.playerActed(T1, 'p2');
+    tbe.applyLevelBank(T2, otherId, 3, ['p-other']);
+    tbe.activate(T2, 'p-other', noop);
+    tbe.playerActed(T2, 'p-other');
+
+    installFakeSupabase({
+      tables: {
+        tables: () => ({
+          data: [{ id: 'tbl-1', status: 'running', is_deleted: false }],
+          error: null,
+        }),
+        hand_atomic_commits: () => ({ data: { hand_number: 12 }, error: null }),
+      },
+      rpc: {
+        fn_bag_tournament_stage: () => ({
+          data: {
+            ok: true,
+            players: 18,
+            total_chips: 180_000,
+            next_stage_no: 2,
+            next_stage_start_utc: '2026-12-13T18:00:00.000Z',
+            time_zone: 'America/Chicago',
+          },
+          error: null,
+        }),
+      },
+    });
+
+    const { mgr, lifecycle } = makeManager(baggedId);
+    await mgr.attemptStageBag(lifecycle, 1);
+
+    expect(mgr.stageBagCommitted).toBe(true);
+    expect(tournamentLevelFor(baggedId)).toBeNull();
+    // Spent ledger for the bagged tournament was cleared in O(1).
+    expect(forgetTournamentSpentLevelBanks(baggedId)).toBe(0);
+
+    // Other live tournament is completely untouched.
+    expect(tournamentLevelFor(otherId)).toBe(3);
+    const verifyOther = engine();
+    verifyOther.initializePlayer(T2, 'p-other', { remainingSeconds: 0, usesRemaining: 0 });
+    verifyOther.applyLevelBank(T2, otherId, 3, ['p-other']);
+    expect(verifyOther.hasTimeBank(T2, 'p-other')).toBe(false);
+    expect(forgetTournamentSpentLevelBanks(otherId)).toBe(1);
+  });
+
+  it('TournamentManagerBase publishes Level 0 before resuming table engines and cleans up on terminal retirement', async () => {
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED_NOW);
+    vi.spyOn(console, 'log').mockImplementation(() => {});
+    vi.spyOn(console, 'warn').mockImplementation(() => {});
+    vi.spyOn(tableStateHub, 'emitEvent').mockImplementation(() => {});
+
+    const resumeId = 't-resume-lvl0';
+    let levelObservedWhenTableBuilt: number | null = null;
+    const stopSentinel = new Error('stop_after_level_check');
+
+    installFakeSupabase({
+      tables: {
+        tournaments: () => ({
+          data: {
+            id: resumeId,
+            club_id: 'club-1',
+            status: 'RUNNING',
+            current_level: 0,
+            tournament_type: 'MTT',
+            format_contract: 'mtt-v1',
+            variant: 'freezeout',
+            blind_structure: [{ smallBlind: 25, bigBlind: 50, ante: 0, durationMinutes: 10 }],
+            prize_pool_finalized: false,
+            on_break: false,
+          },
+          error: null,
+        }),
+        tables: () => ({
+          data: [
+            {
+              id: 'tbl-resume-1',
+              first_button_seat: null,
+              small_blind: 25,
+              big_blind: 50,
+              ante: 0,
+              stakes: '25/50',
+            },
+          ],
+          error: null,
+        }),
+      },
+    });
+
+    const { mgr, lifecycle } = makeManager(resumeId, {
+      continueOriginalTerminalRequest: vi.fn(async () => false),
+      readTournamentClub: vi.fn(async () => undefined),
+      loadMultiDayPlan: vi.fn(async () => undefined),
+      rearmStageEndPauseFromPlan: vi.fn(),
+      decideAbandonedGenerations: vi.fn(async () => false),
+      adoptAbandonedRetirementCustody: vi.fn(async () => undefined),
+      createManagedTableEngine: vi.fn(() => {
+        levelObservedWhenTableBuilt = tournamentLevelFor(resumeId);
+        throw stopSentinel;
+      }),
+    });
+
+    await mgr.resumeLifecycle(lifecycle);
+    expect(levelObservedWhenTableBuilt).toBe(0);
+    expect(tournamentLevelFor(resumeId)).toBe(0);
+
+    // Spend a Level-0 bank and verify terminal retirement forgets both registry & spent ledger.
+    const tbe = engine();
+    tbe.initializePlayer(T1, 'u-term', { remainingSeconds: 0, usesRemaining: 0 });
+    tbe.applyLevelBank(T1, resumeId, 0, ['u-term']);
+    tbe.activate(T1, 'u-term', noop);
+    tbe.playerActed(T1, 'u-term');
+
+    mgr.retireBlindClockAfterCommittedTerminal();
+    expect(tournamentLevelFor(resumeId)).toBeNull();
+    expect(forgetTournamentSpentLevelBanks(resumeId)).toBe(0);
   });
 });
