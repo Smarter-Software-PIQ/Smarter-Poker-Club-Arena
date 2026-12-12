@@ -40,4 +40,46 @@ describe('Club Arena Phase 3: Muted Notifications manager & bell dropdown per-ty
     expect(src).toMatch(/Turn On \$\{muteTarget\.label\} Notifications/);
     expect(src).toMatch(/data-testid="ca-dropdown-mute-undo-bar"/);
   });
+
+  it('maps all 15 audited live production notification types in lockstep with World Hub', async () => {
+    const { resolveNotificationMuteTarget } = await import('../src/lib/notificationTypeMute');
+    const expected: Array<[string, string]> = [
+      ['rakeback_received', 'cashier'],
+      ['settlement', 'cashier'],
+      ['financial_attestation', 'cashier'],
+      ['accounting_invoice_detail', 'cashier'],
+      ['financial_digest', 'cashier'],
+      ['club_monthly_pnl', 'cashier'],
+      ['financial_incident', 'cashier'],
+      ['weekly_payout_report', 'cashier'],
+      ['union_statements_issued', 'cashier'],
+      ['weekly_horse_promo_report', 'cashier'],
+      ['weekly_settlement_summary', 'cashier'],
+      ['club_invite_signup', 'club_announcement'],
+      ['club_invite_verified', 'club_announcement'],
+      ['weekly_wire_published', 'system'],
+      ['monthly_magazine_published', 'system'],
+    ];
+    for (const [raw, key] of expected) {
+      expect(resolveNotificationMuteTarget({ type: raw })?.key).toBe(key);
+    }
+  });
+
+  it('hardens NotificationsPage and NotificationDropdown for cross-surface sync, modal errors, and Realtime visibility', () => {
+    const pageSrc = fs.readFileSync(path.join(ROOT, 'src/pages/NotificationsPage.tsx'), 'utf8');
+    expect(pageSrc).toMatch(/NOTIFICATION_PREFS_CHANGED/);
+    expect(pageSrc).toMatch(/mutedManagerTrapRef/);
+    expect(pageSrc).toMatch(/mutedHydratedRef/);
+    expect(pageSrc).toMatch(/ca-notif__sheetError/);
+
+    const dropdownSrc = fs.readFileSync(
+      path.join(ROOT, 'src/components/navigation/NotificationDropdown.tsx'),
+      'utf8'
+    );
+    expect(dropdownSrc).toMatch(/NOTIFICATION_PREFS_CHANGED/);
+    expect(dropdownSrc).toMatch(/muteBusyRef/);
+    expect(dropdownSrc).toMatch(/mutePrefsSeqRef/);
+    expect(dropdownSrc).toMatch(/\/api\/poker\/notifications/);
+    expect(dropdownSrc).toMatch(/data-testid="ca-dropdown-mute-error"/);
+  });
 });

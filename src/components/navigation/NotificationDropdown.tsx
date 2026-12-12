@@ -72,32 +72,58 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
   const [mutedTypeKeys, setMutedTypeKeys] = useState<Set<string>>(() => new Set());
   const [mutingTypeKey, setMutingTypeKey] = useState<string | null>(null);
   const [undoMute, setUndoMute] = useState<NotificationMuteTarget | null>(null);
+  const [muteError, setMuteError] = useState<string | null>(null);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const longPressScrollCleanupRef = useRef<(() => void) | null>(null);
   const touchOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
-  const suppressNextClickRef = useRef(false);
+  const suppressNextClickRef = useRef<{ id: string; until: number } | null>(null);
+  const muteBusyRef = useRef(false);
+  const mutePrefsSeqRef = useRef(0);
+  const muteAbortRef = useRef<AbortController | null>(null);
 
   const clearLongPress = () => {
     if (longPressTimerRef.current) {
       clearTimeout(longPressTimerRef.current);
       longPressTimerRef.current = null;
     }
+    if (longPressScrollCleanupRef.current) {
+      longPressScrollCleanupRef.current();
+      longPressScrollCleanupRef.current = null;
+    }
   };
 
-  const openItemMenu = async (notifId: string) => {
-    clearLongPress();
-    setMenuNotifId((prev) => (prev === notifId ? null : notifId));
+  const hydrateMutedTypes = async () => {
     const targetUserId = activeUserIdRef.current;
     if (!targetUserId) return;
+    const seq = ++mutePrefsSeqRef.current;
+    muteAbortRef.current?.abort();
+    const controller = new AbortController();
+    muteAbortRef.current = controller;
     try {
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
       if (sessionError) {
         reportError(sessionError, 'NotificationDropdown.mute_pref_session');
         return;
       }
+      if (
+        !isMounted.current ||
+        activeUserIdRef.current !== targetUserId ||
+        seq !== mutePrefsSeqRef.current
+      ) {
+        return;
+      }
       const session = sessionData?.session;
       if (!session?.access_token || session.user?.id !== targetUserId) return;
-      const muted = await fetchMutedNotificationTypes(session.access_token);
-      if (isMounted.current && activeUserIdRef.current === targetUserId) {
+      const muted = await fetchMutedNotificationTypes(
+        session.access_token,
+        fetch,
+        controller.signal
+      );
+      if (
+        isMounted.current &&
+        activeUserIdRef.current === targetUserId &&
+        seq === mutePrefsSeqRef.current
+      ) {
         setMutedTypeKeys(muted);
       }
     } catch {
@@ -105,32 +131,56 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     }
   };
 
+  const openItemMenu = async (notifId: string) => {
+    clearLongPress();
+    setMuteError(null);
+    const willOpen = menuNotifId !== notifId;
+    setMenuNotifId(willOpen ? notifId : null);
+    if (!willOpen) return;
+    await hydrateMutedTypes();
+  };
+
   const handleToggleTypeMute = async (target: NotificationMuteTarget, nextEnabled: boolean) => {
-    if (!target?.key || mutingTypeKey) return;
+    if (!target?.key || muteBusyRef.current) return;
     const targetUserId = activeUserIdRef.current;
     if (!targetUserId) return;
+    muteBusyRef.current = true;
+    mutePrefsSeqRef.current += 1;
     setMutingTypeKey(target.key);
+    setMuteError(null);
     try {
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
       if (sessionError) {
         reportError(sessionError, 'NotificationDropdown.mute_save_session');
+        if (isMounted.current) setMuteError('Could Not Update Notification Preference.');
         return;
       }
       const session = sessionData?.session;
-      if (!session?.access_token || session.user?.id !== targetUserId) return;
+      if (!session?.access_token || session.user?.id !== targetUserId) {
+        if (isMounted.current) setMuteError('Could Not Verify Your Sign In.');
+        return;
+      }
       await setNotificationTypeEnabled(target.key, nextEnabled, session.access_token);
       if (!isMounted.current || activeUserIdRef.current !== targetUserId) return;
+      mutePrefsSeqRef.current += 1;
       setMutedTypeKeys((prev) => {
         const next = new Set(prev);
         if (nextEnabled) next.delete(target.key);
         else next.add(target.key);
         return next;
       });
+      masterBus.emit('NOTIFICATION_PREFS_CHANGED', {
+        userId: targetUserId,
+        key: target.key,
+        enabled: nextEnabled,
+      });
       setMenuNotifId(null);
-      setUndoMute(nextEnabled ? null : target);
+      setUndoMute((prev) => (nextEnabled ? (prev?.key === target.key ? null : prev) : target));
     } catch (err) {
       reportError(err, 'NotificationDropdown.mute_save');
+      if (isMounted.current) setMuteError('Could Not Update Notification Preference.');
     } finally {
+      muteBusyRef.current = false;
       if (isMounted.current) setMutingTypeKey(null);
     }
   };
@@ -140,11 +190,12 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     staggerTimersRef.current = [];
   };
 
-  // Cleanup stagger and long-press timers on unmount
+  // Cleanup stagger, long-press, and abort controllers on unmount
   useEffect(() => {
     return () => {
       clearStaggerTimers();
       clearLongPress();
+      muteAbortRef.current?.abort();
     };
   }, []);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -156,12 +207,22 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
   useEffect(() => {
     activeUserIdRef.current = user?.id ?? null;
     loadSeqRef.current += 1;
+    mutePrefsSeqRef.current += 1;
+    muteBusyRef.current = false;
+    muteAbortRef.current?.abort();
     markingReadIdsRef.current.clear();
     clearStaggerTimers();
+    clearLongPress();
+    suppressNextClickRef.current = null;
     notificationsRef.current = [];
     setNotifications([]);
     setUnreadCount(0);
     setVisibleItems(new Set());
+    setMenuNotifId(null);
+    setMutedTypeKeys(new Set());
+    setMutingTypeKey(null);
+    setUndoMute(null);
+    setMuteError(null);
     if (user?.id) {
       void loadNotifications(user.id, loadSeqRef.current);
     } else {
@@ -171,8 +232,27 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
   }, [user?.id]);
 
   useEffect(() => {
+    if (isOpen && user?.id) {
+      void hydrateMutedTypes();
+    }
+  }, [isOpen, user?.id]);
+
+  useMasterBusSubscription('NOTIFICATION_PREFS_CHANGED', (payload) => {
+    if (!activeUserIdRef.current || payload?.userId !== activeUserIdRef.current || !payload?.key) {
+      return;
+    }
+    setMutedTypeKeys((prev) => {
+      const next = new Set(prev);
+      if (payload.enabled) next.delete(payload.key);
+      else next.add(payload.key);
+      return next;
+    });
+  });
+
+  useEffect(() => {
     const handleClickOutside = (e: MouseEvent) => {
       if (dropdownRef.current && !dropdownRef.current.contains(e.target as Node)) {
+        setMenuNotifId(null);
         setIsOpen(false);
       }
     };
@@ -184,12 +264,16 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     if (!isOpen) return;
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
-        setIsOpen(false);
+        if (menuNotifId) {
+          setMenuNotifId(null);
+        } else {
+          setIsOpen(false);
+        }
       }
     };
     document.addEventListener('keydown', handleKeyDown);
     return () => document.removeEventListener('keydown', handleKeyDown);
-  }, [isOpen]);
+  }, [isOpen, menuNotifId]);
 
   const loadNotifications = async (targetUserId: string, seq: number) => {
     const isCurrentLoad = () =>
@@ -308,22 +392,27 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
       // Chat rows, history-only Transfer Recorded receipts and rows written
       // already read never enter the bell or its unread count.
       if (isKeptOutOfTheBell(n)) return;
-      setNotifications((prev) =>
-        [
-          {
-            id: n.id,
-            type: n.type,
-            title: n.title,
-            message: n.message,
-            data: n.data,
-            isRead: false,
-            createdAt: n.created_at,
-            link: n.link || n.action_url || null,
-          },
-          ...prev,
-        ].slice(0, 20)
-      );
-      setUnreadCount((prev) => prev + 1);
+      const next = [
+        {
+          id: n.id,
+          type: n.type,
+          title: n.title,
+          message: n.message,
+          data: n.data,
+          isRead: false,
+          createdAt: n.created_at,
+          link: n.link || n.action_url || null,
+        },
+        ...notificationsRef.current,
+      ].slice(0, 20);
+      notificationsRef.current = next;
+      setNotifications(next);
+      setVisibleItems((prev) => {
+        const updated = new Set(prev);
+        for (let idx = 0; idx < next.length; idx += 1) updated.add(idx);
+        return updated;
+      });
+      setUnreadCount(next.filter((row) => !row.isRead).length);
     },
     enabled: !!user?.id,
   });
@@ -384,13 +473,35 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     markingReadIdsRef.current.add(id);
 
     try {
-      const { error } = await supabase
-        .from('notifications')
-        .update({ read: true, is_read: true })
-        .eq('id', id)
-        .eq('user_id', targetUserId);
-
-      if (error) return;
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) reportError(sessionError, 'NotificationDropdown.mark_read_session');
+      const token =
+        !sessionError && sessionData?.session?.user?.id === targetUserId
+          ? sessionData.session.access_token
+          : undefined;
+      if (id.startsWith('poker-')) {
+        if (!token) return;
+        const res = await fetch('/api/poker/notifications', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ notification_id: id.slice('poker-'.length) }),
+        });
+        if (!res.ok) return;
+      } else if (token) {
+        const res = await fetch('/api/notifications/mark-read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ notificationId: id }),
+        });
+        if (!res.ok) return;
+      } else {
+        const { error } = await supabase
+          .from('notifications')
+          .update({ read: true, is_read: true })
+          .eq('id', id)
+          .eq('user_id', targetUserId);
+        if (error) return;
+      }
       if (!isMounted.current || activeUserIdRef.current !== targetUserId) return;
 
       const next = notificationsRef.current.map((n) => (n.id === id ? { ...n, isRead: true } : n));
@@ -408,13 +519,35 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     const targetUserId = activeUserIdRef.current;
     if (!targetUserId) return;
 
-    const { error } = await supabase
-      .from('notifications')
-      .update({ read: true, is_read: true })
-      .eq('user_id', targetUserId)
-      .or('read.eq.false,read.is.null,is_read.eq.false,is_read.is.null');
+    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+    if (sessionError) reportError(sessionError, 'NotificationDropdown.mark_all_session');
+    const token =
+      !sessionError && sessionData?.session?.user?.id === targetUserId
+        ? sessionData.session.access_token
+        : undefined;
 
-    if (error) return;
+    if (token) {
+      const [socialRes, pokerRes] = await Promise.all([
+        fetch('/api/notifications/mark-read', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({}),
+        }),
+        fetch('/api/poker/notifications', {
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+          body: JSON.stringify({ mark_all: true }),
+        }),
+      ]);
+      if (!socialRes.ok || !pokerRes.ok) return;
+    } else {
+      const { error } = await supabase
+        .from('notifications')
+        .update({ read: true, is_read: true })
+        .eq('user_id', targetUserId)
+        .or('read.eq.false,read.is.null,is_read.eq.false,is_read.is.null');
+      if (error) return;
+    }
     if (!isMounted.current || activeUserIdRef.current !== targetUserId) return;
 
     const next = notificationsRef.current.map((n) => (n.isRead ? n : { ...n, isRead: true }));
@@ -493,6 +626,19 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
             {unreadCount > 0 && <button onClick={markAllAsRead}>Mark All Read</button>}
           </div>
 
+          {muteError && (
+            <div className={styles.errorBar} role="alert" data-testid="ca-dropdown-mute-error">
+              <span>{muteError}</span>
+              <button
+                type="button"
+                className={styles.muteCancelBtn}
+                onClick={() => setMuteError(null)}
+              >
+                Close
+              </button>
+            </div>
+          )}
+
           {undoMute && (
             <div className={styles.undoBar} role="status" data-testid="ca-dropdown-mute-undo-bar">
               <span>{`Turned Off ${undoMute.label} Notifications`}</span>
@@ -529,18 +675,32 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
                     onTouchStart={(e) => {
                       if (!muteTarget) return;
                       clearLongPress();
-                      const touch = e.touches?.[0];
+                      if (e.touches.length !== 1) return;
+                      const touch = e.touches[0];
                       if (!touch) return;
                       touchOriginRef.current = { x: touch.clientX, y: touch.clientY };
+                      const onScroll = () => clearLongPress();
+                      window.addEventListener('scroll', onScroll, { passive: true, capture: true });
+                      longPressScrollCleanupRef.current = () => {
+                        window.removeEventListener('scroll', onScroll, true);
+                      };
                       longPressTimerRef.current = setTimeout(() => {
                         longPressTimerRef.current = null;
-                        suppressNextClickRef.current = true;
+                        if (longPressScrollCleanupRef.current) {
+                          longPressScrollCleanupRef.current();
+                          longPressScrollCleanupRef.current = null;
+                        }
+                        suppressNextClickRef.current = { id: n.id, until: Date.now() + 800 };
                         void openItemMenu(n.id);
                       }, LONG_PRESS_MS);
                     }}
                     onTouchMove={(e) => {
                       if (!longPressTimerRef.current) return;
-                      const touch = e.touches?.[0];
+                      if (e.touches.length !== 1) {
+                        clearLongPress();
+                        return;
+                      }
+                      const touch = e.touches[0];
                       if (!touch) return;
                       if (
                         Math.abs(touch.clientX - touchOriginRef.current.x) > LONG_PRESS_MOVE_PX ||
@@ -555,9 +715,10 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
                     <div
                       className={`${styles.item} ${!n.isRead ? styles.unread : ''}`}
                       onClick={() => {
-                        if (suppressNextClickRef.current) {
-                          suppressNextClickRef.current = false;
-                          return;
+                        const sup = suppressNextClickRef.current;
+                        if (sup) {
+                          suppressNextClickRef.current = null;
+                          if (sup.id === n.id && Date.now() <= sup.until) return;
                         }
                         handleNotificationClick(n);
                       }}

@@ -326,6 +326,13 @@ describe('NotificationsPage long-press mute & options sheet hardening (#13261)',
       if (url === '/api/notifications/push-types' && (!init?.method || init.method === 'GET')) {
         getPrefsCount += 1;
         if (getPrefsCount === 1) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ prefs: {} }),
+          });
+        }
+        if (getPrefsCount === 2) {
           return new Promise((resolve) => {
             resolveSlowPrefs = resolve;
           });

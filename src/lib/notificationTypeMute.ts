@@ -124,6 +124,21 @@ const ALIASES: Record<string, string> = {
   trivia_round_open: 'tournament_starting',
   trivia_nightly_invite: 'nightly_invites',
   bankroll_challenge_ended: 'daily_challenge',
+  rakeback_received: 'cashier',
+  settlement: 'cashier',
+  financial_attestation: 'cashier',
+  accounting_invoice_detail: 'cashier',
+  financial_digest: 'cashier',
+  club_monthly_pnl: 'cashier',
+  financial_incident: 'cashier',
+  weekly_payout_report: 'cashier',
+  union_statements_issued: 'cashier',
+  weekly_horse_promo_report: 'cashier',
+  weekly_settlement_summary: 'cashier',
+  club_invite_signup: 'club_announcement',
+  club_invite_verified: 'club_announcement',
+  weekly_wire_published: 'system',
+  monthly_magazine_published: 'system',
 };
 
 const UNGATED = new Set(['admin_test', 'self_test', 'diagnostic']);

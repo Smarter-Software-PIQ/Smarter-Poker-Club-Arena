@@ -224,6 +224,7 @@ export type BusEventType =
   | 'WHEEL_SPIN_RESULT'
   | 'DAILY_RESET_AVAILABLE'
   | 'NOTIFICATION_DISMISSED'
+  | 'NOTIFICATION_PREFS_CHANGED'
   // Q3: Social, Messaging & Discovery events
   | 'USER_BLOCKED'
   | 'USER_UNBLOCKED'
@@ -981,6 +982,7 @@ export interface BusPayloadMap {
   WHEEL_SPIN_RESULT: { segmentId: string; amount: number; type: string };
   DAILY_RESET_AVAILABLE: { date: string };
   NOTIFICATION_DISMISSED: { notificationId: string };
+  NOTIFICATION_PREFS_CHANGED: { userId: string; key: string; enabled: boolean };
   // Q3: Social, Messaging & Discovery payloads
   USER_BLOCKED: { userId: string; blockedUserId: string };
   USER_UNBLOCKED: { userId: string; unblockedUserId: string };

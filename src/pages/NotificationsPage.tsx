@@ -357,7 +357,23 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   const suppressNextTapRef = useRef<{ id: string; until: number } | null>(null);
   const muteBusyRef = useRef(false);
   const mutePrefsSeqRef = useRef(0);
+  const mutedHydratedRef = useRef(false);
   const actionSheetTrapRef = useFocusTrap<HTMLDivElement>(Boolean(actionSheetNotif));
+  const mutedManagerTrapRef = useFocusTrap<HTMLDivElement>(showMutedManager);
+
+  useEffect(() => {
+    if (!userId || typeof masterBus.subscribe !== 'function') return;
+    return masterBus.subscribe('NOTIFICATION_PREFS_CHANGED', (event) => {
+      const payload = event?.payload;
+      if (payload?.userId !== userId || !payload?.key) return;
+      setMutedTypeKeys((prev) => {
+        const next = new Set(prev);
+        if (payload.enabled) next.delete(payload.key);
+        else next.add(payload.key);
+        return next;
+      });
+    });
+  }, [userId]);
 
   const clearLongPress = useCallback(() => {
     if (longPressTimerRef.current) {
@@ -500,6 +516,11 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           else next.add(target.key);
           return next;
         });
+        masterBus.emit('NOTIFICATION_PREFS_CHANGED', {
+          userId,
+          key: target.key,
+          enabled: nextEnabled,
+        });
         setActionSheetNotif(null);
         setUndoMute((prev) => (nextEnabled ? (prev?.key === target.key ? null : prev) : target));
       } catch (err) {
@@ -625,6 +646,23 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             owner.hasSnapshot = true;
             setError(null);
             setLoading(false);
+            if (!mutedHydratedRef.current) {
+              mutedHydratedRef.current = true;
+              const prefSeq = ++mutePrefsSeqRef.current;
+              void fetchMutedNotificationTypes(session.access_token, fetch, owner.controller.signal)
+                .then((muted) => {
+                  if (
+                    owner.active &&
+                    ownerRef.current === owner &&
+                    prefSeq === mutePrefsSeqRef.current
+                  ) {
+                    setMutedTypeKeys(muted);
+                  }
+                })
+                .catch(() => {
+                  /* default-on fallback; opening action sheet retries */
+                });
+            }
           } catch (err) {
             if (!isCurrent() || owner.pending || owner.mutations.size > 0) continue;
             console.warn('[Notifications] refresh failed:', (err as Error)?.message || err);
@@ -946,15 +984,22 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           </button>
         </div>
         <div className="ca-notif__actions arena-switch arena-ops-keys">
-          {mutedTypeKeys.size > 0 && (
-            <button
-              type="button"
-              data-testid="ca-notif-muted-manager-trigger"
-              onClick={() => setShowMutedManager(true)}
-            >
-              {`Muted (${mutedTypeKeys.size})`}
-            </button>
-          )}
+          {(() => {
+            const visibleMutedCount = listMutedNotificationTargets(mutedTypeKeys).length;
+            if (visibleMutedCount === 0) return null;
+            return (
+              <button
+                type="button"
+                data-testid="ca-notif-muted-manager-trigger"
+                onClick={() => {
+                  setActionError(null);
+                  setShowMutedManager(true);
+                }}
+              >
+                {`Muted (${visibleMutedCount})`}
+              </button>
+            );
+          })()}
           <button type="button" onClick={() => navigate('/settings?tab=notifications')}>
             Alert Controls
           </button>
@@ -1264,6 +1309,12 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                   {actionSheetNotif.actor_name || actionSheetNotif.title || 'Notification'}
                 </div>
 
+                {actionError && (
+                  <div className="ca-notif__sheetError" role="alert">
+                    {actionError}
+                  </div>
+                )}
+
                 {muteTarget && (
                   <button
                     type="button"
@@ -1314,17 +1365,27 @@ function NotificationFeed({ userId }: { userId: string | null }) {
       {showMutedManager &&
         (() => {
           const mutedTargets = listMutedNotificationTargets(mutedTypeKeys);
+          const managerBusy = mutingTypeKey !== null;
           return (
             <div
+              ref={mutedManagerTrapRef}
               className="ca-notif__sheetBackdrop"
               role="dialog"
               aria-modal="true"
               aria-label="Muted Notifications"
+              aria-busy={managerBusy || undefined}
               data-testid="ca-notif-muted-manager-sheet"
-              onClick={() => setShowMutedManager(false)}
+              onClick={() => {
+                if (!muteBusyRef.current) setShowMutedManager(false);
+              }}
             >
               <div className="ca-notif__sheet arena-case" onClick={(e) => e.stopPropagation()}>
                 <div className="ca-notif__sheetTitle">Muted Notifications</div>
+                {actionError && (
+                  <div className="ca-notif__sheetError" role="alert">
+                    {actionError}
+                  </div>
+                )}
                 {mutedTargets.length === 0 ? (
                   <div className="ca-notif__sheetEmpty">No Notification Types Are Muted.</div>
                 ) : (
@@ -1334,7 +1395,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                       <button
                         type="button"
                         className="ca-notif__mutedTurnOn"
-                        disabled={mutingTypeKey === target.key}
+                        disabled={managerBusy}
                         onClick={() => void handleToggleTypeMute(target, true)}
                       >
                         Turn On
@@ -1345,7 +1406,10 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                 <button
                   type="button"
                   className="ca-notif__sheetCancel"
-                  onClick={() => setShowMutedManager(false)}
+                  disabled={managerBusy}
+                  onClick={() => {
+                    if (!muteBusyRef.current) setShowMutedManager(false);
+                  }}
                 >
                   Done
                 </button>
