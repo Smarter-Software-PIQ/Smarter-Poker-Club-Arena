@@ -11,6 +11,9 @@ import { join } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { unionWalletIntentRpc } from '../helpers/unionWalletIntentRpc';
+
+const durableIntents = unionWalletIntentRpc();
 
 const IDS = vi.hoisted(() => ({
   USER: '10000000-0000-4000-8000-000000000001',
@@ -235,6 +238,7 @@ vi.mock('../../src/lib/supabase', () => {
   };
 });
 
+import { unionApi } from '../../src/services/UnionApiService';
 import UnionDashboardPage from '../../src/pages/UnionDashboardPage';
 import ChipTransferModal from '../../src/components/agent/ChipTransferModal';
 import AgentDashboardPage from '../../src/pages/AgentDashboardPage';
@@ -243,6 +247,7 @@ import { DashboardTab } from '../../src/pages/AdminDashboardPage';
 const WAIT = { timeout: 5_000 } as const;
 
 beforeEach(() => {
+  durableIntents.clear();
   localStorage.clear();
   sessionStorage.clear();
   state.authUser = { id: IDS.USER };
@@ -310,7 +315,13 @@ describe('1. UnionDashboardPage synchronous busy locks & !user guard', () => {
       }
       return { data: q.single ? null : [], error: null, count: 0 };
     };
-    state.rpcHandler = (name) => {
+    state.rpcHandler = (name, args) => {
+      if (
+        name === 'fn_union_wallet_reserve_intent' ||
+        name === 'fn_union_wallet_acknowledge_intent'
+      ) {
+        return durableIntents.call(name, args ?? {}, () => ({ data: null, error: null }));
+      }
       if (name === 'fn_is_union_operator') return { data: true, error: null };
       if (name === 'fn_union_deposit_from_wallet') {
         return opts.depositDeferred
@@ -434,6 +445,88 @@ describe('1. UnionDashboardPage synchronous busy locks & !user guard', () => {
       cbGate.resolve({ data: { success: true }, error: null });
     });
     await screen.findByText(/Clawed back 100 chips/i, {}, WAIT);
+  });
+
+  it('preserves exact decimal cents (25.58), passes durable p_op_id across retries, and handles duplicate + freeze errors', async () => {
+    let clawbackAttempts = 0;
+    wireUnionOwnerMocks({});
+    const baseRpc = state.rpcHandler!;
+    state.rpcHandler = (name, args) => {
+      if (name === 'fn_union_clawback_from_club') {
+        clawbackAttempts += 1;
+        if (clawbackAttempts === 1) {
+          return { data: null, error: { code: '55006', message: 'PLATFORM_FROZEN: break' } };
+        }
+        return {
+          data: { success: false, duplicate: true, error: 'operation already processed' },
+          error: null,
+        };
+      }
+      return baseRpc(name, args);
+    };
+
+    render(
+      <MemoryRouter initialEntries={[`/unions/${IDS.UNION}/operations?tab=wallet`]}>
+        <Routes>
+          <Route path="/unions/:unionId/operations" element={<UnionDashboardPage />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    const clawbackHeading = await screen.findByText('Clawback Chips', {}, WAIT);
+    const clawbackCard = clawbackHeading.closest('.admin-card') as HTMLElement;
+    const targetSelect = clawbackCard.querySelector('select') as HTMLSelectElement;
+    const amountInput = clawbackCard.querySelector('input[type="number"]') as HTMLInputElement;
+    const clawbackBtn = clawbackCard.querySelector('button') as HTMLButtonElement;
+
+    expect(amountInput.getAttribute('step')).toBe('0.01');
+    fireEvent.change(targetSelect, { target: { value: `club:${IDS.CLUB_A}` } });
+    fireEvent.change(amountInput, { target: { value: '25.58' } });
+    fireEvent.click(clawbackBtn);
+
+    // First attempt hits 55006 PLATFORM_FROZEN -> must surface maintenance message (error code preserved)
+    // and retain the exact p_op_id for retry.
+    await screen.findByText(/Short Maintenance Break/i, {}, WAIT);
+
+    // Retry the exact same 25.58 clawback -> must reuse the EXACT same p_op_id and handle duplicate: true cleanly.
+    fireEvent.click(clawbackBtn);
+    await screen.findByText(/This Clawback Was Already Processed/i, {}, WAIT);
+
+    const cbCalls = state.rpcCalls.filter((c) => c.name === 'fn_union_clawback_from_club');
+    expect(cbCalls).toHaveLength(2);
+    expect(cbCalls[0].args?.p_amount).toBe(25.58);
+    expect(cbCalls[1].args?.p_amount).toBe(25.58);
+    expect(typeof cbCalls[0].args?.p_op_id).toBe('string');
+    expect(cbCalls[1].args?.p_op_id).toBe(cbCalls[0].args?.p_op_id);
+
+    // Send Chips To Club preserves exact cents (42.75) and passes a durable idempotencyKey.
+    const sendCard = screen.getByText('Send Chips To Club').closest('.admin-card') as HTMLElement;
+    const sendSelect = sendCard.querySelector('select') as HTMLSelectElement;
+    const sendAmount = sendCard.querySelector('input[type="number"]') as HTMLInputElement;
+    const sendBtn = sendCard.querySelector('button') as HTMLButtonElement;
+
+    expect(sendAmount.getAttribute('step')).toBe('0.01');
+    fireEvent.change(sendSelect, { target: { value: IDS.CLUB_A } });
+    fireEvent.change(sendAmount, { target: { value: '42.75' } });
+    fireEvent.click(sendBtn);
+
+    await screen.findByText(/Sent 42\.75 Chips To Club/i, {}, WAIT);
+    expect(unionApi.sendToClub).toHaveBeenCalledWith(
+      IDS.UNION,
+      IDS.CLUB_A,
+      42.75,
+      undefined,
+      expect.stringMatching(/^[0-9a-f-]{36}$/i)
+    );
+
+    // Static pin: zero parseInt decimal truncation remains across all 5 UnionDashboardPage wallet forms.
+    const src = readFileSync(
+      join(__dirname, '..', '..', 'src', 'pages', 'UnionDashboardPage.tsx'),
+      'utf8'
+    );
+    expect(src).not.toMatch(
+      /parseInt\(\s*(depositForm|spinReserveForm|bbjFundAmount|clawbackForm|transferForm)/
+    );
   });
 });
 
