@@ -45,6 +45,8 @@ import http, { type IncomingMessage, type ServerResponse } from 'node:http';
 import net from 'node:net';
 import type { Duplex } from 'node:stream';
 import { parseUpgradeTarget } from '../transport/upgradeTarget.js';
+import { refuseForeignOrigin } from '../transport/upgradeOrigin.js';
+import type { UpgradeSocket } from '../transport/upgradeSocketGuard.js';
 import { parseTableIdFromPath } from '../transport/wsHelpers.js';
 import { MAX_BODY_SIZE, prefetchRequestBody } from '../http/body.js';
 
@@ -361,6 +363,11 @@ export class HandoffRelay {
       }
       if (target === undefined) {
         local.emit('upgrade', req, socket, head);
+        return;
+      }
+      // Reject cross-site browser origins before opening a peer TCP pipe so
+      // foreign pages can never consume relay sockets or bypass the origin gate.
+      if (refuseForeignOrigin(req, socket as unknown as UpgradeSocket)) {
         return;
       }
       try {

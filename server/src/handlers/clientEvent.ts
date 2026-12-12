@@ -27,10 +27,14 @@ import {
   recordClientConnectionEvent,
   normalizeReason,
 } from '../observability/ClientConnectionEvents.js';
+import { rtaBehavioralMonitor } from '../security/realtimeIntegrityGuard.js';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface ClientEventDeps {
   authenticate?: (req: IncomingMessage) => Promise<{ userId: string } | null>;
   record?: typeof recordClientConnectionEvent;
+  recordFocusTelemetry?: typeof rtaBehavioralMonitor.recordFocusTelemetry;
 }
 
 export async function handleClientEvent(
@@ -49,7 +53,42 @@ export async function handleClientEvent(
     return;
   }
 
-  record(auth.userId, normalizeReason(body?.reason));
+  const reason = body?.reason;
+  record(auth.userId, normalizeReason(reason));
+
+  // Non-blocking RTA focus-loss telemetry (flag-only; never blocks or bans).
+  if (
+    reason === 'tab_blur_on_turn' ||
+    reason === 'visibility_hidden_on_turn' ||
+    reason === 'tab_blur' ||
+    reason === 'visibility_hidden'
+  ) {
+    const rawTableId =
+      typeof body?.tableId === 'string' && UUID_RE.test(body.tableId) ? body.tableId : null;
+    const rawClubId =
+      typeof body?.clubId === 'string' && UUID_RE.test(body.clubId) ? body.clubId : null;
+    const event =
+      reason === 'visibility_hidden_on_turn' || reason === 'visibility_hidden'
+        ? 'visibility_hidden'
+        : 'blur';
+    const duringTurn =
+      reason === 'tab_blur_on_turn' ||
+      reason === 'visibility_hidden_on_turn' ||
+      body?.duringTurn === true;
+    const recordFocus =
+      deps.recordFocusTelemetry ?? ((sample) => rtaBehavioralMonitor.recordFocusTelemetry(sample));
+    try {
+      recordFocus({
+        userId: auth.userId,
+        tableId: rawTableId,
+        clubId: rawClubId,
+        event,
+        duringTurn,
+      });
+    } catch {
+      /* telemetry is strictly non-blocking */
+    }
+  }
 
   // No body: there is nothing the client should do differently either way.
   res.writeHead(204);
