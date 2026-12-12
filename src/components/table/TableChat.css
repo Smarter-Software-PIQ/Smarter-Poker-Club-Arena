@@ -1039,6 +1039,35 @@
   color: #fff !important;
 }
 
+/* Widescreen desktop side-wing docking (2026-12-11): on monitors >= 1280px
+   wide, dock open table chat into the right wing beside the centered felt with
+   a non-blocking backdrop so players can read/send messages without covering
+   the board or pausing play. Placed before the sheet-header safe-area blocks
+   below so source-order laws remain intact. */
+@media (min-width: 1280px) and (min-height: 600px) {
+  .table-chat-backdrop {
+    background: transparent;
+    pointer-events: none;
+  }
+
+  .table-chat.table-chat {
+    left: auto;
+    right: 12px;
+    top: calc(var(--sp-tabbar-h, 52px) + 12px);
+    bottom: 12px;
+    height: auto;
+    width: min(320px, calc((100vw - 600px) / 2 - 16px));
+    min-width: 280px;
+    max-width: 340px;
+    margin: 0;
+    border-radius: 14px;
+  }
+
+  .table-chat__grab {
+    display: none;
+  }
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════
    SHEET HEADER SAFE-AREA PADDING — THE LAST TWO BLOCKS IN THIS FILE
    ═══════════════════════════════════════════════════════════════════════════

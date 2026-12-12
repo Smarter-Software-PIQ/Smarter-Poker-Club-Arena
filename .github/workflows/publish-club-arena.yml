@@ -237,8 +237,8 @@ jobs:
             exit 0
           fi
 
-          OK=$(timeout 30s gh api "repos/${{ github.repository }}/commits/$HEAD/check-runs?per_page=100" \
-                 --jq '[.check_runs[] | select(.name=="Client Unit Tests (vitest)" and .conclusion=="success")] | length' 2>/dev/null || echo 0)
+          OK=$(timeout 30s gh api --paginate --slurp "repos/${{ github.repository }}/commits/$HEAD/check-runs?check_name=Client%20Unit%20Tests%20%28vitest%29&status=completed&per_page=100" \
+                 --jq '[.[].check_runs[] | select(.name=="Client Unit Tests (vitest)" and .conclusion=="success")] | length' 2>/dev/null || echo 0)
           if [ "${OK:-0}" -ge 1 ]; then
             echo "tests_proven=true" >> "$GITHUB_OUTPUT"
             echo "::notice::tree $TREE already passed Client Unit Tests on PR #$PR head ${HEAD:0:7} - skipping the shards."

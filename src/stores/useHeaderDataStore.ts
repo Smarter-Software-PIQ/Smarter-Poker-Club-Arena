@@ -233,6 +233,14 @@ function scheduleCount(kind: string, run: () => void | Promise<void>): void {
   }, COUNT_DEBOUNCE_MS);
 }
 
+function clearCountTimers(): void {
+  for (const kind of Object.keys(countTimers)) {
+    const existing = countTimers[kind];
+    if (existing) clearTimeout(existing);
+    delete countTimers[kind];
+  }
+}
+
 /*
  * UNREAD MESSAGES (fixed 2026-10-21). The badge used to count unread rows in
  * the legacy `messages` table. Nothing has written that table since the
@@ -408,6 +416,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
     if (state._loaded && state._userId === userId) return;
 
     // If switching users, stop factories/bus listeners FIRST, then teardown old channel
+    clearCountTimers();
     if (state._busUnsubscribers.length > 0) {
       state._busUnsubscribers.forEach((unsub) => {
         try {
@@ -535,7 +544,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
           reportHeaderError(notifResult.error, 'useHeaderDataStore.notification_count_fetch');
         }
 
-        const notifCount = notifResult.count || 0;
+        const notifCount = notifResult.error ? get().notificationCount : notifResult.count || 0;
         const msgCount = msgResult ?? get().unreadMessages;
 
         // A FAILED avatar read must not overwrite the cached one with null.
@@ -594,12 +603,17 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
               get().setProfileHeaderData((pR.data ?? {}) as Record<string, unknown>);
               get().setCosmetics(pR.data?.equipped_frame ?? null, pR.data?.equipped_aura ?? null);
             }
+            const retryNotifCount = nR.error ? get().notificationCount : nR.count || 0;
+            const retryMsgCount = mR ?? get().unreadMessages;
             set({
-              notificationCount: nR.count || 0,
-              unreadMessages: mR ?? get().unreadMessages,
+              notificationCount: retryNotifCount,
+              unreadMessages: retryMsgCount,
             });
-            persistCount('ca-notif-count', nR.count || 0);
-            persistCount('ca-msg-count', mR ?? get().unreadMessages);
+            persistCount('ca-notif-count', retryNotifCount);
+            persistCount('ca-msg-count', retryMsgCount);
+            syncAppBadge(retryNotifCount + retryMsgCount);
+            masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count: retryNotifCount });
+            masterBus.emit('UNREAD_DM_COUNT_CHANGED', { userId, count: retryMsgCount });
           } catch (retryErr) {
             reportError(retryErr, 'useHeaderDataStore.Retry_also_failed');
             masterBus.emit('SHOW_TOAST', {
@@ -734,15 +748,19 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
           // need sub-second precision.
           scheduleCount('notifications', async () => {
             try {
-              const { count } = await supabase
+              const { count, error } = await supabase
                 .from('notifications')
                 .select('*', { count: 'exact', head: true })
                 .eq('user_id', userId)
                 .eq('read', false)
                 .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR);
+              if (error) {
+                reportHeaderError(error, 'useHeaderDataStore.realtime_notification_count');
+                return;
+              }
               if (get()._userId === userId) get().setNotificationCount(count || 0);
             } catch (e) {
-              reportError(e, 'useHeaderDataStore.async');
+              reportHeaderError(e, 'useHeaderDataStore.async');
               /* silent */
             }
           });
@@ -926,6 +944,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
 
   teardown: () => {
     const state = get();
+    clearCountTimers();
     // Unsubscribe bus listeners & channel factories FIRST so health monitor does not rebuild
     state._busUnsubscribers.forEach((unsub) => {
       try {
@@ -947,6 +966,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
     } catch {
       /* quota */
     }
+    syncAppBadge(0);
     set({
       avatarUrl: null,
       profilePhotoUrl: null,
