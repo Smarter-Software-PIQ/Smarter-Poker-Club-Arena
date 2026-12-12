@@ -65,6 +65,7 @@ import { getClubLevel } from '../../utils/clubLevels';
 import ClubChat from '../../components/club/ClubChat';
 import styles from './ClubDashboard.module.css';
 import { reportError } from '../../utils/errorReporter';
+import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { playerDisplayName } from '../../utils/playerDisplayName';
 import { downloadCsv } from '../../utils/downloadCsv';
@@ -1298,11 +1299,19 @@ export default function ClubDashboard() {
                         {player.rank <= 3 ? player.rank : `#${player.rank}`}
                       </span>
                       <div className={styles.playerAvatar}>
-                        {player.avatarUrl ? (
-                          <img src={player.avatarUrl} alt="" loading="lazy" />
-                        ) : (
-                          <span>{player.displayName.charAt(0)}</span>
-                        )}
+                        <img
+                          src={getAvatarWithFallback(
+                            player.avatarUrl,
+                            player.userId,
+                            player.displayName || 'Player',
+                            36
+                          )}
+                          alt=""
+                          loading="lazy"
+                          onError={(e) => {
+                            (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
+                          }}
+                        />
                       </div>
                       <span className={styles.playerName}>
                         {player.displayName}
@@ -1456,11 +1465,19 @@ export default function ClubDashboard() {
                     title={`View ${m.displayName}'s Profile`}
                   >
                     <div className={styles.playerAvatar}>
-                      {m.avatarUrl ? (
-                        <img src={m.avatarUrl} alt="" loading="lazy" />
-                      ) : (
-                        <span>{m.displayName.charAt(0)}</span>
-                      )}
+                      <img
+                        src={getAvatarWithFallback(
+                          m.avatarUrl,
+                          m.userId,
+                          m.displayName || 'Player',
+                          36
+                        )}
+                        alt=""
+                        loading="lazy"
+                        onError={(e) => {
+                          (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
+                        }}
+                      />
                       {m.isOnline && (
                         <span className={styles.onlineDot} title="Online" aria-label="Online" />
                       )}

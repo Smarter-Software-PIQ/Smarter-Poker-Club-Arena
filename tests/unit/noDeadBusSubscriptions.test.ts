@@ -140,16 +140,15 @@ function scan() {
  * All five now have a publisher: the engine forwards them from the private
  * sub-engine callback onto the table hub (ServerTableEngineBase) and
  * TablePage's dispatcher carries them onto the bus.
+ *
+ * ZEROED 2026-12-12: removed the final 7 superseded/redundant dead listeners
+ * (`ACTION_REJECTED`, `ACTION_TIMER_EXPIRED`, `ACTION_TIMER_STARTED`,
+ * `STATE_INTEGRITY_VIOLATION`, `TIME_BANK_EXTENDED`,
+ * `TIME_BANK_EXTENSION_DENIED` in `TablePage.tsx`, and redundant
+ * `WS_RECONNECTING` in `MultiTablePage.tsx`). Every MasterBus subscription in
+ * `src/` now has a live publisher.
  */
-const KNOWN_DEAD = new Set([
-  'ACTION_REJECTED',
-  'ACTION_TIMER_EXPIRED',
-  'ACTION_TIMER_STARTED',
-  'STATE_INTEGRITY_VIOLATION',
-  'TIME_BANK_EXTENDED',
-  'TIME_BANK_EXTENSION_DENIED',
-  'WS_RECONNECTING',
-]);
+const KNOWN_DEAD = new Set<string>([]);
 
 describe('every bus subscription has a publisher', () => {
   const { subscribed, emitted } = scan();

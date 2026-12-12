@@ -715,3 +715,12 @@
 .arena-workspace .ca-notif__mutedTurnOn:active:not(:disabled) {
   background: #1668ad;
 }
+
+.arena-workspace .ca-notif__sheetItem:focus-visible,
+.arena-workspace .ca-notif__sheetCancel:focus-visible,
+.arena-workspace .ca-notif__undoBtn:focus-visible,
+.arena-workspace .ca-notif__undoClose:focus-visible,
+.arena-workspace .ca-notif__mutedTurnOn:focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: 2px;
+}

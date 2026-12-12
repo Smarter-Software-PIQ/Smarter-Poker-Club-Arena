@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createClient } from '@supabase/supabase-js';
 const state = vi.hoisted(() => ({ client: undefined as any }));
 vi.mock('./supabase.js', () => ({
@@ -22,6 +22,9 @@ vi.mock('./supabase/client.js', () => ({
 vi.mock('./errorReporter.js', () => ({ reportError: vi.fn() }));
 import { broadcastTimeBankActivation } from './timeBankBroadcast.js';
 import { reportError } from './errorReporter.js';
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
 afterEach(async () => {
   await state.client?.removeAllChannels();
   vi.restoreAllMocks();

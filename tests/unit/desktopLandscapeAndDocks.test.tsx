@@ -9,7 +9,15 @@ import {
 import DesktopLeftDock from '@/components/table/DesktopLeftDock';
 import HandHistoryPanel from '@/components/table/HandHistoryPanel';
 import { adaptServiceHandToPanel } from '@/lib/handHistoryAdapter';
+import {
+  _resetDesktopPreferencesStoreForTests,
+  getDesktopPreferences,
+  subscribeDesktopFinePointer,
+  subscribeDesktopPreferences,
+  updateDesktopPreferences,
+} from '@/lib/desktopPreferences';
 import * as shareLib from '@/lib/share';
+import * as errorReporter from '@/utils/errorReporter';
 
 vi.mock('@/hooks/useAuthUser', () => ({ useAuthUser: () => ({ user: null }) }));
 vi.mock('@/services/SoundService', () => ({
@@ -19,6 +27,8 @@ vi.mock('@/services/SoundService', () => ({
 
 afterEach(() => {
   cleanup();
+  localStorage.clear();
+  _resetDesktopPreferencesStoreForTests();
   vi.restoreAllMocks();
 });
 
@@ -252,5 +262,193 @@ describe('Phase 3C — Landscape Oval Geometry, Left-Wing Dock & Copy Hand Histo
 
     Object.defineProperty(window, 'innerWidth', { value: origW, configurable: true });
     Object.defineProperty(window, 'innerHeight', { value: origH, configurable: true });
+  });
+
+  it('surfaces Copy Failed on clipboard refusal or rejection and cleans up timers on unmount', async () => {
+    const origW = window.innerWidth;
+    const origH = window.innerHeight;
+    Object.defineProperty(window, 'innerWidth', { value: 1440, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: 900, configurable: true });
+
+    const copySpy = vi.spyOn(shareLib, 'copyText').mockResolvedValueOnce(false);
+    const reportSpy = vi.spyOn(errorReporter, 'reportError').mockImplementation(() => {});
+
+    const { getByRole, getByText, unmount } = render(
+      <HandHistoryPanel isOpen onClose={vi.fn()} hands={[SAMPLE_HAND]} heroId="hero-1" />
+    );
+
+    fireEvent.click(getByText('#77'));
+    const copyBtn = getByRole('button', { name: 'Copy Hand History Text' });
+    fireEvent.click(copyBtn);
+
+    await waitFor(() => {
+      expect(getByText('Copy Failed')).toBeTruthy();
+    });
+
+    // Clipboard throwing unexpectedly is caught, reported, and surfaces Copy Failed without unhandled rejection.
+    copySpy.mockRejectedValueOnce(new Error('Clipboard unavailable'));
+    fireEvent.click(copyBtn);
+    await waitFor(() => {
+      expect(reportSpy).toHaveBeenCalledWith(expect.any(Error), 'HandHistoryPanel.copy_hand');
+      expect(getByText('Copy Failed')).toBeTruthy();
+    });
+
+    // Unmounting with an active copy reset timer clears cleanly with zero errors.
+    unmount();
+
+    Object.defineProperty(window, 'innerWidth', { value: origW, configurable: true });
+    Object.defineProperty(window, 'innerHeight', { value: origH, configurable: true });
+  });
+
+  it('closes DesktopLeftDock on Escape only when focused inside, restores focus, and guards non-finite session stats', () => {
+    const outsideBtn = document.createElement('button');
+    outsideBtn.textContent = 'Table Control';
+    document.body.appendChild(outsideBtn);
+    outsideBtn.focus();
+
+    const onClose = vi.fn();
+    const onOpenLobby = vi.fn();
+    const { container, getByText, rerender } = render(
+      <DesktopLeftDock
+        isOpen
+        onClose={onClose}
+        tableName="Holdem 1/2"
+        isTournament={false}
+        blindsLabel="1/2"
+        ante={Number.NaN}
+        bigBlind={2}
+        heroStack={Number.NaN}
+        seatedCount={6}
+        maxPlayers={6}
+        pot={0}
+        handNumber={1}
+        sessionStats={{
+          tableId: 't1',
+          userId: 'u1',
+          sessionStartTime: Number.NaN,
+          initialStack: 200,
+          currentStack: 200,
+          buyInTotal: 200,
+          handsPlayed: Number.NaN,
+          handsWon: 0,
+          handsPerHour: Number.POSITIVE_INFINITY,
+          vpipHands: 0,
+          vpipPercent: Number.NaN,
+          pfrHands: 0,
+          pfrPercent: Number.NaN,
+          profitLoss: Number.NaN,
+          bigBlindsWon: Number.NaN,
+          bigBlind: 2,
+          trajectory: [],
+        }}
+      />
+    );
+    expect(container.textContent).not.toContain('NaN');
+    expect(getByText('0m')).toBeTruthy();
+
+    // Pressing Escape while focus is outside the dock must NOT close the non-modal dock.
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).not.toHaveBeenCalled();
+
+    // Switch to tournament dock, focus inside it, and press Escape -> closes dock & restores focus on close.
+    rerender(
+      <DesktopLeftDock
+        isOpen
+        onClose={onClose}
+        tableName="Sunday Major"
+        isTournament
+        blindsLabel="100/200"
+        ante={25}
+        bigBlind={200}
+        heroStack={10000}
+        seatedCount={8}
+        maxPlayers={9}
+        pot={500}
+        handNumber={12}
+        sessionStats={null}
+        onOpenTournamentLobby={onOpenLobby}
+      />
+    );
+    const lobbyBtn = getByText('Open Tournament Lobby');
+    fireEvent.focus(lobbyBtn, { relatedTarget: outsideBtn });
+    lobbyBtn.focus();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(onClose).toHaveBeenCalledTimes(1);
+
+    rerender(
+      <DesktopLeftDock
+        isOpen={false}
+        onClose={onClose}
+        tableName="Sunday Major"
+        isTournament
+        blindsLabel="100/200"
+        ante={25}
+        bigBlind={200}
+        heroStack={10000}
+        seatedCount={8}
+        maxPlayers={9}
+        pot={500}
+        handNumber={12}
+        sessionStats={null}
+        onOpenTournamentLobby={onOpenLobby}
+      />
+    );
+    expect(document.activeElement).toBe(outsideBtn);
+    outsideBtn.remove();
+  });
+
+  it('persists highContrastDeck per account, syncs across tabs via StorageEvent, and detaches window listeners cleanly', () => {
+    const addSpy = vi.spyOn(window, 'addEventListener');
+    const removeSpy = vi.spyOn(window, 'removeEventListener');
+
+    const listener = vi.fn();
+    const unsub = subscribeDesktopPreferences(listener);
+    expect(addSpy).toHaveBeenCalledWith('storage', expect.any(Function));
+
+    expect(getDesktopPreferences('user-a').highContrastDeck).toBe(false);
+    updateDesktopPreferences({ highContrastDeck: true }, 'user-a');
+    expect(getDesktopPreferences('user-a').highContrastDeck).toBe(true);
+    expect(getDesktopPreferences('user-b').highContrastDeck).toBe(false);
+
+    // Another tab toggles highContrastDeck for user-b -> cached store updates & notifies subscribers.
+    const payload = JSON.stringify({
+      ...getDesktopPreferences('user-b'),
+      highContrastDeck: true,
+      landscapeMode: true,
+    });
+    localStorage.setItem('sp_desktop_prefs_v1:user-b', payload);
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'sp_desktop_prefs_v1:user-b',
+        newValue: payload,
+      })
+    );
+    expect(getDesktopPreferences('user-b').highContrastDeck).toBe(true);
+    expect(getDesktopPreferences('user-b').landscapeMode).toBe(true);
+    expect(listener).toHaveBeenCalled();
+
+    // Malformed storage payload from another tab falls back safely to defaults without throwing.
+    window.dispatchEvent(
+      new StorageEvent('storage', {
+        key: 'sp_desktop_prefs_v1:user-b',
+        newValue: '{not-json',
+      })
+    );
+    expect(getDesktopPreferences('user-b').highContrastDeck).toBe(false);
+
+    unsub();
+    expect(removeSpy).toHaveBeenCalledWith('storage', expect.any(Function));
+
+    // Fine-pointer listener also detaches cleanly on last unsubscribe.
+    const unsubPointer = subscribeDesktopFinePointer(vi.fn());
+    unsubPointer();
+    expect(removeSpy).toHaveBeenCalledWith('pointermove', expect.any(Function));
+  });
+
+  it('handles non-finite or non-positive ring sizes safely in landscapeSeatLayoutFor', () => {
+    expect(landscapeSeatLayoutFor(Number.NaN)).toHaveLength(6);
+    expect(landscapeSeatLayoutFor(Number.POSITIVE_INFINITY)).toHaveLength(6);
+    expect(landscapeSeatLayoutFor(-3)).toHaveLength(6);
+    expect(landscapeSeatLayoutFor(0)).toHaveLength(6);
   });
 });

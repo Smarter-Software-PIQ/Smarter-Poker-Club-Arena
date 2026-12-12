@@ -151,13 +151,15 @@ export function resolveNotificationMuteTarget(
 
 export async function fetchMutedNotificationTypes(
   token: string,
-  request: typeof fetch = fetch
+  request: typeof fetch = fetch,
+  signal?: AbortSignal
 ): Promise<Set<string>> {
   if (!token) return new Set();
   const res = await request('/api/notifications/push-types', {
     method: 'GET',
     headers: { Authorization: `Bearer ${token}` },
     cache: 'no-store',
+    ...(signal ? { signal } : {}),
   });
   if (!res.ok) throw new Error('Could Not Load Notification Preferences');
   const data = (await res.json()) as { prefs?: Record<string, unknown> };
@@ -173,7 +175,8 @@ export async function setNotificationTypeEnabled(
   key: string,
   enabled: boolean,
   token: string,
-  request: typeof fetch = fetch
+  request: typeof fetch = fetch,
+  signal?: AbortSignal
 ): Promise<unknown> {
   if (!key || !token) throw new Error('Missing Notification Preference Key Or Sign In');
   const res = await request('/api/notifications/push-types', {
@@ -183,6 +186,7 @@ export async function setNotificationTypeEnabled(
       Authorization: `Bearer ${token}`,
     },
     body: JSON.stringify({ key, enabled }),
+    ...(signal ? { signal } : {}),
   });
   const data = (await res.json().catch(() => null)) as { ok?: boolean; error?: string } | null;
   if (!res.ok || data?.ok === false || data?.error) {

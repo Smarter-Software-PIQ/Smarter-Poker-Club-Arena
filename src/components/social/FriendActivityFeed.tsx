@@ -9,6 +9,7 @@ import { chunkSocialProfileIds } from '../../utils/socialGraph';
 /** Same batch size the page uses to hydrate profiles. */
 const ACTIVITY_ID_CHUNK = 100;
 import { reportError } from '../../utils/errorReporter';
+import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import './FriendActivityFeed.css';
 import './FriendActivityFeedArena.css';
 
@@ -304,11 +305,15 @@ export default function FriendActivityFeed({
               to={`/profile/${item.userId}`}
               aria-label={`Open ${item.username}'s Profile`}
             >
-              {item.avatar ? (
-                <img loading="lazy" decoding="async" src={item.avatar} alt="" />
-              ) : (
-                <span>{item.username[0]?.toUpperCase()}</span>
-              )}
+              <img
+                loading="lazy"
+                decoding="async"
+                src={getAvatarWithFallback(item.avatar, item.userId, item.username || 'Player', 40)}
+                alt=""
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
+                }}
+              />
               <i aria-hidden="true">{item.icon}</i>
             </Link>
             <div className="activity-content">

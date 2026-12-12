@@ -84,8 +84,6 @@ export function timingMeasurement(source: string): string | null {
 
 const HANG_CEILING =
   'a ceiling of seconds that only stops a hang (kind "hang" in theServerSuiteAssertsNoTightWallClockBound): ';
-const NOT_A_TIME =
-  'the survey follows a name it took for elapsed time, and the value is not a time: ';
 
 /**
  * Files that match timingMeasurement and are NOT in the set, each with the reason. Paths under server/.
@@ -101,8 +99,6 @@ export const NOT_MEASURED_HERE: Readonly<Record<string, string>> = Object.freeze
   'src/engine/HorseHoldemEliteOverhaul.test.ts': `${HANG_CEILING}12 s on a 50,000-hand benchmark`,
   'src/transport/aSilentPeerCannotHoldShutdown.law.test.ts': `${HANG_CEILING}the 3 s close grace plus 2 s`,
   'src/services/supabase/horseDealtHoleCards.test.ts': `${HANG_CEILING}500 microseconds a call over 20,000 calls is 10 s`,
-  'src/tournament/AbandonedGenerationAdoption.test.ts': `${NOT_A_TIME}\`door\` is an index into the list of calls`,
-  'src/tournament/aFreshAdoptionAsksTheDoorBeforeHoldingTheEvent.law.test.ts': `${NOT_A_TIME}\`door\` is an index into the list of calls`,
 });
 
 /** Every test file of the server project (server/vitest.config.ts `include`), as paths under `serverRoot`, sorted. */

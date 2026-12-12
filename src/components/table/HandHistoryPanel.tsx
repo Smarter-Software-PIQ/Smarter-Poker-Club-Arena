@@ -69,6 +69,8 @@ import { SpadeConsole } from '../console/SpadeConsole';
 import './HandHistoryPanel.css';
 import { downloadBlob } from '../../utils/downloadCsv';
 import { copyText } from '../../lib/share';
+import { reportError } from '../../utils/errorReporter';
+import { useOptionalToast } from '../common/Toast';
 
 export interface HandHistoryAction {
   playerName: string;
@@ -382,14 +384,48 @@ function HandEntry({
       (Array.isArray(hand?.replay?.players) &&
         hand.replay.players.some((p) => p?.userId === heroId)));
   const heroParticipated = isHero;
-  const [copiedHand, setCopiedHand] = useState(false);
+  const toast = useOptionalToast();
+  const [copyStatus, setCopyStatus] = useState<'idle' | 'copied' | 'failed'>('idle');
+  const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      if (copyTimerRef.current !== null) {
+        window.clearTimeout(copyTimerRef.current);
+        copyTimerRef.current = null;
+      }
+    };
+  }, []);
   const handleCopyHand = useCallback(async () => {
-    const ok = await copyText(handToText(hand), 'HandHistoryPanel.copy_hand');
-    if (ok) {
-      setCopiedHand(true);
-      window.setTimeout(() => setCopiedHand(false), 1800);
+    if (copyTimerRef.current !== null) {
+      window.clearTimeout(copyTimerRef.current);
+      copyTimerRef.current = null;
     }
-  }, [hand]);
+    let ok = false;
+    try {
+      ok = await copyText(handToText(hand), 'HandHistoryPanel.copy_hand');
+    } catch (error) {
+      reportError(error, 'HandHistoryPanel.copy_hand');
+      ok = false;
+    }
+    if (!mountedRef.current) return;
+    if (ok) {
+      setCopyStatus('copied');
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        if (mountedRef.current) setCopyStatus('idle');
+      }, 1800);
+    } else {
+      setCopyStatus('failed');
+      toast?.error?.('Could Not Copy Hand History');
+      copyTimerRef.current = window.setTimeout(() => {
+        copyTimerRef.current = null;
+        if (mountedRef.current) setCopyStatus('idle');
+      }, 2400);
+    }
+  }, [hand, toast]);
 
   return (
     <div
@@ -479,7 +515,11 @@ function HandEntry({
               onClick={() => void handleCopyHand()}
               aria-label="Copy Hand History Text"
             >
-              {copiedHand ? 'Copied' : 'Copy Hand'}
+              {copyStatus === 'copied'
+                ? 'Copied'
+                : copyStatus === 'failed'
+                  ? 'Copy Failed'
+                  : 'Copy Hand'}
             </button>
             {onOpenDetail && (
               <button type="button" className="hh-entry__btn" onClick={() => onOpenDetail(hand)}>
@@ -863,7 +903,9 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
     document.addEventListener('keydown', onKey);
     return () => {
       document.removeEventListener('keydown', onKey);
-      restoreFocusTo.current?.focus?.();
+      if (restoreFocusTo.current?.isConnected) {
+        restoreFocusTo.current?.focus?.();
+      }
     };
     /* `isOpen` and `isDockedDesktop` ONLY - see the onCloseRef note above. */
   }, [isOpen, isDockedDesktop]);
