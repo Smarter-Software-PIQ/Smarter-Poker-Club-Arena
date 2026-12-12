@@ -1776,20 +1776,33 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
     z-index: 2;
   }
 }
-.mtp-player-follow span {
+.mtp-player-follow span,
+.mtp-player-follow .mtp-player-follow__target {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font:
+    700 13px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
 }
 .mtp-player-follow button {
   flex-shrink: 0;
   background: transparent;
   border: 0;
   color: #45adff;
-  font: inherit;
+  font:
+    700 13px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
   padding: 8px 0;
   cursor: pointer;
+}
+.mtp-player-follow .mtp-player-follow__target {
+  flex-shrink: 1;
+  color: #edf5ff;
+  text-align: left;
 }
 .mtp-player-follow button:focus-visible {
   outline: 1px solid #45adff;

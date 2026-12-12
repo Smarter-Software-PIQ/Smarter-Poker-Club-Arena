@@ -276,6 +276,42 @@ jobs:
             if { [[ "$ahead" != "0" ]] && (( $(date +%s) >= deadline )); } \
                || { [[ "$ahead" == "0" ]] && (( $(date +%s) >= export_deadline )); }; then
               if [[ "$ahead" != "0" ]]; then
+                # ALREADY-APPLIED CHECK BEFORE QUEUE-TIMEOUT REFUSAL (2026-12-11):
+                # An earlier applier run's newer-drain step can install this file while
+                # still finishing its own work (e.g. #48911685588). Check
+                # schema_migrations read-only before posting a false refusal alert.
+                if [[ -z "${RECOVER_INDEX:-}${RECOVER_OID:-}${RECOVER_BEFORE:-}${RECOVER_TRANSIENT_OID:-}${RECOVER_SELECTOR_OID:-}${FINAL_TABLE_PAGES:-}${FINAL_TABLE_OPERATION:-}" ]] \
+                   && [[ "${QUALIFY_RAKE_REPORT_HISTORY:-false}" != "true" ]] \
+                   && [[ "${MAINTENANCE_THAW_REPAIR:-false}" != "true" ]] \
+                   && [[ "${SERIAL_JOURNAL_INDEX:-false}" != "true" ]]; then
+                  already_recorded=$(node -e '
+                    const fs = require("node:fs");
+                    const pg = require("pg");
+                    const file = process.env.MIGRATION_FILE || "";
+                    const m = /^(\d{14})_([a-z0-9_]+)\.sql$/.exec(file);
+                    if (!m || !process.env.DATABASE_URL) process.exit(0);
+                    const [, version, slug] = m;
+                    const url = new URL(process.env.DATABASE_URL);
+                    for (const k of ["sslmode", "ssl", "sslrootcert"]) url.searchParams.delete(k);
+                    const ssl = { rejectUnauthorized: true, ca: fs.readFileSync("scripts/ci/certificates/supabase-prod-ca-2021.crt", "utf8") };
+                    const client = new pg.Client({ connectionString: url.toString(), ssl, application_name: "apply-queue-already-check", connectionTimeoutMillis: 10000, query_timeout: 10000 });
+                    (async () => {
+                      await client.connect();
+                      const { rows } = await client.query(
+                        "SELECT version FROM supabase_migrations.schema_migrations WHERE version = $1 OR name = $2 OR name = left($2, 55) LIMIT 1",
+                        [version, slug]
+                      );
+                      await client.end();
+                      if (rows.length > 0) process.stdout.write(String(rows[0].version || version));
+                    })().catch(() => { client.end().catch(() => {}); });
+                  ' 2>/dev/null)
+                  if [[ -n "$already_recorded" ]]; then
+                    echo "[apply] ALREADY-APPLIED (drained by earlier run): $MIGRATION_FILE is already recorded in supabase_migrations.schema_migrations ($already_recorded)." | tee /tmp/apply.log
+                    echo "code=0" >> "$GITHUB_OUTPUT"
+                    echo "applied_count=0" >> "$GITHUB_OUTPUT"
+                    exit 0
+                  fi
+                fi
                 echo "[apply] REFUSED: $ahead earlier applier run(s) still active after 900s. Nothing was sent; dispatch again once they finish." | tee /tmp/apply.log
               else
                 echo "[apply] REFUSED: a Backup export of production is still running after 1500s. Nothing was sent; dispatch again once it finishes." | tee /tmp/apply.log

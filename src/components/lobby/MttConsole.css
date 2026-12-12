@@ -226,6 +226,72 @@
     Arial,
     sans-serif;
 }
+.tournament-details .un-player .tl-sub {
+  font:
+    600 var(--tl-player-detail-size)/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.tournament-details .un-card .un-count {
+  font:
+    800 19px/1.05 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.tournament-details .rw-row .rw-prize {
+  font:
+    800 clamp(17px, 4.6vw, 19px) / 1.05 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.tournament-details .rw-row.rw-row--p1 .rw-prize {
+  font-size: clamp(19px, 5vw, 21px);
+}
+.tournament-details .rw-row .rw-rank {
+  font:
+    800 16px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.tournament-details .rw-row .rw-pct {
+  font:
+    700 13px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.tournament-details .rw-row .rw-award .rw-pct {
+  font-size: 12px;
+}
+.tournament-details .rw-row .tl-name {
+  font:
+    700 17px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.tournament-details .tt-row .tt-figvalue {
+  font:
+    800 17px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.tournament-details .tt-row .tt-seatnum {
+  font:
+    800 16px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.tournament-details .tt-row .tt-name {
+  font:
+    700 18px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+.tournament-details .et-row .et-marks .tl-badge {
+  font:
+    800 11px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
 .tournament-details .details-content .sw-badge__text {
   font:
     700 11px 'Arial Narrow',

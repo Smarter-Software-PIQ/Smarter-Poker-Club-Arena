@@ -41,6 +41,268 @@
   margin-bottom: 0;
 }
 
+.rk-head h3 {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.rk-live-dot {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 2px 7px;
+  border-radius: var(--tl-radius-pill);
+  font:
+    800 10px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.4px;
+  text-transform: uppercase;
+  color: #a8e8c0;
+  background: rgba(34, 197, 94, 0.12);
+  border: 1px solid rgba(34, 197, 94, 0.35);
+}
+
+.rk-live-dot::before {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--tl-good);
+  box-shadow: 0 0 6px rgba(34, 197, 94, 0.8);
+}
+
+.rk-live-dot--warn {
+  color: var(--tl-danger-soft);
+  background: rgba(239, 68, 68, 0.14);
+  border-color: rgba(239, 68, 68, 0.45);
+}
+
+.rk-live-dot--warn::before {
+  background: var(--tl-danger);
+  box-shadow: 0 0 6px rgba(239, 68, 68, 0.8);
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   FOLLOWED PLAYER PIN — shown when rail-birding a player from the felt
+   ───────────────────────────────────────────────────────────────────────── */
+.rk-follow-pin {
+  box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 12px;
+  border-radius: var(--tl-radius-sm);
+  background: linear-gradient(180deg, rgba(24, 119, 242, 0.24) 0%, rgba(13, 24, 42, 0.92) 100%);
+  border: 1px solid rgba(111, 220, 255, 0.45);
+  box-shadow:
+    var(--tl-bevel),
+    0 3px 10px rgba(0, 0, 0, 0.34);
+}
+
+.rk-follow-pin__info {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  min-width: 0;
+}
+
+.rk-follow-pin__eyebrow {
+  font:
+    800 11px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.7px;
+  text-transform: uppercase;
+  color: var(--tl-accent);
+}
+
+.rk-follow-pin__name {
+  font:
+    800 17px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: var(--tl-text);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rk-follow-pin__rank {
+  color: var(--tl-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.rk-follow-pin__meta {
+  font:
+    700 13px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #b8d4e8;
+  font-variant-numeric: tabular-nums;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rk-follow-pin__actions {
+  flex: 0 0 auto;
+}
+
+/* ─────────────────────────────────────────────────────────────────────────
+   METER LEGEND & QUICK CONTROLS (Search, Chips/BB Toggle, Active Only, Jump)
+   ───────────────────────────────────────────────────────────────────────── */
+.rk-meter-legend {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+  padding: 0 2px;
+}
+
+.rk-meter-legend__item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  font:
+    700 11px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.25px;
+  color: #9fbacc;
+}
+
+.rk-meter-legend__swatch {
+  display: inline-block;
+  width: 14px;
+  height: 5px;
+  border-radius: var(--tl-radius-pill);
+}
+
+.rk-meter-legend__swatch--above {
+  background: linear-gradient(90deg, var(--tl-action) 0%, var(--tl-accent) 100%);
+}
+
+.rk-meter-legend__swatch--below {
+  background: linear-gradient(90deg, #b91c1c 0%, var(--tl-danger) 100%);
+}
+
+.rk-meter-legend__tick {
+  display: inline-block;
+  width: 3px;
+  height: 10px;
+  border-radius: 1px;
+  background: #ffffff;
+  box-shadow: 0 0 6px rgba(111, 220, 255, 0.85);
+}
+
+.rk-controls {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.rk-search-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.rk-search {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  padding: 0 38px 0 12px;
+  border-radius: var(--tl-radius-sm);
+  border: 1px solid rgba(111, 220, 255, 0.25);
+  background: rgba(10, 14, 26, 0.9);
+  color: var(--tl-text);
+  font:
+    600 16px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+
+.rk-search::placeholder {
+  color: #889ab0;
+}
+
+.rk-search:focus-visible {
+  outline: 2px solid var(--tl-accent);
+  outline-offset: 1px;
+}
+
+.rk-search-clear {
+  position: absolute;
+  right: 2px;
+  top: 50%;
+  transform: translateY(-50%);
+  appearance: none;
+  border: 0;
+  background: transparent;
+  color: #b8d4e8;
+  cursor: pointer;
+  min-width: 38px;
+  min-height: 38px;
+  font:
+    700 20px/1 Arial,
+    sans-serif;
+}
+
+.rk-search-clear:focus-visible {
+  outline: 2px solid var(--tl-accent);
+  outline-offset: -2px;
+}
+
+.rk-control-pills {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.rk-ctrl-btn {
+  box-sizing: border-box;
+  flex: 1 1 auto;
+  appearance: none;
+  cursor: pointer;
+  min-height: 44px;
+  padding: 0 12px;
+  border-radius: var(--tl-radius-sm);
+  font:
+    800 13px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.3px;
+  white-space: nowrap;
+  touch-action: manipulation;
+  color: #dce5ef;
+  background: linear-gradient(180deg, #223046 0%, #131b28 100%);
+  border: 1px solid rgba(111, 220, 255, 0.28);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.08);
+}
+
+.rk-ctrl-btn--on {
+  color: #ffffff;
+  background: linear-gradient(180deg, #1877f2 0%, #0a5dc2 100%);
+  border-color: rgba(111, 220, 255, 0.65);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    inset 0 -1px 0 rgba(0, 0, 0, 0.4);
+}
+
+.rk-ctrl-btn:focus-visible {
+  outline: 2px solid var(--tl-accent);
+  outline-offset: 2px;
+}
+
+.rk-empty-filter {
+  gap: 10px;
+}
+
 /* HERO - "YOUR CURRENT POSITION" lives in HeroPin.css, shared with Rewards. */
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -161,14 +423,14 @@
   padding-right: 4px;
 }
 
-/* Above ~300 entries, let the browser skip layout and paint for rows that are
-   nowhere near the viewport. `contain-intrinsic-size` supplies the height it
-   would have had, so the scrollbar stays honest and the scroll anchor stays
-   with the browser, which handles a re-sorting list correctly. Unsupported
-   engines simply render every row, exactly as before. */
+/* Above ~100 entries, let the browser skip layout and paint for rows that are
+   nowhere near the viewport. `contain-intrinsic-size` matches the enlarged row
+   height (rank + name + subline + meter + chip/BB stack) so the scrollbar stays
+   honest and the scroll anchor stays with the browser during live re-sorts.
+   Unsupported engines simply render every row, exactly as before. */
 .rk-list--dense .rk-item {
   content-visibility: auto;
-  contain-intrinsic-size: auto 52px;
+  contain-intrinsic-size: auto 76px;
 }
 
 .rk-item {
@@ -191,6 +453,11 @@
 }
 
 .rk-rank {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 1px;
   min-width: 28px;
   font:
     800 16px/1.1 'Arial Narrow',
@@ -198,6 +465,36 @@
     sans-serif;
   color: #b8d0e4;
   font-variant-numeric: tabular-nums;
+}
+
+.rk-rank__num {
+  line-height: 1.05;
+}
+
+.rk-rank__move {
+  font:
+    800 10px/1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2px;
+  white-space: nowrap;
+}
+
+.rk-rank__move--up {
+  color: #74dfff;
+}
+
+.rk-rank__move--down {
+  color: var(--tl-danger-soft);
+}
+
+.rk-row--followed {
+  border-color: rgba(111, 220, 255, 0.55);
+  box-shadow:
+    inset 3px 0 0 var(--tl-accent),
+    var(--tl-bevel),
+    0 3px 10px rgba(0, 0, 0, 0.34);
 }
 
 .rk-rank.tl-rank--podium {
@@ -217,7 +514,7 @@
   overflow: hidden;
 }
 
-.rk-main {
+.rk-row .rk-main {
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -251,16 +548,32 @@
   font-variant-numeric: tabular-nums;
 }
 
-.rk-meter {
-  display: block;
-  margin-top: 1px;
+.rk-bounty {
+  font-variant-numeric: tabular-nums;
 }
 
-.rk-nums {
+.rk-meter {
+  display: block;
+  margin-top: 2px;
+  overflow: visible;
+}
+
+.rk-meter .tl-meter__mark {
+  top: -3px;
+  bottom: -3px;
+  width: 3px;
+  border-radius: 1px;
+  background: #ffffff;
+  opacity: 1;
+  box-shadow: 0 0 8px rgba(111, 220, 255, 0.9);
+}
+
+.rk-row .rk-nums {
   display: flex;
   flex-direction: column;
   align-items: flex-end;
   gap: 2px;
+  min-width: var(--rk-nums-min-w, 76px);
   white-space: nowrap;
 }
 
@@ -288,6 +601,10 @@
   grid-template-columns: minmax(28px, auto) auto minmax(0, 1fr) fit-content(45%);
 }
 
+.rk-row--satellite-award .rk-nums {
+  min-width: 0;
+}
+
 .rk-row--satellite-award .rk-nums .tl-num {
   font-size: 16px;
   line-height: 1.15;
@@ -304,6 +621,50 @@
 .rk-bb {
   color: #b8d4e8;
   font-variant-numeric: tabular-nums;
+}
+
+/* Short stacks (< 10 BB) earn the house refusal tint so danger depth pops. */
+.rk-nums .rk-bb--short {
+  color: var(--tl-danger-soft);
+}
+
+/* In-list paid-places cutoff divider between the last paid row and the bubble. */
+.rk-cutoff {
+  list-style: none;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 4px 0;
+  padding: 0 2px;
+}
+
+.rk-cutoff::before,
+.rk-cutoff::after {
+  content: '';
+  flex: 1 1 auto;
+  height: 1px;
+  background: linear-gradient(
+    90deg,
+    rgba(111, 220, 255, 0.12),
+    rgba(111, 220, 255, 0.65),
+    rgba(111, 220, 255, 0.12)
+  );
+}
+
+.rk-cutoff span {
+  flex: 0 0 auto;
+  padding: 2px 9px;
+  border-radius: var(--tl-radius-pill);
+  border: 1px solid rgba(111, 220, 255, 0.45);
+  background: rgba(13, 24, 42, 0.92);
+  color: var(--tl-accent);
+  font:
+    800 12px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.3px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
 }
 
 /* ─────────────────────────────────────────────────────────────────────────
@@ -351,6 +712,25 @@
 
 .rk-row--moved.rk-row--down {
   animation: rkMovedDown 0.9s ease-out;
+}
+
+@keyframes rkJumped {
+  0% {
+    border-color: rgba(111, 220, 255, 1);
+    box-shadow:
+      inset 0 0 0 1px rgba(111, 220, 255, 0.7),
+      0 0 22px rgba(111, 220, 255, 0.65);
+  }
+  100% {
+    border-color: rgba(111, 220, 255, 0.35);
+    box-shadow:
+      var(--tl-bevel),
+      0 3px 10px rgba(0, 0, 0, 0.34);
+  }
+}
+
+.rk-row--jumped {
+  animation: rkJumped 1.8s ease-out;
 }
 
 /* The signed movement, in place of the BB line for the second it is shown. */
@@ -470,6 +850,40 @@
   font-variant-numeric: tabular-nums;
 }
 
+.rk-modal__stack .rk-bb--short {
+  color: var(--tl-danger-soft);
+}
+
+.rk-modal__peek {
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  padding: 8px 10px;
+  border-radius: var(--tl-radius-sm);
+  background: rgba(13, 24, 42, 0.72);
+  border: 1px solid rgba(111, 220, 255, 0.22);
+}
+
+.rk-modal__peek-stat {
+  font:
+    800 13px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: var(--tl-accent);
+  font-variant-numeric: tabular-nums;
+}
+
+.rk-modal__peek-others {
+  font:
+    600 13px/1.25 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #c2dced;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .rk-modal__note {
   margin: 0;
   font-size: 11px;
@@ -545,8 +959,12 @@
      to see that a number moved - it just holds its lit state and disappears
      rather than fading, so nothing on screen animates. */
   .rk-row--moved.rk-row--up,
-  .rk-row--moved.rk-row--down {
+  .rk-row--moved.rk-row--down,
+  .rk-row--jumped {
     animation: none;
+  }
+  .rk-row--jumped {
+    border-color: rgba(111, 220, 255, 0.95);
   }
   .rk-row--moved.rk-row--up {
     border-color: rgba(111, 220, 255, 0.95);
@@ -593,7 +1011,18 @@
   /* The phone `max-height: min(56vh, 520px)` went with its desktop twin above -
      same wrong box, same clip. */
   .rk-list--dense .rk-item {
-    contain-intrinsic-size: auto 48px;
+    contain-intrinsic-size: auto 72px;
+  }
+  .rk-follow-pin {
+    padding: 8px 10px;
+    gap: 8px;
+  }
+  .rk-follow-pin__name {
+    font-size: 16px;
+  }
+  .rk-ctrl-btn {
+    padding: 0 9px;
+    font-size: 12px;
   }
 }
 

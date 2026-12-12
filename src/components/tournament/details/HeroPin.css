@@ -36,6 +36,13 @@
   gap: 10px;
 }
 
+.rk-hero__head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .rk-hero__label {
   font:
     800 12px/1.15 'Arial Narrow',
@@ -94,7 +101,8 @@
 
 /* A hero who is behind the chip lead states the gap in the refusal tint, so
    the figure reads as a deficit at a glance rather than as another stat. */
-.rk-hero__behind {
+.rk-hero__behind,
+.rk-hero__figure .rk-bb--short {
   color: var(--tl-danger-soft);
 }
 
