@@ -28,7 +28,7 @@ import {
   setAutoBuyInOnWaitlistSeat,
 } from '../../lib/waitlistUx';
 import './WaitListModal.css';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -360,9 +360,7 @@ export function WaitListModal({
                             36
                           )}
                           alt=""
-                          onError={(e) => {
-                            (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                          }}
+                          onError={handleAvatarImageError}
                         />
                       </span>
                       <span className="wl-player__name sc-ink--silver">

@@ -29,7 +29,7 @@ import { STORAGE_KEYS } from '../../lib/storage';
 import { persistIdentity } from '../../lib/cachedIdentity';
 import {
   DEFAULT_POKER_AVATAR_URL,
-  generateDefaultAvatar,
+  handleAvatarImageError,
   getAvatarWithFallback,
   getDefaultPokerAvatarUrl,
 } from '../../utils/avatarGenerator';
@@ -1335,11 +1335,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
                   : getDefaultPokerAvatarUrl()
               }
               alt=""
-              onError={(e) => {
-                const image = e.currentTarget;
-                image.onerror = null;
-                image.src = generateDefaultAvatar();
-              }}
+              onError={handleAvatarImageError}
               style={{
                 width: 48,
                 height: 48,

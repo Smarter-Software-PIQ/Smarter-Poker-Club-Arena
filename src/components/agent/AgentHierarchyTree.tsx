@@ -2,7 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { AgentService } from '../../services';
 import './AgentHierarchyTree.css';
 import { reportError } from '../../utils/errorReporter';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 
 interface AgentNode {
   id: string;
@@ -114,9 +114,7 @@ export const AgentHierarchyTree: React.FC<AgentHierarchyTreeProps> = ({
               decoding="async"
               src={getAvatarWithFallback(node.avatarUrl, node.id, node.displayName || 'Player', 40)}
               alt={node.displayName}
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
-              }}
+              onError={handleAvatarImageError}
             />
           </div>
 

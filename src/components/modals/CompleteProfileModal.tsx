@@ -38,7 +38,7 @@ import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import { AvatarGallery } from '../customization/AvatarGallery';
 import {
   DEFAULT_POKER_AVATAR_URL,
-  generateAvatarSvg,
+  handleAvatarImageError,
   getAvatarWithFallback,
   isLegacyLetterAvatarSvg,
 } from '../../utils/avatarGenerator';
@@ -455,11 +455,7 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
                       )}
                       alt="Your Avatar"
                       className={styles.avatarImg}
-                      onError={(e) => {
-                        const image = e.currentTarget;
-                        image.onerror = null;
-                        image.src = generateAvatarSvg(user.id, alias || user.username || 'P');
-                      }}
+                      onError={handleAvatarImageError}
                     />
                   ) : (
                     <span className={`sc-label sc-ink--gold ${styles.avatarMissing}`}>

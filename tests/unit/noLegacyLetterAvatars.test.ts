@@ -11,14 +11,16 @@
  *     AvatarGallery resolves previews/tiles through getAvatarWithFallback.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readFileSync, readdirSync, statSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { AVATAR_ART_REVISION } from '../../src/lib/avatarArtRevision';
 import {
   DEFAULT_POKER_AVATAR_URL,
   generateAvatarSvg,
   generateDefaultAvatar,
   getAvatarWithFallback,
+  getDefaultPokerAvatarUrl,
+  handleAvatarImageError,
   isLegacyLetterAvatarSvg,
 } from '../../src/utils/avatarGenerator';
 import { resolveAvatarDisplay } from '../../src/utils/avatarUtils';
@@ -137,5 +139,76 @@ describe('Avatar default & no-legacy-letter-avatar hardening', () => {
     expect(cashout).toContain('free_ninja@2x.webp');
     expect(cashout).toMatch(/startsWith\('\/avatars\/'\)/);
     expect(cashout).not.toContain('generateDefaultAvatar');
+  });
+
+  it('swaps broken player avatar images to Shadow Ninja once via handleAvatarImageError without looping', () => {
+    const img = document.createElement('img');
+    img.src = 'https://example.test/broken-portrait.webp';
+    handleAvatarImageError({ currentTarget: img });
+    expect(img.src).toBe(getDefaultPokerAvatarUrl());
+    expect(img.dataset.avatarFallbackApplied).toBe('1');
+
+    // Second error (e.g. offline device) stops retrying rather than looping or drawing letters
+    handleAvatarImageError({ currentTarget: img });
+    expect(img.src).toBe(getDefaultPokerAvatarUrl());
+    expect(img.src).not.toMatch(/^data:image\/svg\+xml,/);
+  });
+
+  it('forbids generateAvatarSvg, generateDefaultAvatar, and player-avatar-initials across all Club Arena UI source files', () => {
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const entry of readdirSync(dir)) {
+        if (entry === 'node_modules' || entry === 'dist' || entry.startsWith('.')) continue;
+        const full = join(dir, entry);
+        if (statSync(full).isDirectory()) walk(full, out);
+        else if (/\.(?:tsx?|jsx?)$/.test(full)) out.push(full);
+      }
+      return out;
+    };
+
+    const offenders: string[] = [];
+    for (const full of walk(resolve(ROOT, 'src'))) {
+      const rel = full.replace(ROOT + '/', '');
+      if (rel === 'src/utils/avatarGenerator.ts') continue;
+      const src = readFileSync(full, 'utf8');
+      if (/\bgenerateAvatarSvg\b/.test(src)) {
+        offenders.push(
+          `${rel}: calls/imports generateAvatarSvg (use getAvatarWithFallback / handleAvatarImageError)`
+        );
+      }
+      if (/\bgenerateDefaultAvatar\b/.test(src)) {
+        offenders.push(
+          `${rel}: calls/imports generateDefaultAvatar (use getDefaultPokerAvatarUrl / handleAvatarImageError)`
+        );
+      }
+      if (/player-avatar-initials/.test(src)) {
+        offenders.push(
+          `${rel}: renders player-avatar-initials (default avatar must be Shadow Ninja)`
+        );
+      }
+    }
+
+    expect(offenders).toEqual([]);
+
+    // Player surfaces newly hardened against bare letter fallbacks:
+    for (const rel of [
+      'src/components/avatars/PlayerAvatar.tsx',
+      'src/components/table/SeatSlot.tsx',
+      'src/components/table/SpectatorBadge.tsx',
+      'src/components/tournament/details/UnionsTab.tsx',
+      'src/pages/ClubDetailPage.tsx',
+    ]) {
+      const src = readSrc(rel);
+      expect(src, `${rel} must route through getAvatarWithFallback`).toContain(
+        'getAvatarWithFallback('
+      );
+    }
+    const clubDetail = readSrc('src/pages/ClubDetailPage.tsx');
+    expect(clubDetail).not.toMatch(
+      /member\.username\.charAt\(0\)|pm\.username\.charAt\(0\)|agent\.displayName\?\.charAt\(0\)/
+    );
+    const spectator = readSrc('src/components/table/SpectatorBadge.tsx');
+    expect(spectator).not.toMatch(/charAt\(0\)/);
+    const seatSlot = readSrc('src/components/table/SeatSlot.tsx');
+    expect(seatSlot).toContain('getDefaultPokerAvatarUrl()');
   });
 });

@@ -11,7 +11,7 @@ import { useState, useEffect, useRef } from 'react';
 import { AgentService, formatAgentRate, type Agent } from '../../services/AgentService';
 import '../ops/ArenaOps.css';
 import styles from './AgentTree.module.css';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -159,9 +159,7 @@ function TreeNode({
             decoding="async"
             src={getAvatarWithFallback(node.avatarUrl, node.id, node.displayName || '?', 40)}
             alt=""
-            onError={(e) => {
-              (e.target as HTMLImageElement).src = generateDefaultAvatar();
-            }}
+            onError={handleAvatarImageError}
           />
         </div>
 

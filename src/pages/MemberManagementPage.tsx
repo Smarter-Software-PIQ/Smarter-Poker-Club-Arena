@@ -45,7 +45,7 @@ import { holdUnsavedWork } from '../lib/navigationGuard';
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { useParams, useSearchParams, useNavigate, useLocation } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
-import { getAvatarWithFallback, generateAvatarSvg } from '../utils/avatarGenerator';
+import { getAvatarWithFallback, handleAvatarImageError } from '../utils/avatarGenerator';
 import { masterBus } from '../core/MasterBus';
 import { useRosterWalletUpdates } from '../hooks/useRosterWalletUpdates';
 import { useMasterBusSubscriptions } from '../hooks/useMasterBusSubscription';
@@ -1101,13 +1101,7 @@ export default function MemberManagementPage() {
                 )}
                 alt=""
                 loading="lazy"
-                onError={(e) => {
-                  e.currentTarget.onerror = null;
-                  e.currentTarget.src = generateAvatarSvg(
-                    userId || 'member',
-                    identity!.alias || '?'
-                  );
-                }}
+                onError={handleAvatarImageError}
               />
             </div>
 

@@ -35,7 +35,7 @@ import {
 } from './CardImage';
 import { SitOutBadge } from './SitOutBadge';
 import { ChipPhysics } from './ChipPhysics';
-import { getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { getAvatarWithFallback, getDefaultPokerAvatarUrl } from '../../utils/avatarGenerator';
 import { soundService, haptic } from '../../services/SoundService';
 import {
   useActionClockProgress,
@@ -1484,7 +1484,14 @@ export const SeatSlot = memo(
      * a different URL simply is not the failed one, so no reset effect, no
      * keys, no imperative DOM.
      */
-    const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+    /**
+     * Tracks image load failures for the current primary avatar URL so a broken
+     * custom/library URL falls back to Shadow Ninja first (`stage: 1`) instead of
+     * dropping straight to a letter initial. Only if Shadow Ninja itself fails
+     * (`stage: 2`, e.g. offline) does the seat enter `avatarBroken`. Keying on the
+     * primary URL means recovery is automatic when the player changes avatar.
+     */
+    const [avatarError, setAvatarError] = useState<{ url: string; stage: 1 | 2 } | null>(null);
 
     // Winner pop animation — brief scale bounce when isWinner transitions to true
     const [winnerPop, setWinnerPop] = useState(false);
@@ -2673,12 +2680,18 @@ export const SeatSlot = memo(
     // be the CSS box the photo is actually drawn in. Before the sizing existed,
     // every seat pulled the user's full-resolution upload — 263 KB each on the
     // owner account, nine of them on a full table.
-    const avatarUrl = getAvatarWithFallback(
+    const primaryAvatarUrl = getAvatarWithFallback(
       player.avatar || null,
       player.id,
       player.name,
       player.isHero ? SEAT_AVATAR_PX_HERO : SEAT_AVATAR_PX
     );
+    const defaultNinjaUrl = getDefaultPokerAvatarUrl();
+    const avatarErrorStage = avatarError?.url === primaryAvatarUrl ? avatarError.stage : 0;
+    const avatarUrl =
+      avatarErrorStage === 1 && primaryAvatarUrl !== defaultNinjaUrl
+        ? defaultNinjaUrl
+        : primaryAvatarUrl;
     const bustGain = bustArtGain(avatarUrl);
     // 2026-08-04 PokerBros-style: library bust art (/avatars/table|free|vip/*)
     // is a transparent-background character PNG — render it free-floating
@@ -2701,11 +2714,10 @@ export const SeatSlot = memo(
      * a different costume.
      */
     const isVipBust = isBustArt && /\/avatars\/table\/vip_/.test(avatarUrl);
-    // Only true while THIS url is the one that failed, so a new url recovers
-    // on its own. getAvatarWithFallback never returns empty — with no uploaded
-    // avatar it returns a generated `data:` SVG, which cannot 404 — so this is
-    // reachable only for real network URLs (Storage uploads, /avatars/table/*).
-    const avatarBroken = failedAvatarUrl === avatarUrl;
+    // Only true if the primary avatar URL AND the Shadow Ninja fallback both
+    // failed to load (e.g. completely offline). A normal broken custom URL falls
+    // back to Shadow Ninja (stage 1) rather than showing a letter initial.
+    const avatarBroken = avatarErrorStage === 2;
     /**
      * A broken avatar falls back to the monogram, and the holo mask would be
      * pointing at the URL that just 404'd. Verified in chromium that a dead
@@ -3473,7 +3485,15 @@ export const SeatSlot = memo(
                   loading={player.isHero || props.arrival ? 'eager' : avatarLoading}
                   decoding="async"
                   fetchPriority={player.isHero ? 'high' : 'auto'}
-                  onError={() => setFailedAvatarUrl(avatarUrl)}
+                  onError={() =>
+                    setAvatarError((prev) => {
+                      const currentStage = prev?.url === primaryAvatarUrl ? prev.stage : 0;
+                      if (currentStage === 0 && primaryAvatarUrl !== defaultNinjaUrl) {
+                        return { url: primaryAvatarUrl, stage: 1 };
+                      }
+                      return { url: primaryAvatarUrl, stage: 2 };
+                    })
+                  }
                 />
               ) : null}
               {showAvatar && avatarBroken ? (

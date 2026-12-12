@@ -12,7 +12,7 @@
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import './TableChat.css';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { useButtonImage } from '../../hooks/useButtonImage';
 import QuickChatPresets from './QuickChatPresets';
 /**
@@ -174,9 +174,7 @@ function MessageRow({ message, isOwnMessage, isNew = false }: MessageRowProps) {
               32
             )}
             alt="Player Avatar"
-            onError={(e) => {
-              (e.target as HTMLImageElement).src = generateDefaultAvatar();
-            }}
+            onError={handleAvatarImageError}
           />
         </div>
       )}

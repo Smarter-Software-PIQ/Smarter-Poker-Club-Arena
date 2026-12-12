@@ -69,14 +69,15 @@ describe('Promo chips fund a cashier ticket, inside the shared 50 chip allowance
     expect(cancelPatch).toContain("position('''app.ledger_category'',''refund''' in d) = 0");
   });
 
-  it('preserves historical promo ticket recovery while new tickets use player or agent cash', () => {
+  it('offers promo wallet ticket funding for authorized roles alongside cashable player and agent wallets', () => {
     expect(page).toContain('aria-label="Send Ticket From"');
     expect(page).toContain("'fn_cashier_promo_ticket_batch'");
     expect(page).not.toContain("'fn_cashier_promo_ticket_send'");
     expect(page).toContain(
       "kind === 'ticket' && !boundTournamentId && uncertainRecovery.source === 'promo_wallet'"
     );
-    expect(page).toContain('Historical Promo Ticket Recovery');
+    expect(page).toContain('canSendPromoTicket(myRole)');
+    expect(page).toContain('value="promo_wallet"');
     expect(page).toContain('value="agent_wallet"');
     expect(page).toContain('(Cashable Chips Only)');
     expect(page).toContain('Chips Are Back In Your Promo Wallet');
@@ -148,13 +149,14 @@ describe('Promo ticket dialog state and the cancel replay', () => {
     );
     expect(replay).toContain('You No Longer Hold A Promo Wallet In That Club');
   });
-  it('retains old promo intent recovery but never offers a fresh promo ticket source', () => {
+  it('wires selectable promo wallet ticket funding, allowance preview and sender play-through terms', () => {
     expect(page).toContain(
       "if (amountModal === 'send' || amountModal === 'ticket' || claimOpen) void loadBankBalance();"
     );
     expect(page.split("setTicketSource('player_wallet');").length - 1).toBeGreaterThanOrEqual(4);
-    expect(page).toContain('Historical Promo Ticket Recovery');
-    expect(page).toMatch(/<option value="promo_wallet" disabled>/);
+    expect(page).toContain('canSendPromoTicket(myRole) && !selfSelected && !ticketTournament');
+    expect(page).toContain('<option value="promo_wallet">');
+    expect(page).toContain("amountModal === 'ticket' && ticketSource === 'promo_wallet'");
     expect(page).toContain('setPromoAllowanceEpoch((epoch) => epoch + 1);');
     expect(page).toContain('Promo Allowance Could Not Be Read. The 50 Chip Limit Still Applies.');
   });

@@ -43,7 +43,7 @@ import { useIsMounted } from '../hooks/useIsMounted';
 import { holdUnsavedWork } from '../lib/navigationGuard';
 import {
   DEFAULT_POKER_AVATAR_URL,
-  generateDefaultAvatar,
+  handleAvatarImageError,
   getAvatarWithFallback,
 } from '../utils/avatarGenerator';
 import { reportError } from '../utils/errorReporter';
@@ -1008,9 +1008,7 @@ export default function ProfilePage() {
             height={116}
             decoding="async"
             fetchPriority="high"
-            onError={(e) => {
-              (e.target as HTMLImageElement).src = generateDefaultAvatar();
-            }}
+            onError={handleAvatarImageError}
           />
           <VIPBadge status={user.vipStatus} />
         </div>

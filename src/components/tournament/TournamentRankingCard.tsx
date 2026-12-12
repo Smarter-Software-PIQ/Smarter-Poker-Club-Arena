@@ -41,7 +41,7 @@ import { supabase } from '../../lib/supabase';
 import { readLocalSession } from '../../lib/authUtils';
 import {
   DEFAULT_POKER_AVATAR_URL,
-  generateDefaultAvatar,
+  handleAvatarImageError,
   getAvatarWithFallback,
   getDefaultPokerAvatarUrl,
 } from '../../utils/avatarGenerator';
@@ -1021,9 +1021,7 @@ export default function TournamentRankingCard({
                     : getDefaultPokerAvatarUrl()
                 }
                 alt=""
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                }}
+                onError={handleAvatarImageError}
               />
               <div className="trc2__identity">
                 <span className="trc2__username sc-ink--silver">{profile?.username ?? ' '}</span>

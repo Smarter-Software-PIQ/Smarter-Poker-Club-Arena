@@ -11,7 +11,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { haptic } from '../../services/SoundService';
 import { resolveAvatarDisplay } from '../../utils/avatarUtils';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { handleAvatarImageError } from '../../utils/avatarGenerator';
 import './SpectatorOverlay.css';
 
 export interface SpectatorInfo {
@@ -116,9 +116,7 @@ export function SpectatorOverlay({
                     className="so-viewer__avatar"
                     src={resolveAvatarDisplay(spec.avatarUrl, spec.userId)}
                     alt={spec.displayName}
-                    onError={(e) => {
-                      (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
-                    }}
+                    onError={handleAvatarImageError}
                   />
                   <span className="so-viewer__name">{spec.displayName}</span>
                   <span className="so-viewer__time">{getTimeAgo(spec.joinedAt)}</span>
