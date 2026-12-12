@@ -101,10 +101,13 @@ it('enforces the unified 7d promo cap on promo tickets and sanitizes birth/trigg
       CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$
         SELECT NULLIF(current_setting('request.jwt.claim.sub', true), '')::uuid
       $$;
+      CREATE FUNCTION auth.role() RETURNS text LANGUAGE sql AS $$
+        SELECT COALESCE(NULLIF(current_setting('request.jwt.claim.role', true), ''), 'authenticated')
+      $$;
       CREATE TABLE public.profiles (
         id uuid PRIMARY KEY,
         full_name text, first_name text, last_name text, email text, username text,
-        avatar_url text, arena_avatar_url text,
+        avatar_url text, arena_avatar_url text, cover_photo_url text, hendon_url text,
         player_number text, streak_count int, diamonds int, diamond_balance int,
         diamond_multiplier numeric, skill_tier text, access_tier text,
         is_vip boolean, vip_tier text, vip_expires_at timestamptz,
@@ -268,8 +271,26 @@ it('enforces the unified 7d promo cap on promo tickets and sanitizes birth/trigg
     `);
     expect(promoResult).toContain('PROMO_CAP_PROOF_OK');
 
-    // Install 20261212181941 guard trigger and prove unsafe URLs & malicious SVGs normalize to Shadow Ninja,
-    // while safe poker-symbol Quick Avatars, horses, and deleted accounts are preserved.
+    // Install Phase 40 trg_validate_home_url_fields AND 20261212181941 trg_profiles_default_ninja_avatar
+    // together to prove:
+    //  1. Unsafe URLs on avatar_url (javascript:, SSRF IP) STILL raise SQLSTATE 22023 via trg_validate_home_url_fields;
+    //  2. Encoded/base64/double-encoded/letter-encoded/entity malicious SVGs and unsafe URLs on arena_avatar_url
+    //     normalize cleanly to Shadow Ninja;
+    //  3. Real encodeURIComponent composeQuickAvatar('♠', '#3b82f6') payloads, valid HTTPS photos,
+    //     horses, and deleted accounts are preserved;
+    //  4. Percent-encoded legacy generateAvatarSvg letter SVGs normalize to Shadow Ninja on both columns.
+    sql(
+      extractCreateFunction(
+        'supabase/migrations/20260420080308_phase40_url_validation_trigger.sql',
+        'fn_validate_home_url_fields'
+      )
+    );
+    sql(`
+      CREATE TRIGGER trg_validate_home_url_fields
+        BEFORE INSERT OR UPDATE ON public.profiles
+        FOR EACH ROW
+        EXECUTE FUNCTION public.fn_validate_home_url_fields();
+    `);
     sql(
       readFileSync(
         resolve(
@@ -285,27 +306,98 @@ it('enforces the unified 7d promo cap on promo tickets and sanitizes birth/trigg
       )
     ).toBe('f');
 
+    const quickAvatarSpade =
+      'data:image/svg+xml,' +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128" width="128" height="128">' +
+          '<rect width="128" height="128" rx="19" fill="#3b82f6"/>' +
+          '<text x="50%" y="54%" dominant-baseline="central" text-anchor="middle" ' +
+          'font-family="system-ui,-apple-system,sans-serif" font-size="74" fill="#ffffff">♠</text>' +
+          '</svg>'
+      );
+    const legacyEncodedLetterSvg =
+      'data:image/svg+xml,' +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">' +
+          '<defs><linearGradient id="g1"><stop offset="0%" stop-color="#111"/></linearGradient></defs>' +
+          '<text x="50%" y="52%" letter-spacing="1">AB</text></svg>'
+      );
+    const percentEncodedXssSvg =
+      'data:image/svg+xml,%3Csvg%20onload%3D%22alert(1)%22%3E%3Cscript%3Ealert(1)%3C%2Fscript%3E%3C%2Fsvg%3E';
+    const letterEncodedXssSvg =
+      'data:image/svg+xml,%3Csvg%3E%3C%73cript%3Ealert(1)%3C/script%3E%3C/svg%3E';
+    const doubleEncodedXssSvg = 'data:image/svg+xml,%253Cscript%253Ealert(1)%253C%252Fscript%253E';
+    const base64XssSvg =
+      'data:image/svg+xml;base64,' +
+      Buffer.from(
+        '<svg xmlns="http://www.w3.org/2000/svg" onload="alert(1)"><text>♠</text></svg>'
+      ).toString('base64');
+    const useHrefSvg =
+      'data:image/svg+xml,' +
+      encodeURIComponent(
+        '<svg xmlns="http://www.w3.org/2000/svg"><use href="https://evil.test/x.svg#a"/></svg>'
+      );
+    const esc = (s: string) => s.replaceAll("'", "''");
+
+    // 1. Phase 40 trg_validate_home_url_fields MUST STILL raise 22023 on unsafe avatar_url!
+    const rejectedAvatarUrl = one(`
+      DO $p40$
+      DECLARE v_caught int := 0;
+      BEGIN
+        BEGIN
+          INSERT INTO public.profiles (id, email, username, avatar_url, arena_avatar_url)
+          VALUES ('10000000-0000-4000-8000-000000000099', 'bad1@t.co', 'bad1', 'javascript:alert(1)', NULL);
+        EXCEPTION WHEN SQLSTATE '22023' THEN
+          v_caught := v_caught + 1;
+        END;
+        BEGIN
+          INSERT INTO public.profiles (id, email, username, avatar_url, arena_avatar_url)
+          VALUES ('10000000-0000-4000-8000-000000000098', 'bad2@t.co', 'bad2', 'http://169.254.169.254/latest', NULL);
+        EXCEPTION WHEN SQLSTATE '22023' THEN
+          v_caught := v_caught + 1;
+        END;
+        IF v_caught <> 2 THEN
+          RAISE EXCEPTION 'trg_validate_home_url_fields failed to reject unsafe avatar_url (caught=%)', v_caught;
+        END IF;
+      END $p40$;
+      SELECT 'PHASE40_22023_PRESERVED';
+    `);
+    expect(rejectedAvatarUrl).toContain('PHASE40_22023_PRESERVED');
+
+    // 2. arena_avatar_url normalizes every SVG encoding bypass, unsafe URL, and legacy letter SVG to Shadow Ninja,
+    //    while preserving real composeQuickAvatar('♠', '#3b82f6'), Google HTTPS photos, horses, and deleted accounts.
     sql(`
       INSERT INTO public.profiles (id, email, username, avatar_url, arena_avatar_url, is_horse, status) VALUES
-        ('10000000-0000-4000-8000-000000000001', 'a@t.co', 'a', 'javascript:alert(1)', 'http://169.254.169.254/x', false, 'active'),
-        ('10000000-0000-4000-8000-000000000002', 'b@t.co', 'b', 'data:image/svg+xml,<svg onload=alert(1)><text>♠</text></svg>', 'data:image/svg+xml,<svg><script>x()</script></svg>', false, 'active'),
-        ('10000000-0000-4000-8000-000000000003', 'c@t.co', 'c', 'https://lh3.googleusercontent.com/ok', 'data:image/svg+xml,<svg xmlns="http://www.w3.org/2000/svg"><text>♠</text></svg>', false, 'active'),
+        ('10000000-0000-4000-8000-000000000001', 'a@t.co', 'a', NULL, 'http://169.254.169.254/x', false, 'active'),
+        ('10000000-0000-4000-8000-000000000002', 'b@t.co', 'b', '${esc(legacyEncodedLetterSvg)}', '${esc(percentEncodedXssSvg)}', false, 'active'),
+        ('10000000-0000-4000-8000-000000000003', 'c@t.co', 'c', 'https://lh3.googleusercontent.com/ok', '${esc(quickAvatarSpade)}', false, 'active'),
         ('10000000-0000-4000-8000-000000000004', 'h@t.co', 'h', NULL, NULL, true, 'active'),
-        ('10000000-0000-4000-8000-000000000005', 'd@t.co', 'd', NULL, NULL, false, 'deleted');
+        ('10000000-0000-4000-8000-000000000005', 'd@t.co', 'd', NULL, NULL, false, 'deleted'),
+        ('10000000-0000-4000-8000-000000000006', 'e@t.co', 'e', NULL, '${esc(letterEncodedXssSvg)}', false, 'active'),
+        ('10000000-0000-4000-8000-000000000007', 'f@t.co', 'f', NULL, '${esc(doubleEncodedXssSvg)}', false, 'active'),
+        ('10000000-0000-4000-8000-000000000008', 'g@t.co', 'g', NULL, '${esc(base64XssSvg)}', false, 'active'),
+        ('10000000-0000-4000-8000-000000000009', 'i@t.co', 'i', NULL, '${esc(useHrefSvg)}', false, 'active'),
+        ('10000000-0000-4000-8000-000000000010', 'j@t.co', 'j', NULL, '${esc(legacyEncodedLetterSvg)}', false, 'active');
     `);
+    for (const id of [
+      '10000000-0000-4000-8000-000000000001',
+      '10000000-0000-4000-8000-000000000002',
+      '10000000-0000-4000-8000-000000000006',
+      '10000000-0000-4000-8000-000000000007',
+      '10000000-0000-4000-8000-000000000008',
+      '10000000-0000-4000-8000-000000000009',
+      '10000000-0000-4000-8000-000000000010',
+    ]) {
+      expect(
+        one(`SELECT avatar_url || '|' || arena_avatar_url FROM public.profiles WHERE id = '${id}'`),
+        id
+      ).toBe('/avatars/table/free_ninja@2x.webp|/avatars/table/free_ninja@2x.webp');
+    }
     expect(
       one(
-        "SELECT avatar_url || '|' || arena_avatar_url FROM public.profiles WHERE id = '10000000-0000-4000-8000-000000000001'"
-      )
-    ).toBe('/avatars/table/free_ninja@2x.webp|/avatars/table/free_ninja@2x.webp');
-    expect(
-      one(
-        "SELECT avatar_url || '|' || arena_avatar_url FROM public.profiles WHERE id = '10000000-0000-4000-8000-000000000002'"
-      )
-    ).toBe('/avatars/table/free_ninja@2x.webp|/avatars/table/free_ninja@2x.webp');
-    expect(
-      one(
-        "SELECT avatar_url || '|' || (arena_avatar_url LIKE '%♠%')::text FROM public.profiles WHERE id = '10000000-0000-4000-8000-000000000003'"
+        "SELECT avatar_url || '|' || (arena_avatar_url = '" +
+          esc(quickAvatarSpade) +
+          "')::text FROM public.profiles WHERE id = '10000000-0000-4000-8000-000000000003'"
       )
     ).toBe('https://lh3.googleusercontent.com/ok|true');
     expect(
