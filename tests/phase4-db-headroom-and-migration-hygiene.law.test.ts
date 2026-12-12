@@ -171,7 +171,10 @@ describe('Phase 4 DB headroom upgrade and forward Migration Hygiene Law', () => 
 
     for (const file of files) {
       const content = readFileSync(resolve(MIGRATIONS_DIR, file), 'utf8');
-      expect(namingProblems(file), `${file}: namingProblems`).toEqual([]);
+      // check-new-migration-version-collisions.mjs already exempts a verified
+      // recording from the name rule: its name is production's ledger name.
+      if (!isVerifiedRecording(file))
+        expect(namingProblems(file), `${file}: namingProblems`).toEqual([]);
       expect(migrationTransactionShape(file, content).ok, `${file}: transaction shape`).toBe(true);
       expect(findBannedDashLines(content), `${file}: banned dashes`).toEqual([]);
       const lacks = WRITTEN_BEFORE_THE_LAW[file] ?? [];

@@ -2683,6 +2683,34 @@
         "tests/a-migration-proves-its-functions-before-commit.law.test.ts: rewrites fn_register_horse_for_tournament through pg_get_functiondef with no -- @probe-for block (the $post$ block asserts the restored body md5 instead)"
       ],
       "liveVerdict": "Read 2026-12-10 09:47 Chicago: fn_register_horse_for_tournament(uuid,uuid,boolean) md5 is 7ebcd833d30a509a6547eb469d2ebf07 (the exact pre-Dec-10 body) and contains no horse_skips_retired_series_booking; within two minutes horses had registered into Morning Grinder (17, running), the 9:45 satellite (9, running), Mid-Morning Turbo (18) and Brunch Special PKO (17)."
+    },
+    {
+      "version": "20261210160620",
+      "name": "midway_schedule_keeps_the_sunday_200_and_adds_a_daily_2_30_pm_deep_stack",
+      "file": "supabase/migrations/20261210160620_midway_schedule_keeps_the_sunday_200_and_adds_a_daily_2_30_pm_deep_stack.sql",
+      "md5": "cee32029670acf5b1c79b2e4ab008929",
+      "appliedToProductionAt": "2026-12-10T16:06:20Z",
+      "recoveredOn": "2026-12-10",
+      "recoveredFrom": "public.fn_ca_migration_text(20261210160620) md5 cee32029670acf5b1c79b2e4ab008929, equal to the committed file bytes",
+      "issue": "Owner approval 2026-12-10 10:01 Chicago of the reduced Midway schedule: keep the Sunday 200 Deep Stack weekly and add a daily 2:30 PM tournament. Applied through the Supabase MCP after the 10:00 engine break released; recorded byte-exact.",
+      "refusedBy": [
+        "scripts/ci/check-new-migration-version-collisions.mjs namingProblems: name is 72 characters (production stored the full name in supabase_migrations.schema_migrations)"
+      ],
+      "liveVerdict": "Read 2026-12-10 10:08 Chicago: 16 active Midway series, 74 weekly starts; Sunday 200 Deep Stack (4a367d72) active Sundays 13:00 with the Dec 13 booking registering; Afternoon Deep Stack (NLH) (b14c7932) active every day at 14:30 with today's booking registering; fn_ca_midway_weekly_catalog() returns 145 entries."
+    },
+    {
+      "version": "20261210163403",
+      "name": "the_sunday_200_satellites_run_again",
+      "file": "supabase/migrations/20261210163403_the_sunday_200_satellites_run_again.sql",
+      "md5": "a28662e623e5e44065832989abc93310",
+      "appliedToProductionAt": "2026-12-10T16:34:03Z",
+      "recoveredOn": "2026-12-10",
+      "recoveredFrom": "public.fn_ca_migration_text(20261210163403) md5 a28662e623e5e44065832989abc93310, equal to the committed file bytes",
+      "issue": "Owner order 2026-12-10 10:31 Chicago: the Sunday 200 is the only satellite target that runs; its four Sunday Deep Stack satellite series run daily again (11:15 AM, 1:15 PM, 5:45 PM, 8:15 PM); applied through the Supabase MCP the minute it was ordered; recorded byte-exact.",
+      "refusedBy": [
+        "applied through the Supabase MCP before its pull request; recorded so the applier never replays it"
+      ],
+      "liveVerdict": "Read 2026-12-10 10:35 Chicago: 20 active Midway series, 102 weekly starts, 170,250 GTD; the only active satellites are the four Sunday Deep Stack satellite series."
     }
   ]
 }
