@@ -123,9 +123,9 @@ describe('icmEquity', () => {
   it('handles big fields directly without changing player cardinality', () => {
     const stacks = Array.from({ length: 60 }, (_, i) => 1000 + i * 100);
     const pays = [40, 25, 15, 10, 6, 4];
-    const t0 = performance.now();
+    const t0 = Date.now();
     const eq = icmEquity(stacks, pays, 59); // biggest stack
-    expect(performance.now() - t0).toBeLessThan(200);
+    expect(Date.now() - t0).toBeLessThan(200);
     expect(eq).toBeGreaterThan(100 / 60); // clearly above average share
     expect(eq).toBeLessThan(40);
   });
