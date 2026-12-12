@@ -2,20 +2,18 @@
  *  BBJ CELEBRATION — Bad Beat Jackpot Screen Explosion
  * ═══════════════════════════════════════════════════════════════════════════════ */
 
-/* Full-screen overlay */
+/* The same measured, height-limited stack as the other table notices. */
 .bbj-celebration-overlay {
-  position: fixed;
-  top: 0;
-  left: 0;
-  width: 100vw;
-  height: 100vh;
-  height: 100dvh; /* the visible viewport on a phone; vh above is the toolbar-hidden one */
-  z-index: 9999;
-  pointer-events: none;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  background: radial-gradient(ellipse at center, rgba(0, 0, 0, 0.7) 0%, rgba(0, 0, 0, 0.9) 100%);
+  position: relative;
+  order: -1;
+  width: 384px;
+  overflow: hidden;
+  border: 1px solid #e6b34e;
+  border-radius: 12px;
+  pointer-events: auto;
+  overflow-wrap: anywhere;
+  text-align: center;
+  background: radial-gradient(ellipse at center, #34270f, #120f0b);
 }
 
 /* Canvas for particles */
@@ -70,25 +68,13 @@
   display: flex;
   flex-direction: column;
   align-items: center;
-  gap: 16px;
-  padding: 20px;
-  max-width: 600px;
+  gap: 6px;
+  padding: 10px;
+  box-sizing: border-box;
   width: 100%;
 }
 
 /* ── Title ── */
-.bbj-title {
-  text-align: center;
-  opacity: 0;
-  transform: scale(0.3);
-  transition: all 0.8s cubic-bezier(0.34, 1.56, 0.64, 1);
-}
-
-.bbj-title-visible {
-  opacity: 1;
-  transform: scale(1);
-}
-
 .bbj-title-crown {
   font-size: 48px;
   margin-bottom: 4px;
@@ -159,7 +145,7 @@
 }
 
 /* ── Amount ── */
-.bbj-amount {
+.bbj-payout-total {
   text-align: center;
   opacity: 0;
   transform: translateY(20px);
@@ -351,39 +337,68 @@
   }
 }
 
-/* ── Mobile Responsive ── */
-@media (max-width: 480px) {
-  .bbj-title-text {
-    font-size: 24px;
-    letter-spacing: 2px;
-  }
-
-  .bbj-title-crown {
-    font-size: 36px;
-  }
-
-  .bbj-amount-value {
-    font-size: 36px;
-  }
-
-  .bbj-breakdown {
-    flex-direction: column;
-    gap: 8px;
-  }
-
-  .bbj-breakdown-card {
-    padding: 10px 8px;
-  }
-
-  .bbj-breakdown-amount {
-    font-size: 16px;
-  }
+/* Keep the heading, dismissal and payout above the per-player details. */
+.bbj-celebration-overlay .bbj-title {
+  align-self: stretch;
+  padding-right: 84px;
+  text-align: left;
 }
-
+.bbj-celebration-overlay .bbj-title-text {
+  font-size: 15px;
+  letter-spacing: 0.5px;
+}
+.bbj-celebration-overlay .bbj-title-crown,
+.bbj-celebration-overlay .bbj-title-subtitle,
+.bbj-celebration-overlay .bbj-breakdown-emoji {
+  display: none;
+}
+.bbj-celebration-overlay .bbj-title-qualifier {
+  margin: 3px 0 0;
+  padding: 0;
+  border: none;
+  font-size: 12px;
+}
+.bbj-celebration-overlay .bbj-payout-total {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+}
+.bbj-celebration-overlay .bbj-amount-label {
+  margin: 0;
+  letter-spacing: 1px;
+}
+.bbj-celebration-overlay .bbj-amount-value {
+  font-size: 21px;
+}
+.bbj-payout-details {
+  order: 1;
+  width: 100%;
+}
+.bbj-payout-details > summary {
+  color: #ffda86;
+  font-size: 13px;
+  cursor: pointer;
+  padding: 5px;
+}
+.bbj-celebration-overlay .bbj-breakdown {
+  gap: 4px;
+}
+.bbj-celebration-overlay .bbj-breakdown-card {
+  padding: 6px 3px;
+  min-width: 0;
+}
+.bbj-celebration-overlay .bbj-breakdown-amount {
+  font-size: 14px;
+}
+.bbj-celebration-overlay .bbj-chips-message {
+  margin: 0;
+}
 /* Personalized winnings line (2026-08-18) */
 .bbj-hero-share {
   display: inline-block;
-  font-size: 22px;
+  font-size: 17px;
   font-weight: 800;
   color: #d5dae2;
   text-shadow: 0 0 18px rgba(213, 218, 226, 0.75);
@@ -391,20 +406,14 @@
   margin-bottom: 4px;
 }
 
-/* ─────────────────────────────────────────────────────────────────────────────
-   DISMISS (audit 2026-08-25)
-
-   `.bbj-celebration-overlay` is `pointer-events: none` so a jackpot at ONE of
-   up to four mounted tables cannot swallow a click meant for another one. That
-   is correct, and it is also why the overlay's own click-to-dismiss handler
-   never fired for a week: the celebration was an unskippable ten-second
-   blackout. This button is the one thing that takes the pointer back.
-   ───────────────────────────────────────────────────────────────────────────── */
-
 .bbj-dismiss {
+  position: absolute;
+  top: 4px;
+  right: 6px;
   pointer-events: auto;
-  margin-top: 4px;
-  padding: 10px 28px;
+  margin-top: 0;
+  width: 78px;
+  padding: 9px 4px;
   border: 1px solid rgba(213, 218, 226, 0.45);
   border-radius: 999px;
   background: rgba(10, 14, 24, 0.72);

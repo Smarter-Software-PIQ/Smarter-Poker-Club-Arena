@@ -96,7 +96,7 @@
   }
 }
 
-.bbj-hit__title {
+.bbj-hit__card-title {
   font-size: 0.6rem;
   font-weight: 800;
   letter-spacing: 0.14em;
@@ -105,7 +105,7 @@
   text-shadow: 0 1px 3px rgba(0, 0, 0, 0.8);
 }
 
-.bbj-hit__amount {
+.bbj-hit__card-amount {
   font-family: 'JetBrains Mono', 'SF Mono', monospace;
   font-size: 1.55rem;
   font-weight: 900;
@@ -207,7 +207,7 @@
 }
 
 .bbj-hit--still .bbj-hit__card,
-.bbj-hit--still .bbj-hit__amount {
+.bbj-hit--still .bbj-hit__card-amount {
   animation: none;
 }
 
@@ -215,7 +215,7 @@
   .bbj-hit,
   .bbj-hit--leaving,
   .bbj-hit__card,
-  .bbj-hit__amount,
+  .bbj-hit__card-amount,
   .bbj-hit__shard {
     animation: none !important;
   }
@@ -228,7 +228,7 @@
     border-radius: 12px;
   }
 
-  .bbj-hit__amount {
+  .bbj-hit__card-amount {
     font-size: 1.25rem;
   }
 

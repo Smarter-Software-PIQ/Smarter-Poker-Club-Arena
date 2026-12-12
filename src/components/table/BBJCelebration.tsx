@@ -3,7 +3,7 @@
  *  BBJ CELEBRATION — Bad Beat Jackpot Explosion Effect
  * ═══════════════════════════════════════════════════════════════════════════════
  *
- * Full-screen celebration overlay triggered when a Bad Beat Jackpot hits.
+ * Top-of-table payout card triggered when a Bad Beat Jackpot hits.
  * Features:
  *   - Canvas particle explosion with gold/diamond chips
  *   - Fireworks burst effect (multi-stage)
@@ -17,6 +17,7 @@
  * Dan: "EPIC AND EXCITING HIGH QUALITY CONTENT"
  */
 
+import { TopNotice } from '../common/TopNotice';
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { soundService } from '../../services/SoundService';
 import './BBJCelebration.css';
@@ -59,6 +60,8 @@ export interface BBJCelebrationProps {
    * them. Defaults true so a single-table mount is unchanged.
    */
   soundsAllowed?: boolean;
+  /** The shared notice host sits outside the inactive table's hidden subtree. */
+  active?: boolean;
   onComplete?: () => void;
 }
 
@@ -150,6 +153,7 @@ export function BBJCelebration({
   qualifyingLabel,
   heroShare = 0,
   kind = 'main',
+  active = true,
   soundsAllowed = true,
   onComplete,
 }: BBJCelebrationProps) {
@@ -236,13 +240,13 @@ export function BBJCelebration({
   }, []);
 
   useEffect(() => {
-    if (!visible) return;
+    if (!visible || !active) return;
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') dismiss();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
-  }, [visible, dismiss]);
+  }, [visible, active, dismiss]);
 
   // ── Spawn particles ──
   const spawnExplosion = useCallback(
@@ -281,7 +285,7 @@ export function BBJCelebration({
 
   // ── Canvas animation loop ──
   useEffect(() => {
-    if (!visible || !canvasRef.current) return;
+    if (!visible || !active || !canvasRef.current) return;
     // ACCESSIBILITY 2026-08-18: honor prefers-reduced-motion — skip the
     // particle storm entirely; the static overlay still shows every number.
     if (prefersReducedMotion()) return;
@@ -292,18 +296,18 @@ export function BBJCelebration({
 
     // Retina-sharp canvas: render at devicePixelRatio, lay out at CSS pixels.
     const dpr = Math.min(window.devicePixelRatio || 1, 2);
-    let viewW = window.innerWidth;
-    let viewH = window.innerHeight;
+    let viewW = canvas.clientWidth;
+    let viewH = canvas.clientHeight;
     const resize = () => {
-      viewW = window.innerWidth;
-      viewH = window.innerHeight;
+      viewW = canvas.clientWidth;
+      viewH = canvas.clientHeight;
       canvas.width = Math.round(viewW * dpr);
       canvas.height = Math.round(viewH * dpr);
-      canvas.style.width = viewW + 'px';
-      canvas.style.height = viewH + 'px';
       ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
+    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(resize) : null;
+    observer?.observe(canvas);
     window.addEventListener('resize', resize);
 
     const scale = particleScale();
@@ -419,34 +423,36 @@ export function BBJCelebration({
 
     return () => {
       cancelAnimationFrame(animFrameRef.current);
+      observer?.disconnect();
       window.removeEventListener('resize', resize);
       fireworkTimers.forEach(clearTimeout);
       clearInterval(confettiInterval);
       particlesRef.current = [];
     };
-  }, [visible, spawnExplosion]);
+  }, [visible, active, spawnExplosion]);
 
-  if (!visible) return null;
+  if (!visible || !active) return null;
 
   return (
-    <div
-      className="bbj-celebration-overlay"
-      style={{ opacity, transition: 'opacity 0.5s ease' }}
-      role="dialog"
-      aria-live="assertive"
-      aria-label={`${kind === 'mini' ? 'Mini Bad Beat Jackpot' : 'Bad Beat Jackpot'} Hit. Total Payout ${asset === 'diamonds' ? amount(totalPayout) + ' Diamonds' : formatTableChips(totalPayout)}.`}
-    >
-      {/* Canvas layer for particles */}
-      <canvas ref={canvasRef} className="bbj-canvas" />
+    <TopNotice>
+      <div
+        className="bbj-celebration-overlay"
+        style={{ opacity, transition: 'opacity 0.5s ease' }}
+        role="dialog"
+        aria-live="assertive"
+        aria-label={`${kind === 'mini' ? 'Mini Bad Beat Jackpot' : 'Bad Beat Jackpot'} Hit. Total Payout ${asset === 'diamonds' ? amount(totalPayout) + ' Diamonds' : formatTableChips(totalPayout)}.`}
+      >
+        {/* Canvas layer for particles */}
+        <canvas ref={canvasRef} className="bbj-canvas" />
 
-      {/* Screen flash */}
-      <div className={`bbj-screen-flash ${phase === 'explode' ? 'bbj-flash-active' : ''}`} />
+        {/* Screen flash */}
+        <div className={`bbj-screen-flash ${phase === 'explode' ? 'bbj-flash-active' : ''}`} />
 
-      {/* Content layer */}
-      <div className="bbj-content">
-        {/* Title */}
-        <div className={`bbj-title ${phase !== 'explode' ? 'bbj-title-visible' : ''}`}>
-          {/* HOUSE RULE (CLAUDE.md s.10.5, WH rule 7): no emoji in any
+        {/* Content layer */}
+        <div className="bbj-content">
+          {/* Title */}
+          <div className="bbj-title">
+            {/* HOUSE RULE (CLAUDE.md s.10.5, WH rule 7): no emoji in any
               user-facing string. These four marks were emoji (crown, money bag,
               trophy, slot machine), then HTML entities - which dodges the SWC
               compiler problem the rule was written around but still renders an
@@ -459,114 +465,106 @@ export function BBJCelebration({
               copy checker only sees copy, a screen reader is not read a spade
               where a heading belongs, and nothing user-facing carries an
               emoji. */}
-          <div className="bbj-title-crown" aria-hidden="true" />
-          <h1 className="bbj-title-text">
-            {kind === 'mini' ? 'MINI BAD BEAT JACKPOT!' : 'BAD BEAT JACKPOT!'}
-          </h1>
-          <div className="bbj-title-subtitle">
-            {kind === 'mini' ? 'MINI JACKPOT HIT!' : 'JACKPOT HIT!'}
-          </div>
-          {qualifyingLabel && <div className="bbj-title-qualifier">{qualifyingLabel}</div>}
-        </div>
-
-        {/* Total Amount */}
-        <div
-          className={`bbj-amount ${phase === 'reveal' || phase === 'breakdown' ? 'bbj-amount-visible' : ''}`}
-        >
-          <span className="bbj-amount-label">TOTAL PAYOUT</span>
-          <span className="bbj-amount-value">
-            {displayAmount.toLocaleString('en-US', {
-              minimumFractionDigits: asset === 'diamonds' ? 0 : 2,
-              maximumFractionDigits: asset === 'diamonds' ? 0 : 2,
-            })}
-          </span>
-        </div>
-
-        {/* Payout Breakdown */}
-        <div className={`bbj-breakdown ${phase === 'breakdown' ? 'bbj-breakdown-visible' : ''}`}>
-          <div className="bbj-breakdown-card bbj-breakdown-loser">
-            <div className="bbj-breakdown-emoji" aria-hidden="true" />
-            <div className="bbj-breakdown-label">BAD BEAT HOLDER</div>
-            <div className="bbj-breakdown-name">{loser?.username || 'Player'}</div>
-            <div className="bbj-breakdown-hand">{loser?.handName || ''}</div>
-            <div className="bbj-breakdown-amount">+{amount(loser?.share)}</div>
-            <div className="bbj-breakdown-percent">
-              {asset === 'diamonds' ? 'Actual Share' : '50%'}
+            <div className="bbj-title-crown" aria-hidden="true" />
+            <h1 className="bbj-title-text">
+              {kind === 'mini' ? 'MINI BAD BEAT JACKPOT!' : 'BAD BEAT JACKPOT!'}
+            </h1>
+            <div className="bbj-title-subtitle">
+              {kind === 'mini' ? 'MINI JACKPOT HIT!' : 'JACKPOT HIT!'}
             </div>
+            {qualifyingLabel && <div className="bbj-title-qualifier">{qualifyingLabel}</div>}
           </div>
 
-          <div className="bbj-breakdown-card bbj-breakdown-winner">
-            <div className="bbj-breakdown-emoji" aria-hidden="true" />
-            <div className="bbj-breakdown-label">HAND WINNER</div>
-            <div className="bbj-breakdown-name">{winner?.username || 'Player'}</div>
-            <div className="bbj-breakdown-hand">{winner?.handName || ''}</div>
-            <div className="bbj-breakdown-amount">+{amount(winner?.share)}</div>
-            <div className="bbj-breakdown-percent">
-              {asset === 'diamonds' ? 'Actual Share' : '25%'}
+          {/* Total Amount */}
+          <div
+            className={`bbj-payout-total ${phase === 'reveal' || phase === 'breakdown' ? 'bbj-amount-visible' : ''}`}
+          >
+            <span className="bbj-amount-label">TOTAL PAYOUT</span>
+            <span className="bbj-amount-value">
+              {displayAmount.toLocaleString('en-US', {
+                minimumFractionDigits: asset === 'diamonds' ? 0 : 2,
+                maximumFractionDigits: asset === 'diamonds' ? 0 : 2,
+              })}
+            </span>
+          </div>
+
+          {/* Payout Breakdown */}
+          <details className="bbj-payout-details">
+            <summary>Payout Details</summary>
+            <div className="bbj-breakdown bbj-breakdown-visible">
+              <div className="bbj-breakdown-card bbj-breakdown-loser">
+                <div className="bbj-breakdown-emoji" aria-hidden="true" />
+                <div className="bbj-breakdown-label">BAD BEAT HOLDER</div>
+                <div className="bbj-breakdown-name">{loser?.username || 'Player'}</div>
+                <div className="bbj-breakdown-hand">{loser?.handName || ''}</div>
+                <div className="bbj-breakdown-amount">+{amount(loser?.share)}</div>
+                <div className="bbj-breakdown-percent">
+                  {asset === 'diamonds' ? 'Actual Share' : '50%'}
+                </div>
+              </div>
+
+              <div className="bbj-breakdown-card bbj-breakdown-winner">
+                <div className="bbj-breakdown-emoji" aria-hidden="true" />
+                <div className="bbj-breakdown-label">HAND WINNER</div>
+                <div className="bbj-breakdown-name">{winner?.username || 'Player'}</div>
+                <div className="bbj-breakdown-hand">{winner?.handName || ''}</div>
+                <div className="bbj-breakdown-amount">+{amount(winner?.share)}</div>
+                <div className="bbj-breakdown-percent">
+                  {asset === 'diamonds' ? 'Actual Share' : '25%'}
+                </div>
+              </div>
+
+              <div className="bbj-breakdown-card bbj-breakdown-table">
+                <div className="bbj-breakdown-emoji" aria-hidden="true" />
+                <div className="bbj-breakdown-label">TABLE SHARE</div>
+                <div className="bbj-breakdown-name">{tablePlayerCount} Players</div>
+                <div className="bbj-breakdown-hand">{amount(perPlayerShare)} Each</div>
+                <div className="bbj-breakdown-amount">+{amount(tableShare)}</div>
+                <div className="bbj-breakdown-percent">
+                  {asset === 'diamonds' ? 'Actual Share' : '25%'}
+                </div>
+              </div>
             </div>
+          </details>
+
+          {/* Chips added to balance message — personalized when the viewer got a share */}
+          <div className={`bbj-chips-message ${phase === 'breakdown' ? 'bbj-chips-visible' : ''}`}>
+            {heroShare > 0 ? (
+              <>
+                <span className="bbj-hero-share">
+                  YOU WON +
+                  {heroShare.toLocaleString('en-US', {
+                    minimumFractionDigits: asset === 'diamonds' ? 0 : 2,
+                    maximumFractionDigits: asset === 'diamonds' ? 0 : 2,
+                  })}
+                </span>
+                <br />
+                {asset === 'diamonds'
+                  ? 'Diamonds Added Directly To Your Diamond Wallet!'
+                  : chipDestination === 'wallet'
+                    ? 'Payout Destination: Your Club Wallet'
+                    : 'Chips Added Directly To Your Table Balance!'}
+              </>
+            ) : asset === 'diamonds' ? (
+              'Diamonds Added Directly To The Players’ Diamond Wallets!'
+            ) : chipDestination === 'wallet' ? (
+              'Payout Destination: Players’ Club Wallets'
+            ) : (
+              'Chips Added Directly To The Players\u2019 Table Balances!'
+            )}
           </div>
 
-          <div className="bbj-breakdown-card bbj-breakdown-table">
-            <div className="bbj-breakdown-emoji" aria-hidden="true" />
-            <div className="bbj-breakdown-label">TABLE SHARE</div>
-            <div className="bbj-breakdown-name">{tablePlayerCount} Players</div>
-            <div className="bbj-breakdown-hand">{amount(perPlayerShare)} Each</div>
-            <div className="bbj-breakdown-amount">+{amount(tableShare)}</div>
-            <div className="bbj-breakdown-percent">
-              {asset === 'diamonds' ? 'Actual Share' : '25%'}
-            </div>
-          </div>
+          <button
+            type="button"
+            className="bbj-dismiss"
+            onClick={dismiss}
+            aria-label="Dismiss The Jackpot Celebration"
+          >
+            Continue
+          </button>
         </div>
-
-        {/* Chips added to balance message — personalized when the viewer got a share */}
-        <div className={`bbj-chips-message ${phase === 'breakdown' ? 'bbj-chips-visible' : ''}`}>
-          {heroShare > 0 ? (
-            <>
-              <span className="bbj-hero-share">
-                YOU WON +
-                {heroShare.toLocaleString('en-US', {
-                  minimumFractionDigits: asset === 'diamonds' ? 0 : 2,
-                  maximumFractionDigits: asset === 'diamonds' ? 0 : 2,
-                })}
-              </span>
-              <br />
-              {asset === 'diamonds'
-                ? 'Diamonds Added Directly To Your Diamond Wallet!'
-                : chipDestination === 'wallet'
-                  ? 'Payout Destination: Your Club Wallet'
-                  : 'Chips Added Directly To Your Table Balance!'}
-            </>
-          ) : asset === 'diamonds' ? (
-            'Diamonds Added Directly To The Players’ Diamond Wallets!'
-          ) : chipDestination === 'wallet' ? (
-            'Payout Destination: Players’ Club Wallets'
-          ) : (
-            'Chips Added Directly To The Players\u2019 Table Balances!'
-          )}
-        </div>
-
-        {/* \u2500\u2500\u2500 AN ACTUAL WAY OUT (audit 2026-08-25) \u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500\u2500
-            The overlay carried `onClick` + `cursor: pointer` for early
-            dismissal and `.bbj-celebration-overlay` is `pointer-events: none`,
-            so that click NEVER fired: the celebration was a ten-second
-            unskippable blackout over the felt, and every click during it fell
-            straight through onto the table underneath \u2014 at a multi-table
-            session, onto whichever table needed action.
-
-            The pass-through is right (four tables are mounted; this must not
-            swallow a fold at another one), so the DISMISS is what gets
-            pointer-events back, on a real, focusable button. Escape also
-            closes it \u2014 see the effect below. */}
-        <button
-          type="button"
-          className="bbj-dismiss"
-          onClick={dismiss}
-          aria-label="Dismiss The Jackpot Celebration"
-        >
-          Continue
-        </button>
       </div>
-    </div>
+    </TopNotice>
   );
 }
 
