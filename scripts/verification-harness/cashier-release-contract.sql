@@ -890,7 +890,7 @@ BEGIN
       jsonb_build_object('signature', 'public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)',
         -- 20261212061157 enforces at most one open owner claim per (club, holder, source_wallet).
         -- 20261211015845 adds the live-session guard as the first statement.
-        'hash', CASE WHEN v_owner_claim_single_open_installed THEN '893d28d8793761c886c0a42066d10f0f'
+        'hash', CASE WHEN v_owner_claim_single_open_installed THEN '5aafbe8b5b8ce727e63aad99dcbd8237'
                      WHEN v_session_gate_installed THEN '443f4215429f1eac137869c533556da8'
                      ELSE '537988baae1f9e9d5151927b2a703bf9' END),
       jsonb_build_object('signature', 'public.fn_owner_claim_wallet_search(uuid,text,uuid)',

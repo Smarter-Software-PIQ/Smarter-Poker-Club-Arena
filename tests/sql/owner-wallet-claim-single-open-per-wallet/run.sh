@@ -142,6 +142,12 @@ CREATE TABLE public.union_clubs (
   PRIMARY KEY (union_id, club_id)
 );
 
+CREATE TABLE public.union_wallets (
+  union_id uuid PRIMARY KEY REFERENCES public.unions(id),
+  chip_balance numeric(20,2) NOT NULL DEFAULT 0,
+  promo_balance numeric(20,2) NOT NULL DEFAULT 0
+);
+
 CREATE TABLE public.club_members (
   club_id uuid NOT NULL REFERENCES public.clubs(id),
   user_id uuid NOT NULL,
@@ -276,6 +282,19 @@ BEGIN
   IF c.collected = c.requested OR c.cancelled_at IS NOT NULL THEN
     RETURN smarter_private.owner_claim_receipt(c);
   END IF;
+  -- Mirror production collect_owner_wallet_claim's exact canonical lock order
+  -- so any lock-order inversion or FOR SHARE -> FOR UPDATE upgrade fails here too.
+  PERFORM pg_advisory_xact_lock(hashtextextended('agent-agreement:' || c.club_id::text, 0));
+  PERFORM pg_advisory_xact_lock(hashtextextended('cashier-hierarchy:' || c.club_id::text, 0));
+  IF c.union_id IS NOT NULL THEN
+    PERFORM 1 FROM public.unions WHERE id = c.union_id FOR SHARE;
+    PERFORM 1 FROM public.union_clubs WHERE union_id = c.union_id AND club_id = c.club_id FOR SHARE;
+    PERFORM 1 FROM public.union_wallets WHERE union_id = c.union_id FOR UPDATE;
+  END IF;
+  PERFORM 1 FROM public.clubs WHERE id = c.club_id FOR UPDATE;
+  IF NOT smarter_private.owner_claim_authorized(c.club_id, c.union_id, c.actor_id) THEN
+    RAISE EXCEPTION 'Claim authority has changed' USING ERRCODE = '42501';
+  END IF;
   IF c.source_wallet = 'player_wallet' THEN
     SELECT chip_balance INTO avail FROM public.club_members WHERE club_id = c.club_id AND user_id = c.holder_id FOR UPDATE;
   ELSIF c.source_wallet = 'agent_wallet' THEN
@@ -292,6 +311,8 @@ BEGIN
       UPDATE public.agents SET agent_wallet_balance = agent_wallet_balance + take WHERE club_id = c.club_id AND user_id = c.actor_id;
     ELSIF c.destination = 'club_bank' THEN
       UPDATE public.clubs SET chip_treasury = chip_treasury + take WHERE id = c.club_id;
+    ELSIF c.destination = 'union_bank' THEN
+      UPDATE public.union_wallets SET chip_balance = chip_balance + take WHERE union_id = c.union_id;
     END IF;
   END IF;
   UPDATE smarter_private.owner_wallet_claims
@@ -383,6 +404,7 @@ GRANT EXECUTE ON FUNCTION public.fn_owner_wallet_claim_back(uuid,uuid,numeric,te
 INSERT INTO public.clubs VALUES ('a41434bb-8d0c-400a-8f0d-e8b3d65afed4', '47965354-0e56-43ef-931c-ddaab82af765', 'chips', 10000, 0);
 INSERT INTO public.unions VALUES ('fade0000-0000-0000-0000-000000000001', '77777777-7777-4777-8777-777777777777');
 INSERT INTO public.union_clubs VALUES ('fade0000-0000-0000-0000-000000000001', 'a41434bb-8d0c-400a-8f0d-e8b3d65afed4');
+INSERT INTO public.union_wallets VALUES ('fade0000-0000-0000-0000-000000000001', 1000, 0);
 INSERT INTO public.club_members VALUES
   ('a41434bb-8d0c-400a-8f0d-e8b3d65afed4', '47965354-0e56-43ef-931c-ddaab82af765', 0, 0),
   ('a41434bb-8d0c-400a-8f0d-e8b3d65afed4', '16c2d21e-393e-456f-8072-cabd7ee371d6', 0, 0),
@@ -485,6 +507,9 @@ DECLARE
   op_after_release uuid := gen_random_uuid();
   op_after_settle uuid := gen_random_uuid();
   op_new_owner uuid := gen_random_uuid();
+  op_union_orphan uuid := gen_random_uuid();
+  op_new_union_owner uuid := gen_random_uuid();
+  v_new_union_boss uuid := '66666666-6666-4666-8666-666666666666';
   r jsonb;
   v_cnt int;
   v_receipt jsonb;
@@ -493,7 +518,7 @@ BEGIN
   IF md5(replace(
        pg_get_functiondef('public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)'::regprocedure),
        c_staff_2fa_guard, ''
-     )) IS DISTINCT FROM '893d28d8793761c886c0a42066d10f0f' THEN
+     )) IS DISTINCT FROM '5aafbe8b5b8ce727e63aad99dcbd8237' THEN
     RAISE EXCEPTION '2FA-stripped post-image MD5 mismatch';
   END IF;
 
@@ -581,13 +606,18 @@ BEGIN
     RAISE EXCEPTION 'Claim after full settlement failed: %', r;
   END IF;
 
-  -- Invariant J: Ownership transfer auto-cancels the old owner's orphaned open claim!
+  -- Invariant J: Ownership transfer auto-cancels the old owner's orphaned open claim
+  -- AND collects immediately against a non-zero wallet balance using canonical lock order!
   UPDATE public.clubs SET owner_id = v_new_owner WHERE id = v_club;
   INSERT INTO public.club_members VALUES (v_club, v_new_owner, 0, 0);
+  UPDATE public.club_members SET chip_balance = 3.00 WHERE club_id = v_club AND user_id = v_donkey;
   PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_new_owner, 'role', 'authenticated', 'session_id', v_sid, 'aal', 'aal2')::text, true);
   r := public.fn_owner_wallet_claim_back(v_club, v_donkey, 7.00, 'player_wallet', 'club_bank', 'New owner claim', op_new_owner);
-  IF r->>'success' IS DISTINCT FROM 'true' OR r->>'status' IS DISTINCT FROM 'queued' THEN
-    RAISE EXCEPTION 'New owner wedged by orphaned old owner claim: %', r;
+  IF r->>'success' IS DISTINCT FROM 'true'
+     OR r->>'status' IS DISTINCT FROM 'partially_collected'
+     OR (r->>'collected_amount')::numeric IS DISTINCT FROM 3.00
+     OR (r->>'outstanding_amount')::numeric IS DISTINCT FROM 4.00 THEN
+    RAISE EXCEPTION 'New owner orphan cleanup + immediate collection failed: %', r;
   END IF;
   IF NOT EXISTS (SELECT 1 FROM smarter_private.owner_wallet_claims WHERE op_id = op_after_settle AND cancelled_at IS NOT NULL) THEN
     RAISE EXCEPTION 'Orphaned old owner claim was not auto-cancelled';
@@ -595,6 +625,28 @@ BEGIN
   SELECT receipt INTO STRICT v_receipt FROM public.cashier_rpc_operation_intents WHERE operation_id = op_after_settle;
   IF v_receipt->>'status' IS DISTINCT FROM 'cancelled' THEN
     RAISE EXCEPTION 'Orphaned old owner intent receipt not updated to cancelled: %', v_receipt;
+  END IF;
+
+  -- Invariant J2: Union-scoped orphan claim is auto-cancelled after union ownership transfer
+  -- and the new union owner can claim and collect immediately with canonical union lock order.
+  PERFORM public.fn_cancel_owner_wallet_claim(op_new_owner);
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_union_boss, 'role', 'authenticated', 'session_id', v_sid, 'aal', 'aal2')::text, true);
+  r := public.fn_owner_wallet_claim_back(v_club, v_donkey, 10.00, 'player_wallet', 'union_bank', 'Old union owner claim', op_union_orphan, NULL, v_union);
+  IF r->>'success' IS DISTINCT FROM 'true' OR r->>'status' IS DISTINCT FROM 'queued' THEN
+    RAISE EXCEPTION 'Old union owner open claim failed: %', r;
+  END IF;
+  UPDATE public.unions SET owner_id = v_new_union_boss WHERE id = v_union;
+  UPDATE public.club_members SET chip_balance = 4.00 WHERE club_id = v_club AND user_id = v_donkey;
+  PERFORM set_config('request.jwt.claims', jsonb_build_object('sub', v_new_union_boss, 'role', 'authenticated', 'session_id', v_sid, 'aal', 'aal2')::text, true);
+  r := public.fn_owner_wallet_claim_back(v_club, v_donkey, 10.00, 'player_wallet', 'union_bank', 'New union owner claim', op_new_union_owner, NULL, v_union);
+  IF r->>'success' IS DISTINCT FROM 'true'
+     OR r->>'status' IS DISTINCT FROM 'partially_collected'
+     OR (r->>'collected_amount')::numeric IS DISTINCT FROM 4.00
+     OR (r->>'outstanding_amount')::numeric IS DISTINCT FROM 6.00 THEN
+    RAISE EXCEPTION 'Union-scoped orphan cleanup + immediate collection failed: %', r;
+  END IF;
+  IF NOT EXISTS (SELECT 1 FROM smarter_private.owner_wallet_claims WHERE op_id = op_union_orphan AND cancelled_at IS NOT NULL) THEN
+    RAISE EXCEPTION 'Orphaned union claim was not auto-cancelled';
   END IF;
 
   -- Invariant K: 2FA guard (P0428), dead session guard (28000), and ACLs stay enforced.

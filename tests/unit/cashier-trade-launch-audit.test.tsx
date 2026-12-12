@@ -2590,9 +2590,11 @@ describe('management claims from the selected member wallet', () => {
     );
     // Partially collected claim keeps modal open with OwnerWalletClaims expanded.
     expect(screen.getByRole('dialog', { name: 'Claim Back', exact: true })).toBeInTheDocument();
-    expect(
-      within(dialog).getByRole('button', { name: /Pending And Recent Claims/ })
-    ).toHaveAttribute('aria-expanded', 'true');
+    await waitFor(() =>
+      expect(
+        within(dialog).getByRole('button', { name: /Pending And Recent Claims/ })
+      ).toHaveAttribute('aria-expanded', 'true')
+    );
     expect(
       state.rpcCalls.find((call) => call.name === 'fn_owner_wallet_claim_back')?.args
     ).toMatchObject({

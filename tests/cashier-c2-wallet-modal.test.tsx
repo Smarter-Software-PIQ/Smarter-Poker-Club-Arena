@@ -930,9 +930,11 @@ describe('owner claim entry points', () => {
       );
       // Partially collected claim keeps modal open with OwnerWalletClaims expanded.
       expect(onClose).not.toHaveBeenCalled();
-      expect(screen.getByRole('button', { name: /Pending And Recent Claims/ })).toHaveAttribute(
-        'aria-expanded',
-        'true'
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: /Pending And Recent Claims/ })).toHaveAttribute(
+          'aria-expanded',
+          'true'
+        )
       );
     }
   );

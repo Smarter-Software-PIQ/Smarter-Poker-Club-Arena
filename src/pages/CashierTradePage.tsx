@@ -4425,7 +4425,7 @@ function CashierTradeWorkspace() {
         | null;
       // A definitive refusal moved nothing, so its journal entry is closed.
       if (res && res.success === false) await clearCashierWalletOperation(operation);
-      if (isOpenClaimExistsRefusal(res)) {
+      if (isOpenClaimExistsRefusal(res) && current()) {
         setOwnerClaimsAutoExpand((n) => n + 1);
       }
       if (!res?.success) throw new Error(res?.error || 'Those Chips Could Not Be Claimed Back');

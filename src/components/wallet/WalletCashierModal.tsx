@@ -1417,7 +1417,11 @@ export default function WalletCashierModal({
       if (!res?.success) {
         // A definitive refusal moved nothing, so its journal entry is closed.
         if (res && res.success === false) await clearCashierWalletOperation(operation);
-        if (isOpenClaimExistsRefusal(res)) {
+        if (
+          isOpenClaimExistsRefusal(res) &&
+          isMounted.current &&
+          actionView.current === owningView
+        ) {
           setOwnerClaimsAutoExpand((n) => n + 1);
         }
         throw new CashierRefusal(res?.error || 'The Cashier Refused That Movement');

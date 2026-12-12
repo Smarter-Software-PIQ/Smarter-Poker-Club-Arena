@@ -59,6 +59,25 @@ function checkClaimBackBody(body: string): string[] {
   if (!body.includes('owner_claims_one_open_per_wallet')) {
     issues.push('missing unique_violation handler for owner_claims_one_open_per_wallet');
   }
+  const agentLockPos = body.indexOf("'agent-agreement:'");
+  const hierarchyLockPos = body.indexOf("'cashier-hierarchy:'");
+  const clubsUpdatePos = body.search(
+    /FROM\s+public\.clubs\s+WHERE\s+id\s*=\s*p_club_id\s+FOR\s+UPDATE/i
+  );
+  if (agentLockPos === -1 || hierarchyLockPos === -1 || clubsUpdatePos === -1) {
+    issues.push(
+      'orphan-cleanup path must lock agent-agreement -> cashier-hierarchy -> clubs FOR UPDATE in canonical order'
+    );
+  } else if (!(agentLockPos < hierarchyLockPos && hierarchyLockPos < clubsUpdatePos)) {
+    issues.push(
+      'orphan-cleanup lock order violates agent-agreement -> cashier-hierarchy -> clubs FOR UPDATE'
+    );
+  }
+  if (/FROM\s+public\.clubs\b[^;]*FOR\s+SHARE/i.test(body)) {
+    issues.push(
+      'must not lock public.clubs FOR SHARE (deadlocks against collect_owner_wallet_claim FOR UPDATE)'
+    );
+  }
   return issues;
 }
 
@@ -106,7 +125,7 @@ describe('owner wallet claims allow at most one open claim per wallet', () => {
     const contract = readRel('scripts/verification-harness/cashier-release-contract.sql');
     expect(contract).toContain('20261212061157');
     expect(contract).toContain('owner_claims_one_open_per_wallet');
-    expect(contract).toContain('893d28d8793761c886c0a42066d10f0f');
+    expect(contract).toContain('5aafbe8b5b8ce727e63aad99dcbd8237');
   });
 
   it('surfaces active claims on mount in OwnerWalletClaims without waiting for a click', () => {

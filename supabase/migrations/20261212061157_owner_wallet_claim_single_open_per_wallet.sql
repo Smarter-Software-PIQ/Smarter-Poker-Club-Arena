@@ -47,7 +47,7 @@
 -- restore the 20261211030036/20261211015845 definition of
 -- public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid).
 --
--- @live-proof: md5(pg_get_functiondef('public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)'::regprocedure)) = '1251c7c021b7f836c098ca0ca1c33635'
+-- @live-proof: md5(pg_get_functiondef('public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)'::regprocedure)) = 'a3ca38400f9fef7c3675ff95086a20be'
 -- @live-proof: EXISTS (SELECT 1 FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'smarter_private' AND c.relname = 'owner_claims_one_open_per_wallet' AND i.indisunique AND i.indisvalid AND i.indisready)
 -- @live-proof: has_function_privilege('authenticated', 'public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)', 'EXECUTE') AND NOT has_function_privilege('service_role', 'public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)', 'EXECUTE')
 
@@ -102,6 +102,7 @@ DECLARE
   receipt jsonb;
   existing_open smarter_private.owner_wallet_claims%ROWTYPE;
   existing_outstanding numeric(20,2);
+  existing_still_active boolean;
   v_constraint text;
 BEGIN
   -- Staff action: second factor when its policy row says so (20261211030036).
@@ -159,27 +160,55 @@ BEGIN
         smarter_private.owner_claim_receipt(existing_open) || jsonb_build_object('replayed',true)
       );
     END IF;
-    -- Lock clubs FOR SHARE after owner_wallet_claims (matching collect_owner_wallet_claim
-    -- lock order) so ownership transfer cannot race orphan cleanup.
-    PERFORM 1 FROM public.clubs WHERE id=existing_open.club_id FOR SHARE;
+    existing_still_active:=true;
     IF NOT smarter_private.owner_claim_authorized(existing_open.club_id,existing_open.union_id,existing_open.actor_id) THEN
-      UPDATE smarter_private.owner_wallet_claims
-         SET cancelled_at=clock_timestamp(),
-             last_error='Claim authority changed'
-       WHERE op_id=existing_open.op_id
-       RETURNING * INTO existing_open;
-      UPDATE public.cashier_rpc_operation_intents i
-         SET receipt=smarter_private.owner_claim_receipt(existing_open),
-             completed_at=coalesce(i.completed_at,clock_timestamp())
-       WHERE i.operation_id=existing_open.op_id
-         AND i.actor_user_id=existing_open.actor_id
-         AND i.action='owner_wallet_claim'
-         AND i.club_id=existing_open.club_id
-         AND i.receipt IS NOT NULL
-         AND i.receipt->>'op_id'=existing_open.op_id::text
-         AND i.receipt->>'success'='true'
-         AND i.receipt->'requested_amount'=to_jsonb(existing_open.requested);
-    ELSE
+      -- Mirror smarter_private.collect_owner_wallet_claim's exact canonical lock order
+      -- (agent-agreement -> cashier-hierarchy -> ordered unions/union_clubs FOR SHARE ->
+      -- union_wallets FOR UPDATE -> clubs FOR UPDATE) so orphan cleanup can never
+      -- AB-BA deadlock or lock-upgrade deadlock against concurrent cashier traffic.
+      PERFORM pg_advisory_xact_lock(hashtextextended('agent-agreement:'||p_club_id::text,0));
+      PERFORM pg_advisory_xact_lock(hashtextextended('cashier-hierarchy:'||p_club_id::text,0));
+      IF p_union_id IS NOT NULL OR existing_open.union_id IS NOT NULL THEN
+        PERFORM 1 FROM public.unions
+         WHERE (p_union_id IS NOT NULL AND id=p_union_id)
+            OR (existing_open.union_id IS NOT NULL AND id=existing_open.union_id)
+         ORDER BY id
+         FOR SHARE;
+        PERFORM 1 FROM public.union_clubs
+         WHERE club_id=p_club_id
+           AND ((p_union_id IS NOT NULL AND union_id=p_union_id)
+                OR (existing_open.union_id IS NOT NULL AND union_id=existing_open.union_id))
+         ORDER BY union_id
+         FOR SHARE;
+        IF p_union_id IS NOT NULL THEN
+          PERFORM 1 FROM public.union_wallets WHERE union_id=p_union_id FOR UPDATE;
+        END IF;
+      END IF;
+      PERFORM 1 FROM public.clubs WHERE id=p_club_id FOR UPDATE;
+      IF NOT smarter_private.owner_claim_authorized(p_club_id,p_union_id,actor) THEN
+        RETURN jsonb_build_object('success',false,'error','Only the owner of this club or selected union can claim these chips');
+      END IF;
+      IF NOT smarter_private.owner_claim_authorized(existing_open.club_id,existing_open.union_id,existing_open.actor_id) THEN
+        UPDATE smarter_private.owner_wallet_claims
+           SET cancelled_at=clock_timestamp(),
+               last_error='Claim authority changed'
+         WHERE op_id=existing_open.op_id
+         RETURNING * INTO existing_open;
+        UPDATE public.cashier_rpc_operation_intents i
+           SET receipt=smarter_private.owner_claim_receipt(existing_open),
+               completed_at=coalesce(i.completed_at,clock_timestamp())
+         WHERE i.operation_id=existing_open.op_id
+           AND i.actor_user_id=existing_open.actor_id
+           AND i.action='owner_wallet_claim'
+           AND i.club_id=existing_open.club_id
+           AND i.receipt IS NOT NULL
+           AND i.receipt->>'op_id'=existing_open.op_id::text
+           AND i.receipt->>'success'='true'
+           AND i.receipt->'requested_amount'=to_jsonb(existing_open.requested);
+        existing_still_active:=false;
+      END IF;
+    END IF;
+    IF existing_still_active THEN
       existing_outstanding:=existing_open.requested-existing_open.collected;
       IF existing_open.actor_id=actor THEN
         RETURN jsonb_build_object(
@@ -251,7 +280,7 @@ GRANT EXECUTE ON FUNCTION public.fn_owner_wallet_claim_back(uuid,uuid,numeric,te
 DO $post_images$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)'::regprocedure))
-       IS DISTINCT FROM '1251c7c021b7f836c098ca0ca1c33635' THEN
+       IS DISTINCT FROM 'a3ca38400f9fef7c3675ff95086a20be' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)';
   END IF;
   IF NOT EXISTS (
