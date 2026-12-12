@@ -807,9 +807,7 @@ describe('the holds are wired where the work lives', () => {
 
   it('NewVersionBanner anchors to the top below #global-header and --mtt-ticker-h rather than bottom controls', () => {
     const src = source('src/components/common/NewVersionBanner.tsx');
-    expect(src).toMatch(
-      /top:\s*['"]calc\(env\(safe-area-inset-top[^'"]*--header-height[^'"]*--mtt-ticker-h/
-    );
+    expect(src).toMatch(/top:\s*['"]calc\(var\(--ca-global-header-height[^'"]*--mtt-ticker-h/);
     expect(src).not.toMatch(/\bbottom:\s*['"]calc\(/);
   });
 });
