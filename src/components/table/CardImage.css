@@ -657,3 +657,16 @@
     opacity: 0.62;
   }
 }
+
+/* Opt-in crisp high-contrast desktop deck (PR 3C): stronger stock rim and
+   unmistakable opponent card-back edge contrast with zero compositor promotion. */
+.table-page[data-desktop-high-contrast='1'] .card-image:not(.card-image--back) {
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, 0.92),
+    0 3px 10px rgba(0, 0, 0, 0.72);
+}
+
+.table-page[data-desktop-high-contrast='1'] .card-image--back .card-back {
+  border: 2px solid rgba(255, 255, 255, 0.82);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.78);
+}

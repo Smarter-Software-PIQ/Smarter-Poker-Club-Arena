@@ -1,0 +1,81 @@
+/* ═══════════════════════════════════════════════════════════════════════════════
+   DESKTOP LEFT-WING INFO DOCK (>= 1440px Widescreen, Opt-In)
+   Mounted on approved SpadeConsole master; zero :hover, zero felt reflow,
+   strict #SmarterDesign & house-colour compliance.
+   ═══════════════════════════════════════════════════════════════════════════════ */
+
+.desktop-left-dock {
+  display: none;
+}
+
+@media (min-width: 1440px) and (min-height: 640px) {
+  .desktop-left-dock {
+    position: fixed;
+    top: calc(var(--sp-tabbar-h, 52px) + 8px);
+    left: 8px;
+    width: min(296px, calc((100vw - 820px) / 2 - 12px));
+    min-width: 240px;
+    max-height: calc(100dvh - var(--sp-tabbar-h, 52px) - 24px);
+    display: flex;
+    flex-direction: column;
+    overflow-y: auto;
+    z-index: 40;
+  }
+
+  .desktop-left-dock .sc {
+    --sc-max: 296px;
+  }
+}
+
+.desktop-left-dock__body {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 6px 12px 12px;
+}
+
+.desktop-left-dock__row {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+.desktop-left-dock__label {
+  color: #9aa5b3;
+  font-weight: 600;
+}
+
+.desktop-left-dock__value {
+  color: #e6f0fb;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  text-align: right;
+}
+
+.desktop-left-dock__divider {
+  height: 1px;
+  background: rgba(255, 255, 255, 0.1);
+  margin: 2px 0;
+}
+
+.desktop-left-dock__action {
+  appearance: none;
+  align-self: center;
+  margin-top: 4px;
+  padding: 6px 8px;
+  border: 0;
+  background: transparent;
+  font-family: 'Roboto Condensed', Inter, sans-serif;
+  font-size: 13px;
+  font-weight: 800;
+  letter-spacing: 0.08em;
+  cursor: pointer;
+}
+
+.desktop-left-dock__action:focus-visible {
+  outline: 1px solid #8fd2ff;
+  outline-offset: 2px;
+}

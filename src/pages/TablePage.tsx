@@ -473,8 +473,15 @@ import {
   recordDesktopViewportTelemetryOnce,
   resetAllDesktopPreferences,
   subscribeDesktopPreferences,
+  updateDesktopPreferences,
 } from '../lib/desktopPreferences';
 import DesktopShortcutSheet from '../components/table/DesktopShortcutSheet';
+import DesktopLeftDock from '../components/table/DesktopLeftDock';
+import {
+  landscapeSeatLayoutFor,
+  shouldShowDesktopLeftDock,
+  shouldUseDesktopLandscape,
+} from '../lib/desktopLandscapeGeometry';
 import { useTabKeepAlive, workerTimeout, cancelWorkerTimeout } from '../hooks/useTabKeepAlive';
 import { STORAGE_KEYS } from '../lib/storage';
 /* TimeBank (the floating countdown panel) is no longer mounted - see the note
@@ -25100,7 +25107,21 @@ function LiveTablePage({
     heroSeat: tableState.heroSeat,
     rows: tableState.players,
   });
-  const baseSeatPositions = seatLayoutFor(ringSize);
+  const isDesktopLandscapeActive = shouldUseDesktopLandscape({
+    enabled: desktopPrefs.landscapeMode,
+    viewportWidth: desktopFit.viewportWidth,
+    viewportHeight: desktopFit.viewportHeight,
+    isMultiTable: !!isMultiTable,
+  });
+  const showDesktopLeftDock = shouldShowDesktopLeftDock({
+    open: desktopPrefs.leftDockOpen,
+    viewportWidth: desktopFit.viewportWidth,
+    viewportHeight: desktopFit.viewportHeight,
+    isMultiTable: !!isMultiTable,
+  });
+  const baseSeatPositions = isDesktopLandscapeActive
+    ? landscapeSeatLayoutFor(ringSize)
+    : seatLayoutFor(ringSize);
 
   // SEAT AUTO-ROTATION — hero always renders at bottom-centre.
   // seatRotationMap[physicalSeatIndex] = { pos, visualIndex }. Already rotated:
@@ -34332,7 +34353,8 @@ function LiveTablePage({
 
          Embedded instances now fill their slot instead of the viewport; the
          route case is untouched. */
-      className={`table-page${tableState.isTournament ? ' table-page--tournament' : ''}${tableState.isTournament && (tournamentFormat === 'spin' || (tournamentFormat === 'sng' && Number(tableState.maxPlayers) === 2)) ? ' table-page--short-match' : ''}${embeddedTableId ? ' table-page--embedded' : ''}${desktopFit.fit.active && desktopFit.fit.stageClass ? ` ${desktopFit.fit.stageClass}` : ''}${isAllInMode ? ' table-page--allin-mode' : ''}${heroPromptedToAct ? ' table-page--hero-turn' : ''}${winnerBandActive ? ' table-page--winner-flash' : ''}${isModalActive ? ' table-page--modal-active' : ''}`}
+      className={`table-page${tableState.isTournament ? ' table-page--tournament' : ''}${tableState.isTournament && (tournamentFormat === 'spin' || (tournamentFormat === 'sng' && Number(tableState.maxPlayers) === 2)) ? ' table-page--short-match' : ''}${embeddedTableId ? ' table-page--embedded' : ''}${desktopFit.fit.active && desktopFit.fit.stageClass ? ` ${desktopFit.fit.stageClass}` : ''}${isDesktopLandscapeActive ? ' table-page--desktop-landscape' : ''}${isAllInMode ? ' table-page--allin-mode' : ''}${heroPromptedToAct ? ' table-page--hero-turn' : ''}${winnerBandActive ? ' table-page--winner-flash' : ''}${isModalActive ? ' table-page--modal-active' : ''}`}
+      data-desktop-high-contrast={desktopPrefs.highContrastDeck ? '1' : undefined}
       /* Dan 2026-08-24: a spectator has no hero plate hanging below the
          scaler, so the --sp-hero-clear bottom reserve is dead space for them.
          CSS collapses it via [data-hero='false'] (see TablePage.css). */
@@ -34696,6 +34718,30 @@ function LiveTablePage({
           </button>
         </div>
       )}
+      <DesktopLeftDock
+        isOpen={showDesktopLeftDock}
+        onClose={() => updateDesktopPreferences({ leftDockOpen: false }, userId)}
+        tableName={tableState.tableName || ''}
+        isTournament={!!tableState.isTournament}
+        blindsLabel={tableState.blinds || ''}
+        ante={Number(tableState.ante) || 0}
+        bigBlind={safeBB(tableState.blinds)}
+        heroStack={
+          tableState.heroSeat > 0
+            ? Number(tableState.players[tableState.heroSeat - 1]?.stack) || 0
+            : 0
+        }
+        seatedCount={tableState.players.filter(Boolean).length}
+        maxPlayers={Number(tableState.maxPlayers) || MAX_SUPPORTED_SEATS}
+        pot={Number(tableState.pot) || 0}
+        handNumber={Number(tableState.handNumber) || 0}
+        sessionStats={tableId ? sessionStatsService.getStats(tableId) : null}
+        onOpenTournamentLobby={
+          tableState.isTournament && tableState.tournamentId
+            ? () => masterBus.emit('OPEN_TOURNAMENT_LOBBY', { tableId: tableId || '' })
+            : undefined
+        }
+      />
       <DesktopShortcutSheet
         isOpen={showDesktopShortcutSheet}
         onClose={() => setShowDesktopShortcutSheet(false)}
