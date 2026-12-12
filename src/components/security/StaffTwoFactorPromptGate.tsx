@@ -1,0 +1,25 @@
+/**
+ * Mounted once beside <Routes> (App.tsx). Loads the "Protect Your Club"
+ * prompt (StaffTwoFactorPrompt.tsx, with the enrolment dialog behind it) only
+ * when the path is a staff area, so a player's pages and the entry bundle
+ * carry none of it. 2026-12-11.
+ */
+import { lazy, Suspense } from 'react';
+import { useLocation } from 'react-router-dom';
+import { STAFF_AREA } from '../../lib/secondFactor/staffPrompt';
+
+const StaffTwoFactorPromptView = lazy(() =>
+  import('./StaffTwoFactorPrompt').then((m) => ({ default: m.StaffTwoFactorPromptView }))
+);
+
+export function StaffTwoFactorPromptGate() {
+  const { pathname } = useLocation();
+  if (!STAFF_AREA.test(pathname)) return null;
+  return (
+    <Suspense fallback={null}>
+      <StaffTwoFactorPromptView pathname={pathname} />
+    </Suspense>
+  );
+}
+
+export default StaffTwoFactorPromptGate;

@@ -353,6 +353,13 @@ export const rpcFixtures: Record<string, unknown> = {
     generated_at: now,
   },
   /* The Union pages (batch U1): Midway Union and its statement board. */
+  // Staff two-factor readiness for the owner (2026-12-11, counts only).
+  fn_ca_club_staff_second_factor_readiness: {
+    staff_total: 3,
+    staff_enrolled: 2,
+    ready: false,
+    enforce: false,
+  },
   fn_is_union_operator: true,
   ca_can_oversee_union: true,
   fn_union_online_count: 87,
