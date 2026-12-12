@@ -45,6 +45,7 @@ const REFERENCE_SHORTCUTS: readonly { keys: string; desc: string }[] = [
   { keys: 'Right-Click Seat', desc: 'Open Quick Player Note For Opponent' },
   { keys: 'Hover Nameplate', desc: 'Quick-Inspect Full Name, Stack In BB, And Bounty' },
   { keys: 'Tab / Shift+Tab', desc: 'Cycle Between Open Tables' },
+  { keys: 'Alt+Shift+Arrow Left / Right', desc: 'Reorder Active Table Tab' },
   { keys: 'Alt+U', desc: 'Jump To Most Urgent Waiting Table' },
   {
     keys: 'M / Shift+M / B / Shift+L',

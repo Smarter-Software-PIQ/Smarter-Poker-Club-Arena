@@ -28,10 +28,11 @@
  *     exactly as a swipe over the felt does. Re-attached on every `load`,
  *     because a full navigation inside the frame is a new document.
  *
- *  2. KEYS. The strip's Alt+Arrow reorder is forwarded from the frame
- *     document through the same kind of ref. Tab and the digits are NOT: inside
- *     a web page Tab moves focus and a digit may answer a Trivia question, and
- *     a real browser tab does not steal those from the page.
+ *  2. KEYS. The strip's Alt+Shift+Arrow reorder and Alt+U urgent jump are
+ *     forwarded from the frame document through the same kind of ref. Tab and
+ *     the digits are NOT: inside a web page Tab moves focus and a digit may
+ *     answer a Trivia question, and a real browser tab does not steal those
+ *     from the page.
  *
  *  3. LOCATION. Next.js moves between pages with pushState, which no parent
  *     can hear, so the frame's location is polled (HUB_FRAME_POLL_MS). A change
@@ -88,7 +89,7 @@ export interface HubFrameProps {
   /** Is this tab the one on screen (and the container visible)? */
   active: boolean;
   swipe: RefObject<HubFrameSwipeHandlers>;
-  /** The strip's keyboard handler; only Alt+Arrow (reorder) is forwarded. Optional. */
+  /** The strip's keyboard handler; only Alt-modified shortcuts (Alt+Shift+Arrow reorder, Alt+U) are forwarded. Optional. */
   keys?: RefObject<((e: KeyboardEvent) => void) | null>;
   /** The frame is on a different World Hub page now (path + search). */
   onLocationChange: (tabId: string, path: string) => void;
@@ -204,9 +205,9 @@ export function HubFrame({
       const onStart = (e: TouchEvent) => swipe.current?.start(e);
       const onMove = (e: TouchEvent) => swipe.current?.move(e);
       const onEnd = () => swipe.current?.end();
-      /* Only the strip's MODIFIED shortcuts (Alt+Arrow reorder) cross the
-         frame boundary. Tab and the digits are ordinary keys inside a web
-         page - Tab moves focus, digits answer a Trivia question - and a real
+      /* Only the strip's MODIFIED shortcuts (Alt+Shift+Arrow reorder, Alt+U)
+         cross the frame boundary. Tab and the digits are ordinary keys inside a
+         web page - Tab moves focus, digits answer a Trivia question - and a real
          browser tab does not steal them from the page (Dan 2026-09-05 audit). */
       const onKey = (e: KeyboardEvent) => {
         if (!e.altKey) return;

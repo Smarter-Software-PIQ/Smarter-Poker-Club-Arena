@@ -1,7 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { execFileSync } from 'node:child_process';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { scanBusWiring } from '../../scripts/ci/check-bus-wiring.mjs';
 
 const ROOT = resolve(__dirname, '../..');
 
@@ -73,6 +75,120 @@ describe('bus-wiring CI gate and allowlist lockstep', () => {
 
     expect(allowlistNames).toEqual(knownDeadNames);
     expect(allowlistNames).toEqual([]);
+  });
+
+  it('catches adversarial bypasses (comments, test-only emits, template literals, const/spread, generics, aliases, helpers, unrelated emitters)', () => {
+    const tmpRoot = mkdtempSync(join(tmpdir(), 'bus-wiring-adv-'));
+    try {
+      mkdirSync(join(tmpRoot, 'src', '__tests__'), { recursive: true });
+
+      writeFileSync(
+        join(tmpRoot, 'src', 'events.ts'),
+        `
+        export const IMPORTED_DEAD_VAR = 'DEAD_IMPORTED_CONST' as const;
+        export const IMPORTED_DEAD_LIST = ['DEAD_SPREAD_A', 'DEAD_SPREAD_B'] as const;
+        export const LIVE_LIST = ['LIVE_FROM_SPREAD'] as const;
+        `,
+        'utf8'
+      );
+
+      writeFileSync(
+        join(tmpRoot, 'src', 'consumer.ts'),
+        `
+        import { masterBus, masterBus as renamedBus } from './core/MasterBus';
+        import { useMasterBusSubscription, useMasterBusSubscriptions } from './hooks/useMasterBusSubscription';
+        import { IMPORTED_DEAD_VAR, IMPORTED_DEAD_LIST, LIVE_LIST } from './events';
+
+        const LOCAL_DEAD_VAR = 'DEAD_LOCAL_CONST';
+        const busAlias = masterBus;
+        const localEmitter = { emit: (_ev: string, _p?: unknown) => {} };
+
+        function onBus(ev: string, cb: () => void) {
+          return masterBus.subscribe(ev, cb);
+        }
+
+        // Commented-out emitters must NEVER satisfy a live listener:
+        // masterBus.emit('DEAD_COMMENTED_LINE', {});
+        /* masterBus.emit('DEAD_COMMENTED_BLOCK', {}); */
+        masterBus.subscribe('DEAD_COMMENTED_LINE', () => {});
+        masterBus.subscribe('DEAD_COMMENTED_BLOCK', () => {});
+
+        // Test-only emitters must NEVER satisfy a live listener:
+        masterBus.subscribe('DEAD_TEST_ONLY', () => {});
+        masterBus.subscribe('DEAD_SPEC_ONLY', () => {});
+        masterBus.subscribe('DEAD_DUNDER_TESTS_ONLY', () => {});
+
+        // Template literal, local const, imported const, direct & spread arrays:
+        masterBus.subscribe(\`DEAD_TEMPLATE_LITERAL\`, () => {});
+        masterBus.subscribe(LOCAL_DEAD_VAR, () => {});
+        useMasterBusSubscription(IMPORTED_DEAD_VAR, () => {});
+        useMasterBusSubscriptions([...IMPORTED_DEAD_LIST], () => {});
+        useMasterBusSubscriptions(IMPORTED_DEAD_LIST, () => {});
+
+        // TS generic type argument, aliased bus vars, helper wrapper:
+        masterBus.subscribe<'DEAD_TS_GENERIC'>('DEAD_TS_GENERIC', () => {});
+        busAlias.subscribeDebounced('DEAD_LOCAL_ALIAS', () => {}, 50);
+        renamedBus.subscribe('DEAD_IMPORT_ALIAS', () => {});
+        onBus('DEAD_HELPER_WRAPPER', () => {});
+
+        // Unrelated emitter.emit() must NEVER mask a dead MasterBus listener:
+        localEmitter.emit('DEAD_UNRELATED_EMITTER', {});
+        masterBus.subscribe('DEAD_UNRELATED_EMITTER', () => {});
+
+        // Genuine live MasterBus listeners + emitters (must NOT be flagged dead):
+        useMasterBusSubscriptions([...LIVE_LIST], () => {});
+        busAlias.emit(\`LIVE_FROM_SPREAD\`, {});
+        masterBus.subscribe('LIVE_DIRECT', () => {});
+        renamedBus.emit('LIVE_DIRECT', {});
+        `,
+        'utf8'
+      );
+
+      // Test files with masterBus.emit() must be skipped completely.
+      writeFileSync(
+        join(tmpRoot, 'src', 'consumer.test.ts'),
+        `masterBus.emit('DEAD_TEST_ONLY', {});`,
+        'utf8'
+      );
+      writeFileSync(
+        join(tmpRoot, 'src', 'consumer.spec.tsx'),
+        `masterBus.emit('DEAD_SPEC_ONLY', {});`,
+        'utf8'
+      );
+      writeFileSync(
+        join(tmpRoot, 'src', '__tests__', 'fake.ts'),
+        `masterBus.emit('DEAD_DUNDER_TESTS_ONLY', {});`,
+        'utf8'
+      );
+
+      const { listeners, emitted } = scanBusWiring({ rootDir: tmpRoot, roots: ['src'] });
+      const dead = [...listeners.keys()].filter((name) => !emitted.has(name)).sort();
+
+      expect(dead).toEqual([
+        'DEAD_COMMENTED_BLOCK',
+        'DEAD_COMMENTED_LINE',
+        'DEAD_DUNDER_TESTS_ONLY',
+        'DEAD_HELPER_WRAPPER',
+        'DEAD_IMPORTED_CONST',
+        'DEAD_IMPORT_ALIAS',
+        'DEAD_LOCAL_ALIAS',
+        'DEAD_LOCAL_CONST',
+        'DEAD_SPEC_ONLY',
+        'DEAD_SPREAD_A',
+        'DEAD_SPREAD_B',
+        'DEAD_TEMPLATE_LITERAL',
+        'DEAD_TEST_ONLY',
+        'DEAD_TS_GENERIC',
+        'DEAD_UNRELATED_EMITTER',
+      ]);
+      expect(emitted.has('LIVE_FROM_SPREAD')).toBe(true);
+      expect(emitted.has('LIVE_DIRECT')).toBe(true);
+      expect(emitted.has('DEAD_UNRELATED_EMITTER')).toBe(false);
+      expect(emitted.has('DEAD_COMMENTED_LINE')).toBe(false);
+      expect(emitted.has('DEAD_TEST_ONLY')).toBe(false);
+    } finally {
+      rmSync(tmpRoot, { recursive: true, force: true });
+    }
   });
 });
 
