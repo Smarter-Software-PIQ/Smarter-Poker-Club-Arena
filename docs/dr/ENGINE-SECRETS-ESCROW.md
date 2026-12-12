@@ -71,7 +71,7 @@ No server has Hetzner backups (2026-12-05 right-size changelog). Each costs 20%
 of that server's monthly price and keeps 7 daily images, rolled in a window
 Hetzner picks. Recommended: engine-01 (`5.161.252.33`) and the static origin
 (`5.161.121.210`, holds the append-only asset pool, gap 5); optional: the
-Backup host (`5.161.236.0`, now also holds the Storage backup).
+Backup host (`49.13.232.218`, now also holds the Storage backup).
 
 1. Hetzner Cloud Console -> the Smarter Poker project -> Servers.
 2. Click the server -> **Backups** tab -> **Enable backups** -> confirm the
