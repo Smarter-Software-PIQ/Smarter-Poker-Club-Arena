@@ -673,4 +673,80 @@ exit 0
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  it('handles folded multiline URIs, indented continuation Enabled: no, uppercase HTTPS/:443, and fails closed on mixed Ubuntu+Microsoft stanzas', () => {
+    const run = (root: string) =>
+      execFileSync('python3', ['scripts/ci/ubuntu-apt-mirror.py', '--root', root], {
+        encoding: 'utf8',
+        stdio: 'pipe',
+      });
+
+    // 1. Folded multiline URIs:
+    const rootMultiline = mkdtempSync(join(tmpdir(), 'ca-apt-ms-multi-'));
+    try {
+      mkdirSync(join(rootMultiline, 'sources.list.d'));
+      const ms = join(rootMultiline, 'sources.list.d', 'ms-folded.sources');
+      writeFileSync(
+        ms,
+        'Types: deb\nURIs:\n  https://packages.microsoft.com/ubuntu/24.04/prod\nSuites: noble\nComponents: main\n'
+      );
+      run(rootMultiline);
+      expect(readFileSync(ms, 'utf8')).toContain('\nEnabled: no\n');
+    } finally {
+      rmSync(rootMultiline, { recursive: true, force: true });
+    }
+
+    // 2. Indented `  Enabled: no` continuation line inside another field must NOT trick the parser.
+    const rootIndented = mkdtempSync(join(tmpdir(), 'ca-apt-ms-indent-'));
+    try {
+      mkdirSync(join(rootIndented, 'sources.list.d'));
+      const ms = join(rootIndented, 'sources.list.d', 'ms-indented.sources');
+      writeFileSync(
+        ms,
+        [
+          'Types: deb',
+          'URIs: https://packages.microsoft.com/ubuntu/24.04/prod',
+          'Suites: noble',
+          'Components: main',
+          'Description: Microsoft repo',
+          '  Enabled: no',
+          '',
+        ].join('\n')
+      );
+      run(rootIndented);
+      const after = readFileSync(ms, 'utf8');
+      expect(after).toMatch(/^Enabled: no$/m);
+    } finally {
+      rmSync(rootIndented, { recursive: true, force: true });
+    }
+
+    // 3. Uppercase HTTPS://PACKAGES.MICROSOFT.COM:443/...
+    const rootUpper = mkdtempSync(join(tmpdir(), 'ca-apt-ms-upper-'));
+    try {
+      mkdirSync(join(rootUpper, 'sources.list.d'));
+      const ms = join(rootUpper, 'sources.list.d', 'ms-upper.sources');
+      writeFileSync(
+        ms,
+        'Types: deb\nURIs: HTTPS://PACKAGES.MICROSOFT.COM:443/ubuntu/24.04/prod\nSuites: noble\nComponents: main\n'
+      );
+      run(rootUpper);
+      expect(readFileSync(ms, 'utf8')).toMatch(/^Enabled: no$/m);
+    } finally {
+      rmSync(rootUpper, { recursive: true, force: true });
+    }
+
+    // 4. Mixed Ubuntu + Microsoft URI stanza must fail closed without disabling Ubuntu.
+    const rootMixed = mkdtempSync(join(tmpdir(), 'ca-apt-ms-mixed-'));
+    try {
+      mkdirSync(join(rootMixed, 'sources.list.d'));
+      const mixed = join(rootMixed, 'sources.list.d', 'mixed.sources');
+      const mixedText =
+        'Types: deb\nURIs: https://archive.ubuntu.com/ubuntu https://packages.microsoft.com/ubuntu/24.04/prod\nSuites: noble\nComponents: main\n';
+      writeFileSync(mixed, mixedText);
+      expect(() => run(rootMixed)).toThrow(/mixed-URI stanza/i);
+      expect(readFileSync(mixed, 'utf8')).not.toContain('Enabled: no');
+    } finally {
+      rmSync(rootMixed, { recursive: true, force: true });
+    }
+  });
 });

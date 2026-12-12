@@ -350,6 +350,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   resetWinnerReads();
   HorseMind.reset();

@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import re
 import shlex
+import signal
 import subprocess
 import sys
 import time
@@ -35,13 +36,40 @@ def safe_stage(stderr):
     return found[-1] if found else 'unknown'
 
 
+def _handle_sigterm(_signum, _frame):
+    raise SystemExit(143)
+
+
+def _stop_process(proc):
+    if proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+    except OSError:
+        return
+    try:
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
+
 def connection_environment(script):
     """Fail closed on changed CLI connection syntax without exposing values."""
     values = {}
     for line in script.splitlines():
         if not line.startswith('export '):
             continue
-        parts = shlex.split(line)
+        try:
+            parts = shlex.split(line)
+        except ValueError:
+            raise ExportError('CLI connection syntax changed') from None
         if len(parts) != 2 or '=' not in parts[1]:
             raise ExportError('CLI connection syntax changed')
         key, value = parts[1].split('=', 1)
@@ -139,7 +167,7 @@ def export(pg_dump, environment, path, mode, timeout):
             output.flush()
             os.fsync(output.fileno())
         if result.returncode:
-            diagnostic = result.stderr.decode(errors='replace').lower()
+            diagnostic = (result.stderr or b'').decode(errors='replace').lower()
             kind = next((name for name, phrase in [
                 ('permission_denied', 'permission denied'),
                 ('lock_timeout', 'lock timeout'),
@@ -180,6 +208,7 @@ def export(pg_dump, environment, path, mode, timeout):
 
 
 def main():
+    signal.signal(signal.SIGTERM, _handle_sigterm)
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--cli', default='/opt/homebrew/bin/supabase')
     parser.add_argument('--pg-dump', default='/opt/homebrew/bin/pg_dump')

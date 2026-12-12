@@ -186,8 +186,9 @@ tree_running() {
 # group; anything else is not signalled (review of b18e25b7, finding 4a).
 # shellcheck disable=SC2329 # reached from the signal traps and the watcher
 ours() {
-  local now
+  local now ppid_pgid pgid excl="${3:-${WATCHER_SELF:-${WATCHER:-0}}}"
   [ -n "${1:-}" ] || return 1
+  if [ "$1" = "$MAIN_PID" ] || [ "$1" = "$excl" ]; then return 1; fi
   now=$(pid_start "$1")
   [ -n "$now" ] || return 1
   if [ -n "${2:-}" ]; then
@@ -197,23 +198,38 @@ ours() {
     return $?
   fi
   [ -n "$MAIN_PGID" ] || return 1
-  case "$(ps -o ppid= -o pgid= -p "$1" 2>/dev/null | awk '{ print $1 " " $2 }')" in
+  ppid_pgid=$(ps -o ppid= -o pgid= -p "$1" 2>/dev/null | awk '{ print $1 " " $2 }')
+  case "$ppid_pgid" in
     "$MAIN_PID $MAIN_PGID" | "1 $MAIN_PGID") return 0 ;;
   esac
+  pgid=${ppid_pgid#* }
+  if [ "${SWEEP:-0}" = 1 ] && [ "$pgid" = "$MAIN_PGID" ]; then
+    if ! kill -0 "$MAIN_PID" 2>/dev/null; then
+      return 0
+    fi
+    case "$(ps -o stat= -p "$MAIN_PID" 2>/dev/null)" in
+      *Z*) return 0 ;;
+    esac
+    if [ -n "${MAIN_START:-}" ]; then
+      now=$(pid_start "$MAIN_PID")
+      [ -n "$now" ] && [ "$now" != "$MAIN_START" ] && return 0
+    fi
+  fi
   return 1
 }
 
 # Terminate the step $1 (start time $2) and every process descended from it,
 # every process the watcher saw in the step's tree that is still the same
 # process, and, when $3 is 1 (this shell leads its own process group), the
-# members of that group orphaned to pid 1 other than this shell and its
-# watcher (review of b18e25b7, finding 2). SIGTERM to all, then after five
-# seconds SIGKILL to each that is still the same process. Returns 1 when there
-# was nothing to signal.
+# members of that group other than this shell and its watcher ($4, and when
+# $5 is 1 because the helper is gone, any member including Linux child-subreaper
+# orphans whose ppid is not 1). SIGTERM to all, then after five seconds SIGKILL
+# to each that is still the same process. Returns 1 when there was nothing to
+# signal.
 # shellcheck disable=SC2329 # reached from the signal traps and the watcher
 stop_tree() {
-  local roots='' tree pid line snap tries=0
-  if ours "${1:-}" "${2:-}"; then roots=$1; fi
+  local roots='' tree pid line snap tries=0 excl="${4:-${WATCHER:-0}}" gone_sweep="${5:-0}"
+  if ours "${1:-}" "${2:-}" "$excl"; then roots=$1; fi
   if [ -n "$STATE_FILE" ] && [ -s "$STATE_FILE.tree" ]; then
     # shellcheck disable=SC2046 # one pid per word
     roots="$roots $(starts_of $(cut -d'|' -f1 "$STATE_FILE.tree") |
@@ -223,14 +239,33 @@ stop_tree() {
   fi
   if [ "${3:-}" = 1 ]; then
     roots="$roots $(ps -A -o pid= -o ppid= -o pgid= 2>/dev/null |
-      awk -v g="$MAIN_PID" -v w="${WATCHER:-0}" \
-        '$2 == 1 && $3 == g && $1 != g && $1 != w { print $1 }' | tr '\n' ' ')"
+      awk -v g="$MAIN_PID" -v w="$excl" -v gone="$gone_sweep" '
+        { parent[$1] = $2; pgid[$1] = $3; order[NR] = $1 }
+        END {
+          if (w > 0) {
+            wtree[w] = 1
+            grew = 1
+            while (grew) {
+              grew = 0
+              for (i = 1; i <= NR; i++) {
+                p = order[i]
+                if (!(p in wtree) && (parent[p] in wtree)) { wtree[p] = 1; grew = 1 }
+              }
+            }
+          }
+          for (i = 1; i <= NR; i++) {
+            p = order[i]
+            if (pgid[p] != g || p == g || (p in wtree)) continue
+            if (gone == 1 || parent[p] == 1) print p
+          }
+        }' | tr '\n' ' ')"
   fi
   [ -n "${roots// /}" ] || return 1
   # shellcheck disable=SC2086 # one pid per word
   tree=$(tree_of $roots | tr '\n' ' ')
   # shellcheck disable=SC2086 # one pid per word
   snap=$(starts_of $tree)
+  [ -n "$snap" ] || return 1
   for pid in $tree; do kill -TERM "$pid" 2>/dev/null; done
   while tree_running "$tree"; do
     if [ "$tries" -ge 20 ]; then
@@ -304,7 +339,7 @@ release_push_lock() {
   PUSH_LOCK_TAKEN=
   node "$PUSH_LOCK_JS" release --pid "$MAIN_PID" </dev/null >&2 || say "WARNING: could not release the clone push lock for pid $MAIN_PID; the next acquire takes it over once this pid is gone."
 }
-trap 'stop_watcher; release_push_lock; [ -n "$STATE_FILE" ] && rm -f "$STATE_FILE" "$STATE_FILE.tree" "$STATE_FILE.tree.new" "$STATE_FILE.deadline"; if [ -n "${HQ_TICKET:-}" ]; then hq_release; fi' EXIT
+trap 'stop_watcher; release_push_lock; [ -n "$STATE_FILE" ] && rm -f "$STATE_FILE" "$STATE_FILE.tmp" "$STATE_FILE.tree" "$STATE_FILE.tree.new" "$STATE_FILE.deadline"; if [ -n "${HQ_TICKET:-}" ]; then hq_release; fi' EXIT
 
 if [ "$WATCH_PARENT" = 1 ] && [ "$ORIG_PPID" -le 1 ]; then
   say "STOPPED: its parent process went away before it started (launched in the background without nohup or AGENT_PUSH_DETACHED=1); nothing was pushed."
@@ -321,10 +356,14 @@ owned() {
   STARTING=1
   "$@" &
   STEP_PID=$!
-  [ -n "$STATE_FILE" ] && printf '%s|\n' "$STEP_PID" > "$STATE_FILE"
+  if [ -n "$STATE_FILE" ]; then
+    printf '%s|\n' "$STEP_PID" > "$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE"
+  fi
   STEP_START=$(pid_start "$STEP_PID")
   [ -n "$STEP_START" ] || STEP_START=$(pid_start "$STEP_PID")
-  [ -n "$STATE_FILE" ] && printf '%s|%s\n' "$STEP_PID" "$STEP_START" > "$STATE_FILE"
+  if [ -n "$STATE_FILE" ]; then
+    printf '%s|%s\n' "$STEP_PID" "$STEP_START" > "$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE"
+  fi
   if [ -n "$STATE_FILE" ]; then
     if [ "$PHASE" = push ] && [ "${AGENT_PUSH_PUSH_TIMEOUT_SECONDS:-0}" -gt 0 ] 2>/dev/null; then
       printf '%s\n' "$(( $(date +%s) + AGENT_PUSH_PUSH_TIMEOUT_SECONDS ))" > "$STATE_FILE.deadline"
@@ -343,7 +382,7 @@ owned() {
   # process (second review of 4550cae7, note 3).
   if [ "$rc" -ne 0 ]; then stop_tree "" "" "$SWEEP"; fi
   if [ -n "$STATE_FILE" ]; then
-    : > "$STATE_FILE"
+    : > "$STATE_FILE.tmp" && mv -f "$STATE_FILE.tmp" "$STATE_FILE"
     : > "$STATE_FILE.tree"
     rm -f "$STATE_FILE.deadline"
   fi
@@ -398,6 +437,7 @@ STATE_FILE=$(mktemp "${TMPDIR:-/tmp}/agent-push-step.XXXXXX" 2>/dev/null) || STA
 MAIN_START=$(pid_start "$MAIN_PID")
 (
   trap '' HUP INT
+  WATCHER_SELF=${BASHPID:-$(exec sh -c 'echo $PPID')}
   while :; do
     gone=
     if ! kill -0 "$MAIN_PID" 2>/dev/null; then
@@ -414,16 +454,20 @@ MAIN_START=$(pid_start "$MAIN_PID")
     [ -n "$STATE_FILE" ] && step=$(cat "$STATE_FILE" 2>/dev/null)
     if [ -n "$gone" ]; then
       if [ -n "$step" ] || { [ -n "$STATE_FILE" ] && [ -s "$STATE_FILE.tree" ]; }; then
-        if stop_tree "${step%%|*}" "${step#*|}" 0; then
+        if stop_tree "${step%%|*}" "${step#*|}" "$SWEEP" "$WATCHER_SELF" 1; then
           say "STOPPED: the helper itself was killed; its watcher terminated the step it was running. Read the remote ref before reporting."
         else
           say "STOPPED: the helper itself was killed; nothing of the step it was running was left. Read the remote ref before reporting."
+        fi
+      elif [ "$SWEEP" = 1 ]; then
+        if stop_tree "" "" 1 "$WATCHER_SELF" 1; then
+          say "STOPPED: the helper itself was killed; its watcher terminated the step it was running. Read the remote ref before reporting."
         fi
       fi
       if [ -f "$PUSH_LOCK_JS" ]; then
         node "$PUSH_LOCK_JS" release --pid "$MAIN_PID" </dev/null >/dev/null 2>&1 || true
       fi
-      [ -n "$STATE_FILE" ] && rm -f "$STATE_FILE" "$STATE_FILE.tree" "$STATE_FILE.tree.new" "$STATE_FILE.deadline"
+      [ -n "$STATE_FILE" ] && rm -f "$STATE_FILE" "$STATE_FILE.tmp" "$STATE_FILE.tree" "$STATE_FILE.tree.new" "$STATE_FILE.deadline"
       exit 0
     fi
     if [ -n "$step" ] && [ -n "${step#*|}" ] &&

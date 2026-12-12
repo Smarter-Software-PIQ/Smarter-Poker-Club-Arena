@@ -78,6 +78,19 @@ CONSERVED_TABLES = {t for parent, _, child, _ in CONSERVED for t in (parent, chi
 WATCHED_CAPACITY_TABLES = REQUIRED_TABLES | CONSERVED_TABLES
 
 
+def quote_ident(ident):
+    """Safely double-quote a PostgreSQL SQL identifier."""
+    return '"' + str(ident).replace('"', '""') + '"'
+
+
+def count_csv_rows(path):
+    """Count data rows in an exported CSV by streaming without materializing dicts."""
+    with open(path, newline="") as fh:
+        reader = csv.reader(fh)
+        next(reader, None)
+        return sum(1 for _ in reader)
+
+
 def check_capacity_warnings(copied_entries, table_stats):
     """Return early-warning entries when any copied required or conserved table
     reaches >= CAPACITY_WARN_RATIO (75%) of BYTE_CAP, ROW_CAP, or ROW_CAP * 4."""
@@ -342,7 +355,7 @@ def main():
             elif EXCLUDE.search(t):
                 return ("skipped", {"table": name, "why": "ledger_or_personal_record"})
             elif key in person_cols:
-                where = " and ".join(f'("{c}" is null or "{c}" in {horses})' for c in person_cols[key])
+                where = " and ".join(f'({quote_ident(c)} is null or {quote_ident(c)} in {horses})' for c in person_cols[key])
             else:
                 where = "true"
             exclusions = []
@@ -358,7 +371,7 @@ def main():
                 return ("skipped", {"table": name, "why": f"large_{est}_rows"})
             if int(nbytes) <= 16384 and int(est) <= 0 and key not in (("public", "profiles"), ("public", "club_members")):
                 return None  # empty table
-            count = int(q(f'select count(*) from "{s}"."{t}" where {where}')[0][0])
+            count = int(q(f'select count(*) from {quote_ident(s)}.{quote_ident(t)} where {where}')[0][0])
             if count > ROW_CAP * 4:
                 if key in (("public", "club_members"), ("public", "cash_games")):
                     raise SeedEligibilityError(f"{name} exceeds the filtered seed row budget")
@@ -375,34 +388,40 @@ def main():
                 # on unfiltered production table size; budget caps are enforced
                 # post-export on the filtered child CSV so an oversized filtered
                 # horse slice fails closed instead of leaving an orphan parent.
-                exports, extra = [(f'select * from "{s}"."{t}" where {where}', out)], []
+                exports, extra = [(f'select * from {quote_ident(s)}.{quote_ident(t)} where {where}', out)], []
                 for child in followers[key]:
                     child_name = ".".join(child)
                     child_col, parent_col = follows[child][3:]
                     child_out = os.path.join(OUT, child_name + ".csv")
-                    child_where = (f'"{child_col}" in '
-                                   f'(select "{parent_col}" from "{s}"."{t}" where {where})')
+                    child_where = (f'{quote_ident(child_col)} in '
+                                   f'(select {quote_ident(parent_col)} from {quote_ident(s)}.{quote_ident(t)} where {where})')
                     if child in person_cols:
-                        person_pred = " and ".join(f'("{c}" is null or "{c}" in {horses})' for c in person_cols[child])
+                        person_pred = " and ".join(f'({quote_ident(c)} is null or {quote_ident(c)} in {horses})' for c in person_cols[child])
                         child_where = f"({child_where}) and ({person_pred})"
-                    exports.append((f'select * from "{child[0]}"."{child[1]}" where {child_where}', child_out))
+                    exports.append((f'select * from {quote_ident(child[0])}.{quote_ident(child[1])} where {child_where}', child_out))
                     extra.append((child_name, child_out, person_cols.get(child, [])))
                 copy_out_together(exports)
-                copied[1]["rows"] = len(csv_rows(out))
+                copied[1]["rows"] = count_csv_rows(out) if os.path.exists(out) else 0
                 child_entries = []
                 for child_name, child_out, child_person_filter in extra:
-                    child_row_count = len(csv_rows(child_out))
-                    child_file_bytes = os.path.getsize(child_out) if os.path.exists(child_out) else 0
-                    if child_row_count > ROW_CAP * 4 or child_file_bytes > BYTE_CAP:
+                    # Check file byte cap BEFORE opening/parsing the CSV so an
+                    # oversized filtered child slice never OOMs the extractor.
+                    child_exists = os.path.exists(child_out)
+                    child_file_bytes = os.path.getsize(child_out) if child_exists else 0
+                    if child_file_bytes > BYTE_CAP:
                         for stale in [out] + [c_out for _, c_out, _ in extra]:
                             if os.path.exists(stale):
                                 os.remove(stale)
-                        if child_row_count > ROW_CAP * 4:
-                            raise SeedEligibilityError(
-                                f"{child_name} exceeds the filtered seed row budget ({child_row_count} > {ROW_CAP * 4})"
-                            )
                         raise SeedEligibilityError(
                             f"{child_name} exceeds the filtered seed byte budget ({child_file_bytes} > {BYTE_CAP})"
+                        )
+                    child_row_count = count_csv_rows(child_out) if child_exists else 0
+                    if child_row_count > ROW_CAP * 4:
+                        for stale in [out] + [c_out for _, c_out, _ in extra]:
+                            if os.path.exists(stale):
+                                os.remove(stale)
+                        raise SeedEligibilityError(
+                            f"{child_name} exceeds the filtered seed row budget ({child_row_count} > {ROW_CAP * 4})"
                         )
                     child_entries.append(("copied", {
                         "table": child_name,
@@ -414,7 +433,7 @@ def main():
                     }))
                 return [copied] + child_entries
             if key == ("public", "club_members") or not (os.path.exists(out) and os.path.getsize(out) > 0 and os.path.exists(out + ".done")):
-                copy_out(f'select * from "{s}"."{t}" where {where}', out)
+                copy_out(f'select * from {quote_ident(s)}.{quote_ident(t)} where {where}', out)
                 open(out + ".done", "w").close()
             return copied
         except SeedEligibilityError:
