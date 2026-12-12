@@ -7,6 +7,7 @@
 
 import { arenaDisplayText } from '../lib/arenaDisplay/text';
 import { supabase } from '../lib/supabase';
+import { subscribeRealtime } from '../lib/subscribeRealtime';
 import type { RealtimeChannel, RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import { masterBus } from '../core/MasterBus';
 import { STORAGE_KEYS } from '../lib/storage';
@@ -161,6 +162,7 @@ interface NotificationCallbacks {
 
 class NotificationServiceClass {
   private channel: RealtimeChannel | null = null;
+  private admissionController: AbortController | null = null;
   private callbacks: NotificationCallbacks = {};
   private currentUserId: string | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -175,8 +177,10 @@ class NotificationServiceClass {
 
     this.currentUserId = userId;
     this.callbacks = callbacks;
+    const admission = new AbortController();
+    this.admissionController = admission;
 
-    this.channel = supabase
+    const channel = supabase
       .channel(`notification-service:${userId}`)
       .on(
         'postgres_changes',
@@ -225,8 +229,13 @@ class NotificationServiceClass {
             callbacks.onDelete(old.id as string);
           }
         }
-      )
-      .subscribe((status: string, err?: Error) => {
+      );
+
+    this.channel = channel;
+    void subscribeRealtime(
+      channel,
+      (status: string, err?: Error) => {
+        if (admission.signal.aborted || this.currentUserId !== userId) return;
         if (status === 'CHANNEL_ERROR') {
           if (err)
             reportError(err?.message || err, 'NotificationService._Channel_error_on_notifications');
@@ -236,7 +245,9 @@ class NotificationServiceClass {
           console.warn(`[NotificationService] Channel notification-service:${userId} timed out`);
           this.scheduleReconnect(userId, callbacks);
         }
-      });
+      },
+      admission.signal
+    );
   }
 
   private scheduleReconnect(userId: string, callbacks: NotificationCallbacks): void {
@@ -252,6 +263,10 @@ class NotificationServiceClass {
    * Unsubscribe from notifications
    */
   async unsubscribe(): Promise<void> {
+    if (this.admissionController) {
+      this.admissionController.abort();
+      this.admissionController = null;
+    }
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;

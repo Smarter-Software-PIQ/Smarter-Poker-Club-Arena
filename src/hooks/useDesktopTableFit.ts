@@ -62,7 +62,7 @@ export function useDesktopTableFit(
 
   const [viewport, setViewport] = useState(readViewport);
   const [slot, setSlot] = useState<{ w: number; h: number }>(() => readViewport());
-  const [inTileGrid, setInTileGrid] = useState(false);
+  const [tileMode, setTileMode] = useState<'none' | 'legacy' | 'interactive'>('none');
   const [isFullscreen, setIsFullscreen] = useState(isDocumentFullscreen);
 
   useEffect(() => {
@@ -84,8 +84,13 @@ export function useDesktopTableFit(
     const el = pageRootRef.current;
     if (!el) return;
     const syncSlot = (w: number, h: number) => {
-      const insideGrid = Boolean(el.closest('.multi-table-grid__cell'));
-      setInTileGrid((prev) => (prev === insideGrid ? prev : insideGrid));
+      const tileCell = el.closest('.multi-table-grid__cell');
+      const nextTileMode: 'none' | 'legacy' | 'interactive' = !tileCell
+        ? 'none'
+        : tileCell.classList.contains('multi-table-grid__cell--interactive')
+          ? 'interactive'
+          : 'legacy';
+      setTileMode((prev) => (prev === nextTileMode ? prev : nextTileMode));
       if (w > 0 && h > 0) {
         setSlot((prev) => (Math.abs(prev.w - w) < 1 && Math.abs(prev.h - h) < 1 ? prev : { w, h }));
       }
@@ -108,10 +113,11 @@ export function useDesktopTableFit(
         viewportHeight: viewport.h,
         slotWidth: slot.w,
         slotHeight: slot.h,
-        mode,
-        disabled: disabled || inTileGrid,
+        mode: tileMode === 'interactive' ? 'auto' : mode,
+        disabled: disabled || tileMode === 'legacy',
+        allowCompactSlot: tileMode === 'interactive',
       }),
-    [viewport.w, viewport.h, slot.w, slot.h, mode, disabled, inTileGrid]
+    [viewport.w, viewport.h, slot.w, slot.h, mode, disabled, tileMode]
   );
 
   const stageStyle = useMemo<CSSProperties | undefined>(() => {

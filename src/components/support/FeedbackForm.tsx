@@ -7,6 +7,7 @@
  */
 
 import React, { useState, useEffect, useRef } from 'react';
+import { useIsMounted } from '../../hooks/useIsMounted';
 import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useToast } from '../common/Toast';
@@ -22,6 +23,8 @@ export function FeedbackForm({ isOpen, onClose }: { isOpen: boolean; onClose: ()
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [mounted, setMounted] = useState(false);
+  const isMounted = useIsMounted();
+  const loadingRef = useRef(false);
   const mountTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const dialogRef = useRef<HTMLDivElement>(null);
   const closeButtonRef = useRef<HTMLButtonElement>(null);
@@ -32,6 +35,11 @@ export function FeedbackForm({ isOpen, onClose }: { isOpen: boolean; onClose: ()
     onCloseRef.current = onClose;
   }, [onClose]);
 
+  const requestClose = () => {
+    if (loadingRef.current) return;
+    onCloseRef.current();
+  };
+
   useEffect(() => {
     if (isOpen) {
       previousFocusRef.current = document.activeElement as HTMLElement | null;
@@ -39,6 +47,7 @@ export function FeedbackForm({ isOpen, onClose }: { isOpen: boolean; onClose: ()
       setDescription('');
       setSubmitted(false);
       setLoading(false);
+      loadingRef.current = false;
       setError(null);
       if (mountTimerRef.current) clearTimeout(mountTimerRef.current);
       mountTimerRef.current = setTimeout(() => {
@@ -55,7 +64,7 @@ export function FeedbackForm({ isOpen, onClose }: { isOpen: boolean; onClose: ()
     }
 
     const handleEscape = (event: KeyboardEvent) => {
-      if (event.key === 'Escape' && isOpen) onCloseRef.current();
+      if (event.key === 'Escape' && isOpen && !loadingRef.current) onCloseRef.current();
     };
     document.addEventListener('keydown', handleEscape);
 
@@ -92,6 +101,8 @@ export function FeedbackForm({ isOpen, onClose }: { isOpen: boolean; onClose: ()
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loadingRef.current || !description.trim()) return;
+    loadingRef.current = true;
     setLoading(true);
     setError(null);
 
@@ -110,15 +121,18 @@ export function FeedbackForm({ isOpen, onClose }: { isOpen: boolean; onClose: ()
       });
 
       if (insertError) throw insertError;
+      if (!isMounted.current) return;
 
       setSubmitted(true);
       toast.success('Support Request Sent');
     } catch (submitError) {
       reportError(submitError, 'FeedbackForm.Feedback_submission_failed');
+      if (!isMounted.current) return;
       setError('Support Request Could Not Be Sent. Try Again Or Email Support@Smarter.Poker.');
       toast.error('Support Request Not Sent');
     } finally {
-      setLoading(false);
+      loadingRef.current = false;
+      if (isMounted.current) setLoading(false);
     }
   };
 
@@ -151,7 +165,7 @@ export function FeedbackForm({ isOpen, onClose }: { isOpen: boolean; onClose: ()
   }
 
   return (
-    <div className="feedback-overlay" onMouseDown={onClose}>
+    <div className="feedback-overlay" onMouseDown={requestClose}>
       <div
         ref={dialogRef}
         className="feedback-modal"
@@ -167,7 +181,12 @@ export function FeedbackForm({ isOpen, onClose }: { isOpen: boolean; onClose: ()
             <span>Direct Support Circuit</span>
             <h2 id="feedback-dialog-title">Send Support Request</h2>
           </div>
-          <button ref={closeButtonRef} onClick={onClose} aria-label="Close Support Request">
+          <button
+            ref={closeButtonRef}
+            onClick={requestClose}
+            disabled={loading}
+            aria-label="Close Support Request"
+          >
             ×
           </button>
         </div>
@@ -211,7 +230,7 @@ export function FeedbackForm({ isOpen, onClose }: { isOpen: boolean; onClose: ()
           )}
 
           <div className="form-footer">
-            <button type="button" className="cancel" onClick={onClose}>
+            <button type="button" className="cancel" onClick={requestClose} disabled={loading}>
               Cancel
             </button>
             <button type="submit" className="submit" disabled={!description.trim() || loading}>

@@ -142,6 +142,10 @@ export function computeDesktopTableFit(input: {
   slotHeight: number;
   mode: DesktopTableSizeMode;
   disabled?: boolean;
+  /** True inside desktop interactive multi-table panes (1x2, 1x3, 2x2) whose
+   *  individual pane width can be narrower than 769px while the browser window
+   *  is full desktop width. */
+  allowCompactSlot?: boolean;
 }): DesktopTableFitResult {
   const mode = isDesktopTableSizeMode(input.mode) ? input.mode : 'auto';
   const preset = DESKTOP_TABLE_SIZE_PRESETS[mode];
@@ -151,12 +155,13 @@ export function computeDesktopTableFit(input: {
   const sh = Number.isFinite(input.slotHeight) ? input.slotHeight : 0;
 
   // Never alter phones, portrait tablets (<=768px), phone landscape (<=500px tall),
-  // or multi-table grid cells (which apply their own tile transform).
+  // or legacy mobile tile-view cells (which apply their own 0.5 tile transform).
+  const minSlotW = input.allowCompactSlot ? 300 : DESKTOP_STAGE_MIN_VIEWPORT_W;
   const eligible =
     !input.disabled &&
     vw >= DESKTOP_STAGE_MIN_VIEWPORT_W &&
     vh >= DESKTOP_STAGE_MIN_VIEWPORT_H &&
-    sw >= DESKTOP_STAGE_MIN_VIEWPORT_W &&
+    sw >= minSlotW &&
     sh > 0;
 
   if (!eligible) {
@@ -418,6 +423,8 @@ export function subscribeDesktopZoomHintDismissed(listener: () => void): () => v
 export function _resetDesktopTableFitStoreForTests(): void {
   cachedMode = null;
   cachedHintDismissed = null;
+  deferredInstallPrompt = null;
+  writeBootInstallPrompt(null);
 }
 
 // ─── DESKTOP PWA INSTALL PROMPT STORE ─────────────────────────────────────────
@@ -501,14 +508,17 @@ export async function promptDesktopPwaInstall(): Promise<'accepted' | 'dismissed
   try {
     await promptEvent.prompt();
     const choice = await promptEvent.userChoice;
-    if (choice.outcome === 'accepted') {
-      deferredInstallPrompt = null;
-      writeBootInstallPrompt(null);
-      notifyInstallListeners();
-    }
     return choice.outcome;
   } catch {
     return 'unavailable';
+  } finally {
+    if (deferredInstallPrompt === promptEvent) {
+      deferredInstallPrompt = null;
+    }
+    if (readBootInstallPrompt() === promptEvent) {
+      writeBootInstallPrompt(null);
+    }
+    notifyInstallListeners();
   }
 }
 

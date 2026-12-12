@@ -37,6 +37,7 @@ import {
   toggleDocumentFullscreen,
   type DesktopTableSizeMode,
 } from '../../lib/desktopTableFit';
+import { isPopoutTableWindow } from '../../lib/desktopMultiTable';
 import { masterBus } from '../../core/MasterBus';
 import { usePlayerNoteDialogStore } from '../../stores/usePlayerNoteDialogStore';
 import { HUB_SOCIAL_FEED_PATH } from '../../utils/hubTab';
@@ -689,6 +690,19 @@ export function TableTabBar({
           void toggleDocumentFullscreen();
         },
       });
+      if (!activeIsLobby && !isPopoutTableWindow()) {
+        actions.push({
+          id: 'desktop-popout-table',
+          label: 'Pop Out Table',
+          icon: <TileViewIcon />,
+          onClick: () => {
+            masterBus.emit('TABLE_MENU_ACTION', {
+              tableId: activeTabId,
+              action: 'POP_OUT_TABLE',
+            });
+          },
+        });
+      }
       if (pwaInstallable) {
         actions.push({
           id: 'desktop-install-pwa',
@@ -709,6 +723,8 @@ export function TableTabBar({
     desktopSizeMode,
     isFullscreen,
     pwaInstallable,
+    activeIsLobby,
+    activeTabId,
   ]);
 
   const tableSections = useMemo(

@@ -45,20 +45,21 @@
  * before acceptance exists would simply stop every human from sitting down.
  */
 
-import { Suspense, lazy, useCallback, useEffect, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useState, type ReactNode } from 'react';
 import { useLocation } from 'react-router-dom';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { supabase } from '../../lib/supabase';
 import { reportError } from '../../utils/errorReporter';
 import { useHoldPromptLane } from '../../lib/promptLane';
 import { uuid } from '../../utils/uuid';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 /* LAZY on purpose. This guard wraps the entire router, so a static import
    here would put the whole acceptance modal and its stylesheet into the chunk
    every player downloads before first paint, including players whose current
    revision is already accepted. `entry-chunk-delta.mjs` is the CI guard that would
    catch that, and lazy-loading is its own recommended fix. The modal arrives
    only for the one state that needs it. */
-const TOSAcceptanceModal = lazy(() => import('./TOSAcceptanceModal'));
+const TOSAcceptanceModal = lazyWithRetry(() => import('./TOSAcceptanceModal'));
 
 interface TOSGuardProps {
   children: ReactNode;

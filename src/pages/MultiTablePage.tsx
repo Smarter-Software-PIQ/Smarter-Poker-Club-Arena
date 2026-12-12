@@ -154,6 +154,13 @@ import {
 } from '../lightning/lightningSession';
 import { resolveLightningSeatRooms } from '../lightning/lightningSeatRecovery';
 import { anchorsShownByOpenRooms } from '../lightning/lightningAnchorTabs';
+import {
+  computeDesktopGridLayout,
+  isPopoutTableWindow,
+  openTablePopoutWindow,
+  postTablePopoutMessage,
+  subscribeTablePopoutChannel,
+} from '../lib/desktopMultiTable';
 
 // Lazy-load TablePage for code splitting
 const TablePage = lazyWithRetry(() => import('./TablePage'));
@@ -970,6 +977,32 @@ export default function MultiTablePage() {
     'global'
   );
   const isTileView = preferredTileView && tables.length > 1;
+  const [viewportDims, setViewportDims] = useState<{ w: number; h: number }>(() =>
+    typeof window === 'undefined'
+      ? { w: 1280, h: 800 }
+      : { w: window.innerWidth, h: window.innerHeight }
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onResize = () => {
+      setViewportDims((prev) =>
+        prev.w === window.innerWidth && prev.h === window.innerHeight
+          ? prev
+          : { w: window.innerWidth, h: window.innerHeight }
+      );
+    };
+    window.addEventListener('resize', onResize);
+    return () => window.removeEventListener('resize', onResize);
+  }, []);
+  const desktopGridLayout = useMemo(
+    () =>
+      computeDesktopGridLayout({
+        viewportWidth: viewportDims.w,
+        viewportHeight: viewportDims.h,
+        tableCount: tables.length,
+      }),
+    [viewportDims.w, viewportDims.h, tables.length]
+  );
   // Single-table mode: skip entrance animation entirely (prevents blank screen)
   const [tabEntranceComplete, setTabEntranceComplete] = useState(() => tables.length <= 1);
 
@@ -1899,6 +1932,20 @@ export default function MultiTablePage() {
     }
   );
 
+  // Desktop Pop-Out Table Window (2026-12-11)
+  useMasterBusSubscription(
+    'TABLE_MENU_ACTION',
+    (payload: { tableId?: string; action?: string }) => {
+      if (payload?.action !== 'POP_OUT_TABLE' || !payload.tableId) return;
+      const result = openTablePopoutWindow(payload.tableId);
+      if (result.opened) {
+        toast.info('Opened Table In A Separate Window', 2500);
+      } else {
+        toast.warning('Allow Pop-Ups In Your Browser To Open A Table Window', 4000);
+      }
+    }
+  );
+
   useMasterBusSubscription(
     'TABLE_MENU_ACTION',
     (payload: { tableId?: string; action?: string }) => {
@@ -2722,6 +2769,28 @@ export default function MultiTablePage() {
   // ─── Batch 3: per-table mute ──────────────────────────────────────────
   // An audio decision only: the muted table stays fully live and visible.
   const [mutedIds, setMutedIds] = useState<string[]>([]);
+
+  useEffect(() => {
+    const unsubscribe = subscribeTablePopoutChannel((msg) => {
+      if (msg.type === 'POPOUT_OPENED') {
+        setMutedIds((prev) => (prev.includes(msg.tableId) ? prev : [...prev, msg.tableId]));
+      } else if (msg.type === 'POPOUT_CLOSED') {
+        setMutedIds((prev) => prev.filter((id) => id !== msg.tableId));
+      }
+    });
+    if (!isPopoutTableWindow()) return unsubscribe;
+    const onUnload = () => {
+      const currentId = tablesRef.current[activeIndexRef.current]?.id;
+      if (currentId) {
+        postTablePopoutMessage({ type: 'POPOUT_CLOSED', tableId: currentId, senderId: 'popout' });
+      }
+    };
+    window.addEventListener('beforeunload', onUnload);
+    return () => {
+      window.removeEventListener('beforeunload', onUnload);
+      unsubscribe();
+    };
+  }, []);
 
   // ─── Batch 3: tab quick actions (long-press menu in the tab bar) ──────
   const handleQuickAction = useCallback(
@@ -5969,233 +6038,297 @@ export default function MultiTablePage() {
         {/* Tile View Grid or Swipe Container */}
         {isTileView && tables.length > 1 ? (
           <div
-            className="multi-table-grid"
+            className={`multi-table-grid${desktopGridLayout.layoutClass ? ` ${desktopGridLayout.layoutClass}` : ''}`}
             style={{
               opacity: tabEntranceComplete ? 1 : 0,
               transform: tabEntranceComplete ? 'translateY(0)' : 'translateY(12px)',
               transition: 'all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
             }}
           >
-            {tables.map((table, idx) => (
-              <div
-                key={table.id}
-                className={`multi-table-grid__cell ${idx === activeIndex ? 'multi-table-grid__cell--active' : ''}${lightningUrgency[table.id] ? ` lightning-urgent--${lightningUrgency[table.id]}` : ''}`}
-                onClick={() => {
-                  setActiveIndex(idx);
-                  setIsTileView(false);
-                }}
-                style={{
-                  boxShadow: idx === activeIndex ? '0 0 20px rgba(0, 212, 255, 0.3)' : 'none',
-                  transition: 'box-shadow 0.3s ease',
-                }}
-              >
-                {/* Variant A (Dan 2026-08-30): the stage is the table's OWN
-                    flex row — when the band below is up, the stage shrinks and
-                    the felt rescales into it, so the hero's cards (their normal
-                    size, on the felt) are never covered by action chrome. */}
-                <div className="multi-table-grid__stage">
-                  <Suspense fallback={<div className="multi-table-loading">Loading...</div>}>
-                    {isHubTab(table) ? (
-                      /* A hub page is not a felt to be scaled into a tile; the
-                         tile is a card that says where the tab is, and tapping
-                         it opens that tab full-size. The frame remounts on the
-                         way back at its last known page (`hubUrl`). */
-                      <div className="multi-table-page__hub-tile" aria-label={table.name}>
-                        <span className="multi-table-page__hub-tile-kicker">Hub</span>
-                        <span className="multi-table-page__hub-tile-title">{table.name}</span>
-                        <span className="multi-table-page__hub-tile-hint">Tap To Open</span>
+            {tables.map((table, idx) => {
+              const interactivePane = desktopGridLayout.interactive && isTableTab(table);
+              return (
+                <div
+                  key={table.id}
+                  className={`multi-table-grid__cell ${idx === activeIndex ? 'multi-table-grid__cell--active' : ''}${interactivePane ? ' multi-table-grid__cell--interactive' : ''}${table.isMyTurn ? ' multi-table-grid__cell--turn' : ''}${lightningUrgency[table.id] ? ` lightning-urgent--${lightningUrgency[table.id]}` : ''}`}
+                  onMouseDownCapture={
+                    interactivePane
+                      ? () => {
+                          if (idx !== activeIndex) setActiveIndex(idx);
+                        }
+                      : undefined
+                  }
+                  onClick={
+                    interactivePane
+                      ? undefined
+                      : () => {
+                          setActiveIndex(idx);
+                          setIsTileView(false);
+                        }
+                  }
+                  style={{
+                    boxShadow: idx === activeIndex ? '0 0 20px rgba(0, 212, 255, 0.3)' : 'none',
+                    transition: 'box-shadow 0.3s ease',
+                  }}
+                >
+                  {interactivePane && (
+                    <div
+                      className="multi-table-grid__pane-bar"
+                      onClick={(e) => e.stopPropagation()}
+                      onDoubleClick={() => {
+                        setActiveIndex(idx);
+                        setIsTileView(false);
+                      }}
+                    >
+                      <span className="multi-table-grid__pane-title">
+                        {table.name || table.gameCode || 'Table'}
+                        {table.stakes ? ` · ${table.stakes}` : ''}
+                      </span>
+                      <div className="multi-table-grid__pane-actions">
+                        <button
+                          type="button"
+                          className="multi-table-grid__pane-btn"
+                          onClick={() => {
+                            const res = openTablePopoutWindow(table.id);
+                            if (!res.opened) {
+                              toast.warning(
+                                'Allow Pop-Ups In Your Browser To Open A Table Window',
+                                4000
+                              );
+                            }
+                          }}
+                          title="Open This Table In A Separate Window"
+                        >
+                          Pop Out
+                        </button>
+                        <button
+                          type="button"
+                          className="multi-table-grid__pane-btn"
+                          onClick={() => {
+                            setActiveIndex(idx);
+                            setIsTileView(false);
+                          }}
+                          title="Expand This Table Full Width"
+                        >
+                          Focus
+                        </button>
                       </div>
-                    ) : isLobbyTab(table) ? (
-                      renderLobbyTab(table)
-                    ) : (
-                      <TableErrorBoundary
-                        componentName={`TablePage(tile ${table.id})`}
-                        fallback={tableCrashFallback(table.name)}
-                      >
-                        <TablePage
-                          key={table.id}
-                          embeddedTableId={table.id}
-                          followingPlayer={!!table.followPlayer}
-                          openBuyInOnArrival={table.buyInRequested}
-                          onTableInfoUpdate={getTableInfoCb(table.id)}
-                          isMultiTable={true}
-                          isActive={idx === activeIndex && !hidden}
-                          /* TILE VIEW: every tile is painted, so every tile is
-                             VISIBLE - only one of them is focused. See
-                             TablePage's isVisible note; without this the three
-                             unfocused tiles would animate nothing at all. */
-                          isVisible={!hidden}
-                          muted={mutedIds.includes(table.id)}
-                          arrivedByMoveAtMs={table.arrivedByMoveAt}
-                        />
-                      </TableErrorBoundary>
-                    )}
-                  </Suspense>
-                </div>
-                {/* Batch 4 strip, rebuilt as a RESERVED in-flow band (Variant A)
-                    instead of an overlay: presets + Raise + slider on top,
-                    Fold / Check / Call + clock underneath. Every amount is
-                    still server re-validated exactly as before. */}
-                {isTableTab(table) &&
-                  table.isMyTurn &&
-                  (() => {
-                    const pending = !!tilePending[table.id];
-                    const toCall = table.toCall ?? 0;
-                    const tileBounds = parseTileRaiseBounds(table.raiseBounds);
-                    const hasBounds = tileBounds !== null;
-                    const { minTo, maxTo, bb } = tileBounds ?? { minTo: 0, maxTo: 0, bb: 1 };
-                    const tileAllIn = tileAllInTo(table.allInTo, tileBounds);
-                    const draft = tileRaiseDraft[table.id];
-                    const sliderOpen = hasBounds && draft !== undefined;
-                    /* Dan 2026-11-19: "two actions for all in, never just one".
+                    </div>
+                  )}
+                  {/* Variant A (Dan 2026-08-30): the stage is the table's OWN
+                      flex row — when the band below is up, the stage shrinks and
+                      the felt rescales into it, so the hero's cards (their normal
+                      size, on the felt) are never covered by action chrome. */}
+                  <div className="multi-table-grid__stage">
+                    <Suspense fallback={<div className="multi-table-loading">Loading...</div>}>
+                      {isHubTab(table) ? (
+                        /* A hub page is not a felt to be scaled into a tile; the
+                           tile is a card that says where the tab is, and tapping
+                           it opens that tab full-size. The frame remounts on the
+                           way back at its last known page (`hubUrl`). */
+                        <div className="multi-table-page__hub-tile" aria-label={table.name}>
+                          <span className="multi-table-page__hub-tile-kicker">Hub</span>
+                          <span className="multi-table-page__hub-tile-title">{table.name}</span>
+                          <span className="multi-table-page__hub-tile-hint">Tap To Open</span>
+                        </div>
+                      ) : isLobbyTab(table) ? (
+                        renderLobbyTab(table)
+                      ) : (
+                        <TableErrorBoundary
+                          componentName={`TablePage(tile ${table.id})`}
+                          fallback={tableCrashFallback(table.name)}
+                        >
+                          <TablePage
+                            key={table.id}
+                            embeddedTableId={table.id}
+                            followingPlayer={!!table.followPlayer}
+                            openBuyInOnArrival={table.buyInRequested}
+                            onTableInfoUpdate={getTableInfoCb(table.id)}
+                            isMultiTable={true}
+                            isActive={idx === activeIndex && !hidden}
+                            /* TILE VIEW: every tile is painted, so every tile is
+                               VISIBLE - only one of them is focused. See
+                               TablePage's isVisible note; without this the three
+                               unfocused tiles would animate nothing at all. */
+                            isVisible={!hidden}
+                            muted={mutedIds.includes(table.id)}
+                            arrivedByMoveAtMs={table.arrivedByMoveAt}
+                          />
+                        </TableErrorBoundary>
+                      )}
+                    </Suspense>
+                  </div>
+                  {/* Batch 4 strip, rebuilt as a RESERVED in-flow band (Variant A)
+                      instead of an overlay: presets + Raise + slider on top,
+                      Fold / Check / Call + clock underneath. Every amount is
+                      still server re-validated exactly as before. On desktop
+                      interactive side-by-side panes, the live table's own
+                      ActionPanel is directly clickable inside the pane. */}
+                  {!interactivePane &&
+                    isTableTab(table) &&
+                    table.isMyTurn &&
+                    (() => {
+                      const pending = !!tilePending[table.id];
+                      const toCall = table.toCall ?? 0;
+                      const tileBounds = parseTileRaiseBounds(table.raiseBounds);
+                      const hasBounds = tileBounds !== null;
+                      const { minTo, maxTo, bb } = tileBounds ?? { minTo: 0, maxTo: 0, bb: 1 };
+                      const tileAllIn = tileAllInTo(table.allInTo, tileBounds);
+                      const draft = tileRaiseDraft[table.id];
+                      const sliderOpen = hasBounds && draft !== undefined;
+                      /* Dan 2026-11-19: "two actions for all in, never just one".
                        Nothing on the tile shoves on one tap. ALL IN, and a
                        ½ Pot / Pot preset that would put hero all in, open the
                        slider at that amount; the confirm button, now reading
                        "All In N", is the second action. */
-                    const draftIsAllIn =
-                      sliderOpen && tileAllIn !== null && (draft ?? 0) + 0.005 >= tileAllIn;
-                    const openTileAt = (amt: number) =>
-                      setTileRaiseDraft((p) => ({ ...p, [table.id]: Math.min(maxTo, amt) }));
-                    const unit = sliderUnitFor(!!table.isTournament, bb, bb / 2 || 0.01);
-                    const step = betSliderStep(minTo, maxTo, unit);
-                    const fmt = (n: number) =>
-                      Number.isInteger(n) ? n.toLocaleString('en-US') : n.toFixed(2);
-                    return (
-                      <div className="multi-table-grid__band" onClick={(e) => e.stopPropagation()}>
-                        {sliderOpen && (
-                          <div className="multi-table-grid__slider-row">
-                            <input
-                              type="range"
-                              className="multi-table-grid__slider"
-                              min={minTo}
-                              max={maxTo}
-                              step={step}
-                              value={draft}
-                              aria-label="Raise Amount"
-                              onChange={(e) =>
-                                setTileRaiseDraft((p) => ({
-                                  ...p,
-                                  [table.id]: Math.min(
-                                    maxTo,
-                                    Math.max(minTo, Number(e.target.value))
-                                  ),
-                                }))
-                              }
-                            />
-                            <span className="multi-table-grid__slider-amount">
-                              {fmt(draft ?? minTo)}
-                            </span>
-                            <button
-                              type="button"
-                              className={`multi-table-grid__raise multi-table-grid__raise--confirm${
-                                draftIsAllIn ? ' multi-table-grid__raise--allin' : ''
-                              }`}
-                              disabled={pending}
-                              onClick={() => handleTileAction(table.id, 'raise', draft)}
-                            >
-                              {draftIsAllIn ? 'All In' : 'Raise'} {fmt(draft ?? minTo)}
-                            </button>
-                          </div>
-                        )}
-                        <div className="multi-table-grid__raises">
-                          {(
-                            [
-                              ['½ Pot', 0.5],
-                              ['Pot', 1],
-                            ] as const
-                          ).map(([label, frac]) => {
-                            // Raise-TO, to the cent, inside the bounds the
-                            // engine reported (src/utils/tileRaiseSizing.ts
-                            // says why this is no longer computed here). No
-                            // legal raise means no button.
-                            const capped = tilePotRaiseTo(
-                              frac,
-                              { pot: table.pot ?? 0, toCall, currentBet: table.currentBet ?? 0 },
-                              tileBounds
-                            );
-                            if (capped === null) return null;
-                            return (
+                      const draftIsAllIn =
+                        sliderOpen && tileAllIn !== null && (draft ?? 0) + 0.005 >= tileAllIn;
+                      const openTileAt = (amt: number) =>
+                        setTileRaiseDraft((p) => ({ ...p, [table.id]: Math.min(maxTo, amt) }));
+                      const unit = sliderUnitFor(!!table.isTournament, bb, bb / 2 || 0.01);
+                      const step = betSliderStep(minTo, maxTo, unit);
+                      const fmt = (n: number) =>
+                        Number.isInteger(n) ? n.toLocaleString('en-US') : n.toFixed(2);
+                      return (
+                        <div
+                          className="multi-table-grid__band"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {sliderOpen && (
+                            <div className="multi-table-grid__slider-row">
+                              <input
+                                type="range"
+                                className="multi-table-grid__slider"
+                                min={minTo}
+                                max={maxTo}
+                                step={step}
+                                value={draft}
+                                aria-label="Raise Amount"
+                                onChange={(e) =>
+                                  setTileRaiseDraft((p) => ({
+                                    ...p,
+                                    [table.id]: Math.min(
+                                      maxTo,
+                                      Math.max(minTo, Number(e.target.value))
+                                    ),
+                                  }))
+                                }
+                              />
+                              <span className="multi-table-grid__slider-amount">
+                                {fmt(draft ?? minTo)}
+                              </span>
                               <button
-                                key={label}
                                 type="button"
-                                className="multi-table-grid__raise"
+                                className={`multi-table-grid__raise multi-table-grid__raise--confirm${
+                                  draftIsAllIn ? ' multi-table-grid__raise--allin' : ''
+                                }`}
+                                disabled={pending}
+                                onClick={() => handleTileAction(table.id, 'raise', draft)}
+                              >
+                                {draftIsAllIn ? 'All In' : 'Raise'} {fmt(draft ?? minTo)}
+                              </button>
+                            </div>
+                          )}
+                          <div className="multi-table-grid__raises">
+                            {(
+                              [
+                                ['½ Pot', 0.5],
+                                ['Pot', 1],
+                              ] as const
+                            ).map(([label, frac]) => {
+                              // Raise-TO, to the cent, inside the bounds the
+                              // engine reported (src/utils/tileRaiseSizing.ts
+                              // says why this is no longer computed here). No
+                              // legal raise means no button.
+                              const capped = tilePotRaiseTo(
+                                frac,
+                                { pot: table.pot ?? 0, toCall, currentBet: table.currentBet ?? 0 },
+                                tileBounds
+                              );
+                              if (capped === null) return null;
+                              return (
+                                <button
+                                  key={label}
+                                  type="button"
+                                  className="multi-table-grid__raise"
+                                  disabled={pending}
+                                  onClick={() =>
+                                    tileAllIn !== null && capped + 0.005 >= tileAllIn
+                                      ? openTileAt(capped)
+                                      : handleTileAction(table.id, 'raise', capped)
+                                  }
+                                >
+                                  {label}
+                                </button>
+                              );
+                            })}
+                            {hasBounds && (
+                              <button
+                                type="button"
+                                className={`multi-table-grid__raise${sliderOpen ? ' multi-table-grid__raise--open' : ''}`}
                                 disabled={pending}
                                 onClick={() =>
-                                  tileAllIn !== null && capped + 0.005 >= tileAllIn
-                                    ? openTileAt(capped)
-                                    : handleTileAction(table.id, 'raise', capped)
+                                  sliderOpen
+                                    ? closeTileRaise(table.id)
+                                    : setTileRaiseDraft((p) => ({ ...p, [table.id]: minTo }))
                                 }
                               >
-                                {label}
+                                Raise
                               </button>
-                            );
-                          })}
-                          {hasBounds && (
-                            <button
-                              type="button"
-                              className={`multi-table-grid__raise${sliderOpen ? ' multi-table-grid__raise--open' : ''}`}
-                              disabled={pending}
-                              onClick={() =>
-                                sliderOpen
-                                  ? closeTileRaise(table.id)
-                                  : setTileRaiseDraft((p) => ({ ...p, [table.id]: minTo }))
-                              }
-                            >
-                              Raise
-                            </button>
-                          )}
-                          {tileAllIn !== null && (
-                            <button
-                              type="button"
-                              className="multi-table-grid__raise multi-table-grid__raise--allin"
-                              disabled={pending}
-                              onClick={() => openTileAt(tileAllIn)}
-                            >
-                              All In
-                            </button>
-                          )}
-                        </div>
-                        <div className="multi-table-grid__actions">
-                          {toCall > 0 ? (
-                            <>
+                            )}
+                            {tileAllIn !== null && (
                               <button
                                 type="button"
-                                className="multi-table-grid__action multi-table-grid__action--fold"
+                                className="multi-table-grid__raise multi-table-grid__raise--allin"
                                 disabled={pending}
-                                onClick={() => handleTileAction(table.id, 'fold')}
+                                onClick={() => openTileAt(tileAllIn)}
                               >
-                                Fold
+                                All In
                               </button>
+                            )}
+                          </div>
+                          <div className="multi-table-grid__actions">
+                            {toCall > 0 ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="multi-table-grid__action multi-table-grid__action--fold"
+                                  disabled={pending}
+                                  onClick={() => handleTileAction(table.id, 'fold')}
+                                >
+                                  Fold
+                                </button>
+                                <button
+                                  type="button"
+                                  className="multi-table-grid__action multi-table-grid__action--call"
+                                  disabled={pending}
+                                  onClick={() => handleTileAction(table.id, 'call')}
+                                >
+                                  Call {toCall.toLocaleString('en-US')}
+                                </button>
+                              </>
+                            ) : (
                               <button
                                 type="button"
-                                className="multi-table-grid__action multi-table-grid__action--call"
+                                className="multi-table-grid__action multi-table-grid__action--check"
                                 disabled={pending}
-                                onClick={() => handleTileAction(table.id, 'call')}
+                                onClick={() => handleTileAction(table.id, 'check')}
                               >
-                                Call {toCall.toLocaleString('en-US')}
+                                Check
                               </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              className="multi-table-grid__action multi-table-grid__action--check"
-                              disabled={pending}
-                              onClick={() => handleTileAction(table.id, 'check')}
-                            >
-                              Check
-                            </button>
-                          )}
-                          {secondsLeft(table) !== undefined && (
-                            <span className="multi-table-grid__action-clock">
-                              {secondsLeft(table)}s
-                            </span>
-                          )}
+                            )}
+                            {secondsLeft(table) !== undefined && (
+                              <span className="multi-table-grid__action-clock">
+                                {secondsLeft(table)}s
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })()}
-              </div>
-            ))}
+                      );
+                    })()}
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div
