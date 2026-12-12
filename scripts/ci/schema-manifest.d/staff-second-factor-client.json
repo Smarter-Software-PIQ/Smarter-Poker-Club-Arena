@@ -1,4 +1,8 @@
 {
-  "_owner": "Installed by migration 20261211030036 (staff second factor policy and gate, PR #13145); the base snapshot predates it. Read by the club staff Two-Factor Sign In section (src/components/security/SecondFactorSettings.tsx).",
-  "functions": ["fn_ca_my_second_factor_status"]
+  "_owner": "Installed by migrations 20261211030036 (staff second factor policy and gate, PR #13145) and 20261212164022 (cross-device prompt opt-out and owner reminders). Read/written by SecondFactorSettings, StaffTwoFactorPrompt, and ClubStaffTwoFactorRule.",
+  "functions": [
+    "fn_ca_my_second_factor_status",
+    "fn_ca_decline_staff_second_factor_prompt",
+    "fn_ca_remind_unenrolled_club_staff_two_factor"
+  ]
 }
