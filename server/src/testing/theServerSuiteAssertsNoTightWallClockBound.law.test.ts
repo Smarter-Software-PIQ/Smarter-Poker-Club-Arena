@@ -147,7 +147,7 @@ const KNOWN: readonly Known[] = [
   },
   {
     file: 'services/OpponentHudStore.test.ts',
-    assertion: 'Date.now() - t0 < 50',
+    assertion: 'performance.now() - t0 < 50',
     kind: 'debt',
     reason: `one timed synchronous read; ${NO_REFERENCE}`,
   },
