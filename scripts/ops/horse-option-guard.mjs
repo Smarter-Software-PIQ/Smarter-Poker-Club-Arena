@@ -32,6 +32,9 @@ import {
 } from './horse-option-guard-lib.mjs';
 import {
   BOOTSTRAP_DRAWS,
+  LIVE_MISMATCH_MAX,
+  liveCheck,
+  msV,
   calibrationTable,
   combineLayers,
   formatCalibration,
@@ -41,7 +44,7 @@ import {
   rankVerdict,
   VERDICTS_V2,
 } from './horse-option-guard-v2-lib.mjs';
-import { calibrationOf, fetchBundle, readReplayRoot, replayRecordOf } from './horse-option-guard-v2-io.mjs';
+import { calibrationOf, fetchBundle, foldContexts, readReplayRoot, replayRecordOf } from './horse-option-guard-v2-io.mjs';
 
 const EXIT_USAGE = 64;
 const EXIT_FAILED = 70;
@@ -64,6 +67,7 @@ export function parseArgs(argv) {
     replayRoot: null,
     calibration: null,
     bootstrap: null,
+    foldCache: null,
     mdOut: null,
     decisions: false,
   };
@@ -94,6 +98,7 @@ export function parseArgs(argv) {
     else if (a === '--replay-root') o.replayRoot = need(++i, a);
     else if (a === '--calibration') o.calibration = need(++i, a);
     else if (a === '--bootstrap') o.bootstrap = Number(need(++i, a));
+    else if (a === '--fold-cache') o.foldCache = need(++i, a);
     else if (a === '--md-out') o.mdOut = need(++i, a);
     else if (a === '--decisions') o.decisions = true;
     else if (a === '-h' || a === '--help') o.help = true;
@@ -177,6 +182,8 @@ export function runV2(o, { stdout, stderr, deps }) {
     if (!bundle || !Array.isArray(bundle.options) || !Array.isArray(bundle.hands))
       throw new Error('unexpected bundle');
     const ctx = pricingContext(bundle.shown ?? [], bundle.freq ?? []);
+    // out of sample by date block: every hand priced with the response rates and ranges of the other block's days
+    if (o.foldCache) ctx.folds = foldContexts(o.foldCache, { untilMs }).folds;
     // the calibration gate: estimated lines are used only where the estimator reproduces what really happened
     const cal = deps.calibration
       ? { table: deps.calibration, file: 'given', hands: 0 }
@@ -195,13 +202,34 @@ export function runV2(o, { stdout, stderr, deps }) {
       : {};
     const record = o.replayRoot ? replayRecordOf(o.replayRoot, [...onAt.keys()]) : null;
     for (const [opt, rp] of Object.entries(rps))
-      if (rp.hands) rp.row = guardReportV2(rp.hands, [{ option: opt, on_at: onAt.get(opt) ?? null }], ctx, hashKey)[0];
+      if (rp.hands) {
+        rp.row = guardReportV2(rp.hands, [{ option: opt, on_at: onAt.get(opt) ?? null }], ctx, hashKey)[0];
+        // the live check: with the option on live, the live hand must have taken the replayed ON action
+        rp.liveCheck = liveCheck(rp);
+        if (!rp.liveCheck.ok && rp.row.verdict !== 'NOT JUDGEABLE') {
+          const lc = rp.liveCheck;
+          const njWhy = `replay does not match live: the live hand took the replayed ON action on ${lc.on} of ${lc.n} changes (the OFF action ${lc.off}, neither ${lc.neither}; more than ${Math.round(100 * LIVE_MISMATCH_MAX)}% differ). The replay would have said ${rp.row.verdict}: ${msV(rp.row.people.all)}`;
+          rp.row = { ...rp.row, verdict: 'NOT JUDGEABLE', njWhy, note: njWhy };
+        }
+      }
     const rows = recs
       .map((rec) => {
         const rp = rps[rec.option] ?? null;
         const c = combineLayers(rec, rp);
         // a rollback candidate's page line says whether it rests on one person, and which SE it used
-        const why = c.why ?? (c.verdict === 'ROLLBACK-CANDIDATE' ? [rec?.verdict === 'ROLLBACK-CANDIDATE' ? `records: ${rec.note}` : null, rp?.row?.verdict === 'ROLLBACK-CANDIDATE' ? `replay: ${rp.row.note}` : null].filter(Boolean).join(' / ') : null);
+        const cmp = (w, x) => (x && x.onCompare && x.onCompare.estimated.n ? `${w}: ON as estimated ${msV(x.onCompare.estimated)}, ON as it really went ${msV(x.onCompare.realised)}` : null);
+        const why =
+          c.why ??
+          (c.verdict === 'ROLLBACK-CANDIDATE' || c.verdict === 'WATCH'
+            ? [
+                rec?.verdict === 'ROLLBACK-CANDIDATE' ? `records: ${rec.note}` : null,
+                rp?.row?.verdict === 'ROLLBACK-CANDIDATE' ? `replay: ${rp.row.note}` : null,
+                cmp('records', rec),
+                cmp('replay', rp?.row),
+              ]
+                .filter(Boolean)
+                .join(' / ') || null
+            : null);
         return { option: rec.option, onSince: rec.onSince, rec, rp, ...c, why, nearZ: Math.min(rec.nearZ ?? 99, rp?.row?.nearZ ?? 99) };
       })
       .sort((a, b) => rankVerdict(b.verdict) - rankVerdict(a.verdict) || a.nearZ - b.nearZ || a.option.localeCompare(b.option));

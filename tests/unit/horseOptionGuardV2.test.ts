@@ -37,6 +37,8 @@ import {
   calibrationTable,
   combineLayers,
   foldOf,
+  liveCheck,
+  spotCalibration,
   formatCalibration,
   guardReportV2,
   judgeOption,
@@ -996,5 +998,42 @@ describe('the full SE and the rollback rule (lead-19, Dec 11 6:05 PM)', () => {
         expect(equityAt(tab, p)).toBe(equityAtSlow(tab, p));
       }
     }
+  });
+});
+
+describe('out of sample, own spots, and live (lead-19, Dec 11 6:50 PM)', () => {
+  it('a hand is valued with the other block of days: folds alternate by 3-day block of UTC days', () => {
+    const a = foldOf('x', '2026-12-01T00:00:00Z');
+    expect(foldOf('y', '2026-12-01T23:59:59Z')).toBe(a);
+    const next = [1, 2, 3, 4, 5, 6].map((d) =>
+      foldOf('x', new Date(Date.parse('2026-12-01T12:00:00Z') + d * 86_400_000).toISOString())
+    );
+    expect(new Set([a, ...next]).size).toBe(2);
+  });
+  it('the replay does not match live when the live hand took the ON action on fewer than 80% of changes', () => {
+    const hands = [
+      ...Array.from({ length: 7 }, () => ({ sign: 1 })),
+      ...Array.from({ length: 3 }, () => ({ sign: -1 })),
+    ];
+    expect(liveCheck({ hands, neither: 0 })).toMatchObject({ n: 10, on: 7, off: 3, ok: false });
+    expect(
+      liveCheck({
+        hands: [...hands.slice(0, 7), { sign: 1 }, { sign: 1 }, { sign: -1 }],
+        neither: 0,
+      }).ok
+    ).toBe(true); // 9 of 10
+  });
+  it('a flag needs calibration in its own spots: a stratum with too few known decisions is not calibrated', () => {
+    const d = {
+      group: 'person',
+      value: -1,
+      street: 'turn',
+      offLine: 'bet',
+      onLine: 'check',
+      spot: { fam: 'plo', band: 's50-65', pos: 'oop', tex: 'paired' },
+    };
+    const sc = spotCalibration([d], { knownGround: [] });
+    expect(sc.ok).toBe(false);
+    expect(sc.words).toMatch(/OFF arm: 1 of 1 strata have fewer than 30 known decisions/);
   });
 });

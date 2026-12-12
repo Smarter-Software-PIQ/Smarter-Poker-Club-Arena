@@ -89,15 +89,22 @@ export function liveOptionsReport({ bundle, ctx, untilMs, hashKey, registry, rep
       trend7: trendOf(r7?.people.all, p.prev7?.people.all),
       trend28: trendOf(r28?.people.all, p.prev28?.people.all),
       replay: rp
-        ? { status: rp.status, nodes: rp.nodes ?? 0, changed: rp.changed ?? 0, neither: rp.neither ?? 0, ...(rp.row ? summarise(rp.row) : {}), valuedRow: !!rp.row }
+        ? { status: rp.status, nodes: rp.nodes ?? 0, changed: rp.changed ?? 0, neither: rp.neither ?? 0, ...(rp.row ? summarise(rp.row) : {}), valuedRow: !!rp.row, liveCheck: rp.liveCheck ?? null }
         : null,
       verdict,
       basis: c.basis,
       why:
         c.why !== null
           ? `${hasRecord ? '' : 'keeps no per-hand record; '}${c.why}`
-          : verdict === 'ROLLBACK-CANDIDATE'
-            ? [rec?.verdict === 'ROLLBACK-CANDIDATE' ? `records: ${rec.note}` : null, rp?.row?.verdict === 'ROLLBACK-CANDIDATE' ? `replay: ${rp.row.note}` : null, r7?.verdict === 'ROLLBACK-CANDIDATE' && r7 !== rec ? `records 7 d: ${r7.note}` : null].filter(Boolean).join(' / ') || null
+          : verdict === 'ROLLBACK-CANDIDATE' || verdict === 'WATCH'
+            ? [
+                rec?.verdict === 'ROLLBACK-CANDIDATE' ? `records: ${rec.note}` : null,
+                rp?.row?.verdict === 'ROLLBACK-CANDIDATE' ? `replay: ${rp.row.note}` : null,
+                r7?.verdict === 'ROLLBACK-CANDIDATE' && r7 !== rec ? `records 7 d: ${r7.note}` : null,
+                ...[['records', rec], ['replay', rp?.row]]
+                  .filter(([, x]) => x && x.onCompare && x.onCompare.estimated.n)
+                  .map(([w, x]) => `${w}: ON as estimated ${msV(x.onCompare.estimated)}, ON as it really went ${msV(x.onCompare.realised)}`),
+              ].filter(Boolean).join(' / ') || null
             : null,
       nearZ: Math.min(r7?.nearZ ?? 99, r28?.nearZ ?? 99, rp?.row?.nearZ ?? 99),
     };
@@ -123,6 +130,9 @@ function summarise(r) {
     horses: r.horses,
     reasons: r.reasons,
     verdict: r.verdict,
+    onCompare: r.onCompare ?? null,
+    spotCalibration: r.spotCalibration ?? null,
+    note: r.note ?? null,
   };
 }
 

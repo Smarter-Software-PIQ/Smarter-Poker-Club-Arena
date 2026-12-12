@@ -122,6 +122,23 @@ Every page prints which record its replays read; a page that says "the LONG reco
 - **OK**: otherwise.
 - **NOT JUDGEABLE**: nothing could be valued against people; the reason is printed in plain words.
 
+**Before a rollback candidate stands** (lead-19, Dec 11 6:50 PM), the guard also checks four things.
+
+- **Out of sample by date.** With `--fold-cache <history day files>`, everything a hand is valued with comes from the
+  other block of days: alternate 3-day blocks of UTC days for the response rates, the shown ranges and the measured
+  play after the line. The calibration is reported on the judged window, each hand predicted from the other blocks.
+- **Calibrated in its own spots.** For each estimated arm, the option's changes are spread over spot strata (game
+  family, street, line, Horse strength band, position, board texture: paired or not, three of a suit or not). Against
+  the dominant person, when he holds >= 50% of the changes, his own known decisions are used. Each arm's weighted
+  predicted minus realised must be within 1 SE, with >= 30 known decisions in every stratum it uses. Otherwise the
+  option is NOT JUDGEABLE (spot uncalibrated), and the page names the arm and the thin or failing strata.
+- **Live check.** With the option on live, the live hand must have taken the replayed ON action. If it took the OFF
+  action or neither on more than 20% of changes, the replay does not match live, the option is NOT JUDGEABLE by the
+  replay, and the page says so with the counts. This is how a randomised mix shows up: such an option draws its action
+  per decision, and the replay's majority of three seeds is not the live draw.
+- **ON estimated beside ON realised.** For WATCH and candidates the page shows the ON arm as estimated beside the ON
+  arm as the live hands really went.
+
 **A change of size only** (the same line at two sizes) is valued only when both sizes are calibrated on their own:
 predicted minus realised, on decisions where Horses really bet or raised that size bucket on that street, within 1 SE
 over >= 30.

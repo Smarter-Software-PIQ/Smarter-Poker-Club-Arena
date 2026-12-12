@@ -16,8 +16,8 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { queryReadOnly } from './horse-exploit-report.mjs';
 import { hashKey } from './horse-option-guard.mjs';
-import { BOOTSTRAP_DRAWS, calibrationTable, formatCalibration, guardReportV2, pricingContext } from './horse-option-guard-v2-lib.mjs';
-import { calibrationOf, fetchBundle, readReplayRoot, replayRecordOf } from './horse-option-guard-v2-io.mjs';
+import { BOOTSTRAP_DRAWS, LIVE_MISMATCH_MAX, calibrationTable, liveCheck, msV, formatCalibration, guardReportV2, pricingContext } from './horse-option-guard-v2-lib.mjs';
+import { calibrationOf, fetchBundle, foldContexts, readReplayRoot, replayRecordOf } from './horse-option-guard-v2-io.mjs';
 import { basisCounts, formatLiveOptionsSummary, liveOptionsReport, readReceiptRegistry } from './horse-live-options-report-lib.mjs';
 
 const EXIT_USAGE = 64;
@@ -27,7 +27,7 @@ const ISO = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?(Z|[+-]\d{2}:\d{2})$/;
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 export function parseArgs(argv) {
-  const o = { until: null, json: false, fromJson: null, saveBundle: null, cache: null, supabaseWorkdir: null, replayRoot: null, replaySince: null, calibration: null, bootstrap: null, mdOut: null };
+  const o = { until: null, json: false, fromJson: null, saveBundle: null, cache: null, supabaseWorkdir: null, replayRoot: null, replaySince: null, calibration: null, bootstrap: null, mdOut: null, foldCache: null };
   const a = Array.isArray(argv) ? argv : [];
   const need = (i, n) => {
     if (a[i] === undefined) throw new Error(`${n} requires a value`);
@@ -47,6 +47,7 @@ export function parseArgs(argv) {
     else if (x === '--replay-root') o.replayRoot = need(++i, x);
     else if (x === '--calibration') o.calibration = need(++i, x);
     else if (x === '--bootstrap') o.bootstrap = Number(need(++i, x));
+    else if (x === '--fold-cache') o.foldCache = need(++i, x);
     else if (x === '--md-out') o.mdOut = need(++i, x);
     else if (x === '--replay-since') {
       const v = need(++i, x);
@@ -89,6 +90,8 @@ export function runCli(argv, deps = {}) {
         });
     if (o.saveBundle) writeFileSync(o.saveBundle, JSON.stringify(bundle));
     const ctx = pricingContext(bundle.shown ?? [], bundle.freq ?? []);
+    // out of sample by date block: every hand priced with the response rates and ranges of the other block's days
+    if (o.foldCache) ctx.folds = foldContexts(o.foldCache, { untilMs }).folds;
     // the calibration gate: estimated lines are used only where the estimator reproduces what really happened
     const cal = deps.calibration
       ? { table: deps.calibration, file: 'given', hands: 0 }
@@ -106,7 +109,16 @@ export function runCli(argv, deps = {}) {
       : {};
     const record = o.replayRoot ? replayRecordOf(o.replayRoot, [...onAt.keys()]) : null;
     for (const [opt, rp] of Object.entries(replay))
-      if (rp.hands) rp.row = guardReportV2(rp.hands, [{ option: opt, on_at: onAt.get(opt) ?? null }], ctx, hashKey)[0];
+      if (rp.hands) {
+        rp.row = guardReportV2(rp.hands, [{ option: opt, on_at: onAt.get(opt) ?? null }], ctx, hashKey)[0];
+        // the live check: with the option on live, the live hand must have taken the replayed ON action
+        rp.liveCheck = liveCheck(rp);
+        if (!rp.liveCheck.ok && rp.row.verdict !== 'NOT JUDGEABLE') {
+          const lc = rp.liveCheck;
+          const njWhy = `replay does not match live: the live hand took the replayed ON action on ${lc.on} of ${lc.n} changes (the OFF action ${lc.off}, neither ${lc.neither}; more than ${Math.round(100 * LIVE_MISMATCH_MAX)}% differ). The replay would have said ${rp.row.verdict}: ${msV(rp.row.people.all)}`;
+          rp.row = { ...rp.row, verdict: 'NOT JUDGEABLE', njWhy, note: njWhy };
+        }
+      }
     const rows = liveOptionsReport({ bundle, ctx, untilMs, hashKey, registry, replay });
     const calibration = { file: cal.file, hands: cal.hands ?? 0, lines: Object.fromEntries(cal.table), continuation: ctx.continuation ?? null };
     if (o.json) stdout(JSON.stringify({ untilMs, replaySinceMs: o.replaySince, replayBetReadRecord: record, calibration, basis: basisCounts(rows), rows }, null, 2));

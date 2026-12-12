@@ -6,11 +6,11 @@
  * (horse-option-guard-replay.sh) as v2 hands, so the replay's changed decisions are valued by the same code.
  * The bundle holds user ids and cards shown at showdown: keep it in a local evidence folder, never in the repository.
  */
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readSync, realpathSync, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readdirSync, readFileSync, readSync, realpathSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { queryReadOnly } from './horse-exploit-report.mjs';
-import { buildHistoryDaySql, buildReceiptHandsSql, pointerTableSql } from './horse-option-guard-v2-lib.mjs';
+import { buildHistoryDaySql, buildReceiptHandsSql, foldOf, pointerTableSql, pricingContext } from './horse-option-guard-v2-lib.mjs';
 import { frequencyRowsOfHands, walkHand } from './horse-option-guard-price-lib.mjs';
 
 /** Sum two lists of response-count rows. */
@@ -301,4 +301,25 @@ export function calibrationOf({ file = null, replayRoot = null, ctx, calibrate }
   const hands = [];
   forEachJsonl(f, (h) => hands.push(h));
   return { table: calibrate(hands, ctx), file: f, hands: hands.length };
+}
+
+/**
+ * The pricing sources of the two date blocks (foldOf by date), from the cached history days (history-YYYY-MM-DD.json
+ * in `dir`, as fetchBundle caches them): the shown ranges and response rates of each block's days only. A hand is
+ * priced with the other block's (sourceFor), so nothing it is judged on was measured on its own days.
+ */
+export function foldContexts(dir, { untilMs = Infinity } = {}) {
+  const shown = [[], []];
+  let freq = [[], []];
+  const days = [0, 0];
+  for (const f of readdirSync(dir).sort()) {
+    const m = /^history-(\d{4}-\d{2}-\d{2})\.json$/.exec(f);
+    if (!m || Date.parse(`${m[1]}T00:00:00Z`) >= untilMs) continue;
+    const k = foldOf(null, `${m[1]}T12:00:00Z`);
+    const rows = JSON.parse(readFileSync(join(dir, f), 'utf8'));
+    for (const h of rows) if (h.shown && Object.keys(h.shown).length) shown[k].push(h);
+    freq[k] = mergeFrequencyRows(freq[k], frequencyRowsOfHands(rows));
+    days[k] += 1;
+  }
+  return { folds: [0, 1].map((k) => pricingContext(shown[k], freq[k])), days };
 }

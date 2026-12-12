@@ -215,10 +215,11 @@ export function valueHand(hand, ctx) {
       eqTable: table,
       betLine: ow.bet?.line ?? 'bet',
       betBucket: ow.bet?.bucket ?? null,
-      store: ctx.store,
-      freq: ctx.freq,
+      store: sourceFor(ctx, hand.id, hand.at).store,
+      freq: sourceFor(ctx, hand.id, hand.at).freq,
       handId: hand.id,
     };
+    const spot = { fam: /^plo/.test(String(hand.gv)) ? 'plo' : 'nlh', ...spotOf(walked, loc.j, board), band: strengthBand(tableStrength(table) ?? 0) };
     // SYMMETRIC: both arms are valued by the same estimator (the live arm is no longer its realised result against an
     // estimated OFF arm: verify19, Dec 11, found the estimate of aggressive lines biased up, so realised-vs-estimated
     // read every raise the option removed as a loss)
@@ -240,7 +241,7 @@ export function valueHand(hand, ctx) {
       let missing = null;
       for (const [arm, line] of [[lv, rc.from], [lvOn, onLine]]) {
         if (line === 'fold') continue;
-        const c = continuationFor(ctx.continuation, { id: hand.id, gv: hand.gv, street: e.street, line, strength, potBb });
+        const c = continuationFor(ctx.continuation, { id: hand.id, at: hand.at, gv: hand.gv, street: e.street, line, strength, potBb });
         if (!c) {
           missing = line;
           break;
@@ -291,6 +292,9 @@ export function valueHand(hand, ctx) {
       var: ((lv.var ?? 0) + (lvOn.var ?? 0)) / (bb * bb),
       onSide: lvOn.value / bb,
       onRealised: onV,
+      spot,
+      offLine: rc.from,
+      onLine,
       offSide: lv.value / bb,
       model: `ON ${lvOn.model} minus OFF ${lv.model}${A === null ? '' : offSizeKnown ? ' (OFF size: the replayed OFF decision)' : " (OFF size assumed: pot raise in Omaha, 3x or 2/3 pot in Hold'em)"}`,
       offSize: A === null ? null : offSizeKnown ? 'replayed' : 'assumed',
@@ -324,6 +328,12 @@ export function judgeOption(option, hands, decs, hashKey, { fullSe = null } = {}
   const withoutTop = withSe(pv(people.filter((d) => !d.withTop)), fullSe?.withoutTop);
   const topOnly = pv(people.filter((d) => d.withTop));
   const hs = pv(horses);
+  // the ON arm as estimated beside the ON arm as it really went (live hands that played ON), people only
+  const both = people.filter((d) => d.value !== null && Number.isFinite(d.onSide) && Number.isFinite(d.onRealised) && d.liveArm !== 'off');
+  const onCompare = {
+    estimated: meanSeV(both.map((d) => ({ v: d.onSide, var: 0 }))),
+    realised: meanSeV(both.map((d) => ({ v: d.onRealised, var: 0 }))),
+  };
   const kinds = {};
   for (const d of decs) kinds[d.change] = (kinds[d.change] ?? 0) + 1;
   const reasons = {};
@@ -366,6 +376,7 @@ export function judgeOption(option, hands, decs, hashKey, { fullSe = null } = {}
     verdict,
     restsOnOnePerson,
     note,
+    onCompare,
     fullSeDraws: fullSe?.draws ?? 0,
     uncalibrated,
     notJudgeable: verdict === 'NOT JUDGEABLE' ? decs.length : 0,
@@ -419,7 +430,22 @@ export function guardReportV2(hands, options, ctx, hashKey) {
     let row = judgeOption(o.option, o.hands, decs, hashKey);
     // the full SE is bootstrapped for an option the decisions-only SE makes a rollback candidate (the full SE is the
     // larger one, so no other option can become one)
-    if (row.verdict === 'ROLLBACK-CANDIDATE' && ctx.boot) row = judgeOption(o.option, o.hands, decs, hashKey, { fullSe: bootstrapOption(o.hands, top, ctx) });
+    // a candidate must be calibrated in its own spots (and against the dominant person when he holds >= 50%)
+    if (row.verdict === 'ROLLBACK-CANDIDATE' && ctx.knownGround) {
+      const sc = spotCalibration(decs, ctx, { topU: top, topShare: row.people.top.share });
+      row = { ...row, spotCalibration: sc };
+      if (!sc.ok) {
+        const njWhy = `spot uncalibrated (it was a rollback candidate on the pooled calibration: ${msV(row.people.all)}): ${sc.words}`;
+        row = { ...row, verdict: 'NOT JUDGEABLE', njWhy, note: njWhy };
+      }
+    }
+    // the full SE (skipped when the replay plainly does not match live: the caller's live check makes it not judgeable)
+    const offLive = o.hands.filter((h) => h.sign === -1).length;
+    if (row.verdict === 'ROLLBACK-CANDIDATE' && ctx.boot && offLive <= LIVE_MISMATCH_MAX * o.hands.length) {
+      const sc = row.spotCalibration;
+      row = { ...judgeOption(o.option, o.hands, decs, hashKey, { fullSe: bootstrapOption(o.hands, top, ctx) }), spotCalibration: sc };
+      if (sc && row.verdict === 'ROLLBACK-CANDIDATE') row = { ...row, note: `${row.note}; spot calibration: ${sc.words}` };
+    }
     rows.push({ ...row, onSince: o.on_at, decisions: decs });
   }
   return rows.sort(
@@ -450,11 +476,13 @@ export function combineLayers(rec, rp) {
       .map(([w, n]) => `${w} ${n}`)
       .join('; ');
   const parts = [];
-  if (!rec || !rec.changed) parts.push('records: none in the window');
+  if (rec?.njWhy) parts.push(`records: ${rec.njWhy}`);
+  else if (!rec || !rec.changed) parts.push('records: none in the window');
   else if (!rec.people.all.n && rec.valued) parts.push(`records: ${rec.changed} changed, all against Horses`);
   else parts.push(`records: ${rec.changed} changed, none valued (${top(rec.reasons)})`);
   const st = rp?.status ?? null;
-  if (!rp || !st) parts.push('replay: not run for this option');
+  if (rr?.njWhy) parts.push(`replay: ${rr.njWhy}`);
+  else if (!rp || !st) parts.push('replay: not run for this option');
   else if (!st.replayed && rec?.changed && /fired on no decision/.test(st.why ?? ''))
     // the records show changes the replay did not reproduce: say so, never "changed nothing"
     parts.push(
@@ -494,8 +522,28 @@ const contKeys = (gv, street, line, strength) => {
   const base = `${fam}|${street}|${line === 'allin' ? 'all_in' : line}`;
   return [`${base}|${strengthBand(strength)}`, base];
 };
-/** Which half of the known ground a hand is in (by its id). */
-export function foldOf(id) {
+/** The response rates and shown ranges a hand is priced with: those of the other date block when they were built. */
+export const sourceFor = (ctx, id, at) => (ctx.folds ? ctx.folds[1 - foldOf(id, at)] : ctx);
+/** The spot of a decision for stratified calibration: board texture (paired, three of a suit) and position. */
+export function spotOf(walked, j, board) {
+  const e = walked[j];
+  const nb = BOARD_SIZE[e.street] ?? 0;
+  const bd = board.slice(0, nb);
+  const ranks = bd.map((c) => Math.floor(c / 4));
+  const suits = bd.map((c) => c % 4);
+  const paired = new Set(ranks).size < ranks.length;
+  const flushy = [0, 1, 2, 3].some((x) => suits.filter((y) => y === x).length >= 3);
+  let pos = 'pre';
+  if (e.street !== 'preflop') pos = walked.slice(0, j).some((d) => d.street === e.street && !d.forced && d.seat !== e.seat) ? 'ip' : 'oop';
+  return { tex: `${paired ? 'paired' : 'unpaired'}${flushy ? '+3suit' : ''}`, pos };
+}
+/** Which half of the known ground a hand is in (by its date block, else its id). */
+export const FOLD_BLOCK_DAYS = 3;
+export function foldOf(id, at = null) {
+  // by DATE BLOCK when the time is known (lead-19, Dec 11 6:50 PM): a hand is valued with what was measured on the
+  // other blocks of days, never with its own days (alternate 3-day blocks of UTC days)
+  const t = at ? Date.parse(at) : NaN;
+  if (Number.isFinite(t)) return Math.floor(t / (FOLD_BLOCK_DAYS * 86_400_000)) % 2;
   let h = 0;
   for (const ch of String(id)) h = (h * 31 + ch.charCodeAt(0)) >>> 0;
   return h % 2;
@@ -528,9 +576,9 @@ export function fitContinuation(rows) {
   return { folds };
 }
 /** The measured continuation (bb) for a decision of hand `id`, from the half it is not in; null when unmeasured. */
-export function continuationFor(model, { id, gv, street, line, strength, potBb }) {
+export function continuationFor(model, { id, at = null, gv, street, line, strength, potBb }) {
   if (!model || !(potBb > 0) || strength === null) return null;
-  const f = model.folds[1 - foldOf(id)];
+  const f = model.folds[1 - foldOf(id, at)];
   for (const k of contKeys(gv, street, line, strength)) {
     const c = f[k];
     if (c && c.n >= CONTINUATION_MIN_N) return { bb: c.m * potBb, varBb: (c.v ?? 0) * potBb * potBb, n: c.n, key: k };
@@ -582,14 +630,17 @@ export function knownGround(hands, ctx) {
         eqTable: table,
         betLine: ow.bet?.line ?? 'bet',
         betBucket: ow.bet?.bucket ?? null,
-        store: ctx.store,
-        freq: ctx.freq,
+        store: sourceFor(ctx, h.id, h.ca).store,
+        freq: sourceFor(ctx, h.id, h.ca).freq,
         handId: h.id,
       });
       if (lv.value === null) continue;
       const row = {
         id: h.id,
-        fold: foldOf(h.id),
+        at: h.ca ?? null,
+        fold: foldOf(h.id, h.ca),
+        ...spotOf(walked, j, board),
+        oppU: ow.opp.u,
         gv: h.gv,
         street: e.street,
         line,
@@ -658,6 +709,7 @@ export function calibrationTable(hands, ctx, { rows = null } = {}) {
       continue;
     }
     const d1 = r.pred + c.bb - r.realised;
+    Object.defineProperty(r, 'diff', { value: d1, enumerable: false, writable: true, configurable: true });
     g.after.push(d1);
     (g.as[r.street] ??= []).push(d1);
     if (r.bucket) (g.sz[`${r.street} ${r.bucket}`] ??= []).push(d1);
@@ -745,26 +797,38 @@ function poissonN(n, rnd) {
 /** The pricing context of bootstrap draw d (ranges, response rates and continuation refitted). */
 export function bootContext(ctx, d) {
   const boot = ctx.boot;
-  const store = newCellStore();
-  for (const [k, list] of ctx.store.cells) {
-    const [u, st, line, b] = k.split('|');
-    const isHorse = ctx.store.group.get(u);
-    for (const x of list) for (let i = weightOf(d, x.id); i > 0; i--) store.add(u, isHorse, st, line, b, x.id, x.p);
-  }
-  const rnd = rng(`boot|${d}|freq`);
-  const freq = buildFrequencies((ctx.freqRows ?? []).map((r) => [r[0], r[1], r[2], r[3], r[4], r[5], poissonN(Number(r[6]), rnd)]));
+  const resample = (src, tag) => {
+    const store = newCellStore();
+    for (const [k, list] of src.store.cells) {
+      const [u, st, line, b] = k.split('|');
+      const isHorse = src.store.group.get(u);
+      for (const x of list) for (let i = weightOf(d, x.id); i > 0; i--) store.add(u, isHorse, st, line, b, x.id, x.p);
+    }
+    const rnd = rng(`boot|${d}|freq|${tag}`);
+    const freq = buildFrequencies((src.freqRows ?? []).map((r) => [r[0], r[1], r[2], r[3], r[4], r[5], poissonN(Number(r[6]), rnd)]));
+    return { store, freq };
+  };
+  // the date-block sources are resampled each on its own (a hand is still priced with the other block's)
+  const folds = ctx.folds ? ctx.folds.map((f, i) => resample(f, i)) : null;
+  const one = folds ? null : resample(ctx, 'all');
+  const src = (id, at) => (folds ? folds[1 - foldOf(id, at)] : one);
   if (ctx.continuation && !boot.models[d]) {
     const rows = [];
     for (const r of boot.kgRows) {
       const w = weightOf(d, r.id);
       if (!w || !r._args) continue;
-      const lv = lineValue({ ...r._args, store, freq });
+      const sb = src(r.id, r.at);
+      const lv = lineValue({ ...r._args, store: sb.store, freq: sb.freq });
       if (lv.value === null) continue;
       for (let i = 0; i < w; i++) rows.push({ ...r, pred: lv.value / r._args.bb });
     }
     boot.models[d] = fitContinuation(rows);
   }
-  return { store, freq, continuation: ctx.continuation ? boot.models[d] : undefined, calibration: ctx.calibration };
+  return {
+    ...(folds ? { folds } : one),
+    continuation: ctx.continuation ? boot.models[d] : undefined,
+    calibration: ctx.calibration,
+  };
 }
 const sdOf = (xs) => {
   if (xs.length < 2) return null;
@@ -798,6 +862,83 @@ export function bootstrapOption(hands, top, ctx) {
     if (nw) wos.push(sw / nw);
   }
   return { all: sdOf(alls), withoutTop: wos.length >= B / 2 ? sdOf(wos) : null, draws: B };
+}
+
+/**
+ * STRATIFIED CALIBRATION FOR A FLAG (lead-19, Dec 11 6:50 PM). Before an option can be a rollback candidate, the
+ * estimator must reproduce what really happened in the option's own spots: for each estimated arm (OFF and ON), the
+ * known-ground decisions of the same game family, street, line, Horse strength band, position and board texture
+ * (and, when one person supplies >= 50% of the changes, against him), weighted as the option's changes are spread over
+ * those strata. Each arm's weighted predicted minus realised must be within 1 SE of zero, and every stratum it uses
+ * must hold >= 30 known decisions. Otherwise the option is NOT JUDGEABLE (spot uncalibrated).
+ */
+export function spotCalibration(decs, ctx, { topU = null, topShare = 0 } = {}) {
+  const kg = ctx.knownGround ?? [];
+  const against = topU && topShare >= 0.5 ? topU : null;
+  const key = (fam, street, line, band, pos, tex) => `${fam}|${street}|${line === 'allin' ? 'all_in' : line}|${band}|${pos}|${tex}`;
+  const idx = new Map();
+  for (const r of kg) {
+    if (r.diff === undefined) continue;
+    if (against && r.oppU !== against) continue;
+    const k = key(/^plo/.test(String(r.gv)) ? 'plo' : 'nlh', r.street, r.line, strengthBand(r.strength ?? 0), r.pos, r.tex);
+    if (!idx.has(k)) idx.set(k, []);
+    idx.get(k).push(r.diff);
+  }
+  const arms = {};
+  for (const d of decs) {
+    if (d.group !== 'person' || d.value === null || !d.spot) continue;
+    for (const [arm, line] of [['OFF', d.offLine], ['ON', d.onLine]]) {
+      if (!line || line === 'fold') continue;
+      const k = key(d.spot.fam, d.street, line, d.spot.band, d.spot.pos, d.spot.tex);
+      (arms[arm] ??= new Map()).set(k, (arms[arm].get(k) ?? 0) + 1);
+    }
+  }
+  const out = { ok: true, against: !!against, arms: {} };
+  for (const [arm, ws] of Object.entries(arms)) {
+    const tot = [...ws.values()].reduce((a, b) => a + b, 0);
+    let mean = 0;
+    let v = 0;
+    const thin = [];
+    for (const [k, w] of ws) {
+      const xs = idx.get(k) ?? [];
+      const st = statOf(xs);
+      if (st.n < CALIBRATION_MIN_N || st.se === null) {
+        thin.push(`${k} n ${st.n}`);
+        continue;
+      }
+      mean += (w / tot) * st.mean;
+      v += (w / tot) ** 2 * st.se ** 2;
+    }
+    const se = Math.sqrt(v);
+    const ok = thin.length === 0 && Math.abs(mean) <= CALIBRATION_SE * se;
+    out.arms[arm] = { strata: ws.size, thin, mean: thin.length ? null : mean, se: thin.length ? null : se, ok };
+    if (!ok) out.ok = false;
+  }
+  const words = Object.entries(out.arms)
+    .map(([arm, a]) =>
+      a.thin.length
+        ? `${arm} arm: ${a.thin.length} of ${a.strata} strata have fewer than ${CALIBRATION_MIN_N} known decisions${against ? ' against the dominant person' : ''} (e.g. ${a.thin[0]})`
+        : `${arm} arm: predicted minus realised ${a.mean >= 0 ? '+' : ''}${a.mean.toFixed(1)} +/- ${a.se.toFixed(1)} bb over ${a.strata} strata${a.ok ? '' : ' (outside 1 SE)'}`
+    )
+    .join('; ');
+  out.words = words || 'no estimated arm';
+  return out;
+}
+
+/**
+ * LIVE CHECK (lead-19, Dec 11 6:50 PM): with the option on live, the live hand should have taken the replayed ON
+ * action. The share of changed decisions where it took the OFF action or neither; above 20% the replay does not match
+ * live and the option is NOT JUDGEABLE by the replay. rp: readReplayRoot's entry (hands carry sign -1 when the live
+ * hand took the OFF arm).
+ */
+export const LIVE_MISMATCH_MAX = 0.2;
+export function liveCheck(rp) {
+  const hands = rp?.hands ?? [];
+  const on = hands.filter((h) => (h.sign ?? 1) === 1).length;
+  const off = hands.filter((h) => h.sign === -1).length;
+  const neither = rp?.neither ?? 0;
+  const n = on + off + neither;
+  return { n, on, off, neither, share: n ? (off + neither) / n : 0, ok: !n || (off + neither) / n <= LIVE_MISMATCH_MAX };
 }
 
 /** Build the pricing context from the shown-history hands and the frequency rows. */
