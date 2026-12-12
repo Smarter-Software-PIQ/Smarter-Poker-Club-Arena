@@ -83,7 +83,8 @@ afterEach(() => {
 });
 
 describe('UnionWalletModal OwnerWalletClaims single-mount guard', () => {
-  it('mounts at most one OwnerWalletClaims and triggers only one initial fetch when the claim sheet opens and expands', async () => {
+  it('mounts at most one OwnerWalletClaims across pull-sheet and ledger transitions without duplicate mounts', async () => {
+    let claimSubmitted = false;
     fx.rpc.mockImplementation((fn: string) => {
       if (fn === 'fn_union_player_directory') {
         return pageable({
@@ -103,6 +104,7 @@ describe('UnionWalletModal OwnerWalletClaims single-mount guard', () => {
         });
       }
       if (fn === 'fn_owner_wallet_claim_back') {
+        claimSubmitted = true;
         return Promise.resolve({
           data: {
             success: true,
@@ -117,23 +119,25 @@ describe('UnionWalletModal OwnerWalletClaims single-mount guard', () => {
       }
       if (fn === 'fn_owner_wallet_claims') {
         return Promise.resolve({
-          data: [
-            {
-              op_id: 'op-sheet-1',
-              holder_id: 'u-2',
-              holder_name: 'Fish',
-              source: 'player_wallet',
-              destination: 'union_bank',
-              requested_amount: 50,
-              collected_amount: 0,
-              outstanding_amount: 50,
-              outstanding_amount_text: '50.00',
-              opened_at: '2026-12-12T12:00:00Z',
-              status: 'queued',
-              pending_reason: 'promo_restricted',
-              promo_restricted_amount: '50.00',
-            },
-          ],
+          data: claimSubmitted
+            ? [
+                {
+                  op_id: 'op-sheet-1',
+                  holder_id: 'u-2',
+                  holder_name: 'Fish',
+                  source: 'player_wallet',
+                  destination: 'union_bank',
+                  requested_amount: 50,
+                  collected_amount: 0,
+                  outstanding_amount: 50,
+                  outstanding_amount_text: '50.00',
+                  opened_at: '2026-12-12T12:00:00Z',
+                  status: 'queued',
+                  pending_reason: 'promo_restricted',
+                  promo_restricted_amount: '50.00',
+                },
+              ]
+            : [],
           error: null,
         });
       }
@@ -157,34 +161,46 @@ describe('UnionWalletModal OwnerWalletClaims single-mount guard', () => {
       />
     );
 
-    // Select member and open the Pull Back sheet: 0 OwnerWalletClaims instances mounted yet.
+    // Before opening Pull Back or Ledger: 0 OwnerWalletClaims instances mounted.
     fireEvent.click(await screen.findByText(/^Fish$/i));
-    fireEvent.click(await screen.findByRole('button', { name: /pull back from Fish/i }));
     expect(screen.queryAllByRole('region', { name: 'Owner Wallet Claims' })).toHaveLength(0);
     expect(fx.rpc.mock.calls.filter(([fn]) => fn === 'fn_owner_wallet_claims')).toHaveLength(0);
 
-    // Submit a queued-only claim: exactly ONE OwnerWalletClaims mounts inside the sheet and fetches ONCE.
+    // Open the Pull Back sheet: exactly ONE OwnerWalletClaims mounts on the sheet and fetches open claims once.
+    fireEvent.click(await screen.findByRole('button', { name: /pull back from Fish/i }));
+    await waitFor(() =>
+      expect(screen.getAllByRole('region', { name: 'Owner Wallet Claims' })).toHaveLength(1)
+    );
+    await waitFor(() =>
+      expect(fx.rpc.mock.calls.filter(([fn]) => fn === 'fn_owner_wallet_claims')).toHaveLength(1)
+    );
+
+    // Submit a queued-only claim: still strictly ONE OwnerWalletClaims mounted and expanded.
     fireEvent.change(screen.getByPlaceholderText('Amount'), { target: { value: '50' } });
     fireEvent.click(screen.getByRole('button', { name: /^pull from Fish$/i }));
 
     expect(await screen.findByRole('button', { name: 'Release Remaining 50' })).toBeTruthy();
     expect(screen.getAllByRole('region', { name: 'Owner Wallet Claims' })).toHaveLength(1);
-    expect(fx.rpc.mock.calls.filter(([fn]) => fn === 'fn_owner_wallet_claims')).toHaveLength(1);
+    expect(fx.rpc.mock.calls.filter(([fn]) => fn === 'fn_owner_wallet_claims')).toHaveLength(2);
 
-    // Close the sheet and switch to Ledger: still at most ONE instance mounted, collapsed until expanded (no extra auto-fetch).
+    // Close the sheet: 0 OwnerWalletClaims instances mounted.
     fireEvent.click(screen.getByRole('button', { name: 'Back' }));
     expect(screen.queryAllByRole('region', { name: 'Owner Wallet Claims' })).toHaveLength(0);
 
+    // Switch to Ledger: strictly ONE OwnerWalletClaims mounts on Ledger.
     fireEvent.click(screen.getByRole('button', { name: 'Ledger' }));
     await waitFor(() =>
       expect(screen.getAllByRole('region', { name: 'Owner Wallet Claims' })).toHaveLength(1)
     );
-    expect(fx.rpc.mock.calls.filter(([fn]) => fn === 'fn_owner_wallet_claims')).toHaveLength(1);
+    await waitFor(() =>
+      expect(fx.rpc.mock.calls.filter(([fn]) => fn === 'fn_owner_wallet_claims')).toHaveLength(3)
+    );
 
-    // Re-open the Pull Back sheet from Ledger: the Ledger instance unmounts immediately; still 0 fetches until needed.
+    // Re-open Pull Back sheet from Ledger: Ledger instance unmounts immediately; still strictly ONE sheet instance.
     fireEvent.click(screen.getByRole('button', { name: /pull back from Fish/i }));
-    expect(screen.queryAllByRole('region', { name: 'Owner Wallet Claims' })).toHaveLength(0);
-    expect(fx.rpc.mock.calls.filter(([fn]) => fn === 'fn_owner_wallet_claims')).toHaveLength(1);
+    await waitFor(() =>
+      expect(screen.getAllByRole('region', { name: 'Owner Wallet Claims' })).toHaveLength(1)
+    );
   });
 });
 

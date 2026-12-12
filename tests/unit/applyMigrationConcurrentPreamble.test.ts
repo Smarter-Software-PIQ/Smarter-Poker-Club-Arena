@@ -135,14 +135,38 @@ describe('the apply door accepts concurrent index builds before the transaction 
     if (shape.ok) expect(shape.indexes).toHaveLength(1);
   });
 
+  it('accepts CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS on an allowed schema', () => {
+    const sql =
+      'CREATE UNIQUE INDEX CONCURRENTLY IF NOT EXISTS owner_claims_one_open_per_wallet ON smarter_private.owner_wallet_claims (club_id, holder_id, source_wallet) WHERE collected < requested AND cancelled_at IS NULL;\n' +
+      TX;
+    const shape = splitConcurrentPreamble(sql);
+    expect(shape.ok).toBe(true);
+    if (shape.ok) {
+      expect(shape.indexes).toHaveLength(1);
+      expect(shape.indexes[0]).toMatchObject({
+        name: 'owner_claims_one_open_per_wallet',
+        schema: 'smarter_private',
+        table: 'owner_wallet_claims',
+      });
+    }
+  });
+
   it.each([
     [
       'a plain CREATE INDEX, which locks the table',
       'CREATE INDEX IF NOT EXISTS a_b ON public.t (x);\n',
     ],
     [
+      'a plain CREATE UNIQUE INDEX, which locks the table',
+      'CREATE UNIQUE INDEX IF NOT EXISTS a_b ON smarter_private.t (x);\n',
+    ],
+    [
       'a build without IF NOT EXISTS, which cannot be re-dispatched',
       'CREATE INDEX CONCURRENTLY a_b ON public.t (x);\n',
+    ],
+    [
+      'a unique build without IF NOT EXISTS, which cannot be re-dispatched',
+      'CREATE UNIQUE INDEX CONCURRENTLY a_b ON smarter_private.t (x);\n',
     ],
     [
       'a COMMENT, which would autocommit and reload PostgREST',
