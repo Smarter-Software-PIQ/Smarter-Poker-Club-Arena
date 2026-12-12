@@ -1,0 +1,55 @@
+/* Join notice actions inside a notifications ledger row (#SmarterDesign).
+   Every rule is scoped under .arena-workspace: the keys are the workspace's
+   own .arena-switch chrome; this sheet only places them, lights the one
+   primary and inks the status line. */
+
+.arena-workspace .ca-join-notice {
+  grid-column: 1 / -1;
+  padding: 0 6px 6px 68px;
+}
+
+.arena-workspace .ca-join-notice__status {
+  margin: 0 0 2px;
+  font:
+    700 11px/1.3 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #9fbacc;
+}
+
+.arena-workspace .ca-join-notice__status[data-tone='pending'] {
+  color: #ffe98a;
+}
+
+.arena-workspace .ca-join-notice__status[data-tone='success'] {
+  color: #c8ffd2;
+}
+
+.arena-workspace .ca-join-notice__keys {
+  margin: 4px 0 0;
+}
+
+.arena-workspace .ca-join-notice__keys > .ca-join-notice__primary {
+  color: white;
+  background: linear-gradient(#1678ec, #064da9 52%, #082d60);
+}
+
+.arena-workspace .ca-join-notice__keys > .ca-join-notice__primary::after {
+  border-image-source: var(--arena-active);
+}
+
+.arena-workspace .ca-join-notice__keys > button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}
+
+/* Approve, Deny and View Player share one row: never a lone full-width key. */
+.arena-workspace .arena-switch.arena-ops-keys.ca-join-notice__keys--three > button {
+  flex: 1 1 0;
+}
+
+@media (max-width: 420px) {
+  .arena-workspace .ca-join-notice {
+    padding-left: 6px;
+  }
+}
