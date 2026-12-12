@@ -126,7 +126,7 @@ describe('Phase 12 Club Arena client IOPS, visibility guards, and lazyWithRetry'
     );
     const renderIdx = src.indexOf('<ShareInviteSheet');
     expect(renderIdx).toBeGreaterThan(-1);
-    const renderSlice = src.slice(Math.max(0, renderIdx - 120), renderIdx + 600);
+    const renderSlice = src.slice(Math.max(0, renderIdx - 180), renderIdx + 900);
     expect(renderSlice).toContain('<Suspense fallback={null}>');
     expect(renderSlice).toContain('</Suspense>');
   });

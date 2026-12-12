@@ -28,10 +28,17 @@ export const HEADROOM_2XL_THRESHOLDS = Object.freeze({
   connections_peak: 90,
 });
 
-const MUTATING_SQL_PATTERN =
-  /\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE)\b/i;
+const MUTATING_SQL_PATTERN = /\b(INSERT|UPDATE|DELETE|DROP|ALTER|TRUNCATE|CREATE|GRANT|REVOKE)\b/i;
 
 const ISO_DATE_PATTERN = /^\d{4}-\d{2}-\d{2}$/;
+const STRICT_INT_PATTERN = /^\d+$/;
+
+export function isValidCalendarIsoDate(value) {
+  if (typeof value !== 'string' || !ISO_DATE_PATTERN.test(value)) return false;
+  const [y, m, d] = value.split('-').map((n) => Number.parseInt(n, 10));
+  const dt = new Date(Date.UTC(y, m - 1, d));
+  return dt.getUTCFullYear() === y && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
 
 /**
  * Enforce that a SQL string is a single read-only SELECT or WITH statement.
@@ -70,8 +77,10 @@ export function buildInfraMetricDaysQuery(options = {}) {
   if (!Number.isInteger(days) || days < 1 || days > 90) {
     throw new Error(`days must be an integer between 1 and 90 (received ${String(days)})`);
   }
-  if (splitDate !== null && !ISO_DATE_PATTERN.test(splitDate)) {
-    throw new Error(`splitDate must match YYYY-MM-DD (received ${String(splitDate)})`);
+  if (splitDate !== null && !isValidCalendarIsoDate(splitDate)) {
+    throw new Error(
+      `splitDate must be a valid calendar YYYY-MM-DD (received ${String(splitDate)})`
+    );
   }
 
   const whereClause = splitDate
@@ -212,17 +221,23 @@ export function computeHeadroomDelta(rows, options = {}) {
   }
   const windowDays = options.windowDays ?? 7;
   if (!Number.isInteger(windowDays) || windowDays < 1 || windowDays > 60) {
-    throw new Error(`windowDays must be an integer between 1 and 60 (received ${String(windowDays)})`);
+    throw new Error(
+      `windowDays must be an integer between 1 and 60 (received ${String(windowDays)})`
+    );
   }
 
-  const normalized = rows
-    .map(normalizeRow)
-    .filter((row) => row !== null)
-    .sort((a, b) => a.day.localeCompare(b.day));
+  const dedupedByDay = new Map();
+  for (const row of rows.map(normalizeRow).filter((r) => r !== null)) {
+    dedupedByDay.set(row.day, row);
+  }
+  const normalized = Array.from(dedupedByDay.values()).sort((a, b) => a.day.localeCompare(b.day));
 
-  let splitDate = options.splitDate ?? null;
-  if (splitDate !== null && !ISO_DATE_PATTERN.test(splitDate)) {
-    throw new Error(`splitDate must match YYYY-MM-DD (received ${String(splitDate)})`);
+  const explicitSplitDate = options.splitDate ?? null;
+  let splitDate = explicitSplitDate;
+  if (splitDate !== null && !isValidCalendarIsoDate(splitDate)) {
+    throw new Error(
+      `splitDate must be a valid calendar YYYY-MM-DD (received ${String(splitDate)})`
+    );
   }
 
   let beforeRows;
@@ -248,27 +263,34 @@ export function computeHeadroomDelta(rows, options = {}) {
       before,
       after,
       delta: {
-        avg:
-          before.avg !== null && after.avg !== null ? round2(after.avg - before.avg) : null,
-        peak:
-          before.peak !== null && after.peak !== null ? round2(after.peak - before.peak) : null,
-        min:
-          before.min !== null && after.min !== null ? round2(after.min - before.min) : null,
+        avg: before.avg !== null && after.avg !== null ? round2(after.avg - before.avg) : null,
+        peak: before.peak !== null && after.peak !== null ? round2(after.peak - before.peak) : null,
+        min: before.min !== null && after.min !== null ? round2(after.min - before.min) : null,
       },
     };
   }
 
-  const readinessTarget = afterRows.length > 0 ? {
-    mem_used_peak_pct: metrics.mem_used_peak_pct.after.peak,
-    read_iops_peak: metrics.read_iops_peak.after.peak,
-    connections_peak: metrics.connections_peak.after.peak,
-  } : {
-    mem_used_peak_pct: metrics.mem_used_peak_pct.before.peak,
-    read_iops_peak: metrics.read_iops_peak.before.peak,
-    connections_peak: metrics.connections_peak.before.peak,
-  };
-
-  const readiness = evaluate2xlReadiness(readinessTarget);
+  let readiness;
+  if (explicitSplitDate && afterRows.length === 0) {
+    readiness = {
+      readyFor2xlCompute: false,
+      blockers: [`no post-split days recorded on or after ${explicitSplitDate}`],
+    };
+  } else {
+    const readinessTarget =
+      afterRows.length > 0
+        ? {
+            mem_used_peak_pct: metrics.mem_used_peak_pct.after.peak,
+            read_iops_peak: metrics.read_iops_peak.after.peak,
+            connections_peak: metrics.connections_peak.after.peak,
+          }
+        : {
+            mem_used_peak_pct: metrics.mem_used_peak_pct.before.peak,
+            read_iops_peak: metrics.read_iops_peak.before.peak,
+            connections_peak: metrics.connections_peak.before.peak,
+          };
+    readiness = evaluate2xlReadiness(readinessTarget);
+  }
 
   return {
     splitDate,
@@ -312,20 +334,22 @@ export function parseArgs(argv) {
       i += 1;
     } else if (token === '--split-date') {
       const next = argv[i + 1];
-      if (!next || !ISO_DATE_PATTERN.test(next)) {
-        throw new Error('--split-date requires YYYY-MM-DD');
+      if (!next || !isValidCalendarIsoDate(next)) {
+        throw new Error('--split-date requires a valid calendar YYYY-MM-DD');
       }
       args.splitDate = next;
       i += 1;
     } else if (token === '--window-days') {
-      const next = Number.parseInt(argv[i + 1] ?? '', 10);
+      const raw = argv[i + 1] ?? '';
+      const next = STRICT_INT_PATTERN.test(raw) ? Number.parseInt(raw, 10) : NaN;
       if (!Number.isInteger(next) || next < 1 || next > 60) {
         throw new Error('--window-days requires an integer between 1 and 60');
       }
       args.windowDays = next;
       i += 1;
     } else if (token === '--days') {
-      const next = Number.parseInt(argv[i + 1] ?? '', 10);
+      const raw = argv[i + 1] ?? '';
+      const next = STRICT_INT_PATTERN.test(raw) ? Number.parseInt(raw, 10) : NaN;
       if (!Number.isInteger(next) || next < 1 || next > 90) {
         throw new Error('--days requires an integer between 1 and 90');
       }
@@ -362,15 +386,19 @@ function formatTextReport(result) {
     `Before days (${result.beforeDays.length}): ${result.beforeDays.join(', ') || 'none'}`,
     `After days  (${result.afterDays.length}): ${result.afterDays.join(', ') || 'none'}`,
     '',
-    'Metric                  Before Avg   After Avg    Delta Avg    Before Peak  After Peak   Delta Peak',
+    'Metric                  Before Avg   After Avg    Delta Avg    Before Worst After Worst  Delta Worst',
     '----------------------------------------------------------------------------------------------------',
   ];
 
   const fmt = (v) => (v === null || v === undefined ? 'n/a' : String(v)).padStart(10);
   for (const key of METRIC_KEYS) {
     const m = result.metrics[key];
+    const isLowerWorse = key === 'fs_avail_gb_min';
+    const bWorst = isLowerWorse ? m.before.min : m.before.peak;
+    const aWorst = isLowerWorse ? m.after.min : m.after.peak;
+    const dWorst = isLowerWorse ? m.delta.min : m.delta.peak;
     lines.push(
-      `${key.padEnd(22)}  ${fmt(m.before.avg)}  ${fmt(m.after.avg)}  ${fmt(m.delta.avg)}  ${fmt(m.before.peak)}  ${fmt(m.after.peak)}  ${fmt(m.delta.peak)}`
+      `${key.padEnd(22)}  ${fmt(m.before.avg)}  ${fmt(m.after.avg)}  ${fmt(m.delta.avg)}  ${fmt(bWorst)}  ${fmt(aWorst)}  ${fmt(dWorst)}`
     );
   }
 
@@ -421,14 +449,15 @@ function main() {
       process.exit(0);
     }
   } catch (error) {
-    console.error(`[db-2xl-headroom-delta] ${error instanceof Error ? error.message : String(error)}`);
+    console.error(
+      `[db-2xl-headroom-delta] ${error instanceof Error ? error.message : String(error)}`
+    );
     process.exit(1);
   }
 }
 
 const isMain =
-  typeof process.argv[1] === 'string' &&
-  import.meta.url === pathToFileURL(process.argv[1]).href;
+  typeof process.argv[1] === 'string' && import.meta.url === pathToFileURL(process.argv[1]).href;
 
 if (isMain) {
   main();

@@ -52,6 +52,7 @@ export function watchGameWaitlistCounts(gameIds: readonly string[], load: () => 
           if (typeof gameId !== 'string' || !watched.has(gameId) || pending !== null) return;
           pending = window.setTimeout(() => {
             pending = null;
+            if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
             load();
           }, 750);
         })
