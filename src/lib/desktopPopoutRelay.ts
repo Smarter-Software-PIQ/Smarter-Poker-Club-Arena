@@ -146,6 +146,7 @@ export function createDesktopPopoutRelay(options: DesktopPopoutRelayOptions): De
   if (typeof window !== 'undefined') {
     window.addEventListener('focus', onFocusOrVisible);
     window.addEventListener('beforeunload', onUnload);
+    window.addEventListener('pagehide', onUnload);
   }
   if (typeof document !== 'undefined') {
     document.addEventListener('visibilitychange', onFocusOrVisible);
@@ -180,6 +181,7 @@ export function createDesktopPopoutRelay(options: DesktopPopoutRelayOptions): De
       if (typeof window !== 'undefined') {
         window.removeEventListener('focus', onFocusOrVisible);
         window.removeEventListener('beforeunload', onUnload);
+        window.removeEventListener('pagehide', onUnload);
       }
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', onFocusOrVisible);

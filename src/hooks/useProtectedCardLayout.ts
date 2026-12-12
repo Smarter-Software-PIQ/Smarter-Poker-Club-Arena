@@ -1397,8 +1397,18 @@ export function useProtectedCardLayout(
           page.getAttribute('data-hero') === 'false' || window.innerWidth > 480 ? 0 : undefined;
         const size = { w: canvas.width, h: canvas.height, portraitTaper };
         const inset = (chipRadiusWidthPct(size) * canvas.width) / 100 + 3;
-        const radius = (FELT_WINDOW.width * canvas.width) / 200 - inset;
-        const cx = ((FELT_WINDOW.left + FELT_WINDOW.width / 2) * canvas.width) / 100;
+        const isLandscapeStadium =
+          page.classList.contains('table-page--desktop-landscape') && canvas.width > canvas.height;
+        const radius = isLandscapeStadium
+          ? Math.max(24, (0.77 * canvas.height) / 2 - 14 - inset)
+          : (FELT_WINDOW.width * canvas.width) / 200 - inset;
+        const cx = isLandscapeStadium
+          ? canvas.width * 0.5
+          : ((FELT_WINDOW.left + FELT_WINDOW.width / 2) * canvas.width) / 100;
+        const cy = canvas.height * 0.495;
+        const landscapeOuterR = Math.max(24, (0.77 * canvas.height) / 2 - 14);
+        const leftCapX = Math.min(cx, 0.08 * canvas.width + 14 + landscapeOuterR);
+        const rightCapX = Math.max(cx, 0.92 * canvas.width - 14 - landscapeOuterR);
         const upper =
           (FELT_WINDOW.top * canvas.height) / 100 + (FELT_WINDOW.width * canvas.width) / 200;
         const lower =
@@ -1426,16 +1436,29 @@ export function useProtectedCardLayout(
           for (const extra of [0, 10, 20, 28, 36, 44, 52, 64, 76, 88, 100]) {
             depth = extra;
             const band = radius - extra;
-            for (let angle = 0; angle < 360; angle += 2) {
-              const radians = (angle * Math.PI) / 180;
-              add(
-                cx + Math.cos(radians) * band,
-                (Math.sin(radians) < 0 ? upper : lower) + Math.sin(radians) * band
-              );
-            }
-            for (let y = upper; y <= lower; y += 3) {
-              add(cx - band, y);
-              add(cx + band, y);
+            if (band <= 0) continue;
+            if (isLandscapeStadium) {
+              for (let angle = 0; angle < 360; angle += 2) {
+                const radians = (angle * Math.PI) / 180;
+                const cos = Math.cos(radians);
+                add((cos < 0 ? leftCapX : rightCapX) + cos * band, cy + Math.sin(radians) * band);
+              }
+              for (let x = leftCapX; x <= rightCapX; x += 4) {
+                add(x, cy - band);
+                add(x, cy + band);
+              }
+            } else {
+              for (let angle = 0; angle < 360; angle += 2) {
+                const radians = (angle * Math.PI) / 180;
+                add(
+                  cx + Math.cos(radians) * band,
+                  (Math.sin(radians) < 0 ? upper : lower) + Math.sin(radians) * band
+                );
+              }
+              for (let y = upper; y <= lower; y += 3) {
+                add(cx - band, y);
+                add(cx + band, y);
+              }
             }
           }
           cachedPoints = pts;
@@ -1474,6 +1497,10 @@ export function useProtectedCardLayout(
             );
             const px = (flat.x * canvas.width) / 100;
             const py = (flat.y * canvas.height) / 100;
+            if (isLandscapeStadium) {
+              const spineX = Math.min(Math.max(px, leftCapX), rightCapX);
+              return Math.hypot(px - spineX, py - cy) <= radius + inset - margin;
+            }
             const spineY = Math.min(Math.max(py, upper), lower);
             return Math.hypot(px - cx, py - spineY) <= radius + inset - margin;
           });

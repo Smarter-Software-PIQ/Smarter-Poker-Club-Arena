@@ -32,9 +32,9 @@ export interface DesktopHotkeys {
 
 export interface DesktopPreferences {
   readonly hotkeys: DesktopHotkeys;
-  /** Optional 3-element preflop BB multipliers (e.g. [2.2, 2.5, 3]). Null uses controller defaults. */
+  /** Optional 4-element preflop BB multipliers (e.g. [2.5, 3, 3.5, 4]). Null uses controller defaults. */
   readonly customPreflopPresets: readonly number[] | null;
-  /** Optional 3-element postflop pot fractions (e.g. [0.33, 0.5, 0.75]). Null uses controller defaults. */
+  /** Optional 4-element postflop pot percentages (e.g. [33, 50, 75, 100]). Null uses controller defaults. */
   readonly customPostflopPresets: readonly number[] | null;
   /** Show inline desktop Pot Odds % and SPR readout on ActionPanel. */
   readonly showPotOddsAndSpr: boolean;
@@ -106,16 +106,37 @@ export function sanitizeCustomPresets(
   raw: unknown,
   kind: 'preflop' | 'postflop'
 ): readonly number[] | null {
-  if (!Array.isArray(raw) || raw.length !== 3) return null;
-  const min = kind === 'preflop' ? 1.5 : 0.15;
-  const max = kind === 'preflop' ? 12 : 2.5;
+  if (!Array.isArray(raw) || (raw.length !== 4 && raw.length !== 3)) return null;
+  const max = kind === 'preflop' ? 100 : 1000;
   const parsed: number[] = [];
   for (const item of raw) {
     const n = Number(item);
-    if (!Number.isFinite(n) || n < min || n > max) return null;
-    parsed.push(Math.round(n * 100) / 100);
+    if (!Number.isFinite(n)) return null;
+    parsed.push(n);
   }
-  return parsed;
+  // Upgrade legacy Phase 3A fractional postflop arrays (e.g. [0.33, 0.5, 0.75])
+  // into actionController.ts integer/decimal percentages ([33, 50, 75, 100]).
+  let normalized = parsed;
+  if (
+    kind === 'postflop' &&
+    parsed.every((n) => n >= 0.1 && n <= 2.5) &&
+    parsed.some((n) => n < 1)
+  ) {
+    normalized = parsed.map((n) => Math.round(n * 100));
+  }
+  if (!normalized.every((n) => n >= 1 && n <= max)) return null;
+  const rounded = normalized.map((n) => Math.round(n * 100) / 100);
+  if (rounded.length === 4) return rounded;
+  // Migrate legacy 3-slot stored presets to 4 slots so ActionPanel's
+  // normalizeActionController (validBetPresets requires length === 4) accepts them.
+  const last = rounded[rounded.length - 1];
+  const fourth =
+    kind === 'preflop'
+      ? Math.min(max, Math.round((last + 0.5) * 100) / 100)
+      : last < 100
+        ? 100
+        : Math.min(max, Math.round(last * 1.25 * 100) / 100);
+  return [...rounded, fourth];
 }
 
 export function normalizeDesktopPreferences(raw: unknown): DesktopPreferences {
@@ -233,6 +254,7 @@ export function _resetDesktopPreferencesStoreForTests(): void {
 
 let cachedFinePointer: boolean | null = null;
 let finePointerListenersAttached = false;
+let finePointerHandler: ((e: PointerEvent) => void) | null = null;
 const finePointerListeners = new Set<() => void>();
 
 function detectInitialFinePointer(): boolean {
@@ -248,7 +270,7 @@ function detectInitialFinePointer(): boolean {
 function attachFinePointerListeners(): void {
   if (finePointerListenersAttached || typeof window === 'undefined') return;
   finePointerListenersAttached = true;
-  const onPointerMove = (e: PointerEvent) => {
+  finePointerHandler = (e: PointerEvent) => {
     if (e.pointerType === 'mouse' || e.pointerType === 'pen') {
       if (cachedFinePointer !== true) {
         cachedFinePointer = true;
@@ -261,7 +283,16 @@ function attachFinePointerListeners(): void {
       }
     }
   };
-  window.addEventListener('pointermove', onPointerMove, { passive: true });
+  window.addEventListener('pointermove', finePointerHandler, { passive: true });
+}
+
+function detachFinePointerListenersIfIdle(): void {
+  if (!finePointerListenersAttached || finePointerListeners.size > 0) return;
+  if (typeof window !== 'undefined' && finePointerHandler) {
+    window.removeEventListener('pointermove', finePointerHandler);
+  }
+  finePointerHandler = null;
+  finePointerListenersAttached = false;
 }
 
 export function hasDesktopFinePointer(): boolean {
@@ -276,6 +307,7 @@ export function subscribeDesktopFinePointer(listener: () => void): () => void {
   finePointerListeners.add(listener);
   return () => {
     finePointerListeners.delete(listener);
+    detachFinePointerListenersIfIdle();
   };
 }
 
@@ -358,7 +390,7 @@ export function recordDesktopViewportTelemetryOnce(input: {
   }
   const payload = buildBucketedViewportTelemetry(input);
   try {
-    analytics.captureOnce('desktop_table_viewport_fit', null, { ...payload });
+    analytics.capture('desktop_table_viewport_fit', { ...payload });
   } catch {
     // Never fail table rendering on analytics.
   }

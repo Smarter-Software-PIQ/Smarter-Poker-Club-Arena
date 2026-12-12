@@ -624,8 +624,17 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
 
 .multi-table-grid__cell--idle-pane .seat__avatar-ring,
 .multi-table-grid__cell--idle-pane .pot-display,
+.multi-table-grid__cell--idle-pane .pot-display__total,
+.multi-table-grid__cell--idle-pane .seat-wrapper--spot,
+.multi-table-grid__cell--idle-pane .allin-banner__text,
 .multi-table-grid__cell--idle-pane .card-image__unreadable {
   animation-play-state: paused;
+}
+
+.reduced-effects .multi-table-grid__pane-bar,
+.reduced-effects .multi-table-page__popout-blocked {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
 }
 
 /* Pop-out popup-blocker fallback banner (PR 3B) */
@@ -856,8 +865,8 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
    MY-TURN GLOW (Initiative 11)
    ═══════════════════════════════════════════════════════════════════════════════ */
 
-/* Pulsing glow border on tile-view cell when it's user's turn */
-.multi-table-grid__cell[style*='box-shadow: 0 0 20px'] {
+/* Pulsing glow border on legacy non-interactive tile-view cell when active */
+.multi-table-grid__cell:not(.multi-table-grid__cell--interactive)[style*='box-shadow: 0 0 20px'] {
   animation: myTurnPulse 1.5s infinite;
 }
 

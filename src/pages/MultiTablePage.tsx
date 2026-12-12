@@ -1014,6 +1014,33 @@ export default function MultiTablePage() {
     () => getDesktopPreferences(user?.id),
     () => getDesktopPreferences(null)
   );
+  const desktopPrefsRef = useRef(desktopPrefs);
+  desktopPrefsRef.current = desktopPrefs;
+  // 90ms hover dwell timer for optional actOnHoveredTable (prevents focus jitter
+  // when moving the mouse across side-by-side panes).
+  const hoverFocusTimerRef = useRef<number | null>(null);
+  // Tracks when a side-by-side pane was focused via direct mouse click so
+  // TablePage does not impose a 250ms click-guard on deliberate first clicks.
+  const [directClickFocusTableId, setDirectClickFocusTableId] = useState<string | null>(null);
+  // Stable per-table mute callback cache so React.memo(TablePage) skips 1Hz re-renders.
+  const tableMuteCbsRef = useRef<Map<string, () => void>>(new Map());
+  const handleQuickActionRef = useRef<
+    | ((
+        tabId: string,
+        action: 'sitout' | 'back' | 'leave' | 'leave-next-hand' | 'mute' | 'reload' | 'open-browser'
+      ) => Promise<void> | void)
+    | null
+  >(null);
+  const getTableMuteCb = useCallback((tableId: string): (() => void) => {
+    let cb = tableMuteCbsRef.current.get(tableId);
+    if (!cb) {
+      cb = () => {
+        void handleQuickActionRef.current?.(tableId, 'mute');
+      };
+      tableMuteCbsRef.current.set(tableId, cb);
+    }
+    return cb;
+  }, []);
   // Pop-out popup-blocker fallback banner state (PR 3B): remembers the tableId
   // whose pop-out window was blocked so the player gets a 1-click fallback to
   // desktop side-by-side view or retry.
@@ -1959,7 +1986,9 @@ export default function MultiTablePage() {
   const handleOpenPopoutForTable = useCallback(
     (tableId: string) => {
       const senderId = popoutRelayRef.current?.windowId ?? 'main';
-      const result = openTablePopoutWindow(tableId, senderId);
+      const result = openTablePopoutWindow(tableId, senderId, {
+        landscapeMode: desktopPrefsRef.current.landscapeMode,
+      });
       if (result.opened) {
         setPopoutBlockedTableId((prev) => (prev === tableId ? null : prev));
         toast.info('Opened Table In A Separate Window', 2500);
@@ -2817,17 +2846,32 @@ export default function MultiTablePage() {
       }
     };
 
-    const iv = setInterval(apply, 1000);
-    document.addEventListener('visibilitychange', apply);
+    let iv: ReturnType<typeof setInterval> | null = null;
+    const syncTimer = () => {
+      apply();
+      const shouldPoll = document.visibilityState === 'hidden' && anyTurnLive;
+      if (shouldPoll && iv === null) {
+        iv = setInterval(apply, 1000);
+      } else if (!shouldPoll && iv !== null) {
+        clearInterval(iv);
+        iv = null;
+      }
+    };
+
+    syncTimer();
+    document.addEventListener('visibilitychange', syncTimer);
     return () => {
-      clearInterval(iv);
-      document.removeEventListener('visibilitychange', apply);
+      if (iv !== null) {
+        clearInterval(iv);
+        iv = null;
+      }
+      document.removeEventListener('visibilitychange', syncTimer);
       if (badged) {
         document.title = originalTitle;
         if (iconLink && originalIcon) iconLink.href = originalIcon;
       }
     };
-  }, []);
+  }, [anyTurnLive]);
 
   // ─── Batch 3: pop-out window relay & geometry sync ────────────────────
   // Per-table mute state & refs live near the top of MultiTablePage so every
@@ -2923,6 +2967,24 @@ export default function MultiTablePage() {
       popoutRelayRef.current = null;
     };
   }, []);
+
+  // Clear pending hover-dwell timer on unmount and reset direct-click marker when
+  // active tab moves away from the clicked pane via keyboard / tab / hover.
+  useEffect(() => {
+    return () => {
+      if (hoverFocusTimerRef.current !== null) {
+        window.clearTimeout(hoverFocusTimerRef.current);
+        hoverFocusTimerRef.current = null;
+      }
+    };
+  }, []);
+
+  useEffect(() => {
+    const activeId = tables[activeIndex]?.id ?? null;
+    if (directClickFocusTableId && activeId !== directClickFocusTableId) {
+      setDirectClickFocusTableId(null);
+    }
+  }, [tables, activeIndex, directClickFocusTableId]);
 
   // ─── Batch 3: tab quick actions (long-press menu in the tab bar) ──────
   const handleQuickAction = useCallback(
@@ -3033,6 +3095,7 @@ export default function MultiTablePage() {
     },
     [toast, navigate]
   );
+  handleQuickActionRef.current = handleQuickAction;
 
   // ─── Batch 3: sit out everywhere / back everywhere ────────────────────
   // One tap instead of four trips through per-table menus. Direct engine
@@ -6325,7 +6388,14 @@ export default function MultiTablePage() {
                   onMouseDownCapture={
                     interactivePane
                       ? () => {
-                          if (idx !== activeIndex) setActiveIndex(idx);
+                          if (hoverFocusTimerRef.current !== null) {
+                            window.clearTimeout(hoverFocusTimerRef.current);
+                            hoverFocusTimerRef.current = null;
+                          }
+                          if (idx !== activeIndex) {
+                            setDirectClickFocusTableId(table.id);
+                            setActiveIndex(idx);
+                          }
                         }
                       : undefined
                   }
@@ -6333,7 +6403,24 @@ export default function MultiTablePage() {
                     interactivePane && desktopPrefs.actOnHoveredTable
                       ? (e) => {
                           if (e.pointerType === 'mouse' && idx !== activeIndex) {
-                            setActiveIndex(idx);
+                            if (hoverFocusTimerRef.current !== null) {
+                              window.clearTimeout(hoverFocusTimerRef.current);
+                            }
+                            hoverFocusTimerRef.current = window.setTimeout(() => {
+                              hoverFocusTimerRef.current = null;
+                              setDirectClickFocusTableId(null);
+                              setActiveIndex(idx);
+                            }, 90);
+                          }
+                        }
+                      : undefined
+                  }
+                  onPointerLeave={
+                    interactivePane && desktopPrefs.actOnHoveredTable
+                      ? () => {
+                          if (hoverFocusTimerRef.current !== null) {
+                            window.clearTimeout(hoverFocusTimerRef.current);
+                            hoverFocusTimerRef.current = null;
                           }
                         }
                       : undefined
@@ -6346,10 +6433,15 @@ export default function MultiTablePage() {
                           setIsTileView(false);
                         }
                   }
-                  style={{
-                    boxShadow: idx === activeIndex ? '0 0 20px rgba(0, 212, 255, 0.3)' : 'none',
-                    transition: 'box-shadow 0.3s ease',
-                  }}
+                  style={
+                    interactivePane
+                      ? undefined
+                      : {
+                          boxShadow:
+                            idx === activeIndex ? '0 0 20px rgba(0, 212, 255, 0.3)' : 'none',
+                          transition: 'box-shadow 0.3s ease',
+                        }
+                  }
                 >
                   {interactivePane && (
                     <div
@@ -6426,6 +6518,7 @@ export default function MultiTablePage() {
                             openBuyInOnArrival={table.buyInRequested}
                             onTableInfoUpdate={getTableInfoCb(table.id)}
                             isMultiTable={true}
+                            isTiledGrid={true}
                             isActive={idx === activeIndex && !hidden}
                             /* TILE VIEW: every tile is painted, so every tile is
                                VISIBLE - only one of them is focused. See
@@ -6433,6 +6526,8 @@ export default function MultiTablePage() {
                                unfocused tiles would animate nothing at all. */
                             isVisible={!hidden}
                             muted={mutedIds.includes(table.id)}
+                            onToggleTableMute={getTableMuteCb(table.id)}
+                            focusViaDirectClick={directClickFocusTableId === table.id}
                             arrivedByMoveAtMs={table.arrivedByMoveAt}
                           />
                         </TableErrorBoundary>
@@ -6721,12 +6816,14 @@ export default function MultiTablePage() {
                           // player into the cashier (isMultiTable true when hidden
                           // so single-table mode is muted too).
                           isMultiTable={tables.length > 1 || hidden}
+                          isTiledGrid={false}
                           isActive={idx === activeIndex && !hidden}
                           /* SINGLE VIEW: an inactive slot carries
                              `display: none` on its wrapper above, so it is
                              genuinely off screen and instant is the right
                              answer (spec 47). */
                           isVisible={shouldRender && !hidden}
+                          onToggleTableMute={getTableMuteCb(table.id)}
                           arrivedByMoveAtMs={table.arrivedByMoveAt}
                         />
                       </TableErrorBoundary>

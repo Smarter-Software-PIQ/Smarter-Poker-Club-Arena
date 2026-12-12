@@ -46,7 +46,10 @@ const REFERENCE_SHORTCUTS: readonly { keys: string; desc: string }[] = [
   { keys: 'Hover Nameplate', desc: 'Quick-Inspect Full Name, Stack In BB, And Bounty' },
   { keys: 'Tab / Shift+Tab', desc: 'Cycle Between Open Tables' },
   { keys: 'Alt+U', desc: 'Jump To Most Urgent Waiting Table' },
-  { keys: 'M / B / Shift+L', desc: 'Mute Table Sound / Rabbit Hunt / Log Last Hand' },
+  {
+    keys: 'M / Shift+M / B / Shift+L',
+    desc: 'Mute Active Table / Mute All Sound / Rabbit Hunt / Log Last Hand',
+  },
   { keys: 'Esc', desc: 'Dismiss Raise Panel, Blur Chat, Or Close Active Dialog' },
 ];
 
@@ -66,10 +69,10 @@ export function DesktopShortcutSheet({
   const [captureError, setCaptureError] = useState<string | null>(null);
 
   const [preflopDraft, setPreflopDraft] = useState<string>(() =>
-    (prefs.customPreflopPresets ?? [2, 2.5, 3]).join(', ')
+    (prefs.customPreflopPresets ?? [2.5, 3, 3.5, 4]).join(', ')
   );
   const [postflopDraft, setPostflopDraft] = useState<string>(() =>
-    (prefs.customPostflopPresets ?? [0.33, 0.5, 0.75]).map((f) => Math.round(f * 100)).join(', ')
+    (prefs.customPostflopPresets ?? [33, 50, 75, 100]).join(', ')
   );
   const [presetMessage, setPresetMessage] = useState<string | null>(null);
 
@@ -82,10 +85,8 @@ export function DesktopShortcutSheet({
   }, [isOpen]);
 
   useEffect(() => {
-    setPreflopDraft((prefs.customPreflopPresets ?? [2, 2.5, 3]).join(', '));
-    setPostflopDraft(
-      (prefs.customPostflopPresets ?? [0.33, 0.5, 0.75]).map((f) => Math.round(f * 100)).join(', ')
-    );
+    setPreflopDraft((prefs.customPreflopPresets ?? [2.5, 3, 3.5, 4]).join(', '));
+    setPostflopDraft((prefs.customPostflopPresets ?? [33, 50, 75, 100]).join(', '));
   }, [prefs.customPreflopPresets, prefs.customPostflopPresets]);
 
   useEffect(() => {
@@ -142,14 +143,13 @@ export function DesktopShortcutSheet({
       .filter((n) => Number.isFinite(n));
     const postParsed = postflopDraft
       .split(',')
-      .map((s) => Number(s.trim()) / 100)
+      .map((s) => Number(s.trim().replace(/%$/, '')))
       .filter((n) => Number.isFinite(n));
-    const validPre = sanitizeCustomPresets(preParsed, 'preflop');
-    const validPost = sanitizeCustomPresets(postParsed, 'postflop');
+    const validPre = preParsed.length === 4 ? sanitizeCustomPresets(preParsed, 'preflop') : null;
+    const validPost =
+      postParsed.length === 4 ? sanitizeCustomPresets(postParsed, 'postflop') : null;
     if (!validPre || !validPost) {
-      setPresetMessage(
-        'Enter Three Valid Values (Preflop 1.5 To 12 BB, Postflop 15 To 250 Percent)'
-      );
+      setPresetMessage('Enter Four Valid Values (Preflop 1 To 100 BB, Postflop 1 To 1000 Percent)');
       return;
     }
     updateDesktopPreferences(
@@ -282,7 +282,7 @@ export function DesktopShortcutSheet({
                 <span className="desktop-shortcut-sheet__section-title">Custom Bet Presets</span>
                 <label className="desktop-shortcut-sheet__field">
                   <span className="desktop-shortcut-sheet__field-label">
-                    Preflop Multipliers (Three BB Values)
+                    Preflop Multipliers (Four BB Values)
                   </span>
                   <input
                     type="text"
@@ -294,7 +294,7 @@ export function DesktopShortcutSheet({
                 </label>
                 <label className="desktop-shortcut-sheet__field">
                   <span className="desktop-shortcut-sheet__field-label">
-                    Postflop Pot Percentages (Three Values)
+                    Postflop Pot Percentages (Four Values)
                   </span>
                   <input
                     type="text"
