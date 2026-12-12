@@ -34,7 +34,10 @@ ALTER TABLE public.commander_members
 
 ALTER TABLE public.commander_members
   ADD CONSTRAINT commander_members_user_id_fkey
-  FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE SET NULL;
+  FOREIGN KEY (user_id) REFERENCES public.profiles(id) ON DELETE SET NULL NOT VALID;
+
+ALTER TABLE public.commander_members
+  VALIDATE CONSTRAINT commander_members_user_id_fkey;
 
 CREATE UNIQUE INDEX IF NOT EXISTS uq_commander_members_venue_user_id
   ON public.commander_members (venue_id, user_id)
