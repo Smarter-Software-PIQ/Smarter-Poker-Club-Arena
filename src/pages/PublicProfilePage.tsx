@@ -47,7 +47,11 @@ import { PlayerAvatar } from '../components/avatars/PlayerAvatar';
 import PlayerBlockModal from '../components/social/PlayerBlockModal';
 import styles from './PublicProfilePage.module.css';
 import PageSkeleton from '../components/common/PageSkeleton';
-import { generateDefaultAvatar } from '../utils/avatarGenerator';
+import {
+  generateDefaultAvatar,
+  getAvatarWithFallback,
+  getDefaultPokerAvatarUrl,
+} from '../utils/avatarGenerator';
 import { reportError } from '../utils/errorReporter';
 import { vipStatusLabel } from '../utils/vipStatus';
 import type { ArenaRecord } from '../utils/arenaRecord';
@@ -468,7 +472,11 @@ export default function PublicProfilePage() {
       <header className={`${styles.publicProfileHeader} arena-case arena-ops-case`}>
         <div className={styles.profileHero}>
           <PlayerAvatar
-            src={profile.avatarUrl || generateDefaultAvatar()}
+            src={
+              profile.avatarUrl
+                ? getAvatarWithFallback(profile.avatarUrl, profile.id, arenaName)
+                : getDefaultPokerAvatarUrl()
+            }
             name={arenaName}
             size="xl"
             showPresence={false}
@@ -675,7 +683,11 @@ export default function PublicProfilePage() {
                 onClick={() => navigate(`/profile/${friend.id}`)}
               >
                 <img
-                  src={friend.avatarUrl || generateDefaultAvatar()}
+                  src={
+                    friend.avatarUrl
+                      ? getAvatarWithFallback(friend.avatarUrl, friend.id, friend.arenaName)
+                      : getDefaultPokerAvatarUrl()
+                  }
                   alt=""
                   className={styles.mutualAvatar}
                   loading="lazy"

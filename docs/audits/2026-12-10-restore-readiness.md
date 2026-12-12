@@ -102,3 +102,34 @@ created (they cost money).
   scheduler).
 - Budget one quarterly PITR restore-to-new-project drill with containment, and
   record the measured time in `docs/dr/RESTORE-RUNBOOK.md` DRILL LOG.
+
+## 6. Update 2026-12-11 (lane Y2)
+
+| Gap                        | State on 2026-12-11                                                                                                                                                                                                                                                                                                                    |
+| -------------------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| 1. Storage has no backup   | **Built** (`docs/dr/STORAGE-BACKUP.md`): encrypted, incremental, every version kept, on the Backup host under `/var/lib/club-arena-storage-backup`, riding the existing nightly Backup Engine schedule (no new timer). Live from the first scheduled Backup Engine completion after merge. Restore by bucket, prefix or point in time. |
+| 2. No full database drill  | Unchanged (costs money; see section 4).                                                                                                                                                                                                                                                                                                |
+| 3. No Hetzner backups      | Owner setting; exact steps in `docs/dr/ENGINE-SECRETS-ESCROW.md`, "Hetzner provider backups".                                                                                                                                                                                                                                          |
+| 4. Engine secrets one copy | Owner steps in `docs/dr/ENGINE-SECRETS-ESCROW.md` (password manager, separate passphrase item, open-test). Names check: `scripts/dr/engine-secret-names.mjs` (names only). The Mac copy is still stamped 2026-09-01T23:37:41Z. The new Storage backup private key is on the Mac only until step 3 there is done.                       |
+| 5, 6, 7                    | Unchanged.                                                                                                                                                                                                                                                                                                                             |
+
+**Structure + seed restore, measured again 2026-12-11 (no dispatch needed).**
+The drill in section 4 was not dispatched: at 09:18 CST the 10:00 cycle's
+preparation window (S-100 to S+10, 08:20-10:10 CST) was open and the 13:00
+window opens at 11:20, so a 70-minute refresh plus certification would have
+held the single Backup host into a cycle (Custodian Checklist rule 4). The same
+refresh ran twice today on its own and is measured from its job steps:
+
+| Run                                | Lease wait | Export (read-only) | Ship + restore | Whole refresh job | Result                                                                                                                                 |
+| ---------------------------------- | ---------- | ------------------ | -------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------- |
+| 48763484738 (keep-serving, 10:25Z) | 18.0 min   | 4.5 min            | 2.3 min        | 26.4 min          | success                                                                                                                                |
+| 48789469039 (push, 13:11Z)         | 3.0 min    | 0.7 min            | 3.0 min        | 6.8 min           | success; standby `database.json` restoredAt 13:16:15Z, restoreValidated, schemaEvidenceValidated, restoreErrors 0; seed tablesFailed 0 |
+
+**Storage backup proof.** Fixture 10/10 (`scripts/dr/test_storage_backup.py`).
+Real objects: the 8 objects of the public `club-logos` and `uploads` buckets
+(3.8 MB) copied in 1.8 s, a second run copied 0 in 0.02 s, the target held no
+object name and no plaintext image chunk, and all 8 decrypted with the Mac's
+private key matched both the live bytes and the manifest sha256 (run on the
+Mac into a scratch folder, 2026-12-11; the authenticated whole-estate path runs
+in the workflow after merge). Estimated first full copy: about 9 GB, well inside
+the 300-minute job limit; later runs copy only new and changed objects.

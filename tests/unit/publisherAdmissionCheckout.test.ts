@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { expect, it } from 'vitest';
+import { pinned } from '../support/pinnedActions';
 
 const root = resolve(__dirname, '../..');
 const workflow = parse(
@@ -12,7 +13,7 @@ const workflow = parse(
 
 it('admits with only its executable module closure and preserves the immutable qualification receipt', () => {
   const job = workflow.jobs.admit;
-  const checkout = job.steps.find((step: any) => step.uses === 'actions/checkout@v5');
+  const checkout = job.steps.find((step: any) => step.uses === pinned('actions/checkout@v5'));
   expect(job['timeout-minutes']).toBe(10);
   expect(checkout.with.ref).toBe('${{ inputs.target_sha }}');
   expect(checkout.with['fetch-depth']).toBe(0);
@@ -29,7 +30,7 @@ it('admits with only its executable module closure and preserves the immutable q
     '/scripts/ci/classify-ci-changes.mjs',
     '/scripts/ci/repository-identity.mjs',
   ]);
-  const upload = job.steps.find((step: any) => step.uses === 'actions/upload-artifact@v6');
+  const upload = job.steps.find((step: any) => step.uses === pinned('actions/upload-artifact@v6'));
   expect(upload.with.name).toBe('club-arena-client-inputs-attempt-${{ github.run_attempt }}');
   expect(upload.with.path).toBe('client-inputs.json');
   expect(upload.with['if-no-files-found']).toBe('error');

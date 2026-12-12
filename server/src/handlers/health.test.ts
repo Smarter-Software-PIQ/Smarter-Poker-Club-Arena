@@ -442,6 +442,7 @@ describe('handleWsMetrics', () => {
       observedActive: 2,
       observedFinished: 1,
       pendingRailbirdFlushes: 1,
+      aliasBooks: 0,
     };
     const tableStateHub = {
       totalSubscribers: vi.fn().mockReturnValue(6),

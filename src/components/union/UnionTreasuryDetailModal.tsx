@@ -50,8 +50,9 @@
  * keyed (club_id, day, user_id), so summing their per-player hands across
  * players yields player-hands. The column is named for what it is.
  */
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { useIsMounted } from '../../hooks/useIsMounted';
 import { reportError } from '../../utils/errorReporter';
 import { fmt, formatWalletChips } from '../../utils/format';
 import { enumToTitleCase, titleCase } from '../../utils/titleCase';
@@ -203,6 +204,8 @@ export default function UnionTreasuryDetailModal({
   const [amount, setAmount] = useState('');
   const [dest, setDest] = useState<'main' | 'promo'>('main');
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
+  const isMounted = useIsMounted();
 
   const isBbj = mode === 'bbj' || mode === 'backup';
 
@@ -213,20 +216,23 @@ export default function UnionTreasuryDetailModal({
     try {
       if (isBbj) {
         const d = await unionApi.bbjDetail(unionId);
-        setBbj(d as unknown as BbjDetail);
+        if (isMounted.current) setBbj(d as unknown as BbjDetail);
       } else {
         const d = await unionApi.rakeDetail(unionId);
-        setRake(d as unknown as RakeDetail);
+        if (isMounted.current) setRake(d as unknown as RakeDetail);
       }
     } catch (e) {
       reportError(e, 'UnionTreasuryDetail.load');
-      setNotice({
-        ok: false,
-        text: e instanceof Error ? e.message : 'Could Not Load This Treasury.',
-      });
+      if (isMounted.current) {
+        setNotice({
+          ok: false,
+          text: e instanceof Error ? e.message : 'Could Not Load This Treasury.',
+        });
+      }
+    } finally {
+      if (isMounted.current) setLoading(false);
     }
-    setLoading(false);
-  }, [unionId, isBbj]);
+  }, [unionId, isBbj, isMounted]);
 
   useEffect(() => {
     if (isOpen) void load();
@@ -237,13 +243,14 @@ export default function UnionTreasuryDetailModal({
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) onClose();
+      if (e.key === 'Escape' && !busy && !busyRef.current) onClose();
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   }, [isOpen, onClose, busy]);
 
   const moveBackup = useCallback(async () => {
+    if (busyRef.current) return;
     const amt = Number(amount);
     if (!Number.isFinite(amt) || amt <= 0) {
       setNotice({ ok: false, text: 'Enter An Amount Greater Than Zero.' });
@@ -256,24 +263,33 @@ export default function UnionTreasuryDetailModal({
       setNotice({ ok: false, text: `Backup Holds Only ${formatWalletChips(available)}.` });
       return;
     }
+    busyRef.current = true;
     setBusy(true);
     setNotice(null);
     try {
       const res = await unionApi.bbjBackupTransfer(unionId, amt, dest);
-      setNotice({ ok: true, text: String(res.message || 'Transfer Complete.') });
-      setAmount('');
+      if (isMounted.current) {
+        setNotice({ ok: true, text: String(res.message || 'Transfer Complete.') });
+        setAmount('');
+      }
       await load();
       onMoved?.();
     } catch (e) {
       reportError(e, 'UnionTreasuryDetail.backupTransfer');
-      setNotice({
-        ok: false,
-        // Maintenance break refusal is definitive (2026-10-16).
-        text: platformFrozenMessage(e) ?? (e instanceof Error ? e.message : 'Transfer Failed.'),
-      });
+      if (isMounted.current) {
+        setNotice({
+          ok: false,
+          // Maintenance break refusal is definitive (2026-10-16).
+          text: platformFrozenMessage(e) ?? (e instanceof Error ? e.message : 'Transfer Failed.'),
+        });
+      }
+    } finally {
+      busyRef.current = false;
+      if (isMounted.current) {
+        setBusy(false);
+      }
     }
-    setBusy(false);
-  }, [amount, dest, bbj, unionId, load, onMoved]);
+  }, [amount, dest, bbj, unionId, load, onMoved, isMounted]);
 
   if (!isOpen) return null;
 

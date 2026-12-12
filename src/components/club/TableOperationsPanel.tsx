@@ -12,8 +12,9 @@
  * Mobile-first, dark theme consistent with Club Arena design
  */
 
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef, useId } from 'react';
 import { useIsMounted } from '../../hooks/useIsMounted';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useVisibleRead } from '../../hooks/useVisibleRead';
 import { tableService } from '../../services/TableService';
 import { generateDefaultAvatar } from '../../utils/avatarGenerator';
@@ -333,6 +334,10 @@ export default function TableOperationsPanel({ clubId }: Props) {
   const toast = useToast();
   const noteColorFor = useNoteMarkerLookup();
   const openNoteFor = useNoteMarkerOpener();
+  const clubIdRef = useRef(clubId);
+  clubIdRef.current = clubId;
+  const actionInFlightRef = useRef(false);
+  const confirmTitleId = useId();
   const [tables, setTables] = useState<TableInfo[]>([]);
   const [expandedTable, setExpandedTable] = useState<string | null>(null);
   const [seatedPlayers, setSeatedPlayers] = useState<Record<string, SeatedPlayer[]>>({});
@@ -349,6 +354,18 @@ export default function TableOperationsPanel({ clubId }: Props) {
   } | null>(null);
   const [visibleTables, setVisibleTables] = useState<boolean[]>([]);
   const [visiblePlayers, setVisiblePlayers] = useState<Record<string, boolean[]>>({});
+  const confirmDialogRef = useFocusTrap<HTMLDivElement>(Boolean(confirmAction));
+
+  useEffect(() => {
+    if (!confirmAction) return;
+    const onKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape' && !actionInFlightRef.current && actionLoading === null) {
+        setConfirmAction(null);
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [confirmAction, actionLoading]);
 
   // These high-write tables are deliberately absent from the WAL publication.
   // Read only while this operator view is visible; never repair server state.
@@ -428,8 +445,17 @@ export default function TableOperationsPanel({ clubId }: Props) {
 
   // ─── Load stats for a table ────────────────────────────────────────────────
   const loadTableStats = async (tableId: string) => {
-    const stats = await tableService.getTableStats(tableId);
-    setTableStats((prev) => ({ ...prev, [tableId]: stats }));
+    const requestClubId = clubId;
+    try {
+      const stats = await tableService.getTableStats(tableId);
+      if (!isMounted.current || clubIdRef.current !== requestClubId) return;
+      setTableStats((prev) => ({ ...prev, [tableId]: stats }));
+    } catch (err) {
+      reportError(err, 'TableOperationsPanel.loadTableStats', { clubId: requestClubId, tableId });
+      if (isMounted.current && clubIdRef.current === requestClubId) {
+        toast.error(err instanceof Error ? err.message : 'Could Not Load Table Stats');
+      }
+    }
   };
 
   // ─── Expand/collapse table ─────────────────────────────────────────────────
@@ -438,29 +464,52 @@ export default function TableOperationsPanel({ clubId }: Props) {
       setExpandedTable(null);
     } else {
       setExpandedTable(tableId);
-      loadTableStats(tableId);
+      void loadTableStats(tableId);
     }
   };
 
   // ─── Actions ───────────────────────────────────────────────────────────────
   const handlePauseResume = async (tableId: string, currentStatus: string) => {
+    if (actionInFlightRef.current) return;
+    actionInFlightRef.current = true;
     setActionLoading(tableId);
     try {
       const succeeded =
         currentStatus === 'paused'
           ? await tableService.resumeTable(tableId)
           : await tableService.pauseTable(tableId);
-      if (!succeeded) {
+      if (!succeeded && isMounted.current) {
         toast.error(`Could Not ${currentStatus === 'paused' ? 'Resume' : 'Pause'} The Table`);
       }
       await loadTables();
+    } catch (err) {
+      reportError(err, 'TableOperationsPanel.Failed_to_toggle_table_pause', {
+        tableId,
+        currentStatus,
+      });
+      if (isMounted.current) {
+        toast.error(
+          err instanceof Error
+            ? err.message
+            : `Could Not ${currentStatus === 'paused' ? 'Resume' : 'Pause'} The Table`
+        );
+      }
     } finally {
-      setActionLoading(null);
+      actionInFlightRef.current = false;
+      if (isMounted.current) setActionLoading(null);
     }
   };
 
   const handleKickPlayer = async () => {
-    if (!confirmAction || confirmAction.type !== 'kick' || !confirmAction.userId) return;
+    if (
+      actionInFlightRef.current ||
+      !confirmAction ||
+      confirmAction.type !== 'kick' ||
+      !confirmAction.userId
+    ) {
+      return;
+    }
+    actionInFlightRef.current = true;
     setActionLoading(confirmAction.tableId);
     try {
       // AUDIT M17: this used to discard kickPlayer's boolean return entirely, so
@@ -472,33 +521,46 @@ export default function TableOperationsPanel({ clubId }: Props) {
         confirmAction.userId,
         'Removed by admin'
       );
-      if (removal.deferred)
-        toast.info('Removal accepted. Cashout is pending until the hand finishes.');
-      else toast.success('Player removed.');
+      if (isMounted.current) {
+        if (removal.deferred)
+          toast.info('Removal accepted. Cashout is pending until the hand finishes.');
+        else toast.success('Player removed.');
+      }
       refreshSeats();
       await loadTables();
     } catch (err) {
       reportError(err, 'TableOperationsPanel.Failed_to_kick_player');
-      toast.error(err instanceof Error ? err.message : 'Could not kick the player');
+      if (isMounted.current) {
+        toast.error(err instanceof Error ? err.message : 'Could not kick the player');
+      }
     } finally {
-      if (isMounted.current) setConfirmAction(null);
-      setActionLoading(null);
+      actionInFlightRef.current = false;
+      if (isMounted.current) {
+        setConfirmAction(null);
+        setActionLoading(null);
+      }
     }
   };
 
   const handleCloseTable = async () => {
-    if (!confirmAction || confirmAction.type !== 'close') return;
+    if (actionInFlightRef.current || !confirmAction || confirmAction.type !== 'close') return;
+    actionInFlightRef.current = true;
     setActionLoading(confirmAction.tableId);
     try {
       await tableService.closeTable(confirmAction.tableId);
-      toast.success('Table Closed');
+      if (isMounted.current) toast.success('Table Closed');
       await loadTables();
     } catch (err) {
       reportError(err, 'TableOperationsPanel.Failed_to_close_table');
-      toast.error(err instanceof Error ? err.message : 'Could not close the table');
+      if (isMounted.current) {
+        toast.error(err instanceof Error ? err.message : 'Could not close the table');
+      }
     } finally {
-      if (isMounted.current) setConfirmAction(null);
-      setActionLoading(null);
+      actionInFlightRef.current = false;
+      if (isMounted.current) {
+        setConfirmAction(null);
+        setActionLoading(null);
+      }
     }
   };
 
@@ -712,37 +774,83 @@ export default function TableOperationsPanel({ clubId }: Props) {
 
       {/* Confirmation Dialog */}
       {confirmAction && (
-        <div style={styles.confirmOverlay} onClick={() => setConfirmAction(null)}>
-          <div style={styles.confirmDialog} onClick={(e) => e.stopPropagation()}>
+        <div
+          style={styles.confirmOverlay}
+          onClick={() => {
+            if (!actionInFlightRef.current && actionLoading === null) {
+              setConfirmAction(null);
+            }
+          }}
+        >
+          <div
+            ref={confirmDialogRef}
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby={confirmTitleId}
+            style={styles.confirmDialog}
+            onClick={(e) => e.stopPropagation()}
+          >
             {confirmAction.type === 'kick' ? (
               <>
-                <div style={styles.confirmTitle}>Kick Player</div>
+                <div id={confirmTitleId} style={styles.confirmTitle}>
+                  Kick Player
+                </div>
                 <div style={styles.confirmText}>
                   Remove <strong>{confirmAction.playerName}</strong> From The Table? Their Chips
                   Will Be Returned To Their Wallet.
                 </div>
                 <div style={styles.confirmActions}>
-                  <button style={styles.cancelBtn} onClick={() => setConfirmAction(null)}>
+                  <button
+                    type="button"
+                    style={styles.cancelBtn}
+                    disabled={actionLoading !== null}
+                    onClick={() => {
+                      if (!actionInFlightRef.current && actionLoading === null) {
+                        setConfirmAction(null);
+                      }
+                    }}
+                  >
                     Cancel
                   </button>
-                  <button style={styles.dangerBtn} onClick={handleKickPlayer}>
-                    Kick Player
+                  <button
+                    type="button"
+                    style={styles.dangerBtn}
+                    disabled={actionLoading !== null}
+                    onClick={handleKickPlayer}
+                  >
+                    {actionLoading !== null ? 'Removing...' : 'Kick Player'}
                   </button>
                 </div>
               </>
             ) : (
               <>
-                <div style={styles.confirmTitle}>Close Table</div>
+                <div id={confirmTitleId} style={styles.confirmTitle}>
+                  Close Table
+                </div>
                 <div style={styles.confirmText}>
                   This Will Close The Table. It Can Only Close After Every Player Has Left; Active
                   Players Will Never Be Removed Or Cashed Out By This Action.
                 </div>
                 <div style={styles.confirmActions}>
-                  <button style={styles.cancelBtn} onClick={() => setConfirmAction(null)}>
+                  <button
+                    type="button"
+                    style={styles.cancelBtn}
+                    disabled={actionLoading !== null}
+                    onClick={() => {
+                      if (!actionInFlightRef.current && actionLoading === null) {
+                        setConfirmAction(null);
+                      }
+                    }}
+                  >
                     Cancel
                   </button>
-                  <button style={styles.dangerBtn} onClick={handleCloseTable}>
-                    Close Table
+                  <button
+                    type="button"
+                    style={styles.dangerBtn}
+                    disabled={actionLoading !== null}
+                    onClick={handleCloseTable}
+                  >
+                    {actionLoading !== null ? 'Closing...' : 'Close Table'}
                   </button>
                 </div>
               </>

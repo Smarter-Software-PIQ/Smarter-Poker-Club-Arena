@@ -38,7 +38,12 @@ import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { readLocalSession } from '../../lib/authUtils';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import {
+  DEFAULT_POKER_AVATAR_URL,
+  generateDefaultAvatar,
+  getAvatarWithFallback,
+  getDefaultPokerAvatarUrl,
+} from '../../utils/avatarGenerator';
 import { CardImage } from '../table/CardImage';
 import { formatTournamentTitle } from '../../utils/formatGameTitle';
 import {
@@ -470,7 +475,7 @@ export default function TournamentRankingCard({
              handle-only surface. Passing it rather than relying on the default
              keeps the intent readable at the call site. */
           username: playerDisplayName(data, 'arena'),
-          avatarUrl: data.avatar_url || generateDefaultAvatar(),
+          avatarUrl: data.avatar_url || DEFAULT_POKER_AVATAR_URL,
           playerNumber: data.player_number ?? null,
         });
       } catch {
@@ -1000,7 +1005,15 @@ export default function TournamentRankingCard({
             <div className="trc2__player">
               <img
                 className="trc2__avatar"
-                src={profile?.avatarUrl || generateDefaultAvatar()}
+                src={
+                  profile?.avatarUrl
+                    ? getAvatarWithFallback(
+                        profile.avatarUrl,
+                        profile.username || 'player',
+                        profile.username || 'Player'
+                      )
+                    : getDefaultPokerAvatarUrl()
+                }
                 alt=""
                 onError={(e) => {
                   (e.target as HTMLImageElement).src = generateDefaultAvatar();

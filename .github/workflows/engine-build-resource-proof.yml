@@ -52,14 +52,14 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 80
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@11d5960a326750d5838078e36cf38b85af677262 # v4.4.0
         with:
           ref: ${{ github.event.pull_request.head.sha }}
       - name: Fetch the fixed predecessor qualification objects without lazy fetch
         run: |
           git fetch --no-tags --depth=1 origin eed06fe51dea622069c661a6213d5b031ff3a9e3
           git cat-file -e eed06fe51dea622069c661a6213d5b031ff3a9e3^{commit}
-      - uses: actions/setup-node@v4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
         with:
           node-version: 22
           cache: npm
@@ -81,7 +81,7 @@ jobs:
           sudo --preserve-env=GITHUB_ACTIONS,RUNNER_OS,GITHUB_WORKSPACE,RUNNER_TEMP python3 -B tests/operations/failed-routine-custody-systemd-fixture.py --require-linux
       - name: Restore server node_modules
         id: nm-server-cache
-        uses: actions/cache@v4
+        uses: actions/cache@0057852bfaa89a56745cba8c7296529d2fc39830 # v4.3.0
         with:
           path: server/node_modules
           key: nm-server-${{ runner.os }}-node22-${{ hashFiles('server/package-lock.json') }}
@@ -109,7 +109,7 @@ jobs:
           node scripts/qualify-equity-memory.mjs 1200 > ../work/engine-build-resource-proof/equity-memory-linux.json
       - name: Preserve exact build, fault and cleanup evidence
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: engine-build-resource-proof
           path: work/engine-build-resource-proof/

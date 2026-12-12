@@ -1,14 +1,20 @@
+import { execFileSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { parse } from 'yaml';
 import { describe, it, expect } from 'vitest';
 import { conservativeClientInput } from '../../scripts/ci/client-runtime-inputs.mjs';
 import { publisherJobKey } from '../../scripts/ci/publisher-job-identity.mjs';
+import { unpinUses } from '../support/pinnedActions';
 
-const caller = parse(readFileSync('.github/workflows/publish-club-arena.yml', 'utf8'));
-const client = parse(readFileSync('.github/workflows/publish-club-arena-client.yml', 'utf8'));
-const transaction = parse(
-  readFileSync('.github/workflows/publish-club-arena-transaction.yml', 'utf8')
+// 2026-12-11: every uses: is pinned to a commit SHA (check-actions-pinned.mjs).
+// The golden hashes were reviewed against tags, so each pin reads back as its tag.
+const caller = unpinUses(parse(readFileSync('.github/workflows/publish-club-arena.yml', 'utf8')));
+const client = unpinUses(
+  parse(readFileSync('.github/workflows/publish-club-arena-client.yml', 'utf8'))
+);
+const transaction = unpinUses(
+  parse(readFileSync('.github/workflows/publish-club-arena-transaction.yml', 'utf8'))
 );
 const golden = JSON.parse(
   readFileSync('tests/operations/publication-transaction-source.json', 'utf8')
@@ -231,6 +237,27 @@ describe('one publication transaction follows parallel preparation', () => {
         );
       }
 
+      if (key === 'publish-needed') {
+        // 2026-12-11 (Wave N): paginate and server-side filter PR head check-runs so
+        // commits with >100 check runs do not miss `Client Unit Tests (vitest)` and
+        // re-run 16 redundant client shards. Assert the exact updated lookup and
+        // normalize only those two lines back to the baseline before hashing.
+        const proven = body.steps.filter((step: any) => step.id === 'proven');
+        expect(proven).toHaveLength(1);
+        const paginatedLookup =
+          'OK=$(timeout 30s gh api --paginate --slurp "repos/${{ github.repository }}/commits/$HEAD/check-runs?check_name=Client%20Unit%20Tests%20%28vitest%29&status=completed&per_page=100" \\\n' +
+          '       --jq \'[.[].check_runs[] | select(.name=="Client Unit Tests (vitest)" and .conclusion=="success")] | length\' 2>/dev/null || echo 0)';
+        const baselineLookup =
+          'OK=$(timeout 30s gh api "repos/${{ github.repository }}/commits/$HEAD/check-runs?per_page=100" \\\n' +
+          '       --jq \'[.check_runs[] | select(.name=="Client Unit Tests (vitest)" and .conclusion=="success")] | length\' 2>/dev/null || echo 0)';
+        expect(proven[0].run).toContain(paginatedLookup);
+        body.steps = body.steps.map((step: any) =>
+          step === proven[0]
+            ? { ...step, run: step.run.replace(paginatedLookup, baselineLookup) }
+            : step
+        );
+      }
+
       if (key === 'retain-runtime') {
         // Added 2026-11-24 (publisher run 45334000482, incident 838c2142): when another
         // publisher moves the origin while this run waits for the production lock,
@@ -345,5 +372,51 @@ describe('one publication transaction follows parallel preparation', () => {
       for (const bad of [`other / ${key}`, `production / other / ${key}`, `${key} extra`, '', null])
         expect(publisherJobKey(bad)).toBeNull();
     }
+  });
+  it('paginates and server-side filters check-runs so page-2 Client Unit Tests (vitest) are found', () => {
+    const proven = caller.jobs['publish-needed'].steps.find((step: any) => step.id === 'proven');
+    expect(proven).toBeDefined();
+    expect(proven.run).toContain('gh api --paginate --slurp');
+    expect(proven.run).toContain(
+      'check-runs?check_name=Client%20Unit%20Tests%20%28vitest%29&status=completed&per_page=100'
+    );
+    const jqMatch = proven.run.match(/check-runs\?[^\n]+\\\n\s+--jq\s+'([^']+)'/);
+    expect(jqMatch).not.toBeNull();
+    const jqFilter = jqMatch![1];
+
+    const twoPageHit = [
+      {
+        total_count: 101,
+        check_runs: [
+          { name: 'Other Required Check', conclusion: 'success' },
+          { name: 'Client Unit Tests (vitest)', conclusion: 'failure' },
+        ],
+      },
+      {
+        total_count: 101,
+        check_runs: [{ name: 'Client Unit Tests (vitest)', conclusion: 'success' }],
+      },
+    ];
+    const hitCount = execFileSync('jq', [jqFilter], {
+      input: JSON.stringify(twoPageHit),
+      encoding: 'utf8',
+    }).trim();
+    expect(hitCount).toBe('1');
+
+    const twoPageMiss = [
+      {
+        total_count: 101,
+        check_runs: [{ name: 'Other Required Check', conclusion: 'success' }],
+      },
+      {
+        total_count: 101,
+        check_runs: [{ name: 'Client Unit Tests (vitest)', conclusion: 'cancelled' }],
+      },
+    ];
+    const missCount = execFileSync('jq', [jqFilter], {
+      input: JSON.stringify(twoPageMiss),
+      encoding: 'utf8',
+    }).trim();
+    expect(missCount).toBe('0');
   });
 });

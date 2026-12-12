@@ -379,7 +379,11 @@ import {
 import { omahaFlopCallTreeRule } from './HorseOmahaFlopCallTree.js';
 import { opponentWagerRead, wagerReadInPriceUnit } from './opponentRecord/OpponentWagerRead.js';
 import { OWF2_CONSTANTS } from './opponentRecord/OpponentWagerReadConstants.js';
-import { omahaMultiwayValueBetRule } from './HorseOmahaMultiwayValueBet.js';
+import {
+  omahaMultiwayValueBetRule,
+  omahaMultiwayValueBetVerdict,
+  type OmahaMultiwayValueBetVerdict,
+} from './HorseOmahaMultiwayValueBet.js';
 import { omahaMeasuredLineOf } from './HorseOmahaMeasuredBettorRange.js';
 import {
   omahaPeopleNonTop20Reference,
@@ -17419,6 +17423,7 @@ function omahaOwnerRuledFinal(
       ? omahaMultiwayValueBetRule(checkedToRuled, player, gs, {
           telemetry: telemetryOn(opts),
           rake: rakeDrag(gs.pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat)),
+          verdictOf: omahaMultiwayValueBetVerdictOnce,
         })
       : checkedToRuled;
   const faced = omahaOopTurnFacingBetRule(decision, player, gs, opts);
@@ -18921,6 +18926,18 @@ function omahaFacingBetEvRule(
           ev.riverMuckedRecord.offCall ? { action: 'call' } : { action: 'fold' },
           decision
         );
+      // omahaFacingBetPriorIsPeopleMeasured / omahaRiverFacingBetPriorIsPeopleMeasured (lead-19 record19 2026-12-11):
+      // the people-measured share kept the incoming action that the verdict on the old population prior would have
+      // changed. A KEPT receipt (before = after = the incoming action), distinct from the changed receipt (before !=
+      // after): a call that arrived as a call and that the people prior kept left no receipt before (7 of 8
+      // receipt-less live calls on Dec 10-11). Written only where the prior's own verdict is the action served (no
+      // wager-frequency override, no PLO6 river fold block). Telemetry only: the action is untouched.
+      if (tele && ev.anchored?.changed && evCall === ev.verdict.call) {
+        const kept = ev.anchored.riverOnly
+          ? 'omaha_river_only_people_prior_kept'
+          : 'omaha_people_prior_kept';
+        noteDecisionRuleReceipt(kept, decision, decision);
+      }
       // omahaFacingBetIsDefendedAtIndifference: the defended price kept the action the served verdict would have changed
       if (tele && ev.defend?.changed && evCall !== ev.defend.offCall)
         noteDecisionRuleReceipt(
@@ -21701,6 +21718,33 @@ let omahaStreetPlanMemo: {
     { tendency: OmahaPlanTendency | null; plan: ReturnType<typeof omahaStreetPlan> }
   >;
 } | null = null;
+/**
+ * The priced multiway value bet's verdict of the decision in progress (omahaMultiwayValueBetIsPriced), computed
+ * once: the wager rules node asks omahaOwnerRuledFinal twice (its own stage, then the node's final answer), and
+ * each asking priced the same check from nothing (six to thirteen joint samples of the hand, 2026-12-11: the
+ * second asking was a third of the option's cost on the nodes it prices). The verdict reads the player, the state
+ * and the rake only, draws no random number and counts nothing, so the second asking is given the first one's
+ * answer; the rule still counts its receipt on each asking, as before. A verdict that throws is not kept.
+ * Cleared at the start and in the finally of every decision (omahaClearDecisionMemos).
+ */
+let omahaMultiwayValueBetVerdictMemo: {
+  player: SeatPlayer;
+  gs: HorseGameStateV2;
+  rake: number;
+  verdict: OmahaMultiwayValueBetVerdict | null;
+} | null = null;
+function omahaMultiwayValueBetVerdictOnce(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  rake: number
+): OmahaMultiwayValueBetVerdict | null {
+  const memo = omahaMultiwayValueBetVerdictMemo;
+  if (memo !== null && memo.player === player && memo.gs === gs && Object.is(memo.rake, rake))
+    return memo.verdict;
+  const verdict = omahaMultiwayValueBetVerdict(player, gs, rake);
+  omahaMultiwayValueBetVerdictMemo = { player, gs, rake, verdict };
+  return verdict;
+}
 /** omahaStreetPlanCallsThisRiver of the decision in progress (the paired-board
  *  fold and the facing-bet expected value ask the same answer). */
 let omahaStreetPlanRiverMemo: {
@@ -21740,6 +21784,7 @@ function omahaClearDecisionMemos(): void {
   omahaStreetPlanRiverMemo = null;
   omahaStreetPlanFlopMemo = null;
   omahaStreetPlanThreeWayMemo = null;
+  omahaMultiwayValueBetVerdictMemo = null;
   omahaTurnRiverTablesClear();
 }
 
@@ -21757,6 +21802,7 @@ export function omahaDecisionMemosHeld(): string[] {
   if (omahaStreetPlanRiverMemo !== null) held.push('omahaStreetPlanRiverMemo');
   if (omahaStreetPlanFlopMemo !== null) held.push('omahaStreetPlanFlopMemo');
   if (omahaStreetPlanThreeWayMemo !== null) held.push('omahaStreetPlanThreeWayMemo');
+  if (omahaMultiwayValueBetVerdictMemo !== null) held.push('omahaMultiwayValueBetVerdictMemo');
   if (omahaTurnRiverTablesHeld()) held.push('omahaTurnRiverTables');
   return held;
 }

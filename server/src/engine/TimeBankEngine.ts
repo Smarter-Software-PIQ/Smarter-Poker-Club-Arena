@@ -98,6 +98,23 @@ export interface PlayerTimeBank {
 const spentLevelBanks = new Map<string, number>();
 
 /**
+ * Drop all cross-table spent level-bank entries for a tournament once it
+ * reaches a terminal state (COMPLETED / CANCELLED).
+ */
+export function forgetTournamentSpentLevelBanks(tournamentId: string): number {
+  if (!tournamentId) return 0;
+  const prefix = `${tournamentId}:`;
+  let removed = 0;
+  for (const key of spentLevelBanks.keys()) {
+    if (key.startsWith(prefix)) {
+      spentLevelBanks.delete(key);
+      removed++;
+    }
+  }
+  return removed;
+}
+
+/**
  * Why activate() did or did not spend a bank. The boolean `activate()` wrapper
  * is kept for the existing call sites; callers that need to tell "you have no
  * banks" apart from "your clock is still running" use tryActivate().

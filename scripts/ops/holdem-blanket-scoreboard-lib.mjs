@@ -1614,6 +1614,25 @@ const OFF_ONLY_NAME_PATTERNS = Object.freeze([
   Object.freeze([/all[-_]?in[-_]?or[-_]?fold|(^|[^a-z])aof/i, 'owner hold: All-In-Or-Fold']),
 ]);
 
+/**
+ * The parsed switch source with the declared options (2026-12-10) added to their release-default sets: a declared
+ * option is not in the literals parseHorseOptionSwitchSource reads, it is in its own file.
+ */
+export function withDeclaredOptions(parsedSwitch, declaredOptions = []) {
+  const sets = {
+    on: new Set(parsedSwitch.releaseDefaultOn),
+    off: new Set(parsedSwitch.releaseDefaultOff),
+    code: new Set(parsedSwitch.releaseDefaultCode),
+  };
+  for (const d of declaredOptions) sets[d.releaseDefault]?.add(d.name);
+  return {
+    ...parsedSwitch,
+    releaseDefaultOn: sets.on,
+    releaseDefaultOff: sets.off,
+    releaseDefaultCode: sets.code,
+  };
+}
+
 export function parseHorseDataLedgerFlags(ledgerSource) {
   const src = String(ledgerSource ?? '');
   const flags = new Set();
@@ -2229,6 +2248,8 @@ export function classifyNextAction({
 export function buildHoldemBlanketScoreboard({
   horseOptionSwitchSource,
   horseDataLedgerSource = '',
+  // the declared options (server/src/engine/horseOptions/declared/*.json, 2026-12-10): [{ name, releaseDefault }]
+  declaredOptions = [],
   horseLogicSource = '',
   defaultOnDocs = {},
   authorityDocs = {},
@@ -2237,8 +2258,14 @@ export function buildHoldemBlanketScoreboard({
   now = new Date(),
 } = {}) {
   const generatedAt = (now instanceof Date ? now : new Date(now)).toISOString();
-  const parsedSwitch = parseHorseOptionSwitchSource(horseOptionSwitchSource);
-  const ledgerFlags = parseHorseDataLedgerFlags(horseDataLedgerSource);
+  const parsedSwitch = withDeclaredOptions(
+    parseHorseOptionSwitchSource(horseOptionSwitchSource),
+    declaredOptions
+  );
+  const ledgerFlags = new Set([
+    ...parseHorseDataLedgerFlags(horseDataLedgerSource),
+    ...declaredOptions.map((d) => d.name),
+  ]);
   const dynamicCouplings = detectSourceCouplings(horseLogicSource);
   const catalog = buildEffectiveCatalog(parsedSwitch, authorityDocs);
 

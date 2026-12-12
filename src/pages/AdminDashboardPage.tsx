@@ -34,7 +34,7 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
-import { useState, useEffect, useCallback, useRef } from 'react';
+import { Suspense, useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { readCashierMintScope } from '../services/cashierMintScope';
@@ -42,15 +42,12 @@ import WalletCashierModal from '../components/wallet/WalletCashierModal';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { resolveClubUUID } from '../utils/clubIdResolver';
-import ArenaLedger from '../components/admin/ArenaLedger';
-import ClubWeeklyAccountingSummary from '../components/accounting/ClubWeeklyAccountingSummary';
-import AdminTableHeatmap from '../components/admin/AdminTableHeatmap';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import StandardContentLayout from '../components/layouts/StandardContentLayout';
 import { SpadeConsole } from '../components/console/SpadeConsole';
 import './AdminDashboardPage.css';
 
 import { useIsMounted } from '../hooks/useIsMounted';
-import { DiamondSceneHealth } from '../components/admin/DiamondSceneHealth';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { retryFetch } from '../utils/retryFetch';
 import { fmt, fmtChips } from '../utils/format';
@@ -63,6 +60,15 @@ import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayNa
 import { resolvePageClubId, pickPreferredClubId } from '../utils/resolvePageClubId';
 import { downloadCsv } from '../utils/downloadCsv';
 import { chipCents } from '../utils/cashierAmount';
+
+const ArenaLedger = lazyWithRetry(() => import('../components/admin/ArenaLedger'));
+const ClubWeeklyAccountingSummary = lazyWithRetry(
+  () => import('../components/accounting/ClubWeeklyAccountingSummary')
+);
+const AdminTableHeatmap = lazyWithRetry(() => import('../components/admin/AdminTableHeatmap'));
+const DiamondSceneHealth = lazyWithRetry(() =>
+  import('../components/admin/DiamondSceneHealth').then((m) => ({ default: m.DiamondSceneHealth }))
+);
 // ── Helpers ─────────────────────────────────────────────────
 const formatDate = (ts: string | null | undefined) => {
   if (!ts) return '';
@@ -229,79 +235,93 @@ function Meter({
 // ═══════════════════════════════════════════════════════════════════════════════
 // TAB 1: DASHBOARD (Health Score)
 // ═══════════════════════════════════════════════════════════════════════════════
-function DashboardTab({ clubId }: { clubId: string }) {
+export function DashboardTab({ clubId }: { clubId: string }) {
   const [health, setHealth] = useState<HealthData | null>(null);
   const [stats, setStats] = useState<VolumeStats | null>(null);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const isMounted = useIsMounted();
-  const loadingRef = useRef(false);
+  const loadSeqRef = useRef(0);
 
   const load = useCallback(async () => {
-    if (loadingRef.current) return;
-    loadingRef.current = true;
+    const seq = ++loadSeqRef.current;
+    const isCurrent = () => isMounted.current && seq === loadSeqRef.current;
     try {
       setLoading(true);
       setLoadError(null);
       const uuid = await resolveClubUUID(clubId);
+      if (!isCurrent()) return;
       // P2-1: union games carry the union container as club_id
       const gamesScope = await clubGamesOrFilter(uuid);
+      if (!isCurrent()) return;
 
       // Parallel: club health metrics + audit stats + acquisition + cashout velocity
       const thirtyDaysAgo = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
-      const [membersRes, tablesRes, rakeRes, newMembersRes, cashoutsRes] = await Promise.all([
-        retryFetch(
-          () =>
-            supabase
-              .from('club_members')
-              .select('user_id, role, is_active', { count: 'exact' })
-              .eq('club_id', uuid)
-              .then((r) => r),
-          { maxRetries: 2, isMountedRef: isMounted }
-        ),
-        retryFetch(
-          () =>
-            supabase
-              .from('tables')
-              .select('id, current_players, status')
-              .or(gamesScope)
-              .then((r) => r),
-          { maxRetries: 2, isMountedRef: isMounted }
-        ),
-        retryFetch(
-          () =>
-            supabase
-              .from('player_stats')
-              .select('total_rake')
-              .eq('club_id', uuid)
-              .then((r) => r),
-          { maxRetries: 2, isMountedRef: isMounted }
-        ),
-        // New members in last 30 days (for Player Acquisition metric)
-        retryFetch(
-          () =>
-            supabase
-              .from('club_members')
-              .select('user_id', { count: 'exact' })
-              .eq('club_id', uuid)
-              .gte('created_at', thirtyDaysAgo)
-              .then((r) => r),
-          { maxRetries: 2, isMountedRef: isMounted }
-        ),
-        // Cashout requests (for Cashout Velocity metric)
-        retryFetch(
-          () =>
-            supabase
-              .from('cashout_requests')
-              .select('id, status', { count: 'exact' })
-              .eq('club_id', uuid)
-              .gte('created_at', thirtyDaysAgo)
-              .then((r) => r),
-          { maxRetries: 2, isMountedRef: isMounted }
-        ),
-      ]);
+      const [membersRes, tablesRes, rakeRes, newMembersRes, totalCashoutsRes, approvedCashoutsRes] =
+        await Promise.all([
+          retryFetch(
+            () =>
+              supabase
+                .from('club_members')
+                .select('user_id, role, is_active', { count: 'exact' })
+                .eq('club_id', uuid)
+                .then((r) => r),
+            { maxRetries: 2, isMountedRef: isMounted }
+          ),
+          retryFetch(
+            () =>
+              supabase
+                .from('tables')
+                .select('id, current_players, status')
+                .or(gamesScope)
+                .then((r) => r),
+            { maxRetries: 2, isMountedRef: isMounted }
+          ),
+          retryFetch(
+            () =>
+              supabase
+                .from('player_stats')
+                .select('total_rake')
+                .eq('club_id', uuid)
+                .then((r) => r),
+            { maxRetries: 2, isMountedRef: isMounted }
+          ),
+          // New members in last 30 days (for Player Acquisition metric — head-only exact count)
+          retryFetch(
+            () =>
+              supabase
+                .from('club_members')
+                .select('user_id', { count: 'exact', head: true })
+                .eq('club_id', uuid)
+                .gte('created_at', thirtyDaysAgo)
+                .then((r) => r),
+            { maxRetries: 2, isMountedRef: isMounted }
+          ),
+          // Cashout requests (for Cashout Velocity metric — head-only exact counts)
+          retryFetch(
+            () =>
+              supabase
+                .from('cashout_requests')
+                .select('id', { count: 'exact', head: true })
+                .eq('club_id', uuid)
+                .gte('created_at', thirtyDaysAgo)
+                .then((r) => r),
+            { maxRetries: 2, isMountedRef: isMounted }
+          ),
+          retryFetch(
+            () =>
+              supabase
+                .from('cashout_requests')
+                .select('id', { count: 'exact', head: true })
+                .eq('club_id', uuid)
+                .in('status', ['approved', 'completed'])
+                .gte('created_at', thirtyDaysAgo)
+                .then((r) => r),
+            { maxRetries: 2, isMountedRef: isMounted }
+          ),
+        ]);
 
-      if (!isMounted.current) return;
+      if (!isCurrent()) return;
 
       const members = membersRes.data || [];
       const tables = tablesRes.data || [];
@@ -320,15 +340,12 @@ function DashboardTab({ clubId }: { clubId: string }) {
       );
 
       // Player Acquisition (new members in last 30 days)
-      const newThisMonth = newMembersRes.count ?? (newMembersRes.data || []).length;
+      const newThisMonth = newMembersRes.count ?? 0;
       const acquisitionScore = Math.min(100, newThisMonth * 10); // 10 new = 100%
 
       // Cashout Velocity (ratio of cashouts to total members — healthy clubs have moderate cashouts)
-      const cashoutData = cashoutsRes.data || [];
-      const totalCashouts = cashoutData.length;
-      const approvedCashouts = cashoutData.filter(
-        (c: { status?: string }) => c.status === 'approved' || c.status === 'completed'
-      ).length;
+      const totalCashouts = totalCashoutsRes.count ?? 0;
+      const approvedCashouts = approvedCashoutsRes.count ?? 0;
       // Healthy velocity: some cashouts relative to member count (too many = bleeding, zero = stagnant)
       const cashoutRatio = totalMembers > 0 ? totalCashouts / totalMembers : 0;
       const cashoutScore =
@@ -393,20 +410,26 @@ function DashboardTab({ clubId }: { clubId: string }) {
         },
       });
     } catch (err: unknown) {
-      if (isMounted.current)
+      if (isCurrent())
         setLoadError(
           err instanceof Error
             ? safeErrorMessage(err, 'Failed to load dashboard')
             : 'Failed To Load Dashboard'
         );
     } finally {
-      loadingRef.current = false;
-      if (isMounted.current) setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [clubId]);
+  }, [clubId, isMounted]);
 
   useEffect(() => {
-    load();
+    setHealth(null);
+    setStats(null);
+    setLoadError(null);
+    setLoading(true);
+    void load();
+    return () => {
+      loadSeqRef.current += 1;
+    };
   }, [load]);
 
   // Bus listener for cross-page sync (ported from World Hub admin.js)
@@ -791,6 +814,13 @@ interface DbHeadroomMetrics {
   unused_large_indexes_bytes?: number;
   database_size_bytes?: number;
   bloat_and_txn_healthy?: boolean;
+  infra_day?: string | null;
+  mem_used_peak_pct?: number | null;
+  swap_used_peak_mb?: number | null;
+  read_iops_peak?: number | null;
+  connections_peak?: number | null;
+  fs_avail_gb_min?: number | null;
+  ready_for_2xl_compute?: boolean | null;
 }
 
 interface DbHeadroomPayload {
@@ -924,6 +954,25 @@ function PlatformHeadroomCard({ clubId }: { clubId: string }) {
               : `${formatCompactBytes(headroom.unused_large_indexes_bytes ?? 0)} Reclaimable`}
           </div>
         </div>
+        {headroom.ready_for_2xl_compute != null && (
+          <div className="admin-stat-card">
+            <div className="admin-stat-label">2XL Compute Gate</div>
+            <div className="admin-stat-value">
+              {headroom.ready_for_2xl_compute ? 'Ready For 2XL' : 'Hold On 4XL'}
+            </div>
+            <div className="admin-stat-detail">
+              {`Peak Mem: ${
+                headroom.mem_used_peak_pct != null
+                  ? `${Number(headroom.mem_used_peak_pct).toFixed(1)}%`
+                  : 'N/A'
+              } | Read IOPS: ${
+                headroom.read_iops_peak != null ? fmt(headroom.read_iops_peak) : 'N/A'
+              } | Peak Conns: ${
+                headroom.connections_peak != null ? fmt(headroom.connections_peak) : 'N/A'
+              }`}
+            </div>
+          </div>
+        )}
       </div>
 
       {topTables.length > 0 && (
@@ -962,7 +1011,9 @@ function PlatformHeadroomCard({ clubId }: { clubId: string }) {
 function SettlementsTab({ clubId }: { clubId: string }) {
   return (
     <div className="admin-tab-content">
-      <ClubWeeklyAccountingSummary clubId={clubId} />
+      <Suspense fallback={null}>
+        <ClubWeeklyAccountingSummary clubId={clubId} />
+      </Suspense>
     </div>
   );
 }
@@ -2429,7 +2480,9 @@ function AnalyticsTab({ clubId }: { clubId: string }) {
         </div>
       </div>
       <CardSlideAdoption />
-      <DiamondSceneHealth />
+      <Suspense fallback={null}>
+        <DiamondSceneHealth />
+      </Suspense>
     </div>
   );
 }
@@ -2793,7 +2846,9 @@ function ClubAdminDashboard({
               <h3 style={{ color: 'var(--text-primary)', marginBottom: '12px' }}>
                 Live Activity Stream
               </h3>
-              <ArenaLedger clubId={clubId} maxEntries={100} />
+              <Suspense fallback={null}>
+                <ArenaLedger clubId={clubId} maxEntries={100} />
+              </Suspense>
             </div>
           </>
         )}
@@ -2808,14 +2863,16 @@ function ClubAdminDashboard({
               <h3 style={{ color: 'var(--text-primary)', marginBottom: '12px' }}>
                 Table Heatmap - God View
               </h3>
-              <AdminTableHeatmap
-                clubId={clubId}
-                onAction={(payload) => {
-                  if (payload.action === 'manage' && payload.table.id) {
-                    navigate(`/table/${payload.table.id}`);
-                  }
-                }}
-              />
+              <Suspense fallback={null}>
+                <AdminTableHeatmap
+                  clubId={clubId}
+                  onAction={(payload) => {
+                    if (payload.action === 'manage' && payload.table.id) {
+                      navigate(`/table/${payload.table.id}`);
+                    }
+                  }}
+                />
+              </Suspense>
             </div>
           </>
         )}

@@ -36,7 +36,11 @@ import { SpadeConsole } from '../console/SpadeConsole';
 import styles from './CompleteProfileModal.module.css';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import { AvatarGallery } from '../customization/AvatarGallery';
-import { generateAvatarSvg } from '../../utils/avatarGenerator';
+import {
+  DEFAULT_POKER_AVATAR_URL,
+  generateAvatarSvg,
+  getAvatarWithFallback,
+} from '../../utils/avatarGenerator';
 import { avatarService } from '../../services/AvatarService';
 import { escapeLikePattern, isOfferableAlias } from '../../utils/aliasRules';
 
@@ -170,7 +174,7 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
   useEffect(() => {
     if (isOpen) {
       if (user && !user.avatar_url) {
-        setGeneratedFallbackUrl(generateAvatarSvg(user.username || 'P', user.username || 'P'));
+        setGeneratedFallbackUrl(DEFAULT_POKER_AVATAR_URL);
       }
       const _mountTimer = setTimeout(() => setMounted(true), 50);
       return () => clearTimeout(_mountTimer);
@@ -440,7 +444,20 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
                     plate painted into the foot. */}
                 <div className={styles.avatarRow}>
                   {hasAvatar ? (
-                    <img src={currentAvatar!} alt="Your Avatar" className={styles.avatarImg} />
+                    <img
+                      src={getAvatarWithFallback(
+                        currentAvatar,
+                        user.id,
+                        alias || user.username || 'P'
+                      )}
+                      alt="Your Avatar"
+                      className={styles.avatarImg}
+                      onError={(e) => {
+                        const image = e.currentTarget;
+                        image.onerror = null;
+                        image.src = generateAvatarSvg(user.id, alias || user.username || 'P');
+                      }}
+                    />
                   ) : (
                     <span className={`sc-label sc-ink--gold ${styles.avatarMissing}`}>
                       No Avatar Chosen Yet
@@ -522,7 +539,7 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
 
       <AvatarGallery
         userId={user.id}
-        currentAvatarUrl={currentAvatar || ''}
+        currentAvatarUrl={currentAvatar || DEFAULT_POKER_AVATAR_URL}
         /* 2026-09-05: this was `user.vip_level !== 'bronze'`. vip_level is
            profiles.tier, which is 'Newcomer' on every row, so the comparison
            was true for all 1,310 accounts and the VIP avatar collection was

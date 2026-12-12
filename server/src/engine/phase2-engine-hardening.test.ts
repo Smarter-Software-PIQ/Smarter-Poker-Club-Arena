@@ -163,7 +163,8 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
       server.tableEngines = new Map();
       server.tournamentOwnedTables = new Set();
       server.idleCashTableSince = new Map();
-      server.evictingIdleCashTables = new Set();
+      server.evictingIdleCashTables = new Map();
+      server.directTablePendingLeaseReleases = new Map();
       server.directTableAdmissionOperations = new Map();
       server.releaseWeeklyPayout = vi.fn();
       server.clearDirectTableRecovery = vi.fn();
@@ -214,7 +215,8 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
       server.tableEngines = new Map();
       server.tournamentOwnedTables = new Set(['tourn-owned']);
       server.idleCashTableSince = new Map();
-      server.evictingIdleCashTables = new Set();
+      server.evictingIdleCashTables = new Map();
+      server.directTablePendingLeaseReleases = new Map();
       server.directTableAdmissionOperations = new Map();
       server.releaseWeeklyPayout = vi.fn();
       server.clearDirectTableRecovery = vi.fn();
@@ -257,6 +259,163 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
       expect(tournamentOwned.stop).not.toHaveBeenCalled();
       expect(tournamentFlag.stop).not.toHaveBeenCalled();
       expect(mockReleaseTables).not.toHaveBeenCalled();
+    });
+
+    it('awaits in-flight idle eviction in performCashTableEngineAdmission before inspecting tableEngines', async () => {
+      const server = Object.create(GameServer.prototype) as any;
+      server.running = true;
+      server.lifecycleGeneration = 7;
+      server.dealerPrerequisitesReady = true;
+      server.tableEngines = new Map();
+      server.tableEngineStartPromises = new Map();
+      server.tournamentOwnedTables = new Set();
+      server.idleCashTableSince = new Map();
+      server.evictingIdleCashTables = new Map();
+      server.directTablePendingLeaseReleases = new Map();
+      server.directTableAdmissionLeaseGenerations = new Map();
+      server.directTableAdmissionOperations = new Map();
+      server.releaseWeeklyPayout = vi.fn();
+      server.clearDirectTableRecovery = vi.fn();
+      server.directTableRestartBackoffStore = { forget: vi.fn() };
+      server.recoverDirectTableEngine = vi.fn();
+      server.ensureCashTableEngine = vi.fn().mockResolvedValue(true);
+
+      let resolveStop!: () => void;
+      let running = true;
+      const engine = {
+        isTournament: () => false,
+        isRunning: () => running,
+        seatedCount: () => 0,
+        hasActiveHand: () => false,
+        getEngineLeaseAuthority: () => ({
+          scope: 'cash' as const,
+          verified: true,
+          generation: 'gen-race',
+        }),
+        stop: vi.fn(() => {
+          running = false;
+          return new Promise<void>((resolve) => {
+            resolveStop = resolve;
+          });
+        }),
+        hasReleasedProcessOwnership: () => true,
+      };
+      server.tableEngines.set('cash-race', engine);
+      vi.spyOn(tableStateHub, 'subscriberCount').mockReturnValue(0);
+      vi.spyOn(tableStateHub, 'dropTable').mockImplementation(() => {});
+      mockReleaseTables.mockResolvedValue({ status: 'confirmed', releasedCount: 1, attempts: 1 });
+      mockSupabaseFrom.mockReturnValue({
+        select: () => ({
+          eq: () => ({
+            maybeSingle: async () => ({ data: null, error: null }),
+          }),
+        }),
+      });
+
+      const eviction = server.evictIdleCashTableEngine('cash-race', engine);
+      expect(server.evictingIdleCashTables.has('cash-race')).toBe(true);
+
+      // Admission arrives mid-eviction while engine.isRunning() is already false.
+      const admission = server.performCashTableEngineAdmission('cash-race', 7);
+      await Promise.resolve();
+      expect(server.recoverDirectTableEngine).not.toHaveBeenCalled();
+
+      resolveStop();
+      expect(await eviction).toBe(true);
+      // Admission waited for eviction, saw tableEngines cleared (no dead-gen recovery),
+      // and reached the tables lookup (returning not_wakeable because table row was null).
+      expect(await admission).toBe('not_wakeable');
+      expect(server.recoverDirectTableEngine).not.toHaveBeenCalled();
+      expect(server.tableEngines.has('cash-race')).toBe(false);
+    });
+
+    it('retires stopped engine and records directTablePendingLeaseReleases when releaseTables is unconfirmed', async () => {
+      const server = Object.create(GameServer.prototype) as any;
+      server.running = true;
+      server.tableEngines = new Map();
+      server.tournamentOwnedTables = new Set();
+      server.idleCashTableSince = new Map();
+      server.evictingIdleCashTables = new Map();
+      server.directTablePendingLeaseReleases = new Map();
+      server.directTableAdmissionOperations = new Map();
+      server.releaseWeeklyPayout = vi.fn();
+      server.clearDirectTableRecovery = vi.fn();
+      server.directTableRestartBackoffStore = { forget: vi.fn() };
+      server.ensureCashTableEngine = vi.fn().mockResolvedValue(true);
+
+      const engine = {
+        isTournament: () => false,
+        isRunning: () => true,
+        seatedCount: () => 0,
+        hasActiveHand: () => false,
+        getEngineLeaseAuthority: () => ({
+          scope: 'cash' as const,
+          verified: true,
+          generation: 'gen-unconfirmed',
+        }),
+        stop: vi.fn().mockResolvedValue(undefined),
+        hasReleasedProcessOwnership: () => true,
+      };
+      server.tableEngines.set('cash-unconf', engine);
+      vi.spyOn(tableStateHub, 'subscriberCount').mockReturnValue(0);
+      const dropSpy = vi.spyOn(tableStateHub, 'dropTable').mockImplementation(() => {});
+      mockReleaseTables.mockResolvedValue({
+        status: 'unconfirmed',
+        reason: 'rpc_error',
+        attempts: 2,
+        detail: 'timeout',
+      });
+
+      await expect(server.evictIdleCashTableEngine('cash-unconf', engine)).rejects.toThrow(
+        'Idle cash lease release was not confirmed'
+      );
+      expect(server.tableEngines.has('cash-unconf')).toBe(false);
+      expect(server.releaseWeeklyPayout).toHaveBeenCalledWith(engine);
+      expect(dropSpy).toHaveBeenCalledWith('cash-unconf');
+      expect(server.directTablePendingLeaseReleases.get('cash-unconf')).toBe('gen-unconfirmed');
+      expect(server.clearDirectTableRecovery).not.toHaveBeenCalled();
+      expect(server.evictingIdleCashTables.has('cash-unconf')).toBe(false);
+    });
+
+    it('skips clearDirectTableRecovery and re-admits via ensureCashTableEngine when a subscriber arrives during eviction', async () => {
+      const server = Object.create(GameServer.prototype) as any;
+      server.running = true;
+      server.tableEngines = new Map();
+      server.tournamentOwnedTables = new Set();
+      server.idleCashTableSince = new Map();
+      server.evictingIdleCashTables = new Map();
+      server.directTablePendingLeaseReleases = new Map();
+      server.directTableAdmissionOperations = new Map();
+      server.releaseWeeklyPayout = vi.fn();
+      server.clearDirectTableRecovery = vi.fn();
+      server.directTableRestartBackoffStore = { forget: vi.fn() };
+      server.ensureCashTableEngine = vi.fn().mockResolvedValue(true);
+
+      let subs = 0;
+      const engine = {
+        isTournament: () => false,
+        isRunning: () => true,
+        seatedCount: () => 0,
+        hasActiveHand: () => false,
+        getEngineLeaseAuthority: () => ({
+          scope: 'cash' as const,
+          verified: true,
+          generation: 'gen-sub',
+        }),
+        stop: vi.fn(async () => {
+          // A viewer subscribes while engine.stop() is in flight.
+          subs = 1;
+        }),
+        hasReleasedProcessOwnership: () => true,
+      };
+      server.tableEngines.set('cash-sub', engine);
+      vi.spyOn(tableStateHub, 'subscriberCount').mockImplementation(() => subs);
+      vi.spyOn(tableStateHub, 'dropTable').mockImplementation(() => {});
+      mockReleaseTables.mockResolvedValue({ status: 'confirmed', releasedCount: 1, attempts: 1 });
+
+      expect(await server.evictIdleCashTableEngine('cash-sub', engine)).toBe(true);
+      expect(server.clearDirectTableRecovery).not.toHaveBeenCalled();
+      expect(server.ensureCashTableEngine).toHaveBeenCalledWith('cash-sub');
     });
   });
 

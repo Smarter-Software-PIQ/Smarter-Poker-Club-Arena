@@ -1,8 +1,84 @@
-# Club Arena CODEOWNERS
+# Club Arena CODEOWNERS - the sensitive-path register.
 #
-# Currently empty (2026-11-11). The automatic review requests to @SmarterPoker
-# were emailing the owner on every pull request and merge, and the main ruleset
-# requires no code owner review and no approvals, so they protected nothing.
-# An owner may be added here when a real review requirement exists; each entry
-# requests that account's review and sends GitHub review and merge emails, so
-# pair it with an owner notification setting that routes them deliberately.
+# NO OWNERS ARE ASSIGNED (2026-11-11). The automatic review requests to
+# @SmarterPoker were emailing the owner on every pull request and merge, and
+# the main ruleset requires no code owner review and no approvals, so they
+# protected nothing. An owner may be added here when a real review requirement
+# exists; each entry requests that account's review and sends GitHub review and
+# merge emails, so pair it with an owner notification setting that routes them
+# deliberately.
+#
+# WHAT THE PATHS DO (2026-12-11). Every path below is a sensitive path for
+# scripts/ci/check-sensitive-paths-reviewed.mjs, the "sensitive-paths-reviewed"
+# step of the required TypeScript Check (job "TypeScript compilation and
+# repository checks" in ci.yml): a pull request that touches one must carry a
+# filled "Security review:" section in its body naming what was checked.
+# tests/operations/supply-chain-and-sensitive-paths.test.mjs keeps every entry pointing
+# at something that exists. Add a path and the check covers it.
+
+# Database: every migration and edge function changes shared production.
+/supabase/migrations/
+/supabase/functions/
+
+# Auth and sessions: the browser session, the dead-session refusal, the
+# engine's HTTP and socket authentication, and the service-role clients.
+/src/lib/supabase.ts
+/src/lib/authToken.ts
+/src/lib/authUtils.ts
+/src/lib/sessionRevoked.ts
+/src/lib/deadSessionRefusal.ts
+/src/lib/forgetEndedSession.ts
+/server/src/http/auth.ts
+/server/src/http/allowedOrigins.ts
+/server/src/http/rateLimit.ts
+/server/src/transport/EngineWebSocketServer.ts
+/server/src/services/supabase/client.ts
+/server/src/services/supabase/enginePgSession.ts
+
+# Money in the client: cashier, wallets, cash-outs, payouts, rake.
+/src/services/Cashier*
+/src/services/Cashout*
+/src/services/WalletService.ts
+/src/services/CashBuyInRecovery.ts
+/src/services/UnionWalletRecovery.ts
+/src/services/AgentWalletIntent.ts
+/src/services/AgentRakeService.ts
+/src/services/AddChipsRequest.ts
+/src/services/ChipFlowService.ts
+/src/services/PayoutEngine.ts
+/src/services/ownerWalletClaim.ts
+/src/services/cashierMintScope.ts
+/src/services/cashierBalanceRead.ts
+
+# Engine settlement: pots, rake, jackpots, chip conservation, wallets.
+/server/src/engine/PokerEngine.ts
+/server/src/engine/ServerTableEngineSettlement.ts
+/server/src/engine/ChipContinuity.ts
+/server/src/engine/KillPot.ts
+/server/src/engine/cashAddonReceipt.ts
+/server/src/engine/diamondCashJackpot.ts
+/server/src/engine/diamondCashRakeFacts.ts
+/server/src/engine/settledTournamentStandings.ts
+/server/src/engine/tournamentChipConservation.ts
+/server/src/engine/tournamentWholeChips.ts
+/server/src/services/supabase/wallets.ts
+/server/src/services/supabase/rake.ts
+/server/src/services/supabase/bbj.ts
+/server/src/services/supabase/cashSessions.ts
+/server/src/services/RakebackSettlerService.ts
+/server/src/services/FeeReconciler.ts
+/server/src/services/DiamondCustody.ts
+/server/src/services/rakeAllocation.ts
+/server/src/services/rakeAttributionLedger.ts
+/server/src/services/FinancialPublicationBoundary.ts
+/server/src/services/operatorCashClose.ts
+
+# Supply chain and these guardrails: workflows, composite actions, lockfiles,
+# the incident runbook and this register.
+/.github/
+/package-lock.json
+/server/package-lock.json
+/scripts/ci/check-actions-pinned.mjs
+/scripts/ci/check-lockfile-integrity.mjs
+/scripts/ci/check-sensitive-paths-reviewed.mjs
+/docs/security/INCIDENT-RUNBOOK.md

@@ -122,6 +122,7 @@ import {
   resolveMustMoveRoutingOutcome,
 } from '../lib/mustMoveInviteRouting';
 import {
+  copyText,
   gameInviteText,
   gameInviteUrl,
   shareLink,
@@ -218,6 +219,7 @@ import {
   fetchTournamentResult,
   canRestoreFinishedTournamentReport,
 } from '../services/tournamentResult';
+import { usePlayerNoteDialogStore } from '../stores/usePlayerNoteDialogStore';
 import { sitOutMsRemaining, sitOutBadgeLabel } from '../lib/sitOutDeadline';
 import { knownTableIsTournament, rememberTableIsTournament } from '../lib/tableKindMemory';
 import { heroMayReopenBetting } from '../lib/raiseReopen';
@@ -458,6 +460,13 @@ import type { ThrowEvent } from '../services/ThrowableService';
    and defeat ThrowAnimationContainer's memoization while reactions are off. */
 const EMPTY_THROW_EVENTS: ThrowEvent[] = [];
 import { useTableEnvironment } from '../hooks/useTableEnvironment';
+import { useDesktopTableFit } from '../hooks/useDesktopTableFit';
+import {
+  buildDesktopDisplayDiagnostics,
+  formatDesktopDisplayDiagnostics,
+  isStandaloneDisplayMode,
+  toggleDocumentFullscreen,
+} from '../lib/desktopTableFit';
 import { useTabKeepAlive, workerTimeout, cancelWorkerTimeout } from '../hooks/useTabKeepAlive';
 import { STORAGE_KEYS } from '../lib/storage';
 /* TimeBank (the floating countdown panel) is no longer mounted - see the note
@@ -1877,6 +1886,17 @@ function LiveTablePage({
   // MultiTablePage wrapper) defaults isActive=true so behavior is unchanged.
   const ambientSoundsAllowed = (!isMultiTable || isActive) && !muted;
 
+  // Track multi-table pane focus activations so ActionPanel can arm its 250ms
+  // anti-misclick guard when the player switches onto a table awaiting action.
+  const [focusActivationSeq, setFocusActivationSeq] = useState(0);
+  const wasActiveForFocusGuardRef = useRef(isActive);
+  useEffect(() => {
+    if (isMultiTable && isActive && !wasActiveForFocusGuardRef.current) {
+      setFocusActivationSeq((n) => n + 1);
+    }
+    wasActiveForFocusGuardRef.current = isActive;
+  }, [isMultiTable, isActive]);
+
   /* This instance's own `.table-page` element. Anything that has to touch the
      page root must come through here: `document.querySelector('.table-page')`
      returns the FIRST one in the document, and MultiTablePage keeps up to four
@@ -2942,6 +2962,14 @@ function LiveTablePage({
       ? formatTournamentTitle(tableState.tableName)
       : tableState.tableName,
   });
+
+  // Desktop canonical auto-fit stage: keeps short/scaled desktop screens
+  // (1366x768, 1080p @ 125%–150% Windows scale, zoomed Chrome, half-screen
+  // windows) at clean 9-max proportions with zero overlap. No-op on phones,
+  // tablets (<= 768px), phone landscape, tile view, and tall native monitors.
+  const desktopFit = useDesktopTableFit(pageRootRef);
+  const desktopFitRef = useRef(desktopFit);
+  desktopFitRef.current = desktopFit;
 
   // REST fetch for initial seats while WS connects (3-5s speedup)
   //
@@ -16532,6 +16560,39 @@ function LiveTablePage({
       case 'INVITE_ONLINE_FRIEND':
         setShowFriendInvitePicker(true);
         break;
+      case 'COPY_DISPLAY_INFO': {
+        const currentFit = desktopFitRef.current;
+        const scalerEl = tableScalerRef.current;
+        const scalerRect = scalerEl?.getBoundingClientRect();
+        const diagnostics = buildDesktopDisplayDiagnostics({
+          viewportWidth: typeof window !== 'undefined' ? window.innerWidth : 0,
+          viewportHeight: typeof window !== 'undefined' ? window.innerHeight : 0,
+          screenWidth: typeof screen !== 'undefined' ? screen.width : 0,
+          screenHeight: typeof screen !== 'undefined' ? screen.height : 0,
+          dpr: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+          visualViewportScale:
+            typeof window !== 'undefined' ? (window.visualViewport?.scale ?? 1) : 1,
+          isStandalonePwa: isStandaloneDisplayMode(),
+          isFullscreen: currentFit.isFullscreen,
+          slotWidth: currentFit.slotWidth,
+          slotHeight: currentFit.slotHeight,
+          scalerWidth: scalerRect?.width ?? 0,
+          scalerHeight: scalerRect?.height ?? 0,
+          fit: currentFit.fit,
+          seats: Number(tableStateRef.current?.maxPlayers ?? 0) || null,
+          isTournament: Boolean(tableStateRef.current?.isTournament),
+          platform: typeof navigator !== 'undefined' ? navigator.platform || '' : '',
+        });
+        const formatted = formatDesktopDisplayDiagnostics(diagnostics);
+        void copyText(formatted, 'TablePage.copy_display_info').then((ok) => {
+          if (ok) {
+            toast?.success?.('Display Info Copied To Clipboard');
+          } else {
+            toast?.info?.(formatted.replace(/\n/g, ' | '));
+          }
+        });
+        break;
+      }
     }
   });
 
@@ -25017,7 +25078,12 @@ function LiveTablePage({
     [tableState.blinds, tableState.gameType]
   );
 
-  const seatViewportWidth = typeof window === 'undefined' ? 1024 : window.innerWidth;
+  const seatViewportWidth =
+    desktopFit.viewportWidth > 0
+      ? desktopFit.viewportWidth
+      : typeof window === 'undefined'
+        ? 1024
+        : window.innerWidth;
   /* IS THE HERO AT THIS TABLE (Lightning transition, phase 1). One answer for
      every decision that changes the felt's shape: the seat taper here and
      `data-hero` on the page root (which the phone spectator layout,
@@ -30406,360 +30472,16 @@ function LiveTablePage({
     postOrWaitOpen
   );
 
-  const tablePage = (
+  // Desktop canonical stage: display:contents when inactive (zero DOM/layout
+  // effect on phones, tablets, tile view, and tall desktop monitors), and
+  // a uniformly scaled canonical flex stage on constrained desktop screens.
+  const tablePageStage = (
     <div
-      ref={pageRootRef}
-      /* `--embedded` (Dan 2026-08-23: "+ does not create the action box for
-         that game"). `.table-page` is `position: fixed; inset: 0; z-index:
-         1100` because as a ROUTE it is the whole screen. Inside
-         MultiTablePage it is not: it is one slot under a tab bar. Fixed
-         positioning took it out of that flex column and stretched it back
-         over the entire viewport — including the tab strip and the "+"
-         button, which stayed VISIBLE (the table's own background is painted
-         further in) while every tap landed on the table instead.
-
-         Measured on a live table before this change: elementFromPoint at the
-         centre of the "+" returned .table-page, Playwright refused the click
-         as not-actionable, and zero queries left the browser — the handler
-         never ran. Nobody could open a second table.
-
-         Embedded instances now fill their slot instead of the viewport; the
-         route case is untouched. */
-      className={`table-page${tableState.isTournament ? ' table-page--tournament' : ''}${tableState.isTournament && (tournamentFormat === 'spin' || (tournamentFormat === 'sng' && Number(tableState.maxPlayers) === 2)) ? ' table-page--short-match' : ''}${embeddedTableId ? ' table-page--embedded' : ''}${isAllInMode ? ' table-page--allin-mode' : ''}${heroPromptedToAct ? ' table-page--hero-turn' : ''}${winnerBandActive ? ' table-page--winner-flash' : ''}${isModalActive ? ' table-page--modal-active' : ''}`}
-      /* Dan 2026-08-24: a spectator has no hero plate hanging below the
-         scaler, so the --sp-hero-clear bottom reserve is dead space for them.
-         CSS collapses it via [data-hero='false'] (see TablePage.css). */
-      data-hero={heroAtTable ? 'true' : 'false'}
-      data-lightning-room={lightningRoom ? 'true' : undefined}
-      data-lightning-hud={
-        (lightningRoom || lightningCapableClusterId) && isActive ? 'true' : undefined
+      className={
+        desktopFit.fit.active ? 'table-page__stage table-page__stage--active' : 'table-page__stage'
       }
-      data-kill-enabled={killRulesApply ? 'true' : 'false'}
-      data-hole-card-count={seatHoleCardCount}
-      /* LIGHTNING TRANSITION, PHASE 3: the folded hand is leaving the felt;
-         LightningFoldBar.css fades the opponents, the board and the pot out
-         and keeps them out until the next table arrives. 2026-11-09: a hand
-         played to its end leaves the same way once it is over. Lightning
-         rooms only. */
-      data-lightning-exit={
-        lightningFeltLeaving({
-          lightningRoom: !!lightningRoom,
-          observer: lightningObserver,
-          exitHoldMs: lightningExitMs,
-          handIsOver: tableHandIsOver,
-        })
-          ? 'true'
-          : undefined
-      }
-      /* THE TOURNAMENT INFO DOCK (Dan 2026-10-04). Present only on a
-         tournament table; TournamentHUD.css reads it to reserve the dock's
-         height under the felt and to stand the bottom bars on top of it.
-         The value follows the player's collapse toggle, the RESERVE does not:
-         collapsing the dock never resizes the table. */
-      data-tdock={
-        tableState.isTournament && tableState.tournamentId
-          ? tournamentDockClosed
-            ? 'closed'
-            : tournamentDockCollapsed
-              ? 'collapsed'
-              : 'expanded'
-          : undefined
-      }
-      /* THE MINI ROW UNDER THE JACKPOT PLATE (Dan 2026-09-11). "1" exactly
-         when TableModalsLayer draws .bbj-mini-plate - the plate is on this
-         table and the mini can pay at these stakes - so BadBeatJackpot.css can
-         grow the felt's top reserve (--sp-bbj-h) by the row's height. Same
-         condition, one helper, no second copy. */
-      data-bbj-mini={
-        isBbjPlateShown({
-          gameType: tableState.gameType,
-          isTournament: tableState.isTournament,
-          tournamentId: tableState.tournamentId,
-          maxPlayers: Number(tableState.maxPlayers) || 0,
-        }) &&
-        (tableState.arenaAsset === 'diamonds'
-          ? diamondMiniAmount
-          : miniPlateAmount(bbjMini, safeBB(tableState.blinds))) !== null
-          ? '1'
-          : '0'
-      }
-      /* ── HOW MANY CHAIRS THIS TABLE HAS (Dan 2026-09-05) ──────────────────
-         "THE 6 HANDED TABLE SHOULDN'T BE AS TALL AS THE 9 HANDED TABLE, IT
-         SHOULD BE SHORTER SO THE AVATARS AT THE TOP DON'T HAVE TO BE SHRUNK
-         OR SQUISHED DOWN."
-
-         `.table-scaler` carried ONE `aspect-ratio: 605/1000` for every table
-         in the app, so a 6-max oval was drawn on exactly the 9-max canvas -
-         the same height, the same top-cap band, the same 56px avatar ceiling
-         under the BBJ banner, for a ring that has one seat up there instead
-         of three. CSS cannot count seats, so the count is published here and
-         TablePage.css shortens the canvas (and lifts the ceiling) for the
-         small rings. Clamped to the range the seat layouts actually cover so
-         an absent or nonsense cap degrades to the 9-max canvas, which is the
-         one every measurement in this file was taken on. */
-      data-seats={Math.min(
-        MAX_SUPPORTED_SEATS,
-        Math.max(2, Number(tableState.maxPlayers) || MAX_SUPPORTED_SEATS)
-      )}
-      /* PUBLISHED CONTRACT — "none" | "waiting" | "active". See the
-         heroActionState memo above for what each one means and why it is
-         derived from the render conditions rather than restated. CSS collapses
-         the bottom bar on [data-hero-action="none"]; do not rename either the
-         attribute or any of the three values. */
-      data-table-art={tableArt.reveal ? 'ready' : 'loading'}
-      data-hero-action={heroActionState}
-      /* Operational truth for connection diagnostics and real browser tests.
-         An outage now self-recovers and reconciles, but exposing the current
-         state prevents avatar health from being hidden behind table-art health. */
-      data-player-appearance-sync={seatedProfileSync.state}
-      /* Dan 2026-08-18 — the page never shows the skin composite's scene:
-         the table is .table-art inside the aspect-locked scaler, and the
-         page behind it is a standalone designed background (style below). */
-      data-felt-theme={
-        tableState.isFinalTable
-          ? 'final_table'
-          : rewardLook.felt || v8Theme.table_id || v8Theme.theme_id || userSettings.theme || 'black'
-      }
-      data-final-table={tableState.isFinalTable ? 'true' : undefined}
-      data-background-theme={
-        tableState.isFinalTable ? 'final_table_broadcast' : v8Theme.background_id || 'midnight'
-      }
-      data-reward-deck={rewardLook.deckImage ? 'true' : undefined}
-      data-reward-dealer={rewardLook.dealerImage ? 'true' : undefined}
-      data-button-theme={personalButton}
-      data-cards-theme={activeCardBack}
-      data-face-deck={v8Theme.faceDeckId}
-      data-theme-preset={v8Theme.theme_id || 'default-dark'}
-      /* Dan 2026-08-18: 2 or 3 when the hand is run multiple times — CSS
-         shifts the felt masthead down by one board height per extra run so
-         the stacked boards never cover it. */
-      data-boards={
-        (ritResult?.boards?.length ?? 1) > 1
-          ? ritResult!.boards.length
-          : // DOUBLE/TRIPLE-BOARD BOMB POT: each live extra board shifts the
-            // felt masthead exactly like an extra RIT run does.
-            tableState.communityCards3.length > 0
-            ? 3
-            : tableState.communityCards2.length > 0
-              ? 2
-              : undefined
-      }
-      style={{
-        // Dan 2026-08-18: the blurred-skin backdrop is GONE ("remove the
-        // weird images around the table"). The page shows one of the ten
-        // designed, interchangeable backgrounds instead.
-        //
-        // Dan 2026-08-20: "EVERY SINGLE TABLE NEEDS A BACKGROUND... IT SHOULD
-        // NEVER BE BLANK." The selected artwork is layered OVER a pure-CSS
-        // designed backdrop, so a 404 / decode failure / slow first paint can
-        // no longer leave the page empty — see lib/tableTheme.
-        ...({
-          '--reward-deck-image': rewardLook.deckImage,
-          '--reward-dealer-image': rewardLook.dealerImage,
-        } as React.CSSProperties),
-        backgroundColor: DEFAULT_TABLE_BACKDROP_COLOR,
-        backgroundImage: themeReady
-          ? resolveBackgroundLayersForUrl(tableArt.backgroundSrc)
-          : undefined,
-        backgroundSize: `var(--sp-background-layers-size, ${TABLE_BACKGROUND_SIZE})`,
-        backgroundPosition: `var(--sp-background-layers-position, ${TABLE_BACKGROUND_POSITION})`,
-        backgroundRepeat: TABLE_BACKGROUND_REPEAT,
-      }}
+      style={desktopFit.stageStyle}
     >
-      {/* THE ROOM IS BLURRED (Dan 2026-11-13): "MAKE THE BACK GROUND BLURY LIKE
-          THEY WERE BEFORE". One layer over the whole page background, under the
-          felt and every control, so the blur is continuous behind the
-          tournament dock too (no seam). See .table-room-blur in TablePage.css. */}
-      <div className="table-room-blur" aria-hidden="true" />
-      {!tableArt.reveal && !tableLoadFailure && (
-        <div className="table-art-cover" role="status" aria-live="polite">
-          <span className="table-art-cover__label">
-            {themeError ? 'Could Not Load Saved Table' : 'Loading Table'}
-          </span>
-          {themeError && <button onClick={retryTheme}>Retry</button>}
-        </div>
-      )}
-      <ButtonImagePreloader />
-      <style>{`
-                @keyframes boardSlideIn { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
-                @keyframes boardFade { from { opacity: 0.7; } to { opacity: 1; } }
-                .community-area { animation: boardFade 0.4s ease-out; }
-                .board-transition { animation: boardSlideIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); }
-            `}</style>
-      {tableState.isFinalTable && (
-        <div className="final-table-broadcast-hud" aria-label="Final Table Broadcast Status">
-          <span>SMARTER POKER CHAMPIONSHIP</span>
-          <strong>FINAL TABLE</strong>
-          <b>{tableState.players.filter(Boolean).length} PLAYERS</b>
-        </div>
-      )}
-      {/* AUDIT 2026-08-25 — THE ANSWER TO THE DEAD BOOKMARK.
-          See the bootstrap loader for how a table that does not exist used to
-          leave the player on a permanently blank felt. Rendered above the
-          felt, only when the bootstrap gave a definitive negative, and always
-          with a way out. Nothing is disabled underneath: a player who is
-          already seated cannot reach this (the row loaded, or they would have
-          no seat), so it never covers a live hand. */}
-      {/* Styled INLINE on purpose. TablePage.css belongs to another pass and
-          a new overlay whose only positioning lives in a file this change does
-          not touch is one merge away from being an unstyled paragraph at the
-          top of a fixed-position page. The class names are kept so that
-          stylesheet can take it over later without touching this file. */}
-      {tableLoadFailure && !lightningRoom && (
-        <>
-          {!mustMoveRoutingPending && (
-            <TableLoadFailureOverlay
-              tableLoadFailure={tableLoadFailure}
-              exitDestination={exitDestination}
-              inviteCode={incomingTableInvite.inviteCode}
-              returnPath={incomingTableInvite.returnPath}
-            />
-          )}
-        </>
-      )}
-      {/* An invite link opened after its game filled: say so and offer the
-          open game (2026-11-22). Asked of the game row and the viewer's own
-          entry, so a player who is in this game never sees it. */}
-      {tableId && !tableLoadFailure && !lightningRoom && (
-        <InviteLandedLateOverlay
-          active={
-            isVisible &&
-            Boolean(incomingTableInvite.inviteCode || incomingTableInvite.inviteToken) &&
-            tableState.isTournament &&
-            !heroSeatedOnTable
-          }
-          tableId={tableId}
-          tournamentId={tableState.tournamentId}
-          userId={userId}
-        />
-      )}
-      {/* Phase 1.2 PR-F: hero disconnect banner. Only renders when the
-          engine FSM reports MISSING or DISCONNECTED for this user. */}
-      {/* ── Bounty knockout ────────────────────────────────────────────────
-          The full-screen KnockoutAnimation that used to mount here was
-          DELETED on 2026-08-28 (Dan, PokerBros parity). A knockout is now
-          drawn on the busted player's own chair by SeatKnockoutLayer, which
-          mounts inside .table-scaler with the seat ring — see the note there.
-          Nothing takes the felt over for it any more. */}
-      {/* ── Mystery bounty chest (2026-08-20) ──────────────────────────────
-          The opposite case: a takeover, because it is ASKING the winner to
-          tap it. Their tap is broadcast so every other seat opens in step. */}
-      <MysteryBountyChest
-        data={mysteryChest}
-        /* THE GRID THE CHEST WAS DRAWN ON (2026-09-21): whole Diamonds at a
-           Diamond table, the chest's own chip figure at a chip one, and no
-           figure at all while this table's arena is still unread. */
-        unitCents={arenaAssetUnitCentsIfRead(tableState.arenaAsset)}
-        viewerUserId={userId}
-        remoteOpened={
-          !!queuedChest &&
-          chestRemoteOpenedAwards.has(queuedChest.awardId || MYSTERY_CHEST_LEGACY_KEY)
-        }
-        onBroadcastOpen={broadcastChestOpen}
-        onOpened={() => setChestOpenedLocally(queuedChest?.awardId ?? null)}
-        /* THE TAP (section 19). Fired once per chest, by the designated
-           revealer's client only, from the tap and the auto-open alike. */
-        onRequestReveal={
-          mysteryChest?.awardId
-            ? (slot?: number) => void revealMysteryBounty(mysteryChest.awardId!, slot)
-            : undefined
-        }
-        queuedBehind={chestQueue.pending}
-        onDone={() => {
-          chestQueue.complete();
-          /* The legacy key is shared by every award-less chest, so it is
-             cleared when one finishes; award keys never need it. */
-          setChestRemoteOpenedAwards((prev) => {
-            if (!prev.has(MYSTERY_CHEST_LEGACY_KEY)) return prev;
-            const next = new Set(prev);
-            next.delete(MYSTERY_CHEST_LEGACY_KEY);
-            return next;
-          });
-        }}
-        playSounds={ambientSoundsAllowed}
-      />
-      {/* ── Spin multiplier draw (2026-08-20) ───────────────────────────────
-          A takeover, like the chest: it happens before the cards and it is the
-          reason the player opened a Spin. Server-decided, identical on every
-          seat. */}
-      {/* Dan 2026-09-07, 7D. Beside the Spins reveal because it is the same
-          kind of moment and shares its drawing and timing primitives; one
-          z-index lower, so a real Spins draw always wins if the two coincide.
-          `contained` for the reason SpinWheel takes it: a fixed overlay in the
-          multi-table grid would dim four felts for one table's bomb. */}
-      <BombPotWheel
-        handsAway={bombWheelHands}
-        contained={isMultiTable}
-        playSounds={ambientSoundsAllowed}
-        onDone={() => setBombWheelHands(null)}
-      />
-      <SpinWheel
-        data={spinDraw}
-        unitCents={arenaAssetUnitCentsIfRead(tableState.arenaAsset)}
-        contained={isMultiTable}
-        onDone={() => {
-          /* D1: the shared sessionStorage key is stamped HERE, at completion,
-             never on arrival. A tab that reloads mid-sequence finds no stamp
-             and replays from wherever the engine's clock says everyone else
-             is; a tab that saw the whole thing does not see it twice. */
-          markSpinRevealPlayed(spinRevealTournamentRef.current);
-          setSpinDraw(null);
-        }}
-        playSounds={ambientSoundsAllowed}
-      />
-      {spinHeadsUpNote && (
-        <div className="spin-heads-up-note" role="status" aria-live="polite">
-          Heads Up · Playing For {Math.round(tableState.spinPrizePool ?? 0).toLocaleString()}
-        </div>
-      )}
-      {/* Dan 2026-08-19, bug list item 2: "no winner banner at showdown - just
-          ship the pot." The centre banner that used to live here (YOU WIN /
-          <Name> wins, hand name, amount, ~2s) is gone. `winnerInfo` is still
-          populated - the seat glow, the hand-name float and the pot ship all
-          read it - only the banner is removed. Do not reintroduce it. */}
-      {/* Dan 2026-08-21, item 3: buy more time banks with diamonds. Opens from
-          the alarm-clock counter when the player is out, and from the TimeBank
-          panel's extension button. */}
-      <TimeBankStoreModal
-        open={showTimeBankStore && !timeBankUnlimited}
-        onClose={() => setShowTimeBankStore(false)}
-        diamondCost={timeBankDiamondCost}
-        banksRemaining={timeBanksRemaining ?? 0}
-        diamondBalance={diamondBalance}
-        onPurchase={handleBuyTimeBanks}
-      />
-      {/* Phase 2 T2-02 (spec §5.7): always-visible timebank counter in the
-          bottom-left. Only renders during an active hand so it doesn't clutter
-          observer/idle views. Tapping it opens the existing TimeBank modal so
-          the player can buy more charges. `low` state pulses when <= 1. */}
-      {/* Dan 2026-08-15: gate relaxed from `isHandInProgress && heroSeat > 0`
-          to seated-only. Hiding it between hands meant the counter blinked out
-          every time a hand ended, so a player could never check how many banks
-          they had left before the next hand — precisely when you want to know.
-          Observers (heroSeat === 0) still see nothing. */}
-      {/* Dan 2026-08-21: the counter moved into the TableHUD bottom-left
-          stack, directly ABOVE the previous-hand card (see the bottomLeft
-          prop below) — it no longer floats at its own fixed offset. */}
-      {/*
-        Phase 1.3 PR-C+D: server-rejection toast.
-        Auto-clears after 4s (component-internal). The Snap-to-hint button
-        routes back through the unified action handler so server-suggested
-        amounts are clamped/validated client-side just like a manual click.
-      */}
-      <ActionErrorToast
-        errorData={actionErrorData}
-        onClear={() => setActionErrorData(null)}
-        onApplyHint={(action, amount) => {
-          // Map server hint actions to handleActionPanelAction's signature.
-          if (action === 'fold' || action === 'check' || action === 'call') {
-            handleActionPanelAction(action);
-          } else if (action === 'raise' || action === 'bet') {
-            handleActionPanelAction('raise', amount);
-          } else if (action === 'allin' || action === 'all-in' || action === 'all_in') {
-            handleActionPanelAction('allin');
-          }
-        }}
-      />
       {/* ═══════════════════════════════════════════════════════════════════════
           HEADER BAR — Compact premium-style with game info
           ═══════════════════════════════════════════════════════════════════════ */}
@@ -32525,6 +32247,19 @@ function LiveTablePage({
                       ? (anchor) => seatNotePreview.toggle(displayPlayer, anchor)
                       : undefined
                   }
+                  onQuickNote={
+                    !tableIsAnonymous &&
+                    displayPlayer &&
+                    !displayPlayer.isHero &&
+                    displayPlayer.id !== userId
+                      ? () =>
+                          usePlayerNoteDialogStore.getState().open({
+                            targetUserId: displayPlayer.id,
+                            targetName: displayPlayer.name,
+                            targetAvatar: displayPlayer.avatar,
+                          })
+                      : undefined
+                  }
                   noteOpen={
                     !!displayPlayer && seatNotePreview.target?.playerId === displayPlayer.id
                   }
@@ -34001,6 +33736,8 @@ function LiveTablePage({
                         controllerSettings={actionControllerSettings}
                         maxPlayers={tableState.maxPlayers}
                         onRaiseModeChange={setRaisePanelOpen}
+                        focusGuardEnabled={isMultiTable}
+                        focusActivationKey={focusActivationSeq}
                         canFold={true}
                         canCheck={callAmount === 0}
                         canCall={callAmount > 0}
@@ -34525,6 +34262,390 @@ function LiveTablePage({
             activeReactions={activeReactions}
           />
         </TableErrorBoundary>
+      )}
+    </div>
+  );
+
+  const tablePage = (
+    <div
+      ref={pageRootRef}
+      /* `--embedded` (Dan 2026-08-23: "+ does not create the action box for
+         that game"). `.table-page` is `position: fixed; inset: 0; z-index:
+         1100` because as a ROUTE it is the whole screen. Inside
+         MultiTablePage it is not: it is one slot under a tab bar. Fixed
+         positioning took it out of that flex column and stretched it back
+         over the entire viewport — including the tab strip and the "+"
+         button, which stayed VISIBLE (the table's own background is painted
+         further in) while every tap landed on the table instead.
+
+         Measured on a live table before this change: elementFromPoint at the
+         centre of the "+" returned .table-page, Playwright refused the click
+         as not-actionable, and zero queries left the browser — the handler
+         never ran. Nobody could open a second table.
+
+         Embedded instances now fill their slot instead of the viewport; the
+         route case is untouched. */
+      className={`table-page${tableState.isTournament ? ' table-page--tournament' : ''}${tableState.isTournament && (tournamentFormat === 'spin' || (tournamentFormat === 'sng' && Number(tableState.maxPlayers) === 2)) ? ' table-page--short-match' : ''}${embeddedTableId ? ' table-page--embedded' : ''}${desktopFit.fit.active && desktopFit.fit.stageClass ? ` ${desktopFit.fit.stageClass}` : ''}${isAllInMode ? ' table-page--allin-mode' : ''}${heroPromptedToAct ? ' table-page--hero-turn' : ''}${winnerBandActive ? ' table-page--winner-flash' : ''}${isModalActive ? ' table-page--modal-active' : ''}`}
+      /* Dan 2026-08-24: a spectator has no hero plate hanging below the
+         scaler, so the --sp-hero-clear bottom reserve is dead space for them.
+         CSS collapses it via [data-hero='false'] (see TablePage.css). */
+      data-hero={heroAtTable ? 'true' : 'false'}
+      data-lightning-room={lightningRoom ? 'true' : undefined}
+      data-lightning-hud={
+        (lightningRoom || lightningCapableClusterId) && isActive ? 'true' : undefined
+      }
+      data-kill-enabled={killRulesApply ? 'true' : 'false'}
+      data-hole-card-count={seatHoleCardCount}
+      /* LIGHTNING TRANSITION, PHASE 3: the folded hand is leaving the felt;
+         LightningFoldBar.css fades the opponents, the board and the pot out
+         and keeps them out until the next table arrives. 2026-11-09: a hand
+         played to its end leaves the same way once it is over. Lightning
+         rooms only. */
+      data-lightning-exit={
+        lightningFeltLeaving({
+          lightningRoom: !!lightningRoom,
+          observer: lightningObserver,
+          exitHoldMs: lightningExitMs,
+          handIsOver: tableHandIsOver,
+        })
+          ? 'true'
+          : undefined
+      }
+      /* THE TOURNAMENT INFO DOCK (Dan 2026-10-04). Present only on a
+         tournament table; TournamentHUD.css reads it to reserve the dock's
+         height under the felt and to stand the bottom bars on top of it.
+         The value follows the player's collapse toggle, the RESERVE does not:
+         collapsing the dock never resizes the table. */
+      data-tdock={
+        tableState.isTournament && tableState.tournamentId
+          ? tournamentDockClosed
+            ? 'closed'
+            : tournamentDockCollapsed
+              ? 'collapsed'
+              : 'expanded'
+          : undefined
+      }
+      /* THE MINI ROW UNDER THE JACKPOT PLATE (Dan 2026-09-11). "1" exactly
+         when TableModalsLayer draws .bbj-mini-plate - the plate is on this
+         table and the mini can pay at these stakes - so BadBeatJackpot.css can
+         grow the felt's top reserve (--sp-bbj-h) by the row's height. Same
+         condition, one helper, no second copy. */
+      data-bbj-mini={
+        isBbjPlateShown({
+          gameType: tableState.gameType,
+          isTournament: tableState.isTournament,
+          tournamentId: tableState.tournamentId,
+          maxPlayers: Number(tableState.maxPlayers) || 0,
+        }) &&
+        (tableState.arenaAsset === 'diamonds'
+          ? diamondMiniAmount
+          : miniPlateAmount(bbjMini, safeBB(tableState.blinds))) !== null
+          ? '1'
+          : '0'
+      }
+      /* ── HOW MANY CHAIRS THIS TABLE HAS (Dan 2026-09-05) ──────────────────
+         "THE 6 HANDED TABLE SHOULDN'T BE AS TALL AS THE 9 HANDED TABLE, IT
+         SHOULD BE SHORTER SO THE AVATARS AT THE TOP DON'T HAVE TO BE SHRUNK
+         OR SQUISHED DOWN."
+
+         `.table-scaler` carried ONE `aspect-ratio: 605/1000` for every table
+         in the app, so a 6-max oval was drawn on exactly the 9-max canvas -
+         the same height, the same top-cap band, the same 56px avatar ceiling
+         under the BBJ banner, for a ring that has one seat up there instead
+         of three. CSS cannot count seats, so the count is published here and
+         TablePage.css shortens the canvas (and lifts the ceiling) for the
+         small rings. Clamped to the range the seat layouts actually cover so
+         an absent or nonsense cap degrades to the 9-max canvas, which is the
+         one every measurement in this file was taken on. */
+      data-seats={Math.min(
+        MAX_SUPPORTED_SEATS,
+        Math.max(2, Number(tableState.maxPlayers) || MAX_SUPPORTED_SEATS)
+      )}
+      /* PUBLISHED CONTRACT — "none" | "waiting" | "active". See the
+         heroActionState memo above for what each one means and why it is
+         derived from the render conditions rather than restated. CSS collapses
+         the bottom bar on [data-hero-action="none"]; do not rename either the
+         attribute or any of the three values. */
+      data-table-art={tableArt.reveal ? 'ready' : 'loading'}
+      data-hero-action={heroActionState}
+      /* Operational truth for connection diagnostics and real browser tests.
+         An outage now self-recovers and reconciles, but exposing the current
+         state prevents avatar health from being hidden behind table-art health. */
+      data-player-appearance-sync={seatedProfileSync.state}
+      /* Dan 2026-08-18 — the page never shows the skin composite's scene:
+         the table is .table-art inside the aspect-locked scaler, and the
+         page behind it is a standalone designed background (style below). */
+      data-felt-theme={
+        tableState.isFinalTable
+          ? 'final_table'
+          : rewardLook.felt || v8Theme.table_id || v8Theme.theme_id || userSettings.theme || 'black'
+      }
+      data-final-table={tableState.isFinalTable ? 'true' : undefined}
+      data-background-theme={
+        tableState.isFinalTable ? 'final_table_broadcast' : v8Theme.background_id || 'midnight'
+      }
+      data-reward-deck={rewardLook.deckImage ? 'true' : undefined}
+      data-reward-dealer={rewardLook.dealerImage ? 'true' : undefined}
+      data-button-theme={personalButton}
+      data-cards-theme={activeCardBack}
+      data-face-deck={v8Theme.faceDeckId}
+      data-theme-preset={v8Theme.theme_id || 'default-dark'}
+      /* Dan 2026-08-18: 2 or 3 when the hand is run multiple times — CSS
+         shifts the felt masthead down by one board height per extra run so
+         the stacked boards never cover it. */
+      data-boards={
+        (ritResult?.boards?.length ?? 1) > 1
+          ? ritResult!.boards.length
+          : // DOUBLE/TRIPLE-BOARD BOMB POT: each live extra board shifts the
+            // felt masthead exactly like an extra RIT run does.
+            tableState.communityCards3.length > 0
+            ? 3
+            : tableState.communityCards2.length > 0
+              ? 2
+              : undefined
+      }
+      style={{
+        // Dan 2026-08-18: the blurred-skin backdrop is GONE ("remove the
+        // weird images around the table"). The page shows one of the ten
+        // designed, interchangeable backgrounds instead.
+        //
+        // Dan 2026-08-20: "EVERY SINGLE TABLE NEEDS A BACKGROUND... IT SHOULD
+        // NEVER BE BLANK." The selected artwork is layered OVER a pure-CSS
+        // designed backdrop, so a 404 / decode failure / slow first paint can
+        // no longer leave the page empty — see lib/tableTheme.
+        ...({
+          '--reward-deck-image': rewardLook.deckImage,
+          '--reward-dealer-image': rewardLook.dealerImage,
+        } as React.CSSProperties),
+        backgroundColor: DEFAULT_TABLE_BACKDROP_COLOR,
+        backgroundImage: themeReady
+          ? resolveBackgroundLayersForUrl(tableArt.backgroundSrc)
+          : undefined,
+        backgroundSize: `var(--sp-background-layers-size, ${TABLE_BACKGROUND_SIZE})`,
+        backgroundPosition: `var(--sp-background-layers-position, ${TABLE_BACKGROUND_POSITION})`,
+        backgroundRepeat: TABLE_BACKGROUND_REPEAT,
+      }}
+    >
+      {/* THE ROOM IS BLURRED (Dan 2026-11-13): "MAKE THE BACK GROUND BLURY LIKE
+          THEY WERE BEFORE". One layer over the whole page background, under the
+          felt and every control, so the blur is continuous behind the
+          tournament dock too (no seam). See .table-room-blur in TablePage.css. */}
+      <div className="table-room-blur" aria-hidden="true" />
+      {!tableArt.reveal && !tableLoadFailure && (
+        <div className="table-art-cover" role="status" aria-live="polite">
+          <span className="table-art-cover__label">
+            {themeError ? 'Could Not Load Saved Table' : 'Loading Table'}
+          </span>
+          {themeError && <button onClick={retryTheme}>Retry</button>}
+        </div>
+      )}
+      <ButtonImagePreloader />
+      <style>{`
+                @keyframes boardSlideIn { from { opacity: 0; transform: scale(0.98); } to { opacity: 1; transform: scale(1); } }
+                @keyframes boardFade { from { opacity: 0.7; } to { opacity: 1; } }
+                .community-area { animation: boardFade 0.4s ease-out; }
+                .board-transition { animation: boardSlideIn 0.5s cubic-bezier(0.34, 1.56, 0.64, 1); }
+            `}</style>
+      {tableState.isFinalTable && (
+        <div className="final-table-broadcast-hud" aria-label="Final Table Broadcast Status">
+          <span>SMARTER POKER CHAMPIONSHIP</span>
+          <strong>FINAL TABLE</strong>
+          <b>{tableState.players.filter(Boolean).length} PLAYERS</b>
+        </div>
+      )}
+      {/* AUDIT 2026-08-25 — THE ANSWER TO THE DEAD BOOKMARK.
+          See the bootstrap loader for how a table that does not exist used to
+          leave the player on a permanently blank felt. Rendered above the
+          felt, only when the bootstrap gave a definitive negative, and always
+          with a way out. Nothing is disabled underneath: a player who is
+          already seated cannot reach this (the row loaded, or they would have
+          no seat), so it never covers a live hand. */}
+      {/* Styled INLINE on purpose. TablePage.css belongs to another pass and
+          a new overlay whose only positioning lives in a file this change does
+          not touch is one merge away from being an unstyled paragraph at the
+          top of a fixed-position page. The class names are kept so that
+          stylesheet can take it over later without touching this file. */}
+      {tableLoadFailure && !lightningRoom && (
+        <>
+          {!mustMoveRoutingPending && (
+            <TableLoadFailureOverlay
+              tableLoadFailure={tableLoadFailure}
+              exitDestination={exitDestination}
+              inviteCode={incomingTableInvite.inviteCode}
+              returnPath={incomingTableInvite.returnPath}
+            />
+          )}
+        </>
+      )}
+      {/* An invite link opened after its game filled: say so and offer the
+          open game (2026-11-22). Asked of the game row and the viewer's own
+          entry, so a player who is in this game never sees it. */}
+      {tableId && !tableLoadFailure && !lightningRoom && (
+        <InviteLandedLateOverlay
+          active={
+            isVisible &&
+            Boolean(incomingTableInvite.inviteCode || incomingTableInvite.inviteToken) &&
+            tableState.isTournament &&
+            !heroSeatedOnTable
+          }
+          tableId={tableId}
+          tournamentId={tableState.tournamentId}
+          userId={userId}
+        />
+      )}
+      {/* Phase 1.2 PR-F: hero disconnect banner. Only renders when the
+          engine FSM reports MISSING or DISCONNECTED for this user. */}
+      {/* ── Bounty knockout ────────────────────────────────────────────────
+          The full-screen KnockoutAnimation that used to mount here was
+          DELETED on 2026-08-28 (Dan, PokerBros parity). A knockout is now
+          drawn on the busted player's own chair by SeatKnockoutLayer, which
+          mounts inside .table-scaler with the seat ring — see the note there.
+          Nothing takes the felt over for it any more. */}
+      {/* ── Mystery bounty chest (2026-08-20) ──────────────────────────────
+          The opposite case: a takeover, because it is ASKING the winner to
+          tap it. Their tap is broadcast so every other seat opens in step. */}
+      <MysteryBountyChest
+        data={mysteryChest}
+        /* THE GRID THE CHEST WAS DRAWN ON (2026-09-21): whole Diamonds at a
+           Diamond table, the chest's own chip figure at a chip one, and no
+           figure at all while this table's arena is still unread. */
+        unitCents={arenaAssetUnitCentsIfRead(tableState.arenaAsset)}
+        viewerUserId={userId}
+        remoteOpened={
+          !!queuedChest &&
+          chestRemoteOpenedAwards.has(queuedChest.awardId || MYSTERY_CHEST_LEGACY_KEY)
+        }
+        onBroadcastOpen={broadcastChestOpen}
+        onOpened={() => setChestOpenedLocally(queuedChest?.awardId ?? null)}
+        /* THE TAP (section 19). Fired once per chest, by the designated
+           revealer's client only, from the tap and the auto-open alike. */
+        onRequestReveal={
+          mysteryChest?.awardId
+            ? (slot?: number) => void revealMysteryBounty(mysteryChest.awardId!, slot)
+            : undefined
+        }
+        queuedBehind={chestQueue.pending}
+        onDone={() => {
+          chestQueue.complete();
+          /* The legacy key is shared by every award-less chest, so it is
+             cleared when one finishes; award keys never need it. */
+          setChestRemoteOpenedAwards((prev) => {
+            if (!prev.has(MYSTERY_CHEST_LEGACY_KEY)) return prev;
+            const next = new Set(prev);
+            next.delete(MYSTERY_CHEST_LEGACY_KEY);
+            return next;
+          });
+        }}
+        playSounds={ambientSoundsAllowed}
+      />
+      {/* ── Spin multiplier draw (2026-08-20) ───────────────────────────────
+          A takeover, like the chest: it happens before the cards and it is the
+          reason the player opened a Spin. Server-decided, identical on every
+          seat. */}
+      {/* Dan 2026-09-07, 7D. Beside the Spins reveal because it is the same
+          kind of moment and shares its drawing and timing primitives; one
+          z-index lower, so a real Spins draw always wins if the two coincide.
+          `contained` for the reason SpinWheel takes it: a fixed overlay in the
+          multi-table grid would dim four felts for one table's bomb. */}
+      <BombPotWheel
+        handsAway={bombWheelHands}
+        contained={isMultiTable}
+        playSounds={ambientSoundsAllowed}
+        onDone={() => setBombWheelHands(null)}
+      />
+      <SpinWheel
+        data={spinDraw}
+        unitCents={arenaAssetUnitCentsIfRead(tableState.arenaAsset)}
+        contained={isMultiTable}
+        onDone={() => {
+          /* D1: the shared sessionStorage key is stamped HERE, at completion,
+             never on arrival. A tab that reloads mid-sequence finds no stamp
+             and replays from wherever the engine's clock says everyone else
+             is; a tab that saw the whole thing does not see it twice. */
+          markSpinRevealPlayed(spinRevealTournamentRef.current);
+          setSpinDraw(null);
+        }}
+        playSounds={ambientSoundsAllowed}
+      />
+      {spinHeadsUpNote && (
+        <div className="spin-heads-up-note" role="status" aria-live="polite">
+          Heads Up · Playing For {Math.round(tableState.spinPrizePool ?? 0).toLocaleString()}
+        </div>
+      )}
+      {/* Dan 2026-08-19, bug list item 2: "no winner banner at showdown - just
+          ship the pot." The centre banner that used to live here (YOU WIN /
+          <Name> wins, hand name, amount, ~2s) is gone. `winnerInfo` is still
+          populated - the seat glow, the hand-name float and the pot ship all
+          read it - only the banner is removed. Do not reintroduce it. */}
+      {/* Dan 2026-08-21, item 3: buy more time banks with diamonds. Opens from
+          the alarm-clock counter when the player is out, and from the TimeBank
+          panel's extension button. */}
+      <TimeBankStoreModal
+        open={showTimeBankStore && !timeBankUnlimited}
+        onClose={() => setShowTimeBankStore(false)}
+        diamondCost={timeBankDiamondCost}
+        banksRemaining={timeBanksRemaining ?? 0}
+        diamondBalance={diamondBalance}
+        onPurchase={handleBuyTimeBanks}
+      />
+      {/* Phase 2 T2-02 (spec §5.7): always-visible timebank counter in the
+          bottom-left. Only renders during an active hand so it doesn't clutter
+          observer/idle views. Tapping it opens the existing TimeBank modal so
+          the player can buy more charges. `low` state pulses when <= 1. */}
+      {/* Dan 2026-08-15: gate relaxed from `isHandInProgress && heroSeat > 0`
+          to seated-only. Hiding it between hands meant the counter blinked out
+          every time a hand ended, so a player could never check how many banks
+          they had left before the next hand — precisely when you want to know.
+          Observers (heroSeat === 0) still see nothing. */}
+      {/* Dan 2026-08-21: the counter moved into the TableHUD bottom-left
+          stack, directly ABOVE the previous-hand card (see the bottomLeft
+          prop below) — it no longer floats at its own fixed offset. */}
+      {/*
+        Phase 1.3 PR-C+D: server-rejection toast.
+        Auto-clears after 4s (component-internal). The Snap-to-hint button
+        routes back through the unified action handler so server-suggested
+        amounts are clamped/validated client-side just like a manual click.
+      */}
+      <ActionErrorToast
+        errorData={actionErrorData}
+        onClear={() => setActionErrorData(null)}
+        onApplyHint={(action, amount) => {
+          // Map server hint actions to handleActionPanelAction's signature.
+          if (action === 'fold' || action === 'check' || action === 'call') {
+            handleActionPanelAction(action);
+          } else if (action === 'raise' || action === 'bet') {
+            handleActionPanelAction('raise', amount);
+          } else if (action === 'allin' || action === 'all-in' || action === 'all_in') {
+            handleActionPanelAction('allin');
+          }
+        }}
+      />
+      {tablePageStage}
+      {isActive && desktopFit.zoomHint.showHint && (
+        <div className="desktop-fit-hint" role="status" aria-live="polite">
+          <span className="desktop-fit-hint__text">
+            {desktopFit.zoomHint.reason === 'browser_zoom'
+              ? `Auto-Fit Active (${desktopFit.zoomHint.scalePct}%) · Press Ctrl+0 For Sharpest View`
+              : `Auto-Fit Active (${desktopFit.zoomHint.scalePct}%) · Fullscreen Gives A Larger Table`}
+          </span>
+          {!desktopFit.isFullscreen && (
+            <button
+              type="button"
+              className="desktop-fit-hint__action"
+              onClick={() => void toggleDocumentFullscreen()}
+            >
+              Fullscreen
+            </button>
+          )}
+          <button
+            type="button"
+            className="desktop-fit-hint__dismiss"
+            aria-label="Dismiss Auto-Fit Tip"
+            onClick={desktopFit.dismissZoomHint}
+          >
+            ×
+          </button>
+        </div>
       )}
       {/* Performance Monitor — dev-only */}
       <TablePerfMonitor />

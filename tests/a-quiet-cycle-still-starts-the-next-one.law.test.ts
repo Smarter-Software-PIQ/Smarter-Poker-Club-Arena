@@ -17,11 +17,12 @@
  * jobs that act on it.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { parse } from 'yaml';
+import { sameAction } from './support/pinnedActions';
 
 const root = join(__dirname, '..');
 const SCRIPT = join(root, 'scripts/release/next-election-keeper.py');
@@ -191,9 +192,98 @@ describe('the decision, run for real', () => {
     expect(decide(runs([]), runs([]), epoch('2026-12-07T15:21:00Z')).out.send).toBe('false');
   });
 
+  it('ghost-queued electing Backup runs (>600s, 0 jobs) are ignored while unreadable/fresh/non-zero queued runs stay active (fail-closed)', () => {
+    const runWithFakeGh = (run: Record<string, unknown>, jobsCount: string) => {
+      const binDir = mkdtempSync(join(dir, 'fake-gh-'));
+      const fakeGh = join(binDir, 'gh');
+      writeFileSync(
+        fakeGh,
+        `#!/usr/bin/env bash
+if [ "${jobsCount}" = "unreadable" ]; then
+  echo "HTTP 502" >&2
+  exit 1
+fi
+echo "${jobsCount}"
+`
+      );
+      chmodSync(fakeGh, 0o755);
+      const r = spawnSync(
+        'python3',
+        [
+          '-B',
+          SCRIPT,
+          'decide',
+          '--cycle',
+          SEVEN,
+          '--policy',
+          POLICY,
+          '--now',
+          AT_OPEN,
+          '--stage-runs',
+          runs([]),
+          '--backup-runs',
+          runs([run]),
+          '--repo',
+          'o/r',
+        ],
+        {
+          encoding: 'utf8',
+          timeout: 30_000,
+          env: {
+            ...process.env,
+            PATH: `${binDir}:${process.env.PATH ?? ''}`,
+            GH_RETRY_SLEEP: '0',
+            GH_RETRY_BASE_SLEEP_SEC: '0',
+          },
+        }
+      );
+      const out: Record<string, string> = {};
+      for (const line of r.stdout.split('\n')) {
+        const i = line.indexOf('=');
+        if (i > 0) out[line.slice(0, i)] = line.slice(i + 1);
+      }
+      return { status: r.status, out, stderr: r.stderr };
+    };
+
+    const staleQueued = {
+      id: 47899596928,
+      event: 'push',
+      status: 'queued',
+      head_branch: 'main',
+      run_attempt: 1,
+      display_title: 'fix: ghost queued',
+      triggering_actor: { login: 'smarter-poker-autopilot[bot]' },
+      // 30 minutes before AT_OPEN (2026-12-07T13:52:00Z)
+      created_at: '2026-12-07T13:22:00Z',
+    };
+
+    // Ghost-queued (>600s, total_count == 0) -> ignored -> send=true
+    const ghost = runWithFakeGh(staleQueued, '0');
+    expect(ghost.status, ghost.stderr).toBe(0);
+    expect(ghost.out.send).toBe('true');
+    expect(ghost.stderr).toContain('Ignoring ghost-queued backup-engine.yml run 47899596928');
+
+    // Unreadable /jobs -> fail-closed -> stays active -> send=false
+    const unreadable = runWithFakeGh(staleQueued, 'unreadable');
+    expect(unreadable.status, unreadable.stderr).toBe(0);
+    expect(unreadable.out.send).toBe('false');
+
+    // Non-zero jobs -> stays active -> send=false
+    const hasJobs = runWithFakeGh(staleQueued, '1');
+    expect(hasJobs.status, hasJobs.stderr).toBe(0);
+    expect(hasJobs.out.send).toBe('false');
+
+    // Fresh queued (<=600s before AT_OPEN, even with 0 jobs) -> stays active -> send=false
+    const freshQueued = { ...staleQueued, id: 47899596929, created_at: '2026-12-07T13:45:00Z' };
+    const fresh = runWithFakeGh(freshQueued, '0');
+    expect(fresh.status, fresh.stderr).toBe(0);
+    expect(fresh.out.send).toBe('false');
+  });
+
   it('reads the election rule from the look-back script, not a copy', () => {
     const source = readFileSync(SCRIPT, 'utf8');
     expect(source).toContain("_load('cycle_without_outcome', 'cycle-without-outcome.py')");
+    expect(source).toContain("_load('backup_step_helpers', 'backup-step-helpers.py')");
     expect(source).toContain('ELECTION.eligible(');
     expect(source).not.toMatch(/def eligible\(/);
   });
@@ -234,13 +324,15 @@ describe('the two jobs', () => {
     expect(evaluate.permissions).toEqual({ actions: 'read', contents: 'read' });
     expect(text).toContain('scripts/release/next-election-keeper.py plan');
     expect(text).toContain('scripts/release/next-election-keeper.py decide');
+    expect(text).toContain('scripts/release/backup-step-helpers.py');
+    expect(String(evaluate.steps[1].run)).toContain('--repo "$REPO"');
   });
 
   it('the sender sends once, as the estate App only, never with the job token', () => {
     expect(dispatch.environment).toBe('github-app-main');
     expect(dispatch.permissions).toEqual({ actions: 'read' });
     const [mint, send] = dispatch.steps;
-    expect(mint.uses).toBe('actions/create-github-app-token@v3');
+    expect(sameAction(mint.uses, 'actions/create-github-app-token@v3')).toBe(true);
     expect(mint['continue-on-error']).toBe(true);
     expect(mint.with['permission-actions']).toBe('write');
     expect(dispatch.steps).toHaveLength(2);
