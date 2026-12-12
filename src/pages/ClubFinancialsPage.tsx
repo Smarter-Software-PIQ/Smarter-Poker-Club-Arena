@@ -56,7 +56,8 @@ import { usePlayerPreference } from '../hooks/usePlayerPreference';
  * remains the exact accounting record and never reuses this display formatter.
  */
 
-import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { useNavigate, useParams } from 'react-router-dom';
 import { withClubContext } from '../utils/clubScopedPath';
 import { isClubStaff, type ClubRole } from '../types/clubRoles';
@@ -64,8 +65,10 @@ import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
-import { ClubFinancialDashboard } from '../components/dashboard/ClubFinancialDashboard';
-import FinancialChart from '../components/charts/FinancialChart';
+const ClubFinancialDashboard = lazyWithRetry(
+  () => import('../components/dashboard/ClubFinancialDashboard')
+);
+const FinancialChart = lazyWithRetry(() => import('../components/charts/FinancialChart'));
 import RakeReports from '../components/admin/RakeReports';
 import MonthlyClubPnl from '../components/accounting/MonthlyClubPnl';
 import TransactionLedgerView from '../components/common/TransactionLedgerView';
@@ -712,7 +715,14 @@ export default function ClubFinancialsPage() {
             <small>{`Last ${chartDays} Days Of This Window`}</small>
           )}
         </h2>
-        <FinancialChart data={chartData} height={180} showRakeback={true} showCommissions={true} />
+        <Suspense fallback={null}>
+          <FinancialChart
+            data={chartData}
+            height={180}
+            showRakeback={true}
+            showCommissions={true}
+          />
+        </Suspense>
       </section>
 
       {/* ── Summary: eight figures as chrome meters ─────────────────── */}
@@ -767,11 +777,13 @@ export default function ClubFinancialsPage() {
         /* ClubFinancialDashboard owns its own frames. This embed supplies
            layout room only, so no case sits on its cases. */
         <section className="cf-embed">
-          <ClubFinancialDashboard
-            clubId={clubId}
-            canManageAgents={isClubStaff(userRole)}
-            initialSnapshot={embeddedWeekSnapshot}
-          />
+          <Suspense fallback={null}>
+            <ClubFinancialDashboard
+              clubId={clubId}
+              canManageAgents={isClubStaff(userRole)}
+              initialSnapshot={embeddedWeekSnapshot}
+            />
+          </Suspense>
         </section>
       )}
 

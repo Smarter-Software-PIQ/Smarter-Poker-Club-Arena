@@ -67,7 +67,9 @@ describe('PKO bounty badges are re-read on a cadence', () => {
 
 describe('the Spin quick-join sheet polls while open', () => {
   it('re-asks on an interval and stops when closed', () => {
-    expect(multi).toMatch(/const pollId = setInterval\(refresh, QUICK_JOIN_SPIN_POLL_MS\)/);
+    expect(multi).toMatch(
+      /const pollId = setInterval\(\(\) => \{[\s\S]{0,200}?void refresh\(\);\s*\}, QUICK_JOIN_SPIN_POLL_MS\)/
+    );
     expect(multi).toMatch(/clearInterval\(pollId\)/);
   });
 });

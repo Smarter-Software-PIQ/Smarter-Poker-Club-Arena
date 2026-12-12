@@ -233,7 +233,6 @@ import MaintenanceBreakBanner from '../components/common/MaintenanceBreakBanner'
 import HouseAdRotator from '../components/ads/HouseAdRotator';
 import { ClubBBJShell } from '../components/wallet/ClubWalletArtwork';
 import { ClubIdentityCard } from '../components/club-buttons';
-import { ShareInviteSheet } from '../components/club/ShareInviteSheet';
 import { COUNT_UNKNOWN, type CountFigure } from '../lib/countFigure';
 import DiamondBustPrompt from '../components/games/DiamondBustPrompt';
 import { playerDisplayName } from '../utils/playerDisplayName';
@@ -270,6 +269,7 @@ import { gameManagementService } from '../services/GameManagementService';
 import { isRetiredClubBanner } from '../utils/clubBannerDisplay';
 import { usePageTitle } from '../hooks/usePageTitle';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
+const ShareInviteSheet = lazyWithRetry(() => import('../components/club/ShareInviteSheet'));
 import {
   ACADEMY_FIRST_TWENTY_CHANGED_EVENT,
   ACADEMY_FIRST_TWENTY_UPDATED_EVENT,
@@ -7182,22 +7182,24 @@ function ClubHomePageContent({
       />
 
       {club && !isAutomaticArena && (
-        <ShareInviteSheet
-          isOpen={showShareSheet}
-          quickStart={quickStartInvite}
-          onClose={() => {
-            setShowShareSheet(false);
-            setQuickStartInvite(false);
-          }}
-          clubId={club.id}
-          clubName={club.name}
-          clubNumber={club.club_id}
-          inviterAlias={playerDisplayName(currentUser, 'arena')}
-          canSeeClubStats={
-            isOwner ||
-            ['co_owner', 'admin', 'super_agent', 'agent', 'sub_agent'].includes(String(userRole))
-          }
-        />
+        <Suspense fallback={null}>
+          <ShareInviteSheet
+            isOpen={showShareSheet}
+            quickStart={quickStartInvite}
+            onClose={() => {
+              setShowShareSheet(false);
+              setQuickStartInvite(false);
+            }}
+            clubId={club.id}
+            clubName={club.name}
+            clubNumber={club.club_id}
+            inviterAlias={playerDisplayName(currentUser, 'arena')}
+            canSeeClubStats={
+              isOwner ||
+              ['co_owner', 'admin', 'super_agent', 'agent', 'sub_agent'].includes(String(userRole))
+            }
+          />
+        </Suspense>
       )}
       {showOpeningWizard &&
         isOwner &&

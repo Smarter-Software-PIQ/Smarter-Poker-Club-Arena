@@ -24,10 +24,24 @@ export function watchGameWaitlistCounts(gameIds: readonly string[], load: () => 
   const watched = new Set(gameIds);
   let stopped = false;
   let pending: number | null = null;
-  const poll = startRealtimeAwarePoll(load, {
-    fastMs: GAME_WAITLIST_POLL_MS,
-    slowMs: GAME_WAITLIST_SAFETY_POLL_MS,
-  });
+  const poll = startRealtimeAwarePoll(
+    () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      load();
+    },
+    {
+      fastMs: GAME_WAITLIST_POLL_MS,
+      slowMs: GAME_WAITLIST_SAFETY_POLL_MS,
+    }
+  );
+  const handleVisibilityChange = () => {
+    if (!stopped && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+      load();
+    }
+  };
+  if (typeof document !== 'undefined') {
+    document.addEventListener('visibilitychange', handleVisibilityChange);
+  }
   let channel: ReturnType<typeof supabase.channel> | null = null;
   try {
     if (typeof supabase.channel === 'function') {
@@ -57,6 +71,9 @@ export function watchGameWaitlistCounts(gameIds: readonly string[], load: () => 
   return () => {
     stopped = true;
     poll.stop();
+    if (typeof document !== 'undefined') {
+      document.removeEventListener('visibilitychange', handleVisibilityChange);
+    }
     if (pending !== null) window.clearTimeout(pending);
     if (channel) void supabase.removeChannel(channel);
   };

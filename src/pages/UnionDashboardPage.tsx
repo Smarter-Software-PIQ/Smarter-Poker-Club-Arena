@@ -97,7 +97,7 @@ interface UnionRow {
   settings?: Record<string, number | string | boolean>;
 }
 interface UnionClubRow {
-  id: string;
+  id?: string;
   club_id: string;
   clubs: Record<string, unknown>;
   club_commission_rate?: number;
@@ -541,16 +541,18 @@ export default function UnionDashboardPage() {
     // denied for table clubs" and this page loaded no clubs at all.
     const { data: unionClubs, error: unionClubsError } = await supabase
       .from('union_clubs')
-      .select(`*, clubs:club_id(${UNION_DASHBOARD_CLUB_COLUMNS})`)
+      .select(`club_id, club_commission_rate, clubs:club_id(${UNION_DASHBOARD_CLUB_COLUMNS})`)
       .eq('union_id', uid);
     if (unionClubsError) throw unionClubsError;
-    const baseClubs: EnrichedClub[] = (unionClubs || []).map((uc: UnionClubRow) => ({
-      id: uc.club_id,
-      ...uc.clubs,
-      // UNION AUDIT FIX 2026-07-21: live column is club_commission_rate
-      // (commission_rate never existed on union_clubs - reads were undefined).
-      club_commission_rate: uc.club_commission_rate || 0.9,
-    }));
+    const baseClubs: EnrichedClub[] = ((unionClubs || []) as unknown as UnionClubRow[]).map(
+      (uc) => ({
+        id: uc.club_id,
+        ...uc.clubs,
+        // UNION AUDIT FIX 2026-07-21: live column is club_commission_rate
+        // (commission_rate never existed on union_clubs - reads were undefined).
+        club_commission_rate: uc.club_commission_rate || 0.9,
+      })
+    );
     // Club money comes from the SECURITY DEFINER panel, which checks union
     // staff on the server. A refused or failed read leaves the figure
     // undefined (shown as unknown), never a made-up 0.

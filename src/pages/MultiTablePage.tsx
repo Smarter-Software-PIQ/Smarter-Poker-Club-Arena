@@ -4140,12 +4140,26 @@ export default function MultiTablePage() {
         hasSubscribedOnce = true;
       }
     });
-    const pollId = setInterval(refresh, QUICK_JOIN_SPIN_POLL_MS);
+    const pollId = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void refresh();
+    }, QUICK_JOIN_SPIN_POLL_MS);
+    const handleVisibilityChange = () => {
+      if (!cancelled && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void refresh();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
 
     return () => {
       cancelled = true;
       if (debounce) clearTimeout(debounce);
       clearInterval(pollId);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       void supabase.removeChannel(channel);
     };
   }, [quickJoin.open, spinSheetScope]);
