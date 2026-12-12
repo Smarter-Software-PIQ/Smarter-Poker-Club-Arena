@@ -226,7 +226,6 @@ import {
 } from '../components/lobby/lobbyViewPrefs';
 import { LobbyPlayerWalletRow } from '../components/lobby/LobbyPlayerWalletRow';
 import { LobbyClubMessageRow } from '../components/lobby/LobbyClubMessageRow';
-import { useClubMessageStore } from '../stores/useClubMessageStore';
 import { useUserStore } from '../stores/useUserStore';
 import ClubLobbyCommandTop from '../components/lobby/ClubLobbyCommandTop';
 import MaintenanceBreakBanner from '../components/common/MaintenanceBreakBanner';
@@ -237,7 +236,6 @@ import { COUNT_UNKNOWN, type CountFigure } from '../lib/countFigure';
 import DiamondBustPrompt from '../components/games/DiamondBustPrompt';
 import { playerDisplayName } from '../utils/playerDisplayName';
 import { titleCase } from '../utils/titleCase';
-import ClubEntryMessage from '../components/club/ClubEntryMessage';
 import AdvancedFilters, {
   loadFilters,
   saveFilters,
@@ -6015,26 +6013,14 @@ function ClubHomePageContent({
     <div className="club-home club-home--unified-mobile">
       <GlobalUXIndicators wsConnected={wsConnected} />
 
-      {/* ── THE CLUB MESSAGE, AT THE DOOR (Dan 2026-09-03) ────────────────────
-          "Club Message should appear as a full screen pop up when you enter
-          the club, not anywhere baked into the screen."
+      {/* ── NO CLUB MESSAGE ENTRY POPUP (Dan 2026-12-12) ─────────────────────
+          "when new players join the kings club, or any other club, they get hit
+          with a 'club message' pop up. Do not display that pop up to anyone who
+          joins any club again."
 
-          Mounted once, here, rather than inside the lobby markup: it is not
-          part of the page's layout and must not reserve space in it. It decides
-          for itself whether to open, because only the server knows whether THIS
-          person has already retired THIS revision of the message. */}
-      <ClubEntryMessage
-        clubId={club.id}
-        clubName={club.name}
-        canEdit={noticeEditable}
-        onMessageSaved={(next) => {
-          setClub((prev) => (prev ? { ...prev, lobby_message: next } : prev));
-          // The row under the wallet reads the session's latest save first.
-          useClubMessageStore.getState().recordSaved(club.id, next);
-        }}
-        onOpenAnnouncements={() => navigate(`/clubs/${clubId}/announcements`)}
-        onToast={(kind, text) => (kind === 'success' ? toast.success(text) : toast.error(text))}
-      />
+          The entry popup is permanently retired. The club message lives inline
+          in LobbyClubMessageRow under the Player Wallet Balance, and staff
+          edit it via ClubMessageEditorHost. */}
       {/* Dan 2026-08-19: the resume bar moved into the persistent multi-table
           layer (PersistentTableLayer in App.tsx), which now shows it on EVERY
           non-/table route — a per-page copy here would double-render it. */}
@@ -6056,10 +6042,10 @@ function ClubHomePageContent({
           </h1>
         </section>
 
-        {/* The club message used to live here as a phone strip with its own
-          inline editor. It is a full-screen greeting at the door now
-          (<ClubEntryMessage>, mounted once below), so there is nothing to bake
-          into the lobby. Dan 2026-09-03. */}
+        {/* The retired phone strip with its own inline editor used to live
+          here (removed 2026-09-03). The club message now lives in the single
+          LobbyClubMessageRow under the Player Wallet Balance (2026-12-06),
+          with no entry popup (2026-12-12). */}
         <header className="lobby-top">
           {/* ── Club identity + wallet ── */}
           <div className="lobby-top__main">
@@ -6192,9 +6178,9 @@ function ClubHomePageContent({
             {/* THE CLUB MESSAGE, UNDER THE WALLET (Dan 2026-12-06): "Under the
               Player Wallet Balance should be a space for the Club Message, the
               spot that the club owner can manually add any message for all
-              players to see when they log in." This supersedes the 2026-09-03
-              "not anywhere baked into the screen" ruling for this one row; the
-              greeting at the door is unchanged. Staff tap it to edit. */}
+              players to see when they log in." This is now the sole player-facing
+              display of the club message (the entry popup was permanently retired
+              on 2026-12-12). Staff tap it to edit. */}
             <LobbyClubMessageRow
               userId={currentUser?.id}
               clubId={club.id}
@@ -6273,11 +6259,9 @@ function ClubHomePageContent({
             holdFilters={filtersOpen}
             resetKey={clubId ?? ''}
             welcome={
-              /* The welcome block keeps the club name and loses the message.
-               The lobby message is a full-screen greeting at the door now
-               (ClubEntryMessage), and this element was the third place it was
-               baked into the page, each with its own editor and its own length
-               cap. Dan 2026-09-03. */
+              /* The welcome block keeps the club name and tagline only (the old
+               inline message strip and its separate editor were removed on
+               2026-09-03; the club message lives in LobbyClubMessageRow). */
               <div className="lobby-top__notice">
                 <div className="club-lobby-command-top__welcome-copy">
                   <span className="club-lobby-command-top__welcome-eyebrow">Welcome To The</span>

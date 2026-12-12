@@ -3,9 +3,8 @@
  *
  * Mounted once beside the routes. The Club Message row under the Player
  * Wallet Balance and the Club Message door under the profile in the menu both
- * open the editor through useClubMessageStore; this draws it, on the same
- * painted console the greeting at the door uses, and saves through the same
- * `fn_set_club_lobby_message` the greeting's own Edit Message does. One cap
+ * open the editor through useClubMessageStore; this draws it on the shared
+ * painted console and saves through `fn_set_club_lobby_message`. One cap
  * (CLUB_ENTRY_MESSAGE_MAX), one rule for who may write.
  *
  * Who may write is the server's answer, never a role label read here: the
@@ -110,19 +109,6 @@ export function ClubMessageEditorHost() {
       // The save landed whatever happens to this dialog next, so the lobby
       // row is told even if the editor was closed while it was in flight.
       recordSaved(clubId, result.lobby_message?.trim() || null);
-      if (result.lobby_message?.trim()) {
-        // The writer has read their own words. Record that delivery so their
-        // next entry does not greet them with the message they just wrote.
-        // Best effort: a missed receipt costs one extra greeting, no more.
-        try {
-          const { error: claimError } = await supabase.rpc('fn_claim_club_entry_news', {
-            p_club_id: clubId,
-          });
-          if (claimError) throw claimError;
-        } catch (e) {
-          reportError(e, 'ClubMessageEditorHost.claim');
-        }
-      }
       if (epoch.current !== mine) return;
       toast.success('Club Message Updated');
       closeEditor();
