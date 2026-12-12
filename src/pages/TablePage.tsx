@@ -467,6 +467,14 @@ import {
   isStandaloneDisplayMode,
   toggleDocumentFullscreen,
 } from '../lib/desktopTableFit';
+import { isTurnFocusGuardActive } from '../lib/desktopMultiTable';
+import {
+  getDesktopPreferences,
+  recordDesktopViewportTelemetryOnce,
+  resetAllDesktopPreferences,
+  subscribeDesktopPreferences,
+} from '../lib/desktopPreferences';
+import DesktopShortcutSheet from '../components/table/DesktopShortcutSheet';
 import { useTabKeepAlive, workerTimeout, cancelWorkerTimeout } from '../hooks/useTabKeepAlive';
 import { STORAGE_KEYS } from '../lib/storage';
 /* TimeBank (the floating countdown panel) is no longer mounted - see the note
@@ -1886,12 +1894,14 @@ function LiveTablePage({
   // MultiTablePage wrapper) defaults isActive=true so behavior is unchanged.
   const ambientSoundsAllowed = (!isMultiTable || isActive) && !muted;
 
-  // Track multi-table pane focus activations so ActionPanel can arm its 250ms
-  // anti-misclick guard when the player switches onto a table awaiting action.
+  // Track multi-table pane focus activations so ActionPanel and useTableKeyboard
+  // share the exact same 250ms anti-misclick guard on table switches.
   const [focusActivationSeq, setFocusActivationSeq] = useState(0);
+  const focusGuardArmedAtRef = useRef<number | null>(null);
   const wasActiveForFocusGuardRef = useRef(isActive);
   useEffect(() => {
     if (isMultiTable && isActive && !wasActiveForFocusGuardRef.current) {
+      focusGuardArmedAtRef.current = Date.now();
       setFocusActivationSeq((n) => n + 1);
     }
     wasActiveForFocusGuardRef.current = isActive;
@@ -2970,6 +2980,29 @@ function LiveTablePage({
   const desktopFit = useDesktopTableFit(pageRootRef);
   const desktopFitRef = useRef(desktopFit);
   desktopFitRef.current = desktopFit;
+
+  const desktopPrefs = useSyncExternalStore(
+    subscribeDesktopPreferences,
+    () => getDesktopPreferences(userId),
+    () => getDesktopPreferences(null)
+  );
+
+  useEffect(() => {
+    if (!isActive || !desktopFit.fit.eligible) return;
+    recordDesktopViewportTelemetryOnce({
+      viewportWidth: desktopFit.viewportWidth,
+      viewportHeight: desktopFit.viewportHeight,
+      dpr: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+      fit: desktopFit.fit,
+      hintReason: desktopFit.zoomHint.reason,
+    });
+  }, [
+    isActive,
+    desktopFit.fit,
+    desktopFit.viewportWidth,
+    desktopFit.viewportHeight,
+    desktopFit.zoomHint.reason,
+  ]);
 
   // REST fetch for initial seats while WS connects (3-5s speedup)
   //
@@ -16304,6 +16337,7 @@ function LiveTablePage({
   }, [engineLastEvent, tableId, userId]);
 
   const [showSettings, setShowSettings] = useState(false);
+  const [showDesktopShortcutSheet, setShowDesktopShortcutSheet] = useState(false);
   const [showShareHand, setShowShareHand] = useState(false);
   /* True while THIS table's bet/raise sizing overlay is open. The overlay is a
      tall fixed panel and the bottom-left HUD corner stands inside its band, so
@@ -16593,6 +16627,13 @@ function LiveTablePage({
         });
         break;
       }
+      case 'OPEN_DESKTOP_SHORTCUTS':
+        setShowDesktopShortcutSheet(true);
+        break;
+      case 'RESET_DESKTOP_LAYOUT':
+        resetAllDesktopPreferences(userId);
+        toast?.success?.('Desktop Layout Reset To Auto');
+        break;
     }
   });
 
@@ -28820,7 +28861,11 @@ function LiveTablePage({
       showSitOut ||
       showFriendInvitePicker ||
       showLeaderboard ||
+      showDesktopShortcutSheet ||
       addOnPeriod.active,
+    hotkeys: desktopPrefs.hotkeys,
+    onToggleCheatSheet: () => setShowDesktopShortcutSheet((v) => !v),
+    shouldBlockAction: () => isMultiTable && isTurnFocusGuardActive(focusGuardArmedAtRef.current),
     /* Every action key runs the SAME function the on-screen button runs.
        2026-08-28: these pointed at `handleFold` / `handleCall`, a parallel pair
        that skipped the VPIP/PFR counting inside handleActionPanelAction — so a
@@ -28867,8 +28912,11 @@ function LiveTablePage({
       }));
     },
     onClosePanel: () => {
-      // Escape key → close ALL open modals/overlays
+      // Escape key → close ALL open modals/overlays (innermost Raise panel,
+      // DesktopShortcutSheet, and chat input blur intercept Escape earlier in
+      // capture phase so only the topmost layer dismisses per Escape press).
       setShowMustMoveLobby(false);
+      setShowDesktopShortcutSheet(false);
       setIsChatCollapsed(true);
       setShowSettings(false);
       setIsReactionPickerOpen(false);
@@ -28877,12 +28925,6 @@ function LiveTablePage({
       setShowWaitList(false);
       closeRaisePanel();
       setShowBuyInModal(false);
-      /* AUDIT 2026-08-25: the comment said ALL and the list was nine of
-         nineteen. Every overlay below is opened from the table and had no
-         keyboard dismissal at all — several, like the hand-detail sheet and
-         the tournament panel, cover the whole felt. All are plain boolean
-         state with no side effect on close, so closing them here cannot do
-         anything a tap on their own X does not already do. */
       setShowHandDetail(false);
       setShowHandReplay(false);
       setReplaySubjectId(null);
@@ -28900,11 +28942,6 @@ function LiveTablePage({
       setShowSitOut(false);
       setShowFriendInvitePicker(false);
       setShowLeaderboard(false);
-      /* The one exception, and it is a money rule: the seat-first buy-in
-         sheet is dismissible ONLY while nothing is in flight. `seatFirstPending`
-         means a debit has been sent and not yet answered; wiping the sheet
-         then would hide a transaction the player has already authorised. The
-         backdrop tap two thousand lines below carries the same guard. */
       if (!seatFirstPending) setSeatFirstConfirm(null);
     },
   });
@@ -33733,7 +33770,17 @@ function LiveTablePage({
                         />
                       )}
                       <ActionPanel
-                        controllerSettings={actionControllerSettings}
+                        controllerSettings={{
+                          ...actionControllerSettings,
+                          ...(desktopPrefs.customPreflopPresets
+                            ? { preflop: [...desktopPrefs.customPreflopPresets] }
+                            : {}),
+                          ...(desktopPrefs.customPostflopPresets
+                            ? { postflop: [...desktopPrefs.customPostflopPresets] }
+                            : {}),
+                        }}
+                        hotkeyLabels={desktopPrefs.hotkeys}
+                        heroStack={heroStack}
                         maxPlayers={tableState.maxPlayers}
                         onRaiseModeChange={setRaisePanelOpen}
                         focusGuardEnabled={isMultiTable}
@@ -33815,7 +33862,7 @@ function LiveTablePage({
                            street, so the panel skips the sizing step entirely
                            and prints the amount on the button instead. */
                         isFixedLimit={isFixedLimit}
-                        showPotOdds={userSettings.showPotOdds}
+                        showPotOdds={userSettings.showPotOdds || desktopPrefs.showPotOddsAndSpr}
                         confirmAllIn={userSettings.confirmAllIn}
                         /* 2026-08-26: never passed, so ActionPanel always used
                            its `= true` default and the "Bet Size Presets"
@@ -34625,8 +34672,10 @@ function LiveTablePage({
         <div className="desktop-fit-hint" role="status" aria-live="polite">
           <span className="desktop-fit-hint__text">
             {desktopFit.zoomHint.reason === 'browser_zoom'
-              ? `Auto-Fit Active (${desktopFit.zoomHint.scalePct}%) · Press Ctrl+0 For Sharpest View`
-              : `Auto-Fit Active (${desktopFit.zoomHint.scalePct}%) · Fullscreen Gives A Larger Table`}
+              ? `Auto-Fit Active (${desktopFit.zoomHint.scalePct}%): Press Ctrl+0 For Crisp 100% Browser Zoom`
+              : desktopFit.zoomHint.reason === 'os_display_scale'
+                ? `Auto-Fit Active (${desktopFit.zoomHint.scalePct}%) For Your Display Scale`
+                : `Auto-Fit Active (${desktopFit.zoomHint.scalePct}%): Fullscreen Gives A Larger Table`}
           </span>
           {!desktopFit.isFullscreen && (
             <button
@@ -34647,6 +34696,12 @@ function LiveTablePage({
           </button>
         </div>
       )}
+      <DesktopShortcutSheet
+        isOpen={showDesktopShortcutSheet}
+        onClose={() => setShowDesktopShortcutSheet(false)}
+        userId={userId}
+        onResetComplete={() => toast?.success?.('Desktop Layout Reset To Auto')}
+      />
       {/* Performance Monitor — dev-only */}
       <TablePerfMonitor />
       {/* Player Notes, Hand Replay, Settings, Insurance, RIT, BBJ, Throwables,

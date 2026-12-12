@@ -339,11 +339,30 @@ export function TableChat({
     if (sendText(inputValue)) setInputValue('');
   }, [inputValue, sendText]);
 
+  // Widescreen desktop (>=1280px x >=600px, matching TableChat.css) docks chat
+  // in a non-blocking right wing: outside clicks on the live felt must not
+  // dismiss it, aria-modal is omitted so table hotkeys stay live, and Escape
+  // inside the input blurs back to the table instead of closing the dock.
+  const [isDockedDesktop, setIsDockedDesktop] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= 1280 && window.innerHeight >= 600
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const syncDock = () =>
+      setIsDockedDesktop(window.innerWidth >= 1280 && window.innerHeight >= 600);
+    window.addEventListener('resize', syncDock);
+    return () => window.removeEventListener('resize', syncDock);
+  }, []);
+
   // Handle key press
   const handleKeyPress = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      (e.currentTarget as HTMLElement).blur?.();
     }
   };
 
@@ -431,7 +450,7 @@ export function TableChat({
   }, [dragY, handleClose]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isDockedDesktop) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
         handleClose();
@@ -439,16 +458,26 @@ export function TableChat({
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isOpen, handleClose]);
+  }, [isOpen, isDockedDesktop, handleClose]);
 
   useEffect(() => {
     if (!isOpen) return;
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') handleClose();
+      if (e.key !== 'Escape') return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active && panelRef.current?.contains(active) && active.tagName === 'INPUT') {
+        // Inside chat input: blur returns focus to the live table without closing docked chat.
+        e.preventDefault();
+        active.blur();
+        return;
+      }
+      if (!isDockedDesktop) {
+        handleClose();
+      }
     };
     document.addEventListener('keydown', handleEscape);
     return () => document.removeEventListener('keydown', handleEscape);
-  }, [isOpen, handleClose]);
+  }, [isOpen, isDockedDesktop, handleClose]);
 
   // When muted, clicking unmutes if an unmute handler is provided rather than
   // toggling isCollapsed on a sheet that stays locked behind !isMuted.
@@ -510,13 +539,17 @@ export function TableChat({
           allowed above the action panel (see TableChat.css, THE Z-INDEX
           DECISION). `mousedown`, not `click`, to match the document listener
           below and the rest of the table's dismissal convention. */}
-      <div className="table-chat-backdrop" onMouseDown={handleClose} aria-hidden="true" />
+      <div
+        className="table-chat-backdrop"
+        onMouseDown={isDockedDesktop ? undefined : handleClose}
+        aria-hidden="true"
+      />
 
       <div
         className="table-chat"
         ref={panelRef}
         role="dialog"
-        aria-modal="true"
+        aria-modal={isDockedDesktop ? undefined : 'true'}
         aria-label="Table Chat"
         style={sheetStyle}
       >

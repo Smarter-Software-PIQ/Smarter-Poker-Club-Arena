@@ -25,6 +25,7 @@ import TableMenu, { createDefaultMenuSections, type MenuSection } from './TableM
 import { TileViewIcon, SettingsIcon } from './TableMenuIcons';
 import {
   canInstallDesktopPwa,
+  computeDesktopTableFit,
   cycleDesktopTableSizeMode,
   DESKTOP_STAGE_MIN_VIEWPORT_W,
   DESKTOP_TABLE_SIZE_PRESETS,
@@ -32,12 +33,13 @@ import {
   isDocumentFullscreen,
   promptDesktopPwaInstall,
   resetDesktopTableSizeMode,
+  resetDesktopZoomHintDismissed,
   subscribeDesktopPwaInstall,
   subscribeDesktopTableSizeMode,
   toggleDocumentFullscreen,
   type DesktopTableSizeMode,
 } from '../../lib/desktopTableFit';
-import { isPopoutTableWindow } from '../../lib/desktopMultiTable';
+import { clearStoredPopoutGeometries, isPopoutTableWindow } from '../../lib/desktopMultiTable';
 import { masterBus } from '../../core/MasterBus';
 import { usePlayerNoteDialogStore } from '../../stores/usePlayerNoteDialogStore';
 import { HUB_SOCIAL_FEED_PATH } from '../../utils/hubTab';
@@ -597,20 +599,27 @@ export function TableTabBar({
     canInstallDesktopPwa,
     () => false
   );
-  const [isDesktopViewport, setIsDesktopViewport] = useState(
-    () => typeof window !== 'undefined' && window.innerWidth >= DESKTOP_STAGE_MIN_VIEWPORT_W
-  );
+  const [desktopViewport, setDesktopViewport] = useState(() => ({
+    w: typeof window !== 'undefined' ? window.innerWidth : 0,
+    h: typeof window !== 'undefined' ? window.innerHeight : 0,
+  }));
+  const isDesktopViewport = desktopViewport.w >= DESKTOP_STAGE_MIN_VIEWPORT_W;
   const [isFullscreen, setIsFullscreen] = useState(isDocumentFullscreen);
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const syncDesktop = () =>
-      setIsDesktopViewport(window.innerWidth >= DESKTOP_STAGE_MIN_VIEWPORT_W);
+    const syncDesktop = () => {
+      setDesktopViewport({ w: window.innerWidth, h: window.innerHeight });
+      setIsFullscreen(isDocumentFullscreen());
+    };
     const syncFs = () => setIsFullscreen(isDocumentFullscreen());
     window.addEventListener('resize', syncDesktop);
     document.addEventListener('fullscreenchange', syncFs);
+    const fsMql = window.matchMedia?.('(display-mode: fullscreen)');
+    fsMql?.addEventListener?.('change', syncFs);
     return () => {
       window.removeEventListener('resize', syncDesktop);
       document.removeEventListener('fullscreenchange', syncFs);
+      fsMql?.removeEventListener?.('change', syncFs);
     };
   }, []);
   const handleMenuToggle = useCallback(() => setIsMenuOpen((prev) => !prev), []);
@@ -658,11 +667,23 @@ export function TableTabBar({
       });
     }
     if (isDesktopViewport) {
+      const liveFit = computeDesktopTableFit({
+        viewportWidth: desktopViewport.w,
+        viewportHeight: desktopViewport.h,
+        slotWidth: desktopViewport.w,
+        slotHeight: Math.max(1, desktopViewport.h - 49),
+        mode: desktopSizeMode,
+      });
+      const liveScalePct = Math.round(liveFit.scale * 100);
+      const sizeBadge =
+        desktopSizeMode === 'auto' && liveFit.active
+          ? `Auto (${liveScalePct}%)`
+          : DESKTOP_TABLE_SIZE_PRESETS[desktopSizeMode].badge;
       actions.push({
         id: 'desktop-table-size',
         label: 'Table Size',
         icon: <SettingsIcon />,
-        badge: DESKTOP_TABLE_SIZE_PRESETS[desktopSizeMode].badge,
+        badge: sizeBadge,
         keepOpen: true,
         onClick: () => {
           cycleDesktopTableSizeMode();
@@ -690,6 +711,20 @@ export function TableTabBar({
           void toggleDocumentFullscreen();
         },
       });
+      if (!activeIsLobby) {
+        actions.push({
+          id: 'desktop-shortcuts',
+          label: 'Desktop Shortcuts',
+          icon: <SettingsIcon />,
+          badge: '?',
+          onClick: () => {
+            masterBus.emit('TABLE_MENU_ACTION', {
+              tableId: activeTabId,
+              action: 'OPEN_DESKTOP_SHORTCUTS',
+            });
+          },
+        });
+      }
       if (!activeIsLobby && !isPopoutTableWindow()) {
         actions.push({
           id: 'desktop-popout-table',
@@ -703,6 +738,24 @@ export function TableTabBar({
           },
         });
       }
+      actions.push({
+        id: 'desktop-reset-layout',
+        label: 'Reset Desktop Layout',
+        icon: <SettingsIcon />,
+        keepOpen: true,
+        onClick: () => {
+          if (activeIsLobby) {
+            resetDesktopTableSizeMode();
+            resetDesktopZoomHintDismissed();
+            clearStoredPopoutGeometries();
+          } else {
+            masterBus.emit('TABLE_MENU_ACTION', {
+              tableId: activeTabId,
+              action: 'RESET_DESKTOP_LAYOUT',
+            });
+          }
+        },
+      });
       if (pwaInstallable) {
         actions.push({
           id: 'desktop-install-pwa',
@@ -720,6 +773,8 @@ export function TableTabBar({
     canToggleTileView,
     onToggleTileView,
     isDesktopViewport,
+    desktopViewport.w,
+    desktopViewport.h,
     desktopSizeMode,
     isFullscreen,
     pwaInstallable,
