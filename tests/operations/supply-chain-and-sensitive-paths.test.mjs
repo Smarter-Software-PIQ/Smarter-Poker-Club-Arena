@@ -88,6 +88,13 @@ test('every action in this repository is pinned to a commit SHA', () => {
   const pendingNow = pins.readPending(ROOT);
   for (const [file, why] of Object.entries(pendingNow))
     assert.ok(String(why).length >= 20, `${file}: say why it waits`);
+  const cli = spawnSync(process.execPath, [ci('check-actions-pinned.mjs'), ROOT], {
+    cwd: ROOT,
+    encoding: 'utf8',
+  });
+  assert.equal(cli.status, 0, cli.stderr || cli.stdout);
+  const allGates = readFileSync(ci('all-gates.sh'), 'utf8');
+  assert.match(allGates, /\bcheck-actions-pinned\b/, 'all-gates.sh must run check-actions-pinned');
 });
 
 const opts = (lockPath = join(ROOT, 'package-lock.json')) => ({

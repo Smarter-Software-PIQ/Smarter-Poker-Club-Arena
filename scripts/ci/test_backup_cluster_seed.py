@@ -358,14 +358,83 @@ class ConservedChildFollowsItsParent(unittest.TestCase):
                 self.assertIn('horse-open', str(failure))
                 self.assertIsNone(manifest)
 
-    def test_a_child_too_large_in_bytes_cannot_leave_its_parent_alone_in_the_seed(self):
-        # The fault's own shape: grants copied, custody absent.
-        seed, failure, manifest, grants, custody, _ = self.run_seed(
-            'seed_conservation_bytes', self.CONSERVED, sizes={self.CUSTODY: ('25601', str(20 * 1024 * 1024 + 1))})
-        self.assertIsInstance(failure, seed.SeedConservationError)
+    def test_conserved_child_over_unfiltered_byte_cap_exports_filtered_rows_and_conserves(self):
+        # Wave N: a conserved child whose unfiltered production table size exceeds
+        # BYTE_CAP (35 MB > 20 MB) but whose horse-filtered rows are small must still
+        # export together with its parent in copy_out_together() and pass conservation().
+        seed, failure, manifest, grants, custody, together = self.run_seed(
+            'seed_conservation_large_unfiltered_child',
+            self.CONSERVED,
+            sizes={self.CUSTODY: ('40000', str(35 * 1024 * 1024))},
+        )
+        self.assertIsNone(failure)
         self.assertEqual(len(grants), 2)
-        self.assertIsNone(custody)
-        self.assertIsNone(manifest)
+        self.assertIsNotNone(custody)
+        self.assertEqual(len(custody), 3)
+        self.assertEqual(together, [['public.%s.csv' % self.GRANTS, 'public.%s.csv' % self.CUSTODY]])
+        self.assertIsNotNone(manifest)
+        self.assertEqual(
+            manifest['conserved'],
+            [{'parent': 'public.' + self.GRANTS, 'child': 'public.' + self.CUSTODY, 'parentRows': 2, 'childRows': 3}],
+        )
+        self.assertEqual([entry for entry in manifest['skipped'] if self.CUSTODY in entry['table']], [])
+
+    def test_a_child_too_large_in_bytes_cannot_leave_its_parent_alone_in_the_seed(self):
+        # Post-export filtered child CSV exceeding BYTE_CAP fails closed with
+        # SeedEligibilityError, cleans up both CSVs, and never writes manifest.json.
+        source = Path(__file__).resolve().parents[2] / 'server/standby/seed-extract.py'
+        spec = importlib.util.spec_from_file_location('seed_conservation_bytes', source)
+        seed = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(seed)
+        with patch.object(seed, 'BYTE_CAP', 10):
+            # Re-run using the patched module directly via inline harness.
+            human, horse = '00000000-0000-0000-0000-000000000001', '00000000-0000-0000-0000-000000000002'
+            sizes = {self.GRANTS: ('2', '5'), self.CUSTODY: ('4', '5'), 'profiles': ('2', '5')}
+            with sqlite3.connect(':memory:', check_same_thread=False) as db, tempfile.TemporaryDirectory() as folder:
+                db.executescript("""
+                    attach ':memory:' as public;
+                    attach ':memory:' as auth;
+                    create table public.profiles(id text, is_horse boolean);
+                    create table public.ca_promo_play_through_grants(id text, user_id text, remaining text);
+                    create table public.ca_promo_principal_custody(grant_id text, kind text, entity_id text, amount text);
+                    create table auth.users(id text, aud text, role text, created_at text);
+                """)
+                db.executemany('insert into public.profiles values(?,?)', [(human, False), (horse, True)])
+                db.executemany('insert into public.ca_promo_play_through_grants values(?,?,?)',
+                               [('horse-open', horse, '50.5'), ('horse-closed', horse, '0')])
+                db.executemany('insert into public.ca_promo_principal_custody values(?,?,?,?)', self.CONSERVED)
+
+                def query(sql):
+                    if 'pg_total_relation_size' in sql:
+                        return [['public', table, *size] for table, size in sizes.items()]
+                    if 'confkey' in sql:
+                        return [['public', self.CUSTODY, 'grant_id', 'public', self.GRANTS, 'id']]
+                    if 'from pg_constraint' in sql:
+                        return [['public', self.GRANTS, 'user_id']]
+                    if 'information_schema.columns' in sql:
+                        return []
+                    return [[str(value) for value in row] for row in db.execute(sql)]
+
+                def export(sql, path):
+                    cursor = db.execute(sql)
+                    with open(path, 'w', newline='') as output:
+                        writer = csv.writer(output)
+                        writer.writerow([column[0] for column in cursor.description])
+                        writer.writerows(cursor.fetchall())
+
+                def export_together(exports):
+                    for sql, path in exports:
+                        export(sql, path)
+
+                with patch.object(seed, 'OUT', folder), patch.object(seed, 'q', side_effect=query), \
+                     patch.object(seed, 'copy_out', side_effect=export), \
+                     patch.object(seed, 'copy_out_together', side_effect=export_together), \
+                     contextlib.redirect_stdout(io.StringIO()):
+                    with self.assertRaisesRegex(seed.SeedEligibilityError, 'exceeds the filtered seed byte budget'):
+                        seed.main()
+                self.assertFalse(Path(folder, 'public.' + self.GRANTS + '.csv').exists())
+                self.assertFalse(Path(folder, 'public.' + self.CUSTODY + '.csv').exists())
+                self.assertFalse(Path(folder, 'manifest.json').exists())
 
     def test_a_conserved_pair_without_its_foreign_key_is_refused(self):
         seed, failure, manifest, _, _, _ = self.run_seed('seed_conservation_fk', self.CONSERVED, foreign_key=False)

@@ -34,12 +34,20 @@ export function registerDesktopAutoFitCases(
     resolve(root, 'src/components/tournament/TournamentHUD.css'),
     'utf8'
   );
+  const multiTableCss = readFileSync(resolve(root, 'src/pages/MultiTablePage.css'), 'utf8');
+  const tableChatCss = readFileSync(resolve(root, 'src/components/table/TableChat.css'), 'utf8');
+  const handHistoryCss = readFileSync(
+    resolve(root, 'src/components/table/HandHistoryPanel.css'),
+    'utf8'
+  );
   const fullCss = `${css}\n${tournamentCss}`;
+  const phase2Css = `${fullCss}\n${multiTableCss}\n${tableChatCss}\n${handHistoryCss}`;
 
   const bundle = buildSync({
     stdin: {
       contents: `
         export { computeDesktopTableFit } from './src/lib/desktopTableFit';
+        export { computeDesktopGridLayout } from './src/lib/desktopMultiTable';
         export { seatLayoutFor, rotateSeatsForHero, seatCardSide } from './src/lib/tableSeatGeometry';
         export { fitSeatToViewport, seatPodPx } from './src/components/table/tableGeometry';
       `,
@@ -47,9 +55,13 @@ export function registerDesktopAutoFitCases(
       loader: 'ts',
     },
     bundle: true,
+    treeShaking: true,
     format: 'iife',
     globalName: 'DesktopFitLab',
     platform: 'browser',
+    define: {
+      'import.meta.env': '{"BASE_URL":"/","MODE":"test","DEV":false,"PROD":true}',
+    },
     write: false,
     logLevel: 'silent',
   }).outputFiles[0].text;
@@ -68,7 +80,7 @@ export function registerDesktopAutoFitCases(
           await page.setContent(`<!doctype html><html><head>
             <meta name="viewport" content="width=device-width, initial-scale=1">
             <style>
-              * { box-sizing: border-box; }
+              * { box-sizing: border-box; animation: none !important; transition: none !important; }
               html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
               .mtp-slot-sim { position: fixed; top: 49px; left: 0; right: 0; bottom: 0; overflow: hidden; }
               ${fullCss}
@@ -381,5 +393,177 @@ export function registerDesktopAutoFitCases(
         });
       }
     }
+
+    for (const gridCase of [
+      { label: '1x2 on 1440x900', width: 1440, height: 900, tables: 2, cols: 2, rows: 1 },
+      { label: '1x3 on 1920x1080', width: 1920, height: 1080, tables: 3, cols: 3, rows: 1 },
+      { label: '2x2 on 1366x768', width: 1366, height: 768, tables: 4, cols: 2, rows: 2 },
+    ]) {
+      test(`interactive desktop multi-table (${gridCase.label}): direct pointer interactivity and canonical pane scaling`, async ({
+        page,
+      }) => {
+        await page.setViewportSize({ width: gridCase.width, height: gridCase.height });
+        const panes = Array.from({ length: gridCase.tables }, (_, idx) => {
+          return `<div class="multi-table-grid__cell multi-table-grid__cell--interactive${idx === 0 ? ' multi-table-grid__cell--active' : ''}" data-pane="${idx}">
+            <div class="multi-table-grid__pane-bar">
+              <span class="multi-table-grid__pane-title">Table ${idx + 1}</span>
+              <div class="multi-table-grid__pane-actions">
+                <button class="multi-table-grid__pane-btn">Pop Out</button>
+                <button class="multi-table-grid__pane-btn">Focus</button>
+              </div>
+            </div>
+            <div class="multi-table-grid__stage">
+              <div class="table-page table-page--embedded">
+                <div class="table-page__stage">
+                  <div class="table-container"><div class="table-scaler"></div></div>
+                  <div class="action-panel-wrapper">
+                    <div class="action-panel">
+                      <div class="action-row">
+                        <button class="action-btn"><span class="action-btn__label">Fold</span><span class="action-btn__shortcut">F</span></button>
+                        <button class="action-btn"><span class="action-btn__label">Call</span><span class="action-btn__shortcut">C</span></button>
+                        <button class="action-btn"><span class="action-btn__label">Raise</span><span class="action-btn__shortcut">R</span></button>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          </div>`;
+        }).join('');
+
+        await page.setContent(`<!doctype html><html><head>
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <style>
+            * { box-sizing: border-box; animation: none !important; transition: none !important; }
+            html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+            .mtp-root { display: flex; flex-direction: column; width: 100vw; height: 100vh; }
+            .mtp-bar { height: 49px; flex: 0 0 49px; }
+            ${phase2Css}
+          </style>
+        </head><body>
+          <div class="mtp-root">
+            <div class="mtp-bar"></div>
+            <div class="multi-table-grid multi-table-grid--desktop-interactive multi-table-grid--cols-${gridCase.cols}-row-${gridCase.rows}">
+              ${panes}
+            </div>
+          </div>
+        </body></html>`);
+
+        await page.addScriptTag({ content: bundle });
+
+        const result = await page.evaluate(
+          ({ width, height, tables }) => {
+            const Lab = (window as unknown as { DesktopFitLab: any }).DesktopFitLab;
+            const layout = Lab.computeDesktopGridLayout({
+              viewportWidth: width,
+              viewportHeight: height,
+              tableCount: tables,
+            });
+            const cells = Array.from(
+              document.querySelectorAll<HTMLElement>('.multi-table-grid__cell--interactive')
+            );
+            const paneMetrics = cells.map((cell) => {
+              const stageSlot = cell.querySelector<HTMLElement>('.multi-table-grid__stage')!;
+              const tablePage = cell.querySelector<HTMLElement>('.table-page')!;
+              const fit = Lab.computeDesktopTableFit({
+                viewportWidth: width,
+                viewportHeight: height,
+                slotWidth: stageSlot.clientWidth,
+                slotHeight: stageSlot.clientHeight,
+                mode: 'auto',
+                allowCompactSlot: true,
+              });
+              const r = cell.getBoundingClientRect();
+              return {
+                pointerEvents: getComputedStyle(tablePage).pointerEvents,
+                transform: getComputedStyle(tablePage).transform,
+                width: r.width,
+                height: r.height,
+                fitActive: fit.active,
+                fitScale: fit.scale,
+              };
+            });
+            return { layout, paneMetrics };
+          },
+          { width: gridCase.width, height: gridCase.height, tables: gridCase.tables }
+        );
+
+        expect(result.layout.interactive).toBe(true);
+        expect(result.layout.columns).toBe(gridCase.cols);
+        expect(result.layout.rows).toBe(gridCase.rows);
+        expect(result.paneMetrics).toHaveLength(gridCase.tables);
+        for (const p of result.paneMetrics) {
+          expect(p.pointerEvents).toBe('auto');
+          expect(p.transform).toBe('none');
+          expect(p.width).toBeGreaterThanOrEqual(400);
+          expect(p.height).toBeGreaterThanOrEqual(300);
+          expect(p.fitActive).toBe(true);
+          expect(p.fitScale).toBeGreaterThan(0.3);
+        }
+      });
+    }
+
+    test('widescreen desktop (>=1280px) docks TableChat and HandHistoryPanel into non-blocking right wing clear of centered felt', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1440, height: 900 });
+      await page.setContent(`<!doctype html><html><head>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+          * { box-sizing: border-box; animation: none !important; transition: none !important; }
+          html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+          ${phase2Css}
+        </style>
+      </head><body>
+        <div class="table-page" style="--sp-tabbar-h: 52px;">
+          <div class="table-container"><div class="table-scaler"></div></div>
+          <div class="table-chat-backdrop"></div>
+          <div class="table-chat">
+            <div class="table-chat__grab"><span></span></div>
+            <div class="table-chat__header">Chat</div>
+          </div>
+          <div class="hh-backdrop"></div>
+          <div class="hh-panel">Hand History</div>
+        </div>
+      </body></html>`);
+
+      const metrics = await page.evaluate(() => {
+        const scaler = document
+          .querySelector<HTMLElement>('.table-scaler')!
+          .getBoundingClientRect();
+        const chatBackdrop = getComputedStyle(document.querySelector('.table-chat-backdrop')!);
+        const chatRect = document
+          .querySelector<HTMLElement>('.table-chat')!
+          .getBoundingClientRect();
+        const chatGrabDisplay = getComputedStyle(
+          document.querySelector('.table-chat__grab')!
+        ).display;
+        const hhBackdrop = getComputedStyle(document.querySelector('.hh-backdrop')!);
+        const hhRect = document.querySelector<HTMLElement>('.hh-panel')!.getBoundingClientRect();
+        return {
+          scalerRight: scaler.right,
+          chatBackdropPointer: chatBackdrop.pointerEvents,
+          chatLeft: chatRect.left,
+          chatWidth: chatRect.width,
+          chatRight: chatRect.right,
+          chatGrabDisplay,
+          hhBackdropPointer: hhBackdrop.pointerEvents,
+          hhLeft: hhRect.left,
+          hhWidth: hhRect.width,
+          hhRight: hhRect.right,
+        };
+      });
+
+      expect(metrics.chatBackdropPointer).toBe('none');
+      expect(metrics.chatGrabDisplay).toBe('none');
+      expect(metrics.chatWidth).toBeGreaterThanOrEqual(280);
+      expect(metrics.chatLeft).toBeGreaterThanOrEqual(metrics.scalerRight - 2);
+      expect(metrics.chatRight).toBeLessThanOrEqual(1440);
+
+      expect(metrics.hhBackdropPointer).toBe('none');
+      expect(metrics.hhWidth).toBeGreaterThanOrEqual(300);
+      expect(metrics.hhLeft).toBeGreaterThanOrEqual(metrics.scalerRight - 2);
+      expect(metrics.hhRight).toBeLessThanOrEqual(1440);
+    });
   });
 }

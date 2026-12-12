@@ -1,13 +1,14 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { CHIP_STATS } from '../../services/statsScope';
 import { titleCase } from '../../utils/titleCase';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import {
   type ClubComparisonRow,
   type ClubComparisonSort,
   type StatsClubOption,
 } from './playerStatsPageModel';
 
-const ClubComparisonPanel = lazy(() => import('./ClubComparisonTable'));
+const ClubComparisonPanel = lazyWithRetry(() => import('./ClubComparisonTable'));
 
 interface Props {
   gameMode?: 'cash' | 'tournament';

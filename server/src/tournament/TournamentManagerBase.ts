@@ -219,7 +219,8 @@ import {
   unretainedOriginalStopNeedsSuccessorGeneration,
 } from './unprovedHandSuccessor.js';
 import { throughCancellationLane } from './cancellationLane.js';
-import { publishTournamentLevel } from './tournamentLevelRegistry.js';
+import { forgetTournamentLevel, publishTournamentLevel } from './tournamentLevelRegistry.js';
+import { forgetTournamentSpentLevelBanks } from '../engine/TimeBankEngine.js';
 import {
   firstDealWaves,
   tableOpenGate,
@@ -8039,6 +8040,10 @@ export abstract class TournamentManagerBase {
       // stages. Only resumeStage() may take it back to RUNNING, through the
       // stage-resume receipt; a launch must never touch it.
       if (['COMPLETING', 'COMPLETED', 'CANCELLED', 'BAGGED'].includes(tournament.status)) {
+        if (tournament.status === 'COMPLETED' || tournament.status === 'CANCELLED') {
+          forgetTournamentLevel(this.tournamentId);
+          forgetTournamentSpentLevelBanks(this.tournamentId);
+        }
         this.running = false;
         return;
       }
@@ -9195,6 +9200,12 @@ export abstract class TournamentManagerBase {
         }
       }
 
+      // Publish the opening blind level before launching table engines or
+      // arming the Level-0 blind clock so Level-0 hands immediately grant each
+      // player's free level time bank.
+      this.currentLevel = tournament.current_level || 0;
+      publishTournamentLevel(this.tournamentId, this.currentLevel);
+
       // Start table engines
       this.assertLifecycleCurrent(lifecycle);
       for (const [tableId, engine] of this.tableEngines) {
@@ -9543,6 +9554,10 @@ export abstract class TournamentManagerBase {
       // GameServer's existing exact-manager teardown; never await our own
       // lifecycle operation or infer a payment receipt from this status.
       if (tournament.status !== 'RUNNING') {
+        if (tournament.status === 'COMPLETED' || tournament.status === 'CANCELLED') {
+          forgetTournamentLevel(this.tournamentId);
+          forgetTournamentSpentLevelBanks(this.tournamentId);
+        }
         this.running = false;
         return;
       }
@@ -9659,6 +9674,11 @@ export abstract class TournamentManagerBase {
       // every successor's resume with f06_retirement_custody_held, forever.
       await this.adoptAbandonedRetirementCustody(lifecycle);
       this.assertLifecycleCurrent(lifecycle);
+
+      // Publish the durable blind level before launching or rebuilding any
+      // resumed dealer so the first resumed hand grants the level time bank.
+      this.currentLevel = tournament.current_level || 0;
+      publishTournamentLevel(this.tournamentId, this.currentLevel);
 
       /**
        * Dan 2026-08-19: TOURNAMENTS RUN. THEY DO NOT CANCEL.
@@ -10642,6 +10662,11 @@ export abstract class TournamentManagerBase {
       const completed = await completeStageResume(this.tournamentId, resumeId, generation);
       this.assertLifecycleCurrent(lifecycle);
       if (completed.kind === 'ok') {
+        const resumedLevel = Number(completed.data.current_level ?? nextIndex);
+        if (Number.isSafeInteger(resumedLevel) && resumedLevel >= 0) {
+          this.currentLevel = resumedLevel;
+          publishTournamentLevel(this.tournamentId, this.currentLevel);
+        }
         console.log(
           `[Tournament:${this.tournamentId.slice(0, 8)}] DAY ${target.stageNo} RESUMED - ${Number(completed.data.players ?? 0).toLocaleString()} players at level ${String(completed.data.current_level ?? nextIndex)}`
         );
@@ -11461,6 +11486,7 @@ export abstract class TournamentManagerBase {
         this.gameServer.unregisterTournamentTableEngine(tableId, engine);
         if (this.tableEngines.get(tableId) === engine) this.tableEngines.delete(tableId);
       }
+      forgetTournamentLevel(this.tournamentId);
 
       if (this.broadcastChannel) {
         const channel = this.broadcastChannel;
@@ -12614,6 +12640,8 @@ export abstract class TournamentManagerBase {
     this.blindTimer = null;
     this.pendingBlindTransition = null;
     this.blindClockNeedsThawResync = false;
+    forgetTournamentLevel(this.tournamentId);
+    forgetTournamentSpentLevelBanks(this.tournamentId);
   }
 
   /** A local wake must never rewrite the durable level clock. */

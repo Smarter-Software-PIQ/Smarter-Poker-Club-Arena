@@ -572,6 +572,25 @@
   outline-offset: -1cqw;
 }
 
+/* Widescreen desktop side-wing docking (2026-12-11): keep the right-hand
+   drawer non-blocking beside the centered felt so players can review previous
+   hands while continuing to act on the live table. Placed before the phone and
+   standalone header-padding blocks so source-order laws remain intact. */
+@media (min-width: 1280px) and (min-height: 600px) {
+  .hh-backdrop {
+    background: transparent;
+    pointer-events: none;
+  }
+
+  .hh-panel {
+    top: calc(var(--sp-tabbar-h, 52px) + 8px);
+    right: 8px;
+    bottom: 8px;
+    width: min(360px, calc((100vw - 600px) / 2 - 12px));
+    min-width: 300px;
+  }
+}
+
 /* ── The phone sheet: 75dvh on the bottom, with a backdrop to tap ─────── */
 
 @media (max-width: 640px) {

@@ -95,7 +95,7 @@ export function generateAvatarSvg(seed: string, name: string, size = 128): strin
 }
 
 /**
- * Generate a default player avatar (gray with "?" icon)
+ * Generate a default player avatar (gray with "?" icon) for broken-image/offline fallbacks
  */
 export function generateDefaultAvatar(size = 128): string {
   return generateAvatarSvg('default-player', '?', size);
@@ -103,6 +103,17 @@ export function generateDefaultAvatar(size = 128): string {
 
 /** The World Hub serves the avatar library art (Club Arena is hosted under its origin) */
 const HUB_ORIGIN = 'https://smarter.poker';
+
+/**
+ * Default poker avatar persisted and rendered when a player has not chosen one
+ * (owner direction, 2026-12-11: Shadow Ninja).
+ */
+export const DEFAULT_POKER_AVATAR_URL = '/avatars/table/free_ninja@2x.webp' as const;
+
+/** Versioned absolute URL of the default Ninja poker avatar. */
+export function getDefaultPokerAvatarUrl(): string {
+  return versionedTableAvatarArt(`${HUB_ORIGIN}${DEFAULT_POKER_AVATAR_URL}`);
+}
 
 /**
  * Get an avatar URL with SVG fallback.
@@ -173,6 +184,8 @@ export function getAvatarWithFallback(
     // Full URL (Supabase storage custom avatars, etc.)
     return displayPx ? sizedStorageUrl(avatarUrl, displayPx) : avatarUrl;
   }
-  // Generate deterministic SVG fallback
-  return generateAvatarSvg(seed, name);
+  // Default to Shadow Ninja when no poker avatar has been selected (owner direction, 2026-12-11).
+  void seed;
+  void name;
+  return getDefaultPokerAvatarUrl();
 }

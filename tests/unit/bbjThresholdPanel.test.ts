@@ -126,4 +126,22 @@ describe('the panel keys the table by the club uuid, not the route slug', () => 
       add.indexOf(".from('bbj_notify_thresholds')")
     );
   });
+
+  it('guards add/toggle/remove against double-submit, throws, and post-unmount writes', () => {
+    expect(PANEL).toMatch(/useIsMounted\(\)/);
+    expect(PANEL).toMatch(/busyRef\.current/);
+    for (const fnName of [
+      'const add = useCallback(',
+      'const toggle = useCallback(',
+      'const remove = useCallback(',
+    ]) {
+      const fnBody = sliceCall(PANEL, fnName);
+      expect(fnBody, fnName).toContain('if (busyRef.current) return;');
+      expect(fnBody, fnName).toContain('try {');
+      expect(fnBody, fnName).toContain('catch (error)');
+      expect(fnBody, fnName).toContain('finally {');
+      expect(fnBody, fnName).toContain('busyRef.current = false;');
+      expect(fnBody, fnName).toContain('if (isMounted.current) setBusy(false);');
+    }
+  });
 });
