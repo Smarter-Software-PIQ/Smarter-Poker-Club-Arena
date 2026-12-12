@@ -90,14 +90,6 @@ out like everyone else; the engine seats and drives them with the service role.
 
 ## C. Rotate keys (names and places only; values never leave the stores)
 
-Before rotating because a value turned up in a tracked file, compute its
-SHA-256 locally (never paste the value anywhere) and look it up with the
-service role: `select label, planted_where from
-smarter_private.security_decoy_credentials where fingerprint = '<sha256>'`.
-A row means a planted decoy, not a leak: it opens nothing, and its uses
-arrive in Production Alerts as `DecoyCredentialUsed` (Club Arena migration
-20261211234233). No row means treat it as a leak and rotate.
-
 Order is blast radius. After each: update every place listed, redeploy the
 consumer, verify, and update the owner Mac's `.env`, `.env.local`, `.env.test`
 and `.env.vercel.prod` copies (Dan's 2026-11-17 rule: `.env` is authoritative).
@@ -151,3 +143,13 @@ A bad deployment rather than an attack: use Vercel Instant Rollback instead.
 4. **Afterwards**: an audit note under `.agent/audits/` (World Hub) or
    `docs/changelog/` here, the root cause fixed and pinned by a test
    (CLAUDE.md 10.11), and A cleared.
+
+## F. Check whether a found value is a planted decoy
+
+Before rotating because a value turned up in a tracked file, compute its
+SHA-256 locally (never paste the value anywhere) and look it up with the
+service role: `select label, planted_where from
+smarter_private.security_decoy_credentials where fingerprint = '<sha256>'`.
+A row means a planted decoy, not a leak: it opens nothing, and its uses
+arrive in Production Alerts as `DecoyCredentialUsed` (Club Arena migration
+20261211234233). No row means treat it as a leak and rotate.
