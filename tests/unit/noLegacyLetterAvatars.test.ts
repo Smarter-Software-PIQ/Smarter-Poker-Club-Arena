@@ -101,7 +101,6 @@ describe('Avatar default & no-legacy-letter-avatar hardening', () => {
       { file: 'src/pages/ProfilePage.tsx', forbidden: /styles\.avatarDefault/ },
       { file: 'src/components/wallet/WalletCashierModal.tsx' },
       { file: 'src/pages/UnionDashboardPage.tsx' },
-      { file: 'src/components/agent/AgentCashoutPanel.tsx' },
       { file: 'src/components/gameplay/PlayerNotesPanel.tsx' },
       { file: 'src/pages/NotificationsPage.tsx' },
       { file: 'src/components/customization/AvatarGallery.tsx' },
@@ -132,5 +131,11 @@ describe('Avatar default & no-legacy-letter-avatar hardening', () => {
     expect(chat).not.toContain('dock-initial');
     expect(dock).toContain('free_ninja@2x.webp');
     expect(chat).toContain('free_ninja@2x.webp');
+
+    const cashout = readSrc('src/components/agent/AgentCashoutPanel.tsx');
+    expect(cashout).toContain('resolveCashoutAvatar(');
+    expect(cashout).toContain('free_ninja@2x.webp');
+    expect(cashout).toMatch(/startsWith\('\/avatars\/'\)/);
+    expect(cashout).not.toContain('generateDefaultAvatar');
   });
 });

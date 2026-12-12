@@ -38,10 +38,7 @@ vi.mock('../../src/utils/strictClubIdResolver', () => ({
   resolveClubUUIDStrict: async (id: string) => id,
 }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
-vi.mock('../../src/utils/avatarGenerator', () => ({
-  generateDefaultAvatar: () => '',
-  getAvatarWithFallback: (url?: string | null) => url || '/avatars/table/free_ninja@2x.webp',
-}));
+vi.mock('../../src/utils/avatarGenerator', () => ({ generateDefaultAvatar: () => '' }));
 vi.mock('../../src/lib/date', () => ({ formatRelativeShort: () => 'Recently' }));
 // Only the buzz is stubbed; the rest of the gate (TapHaptic asks it whether
 // this is an iPhone browser) stays real.
