@@ -23,7 +23,7 @@
  * stands under the key: "Tap A Player's Numbers For More". A tap dismisses it, opening any plate
  * dismisses it, and it is never shown on this device again (PlayerHudService records it).
  */
-import { lazy, Suspense, useEffect, useState } from 'react';
+import { Suspense, useEffect, useState } from 'react';
 import {
   markPlayerHudHintShown,
   playerHudHintIsDue,
@@ -42,6 +42,7 @@ import { HudSheetFrame } from './HudSheetFrame';
 import { HudPlatePicker } from './HudPlatePicker';
 import { HudHelpLink, HUD_HELP_PATH } from './HudHelpLink';
 import { useHudKeyArt, type HudKeyArtState } from './useHudKeyArt';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import './PlayerHud.css';
 
 export { HUD_HELP_PATH };
@@ -49,7 +50,7 @@ export const HUD_LIVE_LINE =
   'The Smarter HUD Is Hidden While You Are Live On Smarter.Poker, So Your Viewers Never See It. It Comes Back When Your Stream Ends.';
 
 // The membership sheet is large; a table carries it only once a locked viewer asks for it.
-const VIPCardsModal = lazy(() =>
+const VIPCardsModal = lazyWithRetry(() =>
   import('../vip/VIPCardsModal').then((module) => ({ default: module.VIPCardsModal }))
 );
 

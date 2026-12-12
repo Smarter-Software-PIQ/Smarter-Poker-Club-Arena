@@ -56,11 +56,19 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
   const [loading, setLoading] = useState(true);
   const [visibleItems, setVisibleItems] = useState<Set<number>>(new Set());
   const staggerTimersRef = useRef<ReturnType<typeof setTimeout>[]>([]);
+  const loadSeqRef = useRef(0);
+  const activeUserIdRef = useRef<string | null>(user?.id ?? null);
+  const markingReadIdsRef = useRef<Set<string>>(new Set());
+
+  const clearStaggerTimers = () => {
+    staggerTimersRef.current.forEach((t) => clearTimeout(t));
+    staggerTimersRef.current = [];
+  };
 
   // Cleanup stagger timers on unmount
   useEffect(() => {
     return () => {
-      staggerTimersRef.current.forEach((t) => clearTimeout(t));
+      clearStaggerTimers();
     };
   }, []);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -70,8 +78,19 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
   }, [notifications]);
 
   useEffect(() => {
+    activeUserIdRef.current = user?.id ?? null;
+    loadSeqRef.current += 1;
+    markingReadIdsRef.current.clear();
+    clearStaggerTimers();
+    notificationsRef.current = [];
+    setNotifications([]);
+    setUnreadCount(0);
+    setVisibleItems(new Set());
     if (user?.id) {
-      loadNotifications();
+      void loadNotifications(user.id, loadSeqRef.current);
+    } else {
+      setLoading(false);
+      setIsOpen(false);
     }
   }, [user?.id]);
 
@@ -85,7 +104,21 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     return () => document.removeEventListener('mousedown', handleClickOutside);
   }, []);
 
-  const loadNotifications = async () => {
+  useEffect(() => {
+    if (!isOpen) return;
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        setIsOpen(false);
+      }
+    };
+    document.addEventListener('keydown', handleKeyDown);
+    return () => document.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen]);
+
+  const loadNotifications = async (targetUserId: string, seq: number) => {
+    const isCurrentLoad = () =>
+      isMounted.current && loadSeqRef.current === seq && activeUserIdRef.current === targetUserId;
+
     setLoading(true);
 
     /**
@@ -102,13 +135,16 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     let mapped: Notification[] | null = null;
     try {
       const { data: sessionData } = await supabase.auth.getSession();
+      if (!isCurrentLoad()) return;
       const token = sessionData?.session?.access_token;
       if (token) {
         const res = await fetch('/api/notifications/feed?limit=20', {
           headers: { Authorization: `Bearer ${token}` },
         });
+        if (!isCurrentLoad()) return;
         if (res.ok) {
           const json = await res.json();
+          if (!isCurrentLoad()) return;
           if (json?.success && Array.isArray(json.notifications)) {
             mapped = json.notifications
               .filter(
@@ -128,9 +164,11 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
           }
         }
       }
-    } catch (_) {
+    } catch {
       // Fall through to the direct query below.
     }
+
+    if (!isCurrentLoad()) return;
 
     // Fallback: the API is unreachable (offline, cold start, auth blip).
     // Show the list rather than an empty dropdown; rows still carry
@@ -138,11 +176,13 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     if (!mapped) {
       const { data, error } = await supabase
         .from('notifications')
-        .select('id, type, title, message, data, read, created_at, action_url, link')
-        .eq('user_id', user?.id)
+        .select('id, type, title, message, data, read, is_read, created_at, action_url, link')
+        .eq('user_id', targetUserId)
         .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR)
         .order('created_at', { ascending: false })
         .limit(20);
+
+      if (!isCurrentLoad()) return;
 
       if (!error && data) {
         mapped = data
@@ -153,23 +193,29 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
             title: n.title,
             message: n.message,
             data: n.data,
-            isRead: n.read,
+            isRead: !!(n.read || n.is_read),
             createdAt: n.created_at,
             link: n.link || n.action_url || null,
           }));
       }
     }
 
+    if (!isCurrentLoad()) return;
+
     if (mapped) {
+      notificationsRef.current = mapped;
       setNotifications(mapped);
       setUnreadCount(mapped.filter((n) => !n.isRead).length);
       setVisibleItems(new Set());
-      staggerTimersRef.current.forEach((t) => clearTimeout(t));
+      clearStaggerTimers();
       staggerTimersRef.current = mapped.map((_, i) =>
-        setTimeout(() => setVisibleItems((prev) => new Set(prev).add(i)), i * 60)
+        setTimeout(() => {
+          if (!isCurrentLoad()) return;
+          setVisibleItems((prev) => new Set(prev).add(i));
+        }, i * 60)
       );
     }
-    if (isMounted.current) setLoading(false);
+    setLoading(false);
   };
 
   // Real-time subscription for new notifications
@@ -251,36 +297,59 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
   });
 
   const markAsRead = async (id: string) => {
-    const { error } = await supabase
-      .from('notifications')
-      .update({ read: true, is_read: true })
-      .eq('id', id);
+    const targetUserId = activeUserIdRef.current;
+    if (!targetUserId) return;
+    const existing = notificationsRef.current.find((n) => n.id === id);
+    if (!existing || existing.isRead) return;
+    if (markingReadIdsRef.current.has(id)) return;
+    markingReadIdsRef.current.add(id);
 
-    if (error) return;
+    try {
+      const { error } = await supabase
+        .from('notifications')
+        .update({ read: true, is_read: true })
+        .eq('id', id)
+        .eq('user_id', targetUserId);
 
-    setNotifications((prev) => prev.map((n) => (n.id === id ? { ...n, isRead: true } : n)));
-    setUnreadCount((prev) => Math.max(0, prev - 1));
-    // BUG-07 FIX: Emit NOTIFICATION_READ so header badge decrements instantly
-    masterBus.emit('NOTIFICATION_READ', { notifId: id, allRead: false });
+      if (error) return;
+      if (!isMounted.current || activeUserIdRef.current !== targetUserId) return;
+
+      const next = notificationsRef.current.map((n) => (n.id === id ? { ...n, isRead: true } : n));
+      notificationsRef.current = next;
+      setNotifications(next);
+      setUnreadCount(next.filter((n) => !n.isRead).length);
+      // BUG-07 FIX: Emit NOTIFICATION_READ so header badge decrements instantly
+      masterBus.emit('NOTIFICATION_READ', { notifId: id, allRead: false });
+    } finally {
+      markingReadIdsRef.current.delete(id);
+    }
   };
 
   const markAllAsRead = async () => {
+    const targetUserId = activeUserIdRef.current;
+    if (!targetUserId) return;
+
     const { error } = await supabase
       .from('notifications')
       .update({ read: true, is_read: true })
-      .eq('user_id', user?.id)
+      .eq('user_id', targetUserId)
       .or('read.eq.false,read.is.null,is_read.eq.false,is_read.is.null');
 
     if (error) return;
+    if (!isMounted.current || activeUserIdRef.current !== targetUserId) return;
 
-    setNotifications((prev) => prev.map((n) => ({ ...n, isRead: true })));
+    const next = notificationsRef.current.map((n) => (n.isRead ? n : { ...n, isRead: true }));
+    notificationsRef.current = next;
+    setNotifications(next);
     setUnreadCount(0);
     // BUG-07 FIX: Emit NOTIFICATION_READ so header badge zeros instantly
     masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true });
   };
 
   const handleNotificationClick = (notification: Notification) => {
-    markAsRead(notification.id);
+    if (!notification.isRead) {
+      void markAsRead(notification.id);
+    }
 
     // `link` was resolved server-side by the one canonical resolver. This
     // component deliberately holds no routing rules of its own — that

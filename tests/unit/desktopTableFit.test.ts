@@ -1,7 +1,8 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   _resetDesktopTableFitStoreForTests,
   buildDesktopDisplayDiagnostics,
+  canInstallDesktopPwa,
   computeDesktopTableFit,
   cycleDesktopTableSizeMode,
   DESKTOP_SIZE_MODE_ORDER,
@@ -12,9 +13,12 @@ import {
   getDesktopTableSizeMode,
   isDesktopZoomHintDismissed,
   nextDesktopTableSizeMode,
+  promptDesktopPwaInstall,
   resetDesktopTableSizeMode,
   setDesktopTableSizeMode,
+  subscribeDesktopPwaInstall,
   subscribeDesktopTableSizeMode,
+  type BeforeInstallPromptEvent,
 } from '../../src/lib/desktopTableFit';
 
 describe('desktopTableFit — canonical desktop auto-fit across real viewports', () => {
@@ -222,4 +226,37 @@ describe('desktopTableFit — canonical desktop auto-fit across real viewports',
     expect(text).toContain('Table Scaler: 239x395 | Seats: 9 | Type: Tournament');
     expect(text).toContain('Desktop Fit: auto (scaled 57%)');
   });
+
+  it.each(['accepted', 'dismissed', 'throw'] as const)(
+    'consumes the one-shot PWA install prompt and notifies listeners on %s',
+    async (mode) => {
+      const promptEvent = {
+        prompt:
+          mode === 'throw'
+            ? vi.fn().mockRejectedValue(new Error('User gesture required'))
+            : vi.fn().mockResolvedValue(undefined),
+        userChoice: Promise.resolve({
+          outcome: mode === 'accepted' ? 'accepted' : 'dismissed',
+          platform: 'web',
+        }),
+      } as unknown as BeforeInstallPromptEvent;
+
+      const bootWindow = window as Window & {
+        __spDeferredInstallPrompt?: BeforeInstallPromptEvent | null;
+      };
+      bootWindow.__spDeferredInstallPrompt = promptEvent;
+
+      const listener = vi.fn();
+      const unsub = subscribeDesktopPwaInstall(listener);
+      expect(canInstallDesktopPwa()).toBe(true);
+
+      const outcome = await promptDesktopPwaInstall();
+      expect(outcome).toBe(mode === 'throw' ? 'unavailable' : mode);
+      expect(canInstallDesktopPwa()).toBe(false);
+      expect(bootWindow.__spDeferredInstallPrompt).toBeNull();
+      expect(listener).toHaveBeenCalledTimes(1);
+      expect(await promptDesktopPwaInstall()).toBe('unavailable');
+      unsub();
+    }
+  );
 });
