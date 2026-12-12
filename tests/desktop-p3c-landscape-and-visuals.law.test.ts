@@ -32,7 +32,7 @@ describe('LAW: Phase 3C desktop landscape oval, left-wing dock, copy hand & high
   const dockCss = read('src/components/table/DesktopLeftDock.css');
   const hhTsx = read('src/components/table/HandHistoryPanel.tsx');
   const hhCss = read('src/components/table/HandHistoryPanel.css');
-  const playwrightCfg = read('playwright.config.ts');
+  const autoFitCases = read('tests/e2e/support/desktopAutoFitCases.ts');
   const mainTsx = read('src/main.tsx');
 
   it('wires opt-in landscape oval and left-wing SpadeConsole dock in TablePage without CSS :hover', () => {
@@ -61,7 +61,9 @@ describe('LAW: Phase 3C desktop landscape oval, left-wing dock, copy hand & high
     const hcCardBlock = cardCss.slice(cardCss.indexOf("[data-desktop-high-contrast='1']"));
     expect(hcCardBlock).toContain('.card-image--back .card-back');
     expect(hcCardBlock).not.toMatch(/will-change|preserve-3d|translateZ|translate3d/);
-    expect(playwrightCfg).toContain('desktop-ergonomics-crossbrowser');
+    expect(autoFitCases).toContain('Phase 3C widescreen landscape oval');
+    expect(autoFitCases).toContain('Phase 3C left-wing dock');
+    expect(autoFitCases).toContain('Phase 3C urgent action queue strip');
     expect(mainTsx).not.toContain('desktopLandscapeGeometry');
     expect(mainTsx).not.toContain('DesktopLeftDock');
   });
