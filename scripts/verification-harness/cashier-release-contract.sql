@@ -25,6 +25,7 @@ DECLARE
   v_promo_all_sources_installed boolean;
   v_promo_hardening_installed boolean;
   v_owner_claims_installed boolean;
+  v_owner_claim_single_open_installed boolean;
   v_staff_2fa_installed boolean;
   v_def text;
   c_staff_2fa_guard constant text := E'\n  -- Staff action: second factor when its policy row says so (20261211030036).\n'
@@ -294,6 +295,12 @@ BEGIN
   ) THEN
     RAISE EXCEPTION 'cashier owner claim migration history drift';
   END IF;
+
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261212061157'
+       AND name = 'owner_wallet_claim_single_open_per_wallet'
+  ) INTO v_owner_claim_single_open_installed;
 
   -- 20261211030036 (security lane W3-B, 2026-12-10) inserts one second-factor
   -- statement as the first statement of fn_admin_remove_player_chips,
@@ -881,8 +888,10 @@ BEGIN
   IF v_owner_claims_installed THEN
     FOR v_item IN SELECT value FROM jsonb_array_elements(jsonb_build_array(
       jsonb_build_object('signature', 'public.fn_owner_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid,uuid)',
+        -- 20261212061157 enforces at most one open owner claim per (club, holder, source_wallet).
         -- 20261211015845 adds the live-session guard as the first statement.
-        'hash', CASE WHEN v_session_gate_installed THEN '443f4215429f1eac137869c533556da8'
+        'hash', CASE WHEN v_owner_claim_single_open_installed THEN '5aafbe8b5b8ce727e63aad99dcbd8237'
+                     WHEN v_session_gate_installed THEN '443f4215429f1eac137869c533556da8'
                      ELSE '537988baae1f9e9d5151927b2a703bf9' END),
       jsonb_build_object('signature', 'public.fn_owner_claim_wallet_search(uuid,text,uuid)',
         'hash', '2669dd4c6195b4bc20f9aaf2fd95935d'),
@@ -901,6 +910,19 @@ BEGIN
         RAISE EXCEPTION 'owner cashier function body or access drift: %',v_item->>'signature';
       END IF;
     END LOOP;
+    IF v_owner_claim_single_open_installed AND NOT EXISTS (
+      SELECT 1
+        FROM pg_index i
+        JOIN pg_class c ON c.oid = i.indexrelid
+        JOIN pg_namespace n ON n.oid = c.relnamespace
+       WHERE n.nspname = 'smarter_private'
+         AND c.relname = 'owner_claims_one_open_per_wallet'
+         AND i.indisunique
+         AND i.indisvalid
+         AND i.indisready
+    ) THEN
+      RAISE EXCEPTION 'owner cashier single-open partial unique index missing or invalid';
+    END IF;
   END IF;
 
   -- Private helpers are source-pinned separately because they must not satisfy
