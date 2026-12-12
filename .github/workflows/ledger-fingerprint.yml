@@ -1,0 +1,158 @@
+name: Ledger fingerprint
+
+# THE LEDGER'S DAILY FINGERPRINT, KEPT WHERE THE DATABASE CANNOT REACH IT
+# (security programme, 2026-12-11; docs/security/LEDGER-FINGERPRINT.md).
+#
+# Once a Chicago day has settled (two hours after its midnight), the runner
+# reads that day of public.chip_ledger with plain SELECTs, hashes it HERE in
+# the manifest's canonical row form, chains it to the previous day's value and
+# appends one JSON line to chip-ledger/chicago-days.jsonl on the dedicated
+# branch `ledger-fingerprints` of this repository. Every run first re-checks
+# the whole chain of that file and recomputes the newest stored day and one
+# more (a rotation) from the journal. A mismatch is the alarm: the job fails,
+# opens (or comments on) one issue, and records LedgerFingerprintMismatch in
+# the Production Alerts inbox for the agent fleet.
+#
+# The threat is someone with database master access rewriting history: they
+# can change rows, row_hash, the day manifests, the restatement log and the
+# functions that verify them, all at once, and every check inside the database
+# agrees with the forgery. They cannot change a git branch with that access.
+#
+# NO NEW TIMER (CLAUDE.md 10.85, the operational-alert-addressing precedent):
+# it rides the existing hourly Schema Integrity Audit through workflow_run.
+# NO NEW CREDENTIAL: the workflow's own GITHUB_TOKEN pushes the branch
+# (fast-forward only, never forced) and the existing ci-main DATABASE_URL reads
+# the journal in a read-only session.
+on:
+  workflow_run:
+    workflows: ['Schema Integrity Audit']
+    types: [completed]
+  pull_request:
+    paths:
+      - scripts/ci/ledger-fingerprint.mjs
+      - scripts/ci/ledger-fingerprint.test.mjs
+      - .github/workflows/ledger-fingerprint.yml
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ledger-fingerprint-${{ github.event_name == 'workflow_run' && 'live' || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  chain-rules:
+    name: The fingerprint chain detects every edited, inserted or deleted line
+    runs-on: ubuntu-latest
+    timeout-minutes: 3
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+      - run: node --test scripts/ci/ledger-fingerprint.test.mjs
+
+  fingerprint:
+    name: Yesterday's ledger is fingerprinted off-site and past days still match
+    # Only this repository's own scheduled audit on main may start it.
+    if: github.event_name == 'workflow_run' && github.event.workflow_run.head_repository.full_name == github.repository && github.event.workflow_run.head_branch == 'main' && github.event.workflow_run.path == '.github/workflows/schema-manifest-refresh.yml' && github.event.workflow_run.event == 'schedule' && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    needs: chain-rules
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      issues: write
+    concurrency:
+      group: ledger-fingerprint-store
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          ref: main
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+          cache: npm
+      - name: Install the pinned database client
+        run: npm ci --ignore-scripts --prefer-offline --no-audit --no-fund
+
+      - name: Check out the fingerprint branch
+        run: |
+          set -euo pipefail
+          BRANCH=ledger-fingerprints
+          if git ls-remote --exit-code --heads origin "$BRANCH" >/dev/null; then
+            git fetch --no-tags origin "+refs/heads/$BRANCH:refs/remotes/origin/$BRANCH"
+            git worktree add --detach "$RUNNER_TEMP/fp" "refs/remotes/origin/$BRANCH"
+          else
+            # The first run only: an orphan branch with nothing but the store.
+            git worktree add --detach "$RUNNER_TEMP/fp" HEAD
+            git -C "$RUNNER_TEMP/fp" checkout -q --orphan fingerprint-store
+            git -C "$RUNNER_TEMP/fp" rm -rq --cached .
+            find "$RUNNER_TEMP/fp" -mindepth 1 -maxdepth 1 ! -name .git -exec rm -rf {} +
+          fi
+
+      - name: Verify the stored days, then fingerprint every newly settled day
+        id: fp
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+        run: |
+          set -uo pipefail
+          STORE="$RUNNER_TEMP/fp/chip-ledger/chicago-days.jsonl"
+          node scripts/ci/ledger-fingerprint.mjs verify --store "$STORE" --days 2 --record-alert 2>&1 | tee /tmp/ledger-fingerprint.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -eq 1 ]; then echo "verdict=mismatch" >> "$GITHUB_OUTPUT"; exit 1; fi
+          if [ "$rc" -ne 0 ]; then echo "verdict=unknown" >> "$GITHUB_OUTPUT"; echo "::error::COULD NOT TELL (exit $rc)"; exit "$rc"; fi
+          node scripts/ci/ledger-fingerprint.mjs append --store "$STORE" 2>&1 | tee -a /tmp/ledger-fingerprint.log
+          rc=${PIPESTATUS[0]}
+          if [ "$rc" -ne 0 ]; then echo "verdict=unknown" >> "$GITHUB_OUTPUT"; exit "$rc"; fi
+          echo "verdict=agreed" >> "$GITHUB_OUTPUT"
+
+      - name: Append the new lines to the branch (fast-forward only)
+        if: steps.fp.outputs.verdict == 'agreed'
+        run: |
+          set -euo pipefail
+          BRANCH=ledger-fingerprints
+          case "$BRANCH" in ledger-fingerprints) ;; *) echo "::error::refusing $BRANCH"; exit 1 ;; esac
+          cd "$RUNNER_TEMP/fp"
+          git add -- chip-ledger/chicago-days.jsonl
+          if git diff --cached --quiet; then echo "nothing new to anchor"; exit 0; fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          DAYS=$(git diff --cached -U0 -- chip-ledger/chicago-days.jsonl | grep -o '"day":"[0-9-]*"' | cut -d'"' -f4 | paste -sd, -)
+          git commit -q -m "ledger fingerprint: $DAYS" \
+            -m "Appended by $GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID from main $GITHUB_SHA."
+          # Never forced: a rejected push means the branch moved under us, and that is looked at, not overwritten.
+          git push origin "HEAD:refs/heads/$BRANCH"
+          echo "Anchored: \`$DAYS\` on \`$BRANCH\`" >> "$GITHUB_STEP_SUMMARY"
+
+      # CLAUDE.md 10.86 rule 3: the reader is this issue (and the Production
+      # Alerts event the script records). Only for a mismatch, never for a
+      # could-not-tell, so the alarm is never cried for nothing.
+      - name: Raise the alarm
+        if: failure() && steps.fp.outputs.verdict == 'mismatch'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -uo pipefail
+          TITLE="Ledger fingerprint: a past day no longer matches its off-site copy"
+          N=$(gh issue list --repo "$REPO" --state open --limit 100 --json number,title \
+                --jq "[.[] | select(.title == \"$TITLE\")] | .[0].number // empty" 2>/dev/null)
+          BODY=$(printf '%s\n' \
+            "\`scripts/ci/ledger-fingerprint.mjs verify\` found a Chicago day of \`chip_ledger\` that no longer matches the fingerprint on the \`ledger-fingerprints\` branch, or a store whose chain is broken." \
+            "" \
+            '```' \
+            "$(sed -e 's/\x1b\[[0-9;]*m//g' /tmp/ledger-fingerprint.log | head -60)" \
+            '```' \
+            "" \
+            "History changed after it was anchored. Follow docs/security/LEDGER-FINGERPRINT.md. Never edit the store to make this pass." \
+            "" \
+            "Run: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}")
+          if [ -n "${N:-}" ]; then
+            gh issue comment "$N" --repo "$REPO" --body "$BODY" || echo "::error::could not comment on #$N"
+          else
+            gh issue create --repo "$REPO" --title "$TITLE" --body "$BODY" || echo "::error::could not open the issue"
+          fi

@@ -475,6 +475,11 @@ const CLUB_ARENA_WATCH_ALERTS: Array<{ source: string; alertname: string; severi
   },
   { source: 'alertmanager', alertname: 'EventDbBulkheadSaturated' },
   { source: 'alertmanager', alertname: 'EventDbBulkheadOpen' },
+  { source: 'money-tripwire', alertname: 'MoneyTripwireAccountCredit' },
+  { source: 'money-tripwire', alertname: 'MoneyTripwireFanIn' },
+  { source: 'money-tripwire', alertname: 'MoneyTripwirePlatformOutflow' },
+  { source: 'money-tripwire', alertname: 'MoneyTripwireReplay' },
+  { source: 'ledger-fingerprint', alertname: 'LedgerFingerprintMismatch' },
 ];
 
 describe('every emitted alert has an explicit non-unclassified reliability class', () => {
