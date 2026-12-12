@@ -29,7 +29,7 @@
  *     and the next attempt begins fresh instead of replaying the refusal;
  *   - a table without F06 admission (cash) is untouched.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../services/supabase/client.js', () => ({
   supabase: {
@@ -50,7 +50,14 @@ vi.mock('../services/engineAlerts.js', () => ({
 }));
 import { disposeEngines, fixture } from './f06RestDealFixture.test-support.js';
 
-afterEach(() => disposeEngines());
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0), shouldAdvanceTime: true });
+});
+
+afterEach(() => {
+  disposeEngines();
+  vi.useRealTimers();
+});
 
 const HOLDS: Array<[string, (engine: any) => void]> = [
   ['the maintenance break', (e) => e.pauseForMaintenance(300_000)],

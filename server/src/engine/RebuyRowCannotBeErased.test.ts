@@ -25,7 +25,11 @@
  * And the negative: a bust with NO row still stands the player up after the
  * grace, and the pause runs its full course.
  */
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { beforeEach, describe, it, expect, vi, afterEach } from 'vitest';
+
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0), shouldAdvanceTime: true });
+});
 
 const loadSeatedPlayers = vi.fn();
 const atomicCashout = vi.fn();
@@ -49,6 +53,7 @@ const occupancyId = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
 const TABLE = 'dddddddd-dddd-dddd-dddd-dddddddddddd';
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.restoreAllMocks();
   loadSeatedPlayers.mockReset();
   atomicCashout.mockReset();

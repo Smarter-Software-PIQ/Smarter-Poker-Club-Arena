@@ -21,7 +21,15 @@
  *   - VIP gets 100 a month free, then 5 diamonds
  *   - the offer follows the hand, not the table
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 // The RPC, the metadata insert, and - since the previous-hand widening of
 // 2026-11-01 - the sealed-offer lookup are everything revealRabbitHunt

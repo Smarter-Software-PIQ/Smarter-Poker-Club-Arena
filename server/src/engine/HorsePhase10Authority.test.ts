@@ -167,7 +167,7 @@ describe('P10.3 maniac pressure (2026-10-22) requires a fresh PLO4 qualification
 
   it('no retained generation admits on the running policy', () => {
     for (const previous of retainedGenerations) {
-      const release = admitHorsePhase10ReleaseAuthority(Date.now(), previous);
+      const release = admitHorsePhase10ReleaseAuthority(Date.UTC(2026, 11, 11, 18, 0, 0), previous);
       expect(release, previous.sourceSha).toEqual({
         status: 'refused',
         reason: 'policy_digest_mismatch',
@@ -230,7 +230,7 @@ describe('P10.3 maniac pressure (2026-10-22) requires a fresh PLO4 qualification
       ...committed!,
       withdrawn: { at: '2026-10-10T00:00:00.000Z', reason: 'condition_b_lost_after_rake' },
     };
-    const release = admitHorsePhase10ReleaseAuthority(Date.now(), withdrawn);
+    const release = admitHorsePhase10ReleaseAuthority(Date.UTC(2026, 11, 11, 18, 0, 0), withdrawn);
     expect(release).toEqual({
       status: 'withdrawn',
       approvalGeneration: 1,
@@ -238,7 +238,7 @@ describe('P10.3 maniac pressure (2026-10-22) requires a fresh PLO4 qualification
     });
     expect(selectedHorsePhase10Authority(release)).toBeNull();
     const gate = new HorsePhase8AuthorityGate(
-      () => admitHorsePhase10ReleaseAuthority(Date.now(), withdrawn),
+      () => admitHorsePhase10ReleaseAuthority(Date.UTC(2026, 11, 11, 18, 0, 0), withdrawn),
       undefined,
       PLO4_POLICY_PACK.version
     );

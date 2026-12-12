@@ -17,10 +17,12 @@ const table = '20000000-0000-4000-8000-000000000001';
 const manifest = '60000000-0000-4000-8000-000000000001';
 const generation = '70000000-0000-4000-8000-000000000001';
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
   rpc.mockReset();
   vi.mocked(reportError).mockClear();
 });
 afterEach(() => {
+  vi.restoreAllMocks();
   for (const engine of engines.splice(0)) {
     engine.running = false;
     (ServerTableEngine as any).releaseCurrentEngine(engine.tableId, engine);

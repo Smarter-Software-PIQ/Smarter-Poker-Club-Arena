@@ -11,7 +11,7 @@
  *   3. Mid-rest pause gate transition (asserting awaitPauseGate stamps
  *      loopPhase = 'parked_for_pause' instead of leaving 'refresh_blinds').
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../services/supabase/client.js', () => ({
   supabase: {
@@ -35,7 +35,14 @@ import { ENGINE_BETWEEN_HANDS_BUDGET_MS } from '../config/handCompletionSpec.js'
 import { disposeEngines, fixture } from './f06RestDealFixture.test-support.js';
 import { classifyHeldStall } from './heldTableStall.js';
 
-afterEach(() => disposeEngines());
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0), shouldAdvanceTime: true });
+});
+
+afterEach(() => {
+  disposeEngines();
+  vi.useRealTimers();
+});
 
 describe('deterministic MTT storm stress test', () => {
   it('deals 3 consecutive tournament waves under 150 ms RPC latency within the 250 ms budget', async () => {

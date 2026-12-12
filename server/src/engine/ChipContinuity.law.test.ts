@@ -24,7 +24,15 @@
  * scripts/dev/probe-chip-continuity.sql and the changelog for the transcript.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {

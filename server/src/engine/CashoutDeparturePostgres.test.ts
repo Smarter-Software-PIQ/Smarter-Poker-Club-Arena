@@ -1,4 +1,14 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const FIXED_NOW = Date.UTC(2026, 11, 11, 18, 0, 0);
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(FIXED_NOW);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 import { execFileSync, spawn } from 'node:child_process';
 import { realpathSync, readFileSync } from 'node:fs';
 import { basename, dirname, resolve } from 'node:path';

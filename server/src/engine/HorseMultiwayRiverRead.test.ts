@@ -14,7 +14,11 @@ import {
 import { workerHarness, requestAt } from '../testing/horseRegression/plan/fixture.js';
 import { buildHorseDecisionKey } from './horseDecision/protocol.js';
 import { captureHorseHandJournalContext } from './HorseDecisionHandBinding.js';
-import { afterEach, expect, it } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
 import { HandController } from './HandController.js';
 import { HorseMind, readScopeOf } from './HorseMind.js';
 import { encodeHorseDecisionReads, decodeHorseDecisionReads } from './HorseDecisionReadFrame.js';
@@ -132,7 +136,10 @@ function spot(
   expect(c.performAction(1, answer)).toBe(true);
   return { actions: structuredClone(c.getState().actionHistory), captured };
 }
-afterEach(() => HorseMind.reset());
+afterEach(() => {
+  HorseMind.reset();
+  vi.restoreAllMocks();
+});
 it.each([3, 6])(
   'counts only the completed canonical %s-to-2 response and retains exact context',
   (n) => {

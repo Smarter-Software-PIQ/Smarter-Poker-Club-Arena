@@ -104,10 +104,10 @@ async function playTheHand(): Promise<Recording> {
   vi.spyOn(console, 'warn').mockImplementation(() => {});
   vi.spyOn(console, 'log').mockImplementation(() => {});
 
-  const t0 = Date.now();
+  const t0 = performance.now();
   const out: Entry[] = [];
   const mark = (kind: Entry['kind'], extra: Partial<Entry> = {}) =>
-    out.push({ at: Date.now() - t0, kind, ...extra });
+    out.push({ at: performance.now() - t0, kind, ...extra });
 
   const seat = (seatNumber: number, userId: string, username: string) => ({
     seat: seatNumber,
@@ -159,7 +159,7 @@ async function playTheHand(): Promise<Recording> {
     readyState: 1,
     userId: HERO,
     send(data: string) {
-      out.push({ at: Date.now() - t0, kind: 'WIRE', frame: JSON.parse(data) });
+      out.push({ at: performance.now() - t0, kind: 'WIRE', frame: JSON.parse(data) });
     },
   } as any);
 
