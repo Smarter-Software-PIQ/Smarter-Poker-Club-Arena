@@ -548,8 +548,8 @@
   border-radius: 8px;
 }
 
-.arena-workspace .ca-notif__options:hover,
-.arena-workspace .ca-notif__options:focus-visible {
+.arena-workspace .ca-notif__options:focus-visible,
+.arena-workspace .ca-notif__options:active {
   color: #ffffff;
   background: rgba(255, 255, 255, 0.08);
 }
@@ -637,7 +637,7 @@
   cursor: pointer;
 }
 
-.arena-workspace .ca-notif__sheetItem:hover:not(:disabled) {
+.arena-workspace .ca-notif__sheetItem:active:not(:disabled) {
   background: rgba(255, 255, 255, 0.09);
 }
 
