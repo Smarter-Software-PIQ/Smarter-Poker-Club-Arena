@@ -1,0 +1,136 @@
+/**
+ * Permanent structural hardening guard:
+ *  1. Shadow Ninja is the single default poker avatar when none is selected.
+ *  2. Legacy generated letter-monogram SVGs are refused at the write boundary
+ *     (AvatarService.isLibraryAvatarUrl) and upgraded to Shadow Ninja at read
+ *     boundaries, while intentional poker-symbol Quick Avatars stay valid.
+ *  3. No audited Club Arena player-avatar surface falls back to DiceBear
+ *     identicons, bare initial spans, or unprefixed relative /avatars/table/*
+ *     paths that break on ca-static.smarter.poker or native shells.
+ *  4. TableMenu reads arenaAvatarUrl (never the social photo avatarUrl) and
+ *     AvatarGallery resolves previews/tiles through getAvatarWithFallback.
+ */
+import { describe, expect, it } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
+import { AVATAR_ART_REVISION } from '../../src/lib/avatarArtRevision';
+import {
+  DEFAULT_POKER_AVATAR_URL,
+  generateAvatarSvg,
+  generateDefaultAvatar,
+  getAvatarWithFallback,
+  isLegacyLetterAvatarSvg,
+} from '../../src/utils/avatarGenerator';
+import { resolveAvatarDisplay } from '../../src/utils/avatarUtils';
+import { isLibraryAvatarUrl } from '../../src/services/AvatarService';
+import { composeQuickAvatar } from '../../src/components/customization/AvatarCustomizer';
+import { AVATAR_CROWN_TOP } from '../../src/components/table/avatarCrownBounds';
+
+const ROOT = resolve(__dirname, '../../');
+const readSrc = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
+
+const NINJA_URL = `https://smarter.poker/avatars/table/free_ninja@2x.webp?art=${AVATAR_ART_REVISION}`;
+
+describe('Avatar default & no-legacy-letter-avatar hardening', () => {
+  it('routes every empty or legacy letter-monogram input to Shadow Ninja without breaking Quick Avatars', () => {
+    expect(DEFAULT_POKER_AVATAR_URL).toBe('/avatars/table/free_ninja@2x.webp');
+    const legacy = generateAvatarSvg('u-1', 'Slacky');
+    const fallback = generateDefaultAvatar();
+    const quickSpade = composeQuickAvatar('♠', '#3b82f6');
+
+    expect(isLegacyLetterAvatarSvg(legacy)).toBe(true);
+    expect(isLegacyLetterAvatarSvg(fallback)).toBe(true);
+    expect(isLegacyLetterAvatarSvg(quickSpade)).toBe(false);
+
+    expect(getAvatarWithFallback(null, 'u-1', 'Slacky')).toBe(NINJA_URL);
+    expect(getAvatarWithFallback('', 'u-1', 'Slacky')).toBe(NINJA_URL);
+    expect(getAvatarWithFallback(legacy, 'u-1', 'Slacky')).toBe(NINJA_URL);
+    expect(getAvatarWithFallback(fallback, 'u-1', 'Slacky')).toBe(NINJA_URL);
+    expect(getAvatarWithFallback(quickSpade, 'u-1', 'Slacky')).toBe(quickSpade);
+
+    // resolveAvatarDisplay delegates to the same single source of truth (never DiceBear)
+    expect(resolveAvatarDisplay(null, 'u-1')).toBe(NINJA_URL);
+    expect(resolveAvatarDisplay(legacy, 'u-1')).toBe(NINJA_URL);
+    expect(resolveAvatarDisplay('/avatars/table/custom_slacky_14b3e77af33d@2x.webp', 'u-1')).toBe(
+      'https://smarter.poker/avatars/table/custom_slacky_14b3e77af33d@2x.webp'
+    );
+  });
+
+  it('refuses legacy letter-monogram SVGs at the AvatarService write boundary', () => {
+    expect(isLibraryAvatarUrl(generateAvatarSvg('u-1', 'AB'))).toBe(false);
+    expect(isLibraryAvatarUrl(generateDefaultAvatar())).toBe(false);
+    expect(isLibraryAvatarUrl(composeQuickAvatar('♠', '#3b82f6'))).toBe(true);
+    expect(isLibraryAvatarUrl('/avatars/table/free_ninja@2x.webp')).toBe(true);
+    expect(isLibraryAvatarUrl('/avatars/table/custom_slacky_14b3e77af33d@2x.webp')).toBe(true);
+  });
+
+  it('measures Slacky custom portrait crown headroom in avatarCrownBounds', () => {
+    expect(AVATAR_CROWN_TOP['custom_slacky_14b3e77af33d@2x.webp']).toBeCloseTo(51 / 512, 6);
+  });
+
+  it('has zero DiceBear identicon references in avatarUtils or callers', () => {
+    for (const rel of [
+      'src/utils/avatarUtils.ts',
+      'src/components/table/SettingsPanel.tsx',
+      'src/components/table/SpectatorOverlay.tsx',
+      'src/components/agent/AgentPromoPanel.tsx',
+    ]) {
+      expect(readSrc(rel), `${rel} must not reference dicebear`).not.toMatch(/dicebear/i);
+    }
+  });
+
+  it('routes every audited player-avatar surface through getAvatarWithFallback and removes bare initial fallbacks', () => {
+    const surfaces: Array<{ file: string; forbidden?: RegExp }> = [
+      { file: 'src/components/stats/NemesisPanel.tsx', forbidden: /nemesis-avatar-fallback/ },
+      { file: 'src/components/admin/ClubMemberManagement.tsx', forbidden: /username\.charAt\(0\)/ },
+      {
+        file: 'src/components/agent/AgentHierarchyTree.tsx',
+        forbidden: /\(node\.displayName \|\| '\?'\)\[0\]/,
+      },
+      { file: 'src/components/agent/PlayerInviteModal.tsx', forbidden: /playerInitial/ },
+      {
+        file: 'src/pages/SuperAgentDashboard.tsx',
+        forbidden: /\(player\.displayName \|\| 'P'\)\[0\]/,
+      },
+      {
+        file: 'src/pages/club/ClubDashboard.tsx',
+        forbidden: /<span>\{(?:player|m)\.displayName\.charAt\(0\)\}<\/span>/,
+      },
+      { file: 'src/components/table/ClubProfileModal.tsx', forbidden: /cpc__avatar--initial/ },
+      { file: 'src/components/social/FriendActivityFeed.tsx', forbidden: /item\.username\[0\]/ },
+      { file: 'src/pages/ProfilePage.tsx', forbidden: /styles\.avatarDefault/ },
+      { file: 'src/components/wallet/WalletCashierModal.tsx' },
+      { file: 'src/pages/UnionDashboardPage.tsx' },
+      { file: 'src/components/agent/AgentCashoutPanel.tsx' },
+      { file: 'src/components/gameplay/PlayerNotesPanel.tsx' },
+      { file: 'src/pages/NotificationsPage.tsx' },
+      { file: 'src/components/customization/AvatarGallery.tsx' },
+      { file: 'src/components/modals/CompleteProfileModal.tsx' },
+    ];
+
+    for (const { file, forbidden } of surfaces) {
+      const src = readSrc(file);
+      expect(src, `${file} must use getAvatarWithFallback`).toContain('getAvatarWithFallback(');
+      if (forbidden) {
+        expect(src, `${file} must not retain bare initial fallback`).not.toMatch(forbidden);
+      }
+    }
+  });
+
+  it('wires TableMenu to arenaAvatarUrl (never social avatarUrl) and GlobalHeader prefixes relative /avatars/', () => {
+    const tableMenu = readSrc('src/components/table/TableMenu.tsx');
+    expect(tableMenu).toContain('useHeaderDataStore((s) => s.arenaAvatarUrl)');
+    expect(tableMenu).not.toContain('useHeaderDataStore((s) => s.avatarUrl)');
+    expect(tableMenu).toContain('DEFAULT_POKER_AVATAR_URL');
+
+    const header = readSrc('src/components/navigation/GlobalHeader.tsx');
+    expect(header).toMatch(/startsWith\('\/avatars\/'\)/);
+
+    const dock = readSrc('src/components/messenger/dock/MessengerDock.jsx');
+    const chat = readSrc('src/components/messenger/dock/MessengerChat.jsx');
+    expect(dock).not.toContain('dock-initial');
+    expect(chat).not.toContain('dock-initial');
+    expect(dock).toContain('free_ninja@2x.webp');
+    expect(chat).toContain('free_ninja@2x.webp');
+  });
+});

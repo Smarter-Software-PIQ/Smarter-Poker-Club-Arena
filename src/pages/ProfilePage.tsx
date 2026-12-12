@@ -41,7 +41,11 @@ import styles from './ProfilePage.module.css';
 
 import { useIsMounted } from '../hooks/useIsMounted';
 import { holdUnsavedWork } from '../lib/navigationGuard';
-import { DEFAULT_POKER_AVATAR_URL, generateDefaultAvatar } from '../utils/avatarGenerator';
+import {
+  DEFAULT_POKER_AVATAR_URL,
+  generateDefaultAvatar,
+  getAvatarWithFallback,
+} from '../utils/avatarGenerator';
 import { reportError } from '../utils/errorReporter';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { formatPopupText } from '../utils/popupStyle';
@@ -991,24 +995,23 @@ export default function ProfilePage() {
         aria-labelledby="profile-heading"
       >
         <div className={styles.avatarContainer}>
-          {user.avatarUrl ? (
-            <img
-              src={user.avatarUrl}
-              alt={user.displayName}
-              className={styles.avatar}
-              width={116}
-              height={116}
-              decoding="async"
-              fetchPriority="high"
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = generateDefaultAvatar();
-              }}
-            />
-          ) : (
-            <div className={styles.avatarDefault} aria-hidden="true">
-              {user.displayName.charAt(0).toUpperCase()}
-            </div>
-          )}
+          <img
+            src={getAvatarWithFallback(
+              user.avatarUrl || user.arenaAvatarUrl,
+              user.id,
+              user.displayName,
+              116
+            )}
+            alt={user.displayName}
+            className={styles.avatar}
+            width={116}
+            height={116}
+            decoding="async"
+            fetchPriority="high"
+            onError={(e) => {
+              (e.target as HTMLImageElement).src = generateDefaultAvatar();
+            }}
+          />
           <VIPBadge status={user.vipStatus} />
         </div>
 

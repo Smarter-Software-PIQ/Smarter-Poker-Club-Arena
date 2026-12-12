@@ -77,6 +77,7 @@ import { isChatMessageNotificationType } from '../lib/notificationFilters';
 import { buildTableInviteDeepLink } from '../services/NotificationService';
 import JoinNoticeActions from '../components/notifications/JoinNoticeActions';
 import { readJoinNotice, type JoinNoticeState } from '../components/notifications/joinNotice';
+import { getAvatarWithFallback } from '../utils/avatarGenerator';
 
 /** The WEB path Club Arena lives under. A notification's destination is
     written by the server as a web URL, so this is the prefix to strip before
@@ -1044,7 +1045,12 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                         <>
                           <img
                             className="ca-notif__avatar"
-                            src={n.actor_avatar_url}
+                            src={getAvatarWithFallback(
+                              n.actor_avatar_url,
+                              n.id,
+                              n.actor_name || 'Player',
+                              54
+                            )}
                             alt=""
                             loading="lazy"
                             width={54}

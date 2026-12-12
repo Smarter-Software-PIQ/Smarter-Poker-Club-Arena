@@ -18,6 +18,7 @@ import { liveSeatTableIds } from '../../services/IntegrityActionService';
 import { confirmDialog } from '../common/confirmDialog';
 import './ClubMemberManagement.css';
 import { reportError } from '../../utils/errorReporter';
+import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 
 interface ClubMemberManagementProps {
@@ -360,11 +361,14 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
           >
             {/* The avatar is a picture, not the text of its URL. */}
             <span className="avatar" aria-hidden="true">
-              {member.avatarUrl ? (
-                <img src={member.avatarUrl} alt="" loading="lazy" />
-              ) : (
-                member.username.charAt(0).toUpperCase()
-              )}
+              <img
+                src={getAvatarWithFallback(member.avatarUrl, member.id, member.username, 40)}
+                alt=""
+                loading="lazy"
+                onError={(e) => {
+                  (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
+                }}
+              />
             </span>
             <div className="info">
               <span className="name">

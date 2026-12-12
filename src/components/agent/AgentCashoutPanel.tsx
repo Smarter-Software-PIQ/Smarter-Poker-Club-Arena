@@ -57,6 +57,7 @@ import { formatRelativeShort } from '@/lib/date';
 import { titleCase } from '../../utils/titleCase';
 import './AgentCashoutPanel.css';
 import { reportError } from '../../utils/errorReporter';
+import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { ClubPageSection } from '../club/ClubPageSection';
 import './AgentCashoutArena.css';
@@ -609,18 +610,22 @@ function AgentCashoutContent({
               }}
             >
               <div className="acp-row">
-                {/* A player without a picture gets no invented one; the name
-                    beside it is the identification (launch audit R-09). */}
                 <span className="acp-face" aria-hidden="true">
-                  {cashout.playerAvatar && (
-                    <img
-                      loading="lazy"
-                      decoding="async"
-                      src={cashout.playerAvatar}
-                      alt=""
-                      className="acp-face-img"
-                    />
-                  )}
+                  <img
+                    loading="lazy"
+                    decoding="async"
+                    src={getAvatarWithFallback(
+                      cashout.playerAvatar,
+                      cashout.playerId,
+                      cashout.playerName || 'Player',
+                      40
+                    )}
+                    alt=""
+                    className="acp-face-img"
+                    onError={(e) => {
+                      (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
+                    }}
+                  />
                 </span>
                 <span className="acp-who">
                   <span className={`acp-name${painted('sc-ink--silver')}`}>
