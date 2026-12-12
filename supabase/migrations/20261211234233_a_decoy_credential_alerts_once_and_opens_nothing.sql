@@ -348,6 +348,17 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
+-- @probe-for: public.fn_security_decoy_resolve_quiet
+DO $probe$
+BEGIN
+  IF public.fn_security_decoy_resolve_quiet() IS NULL THEN
+    RAISE EXCEPTION 'DECOY_PROBE: resolve_quiet must answer a count';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 -- @probe-for: public.fn_security_decoy_register
 DO $probe$
 BEGIN
