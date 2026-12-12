@@ -385,7 +385,7 @@ function leagueRequest(hc: HandController, variant: string) {
 
 describe('a league decision state is the state the live table sends', () => {
   beforeEach(() => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.clearAllMocks();
   });
   afterEach(() => {

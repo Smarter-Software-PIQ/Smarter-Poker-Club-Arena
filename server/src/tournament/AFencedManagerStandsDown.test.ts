@@ -156,7 +156,7 @@ describe('a fenced manager stands down', () => {
   });
 
   it('fences and tears the manager down once, without re-arming', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let now = 0;
     _setTournamentLeaseMonotonicNowForTests(() => now);
     const before = registeredTournamentManagerFenceHandlerCount();

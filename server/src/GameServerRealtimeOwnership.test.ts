@@ -320,7 +320,10 @@ describe('durable wake page read ownership', () => {
   });
 
   function ownDrain() {
-    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] });
+    vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+      toFake: ['Date', 'setTimeout', 'clearTimeout'],
+    });
     delete server.drainTournamentManagerWakes;
     Object.assign(server, {
       lifecycleGeneration: 1,

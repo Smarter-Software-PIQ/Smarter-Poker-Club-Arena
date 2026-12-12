@@ -69,7 +69,17 @@ function transport(answers: Record<string, { data?: unknown; error?: unknown }>)
   fixture.from.mockImplementation((table: string) => {
     const request: Request = { table, sentAt: -1 };
     const query: any = {};
-    for (const method of ['select', 'eq', 'neq', 'in', 'is', 'gte', 'order', 'limit', 'maybeSingle'])
+    for (const method of [
+      'select',
+      'eq',
+      'neq',
+      'in',
+      'is',
+      'gte',
+      'order',
+      'limit',
+      'maybeSingle',
+    ])
       query[method] = () => query;
     query.then = (resolve: any, reject: any) => {
       request.sentAt = Date.now();
@@ -109,7 +119,7 @@ function deferReason(): string {
 describe('a PKO bust reads its evidence in two trips', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   });
   afterEach(() => vi.useRealTimers());
 

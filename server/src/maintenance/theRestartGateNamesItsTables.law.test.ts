@@ -16,7 +16,7 @@
  *     started hand frozen past FROZEN_HAND_PRECHECK_MS and stopped custody
  *     past its bound. A hand in progress and a held original are never named.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { MaintenanceBreak } from './MaintenanceBreak.js';
 
 type Engine = Record<string, unknown>;
@@ -158,7 +158,13 @@ describe('2. the precheck names only what no break can clear', () => {
     );
     expect(snap(mb).restartPrecheck.persistent).toEqual({});
   });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
+
   it('stopped custody is named only past its bound', () => {
+    const now = Date.UTC(2026, 11, 11, 18, 0, 0);
+    vi.spyOn(Date, 'now').mockReturnValue(now);
     const custody = table({
       hasUnretiredStoppedTimeBankCustody: () => true,
       isRunning: () => false,
@@ -167,7 +173,7 @@ describe('2. the precheck names only what no break can clear', () => {
     expect(snap(mb).restartPrecheck.persistent).toEqual({});
     (mb as unknown as { stoppedCustodySince: Map<string, number> }).stoppedCustodySince.set(
       T1,
-      Date.now() - MaintenanceBreak.STOPPED_CUSTODY_GATE_MS - 1
+      now - MaintenanceBreak.STOPPED_CUSTODY_GATE_MS - 1
     );
     expect(snap(mb).restartPrecheck.persistent).toEqual({ stopped_bank_custody_stuck: 1 });
   });

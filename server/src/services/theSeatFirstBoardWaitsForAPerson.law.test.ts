@@ -74,8 +74,13 @@ describe('2. a Spin waits 60-80 minutes, then another 30-60', () => {
   });
 
   it('a Spin holding one horse waits 60-80 minutes for the second', () => {
+    let state = 0x51a7f00d;
+    const draw = (span: number) => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state % (span + 1);
+    };
     for (let i = 0; i < DRAWS; i++) {
-      const wait = nextRungMs(3, 1, (span) => Math.floor(Math.random() * (span + 1)));
+      const wait = nextRungMs(3, 1, draw);
       expect(wait).not.toBeNull();
       expect(wait!).toBeGreaterThanOrEqual(60 * MIN);
       expect(wait!).toBeLessThanOrEqual(80 * MIN);
@@ -86,8 +91,13 @@ describe('2. a Spin waits 60-80 minutes, then another 30-60', () => {
   });
 
   it('a Spin holding two horses waits 30-60 minutes for the third', () => {
+    let state = 0x51a7f00e;
+    const draw = (span: number) => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state % (span + 1);
+    };
     for (let i = 0; i < DRAWS; i++) {
-      const wait = nextRungMs(3, 2, (span) => Math.floor(Math.random() * (span + 1)));
+      const wait = nextRungMs(3, 2, draw);
       expect(wait!).toBeGreaterThanOrEqual(30 * MIN);
       expect(wait!).toBeLessThanOrEqual(60 * MIN);
     }
@@ -116,8 +126,13 @@ describe('3. a regular heads-up waits three to four hours', () => {
   });
 
   it('a heads-up holding one horse waits 3-4 hours for the second, and then deals', () => {
+    let state = 0x51a7f00f;
+    const draw = (span: number) => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state % (span + 1);
+    };
     for (let i = 0; i < DRAWS; i++) {
-      const wait = nextRungMs(2, 1, (span) => Math.floor(Math.random() * (span + 1)));
+      const wait = nextRungMs(2, 1, draw);
       expect(wait!).toBeGreaterThanOrEqual(180 * MIN);
       expect(wait!).toBeLessThanOrEqual(240 * MIN);
     }
@@ -139,8 +154,13 @@ describe('4. a person overtakes the ladder', () => {
   it('the rest of the field arrives 3-7 minutes after a person sits', () => {
     expect(HUMAN_ARRIVAL_MIN_MS).toBe(3 * MIN);
     expect(HUMAN_ARRIVAL_MAX_MS).toBe(7 * MIN);
+    let state = 0x51a7f010;
+    const draw = (span: number) => {
+      state = (Math.imul(state, 1664525) + 1013904223) >>> 0;
+      return state % (span + 1);
+    };
     for (let i = 0; i < DRAWS; i++) {
-      const wait = humanArrivalMs((span) => Math.floor(Math.random() * (span + 1)));
+      const wait = humanArrivalMs(draw);
       expect(wait).toBeGreaterThanOrEqual(3 * MIN);
       expect(wait).toBeLessThanOrEqual(7 * MIN);
     }

@@ -35,7 +35,7 @@ const RPC = 'fn_f06_retain_hand_continuation';
 
 beforeEach(async () => {
   resetDbReplyTotalsForTests();
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   expect(captured.fetches.length).toBeGreaterThan(0);
 });
 afterEach(() => {

@@ -1960,7 +1960,7 @@ describe('LAW: 1,000-Horse Full Action-Space Freedom & Fleet Activation', () => 
 
     // 2. Pot-limit legalizer clamps oversized raises (amount > maxRaiseTo) cleanly to maxRaiseTo
     //    instead of promoting to an illegal 'all_in' or collapsing to 'check'/'fold'!
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const tableId = '44444444-4444-4444-8444-444444444444';
       const horseId = '00000000-0000-4000-8000-000000000201';
@@ -2246,7 +2246,7 @@ describe('LAW: 1,000-Horse Full Action-Space Freedom & Fleet Activation', () => 
     enableBrainTelemetry();
     drainFires();
     // Push-adjusted scheduleHorseInsuranceResponse handler: house-vig decline, split-pot pricing accuracy, < fairPremium accept, > fairCashoutEv cashout, preflop vs flop+ decline scope
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const runInsScenario = async (offerOverride: Record<string, unknown>) => {
         const calls: Array<{ decision: string; coverage: number; declineForHand: boolean }> = [];

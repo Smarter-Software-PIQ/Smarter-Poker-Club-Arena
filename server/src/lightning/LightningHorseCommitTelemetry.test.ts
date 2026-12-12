@@ -101,6 +101,7 @@ async function playHand(
   opts: { failOnTurn?: boolean; refuseFastFoldDoor?: boolean } = {}
 ) {
   vi.useFakeTimers({
+    now: Date.UTC(2026, 11, 11, 18, 0, 0),
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
   });
   const formed = formedHand(seats, base);

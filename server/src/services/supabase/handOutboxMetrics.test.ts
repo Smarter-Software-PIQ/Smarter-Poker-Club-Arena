@@ -113,7 +113,7 @@ describe('HandOutboxMetrics', () => {
   });
 
   it('samples once a minute by default, once per start(), and stops cleanly', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const m = new HandOutboxMetrics();
       expect(m.intervalMs).toBe(HAND_OUTBOX_SAMPLE_MS_DEFAULT);

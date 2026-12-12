@@ -353,7 +353,7 @@ describe('MemoryGovernor first deploy safety (2026-10-31 production RSS, 2026-11
       onHandOff: vi.fn(),
       env: { MEMORY_GOVERNOR_MODE: 'off' },
     });
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       g.start(10);
       vi.advanceTimersByTime(100);

@@ -70,7 +70,7 @@ function createTournamentHorseFixture() {
 
 describe('F06 tournament continuation time-bank preserves live Horse tank', () => {
   it('does NOT cancel or restart a live horseActionTimer tank when CONTINUATION_TIME_BANK publishes', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const { e } = createTournamentHorseFixture();
     const scheduleSpy = vi.spyOn(e, 'scheduleHorseAction');
 

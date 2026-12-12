@@ -269,7 +269,7 @@ describe('PR4392 actual staged sweep fairness', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fixture.frozen = false;
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   });
   afterEach(() => vi.useRealTimers());
   it('balances while five original busts remain after the first twenty commits', async () => {

@@ -12,7 +12,7 @@ vi.mock('@supabase/supabase-js', () => ({
 vi.mock('../errorReporter.js', () => ({ reportError: vi.fn() }));
 
 beforeEach(async () => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   vi.resetModules();
   captured.fetches.length = 0;
   vi.stubEnv('SUPABASE_TIMEOUT_MS', '100');

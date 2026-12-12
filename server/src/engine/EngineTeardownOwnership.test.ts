@@ -296,7 +296,7 @@ describe('table-engine lifecycle ownership', () => {
   });
 
   it('an elapsed preparation budget cannot detach cashout or release the next hand boundary', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const engine = new ServerTableEngine('25252525-2525-4252-8252-252525252525') as any;
     engine.running = true;
     engine.tableInfo = { club_id: 'club' };

@@ -325,7 +325,7 @@ describe('every failure point of a lane call', () => {
   });
 
   it('before send: an acquisition slower than 100 ms is NOT SENT, and the late socket is released unused', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const f = fixture();
       await f.session.start();
@@ -408,7 +408,7 @@ describe('every failure point of a lane call', () => {
   });
 
   it('the request boundary passing mid-call: UNKNOWN, and the socket is destroyed', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const f = fixture(async (text) => {
         if (text === LIGHTNING_LANE_SQL) return new Promise(() => undefined);

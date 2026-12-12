@@ -77,9 +77,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+let nextKillEngineSeq = 0;
+
 function fixture(opts: { count?: number; table?: Record<string, unknown> } = {}) {
   const count = opts.count ?? 5;
-  const engine = new ServerTableEngine('kill-engine-' + Math.random().toString(36).slice(2)) as any;
+  const engine = new ServerTableEngine(`kill-engine-${++nextKillEngineSeq}`) as any;
   engines.push(engine);
   expect(engine.claimProcessOwnership()).toBe(true);
   engine.running = true;
