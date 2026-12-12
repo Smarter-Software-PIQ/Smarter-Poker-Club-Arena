@@ -25,6 +25,21 @@
   .desktop-left-dock .sc {
     --sc-max: 296px;
   }
+
+  /* Clear the Bad Beat Jackpot nameplate (+ optional Mini BBJ row) whenever a
+     cash table displays the BBJ plaque above the felt. */
+  .desktop-left-dock.desktop-left-dock--below-bbj {
+    top: calc(var(--sp-tabbar-h, 52px) + var(--sp-bbj-h, 48px) + 16px);
+    max-height: calc(100dvh - var(--sp-tabbar-h, 52px) - var(--sp-bbj-h, 48px) - 32px);
+  }
+}
+
+.desktop-left-dock__value--urgent {
+  color: #ff5b6e;
+}
+
+.desktop-left-dock__value--blue {
+  color: #8fd2ff;
 }
 
 .desktop-left-dock__body {

@@ -551,6 +551,8 @@ export interface TableModalsLayerProps {
   /** False for a spectator: the empty state says they are watching, not that the table has no hands. */
   handHistoryViewerSeated?: boolean;
   onCloseHandHistory: () => void;
+  disableHandHistoryDesktopDock?: boolean;
+  onSwitchHandHistoryToChat?: () => void;
   onReplay?: (hand: HandRecord) => void;
   /** Open the Hand Detail modal at the hand passed in. */
   onOpenHandDetail?: (hand: HandRecord) => void;
@@ -789,6 +791,8 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
     handHistoryState,
     handHistoryViewerSeated,
     onCloseHandHistory,
+    disableHandHistoryDesktopDock,
+    onSwitchHandHistoryToChat,
     onReplay,
     onOpenHandDetail,
     // Session HUD
@@ -1592,6 +1596,8 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
           viewerSeated={handHistoryViewerSeated}
           onReplay={onReplay}
           onOpenDetail={onOpenHandDetail}
+          disableDesktopDock={disableHandHistoryDesktopDock}
+          onSwitchToChat={onSwitchHandHistoryToChat}
         />
       </TableErrorBoundary>
 

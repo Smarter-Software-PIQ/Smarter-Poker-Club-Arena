@@ -105,6 +105,10 @@ export interface TableChatProps {
   isMuted?: boolean;
   onUnmute?: () => void;
   unreadCount?: number;
+  /** Suppresses widescreen right-wing docking (e.g. inside tiled multi-table grid panes). */
+  disableDesktopDock?: boolean;
+  /** Optional 1-click right-wing switcher to Hand History when docked on desktop. */
+  onSwitchToHands?: () => void;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -214,6 +218,8 @@ export function TableChat({
   isMuted = false,
   onUnmute,
   unreadCount = 0,
+  disableDesktopDock = false,
+  onSwitchToHands,
 }: TableChatProps) {
   const [inputValue, setInputValue] = useState('');
   const [newMessageIds, setNewMessageIds] = useState<Set<string>>(new Set());
@@ -341,19 +347,20 @@ export function TableChat({
   }, [inputValue, sendText]);
 
   // Widescreen desktop (>=1280px x >=600px, matching TableChat.css) docks chat
-  // in a non-blocking right wing: outside clicks on the live felt must not
-  // dismiss it, aria-modal is omitted so table hotkeys stay live, and Escape
-  // inside the input blurs back to the table instead of closing the dock.
-  const [isDockedDesktop, setIsDockedDesktop] = useState(
+  // in a non-blocking right wing unless suppressed inside tiled multi-table
+  // panes: outside clicks on the live felt must not dismiss it, aria-modal is
+  // omitted so table hotkeys stay live, and Escape inside the input blurs back.
+  const [viewportDocked, setViewportDocked] = useState(
     () => typeof window !== 'undefined' && window.innerWidth >= 1280 && window.innerHeight >= 600
   );
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const syncDock = () =>
-      setIsDockedDesktop(window.innerWidth >= 1280 && window.innerHeight >= 600);
+      setViewportDocked(window.innerWidth >= 1280 && window.innerHeight >= 600);
     window.addEventListener('resize', syncDock);
     return () => window.removeEventListener('resize', syncDock);
   }, []);
+  const isDockedDesktop = !disableDesktopDock && viewportDocked;
 
   // Handle key press
   const handleKeyPress = (e: React.KeyboardEvent) => {
@@ -541,13 +548,13 @@ export function TableChat({
           DECISION). `mousedown`, not `click`, to match the document listener
           below and the rest of the table's dismissal convention. */}
       <div
-        className="table-chat-backdrop"
+        className={`table-chat-backdrop${disableDesktopDock ? ' table-chat-backdrop--undocked' : ''}`}
         onMouseDown={isDockedDesktop ? undefined : handleClose}
         aria-hidden="true"
       />
 
       <div
-        className="table-chat"
+        className={`table-chat${disableDesktopDock ? ' table-chat--undocked' : ''}`}
         ref={panelRef}
         role="dialog"
         aria-modal={isDockedDesktop ? undefined : 'true'}
@@ -577,6 +584,16 @@ export function TableChat({
             <VoiceControls tableId={tableId} userId={myPlayerId ?? ''} />
           </div>
           <span className="table-chat__title">Table Chat</span>
+          {isDockedDesktop && onSwitchToHands && (
+            <button
+              type="button"
+              className="table-chat__wing-switch"
+              onClick={onSwitchToHands}
+              aria-label="Switch To Hand History"
+            >
+              Hands
+            </button>
+          )}
           {/* The "▾" that used to live here read as MINIMIZE, and Dan's report is
               that there was no way to turn chat off. Same callback, but now it
               says what it does and is a 32px target instead of a 22px chevron.

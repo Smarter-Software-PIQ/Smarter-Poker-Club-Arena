@@ -42,6 +42,10 @@ export interface DesktopTableSizePreset {
 
 export const DESKTOP_STAGE_MIN_VIEWPORT_W = 769;
 export const DESKTOP_STAGE_MIN_VIEWPORT_H = 501;
+/** Fine-pointer desktop/laptop floor (e.g. 1366x768 @ 150% or 1280x720 @ 125–150%
+ *  Windows Display Scale where innerHeight drops to ~390–460px). Touch phones in
+ *  landscape remain gated at DESKTOP_STAGE_MIN_VIEWPORT_H (501px). */
+export const DESKTOP_STAGE_MIN_FINE_POINTER_H = 360;
 export const DESKTOP_ZOOM_HINT_SCALE_THRESHOLD = 0.78;
 export const DESKTOP_STAGE_MIN_SCALE = 0.35;
 
@@ -146,6 +150,11 @@ export function computeDesktopTableFit(input: {
    *  individual pane width can be narrower than 769px while the browser window
    *  is full desktop width. */
   allowCompactSlot?: boolean;
+  /** True when the host browser reports a fine pointer (`(pointer: fine)` —
+   *  desktop/laptop mouse or trackpad), lowering the height floor to 360px so
+   *  1366x768 @ 150% and 1280x720 @ 125–150% Windows laptops stay on Auto-Fit
+   *  while landscape touch phones stay strictly untouched. */
+  finePointer?: boolean;
 }): DesktopTableFitResult {
   const mode = isDesktopTableSizeMode(input.mode) ? input.mode : 'auto';
   const preset = DESKTOP_TABLE_SIZE_PRESETS[mode];
@@ -154,13 +163,16 @@ export function computeDesktopTableFit(input: {
   const sw = Number.isFinite(input.slotWidth) ? input.slotWidth : 0;
   const sh = Number.isFinite(input.slotHeight) ? input.slotHeight : 0;
 
-  // Never alter phones, portrait tablets (<=768px), phone landscape (<=500px tall),
-  // or legacy mobile tile-view cells (which apply their own 0.5 tile transform).
+  // Never alter phones, portrait tablets (<=768px), coarse-pointer phone landscape
+  // (<=500px tall), or legacy mobile tile-view cells (which apply scale(0.5)).
   const minSlotW = input.allowCompactSlot ? 300 : DESKTOP_STAGE_MIN_VIEWPORT_W;
+  const minViewportH = input.finePointer
+    ? DESKTOP_STAGE_MIN_FINE_POINTER_H
+    : DESKTOP_STAGE_MIN_VIEWPORT_H;
   const eligible =
     !input.disabled &&
     vw >= DESKTOP_STAGE_MIN_VIEWPORT_W &&
-    vh >= DESKTOP_STAGE_MIN_VIEWPORT_H &&
+    vh >= minViewportH &&
     sw >= minSlotW &&
     sh > 0;
 
@@ -269,7 +281,13 @@ export function evaluateDesktopZoomHint(input: {
 
   if (hasWindowWidths) {
     const ratio = input.outerWidth! / input.innerWidth!;
-    const browserZoomed = vvs > 1.05 || (!input.isFullscreen && (ratio > 1.08 || ratio < 0.92));
+    // A docked browser sidebar / bookmarks panel / DevTools narrows innerWidth
+    // relative to outerWidth even at 100% browser zoom (dpr <= 1.05, or exact 2x
+    // Retina display with ratio < 1.75). Only classify ratio > 1.08 as browser
+    // zoom when DPR corroborates zoom-in; zoomed-out ratio < 0.92 stays zoom.
+    const retinaSidebar = Math.abs(dpr - 2) <= 0.05 && ratio < 1.75;
+    const zoomedInByRatio = ratio > 1.08 && dpr > 1.05 && !retinaSidebar;
+    const browserZoomed = vvs > 1.05 || (!input.isFullscreen && (zoomedInByRatio || ratio < 0.92));
     if (browserZoomed) {
       return { showHint: true, reason: 'browser_zoom', scalePct };
     }
