@@ -113,6 +113,9 @@ async function getAuthHeaders(): Promise<Record<string, string>> {
         assertOwner(token);
         if (!token) {
           const refreshed = await supabase.auth.refreshSession();
+          if (refreshed.error) {
+            reportError(refreshed.error, 'GameServerAPI.refreshSession');
+          }
           token = refreshed.data.session?.access_token ?? null;
           if (!stillWaiting()) return { 'Content-Type': 'application/json' };
           assertOwner(token);

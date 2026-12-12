@@ -629,6 +629,8 @@ class TableService {
         .eq('table_id', tableId),
     ]);
 
+    if (rakeData.error) reportError(rakeData.error, 'TableService.getTableStats.rake');
+    if (handData.error) reportError(handData.error, 'TableService.getTableStats.hands');
     const totalRake = (rakeData.data || []).reduce((sum, r) => sum + (r.rake_amount || 0), 0);
     const totalHands = handData.count || 0;
 

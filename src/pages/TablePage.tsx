@@ -7585,7 +7585,11 @@ function LiveTablePage({
         // Precedence is unchanged and still short-circuits in the same order:
         // club staff, then union staff, then platform admin. Only the union
         // pair stays lazy, because it needs club.union_id.
-        const [{ data: membership }, { data: club }, { data: profile }] = await Promise.all([
+        const [
+          { data: membership, error: membershipErr },
+          { data: club, error: clubErr },
+          { data: profile, error: profileErr },
+        ] = await Promise.all([
           supabase
             .from('club_members')
             .select('role')
@@ -7595,6 +7599,9 @@ function LiveTablePage({
           supabase.from('clubs').select('union_id').eq('id', clubId).maybeSingle(),
           supabase.from('profiles').select('is_admin').eq('id', userId).maybeSingle(),
         ]);
+        if (membershipErr) reportError(membershipErr, 'TablePage.observerChat.membership');
+        if (clubErr) reportError(clubErr, 'TablePage.observerChat.club');
+        if (profileErr) reportError(profileErr, 'TablePage.observerChat.profile');
 
         if (membership) {
           const role = membership.role?.toLowerCase() || '';
@@ -7609,15 +7616,18 @@ function LiveTablePage({
         // fetched in the parallel batch above.
         if (club?.union_id) {
           // Union owner lives on unions.owner_id; union staff live in union_admins.
-          const [{ data: unionRow }, { data: unionAdmin }] = await Promise.all([
-            supabase.from('unions').select('owner_id').eq('id', club.union_id).maybeSingle(),
-            supabase
-              .from('union_admins')
-              .select('role')
-              .eq('union_id', club.union_id)
-              .eq('user_id', userId)
-              .maybeSingle(),
-          ]);
+          const [{ data: unionRow, error: unionErr }, { data: unionAdmin, error: unionAdminErr }] =
+            await Promise.all([
+              supabase.from('unions').select('owner_id').eq('id', club.union_id).maybeSingle(),
+              supabase
+                .from('union_admins')
+                .select('role')
+                .eq('union_id', club.union_id)
+                .eq('user_id', userId)
+                .maybeSingle(),
+            ]);
+          if (unionErr) reportError(unionErr, 'TablePage.observerChat.union');
+          if (unionAdminErr) reportError(unionAdminErr, 'TablePage.observerChat.unionAdmin');
 
           const unionRole = unionAdmin?.role?.toLowerCase() || '';
           if (unionRow?.owner_id === userId || ['owner', 'co_owner', 'admin'].includes(unionRole)) {
@@ -10033,15 +10043,18 @@ function LiveTablePage({
     let cancelled = false;
     (async () => {
       try {
-        const [{ data: membership }, { data: club }] = await Promise.all([
-          supabase
-            .from('club_members')
-            .select('role')
-            .eq('club_id', clubId)
-            .eq('user_id', userId)
-            .maybeSingle(),
-          supabase.from('clubs').select('owner_id').eq('id', clubId).maybeSingle(),
-        ]);
+        const [{ data: membership, error: membershipErr }, { data: club, error: clubErr }] =
+          await Promise.all([
+            supabase
+              .from('club_members')
+              .select('role')
+              .eq('club_id', clubId)
+              .eq('user_id', userId)
+              .maybeSingle(),
+            supabase.from('clubs').select('owner_id').eq('id', clubId).maybeSingle(),
+          ]);
+        if (membershipErr) reportError(membershipErr, 'TablePage.clubStaff.membership');
+        if (clubErr) reportError(clubErr, 'TablePage.clubStaff.club');
         if (cancelled) return;
         const role = membership?.role?.toLowerCase() || '';
         setIsClubStaff(club?.owner_id === userId || ['owner', 'co_owner', 'admin'].includes(role));
@@ -16665,7 +16678,11 @@ function LiveTablePage({
         .select(PLAYER_NAME_COLUMNS)
         .eq('id', userId)
         .maybeSingle()
-        .then(({ data }) => {
+        .then(({ data, error }) => {
+          if (error) {
+            reportError(error, 'TablePage.heroProfile');
+            return;
+          }
           if (data) setHeroProfile(data);
         });
     }
@@ -28256,7 +28273,11 @@ function LiveTablePage({
       .select('diamond_cost')
       .eq('feature', 'time_bank_seconds')
       .maybeSingle()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (error) {
+          reportError(error, 'TablePage.timeBankPricing');
+          return;
+        }
         const cost = Number((data as { diamond_cost?: number } | null)?.diamond_cost);
         if (alive && Number.isFinite(cost) && cost >= 0) setTimeBankDiamondCost(cost);
       });
@@ -28274,7 +28295,11 @@ function LiveTablePage({
     void ownProfile(userId)
       .select('diamonds')
       .maybeSingle()
-      .then(({ data }) => {
+      .then(({ data, error }) => {
+        if (error) {
+          reportError(error, 'TablePage.timeBankDiamondBalance');
+          return;
+        }
         const d = Number((data as { diamonds?: number } | null)?.diamonds);
         if (alive && Number.isFinite(d)) setDiamondBalance(d);
       });
