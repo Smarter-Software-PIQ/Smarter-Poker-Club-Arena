@@ -43,7 +43,9 @@ export interface StaffTwoFactorPromptDeps {
 }
 
 async function defaultUserId(): Promise<string | null> {
-  const { data } = await supabase.auth.getSession();
+  const { data, error } = await supabase.auth.getSession();
+  // Unreadable session: no prompt (the caller treats a throw as "say nothing").
+  if (error) throw error;
   return data?.session?.user?.id || null;
 }
 
