@@ -6067,9 +6067,22 @@ export default function MultiTablePage() {
 
         {tables[activeIndex]?.followPlayer && (
           <div className="mtp-player-follow" role="status">
-            <span>Following {tables[activeIndex].followPlayer!.username}</span>
             <button
               type="button"
+              className="mtp-player-follow__target"
+              onClick={() =>
+                masterBus.emit('OPEN_TOURNAMENT_LOBBY', {
+                  tableId: tables[activeIndex].id,
+                  tab: 'ranking',
+                })
+              }
+              title="Open Ranking For Followed Player"
+            >
+              Following {tables[activeIndex].followPlayer!.username}
+            </button>
+            <button
+              type="button"
+              className="mtp-player-follow__stop"
               onClick={() =>
                 stopPlayerFollow(tables[activeIndex].id, tables[activeIndex].followPlayer!)
               }
@@ -6436,6 +6449,7 @@ export default function MultiTablePage() {
                             key={table.id}
                             embeddedTableId={table.id}
                             followingPlayer={!!table.followPlayer}
+                            followedPlayer={table.followPlayer}
                             openBuyInOnArrival={table.buyInRequested}
                             onTableInfoUpdate={getTableInfoCb(table.id)}
                             isMultiTable={true}
@@ -6726,6 +6740,7 @@ export default function MultiTablePage() {
                           key={table.id}
                           embeddedTableId={table.id}
                           followingPlayer={!!table.followPlayer}
+                          followedPlayer={table.followPlayer}
                           openBuyInOnArrival={table.buyInRequested}
                           onTableInfoUpdate={getTableInfoCb(table.id)}
                           muted={mutedIds.includes(table.id)}

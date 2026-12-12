@@ -64,17 +64,21 @@
 
 .rw-gtd__label,
 .rw-drain__label {
-  font-size: 10px;
-  font-weight: 700;
-  letter-spacing: 0.7px;
+  font:
+    700 12px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.6px;
   text-transform: uppercase;
   color: var(--tl-text-hint);
 }
 
 .rw-gtd__figure,
 .rw-drain__figure {
-  font-size: 12px;
-  font-weight: 800;
+  font:
+    800 14px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
   color: var(--tl-text);
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -82,9 +86,10 @@
 
 .rw-gtd__note {
   margin: 8px 0 0;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.4;
+  font:
+    600 12px/1.35 'Arial Narrow',
+    Arial,
+    sans-serif;
   color: var(--tl-text-dim);
 }
 
@@ -93,9 +98,10 @@
   margin: 12px 0 0;
   padding: 8px 10px;
   border-radius: var(--tl-radius-sm);
-  font-size: 11px;
-  font-weight: 700;
-  line-height: 1.45;
+  font:
+    700 13px/1.4 'Arial Narrow',
+    Arial,
+    sans-serif;
   color: #cfe9ff;
   background: linear-gradient(180deg, rgba(24, 119, 242, 0.18) 0%, rgba(13, 17, 32, 0.85) 100%);
   border: 1px solid rgba(24, 119, 242, 0.42);
@@ -113,6 +119,7 @@
 }
 
 .rw-row {
+  box-sizing: border-box;
   position: relative;
   grid-template-columns: 54px 1fr auto;
   min-height: 50px;
@@ -122,8 +129,11 @@
 .rw-rank {
   min-width: 0;
   text-align: left;
-  font-size: 14px;
-  letter-spacing: 0.3px;
+  font:
+    800 16px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.2px;
 }
 
 .rw-row__mid {
@@ -132,6 +142,13 @@
   gap: 7px;
   min-width: 0;
   flex-wrap: wrap;
+}
+
+.rw-row__mid .tl-name {
+  font:
+    700 17px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
 }
 
 /* The player who took the place, over the percentage it paid. */
@@ -146,22 +163,37 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font:
+    700 17px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
 }
 
 .rw-pct {
-  font-size: 12px;
-  font-weight: 800;
+  font:
+    700 13px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
   color: var(--tl-text-dim);
   font-variant-numeric: tabular-nums;
 }
 
 .rw-tag {
   flex: 0 0 auto;
+  font:
+    800 10px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.4px;
 }
 
 .rw-prize {
-  font-size: 16px;
-  letter-spacing: -0.2px;
+  font:
+    800 19px/1.05 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0;
 }
 
 /* Settled award descriptions include both their delivery and the event currency. */
@@ -224,10 +256,10 @@
     0 0 22px rgba(111, 220, 255, 0.26);
 }
 .rw-row--p1 .rw-rank {
-  font-size: 17px;
+  font-size: 19px;
 }
 .rw-row--p1 .rw-prize {
-  font-size: 19px;
+  font-size: 21px;
 }
 
 .rw-row--p2 {
@@ -241,7 +273,7 @@
     0 0 14px rgba(111, 220, 255, 0.16);
 }
 .rw-row--p2 .rw-prize {
-  font-size: 17px;
+  font-size: 20px;
 }
 
 .rw-row--p3 {
@@ -277,9 +309,10 @@
 
 .rw-rule {
   margin: 12px 0 0;
-  font-size: 11px;
-  font-weight: 600;
-  line-height: 1.5;
+  font:
+    600 12px/1.45 'Arial Narrow',
+    Arial,
+    sans-serif;
   color: var(--tl-text-dim);
 }
 
@@ -302,10 +335,10 @@
     font-size: 22px;
   }
   .rw-prize {
-    font-size: 15px;
+    font-size: 17px;
   }
   .rw-row--p1 .rw-prize {
-    font-size: 17px;
+    font-size: 19px;
   }
 }
 
@@ -341,9 +374,11 @@
 }
 
 .rw-mix__head {
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.9px;
+  font:
+    800 11px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.7px;
   text-transform: uppercase;
   color: var(--tl-text-hint);
   margin-bottom: 6px;
@@ -363,8 +398,10 @@
   align-items: baseline;
   justify-content: space-between;
   gap: 12px;
-  font-size: 12px;
-  font-weight: 700;
+  font:
+    700 14px/1.25 'Arial Narrow',
+    Arial,
+    sans-serif;
   color: var(--tl-text);
   font-variant-numeric: tabular-nums;
 }
@@ -400,16 +437,20 @@
 }
 
 .rw-mix__part-label {
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 0.7px;
+  font:
+    800 11px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.6px;
   text-transform: uppercase;
   color: var(--tl-text-hint);
 }
 
 .rw-mix__part-value {
-  font-size: 14px;
-  font-weight: 800;
+  font:
+    800 16px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
   color: var(--tl-text);
   font-variant-numeric: tabular-nums;
 }
@@ -423,6 +464,9 @@
   min-width: 0;
 }
 .rw-award .rw-pct {
-  font-size: 10px;
+  font:
+    700 12px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
   white-space: nowrap;
 }

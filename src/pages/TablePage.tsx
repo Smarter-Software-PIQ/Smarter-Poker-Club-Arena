@@ -824,6 +824,7 @@ import { useBombPotCountdown } from '../hooks/useBombPotCountdown';
 // Bible V8 §11: 4-Corner Table HUD Components
 import { TableHUD } from '../components/table/TableHUD';
 import { TournamentLobbyModal } from '../components/table/TournamentLobbyModal';
+import type { FollowTournamentPlayer } from '../utils/followTournamentPlayer';
 import { useCashSeatEntry } from '../components/table/useCashSeatEntry';
 import { cashSeatOfferKey, liveCashSeatOffer } from '../components/common/waitlistSeatOffer';
 import { recordCashSeatOfferStage } from '../lib/cashSeatOfferTiming';
@@ -1398,6 +1399,8 @@ const NO_NOTED_PLAYERS: ReadonlyMap<string, string> = new Map<string, string>();
 interface TablePageProps {
   /** Explicit player watching must not reopen an earlier personal bust report. */
   followingPlayer?: boolean;
+  /** Actively followed tournament player so the in-game Ranking tab can pin them. */
+  followedPlayer?: FollowTournamentPlayer;
   /** When set, overrides the URL :tableId param (used by MultiTablePage) */
   embeddedTableId?: string;
   /** Explicit chair acceptance follows the tab to its buy-in sheet. */
@@ -1837,6 +1840,7 @@ export default function TablePage(props: TablePageProps = {}) {
 function LiveTablePage({
   embeddedTableId,
   followingPlayer = false,
+  followedPlayer,
   openBuyInOnArrival = false,
   onTableInfoUpdate,
   isMultiTable = false,
@@ -16415,6 +16419,12 @@ function LiveTablePage({
   useMasterBusSubscription('OPEN_TOURNAMENT_LOBBY', (event) => {
     if (event.tableId !== tableId) return;
     if (!tableStateRef.current?.isTournament) return;
+    if (event.tab) {
+      setTournamentLobbyTabRequest((prev) => ({
+        tab: event.tab!,
+        seq: (prev?.seq ?? 0) + 1,
+      }));
+    }
     setShowTournamentLobby(true);
   });
   const [standUpNextBB, setStandUpNextBB] = useState(false);
@@ -35840,6 +35850,7 @@ function LiveTablePage({
         isOpen={showTournamentLobby}
         tournamentId={tableState.tournamentId}
         currentTableId={tableId}
+        followedPlayer={followedPlayer}
         onClose={() => setShowTournamentLobby(false)}
         requestedTab={tournamentLobbyTabRequest}
       />

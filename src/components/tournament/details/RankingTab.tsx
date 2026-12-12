@@ -105,12 +105,27 @@ import './RankingTab.css';
 import { NotedPlayerMark, PlayerNoteMarker } from '../../common/PlayerNoteMarker';
 import { useNoteMarkerLookup } from '../../../hooks/useNoteMarkerLookup';
 import { generateAvatarSvg, getAvatarWithFallback } from '../../../utils/avatarGenerator';
+import {
+  computeRankingNumsMinWidthPx,
+  formatAvgPct,
+  formatRankingBB,
+  formatRankingBlindHeader,
+  matchesRankingSearch,
+  readRankingDisplayMode,
+  summarizeTablePeek,
+  writeRankingDisplayMode,
+  type RankingDisplayMode,
+  type TablePeekSummary,
+} from './rankingDisplay';
 
 /** Above this many entries the list asks the browser to skip offscreen work. */
-const DENSE_FIELD = 300;
+const DENSE_FIELD = 100;
 
 /** How long a changed row stays lit. Matches the `rkPulse` keyframe. */
 const PULSE_MS = 900;
+
+/** How long a jumped-to row keeps its focus highlight. */
+const JUMP_HIGHLIGHT_MS = 1800;
 
 /**
  * How long realtime events are gathered before the board re-sorts.
@@ -133,6 +148,8 @@ type PulseDir = 0 | 1 | -1;
 interface Pulse {
   dir: PulseDir;
   amount: number;
+  /** Positive when the player climbed places (e.g. +3 = 10th -> 7th); negative when dropped. */
+  rankDelta: number;
 }
 
 /** Patch a realtime event can carry onto a row we already hold. */
@@ -165,15 +182,20 @@ interface RankRowProps {
   qualified: boolean;
   isHero: boolean;
   isDownline: boolean;
+  isFollowed: boolean;
+  isJumpTarget: boolean;
   out: boolean;
   leaderChips: number;
   avgStack: number;
   bigBlind: number;
+  displayMode: RankingDisplayMode;
   tableName?: string;
   /** 0 when the row is not flashing; 1 or -1 for the way the stack just moved. */
   pulseDir: PulseDir;
   /** Signed chip movement behind that flash. Zero when it is not a chip change. */
   pulseAmount: number;
+  /** Signed rank change during the pulse window (+ climbed, - dropped). */
+  rankDelta: number;
   /**
    * False for anything the page will not let a spectator open. Dan 2026-08-25
    * scoped the click-through to a live event; the page hands the watch handler
@@ -194,21 +216,25 @@ const RankRow = React.memo(function RankRow({
   qualified,
   isHero,
   isDownline,
+  isFollowed,
+  isJumpTarget,
   out,
   leaderChips,
   avgStack,
   bigBlind,
+  displayMode,
   tableName,
   pulseDir,
   pulseAmount,
+  rankDelta,
   eventRunning,
   awardLabel,
   noteColor,
   onPick,
 }: RankRowProps) {
   const stack = safePositive(entry.chips);
-  const validBB = safePositive(bigBlind);
-  const bb = validBB > 0 ? Math.trunc(stack / validBB) : null;
+  const bbInfo = formatRankingBB(stack, bigBlind);
+  const bountyWon = safePositive(entry.bounty_winnings);
   const validLeader = safePositive(leaderChips);
   const fillPct = validLeader > 0 ? Math.min(100, Math.max(0, (stack / validLeader) * 100)) : 0;
   const markPct =
@@ -226,6 +252,8 @@ const RankRow = React.memo(function RankRow({
     watchable ? 'tl-row--interactive' : 'rk-row--static',
     isHero ? 'tl-row--hero' : '',
     isDownline ? 'tl-row--downline' : '',
+    isFollowed && !isHero ? 'rk-row--followed' : '',
+    isJumpTarget ? 'rk-row--jumped' : '',
     out ? 'tl-row--eliminated' : '',
     /* `tl-pulse` alone animates `background-color`, which on a `.tl-row` sits
        UNDER an almost-opaque gradient and was barely visible (2026-08-26
@@ -266,7 +294,16 @@ const RankRow = React.memo(function RankRow({
       <span
         className={`tl-rank rk-rank${!out && rank !== null && rank <= 3 ? ' tl-rank--podium' : ''}`}
       >
-        {rank === null ? '-' : rank.toLocaleString()}
+        <span className="rk-rank__num">{rank === null ? '-' : rank.toLocaleString()}</span>
+        {!out && rankDelta !== 0 && (
+          <span
+            className={`rk-rank__move${rankDelta > 0 ? ' rk-rank__move--up' : ' rk-rank__move--down'}`}
+            aria-hidden="true"
+          >
+            {rankDelta > 0 ? '\u25B2' : '\u25BC'}
+            {Math.abs(rankDelta)}
+          </span>
+        )}
       </span>
 
       <img
@@ -293,6 +330,7 @@ const RankRow = React.memo(function RankRow({
           )}
           {entry.is_satellite_qualifier && <SatelliteSeatBadge />}
           {isHero && <span className="tl-badge tl-badge--action">You</span>}
+          {isFollowed && !isHero && <span className="tl-badge tl-badge--action">Following</span>}
           {isDownline && !isHero && <span className="tl-badge">Yours</span>}
         </span>
         <span className="rk-subline">
@@ -301,6 +339,9 @@ const RankRow = React.memo(function RankRow({
               TIMES THE REBOUGHT AND IF THEY ADDED ON AS WELL." The row already
               held both; it never printed them. */}
           <BuyInMarks rebuys={entry.rebuys} addOn={(entry.add_ons ?? 0) > 0} />
+          {bountyWon > 0 && (
+            <span className="tl-badge tl-badge--good rk-bounty">KO {chips(bountyWon)}</span>
+          )}
         </span>
         {!out && !champion && (
           <span className="tl-meter rk-meter" aria-hidden="true">
@@ -330,13 +371,26 @@ const RankRow = React.memo(function RankRow({
         </span>
       ) : (
         <span className="rk-nums">
-          <span className={`tl-num${isHero ? ' tl-num--accent' : ''}`}>{chips(stack)}</span>
-          {/* The delta replaces the BB line for the second it is on screen, so a
-            move reads as a move rather than as a number that silently differs
-            from the one you were looking at. It is never announced: this is a
-            board that changes constantly and an aria-live region here would
-            talk over everything else on the page. */}
-          {pulseDir !== 0 && pulseAmount !== 0 ? (
+          {displayMode === 'bb' && bbInfo !== null ? (
+            <>
+              <span
+                className={`tl-num${isHero ? ' tl-num--accent' : ''}${bbInfo.isShort ? ' rk-bb--short' : ''}`}
+              >
+                {bbInfo.text}
+              </span>
+              <span className="tl-sub rk-bb">{chips(stack)}</span>
+            </>
+          ) : (
+            <>
+              <span className={`tl-num${isHero ? ' tl-num--accent' : ''}`}>{chips(stack)}</span>
+              <span className={`tl-sub rk-bb${bbInfo?.isShort ? ' rk-bb--short' : ''}`}>
+                {bbInfo === null ? '-' : bbInfo.text}
+              </span>
+            </>
+          )}
+          {/* Show the signed chip move alongside the BB readout during the
+            pulse window so a live swing is obvious without hiding BB depth. */}
+          {pulseDir !== 0 && pulseAmount !== 0 && (
             <span
               className={`tl-sub rk-delta${pulseDir > 0 ? ' rk-delta--up' : ' rk-delta--down'}`}
               aria-hidden="true"
@@ -344,8 +398,6 @@ const RankRow = React.memo(function RankRow({
               {pulseDir > 0 ? '+' : '-'}
               {stackChips(Math.abs(pulseAmount))}
             </span>
-          ) : (
-            <span className="tl-sub rk-bb">{bb === null ? '-' : `${chips(bb)} BB`}</span>
           )}
         </span>
       )}
@@ -354,14 +406,14 @@ const RankRow = React.memo(function RankRow({
 
   if (!watchable) {
     return (
-      <li className="rk-item">
+      <li className="rk-item" data-user-id={entry.user_id}>
         <div className={className}>{body}</div>
       </li>
     );
   }
 
   return (
-    <li className="rk-item">
+    <li className="rk-item" data-user-id={entry.user_id}>
       <button
         type="button"
         className={className}
@@ -382,11 +434,19 @@ interface WatchModalProps {
   entry: TournamentEntry;
   tableName?: string;
   bigBlind: number;
+  tablePeek: TablePeekSummary | null;
   onCancel: () => void;
   onConfirm: () => void;
 }
 
-function WatchModal({ entry, tableName, bigBlind, onCancel, onConfirm }: WatchModalProps) {
+function WatchModal({
+  entry,
+  tableName,
+  bigBlind,
+  tablePeek,
+  onCancel,
+  onConfirm,
+}: WatchModalProps) {
   const boxRef = useRef<HTMLDivElement>(null);
   const confirmRef = useRef<HTMLButtonElement>(null);
   const returnFocusRef = useRef<HTMLElement | null>(null);
@@ -431,8 +491,7 @@ function WatchModal({ entry, tableName, bigBlind, onCancel, onConfirm }: WatchMo
   }, [onCancel]);
 
   const stack = safePositive(entry.chips);
-  const validBB = safePositive(bigBlind);
-  const bb = validBB > 0 ? Math.trunc(stack / validBB) : null;
+  const bbInfo = formatRankingBB(stack, bigBlind);
 
   // Rendered into <body>: the list lives inside an `overflow: auto` panel, and
   // a dialog clipped by its own scroll container is not a dialog.
@@ -471,9 +530,26 @@ function WatchModal({ entry, tableName, bigBlind, onCancel, onConfirm }: WatchMo
           </span>
           <span className="rk-modal__stack">
             <span className="tl-num tl-num--accent">{chips(stack)}</span>
-            <span className="tl-sub">{bb === null ? 'Chips' : `${chips(bb)} BB`}</span>
+            <span className={`tl-sub${bbInfo?.isShort ? ' rk-bb--short' : ''}`}>
+              {bbInfo === null ? 'Chips' : bbInfo.text}
+            </span>
           </span>
         </div>
+
+        {tablePeek && (
+          <div className="rk-modal__peek" aria-label="Table Peek">
+            <span className="rk-modal__peek-stat">
+              {tablePeek.seatedCount}/{tablePeek.maxSeats} Seated · Avg{' '}
+              {stackChips(tablePeek.avgStack)}
+              {tablePeek.avgBB ? ` (${tablePeek.avgBB})` : ''}
+            </span>
+            {tablePeek.otherPlayers.length > 0 && (
+              <span className="rk-modal__peek-others">
+                Also Seated: {tablePeek.otherPlayers.join(', ')}
+              </span>
+            )}
+          </div>
+        )}
 
         <p className="rk-modal__note">
           Continue Watching When This Player Moves Tables. Every Table You Are Playing Stays Open.
@@ -511,6 +587,7 @@ function RankingTabForTournament({
   viewerLinkClub,
   onWatchPlayer,
   satelliteAwards: providedAwards,
+  followedPlayer,
 }: TournamentTabProps) {
   const awardEvidence = useSatelliteAwards(tournament, entries, providedAwards, currentUserId);
   /* The viewer's private notes: one shared feed, asked once per row. */
@@ -524,11 +601,29 @@ function RankingTabForTournament({
 
   const [overlay, setOverlay] = useState<Map<string, EntryPatch>>(() => new Map());
   const [pulses, setPulses] = useState<Map<string, Pulse>>(() => new Map());
+  const [rankMoves, setRankMoves] = useState<Map<string, number>>(() => new Map());
   const [picked, setPicked] = useState<TournamentEntry | null>(null);
   /** Agent view: show only the players beneath me. Off unless there are any. */
   const [downlineOnly, setDownlineOnly] = useState(false);
+  /** Quick search by username, table label, or player code. */
+  const [searchQuery, setSearchQuery] = useState('');
+  /** Optional filter to hide eliminated players in running events. */
+  const [activeOnly, setActiveOnly] = useState(false);
+  /** One-tap preference: show Chips on top or Big Blinds on top. */
+  const [displayMode, setDisplayMode] = useState<RankingDisplayMode>(() =>
+    readRankingDisplayMode()
+  );
+  /** Realtime channel health indicator (quiet when live, visible when reconnecting). */
+  const [liveStatus, setLiveStatus] = useState<'connecting' | 'live' | 'reconnecting'>(
+    'connecting'
+  );
+  /** Temporarily highlights a row scrolled into view by Jump To Me / Jump To Row. */
+  const [jumpTargetId, setJumpTargetId] = useState<string | null>(null);
 
+  const listRef = useRef<HTMLUListElement | null>(null);
   const pulseTimers = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
+  const rankMoveTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const jumpHighlightTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   /** Patches gathered since the last flush, and the timer that will apply them. */
   const pendingPatches = useRef<Map<string, EntryPatch>>(new Map());
@@ -540,6 +635,7 @@ function RankingTabForTournament({
    * at the moment a patch is applied this still holds the previous value.
    */
   const lastChips = useRef<Map<string, number>>(new Map());
+  const lastRanks = useRef<Map<string, number>>(new Map());
 
   const tournamentId = tournament?.id;
 
@@ -609,7 +705,11 @@ function RankingTabForTournament({
           /* A change we cannot size - an elimination, a table move, or the
              first time we have seen this player - still flashes. It just
              flashes neutral rather than claiming a direction. */
-          flashes.set(id, { dir: dir === 0 ? 1 : dir, amount: dir === 0 ? 0 : amount });
+          flashes.set(id, {
+            dir: dir === 0 ? 1 : dir,
+            amount: dir === 0 ? 0 : amount,
+            rankDelta: 0,
+          });
           armPulse(id);
         }
 
@@ -637,6 +737,10 @@ function RankingTabForTournament({
       timers.clear();
       if (flushTimer.current) clearTimeout(flushTimer.current);
       flushTimer.current = null;
+      if (rankMoveTimer.current) clearTimeout(rankMoveTimer.current);
+      rankMoveTimer.current = null;
+      if (jumpHighlightTimer.current) clearTimeout(jumpHighlightTimer.current);
+      jumpHighlightTimer.current = null;
       pending.clear();
     };
   }, []);
@@ -702,6 +806,13 @@ function RankingTabForTournament({
           }
         )
         .subscribe((status: string, err?: Error) => {
+          if (status === 'SUBSCRIBED') {
+            if (isMounted.current) setLiveStatus('live');
+            return;
+          }
+          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
+            if (isMounted.current) setLiveStatus('reconnecting');
+          }
           // A channel that will not connect costs this tab its flashes and
           // nothing else. Report it; do not put it on the player's screen.
           if (status === 'CHANNEL_ERROR' && err) {
@@ -709,6 +820,7 @@ function RankingTabForTournament({
           }
         });
     } catch (err) {
+      if (isMounted.current) setLiveStatus('reconnecting');
       reportError(err, 'RankingTab.Realtime_subscribe_failed');
     }
 
@@ -717,7 +829,7 @@ function RankingTabForTournament({
         masterBus.removeRegisteredChannel(channelKey, channel);
       }
     };
-  }, [tournamentId, queuePatch, channelInstance]);
+  }, [tournamentId, queuePatch, channelInstance, isMounted]);
 
   // The engine announces eliminations on the bus faster than Postgres
   // replication delivers them, and this is the one change a ranking board must
@@ -840,6 +952,32 @@ function RankingTabForTournament({
     for (const e of merged) seen.set(e.user_id, Number(e.chips) || 0);
   }, [merged]);
 
+  /* Track rank movements across updates so rows that climbed or dropped show a
+     transient ▲ / ▼ indicator without shifting layout. */
+  useEffect(() => {
+    const prev = lastRanks.current;
+    if (prev.size > 0) {
+      const moved = new Map<string, number>();
+      for (const [id, nextRank] of activeRanks) {
+        const prevRank = prev.get(id);
+        if (typeof prevRank === 'number' && prevRank !== nextRank) {
+          moved.set(id, prevRank - nextRank);
+        }
+      }
+      if (moved.size > 0) {
+        setRankMoves(moved);
+        if (rankMoveTimer.current) clearTimeout(rankMoveTimer.current);
+        rankMoveTimer.current = setTimeout(() => {
+          rankMoveTimer.current = null;
+          if (isMounted.current) setRankMoves(new Map());
+        }, PULSE_MS * 2);
+      }
+    }
+    const snapshot = new Map<string, number>();
+    for (const [id, r] of activeRanks) snapshot.set(id, r);
+    lastRanks.current = snapshot;
+  }, [activeRanks, isMounted]);
+
   const living = useMemo(
     () => ordered.filter((e) => !isOut(e) && !isRecordedSatelliteQualifier(tournament, e)),
     [ordered, tournament]
@@ -861,23 +999,36 @@ function RankingTabForTournament({
       tournament.blind_level_state == null &&
       !blindLevels.some((level) => !level.isBreak && safePositive(level.bigBlind) > 0)
     ) {
-      const tableBb = safePositive(
-        tables.find((table) => safePositive(table.big_blind) > 0)?.big_blind
-      );
-      return { bigBlind: tableBb, ante: 0 };
+      const firstTable = tables.find((table) => safePositive(table.big_blind) > 0);
+      return {
+        levelIndex: -1,
+        smallBlind: safePositive(firstTable?.small_blind),
+        bigBlind: safePositive(firstTable?.big_blind),
+        ante: 0,
+      };
     }
     const index = Math.max(0, Number(tournament.current_level) || 0);
     const committed = readCommittedTournamentBlinds(index, tournament.blind_level_state);
     if (committed) {
-      return { bigBlind: safePositive(committed.bigBlind), ante: safePositive(committed.ante) };
+      return {
+        levelIndex: index,
+        smallBlind: safePositive(committed.smallBlind),
+        bigBlind: safePositive(committed.bigBlind),
+        ante: safePositive(committed.ante),
+      };
     }
     const current =
       tournament.blind_level_state == null && Number.isInteger(index) ? blindLevels[index] : null;
     // Zero suppresses BB figures. A stale or missing overflow receipt must
     // never divide stacks by the final advertised level's unrelated amount.
     return current && !current.isBreak
-      ? { bigBlind: safePositive(current.bigBlind), ante: safePositive(current.ante) }
-      : { bigBlind: 0, ante: 0 };
+      ? {
+          levelIndex: index,
+          smallBlind: safePositive(current.smallBlind),
+          bigBlind: safePositive(current.bigBlind),
+          ante: safePositive(current.ante),
+        }
+      : { levelIndex: -1, smallBlind: 0, bigBlind: 0, ante: 0 };
   }, [tournament, blindLevels, tables]);
   const bigBlind = currentBlinds.bigBlind;
   const currentAnte = currentBlinds.ante;
@@ -885,6 +1036,14 @@ function RankingTabForTournament({
     currentAnte > 0 &&
     bigBlind > 0 &&
     (Boolean(tournament.big_blind_ante) || currentAnte === bigBlind);
+  const blindHeaderText = formatRankingBlindHeader(
+    currentBlinds.levelIndex,
+    currentBlinds.smallBlind,
+    bigBlind,
+    currentAnte,
+    isCurrentBba
+  );
+  const numsMinWidthPx = computeRankingNumsMinWidthPx(leaderChips, bigBlind);
 
   const openingPlayable = useMemo(
     () => blindLevels.find((level) => !level.isBreak && safePositive(level.bigBlind) > 0) ?? null,
@@ -935,17 +1094,70 @@ function RankingTabForTournament({
   /* The filter can only ever be on while there is something to filter to. */
   const canFilterDownline = myPlayers.ready && myPlayers.summary.entered > 0;
   const filterActive = downlineOnly && canFilterDownline;
+  const hasEliminated = useMemo(() => ranked.some((row) => row.out), [ranked]);
 
+  const followedRow = useMemo(() => {
+    if (!followedPlayer?.userId) return null;
+    if (currentUserId && followedPlayer.userId === currentUserId) return null;
+    return ranked.find((row) => row.entry.user_id === followedPlayer.userId) ?? null;
+  }, [followedPlayer, currentUserId, ranked]);
+
+  const trimmedQuery = searchQuery.trim();
   const visible = useMemo(() => {
-    if (!filterActive) return ranked;
-    // The hero stays visible under the filter: an agent who is also playing
-    // still wants their own row, and a list that hides you is disorienting.
-    return ranked.filter(
-      (row) =>
-        downlineIds.has(row.entry.user_id) ||
-        (!!currentUserId && row.entry.user_id === currentUserId)
-    );
-  }, [ranked, filterActive, downlineIds, currentUserId]);
+    return ranked.filter((row) => {
+      if (filterActive) {
+        const mine =
+          downlineIds.has(row.entry.user_id) ||
+          (!!currentUserId && row.entry.user_id === currentUserId);
+        if (!mine) return false;
+      }
+      if (activeOnly && row.out) return false;
+      if (trimmedQuery) {
+        const tblName = row.entry.table_id ? tableNameById.get(row.entry.table_id) : undefined;
+        if (!matchesRankingSearch(row.entry, tblName, trimmedQuery)) return false;
+      }
+      return true;
+    });
+  }, [ranked, filterActive, downlineIds, currentUserId, activeOnly, trimmedQuery, tableNameById]);
+
+  const toggleDisplayMode = useCallback(() => {
+    setDisplayMode((prev) => {
+      const next: RankingDisplayMode = prev === 'chips' ? 'bb' : 'chips';
+      writeRankingDisplayMode(next);
+      return next;
+    });
+  }, []);
+
+  const scrollToUser = useCallback(
+    (userId: string) => {
+      // Clear any active search/filter that would otherwise hide the target row.
+      if (trimmedQuery) setSearchQuery('');
+      if (activeOnly) setActiveOnly(false);
+      setJumpTargetId(userId);
+      if (jumpHighlightTimer.current) clearTimeout(jumpHighlightTimer.current);
+      jumpHighlightTimer.current = setTimeout(() => {
+        jumpHighlightTimer.current = null;
+        if (isMounted.current) setJumpTargetId(null);
+      }, JUMP_HIGHLIGHT_MS);
+      const scrollNow = () => {
+        const container = listRef.current;
+        if (!container) return;
+        const rows = container.querySelectorAll<HTMLElement>('[data-user-id]');
+        for (const el of rows) {
+          if (el.dataset.userId === userId) {
+            el.scrollIntoView?.({ behavior: 'smooth', block: 'center' });
+            break;
+          }
+        }
+      };
+      if (typeof window !== 'undefined' && typeof window.requestAnimationFrame === 'function') {
+        window.requestAnimationFrame(scrollNow);
+      } else {
+        scrollNow();
+      }
+    },
+    [trimmedQuery, activeOnly, isMounted]
+  );
 
   /**
    * DISTANCE TO THE MONEY.
@@ -1005,6 +1217,41 @@ function RankingTabForTournament({
     ? merged.find((entry) => entry.user_id === picked.user_id)
     : undefined;
 
+  const isRegistering = String(tournament.status || '').toUpperCase() === 'REGISTERING';
+  const isFinished = String(tournament.status || '').toUpperCase() === 'COMPLETED';
+
+  const pickedTablePeek = useMemo(
+    () =>
+      pickedCurrent
+        ? summarizeTablePeek(
+            pickedCurrent.table_id,
+            pickedCurrent.user_id,
+            merged,
+            tables,
+            bigBlind
+          )
+        : null,
+    [pickedCurrent, merged, tables, bigBlind]
+  );
+
+  /* Index in `visible` after which the paid-places cutoff divider sits.
+     Shown only on an unfiltered running event when players sit on both sides
+     of the money line. */
+  const cutoffAfterIndex = useMemo(() => {
+    if (isRegistering || isFinished || filterActive || trimmedQuery || deepestPaidPlace <= 0) {
+      return -1;
+    }
+    let lastPaidIdx = -1;
+    let hasUnpaidLiving = false;
+    for (let i = 0; i < visible.length; i++) {
+      const row = visible[i];
+      if (row.out || row.qualified || row.rank === null) continue;
+      if (row.rank <= deepestPaidPlace) lastPaidIdx = i;
+      else hasUnpaidLiving = true;
+    }
+    return lastPaidIdx >= 0 && hasUnpaidLiving ? lastPaidIdx : -1;
+  }, [isRegistering, isFinished, filterActive, trimmedQuery, deepestPaidPlace, visible]);
+
   // ── render ──────────────────────────────────────────────────────────────────
   if (entries.length === 0) {
     return (
@@ -1017,8 +1264,6 @@ function RankingTabForTournament({
     );
   }
 
-  const isRegistering = String(tournament.status || '').toUpperCase() === 'REGISTERING';
-  const isFinished = String(tournament.status || '').toUpperCase() === 'COMPLETED';
   const finished = finishedFieldSummary(tournament, entries);
   const finishedPool = displayTotalPool(
     tournament.prize_pool,
@@ -1031,10 +1276,11 @@ function RankingTabForTournament({
     finished.paid > 0 ? finished.paid : (resolvePayoutStructure(tournament) ?? []).length;
 
   const heroStack = hero ? safePositive(hero.chips) : 0;
-  const heroBB = hero && bigBlind > 0 ? Math.trunc(heroStack / bigBlind) : null;
+  const heroBBInfo = hero ? formatRankingBB(heroStack, bigBlind) : null;
   const heroOut = hero ? isOut(hero) : false;
   const heroQualified = hero ? isRecordedSatelliteQualifier(tournament, hero) : false;
   const heroAboveAvg = heroStack >= avgStack;
+  const heroAvgPct = hero && !heroOut && !heroQualified ? formatAvgPct(heroStack, avgStack) : null;
   /* How far off the chip lead. Zero when the hero IS the leader, which is a
      different sentence and gets one. */
   const heroLeaderGap = Math.max(0, leaderChips - heroStack);
@@ -1143,12 +1389,19 @@ function RankingTabForTournament({
             <span className="rk-hero__label">
               {heroQualified ? 'Your Result' : heroOut ? 'You Finished' : 'Your Current Position'}
             </span>
-            <span className="rk-hero__rank">
-              {heroQualified
-                ? 'Qualified'
-                : heroOut
-                  ? ordinal(hero.position || heroIndex + 1)
-                  : ordinal(activeRanks.get(hero.user_id) ?? heroIndex + 1)}
+            <span className="rk-hero__head-right">
+              {heroAvgPct && (
+                <span className={`tl-badge${heroAboveAvg ? '' : ' tl-badge--danger'}`}>
+                  {heroAvgPct}
+                </span>
+              )}
+              <span className="rk-hero__rank">
+                {heroQualified
+                  ? 'Qualified'
+                  : heroOut
+                    ? ordinal(hero.position || heroIndex + 1)
+                    : ordinal(activeRanks.get(hero.user_id) ?? heroIndex + 1)}
+              </span>
             </span>
           </div>
           <div className="rk-hero__figures">
@@ -1158,7 +1411,9 @@ function RankingTabForTournament({
             </span>
             <span className="rk-hero__figure">
               <span className="tl-stat__label">Big Blinds</span>
-              <span className="tl-num">{heroBB === null ? '-' : chips(heroBB)}</span>
+              <span className={`tl-num${heroBBInfo?.isShort ? ' rk-bb--short' : ''}`}>
+                {heroBBInfo === null ? '-' : heroBBInfo.text.replace(/ BB$/, '')}
+              </span>
             </span>
             <span className="rk-hero__figure">
               {/* The chip-leader gap, which the board could answer and never
@@ -1185,6 +1440,46 @@ function RankingTabForTournament({
                 </span>
               )}
             </span>
+          </div>
+        </div>
+      )}
+
+      {/* ── Followed player pin: shown when rail-birding a player from the felt ── */}
+      {followedRow && (
+        <div className="rk-follow-pin" aria-label="Followed Player Position">
+          <div className="rk-follow-pin__info">
+            <span className="rk-follow-pin__eyebrow">Following</span>
+            <span className="rk-follow-pin__name">
+              {followedRow.entry.username}
+              {followedRow.rank !== null && (
+                <span className="rk-follow-pin__rank"> #{followedRow.rank.toLocaleString()}</span>
+              )}
+            </span>
+            <span className="rk-follow-pin__meta">
+              {followedRow.out
+                ? followedRow.entry.position
+                  ? `Busted ${ordinal(followedRow.entry.position)}`
+                  : 'Busted'
+                : (() => {
+                    const fStack = safePositive(followedRow.entry.chips);
+                    const fBB = formatRankingBB(fStack, bigBlind);
+                    const fTable = followedRow.entry.table_id
+                      ? tableNameById.get(followedRow.entry.table_id)
+                      : undefined;
+                    return [`${chips(fStack)} Chips`, fBB ? fBB.text : null, fTable || null]
+                      .filter(Boolean)
+                      .join(' · ');
+                  })()}
+            </span>
+          </div>
+          <div className="rk-follow-pin__actions">
+            <button
+              type="button"
+              className="rk-ctrl-btn"
+              onClick={() => scrollToUser(followedRow.entry.user_id)}
+            >
+              Jump To Row
+            </button>
           </div>
         </div>
       )}
@@ -1221,15 +1516,98 @@ function RankingTabForTournament({
               BBA
             </span>
           )}
+          {!isFinished && liveStatus !== 'connecting' && (
+            <span
+              className={`rk-live-dot${liveStatus === 'reconnecting' ? ' rk-live-dot--warn' : ''}`}
+              role="status"
+            >
+              {liveStatus === 'live' ? 'Live' : 'Reconnecting'}
+            </span>
+          )}
         </h3>
         <span className="tl-section-note">
           {filterActive
             ? 'Your Players, In Field Order'
             : isRegistering && startingDepthBB !== null
               ? `Starting Depth ${chips(startingDepthBB)} BB`
-              : 'Marker Shows The Average Stack'}
+              : blindHeaderText
+                ? blindHeaderText
+                : 'Marker Shows The Average Stack'}
         </span>
       </div>
+
+      {!isRegistering && !isFinished && (
+        <div className="rk-meter-legend" aria-hidden="true">
+          <span className="rk-meter-legend__item">
+            <span className="rk-meter-legend__swatch rk-meter-legend__swatch--above" />
+            Above Avg
+          </span>
+          <span className="rk-meter-legend__item">
+            <span className="rk-meter-legend__swatch rk-meter-legend__swatch--below" />
+            Below Avg
+          </span>
+          <span className="rk-meter-legend__item">
+            <span className="rk-meter-legend__tick" />
+            Avg Marker
+          </span>
+        </div>
+      )}
+
+      {!isRegistering && (
+        <div className="rk-controls">
+          <div className="rk-search-wrap">
+            <input
+              type="search"
+              className="rk-search"
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search Player Or Table"
+              aria-label="Search Player Or Table"
+            />
+            {trimmedQuery && (
+              <button
+                type="button"
+                className="rk-search-clear"
+                onClick={() => setSearchQuery('')}
+                aria-label="Clear Search"
+              >
+                ×
+              </button>
+            )}
+          </div>
+          <div className="rk-control-pills">
+            {!isFinished && bigBlind > 0 && (
+              <button
+                type="button"
+                className={`rk-ctrl-btn${displayMode === 'bb' ? ' rk-ctrl-btn--on' : ''}`}
+                onClick={toggleDisplayMode}
+                aria-pressed={displayMode === 'bb'}
+              >
+                {displayMode === 'bb' ? 'BB First' : 'Chips First'}
+              </button>
+            )}
+            {!isFinished && hasEliminated && (
+              <button
+                type="button"
+                className={`rk-ctrl-btn${activeOnly ? ' rk-ctrl-btn--on' : ''}`}
+                onClick={() => setActiveOnly((on) => !on)}
+                aria-pressed={activeOnly}
+              >
+                Active Only
+              </button>
+            )}
+            {hero && (
+              <button
+                type="button"
+                className="rk-ctrl-btn"
+                onClick={() => scrollToUser(hero.user_id)}
+              >
+                Jump To Me
+              </button>
+            )}
+          </div>
+        </div>
+      )}
 
       {isSatellite && isFinished && satelliteAwardNotice(awardEvidence, entries) && (
         <p className="tl-empty__hint" role="status">
@@ -1239,49 +1617,83 @@ function RankingTabForTournament({
 
       {/* The list scrolls inside itself, so the page keeps one scrollbar and
           the locked footer below it never moves. */}
-      <ul
-        className={`tl-list tl-scroll rk-list${visible.length > DENSE_FIELD ? ' rk-list--dense' : ''}`}
-      >
-        {visible.map(({ entry, rank, out, qualified }) => {
-          const pulse = pulses.get(entry.user_id);
-          return (
-            <RankRow
-              key={entry.id || entry.user_id}
-              entry={entry}
-              rank={rank}
-              qualified={qualified}
-              isHero={!!currentUserId && entry.user_id === currentUserId}
-              isDownline={downlineIds.has(entry.user_id)}
-              noteColor={noteColorFor(entry.user_id)}
-              out={out}
-              leaderChips={leaderChips}
-              avgStack={avgStack}
-              bigBlind={bigBlind}
-              tableName={entry.table_id ? tableNameById.get(entry.table_id) : undefined}
-              pulseDir={pulse?.dir ?? 0}
-              pulseAmount={pulse?.amount ?? 0}
-              awardLabel={
-                isSatellite && isFinished && Number(entry.prize) > 0
-                  ? satelliteAwardLabel(
-                      awardEvidence.awardFor(entry.user_id, entry.prize, entry.position),
-                      Number(entry.prize),
-                      (value) => formatPrizeAtUnit(value, awardUnitCents),
-                      moneySuffixAtUnit(awardUnitCents)
-                    )
-                  : undefined
-              }
-              eventRunning={eventRunning && !!entry.table_id && openTableIds.has(entry.table_id)}
-              onPick={handlePick}
-            />
-          );
-        })}
-      </ul>
+      {visible.length === 0 ? (
+        <div className="tl-empty rk-empty-filter">
+          <span>No Matching Players</span>
+          <span className="tl-empty__hint">Clear Filter To View The Full Field</span>
+          <button
+            type="button"
+            className="rk-ctrl-btn rk-ctrl-btn--on"
+            onClick={() => {
+              setSearchQuery('');
+              setActiveOnly(false);
+              setDownlineOnly(false);
+            }}
+          >
+            Show All Players
+          </button>
+        </div>
+      ) : (
+        <ul
+          ref={listRef}
+          className={`tl-list tl-scroll rk-list${visible.length > DENSE_FIELD ? ' rk-list--dense' : ''}`}
+          style={{ '--rk-nums-min-w': `${numsMinWidthPx}px` } as React.CSSProperties}
+        >
+          {visible.map(({ entry, rank, out, qualified }, index) => {
+            const pulse = pulses.get(entry.user_id);
+            const rankDelta = rankMoves.get(entry.user_id) ?? 0;
+            return (
+              <React.Fragment key={entry.id || entry.user_id}>
+                <RankRow
+                  entry={entry}
+                  rank={rank}
+                  qualified={qualified}
+                  isHero={!!currentUserId && entry.user_id === currentUserId}
+                  isDownline={downlineIds.has(entry.user_id)}
+                  isFollowed={!!followedPlayer && followedPlayer.userId === entry.user_id}
+                  isJumpTarget={jumpTargetId === entry.user_id}
+                  noteColor={noteColorFor(entry.user_id)}
+                  out={out}
+                  leaderChips={leaderChips}
+                  avgStack={avgStack}
+                  bigBlind={bigBlind}
+                  displayMode={displayMode}
+                  tableName={entry.table_id ? tableNameById.get(entry.table_id) : undefined}
+                  pulseDir={pulse?.dir ?? 0}
+                  pulseAmount={pulse?.amount ?? 0}
+                  rankDelta={rankDelta}
+                  awardLabel={
+                    isSatellite && isFinished && Number(entry.prize) > 0
+                      ? satelliteAwardLabel(
+                          awardEvidence.awardFor(entry.user_id, entry.prize, entry.position),
+                          Number(entry.prize),
+                          (value) => formatPrizeAtUnit(value, awardUnitCents),
+                          moneySuffixAtUnit(awardUnitCents)
+                        )
+                      : undefined
+                  }
+                  eventRunning={
+                    eventRunning && !!entry.table_id && openTableIds.has(entry.table_id)
+                  }
+                  onPick={handlePick}
+                />
+                {index === cutoffAfterIndex && (
+                  <li className="rk-cutoff" role="separator" aria-label="Paid Places Cutoff">
+                    <span>Paid Places Above · Top {chips(deepestPaidPlace)} Paid</span>
+                  </li>
+                )}
+              </React.Fragment>
+            );
+          })}
+        </ul>
+      )}
 
       {pickedCurrent && (
         <WatchModal
           entry={pickedCurrent}
           tableName={pickedCurrent.table_id ? tableNameById.get(pickedCurrent.table_id) : undefined}
           bigBlind={bigBlind}
+          tablePeek={pickedTablePeek}
           onCancel={() => setPicked(null)}
           onConfirm={confirmWatch}
         />
