@@ -4402,7 +4402,7 @@ function CashierTradeWorkspace() {
       await clearCashierWalletOperation(operation);
       if (!current()) return;
       if (ownerReceipt?.queuedOnly) {
-        toast?.warning?.(ownerReceipt.message);
+        (toast?.warning ?? toast?.info)?.(ownerReceipt.message);
         setOwnerClaimsAutoExpand((n) => n + 1);
       } else {
         toast?.success?.(

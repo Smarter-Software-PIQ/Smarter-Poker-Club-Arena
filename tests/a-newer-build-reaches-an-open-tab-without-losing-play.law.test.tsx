@@ -774,6 +774,195 @@ describe('New Version Available', () => {
     await mountPastGrace();
     expect(screen.getByTestId('new-version-banner').textContent).not.toContain('—');
   });
+
+  it('closes its BroadcastChannel and discards in-flight fetches cleanly on unmount', async () => {
+    let resolveFetch!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveFetch = resolve;
+        })
+    );
+
+    const { unmount } = render(<NewVersionBanner />);
+    expect(FakeBroadcastChannel.open.size).toBe(1);
+
+    unmount();
+    expect(FakeBroadcastChannel.open.size).toBe(0);
+
+    await act(async () => {
+      resolveFetch(new Response(JSON.stringify({ ca_sha: NEWER }), { status: 200 }));
+      await vi.advanceTimersByTimeAsync(NEW_VERSION_FRESH_LOAD_GRACE_MS);
+    });
+    expect(localStorage.getItem(NEW_VERSION_LAST_CHECK_KEY)).toBeNull();
+    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBeNull();
+  });
+
+  it('handles rapid table-enter/exit during CDN build-settle grace without premature prompts or leaked timers', async () => {
+    await mount();
+    await flush(NEW_VERSION_CHECK_FLOOR_MS - 1);
+
+    // Brand-new build arrives 20s old -> 100s settle grace remaining.
+    served = NEWER;
+    servedBuiltAt = new Date(Date.now() + 1 - 20_000).toISOString();
+    await flush(1);
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+
+    // Rapidly enter and exit live tables during settle grace.
+    const r1 = holdLiveTables();
+    await flush(30_000);
+    r1();
+    const r2 = holdLiveTables();
+    await flush(30_000);
+    r2();
+    // Still 40s of settle grace remaining -> must stay hidden.
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+
+    // Enter a table right before settle grace ends, then wait past settle grace.
+    const r3 = holdLiveTables();
+    releases.push(r3);
+    await flush(50_000);
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+
+    // Leave table on /table/ route -> still hidden until route leaves /table/.
+    window.history.replaceState(
+      {},
+      '',
+      '/hub/club-arena/table/11111111-1111-1111-1111-111111111111'
+    );
+    await act(async () => {
+      r3();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+
+    // Navigate back to lobby -> popstate surfaces deferred banner immediately.
+    window.history.replaceState({}, '', '/hub/club-arena/clubs/kings-club');
+    await act(async () => {
+      window.dispatchEvent(new PopStateEvent('popstate'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+  });
+
+  it('sets polite atomic ARIA status, respects defaultPrevented Escape, and restores focus on Escape dismiss', async () => {
+    const outsideBtn = document.createElement('button');
+    outsideBtn.textContent = 'Lobby Action';
+    document.body.appendChild(outsideBtn);
+    outsideBtn.focus();
+
+    served = NEWER;
+    await mountPastGrace();
+    const banner = screen.getByRole('status');
+    expect(banner.getAttribute('aria-live')).toBe('polite');
+    expect(banner.getAttribute('aria-atomic')).toBe('true');
+    expect(banner.getAttribute('aria-label')).toBe('New Version Available');
+
+    // A modal that already called preventDefault() on Escape keeps the banner open.
+    const prevented = new KeyboardEvent('keydown', { key: 'Escape', cancelable: true });
+    prevented.preventDefault();
+    await act(async () => {
+      window.dispatchEvent(prevented);
+    });
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+
+    // Tabbing into the banner from outsideBtn and pressing Escape restores focus.
+    const laterBtn = screen.getByRole('button', { name: 'Later' });
+    fireEvent.focus(laterBtn, { relatedTarget: outsideBtn });
+    laterBtn.focus();
+    await act(async () => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    });
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+    expect(document.activeElement).toBe(outsideBtn);
+    outsideBtn.remove();
+  });
+
+  it('resumes auto-dismiss when returning from a hidden tab even if hovered before hiding', async () => {
+    releases.push(holdUnsavedWork());
+    served = NEWER;
+    await mountPastGrace();
+    const banner = screen.getByTestId('new-version-banner');
+
+    fireEvent.mouseEnter(banner);
+    setVisibility('hidden');
+    setVisibility('visible');
+    await flush(NEW_VERSION_AUTO_DISMISS_MS);
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+  });
+
+  it('deduplicates cross-tab checks via storage event when BroadcastChannel is unavailable and dedupes same-ms prompt events', async () => {
+    vi.stubGlobal('BroadcastChannel', undefined);
+    await mountPastGrace();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Another tab checks and writes NEW_VERSION_LAST_CHECK_KEY to localStorage.
+    await flush(60_000);
+    const sharedPayload = JSON.stringify({
+      kind: 'served-build-info',
+      v: 1,
+      sha: NEWER,
+      builtAt: null,
+      readAt: Date.now(),
+    });
+    localStorage.setItem(NEW_VERSION_LAST_CHECK_KEY, sharedPayload);
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: NEW_VERSION_LAST_CHECK_KEY,
+          newValue: sharedPayload,
+        })
+      );
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+
+    // Same-millisecond prompt write from another tab still hides this tab's duplicate banner.
+    const sameMs = String(Date.now());
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: NEW_VERSION_LAST_PROMPT_AT_KEY,
+          newValue: sameMs,
+        })
+      );
+    });
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+  });
+
+  it('does not let a slow fetch overwrite a fresher BroadcastChannel build answer', async () => {
+    let resolveSlowFetch!: (response: Response) => void;
+    fetchMock.mockImplementationOnce(
+      () =>
+        new Promise<Response>((resolve) => {
+          resolveSlowFetch = resolve;
+        })
+    );
+
+    render(<NewVersionBanner />);
+    await flush(1_000);
+
+    // While the initial fetch (started at t=0) is still in flight, another tab broadcasts NEWEST at t=1000.
+    const peer = new FakeBroadcastChannel(BUILD_INFO_TAB_CHANNEL);
+    await act(async () => {
+      peer.postMessage({
+        kind: 'served-build-info',
+        v: 1,
+        sha: NEWEST,
+        builtAt: null,
+        readAt: Date.now(),
+      });
+    });
+    peer.close();
+
+    // Now the slow fetch from t=0 resolves with stale RUNNING -> must NOT overwrite NEWEST.
+    await act(async () => {
+      resolveSlowFetch(new Response(JSON.stringify({ ca_sha: RUNNING }), { status: 200 }));
+      await vi.advanceTimersByTimeAsync(NEW_VERSION_FRESH_LOAD_GRACE_MS);
+    });
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+  });
 });
 
 describe('the holds are wired where the work lives', () => {
