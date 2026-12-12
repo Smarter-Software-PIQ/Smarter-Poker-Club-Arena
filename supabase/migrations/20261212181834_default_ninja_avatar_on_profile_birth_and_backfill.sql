@@ -14,7 +14,7 @@
 --
 -- @bounded-backfill: 591 active non-horse non-deleted rows in public.profiles missing arena_avatar_url or avatar_url (<1s)
 -- @probe-exempt: public.handle_new_user trigger function on auth.users cannot be invoked directly; verified by plpgsql_check and isolated PG17 proof
--- @live-proof: md5(pg_get_functiondef('public.handle_new_user()'::regprocedure)) = '4ae4af80a4798ce679bd81c01b36cfc1' AND NOT EXISTS (SELECT 1 FROM public.profiles WHERE COALESCE(is_horse, false) = false AND COALESCE(status, 'active') <> 'deleted' AND (arena_avatar_url IS NULL OR BTRIM(arena_avatar_url) = '' OR avatar_url IS NULL OR BTRIM(avatar_url) = ''))
+-- @live-proof: md5(pg_get_functiondef('public.handle_new_user()'::regprocedure)) = 'c43e063b40639372ae3e87396ebb4b14' AND NOT EXISTS (SELECT 1 FROM public.profiles WHERE COALESCE(is_horse, false) = false AND COALESCE(status, 'active') <> 'deleted' AND (arena_avatar_url IS NULL OR BTRIM(arena_avatar_url) = '' OR avatar_url IS NULL OR BTRIM(avatar_url) = ''))
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -52,14 +52,29 @@ BEGIN
     ) VALUES (
         NEW.id, resolved_full_name, v_first_name, v_last_name,
         COALESCE(NEW.email, ''), generated_username,
-        COALESCE(
-            NULLIF(BTRIM(COALESCE(NEW.raw_user_meta_data->>'avatar_url', NEW.raw_user_meta_data->>'picture', '')), ''),
-            '/avatars/table/free_ninja@2x.webp'
-        ),
-        COALESCE(
-            NULLIF(BTRIM(COALESCE(NEW.raw_user_meta_data->>'arena_avatar_url', '')), ''),
-            '/avatars/table/free_ninja@2x.webp'
-        ),$n$
+        CASE
+            WHEN NULLIF(BTRIM(COALESCE(NEW.raw_user_meta_data->>'avatar_url', NEW.raw_user_meta_data->>'picture', '')), '') IS NOT NULL
+                 AND NOT public.fn_is_unsafe_url(BTRIM(COALESCE(NEW.raw_user_meta_data->>'avatar_url', NEW.raw_user_meta_data->>'picture', '')))
+                 AND BTRIM(COALESCE(NEW.raw_user_meta_data->>'avatar_url', NEW.raw_user_meta_data->>'picture', '')) !~ E'[\\s''"()<>\\\\]'
+                 AND (
+                     BTRIM(COALESCE(NEW.raw_user_meta_data->>'avatar_url', NEW.raw_user_meta_data->>'picture', '')) ~* '^https://'
+                     OR (
+                         BTRIM(COALESCE(NEW.raw_user_meta_data->>'avatar_url', NEW.raw_user_meta_data->>'picture', '')) ~* '^/avatars/(free|vip|table)/[A-Za-z0-9._@-]+\.(webp|png|jpg|jpeg)$'
+                         AND POSITION('..' IN BTRIM(COALESCE(NEW.raw_user_meta_data->>'avatar_url', NEW.raw_user_meta_data->>'picture', ''))) = 0
+                     )
+                 )
+            THEN BTRIM(COALESCE(NEW.raw_user_meta_data->>'avatar_url', NEW.raw_user_meta_data->>'picture', ''))
+            ELSE '/avatars/table/free_ninja@2x.webp'
+        END,
+        CASE
+            WHEN NULLIF(BTRIM(COALESCE(NEW.raw_user_meta_data->>'arena_avatar_url', '')), '') IS NOT NULL
+                 AND NOT public.fn_is_unsafe_url(BTRIM(COALESCE(NEW.raw_user_meta_data->>'arena_avatar_url', '')))
+                 AND BTRIM(COALESCE(NEW.raw_user_meta_data->>'arena_avatar_url', '')) !~ E'[\\s''"()<>\\\\]'
+                 AND BTRIM(COALESCE(NEW.raw_user_meta_data->>'arena_avatar_url', '')) ~* '^/avatars/(free|vip|table)/[A-Za-z0-9._@-]+\.(webp|png|jpg|jpeg)$'
+                 AND POSITION('..' IN BTRIM(COALESCE(NEW.raw_user_meta_data->>'arena_avatar_url', ''))) = 0
+            THEN BTRIM(COALESCE(NEW.raw_user_meta_data->>'arena_avatar_url', ''))
+            ELSE '/avatars/table/free_ninja@2x.webp'
+        END,$n$
   );
   IF n = body THEN
     RAISE EXCEPTION 'handle_new_user INSERT hunk missing';
@@ -81,7 +96,7 @@ END $patch$;
 
 DO $post_images$
 BEGIN
-  IF md5(pg_get_functiondef('public.handle_new_user()'::regprocedure)) IS DISTINCT FROM '4ae4af80a4798ce679bd81c01b36cfc1' THEN
+  IF md5(pg_get_functiondef('public.handle_new_user()'::regprocedure)) IS DISTINCT FROM 'c43e063b40639372ae3e87396ebb4b14' THEN
     RAISE EXCEPTION 'Post-image differs for public.handle_new_user()';
   END IF;
 END $post_images$;

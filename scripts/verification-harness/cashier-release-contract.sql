@@ -37,6 +37,7 @@ DECLARE
     || E'    RAISE EXCEPTION ''SESSION_REVOKED: this session is signed out - sign in again'' USING ERRCODE = ''28000'';\n'
     || E'  END IF;';
   v_promo_op_lock_installed boolean;
+  v_promo_ticket_redeem_installed boolean;
   v_promo_exit_source text;
   v_funded_return_source text;
 BEGIN
@@ -358,6 +359,22 @@ BEGIN
     RAISE EXCEPTION 'cashier promo op lock migration history drift';
   END IF;
 
+  -- 20261212182041: re-enables promo wallet tournament tickets for the five
+  -- authorized roles and attaches a promo_ticket_redeem Play Through grant at
+  -- redemption / tournament entry. Accept fn_redeem_tournament_ticket's
+  -- post-image only once this migration is recorded.
+  SELECT EXISTS (
+    SELECT 1 FROM supabase_migrations.schema_migrations
+     WHERE version = '20261212182041'
+  ) INTO v_promo_ticket_redeem_installed;
+  IF v_promo_ticket_redeem_installed AND NOT EXISTS (
+    SELECT 1 FROM supabase_migrations.schema_migrations
+     WHERE version = '20261212182041'
+       AND name = 'enable_promo_wallet_tickets_with_play_through_at_redemption'
+  ) THEN
+    RAISE EXCEPTION 'cashier promo ticket redeem migration history drift';
+  END IF;
+
   v_contract := jsonb_build_array(
     jsonb_build_object(
       'signature', 'public.fn_club_wallet_claim_back(uuid,uuid,numeric,text,text,text,uuid,uuid)',
@@ -667,6 +684,9 @@ BEGIN
       'signature', 'public.fn_redeem_tournament_ticket(uuid)',
       -- 20261211015845 adds the live-session guard as the first statement.
       'session_gate_successor_hash', '2fbb6a874fc2247fb6ff8967af1169c3',
+      -- 20261212182041 attaches a promo_ticket_redeem Play Through grant when
+      -- a post-enforcement promo-funded ticket is redeemed.
+      'promo_ticket_redeem_successor_hash', '84691b2a6337e28ebee9cbd3ad1ac5f4',
       -- Installed 20261112204754 adds the promo issue receipt lookup to the
       -- exact 20261015132042 body. Reversing that replacement reproduces
       -- 0bb17681b38164a7a2746e17d07597b3 byte for byte; only its successor is live.
@@ -826,6 +846,9 @@ BEGIN
     END IF;
     IF v_promo_op_lock_installed AND v_item ? 'op_lock_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'op_lock_successor_hash');
+    END IF;
+    IF v_promo_ticket_redeem_installed AND v_item ? 'promo_ticket_redeem_successor_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'promo_ticket_redeem_successor_hash');
     END IF;
     v_oid := to_regprocedure(v_item ->> 'signature');
     IF v_oid IS NULL THEN

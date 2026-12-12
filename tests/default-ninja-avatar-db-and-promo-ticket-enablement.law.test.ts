@@ -24,19 +24,26 @@ describe('Default Shadow Ninja avatar DB birth, backfill & guard trigger (2026-1
     'supabase/migrations/20261212181941_profiles_arena_avatar_default_ninja_and_guard_trigger.sql'
   );
 
-  it('sets Shadow Ninja in handle_new_user() for arena_avatar_url and empty avatar_url and backfills active humans', () => {
+  it('sets Shadow Ninja in handle_new_user() for arena_avatar_url and empty avatar_url, validates signup metadata URLs, and backfills active humans', () => {
     expect(birthMigration).toContain("md5(body) <> 'c323fccaba3de7046bf7a2ddcd20b7b4'");
-    expect(birthMigration).toContain("'4ae4af80a4798ce679bd81c01b36cfc1'");
+    expect(birthMigration).toContain("'c43e063b40639372ae3e87396ebb4b14'");
     expect(birthMigration).toContain("'/avatars/table/free_ninja@2x.webp'");
+    expect(birthMigration).toContain('NOT public.fn_is_unsafe_url(');
     expect(birthMigration).toContain('arena_avatar_url');
     expect(birthMigration).toContain('COALESCE(is_horse, false) = false');
     expect(birthMigration).toContain("COALESCE(status, 'active') <> 'deleted'");
     expect(birthMigration).toContain('-- @bounded-backfill:');
   });
 
-  it('schedules profiles column DEFAULTs and BEFORE INSERT/UPDATE guard trigger in the daily-maintenance window', () => {
+  it('schedules profiles column DEFAULTs and hardened BEFORE INSERT/UPDATE guard trigger in the daily-maintenance window', () => {
     expect(schemaMigration).toContain('-- @install-window: daily-maintenance');
     expect(schemaMigration).toContain('-- @locks: public.profiles');
+    expect(schemaMigration).toContain("SET LOCAL lock_timeout = '1s';");
+    expect(schemaMigration).toContain("SET LOCAL statement_timeout = '5s';");
+    expect(schemaMigration).toContain(
+      'REVOKE ALL ON FUNCTION public.fn_profiles_default_ninja_avatar()'
+    );
+    expect(schemaMigration).toContain('public.fn_is_unsafe_url(NEW.arena_avatar_url)');
     expect(schemaMigration).toContain(
       "ALTER COLUMN arena_avatar_url SET DEFAULT '/avatars/table/free_ninja@2x.webp'"
     );
@@ -77,10 +84,13 @@ describe('Promo-wallet ticket sending for the five authorized roles with Promo P
     );
   });
 
-  it('attaches a promo_ticket_redeem play-through grant at both redemption and direct tournament entry', () => {
-    expect(promoTicketMigration).toContain("'fd39c146de9bc82c946d14fdde29eb1e'");
+  it('enforces the unified 7d downline promo cap, attaches promo_ticket_redeem grants at both consumption doors, and registers the cashier release contract successor', () => {
+    expect(promoTicketMigration).toContain("'8c70cd52877a9097639378472afe66a4'");
     expect(promoTicketMigration).toContain("'84691b2a6337e28ebee9cbd3ad1ac5f4'");
     expect(promoTicketMigration).toContain("'c607430665b9d26b7cdf343723b8d3b5'");
+    expect(promoTicketMigration).toContain(
+      'v_sent := public.fn_ca_agent_promo_downline_sent_7d(p_club_id, p_holder_id, v_limit_time);'
+    );
     const sqlBody = promoTicketMigration.slice(promoTicketMigration.indexOf('BEGIN;'));
     expect(sqlBody.split('PERFORM public.fn_ca_promo_play_through_record_grant(').length - 1).toBe(
       2
@@ -89,5 +99,11 @@ describe('Promo-wallet ticket sending for the five authorized roles with Promo P
     expect(promoTicketMigration).toContain('-- @probe-for: public.fn_cashier_promo_ticket_send');
     expect(promoTicketMigration).toContain('-- @probe-for: public.fn_redeem_tournament_ticket');
     expect(promoTicketMigration).toContain('-- @probe-for: public.fn_ca_use_cashier_entry_ticket');
+
+    const releaseContract = read('scripts/verification-harness/cashier-release-contract.sql');
+    expect(releaseContract).toContain("WHERE version = '20261212182041'");
+    expect(releaseContract).toContain(
+      "'promo_ticket_redeem_successor_hash', '84691b2a6337e28ebee9cbd3ad1ac5f4'"
+    );
   });
 });

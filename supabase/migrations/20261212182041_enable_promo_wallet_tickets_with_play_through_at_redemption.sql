@@ -23,7 +23,7 @@
 --      and return expired principal to the issuer's promo wallet. Historical
 --      pre-enforcement promo tickets create no retroactive grant.
 --
--- @live-proof: md5(pg_get_functiondef('public.fn_cashier_promo_ticket_send(uuid,uuid,numeric,text)'::regprocedure)) = 'fd39c146de9bc82c946d14fdde29eb1e' AND md5(pg_get_functiondef('public.fn_redeem_tournament_ticket(uuid)'::regprocedure)) = '84691b2a6337e28ebee9cbd3ad1ac5f4' AND md5(pg_get_functiondef('public.fn_ca_use_cashier_entry_ticket(uuid,uuid,uuid)'::regprocedure)) = 'c607430665b9d26b7cdf343723b8d3b5' AND NOT has_function_privilege('authenticated', 'public.fn_cashier_promo_ticket_send(uuid,uuid,numeric,text)', 'EXECUTE') AND has_function_privilege('authenticated', 'public.fn_cashier_promo_ticket_batch(uuid,jsonb,uuid)', 'EXECUTE')
+-- @live-proof: md5(pg_get_functiondef('public.fn_cashier_promo_ticket_send(uuid,uuid,numeric,text)'::regprocedure)) = '8c70cd52877a9097639378472afe66a4' AND md5(pg_get_functiondef('public.fn_redeem_tournament_ticket(uuid)'::regprocedure)) = '84691b2a6337e28ebee9cbd3ad1ac5f4' AND md5(pg_get_functiondef('public.fn_ca_use_cashier_entry_ticket(uuid,uuid,uuid)'::regprocedure)) = 'c607430665b9d26b7cdf343723b8d3b5' AND NOT has_function_privilege('authenticated', 'public.fn_cashier_promo_ticket_send(uuid,uuid,numeric,text)', 'EXECUTE') AND has_function_privilege('authenticated', 'public.fn_cashier_promo_ticket_batch(uuid,jsonb,uuid)', 'EXECUTE')
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
@@ -61,6 +61,24 @@ BEGIN
   );
   IF n = body THEN
     RAISE EXCEPTION 'fn_cashier_promo_ticket_send role hunk missing';
+  END IF;
+  body := n;
+
+  n := replace(
+    body,
+    $o$    select coalesce(sum(t.amount), 0) into v_sent
+      from public.chip_transactions t
+     where t.club_id = p_club_id
+       and t.to_user_id = p_holder_id
+       and t.transaction_type = 'promo_wallet_send'
+       and t.metadata ->> 'actor_role' in ('super_agent', 'agent', 'sub_agent')
+       and t.created_at > v_limit_time - interval '168 hours';$o$,
+    $n$    -- Unified 7-day downline promo allowance across all funding sources
+    -- (promo_wallet_send plus agent_wallet_send/peer_transfer -> promo_wallet).
+    v_sent := public.fn_ca_agent_promo_downline_sent_7d(p_club_id, p_holder_id, v_limit_time);$n$
+  );
+  IF n = body THEN
+    RAISE EXCEPTION 'fn_cashier_promo_ticket_send 7d allowance hunk missing';
   END IF;
   body := n;
 
@@ -247,7 +265,7 @@ REVOKE ALL ON FUNCTION public.fn_cashier_promo_ticket_send(uuid, uuid, numeric, 
 
 DO $post_images$
 BEGIN
-  IF md5(pg_get_functiondef('public.fn_cashier_promo_ticket_send(uuid,uuid,numeric,text)'::regprocedure)) IS DISTINCT FROM 'fd39c146de9bc82c946d14fdde29eb1e' THEN
+  IF md5(pg_get_functiondef('public.fn_cashier_promo_ticket_send(uuid,uuid,numeric,text)'::regprocedure)) IS DISTINCT FROM '8c70cd52877a9097639378472afe66a4' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_cashier_promo_ticket_send(uuid,uuid,numeric,text)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_redeem_tournament_ticket(uuid)'::regprocedure)) IS DISTINCT FROM '84691b2a6337e28ebee9cbd3ad1ac5f4' THEN
@@ -288,6 +306,11 @@ END $probe$;
 DO $probe$
 DECLARE v_res jsonb;
 BEGIN
+  IF NOT EXISTS (SELECT 1 FROM public.ca_mtt_admission_contract WHERE singleton) THEN
+    INSERT INTO public.ca_mtt_admission_contract (singleton, abi)
+    VALUES (true, 'legacy-capacity-v1')
+    ON CONFLICT DO NOTHING;
+  END IF;
   v_res := public.fn_ca_use_cashier_entry_ticket(gen_random_uuid(), gen_random_uuid(), gen_random_uuid());
   IF COALESCE((v_res->>'ok')::boolean, true) IS NOT FALSE THEN
     RAISE EXCEPTION 'fn_ca_use_cashier_entry_ticket probe unexpectedly succeeded';
