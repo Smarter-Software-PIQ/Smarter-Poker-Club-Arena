@@ -6120,6 +6120,186 @@
   }
 }
 
+/* Narrow desktop split-screen (481..768px wide on a >= 1024px desktop monitor
+   with mouse/trackpad) renders inside `.table-page--desktop-stage` at canonical
+   desktop dimensions. Restore desktop seat proportions, hero cards, bust scale,
+   top-seat action badges, side-by-side wager assembly, and inboard opponent
+   card-back visibility strictly under `.table-page--desktop-stage` so phones,
+   iPads, and non-stage tablets remain 100% untouched. */
+@media (max-width: 768px) {
+  .table-page--desktop-stage .seat-wrapper {
+    --sp-bust-scale: 1.45;
+  }
+
+  .table-page--desktop-stage:not(.table-page--tournament):where(
+      [data-seats='7'],
+      [data-seats='8'],
+      [data-seats='9']
+    )
+    .seat-wrapper--top {
+    --sp-bust-scale: 1.05;
+  }
+
+  .table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat {
+    --seat-avatar-full: clamp(50px, calc(var(--table-w, 360px) * 0.158), 124px);
+    --seat-avatar-base: var(--seat-avatar-full);
+    --seat-plate-min-width: clamp(66px, calc(var(--table-w, 360px) * 0.235), 112px);
+  }
+
+  .table-page--desktop-stage:not(.table-page--tournament):where(
+      [data-seats='7'],
+      [data-seats='8'],
+      [data-seats='9']
+    )
+    .seat-wrapper--top
+    .seat {
+    --seat-avatar-base: min(var(--seat-avatar-full), 76px);
+  }
+
+  .table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__info {
+    min-height: 54px;
+    padding: 8px 6px;
+  }
+
+  .table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__name {
+    font-size: 0.875rem;
+  }
+
+  .table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__stack {
+    font-size: 1rem;
+  }
+
+  .table-page--desktop-stage .seat.seat--hero {
+    --seat-avatar-hero-ratio: 1.3333;
+    --sp-card2-w: clamp(50px, calc(var(--table-w, 380px) * 0.139), 100px);
+  }
+
+  .table-page--desktop-stage .seat__cards--hero.seat__cards--revealed:has(> :nth-child(4)),
+  .table-page--desktop-stage .seat__cards--hero.seat__cards--revealed:has(> :nth-child(5)),
+  .table-page--desktop-stage .seat__cards--hero.seat__cards--revealed:has(> :nth-child(6)) {
+    --sp-hero-card-w: var(--sp-cardrev-w, 44px);
+  }
+
+  .table-page--desktop-stage .seat > .seat__action,
+  .table-page--desktop-stage .seat-wrapper--top .seat__action,
+  .table-page--desktop-stage .seat-wrapper--cap .seat__action {
+    top: -26px;
+    bottom: auto;
+    left: 50%;
+  }
+
+  .table-page--desktop-stage .seat__wager-group:has(.seat__allin-puck) {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(
+      calc(-50% + var(--bet-offset-x, 0px)),
+      calc(-50% + var(--bet-offset-y, 0px))
+    );
+    display: flex;
+    align-items: center;
+    gap: 3px;
+    z-index: 5;
+  }
+
+  .table-page--desktop-stage .seat--hero .seat__wager-group:has(.seat__allin-puck) {
+    transform: translate(
+      calc(-50% + var(--bet-offset-x, 0px)),
+      calc(-50% + var(--bet-offset-y, 0px) - 30px)
+    );
+  }
+
+  .table-page--desktop-stage .seat__wager-group:has(.seat__allin-puck) > .seat__bet-chips {
+    position: static;
+    transform: none;
+  }
+
+  .table-page--desktop-stage .seat__cards--opponent:not(.seat__cards--revealed) {
+    --vh-card-h: max(26px, calc(var(--seat-avatar-size, 84px) * 0.42));
+    --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
+    --vh-step-f: var(--vh-step-f-base, 0.38);
+    --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
+    --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
+    --vh-rot-scale: 0.45;
+    --vh-outer-angle: calc(
+      (var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 0.45)
+    );
+    --vh-corner-drop: calc(
+      var(--vh-card-w) * 0.5 * sin(var(--vh-outer-angle)) + var(--vh-card-h) * 0.2 *
+        (1 - cos(var(--vh-outer-angle)))
+    );
+    top: calc(
+      var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop)
+    );
+    translate: var(--sp-fan-clear-x, 0px) var(--sp-fan-clear-y, 0px);
+    z-index: 6;
+    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.72)) var(--sp-note-scene,);
+  }
+
+  .table-page--desktop-stage
+    .seat--in-hand:not(.seat--folded)
+    .seat__cards--opponent:not(.seat__cards--revealed) {
+    z-index: 11;
+  }
+
+  .table-page--desktop-stage .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
+    box-shadow:
+      0 0 0 1.25px rgba(255, 255, 255, 0.72),
+      0 2px 5px rgba(0, 0, 0, 0.65);
+  }
+
+  .table-page--desktop-stage .seat--cards-left .seat__cards--opponent:not(.seat__cards--revealed) {
+    right: auto;
+    left: calc(50% + var(--seat-avatar-size, 84px) / 2 + 10px);
+    --vh-dir: 1;
+  }
+
+  .table-page--desktop-stage
+    .seat--cards-left
+    .seat__cards--opponent:not(.seat__cards--revealed)
+    .seat__card {
+    left: calc(var(--vh-i, 0) * var(--vh-step));
+    right: auto;
+  }
+
+  .table-page--desktop-stage .seat--cards-right .seat__cards--opponent:not(.seat__cards--revealed) {
+    left: auto;
+    right: calc(50% + var(--seat-avatar-size, 84px) / 2 + 10px);
+    --vh-dir: -1;
+  }
+
+  .table-page--desktop-stage
+    .seat--cards-right
+    .seat__cards--opponent:not(.seat__cards--revealed)
+    .seat__card {
+    right: calc(var(--vh-i, 0) * var(--vh-step));
+    left: auto;
+  }
+
+  .table-page--desktop-stage:where([data-seats='9'], [data-seats='10'])
+    .seat-wrapper--cap
+    .seat--cards-left
+    .seat__cards--opponent:not(.seat__cards--revealed) {
+    left: calc(50% + var(--seat-avatar-size, 84px) / 2 + 4px);
+    --vh-rot-scale: 0.35;
+  }
+
+  .table-page--desktop-stage:where([data-seats='9'], [data-seats='10'])
+    .seat-wrapper--cap
+    .seat--cards-right
+    .seat__cards--opponent:not(.seat__cards--revealed) {
+    right: calc(50% + var(--seat-avatar-size, 84px) / 2 + 4px);
+    --vh-rot-scale: 0.35;
+  }
+
+  .table-page--desktop-stage .seat--in-hand:not(.seat--folded):not(.seat--active) .seat__info {
+    border-color: rgba(255, 215, 0, 0.52);
+    box-shadow:
+      0 0 0 1px rgba(255, 215, 0, 0.16),
+      0 0 10px rgba(255, 215, 0, 0.18);
+  }
+}
+
 /* Desktop mouse-only opponent quick-inspect tooltip (2026-12-11): shows full
    untruncated name, exact chips + BB, bounty, and right-click note hint on
    pointer hover without opening a blocking modal or affecting touch layouts. */

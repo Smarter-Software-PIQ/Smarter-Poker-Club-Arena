@@ -27,9 +27,10 @@ import {
   canInstallDesktopPwa,
   computeDesktopTableFit,
   cycleDesktopTableSizeMode,
-  DESKTOP_STAGE_MIN_VIEWPORT_W,
+  DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W,
   DESKTOP_TABLE_SIZE_PRESETS,
   getDesktopTableSizeMode,
+  isDesktopViewportEligible,
   isDocumentFullscreen,
   promptDesktopPwaInstall,
   resetDesktopTableSizeMode,
@@ -599,27 +600,82 @@ export function TableTabBar({
     canInstallDesktopPwa,
     () => false
   );
-  const [desktopViewport, setDesktopViewport] = useState(() => ({
-    w: typeof window !== 'undefined' ? window.innerWidth : 0,
-    h: typeof window !== 'undefined' ? window.innerHeight : 0,
-  }));
-  const isDesktopViewport = desktopViewport.w >= DESKTOP_STAGE_MIN_VIEWPORT_W;
+  const readDesktopViewport = () => {
+    if (typeof window === 'undefined') {
+      return { w: 0, h: 0, finePointer: false, hoverCapable: false, screenWidth: 0 };
+    }
+    const finePrimary = window.matchMedia?.('(pointer: fine)').matches === true;
+    const anyFine = window.matchMedia?.('(any-pointer: fine)').matches === true;
+    const hoverCapable =
+      window.matchMedia?.('(hover: hover)').matches === true ||
+      window.matchMedia?.('(any-hover: hover)').matches === true;
+    const screenWidth = typeof screen !== 'undefined' ? screen.width || 0 : 0;
+    const finePointer =
+      finePrimary || (anyFine && hoverCapable && screenWidth >= DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W);
+    return {
+      w: window.innerWidth,
+      h: window.innerHeight,
+      finePointer,
+      hoverCapable,
+      screenWidth,
+    };
+  };
+  const [desktopViewport, setDesktopViewport] = useState(readDesktopViewport);
+  const isDesktopViewport = isDesktopViewportEligible({
+    viewportWidth: desktopViewport.w,
+    viewportHeight: desktopViewport.h,
+    finePointer: desktopViewport.finePointer,
+    hoverCapable: desktopViewport.hoverCapable,
+    screenWidth: desktopViewport.screenWidth,
+  });
   const [isFullscreen, setIsFullscreen] = useState(isDocumentFullscreen);
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const settleTimers = new Set<number>();
+    const clearSettleTimers = () => {
+      for (const id of settleTimers) window.clearTimeout(id);
+      settleTimers.clear();
+    };
     const syncDesktop = () => {
-      setDesktopViewport({ w: window.innerWidth, h: window.innerHeight });
+      const next = readDesktopViewport();
+      setDesktopViewport((prev) =>
+        prev.w === next.w &&
+        prev.h === next.h &&
+        prev.finePointer === next.finePointer &&
+        prev.hoverCapable === next.hoverCapable &&
+        prev.screenWidth === next.screenWidth
+          ? prev
+          : next
+      );
       setIsFullscreen(isDocumentFullscreen());
     };
-    const syncFs = () => setIsFullscreen(isDocumentFullscreen());
+    const syncDesktopSettled = () => {
+      syncDesktop();
+      clearSettleTimers();
+      for (const delay of [120, 320]) {
+        const id = window.setTimeout(() => {
+          settleTimers.delete(id);
+          syncDesktop();
+        }, delay);
+        settleTimers.add(id);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncDesktopSettled();
+    };
     window.addEventListener('resize', syncDesktop);
-    document.addEventListener('fullscreenchange', syncFs);
+    window.addEventListener('pageshow', syncDesktopSettled);
+    document.addEventListener('fullscreenchange', syncDesktopSettled);
+    document.addEventListener('visibilitychange', onVisibility);
     const fsMql = window.matchMedia?.('(display-mode: fullscreen)');
-    fsMql?.addEventListener?.('change', syncFs);
+    fsMql?.addEventListener?.('change', syncDesktopSettled);
     return () => {
+      clearSettleTimers();
       window.removeEventListener('resize', syncDesktop);
-      document.removeEventListener('fullscreenchange', syncFs);
-      fsMql?.removeEventListener?.('change', syncFs);
+      window.removeEventListener('pageshow', syncDesktopSettled);
+      document.removeEventListener('fullscreenchange', syncDesktopSettled);
+      document.removeEventListener('visibilitychange', onVisibility);
+      fsMql?.removeEventListener?.('change', syncDesktopSettled);
     };
   }, []);
   const handleMenuToggle = useCallback(() => setIsMenuOpen((prev) => !prev), []);
@@ -673,6 +729,9 @@ export function TableTabBar({
         slotWidth: desktopViewport.w,
         slotHeight: Math.max(1, desktopViewport.h - 49),
         mode: desktopSizeMode,
+        finePointer: desktopViewport.finePointer,
+        hoverCapable: desktopViewport.hoverCapable,
+        screenWidth: desktopViewport.screenWidth,
       });
       const liveScalePct = Math.round(liveFit.scale * 100);
       const sizeBadge =
@@ -775,6 +834,9 @@ export function TableTabBar({
     isDesktopViewport,
     desktopViewport.w,
     desktopViewport.h,
+    desktopViewport.finePointer,
+    desktopViewport.hoverCapable,
+    desktopViewport.screenWidth,
     desktopSizeMode,
     isFullscreen,
     pwaInstallable,

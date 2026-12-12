@@ -341,6 +341,7 @@ export function retainMobilePaint(scaler: HTMLElement) {
 
 /** Whether this table, as laid out now, takes the fixed mobile paint at all. */
 export function mobileAvatarPaintSupported(scaler: HTMLElement, page: HTMLElement) {
+  if (page.classList.contains('table-page--desktop-stage')) return false;
   if (!matchMedia('(min-width: 481px) and (max-width: 768px) and (orientation: portrait)').matches)
     return false;
   const key = mobileProfileKey(page);
@@ -353,6 +354,7 @@ export function mobileAvatarPaintSupported(scaler: HTMLElement, page: HTMLElemen
 }
 
 function profileFor(image: HTMLImageElement, scaler: HTMLElement, page: HTMLElement) {
+  if (page.classList.contains('table-page--desktop-stage')) return;
   if (!matchMedia('(min-width: 481px) and (max-width: 768px) and (orientation: portrait)').matches)
     return;
   const key = mobileProfileKey(page);
@@ -796,6 +798,7 @@ export function enlargeMobileAvatars(
       state.obstacles = undefined;
     }
   }
+  if (page.classList.contains('table-page--desktop-stage')) return;
   if (!matchMedia('(min-width: 481px) and (max-width: 768px) and (orientation: portrait)').matches)
     return;
   const surface = page.querySelector<HTMLElement>('.table-surface');
@@ -1272,6 +1275,7 @@ export function enlargeMobileFrames(
   state?: MobilePaintState
 ) {
   if (!painted) return;
+  if (page.classList.contains('table-page--desktop-stage')) return;
   if (!matchMedia('(min-width: 481px) and (max-width: 768px) and (orientation: portrait)').matches)
     return;
   const surface = page.querySelector<HTMLElement>('.table-surface');
