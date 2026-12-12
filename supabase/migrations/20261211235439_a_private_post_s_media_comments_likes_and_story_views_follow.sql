@@ -40,7 +40,7 @@
 
 BEGIN;
 SET LOCAL lock_timeout = '2s';
-SET LOCAL statement_timeout = '30s';
+SET LOCAL statement_timeout = '8s';
 
 DROP POLICY IF EXISTS "Public read access" ON public.social_media;
 DROP POLICY IF EXISTS social_media_follows_its_post ON public.social_media;
