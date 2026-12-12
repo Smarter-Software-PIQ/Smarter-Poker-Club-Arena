@@ -65,16 +65,20 @@
 }
 
 .rk-money__label {
-  font-size: 9px;
-  font-weight: 800;
-  letter-spacing: 1px;
+  font:
+    800 12px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.7px;
   text-transform: uppercase;
   color: var(--tl-text-hint);
 }
 
 .rk-money__value {
-  font-size: 14px;
-  font-weight: 800;
+  font:
+    800 16px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
   color: var(--tl-text);
   font-variant-numeric: tabular-nums;
 }
@@ -175,8 +179,9 @@
 
 /* rank | avatar | name + meter | numbers */
 .rk-row {
+  box-sizing: border-box;
   position: relative;
-  grid-template-columns: 26px 34px minmax(0, 1fr) auto;
+  grid-template-columns: minmax(28px, auto) auto minmax(0, 1fr) auto;
   overflow: hidden;
 }
 
@@ -186,8 +191,26 @@
 }
 
 .rk-rank {
-  min-width: 26px;
-  font-size: 14px;
+  min-width: 28px;
+  font:
+    800 16px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #b8d0e4;
+  font-variant-numeric: tabular-nums;
+}
+
+.rk-rank.tl-rank--podium {
+  color: var(--tl-accent);
+}
+
+.rk-row .tl-badge {
+  padding: 1px 6px;
+  font:
+    800 10px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.4px;
 }
 
 .rk-avatar {
@@ -237,27 +260,49 @@
   display: flex;
   flex-direction: column;
   align-items: flex-end;
-  gap: 1px;
+  gap: 2px;
   white-space: nowrap;
 }
 
-.rk-row.rk-row--satellite-award {
-  grid-template-columns: 26px 34px minmax(0, 1fr) fit-content(45%);
+.rk-nums .tl-num {
+  font:
+    800 var(--tl-ranking-chips-size, 20px) / 1.05 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2px;
 }
 
-.rk-row--satellite-award .tl-num {
+.rk-nums .rk-bb,
+.rk-nums .rk-delta,
+.rk-nums .rk-won {
+  font:
+    700 var(--tl-ranking-bb-size, 15px) / 1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.2px;
+}
+
+.rk-row.rk-row--satellite-award {
+  grid-template-columns: minmax(28px, auto) auto minmax(0, 1fr) fit-content(45%);
+}
+
+.rk-row--satellite-award .rk-nums .tl-num {
+  font-size: 16px;
+  line-height: 1.15;
   white-space: normal;
   overflow-wrap: anywhere;
 }
 
 /* "Won", under what a finished player was paid. */
 .rk-won {
-  color: var(--tl-text-dim);
+  color: #b8d4e8;
   text-transform: none;
 }
 
 .rk-bb {
-  color: var(--tl-text-dim);
+  color: #b8d4e8;
   font-variant-numeric: tabular-nums;
 }
 
@@ -345,6 +390,7 @@
 }
 
 .rk-modal {
+  box-sizing: border-box;
   width: 100%;
   max-width: 360px;
   display: flex;
@@ -369,7 +415,7 @@
 
 .rk-modal__player {
   display: grid;
-  grid-template-columns: 34px minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr) auto;
   align-items: center;
   gap: 10px;
   padding: 10px;
@@ -389,8 +435,39 @@
   min-width: 0;
 }
 
+.rk-modal__who .tl-name {
+  font:
+    700 18px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+
+.rk-modal__who .tl-sub {
+  font:
+    600 var(--tl-player-detail-size, 14px) / 1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+
 .rk-modal__stack {
   align-items: flex-end;
+}
+
+.rk-modal__stack .tl-num {
+  font:
+    800 var(--tl-ranking-chips-size, 20px) / 1.05 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+
+.rk-modal__stack .tl-sub {
+  font:
+    700 var(--tl-ranking-bb-size, 15px) / 1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  color: #b8d4e8;
+  font-variant-numeric: tabular-nums;
 }
 
 .rk-modal__note {
@@ -484,10 +561,15 @@
    ───────────────────────────────────────────────────────────────────────── */
 @media (max-width: 480px) {
   .rk-row {
-    grid-template-columns: 22px 30px minmax(0, 1fr) auto;
+    grid-template-columns: minmax(22px, auto) auto minmax(0, 1fr) auto;
+    gap: 6px;
+    padding: 7px 8px;
+  }
+  .rk-nameline {
+    gap: 4px;
   }
   .rk-row.rk-row--satellite-award {
-    grid-template-columns: 22px 30px minmax(0, 1fr);
+    grid-template-columns: minmax(22px, auto) auto minmax(0, 1fr);
   }
   .rk-row--satellite-award .rk-nums {
     grid-column: 2 / -1;
@@ -502,11 +584,11 @@
     padding: 7px 10px;
   }
   .rk-money__value {
-    font-size: 13px;
+    font-size: 15px;
   }
   .rk-rank {
     min-width: 22px;
-    font-size: 13px;
+    font-size: 15px;
   }
   /* The phone `max-height: min(56vh, 520px)` went with its desktop twin above -
      same wrong box, same clip. */
@@ -519,7 +601,9 @@
 .rk-table-number {
   flex: 0 0 auto;
   color: var(--tl-accent);
-  font-size: 11px;
-  font-weight: 700;
+  font:
+    700 12px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
   white-space: nowrap;
 }
