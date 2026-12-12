@@ -256,6 +256,7 @@ import {
   wsProtocolRefusalPrometheusLines,
   wsTrustLimitPrometheusLines,
 } from './transport/wsHelpers.js';
+import { connectionFloodGuard } from './transport/connectionFloodGuard.js';
 import {
   alwaysOnPrometheusLines,
   bountyRecoveryPending,
@@ -7672,6 +7673,8 @@ export class GameServer {
       ...wsAuthRefusalPrometheusLines(),
       ...wsProtocolRefusalPrometheusLines(),
       ...wsTrustLimitPrometheusLines(),
+      // Connection flood guard refusals (2026-12-11, transport/connectionFloodGuard.ts).
+      ...connectionFloodGuard.prometheusLines(),
       // ── ACTION LATENCY, ALWAYS ON (Realtime programme Phase 1, 2026-09-04)
       // The number that defines how a table feels, scraped for the first
       // time. Two series (audience=human|horse), never per table. See
