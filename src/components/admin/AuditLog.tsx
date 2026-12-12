@@ -123,14 +123,18 @@ export const AuditLog: React.FC<AuditLogProps> = ({ clubId }) => {
         ];
         const profileMap: Record<string, string> = {};
         if (userIds.length > 0) {
-          const { data: profiles } = await supabase
+          const { data: profiles, error: profilesError } = await supabase
             .from('profiles')
             .select(`id, ${PLAYER_NAME_COLUMNS}`)
             .in('id', userIds);
           if (!isMounted.current) return;
-          (profiles || []).forEach((p: any) => {
-            profileMap[p.id] = playerDisplayName(p);
-          });
+          if (profilesError) {
+            reportError(profilesError, 'AuditLog.profiles_fetch_error');
+          } else {
+            (profiles || []).forEach((p: any) => {
+              profileMap[p.id] = playerDisplayName(p);
+            });
+          }
         }
 
         const mapped: AuditEntry[] = (data || []).map((row: any) => {

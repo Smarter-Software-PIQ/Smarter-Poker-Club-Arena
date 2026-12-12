@@ -332,11 +332,15 @@ class NotificationServiceClass {
    */
   async markAsRead(notificationId: string): Promise<boolean> {
     // Get the notification's user_id before updating (needed for re-count)
-    const { data: notif } = await supabase
+    const { data: notif, error: notifError } = await supabase
       .from('notifications')
       .select('user_id')
       .eq('id', notificationId)
       .maybeSingle();
+
+    if (notifError) {
+      reportError(notifError, 'NotificationService.markAsRead.lookup_failed');
+    }
 
     const { error } = await supabase
       .from('notifications')
@@ -353,13 +357,17 @@ class NotificationServiceClass {
 
     // Re-count and emit for other consumers
     if (notif?.user_id) {
-      const { count: remaining } = await supabase
+      const { count: remaining, error: countError } = await supabase
         .from('notifications')
         .select('*', { count: 'exact', head: true })
         .eq('user_id', notif.user_id)
         .eq('read', false)
         .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR);
-      masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count: remaining || 0 });
+      if (countError) {
+        reportError(countError, 'NotificationService.markAsRead.recount_failed');
+      } else {
+        masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count: remaining || 0 });
+      }
     }
 
     return true;

@@ -949,8 +949,12 @@ export default function SettingsPage() {
         } = await getAuthUser();
         if (!active || !user || user.id !== expectedId) return;
 
-        const { data: factors } = await supabase.auth.mfa.listFactors();
+        const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
         if (!active) return;
+        if (factorsError) {
+          reportError(factorsError, 'SettingsPage.Failed_to_check_2FA_status');
+          return;
+        }
         const totpFactor = factors?.totp?.find((f) => f.status === 'verified');
         setTwoFactorEnabled(!!totpFactor);
         setFactorId(totpFactor ? totpFactor.id : '');

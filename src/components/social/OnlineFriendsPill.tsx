@@ -63,7 +63,7 @@ export default function OnlineFriendsPill({ userId, onFriendClick }: OnlineFrien
   const loadOnlineFriends = async () => {
     try {
       // First get friend IDs
-      const { data: friendships } = await supabase
+      const { data: friendships, error: friendshipsError } = await supabase
         .from('friendships')
         .select('friend_id, user_id')
         .or(
@@ -72,6 +72,7 @@ export default function OnlineFriendsPill({ userId, onFriendClick }: OnlineFrien
         .eq('status', 'accepted')
         .limit(20);
 
+      if (friendshipsError) throw friendshipsError;
       if (!friendships || friendships.length === 0) return;
 
       const friendIds = friendships.map((f) => (f.user_id === userId ? f.friend_id : f.user_id));

@@ -1053,12 +1053,16 @@ class AgentServiceClass {
    * Get players under an agent
    */
   async getAgentPlayers(agentId: string, clubId?: string): Promise<AgentPlayer[]> {
-    const { data: agent } = await supabase
+    const { data: agent, error: agentError } = await supabase
       .from('agents')
       .select('user_id, club_id')
       .eq('id', agentId)
       .maybeSingle();
 
+    if (agentError) {
+      reportError(agentError, 'AgentService.getAgentPlayers.agent_lookup', { agentId });
+      throw agentError;
+    }
     if (!agent?.user_id) return [];
 
     /* SCOPED TO ONE CLUB. This query had no club filter, so it returned the
@@ -1087,10 +1091,11 @@ class AgentServiceClass {
     const userIds = data.map((m) => m.user_id);
     const profileMap: Record<string, NameableProfile & { avatar_url?: string }> = {};
     try {
-      const { data: profiles } = await supabase
+      const { data: profiles, error: profilesError } = await supabase
         .from('profiles')
         .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
         .in('id', userIds);
+      if (profilesError) throw profilesError;
       if (profiles) {
         for (const p of profiles) profileMap[p.id] = p;
       }

@@ -186,16 +186,20 @@ class BlockServiceClass {
    */
   private async warmCache(userId: string): Promise<void> {
     try {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('user_blocks')
         .select('blocked_id')
         .eq('blocker_id', userId);
+
+      if (error) {
+        reportError(error, 'BlockService.warmCache');
+        return;
+      }
 
       this.blockedIds = new Set((data || []).map((row: any) => row.blocked_id));
       this.cacheUserId = userId;
     } catch (err) {
       reportError(err, 'BlockService.Error');
-      this.blockedIds = new Set();
     }
   }
 

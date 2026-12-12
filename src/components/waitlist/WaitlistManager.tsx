@@ -112,17 +112,24 @@ export const WaitlistManager: React.FC<WaitlistManagerProps> = ({
            is the only ordering that is correct without a write, and it is
            already what the engine's seat-offer path and WaitlistService use. */
         .order('created_at', { ascending: true });
-      if (error) reportError(error, 'WaitlistManager.Load_failed');
+      if (error) {
+        reportError(error, 'WaitlistManager.Load_failed');
+        return;
+      }
 
       if (data && data.length > 0) {
         // Fetch profiles separately
         const userIds = data.map((e: any) => e.user_id);
         // Public name columns only: a legal name is its owner's (ruling 25),
         // and the arena calls a player by their handle.
-        const { data: profiles } = await supabase
+        const { data: profiles, error: profilesError } = await supabase
           .from('profiles')
           .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
           .in('id', userIds);
+
+        if (profilesError) {
+          reportError(profilesError, 'WaitlistManager.profiles_load_failed');
+        }
 
         const profileMap = new Map((profiles || []).map((p: any) => [p.id, p]));
 

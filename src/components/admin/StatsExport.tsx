@@ -131,10 +131,14 @@ export function StatsExport({ clubId, isOpen, onClose }: StatsExportProps) {
     const ids = [...new Set((members || []).map((m: any) => m.user_id).filter(Boolean))];
     const nameMap: Record<string, string> = {};
     if (ids.length > 0) {
-      const { data: profiles } = await supabase
+      const { data: profiles, error: profilesError } = await supabase
         .from('profiles')
         .select(`id, ${PLAYER_NAME_COLUMNS}`)
         .in('id', ids);
+      if (profilesError) {
+        reportError(profilesError, 'StatsExport.member_profiles_fetch_error');
+        throw profilesError;
+      }
       (profiles || []).forEach((p: any) => {
         nameMap[p.id] = playerDisplayName(p);
       });
