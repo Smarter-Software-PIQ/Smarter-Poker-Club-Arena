@@ -7181,8 +7181,8 @@ function ClubHomePageContent({
         onClose={() => setShowMttUpdateModal(false)}
       />
 
-      {club && !isAutomaticArena && (
-        <Suspense fallback={null}>
+      <Suspense fallback={null}>
+        {club && !isAutomaticArena && (
           <ShareInviteSheet
             isOpen={showShareSheet}
             quickStart={quickStartInvite}
@@ -7199,8 +7199,8 @@ function ClubHomePageContent({
               ['co_owner', 'admin', 'super_agent', 'agent', 'sub_agent'].includes(String(userRole))
             }
           />
-        </Suspense>
-      )}
+        )}
+      </Suspense>
       {showOpeningWizard &&
         isOwner &&
         club &&
