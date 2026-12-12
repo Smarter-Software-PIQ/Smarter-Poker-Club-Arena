@@ -80,9 +80,10 @@ function boxAt(req: EquityBadgeRequest, spot: EquitySpot, layer: { width: number
       left = seat.left - EQUITY_GAP.side - size.width;
       top = cy - size.height / 2;
   }
-  // Keep it on the felt sideways; the layer is as wide as the table.
+  // Keep it on the felt sideways and clear of the top edge (e.g. landscape 9-max top seats).
   const maxLeft = layer.width - EDGE - size.width;
   left = Math.max(EDGE, Math.min(left, Math.max(EDGE, maxLeft)));
+  top = Math.max(EDGE, top);
   return { left, top, width: size.width, height: size.height };
 }
 

@@ -3358,9 +3358,9 @@
    ═══════════════════════════════════════════════════════════════════════════════ */
 
 @media (prefers-reduced-motion: reduce) {
-  .table-page *,
-  .table-page *::before,
-  .table-page *::after {
+  .table-page *:not([data-motion='keep']):not([data-motion='keep'] *),
+  .table-page *:not([data-motion='keep']):not([data-motion='keep'] *)::before,
+  .table-page *:not([data-motion='keep']):not([data-motion='keep'] *)::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -3541,9 +3541,9 @@
    ═══════════════════════════════════════════════════════════════════════════════ */
 
 @media (prefers-reduced-motion: reduce) {
-  .table-page *,
-  .table-page *::before,
-  .table-page *::after {
+  .table-page *:not([data-motion='keep']):not([data-motion='keep'] *),
+  .table-page *:not([data-motion='keep']):not([data-motion='keep'] *)::before,
+  .table-page *:not([data-motion='keep']):not([data-motion='keep'] *)::after {
     animation-duration: 0.01ms !important;
     animation-iteration-count: 1 !important;
     transition-duration: 0.01ms !important;
@@ -5495,12 +5495,15 @@ html.reduced-effects .table-page .seat__info {
    portrait mobile geometry or static felt reserves.
    ═══════════════════════════════════════════════════════════════════════════════ */
 @media (min-width: 1100px) and (min-height: 600px) {
-  .table-page--desktop-landscape .table-scaler {
+  .table-page.table-page--desktop-landscape .table-scaler,
+  .table-page.table-page--desktop-landscape.table-page--short-match .table-scaler,
+  .table-page.table-page--desktop-landscape[data-seats] .table-scaler {
     aspect-ratio: 16 / 10;
-    width: min(1040px, 86vw);
-    max-width: 1040px;
-    height: auto;
+    height: min(calc(100% - 16px), 650px, 53.75vw);
+    width: auto;
+    max-width: min(1040px, 86vw);
     max-height: calc(100% - 16px);
+    margin-top: 0 !important;
   }
 
   .table-page--desktop-landscape .table-art {
@@ -5508,7 +5511,10 @@ html.reduced-effects .table-page .seat__info {
     pointer-events: none;
   }
 
-  .table-page--desktop-landscape .table-surface {
+  /* Higher specificity + !important defeats TableVisualHotfix.css (.table-page .table-surface)
+     regardless of stylesheet bundle order while preserving portrait artwork rules untouched. */
+  .table-page--desktop-landscape .table-surface,
+  .table-page.table-page--desktop-landscape .table-surface {
     top: 11%;
     right: 8%;
     bottom: 12%;
@@ -5517,29 +5523,85 @@ html.reduced-effects .table-page .seat__info {
     height: auto;
     border-radius: 999px;
     border: 14px solid #141c28;
-    background: radial-gradient(ellipse at 50% 44%, #104530 0%, #093020 62%, #051c14 100%);
+    background: radial-gradient(
+      ellipse at 50% 44%,
+      #104530 0%,
+      #093020 62%,
+      #051c14 100%
+    ) !important;
     box-shadow:
       inset 0 0 0 1px rgba(143, 210, 255, 0.24),
       inset 0 10px 32px rgba(0, 0, 0, 0.55),
-      0 18px 46px rgba(0, 0, 0, 0.72);
+      0 18px 46px rgba(0, 0, 0, 0.72) !important;
   }
 
-  .table-page--desktop-landscape .table-surface .community-area {
-    top: 46%;
-    width: 58%;
+  /* Clear top-row landscape seats (y: 14-16%) and sit comfortably above the centered board. */
+  .table-page.table-page--desktop-landscape .pot-area {
+    top: 28% !important;
+  }
+
+  .table-page.table-page--desktop-landscape .table-surface .community-area {
+    top: 47%;
+    width: 54%;
+  }
+
+  .table-page.table-page--desktop-landscape[data-boards='2'] .table-surface .community-area {
+    top: 43%;
+    width: 52%;
+  }
+
+  .table-page.table-page--desktop-landscape[data-boards='3'] .table-surface .community-area {
+    top: 39%;
+    width: 50%;
+  }
+
+  .table-page.table-page--desktop-landscape .table-surface {
+    --sp-brand-top: 63%;
+  }
+
+  .table-page.table-page--desktop-landscape[data-boards] .table-surface {
+    --sp-brand-top: 72%;
+  }
+
+  /* Height-anchored landscape seat & PLO card proportions prevent 10-max & Omaha crowding
+     when --table-w is 1040px while --table-h is 650px. */
+  .table-page.table-page--desktop-landscape .seat {
+    --seat-avatar-full: clamp(
+      52px,
+      min(calc(var(--table-w, 1040px) * 0.084), calc(var(--table-h, 650px) * 0.132)),
+      86px
+    );
+    --seat-avatar-base: var(--seat-avatar-full);
+    --seat-plate-min-width: clamp(72px, calc(var(--table-h, 650px) * 0.155), 104px);
+  }
+
+  .table-page.table-page--desktop-landscape .seat--hero {
+    --sp-hero-card-w: min(var(--sp-board-card-w, 72px), calc(var(--table-h, 650px) * 0.105));
+    --sp-hero-card-h: calc(var(--sp-hero-card-w) * 92 / 64);
+  }
+
+  /* Landscape Hero already sits inside the 16:10 canvas at y: 92% (not y: 100% over the footer),
+     so keep .seat-wrapper--hero for HeroVpipTracker without applying the portrait footer lift. */
+  .table-page.table-page--desktop-landscape .seat-wrapper--hero {
+    --hero-lift: 0px;
   }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════════
-   OPT-IN CRISP HIGH-CONTRAST DESKTOP DECK & GLARE-SAFE FELT (PR 3C)
-   Zero compositor layer promotion on resting hero cards (hero-cards-are-crisp-
-   at-rest.law.test.ts) and zero light-theme table tokens (seat-plates-stay-dark).
+   OPT-IN CRISP HIGH-CONTRAST DESKTOP DECK & GLARE-SAFE FELT (PR 3C / PR 4A)
+   Zero full-surface CSS filter compositing, zero compositor layer promotion on
+   resting hero cards (hero-cards-are-crisp-at-rest.law.test.ts), and zero
+   light-theme table tokens (seat-plates-stay-dark).
    ═══════════════════════════════════════════════════════════════════════════════ */
-.table-page[data-desktop-high-contrast='1'] .table-surface {
-  filter: contrast(1.06) brightness(0.94);
+.table-page[data-desktop-high-contrast='1'].table-page--desktop-landscape .table-surface {
+  border-color: #1c2838;
+  box-shadow:
+    inset 0 0 0 2px rgba(255, 255, 255, 0.3),
+    inset 0 10px 32px rgba(0, 0, 0, 0.65),
+    0 18px 46px rgba(0, 0, 0, 0.82) !important;
 }
 
 .table-page[data-desktop-high-contrast='1'] .seat__info {
-  border-color: rgba(255, 255, 255, 0.28);
-  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.78);
+  border-color: rgba(255, 255, 255, 0.34);
+  box-shadow: 0 4px 14px rgba(0, 0, 0, 0.82);
 }

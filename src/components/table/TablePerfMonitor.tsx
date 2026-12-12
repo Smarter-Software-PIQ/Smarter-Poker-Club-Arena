@@ -49,8 +49,9 @@ export function TablePerfMonitor({ enabled = false }: TablePerfMonitorProps) {
     }
   }, [enabled]);
 
-  // Keyboard toggle
+  // Keyboard toggle (dev-only — avoid attaching global listeners in production)
   useEffect(() => {
+    if (!import.meta.env.DEV) return;
     const handleKey = (e: KeyboardEvent) => {
       if (
         typeof e.key === 'string' &&
@@ -60,9 +61,7 @@ export function TablePerfMonitor({ enabled = false }: TablePerfMonitorProps) {
         (e.target as HTMLElement | null)?.tagName !== 'INPUT' &&
         (e.target as HTMLElement | null)?.tagName !== 'TEXTAREA'
       ) {
-        if (import.meta.env.DEV) {
-          setIsVisible((v) => !v);
-        }
+        setIsVisible((v) => !v);
       }
     };
     window.addEventListener('keydown', handleKey);

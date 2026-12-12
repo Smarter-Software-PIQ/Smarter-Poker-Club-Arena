@@ -200,6 +200,7 @@ import {
  */
 
 import {
+  memo,
   Suspense,
   useState,
   useEffect,
@@ -558,6 +559,7 @@ import { potSizedRaiseTo } from '../components/table/ActionPanel';
 import {
   betChipOffsetPx,
   chipCollectOffsetPx,
+  isHeroSeat,
   POT_ANCHOR_PCT,
   seatPodPx,
   fitSeatToViewport,
@@ -1566,6 +1568,12 @@ interface TablePageProps {
    * audio decision.
    */
   muted?: boolean;
+  /** True only when rendered inside a tiled side-by-side multi-table grid (distinct from tabbed single-view multi-tabling). */
+  isTiledGrid?: boolean;
+  /** Per-table mute callback wired from MultiTablePage so 'M' toggles this table's mute + pop-out sync. */
+  onToggleTableMute?: () => void;
+  /** True when the user focused this visible side-by-side pane via direct mouse click (bypasses 250ms click-guard on deliberate first clicks). */
+  focusViaDirectClick?: boolean;
 }
 
 /* MastheadLevelClock removed 2026-08-30: the round-end countdown left the
@@ -1826,13 +1834,15 @@ function warmSeatsToPlayers(
 /** The remote-open key for a chest that carries no award id (legacy path). */
 const MYSTERY_CHEST_LEGACY_KEY = '__legacy_chest__';
 
-export default function TablePage(props: TablePageProps = {}) {
+const TablePage = memo(function TablePage(props: TablePageProps = {}) {
   return (
     <TableRouteBoundary embeddedTableId={props.embeddedTableId}>
       {(tableId) => <LiveTablePage key={tableId} {...props} />}
     </TableRouteBoundary>
   );
-}
+});
+
+export default TablePage;
 
 function LiveTablePage({
   embeddedTableId,
@@ -1844,6 +1854,9 @@ function LiveTablePage({
   isVisible = true,
   arrivedByMoveAtMs,
   muted = false,
+  isTiledGrid = false,
+  onToggleTableMute,
+  focusViaDirectClick = false,
 }: TablePageProps = {}) {
   const followingPlayerRef = useRef(followingPlayer);
   followingPlayerRef.current = followingPlayer;
@@ -1898,18 +1911,21 @@ function LiveTablePage({
   // MultiTablePage wrapper) defaults isActive=true so behavior is unchanged.
   const ambientSoundsAllowed = (!isMultiTable || isActive) && !muted;
 
-  // Track multi-table pane focus activations so ActionPanel and useTableKeyboard
-  // share the exact same 250ms anti-misclick guard on table switches.
+  // Track multi-table pane focus activations and turn arrivals so ActionPanel and
+  // useTableKeyboard share the exact same 250ms anti-misclick guard on table switches
+  // and turn arrival, while allowing deliberate first-clicks on already-visible side-by-side panes.
   const [focusActivationSeq, setFocusActivationSeq] = useState(0);
   const focusGuardArmedAtRef = useRef<number | null>(null);
   const wasActiveForFocusGuardRef = useRef(isActive);
+  const wasHeroTurnForFocusGuardRef = useRef(false);
+  const isDesktopLandscapeActiveRef = useRef(false);
   useEffect(() => {
-    if (isMultiTable && isActive && !wasActiveForFocusGuardRef.current) {
+    if (isMultiTable && isActive && !wasActiveForFocusGuardRef.current && !focusViaDirectClick) {
       focusGuardArmedAtRef.current = Date.now();
       setFocusActivationSeq((n) => n + 1);
     }
     wasActiveForFocusGuardRef.current = isActive;
-  }, [isMultiTable, isActive]);
+  }, [isMultiTable, isActive, focusViaDirectClick]);
 
   /* This instance's own `.table-page` element. Anything that has to touch the
      page root must come through here: `document.querySelector('.table-page')`
@@ -8570,6 +8586,16 @@ function LiveTablePage({
     setOwnTurnActive(laneKey, isHeroTurnContext);
     return () => setOwnTurnActive(laneKey, false);
   }, [tableId, isHeroTurnContext]);
+
+  // Arm the 250ms anti-misclick guard when hero's turn arrives in multi-table mode,
+  // even though ActionPanel mounts conditionally on turn start.
+  useEffect(() => {
+    if (isMultiTable && isHeroTurnContext && !wasHeroTurnForFocusGuardRef.current) {
+      focusGuardArmedAtRef.current = Date.now();
+      setFocusActivationSeq((n) => n + 1);
+    }
+    wasHeroTurnForFocusGuardRef.current = isHeroTurnContext;
+  }, [isMultiTable, isHeroTurnContext]);
 
   /* SLOW CONNECTION (2026-12-06): while the viewer holds a seat, warn once
      per episode when the engine's frames reach this device late, naming the
@@ -21942,7 +21968,12 @@ function LiveTablePage({
               if (bombPotChipTimerRef.current) clearTimeout(bombPotChipTimerRef.current);
               bombPotChipTimerRef.current = setTimeout(() => {
                 bombPotChipTimerRef.current = null;
-                const potPos = seatPctToViewportPx(tableScalerRef.current, POT_ANCHOR_PCT);
+                const potPos = seatPctToViewportPx(
+                  tableScalerRef.current,
+                  isDesktopLandscapeActiveRef.current
+                    ? { x: POT_ANCHOR_PCT.x, y: 28 }
+                    : POT_ANCHOR_PCT
+                );
                 const events: ChipAnimationEvent[] = [];
                 for (const post of postings) {
                   if (!(post.seat > 0) || !(post.amount > 0)) continue;
@@ -22013,7 +22044,10 @@ function LiveTablePage({
           const postings =
             ((evt.data as any).postings as Array<{ seat: number; amount: number }>) || [];
           if (postings.length > 0) {
-            const potPos = seatPctToViewportPx(tableScalerRef.current, POT_ANCHOR_PCT);
+            const potPos = seatPctToViewportPx(
+              tableScalerRef.current,
+              isDesktopLandscapeActiveRef.current ? { x: POT_ANCHOR_PCT.x, y: 28 } : POT_ANCHOR_PCT
+            );
             const events: ChipAnimationEvent[] = [];
             for (const post of postings) {
               if (!(post.seat > 0) || !(post.amount > 0)) continue;
@@ -23801,7 +23835,10 @@ function LiveTablePage({
           // 2026-08-04 FIX: scaler-relative percentages, not viewport. The old
           // window.innerWidth/Height math stranded pot-win chips at the screen
           // edges on desktop (split pots parked one chip on EACH edge).
-          const potPos = seatPctToViewportPx(tableScalerRef.current, POT_ANCHOR_PCT);
+          const potPos = seatPctToViewportPx(
+            tableScalerRef.current,
+            isDesktopLandscapeActiveRef.current ? { x: POT_ANCHOR_PCT.x, y: 28 } : POT_ANCHOR_PCT
+          );
           // Resolve each winner's seat from the current player list (rotated
           // positions already account for hero-at-bottom view).
           // SHOWDOWN POLISH 2026-08-25 (Dan spec sections 16/19/20/33): pots
@@ -25035,14 +25072,23 @@ function LiveTablePage({
     enabled: desktopPrefs.landscapeMode,
     viewportWidth: desktopFit.viewportWidth,
     viewportHeight: desktopFit.viewportHeight,
-    isMultiTable: !!isMultiTable,
+    isMultiTable: !!isTiledGrid,
   });
+  isDesktopLandscapeActiveRef.current = isDesktopLandscapeActive;
   const showDesktopLeftDock = shouldShowDesktopLeftDock({
     open: desktopPrefs.leftDockOpen,
     viewportWidth: desktopFit.viewportWidth,
     viewportHeight: desktopFit.viewportHeight,
-    isMultiTable: !!isMultiTable,
+    isMultiTable: !!isTiledGrid,
   });
+  const isRightWingDocked =
+    !isTiledGrid && desktopFit.viewportWidth >= 1280 && desktopFit.viewportHeight >= 600;
+  const closeUndockedRightWings = () => {
+    if (!isRightWingDocked) {
+      setIsChatCollapsed(true);
+      setShowHandHistory(false);
+    }
+  };
   const baseSeatPositions = isDesktopLandscapeActive
     ? landscapeSeatLayoutFor(ringSize)
     : seatLayoutFor(ringSize);
@@ -25154,7 +25200,7 @@ function LiveTablePage({
         pos,
         { ...scalerSize, portraitTaper: tablePerspectiveTaper },
         seatViewportWidth,
-        seatPodPx(seatViewportWidth, pos.y >= 100 && pos.x === 50, scalerSize.w, {
+        seatPodPx(seatViewportWidth, isHeroSeat(pos), scalerSize.w, {
           seats: seatRotationMap.length,
           canvasHeightPx: scalerSize.h,
         }),
@@ -25183,7 +25229,10 @@ function LiveTablePage({
     if (seatIdx < 0 || !(amount > 0)) return;
     const seatPct = seatPositions[seatIdx] || { x: 50, y: 50 };
     const seatPos = seatPctToViewportPx(tableScalerRef.current, seatPct);
-    const potPos = seatPctToViewportPx(tableScalerRef.current, POT_ANCHOR_PCT);
+    const potPos = seatPctToViewportPx(
+      tableScalerRef.current,
+      isDesktopLandscapeActiveRef.current ? { x: POT_ANCHOR_PCT.x, y: 28 } : POT_ANCHOR_PCT
+    );
     setChipAnimations((prev) => [...prev, ...createPotToWinnerEvent(potPos, seatPos, amount)]);
     spawnPotWinFloat(potPos.x, potPos.y, seatPos.x, seatPos.y, amount);
     haptic.medium();
@@ -25310,7 +25359,9 @@ function LiveTablePage({
         return typeof seat === 'number' && seat >= 0 ? seatPositions[seat] : null;
       })
       .filter((p): p is { x: number; y: number } => !!p);
-    const sources = origins.length ? origins : [POT_ANCHOR_PCT];
+    const sources = origins.length
+      ? origins
+      : [isDesktopLandscapeActiveRef.current ? { x: POT_ANCHOR_PCT.x, y: 28 } : POT_ANCHOR_PCT];
 
     const perStream = amount / sources.length;
     const events = sources.flatMap((pct) =>
@@ -28776,7 +28827,7 @@ function LiveTablePage({
       showInsurance ||
       showRIT ||
       showBuyInModal ||
-      showHandHistory ||
+      (showHandHistory && !isRightWingDocked) ||
       showPlayerNotes ||
       showWaitList ||
       /* A DIALOG THAT MOVES MONEY OR A SEAT OWNS THE KEYBOARD (launch audit
@@ -28847,6 +28898,7 @@ function LiveTablePage({
        first press and shoves, through handleActionPanelAction, on the second. */
     onAllIn: () => setAllInIntent((n) => n + 1),
     onToggleSound: () => setIsSoundEnabled(!isSoundEnabled),
+    onToggleTableMute,
     // FIX 199: onToggleHandStrength REMOVED — not allowed for live online gameplay
     onBetPreset: (preset: number) => {
       if (shoveOrFold) return explainShoveOrFold();
@@ -28862,10 +28914,9 @@ function LiveTablePage({
       // capture phase so only the topmost layer dismisses per Escape press).
       setShowMustMoveLobby(false);
       setShowDesktopShortcutSheet(false);
-      setIsChatCollapsed(true);
+      closeUndockedRightWings();
       setShowSettings(false);
       setIsReactionPickerOpen(false);
-      setShowHandHistory(false);
       setShowPlayerNotes(false);
       setShowWaitList(false);
       closeRaisePanel();
@@ -30441,7 +30492,7 @@ function LiveTablePage({
     showInsurance ||
     showRIT ||
     showBuyInModal ||
-    showHandHistory ||
+    (showHandHistory && !isRightWingDocked) ||
     showHandDetail ||
     showHandReplay ||
     showPlayerNotes ||
@@ -30873,7 +30924,8 @@ function LiveTablePage({
                 seatViewportWidth,
                 seatViewportWidth <= 480 &&
                   scalerSize.h > scalerSize.w &&
-                  tablePerspectiveTaper !== 0
+                  tablePerspectiveTaper !== 0,
+                isDesktopLandscapeActive
               )}px`,
               '--sp-tabled-card-w': `${tabledCardWidthPx(
                 scalerSize.w,
@@ -30884,7 +30936,8 @@ function LiveTablePage({
                 tableState.maxPlayers,
                 /* Portrait viewports to 768px reserve the same dense-ring
                    PLO5/PLO6 lane as a phone (useProtectedCardLayout). */
-                typeof window !== 'undefined' && window.innerHeight > window.innerWidth
+                typeof window !== 'undefined' && window.innerHeight > window.innerWidth,
+                isDesktopLandscapeActive
               )}px`,
               '--sp-table-taper':
                 seatViewportWidth <= 480 && scalerSize.h > scalerSize.w
@@ -32055,7 +32108,7 @@ function LiveTablePage({
             // index means a different chair on every ring.
             const seatPod = seatPodPx(
               typeof window === 'undefined' ? Infinity : window.innerWidth,
-              pos.y >= 100 && pos.x === 50,
+              isHeroSeat(pos),
               scalerSize.w,
               { seats: seatPositions.length, canvasHeightPx: scalerSize.h }
             );
@@ -32141,7 +32194,7 @@ function LiveTablePage({
                      and moving hero off 100 would drag the rail alignment with
                      it. The lift is a CSS transform keyed to the action bar's
                      own height, so the two can never drift apart. */
-                  pos.y >= 100 && pos.x === 50 ? ' seat-wrapper--hero' : ''
+                  isHeroSeat(pos) ? ' seat-wrapper--hero' : ''
                 }${
                   /* Dan 2026-08-23: "when cards are displayed for showdown,
                      they need to be layer one on top of the avatars...
@@ -32678,10 +32731,11 @@ function LiveTablePage({
                        every seat rather than for the top row only. */
                     const inboard: 'left' | 'right' = pos.x <= 50 ? 'right' : 'left';
                     const outboard: 'left' | 'right' = inboard === 'right' ? 'left' : 'right';
-                    const order: EquitySpot[] =
-                      pos.y < 20
-                        ? [inboard, outboard, 'below']
-                        : ['above', inboard, outboard, 'below'];
+                    const order: EquitySpot[] = (
+                      isDesktopLandscapeActive ? pos.y <= 22 : pos.y < 20
+                    )
+                      ? [inboard, outboard, 'below']
+                      : ['above', inboard, outboard, 'below'];
                     return [{ seatNumber, equity: eq.equity, exact: eq.exact, order }];
                   })
             }
@@ -33728,8 +33782,10 @@ function LiveTablePage({
                         heroStack={heroStack}
                         maxPlayers={tableState.maxPlayers}
                         onRaiseModeChange={setRaisePanelOpen}
+                        isActive={isActive}
                         focusGuardEnabled={isMultiTable}
                         focusActivationKey={focusActivationSeq}
+                        focusGuardArmedAtMs={focusGuardArmedAtRef.current}
                         canFold={true}
                         canCheck={callAmount === 0}
                         canCall={callAmount > 0}
