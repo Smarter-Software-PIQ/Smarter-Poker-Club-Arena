@@ -66,6 +66,7 @@ import PageBar from '../components/help/PageBar';
 import {
   LONG_PRESS_MS,
   LONG_PRESS_MOVE_PX,
+  listMutedNotificationTargets,
   resolveNotificationMuteTarget,
   fetchMutedNotificationTypes,
   setNotificationTypeEnabled,
@@ -349,6 +350,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   const [mutedTypeKeys, setMutedTypeKeys] = useState<Set<string>>(() => new Set());
   const [mutingTypeKey, setMutingTypeKey] = useState<string | null>(null);
   const [undoMute, setUndoMute] = useState<NotificationMuteTarget | null>(null);
+  const [showMutedManager, setShowMutedManager] = useState(false);
   const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const longPressScrollCleanupRef = useRef<(() => void) | null>(null);
   const touchOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
@@ -371,16 +373,17 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   useEffect(() => () => clearLongPress(), [clearLongPress]);
 
   useEffect(() => {
-    if (!actionSheetNotif) return;
+    if (!actionSheetNotif && !showMutedManager) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape' && !muteBusyRef.current) {
         e.preventDefault();
         setActionSheetNotif(null);
+        setShowMutedManager(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [actionSheetNotif]);
+  }, [actionSheetNotif, showMutedManager]);
 
   const openActionSheet = useCallback(
     (row: FeedNotification) => {
@@ -943,6 +946,15 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           </button>
         </div>
         <div className="ca-notif__actions arena-switch arena-ops-keys">
+          {mutedTypeKeys.size > 0 && (
+            <button
+              type="button"
+              data-testid="ca-notif-muted-manager-trigger"
+              onClick={() => setShowMutedManager(true)}
+            >
+              {`Muted (${mutedTypeKeys.size})`}
+            </button>
+          )}
           <button type="button" onClick={() => navigate('/settings?tab=notifications')}>
             Alert Controls
           </button>
@@ -1153,7 +1165,21 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                         <span className="ca-notif__actor">{n.actor_name || n.title}</span>{' '}
                         {n.message}
                       </div>
-                      <div className="ca-notif__time">{timeAgo(n.created_at)}</div>
+                      <div className="ca-notif__timeRow">
+                        <span className="ca-notif__time">{timeAgo(n.created_at)}</span>
+                        {(() => {
+                          const rowMuteTarget = resolveNotificationMuteTarget(n);
+                          if (!rowMuteTarget || !mutedTypeKeys.has(rowMuteTarget.key)) return null;
+                          return (
+                            <span
+                              className="ca-notif__mutedPill"
+                              data-testid="ca-notif-row-muted-pill"
+                            >
+                              Muted
+                            </span>
+                          );
+                        })()}
+                      </div>
                     </div>
 
                     {unread && <span className="ca-notif__dot" aria-label="Unread" />}
@@ -1280,6 +1306,48 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                   }}
                 >
                   Cancel
+                </button>
+              </div>
+            </div>
+          );
+        })()}
+      {showMutedManager &&
+        (() => {
+          const mutedTargets = listMutedNotificationTargets(mutedTypeKeys);
+          return (
+            <div
+              className="ca-notif__sheetBackdrop"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Muted Notifications"
+              data-testid="ca-notif-muted-manager-sheet"
+              onClick={() => setShowMutedManager(false)}
+            >
+              <div className="ca-notif__sheet arena-case" onClick={(e) => e.stopPropagation()}>
+                <div className="ca-notif__sheetTitle">Muted Notifications</div>
+                {mutedTargets.length === 0 ? (
+                  <div className="ca-notif__sheetEmpty">No Notification Types Are Muted.</div>
+                ) : (
+                  mutedTargets.map((target) => (
+                    <div key={target.key} className="ca-notif__mutedRow">
+                      <span className="ca-notif__sheetItemLabel">{target.label}</span>
+                      <button
+                        type="button"
+                        className="ca-notif__mutedTurnOn"
+                        disabled={mutingTypeKey === target.key}
+                        onClick={() => void handleToggleTypeMute(target, true)}
+                      >
+                        Turn On
+                      </button>
+                    </div>
+                  ))
+                )}
+                <button
+                  type="button"
+                  className="ca-notif__sheetCancel"
+                  onClick={() => setShowMutedManager(false)}
+                >
+                  Done
                 </button>
               </div>
             </div>

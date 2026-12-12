@@ -664,10 +664,63 @@
   cursor: pointer;
 }
 
+.arena-workspace .ca-notif__timeRow {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.arena-workspace .ca-notif__mutedPill {
+  display: inline-flex;
+  align-items: center;
+  padding: 1px 7px;
+  border-radius: 999px;
+  font-size: 11px;
+  font-weight: 600;
+  color: rgba(214, 232, 255, 0.78);
+  background: rgba(255, 255, 255, 0.1);
+}
+
+.arena-workspace .ca-notif__sheetEmpty {
+  padding: 16px 8px;
+  text-align: center;
+  font-size: 14px;
+  color: rgba(214, 232, 255, 0.7);
+}
+
+.arena-workspace .ca-notif__mutedRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 10px 10px;
+  border-radius: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  color: #f3f7ff;
+}
+
+.arena-workspace .ca-notif__mutedTurnOn {
+  flex-shrink: 0;
+  padding: 7px 12px;
+  border-radius: 8px;
+  border: none;
+  background: #1e7fd0;
+  color: #ffffff;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.arena-workspace .ca-notif__mutedTurnOn:active:not(:disabled) {
+  background: #1668ad;
+}
+
 .arena-workspace .ca-notif__sheetItem:focus-visible,
 .arena-workspace .ca-notif__sheetCancel:focus-visible,
 .arena-workspace .ca-notif__undoBtn:focus-visible,
-.arena-workspace .ca-notif__undoClose:focus-visible {
+.arena-workspace .ca-notif__undoClose:focus-visible,
+.arena-workspace .ca-notif__mutedTurnOn:focus-visible {
   outline: 2px solid #9ae5ff;
   outline-offset: 2px;
 }

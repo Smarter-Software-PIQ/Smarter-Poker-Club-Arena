@@ -128,6 +128,17 @@ const ALIASES: Record<string, string> = {
 
 const UNGATED = new Set(['admin_test', 'self_test', 'diagnostic']);
 
+export function listMutedNotificationTargets(
+  mutedKeys: Iterable<string> | null | undefined
+): NotificationMuteTarget[] {
+  if (!mutedKeys) return [];
+  const keySet = mutedKeys instanceof Set ? mutedKeys : new Set(mutedKeys);
+  if (keySet.size === 0) return [];
+  return Object.entries(LABELS)
+    .filter(([key]) => keySet.has(key))
+    .map(([key, label]) => ({ key, label }));
+}
+
 export function resolveNotificationMuteTarget(
   notification: { type?: string | null } | null | undefined
 ): NotificationMuteTarget | null {

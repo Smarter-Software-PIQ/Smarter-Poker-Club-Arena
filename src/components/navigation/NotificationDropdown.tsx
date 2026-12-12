@@ -23,6 +23,14 @@ import {
 } from '../../lib/notificationFilters';
 import { buildTableInviteDeepLink } from '../../services/NotificationService';
 import { reportError } from '../../utils/errorReporter';
+import {
+  LONG_PRESS_MS,
+  LONG_PRESS_MOVE_PX,
+  resolveNotificationMuteTarget,
+  fetchMutedNotificationTypes,
+  setNotificationTypeEnabled,
+  type NotificationMuteTarget,
+} from '../../lib/notificationTypeMute';
 
 interface Notification {
   id: string;
@@ -60,16 +68,83 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
   const loadSeqRef = useRef(0);
   const activeUserIdRef = useRef<string | null>(user?.id ?? null);
   const markingReadIdsRef = useRef<Set<string>>(new Set());
+  const [menuNotifId, setMenuNotifId] = useState<string | null>(null);
+  const [mutedTypeKeys, setMutedTypeKeys] = useState<Set<string>>(() => new Set());
+  const [mutingTypeKey, setMutingTypeKey] = useState<string | null>(null);
+  const [undoMute, setUndoMute] = useState<NotificationMuteTarget | null>(null);
+  const longPressTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const touchOriginRef = useRef<{ x: number; y: number }>({ x: 0, y: 0 });
+  const suppressNextClickRef = useRef(false);
+
+  const clearLongPress = () => {
+    if (longPressTimerRef.current) {
+      clearTimeout(longPressTimerRef.current);
+      longPressTimerRef.current = null;
+    }
+  };
+
+  const openItemMenu = async (notifId: string) => {
+    clearLongPress();
+    setMenuNotifId((prev) => (prev === notifId ? null : notifId));
+    const targetUserId = activeUserIdRef.current;
+    if (!targetUserId) return;
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) {
+        reportError(sessionError, 'NotificationDropdown.mute_pref_session');
+        return;
+      }
+      const session = sessionData?.session;
+      if (!session?.access_token || session.user?.id !== targetUserId) return;
+      const muted = await fetchMutedNotificationTypes(session.access_token);
+      if (isMounted.current && activeUserIdRef.current === targetUserId) {
+        setMutedTypeKeys(muted);
+      }
+    } catch {
+      /* best-effort pref load */
+    }
+  };
+
+  const handleToggleTypeMute = async (target: NotificationMuteTarget, nextEnabled: boolean) => {
+    if (!target?.key || mutingTypeKey) return;
+    const targetUserId = activeUserIdRef.current;
+    if (!targetUserId) return;
+    setMutingTypeKey(target.key);
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) {
+        reportError(sessionError, 'NotificationDropdown.mute_save_session');
+        return;
+      }
+      const session = sessionData?.session;
+      if (!session?.access_token || session.user?.id !== targetUserId) return;
+      await setNotificationTypeEnabled(target.key, nextEnabled, session.access_token);
+      if (!isMounted.current || activeUserIdRef.current !== targetUserId) return;
+      setMutedTypeKeys((prev) => {
+        const next = new Set(prev);
+        if (nextEnabled) next.delete(target.key);
+        else next.add(target.key);
+        return next;
+      });
+      setMenuNotifId(null);
+      setUndoMute(nextEnabled ? null : target);
+    } catch (err) {
+      reportError(err, 'NotificationDropdown.mute_save');
+    } finally {
+      if (isMounted.current) setMutingTypeKey(null);
+    }
+  };
 
   const clearStaggerTimers = () => {
     staggerTimersRef.current.forEach((t) => clearTimeout(t));
     staggerTimersRef.current = [];
   };
 
-  // Cleanup stagger timers on unmount
+  // Cleanup stagger and long-press timers on unmount
   useEffect(() => {
     return () => {
       clearStaggerTimers();
+      clearLongPress();
     };
   }, []);
   const dropdownRef = useRef<HTMLDivElement>(null);
@@ -418,45 +493,148 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
             {unreadCount > 0 && <button onClick={markAllAsRead}>Mark All Read</button>}
           </div>
 
+          {undoMute && (
+            <div className={styles.undoBar} role="status" data-testid="ca-dropdown-mute-undo-bar">
+              <span>{`Turned Off ${undoMute.label} Notifications`}</span>
+              <button
+                type="button"
+                className={styles.undoBtn}
+                disabled={mutingTypeKey === undoMute.key}
+                onClick={() => void handleToggleTypeMute(undoMute, true)}
+              >
+                Undo
+              </button>
+            </div>
+          )}
+
           <div className={styles.list}>
             {loading ? (
               <div className={styles.loading}>Loading...</div>
             ) : notifications.length === 0 ? (
               <div className={styles.empty}>No Notifications</div>
             ) : (
-              notifications.map((n, i) => (
-                <div
-                  key={n.id}
-                  className={`${styles.item} ${!n.isRead ? styles.unread : ''}`}
-                  onClick={() => handleNotificationClick(n)}
-                  style={{
-                    opacity: visibleItems.has(i) ? 1 : 0,
-                    transform: visibleItems.has(i) ? 'translateY(0)' : 'translateY(8px)',
-                    transition: 'all 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
-                  }}
-                >
-                  <span className={styles.icon}>{getIcon(n.type)}</span>
-                  <div className={styles.content}>
-                    <span className={styles.title}>{n.title}</span>
-                    <span className={styles.message}>{n.message}</span>
-                  </div>
-                  <div className={styles.meta}>
-                    <span className={styles.time}>{formatTime(n.createdAt)}</span>
-                    {!n.isRead && (
-                      <button
-                        className={styles.markReadBtn}
-                        onClick={(e) => {
-                          e.stopPropagation();
-                          markAsRead(n.id);
-                        }}
-                        title="Mark As Read"
-                      >
-                        ●
-                      </button>
+              notifications.map((n, i) => {
+                const muteTarget = resolveNotificationMuteTarget(n);
+                const isMuted = muteTarget ? mutedTypeKeys.has(muteTarget.key) : false;
+                const menuOpen = menuNotifId === n.id;
+                return (
+                  <div
+                    key={n.id}
+                    className={styles.itemWrap}
+                    onContextMenu={(e) => {
+                      if (!muteTarget) return;
+                      e.preventDefault();
+                      void openItemMenu(n.id);
+                    }}
+                    onTouchStart={(e) => {
+                      if (!muteTarget) return;
+                      clearLongPress();
+                      const touch = e.touches?.[0];
+                      if (!touch) return;
+                      touchOriginRef.current = { x: touch.clientX, y: touch.clientY };
+                      longPressTimerRef.current = setTimeout(() => {
+                        longPressTimerRef.current = null;
+                        suppressNextClickRef.current = true;
+                        void openItemMenu(n.id);
+                      }, LONG_PRESS_MS);
+                    }}
+                    onTouchMove={(e) => {
+                      if (!longPressTimerRef.current) return;
+                      const touch = e.touches?.[0];
+                      if (!touch) return;
+                      if (
+                        Math.abs(touch.clientX - touchOriginRef.current.x) > LONG_PRESS_MOVE_PX ||
+                        Math.abs(touch.clientY - touchOriginRef.current.y) > LONG_PRESS_MOVE_PX
+                      ) {
+                        clearLongPress();
+                      }
+                    }}
+                    onTouchEnd={clearLongPress}
+                    onTouchCancel={clearLongPress}
+                  >
+                    <div
+                      className={`${styles.item} ${!n.isRead ? styles.unread : ''}`}
+                      onClick={() => {
+                        if (suppressNextClickRef.current) {
+                          suppressNextClickRef.current = false;
+                          return;
+                        }
+                        handleNotificationClick(n);
+                      }}
+                      style={{
+                        opacity: visibleItems.has(i) ? 1 : 0,
+                        transform: visibleItems.has(i) ? 'translateY(0)' : 'translateY(8px)',
+                        transition: 'all 0.35s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
+                      }}
+                    >
+                      <span className={styles.icon}>{getIcon(n.type)}</span>
+                      <div className={styles.content}>
+                        <span className={styles.title}>{n.title}</span>
+                        <span className={styles.message}>{n.message}</span>
+                        {isMuted && <span className={styles.mutedPill}>Muted</span>}
+                      </div>
+                      <div className={styles.meta}>
+                        <span className={styles.time}>{formatTime(n.createdAt)}</span>
+                        <div className={styles.metaActions}>
+                          {muteTarget && (
+                            <button
+                              type="button"
+                              className={styles.optionsBtn}
+                              aria-label="Notification Options"
+                              title="Notification Options"
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                void openItemMenu(n.id);
+                              }}
+                            >
+                              ⋯
+                            </button>
+                          )}
+                          {!n.isRead && (
+                            <button
+                              className={styles.markReadBtn}
+                              onClick={(e) => {
+                                e.stopPropagation();
+                                markAsRead(n.id);
+                              }}
+                              title="Mark As Read"
+                            >
+                              ●
+                            </button>
+                          )}
+                        </div>
+                      </div>
+                    </div>
+                    {menuOpen && muteTarget && (
+                      <div className={styles.muteBar}>
+                        <button
+                          type="button"
+                          className={styles.muteActionBtn}
+                          disabled={mutingTypeKey === muteTarget.key}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            void handleToggleTypeMute(muteTarget, isMuted);
+                          }}
+                        >
+                          {isMuted
+                            ? `Turn On ${muteTarget.label} Notifications`
+                            : `Don't Receive ${muteTarget.label} Notifications`}
+                        </button>
+                        <button
+                          type="button"
+                          className={styles.muteCancelBtn}
+                          onClick={(e) => {
+                            e.stopPropagation();
+                            setMenuNotifId(null);
+                          }}
+                        >
+                          Cancel
+                        </button>
+                      </div>
                     )}
                   </div>
-                </div>
-              ))
+                );
+              })
             )}
           </div>
         </div>
