@@ -72,6 +72,19 @@ interface SharedBuildInfoMessage {
   readAt: number;
 }
 
+export interface NewVersionPromptRecord {
+  at: number;
+  tabId: string | null;
+  kind: 'open' | 'dismiss';
+}
+
+let nextBannerTabSeq = 0;
+function makeBannerTabId(): string {
+  nextBannerTabSeq += 1;
+  const rand = Math.random().toString(36).slice(2, 8);
+  return `nv-${String(nextBannerTabSeq).padStart(6, '0')}-${rand}`;
+}
+
 function tabIsHidden(): boolean {
   return typeof document !== 'undefined' && document.visibilityState === 'hidden';
 }
@@ -80,10 +93,38 @@ function isLiveTableActive(): boolean {
   return hasLiveTables() || TABLE_ROUTE.test(window.location.pathname);
 }
 
-function parsePromptTimestamp(raw: string | null): number | null {
-  if (raw === null || raw.trim() === '') return null;
-  const parsed = Number(raw);
-  return Number.isFinite(parsed) && parsed >= 0 ? parsed : null;
+/**
+ * Parses a stored prompt cooldown record. Supports both the current structured
+ * `{ at, tabId, kind }` JSON payload and legacy plain numeric timestamp strings
+ * (treated as `kind: 'dismiss', tabId: null` for backwards compatibility).
+ */
+export function parsePromptRecord(raw: string | null): NewVersionPromptRecord | null {
+  if (raw === null) return null;
+  const trimmed = raw.trim();
+  if (trimmed === '') return null;
+  if (trimmed.startsWith('{')) {
+    try {
+      const parsed = JSON.parse(trimmed) as Record<string, unknown>;
+      if (!parsed || typeof parsed !== 'object') return null;
+      const at = parsed.at;
+      if (typeof at !== 'number' || !Number.isFinite(at) || at < 0) return null;
+      const kind = parsed.kind === 'open' ? 'open' : parsed.kind === 'dismiss' ? 'dismiss' : null;
+      if (kind === null) return null;
+      const tabId =
+        typeof parsed.tabId === 'string' && parsed.tabId.trim() !== '' ? parsed.tabId.trim() : null;
+      return { at, tabId, kind };
+    } catch {
+      return null;
+    }
+  }
+  const parsed = Number(trimmed);
+  return Number.isFinite(parsed) && parsed >= 0
+    ? { at: parsed, tabId: null, kind: 'dismiss' }
+    : null;
+}
+
+export function parsePromptTimestamp(raw: string | null): number | null {
+  return parsePromptRecord(raw)?.at ?? null;
 }
 
 function parseSharedBuildInfo(data: unknown): SharedBuildInfoMessage | null {
@@ -173,6 +214,7 @@ function NewVersionWatcher() {
   const dismissedRef = useRef<string | null>(null);
   const promptVisibleRef = useRef(false);
   const promptOpenedAtRef = useRef<number | null>(null);
+  const tabIdRef = useRef<string>(makeBannerTabId());
   const fallbackLastPromptAtRef = useRef<number | null>(null);
   const mountedAtRef = useRef(Date.now());
   const lastCheckAt = useRef(Number.NEGATIVE_INFINITY);
@@ -199,10 +241,15 @@ function NewVersionWatcher() {
     }
   }, []);
 
-  const recordPromptAt = useCallback((now: number): void => {
+  const recordPromptAt = useCallback((now: number, kind: 'open' | 'dismiss'): void => {
     fallbackLastPromptAtRef.current = now;
     try {
-      localStorage.setItem(NEW_VERSION_LAST_PROMPT_AT_KEY, String(now));
+      const payload: NewVersionPromptRecord = {
+        at: now,
+        tabId: tabIdRef.current,
+        kind,
+      };
+      localStorage.setItem(NEW_VERSION_LAST_PROMPT_AT_KEY, JSON.stringify(payload));
     } catch {
       /* in-memory fallback already records `now` */
     }
@@ -302,7 +349,7 @@ function NewVersionWatcher() {
       }, wait);
       return;
     }
-    recordPromptAt(now);
+    recordPromptAt(now, 'open');
     promptVisibleRef.current = true;
     promptOpenedAtRef.current = now;
     setPromptVisible(true);
@@ -457,11 +504,25 @@ function NewVersionWatcher() {
         return;
       }
       if (event.key !== NEW_VERSION_LAST_PROMPT_AT_KEY || !promptVisibleRef.current) return;
-      const updatedAt = parsePromptTimestamp(event.newValue);
-      if (
-        updatedAt !== null &&
-        promptOpenedAtRef.current !== null &&
-        updatedAt >= promptOpenedAtRef.current
+      const record = parsePromptRecord(event.newValue);
+      if (record === null || promptOpenedAtRef.current === null) return;
+      if (record.tabId !== null && record.tabId === tabIdRef.current && record.kind === 'open') {
+        return;
+      }
+      if (record.kind === 'dismiss') {
+        if (record.at >= promptOpenedAtRef.current) {
+          hidePrompt();
+        }
+        return;
+      }
+      // Same-millisecond `open` claim from another tab: pick a single
+      // deterministic winner (lexicographically smaller tabId stays visible)
+      // so two simultaneously opening tabs never mutually hide each other.
+      if (record.at > promptOpenedAtRef.current) {
+        hidePrompt();
+      } else if (
+        record.at === promptOpenedAtRef.current &&
+        (record.tabId === null || record.tabId < tabIdRef.current)
       ) {
         hidePrompt();
       }
@@ -475,8 +536,13 @@ function NewVersionWatcher() {
       ) {
         return;
       }
+      // Never hijack Escape when a modal dialog is open; closing the modal must
+      // not silently dismiss the update banner or burn its 4-hour cooldown.
+      if (typeof document !== 'undefined' && document.querySelector('[aria-modal="true"]')) {
+        return;
+      }
       dismissedRef.current = servedRef.current;
-      recordPromptAt(Date.now());
+      recordPromptAt(Date.now(), 'dismiss');
       hidePrompt();
     };
     const syncLiveTableState = (held: boolean) => {
@@ -592,7 +658,7 @@ function NewVersionWatcher() {
       <button
         type="button"
         onClick={() => {
-          recordPromptAt(Date.now());
+          recordPromptAt(Date.now(), 'dismiss');
           reloadInto(served, true);
         }}
         style={{
@@ -612,7 +678,7 @@ function NewVersionWatcher() {
         type="button"
         onClick={() => {
           dismissedRef.current = served;
-          recordPromptAt(Date.now());
+          recordPromptAt(Date.now(), 'dismiss');
           hidePrompt();
         }}
         style={{

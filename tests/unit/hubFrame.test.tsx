@@ -183,16 +183,19 @@ describe('links inside the frame', () => {
 });
 
 describe('input inside the frame reaches the strip', () => {
-  it('forwards Alt+Arrow to the keys ref, and leaves Tab and digits to the page', () => {
+  it('forwards Alt+Shift+Arrow to the keys ref, and leaves Tab and digits to the page', () => {
     const { iframe, keys } = mount();
     const doc = docOf(iframe);
     const KE = doc.defaultView?.KeyboardEvent ?? KeyboardEvent;
     doc.dispatchEvent(new KE('keydown', { key: '2', bubbles: true }));
     doc.dispatchEvent(new KE('keydown', { key: 'Tab', bubbles: true }));
     expect(keys.current).not.toHaveBeenCalled();
-    doc.dispatchEvent(new KE('keydown', { key: 'ArrowRight', altKey: true, bubbles: true }));
+    doc.dispatchEvent(
+      new KE('keydown', { key: 'ArrowRight', altKey: true, shiftKey: true, bubbles: true })
+    );
     expect(keys.current).toHaveBeenCalledTimes(1);
     expect((keys.current as ReturnType<typeof vi.fn>).mock.calls[0][0].key).toBe('ArrowRight');
+    expect((keys.current as ReturnType<typeof vi.fn>).mock.calls[0][0].shiftKey).toBe(true);
   });
 
   it('forwards touches to the swipe ref', () => {

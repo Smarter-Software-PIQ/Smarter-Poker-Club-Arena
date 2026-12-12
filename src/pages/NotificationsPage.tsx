@@ -348,6 +348,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   const [deletingIds, setDeletingIds] = useState<Set<string>>(new Set());
   const [actionSheetNotif, setActionSheetNotif] = useState<FeedNotification | null>(null);
   const [mutedTypeKeys, setMutedTypeKeys] = useState<Set<string>>(() => new Set());
+  const [loadingMutePrefs, setLoadingMutePrefs] = useState(false);
   const [mutingTypeKey, setMutingTypeKey] = useState<string | null>(null);
   const [undoMute, setUndoMute] = useState<NotificationMuteTarget | null>(null);
   const [showMutedManager, setShowMutedManager] = useState(false);
@@ -407,8 +408,12 @@ function NotificationFeed({ userId }: { userId: string | null }) {
       const owner = ownerRef.current;
       if (!owner?.active) return;
       setActionSheetNotif(row);
-      if (!userId) return;
+      if (!userId) {
+        setLoadingMutePrefs(false);
+        return;
+      }
       const seq = ++mutePrefsSeqRef.current;
+      setLoadingMutePrefs(true);
       void (async () => {
         try {
           const { data, error: sessionError } = await supabase.auth.getSession();
@@ -431,6 +436,10 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         } catch (err) {
           if (!owner.active || ownerRef.current !== owner) return;
           console.warn('[Notifications] pref load failed:', (err as Error)?.message || err);
+        } finally {
+          if (owner.active && ownerRef.current === owner && seq === mutePrefsSeqRef.current) {
+            setLoadingMutePrefs(false);
+          }
         }
       })();
     },
@@ -440,6 +449,8 @@ function NotificationFeed({ userId }: { userId: string | null }) {
   const startLongPress = useCallback(
     (row: FeedNotification, e: React.TouchEvent) => {
       clearLongPress();
+      const targetEl = e.target instanceof Element ? e.target : null;
+      if (targetEl?.closest('.ca-notif__options, .ca-notif__delete')) return;
       if (e.touches.length !== 1) return;
       const touch = e.touches[0];
       if (!touch) return;
@@ -1319,7 +1330,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                   <button
                     type="button"
                     className="ca-notif__sheetItem"
-                    disabled={busy}
+                    disabled={busy || loadingMutePrefs}
                     onClick={() => void handleToggleTypeMute(muteTarget, isMuted)}
                   >
                     <span className="ca-notif__sheetItemLabel">

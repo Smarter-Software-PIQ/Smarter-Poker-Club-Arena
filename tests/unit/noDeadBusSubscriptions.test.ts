@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
-import { readdirSync, readFileSync, statSync } from 'node:fs';
-import { join, resolve } from 'node:path';
+import { resolve } from 'node:path';
+import { scanBusWiring } from '../../scripts/ci/check-bus-wiring.mjs';
 
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -32,47 +32,16 @@ import { join, resolve } from 'node:path';
  * deleted wholesale in one risky sweep. The list may shrink. It must never
  * grow: a new name here means a feature that silently does nothing.
  */
-const SRC = resolve(__dirname, '../../src');
-
-function walk(dir: string, out: string[] = []): string[] {
-  for (const name of readdirSync(dir)) {
-    if (name === 'node_modules' || name.startsWith('.')) continue;
-    const p = join(dir, name);
-    if (statSync(p).isDirectory()) walk(p, out);
-    else if (/\.tsx?$/.test(p)) out.push(p);
-  }
-  return out;
-}
-
-const FILES = walk(SRC);
+const ROOT = resolve(__dirname, '../..');
 
 function scan() {
+  const { listeners, emitted } = scanBusWiring({ rootDir: ROOT, roots: ['src'] });
   const subscribed = new Map<string, string>();
-  const emitted = new Set<string>();
-
-  for (const file of FILES) {
-    const src = readFileSync(file, 'utf8');
-    const rel = file.replace(SRC + '/', '');
-
-    for (const m of src.matchAll(/useMasterBusSubscription\(\s*'([A-Z0-9_]+)'/g)) {
-      if (!subscribed.has(m[1])) subscribed.set(m[1], rel);
+  for (const [name, locs] of listeners.entries()) {
+    if (locs.length > 0) {
+      subscribed.set(name, locs[0].file.replace(/^src\//, ''));
     }
-    for (const m of src.matchAll(/useMasterBusSubscriptions\(\s*\[([^\]]*)\]/g)) {
-      for (const n of m[1].matchAll(/'([A-Z0-9_]+)'/g)) {
-        if (!subscribed.has(n[1])) subscribed.set(n[1], rel);
-      }
-    }
-    // BLIND SPOT (fixed 2026-08-28): this matched only `masterBus.subscribe(`
-    // and could never match `masterBus.subscribeDebounced(` — the single most
-    // common direct idiom in the repo. Nine dead subscriptions hid behind
-    // that one missing word while the suite stayed green, including three
-    // security dashboards and the VIP points feed.
-    for (const m of src.matchAll(/masterBus\.subscribe(?:Debounced)?\(\s*'([A-Z0-9_]+)'/g)) {
-      if (!subscribed.has(m[1])) subscribed.set(m[1], rel);
-    }
-    for (const m of src.matchAll(/masterBus\.emit\(\s*'([A-Z0-9_]+)'/g)) emitted.add(m[1]);
   }
-
   return { subscribed, emitted };
 }
 
