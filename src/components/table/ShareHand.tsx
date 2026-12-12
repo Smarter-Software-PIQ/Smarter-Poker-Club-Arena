@@ -20,7 +20,8 @@ import './ShareHand.css';
 import { reportError } from '../../utils/errorReporter';
 import { normalizeInviteCode } from '../../lib/inviteCode';
 import { openInBrowser } from '../../lib/openExternal';
-const ShareTablePreview = React.lazy(() => import('./ShareTablePreview'));
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+const ShareTablePreview = lazyWithRetry(() => import('./ShareTablePreview'));
 import ShareAsVideoPanel from './ShareAsVideoPanel';
 
 // ═══════════════════════════════════════════════════════════════════════════════

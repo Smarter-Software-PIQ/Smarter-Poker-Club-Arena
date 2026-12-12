@@ -38,11 +38,11 @@ jobs:
     environment: ci-main
     timeout-minutes: 360
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
-      - uses: actions/setup-node@v6
+      - uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
         with:
           node-version: '22'
           cache: npm
@@ -70,7 +70,7 @@ jobs:
           fi
       - name: Upload backfill log and summary artifact
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: opponent-hud-backfill-${{ inputs.mode }}-${{ github.run_id }}
           path: ${{ runner.temp }}/opponent-hud-backfill/backfill.log

@@ -28,6 +28,8 @@
  * No decision reads this file.
  */
 
+import { DECLARED_OPTIONS, withDeclaredEntries } from './horseOptions/HorseOptionDeclarations.js';
+
 export type OmahaRuleDecidesBy = 'size' | 'chips' | 'stack_share' | 'category' | 'line' | 'label';
 
 export interface OmahaCategoricalRuleSite {
@@ -352,7 +354,12 @@ const outside = (note: string): OmahaOptionRuling => ({ cls: 'outside', note });
 const PREFLOP =
   'preflop (the priced preflop re-raise defence is a separate build, plo-preflop-01BNteGZ)';
 
-export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> = Object.freeze({
+/** Declared options' classes (their declaration's "omahaClass"), in name order. */
+const DECLARED_OPTION_CLASSES: readonly (readonly [string, OmahaOptionRuling])[] = DECLARED_OPTIONS.flatMap((d) =>
+  d.omahaClass ? [[d.name, Object.freeze({ cls: d.omahaClass.cls, note: d.omahaClass.note })] as const] : []
+);
+
+export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> = withDeclaredEntries('OMAHA_OPTION_CLASSES', {
   // the priced rules of 2026-11-17
   omahaTurnRiverRaiseIsPriced: priced('fold, call and each raise size on the exact count'),
   omahaPricedRaiseNeverMakesNonNutRaise: priced(
@@ -940,4 +947,5 @@ export const OMAHA_OPTION_CLASSES: Readonly<Record<string, OmahaOptionRuling>> =
   omahaMultiwayIsPricedInTournaments: outside(
     'tournaments, a format outside PLO4/PLO5 cash (prices multiway calls; audit-fix batch 1)'
   ),
-});
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+}, DECLARED_OPTION_CLASSES);

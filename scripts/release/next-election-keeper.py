@@ -76,6 +76,7 @@ def _load(name: str, filename: str):
 # One schedule and one election rule: the look-back's own
 # (scripts/release/cycle-without-outcome.py), not a second copy.
 ELECTION = _load('cycle_without_outcome', 'cycle-without-outcome.py')
+BACKUP_HELPERS = _load('backup_step_helpers', 'backup-step-helpers.py')
 
 CYCLE = re.compile(r'^(\d{4}-\d{2}-\d{2})(?:T(\d{2}))?$')
 # Two minutes after the window opens: a run this hold creates is created
@@ -89,7 +90,7 @@ MAX_WAIT_MINUTES = 100
 LATEST_BEFORE_CUTOFF_SECONDS = 600
 ELECTING_BACKUP_TITLES = ('Backup after seal ', 'Backup after keep-serving ')
 JOB_TOKEN = 'github-actions[bot]'
-ACTIVE = ('queued', 'in_progress', 'waiting', 'pending', 'requested')
+ACTIVE = BACKUP_HELPERS.ACTIVE_RUN_STATUSES
 
 
 def cycle_start(cycle: str) -> int:
@@ -160,13 +161,16 @@ def owner_of(window: dict, stage_runs) -> str | None:
     return ''
 
 
-def electing_backup(backup_runs) -> str | None:
+def electing_backup(backup_runs, *, now: int | None = None, jobs_total_count=None) -> str | None:
     """The id of a running Backup whose completion starts an election, ''
     when none is running, None when the list cannot be read. The admission
     is Stage's own: a first-attempt push, post-seal or keep-serving Backup
-    on main. A run the job token started raises no workflow_run event."""
+    on main. A run the job token started raises no workflow_run event.
+    Ghost-queued runs (queued > 600s with confirmed 0 jobs) are filtered via
+    backup-step-helpers.filter_active_backup_runs (fail-closed)."""
     if backup_runs is None:
         return None
+    candidates = []
     for run in backup_runs:
         if run.get('head_branch') != 'main' or run.get('status') not in ACTIVE or run.get('run_attempt') != 1:
             continue
@@ -177,11 +181,27 @@ def electing_backup(backup_runs) -> str | None:
         if (event == 'push'
                 or (event == 'repository_dispatch' and title.startswith(ELECTING_BACKUP_TITLES[0]))
                 or (event == 'workflow_dispatch' and title.startswith(ELECTING_BACKUP_TITLES[1]))):
-            return str(run.get('id') or 'unknown')
+            candidates.append(run)
+    active_candidates = BACKUP_HELPERS.filter_active_backup_runs(
+        candidates,
+        now=now,
+        jobs_total_count=jobs_total_count,
+        log=lambda msg: print(msg, file=sys.stderr),
+    )
+    if active_candidates:
+        return str(active_candidates[0].get('id') or 'unknown')
     return ''
 
 
-def decide(cycle: str, is_three_hourly: bool, now: int, stage_runs, backup_runs) -> tuple[bool, str]:
+def decide(
+    cycle: str,
+    is_three_hourly: bool,
+    now: int,
+    stage_runs,
+    backup_runs,
+    *,
+    jobs_total_count=None,
+) -> tuple[bool, str]:
     window = next_window(cycle, is_three_hourly)
     name = window['identity']
     if now < window['open']:
@@ -191,7 +211,7 @@ def decide(cycle: str, is_three_hourly: bool, now: int, stage_runs, backup_runs)
     owner = owner_of(window, stage_runs)
     if owner:
         return False, f'Stage run {owner} can already own {name}'
-    backup = electing_backup(backup_runs)
+    backup = electing_backup(backup_runs, now=now, jobs_total_count=jobs_total_count)
     if backup:
         return False, f'Backup run {backup} is still running and its completion starts the election of {name}'
     if owner is None or backup is None:
@@ -214,6 +234,7 @@ def main(argv=None) -> int:
         if command == 'decide':
             child.add_argument('--stage-runs', default='')
             child.add_argument('--backup-runs', default='')
+            child.add_argument('--repo', default='')
     args = parser.parse_args(argv)
     now = int(time.time()) if args.now is None else args.now
     try:
@@ -232,7 +253,19 @@ def main(argv=None) -> int:
             print(f'open={window["open"]}')
             print(f'cutoff={window["cutoff"]}')
             return 0
-        send, reason = decide(args.cycle, is_three_hourly, now, _runs(args.stage_runs), _runs(args.backup_runs))
+        checker = (
+            (lambda rid: BACKUP_HELPERS.fetch_run_jobs_total_count(args.repo, rid))
+            if args.repo
+            else None
+        )
+        send, reason = decide(
+            args.cycle,
+            is_three_hourly,
+            now,
+            _runs(args.stage_runs),
+            _runs(args.backup_runs),
+            jobs_total_count=checker,
+        )
         print(f'send={"true" if send else "false"}')
         print(f'reason={reason}')
         return 0

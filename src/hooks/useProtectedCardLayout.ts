@@ -884,14 +884,17 @@ export function useProtectedCardLayout(
         });
       const scale = tableRenderScale(scaler);
       const pageBox = page.getBoundingClientRect();
-      // Only the phone reference layout moves hidden fans onto the felt.
-      // Compact compatibility layouts keep their established outboard fans;
-      // do not add those outside cards to their already dense marker search.
+      // Phone reference layout (481–640px portrait) and desktop (>= 769px wide,
+      // > 500px tall) both place closed opponent fans inboard onto the felt and
+      // keep them clear of neighbors, bounties, and the board via placeHiddenFans.
+      // Compact <=480px compatibility layouts keep their established outboard fans.
+      const desktopInwardFans = window.innerWidth >= 769 && window.innerHeight > 500;
       const inwardFans =
-        window.innerWidth > 480 &&
-        window.innerWidth <= 640 &&
-        window.innerHeight > window.innerWidth &&
-        (page.getAttribute('data-seats') === '6' || page.getAttribute('data-seats') === '9');
+        desktopInwardFans ||
+        (window.innerWidth > 480 &&
+          window.innerWidth <= 640 &&
+          window.innerHeight > window.innerWidth &&
+          (page.getAttribute('data-seats') === '6' || page.getAttribute('data-seats') === '9'));
       // Dan 2026-11-22: every top chair stands on its rail (topChairRail.ts).
       const railRule = topChairRailViewport(window.innerWidth, window.innerHeight);
       const railRest = topChairRest(

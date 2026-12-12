@@ -12,9 +12,20 @@
  *  - what is saved (paid uses) never includes it;
  *  - the per-street cap of 2 still holds.
  */
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
-import { TimeBankEngine, type TimeBankEvent } from './TimeBankEngine.js';
+import {
+  TimeBankEngine,
+  forgetTournamentSpentLevelBanks,
+  type TimeBankEvent,
+} from './TimeBankEngine.js';
 import { PreciseActionTimer } from './PreciseActionTimer.js';
+import {
+  forgetTournamentLevel,
+  publishTournamentLevel,
+  tournamentLevelFor,
+} from '../tournament/tournamentLevelRegistry.js';
 
 const T1 = 't1';
 const T2 = 't2';
@@ -137,5 +148,76 @@ describe('one free time bank per tournament level', () => {
     tbe.initializePlayer(T1, 'u', { remainingSeconds: 0, usesRemaining: 0 });
     tbe.applyLevelBank(T1, '', 1, ['u']);
     expect(tbe.hasTimeBank(T1, 'u')).toBe(false);
+  });
+
+  it('forgets spent level-bank ledger entries for only the specified terminal tournament', () => {
+    const tbe = engine();
+    const otherEvent = `${EVENT}0`;
+    tbe.initializePlayer(T1, 'u1', { remainingSeconds: 0, usesRemaining: 0 });
+    tbe.initializePlayer(T1, 'u2', { remainingSeconds: 0, usesRemaining: 0 });
+    tbe.initializePlayer(T2, 'u1', { remainingSeconds: 0, usesRemaining: 0 });
+
+    tbe.applyLevelBank(T1, EVENT, 0, ['u1', 'u2']);
+    tbe.activate(T1, 'u1', noop);
+    tbe.playerActed(T1, 'u1');
+    tbe.activate(T1, 'u2', noop);
+    tbe.playerActed(T1, 'u2');
+
+    tbe.applyLevelBank(T2, otherEvent, 0, ['u1']);
+    tbe.activate(T2, 'u1', noop);
+    tbe.playerActed(T2, 'u1');
+
+    expect(forgetTournamentSpentLevelBanks('')).toBe(0);
+    expect(forgetTournamentSpentLevelBanks(EVENT)).toBe(2);
+    // Prefix-similar tournament id is untouched.
+    expect(forgetTournamentSpentLevelBanks(EVENT)).toBe(0);
+
+    const fresh1 = engine();
+    fresh1.initializePlayer(T1, 'u1', { remainingSeconds: 0, usesRemaining: 0 });
+    fresh1.applyLevelBank(T1, EVENT, 0, ['u1']);
+    expect(fresh1.hasTimeBank(T1, 'u1')).toBe(true);
+
+    const fresh2 = engine();
+    fresh2.initializePlayer(T2, 'u1', { remainingSeconds: 0, usesRemaining: 0 });
+    fresh2.applyLevelBank(T2, otherEvent, 0, ['u1']);
+    expect(fresh2.hasTimeBank(T2, 'u1')).toBe(false);
+    expect(forgetTournamentSpentLevelBanks(otherEvent)).toBe(1);
+  });
+
+  it('publishes Level 0 before launching tables and cleans registry & spent ledger on stop/terminal', () => {
+    publishTournamentLevel(EVENT, 0);
+    expect(tournamentLevelFor(EVENT)).toBe(0);
+    forgetTournamentLevel(EVENT);
+    expect(tournamentLevelFor(EVENT)).toBeNull();
+
+    const baseSrc = readFileSync(
+      resolve(__dirname, '../tournament/TournamentManagerBase.ts'),
+      'utf8'
+    );
+    const startAt = baseSrc.indexOf('private async startLifecycle(');
+    const startTablesAt = baseSrc.indexOf('// Start table engines', startAt);
+    expect(startAt).toBeGreaterThan(0);
+    expect(startTablesAt).toBeGreaterThan(startAt);
+    const beforeStartTables = baseSrc.slice(startAt, startTablesAt);
+    expect(beforeStartTables).toContain(
+      'publishTournamentLevel(this.tournamentId, this.currentLevel)'
+    );
+
+    const stageResumeAt = baseSrc.indexOf('private async driveStageResume(');
+    const stageResumeEnd = baseSrc.indexOf('DAY ${target.stageNo} RESUMED', stageResumeAt);
+    expect(stageResumeEnd).toBeGreaterThan(stageResumeAt);
+    expect(baseSrc.slice(stageResumeAt, stageResumeEnd)).toContain(
+      'publishTournamentLevel(this.tournamentId, this.currentLevel)'
+    );
+
+    const stopAt = baseSrc.indexOf('  stop(): Promise<void> {');
+    const stopEnd = baseSrc.indexOf('  protected async stopAndWait()', stopAt);
+    expect(stopEnd).toBeGreaterThan(stopAt);
+    expect(baseSrc.slice(stopAt, stopEnd)).toContain('forgetTournamentLevel(this.tournamentId)');
+
+    const terminalAt = baseSrc.indexOf('protected retireBlindClockAfterCommittedTerminal()');
+    const terminalBody = baseSrc.slice(terminalAt, baseSrc.indexOf('\n  }\n', terminalAt));
+    expect(terminalBody).toContain('forgetTournamentLevel(this.tournamentId)');
+    expect(terminalBody).toContain('forgetTournamentSpentLevelBanks(this.tournamentId)');
   });
 });

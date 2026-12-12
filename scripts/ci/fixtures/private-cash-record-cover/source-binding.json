@@ -10,7 +10,7 @@
     "scripts/ci/fixtures/private-cash-record-cover/qualification-evidence.json": "a131bfb246bf48ce1daf2bfda1be0b0b059086c14ac8129a69e7071dcfc32bf6",
     "tests/private-cash-record-index-retains-original-facts.law.test.ts": "48859baa852c128692de47a217c833b9426188975f5d20fbe32997abf856e5a4",
     "docs/laws.d/private-cash-record-index-retains-original-facts.md": "950ec27047e671d4c9b5463aeb39a15c58da7ba0d5425b94acd01e1147a03360",
-    ".github/workflows/unpaid-lightning-funding-contracts.yml": "5a2a703ad7d198e1154ee7e5adcab6ea2b774981957c0027344b4c0a8f6f1e7d",
+    ".github/workflows/unpaid-lightning-funding-contracts.yml": "1a3d16dace8e74d47f50b48d1fda9f5a86483fbfe4d79187f47970754f3a14f9",
     "docs/changelog/2026-10-28-original-cash-deposit-records-read-scalar-facts.md": "838bc0d7d4c198c46f950bfeddc2f6b9ee8d78e252a691c5c1dcf0815dccfe78"
   },
   "workflowTournamentFeeScopeAdditiveAudit": {
@@ -94,7 +94,7 @@
     "paths": {
       ".github/workflows/unpaid-lightning-funding-contracts.yml": {
         "before": "89f809d53556d53b8a7e25c9dd92a4ae4e5fb8731cef11e0e89b463cefbe9d62",
-        "after": "5a2a703ad7d198e1154ee7e5adcab6ea2b774981957c0027344b4c0a8f6f1e7d"
+        "after": "1a3d16dace8e74d47f50b48d1fda9f5a86483fbfe4d79187f47970754f3a14f9"
       }
     },
     "review": "Reviewed exact diff: the only change in each pinned workflow is the inline 'Install PostgreSQL 17 from the signed PGDG source only' block (signed Ubuntu + PGDG sources in a private sourceparts directory, the checkout key .github/pgdg/apt.postgresql.org.asc at the Signed-By path, create_main_cluster=false, then apt-get install) replaced by the one shared installer .github/actions/install-postgres-17 (action step or its install.sh) that runs the same commands with the same packages, plus apt Acquire::Retries, APT::Update::Error-Mode=any and a bounded whole-command retry. ci-accounting-inputs.json changed only by its projection of that accounting_postgres step; chained bindings changed only by their own restamp. Triggers, jobs, other steps, commands and qualification inputs are otherwise byte-identical. No financial, native or production qualification is restamped or claimed.",

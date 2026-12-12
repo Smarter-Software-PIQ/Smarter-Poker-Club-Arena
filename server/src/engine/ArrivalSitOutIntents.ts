@@ -19,7 +19,12 @@
 export interface ArrivalSitOutIntent {
   occupancyId: string;
   sittingOut: boolean;
+  requestedByClient: boolean;
   at: number;
+}
+
+export interface DueArrivalSitOutIntent extends ArrivalSitOutIntent {
+  userId: string;
 }
 
 export type UnadoptedSeatAnswer = 'queue' | 'not_seated' | 'hand_required';
@@ -49,8 +54,30 @@ export class ArrivalSitOutIntents {
   private readonly byUser = new Map<string, ArrivalSitOutIntent>();
 
   /** The newest press wins: one intent per player. */
-  record(userId: string, occupancyId: string, sittingOut: boolean, now = Date.now()): void {
-    this.byUser.set(userId, { occupancyId, sittingOut, at: now });
+  record(
+    userId: string,
+    occupancyId: string,
+    sittingOut: boolean,
+    now = Date.now(),
+    requestedByClient = false
+  ): void {
+    this.byUser.set(userId, { occupancyId, sittingOut, requestedByClient, at: now });
+  }
+
+  /**
+   * Re-queue a failed intent only if no newer press replaced it and its
+   * original TTL has not expired.
+   */
+  requeue(intent: DueArrivalSitOutIntent, now = Date.now()): boolean {
+    if (this.byUser.has(intent.userId)) return false;
+    if (now - intent.at > ArrivalSitOutIntents.TTL_MS) return false;
+    this.byUser.set(intent.userId, {
+      occupancyId: intent.occupancyId,
+      sittingOut: intent.sittingOut,
+      requestedByClient: intent.requestedByClient,
+      at: intent.at,
+    });
+    return true;
   }
 
   get size(): number {
@@ -64,8 +91,8 @@ export class ArrivalSitOutIntents {
   take(
     roster: ReadonlyArray<{ user_id: string; occupancy_id?: string | null }>,
     now = Date.now()
-  ): Array<{ userId: string; sittingOut: boolean }> {
-    const due: Array<{ userId: string; sittingOut: boolean }> = [];
+  ): DueArrivalSitOutIntent[] {
+    const due: DueArrivalSitOutIntent[] = [];
     for (const [userId, intent] of [...this.byUser]) {
       if (now - intent.at > ArrivalSitOutIntents.TTL_MS) {
         this.byUser.delete(userId);
@@ -75,7 +102,13 @@ export class ArrivalSitOutIntents {
       if (!seat || !seat.occupancy_id) continue;
       this.byUser.delete(userId);
       if (seat.occupancy_id === intent.occupancyId)
-        due.push({ userId, sittingOut: intent.sittingOut });
+        due.push({
+          userId,
+          occupancyId: intent.occupancyId,
+          sittingOut: intent.sittingOut,
+          requestedByClient: intent.requestedByClient,
+          at: intent.at,
+        });
     }
     return due;
   }

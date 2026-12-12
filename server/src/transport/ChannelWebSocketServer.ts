@@ -87,7 +87,9 @@ import {
   REAUTH_MAX_PER_SWEEP,
   MAX_SOCKETS_PER_USER,
   SHUTDOWN_CLOSE_GRACE_MS,
+  extractClientIp,
 } from './EngineWebSocketServer.js';
+import { connectionFloodGuard, refuseFlood } from './connectionFloodGuard.js';
 
 /** B13: how long a club-membership verdict may be reused. */
 const CLUB_MEMBERSHIP_TTL_MS = 60_000;
@@ -317,6 +319,18 @@ export class ChannelWebSocketServer {
       // whatever token it carries (upgradeOrigin.ts).
       if (refuseForeignOrigin(req, socket)) return;
 
+      // Connection flood guard (2026-12-11): the same shared limits as the
+      // table and multi sockets, before the protocol gate and the token.
+      const floodVerdict = connectionFloodGuard.admitAddress(
+        extractClientIp(req),
+        socket,
+        'channel'
+      );
+      if (!floodVerdict.admitted) {
+        refuseFlood(this.wss, req, socket, head, floodVerdict, release);
+        return;
+      }
+
       /* Protocol gate (Realtime Phase 4, 2026-09-05), the same one the table
          sockets carry and for the same reason: the origin keeps old assets, so
          a tab from yesterday is talking to today's engine. Refused with a
@@ -374,6 +388,11 @@ export class ChannelWebSocketServer {
             return;
           }
           const userId = auth.userId;
+          const accountVerdict = connectionFloodGuard.admitAccount(userId, 'channel');
+          if (!accountVerdict.admitted) {
+            refuseFlood(this.wss, req, socket, head, accountVerdict, release);
+            return;
+          }
           handOffUpgrade(
             this.wss,
             req,

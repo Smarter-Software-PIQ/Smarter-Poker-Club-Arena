@@ -35,7 +35,7 @@ jobs:
       FOCUS_PREFIX: ${{ inputs.focus_prefix }}
       HETZNER_HOST: ${{ secrets.HETZNER_HOST }}
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
           persist-credentials: false
@@ -94,7 +94,7 @@ jobs:
             "root@$STANDBY_HOST" "python3 - --public-path-only '$EXPECTED_ENGINE_SHA'" \
             < scripts/ci/inspect-engine-restart-evidence.py > "$RUNNER_TEMP/backup-public-path-evidence.json"
           cat "$RUNNER_TEMP/backup-public-path-evidence.json"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always()
         with:
           name: engine-restart-evidence-read-only-${{ github.run_id }}

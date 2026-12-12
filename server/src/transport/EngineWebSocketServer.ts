@@ -45,6 +45,11 @@ import {
   refuseUpgradeWithStatus,
   handOffUpgrade,
 } from './upgradeSocketGuard.js';
+import {
+  connectionFloodGuard,
+  refuseFlood,
+  type ConnectionFloodGuard,
+} from './connectionFloodGuard.js';
 import type { IncomingMessage } from 'http';
 import type { Server as HttpServer } from 'http';
 import { randomUUID } from 'crypto';
@@ -232,7 +237,7 @@ export function framePlatformOf(raw: unknown): ClientDevicePlatform | null {
 // Round 70 + 67/190: extract real client IP from x-forwarded-for chain.
 // Caddy sits in front of the engine, so socket.remoteAddress is always
 // 127.0.0.1. The forwarded header carries the real chain.
-function extractClientIp(req: IncomingMessage): string | null {
+export function extractClientIp(req: IncomingMessage): string | null {
   const fwd = req.headers['x-forwarded-for'];
   if (typeof fwd === 'string' && fwd.length > 0) {
     return fwd.split(',')[0]?.trim() ?? null;
@@ -267,6 +272,11 @@ export type EnsureTableCheck = (tableId: string) => Promise<boolean>;
 
 export interface EngineWebSocketServerOptions {
   hub: TableStateHub;
+  /**
+   * The connection flood guard (connectionFloodGuard.ts). Production shares the
+   * one module instance with the channel server; tests may pass their own.
+   */
+  floodGuard?: ConnectionFloodGuard;
   tableExists: TableExistsCheck;
   /**
    * Starts a valid cash-table engine on demand when the table exists in the
@@ -601,6 +611,7 @@ export class EngineWebSocketServer {
   private readonly ensureTable?: EnsureTableCheck;
   private readonly tablePaused?: (tableId: string) => boolean;
   private readonly verifyToken: (token: string) => Promise<TokenVerdict | null>;
+  private readonly floodGuard: ConnectionFloodGuard;
   private readonly authorizeConnection: (
     tableId: string,
     userId: string
@@ -633,6 +644,7 @@ export class EngineWebSocketServer {
     this.ensureTable = opts.ensureTable;
     this.tablePaused = opts.tablePaused;
     this.verifyToken = opts.verifyToken ?? defaultVerifyToken;
+    this.floodGuard = opts.floodGuard ?? connectionFloodGuard;
     const authority = opts.authorizeConnection ?? authorizeTableConnection;
     this.authorizeConnection = async (tableId, userId) => {
       const request = Symbol('connection-authority');
@@ -699,6 +711,24 @@ export class EngineWebSocketServer {
         return;
       }
 
+      /* CONNECTION FLOOD GUARD (2026-12-11, connectionFloodGuard.ts). Before
+         the protocol gate and before any token is verified: an address past
+         its attempt or open-socket limit is refused here, so a flood costs us
+         a handshake at most and never a GoTrue call or a database read. */
+      const floodPath =
+        url.pathname === '/ws/multi'
+          ? 'multi'
+          : url.pathname.startsWith('/ws/table/')
+            ? 'table'
+            : null;
+      if (floodPath) {
+        const floodVerdict = this.floodGuard.admitAddress(extractClientIp(req), socket, floodPath);
+        if (!floodVerdict.admitted) {
+          refuseFlood(this.wss, req, socket, head, floodVerdict, release);
+          return;
+        }
+      }
+
       /* ═══ PROTOCOL GATE (Phase 4, 2026-09-05) ═══════════════════════════
          Before auth and before any table work, because it is cheaper than
          both and because a bundle we will not serve should not be charged a
@@ -761,6 +791,11 @@ export class EngineWebSocketServer {
               return;
             }
             const userId = auth.userId;
+            const muxAccountVerdict = this.floodGuard.admitAccount(userId, 'multi');
+            if (!muxAccountVerdict.admitted) {
+              refuseFlood(this.wss, req, socket, head, muxAccountVerdict, release);
+              return;
+            }
             handOffUpgrade(
               this.wss,
               req,
@@ -835,6 +870,12 @@ export class EngineWebSocketServer {
           // database read on a socket nobody is holding.
           if (!upgradeSocketOpen(socket)) {
             socket.destroy();
+            return;
+          }
+          // One account past its attempt limit spends no table access read.
+          const tableAccountVerdict = this.floodGuard.admitAccount(auth.userId, 'table');
+          if (!tableAccountVerdict.admitted) {
+            refuseFlood(this.wss, req, socket, head, tableAccountVerdict, release);
             return;
           }
           const viewerAccess = await this.authorizeConnection(tableId, auth.userId);

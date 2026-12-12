@@ -76,7 +76,7 @@ Listed in `OMAHA_OPTION_CLASSES` as `open`, with the build that holds each. The 
 
 ## Adding or changing an Omaha rule
 
-1. Register the option in `HorseDataLedger.ts` as before.
-2. Class it in `OMAHA_OPTION_CLASSES`. The law test fails until it is classed.
+1. Declare the option in its own file, `server/src/engine/horseOptions/declared/<option>.json` (CLAUDE.md 10.89; the old lists in `HorseDataLedger.ts` and the other registries are frozen since 2026-12-10).
+2. Class it in the same file (`"omahaClass": { "cls": "priced", "note": "..." }`); it is appended to `OMAHA_OPTION_CLASSES`. The law test fails until it is classed.
 3. A rule that decides by a size, a chip count, a stack share, a hand category, a betting line or an opponent label is `categorical` and must name the priced option that replaces it, with a rule site in `OMAHA_CATEGORICAL_RULE_SITES` (its receipts and the hand-off text). The law test plays the corpus with every priced option on and fails when such a rule's receipt fires.
 4. Update the table above in the same change.

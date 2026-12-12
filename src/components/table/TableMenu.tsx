@@ -10,7 +10,7 @@
  * - Help & feedback
  */
 
-import React, { lazy, Suspense, useState, useCallback, useRef, useEffect } from 'react';
+import React, { Suspense, useState, useCallback, useRef, useEffect } from 'react';
 import { createPortal } from 'react-dom';
 import './TableMenu.css';
 import { useSeatChangeVisibility } from '../../hooks/useSeatChangeVisibility';
@@ -38,8 +38,9 @@ import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { AvatarGallery } from '../customization/AvatarGallery';
 import { useHeaderDataStore } from '../../stores/useHeaderDataStore';
 import { useButtonImage } from '../../hooks/useButtonImage';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const TableStudio = lazy(() =>
+const TableStudio = lazyWithRetry(() =>
   import('./ThemeSettingsModal').then(({ ThemeSettingsModal }) => ({ default: ThemeSettingsModal }))
 );
 
@@ -189,6 +190,7 @@ export function createDefaultMenuSections(
     onPlayerNotes?: () => void;
     onLeaderboard?: () => void;
     onHelp?: () => void;
+    onCopyDisplayInfo?: () => void;
     onLeaveTable?: () => void;
     onLeaveTableNextHand?: () => void;
     /* `onChangeAvatar`, `onToggleAlias` and `aliasLabel` were declared here and
@@ -463,6 +465,16 @@ export function createDefaultMenuSections(
           icon: <HelpIcon />,
           onClick: handlers.onHelp || (() => {}),
         },
+        ...(handlers.onCopyDisplayInfo
+          ? [
+              {
+                id: 'copy-display-info',
+                label: 'Copy Display Info',
+                icon: <SettingsIcon />,
+                onClick: handlers.onCopyDisplayInfo,
+              },
+            ]
+          : []),
       ],
     },
     {

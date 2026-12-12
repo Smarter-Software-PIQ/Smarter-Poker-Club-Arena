@@ -5930,3 +5930,134 @@
     filter: grayscale(60%) var(--sp-note-scene);
   }
 }
+
+/* ═══════════════════════════════════════════════════════════════════════════
+   DESKTOP OPPONENT CARD-BACK VISIBILITY, IN-HAND CLARITY & BOUNTY LAYERING
+   (2026-12-11)
+   ═══════════════════════════════════════════════════════════════════════════
+   1. Revealed showdown cards (z-index: 14) must ALWAYS paint above the seat's
+      bounty pill (which defaulted to z-index: 31 and covered revealed hands
+      like +11.04 over 7-9 at showdown).
+   2. On desktop (>= 769px wide, > 500px tall), resting opponent face-down
+      card backs move inboard onto the felt edge clear of avatars, nameplates,
+      and bounty pills, size up to a clear readable floor (26px min height),
+      and carry a bright contrast rim + `placeHiddenFans` collision avoidance.
+   3. Live in-hand opponent plates carry a clearer gold border so active hands
+      read unmistakably against folded seats at a glance. */
+.table-page .seat:has(> .seat__cards--revealed) > .seat__bounty {
+  z-index: 12;
+}
+
+@media (min-width: 769px) and (min-height: 501px) {
+  .table-page .seat__cards--opponent:not(.seat__cards--revealed) {
+    --vh-card-h: max(26px, calc(var(--seat-avatar-size, 84px) * 0.42));
+    --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
+    --vh-step-f: var(--vh-step-f-base, 0.38);
+    --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
+    --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
+    --vh-rot-scale: 0.45;
+    translate: var(--sp-fan-clear-x, 0px) var(--sp-fan-clear-y, 0px);
+    z-index: 6;
+    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.72)) var(--sp-note-scene,);
+  }
+
+  .table-page .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
+    box-shadow:
+      0 0 0 1.25px rgba(255, 255, 255, 0.72),
+      0 2px 5px rgba(0, 0, 0, 0.65);
+  }
+
+  /* Inboard closed-fan placement on desktop: right of left-rail seats and left
+     of right-rail seats, starting 10px clear of the avatar edge so the Post-It
+     marker stays on its approved inboard shoulder without overlap even on
+     6-card closed hands. */
+  .table-page .seat--cards-left .seat__cards--opponent:not(.seat__cards--revealed) {
+    right: auto;
+    left: calc(50% + var(--seat-avatar-size, 84px) / 2 + 10px);
+    --vh-dir: 1;
+  }
+
+  .table-page .seat--cards-left .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
+    left: calc(var(--vh-i, 0) * var(--vh-step));
+    right: auto;
+  }
+
+  .table-page .seat--cards-right .seat__cards--opponent:not(.seat__cards--revealed) {
+    left: auto;
+    right: calc(50% + var(--seat-avatar-size, 84px) / 2 + 10px);
+    --vh-dir: -1;
+  }
+
+  .table-page .seat--cards-right .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
+    right: calc(var(--vh-i, 0) * var(--vh-step));
+    left: auto;
+  }
+
+  /* Clearer active-in-hand cue on desktop nameplates so live hands stand out
+     from folded players even in peripheral vision. */
+  .table-page .seat--in-hand:not(.seat--folded):not(.seat--active) .seat__info {
+    border-color: rgba(255, 215, 0, 0.52);
+    box-shadow:
+      0 0 0 1px rgba(255, 215, 0, 0.16),
+      0 0 10px rgba(255, 215, 0, 0.18);
+  }
+}
+
+/* Desktop mouse-only opponent quick-inspect tooltip (2026-12-11): shows full
+   untruncated name, exact chips + BB, bounty, and right-click note hint on
+   pointer hover without opening a blocking modal or affecting touch layouts. */
+.seat__hover-inspect {
+  display: none;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .seat__hover-inspect {
+    position: absolute;
+    left: 50%;
+    bottom: calc(100% + 8px);
+    transform: translateX(-50%);
+    z-index: 40;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 2px;
+    min-width: 136px;
+    max-width: 220px;
+    padding: 6px 10px;
+    border-radius: 8px;
+    border: 1px solid rgba(143, 212, 255, 0.36);
+    background: rgba(8, 15, 26, 0.96);
+    box-shadow: 0 8px 22px rgba(0, 0, 0, 0.72);
+    pointer-events: none;
+    white-space: nowrap;
+    text-align: center;
+  }
+
+  .seat__hover-inspect-name {
+    max-width: 200px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    font-size: 12px;
+    font-weight: 800;
+    color: #f4f7fb;
+  }
+
+  .seat__hover-inspect-stack {
+    font-size: 11px;
+    font-weight: 700;
+    color: #4dc660;
+    font-variant-numeric: tabular-nums;
+  }
+
+  .seat__hover-inspect-bounty {
+    font-size: 10.5px;
+    font-weight: 700;
+    color: #74dfff;
+  }
+
+  .seat__hover-inspect-note {
+    font-size: 10px;
+    font-weight: 600;
+    color: #9aa5b3;
+  }
+}
