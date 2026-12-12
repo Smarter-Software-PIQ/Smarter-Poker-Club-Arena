@@ -287,13 +287,15 @@ class NotificationServiceClass {
   ): Promise<Notification[]> {
     let query = supabase
       .from('notifications')
-      .select('id, user_id, type, title, message, metadata, data, read, action_url, created_at')
+      .select(
+        'id, user_id, type, title, message, metadata, data, read, is_read, action_url, created_at'
+      )
       .eq('user_id', userId)
       .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR)
       .order('created_at', { ascending: false });
 
     if (options?.unreadOnly) {
-      query = query.eq('read', false);
+      query = query.or('read.eq.false,read.is.null,is_read.eq.false,is_read.is.null');
     }
 
     query = query.limit(options?.limit || 100);
@@ -316,7 +318,8 @@ class NotificationServiceClass {
       .from('notifications')
       .select('*', { count: 'exact', head: true })
       .eq('user_id', userId)
-      .eq('read', false)
+      .not('read', 'is', true)
+      .not('is_read', 'is', true)
       .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR);
 
     if (error) {
@@ -361,7 +364,8 @@ class NotificationServiceClass {
         .from('notifications')
         .select('*', { count: 'exact', head: true })
         .eq('user_id', notif.user_id)
-        .eq('read', false)
+        .not('read', 'is', true)
+        .not('is_read', 'is', true)
         .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR);
       if (countError) {
         reportError(countError, 'NotificationService.markAsRead.recount_failed');
@@ -413,6 +417,7 @@ class NotificationServiceClass {
         metadata: notification.metadata,
         action_url: actionUrl,
         read: false,
+        is_read: false,
       })
       .select()
       .maybeSingle();
@@ -829,7 +834,7 @@ class NotificationServiceClass {
       message: data.message as string,
       metadata,
       ...(actionUrl ? { actionUrl } : {}),
-      isRead: (data.read ?? false) as boolean,
+      isRead: Boolean(data.read || data.is_read),
       createdAt: data.created_at as string,
     };
   }
