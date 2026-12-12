@@ -37,6 +37,8 @@
 -- @live-proof: position('ORDER BY q.opened_at,q.op_id' in pg_get_functiondef('smarter_private.settle_due_owner_wallet_claims(integer)'::regprocedure)) > 0 AND position('promo_principal_upper' in pg_get_functiondef('smarter_private.collect_owner_wallet_claim(uuid)'::regprocedure)) > 0 AND position('prior_promo_released' in pg_get_functiondef('smarter_private.collect_owner_wallet_claim(uuid)'::regprocedure)) > 0 AND position('fn_caller_session_is_live()' in pg_get_functiondef('public.fn_cancel_owner_wallet_claim(uuid)'::regprocedure)) > 0 AND position('fn_ca_require_second_factor()' in pg_get_functiondef('public.fn_cancel_owner_wallet_claim(uuid)'::regprocedure)) > 0
 
 BEGIN;
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '15s';
 
 DO $pre_images$
 DECLARE
