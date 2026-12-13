@@ -1869,9 +1869,12 @@
   --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
   /* How far the cluster's inner card reaches ONTO the avatar. Dan 2026-08-26
      round 3: "opponents' hole cards should be overlapping the avatar faces
-     like in the shared reference." The cluster sits IN FRONT of the art,
-     roughly straddling the avatar's edge: 0.8 of a card width inside it. */
-  --vh-overlap: calc(var(--vh-card-w) * 0.8);
+     like in the shared reference." Two-card Hold'em sits 0.8 card widths into
+     the outer shoulder; wider 4/5/6-card Omaha fans tuck an additional 0.2 card
+     widths per extra card so their rotated outer card stays inside narrow phone
+     viewports (e.g. 6-max PLO4/PLO6 lower rail seats) while remaining strictly
+     outboard of seat center and clear of the table felt. */
+  --vh-overlap: calc(var(--vh-card-w) * (0.8 + max(0, var(--vh-n) - 2) * 0.2));
   --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
   /* Mirrors the splay on left-hand clusters; flipped by `.seat--cards-left`. */
   --vh-dir: 1;
@@ -5938,7 +5941,7 @@
     --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
     --vh-step-f: var(--vh-step-f-base, 0.3);
     --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
-    --vh-overlap: calc(var(--vh-card-w) * 0.8);
+    --vh-overlap: calc(var(--vh-card-w) * (0.8 + max(0, var(--vh-n) - 2) * 0.2));
     --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
     --vh-outer-angle: calc(
       (var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 1)
@@ -5993,7 +5996,7 @@
     --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
     --vh-step-f: var(--vh-step-f-base, 0.3);
     --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
-    --vh-overlap: calc(var(--vh-card-w) * 0.8);
+    --vh-overlap: calc(var(--vh-card-w) * (0.8 + max(0, var(--vh-n) - 2) * 0.2));
     --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
     --vh-outer-angle: calc(
       (var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 1)
@@ -6162,7 +6165,7 @@
     --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
     --vh-step-f: var(--vh-step-f-base, 0.3);
     --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
-    --vh-overlap: calc(var(--vh-card-w) * 0.8);
+    --vh-overlap: calc(var(--vh-card-w) * (0.8 + max(0, var(--vh-n) - 2) * 0.2));
     --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
     --vh-outer-angle: calc(
       (var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 1)

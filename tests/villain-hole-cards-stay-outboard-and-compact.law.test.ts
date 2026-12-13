@@ -351,59 +351,97 @@ describe('LAW: villain face-down hole cards stay strictly outboard, compact, and
         if (pos.x < 50) expect(side, `${ringSize}-max seat ${i + 1}`).toBe('left');
         else expect(side, `${ringSize}-max seat ${i + 1}`).toBe('right');
 
-        const boxes = hiddenFanReservations({
-          seatLeft,
-          seatTop,
-          seatWidth,
-          avatarSize,
-          wrapOverlap,
-          scale: 1,
-          side,
-          inward: false,
-          count: 2,
-        });
-        expect(boxes).toHaveLength(2);
+        for (const cardCount of [2, 4, 5, 6] as const) {
+          const boxes = hiddenFanReservations({
+            seatLeft,
+            seatTop,
+            seatWidth,
+            avatarSize,
+            wrapOverlap,
+            scale: 1,
+            side,
+            inward: false,
+            count: cardCount,
+          });
+          expect(boxes).toHaveLength(cardCount);
 
-        const fanLeft = Math.min(...boxes.map((b) => b.left));
-        const fanRight = Math.max(...boxes.map((b) => b.left + b.width));
-        const fanBottom = Math.max(...boxes.map((b) => b.top + b.height));
-        const fanCenterX = (fanLeft + fanRight) / 2;
+          const fanLeft = Math.min(...boxes.map((b) => b.left));
+          const fanRight = Math.max(...boxes.map((b) => b.left + b.width));
+          const fanBottom = Math.max(...boxes.map((b) => b.top + b.height));
+          const fanCenterX = (fanLeft + fanRight) / 2;
 
-        // Every seat's closed fan sits strictly on its outboard side of the seat center.
-        if (side === 'left') {
-          expect(
-            fanCenterX,
-            `${ringSize}-max seat ${i + 1} left-side fan must be left of center`
-          ).toBeLessThan(seatCenterX);
-          // Side-rail left seats (x <= 12) must sit strictly left of the felt window.
-          if (pos.x <= 12) {
+          // Every seat's closed fan sits strictly on its outboard side of the seat center.
+          if (side === 'left') {
             expect(
-              fanRight,
-              `${ringSize}-max seat ${i + 1} left rail card must never touch felt`
-            ).toBeLessThanOrEqual(feltLeft);
-          }
-        } else {
-          expect(
-            fanCenterX,
-            `${ringSize}-max seat ${i + 1} right-side fan must be right of center`
-          ).toBeGreaterThan(seatCenterX);
-          // Side-rail right seats (x >= 88) must sit strictly right of the felt window.
-          if (pos.x >= 88) {
+              fanCenterX,
+              `${ringSize}-max seat ${i + 1} (${cardCount}-card) left-side fan must be left of center`
+            ).toBeLessThan(seatCenterX);
+            // Side-rail left seats (x <= 12) must sit strictly left of the felt window.
+            if (pos.x <= 12) {
+              expect(
+                fanRight,
+                `${ringSize}-max seat ${i + 1} (${cardCount}-card) left rail card must never touch felt`
+              ).toBeLessThanOrEqual(feltLeft);
+            }
+          } else {
             expect(
-              fanLeft,
-              `${ringSize}-max seat ${i + 1} right rail card must never touch felt`
-            ).toBeGreaterThanOrEqual(feltRight);
+              fanCenterX,
+              `${ringSize}-max seat ${i + 1} (${cardCount}-card) right-side fan must be right of center`
+            ).toBeGreaterThan(seatCenterX);
+            // Side-rail right seats (x >= 88) must sit strictly right of the felt window.
+            if (pos.x >= 88) {
+              expect(
+                fanLeft,
+                `${ringSize}-max seat ${i + 1} (${cardCount}-card) right rail card must never touch felt`
+              ).toBeGreaterThanOrEqual(feltRight);
+            }
           }
-        }
 
-        // Top-cap seats (y <= 10) sit above the top felt boundary, never touching the felt.
-        if (pos.y <= 10) {
-          expect(
-            fanBottom,
-            `${ringSize}-max seat ${i + 1} top-cap card must stay above felt`
-          ).toBeLessThan(feltTop);
+          // Top-cap seats (y <= 10) sit above the top felt boundary, never touching the felt.
+          if (pos.y <= 10) {
+            expect(
+              fanBottom,
+              `${ringSize}-max seat ${i + 1} (${cardCount}-card) top-cap card must stay above felt`
+            ).toBeLessThan(feltTop);
+          }
         }
       }
+    }
+
+    // Also verify 6-max phone lower rail seats (shifted outward to clear 4/6-card Hero fans)
+    // keep 2/4/5/6-card outboard fans completely inside a 600px viewport.
+    for (const cardCount of [2, 4, 5, 6] as const) {
+      const rightBoxes = hiddenFanReservations({
+        seatLeft: 481.5,
+        seatTop: 620,
+        seatWidth: 112,
+        avatarSize: 76,
+        wrapOverlap: 6,
+        scale: 1,
+        side: 'right',
+        inward: false,
+        count: cardCount,
+      });
+      expect(
+        Math.max(...rightBoxes.map((b) => b.left + b.width)),
+        `6-max phone lower-right ${cardCount}-card fan must stay inside 600px viewport`
+      ).toBeLessThanOrEqual(600);
+
+      const leftBoxes = hiddenFanReservations({
+        seatLeft: 6.5,
+        seatTop: 620,
+        seatWidth: 112,
+        avatarSize: 76,
+        wrapOverlap: 6,
+        scale: 1,
+        side: 'left',
+        inward: false,
+        count: cardCount,
+      });
+      expect(
+        Math.min(...leftBoxes.map((b) => b.left)),
+        `6-max phone lower-left ${cardCount}-card fan must stay inside 600px viewport`
+      ).toBeGreaterThanOrEqual(0);
     }
   });
 });
