@@ -118,7 +118,9 @@
   z-index: 1100;
   display: flex;
   flex-direction: column;
+  height: 100vh;
   height: 100dvh; /* Use dynamic viewport height for mobile browser chrome */
+  color-scheme: dark;
   background:
         /* Subtle radial vignette */
     radial-gradient(ellipse 120% 100% at 50% 60%, transparent 30%, rgba(0, 0, 0, 0.4) 100%),
@@ -138,8 +140,10 @@
   touch-action: manipulation;
   -webkit-tap-highlight-color: transparent;
   -webkit-touch-callout: none;
+  -webkit-user-drag: none;
   user-select: none;
   overscroll-behavior: none;
+  overscroll-behavior-x: none;
   /* Thermal & battery: isolate table page layout/paint recalculations from global DOM tree */
   contain: layout paint;
 }
@@ -5601,7 +5605,8 @@ button.post-bb-overlay-button {
 /* Budget Windows laptop GPU optimization: skip 9 per-seat backdrop-filter
    compositing passes when Enhanced View is disabled or reduced transparency
    is requested. `.table-room-blur` remains untouched per its binding law. */
-html.reduced-effects .table-page .seat__info {
+html.reduced-effects .table-page .seat__info,
+.table-page--reduced-effects .seat__info {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
 }
@@ -5781,4 +5786,326 @@ html.reduced-effects .table-page .seat__info {
 .table-page .desktop-fit-hint__dismiss:focus-visible {
   outline: 2px solid #8fd4ff;
   outline-offset: 2px;
+}
+
+/* Cross-browser progressive fallback (PR 5): older Safari < 15.4 / Chromium < 108 /
+   locked enterprise browsers without `100dvh` retain valid `--sp-page-h` via `100vh`. */
+@supports not (height: 100dvh) {
+  .table-page .table-container {
+    --sp-page-h: 100vh;
+  }
+  .table-page--embedded .table-container {
+    --sp-page-h: calc(100vh - var(--sp-tabbar-h, calc(49px + env(safe-area-inset-top, 0px))));
+  }
+}
+
+/* Legacy Firefox (< 121) / pre-`:has()` browser fallback for PLO4/5/6 hero card
+   sizing, placed here so SeatSlot.css keeps exact single-selector `:has()` rules
+   pinned by HeroCardRowGeometry.test.tsx. */
+@supports not selector(:has(*)) {
+  .table-page .seat__cards--hero[data-card-count='4'] {
+    --sp-hero-card-w: var(--sp-card2-w);
+    --sp-hero-card-h: calc(var(--sp-card2-w) * 1.4);
+    --sp-hero-card-step: calc(var(--sp-card2-w) * 0.45);
+  }
+  .table-page .seat__cards--hero[data-card-count='5'] {
+    --sp-hero-card-w: calc(var(--sp-card2-w) * 0.8);
+    --sp-hero-card-h: calc(var(--sp-card2-w) * 1.12);
+    --sp-hero-card-step: calc(var(--sp-card2-w) * 0.36);
+  }
+  .table-page .seat__cards--hero[data-card-count='6'] {
+    --sp-hero-card-w: calc(var(--sp-card2-w) * 0.69);
+    --sp-hero-card-h: calc(var(--sp-card2-w) * 0.966);
+    --sp-hero-card-step: calc(var(--sp-card2-w) * 0.3105);
+  }
+}
+
+/* Windows High-Contrast (`forced-colors: active`) & browser Force-Dark resilience:
+   preserve real card suit hues, card-back contrast, chip denominations, felt tones,
+   and turn-timer rings while enforcing unmistakable focus rings on interactive chrome. */
+.table-page .card-image,
+.table-page .seat__card,
+.table-page .table-surface,
+.table-page .seat__bet-chips,
+.table-page .seat__allin-puck,
+.table-page .action-timer-ring {
+  forced-color-adjust: none;
+}
+
+@media (forced-colors: active) {
+  .table-page button:focus-visible,
+  .table-page [role='button']:focus-visible {
+    outline: 2px solid Highlight;
+    outline-offset: 2px;
+  }
+}
+
+/* Prevent ghost image drags on felt/cards/chrome during fast multi-table clicking. */
+.table-page img,
+.table-page .card-image,
+.table-page .seat__card {
+  -webkit-user-drag: none;
+}
+
+/* ═══════════════════════════════════════════════════════════════════════════════
+   DESKTOP TYPOGRAPHY & LEGIBILITY UPGRADE (2026-12-13)
+   Compensates for desktop viewing distance and `.table-page--desktop-stage`
+   auto-fit scaling so bet amounts, pot totals, player names, stacks, position
+   badges, action/pre-action buttons, and tournament dock values stay crisp and
+   readable without overflowing or colliding. Scoped strictly to desktop
+   (`>= 769px`) and `.table-page--desktop-stage` so phones/iPads stay untouched.
+   ═══════════════════════════════════════════════════════════════════════════════ */
+@media (min-width: 769px) {
+  .table-page {
+    --sp-desktop-text-mult: 1;
+    --sp-desktop-user-text-mult: 1;
+    --sp-dt-scale: calc(var(--sp-desktop-text-mult, 1) * var(--sp-desktop-user-text-mult, 1));
+  }
+}
+
+.table-page.table-page--desktop-stage {
+  --sp-desktop-text-mult: 1.12;
+  --sp-desktop-user-text-mult: 1;
+  --sp-dt-scale: calc(var(--sp-desktop-text-mult, 1) * var(--sp-desktop-user-text-mult, 1));
+}
+
+.table-page.table-page--desktop-stage[data-desktop-stage-compact='1'] {
+  --sp-desktop-text-mult: 1.22;
+}
+
+.table-page[data-desktop-font-scale='large'] {
+  --sp-desktop-user-text-mult: 1.12;
+}
+
+.table-page[data-desktop-font-scale='xlarge'] {
+  --sp-desktop-user-text-mult: 1.24;
+}
+
+/* Felt bet amounts (ChipPhysics), pot totals (PotDisplay), seat plates & badges,
+   action/pre-action bars, tournament dock, felt info, and HUD controls.
+   Applied identically at >= 769px and inside `.table-page--desktop-stage`
+   (including narrow desktop split-screen windows) while leaving mobile phones
+   and bare non-table harnesses (pot-above-chips.spec.ts) untouched. */
+@media (min-width: 769px) {
+  /* Higher specificity + !important defeats TableVisualHotfix.css's `.table-page .cp-amount`
+     and `.table-page .cp--compact .cp-amount` regardless of Vite CSS bundle order while
+     leaving mobile viewports (<= 768px) untouched at TableVisualHotfix.css's 0.8rem/0.9rem. */
+  .table-page.table-page .cp-amount {
+    font-size: min(1.36rem, calc(0.98rem * var(--sp-dt-scale, 1))) !important;
+    font-weight: 800;
+    color: #ffffff;
+    text-shadow:
+      0 1px 3px rgba(0, 0, 0, 0.92),
+      0 0 8px rgba(0, 0, 0, 0.55);
+  }
+
+  .table-page.table-page .cp--compact .cp-amount {
+    font-size: min(1.32rem, calc(0.94rem * var(--sp-dt-scale, 1))) !important;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(7, 12, 20, 0.72);
+    line-height: 1.15;
+  }
+
+  .table-page .pot-display__label {
+    font-size: min(1.06rem, calc(0.84rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page .pot-display__amount {
+    font-size: min(1.48rem, calc(1.18rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page .pot-display__street-amount {
+    font-size: min(1.28rem, calc(1.02rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page .pot-display__side-pot-label {
+    font-size: min(0.88rem, calc(0.72rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page .pot-display__side-pot-amount {
+    font-size: min(1.22rem, calc(1rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page .seat__name {
+    font-size: min(1.24rem, calc(1rem * var(--sp-dt-scale, 1)));
+    line-height: 1.15;
+  }
+
+  .table-page .seat__stack {
+    font-size: min(1.38rem, calc(1.14rem * var(--sp-dt-scale, 1)));
+    line-height: 1.15;
+    font-weight: 800;
+  }
+
+  .table-page .seat__action {
+    font-size: min(1.1rem, calc(0.86rem * var(--sp-dt-scale, 1)));
+    font-weight: 800;
+  }
+
+  .table-page .seat__position-badge {
+    font-size: min(0.86rem, calc(0.68rem * var(--sp-dt-scale, 1)));
+    font-weight: 800;
+    padding: 2px 6px;
+  }
+
+  .table-page .seat__bounty {
+    font-size: min(1.04rem, calc(0.84rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page .pre-action-btn {
+    font-size: min(1.36rem, calc(1.08rem * var(--sp-dt-scale, 1)));
+    font-weight: 800;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  }
+
+  .table-page .pre-action-bar__armed-strip {
+    font-size: min(1.04rem, calc(0.86rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page .action-panel .action-btn__label {
+    font-size: min(1.5rem, calc(1.22rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page .action-panel .action-btn__amount {
+    font-size: min(1.28rem, calc(1.04rem * var(--sp-dt-scale, 1)));
+    font-weight: 800;
+  }
+
+  .table-page .action-panel .raise-preset {
+    font-size: min(1.06rem, calc(0.88rem * var(--sp-dt-scale, 1)));
+    font-weight: 800;
+  }
+
+  .table-page .action-panel .raise-value__amount,
+  .table-page .action-panel .raise-value__input {
+    font-size: min(1.65rem, calc(1.32rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page .tournament-dock__row {
+    width: min(calc(100% - 44px), 520px);
+  }
+
+  .table-page .tournament-dock__status,
+  .table-page .tournament-dock[data-collapsed='true'] .tournament-dock__status {
+    font-size: min(15.5px, calc(12.5px * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page .tournament-dock__label {
+    font-size: min(13px, calc(11px * var(--sp-dt-scale, 1)));
+    font-weight: 700;
+  }
+
+  .table-page .tournament-dock__value {
+    font-size: min(22px, calc(19px * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page .table-brand__line {
+    font-size: min(0.92rem, calc(0.75rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page .lth--hud .lth__hud-label {
+    font-size: min(1rem, calc(0.84rem * var(--sp-dt-scale, 1)));
+  }
+}
+
+/* Narrow split-screen desktop windows (<= 768px carrying `.table-page--desktop-stage`)
+   inherit the exact same legibility upgrades without affecting phones or iPads. */
+@media (max-width: 768px) {
+  .table-page.table-page--desktop-stage .cp-amount {
+    font-size: min(1.36rem, calc(0.98rem * var(--sp-dt-scale, 1))) !important;
+    font-weight: 800;
+    color: #ffffff;
+    text-shadow:
+      0 1px 3px rgba(0, 0, 0, 0.92),
+      0 0 8px rgba(0, 0, 0, 0.55);
+  }
+
+  .table-page.table-page--desktop-stage .cp--compact .cp-amount {
+    font-size: min(1.32rem, calc(0.94rem * var(--sp-dt-scale, 1))) !important;
+    padding: 1px 6px;
+    border-radius: 999px;
+    background: rgba(7, 12, 20, 0.72);
+    line-height: 1.15;
+  }
+
+  .table-page.table-page--desktop-stage .pot-display__label {
+    font-size: min(1.06rem, calc(0.84rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page.table-page--desktop-stage .pot-display__amount {
+    font-size: min(1.48rem, calc(1.18rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page.table-page--desktop-stage .pot-display__street-amount {
+    font-size: min(1.28rem, calc(1.02rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page.table-page--desktop-stage .seat__action {
+    font-size: min(1.1rem, calc(0.86rem * var(--sp-dt-scale, 1)));
+    font-weight: 800;
+  }
+
+  .table-page.table-page--desktop-stage .seat__position-badge {
+    font-size: min(0.86rem, calc(0.68rem * var(--sp-dt-scale, 1)));
+    font-weight: 800;
+    padding: 2px 6px;
+  }
+
+  .table-page.table-page--desktop-stage .seat__bounty {
+    font-size: min(1.04rem, calc(0.84rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page.table-page--desktop-stage .pre-action-btn {
+    font-size: min(1.36rem, calc(1.08rem * var(--sp-dt-scale, 1)));
+    font-weight: 800;
+    text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
+  }
+
+  .table-page.table-page--desktop-stage .action-panel .action-btn__label {
+    font-size: min(1.5rem, calc(1.22rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page.table-page--desktop-stage .action-panel .action-btn__amount {
+    font-size: min(1.28rem, calc(1.04rem * var(--sp-dt-scale, 1)));
+    font-weight: 800;
+  }
+
+  .table-page.table-page--desktop-stage .action-panel .raise-preset {
+    font-size: min(1.06rem, calc(0.88rem * var(--sp-dt-scale, 1)));
+    font-weight: 800;
+  }
+
+  .table-page.table-page--desktop-stage .action-panel .raise-value__amount,
+  .table-page.table-page--desktop-stage .action-panel .raise-value__input {
+    font-size: min(1.65rem, calc(1.32rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page.table-page--desktop-stage .tournament-dock__row {
+    width: min(calc(100% - 44px), 520px);
+  }
+
+  .table-page.table-page--desktop-stage .tournament-dock__status,
+  .table-page.table-page--desktop-stage
+    .tournament-dock[data-collapsed='true']
+    .tournament-dock__status {
+    font-size: min(15.5px, calc(12.5px * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page.table-page--desktop-stage .tournament-dock__label {
+    font-size: min(13px, calc(11px * var(--sp-dt-scale, 1)));
+    font-weight: 700;
+  }
+
+  .table-page.table-page--desktop-stage .tournament-dock__value {
+    font-size: min(22px, calc(19px * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page.table-page--desktop-stage .table-brand__line {
+    font-size: min(0.92rem, calc(0.75rem * var(--sp-dt-scale, 1)));
+  }
+
+  .table-page.table-page--desktop-stage .lth--hud .lth__hud-label {
+    font-size: min(1rem, calc(0.84rem * var(--sp-dt-scale, 1)));
+  }
 }

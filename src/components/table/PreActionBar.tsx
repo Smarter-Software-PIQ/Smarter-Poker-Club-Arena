@@ -214,7 +214,8 @@ export default function PreActionBar({
 
   return (
     <div
-      className={`pre-action-bar${preAction ? ' pre-action-bar--armed' : ''}`}
+      className={`pre-action-bar notranslate${preAction ? ' pre-action-bar--armed' : ''}`}
+      translate="no"
       data-armed={preAction || undefined}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}

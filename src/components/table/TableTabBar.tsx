@@ -32,12 +32,15 @@ import {
   getDesktopTableSizeMode,
   isDesktopViewportEligible,
   isDocumentFullscreen,
+  isFullscreenSupported,
   promptDesktopPwaInstall,
   resetDesktopTableSizeMode,
   resetDesktopZoomHintDismissed,
   subscribeDesktopPwaInstall,
   subscribeDesktopTableSizeMode,
+  subscribeMediaQuery,
   toggleDocumentFullscreen,
+  triggerDesktopDisplayRepair,
   type DesktopTableSizeMode,
 } from '../../lib/desktopTableFit';
 import {
@@ -48,7 +51,14 @@ import {
   isPopoutTableWindow,
   type DesktopMultiTableLayoutMode,
 } from '../../lib/desktopMultiTable';
-import { resetAllDesktopPreferences } from '../../lib/desktopPreferences';
+import {
+  cycleDesktopFontScale,
+  DESKTOP_FONT_SCALE_LABELS,
+  getDesktopPreferences,
+  resetAllDesktopPreferences,
+  subscribeDesktopPreferences,
+  updateDesktopPreferences,
+} from '../../lib/desktopPreferences';
 import { masterBus } from '../../core/MasterBus';
 import { usePlayerNoteDialogStore } from '../../stores/usePlayerNoteDialogStore';
 import { HUB_SOCIAL_FEED_PATH } from '../../utils/hubTab';
@@ -688,6 +698,11 @@ export function TableTabBar({
     screenWidth: desktopViewport.screenWidth,
   });
   const [isFullscreen, setIsFullscreen] = useState(isDocumentFullscreen);
+  const desktopFontScale = useSyncExternalStore(
+    subscribeDesktopPreferences,
+    () => getDesktopPreferences(userId).desktopFontScale,
+    () => 'standard' as const
+  );
   useEffect(() => {
     if (typeof window === 'undefined') return;
     const settleTimers = new Set<number>();
@@ -725,27 +740,41 @@ export function TableTabBar({
     window.addEventListener('resize', syncDesktop);
     window.addEventListener('pageshow', syncDesktopSettled);
     window.visualViewport?.addEventListener?.('resize', syncDesktop);
+    window.visualViewport?.addEventListener?.('scroll', syncDesktop);
     document.addEventListener('fullscreenchange', syncDesktopSettled);
+    document.addEventListener('webkitfullscreenchange', syncDesktopSettled);
     document.addEventListener('visibilitychange', onVisibility);
-    const fsMql = window.matchMedia?.('(display-mode: fullscreen)');
-    const pointerMql = window.matchMedia?.('(pointer: fine)');
-    const hoverMql = window.matchMedia?.('(hover: hover)');
-    const anyPointerMql = window.matchMedia?.('(any-pointer: fine)');
-    fsMql?.addEventListener?.('change', syncDesktopSettled);
-    pointerMql?.addEventListener?.('change', syncDesktop);
-    hoverMql?.addEventListener?.('change', syncDesktop);
-    anyPointerMql?.addEventListener?.('change', syncDesktop);
+    const orientation = typeof screen !== 'undefined' ? screen.orientation : undefined;
+    orientation?.addEventListener?.('change', syncDesktopSettled);
+    const unsubFs = subscribeMediaQuery(
+      window.matchMedia?.('(display-mode: fullscreen)'),
+      syncDesktopSettled
+    );
+    const unsubPointer = subscribeMediaQuery(window.matchMedia?.('(pointer: fine)'), syncDesktop);
+    const unsubHover = subscribeMediaQuery(window.matchMedia?.('(hover: hover)'), syncDesktop);
+    const unsubAnyPointer = subscribeMediaQuery(
+      window.matchMedia?.('(any-pointer: fine)'),
+      syncDesktop
+    );
+    const unsubAnyHover = subscribeMediaQuery(
+      window.matchMedia?.('(any-hover: hover)'),
+      syncDesktop
+    );
     return () => {
       clearSettleTimers();
       window.removeEventListener('resize', syncDesktop);
       window.removeEventListener('pageshow', syncDesktopSettled);
       window.visualViewport?.removeEventListener?.('resize', syncDesktop);
+      window.visualViewport?.removeEventListener?.('scroll', syncDesktop);
       document.removeEventListener('fullscreenchange', syncDesktopSettled);
+      document.removeEventListener('webkitfullscreenchange', syncDesktopSettled);
       document.removeEventListener('visibilitychange', onVisibility);
-      fsMql?.removeEventListener?.('change', syncDesktopSettled);
-      pointerMql?.removeEventListener?.('change', syncDesktop);
-      hoverMql?.removeEventListener?.('change', syncDesktop);
-      anyPointerMql?.removeEventListener?.('change', syncDesktop);
+      orientation?.removeEventListener?.('change', syncDesktopSettled);
+      unsubFs();
+      unsubPointer();
+      unsubHover();
+      unsubAnyPointer();
+      unsubAnyHover();
     };
   }, []);
   const handleMenuToggle = useCallback(() => setIsMenuOpen((prev) => !prev), []);
@@ -838,6 +867,19 @@ export function TableTabBar({
             cycleDesktopTableSizeMode();
           },
         });
+        actions.push({
+          id: 'desktop-text-size',
+          label: 'Text Size',
+          icon: <SettingsIcon />,
+          badge: DESKTOP_FONT_SCALE_LABELS[desktopFontScale],
+          keepOpen: true,
+          onClick: () => {
+            updateDesktopPreferences(
+              { desktopFontScale: cycleDesktopFontScale(desktopFontScale) },
+              userId
+            );
+          },
+        });
         if (desktopSizeMode !== 'auto') {
           actions.push({
             id: 'desktop-table-size-reset',
@@ -851,14 +893,32 @@ export function TableTabBar({
           });
         }
       }
+      if (isFullscreenSupported()) {
+        actions.push({
+          id: 'desktop-fullscreen',
+          label: 'Fullscreen',
+          icon: <SettingsIcon />,
+          badge: isFullscreen ? 'On' : 'Off',
+          keepOpen: true,
+          onClick: () => {
+            void toggleDocumentFullscreen();
+          },
+        });
+      }
       actions.push({
-        id: 'desktop-fullscreen',
-        label: 'Fullscreen',
+        id: 'desktop-fix-display',
+        label: 'Fix Display',
         icon: <SettingsIcon />,
-        badge: isFullscreen ? 'On' : 'Off',
+        badge: 'Alt+0',
         keepOpen: true,
         onClick: () => {
-          void toggleDocumentFullscreen();
+          triggerDesktopDisplayRepair();
+          if (!activeIsLobby && !isOffRoute) {
+            masterBus.emit('TABLE_MENU_ACTION', {
+              tableId: activeTabId,
+              action: 'FIX_DISPLAY',
+            });
+          }
         },
       });
       if (!activeIsLobby && !isOffRoute) {
@@ -934,6 +994,7 @@ export function TableTabBar({
     desktopViewport.hoverCapable,
     desktopViewport.screenWidth,
     desktopSizeMode,
+    desktopFontScale,
     isFullscreen,
     pwaInstallable,
     activeIsLobby,

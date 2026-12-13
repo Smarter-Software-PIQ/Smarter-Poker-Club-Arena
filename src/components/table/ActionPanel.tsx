@@ -1342,13 +1342,17 @@ export default function ActionPanel({
   // Desktop mouse-wheel bet sizing on the expanded raise panel (2026-12-11):
   // normalizes Chrome pixels, Firefox DOM_DELTA_LINE, macOS trackpad inertia
   // (via a 24px accumulator), and Shift+wheel horizontal deltaX translation.
+  // Attached via a native `{ passive: false }` DOM listener rather than React's
+  // passive synthetic `onWheel` so `e.preventDefault()` reliably blocks page
+  // scrolling across Chrome, Edge, Firefox, and Safari without console warnings.
+  const raiseLayoutRef = useRef<HTMLDivElement | null>(null);
   const wheelAccumRef = useRef<{ px: number; lastAt: number }>({ px: 0, lastAt: 0 });
   const handleRaiseWheel = useCallback(
-    (e: React.WheelEvent<HTMLDivElement>) => {
+    (e: WheelEvent) => {
       if (!isRaiseMode || amountTyping) return;
       const deltaPx = normalizeWheelDeltaPx(e.deltaY, e.deltaX, e.deltaMode, e.shiftKey);
       if (deltaPx === 0) return;
-      e.preventDefault();
+      if (e.cancelable) e.preventDefault();
       const now = Date.now();
       const prev = wheelAccumRef.current;
       // Reset accumulator on idle pause or direction reversal.
@@ -1368,6 +1372,31 @@ export default function ActionPanel({
     },
     [isRaiseMode, amountTyping, bigBlind, sliderStep, adjustRaise]
   );
+
+  useEffect(() => {
+    if (!isRaiseMode) return;
+    const el = raiseLayoutRef.current;
+    if (!el) return;
+    el.addEventListener('wheel', handleRaiseWheel, { passive: false });
+    return () => {
+      el.removeEventListener('wheel', handleRaiseWheel);
+    };
+  }, [isRaiseMode, handleRaiseWheel]);
+
+  // Reset transient wheel inertia and armed all-in confirmation if the window
+  // loses focus (Alt+Tab, OS dialog, pop-out switch) so returning never fires
+  // stale gestures or surprise one-click shoves.
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const onWindowBlur = () => {
+      wheelAccumRef.current = { px: 0, lastAt: 0 };
+      setAllInArmed(false);
+    };
+    window.addEventListener('blur', onWindowBlur);
+    return () => {
+      window.removeEventListener('blur', onWindowBlur);
+    };
+  }, []);
 
   // Desktop direct keyboard bet typing when the raise panel is open:
   // Numpad digits (0-9), top-row 0/5-9/decimal, or '=' jump straight into
@@ -1645,7 +1674,26 @@ export default function ActionPanel({
         step={sliderStep}
         value={raiseAmount}
         onChange={handleSliderChange}
-        onPointerDown={(event) => event.stopPropagation()}
+        onPointerDown={(event) => {
+          event.stopPropagation();
+          try {
+            event.currentTarget.setPointerCapture?.(event.pointerId);
+          } catch {
+            // Safari / jsdom may refuse pointer capture on synthetic or inactive pointers.
+          }
+        }}
+        onPointerUp={(event) => {
+          try {
+            if (event.currentTarget.hasPointerCapture?.(event.pointerId)) {
+              event.currentTarget.releasePointerCapture?.(event.pointerId);
+            }
+          } catch {
+            // Ignore release failures when capture was already lost.
+          }
+        }}
+        onLostPointerCapture={() => {
+          wheelAccumRef.current = { px: 0, lastAt: 0 };
+        }}
         onTouchStart={(event) => event.stopPropagation()}
         onTouchMove={(event) => event.stopPropagation()}
         style={{ '--slider-progress': `${sliderProgress}%` } as React.CSSProperties}
@@ -1660,7 +1708,7 @@ export default function ActionPanel({
     /* The main column on the left holds amount + presets + confirm; the rail
        sits in the reserved right-hand gutter (spec §5.2). */
     return (
-      <div className="raise-layout" onWheel={handleRaiseWheel}>
+      <div ref={raiseLayoutRef} className="raise-layout">
         <div className={`raise-main${showBetSizePresets ? '' : ' raise-main--no-presets'}`}>
           <div className="action-controller-paint" aria-hidden="true" />
           {!showBetSizePresets && (
@@ -1687,6 +1735,12 @@ export default function ActionPanel({
                        numeric keyboard with the spec-required decimal point. */
                   inputMode="decimal"
                   pattern="[0-9]*[.,]?[0-9]*"
+                  autoComplete="off"
+                  spellCheck={false}
+                  data-1p-ignore=""
+                  data-lpignore="true"
+                  data-bwignore="true"
+                  data-gramm="false"
                   className="raise-value__input"
                   value={amountDraft}
                   /* Filter as they type. A raw text field accepts "12e5",
@@ -1943,7 +1997,8 @@ export default function ActionPanel({
   return (
     <div
       ref={panelRootRef}
-      className={`action-panel${isMyTurn ? ' action-panel--active' : ''}${
+      translate="no"
+      className={`action-panel notranslate${isMyTurn ? ' action-panel--active' : ''}${
         turnPulse ? ' action-panel--attention' : ''
       }${isRaiseMode ? ' action-panel--raise action-panel--raise-vertical' : ''}${
         connectionStale ? ' action-panel--stale' : ''

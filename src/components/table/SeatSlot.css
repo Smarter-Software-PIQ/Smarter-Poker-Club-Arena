@@ -425,10 +425,12 @@
   translate: calc(-1 * var(--sp-opponent-x, 0px)) calc(-1 * var(--sp-opponent-y, 0px));
 }
 @media (min-width: 769px), (orientation: landscape) {
-  .table-page .seat:not(.seat--hero) .seat__wager-group:has(.seat__allin-puck) {
+  .table-page .seat:not(.seat--hero) .seat__wager-group:has(.seat__allin-puck),
+  .table-page .seat:not(.seat--hero) .seat__wager-group--allin {
     translate: calc(-1 * var(--sp-opponent-x, 0px)) calc(-1 * var(--sp-opponent-y, 0px));
   }
-  .table-page .seat:not(.seat--hero) .seat__wager-group:has(.seat__allin-puck) > .seat__bet-chips {
+  .table-page .seat:not(.seat--hero) .seat__wager-group:has(.seat__allin-puck) > .seat__bet-chips,
+  .table-page .seat:not(.seat--hero) .seat__wager-group--allin > .seat__bet-chips {
     translate: none;
   }
 }
@@ -1462,7 +1464,8 @@
    custom visual slot, never apply the bottom-center -30px vertical chip lift
    (which pushes chips UP onto Hero's avatar/top rail on upper seats). */
 .seat-wrapper--hero-custom-slot .seat--hero .seat__bet-chips,
-.seat-wrapper--hero-custom-slot .seat--hero .seat__wager-group:has(.seat__allin-puck) {
+.seat-wrapper--hero-custom-slot .seat--hero .seat__wager-group:has(.seat__allin-puck),
+.seat-wrapper--hero-custom-slot .seat--hero .seat__wager-group--allin {
   transform: translate(
     calc(-50% + var(--bet-offset-x, 0px)),
     calc(-50% + var(--bet-offset-y, 0px))
@@ -3051,7 +3054,8 @@
 /* Puck and chips side by side, so the wager slot grows across the felt rather
    than up it: a side player's slot has far more width than height between the
    board, the masthead and the rail. */
-.seat__bet-chips:has(.seat__allin-puck) {
+.seat__bet-chips:has(.seat__allin-puck),
+.seat__bet-chips[data-wager-kind='all-in'] {
   flex-direction: row;
   gap: 3px;
 }
@@ -6188,12 +6192,15 @@
 
   .table-page.table-page--desktop-stage .seat-wrapper .seat__name,
   .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__name {
-    font-size: 0.875rem;
+    font-size: min(1.24rem, calc(1rem * var(--sp-dt-scale, 1)));
+    line-height: 1.15;
   }
 
   .table-page.table-page--desktop-stage .seat-wrapper .seat__stack,
   .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__stack {
-    font-size: 1rem;
+    font-size: min(1.38rem, calc(1.14rem * var(--sp-dt-scale, 1)));
+    line-height: 1.15;
+    font-weight: 800;
   }
 
   .table-page.table-page--desktop-stage .seat.seat--hero,
@@ -6226,7 +6233,8 @@
     --sp-six-cap-overlap: 3px;
   }
 
-  .table-page.table-page--desktop-stage .seat__wager-group:has(.seat__allin-puck) {
+  .table-page.table-page--desktop-stage .seat__wager-group:has(.seat__allin-puck),
+  .table-page.table-page--desktop-stage .seat__wager-group--allin {
     position: absolute;
     left: 50%;
     top: 50%;
@@ -6534,4 +6542,19 @@
     animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
   }
+}
+
+/* Browser Minimum Font Size & fast-click hygiene on desktop seat plates/badges:
+   never overflow plate boundaries or highlight/drag chrome on rapid clicks. */
+.seat,
+.seat__info,
+.seat__cards {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+
+.seat__name,
+.seat__stack {
+  min-width: 0;
 }

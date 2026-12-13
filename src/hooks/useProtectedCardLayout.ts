@@ -30,6 +30,7 @@ import {
   placeHiddenFans,
   type CardBox,
 } from '../lib/protectedCardPlacement';
+import { DESKTOP_DISPLAY_REPAIR_EVENT, subscribeMediaQuery } from '../lib/desktopTableFit';
 import {
   assignProtectedWagers,
   capWagerSlot,
@@ -3302,13 +3303,30 @@ export function useProtectedCardLayout(
     });
     document.fonts?.addEventListener('loadingdone', schedule);
     document.addEventListener('fullscreenchange', schedule);
+    document.addEventListener('webkitfullscreenchange', schedule);
     window.addEventListener('resize', schedule);
+    window.addEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, schedule);
+    // Multi-monitor DPI drag: re-run protected card/seat placement when window moves
+    // between displays with different devicePixelRatio (even if CSS dimensions match).
+    let unsubDpr: (() => void) | null = null;
+    const armDpr = () => {
+      if (!active || typeof window === 'undefined' || !window.matchMedia) return;
+      const dpr = window.devicePixelRatio || 1;
+      unsubDpr = subscribeMediaQuery(window.matchMedia(`(resolution: ${dpr}dppx)`), () => {
+        unsubDpr?.();
+        unsubDpr = null;
+        schedule();
+        armDpr();
+      });
+    };
+    armDpr();
     scaler.addEventListener('animationend', onMotionEnd);
     scaler.addEventListener('transitionend', onMotionEnd);
     scaler.addEventListener('load', schedule, true);
     scaler.addEventListener('error', schedule, true);
     return () => {
       active = false;
+      unsubDpr?.();
       placeRef.current = null;
       artwork.stop();
       page
@@ -3316,7 +3334,9 @@ export function useProtectedCardLayout(
         ?.style.removeProperty('--sp-hero-hand-tool-shift');
       document.fonts?.removeEventListener('loadingdone', schedule);
       document.removeEventListener('fullscreenchange', schedule);
+      document.removeEventListener('webkitfullscreenchange', schedule);
       window.removeEventListener('resize', schedule);
+      window.removeEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, schedule);
       resetWagers();
       observer.disconnect();
       mutations.disconnect();

@@ -61,6 +61,7 @@
 import { useEffect, useRef } from 'react';
 import { readLightningPrefs } from '../lightning/lightningPrefs';
 import { lightningShortcut } from '../lightning/lightningShortcuts';
+import { wasRecentFullscreenExit } from '../lib/desktopTableFit';
 
 export interface UseTableKeyboardOptions {
   /**
@@ -132,6 +133,8 @@ export interface UseTableKeyboardOptions {
   onLogLastHand?: () => void;
   /** Desktop `?` shortcut cheat-sheet toggle (optional). */
   onToggleCheatSheet?: () => void;
+  /** Desktop `Alt+0` emergency display repair without reloading the table (optional). */
+  onFixDisplay?: () => void;
   /** Optional custom desktop hotkey overrides (lowercase single characters). */
   hotkeys?: Partial<{
     fold: string;
@@ -220,17 +223,37 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
       const key = e.key.toLowerCase();
 
       // ── Escape: always works (disarms armed pre-action when no modal/sizing panel is open) ──
+      // Ignore pre-action disarm when Escape was just consumed by the browser to
+      // exit Fullscreen (Firefox/Safari deliver Escape alongside fullscreenchange).
       if (key === 'escape') {
         e.preventDefault();
-        if (!opts.isModalOpen && !opts.isSizingOpen) {
+        if (!opts.isModalOpen && !opts.isSizingOpen && !wasRecentFullscreenExit()) {
           opts.onDisarmPreAction?.();
         }
         opts.onClosePanel?.();
         return;
       }
 
-      // ── Open DOM modal check (blocks Shift+L, Shift+B, and Lightning hotkeys behind ANY modal) ──
+      // ── Open DOM modal check (blocks Shift+L, Shift+B, Alt+0, and Lightning hotkeys behind ANY modal) ──
       const domModalOpen = Boolean(document.querySelector('[aria-modal="true"], dialog[open]'));
+
+      // ── Alt+0 (Option+0 on macOS): Fix Display & Reset View Without Reloading ──
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        (e.code === 'Digit0' || e.key === '0') &&
+        !e.repeat &&
+        !e.isComposing &&
+        !opts.isModalOpen &&
+        !domModalOpen &&
+        opts.onFixDisplay
+      ) {
+        e.preventDefault();
+        opts.onFixDisplay();
+        return;
+      }
 
       // ── Shift+B: Toggle Stack Display Between Chips And BB ──
       if (

@@ -70,7 +70,11 @@ export function decodedCardImageUrl(url: string): string {
 }
 
 /** Paint retained decoded pixels, rather than starting another image load on mount. */
-export function drawDecodedCardImage(url: string, canvas: HTMLCanvasElement): boolean {
+export function drawDecodedCardImage(
+  url: string,
+  canvas: HTMLCanvasElement,
+  forceRedraw = false
+): boolean {
   const image = decoded.get(url);
   if (!image || !image.naturalWidth || !image.naturalHeight) {
     delete canvas.dataset.cardArtworkReady;
@@ -106,8 +110,11 @@ export function drawDecodedCardImage(url: string, canvas: HTMLCanvasElement): bo
   const ratio = Math.min(1, scale * density);
   const nextW = Math.max(1, Math.round(image.naturalWidth * ratio));
   const nextH = Math.max(1, Math.round(image.naturalHeight * ratio));
-  // Skip redundant backing-store wipe + GPU upload when identical card & pixel size are already painted.
+  // Skip redundant backing-store wipe + GPU upload when identical card & pixel size are already painted,
+  // unless `forceRedraw` is requested after visibility return / pageshow / DPR monitor drag to
+  // recover from Safari/Chromium background-tab canvas GPU eviction.
   if (
+    !forceRedraw &&
     canvas.dataset.cardArtworkReady === 'true' &&
     canvas.dataset.cardArtworkUrl === url &&
     canvas.width === nextW &&

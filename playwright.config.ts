@@ -126,6 +126,14 @@ export default defineConfig({
         video: 'retain-on-failure',
       },
     },
+    {
+      /* Desktop Firefox (Gecko) matrix for table proportions, desktop auto-fit,
+         and opponent card-back / post-it geometry so Chromium, WebKit, and Gecko
+         all run the real CSS/DOM contract (2026-12-13). */
+      name: 'firefox-desktop',
+      testMatch: /(?:table-proportions|the-post-it-is-never-under-the-plate)\.spec\.ts$/,
+      use: { ...devices['Desktop Firefox'] },
+    },
   ],
   /* A manual production certification is not necessarily running under CI.
      Starting Vite merely because CI is unset used to put an unrelated local

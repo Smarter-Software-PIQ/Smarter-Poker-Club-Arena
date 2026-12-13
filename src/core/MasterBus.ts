@@ -1312,7 +1312,9 @@ export interface BusPayloadMap {
       /** 2026-12-12: open the desktop keyboard shortcuts and controls sheet. */
       | 'OPEN_DESKTOP_SHORTCUTS'
       /** 2026-12-12: reset all desktop layout, size, preset, and hotkey overrides. */
-      | 'RESET_DESKTOP_LAYOUT';
+      | 'RESET_DESKTOP_LAYOUT'
+      /** 2026-12-13: force immediate display & card canvas re-sync without reloading. */
+      | 'FIX_DISPLAY';
   };
   // Table settings open
   TABLE_SETTINGS_OPEN: { tableId: string };

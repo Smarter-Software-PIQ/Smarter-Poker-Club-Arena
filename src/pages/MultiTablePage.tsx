@@ -169,7 +169,9 @@ import {
   openTablePopoutWindow,
   saveStoredPopoutGeometry,
   shouldPlayTableAudioAlert,
+  sweepClosedPopoutWindows,
 } from '../lib/desktopMultiTable';
+import { hasSuspendedAudioContext, resumeTrackedAudioContexts } from '../lib/audioContexts';
 import { createDesktopPopoutRelay, type DesktopPopoutRelay } from '../lib/desktopPopoutRelay';
 import {
   getDesktopPreferences,
@@ -1131,6 +1133,10 @@ export default function MultiTablePage() {
   // whose pop-out window was blocked so the player gets a 1-click fallback to
   // desktop side-by-side view or retry.
   const [popoutBlockedTableId, setPopoutBlockedTableId] = useState<string | null>(null);
+  // Pop-out browser autoplay unlock banner state (Chrome/Edge/Safari/Firefox
+  // start newly opened pop-out windows with suspended AudioContexts until a
+  // user gesture inside that window resumes audio).
+  const [popoutAudioSuspended, setPopoutAudioSuspended] = useState(false);
   // Shared BroadcastChannel pop-out relay & single notification leader ref.
   const popoutRelayRef = useRef<DesktopPopoutRelay | null>(null);
   const announcedPopoutTableIdRef = useRef<string | null>(null);
@@ -3045,7 +3051,25 @@ export default function MultiTablePage() {
     popoutRelayRef.current = relay;
 
     if (!isPopout) {
+      // Safari / crashed pop-out reclaim: when a pop-out closes without firing
+      // beforeunload/pagehide, sweeping closed child handles on parent focus or
+      // visibility immediately restores audio on the main window.
+      const reclaimClosedPopouts = () => {
+        const closedIds = sweepClosedPopoutWindows();
+        if (closedIds.length === 0) return;
+        for (const closedId of closedIds) {
+          poppedOutTableIdsRef.current.delete(closedId);
+        }
+        setMutedIds((prev) => prev.filter((id) => !closedIds.includes(id)));
+      };
+      const onParentVisibility = () => {
+        if (document.visibilityState === 'visible') reclaimClosedPopouts();
+      };
+      window.addEventListener('focus', reclaimClosedPopouts);
+      document.addEventListener('visibilitychange', onParentVisibility);
       return () => {
+        window.removeEventListener('focus', reclaimClosedPopouts);
+        document.removeEventListener('visibilitychange', onParentVisibility);
         relay.destroy();
         popoutRelayRef.current = null;
       };
@@ -3060,24 +3084,52 @@ export default function MultiTablePage() {
       }, 250);
     };
 
+    const syncPopoutAudioBanner = () => {
+      setPopoutAudioSuspended(hasSuspendedAudioContext());
+    };
+    const unlockPopoutAudio = () => {
+      resumeTrackedAudioContexts();
+      setPopoutAudioSuspended(false);
+    };
+    const onPopoutVisibility = () => {
+      if (document.visibilityState === 'visible') syncPopoutAudioBanner();
+    };
+    const audioProbeTimer = window.setTimeout(syncPopoutAudioBanner, 350);
+    syncPopoutAudioBanner();
+
     window.addEventListener('resize', onResize);
+    window.addEventListener('focus', syncPopoutAudioBanner);
+    document.addEventListener('visibilitychange', onPopoutVisibility);
+    window.addEventListener('pointerdown', unlockPopoutAudio, { capture: true });
+    window.addEventListener('keydown', unlockPopoutAudio, { capture: true });
     return () => {
+      window.clearTimeout(audioProbeTimer);
       if (resizeTimer) clearTimeout(resizeTimer);
       window.removeEventListener('resize', onResize);
+      window.removeEventListener('focus', syncPopoutAudioBanner);
+      document.removeEventListener('visibilitychange', onPopoutVisibility);
+      window.removeEventListener('pointerdown', unlockPopoutAudio, { capture: true });
+      window.removeEventListener('keydown', unlockPopoutAudio, { capture: true });
       relay.destroy();
       popoutRelayRef.current = null;
       announcedPopoutTableIdRef.current = null;
     };
   }, [user?.id]);
 
-  // Clear pending hover-dwell timer on unmount and reset direct-click marker when
-  // active tab moves away from the clicked pane via keyboard / tab / hover.
+  // Clear pending hover-dwell timer on unmount and on window blur (Alt+Tab /
+  // OS switch) so moving away from the browser can never trigger a delayed
+  // focus switch on return.
   useEffect(() => {
-    return () => {
+    const clearHoverFocus = () => {
       if (hoverFocusTimerRef.current !== null) {
         window.clearTimeout(hoverFocusTimerRef.current);
         hoverFocusTimerRef.current = null;
       }
+    };
+    window.addEventListener('blur', clearHoverFocus);
+    return () => {
+      window.removeEventListener('blur', clearHoverFocus);
+      clearHoverFocus();
     };
   }, []);
 
@@ -5315,6 +5367,7 @@ export default function MultiTablePage() {
        stops the mouse and not the keyboard. */
     if (quickJoin.open || showSessionAgg) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       // P1-5 FIX: never hijack keystrokes while the user is typing in an input,
       // textarea, select, or contenteditable (table chat, raise amount, modals),
       // and ignore shortcuts pressed with Ctrl/Meta/Alt. Shift stays allowed for
@@ -5376,7 +5429,7 @@ export default function MultiTablePage() {
           tables: tablesRef.current,
           activeIndex: activeIndexRef.current,
           urgentQueue: urgentActionQueueRef.current,
-          modalOpen: modalOpen(),
+          modalOpen: Boolean(document.querySelector('[aria-modal="true"]') || modalOpen()),
           onSelectTable: handleTabSelect,
           onReorder: handleReorder,
         })
@@ -6436,6 +6489,25 @@ export default function MultiTablePage() {
                 Dismiss
               </button>
             </div>
+          </div>
+        )}
+        {/* Pop-Out Audio Unlock Banner: shown only inside popped-out windows when
+            the browser autoplay policy suspended WebAudio on open. */}
+        {isPopoutTableWindow() && popoutAudioSuspended && (
+          <div className="multi-table-page__audio-unlock-bar" role="status" aria-live="polite">
+            <span className="multi-table-page__audio-unlock-copy">
+              Table Sound Is Paused By Your Browser Until You Click This Window
+            </span>
+            <button
+              type="button"
+              className="multi-table-page__audio-unlock-btn"
+              onClick={() => {
+                resumeTrackedAudioContexts();
+                setPopoutAudioSuspended(false);
+              }}
+            >
+              Click To Enable Audio
+            </button>
           </div>
         )}
         {/* Desktop Action-First Urgent Queue Strip (PR 3B — user-triggered only;
