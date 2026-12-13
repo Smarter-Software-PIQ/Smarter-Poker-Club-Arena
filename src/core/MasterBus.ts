@@ -471,7 +471,12 @@ export interface BusPayloadMap {
   REALTIME_DISCONNECTED: { channelName: string; reason?: string };
   SYSTEM_ERROR: { message: string; code?: string };
   HORSE_BUG_REPORT: Record<string, unknown>;
-  NOTIFICATION_READ: { notifId: string | null; allRead: boolean };
+  NOTIFICATION_READ: {
+    notifId: string | null;
+    allRead: boolean;
+    userId?: string;
+    source?: 'poker' | 'social';
+  };
   WAITLIST_POSITION_CHANGED: {
     tableId: string;
     position: number;
@@ -981,7 +986,7 @@ export interface BusPayloadMap {
   DAILY_REWARD_CLAIMED: { amount: number; rewardType: string; streakDay: number };
   WHEEL_SPIN_RESULT: { segmentId: string; amount: number; type: string };
   DAILY_RESET_AVAILABLE: { date: string };
-  NOTIFICATION_DISMISSED: { notificationId: string };
+  NOTIFICATION_DISMISSED: { notificationId: string; userId?: string };
   NOTIFICATION_PREFS_CHANGED: { userId: string; key: string; enabled: boolean };
   // Q3: Social, Messaging & Discovery payloads
   USER_BLOCKED: { userId: string; blockedUserId: string };
@@ -1545,6 +1550,11 @@ class MasterBusCore {
        so ON then OFF inside 500ms is an ordinary thing to do. The second press
        must arrive. */
     'TABLE_MENU_ACTION',
+    // Notification read, dismiss, and mute-toggle transitions are explicit user
+    // actions (e.g. toggle mute ON/OFF/ON within 500ms) and must never be dropped.
+    'NOTIFICATION_READ',
+    'NOTIFICATION_DISMISSED',
+    'NOTIFICATION_PREFS_CHANGED',
   ];
 
   // Navigation belongs to the browser tab where the player requested it.
@@ -1722,7 +1732,16 @@ class MasterBusCore {
 
     // Private account invalidations can also travel over this browser's shared
     // BroadcastChannel. Refuse another account before any subscriber sees them.
-    if (['PROFILE_UPDATED', 'SETTINGS_UPDATED', 'DIAMOND_BALANCE_CHANGED'].includes(type)) {
+    if (
+      [
+        'PROFILE_UPDATED',
+        'SETTINGS_UPDATED',
+        'DIAMOND_BALANCE_CHANGED',
+        'NOTIFICATION_READ',
+        'NOTIFICATION_DISMISSED',
+        'NOTIFICATION_PREFS_CHANGED',
+      ].includes(type)
+    ) {
       const account = payload as { userId?: string; source?: string };
       const privateProfile =
         account.source === 'profile-account' || account.source === 'appearance-signal';

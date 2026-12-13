@@ -305,15 +305,8 @@ function FriendListPanelInner({
 
       if (friendError) throw friendError;
 
-      // Notify target user (non-critical — don't throw)
-      const { error: notifyError } = await supabase.from('notifications').insert({
-        user_id: targetUser.id,
-        type: 'friend_request',
-        title: 'Friend Request',
-        message: `${playerDisplayName(user)} wants to be your friend!`,
-        data: { from_user_id: user.id },
-      });
-      if (notifyError) console.warn('[Friends] notification insert failed:', notifyError.message);
+      // Friend request notifications are created server-side by the DB trigger
+      // on public.friendships (public.notifications INSERT is service_role-only).
 
       if (isMounted.current) {
         setAddFriendInput('');

@@ -14,12 +14,13 @@ import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { formatRelativeShort as formatTime } from '@/lib/date';
 import styles from './NotificationDropdown.module.css';
-import { leaveForHub } from '../../lib/openExternal';
+import { leaveForHub, openInBrowser } from '../../lib/openExternal';
 import {
   CHAT_MESSAGE_TYPE_EXCLUSION_OR,
   isChatMessageNotificationType,
   isHistoryOnlyNotificationType,
   isKeptOutOfTheBell,
+  isPushOnlyNotificationType,
 } from '../../lib/notificationFilters';
 import { buildTableInviteDeepLink } from '../../services/NotificationService';
 import { reportError } from '../../utils/errorReporter';
@@ -69,6 +70,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
   const loadSeqRef = useRef(0);
   const activeUserIdRef = useRef<string | null>(user?.id ?? null);
   const markingReadIdsRef = useRef<Set<string>>(new Set());
+  const markingAllReadRef = useRef(false);
   const [menuNotifId, setMenuNotifId] = useState<string | null>(null);
   const [mutedTypeKeys, setMutedTypeKeys] = useState<Set<string>>(() => new Set());
   const [mutingTypeKey, setMutingTypeKey] = useState<string | null>(null);
@@ -309,9 +311,14 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
       if (sessionError) {
         reportError(sessionError, 'NotificationDropdown.session_read');
       }
-      const token = sessionError ? undefined : sessionData?.session?.access_token;
+      const sessionUserId = sessionData?.session?.user?.id;
+      const token =
+        !sessionError && (!sessionUserId || sessionUserId === targetUserId)
+          ? sessionData?.session?.access_token
+          : undefined;
       if (token) {
-        const res = await fetch('/api/notifications/feed?limit=20', {
+        const res = await fetch('/api/notifications/feed?limit=20&bust=1', {
+          cache: 'no-store',
           headers: { Authorization: `Bearer ${token}` },
         });
         if (!isCurrentLoad()) return;
@@ -322,7 +329,9 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
             mapped = json.notifications
               .filter(
                 (n: any) =>
-                  !isChatMessageNotificationType(n?.type) && !isHistoryOnlyNotificationType(n?.type)
+                  !isChatMessageNotificationType(n?.type) &&
+                  !isHistoryOnlyNotificationType(n?.type) &&
+                  !isPushOnlyNotificationType(n?.type)
               )
               .map((n: any) => ({
                 id: n.id,
@@ -399,9 +408,10 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     event: 'INSERT',
     onPayload: (payload) => {
       const n = payload.new as any;
-      // Chat rows, history-only Transfer Recorded receipts and rows written
+      // Chat rows, history-only Transfer Recorded receipts, push-only rows, and rows written
       // already read never enter the bell or its unread count.
       if (isKeptOutOfTheBell(n)) return;
+      if (notificationsRef.current.some((existing) => existing.id === n.id)) return;
       const next = [
         {
           id: n.id,
@@ -497,6 +507,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
         }
         const res = await fetch('/api/poker/notifications', {
           method: 'PUT',
+          keepalive: true,
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ notification_id: id.slice('poker-'.length) }),
         });
@@ -509,6 +520,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
       } else if (token) {
         const res = await fetch('/api/notifications/mark-read', {
           method: 'POST',
+          keepalive: true,
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ notificationId: id }),
         });
@@ -530,14 +542,16 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
           return;
         }
       }
-      if (!isMounted.current || activeUserIdRef.current !== targetUserId) return;
+      if (activeUserIdRef.current !== targetUserId) return;
+
+      // Always emit NOTIFICATION_READ after persistence even if navigation unmounted the dropdown.
+      masterBus.emit('NOTIFICATION_READ', { notifId: id, allRead: false });
+      if (!isMounted.current) return;
 
       const next = notificationsRef.current.map((n) => (n.id === id ? { ...n, isRead: true } : n));
       notificationsRef.current = next;
       setNotifications(next);
       setUnreadCount(next.filter((n) => !n.isRead).length);
-      // BUG-07 FIX: Emit NOTIFICATION_READ so header badge decrements instantly
-      masterBus.emit('NOTIFICATION_READ', { notifId: id, allRead: false });
     } catch (err) {
       reportError(err, 'NotificationDropdown.markAsRead');
       if (isMounted.current) setMuteError('Could Not Mark Notification Read. Please Try Again.');
@@ -548,7 +562,8 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
 
   const markAllAsRead = async () => {
     const targetUserId = activeUserIdRef.current;
-    if (!targetUserId) return;
+    if (!targetUserId || markingAllReadRef.current) return;
+    markingAllReadRef.current = true;
     setMuteError(null);
 
     try {
@@ -560,26 +575,40 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
           : undefined;
 
       if (token) {
-        const [socialRes, pokerRes] = await Promise.all([
+        const [socialSettled, pokerSettled] = await Promise.allSettled([
           fetch('/api/notifications/mark-read', {
             method: 'POST',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
             body: JSON.stringify({}),
-          }),
+          }).then(async (res) => ({
+            ok: res.ok,
+            receipt: (await res.json().catch(() => null)) as { success?: boolean } | null,
+          })),
           fetch('/api/poker/notifications', {
             method: 'PUT',
             headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
             body: JSON.stringify({ mark_all: true }),
-          }),
+          }).then(async (res) => ({
+            ok: res.ok,
+            receipt: (await res.json().catch(() => null)) as { success?: boolean } | null,
+          })),
         ]);
-        const [socialReceipt, pokerReceipt] = (await Promise.all([
-          socialRes.json().catch(() => null),
-          pokerRes.json().catch(() => null),
-        ])) as [{ success?: boolean } | null, { success?: boolean } | null];
+        const socialReceipt =
+          socialSettled.status === 'fulfilled' ? socialSettled.value.receipt : null;
+        const pokerReceipt =
+          pokerSettled.status === 'fulfilled' ? pokerSettled.value.receipt : null;
+        const socialOk =
+          socialSettled.status === 'fulfilled' &&
+          socialSettled.value.ok &&
+          socialReceipt?.success === true;
+        const pokerOk =
+          pokerSettled.status === 'fulfilled' &&
+          pokerSettled.value.ok &&
+          pokerReceipt?.success === true;
         if (
-          !socialRes.ok ||
+          !socialOk ||
           socialReceipt?.success !== true ||
-          !pokerRes.ok ||
+          !pokerOk ||
           pokerReceipt?.success !== true
         ) {
           if (isMounted.current)
@@ -609,6 +638,8 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     } catch (err) {
       reportError(err, 'NotificationDropdown.markAllAsRead');
       if (isMounted.current) setMuteError('Read Status Could Not Be Confirmed. Please Try Again.');
+    } finally {
+      markingAllReadRef.current = false;
     }
   };
 
@@ -628,19 +659,39 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     }
 
     if (url) {
+      let path = url;
+      if (path.startsWith('http://') || path.startsWith('https://')) {
+        try {
+          const parsed = new URL(path);
+          if (parsed.hostname === window.location.hostname || parsed.hostname === 'smarter.poker') {
+            path = parsed.pathname + parsed.search + parsed.hash;
+          } else {
+            openInBrowser(path);
+            setIsOpen(false);
+            return;
+          }
+        } catch {
+          setIsOpen(false);
+          return;
+        }
+      }
       // Club Arena paths route in-SPA; anything else is a real navigation
       // out of the SPA and onNavigate (react-router) cannot serve it.
-      if (url.startsWith('/hub/club-arena')) {
-        const inner = url.slice('/hub/club-arena'.length) || '/';
+      if (path.startsWith('/hub/club-arena')) {
+        const inner = path.slice('/hub/club-arena'.length) || '/';
         if (onNavigate) onNavigate(inner);
-        else leaveForHub(url);
-      } else if (/^\/(table|lightning|tournaments?)\//.test(url)) {
-        if (onNavigate) onNavigate(url);
-        else leaveForHub(`/hub/club-arena${url}`);
-      } else if (url.startsWith('/')) {
-        leaveForHub(url);
+        else leaveForHub(path);
+      } else if (
+        /^\/(table|lightning|tournaments?|clubs|wallet|settings|profile|bonuses|achievements|unions|waitlist|notifications)(\/|\?|#|$)/.test(
+          path
+        )
+      ) {
+        if (onNavigate) onNavigate(path);
+        else leaveForHub(`/hub/club-arena${path}`);
+      } else if (path.startsWith('/')) {
+        leaveForHub(path);
       } else if (onNavigate) {
-        onNavigate(url);
+        onNavigate(path);
       }
     }
     setIsOpen(false);
@@ -669,7 +720,26 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
 
   return (
     <div className={styles.container} ref={dropdownRef}>
-      <button className={styles.trigger} onClick={() => setIsOpen(!isOpen)}>
+      <button
+        type="button"
+        className={styles.trigger}
+        aria-label={unreadCount > 0 ? `Notifications (${unreadCount} Unread)` : 'Notifications'}
+        onClick={() => setIsOpen(!isOpen)}
+      >
+        <svg
+          width="18"
+          height="18"
+          viewBox="0 0 24 24"
+          fill="none"
+          stroke="currentColor"
+          strokeWidth="2"
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          aria-hidden="true"
+        >
+          <path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9" />
+          <path d="M13.73 21a2 2 0 0 1-3.46 0" />
+        </svg>
         {unreadCount > 0 && <span className={styles.badge}>{unreadCount}</span>}
       </button>
 

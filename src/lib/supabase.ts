@@ -212,10 +212,39 @@ export const supabase = createClient(supabaseUrl || '', supabaseAnonKey || '', {
  */
 export const REQUEST_TOKEN_MARGIN_MS = 90_000;
 
+let explicitlySignedOut = false;
+
+/**
+ * Immediately strip any authenticated JWT from the Realtime WebSocket and tear
+ * down active user channels. Used both on SIGNED_OUT auth transitions and on
+ * forced local clearUser() when a network signOut() fails.
+ */
+export function markRealtimeSignedOut(): void {
+  explicitlySignedOut = true;
+  try {
+    if (typeof supabase.realtime?.setAuth === 'function') {
+      void supabase.realtime.setAuth(null);
+    }
+  } catch {
+    /* best-effort realtime token clear */
+  }
+  try {
+    if (typeof supabase.removeAllChannels === 'function') {
+      void supabase.removeAllChannels().catch(() => {});
+    }
+  } catch {
+    /* best-effort channel teardown */
+  }
+}
+
 export async function requestAccessToken(): Promise<string> {
   const stored = readLocalSessionShared();
   if (stored?.expiresAt && stored.expiresAt - Date.now() > REQUEST_TOKEN_MARGIN_MS) {
+    explicitlySignedOut = false;
     return stored.accessToken;
+  }
+  if (explicitlySignedOut) {
+    return supabaseAnonKey ?? '';
   }
   const { data, error } = await supabase.auth.getSession();
   // Same fallback as supabase-js's own token getter: no session means the
@@ -397,6 +426,41 @@ export async function requestAccessToken(): Promise<string> {
 }
 
 (supabase as unknown as { accessToken?: () => Promise<string> }).accessToken = requestAccessToken;
+(supabase as unknown as { __markRealtimeSignedOut?: () => void }).__markRealtimeSignedOut =
+  markRealtimeSignedOut;
+
+// Bridge auth lifecycle to Realtime in callback mode (no-arg setAuth()) so:
+//  1. Cold-boot returning SSO sessions authenticate Realtime on INITIAL_SESSION
+//     before raw .subscribe() channels join (preventing silent anon RLS drops).
+//  2. _manuallySetToken stays false after SIGNED_IN / TOKEN_REFRESHED so
+//     heartbeats and reconnects keep reading rotated cross-tab tokens via
+//     requestAccessToken().
+//  3. SIGNED_OUT immediately clears the Realtime JWT without contending on
+//     lock:smarter-poker-auth.
+if (typeof window !== 'undefined' && typeof supabase.auth?.onAuthStateChange === 'function') {
+  try {
+    supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        markRealtimeSignedOut();
+        return;
+      }
+      if (
+        (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') &&
+        session?.access_token
+      ) {
+        explicitlySignedOut = false;
+        if (typeof supabase.realtime?.setAuth === 'function') {
+          void supabase.realtime.setAuth();
+        }
+      }
+    });
+    if (readLocalSessionShared()?.accessToken && typeof supabase.realtime?.setAuth === 'function') {
+      void supabase.realtime.setAuth();
+    }
+  } catch {
+    /* ignore in restricted environments */
+  }
+}
 
 // The page coming back (shown, online, restored, focused) probes the socket at
 // once instead of waiting up to two heartbeats to notice it died while frozen.

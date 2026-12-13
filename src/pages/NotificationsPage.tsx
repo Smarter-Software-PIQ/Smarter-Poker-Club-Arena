@@ -57,6 +57,8 @@ import { useNavigate } from 'react-router-dom';
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
+import { readLocalSession } from '../lib/authUtils';
+import { useHeaderDataStore } from '../stores/useHeaderDataStore';
 import { useMasterBusChannel } from '../hooks/useMasterBusChannel';
 import { useVisibilityRefresh } from '../hooks/useVisibilityRefresh';
 import { useFocusTrap } from '../hooks/useFocusTrap';
@@ -283,7 +285,9 @@ const isUnread = (n: FeedNotification) => !(n.read || n.is_read);
 
 /** In-app Club Arena destinations written without the /hub/club-arena web prefix. */
 const isInAppClubArenaRoute = (path: string): boolean =>
-  /^\/(table|lightning|tournaments?)\//.test(path);
+  /^\/(table|lightning|tournaments?|clubs|wallet|settings|profile|bonuses|achievements|unions|waitlist|notifications)(\/|\?|#|$)/.test(
+    path
+  );
 
 /** The destination the server resolved, or null when there genuinely is none. */
 const destinationOf = (n: FeedNotification): string | null => {
@@ -338,6 +342,9 @@ export default function NotificationsPage() {
 
 function NotificationFeed({ userId }: { userId: string | null }) {
   const navigate = useNavigate();
+  const headerNotificationCount = useHeaderDataStore((s) =>
+    userId && s._userId === userId ? s.notificationCount : 0
+  );
 
   // Painted on frame one. See the header note: synchronous by design.
   const [notifications, setNotifications] = useState<FeedNotification[]>(() => readCache(userId));
@@ -414,6 +421,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
       clearLongPress();
       const owner = ownerRef.current;
       if (!owner?.active) return;
+      setActionError(null);
       setActionSheetNotif(row);
       if (!userId) {
         setLoadingMutePrefs(false);
@@ -610,6 +618,38 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     document.title = 'Notifications | Smarter Poker';
   }, []);
 
+  // Sync cross-tab and bell mutations immediately into this list and its local cache.
+  useEffect(() => {
+    if (!userId || typeof masterBus.subscribe !== 'function') return;
+    const unsubDismissed = masterBus.subscribe('NOTIFICATION_DISMISSED', (event) => {
+      const payload = event?.payload;
+      if (!payload?.notificationId) return;
+      if (payload.userId && payload.userId !== userId) return;
+      const next = rowsRef.current.filter((n) => n.id !== payload.notificationId);
+      if (next.length !== rowsRef.current.length) {
+        applyRows(next, true);
+      }
+    });
+    const unsubRead = masterBus.subscribe('NOTIFICATION_READ', (event) => {
+      const payload = event?.payload;
+      if (!payload) return;
+      if (payload.userId && payload.userId !== userId) return;
+      const current = rowsRef.current;
+      const next = payload.allRead
+        ? current.map((n) => (isUnread(n) ? { ...n, read: true, is_read: true } : n))
+        : current.map((n) =>
+            n.id === payload.notifId && isUnread(n) ? { ...n, read: true, is_read: true } : n
+          );
+      if (next.some((n, i) => n !== current[i])) {
+        applyRows(next, true);
+      }
+    });
+    return () => {
+      unsubDismissed();
+      unsubRead();
+    };
+  }, [userId, applyRows]);
+
   const unreadCount = useMemo(() => notifications.filter(isUnread).length, [notifications]);
   const visibleNotifications = useMemo(
     () => (filter === 'unread' ? notifications.filter(isUnread) : notifications),
@@ -665,7 +705,6 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             setError(null);
             setLoading(false);
             if (!mutedHydratedRef.current) {
-              mutedHydratedRef.current = true;
               const prefSeq = ++mutePrefsSeqRef.current;
               void fetchMutedNotificationTypes(session.access_token, fetch, owner.controller.signal)
                 .then((muted) => {
@@ -674,11 +713,12 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                     ownerRef.current === owner &&
                     prefSeq === mutePrefsSeqRef.current
                   ) {
+                    mutedHydratedRef.current = true;
                     setMutedTypeKeys(muted);
                   }
                 })
                 .catch(() => {
-                  /* default-on fallback; opening action sheet retries */
+                  /* default-on fallback; subsequent refresh or action sheet retries */
                 });
             }
           } catch (err) {
@@ -759,28 +799,47 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           .map((n) => [n.id, n])
       );
       const key = id === null ? 'read-all' : `read:${id}`;
-      if (before.size === 0 || owner.mutations.has(key)) return;
+      // For mark-all (id === null), allow clearing unread rows even when the
+      // top 50 loaded rows are already read while older rows remain unread.
+      if ((id !== null && before.size === 0) || owner.mutations.has(key)) return;
+      if (id === null && before.size === 0 && headerNotificationCount === 0) return;
       owner.mutations.add(key);
       setActionError(null);
       owner.pending = true;
-      applyRows(
-        rowsRef.current.map((n) => (before.has(n.id) ? { ...n, read: true, is_read: true } : n)),
-        false
+      const optimisticRows = rowsRef.current.map((n) =>
+        before.has(n.id) ? { ...n, read: true, is_read: true } : n
       );
+      applyRows(optimisticRows, false);
+      // Resolve bearer token synchronously from the local SSO cache first so a
+      // tap-to-navigate click that unmounts this page on the same tick still
+      // dispatches the keepalive POST before navigation Tears down the view.
+      const localSession = readLocalSession();
+      const syncToken =
+        localSession && localSession.userId === userId ? localSession.accessToken : null;
+      const isPokerSingle = id !== null && id.startsWith('poker-');
       try {
-        const { data, error: sessionError } = await supabase.auth.getSession();
-        if (sessionError) throw sessionError;
-        if (!owner.active || ownerRef.current !== owner) return;
-        const session = data?.session;
-        if (!session?.access_token || session.user.id !== userId) {
-          throw new Error('The Read Could Not Verify Your Sign In.');
+        let accessToken = syncToken;
+        if (!accessToken) {
+          const { data, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError) throw sessionError;
+          const session = data?.session;
+          if (!session?.access_token || session.user.id !== userId) {
+            throw new Error('The Read Could Not Verify Your Sign In.');
+          }
+          accessToken = session.access_token;
         }
+        // Only abort if the signed-in account changed; unmounting on tap-to-navigate
+        // must NOT cancel a confirmed user read action.
+        const currentAccount = readLocalSession({ allowExpired: true })?.userId;
+        if (currentAccount && currentAccount !== userId) return;
+
         const send = async (url: string, method: string, body: Record<string, unknown>) => {
           const res = await fetch(url, {
             method,
+            keepalive: true,
             headers: {
               'Content-Type': 'application/json',
-              Authorization: `Bearer ${session.access_token}`,
+              Authorization: `Bearer ${accessToken}`,
             },
             body: JSON.stringify(body),
           });
@@ -789,26 +848,35 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           }
         };
         const writes: Promise<void>[] = [];
-        if ([...before.keys()].some((key) => !key.startsWith('poker-'))) {
+        if (id === null) {
+          writes.push(send('/api/notifications/mark-read', 'POST', {}));
+          writes.push(send('/api/poker/notifications', 'PUT', { mark_all: true }));
+        } else if (isPokerSingle) {
           writes.push(
-            send('/api/notifications/mark-read', 'POST', id === null ? {} : { notificationId: id })
+            send('/api/poker/notifications', 'PUT', {
+              notification_id: id.slice('poker-'.length),
+            })
           );
-        }
-        if ([...before.keys()].some((key) => key.startsWith('poker-'))) {
-          writes.push(
-            send(
-              '/api/poker/notifications',
-              'PUT',
-              id === null ? { mark_all: true } : { notification_id: id.slice('poker-'.length) }
-            )
-          );
+        } else {
+          writes.push(send('/api/notifications/mark-read', 'POST', { notificationId: id }));
         }
         // Both owners must settle before refreshing after a partial refusal.
         const results = await Promise.allSettled(writes);
         const failed = results.find((result) => result.status === 'rejected');
         if (failed?.status === 'rejected') throw failed.reason;
-        if (owner.active && ownerRef.current === owner) {
-          masterBus.emit('NOTIFICATION_READ', { notifId: id, allRead: id === null });
+        // Persist confirmed read state into the account cache immediately so a
+        // fast navigation away never paints stale unread dots on return.
+        writeCache(userId, optimisticRows);
+        if (id === null) {
+          masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true });
+        } else if (isPokerSingle) {
+          masterBus.emit('NOTIFICATION_READ', {
+            notifId: id,
+            allRead: false,
+            source: 'poker',
+          });
+        } else {
+          masterBus.emit('NOTIFICATION_READ', { notifId: id, allRead: false });
         }
       } catch (err) {
         if (owner.active && ownerRef.current === owner) {
@@ -828,7 +896,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         if (owner.active && ownerRef.current === owner) void refresh();
       }
     },
-    [userId, applyRows, refresh]
+    [userId, applyRows, refresh, headerNotificationCount]
   );
 
   const markAllAsRead = useCallback(() => {
@@ -876,14 +944,40 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             throw new Error('Notification Dismissal Refused');
           }
         }
+        if (synthetic) {
+          // Persist read status on shared page_notifications when dismissing
+          const { data, error: sessionError } = await supabase.auth.getSession();
+          if (sessionError) throw sessionError;
+          if (!owner.active || ownerRef.current !== owner) return;
+          const session = data?.session;
+          if (!session?.access_token || session.user.id !== userId) {
+            throw new Error('The Dismissal Could Not Verify Your Sign In.');
+          }
+          const res = await fetch('/api/poker/notifications', {
+            method: 'PUT',
+            headers: {
+              'Content-Type': 'application/json',
+              Authorization: `Bearer ${session.access_token}`,
+            },
+            body: JSON.stringify({ notification_id: id.slice('poker-'.length) }),
+          });
+          const payload = (await res.json().catch(() => null)) as { success?: boolean } | null;
+          if (!res.ok || !payload?.success) {
+            throw new Error('Notification Dismissal Refused');
+          }
+        }
         if (!owner.active || ownerRef.current !== owner) return;
         if (synthetic) owner.dismissedSynthetic.add(id);
-        // Remove only after confirmation. A refused response cannot race a fade timer.
-        applyRows(
-          rowsRef.current.filter((n) => n.id !== id),
-          false
-        );
-        if (wasUnread) masterBus.emit('NOTIFICATION_READ', { notifId: id, allRead: false });
+        // Remove only after confirmation and immediately persist to account cache.
+        const nextRows = rowsRef.current.filter((n) => n.id !== id);
+        applyRows(nextRows, true);
+        if (wasUnread) {
+          masterBus.emit('NOTIFICATION_READ', {
+            notifId: id,
+            allRead: false,
+            ...(synthetic ? { source: 'poker' as const } : {}),
+          });
+        }
         /* The row is gone from the database now, and no realtime DELETE will
            say so: `notifications` carries RESTRICTIVE SELECT policies that call
            fn_messenger_notification_visible_to(id, ...), which does EXISTS over
@@ -893,7 +987,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
            This client knows what it just dismissed, so it says so directly.
            MasterBus mirrors every emit onto its BroadcastChannel, which carries
            it to the bell in this tab AND to every other tab of this browser. */
-        masterBus.emit('NOTIFICATION_DISMISSED', { notificationId: id });
+        masterBus.emit('NOTIFICATION_DISMISSED', { notificationId: id, userId });
       } catch (err) {
         if (owner.active && ownerRef.current === owner) {
           console.warn('[Notifications] delete failed:', (err as Error)?.message || err);
@@ -938,7 +1032,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         try {
           const url = new URL(path);
           if (url.hostname === window.location.hostname || url.hostname === 'smarter.poker') {
-            path = url.pathname + url.search;
+            path = url.pathname + url.search + url.hash;
           } else {
             openInBrowser(raw);
             return;
@@ -1029,7 +1123,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           <button type="button" onClick={() => navigate('/settings?tab=notifications')}>
             Alert Controls
           </button>
-          {unreadCount > 0 && (
+          {(unreadCount > 0 || headerNotificationCount > 0) && (
             <button type="button" className="ca-notif__markall" onClick={markAllAsRead}>
               Mark All Read
             </button>
@@ -1209,7 +1303,9 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                             height={54}
                             onError={(e) => {
                               const img = e.currentTarget;
-                              if (img.src !== DEFAULT_AVATAR) img.src = DEFAULT_AVATAR;
+                              if (img.getAttribute('src') !== DEFAULT_AVATAR) {
+                                img.src = DEFAULT_AVATAR;
+                              }
                             }}
                           />
                           <span className="ca-notif__badge" style={{ background: bg }}>
@@ -1358,6 +1454,21 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                         ? 'Resume Receiving These Notifications.'
                         : 'Stop Receiving These Notifications. You Can Re-Enable Anytime In Settings.'}
                     </span>
+                  </button>
+                )}
+
+                {isUnread(actionSheetNotif) && (
+                  <button
+                    type="button"
+                    className="ca-notif__sheetItem"
+                    disabled={busy || deletingThis}
+                    onClick={() => {
+                      const targetId = actionSheetNotif.id;
+                      setActionSheetNotif(null);
+                      void markAsRead(targetId);
+                    }}
+                  >
+                    <span className="ca-notif__sheetItemLabel">Mark As Read</span>
                   </button>
                 )}
 

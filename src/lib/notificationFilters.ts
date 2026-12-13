@@ -46,17 +46,38 @@ export function isHistoryOnlyNotificationType(type: unknown): boolean {
 }
 
 /**
+ * Push-only alerts (e.g. tournament_blinding_off) are delivered via push but
+ * kept out of the bell/inbox badge, matching World Hub deliveryPolicy.mjs.
+ */
+export const PUSH_ONLY_NOTIFICATION_TYPES = ['tournament_blinding_off'] as const;
+
+const PUSH_ONLY_NOTIFICATION_TYPE_SET: ReadonlySet<string> = new Set(PUSH_ONLY_NOTIFICATION_TYPES);
+
+export function isPushOnlyNotificationType(type: unknown): boolean {
+  if (typeof type !== 'string') return false;
+  return PUSH_ONLY_NOTIFICATION_TYPE_SET.has(type.trim().toLowerCase());
+}
+
+export const BELL_HIDDEN_NON_CHAT_EXCLUSION_OR = `type.is.null,type.not.in.(${[
+  ...HISTORY_ONLY_NOTIFICATION_TYPES,
+  ...PUSH_ONLY_NOTIFICATION_TYPES,
+].join(',')})`;
+
+/**
  * True when a live notification row must not enter the bell: chat rows live
- * in Messenger, history-only receipts live in history, and a row written
- * already read (a ledger copy) is never a new alert.
+ * in Messenger, history-only receipts live in history, push-only alerts stay
+ * out of the bell, and a row written already read (either read or is_read) is
+ * never a new alert.
  */
 export function isKeptOutOfTheBell(
-  row: { type?: unknown; read?: unknown } | null | undefined
+  row: { type?: unknown; read?: unknown; is_read?: unknown } | null | undefined
 ): boolean {
   if (!row) return true;
   return (
     isChatMessageNotificationType(row.type) ||
     isHistoryOnlyNotificationType(row.type) ||
-    row.read === true
+    isPushOnlyNotificationType(row.type) ||
+    row.read === true ||
+    row.is_read === true
   );
 }

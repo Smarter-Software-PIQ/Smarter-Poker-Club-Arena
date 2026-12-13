@@ -13,7 +13,12 @@ import { masterBus } from '../core/MasterBus';
 import { STORAGE_KEYS } from '../lib/storage';
 import { reportError } from '../utils/errorReporter';
 import { unionRouteRef } from '../utils/unionIdResolver';
-import { CHAT_MESSAGE_TYPE_EXCLUSION_OR } from '../lib/notificationFilters';
+import {
+  CHAT_MESSAGE_TYPE_EXCLUSION_OR,
+  isHistoryOnlyNotificationType,
+  isKeptOutOfTheBell,
+  isPushOnlyNotificationType,
+} from '../lib/notificationFilters';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -192,6 +197,7 @@ class NotificationServiceClass {
         },
         (payload: RealtimePostgresChangesPayload<Record<string, unknown>>) => {
           if (callbacks.onNew && payload.new) {
+            if (isKeptOutOfTheBell(payload.new)) return;
             const notification = this.mapNotification(payload.new);
             callbacks.onNew(notification);
             this.showBrowserNotification(notification);
@@ -295,7 +301,7 @@ class NotificationServiceClass {
       .order('created_at', { ascending: false });
 
     if (options?.unreadOnly) {
-      query = query.or('read.eq.false,read.is.null,is_read.eq.false,is_read.is.null');
+      query = query.not('read', 'is', true).not('is_read', 'is', true);
     }
 
     query = query.limit(options?.limit || 100);
@@ -307,7 +313,11 @@ class NotificationServiceClass {
       return [];
     }
 
-    return (data || []).map((row) => this.mapNotification(row));
+    return (data || [])
+      .filter(
+        (row) => !isHistoryOnlyNotificationType(row?.type) && !isPushOnlyNotificationType(row?.type)
+      )
+      .map((row) => this.mapNotification(row));
   }
 
   /**
@@ -345,13 +355,18 @@ class NotificationServiceClass {
       reportError(notifError, 'NotificationService.markAsRead.lookup_failed');
     }
 
-    const { error } = await supabase
+    const { data: updatedRows, error } = await supabase
       .from('notifications')
       .update({ read: true, is_read: true })
-      .eq('id', notificationId);
+      .eq('id', notificationId)
+      .select('id');
 
     if (error) {
       reportError(error, 'NotificationService.Failed_to_mark_as_read');
+      return false;
+    }
+
+    if (Array.isArray(updatedRows) && updatedRows.length === 0) {
       return false;
     }
 
@@ -422,8 +437,8 @@ class NotificationServiceClass {
       .select()
       .maybeSingle();
 
-    if (error) {
-      reportError(error, 'NotificationService.Failed_to_create');
+    if (error || !data) {
+      if (error) reportError(error, 'NotificationService.Failed_to_create');
       return null;
     }
 
@@ -501,6 +516,8 @@ class NotificationServiceClass {
     type: Notification['type'],
     metadata?: Record<string, unknown>
   ): string | undefined {
+    if (type === 'achievement') return '/achievements';
+    if (type === 'bonus') return '/bonuses';
     if (!metadata) return undefined;
 
     switch (type) {
@@ -535,10 +552,6 @@ class NotificationServiceClass {
           ? `/hub/messenger?conversation=${encodeURIComponent(conversation)}`
           : undefined;
       }
-      case 'achievement':
-        return '/achievements';
-      case 'bonus':
-        return '/bonus';
       case 'promo_play_through':
         return typeof metadata.club_id === 'string'
           ? `/wallet?club=${encodeURIComponent(metadata.club_id)}`
@@ -562,7 +575,7 @@ class NotificationServiceClass {
           : '/tournaments';
       case 'tournament_starting':
         return metadata.tournamentId
-          ? `/tournament/${metadata.tournamentId}`
+          ? `/tournaments/${metadata.tournamentId}`
           : metadata.clubSlug
             ? `/clubs/${metadata.clubSlug}/tournaments`
             : metadata.clubId
@@ -778,10 +791,8 @@ class NotificationServiceClass {
 
     if (!('Notification' in window)) return;
 
-    if (Notification.permission === 'default') {
-      await Notification.requestPermission();
-    }
-
+    // Never call Notification.requestPermission() outside an explicit user gesture;
+    // FirstRunPushPrompt / PushEnableBanner own permission enrollment.
     if (Notification.permission === 'granted') {
       new Notification(arenaDisplayText(notification.title), {
         body: arenaDisplayText(notification.message),
