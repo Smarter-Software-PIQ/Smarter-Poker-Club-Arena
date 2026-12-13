@@ -1,4 +1,4 @@
--- @live-proof: ((SELECT count(*) = 3 FROM information_schema.columns WHERE table_schema = 'public' AND ((table_name = 'commander_promotion_awards' AND column_name = 'prize_value' AND data_type = 'numeric') OR (table_name = 'commander_promotions' AND column_name IN ('prize_value', 'total_value_awarded') AND data_type = 'numeric'))) AND (SELECT count(*) = 4 AND count(DISTINCT p.proname) = 4 AND bool_and(NOT p.prosecdef AND 'search_path=pg_catalog, public' = ANY (COALESCE(p.proconfig, ARRAY[]::text[])) AND has_function_privilege('service_role', p.oid, 'EXECUTE') AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname IN ('fn_commander_comp_liability_aging', 'fn_commander_jackpot_ledger_mutate', 'fn_commander_promo_payout_atomic', 'fn_commander_display_heartbeat_telemetry')) AND (SELECT count(*) = 1 FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid WHERE n.nspname = 'public' AND c.relname = 'commander_table_displays' AND NOT t.tgisinternal AND t.tgname = 'trg_commander_table_displays_touch' AND p.proname = 'fn_commander_table_displays_touch_updated_at') AND NOT EXISTS (SELECT 1 FROM public.commander_tax_events WHERE event_type = 'jackpot'))
+-- @live-proof: ((SELECT count(*) = 3 FROM information_schema.columns WHERE table_schema = 'public' AND ((table_name = 'commander_promotion_awards' AND column_name = 'prize_value' AND data_type = 'numeric') OR (table_name = 'commander_promotions' AND column_name IN ('prize_value', 'total_value_awarded') AND data_type = 'numeric'))) AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'commander_jackpot_ledger' AND column_name = 'idempotency_key') AND EXISTS (SELECT 1 FROM pg_catalog.pg_constraint con JOIN pg_catalog.pg_class c ON c.oid = con.conrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'commander_jackpot_ledger' AND con.conname = 'uq_commander_jackpot_ledger_idempotency_key' AND con.contype = 'u') AND (SELECT count(*) = 4 AND count(DISTINCT p.proname) = 4 AND bool_and(NOT p.prosecdef AND 'search_path=pg_catalog, public' = ANY (COALESCE(p.proconfig, ARRAY[]::text[])) AND has_function_privilege('service_role', p.oid, 'EXECUTE') AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname IN ('fn_commander_comp_liability_aging', 'fn_commander_jackpot_ledger_mutate', 'fn_commander_promo_payout_atomic', 'fn_commander_display_heartbeat_telemetry')) AND (SELECT count(*) = 1 FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid WHERE n.nspname = 'public' AND c.relname = 'commander_table_displays' AND NOT t.tgisinternal AND t.tgname = 'trg_commander_table_displays_touch' AND p.proname = 'fn_commander_table_displays_touch_updated_at') AND NOT EXISTS (SELECT 1 FROM public.commander_tax_events WHERE event_type = 'jackpot'))
 -- 20261213064537_commander_phase5_atomic_rpcs_hardening
 --
 -- Reserved on 2026-12-13 06:45:37 UTC for Commander Phase 5 Lane P5-DB.
@@ -31,8 +31,10 @@
 -- What this changes:
 --   1. Widens commander_promotion_awards.prize_value,
 --      commander_promotions.prize_value, and
---      commander_promotions.total_value_awarded to numeric(12,2), and adds a
---      partial unique idempotency_key column on commander_jackpot_ledger.
+--      commander_promotions.total_value_awarded to numeric(12,2), and adds an
+--      idempotency_key column with a UNIQUE constraint on
+--      commander_jackpot_ledger (allowing multiple NULLs while enforcing
+--      uniqueness across non-NULL transfer keys).
 --   2. Makes fn_touch_updated_at() strictly monotonic, installs heartbeat-safe
 --      fn_commander_table_displays_touch_updated_at() on
 --      trg_commander_table_displays_touch, and adds Law-10.5 service-role-only
@@ -71,9 +73,21 @@ ALTER TABLE public.commander_promotions
 ALTER TABLE public.commander_jackpot_ledger
   ADD COLUMN IF NOT EXISTS idempotency_key text;
 
-CREATE UNIQUE INDEX IF NOT EXISTS commander_jackpot_ledger_idempotency_key_uidx
-  ON public.commander_jackpot_ledger (idempotency_key)
-  WHERE idempotency_key IS NOT NULL;
+DO $ddl$
+BEGIN
+  IF NOT EXISTS (
+    SELECT 1
+      FROM pg_catalog.pg_constraint con
+      JOIN pg_catalog.pg_class c ON c.oid = con.conrelid
+      JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace
+     WHERE n.nspname = 'public'
+       AND c.relname = 'commander_jackpot_ledger'
+       AND con.conname = 'uq_commander_jackpot_ledger_idempotency_key'
+  ) THEN
+    ALTER TABLE public.commander_jackpot_ledger
+      ADD CONSTRAINT uq_commander_jackpot_ledger_idempotency_key UNIQUE (idempotency_key);
+  END IF;
+END $ddl$;
 
 -- ============================================================================
 -- 2. Strictly monotonic updated_at + heartbeat-safe display trigger + RPC
