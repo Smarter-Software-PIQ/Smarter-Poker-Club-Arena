@@ -6,11 +6,11 @@ const id = {
   datasetId: '12345678-1234-4234-8234-123456789abd',
   checksum: 'a'.repeat(64),
 };
-const good = () => ({
+const good = (workers = 8) => ({
   ...id,
   state: 'complete',
   expectedCells: 107,
-  workers: Array.from({ length: 8 }, (_, worker) => ({
+  workers: Array.from({ length: workers }, (_, worker) => ({
     worker,
     type: 'V31_STORE_CONTROL_ACK',
     operation: 'reload',
@@ -22,8 +22,14 @@ const good = () => ({
   })),
 });
 describe('explicit store control consumer', () => {
-  it('requires eight exact acknowledgments', () =>
-    expect(validateReloadReceipt(good(), id, 'reload').workers).toHaveLength(8));
+  it('requires exact acknowledgments for the active worker count (8-shard and 4-shard ccx33)', () => {
+    expect(validateReloadReceipt(good(8), id, 'reload', 8).workers).toHaveLength(8);
+    expect(validateReloadReceipt(good(4), id, 'reload', 4).workers).toHaveLength(4);
+    expect(() => validateReloadReceipt(good(3), id, 'reload', 4)).toThrow('V31_RELOAD_INCOMPLETE');
+    expect(() => validateReloadReceipt(good(5), id, 'reload', 4)).toThrow('V31_RELOAD_INCOMPLETE');
+    expect(() => validateReloadReceipt(good(4), id, 'reload', 0)).toThrow('V31_RELOAD_INCOMPLETE');
+    expect(() => validateReloadReceipt(good(4), id, 'reload', 9)).toThrow('V31_RELOAD_INCOMPLETE');
+  });
   it('refuses partial, duplicate, stale, mismatched, failed and wrong-operation replies', () => {
     for (const edit of [
       (r: any) => (r.state = 'partial'),
@@ -41,11 +47,11 @@ describe('explicit store control consumer', () => {
   });
 });
 
-const emptied = () => ({
+const emptied = (workers = 8) => ({
   ...id,
   state: 'partial',
   expectedCells: 107,
-  workers: Array.from({ length: 8 }, (_, worker) => ({
+  workers: Array.from({ length: workers }, (_, worker) => ({
     worker,
     type: 'V31_STORE_CONTROL_ACK',
     operation: 'reload',
@@ -57,8 +63,13 @@ const emptied = () => ({
   })),
 });
 describe('a revoked activation proves every worker empty', () => {
-  it('accepts only eight distinct workers that each ran the load and hold no dataset', () =>
-    expect(validateClearReceipt(emptied(), id)).toEqual({ ...id, emptyWorkers: 8 }));
+  it('accepts distinct workers for the active worker count (8-shard and 4-shard ccx33) that each hold no dataset', () => {
+    expect(validateClearReceipt(emptied(8), id, 8)).toEqual({ ...id, emptyWorkers: 8 });
+    expect(validateClearReceipt(emptied(4), id, 4)).toEqual({ ...id, emptyWorkers: 4 });
+    expect(() => validateClearReceipt(emptied(3), id, 4)).toThrow('V31_CLEAR_INCOMPLETE');
+    expect(() => validateClearReceipt(emptied(4), id, 0)).toThrow('V31_CLEAR_INCOMPLETE');
+    expect(() => validateClearReceipt(emptied(4), id, 9)).toThrow('V31_CLEAR_INCOMPLETE');
+  });
   it('refuses a worker still holding cells, a busy worker, missing or duplicate workers and stale requests', () => {
     for (const edit of [
       (r: any) =>
