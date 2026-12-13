@@ -387,7 +387,7 @@ export function registerObserverAvatarSizingCases(
             document.documentElement.dataset.emptyBottom = 'false';
           });
           await page.addScriptTag({
-            content: built.outputFiles.find((file) => file.path.endsWith('.js'))!.text,
+            content: fixtureJs,
           });
           await expect(page.locator('.seat--hero')).toHaveCount(1);
           await expect
