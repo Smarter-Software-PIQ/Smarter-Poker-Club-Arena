@@ -121,6 +121,7 @@ import {
 } from '../services/supabase/lightningAnchor.js';
 import {
   isLightningPlayerConnectedAnywhere,
+  readCoalescedUnstampedLightningPoolSessions,
   reportLightningAnchorPlayerAbsent,
   reportLightningEngineInputDeviceLive,
 } from '../lightning/LightningEngineInputDevice.js';
@@ -7202,15 +7203,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     const absent = this.seatedPlayers.filter(isAbsentCandidate);
     if (absent.length === 0) return;
 
+    const absentIds = absent.map((p) => p.user_id);
     let unstamped: Map<string, string>;
     try {
+      const coalesced = readCoalescedUnstampedLightningPoolSessions(clusterId, absentIds);
       unstamped = await this.withStepBudget(
         'lightning_anchor_absence_read',
         ServerTableEngineBase.DEAL_STEP_BUDGET_MS,
-        lightningUnstampedPoolSessions(
-          clusterId,
-          absent.map((p) => p.user_id)
-        )
+        coalesced ?? lightningUnstampedPoolSessions(clusterId, absentIds)
       );
     } catch (err) {
       // Could not tell: nobody is reported absent on a guess; next ask reads again.

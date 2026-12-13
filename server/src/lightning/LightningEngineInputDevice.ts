@@ -71,6 +71,12 @@ export function reportLightningEngineInputDeviceLive(
 export interface LightningAnchorAbsenceSink {
   isConnectedAnywhere(clusterId: string, playerId: string): boolean;
   reportAbsent(clusterId: string, playerId: string): boolean;
+  /**
+   * Optional cluster-coalesced read of unstamped open pool sessions
+   * (`disconnected_at IS NULL`). When wired, parked anchor sweeps share one
+   * DB read per Cluster window and skip players already confirmed stamped.
+   */
+  unstampedPoolSessions?(clusterId: string, playerIds: string[]): Promise<Map<string, string>>;
 }
 
 let absenceSink: LightningAnchorAbsenceSink | null = null;
@@ -98,4 +104,16 @@ export function reportLightningAnchorPlayerAbsent(clusterId: string, playerId: s
   } catch {
     return false;
   }
+}
+
+/**
+ * Returns a cluster-coalesced lookup promise when wired on the absence sink,
+ * or `null` when callers should fall back to the direct reader.
+ */
+export function readCoalescedUnstampedLightningPoolSessions(
+  clusterId: string,
+  playerIds: string[]
+): Promise<Map<string, string>> | null {
+  if (!absenceSink?.unstampedPoolSessions || !isUuid(clusterId)) return null;
+  return absenceSink.unstampedPoolSessions(clusterId, playerIds);
 }

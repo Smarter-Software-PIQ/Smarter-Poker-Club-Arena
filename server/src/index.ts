@@ -171,6 +171,10 @@ const engineWs = new EngineWebSocketServer({
     const engine = gameServer.getTableEngine(tableId);
     void engine?.rePushHoleCards(userId);
     gameServer.lightningRooms.rePushHoleCards(tableId, userId);
+    // Symmetric foreground-resume for Lightning rooms whose WS stayed open across POST /away
+    // (sent by EngineStateClient on visibilitychange==='visible', pageshow, native resume).
+    // Never wired into passive PONG (onAlive), because background tabs still answer PING/PONG.
+    gameServer.lightningRooms.notifyRoomResumed(tableId, userId);
     // 2026-09-04 (disconnect audit item 11): and the engine's copy of this
     // player's pre-action, so a reconnected bar shows what is actually armed.
     engine?.rePushPreAction(userId);
@@ -227,7 +231,13 @@ const httpServer = createEngineHttpServer(
   // answers 500 on any error (router.ts, "ONE REQUEST CANNOT RESTART THE
   // ENGINE"), so http.createServer ignoring its promise drops nothing.
   // eslint-disable-next-line @typescript-eslint/no-misused-promises
-  createRouter({ gameServer, tableStateHub, engineWs, channelHub })
+  createRouter({
+    gameServer,
+    tableStateHub,
+    engineWs,
+    channelHub,
+    lightningRegistry: gameServer.lightningRooms,
+  })
 );
 const internalLivenessServer =
   INTERNAL_LIVENESS_PORT > 0 ? createInternalLivenessServer(() => gameServer.getLiveness()) : null;

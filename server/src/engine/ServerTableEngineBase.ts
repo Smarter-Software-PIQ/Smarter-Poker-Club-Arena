@@ -6060,7 +6060,15 @@ export abstract class ServerTableEngineBase {
         p.user_id,
         this.handCountStack(p.user_id, p.stack)
       );
-      if (!lock.locked) continue;
+      if (!lock.locked) {
+        // Post-reversion (lightning -> must_move), post-unfreeze (frozen -> must_move),
+        // or classic-cash restart after the final owed hand: hr_blind_off is still true
+        // with 0 hands remaining. Restore the departure hold so releaseLeavesHeldByClock()
+        // cashes the seat out cleanly instead of abandoning it as an ordinary seat.
+        this.leaveHeldByClock.set(p.user_id, p.occupancy_id);
+        this.chipContinuity.markBlindOff(p.user_id, true);
+        continue;
+      }
       this.holdLockedLeave(p.user_id, lock.handsRemaining);
     }
     for (const [id, occ] of pending) {
