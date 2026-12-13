@@ -14415,7 +14415,12 @@ export abstract class ServerTableEngineBase {
         // Ask the database for this seat's session before a clock cashes out
         // a seat that may still owe hands; if it cannot answer, the system
         // exit proceeds as before, so no seat is ever held on a guess.
-        if (!nitEvict) {
+        if (
+          !nitEvict &&
+          (!this.chipContinuity.row(userId) ||
+            this.isLightningAnchorNow() ||
+            this.chipContinuity.leaveLock(userId, this.handCountStack(userId, seated.stack)).locked)
+        ) {
           await this.chipContinuity.evaluate([{ user_id: userId, active: false }]);
           if (!this.lifecycleCanMutate()) return;
         }

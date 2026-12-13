@@ -86,12 +86,25 @@ export function normalizeSignature(sig) {
   return `${name}(${normArgs})`;
 }
 
-function lineNumberAt(text, offset) {
-  let line = 1;
-  for (let i = 0; i < offset && i < text.length; i += 1) {
-    if (text[i] === '\n') line += 1;
+function buildLineStarts(text) {
+  const starts = [0];
+  let idx = text.indexOf('\n');
+  while (idx >= 0) {
+    starts.push(idx + 1);
+    idx = text.indexOf('\n', idx + 1);
   }
-  return line;
+  return starts;
+}
+
+function lineNumberAtOffset(lineStarts, offset) {
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (lineStarts[mid] <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo + 1;
 }
 
 function readDollarTag(src, pos) {
@@ -106,16 +119,33 @@ function readDollarTag(src, pos) {
   return null;
 }
 
-function precedingKeyword(chars, len) {
-  let k = len - 1;
-  while (k >= 0 && /\s/.test(chars[k])) k -= 1;
-  if (k < 0 || !/[A-Za-z0-9_]/.test(chars[k])) return '';
-  const end = k + 1;
-  while (k >= 0 && /[A-Za-z0-9_]/.test(chars[k])) k -= 1;
-  return chars
-    .slice(k + 1, end)
-    .join('')
-    .toLowerCase();
+function precedingKeywordFromChunks(chunks, src, chunkStart, pos) {
+  let endWord = -1;
+  let word = '';
+  const scanStr = (s, fromIdx) => {
+    for (let idx = fromIdx; idx >= 0; idx -= 1) {
+      const c = s[idx];
+      if (endWord < 0) {
+        if (/\s/.test(c)) continue;
+        if (!/[A-Za-z0-9_]/.test(c)) return true;
+        endWord = idx;
+        word = c;
+      } else {
+        if (/[A-Za-z0-9_]/.test(c)) word = c + word;
+        else return true;
+      }
+    }
+    return false;
+  };
+  if (pos > chunkStart) {
+    if (scanStr(src.slice(chunkStart, pos), pos - chunkStart - 1)) return word.toLowerCase();
+  }
+  for (let cIdx = chunks.length - 1; cIdx >= 0; cIdx -= 1) {
+    const seg = chunks[cIdx];
+    if (seg.length === 0) continue;
+    if (scanStr(seg, seg.length - 1)) return word.toLowerCase();
+  }
+  return word.toLowerCase();
 }
 
 /**
@@ -127,7 +157,9 @@ function precedingKeyword(chars, len) {
  */
 function stripCommentsPreservingLines(sql) {
   const src = String(sql);
-  const chars = new Array(src.length);
+  if (!src.includes('--') && !src.includes('/*')) return src;
+  const chunks = [];
+  let chunkStart = 0;
   const codeDollarStack = [];
   let i = 0;
   while (i < src.length) {
@@ -137,18 +169,14 @@ function stripCommentsPreservingLines(sql) {
       const prev = i > 0 ? src[i - 1] : '';
       const prevPrev = i > 1 ? src[i - 2] : '';
       const isEscapeStr = (prev === 'e' || prev === 'E') && !/[A-Za-z0-9_$]/.test(prevPrev);
-      chars[i] = ch;
       i += 1;
       while (i < src.length) {
-        chars[i] = src[i];
         if (isEscapeStr && src[i] === '\\' && i + 1 < src.length) {
-          chars[i + 1] = src[i + 1];
           i += 2;
           continue;
         }
         if (src[i] === "'") {
           if (src[i + 1] === "'") {
-            chars[i + 1] = src[i + 1];
             i += 2;
             continue;
           }
@@ -161,13 +189,10 @@ function stripCommentsPreservingLines(sql) {
     }
     // Double-quoted identifier
     if (ch === '"') {
-      chars[i] = ch;
       i += 1;
       while (i < src.length) {
-        chars[i] = src[i];
         if (src[i] === '"') {
           if (src[i + 1] === '"') {
-            chars[i + 1] = src[i + 1];
             i += 2;
             continue;
           }
@@ -184,64 +209,61 @@ function stripCommentsPreservingLines(sql) {
       if (tag) {
         if (codeDollarStack.length > 0 && codeDollarStack[codeDollarStack.length - 1] === tag) {
           codeDollarStack.pop();
-          for (let k = 0; k < tag.length; k += 1) chars[i + k] = src[i + k];
           i += tag.length;
           continue;
         }
-        const kw = precedingKeyword(chars, i);
+        const kw = precedingKeywordFromChunks(chunks, src, chunkStart, i);
         if (kw === 'do' || kw === 'as') {
           // PL/pgSQL / SQL code body: strip comments inside while protecting its string literals
           codeDollarStack.push(tag);
-          for (let k = 0; k < tag.length; k += 1) chars[i + k] = src[i + k];
           i += tag.length;
           continue;
         }
         // Data dollar-quoted string literal: copy verbatim through closing tag
         const closeIdx = src.indexOf(tag, i + tag.length);
-        const endPos = closeIdx >= 0 ? closeIdx + tag.length : src.length;
-        for (let k = i; k < endPos; k += 1) chars[k] = src[k];
-        i = endPos;
+        i = closeIdx >= 0 ? closeIdx + tag.length : src.length;
         continue;
       }
     }
     if (ch === '-' && src[i + 1] === '-') {
-      while (i < src.length && src[i] !== '\n') {
-        chars[i] = ' ';
-        i += 1;
+      if (i > chunkStart) chunks.push(src.slice(chunkStart, i));
+      const nl = src.indexOf('\n', i + 2);
+      const end = nl >= 0 ? nl : src.length;
+      chunks.push(' '.repeat(end - i));
+      if (nl >= 0) {
+        chunks.push('\n');
+        i = nl + 1;
+      } else {
+        i = src.length;
       }
-      if (i < src.length) {
-        chars[i] = '\n';
-        i += 1;
-      }
+      chunkStart = i;
       continue;
     }
     if (ch === '/' && src[i + 1] === '*') {
+      if (i > chunkStart) chunks.push(src.slice(chunkStart, i));
+      const commentStart = i;
       let depth = 1;
-      chars[i] = ' ';
-      chars[i + 1] = ' ';
       i += 2;
       while (i < src.length && depth > 0) {
         if (src[i] === '/' && src[i + 1] === '*') {
           depth += 1;
-          chars[i] = ' ';
-          chars[i + 1] = ' ';
           i += 2;
         } else if (src[i] === '*' && src[i + 1] === '/') {
           depth -= 1;
-          chars[i] = ' ';
-          chars[i + 1] = ' ';
           i += 2;
         } else {
-          chars[i] = src[i] === '\n' ? '\n' : ' ';
           i += 1;
         }
       }
+      chunks.push(src.slice(commentStart, i).replace(/[^\n]/g, ' '));
+      chunkStart = i;
       continue;
     }
-    chars[i] = ch;
     i += 1;
   }
-  return chars.join('');
+  if (chunkStart === 0) return src;
+  if (chunkStart < src.length) chunks.push(src.slice(chunkStart));
+  return chunks.join('');
 }
 
 function findDoBlocks(code) {
@@ -303,7 +325,15 @@ function findDoBlocks(code) {
   return blocks;
 }
 
-function isPostImageAssertionContext(code, matchOffset, matchLength, normalizedSig, doBlocks) {
+function isPostImageAssertionContext(
+  code,
+  matchOffset,
+  matchLength,
+  normalizedSig,
+  doBlocks,
+  createFnOffsets,
+  inPlaceRewriteOffsets
+) {
   const enclosing = doBlocks.find((b) => matchOffset >= b.bodyStart && matchOffset < b.bodyEnd);
   if (enclosing && /post/i.test(enclosing.tag)) return true;
 
@@ -318,9 +348,10 @@ function isPostImageAssertionContext(code, matchOffset, matchLength, normalizedS
 
   // Check if CREATE OR REPLACE FUNCTION or an in-place DO rewrite for this EXACT
   // normalized signature (never a sibling overload!) appeared earlier in this file.
-  const prefix = code.slice(0, matchOffset);
-  if (extractCreateFunctionSignatures(prefix).has(normalizedSig)) return true;
-  if (extractInPlaceRewriteSignatures(prefix).has(normalizedSig)) return true;
+  const createEnd = createFnOffsets.get(normalizedSig);
+  if (createEnd !== undefined && createEnd <= matchOffset) return true;
+  const rewriteEnd = inPlaceRewriteOffsets.get(normalizedSig);
+  if (rewriteEnd !== undefined && rewriteEnd <= matchOffset) return true;
 
   return false;
 }
@@ -430,8 +461,9 @@ function extractParamType(rawParam) {
   return tokens.length > 0 ? tokens[tokens.length - 1] : null;
 }
 
-function extractCreateFunctionSignatures(code) {
-  const sigs = new Set();
+function extractCreateFunctionFirstOffsets(code) {
+  const offsets = new Map();
+  if (!/\bfunction\b/i.test(code)) return offsets;
   const createFnRe =
     /\bcreate\s+(?:or\s+replace\s+)?function\s+(?:(?:"?([A-Za-z_][A-Za-z0-9_]*)"?)\s*\.\s*)?"?([A-Za-z_][A-Za-z0-9_]*)"?\s*\(/gi;
   let cm;
@@ -461,9 +493,10 @@ function extractCreateFunctionSignatures(code) {
     const paramTypes = splitTopLevelParams(rawParams)
       .map(extractParamType)
       .filter((t) => t !== null);
-    sigs.add(normalizeSignature(`${schema}.${fn}(${paramTypes.join(',')})`));
+    const sig = normalizeSignature(`${schema}.${fn}(${paramTypes.join(',')})`);
+    if (!offsets.has(sig)) offsets.set(sig, i);
   }
-  return sigs;
+  return offsets;
 }
 
 /**
@@ -480,15 +513,21 @@ function extractCreateFunctionSignatures(code) {
  * pre-image is reported as a collision (20261211142136). A block that only
  * reads a definition for an assertion is not a rewrite.
  */
-function extractInPlaceRewriteSignatures(code, precomputedBlocks) {
-  const sigs = new Set();
+function extractInPlaceRewriteFirstOffsets(code, precomputedBlocks) {
+  const offsets = new Map();
+  if (!/pg_get_functiondef/i.test(code)) return offsets;
   const blocks = precomputedBlocks ?? findDoBlocks(code);
   const readOnlyMd5DefRe =
     /\bmd5\s*\(\s*(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(\s*(?:(?:pg_catalog\s*\.\s*)?to_regprocedure\s*\(\s*'[^']+'\s*\)|'[^']+'\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure|[A-Za-z_][A-Za-z0-9_]*(?:\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure)?)\s*\)\s*\)/gi;
 
+  const recordRewrite = (sig, closeEnd) => {
+    const norm = normalizeSignature(sig);
+    if (!offsets.has(norm)) offsets.set(norm, closeEnd);
+  };
+
   for (const block of blocks) {
     const body = block.body;
-    if (!/\bEXECUTE\b/i.test(body)) continue;
+    if (!/pg_get_functiondef/i.test(body) || !/\bEXECUTE\b/i.test(body)) continue;
     // Strip read-only md5(pg_get_functiondef(...)) dependency pins before deciding
     // whether this block actually fetches a definition to rewrite it in place.
     const bodyWithoutMd5Pins = body.replace(readOnlyMd5DefRe, '/*md5-pin*/');
@@ -503,7 +542,7 @@ function extractInPlaceRewriteSignatures(code, precomputedBlocks) {
       /\b(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(\s*(?:(?:pg_catalog\s*\.\s*)?to_regprocedure\s*\(\s*'([^']+\([^']*\))'\s*\)|'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure)\s*\)/gi;
     let m;
     while ((m = directRewriteRe.exec(bodyWithoutMd5Pins)) !== null) {
-      sigs.add(normalizeSignature(m[1] || m[2]));
+      recordRewrite(m[1] || m[2], block.closeEnd);
     }
 
     // 2. Single-hop variable-bound regprocedure or plain-text signature passed into
@@ -518,7 +557,7 @@ function extractInPlaceRewriteSignatures(code, precomputedBlocks) {
       /\b(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(\s*(?:(?:pg_catalog\s*\.\s*)?to_regprocedure\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)|([A-Za-z_][A-Za-z0-9_]*)(?:\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure)?)\s*\)/gi;
     while ((m = varDefRe.exec(bodyWithoutMd5Pins)) !== null) {
       const boundSig = varBindings.get((m[1] || m[2]).toLowerCase());
-      if (boundSig) sigs.add(normalizeSignature(boundSig));
+      if (boundSig) recordRewrite(boundSig, block.closeEnd);
     }
 
     // 3. VALUES-loop in-place rewrites (e.g. 20261110214134) where the signature
@@ -532,7 +571,7 @@ function extractInPlaceRewriteSignatures(code, precomputedBlocks) {
     ) {
       const outerBody = bodyWithoutMd5Pins.replace(/\$([A-Za-z0-9_]*)\$[\s\S]*?\$\1\$/g, "''");
       const valSigRe = /'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'/g;
-      while ((m = valSigRe.exec(outerBody)) !== null) sigs.add(normalizeSignature(m[1]));
+      while ((m = valSigRe.exec(outerBody)) !== null) recordRewrite(m[1], block.closeEnd);
     }
 
     // 4. Temp-table-driven in-place rewrites (e.g. 20261211015845 / 20261211232145):
@@ -547,22 +586,33 @@ function extractInPlaceRewriteSignatures(code, precomputedBlocks) {
       while ((im = insRe.exec(prefixBeforeBlock)) !== null) {
         const valSigRe = /'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'/g;
         let sm;
-        while ((sm = valSigRe.exec(im[0])) !== null) sigs.add(normalizeSignature(sm[1]));
+        while ((sm = valSigRe.exec(im[0])) !== null) recordRewrite(sm[1], block.closeEnd);
       }
     }
   }
-  return sigs;
+  return offsets;
 }
 
 export function extractMigrationMd5Pins(sql) {
   const src = String(sql);
+  const hasMd5 = /[0-9a-f]{32}/i.test(src);
+  const hasFn = /\bfunction\b/i.test(src);
+  const hasGetDef = /pg_get_functiondef/i.test(src);
+  if (!hasMd5 && !hasFn && !hasGetDef) {
+    return { preImages: [], postImages: [], redefinedSigs: new Set() };
+  }
   const code = stripCommentsPreservingLines(src);
-  const doBlocks = findDoBlocks(code);
-  const redefinedSigs = extractCreateFunctionSignatures(code);
-  for (const sig of extractInPlaceRewriteSignatures(code, doBlocks)) redefinedSigs.add(sig);
-  if (!/[0-9a-f]{32}/i.test(src)) {
+  const doBlocks = hasMd5 || hasGetDef ? findDoBlocks(code) : [];
+  const createFnOffsets = hasFn ? extractCreateFunctionFirstOffsets(code) : new Map();
+  const inPlaceRewriteOffsets = hasGetDef
+    ? extractInPlaceRewriteFirstOffsets(code, doBlocks)
+    : new Map();
+  const redefinedSigs = new Set(createFnOffsets.keys());
+  for (const sig of inPlaceRewriteOffsets.keys()) redefinedSigs.add(sig);
+  if (!hasMd5) {
     return { preImages: [], postImages: [], redefinedSigs };
   }
+  const lineStarts = buildLineStarts(src);
   const preImages = [];
   const postImages = [];
 
@@ -579,7 +629,7 @@ export function extractMigrationMd5Pins(sql) {
     const normalizedSig = normalizeSignature(sig);
     const preMd5 = m[2].toLowerCase();
     const postMd5 = m[3].toLowerCase();
-    const line = lineNumberAt(src, m.index);
+    const line = lineNumberAtOffset(lineStarts, m.index);
 
     preImages.push({
       sig,
@@ -618,8 +668,18 @@ export function extractMigrationMd5Pins(sql) {
       const sig = m[1];
       const normalizedSig = normalizeSignature(sig);
       const md5 = m[2].toLowerCase();
-      const line = lineNumberAt(src, absOffset);
-      if (isPostImageAssertionContext(code, absOffset, m[0].length, normalizedSig, doBlocks)) {
+      const line = lineNumberAtOffset(lineStarts, absOffset);
+      if (
+        isPostImageAssertionContext(
+          code,
+          absOffset,
+          m[0].length,
+          normalizedSig,
+          doBlocks,
+          createFnOffsets,
+          inPlaceRewriteOffsets
+        )
+      ) {
         postImages.push({
           sig,
           normalizedSig,
@@ -670,6 +730,7 @@ export function extractMigrationMd5Pins(sql) {
 
   for (const block of doBlocks) {
     const body = block.body;
+    if (!/pg_get_functiondef/i.test(body) || !/[0-9a-f]{32}/i.test(body)) continue;
     const regprocVars = new Map();
     const defVars = new Map();
     const hashVars = new Map();
@@ -816,11 +877,21 @@ export function extractMigrationMd5Pins(sql) {
     const { sig, hashes, absOffset, matchLen, preKind } = obs;
     if (!sig || !sig.includes('(') || hashes.length === 0) continue;
     const normalizedSig = normalizeSignature(sig);
-    const line = lineNumberAt(src, absOffset);
+    const line = lineNumberAtOffset(lineStarts, absOffset);
     const enclosing = doBlocks.find((b) => absOffset >= b.bodyStart && absOffset < b.bodyEnd);
     const blockStart = enclosing ? enclosing.bodyStart : -1;
 
-    if (isPostImageAssertionContext(code, absOffset, matchLen, normalizedSig, doBlocks)) {
+    if (
+      isPostImageAssertionContext(
+        code,
+        absOffset,
+        matchLen,
+        normalizedSig,
+        doBlocks,
+        createFnOffsets,
+        inPlaceRewriteOffsets
+      )
+    ) {
       if (hashes.length === 1) {
         postImages.push({
           sig,
@@ -975,7 +1046,7 @@ export function findPreimageCollisions(migrations) {
   const collisions = [];
 
   for (const migration of ordered) {
-    const pins = extractMigrationMd5Pins(migration.sql);
+    const pins = migration._pins ?? extractMigrationMd5Pins(migration.sql);
     const { preImages, redefinedSigs } = pins;
     // A recording's manifest row declares what it left installed (recordedPostImages).
     const postImages = [...pins.postImages, ...(migration.recordedPostImages ?? [])];
@@ -1105,8 +1176,8 @@ export function checkMigrationsDir(migrationsDir) {
 
   const pinnedFnNames = new Set();
   for (const m of checkedMigrations) {
-    const { preImages } = extractMigrationMd5Pins(m.sql);
-    for (const pre of preImages) {
+    m._pins = extractMigrationMd5Pins(m.sql);
+    for (const pre of m._pins.preImages) {
       const fnName = bareFunctionName(pre.normalizedSig);
       if (fnName) pinnedFnNames.add(fnName);
     }
