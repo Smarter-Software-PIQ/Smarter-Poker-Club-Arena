@@ -1869,12 +1869,7 @@ export default function LeaderboardPage() {
                     <span className="entry-rank">{getRankLabel(userRank.rank)}</span>
                     <div className="entry-avatar">
                       <img
-                        src={getAvatarWithFallback(
-                          user?.avatar_url,
-                          user?.id || 'self',
-                          user?.display_name || user?.username || 'You',
-                          36
-                        )}
+                        src={getAvatarWithFallback(user?.avatar_url, user?.id || 'self', 'You', 36)}
                         alt=""
                         loading="lazy"
                         onError={handleAvatarImageError}
