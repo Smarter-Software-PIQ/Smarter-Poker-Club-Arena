@@ -1,16 +1,18 @@
-/* Table Command for the selected cash game. The Game Card owns its own art. */
+/* Table Command. The thin painted frame and plates come from the approved mockup. */
 
 .glp--cash {
-  --pg-blue: #168bff;
-  --pg-cyan: #65d9ff;
-  --pg-green: #32d27a;
+  --command-white: #f4f7fb;
+  --command-silver: #bbc9da;
+  --command-ice: #95ceff;
+  --command-line: #2a455d;
+  --command-frame: url('/assets/club-buttons/lobby/table-command-panel-v1.webp');
   position: relative;
   width: min(720px, 100%);
-  padding: clamp(18px, 2.7vw, 30px) clamp(24px, 4vw, 44px) clamp(28px, 4.8vw, 52px);
+  padding: 14px 0 0;
   isolation: isolate;
   overflow: hidden;
   color: #eef3f8;
-  font-family: 'Roboto Condensed', 'Rajdhani', var(--font-sans, system-ui, sans-serif);
+  font-family: system-ui, sans-serif;
   /* The unframed surface is shared by the header and scroll area. */
   background: #000;
   border: 0;
@@ -18,28 +20,49 @@
 }
 
 .glp.glp--cash > .glp__head {
+  --corner: 9px;
   position: relative;
   z-index: 6;
   display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
+  grid-template-columns: auto minmax(0, 1fr);
+  justify-content: stretch;
   flex: 0 0 auto;
-  width: min(calc(100% - clamp(32px, 6.6vw, 60px)), 540px);
-  min-height: 108px;
+  width: min(calc(100% - 48px), 554px);
+  min-height: clamp(86px, 20vw, 112px);
   margin: 0 auto 4px;
-  padding: 12px;
-  gap: 12px;
-  border: 3px solid #7b9bb6 !important;
-  border-image: url('/assets/results/session-frame.webp') 25 27 stretch !important;
+  padding: 12px 52px 12px clamp(12px, 3.3vw, 20px);
+  gap: clamp(10px, 2.5vw, 16px);
+  border: 0 !important;
   background:
-    linear-gradient(90deg, #081523 4%, #101f30 37%, #102031d6 56%, #07132144 100%),
-    url('/assets/club-buttons/lobby/table-command-chips-v1.webp') right center / auto 100% no-repeat,
-    #0d1b2a !important;
+    linear-gradient(90deg, #0a1523 2%, #14273b 28%, #111f2ddd 51%, #101b2422 82%),
+    url('/assets/club-buttons/lobby/table-command-chips-v1.webp') right 48% / 68% auto no-repeat,
+    #101c2a !important;
   box-shadow: none !important;
+  clip-path: polygon(
+    var(--corner) 0,
+    calc(100% - var(--corner)) 0,
+    100% var(--corner),
+    100% calc(100% - var(--corner)),
+    calc(100% - var(--corner)) 100%,
+    var(--corner) 100%,
+    0 calc(100% - var(--corner)),
+    0 var(--corner)
+  );
+}
+
+.glp.glp--cash > .glp__head::before {
+  position: absolute;
+  inset: 0;
+  box-sizing: border-box;
+  border: 12px solid transparent;
+  border-image: url('/assets/club-buttons/lobby/table-command-header-rim-v1.webp') 12 stretch;
+  pointer-events: none;
+  content: '';
 }
 
 .glp--cash .glp__cash-emblem {
   display: block;
-  width: clamp(48px, 10vw, 65px);
+  width: clamp(49px, 12vw, 80px);
   aspect-ratio: 1;
   object-fit: contain;
   filter: grayscale(1);
@@ -52,50 +75,70 @@
 .glp--cash .glp__head-title {
   display: grid;
   min-width: 0;
-  gap: 4px;
+  gap: 5px;
   white-space: normal;
+  text-shadow: none;
 }
 
 .glp--cash .glp__head-title small {
-  color: #a4d7ff;
+  color: var(--command-ice);
   font:
-    800 11px/1.15 'Roboto Condensed',
+    780 11px/1.15 system-ui,
     sans-serif;
-  letter-spacing: 0.18em;
+  letter-spacing: 0.2em;
   text-transform: uppercase;
 }
 
 .glp--cash .glp__head-title b {
-  color: #f4f7fb;
+  color: var(--command-white);
   font:
-    800 clamp(22px, 4vw, 32px)/1 'Roboto Condensed',
+    850 clamp(22px, 5.7vw, 34px)/1.06 system-ui,
     sans-serif;
-  letter-spacing: 0.01em;
+  letter-spacing: -0.025em;
   overflow-wrap: anywhere;
-  text-shadow: 0 2px 8px #000;
+  text-shadow: 0 2px 9px #000;
 }
 
-.glp--cash .glp__close {
-  align-self: start;
+.glp.glp--cash .glp__close {
+  position: absolute;
+  inset: 4px 5px auto auto;
+  display: grid;
+  place-items: center;
   width: 44px;
   height: 44px;
-  border: 0;
-  color: #e9f2fa;
-  background: transparent;
+  padding: 0;
+  border: 0 !important;
+  border-radius: 10px !important;
+  color: #e9f2fa !important;
+  background: #070e18a1 !important;
   box-shadow: none !important;
-  text-shadow: 0 2px 4px #000;
+  transform: none;
 }
 
-.glp--cash .glp__close:focus-visible {
+.glp.glp--cash .glp__close:focus-visible {
   outline: 2px solid #9be7ff;
   outline-offset: -4px;
+}
+
+.glp--cash .glp__command-icon {
+  display: block;
+  flex: none;
+  width: 19px;
+  height: 19px;
+  color: var(--command-ice);
+}
+
+.glp--cash .glp__close .glp__command-icon {
+  width: 20px;
+  height: 20px;
+  color: inherit;
 }
 
 .glp--cash .glp__scroll {
   position: relative;
   z-index: 2;
-  gap: 14px;
-  padding: 6px clamp(16px, 3.3vw, 30px) 34px;
+  gap: 12px;
+  padding: 6px 24px 34px;
   background: transparent;
   border: 0;
   scrollbar-color: #168bff #03070a;
@@ -135,22 +178,24 @@
 
 .glp.glp--cash .glp__scroll > :is(.glp__section, .glp__invite-bar) {
   position: relative;
-  width: min(100%, 540px);
+  width: min(100%, 554px);
   margin: 0 auto;
-  padding: 10px 12px;
-  border: 3px solid #7b9bb6;
-  border-image: url('/assets/results/session-frame.webp') 25 27 stretch;
+  padding: 0 15px 11px;
+  border: 0;
+  border-image: var(--command-frame) 12 fill / 12px stretch;
   border-radius: 0;
+  background: none;
   box-shadow: none;
-  background: linear-gradient(135deg, #18293a, #0b1724 65%, #102438);
 }
 
-.glp--cash .glp__invite-bar {
+.glp.glp--cash .glp__scroll > .glp__invite-bar {
   display: flex;
   flex-flow: row wrap;
   align-items: center;
   justify-content: space-between;
+  padding: 13px 14px;
   gap: 8px 12px;
+  border-image-source: url('/assets/club-buttons/lobby/table-command-seating-v1.webp');
 }
 
 .glp--cash .glp__invite-bar .share-link-fallback {
@@ -159,64 +204,103 @@
 }
 
 .glp--cash .glp__seating-copy {
-  flex: 1 1 146px;
+  display: flex;
+  align-items: center;
+  gap: 13px;
+  flex: 1 1 180px;
   min-width: 0;
+}
+
+.glp--cash .glp__seating-icon {
+  display: grid;
+  place-items: center;
+  flex: 0 0 38px;
+  height: 38px;
+  border: 1px solid #537da5;
+  border-radius: 8px;
+  background: #18324f;
 }
 
 .glp--cash .glp__seating-copy h3 {
   margin: 0;
-  color: #f4f7fb;
-  font-size: 19px;
-  line-height: 1.1;
+  color: var(--command-white);
+  font:
+    800 clamp(16px, 4vw, 20px)/1.2 system-ui,
+    sans-serif;
+  letter-spacing: -0.025em;
+  text-shadow: none !important;
 }
 
 .glp--cash .glp__seating-copy p {
-  margin: 4px 0 0;
-  color: #c5d3df;
-  font-size: 14px;
-  line-height: 1.3;
-}
-
-.glp--cash .glp__invitebtn.glp__invitebtn {
-  max-width: 100%;
-  padding-inline: 13px;
-  border: 2px solid #80b6ed !important;
-  border-image: url('/assets/results/session-button.webp') 20 22 stretch !important;
-  border-radius: 0 !important;
-  color: #f1f7ff;
-  background: #184676 !important;
-  letter-spacing: 0.025em;
-}
-
-.glp--cash .glp__h {
-  margin: 0;
-  padding: 7px 0 9px;
-  border-bottom: 1px solid #395368;
-  color: #eff5fc;
+  margin: 2px 0 0;
+  color: var(--command-silver);
   font:
-    800 clamp(16px, 3.4vw, 19px)/1.2 'Roboto Condensed',
+    13px/1.4 system-ui,
     sans-serif;
+}
+
+.glp.glp--cash .glp__invitebtn {
+  max-width: 100%;
+  min-height: 45px;
+  padding: 0 13px;
+  gap: 8px;
+  border: 0 !important;
+  border-image: url('/assets/club-buttons/lobby/table-command-invite-v1.webp') 8 fill / 8px stretch !important;
+  border-radius: 0 !important;
+  color: var(--command-white);
+  background: none !important;
+  font:
+    720 13px/1.2 system-ui,
+    sans-serif;
+  letter-spacing: 0;
+}
+
+.glp--cash .glp__invitebtn svg {
+  width: 16px;
+  height: 16px;
+  color: #b4deff;
+}
+
+.glp.glp--cash .glp__h {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  min-height: 52px;
+  margin: 0;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--command-line);
+  color: var(--command-white);
+  font:
+    800 clamp(15px, 3.5vw, 20px)/1.15 system-ui,
+    sans-serif;
+  letter-spacing: -0.025em;
   text-align: left;
+  text-shadow: none !important;
 }
 
 .glp--cash .glp__section-head {
+  justify-content: space-between;
   margin: 0;
-  border-bottom: 1px solid #395368;
+  border-bottom: 1px solid var(--command-line);
 }
 
-.glp--cash .glp__section-head .glp__h {
+.glp.glp--cash .glp__section-head .glp__h {
   border: 0;
 }
 
 .glp__command-facts {
   display: grid;
-  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
-  gap: 12px;
+  grid-template-columns: minmax(0, 1.45fr) minmax(0, 1fr);
 }
 
 .glp__command-facts > div + div {
-  padding-inline-start: 12px;
-  border-inline-start: 1px solid #395368;
+  margin-inline-start: 14px;
+  padding-inline-start: 14px;
+  border-inline-start: 1px solid #3b5871;
+}
+
+.glp.glp--cash .glp__command-facts .glp__h {
+  font-size: clamp(14px, 3.3vw, 17px);
 }
 
 .glp--cash .glp__grid {
@@ -227,42 +311,80 @@
 
 .glp--cash .glp__grid > div {
   display: flex;
-  align-items: baseline;
+  align-items: center;
   justify-content: space-between;
   gap: 5px;
   min-width: 0;
-  padding: 8px 0;
-  border-bottom: 1px solid #294257;
+  min-height: 35px;
+  padding: 4px 0;
+  border-bottom: 1px solid #294158;
 }
 
 .glp--cash .glp__grid dt {
   flex: none;
-  color: #9bd4ff;
+  color: var(--command-ice);
   font:
-    700 13px/1.2 'Roboto Condensed',
+    670 12px/1.2 system-ui,
     sans-serif;
 }
 
 .glp--cash .glp__grid dd {
   min-width: 0;
   margin: 0;
-  color: #f0f5fb;
+  color: var(--command-white);
   font:
-    800 15px/1.2 'Roboto Condensed',
+    800 17px/1.15 system-ui,
     sans-serif;
+  letter-spacing: -0.025em;
   text-align: right;
   overflow-wrap: anywhere;
   font-variant-numeric: tabular-nums;
 }
 
 .glp__activity-status {
-  display: inline-block;
-  padding: 2px 6px;
-  background: #173250;
-  color: #bee4ff;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 8px;
+  border: 1px solid #39658d;
+  border-radius: 5px;
+  color: #b9e0ff;
+  background: #132a41;
   font:
-    750 12px/1.2 'Roboto Condensed',
+    750 12px/1.2 system-ui,
     sans-serif;
+  letter-spacing: 0;
+}
+
+.glp--cash .glp__grid .glp__activity-status {
+  font-size: 11px;
+  overflow-wrap: normal;
+}
+
+.glp--cash .glp__grid .glp__activity-status::before {
+  flex: 0 0 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #7bd0ff;
+  box-shadow: 0 0 7px #4ba8fd;
+  content: '';
+}
+
+.glp--cash .glp__tick {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  margin: 3px 0 0;
+  padding: 9px 0 0;
+  color: var(--command-silver);
+  font:
+    11px/1.37 system-ui,
+    sans-serif;
+}
+
+.glp--cash .glp__tick .glp__command-icon {
+  width: 14px;
+  height: 14px;
 }
 
 /* ── Seat map: small seat tiles ───────────────────────────────────────── */
@@ -343,23 +465,35 @@
   color: #c8ffd2;
 }
 
-/* The detail rows carry the blue edge and give long descriptions room. */
+.glp--cash .glp__rules {
+  margin: 0;
+  padding: 0;
+}
+
 .glp--cash .glp__rules li {
   position: relative;
   display: grid;
-  gap: 3px;
-  padding: 9px 0 9px 13px;
+  grid-template-columns: 33px minmax(0, 1fr);
+  align-items: center;
+  gap: 13px;
+  padding: 10px 0 10px 10px;
   border: 0;
-  border-bottom: 1px solid #294257;
+  border-bottom: 1px solid #294158;
   background: none;
 }
 
 .glp--cash .glp__rules li::before {
   position: absolute;
-  inset: 10px auto 10px 1px;
+  inset: 13px auto 13px 0;
   width: 2px;
-  background: #73b9f5;
+  background: #5192d3;
   content: '';
+}
+
+.glp--cash .glp__rules li > .glp__command-icon {
+  justify-self: center;
+  width: 17px;
+  height: 17px;
 }
 
 .glp--cash .glp__rules li:last-child,
@@ -368,16 +502,21 @@
 }
 
 .glp--cash .glp__rules b {
-  color: #f0f5fb;
+  display: block;
+  color: var(--command-white);
   font:
-    800 15px/1.2 'Roboto Condensed',
+    750 15px/1.2 system-ui,
     sans-serif;
+  letter-spacing: -0.025em;
 }
 
 .glp--cash .glp__rules span {
-  color: #c5d3df;
-  font-size: 13px;
-  line-height: 1.4;
+  display: block;
+  margin-top: 2px;
+  color: var(--command-silver);
+  font:
+    13px/1.4 system-ui,
+    sans-serif;
 }
 
 .glp--cash .glp__waitlist {
@@ -385,14 +524,25 @@
 }
 
 .glp--cash .glp__waitlist li {
-  min-height: 39px;
-  border-bottom: 1px solid #294257;
+  min-height: 43px;
+  gap: 10px;
+  border-bottom: 1px solid #294158;
+  font:
+    620 14px/1.3 system-ui,
+    sans-serif;
 }
 
 .glp--cash .glp__wl-pos {
-  padding: 3px 6px;
-  background: #173250;
-  color: #a4d7ff;
+  display: grid;
+  place-items: center;
+  min-width: 26px;
+  min-height: 24px;
+  padding: 1px 5px;
+  border: 1px solid #3e617d;
+  border-radius: 999px;
+  color: var(--command-ice);
+  background: #152a42;
+  font-size: 12px;
   text-shadow: none;
 }
 
@@ -402,51 +552,99 @@
 }
 
 .glp--cash .glp__wl-time {
-  color: #c5d3df;
+  color: var(--command-silver);
   opacity: 1;
 }
 
-.glp--cash .glp__foot {
+.glp.glp--cash .glp__foot {
   flex-wrap: wrap;
   gap: 10px;
-  width: min(100%, 540px);
+  width: min(100%, 554px);
   margin: 0 auto;
   padding: 0 0 12px;
+  border: 0;
+  background: none;
+  box-shadow: none;
 }
 
-.glp--cash .glp__backlink,
-.glp--cash .glp__deletebtn {
-  display: grid;
-  place-items: center;
+.glp.glp--cash .glp__backlink {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
   width: 100%;
-  min-height: 46px;
-  padding: 0 12px;
-  border: 3px solid #7794ab;
-  border-image: url('/assets/results/session-button.webp') 20 22 stretch;
-  color: #f4f7fb;
-  background: #15283e;
+  min-height: 48px;
+  padding: 0 13px;
+  border: 0 !important;
+  border-image: url('/assets/club-buttons/lobby/table-command-back-v1.webp') 8 fill / 8px stretch !important;
+  border-radius: 0 !important;
+  color: var(--command-white);
+  background: none !important;
   font:
-    800 15px/1 'Roboto Condensed',
+    720 14px/1.2 system-ui,
     sans-serif;
+  letter-spacing: 0;
   text-decoration: none;
   text-transform: none;
   text-shadow: none;
 }
 
-.glp--cash .glp__deletebtn {
-  width: auto;
-  margin-inline-start: auto;
-  color: #ff8b9b;
-  background: #250f1a;
+.glp--cash .glp__backlink .glp__command-icon {
+  width: 16px;
+  height: 16px;
 }
 
-@container (max-width: 285px) {
+.glp--cash .glp__deletebtn {
+  margin-inline-start: auto;
+  color: #ff8b9b;
+}
+
+@container (max-width: 380px) {
   .glp__command-facts {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 8px;
+    grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  }
+
+  .glp--cash .glp__grid .glp__activity-status {
+    gap: 4px;
+    padding-inline: 5px;
   }
 
   .glp__command-facts > div + div {
+    margin-inline-start: 8px;
+    padding-inline-start: 8px;
+  }
+
+  .glp.glp--cash .glp__command-facts .glp__h {
+    gap: 5px;
+  }
+
+  .glp--cash .glp__command-facts .glp__command-icon {
+    width: 14px;
+    height: 14px;
+  }
+
+  .glp--cash .glp__grid dd {
+    font-size: 15px;
+  }
+
+  .glp--cash .glp__seating-copy {
+    flex-basis: 148px;
+    gap: 8px;
+  }
+
+  .glp--cash .glp__seating-icon {
+    flex-basis: 30px;
+    height: 30px;
+  }
+}
+
+@container (max-width: 308px) {
+  .glp__command-facts {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .glp__command-facts > div + div {
+    margin: 0;
     padding: 0;
     border: 0;
   }
@@ -455,35 +653,21 @@
 @media (max-width: 640px) {
   .glp--cash {
     width: 100%;
-    padding: max(8px, env(safe-area-inset-top, 0px)) 0 0;
+    padding-top: max(8px, env(safe-area-inset-top, 0px));
     box-shadow: none;
   }
 
-  .glp.glp--cash > .glp__head {
-    width: min(89%, 540px);
-    min-height: 84px;
-    padding: 8px;
-    gap: 8px;
-  }
-
-  .glp--cash .glp__scroll {
-    gap: 12px;
-    padding: 4px 5.5% calc(124px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .glp--cash .glp__arena-card {
-    width: 100%;
-    max-width: none;
-  }
-}
-
-@media (max-width: 390px) {
   .glp.glp--cash > .glp__head {
     width: 91%;
   }
 
   .glp--cash .glp__scroll {
-    padding-inline: 4.5%;
+    padding: 4px 4.5% calc(124px + env(safe-area-inset-bottom, 0px));
+  }
+
+  .glp--cash .glp__arena-card {
+    width: 100%;
+    max-width: none;
   }
 }
 
