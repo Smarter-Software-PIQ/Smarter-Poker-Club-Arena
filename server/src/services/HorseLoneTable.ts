@@ -209,7 +209,7 @@ export function fillFirstRank(aSeated: number, bSeated: number): number {
  *   - Whenever a table holds >= 1 human and 0 horses (a fresh/dormant table
  *     awaiting its first horse), NO horse may join until at least
  *     `NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS` (40,000 ms) — plus a deterministic
- *     per-sitting jitter in `[0, NEW_TABLE_HUMAN_JOIN_JITTER_MS)` (0–15 s) so
+ *     per-sitting jitter in `[0, NEW_TABLE_HUMAN_JOIN_JITTER_MS)` (0–35 s) so
  *     arrivals read naturally instead of landing on a robotic 40.000s bell —
  *     has elapsed since the earliest seated human's `joined_at`.
  *   - Every path computes the exact same release instant from
@@ -309,6 +309,8 @@ export interface NewTableHorseJoinCheck {
   nowMs: number;
   /** In-memory first-seen fallback used ONLY if no seated human carries a valid `joined_at`. */
   fallbackSeatedAtMs?: number | null;
+  /** In-memory timestamp of the most recent horse buy-in committed to this table in this process. */
+  recentHorseSeatedAtMs?: number | null;
 }
 
 /** Returns earliest valid human `joined_at` ms (or finite fallback), else `null`. */
@@ -404,6 +406,7 @@ export function newTableSubsequentHorseRemainingMs(
   let humanCount = 0;
   let horseCount = 0;
   let earliestHumanJoinedAtMs = Number.POSITIVE_INFINITY;
+  let earliestHorseJoinedAtMs = Number.POSITIVE_INFINITY;
   let latestHorseJoinedAtMs = Number.NEGATIVE_INFINITY;
 
   for (const seat of check.seats) {
@@ -413,8 +416,9 @@ export function newTableSubsequentHorseRemainingMs(
       horseCount++;
       if (seat.joined_at) {
         const parsed = Date.parse(String(seat.joined_at));
-        if (Number.isFinite(parsed) && parsed > latestHorseJoinedAtMs) {
-          latestHorseJoinedAtMs = parsed;
+        if (Number.isFinite(parsed)) {
+          if (parsed < earliestHorseJoinedAtMs) earliestHorseJoinedAtMs = parsed;
+          if (parsed > latestHorseJoinedAtMs) latestHorseJoinedAtMs = parsed;
         }
       }
     } else {
@@ -442,21 +446,35 @@ export function newTableSubsequentHorseRemainingMs(
     return { inRamp: false, remainingMs: 0 };
   }
 
-  const sinceFirstHumanMs = check.nowMs - humanAnchorMs;
-  if (sinceFirstHumanMs < 0 || sinceFirstHumanMs >= NEW_TABLE_RAMP_WINDOW_MS) {
+  // An established running table that already had horses BEFORE the first human
+  // arrived is NOT a newly human-opened table and must not enter opening ramp.
+  if (Number.isFinite(earliestHorseJoinedAtMs) && earliestHorseJoinedAtMs < humanAnchorMs) {
     return { inRamp: false, remainingMs: 0 };
   }
 
-  if (!Number.isFinite(latestHorseJoinedAtMs)) {
-    return { inRamp: true, remainingMs: 0 };
+  const sinceFirstHumanMs = check.nowMs - humanAnchorMs;
+  if (!Number.isFinite(sinceFirstHumanMs) || sinceFirstHumanMs >= NEW_TABLE_RAMP_WINDOW_MS) {
+    return { inRamp: false, remainingMs: 0 };
+  }
+
+  const recentHorseMs =
+    typeof check.recentHorseSeatedAtMs === 'number' && Number.isFinite(check.recentHorseSeatedAtMs)
+      ? check.recentHorseSeatedAtMs
+      : Number.NEGATIVE_INFINITY;
+  const effectiveLatestHorseMs = Math.max(latestHorseJoinedAtMs, recentHorseMs);
+
+  // Fail closed during the opening ramp if no horse join timestamp is readable:
+  // never burst additional horses when a row omitted `joined_at`.
+  if (!Number.isFinite(effectiveLatestHorseMs)) {
+    return { inRamp: true, remainingMs: NEW_TABLE_SUBSEQUENT_HORSE_MIN_GAP_MS };
   }
 
   const targetGapMs = newTableSubsequentHorseGapTargetMs(
     check.tableId,
     horseCount,
-    latestHorseJoinedAtMs
+    effectiveLatestHorseMs
   );
-  const sinceLastHorseMs = check.nowMs - latestHorseJoinedAtMs;
+  const sinceLastHorseMs = check.nowMs - effectiveLatestHorseMs;
   if (!Number.isFinite(sinceLastHorseMs) || sinceLastHorseMs < 0) {
     return { inRamp: true, remainingMs: targetGapMs };
   }
@@ -464,4 +482,77 @@ export function newTableSubsequentHorseRemainingMs(
     inRamp: true,
     remainingMs: sinceLastHorseMs >= targetGapMs ? 0 : targetGapMs - sinceLastHorseMs,
   };
+}
+
+/**
+ * SYNCHRONOUS CLUSTER SEAT-MOVE GUARD FOR NEW HUMAN TABLES (2026-12-13).
+ *
+ * A newly human-opened cash table holding a mandatory >= 40s first-horse delay
+ * or opening-ramp stagger must not be bypassed by a cluster `balance` or
+ * `seat_change` move transferring a horse in from another table.
+ *
+ * - Humans are NEVER delayed.
+ * - `must_move`, `break`, and linked swaps (`swap_move_id != null`) are NEVER
+ *   delayed, preserving feeder promotion, table breaks, and seat swaps.
+ * - Bounded in-memory table-hold map (max 5,000 entries) published by
+ *   `HorseFleetManager` and read synchronously by `ServerTableEngineBase.isSeatMoveRunnableNow`.
+ */
+const MAX_NEW_HUMAN_TABLE_HOLDS = 5_000;
+let activeHorseIds: ReadonlySet<string> = new Set();
+const newHumanTableHolds = new Map<string, number>();
+
+export function publishActiveHorseIds(ids: ReadonlySet<string>): void {
+  activeHorseIds = new Set(ids);
+}
+
+export function recordNewHumanTableHold(tableId: string, holdUntilMs: number): void {
+  if (!tableId || !Number.isFinite(holdUntilMs)) return;
+  const key = String(tableId);
+  const prev = newHumanTableHolds.get(key) ?? 0;
+  if (holdUntilMs <= prev) return;
+  if (!newHumanTableHolds.has(key) && newHumanTableHolds.size >= MAX_NEW_HUMAN_TABLE_HOLDS) {
+    const oldest = newHumanTableHolds.keys().next().value;
+    if (oldest !== undefined) newHumanTableHolds.delete(oldest);
+  }
+  newHumanTableHolds.set(key, holdUntilMs);
+}
+
+export function clearNewHumanTableHold(tableId: string): void {
+  if (!tableId) return;
+  newHumanTableHolds.delete(String(tableId));
+}
+
+export function pruneNewHumanTableHolds(nowMs: number = Date.now()): void {
+  for (const [tableId, holdUntilMs] of newHumanTableHolds.entries()) {
+    if (!Number.isFinite(holdUntilMs) || holdUntilMs <= nowMs) {
+      newHumanTableHolds.delete(tableId);
+    }
+  }
+}
+
+export function seatMoveWaitsForNewHumanTable(
+  move: {
+    player_id: string;
+    to_table_id: string;
+    reason?: string | null;
+    swap_move_id?: string | null;
+  },
+  nowMs: number = Date.now()
+): boolean {
+  if (move.swap_move_id != null) return false;
+  if (move.reason !== 'balance' && move.reason !== 'seat_change') return false;
+  if (!activeHorseIds.has(String(move.player_id))) return false;
+  const destId = String(move.to_table_id);
+  const holdUntilMs = newHumanTableHolds.get(destId);
+  if (holdUntilMs === undefined) return false;
+  if (!Number.isFinite(holdUntilMs) || holdUntilMs <= nowMs) {
+    newHumanTableHolds.delete(destId);
+    return false;
+  }
+  return true;
+}
+
+export function resetNewHumanTableHoldsForTest(): void {
+  activeHorseIds = new Set();
+  newHumanTableHolds.clear();
 }

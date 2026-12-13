@@ -199,6 +199,7 @@ import {
 } from '../services/supabase/seatMoves.js';
 import { isMaintenanceFrozen, onMaintenanceThaw } from '../maintenance/freezeState.js';
 import { feederStartWaitsForVariety } from '../services/HorseVarietyFirst.js';
+import { seatMoveWaitsForNewHumanTable } from '../services/HorseLoneTable.js';
 import { wakeCluster } from '../cluster/ClusterController.js';
 import {
   gameWideMovesPlannedGeneration,
@@ -207,7 +208,7 @@ import {
   seatArrivalGeneration,
   tableMovesPlannedGeneration,
 } from '../cluster/seatBoundarySignals.js';
-import { noteCashSeatCommitted } from '../cluster/cashSeatCommittedSignal.js';
+import { noteCashSeatCommitted, noteLoneHumanSeated } from '../cluster/cashSeatCommittedSignal.js';
 import {
   clearSeatMoveDestinationRefusal,
   isSeatMoveDestinationRefused,
@@ -6741,6 +6742,7 @@ export abstract class ServerTableEngineBase {
     return (
       !this.heldDepartures?.has(move.source_occupancy_id) &&
       !feederStartWaitsForVariety(move) &&
+      !seatMoveWaitsForNewHumanTable(move) &&
       !this.isMustMoveDestinationCoolingDown(move)
     );
   }
@@ -7198,6 +7200,13 @@ export abstract class ServerTableEngineBase {
       nextRoster.some((p) => !previous.has(p.user_id))
     )
       noteCashSeatCommitted(this.tableId);
+    else if (
+      !tournamentTable &&
+      nextRoster.length > 0 &&
+      nextRoster.length < this.minPlayersToDeal() &&
+      nextRoster.some((p) => !previous.has(p.user_id))
+    )
+      noteLoneHumanSeated(this.tableId);
     // The roster now speaks for every committed arrival (SeatArrivalDisplay).
     this.seatArrivals.adoptRoster(nextRoster);
     /* PRESENCE DOES NOT OUTLIVE THE SEAT (2026-10-04). The roster is the one

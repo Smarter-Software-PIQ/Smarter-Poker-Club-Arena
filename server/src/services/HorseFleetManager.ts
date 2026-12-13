@@ -243,11 +243,16 @@ import {
   DEALABLE_MINIMUM,
   MAX_HORSES_PER_HUMAN_TABLE_PER_CYCLE,
   NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS,
+  NEW_TABLE_RAMP_WINDOW_MS,
+  clearNewHumanTableHold,
   earliestHumanSeatAnchorMs,
   fillFirstRank,
   horseSitDownBuyInDelayMs,
   newTableHorseJoinRemainingMs,
   newTableSubsequentHorseRemainingMs,
+  pruneNewHumanTableHolds,
+  publishActiveHorseIds,
+  recordNewHumanTableHold,
   refusesLoneSeat,
   seatsToDealable,
 } from './HorseLoneTable.js';
@@ -763,7 +768,7 @@ export class HorseFleetManager {
    */
   private readonly pendingHorseBuyIns = new Map<
     string,
-    { horseId: string; seatNumber: number; timer: ReturnType<typeof setTimeout> }
+    { horseId: string; seatNumber: number; timer: ReturnType<typeof setTimeout> | null }
   >();
   /** Per-cycle table IDs claimed by `claimOfferedSeats` so `seedAllTables` never adds a 2nd horse in the same cycle. */
   private cycleClaimedTableIds = new Set<string>();
@@ -913,10 +918,17 @@ export class HorseFleetManager {
     rejoin: RejoinConstraints;
     disabledGameIds: Set<string>;
     diamondTableIds: Set<string>;
+    diamondArenaId?: string | null;
+    cycleWithheld?: string | null;
   } | null = null;
+  private static readonly MAX_NEW_TABLE_TRACK_ENTRIES = 5_000;
   private readonly loneHumanRescueTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly loneHumanRescueInFlight = new Set<string>();
-  private readonly loneHumanFirstSeenAt = new Map<string, number>();
+  private readonly loneHumanFirstSeenAt = new Map<
+    string,
+    { anchorMs: number; humanIds: string[]; lastSeenMs: number }
+  >();
+  private readonly recentHorseSeatedAt = new Map<string, number>();
   /**
    * Non-financial telemetry delta-gating (Phase 2): cache last-published
    * serialized FleetStateRow per horse_id and send only changed rows in
@@ -1128,13 +1140,17 @@ export class HorseFleetManager {
     for (const timer of this.loneHumanRescueTimers.values()) clearTimeout(timer);
     this.loneHumanRescueTimers.clear();
     for (const [tableId, pending] of this.pendingHorseBuyIns.entries()) {
-      clearTimeout(pending.timer);
+      if (pending.timer) clearTimeout(pending.timer);
       void Promise.resolve(
         this.seatArrivalOf?.(tableId, pending.horseId, { state: 'release' })
       ).catch(() => {});
     }
     this.pendingHorseBuyIns.clear();
+    for (const tableId of this.loneHumanFirstSeenAt.keys()) {
+      clearNewHumanTableHold(tableId);
+    }
     this.loneHumanFirstSeenAt.clear();
+    this.recentHorseSeatedAt.clear();
     this.lastPublishedFleetRows.clear();
     this.lastFullFleetSyncAtMs = 0;
     this.fleetRowSyncNeeded = true;
@@ -1398,19 +1414,50 @@ export class HorseFleetManager {
       console.log(`[HorseFleet] line started the moment game ${gameId.slice(0, 8)} filled`);
   }
 
-  /**
-   * Authoritative new-table human join delay check shared by EVERY cash-table
-   * horse entry point (`performLoneHumanRescue`, `seedTables`, `claimOfferedSeats`).
-   * Uses DB `table_seats.joined_at` when present and keeps a bounded in-memory
-   * first-seen fallback only when a human seat has no readable `joined_at`.
-   */
-  private newTableJoinDelayRemaining(
+  private getLoneHumanFallbackAnchorMs(tableId: string): number | null {
+    const entry = this.loneHumanFirstSeenAt.get(String(tableId));
+    return entry && Number.isFinite(entry.anchorMs) ? entry.anchorMs : null;
+  }
+
+  private recordRecentHorseSeated(tableId: string, nowMs: number): void {
+    if (!tableId || !Number.isFinite(nowMs)) return;
+    const key = String(tableId);
+    if (
+      !this.recentHorseSeatedAt.has(key) &&
+      this.recentHorseSeatedAt.size >= HorseFleetManager.MAX_NEW_TABLE_TRACK_ENTRIES
+    ) {
+      const oldest = this.recentHorseSeatedAt.keys().next().value;
+      if (oldest !== undefined) this.recentHorseSeatedAt.delete(oldest);
+    }
+    this.recentHorseSeatedAt.set(key, nowMs);
+  }
+
+  private setLoneHumanFallbackEntry(
+    tableId: string,
+    entry: { anchorMs: number; humanIds: string[]; lastSeenMs: number }
+  ): void {
+    const key = String(tableId);
+    if (
+      !this.loneHumanFirstSeenAt.has(key) &&
+      this.loneHumanFirstSeenAt.size >= HorseFleetManager.MAX_NEW_TABLE_TRACK_ENTRIES
+    ) {
+      const oldest = this.loneHumanFirstSeenAt.keys().next().value;
+      if (oldest !== undefined) {
+        this.loneHumanFirstSeenAt.delete(oldest);
+        clearNewHumanTableHold(oldest);
+      }
+    }
+    this.loneHumanFirstSeenAt.set(key, entry);
+  }
+
+  private syncLoneHumanFallback(
     tableId: string,
     seats: ReadonlyArray<{ user_id: string; joined_at?: string | null }>,
     horseIdSet: ReadonlySet<string>,
     nowMs: number
-  ): number {
-    let hasHuman = false;
+  ): { hasHuman: boolean; hasHorse: boolean; fallbackSeatedAtMs: number | null } {
+    const key = String(tableId);
+    const humanIds: string[] = [];
     let hasHorse = false;
     let hasReadableJoinedAt = false;
     for (const s of seats) {
@@ -1419,30 +1466,91 @@ export class HorseFleetManager {
       if (horseIdSet.has(uid)) {
         hasHorse = true;
       } else {
-        hasHuman = true;
+        humanIds.push(uid);
         if (s.joined_at && Number.isFinite(Date.parse(String(s.joined_at)))) {
           hasReadableJoinedAt = true;
         }
       }
     }
-    if (!hasHuman || hasHorse) {
-      this.loneHumanFirstSeenAt.delete(tableId);
-      return 0;
+    if (humanIds.length === 0) {
+      this.loneHumanFirstSeenAt.delete(key);
+      clearNewHumanTableHold(key);
+      return { hasHuman: false, hasHorse, fallbackSeatedAtMs: null };
     }
-    let fallbackSeatedAtMs = this.loneHumanFirstSeenAt.get(tableId);
-    if (!hasReadableJoinedAt && fallbackSeatedAtMs === undefined) {
-      fallbackSeatedAtMs = nowMs;
-      this.loneHumanFirstSeenAt.set(tableId, fallbackSeatedAtMs);
+    const prev = this.loneHumanFirstSeenAt.get(key);
+    if (prev) {
+      const sameSitting =
+        prev.humanIds.length === 0 || prev.humanIds.some((id) => humanIds.includes(id));
+      if (!sameSitting) {
+        // Every previous human left and a new human sitting started — reset fallback anchor.
+        if (!hasReadableJoinedAt) {
+          this.setLoneHumanFallbackEntry(key, {
+            anchorMs: nowMs,
+            humanIds,
+            lastSeenMs: nowMs,
+          });
+          return { hasHuman: true, hasHorse, fallbackSeatedAtMs: nowMs };
+        }
+        this.loneHumanFirstSeenAt.delete(key);
+        return { hasHuman: true, hasHorse, fallbackSeatedAtMs: null };
+      }
+      prev.humanIds = humanIds;
+      prev.lastSeenMs = nowMs;
+      return { hasHuman: true, hasHorse, fallbackSeatedAtMs: prev.anchorMs };
+    }
+    if (!hasReadableJoinedAt && !hasHorse) {
+      this.setLoneHumanFallbackEntry(key, {
+        anchorMs: nowMs,
+        humanIds,
+        lastSeenMs: nowMs,
+      });
+      return { hasHuman: true, hasHorse, fallbackSeatedAtMs: nowMs };
+    }
+    return { hasHuman: true, hasHorse, fallbackSeatedAtMs: null };
+  }
+
+  private pruneNewTablePacingMemory(openTableIds: ReadonlySet<string>, nowMs: number): void {
+    const maxIdleMs = NEW_TABLE_RAMP_WINDOW_MS * 2;
+    for (const [tableId, entry] of this.loneHumanFirstSeenAt.entries()) {
+      if (!openTableIds.has(tableId) || nowMs - entry.lastSeenMs > maxIdleMs) {
+        this.loneHumanFirstSeenAt.delete(tableId);
+        clearNewHumanTableHold(tableId);
+      }
+    }
+    for (const [tableId, seatedAtMs] of this.recentHorseSeatedAt.entries()) {
+      if (!openTableIds.has(tableId) || nowMs - seatedAtMs > maxIdleMs) {
+        this.recentHorseSeatedAt.delete(tableId);
+      }
+    }
+    pruneNewHumanTableHolds(nowMs);
+  }
+
+  /**
+   * Authoritative new-table human join delay check shared by EVERY cash-table
+   * horse entry point (`performLoneHumanRescue`, `seedTables`, `claimOfferedSeats`).
+   * Uses DB `table_seats.joined_at` when present and keeps a bounded in-memory
+   * first-seen fallback across the full opening ramp window (resets on empty or
+   * disjoint human sitting, pruned on cycle end).
+   */
+  private newTableJoinDelayRemaining(
+    tableId: string,
+    seats: ReadonlyArray<{ user_id: string; joined_at?: string | null }>,
+    horseIdSet: ReadonlySet<string>,
+    nowMs: number
+  ): number {
+    const sync = this.syncLoneHumanFallback(tableId, seats, horseIdSet, nowMs);
+    if (!sync.hasHuman || sync.hasHorse) {
+      return 0;
     }
     const remainingMs = newTableHorseJoinRemainingMs({
       tableId,
       seats,
       horseIdSet,
       nowMs,
-      fallbackSeatedAtMs,
+      fallbackSeatedAtMs: sync.fallbackSeatedAtMs,
     });
-    if (remainingMs <= 0) {
-      this.loneHumanFirstSeenAt.delete(tableId);
+    if (remainingMs > 0) {
+      recordNewHumanTableHold(tableId, nowMs + remainingMs);
     }
     return remainingMs;
   }
@@ -1484,16 +1592,22 @@ export class HorseFleetManager {
   rescueLoneHumanOnArrival(tableId: string): void {
     if (!tableId || !this.isRunning || isMaintenanceFrozen()) return;
     if (this.loneHumanRescueInFlight.has(tableId)) return;
+    const nowMs = Date.now();
+    const minDelayMs = Math.max(
+      NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS,
+      HorseFleetManager.LONE_HUMAN_RESCUE_DEBOUNCE_MS
+    );
     if (!this.loneHumanFirstSeenAt.has(tableId)) {
-      this.loneHumanFirstSeenAt.set(tableId, Date.now());
+      this.setLoneHumanFallbackEntry(tableId, {
+        anchorMs: nowMs,
+        humanIds: [],
+        lastSeenMs: nowMs,
+      });
     }
+    recordNewHumanTableHold(tableId, nowMs + minDelayMs);
     // Coalesce bursts without pushing an already-armed >=40s timer out again.
     if (this.loneHumanRescueTimers.has(tableId)) return;
-    this.scheduleLoneHumanRescueTimer(
-      tableId,
-      Math.max(NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS, HorseFleetManager.LONE_HUMAN_RESCUE_DEBOUNCE_MS),
-      this.lifecycleGeneration
-    );
+    this.scheduleLoneHumanRescueTimer(tableId, minDelayMs, this.lifecycleGeneration);
   }
 
   /**
@@ -1509,6 +1623,23 @@ export class HorseFleetManager {
   ): Promise<number> {
     const ctx = this.loneHumanRescueContext;
     if (!ctx || !this.lifecycleIsCurrent(generation) || isMaintenanceFrozen()) return 0;
+    if (
+      ctx.cycleWithheld === 'fleet_disabled' ||
+      ctx.cycleWithheld === 'seating_paused' ||
+      ctx.cycleWithheld === 'brain_behind'
+    ) {
+      return 0;
+    }
+    const lane = liveHorseDecisionWorkerStatus();
+    if (
+      (typeof lane.oldestQueuedAgeMs === 'number' &&
+        Number.isFinite(lane.oldestQueuedAgeMs) &&
+        lane.oldestQueuedAgeMs >= HORSE_FLEET_DECISION_LANE_HOLD_MS) ||
+      (lane.phase !== 'ready' && lane.phase !== 'stopped')
+    ) {
+      return 0;
+    }
+    if (tableHeldByRetainedHand(String(tableId))) return 0;
     const { data: table, error: tableErr } = await supabase
       .from('tables')
       .select(
@@ -1517,38 +1648,58 @@ export class HorseFleetManager {
       .eq('id', tableId)
       .maybeSingle();
     if (tableErr || !table || !this.lifecycleIsCurrent(generation)) return 0;
-    if (table.tournament_id != null || table.is_deleted === true) return 0;
-    if (table.status === 'closed' || table.lifecycle === 'closed' || table.lifecycle === 'closing')
+    if (
+      table.tournament_id != null ||
+      table.is_deleted === true ||
+      table.status === 'closed' ||
+      table.lifecycle === 'closed' ||
+      table.lifecycle === 'closing' ||
+      table.lifecycle === 'breaking'
+    ) {
+      this.loneHumanFirstSeenAt.delete(String(tableId));
+      clearNewHumanTableHold(String(tableId));
       return 0;
+    }
     if (isTableOfDisabledGame(table, ctx.disabledGameIds)) return 0;
     if (table.cluster_id) {
       const lightning = await this.lightningClusterIds();
-      if (lightning === null || lightning.has(String(table.cluster_id))) return 0;
+      if (lightning === null || lightning.has(String(table.cluster_id))) {
+        this.loneHumanFirstSeenAt.delete(String(tableId));
+        clearNewHumanTableHold(String(tableId));
+        return 0;
+      }
     }
 
     const { data: seats, error: seatsErr } = await supabase
       .from('table_seats')
-      .select('user_id, seat_number, joined_at')
+      .select('user_id, seat_number, joined_at, is_sitting_out, leave_pending')
       .eq('table_id', tableId)
       .is('left_at', null);
     if (seatsErr || !Array.isArray(seats) || !this.lifecycleIsCurrent(generation)) return 0;
 
     const currentCount = seats.length;
-    const humanAtTable = seats.some(
-      (s: { user_id: string }) => !ctx.horseIdSet.has(String(s.user_id))
+    const typedSeats = seats as Array<{
+      user_id: string;
+      seat_number: number;
+      joined_at?: string | null;
+      is_sitting_out?: boolean | null;
+      leave_pending?: boolean | null;
+    }>;
+    const humanAtTable = typedSeats.some((s) => !ctx.horseIdSet.has(String(s.user_id)));
+    if (!humanAtTable) {
+      this.loneHumanFirstSeenAt.delete(String(table.id));
+      clearNewHumanTableHold(String(table.id));
+      return 0;
+    }
+    const activeHumanAtTable = typedSeats.some(
+      (s) => !ctx.horseIdSet.has(String(s.user_id)) && !s.is_sitting_out && !s.leave_pending
     );
-    const humanNeedsRescue = humanAtTable && currentCount < 4;
+    const humanNeedsRescue = activeHumanAtTable && currentCount < 4;
     const minDealable = Math.max(2, Number(table.auto_start_players) || 2);
     if (!humanNeedsRescue || currentCount >= minDealable) return 0;
 
     const nowMs = Date.now();
-    const typedSeats = seats as Array<{ user_id: string; joined_at?: string | null }>;
     const rescueHadHorses = typedSeats.some((s) => ctx.horseIdSet.has(String(s.user_id)));
-    const rescueHumanAnchorMs = earliestHumanSeatAnchorMs(
-      typedSeats,
-      ctx.horseIdSet,
-      this.loneHumanFirstSeenAt.get(String(table.id)) ?? null
-    );
     const joinDelayRemainingMs = this.newTableJoinDelayRemaining(
       String(table.id),
       typedSeats,
@@ -1561,14 +1712,33 @@ export class HorseFleetManager {
       return 0;
     }
 
+    const rescueRamp = newTableSubsequentHorseRemainingMs({
+      tableId: String(table.id),
+      seats: typedSeats,
+      horseIdSet: ctx.horseIdSet,
+      nowMs,
+      fallbackSeatedAtMs: this.getLoneHumanFallbackAnchorMs(String(table.id)),
+      recentHorseSeatedAtMs: this.recentHorseSeatedAt.get(String(table.id)) ?? null,
+    });
+    if (rescueRamp.remainingMs > 0) {
+      recordNewHumanTableHold(String(table.id), nowMs + rescueRamp.remainingMs);
+      recordNewTableJoinWithheld('stagger');
+      this.scheduleLoneHumanRescueTimer(String(table.id), rescueRamp.remainingMs + 25, generation);
+      return 0;
+    }
+
+    const rescueHumanAnchorMs = earliestHumanSeatAnchorMs(
+      typedSeats,
+      ctx.horseIdSet,
+      this.getLoneHumanFallbackAnchorMs(String(table.id))
+    );
+
     if (this.hasPendingHorseBuyIn(String(table.id))) return 0;
 
     const used = new Set<number>(
-      seats
-        .map((s: { seat_number: number }) => Number(s.seat_number))
-        .filter((n) => Number.isInteger(n))
+      typedSeats.map((s) => Number(s.seat_number)).filter((n) => Number.isInteger(n))
     );
-    const seatedHere = new Set<string>(seats.map((s: { user_id: string }) => String(s.user_id)));
+    const seatedHere = new Set<string>(typedSeats.map((s) => String(s.user_id)));
     const maxSeats = Number(table.max_players) || 9;
     // Never snap-join two horses onto a human table at once (Dan 2026-12-13):
     // rescue seats at most ONE horse per pass; subsequent horses trickle in
@@ -1599,8 +1769,10 @@ export class HorseFleetManager {
       if (seatedHere.has(horseId)) continue;
       if (!onDuty(horseId, dutyBook?.states.get(horseId), nowMs, weekday, today)) continue;
 
-      const seatClub = arenaTable ? null : this.resolveSeatClub(ctx.membership, table, horseId);
-      if (!arenaTable && seatClub === null) continue;
+      const seatClub = arenaTable
+        ? (ctx.diamondArenaId ?? null)
+        : this.resolveSeatClub(ctx.membership, table, horseId);
+      if (seatClub === null) continue;
 
       const doorKey = rejoinPlayerKey(horseId, rejoinTableKey(table));
       if (ctx.rejoin.barred.has(doorKey)) continue;
@@ -1625,6 +1797,8 @@ export class HorseFleetManager {
             'first_horse',
             rescueHumanAnchorMs !== null ? Date.now() - rescueHumanAnchorMs : null
           );
+        } else if (rescueRamp.inRamp) {
+          recordNewTableHorseSeated('staggered');
         }
         this.notifyCashTableWoken(String(table.id));
       };
@@ -1634,7 +1808,7 @@ export class HorseFleetManager {
         seatNumber,
         buyIn,
         String(table.name ?? table.id),
-        seatClub ?? null,
+        arenaTable ? null : (seatClub ?? null),
         undefined,
         {
           diamond: arenaTable,
@@ -1643,7 +1817,10 @@ export class HorseFleetManager {
           ...(stagedRescue ? { onCommitted: finalizeRescueCommit } : {}),
         }
       );
-      if (!ok) continue;
+      if (!ok) {
+        picker.release(seatNumber);
+        continue;
+      }
 
       if (!stagedRescue) {
         finalizeRescueCommit();
@@ -3038,6 +3215,7 @@ export class HorseFleetManager {
         return;
       }
       const horseIdSet = new Set(idPage.rows.map((h) => h.id));
+      publishActiveHorseIds(horseIdSet);
       const hourUTC = new Date().getUTCHours();
 
       /* ── FLEET POLICY (Phase 3) ────────────────────────────────────────
@@ -4421,6 +4599,7 @@ export class HorseFleetManager {
           if (
             !queueOnly &&
             (this.hasPendingHorseBuyIn(String(table.id)) ||
+              this.loneHumanRescueInFlight.has(String(table.id)) ||
               (humansAtTable > 0 && this.cycleClaimedTableIds.has(String(table.id))))
           ) {
             recordNewTableJoinWithheld('stagger');
@@ -4459,10 +4638,12 @@ export class HorseFleetManager {
                 seats: tableOccupiedSeats,
                 horseIdSet,
                 nowMs: newTableNowMs,
-                fallbackSeatedAtMs: this.loneHumanFirstSeenAt.get(String(table.id)) ?? null,
+                fallbackSeatedAtMs: this.getLoneHumanFallbackAnchorMs(String(table.id)),
+                recentHorseSeatedAtMs: this.recentHorseSeatedAt.get(String(table.id)) ?? null,
               })
             : { inRamp: false, remainingMs: 0 };
           if (newTableRamp.remainingMs > 0) {
+            recordNewHumanTableHold(String(table.id), newTableNowMs + newTableRamp.remainingMs);
             recordNewTableJoinWithheld('stagger');
             beat.withheldTables++;
             if (firstTableWithheld === null) firstTableWithheld = 'new_table_horse_stagger_delay';
@@ -4719,7 +4900,7 @@ export class HorseFleetManager {
             seatsAllowed,
           });
           if (
-            (newTableRamp.inRamp || (humansAtTable > 0 && seatedHorseCount === 0)) &&
+            (newTableRamp.inRamp || (humansAtTable > 0 && horsesAtTable === 0)) &&
             seatsNeeded > 1
           ) {
             seatsNeeded = 1;
@@ -5507,10 +5688,19 @@ export class HorseFleetManager {
              bookkeeping a seat carries - the mutex counter, the session start,
              the host body count, the live exposure, the budget - cannot drift
              between the two callers. */
+          const seedHumanAnchorMs =
+            humansAtTable > 0 && horsesAtTable === 0
+              ? earliestHumanSeatAnchorMs(
+                  tableOccupiedSeats,
+                  horseIdSet,
+                  this.getLoneHumanFallbackAnchorMs(String(table.id))
+                )
+              : null;
           const seatOne = async (
             horse: (typeof selectedHorses)[number],
             seatNumber: number,
-            verdict: Extract<SitVerdict, { ok: true }>
+            verdict: Extract<SitVerdict, { ok: true }>,
+            paceStage: 'first_horse' | 'staggered' | null = null
           ): Promise<boolean> => {
             const { seatClub, buyIn } = verdict;
             if (
@@ -5535,7 +5725,18 @@ export class HorseFleetManager {
             const wasIdle = (horseTables.get(horse.id)?.size ?? 0) === 0;
 
             const stagedSeed = this.shouldStageHorseBuyIn(humansAtTable > 0);
+            const recordSeedPaceEvidence = () => {
+              if (paceStage === 'first_horse') {
+                recordNewTableHorseSeated(
+                  'first_horse',
+                  seedHumanAnchorMs !== null ? Date.now() - seedHumanAnchorMs : null
+                );
+              } else if (paceStage === 'staggered') {
+                recordNewTableHorseSeated('staggered');
+              }
+            };
             const finalizeSeedCommit = async () => {
+              recordSeedPaceEvidence();
               this.notifyCashTableWoken(String(table.id));
               if (stagedSeed && currentCount + 1 >= 2) {
                 await supabase
@@ -5581,6 +5782,7 @@ export class HorseFleetManager {
             );
             if (!success) return false;
             if (!stagedSeed) {
+              recordSeedPaceEvidence();
               this.notifyCashTableWoken(String(table.id));
             }
             if (hourly.startsGame) {
@@ -5641,24 +5843,14 @@ export class HorseFleetManager {
           };
 
           const seatedIdsHere = new Set<string>();
-          const seedHumanAnchorMs =
-            humansAtTable > 0 && seatedHorseCount === 0
-              ? earliestHumanSeatAnchorMs(
-                  tableOccupiedSeats,
-                  horseIdSet,
-                  this.loneHumanFirstSeenAt.get(String(table.id)) ?? null
-                )
-              : null;
           for (const { horse, seatNumber, verdict } of cleared) {
-            if (await seatOne(horse, seatNumber, verdict)) {
-              if (humansAtTable > 0 && seatedHorseCount === 0 && seatedIdsHere.size === 0) {
-                recordNewTableHorseSeated(
-                  'first_horse',
-                  seedHumanAnchorMs !== null ? Date.now() - seedHumanAnchorMs : null
-                );
-              } else if (newTableRamp.inRamp) {
-                recordNewTableHorseSeated('staggered');
-              }
+            const paceStage: 'first_horse' | 'staggered' | null =
+              humansAtTable > 0 && horsesAtTable === 0 && seatedIdsHere.size === 0
+                ? 'first_horse'
+                : newTableRamp.inRamp
+                  ? 'staggered'
+                  : null;
+            if (await seatOne(horse, seatNumber, verdict, paceStage)) {
               seatedIdsHere.add(horse.id);
             } else seatPicker.release(seatNumber);
           }
@@ -5838,7 +6030,7 @@ export class HorseFleetManager {
         };
         this.lineDutyBook = book;
         this.loneHumanRescueContext = {
-          horseIds: [...horseIdSet],
+          horseIds: validHorses.map((h) => String(h.id)),
           horseIdSet: new Set(horseIdSet),
           membership,
           bankrolls: new Map(bankrolls),
@@ -5846,7 +6038,10 @@ export class HorseFleetManager {
           rejoin,
           disabledGameIds: new Set(disabledGameIds),
           diamondTableIds: new Set(diamondTableIds),
+          diamondArenaId,
+          cycleWithheld,
         };
+        this.pruneNewTablePacingMemory(new Set(tables.map((t) => String(t.id))), Date.now());
       }
       /* THE GAME LINES (Dan 2026-11-06). After seating, so a horse seated
          this cycle is never also put in line for the same game. Designated
@@ -6943,7 +7138,10 @@ export class HorseFleetManager {
         const offerTableSeats = seatsByTable.get(table.id) ?? [];
         const offerHadHumans = offerTableSeats.some((s) => !horseIdSet.has(String(s.user_id)));
         const offerHadHorses = offerTableSeats.some((s) => horseIdSet.has(String(s.user_id)));
-        if (this.hasPendingHorseBuyIn(String(table.id))) {
+        if (
+          this.hasPendingHorseBuyIn(String(table.id)) ||
+          this.loneHumanRescueInFlight.has(String(table.id))
+        ) {
           recordNewTableJoinWithheld('stagger');
           continue;
         }
@@ -6951,14 +7149,6 @@ export class HorseFleetManager {
           recordNewTableJoinWithheld('stagger');
           continue;
         }
-        const offerHumanAnchorMs =
-          offerHadHumans && !offerHadHorses
-            ? earliestHumanSeatAnchorMs(
-                offerTableSeats,
-                horseIdSet,
-                this.loneHumanFirstSeenAt.get(String(table.id)) ?? null
-              )
-            : null;
         const offerNowMs = Date.now();
         if (
           this.newTableJoinDelayRemaining(
@@ -6971,18 +7161,27 @@ export class HorseFleetManager {
           recordNewTableJoinWithheld('first_horse');
           continue;
         }
-        if (
-          newTableSubsequentHorseRemainingMs({
-            tableId: String(table.id),
-            seats: offerTableSeats,
-            horseIdSet,
-            nowMs: offerNowMs,
-            fallbackSeatedAtMs: this.loneHumanFirstSeenAt.get(String(table.id)) ?? null,
-          }).remainingMs > 0
-        ) {
+        const offerRamp = newTableSubsequentHorseRemainingMs({
+          tableId: String(table.id),
+          seats: offerTableSeats,
+          horseIdSet,
+          nowMs: offerNowMs,
+          fallbackSeatedAtMs: this.getLoneHumanFallbackAnchorMs(String(table.id)),
+          recentHorseSeatedAtMs: this.recentHorseSeatedAt.get(String(table.id)) ?? null,
+        });
+        if (offerRamp.remainingMs > 0) {
+          recordNewHumanTableHold(String(table.id), offerNowMs + offerRamp.remainingMs);
           recordNewTableJoinWithheld('stagger');
           continue;
         }
+        const offerHumanAnchorMs =
+          offerHadHumans && !offerHadHorses
+            ? earliestHumanSeatAnchorMs(
+                offerTableSeats,
+                horseIdSet,
+                this.getLoneHumanFallbackAnchorMs(String(table.id))
+              )
+            : null;
 
         // Preserve the 20% non-full running cash games quota: do not let a
         // waitlist claim fill a designated non-full game to 100% max_players.
@@ -7044,6 +7243,8 @@ export class HorseFleetManager {
               'first_horse',
               offerHumanAnchorMs !== null ? Date.now() - offerHumanAnchorMs : null
             );
+          } else if (offerRamp.inRamp) {
+            recordNewTableHorseSeated('staggered');
           }
           // The seat is taken; the row must say so, or pruneHorseWaitlist reads
           // it as a horse still standing in the queue and clears it every cycle.
@@ -7338,6 +7539,7 @@ export class HorseFleetManager {
         // match human-readable table names.
         void tableName; // RPC writes its own description; this comment is the trail
 
+        this.recordRecentHorseSeated(String(tableId), Date.now());
         return true;
       } catch (err: any) {
         reportError(err, 'HorseFleet.seatHorse_error');
@@ -7355,39 +7557,61 @@ export class HorseFleetManager {
     // (or `release` if refused/cancelled/frozen).
     if (this.shouldStageHorseBuyIn(opts?.humanPresent)) {
       if (this.pendingHorseBuyIns.has(tableId)) return false;
+      const pendingEntry: {
+        horseId: string;
+        seatNumber: number;
+        timer: ReturnType<typeof setTimeout> | null;
+      } = { horseId, seatNumber, timer: null };
+      this.pendingHorseBuyIns.set(tableId, pendingEntry);
+      const generation = this.lifecycleGeneration;
       const hold = await Promise.resolve(
         this.seatArrivalOf!(tableId, horseId, { state: 'hold', seatNumber })
       ).catch(() => null);
-      if (hold && !hold.ok) return false;
+      if (this.lifecycleGeneration !== generation || isMaintenanceFrozen() || (hold && !hold.ok)) {
+        if (this.pendingHorseBuyIns.get(tableId) === pendingEntry) {
+          this.pendingHorseBuyIns.delete(tableId);
+        }
+        if (hold?.ok) {
+          void Promise.resolve(this.seatArrivalOf?.(tableId, horseId, { state: 'release' })).catch(
+            () => {}
+          );
+        }
+        return false;
+      }
 
-      const generation = this.lifecycleGeneration;
       const delayMs = horseSitDownBuyInDelayMs(tableId, horseId, Date.now());
       const timer = setTimeout(() => {
-        this.pendingHorseBuyIns.delete(tableId);
+        pendingEntry.timer = null;
         void this.trackLifecycleJob(
           (async () => {
-            if (this.lifecycleGeneration !== generation || isMaintenanceFrozen()) {
-              await Promise.resolve(
-                this.seatArrivalOf?.(tableId, horseId, { state: 'release' })
-              ).catch(() => {});
-              return;
-            }
-            const ok = await executeBuyIn();
-            if (ok) {
-              await Promise.resolve(
-                this.seatArrivalOf?.(tableId, horseId, { state: 'seated' })
-              ).catch(() => {});
-              await Promise.resolve(opts?.onCommitted?.()).catch(() => {});
-            } else {
-              await Promise.resolve(
-                this.seatArrivalOf?.(tableId, horseId, { state: 'release' })
-              ).catch(() => {});
+            try {
+              if (this.lifecycleGeneration !== generation || isMaintenanceFrozen()) {
+                await Promise.resolve(
+                  this.seatArrivalOf?.(tableId, horseId, { state: 'release' })
+                ).catch(() => {});
+                return;
+              }
+              const ok = await executeBuyIn();
+              if (ok) {
+                await Promise.resolve(
+                  this.seatArrivalOf?.(tableId, horseId, { state: 'seated' })
+                ).catch(() => {});
+                await Promise.resolve(opts?.onCommitted?.()).catch(() => {});
+              } else {
+                await Promise.resolve(
+                  this.seatArrivalOf?.(tableId, horseId, { state: 'release' })
+                ).catch(() => {});
+              }
+            } finally {
+              if (this.pendingHorseBuyIns.get(tableId) === pendingEntry) {
+                this.pendingHorseBuyIns.delete(tableId);
+              }
             }
           })()
         );
       }, delayMs);
       (timer as { unref?: () => void }).unref?.();
-      this.pendingHorseBuyIns.set(tableId, { horseId, seatNumber, timer });
+      pendingEntry.timer = timer;
       return true;
     }
 
