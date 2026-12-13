@@ -86,25 +86,29 @@
   width: var(--da-card-width);
   height: var(--da-card-height);
   border-radius: var(--da-card-radius);
-  /* Dan 2026-08-17 (STEP 8): flying deal cards follow the Bible V8 §11.2
-     Cards theme when one is set, falling back to the deep-navy stock back. */
-  background: var(
-    --card-back-gradient,
-    linear-gradient(
-      145deg,
-      var(--da-card-bg-1) 0%,
-      var(--da-card-bg-2) 50%,
-      var(--da-card-bg-3) 100%
-    )
-  );
-  border: 1.5px solid var(--card-accent, var(--da-card-border));
+  /* Dan 2026-08-17 (STEP 8) & 2026-12-13: flying deal cards render the player's
+     active compact card-back art (or equipped reward deck back) layered over
+     the matching theme gradient fallback with neutral dark flight shadows. */
+  background-image:
+    var(--reward-deck-compact-image, var(--da-card-image, none)),
+    var(
+      --card-back-gradient,
+      linear-gradient(
+        145deg,
+        var(--da-card-bg-1) 0%,
+        var(--da-card-bg-2) 50%,
+        var(--da-card-bg-3) 100%
+      )
+    );
+  background-size: cover, cover;
+  background-position: center center;
+  background-repeat: no-repeat;
+  border: 1px solid rgba(255, 255, 255, 0.92);
   box-shadow:
     /* Drop shadow */
-    0 3px 10px rgba(0, 0, 0, 0.6),
-    /* Edge shadow */ 0 1px 3px rgba(0, 0, 0, 0.4),
-    /* Ambient glow during flight */ 0 0 16px rgba(26, 58, 122, 0.3),
-    /* Inner top highlight */ inset 0 1px 0 rgba(255, 255, 255, 0.15),
-    /* Inner bottom shadow */ inset 0 -1px 0 rgba(0, 0, 0, 0.3);
+    0 3px 10px rgba(0, 0, 0, 0.62),
+    /* Edge shadow */ 0 1px 3px rgba(0, 0, 0, 0.45),
+    /* Neutral ambient shadow during flight */ 0 0 12px rgba(0, 0, 0, 0.35);
   /* Start at dealer position */
   left: var(--origin-x, 50%);
   top: var(--origin-y, 50%);
@@ -115,7 +119,7 @@
   will-change: left, top, transform, opacity;
 }
 
-/* Motion trail — directional blur streak behind the card during flight */
+/* Motion trail — neutral directional blur streak behind the card during flight */
 .deal-animation__card::before {
   content: '';
   position: absolute;
@@ -126,8 +130,8 @@
   background: linear-gradient(
     90deg,
     transparent 0%,
-    rgba(26, 58, 122, 0.15) 40%,
-    rgba(100, 150, 255, 0.08) 100%
+    rgba(255, 255, 255, 0.1) 45%,
+    rgba(255, 255, 255, 0.04) 100%
   );
   border-radius: var(--da-card-radius);
   filter: blur(4px);
@@ -137,7 +141,7 @@
   pointer-events: none;
 }
 
-/* Card back pattern — cross-hatch with center diamond inlay */
+/* Fallback cross-hatch pattern only when no card-back image URL is supplied */
 .deal-animation__card::after {
   content: '';
   position: absolute;
@@ -163,6 +167,11 @@
       var(--da-card-pattern) 4px
     );
   pointer-events: none;
+}
+
+.deal-animation--textured .deal-animation__card::after,
+.table-page[data-reward-deck='true'] .deal-animation__card::after {
+  display: none;
 }
 
 /* =================================================================================

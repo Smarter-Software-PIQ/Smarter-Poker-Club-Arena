@@ -2032,7 +2032,9 @@ export function registerDesktopAutoFitCases(
           document.querySelectorAll<HTMLElement>('#plo-fan .seat__card')
         ).map((el) => parseFloat(getComputedStyle(el).animationDelay));
         const noticeStyle = getComputedStyle(document.getElementById('solo-notice')!);
-        // Also verify crisp normal-mode villain back rendering (non-high-contrast)
+        // Also verify crisp normal-mode villain back rendering, desktop active/winner
+        // glows (not clobbered by desktop specificity), flat reward-deck rendering,
+        // 16:10 landscape height-anchored plates, and solo waiting notice yielding to banners.
         const normalPage = document.createElement('div');
         normalPage.className = 'table-page table-page--desktop-ui';
         normalPage.innerHTML =
@@ -2040,11 +2042,55 @@ export function registerDesktopAutoFitCases(
           '<div id="crisp-fan" class="seat__cards seat__cards--opponent" style="--vh-n:2;">' +
           '<div id="crisp-card" class="seat__card seat__card--back" style="--vh-i:0;">' +
           '<div class="card-image card-image--back card-image--sm"><div id="crisp-back" class="card-back card-back--classic_red"></div></div>' +
-          '</div></div></div>';
+          '</div></div></div>' +
+          '<div class="seat seat--in-hand seat--active seat--cards-right" style="--seat-avatar-size:68px;">' +
+          '<div class="seat__cards seat__cards--opponent" style="--vh-n:2;">' +
+          '<div id="active-card" class="seat__card seat__card--back" style="--vh-i:0;"></div></div></div>' +
+          '<div class="seat seat--in-hand seat--winner seat--cards-right" style="--seat-avatar-size:68px;">' +
+          '<div class="seat__cards seat__cards--opponent" style="--vh-n:2;">' +
+          '<div id="winner-card" class="seat__card seat__card--back" style="--vh-i:0;"></div></div></div>';
         document.body.appendChild(normalPage);
+
+        const rewardPage = document.createElement('div');
+        rewardPage.className = 'table-page table-page--desktop-ui';
+        rewardPage.setAttribute('data-reward-deck', 'true');
+        rewardPage.style.setProperty(
+          '--reward-deck-compact-image',
+          'linear-gradient(#0a389e,#041645)'
+        );
+        rewardPage.innerHTML =
+          '<div class="seat seat--in-hand seat--cards-right" style="--seat-avatar-size:68px;">' +
+          '<div class="seat__cards seat__cards--opponent" style="--vh-n:2;">' +
+          '<div class="seat__card seat__card--back" style="--vh-i:0;">' +
+          '<div class="card-image card-image--back"><div id="reward-back" class="card-back"></div></div>' +
+          '</div></div></div>';
+        document.body.appendChild(rewardPage);
+
+        const landscapePage = document.createElement('div');
+        landscapePage.className = 'table-page table-page--desktop-ui table-page--desktop-landscape';
+        landscapePage.style.setProperty('--table-w', '1040px');
+        landscapePage.style.setProperty('--table-h', '600px');
+        landscapePage.innerHTML =
+          '<div class="seat-wrapper"><div id="land-seat" class="seat"><div id="land-info" class="seat__info"></div></div></div>' +
+          '<div class="table-surface"><div class="disconnect-toast"></div><div id="yielded-notice" class="cash-solo-waiting-notice"><p class="cash-solo-waiting-notice__text">Waiting For Players</p></div></div>';
+        document.body.appendChild(landscapePage);
+
         const crispFanStyle = getComputedStyle(document.getElementById('crisp-fan')!);
         const crispCardStyle = getComputedStyle(document.getElementById('crisp-card')!);
         const crispBackStyle = getComputedStyle(document.getElementById('crisp-back')!);
+        const activeCardShadow = getComputedStyle(
+          document.getElementById('active-card')!
+        ).boxShadow;
+        const winnerCardShadow = getComputedStyle(
+          document.getElementById('winner-card')!
+        ).boxShadow;
+        const rewardBackStyle = getComputedStyle(document.getElementById('reward-back')!);
+        const landPlateMinW = parseFloat(
+          getComputedStyle(document.getElementById('land-info')!).minWidth
+        );
+        const yieldedNoticeDisplay = getComputedStyle(
+          document.getElementById('yielded-notice')!
+        ).display;
         return {
           tileCardH,
           hcBorderW,
@@ -2057,6 +2103,12 @@ export function registerDesktopAutoFitCases(
           crispBackSize: crispBackStyle.backgroundSize,
           crispBackBorderW: parseFloat(crispBackStyle.borderTopWidth),
           crispBackBorderColor: crispBackStyle.borderTopColor,
+          activeCardShadow,
+          winnerCardShadow,
+          rewardBackSize: rewardBackStyle.backgroundSize,
+          rewardBackBgColor: rewardBackStyle.backgroundColor,
+          landPlateMinW,
+          yieldedNoticeDisplay,
         };
       });
 
@@ -2074,6 +2126,16 @@ export function registerDesktopAutoFitCases(
       expect(metrics.crispBackSize).not.toContain('contain');
       expect(metrics.crispBackBorderW).toBeCloseTo(1, 1);
       expect(metrics.crispBackBorderColor).toMatch(/rgba?\(255,\s*255,\s*255/);
+      // Desktop active/winner cyan & gold glows are preserved (not clobbered by desktop overrides)
+      expect(metrics.activeCardShadow).toContain('0, 229, 255');
+      expect(metrics.winnerCardShadow).toContain('255, 215, 0');
+      // Flat reward decks render full-bleed cover over dark #0b1930 floor (not #35598f blue)
+      expect(metrics.rewardBackSize).toContain('cover');
+      expect(metrics.rewardBackBgColor).toBe('rgb(11, 25, 48)');
+      // Desktop 16:10 landscape height-anchored plate width is NOT clobbered to 128px
+      expect(metrics.landPlateMinW).toBeLessThanOrEqual(105);
+      // Solo cash waiting notice yields when DisconnectToast occupies the felt band
+      expect(metrics.yieldedNoticeDisplay).toBe('none');
       // Crazy Pineapple opponent discard plays cardDiscardOut (NOT opponentCardDeal!)
       expect(metrics.discardAnim).toBe('cardDiscardOut');
       // PLO4 opponent deal stagger is strictly monotonic (0s, 0.03s, 0.06s, 0.09s) — card 2 is NOT 0.1s!

@@ -120,7 +120,7 @@ describe('the hand replay reveals through the shared squeeze', () => {
     expect(replay).toContain('squeezeHostProps(');
     // the card renderer is still the app's own (spec 5, 52)
     expect(replay).toContain('<CardImage card={c} size="sm" />');
-    expect(replay).toContain('<CardBack size="sm" />');
+    expect(replay).toMatch(/<CardBack size="sm"(?: style=\{cardBack\})? \/>/);
   });
 
   it('every board gets its own lane, so run 2 never cancels run 1 (spec 81)', () => {

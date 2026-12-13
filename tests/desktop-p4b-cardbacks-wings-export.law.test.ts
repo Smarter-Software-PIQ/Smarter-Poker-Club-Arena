@@ -4,11 +4,11 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  *
  * Pins every Phase 4B desktop structural and visual invariant:
- *   1. Desktop opponent card-back closure across 2–10 max and fine-pointer
- *      multi-DPI laptops (360–500px tall at >= 769px wide): --vh-corner-drop,
- *      9/10-max top-cap clearance, live in-hand z-index lift (11 < 14 revealed),
- *      and expanded placeHiddenFans obstacle avoidance (neighbor avatars,
- *      Post-Its on their approved inboard shoulder, HUD, chips, dealer).
+ *   1. Desktop opponent card-back closure strictly outboard across 2–10 max and
+ *      fine-pointer multi-DPI laptops (360–500px tall at >= 769px wide):
+ *      universal --vh-corner-drop, 9/10-max top-cap clearance, live in-hand
+ *      z-index lift (11 < 14 revealed), and Post-Its on their approved inboard
+ *      shoulder.
  *   2. Pure-CSS 100cqh stage height matching with zero JS-written felt-reserve
  *      variables and zero state selectors.
  *   3. Zero-overlap side wings: TableChat lives outside .table-page__stage so

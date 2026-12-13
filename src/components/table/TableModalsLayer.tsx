@@ -174,6 +174,8 @@ export interface TableModalsLayerProps {
   showHandReplay: boolean;
   lastHandId: string | null;
   onCloseHandReplay: () => void;
+  /** Active table card back design so replay modals match the player's deck. */
+  activeCardBack?: string;
 
   // Game Rules Modal
   showGameRules: boolean;
@@ -612,6 +614,7 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
     showHandReplay,
     lastHandId,
     onCloseHandReplay,
+    activeCardBack,
     // Game Rules
     showGameRules,
     isStraddleEnabled,
@@ -954,7 +957,11 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
             </button>
             {lastHandId ? (
               <TableErrorBoundary componentName="HandReplay" subPanel>
-                <HandReplay handId={lastHandId} onClose={onCloseHandReplay} />
+                <HandReplay
+                  handId={lastHandId}
+                  onClose={onCloseHandReplay}
+                  cardBack={activeCardBack}
+                />
               </TableErrorBoundary>
             ) : (
               <div className="no-hand-history">

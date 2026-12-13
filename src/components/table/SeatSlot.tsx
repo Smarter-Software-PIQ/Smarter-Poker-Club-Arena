@@ -1861,7 +1861,7 @@ export const SeatSlot = memo(
     );
     useEffect(() => {
       if (!player) return;
-      const showing = !!player.showCards;
+      const showing = !!player.showCards && (player.holeCards?.length ?? 0) > 0;
       if (!showing) {
         // Cards hidden again (new hand) — re-arm for the next reveal.
         prevShowCardsRef.current = false;
@@ -1888,12 +1888,14 @@ export const SeatSlot = memo(
         flipPlayedRef.current = true;
         setRevealHeld(false);
         setIsShowdownFlip(true);
-        // ANIMATION AUDIT 2026-08-19: was 400ms, but card 2 runs 120ms delay
-        // + 350ms flip = 470ms — it snapped face-up at 85%. 600ms covers it.
+        // ANIMATION AUDIT 2026-08-19: 2-card flip runs 120ms + 350ms = 470ms
+        // (600ms window). PLO4/5/6 stagger extends to 400ms + 350ms = 750ms
+        // (850ms window) so cards 3–6 finish flipping cleanly before teardown.
+        const flipWindowMs = (player.holeCards?.length ?? 2) > 2 ? 850 : 600;
         flipEndTimerRef.current = setTimeout(() => {
           setIsShowdownFlip(false);
           flipEndTimerRef.current = null;
-        }, 600 * getAnimationSpeed());
+        }, flipWindowMs * getAnimationSpeed());
       };
       const holdMs = Math.max(0, showdownRevealDelayMs) * getAnimationSpeed();
       if (holdMs > 0) {
@@ -1902,7 +1904,7 @@ export const SeatSlot = memo(
       } else {
         beginFlip();
       }
-    }, [player?.showCards, showdownRevealDelayMs]);
+    }, [player?.showCards, player?.holeCards?.length, showdownRevealDelayMs]);
 
     // ── CARD SLIDE (corner peel) ─────────────────────────────────────────────
     // COMPETITOR-PARITY 2026-08-19 built this as a hinge: the whole back
@@ -3244,7 +3246,11 @@ export const SeatSlot = memo(
             before unmount; the pod itself never reflows when the cluster
             goes, because it is absolutely positioned. */}
         {!player.isHero &&
-          (player.status === 'active' || player.status === 'all_in' || isFolding || isMucking) &&
+          (player.status === 'active' ||
+            player.status === 'all_in' ||
+            player.status === 'disconnected' ||
+            isFolding ||
+            isMucking) &&
           /* A HAND, NOT FURNITURE (Dan 2026-08-28). See `handInPlay`. Every
              arm after the first is an escape hatch so this can never swallow
              a real hand or a protected animation: cards actually delivered,
@@ -3257,27 +3263,30 @@ export const SeatSlot = memo(
             player.status === 'all_in' ||
             isDealing ||
             isFolding ||
-            isMucking) && (
-            <div
-              className={`seat__cards seat__cards--opponent${player.showCards && player.holeCards?.length && !revealHeld ? ' seat__cards--revealed' : ''}${isFolding || isMucking ? ' seat__cards--folding' : ''}${isShowdownFlip ? ' seat__cards--showdown' : ''}${isDealing ? ' seat__cards--dealing' : ''}${dealPending && !isDealing ? ' seat__cards--deal-pending' : ''}`}
-              data-card-count={opponentCardCount}
-              style={
-                {
-                  /* PHASE 3 2026-08-31: the flying card still counts toward
-                     the fan's geometry while it is on screen. Without this the
-                     cluster re-centres for two cards the same frame the third
-                     starts leaving, and the two survivors visibly slide. */
-                  '--vh-n': opponentCardCount + (discardFlight ? 1 : 0),
-                  '--vh-rot-step': `${(VILLAIN_FAN[opponentCardCount] ?? VILLAIN_FAN[2]).rot}deg`,
-                  /* -base, not --vh-step-f itself: the showdown reveal widens
-                     the step to 0.55 via a class rule, and an inline value
-                     would beat it. */
-                  '--vh-step-f-base': (VILLAIN_FAN[opponentCardCount] ?? VILLAIN_FAN[2]).step,
-                } as React.CSSProperties
-              }
-            >
-              {player.holeCards && player.holeCards.length > 0
-                ? /* TWO ORDERS, NEVER CONFLATED (Dan 2026-08-27, showdown
+            isMucking) &&
+          (() => {
+            const fanCount = Math.min(6, opponentCardCount + (discardFlight ? 1 : 0));
+            const fanSpec = VILLAIN_FAN[fanCount] ?? VILLAIN_FAN[2];
+            return (
+              <div
+                className={`seat__cards seat__cards--opponent${player.showCards && player.holeCards?.length && !revealHeld ? ' seat__cards--revealed' : ''}${isFolding || isMucking ? ' seat__cards--folding' : ''}${isShowdownFlip ? ' seat__cards--showdown' : ''}${isDealing ? ' seat__cards--dealing' : ''}${dealPending && !isDealing ? ' seat__cards--deal-pending' : ''}`}
+                data-card-count={opponentCardCount}
+                style={
+                  {
+                    /* PHASE 3 2026-08-31 & 2026-12-13: while a Crazy Pineapple
+                       discard ghost is in flight, hold the pre-discard count AND
+                       fan tuning (rot/step) so surviving cards never jump twice. */
+                    '--vh-n': fanCount,
+                    '--vh-rot-step': `${fanSpec.rot}deg`,
+                    /* -base, not --vh-step-f itself: the showdown reveal widens
+                       the step to 0.55 via a class rule, and an inline value
+                       would beat it. */
+                    '--vh-step-f-base': fanSpec.step,
+                  } as React.CSSProperties
+                }
+              >
+                {player.holeCards && player.holeCards.length > 0
+                  ? /* TWO ORDERS, NEVER CONFLATED (Dan 2026-08-27, showdown
                      highlighting). `row` is the position in the row as it is
                      DRAWN - left to right, high card first - and drives the
                      React key and `--vh-i`, which is what lays the card out.
@@ -3286,45 +3295,45 @@ export const SeatSlot = memo(
                      asked about. They are equal only when the sort was a no-op;
                      see `displayOrderWithDealtIndex` for the hand that proved
                      they are not the same number. */
-                  displayHoleCards.map(({ card, dealtIndex }, row) => (
-                    <HoleCard
-                      key={row}
-                      card={card}
-                      /* Dan 2026-08-18: null = this specific card was not among
+                    displayHoleCards.map(({ card, dealtIndex }, row) => (
+                      <HoleCard
+                        key={row}
+                        card={card}
+                        /* Dan 2026-08-18: null = this specific card was not among
                        the ones the player chose to show, so it stays down even
                        though the seat itself is revealed.
                        SHOWDOWN SYSTEM 2026-08-25: revealHeld keeps the back on
                        until this seat's turn in the reveal sequence. */
-                      hidden={!player.showCards || card == null || revealHeld}
-                      isWinner={
-                        isWinner &&
-                        (winningHoleCardIndexes
-                          ? winningHoleCardIndexes.includes(dealtIndex)
-                          : true)
-                      }
-                      /* POKERBROS PARITY 2026-08-26: while a winner is on
-                         display, every face-up card outside the winning five
-                         dims — a losing shown hand dims whole, a winner's
-                         unused cards dim around the lit ones. */
-                      isDimmed={
-                        winnerDisplayActive &&
-                        !(
+                        hidden={!player.showCards || card == null || revealHeld}
+                        isWinner={
                           isWinner &&
                           (winningHoleCardIndexes
                             ? winningHoleCardIndexes.includes(dealtIndex)
                             : true)
-                        )
-                      }
-                      deckStyle={deckStyle}
-                      cardBack={cardBack}
-                      /* A revealed villain hand is being read RIGHT NOW - the
+                        }
+                        /* POKERBROS PARITY 2026-08-26: while a winner is on
+                         display, every face-up card outside the winning five
+                         dims — a losing shown hand dims whole, a winner's
+                         unused cards dim around the lit ones. */
+                        isDimmed={
+                          winnerDisplayActive &&
+                          !(
+                            isWinner &&
+                            (winningHoleCardIndexes
+                              ? winningHoleCardIndexes.includes(dealtIndex)
+                              : true)
+                          )
+                        }
+                        deckStyle={deckStyle}
+                        cardBack={cardBack}
+                        /* A revealed villain hand is being read RIGHT NOW - the
                          showdown is the one moment a card face has to be on
                          screen the instant it flips. */
-                      eager={player.showCards}
-                      fanIndex={row}
-                    />
-                  ))
-                : /* Dan 2026-08-23: this used to be exactly two hard-coded backs,
+                        eager={player.showCards}
+                        fanIndex={row}
+                      />
+                    ))
+                  : /* Dan 2026-08-23: this used to be exactly two hard-coded backs,
                    so a PLO4 seat showed a Hold'em hand and a 6-card seat showed
                    a third of one. The count comes from the table because the
                    seat has nothing to count - an opponent's holeCards array is
@@ -3332,32 +3341,33 @@ export const SeatSlot = memo(
                    applies the sane-band clamp so a malformed variant string
                    cannot render 0 cards (a live player who looks like they
                    folded) or a hundred. */
-                  Array.from({ length: opponentCardCount }, (_, i) => (
-                    <HoleCard
-                      key={i}
-                      hidden={true}
-                      deckStyle={deckStyle}
-                      cardBack={cardBack}
-                      fanIndex={i}
-                    />
-                  ))}
-              {/* PHASE 3 2026-08-31: the card on its way to the muck. Drawn
+                    Array.from({ length: opponentCardCount }, (_, i) => (
+                      <HoleCard
+                        key={i}
+                        hidden={true}
+                        deckStyle={deckStyle}
+                        cardBack={cardBack}
+                        fanIndex={i}
+                      />
+                    ))}
+                {/* PHASE 3 2026-08-31: the card on its way to the muck. Drawn
                   OUTSIDE the count above, at the fan position the hand just
                   gave up, so the two remaining backs never reflow to make room
                   for a card that is leaving. Face DOWN, always: this is a
                   villain, and their discard is not revealed in this variant. */}
-              {discardFlight && (
-                <HoleCard
-                  key="discard-flight"
-                  hidden={true}
-                  deckStyle={deckStyle}
-                  cardBack={cardBack}
-                  fanIndex={opponentCardCount}
-                  discardFlight
-                />
-              )}
-            </div>
-          )}
+                {discardFlight && (
+                  <HoleCard
+                    key="discard-flight"
+                    hidden={true}
+                    deckStyle={deckStyle}
+                    cardBack={cardBack}
+                    fanIndex={opponentCardCount}
+                    discardFlight
+                  />
+                )}
+              </div>
+            );
+          })()}
 
         {/* Avatar Circle — large, sits on top of info box */}
         {/* showHolo: eligible art AND on the clock - see holoOnClockDelayMs. */}
