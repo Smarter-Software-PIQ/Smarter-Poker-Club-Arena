@@ -150,6 +150,8 @@ END $pre_images$;
 --    POOL_SESSION_NOT_ACTIVE from overriding a transient sit-out race while
 --    hr_blind_off is confirmed with hands owed. TOP_UP_PENDING remains
 --    strictly enforced so unresolved table_pending_addons are never bypassed.
+DROP FUNCTION IF EXISTS public.fn_lightning_player_legality(uuid, timestamp with time zone, uuid[]);
+
 CREATE OR REPLACE FUNCTION public.fn_lightning_player_legality(
   p_cluster_id uuid,
   p_now timestamp with time zone,
@@ -897,19 +899,28 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_lightning_reap_expired_disconnects(uuid, timestamp with time zone, integer) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_lightning_reap_expired_disconnects(uuid, timestamp with time zone, integer) TO service_role;
 
--- 5. fn_cash_session_set_blind_off: add RESTRICTED waiver on Lightning anchors
---    AND add RG_EXCLUDED / RESTRICTED waiver parity on Classic / Must Move.
-CREATE OR REPLACE FUNCTION public.fn_cash_session_set_blind_off(
-  p_table_id uuid,
-  p_user_id uuid,
-  p_on boolean
-)
-RETURNS boolean
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path TO 'public', 'pg_temp'
-AS $function$
+-- 5. fn_cash_session_set_blind_off: anchored substitution adding RESTRICTED
+--    waiver on Lightning anchors, uncharged top-up intent cancel before the
+--    cash_player_session lock, stay_last_tick_at stamp on blind-off start, and
+--    RG_EXCLUDED / RESTRICTED waiver parity on Classic / Must Move while
+--    preserving exact ACL/owner/prosecdef.
+DO $patch_set_blind_off$
 DECLARE
+  v_sig           constant regprocedure := 'public.fn_cash_session_set_blind_off(uuid,uuid,boolean)'::regprocedure;
+  v_def           text := pg_get_functiondef(v_sig);
+  v_acl_before    aclitem[];
+  v_sec_before    boolean;
+  v_owner_before  oid;
+  v_acl_after     aclitem[];
+  v_sec_after     boolean;
+  v_owner_after   oid;
+  v_o1            constant text := $o_bo1$DECLARE
+  v_n                 integer;
+  v_seat              record;
+  v_is_lightning_seat boolean := false;
+  v_ps                uuid;
+  v_now               timestamptz := clock_timestamp();$o_bo1$;
+  v_n1            constant text := $n_bo1$DECLARE
   v_n                  integer;
   v_seat               record;
   v_is_lightning_table boolean := false;
@@ -917,13 +928,88 @@ DECLARE
   v_ps                 uuid;
   v_classic_cluster_id uuid;
   v_waive_reason       text;
-  v_now                timestamptz := clock_timestamp();
-BEGIN
-  IF NOT public.fn_caller_is_engine() THEN
-    RAISE EXCEPTION 'fn_cash_session_set_blind_off is engine-only' USING ERRCODE = '42501';
+  v_now                timestamptz := clock_timestamp();$n_bo1$;
+  v_o2            constant text := $o_bo2$  -- CANONICAL LOCK ORDER (20261123024034, 20261212214541): when turning
+  -- blind-off ON at a Lightning anchor, take tables FOR NO KEY UPDATE before
+  -- table_seats FOR UPDATE and cash_player_session so clearing is_sitting_out
+  -- (which fires zz_note_human_seat_seen -> UPDATE tables) never cycles with
+  -- hand lanes, fn_cash_seat_sitout or fn_lightning_request_room_departure.
+  IF coalesce(p_on, false) AND NOT public.fn_platform_frozen()
+     AND EXISTS (
+       SELECT 1
+         FROM public.tables tb
+         JOIN public.cash_games g ON g.id = tb.cluster_id AND g.cluster_mode = 'lightning'
+        WHERE tb.id = p_table_id
+     ) THEN
+    PERFORM 1 FROM public.tables WHERE id = p_table_id FOR NO KEY UPDATE;
+    SELECT ts.id, tb.cluster_id,
+           coalesce(ts.is_sitting_out, false) AS is_sitting_out,
+           coalesce(ts.leave_pending, false) AS leave_pending
+      INTO v_seat
+      FROM public.table_seats ts
+      JOIN public.tables tb ON tb.id = ts.table_id
+      JOIN public.cash_games g ON g.id = tb.cluster_id AND g.cluster_mode = 'lightning'
+     WHERE ts.table_id = p_table_id AND ts.user_id = p_user_id AND ts.left_at IS NULL
+     FOR UPDATE OF ts
+     LIMIT 1;
+    v_is_lightning_seat := FOUND;
+    -- Acquire open lightning_pool_session lock BEFORE cash_player_session so
+    -- every multi-table path obeys one strict total lock order:
+    --   tables -> table_seats -> lightning_pool_session -> cash_player_session
+    -- preventing AB/BA deadlock (40P01) against fn_lightning_reap_expired_disconnects.
+    IF v_is_lightning_seat THEN
+      PERFORM 1
+        FROM public.lightning_pool_session ps
+       WHERE ps.cluster_id = v_seat.cluster_id
+         AND ps.player_id = p_user_id
+         AND ps.exited_at IS NULL
+       ORDER BY ps.id
+       FOR UPDATE;
+    END IF;
   END IF;
 
-  -- CANONICAL LOCK ORDER (20261123024034, 20261212214541): when turning
+  UPDATE public.cash_player_session
+     SET hr_blind_off = coalesce(p_on, false)
+   WHERE player_id = p_user_id AND scope_type = 'table' AND scope_id = p_table_id
+     AND closed_at IS NULL AND hr_blind_off IS DISTINCT FROM coalesce(p_on, false);
+  GET DIAGNOSTICS v_n = ROW_COUNT;
+
+  -- A LIGHTNING BLIND OFF ALWAYS COMPLETES (20261109224717, hardened
+  -- 20261212214541). A blind off at a Lightning anchor is played in the pool,
+  -- so the confirmation makes sure the anchor seat is not sitting out (the
+  -- matcher refuses SITTING_OUT before checking hr_blind_off) and the pool
+  -- session is open to be dealt: a standing stop mark is withdrawn and a
+  -- session an earlier stop or disconnect closed is re-entered through the
+  -- pool's own door. Only when an open cash session is actually blinded off
+  -- (newly set or already hr_blind_off = true). Where responsible gaming
+  -- refuses that door the owed hands are waived. Never during the platform freeze.
+  IF v_is_lightning_seat
+     AND (v_n > 0 OR EXISTS (
+       SELECT 1
+         FROM public.cash_player_session cs
+        WHERE cs.player_id = p_user_id
+          AND cs.scope_type = 'table'
+          AND cs.scope_id = p_table_id
+          AND cs.closed_at IS NULL
+          AND cs.hr_blind_off
+     )) THEN
+    IF v_seat.is_sitting_out AND NOT v_seat.leave_pending THEN
+      UPDATE public.table_seats
+         SET is_sitting_out = false, status = 'active'
+       WHERE id = v_seat.id AND left_at IS NULL AND coalesce(is_sitting_out, false) = true;
+    END IF;
+    UPDATE public.lightning_pool_session ps
+       SET stop_requested_at = NULL, updated_at = v_now
+     WHERE ps.cluster_id = v_seat.cluster_id AND ps.player_id = p_user_id
+       AND ps.exited_at IS NULL AND ps.stop_requested_at IS NOT NULL;
+    v_ps := public.fn_lightning_pool_enter(v_seat.id, v_now);
+    IF v_ps IS NULL
+       AND (public.fn_rg_require_not_excluded(p_user_id) ->> 'ok')::boolean IS DISTINCT FROM true THEN
+      PERFORM public.fn_lightning_blind_off_waive(p_user_id, p_table_id, v_seat.cluster_id, 'rg_limit');
+    END IF;
+  END IF;
+  RETURN v_n > 0;$o_bo2$;
+  v_n2            constant text := $n_bo2$  -- CANONICAL LOCK ORDER (20261123024034, 20261212214541): when turning
   -- blind-off ON at a Lightning anchor, take tables FOR NO KEY UPDATE before
   -- table_seats FOR UPDATE and cash_player_session so clearing is_sitting_out
   -- (which fires zz_note_human_seat_seen -> UPDATE tables) never cycles with
@@ -1037,43 +1123,62 @@ BEGIN
       PERFORM public.fn_lightning_blind_off_waive(p_user_id, p_table_id, v_classic_cluster_id, v_waive_reason);
     END IF;
   END IF;
-  RETURN v_n > 0;
-END;
-$function$;
-REVOKE ALL ON FUNCTION public.fn_cash_session_set_blind_off(uuid, uuid, boolean) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_cash_session_set_blind_off(uuid, uuid, boolean) TO service_role;
+  RETURN v_n > 0;$n_bo2$;
+BEGIN
+  SELECT proacl, prosecdef, proowner
+    INTO v_acl_before, v_sec_before, v_owner_before
+    FROM pg_proc WHERE oid = v_sig;
 
--- 6. fn_cash_session_evaluate: Classic Cash & Must Move RG/Restricted waiver
---    parity inside the existing player_id-ordered FOR UPDATE lock.
-CREATE OR REPLACE FUNCTION public.fn_cash_session_evaluate(
-  p_table_id uuid,
-  p_entries jsonb
-)
-RETURNS jsonb
-LANGUAGE plpgsql
-SECURITY DEFINER
-SET search_path TO 'public', 'pg_temp'
-AS $function$
+  IF (length(v_def) - length(replace(v_def, v_o1, ''))) / length(v_o1) <> 1 THEN
+    RAISE EXCEPTION 'CASH_SESSION_SET_BLIND_OFF_ANCHOR_CHANGED 1';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_o2, ''))) / length(v_o2) <> 1 THEN
+    RAISE EXCEPTION 'CASH_SESSION_SET_BLIND_OFF_ANCHOR_CHANGED 2';
+  END IF;
+
+  v_def := replace(v_def, v_o1, v_n1);
+  v_def := replace(v_def, v_o2, v_n2);
+  EXECUTE v_def;
+
+  SELECT proacl, prosecdef, proowner
+    INTO v_acl_after, v_sec_after, v_owner_after
+    FROM pg_proc WHERE oid = v_sig;
+  IF v_acl_after IS DISTINCT FROM v_acl_before
+     OR v_sec_after IS DISTINCT FROM v_sec_before
+     OR v_owner_after IS DISTINCT FROM v_owner_before THEN
+    RAISE EXCEPTION 'CASH_SESSION_SET_BLIND_OFF_SECURITY_METADATA_CHANGED';
+  END IF;
+END $patch_set_blind_off$;
+
+-- 6. fn_cash_session_evaluate: anchored substitution adding Classic Cash &
+--    Must Move RG/Restricted waiver parity inside the existing player_id-ordered
+--    FOR UPDATE lock and preserving stay_last_tick_at during no-op blind-off
+--    continuity polls while preserving exact ACL/owner/prosecdef.
+DO $patch_evaluate$
 DECLARE
-  v_t record; v_e jsonb; v_uid uuid; v_active boolean; v_stack numeric;
-  v_s record; v_rem integer; v_running boolean; v_out jsonb := '[]'::jsonb; v_now timestamptz;
-  v_hand text; v_in_pool boolean; v_req integer; v_played integer; v_ref numeric;
-  v_dbl integer; v_done boolean; v_ack boolean; v_last text; v_left integer;
-  v_started timestamptz;
-  v_hr_on boolean; v_hr_hands integer;
-  v_take numeric;
-  v_source text; v_hand_uuid uuid; v_net numeric; v_bb numeric; v_basis numeric;
-  v_bw_ref text; v_bw_at timestamptz; v_bw_req integer; v_bw_played integer;
-  v_bw_net numeric; v_bw_bb numeric; v_bp_ref text; v_bp_since integer;
-  v_hr_left integer; v_bw_left integer;
+  v_sig           constant regprocedure := 'public.fn_cash_session_evaluate(uuid,jsonb)'::regprocedure;
+  v_def           text := pg_get_functiondef(v_sig);
+  v_acl_before    aclitem[];
+  v_sec_before    boolean;
+  v_owner_before  oid;
+  v_acl_after     aclitem[];
+  v_sec_after     boolean;
+  v_owner_after   oid;
+  v_o1            constant text := $o_ev1$  v_hr_left integer; v_bw_left integer;
+BEGIN$o_ev1$;
+  v_n1            constant text := $n_ev1$  v_hr_left integer; v_bw_left integer;
   v_restrictions_enforced boolean := false;
   v_waive_reason text;
   v_tick_at timestamptz;
-BEGIN
-  IF NOT public.fn_caller_is_engine() THEN
-    RAISE EXCEPTION 'fn_cash_session_evaluate is engine-only';
-  END IF;
-  SELECT t.id, t.tournament_id, t.max_buy_in, t.cluster_id, g.cluster_mode, g.cluster_epoch
+BEGIN$n_ev1$;
+  v_o2            constant text := $o_ev2$  SELECT t.id, t.tournament_id, t.max_buy_in INTO v_t FROM public.tables t WHERE t.id = p_table_id;
+  IF NOT FOUND OR v_t.tournament_id IS NOT NULL THEN RETURN v_out; END IF;
+  -- The hosting club's choice (20261107 club setting): on and 10 by default.
+  SELECT c.hit_run_enabled, c.hit_run_hands INTO v_hr_on, v_hr_hands
+    FROM public.tables t JOIN public.clubs c ON c.id = t.club_id WHERE t.id = p_table_id;
+  v_hr_on := coalesce(v_hr_on, true);
+  v_hr_hands := coalesce(v_hr_hands, 10);$o_ev2$;
+  v_n2            constant text := $n_ev2$  SELECT t.id, t.tournament_id, t.max_buy_in, t.cluster_id, g.cluster_mode, g.cluster_epoch
     INTO v_t
     FROM public.tables t
     LEFT JOIN public.cash_games g ON g.id = t.cluster_id
@@ -1087,137 +1192,51 @@ BEGIN
   v_restrictions_enforced := coalesce(
     (SELECT op.restrictions_enforced FROM public.ca_operator_policy op LIMIT 1),
     false
-  );
-
-  -- ONE PLAYER ORDER FOR EVERY CALLER (20261123024428). Each entry locks
-  -- that player's open session row FOR UPDATE below. The rows are taken in
-  -- player_id order whatever order the caller sent: the Lightning settlement
-  -- trigger sends its players ORDER BY player_id, the engine sends seat order,
-  -- and the two deadlocked on one table's session rows. A user_id that is not
-  -- a uuid is still skipped below, last; one player's entries keep their order.
-  FOR v_e IN SELECT e.value
-               FROM jsonb_array_elements(COALESCE(p_entries, '[]'::jsonb)) WITH ORDINALITY AS e(value, ord)
-              ORDER BY CASE WHEN pg_input_is_valid(e.value->>'user_id', 'uuid')
-                            THEN (e.value->>'user_id')::uuid END NULLS LAST,
-                       e.ord LOOP
-    BEGIN
-      v_uid := (v_e->>'user_id')::uuid;
-    EXCEPTION WHEN others THEN CONTINUE;
-    END;
-    v_active := COALESCE((v_e->>'active')::boolean, false);
-    v_stack := NULLIF(v_e->>'stack', '')::numeric;
-
-    IF v_stack IS NULL THEN
-      SELECT ts.stack INTO v_stack FROM public.table_seats ts
-       WHERE ts.table_id = p_table_id AND ts.user_id = v_uid AND ts.left_at IS NULL LIMIT 1;
-      IF v_stack IS NULL THEN CONTINUE; END IF;
-    ELSIF NOT EXISTS (SELECT 1 FROM public.table_seats ts
-                       WHERE ts.table_id = p_table_id AND ts.user_id = v_uid AND ts.left_at IS NULL) THEN
-      CONTINUE;
-    END IF;
-
-    SELECT * INTO v_s FROM public.cash_player_session
-     WHERE player_id = v_uid AND scope_type = 'table' AND scope_id = p_table_id AND closed_at IS NULL
-     FOR UPDATE;
-    IF NOT FOUND THEN
-      -- Seated before the session table existed: baseline = what they hold now.
-      PERFORM public.fn_cash_session_open(v_uid, p_table_id, v_stack);
-      SELECT * INTO v_s FROM public.cash_player_session
-       WHERE player_id = v_uid AND scope_type = 'table' AND scope_id = p_table_id AND closed_at IS NULL
-       FOR UPDATE;
-      IF NOT FOUND THEN CONTINUE; END IF;
-    END IF;
-
-    v_now := clock_timestamp();
-    v_rem := public.fn_cash_stay_remaining_ms(v_s.stay_remaining_ms, v_s.stay_running, v_s.stay_last_tick_at);
-    v_running := v_active AND v_stack > v_s.baseline AND v_rem > 0;
-
-    -- HIT AND RUN: one dealt hand advances the countdown once.
-    v_req := v_s.hr_hands_required; v_played := v_s.hr_hands_played;
-    v_ref := v_s.hr_reference_stack; v_dbl := v_s.hr_doubles; v_done := v_s.hr_completed;
-    v_last := v_s.hr_last_hand_ref; v_started := v_s.hr_started_at;
-    v_bw_ref := v_s.hr_big_win_hand_ref; v_bw_at := v_s.hr_big_win_at;
-    v_bw_req := v_s.hr_big_win_required; v_bw_played := v_s.hr_big_win_played;
-    v_bw_net := v_s.hr_big_win_net; v_bw_bb := v_s.hr_big_win_bb;
-    v_bp_ref := v_s.big_pot_hand_ref; v_bp_since := v_s.hands_since_big_pot;
-    v_basis := coalesce(v_s.start_basis,
-                        CASE WHEN coalesce(v_t.max_buy_in, 0) > 0
-                             THEN least(v_s.baseline, v_t.max_buy_in) ELSE v_s.baseline END);
-    v_ack := v_s.hr_engine_ack OR COALESCE((v_e->>'hit_run')::boolean, false);
-    v_hand := NULLIF(v_e->>'hand_id', '');
-    IF v_hand IS NOT NULL AND v_hand IS DISTINCT FROM v_s.hr_last_hand_ref THEN
-      v_in_pool := EXISTS (SELECT 1 FROM public.lightning_pool_session ps
-                            WHERE ps.cash_player_session_id = v_s.id AND ps.exited_at IS NULL);
-      v_source := COALESCE(v_e->>'hand_source', 'table');
-      IF (v_source = 'lightning') = v_in_pool THEN
-        v_last := v_hand;
-        IF NOT v_hr_on THEN
-          v_req := 0; v_played := 0; v_ref := NULL; v_dbl := 0; v_started := NULL;
-        ELSIF NOT v_done THEN
-          IF v_req = 0 THEN
-            IF v_stack > v_s.baseline THEN
-              v_req := v_hr_hands; v_played := 0; v_ref := v_stack; v_dbl := 0; v_started := v_now;
-            END IF;
-          ELSIF v_stack <= v_s.baseline THEN
-            -- PROFIT GONE: the countdown is PAUSED, never cleared (owner
-            -- 2026-11-13). The whole Charles Rule state is kept: the hands
-            -- played, the hands added by doubles, the doubles and the
-            -- doubling reference stack. Only the start stamp is cleared, and
-            -- that NULL is what marks the pause. Nothing is owed while out
-            -- of profit (fn_cash_hit_run_hands_remaining).
-            v_started := NULL;
-          ELSIF v_started IS NULL THEN
-            -- BACK IN PROFIT: the countdown picks up where it left off. The
-            -- hand that got them back is not one of the hands (the same as
-            -- the hand that first starts a countdown) and judges no double;
-            -- only the start stamp is taken from this return to profit.
-            v_started := v_now;
-          ELSE
-            v_played := v_played + 1;
-            -- THE CHARLES RULE, judged before the house's take: the rake and
-            -- drops left the pot after this player won it (20261110155259).
-            v_take := 0;
-            IF v_hand ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
-              v_take := public.fn_cash_hit_run_house_take(v_hand::uuid, v_uid);
-            END IF;
-            IF v_ref IS NOT NULL AND v_ref > 0 AND v_stack + coalesce(v_take, 0) >= 2 * v_ref THEN
-              v_req := v_req + v_hr_hands; v_ref := v_stack; v_dbl := v_dbl + 1;
-            END IF;
-            IF v_played >= v_req THEN v_done := true; END IF;
-          END IF;
-        END IF;
-
-        -- THE AUTHORITATIVE NET OF THIS HAND (20261111174148).
-        v_hand_uuid := NULL; v_net := NULL; v_bb := NULL;
-        IF v_hand ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
-          v_hand_uuid := v_hand::uuid;
-          v_net := public.fn_cash_hand_net(v_hand_uuid, v_uid, v_source);
-          SELECT hh.big_blind INTO v_bb FROM public.hand_history hh WHERE hh.id = v_hand_uuid;
-        END IF;
-        v_bb := coalesce(nullif(v_bb, 0), v_s.bb);
-
-        -- THE CHARLES RULE AFTER A LARGE WIN: one eligible hand counts once
-        -- toward an open obligation (never the hand that started it) ...
-        IF v_bw_req > v_bw_played AND v_hand IS DISTINCT FROM v_bw_ref THEN
-          v_bw_played := v_bw_played + 1;
-        END IF;
-        -- ... and a hand netting +250 BB or more (re)starts ten subsequent hands.
-        IF v_hr_on AND v_net IS NOT NULL AND coalesce(v_bb, 0) > 0
-           AND v_net >= 250 * v_bb AND v_hand IS DISTINCT FROM v_bw_ref THEN
-          v_bw_ref := v_hand; v_bw_at := v_now; v_bw_req := 10; v_bw_played := 0;
-          v_bw_net := v_net; v_bw_bb := v_bb;
-        END IF;
-
-        -- BANK THE WIN (Horse orbit): a big pot is half the start basis or more.
-        IF v_net IS NOT NULL AND coalesce(v_basis, 0) > 0 AND v_net >= 0.5 * v_basis THEN
-          v_bp_ref := v_hand; v_bp_since := 0;
-        ELSIF v_bp_since IS NOT NULL THEN
-          v_bp_since := v_bp_since + 1;
-        END IF;
-      END IF;
-    END IF;
+  );$n_ev2$;
+  v_o3            constant text := $o_ev3$    UPDATE public.cash_player_session
+       SET stay_remaining_ms = v_rem,
+           stay_last_tick_at = v_now,
+           stay_running      = v_running,
+           hr_hands_required = v_req,
+           hr_hands_played   = v_played,
+           hr_reference_stack = v_ref,
+           hr_doubles        = v_dbl,
+           hr_completed      = v_done,
+           hr_last_hand_ref  = v_last,
+           hr_started_at     = v_started,
+           hr_engine_ack     = v_ack,
+           hr_big_win_hand_ref = v_bw_ref,
+           hr_big_win_at     = v_bw_at,
+           hr_big_win_required = v_bw_req,
+           hr_big_win_played = v_bw_played,
+           hr_big_win_net    = v_bw_net,
+           hr_big_win_bb     = v_bw_bb,
+           big_pot_hand_ref  = v_bp_ref,
+           hands_since_big_pot = v_bp_since,
+           start_basis       = coalesce(start_basis, v_basis)
+     WHERE id = v_s.id;
 
     v_hr_left := public.fn_cash_hit_run_hands_remaining(v_req, v_played, v_done, v_ack, v_stack, v_s.baseline);
+    v_bw_left := public.fn_cash_big_win_hands_remaining(v_bw_req, v_bw_played, v_ack, v_stack);
+    v_left := greatest(v_hr_left, v_bw_left);
+    v_out := v_out || jsonb_build_object(
+      'user_id', v_uid, 'baseline', v_s.baseline, 'stack', v_stack,
+      'stay_remaining_ms', v_rem, 'stay_running', v_running,
+      'stay_last_tick_at', v_now, 'stay_clock_ms', v_s.stay_clock_ms,
+      'leave_locked', v_left > 0,
+      'hands_required', v_req, 'hands_played', v_played, 'hands_remaining', v_left,
+      'hit_run_hands_remaining', v_hr_left,
+      'hit_run_doubles', v_dbl, 'hit_run_completed', v_done,
+      'hit_run_countdown', (NOT v_done AND v_req > 0 AND v_stack > v_s.baseline),
+      'big_win_required', v_bw_req, 'big_win_played', v_bw_played,
+      'big_win_hands_remaining', v_bw_left, 'big_win_hand_id', v_bw_ref,
+      'big_win_net', v_bw_net, 'big_win_bb', v_bw_bb,
+      'hands_reason', CASE WHEN v_hr_left > 0 AND v_bw_left > 0 THEN 'both'
+                           WHEN v_bw_left > 0 THEN 'big_win'
+                           WHEN v_hr_left > 0 THEN 'hit_run' END,
+      'start_basis', v_basis, 'hands_since_big_pot', v_bp_since,
+      'blind_off', v_s.hr_blind_off);$o_ev3$;
+  v_n3            constant text := $n_ev3$    v_hr_left := public.fn_cash_hit_run_hands_remaining(v_req, v_played, v_done, v_ack, v_stack, v_s.baseline);
     v_bw_left := public.fn_cash_big_win_hands_remaining(v_bw_req, v_bw_played, v_ack, v_stack);
     v_left := greatest(v_hr_left, v_bw_left);
 
@@ -1304,13 +1323,36 @@ BEGIN
                            WHEN v_bw_left > 0 THEN 'big_win'
                            WHEN v_hr_left > 0 THEN 'hit_run' END,
       'start_basis', v_basis, 'hands_since_big_pot', v_bp_since,
-      'blind_off', v_s.hr_blind_off);
-  END LOOP;
-  RETURN v_out;
-END;
-$function$;
-REVOKE ALL ON FUNCTION public.fn_cash_session_evaluate(uuid, jsonb) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_cash_session_evaluate(uuid, jsonb) TO service_role;
+      'blind_off', v_s.hr_blind_off);$n_ev3$;
+BEGIN
+  SELECT proacl, prosecdef, proowner
+    INTO v_acl_before, v_sec_before, v_owner_before
+    FROM pg_proc WHERE oid = v_sig;
+
+  IF (length(v_def) - length(replace(v_def, v_o1, ''))) / length(v_o1) <> 1 THEN
+    RAISE EXCEPTION 'CASH_SESSION_EVALUATE_ANCHOR_CHANGED 1';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_o2, ''))) / length(v_o2) <> 1 THEN
+    RAISE EXCEPTION 'CASH_SESSION_EVALUATE_ANCHOR_CHANGED 2';
+  END IF;
+  IF (length(v_def) - length(replace(v_def, v_o3, ''))) / length(v_o3) <> 1 THEN
+    RAISE EXCEPTION 'CASH_SESSION_EVALUATE_ANCHOR_CHANGED 3';
+  END IF;
+
+  v_def := replace(v_def, v_o1, v_n1);
+  v_def := replace(v_def, v_o2, v_n2);
+  v_def := replace(v_def, v_o3, v_n3);
+  EXECUTE v_def;
+
+  SELECT proacl, prosecdef, proowner
+    INTO v_acl_after, v_sec_after, v_owner_after
+    FROM pg_proc WHERE oid = v_sig;
+  IF v_acl_after IS DISTINCT FROM v_acl_before
+     OR v_sec_after IS DISTINCT FROM v_sec_before
+     OR v_owner_after IS DISTINCT FROM v_owner_before THEN
+    RAISE EXCEPTION 'CASH_SESSION_EVALUATE_SECURITY_METADATA_CHANGED';
+  END IF;
+END $patch_evaluate$;
 
 -- 7. fn_lightning_alert_sweep: add 3 observation-only checks
 --    (stranded_anchor_seat, stalled_blind_off, stuck_leave_pending) and

@@ -44,6 +44,55 @@ function stripSqlComments(sql: string): string {
   return sql.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
 }
 
+function applyAnchoredPatches(
+  sql: string,
+  qualifiedName: string,
+  currentBody: string
+): { body: string; applied: boolean } {
+  const escaped = qualifiedName.replace('.', '\\.');
+  const doRe = /DO\s+\$([a-zA-Z0-9_]*)\$([\s\S]*?)\$\1\$\s*;/gi;
+  const sigRe = new RegExp(`'${escaped}\\s*\\([^']*\\)'\\s*::\\s*regprocedure`, 'i');
+  let body = currentBody;
+  let applied = false;
+
+  for (const match of sql.matchAll(doRe)) {
+    const block = match[2];
+    if (
+      !sigRe.test(block) ||
+      !/\bpg_get_functiondef\b/i.test(block) ||
+      !/\bEXECUTE\b/i.test(block)
+    ) {
+      continue;
+    }
+
+    const olds = new Map<string, string>();
+    const news = new Map<string, string>();
+    const varRe =
+      /\b(v_(?:old|new|o\d+|n\d+))\s+(?:constant\s+)?text\s*:=\s*\$([a-zA-Z0-9_]*)\$([\s\S]*?)\$\2\$\s*;/gi;
+    for (const vm of block.matchAll(varRe)) {
+      const name = vm[1].toLowerCase();
+      const val = vm[3];
+      if (name === 'v_old') olds.set('', val);
+      else if (name === 'v_new') news.set('', val);
+      else if (name.startsWith('v_o')) olds.set(name.slice(3), val);
+      else if (name.startsWith('v_n')) news.set(name.slice(3), val);
+    }
+
+    for (const [key, oldText] of olds.entries()) {
+      const newText = news.get(key);
+      if (newText === undefined) continue;
+      if (!body.includes(oldText)) {
+        throw new Error(
+          `Anchored patch for ${qualifiedName} (key=${key || 'default'}) did not match reconstructed body`
+        );
+      }
+      body = body.replace(oldText, newText);
+      applied = true;
+    }
+  }
+  return { body, applied };
+}
+
 function latestFunctionBody(qualifiedName: string): { file: string; body: string } {
   const escaped = qualifiedName.replace('.', '\\.');
   const re = new RegExp(
@@ -52,8 +101,16 @@ function latestFunctionBody(qualifiedName: string): { file: string; body: string
   );
   let found: { file: string; body: string } | null = null;
   for (const m of ALL_MIGRATIONS) {
+    let replacedInFile = false;
     for (const match of m.sql.matchAll(re)) {
       found = { file: m.name, body: match[2] };
+      replacedInFile = true;
+    }
+    if (found && !replacedInFile) {
+      const patched = applyAnchoredPatches(m.sql, qualifiedName, found.body);
+      if (patched.applied) {
+        found = { file: m.name, body: patched.body };
+      }
     }
   }
   if (!found) {
