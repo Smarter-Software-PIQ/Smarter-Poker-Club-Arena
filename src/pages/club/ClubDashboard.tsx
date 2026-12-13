@@ -65,7 +65,7 @@ import { getClubLevel } from '../../utils/clubLevels';
 import ClubChat from '../../components/club/ClubChat';
 import styles from './ClubDashboard.module.css';
 import { reportError } from '../../utils/errorReporter';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { playerDisplayName } from '../../utils/playerDisplayName';
 import { downloadCsv } from '../../utils/downloadCsv';
@@ -1308,9 +1308,7 @@ export default function ClubDashboard() {
                           )}
                           alt=""
                           loading="lazy"
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
-                          }}
+                          onError={handleAvatarImageError}
                         />
                       </div>
                       <span className={styles.playerName}>
@@ -1474,9 +1472,7 @@ export default function ClubDashboard() {
                         )}
                         alt=""
                         loading="lazy"
-                        onError={(e) => {
-                          (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
-                        }}
+                        onError={handleAvatarImageError}
                       />
                       {m.isOnline && (
                         <span className={styles.onlineDot} title="Online" aria-label="Online" />

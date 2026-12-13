@@ -9,7 +9,7 @@ import { chunkSocialProfileIds } from '../../utils/socialGraph';
 /** Same batch size the page uses to hydrate profiles. */
 const ACTIVITY_ID_CHUNK = 100;
 import { reportError } from '../../utils/errorReporter';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import './FriendActivityFeed.css';
 import './FriendActivityFeedArena.css';
 
@@ -310,9 +310,7 @@ export default function FriendActivityFeed({
                 decoding="async"
                 src={getAvatarWithFallback(item.avatar, item.userId, item.username || 'Player', 40)}
                 alt=""
-                onError={(e) => {
-                  (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
-                }}
+                onError={handleAvatarImageError}
               />
               <i aria-hidden="true">{item.icon}</i>
             </Link>

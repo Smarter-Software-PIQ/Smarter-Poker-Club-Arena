@@ -116,6 +116,36 @@ export function getDefaultPokerAvatarUrl(): string {
 }
 
 /**
+ * Canonical `onError` handler for player avatar `<img>` elements.
+ *
+ * Swaps any broken avatar image to the Shadow Ninja default
+ * (`getDefaultPokerAvatarUrl()`) once, guarding against infinite error loops
+ * if the fallback asset itself cannot load (e.g., offline device). Never
+ * replaces a player avatar with a letter-monogram SVG.
+ */
+export function handleAvatarImageError(event: {
+  currentTarget?: EventTarget | null;
+  target?: EventTarget | null;
+}): void {
+  const image =
+    event.currentTarget instanceof HTMLImageElement
+      ? event.currentTarget
+      : event.target instanceof HTMLImageElement
+        ? event.target
+        : null;
+  if (!image) return;
+  if (image.dataset.avatarFallbackApplied === '1') {
+    image.onerror = null;
+    return;
+  }
+  const ninjaUrl = getDefaultPokerAvatarUrl();
+  image.dataset.avatarFallbackApplied = '1';
+  if (image.getAttribute('src') !== ninjaUrl && image.src !== ninjaUrl) {
+    image.src = ninjaUrl;
+  }
+}
+
+/**
  * Legacy generated letter/monogram avatars were stored as inline
  * `data:image/svg+xml` URIs before the Shadow Ninja default rolled out.
  * Distinguishes letter/monogram placeholders (`generateAvatarSvg` /

@@ -39,7 +39,7 @@ import { AvatarGallery } from '../customization/AvatarGallery';
 import { useHeaderDataStore } from '../../stores/useHeaderDataStore';
 import {
   DEFAULT_POKER_AVATAR_URL,
-  generateDefaultAvatar,
+  handleAvatarImageError,
   getAvatarWithFallback,
 } from '../../utils/avatarGenerator';
 import { useButtonImage } from '../../hooks/useButtonImage';
@@ -617,9 +617,7 @@ export function TableMenu({
               src={resolvedArenaAvatarUrl}
               alt="Avatar"
               style={{ width: 18, height: 18, borderRadius: '50%', objectFit: 'contain' }}
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
-              }}
+              onError={handleAvatarImageError}
             />
           ),
           onClick: () => setShowAvatarGallery(true),

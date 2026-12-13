@@ -7,6 +7,7 @@
 import React, { useState } from 'react';
 import './SpectatorBadge.css';
 import type { PlayerPresence } from '../../services/TableWebSocket';
+import { getAvatarWithFallback, handleAvatarImageError } from '../../utils/avatarGenerator';
 
 interface SpectatorBadgeProps {
   observers: PlayerPresence[];
@@ -92,35 +93,24 @@ export const SpectatorBadge: React.FC<SpectatorBadgeProps> = ({ observers, class
                 color: '#fff',
               }}
             >
-              {obs.avatar ? (
-                <img
-                  loading="lazy"
-                  decoding="async"
-                  src={obs.avatar}
-                  alt={obs.username ?? 'Spectator'}
-                  style={{
-                    width: '24px',
-                    height: '24px',
-                    borderRadius: '50%',
-                    objectFit: 'cover',
-                  }}
-                />
-              ) : (
-                <div
-                  style={{
-                    width: '24px',
-                    height: '24px',
-                    borderRadius: '50%',
-                    backgroundColor: '#4a4a4a',
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'center',
-                    fontSize: '12px',
-                  }}
-                >
-                  {(obs.username ?? 'S').charAt(0).toUpperCase()}
-                </div>
-              )}
+              <img
+                loading="lazy"
+                decoding="async"
+                src={getAvatarWithFallback(
+                  obs.avatar,
+                  obs.userId ?? `spectator-${index}`,
+                  obs.username ?? 'Spectator',
+                  24
+                )}
+                alt={obs.username ?? 'Spectator'}
+                onError={handleAvatarImageError}
+                style={{
+                  width: '24px',
+                  height: '24px',
+                  borderRadius: '50%',
+                  objectFit: 'cover',
+                }}
+              />
               <span>{obs.username ?? 'Spectator'}</span>
             </div>
           ))}

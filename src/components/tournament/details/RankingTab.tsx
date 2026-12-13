@@ -104,7 +104,7 @@ import './HeroPin.css';
 import './RankingTab.css';
 import { NotedPlayerMark, PlayerNoteMarker } from '../../common/PlayerNoteMarker';
 import { useNoteMarkerLookup } from '../../../hooks/useNoteMarkerLookup';
-import { generateAvatarSvg, getAvatarWithFallback } from '../../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../../utils/avatarGenerator';
 import {
   computeRankingNumsMinWidthPx,
   formatAvgPct,
@@ -312,11 +312,7 @@ const RankRow = React.memo(function RankRow({
         alt=""
         loading="lazy"
         decoding="async"
-        onError={(event) => {
-          const image = event.currentTarget;
-          image.onerror = null;
-          image.src = generateAvatarSvg(entry.user_id, entry.username || '?');
-        }}
+        onError={handleAvatarImageError}
       />
 
       <span className="rk-main">
@@ -515,11 +511,7 @@ function WatchModal({
             src={getAvatarWithFallback(entry.avatar_url, entry.user_id, entry.username || '?', 44)}
             alt=""
             decoding="async"
-            onError={(event) => {
-              const image = event.currentTarget;
-              image.onerror = null;
-              image.src = generateAvatarSvg(entry.user_id, entry.username || '?');
-            }}
+            onError={handleAvatarImageError}
           />
           <span className="rk-modal__who">
             <span className="tl-name">

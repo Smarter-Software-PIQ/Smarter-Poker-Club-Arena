@@ -39,7 +39,7 @@ import { useSpinsWallet } from '../hooks/useSpinsWallet';
 import TransactionLedgerView from '../components/common/TransactionLedgerView';
 import { getUnionLevel } from '../utils/clubLevels';
 import { reportError } from '../utils/errorReporter';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../utils/avatarGenerator';
 import UnionOpsPanel from '../components/union/UnionOpsPanel';
 import UnionClubGovernance from '../components/union/UnionClubGovernance';
 
@@ -3524,9 +3524,7 @@ export default function UnionDashboardPage() {
                               alt=""
                               loading="lazy"
                               style={{ width: 28, height: 28, borderRadius: '50%' }}
-                              onError={(e) => {
-                                (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
-                              }}
+                              onError={handleAvatarImageError}
                             />
                             {admin.profile
                               ? playerDisplayName(admin.profile)

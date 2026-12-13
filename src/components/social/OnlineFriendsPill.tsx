@@ -10,7 +10,7 @@ import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { supabase } from '../../lib/supabase';
 import { readPresence } from '../../lib/ownProfile';
 import './OnlineFriendsPill.css';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 import { sanitizePostgrestFilterValue } from '../../utils/postgrestFilter';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../../utils/playerDisplayName';
@@ -124,9 +124,7 @@ export default function OnlineFriendsPill({ userId, onFriendClick }: OnlineFrien
               src={getAvatarWithFallback(friend.avatarUrl, friend.id, friend.displayName, 36)}
               alt={friend.displayName}
               className="ofp-avatar-img"
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = generateDefaultAvatar();
-              }}
+              onError={handleAvatarImageError}
             />
             <span className="ofp-online-dot" />
           </button>

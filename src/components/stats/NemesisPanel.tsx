@@ -33,7 +33,7 @@ import { useNavigate } from 'react-router-dom';
 import StatsFactsService, { type OpponentFlow } from '../../services/StatsFactsService';
 import { CHIP_STATS, type StatsClubId, type StatsScope } from '../../services/statsScope';
 import './NemesisPanel.css';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { compactChips } from '../../utils/format';
 
 interface Props {
@@ -56,9 +56,7 @@ function Avatar({ flow }: { flow: OpponentFlow }) {
       src={getAvatarWithFallback(flow.avatar_url, flow.opponent_id, flow.username || 'Player', 40)}
       alt=""
       loading="lazy"
-      onError={(e) => {
-        (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
-      }}
+      onError={handleAvatarImageError}
     />
   );
 }

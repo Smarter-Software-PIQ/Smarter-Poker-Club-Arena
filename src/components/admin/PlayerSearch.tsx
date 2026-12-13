@@ -10,7 +10,7 @@ import { useIsMounted } from '../../hooks/useIsMounted';
 import { supabase } from '../../lib/supabase';
 import './PlayerSearch.css';
 import './PlayerSearchArena.css';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 
 interface Player {
@@ -342,9 +342,7 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
                   decoding="async"
                   src={getAvatarWithFallback(player.avatar, player.id, player.username, 40)}
                   alt={player.username}
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                  }}
+                  onError={handleAvatarImageError}
                 />
               </div>
               <div className="player-info">

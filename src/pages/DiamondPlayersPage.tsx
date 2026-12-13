@@ -60,7 +60,7 @@ import DiamondArenaRosterService, {
   type DiamondRosterFilter,
   type DiamondRosterPlayer,
 } from '../services/DiamondArenaRosterService';
-import { generateAvatarSvg, getAvatarWithFallback } from '../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../utils/avatarGenerator';
 import { reportError } from '../utils/errorReporter';
 import './ClubMembersPage.css';
 import './DiamondPlayersPage.css';
@@ -352,11 +352,7 @@ function PlayerRow({ player }: { player: DiamondRosterPlayer }) {
             src={getAvatarWithFallback(player.avatar_url, player.user_id, player.alias || '?', 92)}
             alt=""
             loading="lazy"
-            onError={(event) => {
-              const image = event.currentTarget;
-              image.onerror = null;
-              image.src = generateAvatarSvg(player.user_id, player.alias || '?');
-            }}
+            onError={handleAvatarImageError}
           />
         </span>
         <span className="member-main">

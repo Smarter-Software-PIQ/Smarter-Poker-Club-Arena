@@ -158,7 +158,7 @@ import { downloadBlob } from '../../utils/downloadCsv';
 import { statementCsvCell } from '../../utils/cashierStatementCsv';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { compactChips, formatWalletChips } from '../../utils/format';
-import { generateAvatarSvg, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 
 type DestinationWallet = CashierDestination;
@@ -2255,13 +2255,7 @@ export default function WalletCashierModal({
                             44
                           )}
                           alt=""
-                          onError={(event) => {
-                            event.currentTarget.onerror = null;
-                            event.currentTarget.src = generateAvatarSvg(
-                              recipient.user_id,
-                              recipient.name
-                            );
-                          }}
+                          onError={handleAvatarImageError}
                         />
                         <span className={transferStyles.playerCardPlate}>
                           <span className={transferStyles.playerCardIdentity}>
@@ -2406,13 +2400,7 @@ export default function WalletCashierModal({
                               )}
                               alt=""
                               loading="lazy"
-                              onError={(event) => {
-                                event.currentTarget.onerror = null;
-                                event.currentTarget.src = generateAvatarSvg(
-                                  m.user_id,
-                                  m.name || '?'
-                                );
-                              }}
+                              onError={handleAvatarImageError}
                             />
                             <div className="cbc-member-info">
                               <span className="cbc-member-name">

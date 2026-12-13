@@ -21,7 +21,7 @@ import { exportToCSV } from '../lib/export';
 import { holdUnsavedWork, mayLeaveCurrentPage } from '../lib/navigationGuard';
 import { supabase } from '../lib/supabase';
 import { readPresence } from '../lib/ownProfile';
-import { generateAvatarSvg, getAvatarWithFallback } from '../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../utils/avatarGenerator';
 import { reportError } from '../utils/errorReporter';
 import { sanitizePostgrestFilterValue } from '../utils/postgrestFilter';
 import { fetchAllRows, type PagedResult } from '../utils/fetchAllRows';
@@ -1080,13 +1080,7 @@ function FriendAvatar({ friend }: { friend: Friend }) {
         )}
         alt=""
         loading="lazy"
-        onError={(event) => {
-          event.currentTarget.onerror = null;
-          event.currentTarget.src = generateAvatarSvg(
-            friend.user_id || friend.username,
-            friend.username
-          );
-        }}
+        onError={handleAvatarImageError}
       />
       {friend.is_online && <i aria-label="Online" />}
     </span>
