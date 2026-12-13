@@ -222,6 +222,12 @@ export interface EvSpot {
    */
   pricedTie?: { equitySe: number };
   /**
+   * horsePostflopFlipsAreDecidedByConvergedEv (default off; HorsePostflopFlipsAreDecidedByConvergedEv.ts): true (and
+   * deterministicEv not set): no indifference draw and no tie rule; the pick is the highest-EV candidate, always.
+   * Absent: unchanged.
+   */
+  convergedEvPick?: boolean;
+  /**
    * omahaSeatRelativeAggressionIsPriced (W1-C2): optional bet-branch-only realization override
    * (applied strictly to called/raised bet continuation, never to checkEV). Absent: equals `realization`.
    */
@@ -312,6 +318,8 @@ export interface EvVerdict {
   /** EvSpot.pricedTie only: 'ev' = the best by more than PRICED_TIE_SE SE of every gap; 'lower_variance' = the tie
    * rule picked the lowest-risk action among those within it. */
   pricedTie?: 'ev' | 'lower_variance';
+  /** EvSpot.convergedEvPick only: the pick is the best; flip = the mix window held more than one candidate. */
+  convergedEv?: { flip: boolean };
 }
 
 /** horsePostflopIsPricedNeverRolled: the gap a pick needs over another action, in standard errors of that gap. */
@@ -739,6 +747,16 @@ export function evaluateSpot(spot: EvSpot): EvVerdict {
   // else the lowest-risk action it cannot be told from.
   if (spot.pricedTie !== undefined && spot.deterministicEv !== true)
     return pricedTieVerdict(spot, candidates, best, c);
+  // horsePostflopFlipsAreDecidedByConvergedEv: no draw and no tie rule; the highest EV, always.
+  if (spot.convergedEvPick === true && spot.deterministicEv !== true) {
+    const windowC = continuationMixWindow(P, eff, MIX_WINDOW_POT);
+    return {
+      pick: best,
+      best,
+      candidates,
+      convergedEv: { flip: candidates.some((a) => a !== best && best.ev - a.ev <= windowC) },
+    };
+  }
 
   // Mixed strategy at indifference: every candidate within the window is
   // weighted by how close it sits to the best. The best keeps at least the
@@ -849,6 +867,11 @@ export function riverCallVerdict(args: {
    * when it is within that of it, the fold below it.
    */
   pricedTie?: { equitySe: number };
+  /**
+   * horsePostflopFlipsAreDecidedByConvergedEv (default off): true (deterministicEv not set): no draw; the call exactly
+   * when its EV is not below the fold's.
+   */
+  convergedEvPick?: boolean;
   rand: () => number;
 }): {
   call: boolean;
@@ -856,6 +879,7 @@ export function riverCallVerdict(args: {
   evCall: number;
   deterministicBandResolved?: boolean;
   pricedTie?: 'ev' | 'lower_variance';
+  convergedEv?: { flip: boolean };
 } {
   const c = Math.max(0, Math.min(args.toCall, args.stack));
   const exact = Number.isFinite(args.callDeductionFraction);
@@ -885,6 +909,8 @@ export function riverCallVerdict(args: {
       return { call: gap > 0, required, evCall, pricedTie: 'ev' };
     return { call: false, required, evCall, pricedTie: 'lower_variance' };
   }
+  if (args.convergedEvPick === true && args.deterministicEv !== true)
+    return { call: evCall >= 0, required, evCall, convergedEv: { flip: Math.abs(gap) <= 0.015 } };
   if (args.deterministicEv === true) {
     return {
       call: evCall >= 0,

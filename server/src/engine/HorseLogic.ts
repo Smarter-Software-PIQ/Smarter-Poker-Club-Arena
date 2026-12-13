@@ -552,6 +552,12 @@ import {
 } from './HorseOmahaBluffRollIsPriced.js';
 import { pricedBluffLineOf, pricedBluffVerdict } from './HorseBluffIsPricedNeverRolled.js';
 import {
+  CONVERGED_EV_EQUITY_MULTIPLE,
+  convergedEvSizePosition,
+  convergedEvTraceNote,
+  convergedEvTraceReset,
+} from './HorsePostflopFlipsAreDecidedByConvergedEv.js';
+import {
   POSTFLOP_PRICED_EQUITY_MULTIPLE,
   postflopEquitySe,
   postflopPricedTraceNote,
@@ -12356,6 +12362,9 @@ let noCoinPricedPending = false;
 let pnrFrameOpen = false;
 let pnrPricedPending = false;
 let pnrEquitySe = 0;
+/** horsePostflopFlipsAreDecidedByConvergedEv: its decision frame is open; one of its sites decided in it. */
+let cevFrameOpen = false;
+let cevDecidedPending = false;
 /** Whether the decision that set pendingPlanFingerprint opted into telemetry. */
 let pendingPlanFingerprintTelemetry = false;
 
@@ -24812,6 +24821,35 @@ export class HorseLogic {
         satelliteSeatFrameOpen = false;
       }
     }
+    // horsePostflopFlipsAreDecidedByConvergedEv (default OFF; HorsePostflopFlipsAreDecidedByConvergedEv.ts): its own
+    // frame, for the per-hand receipt only; it turns no other option on. Off: not entered.
+    if (opts.horsePostflopFlipsAreDecidedByConvergedEv === true && !cevFrameOpen) {
+      cevFrameOpen = true;
+      cevDecidedPending = false;
+      convergedEvTraceReset();
+      try {
+        const decided = HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        );
+        // PER-HAND OPTION RECEIPT (telemetry only): a site of the option decided in this decision where the option-off
+        // answer is a draw (before: none).
+        if (cevDecidedPending && telemetryOn(opts)) {
+          noteFire('horse_postflop_flips_converged_ev_decided');
+          noteDecisionRuleReceipt('horse_postflop_flips_converged_ev_decided', null, decided);
+        }
+        return decided;
+      } finally {
+        cevFrameOpen = false;
+        cevDecidedPending = false;
+      }
+    }
     // horsePostflopIsPricedNeverRolled (default OFF; HorsePostflopIsPricedNeverRolled.ts): its own frame, for the per-hand
     // receipt only; it turns none of the three determinism options on. Off: not entered.
     if (opts.horsePostflopIsPricedNeverRolled === true && !pnrFrameOpen) {
@@ -33397,6 +33435,9 @@ export class HorseLogic {
     // anything it adds.
     const pnr = opts.horsePostflopIsPricedNeverRolled === true;
     if (pnr) pnrEquitySe = 0;
+    // horsePostflopFlipsAreDecidedByConvergedEv (default OFF; HorsePostflopFlipsAreDecidedByConvergedEv.ts). Off: false,
+    // nothing below reads anything it adds. It implies no other option.
+    const cev = opts.horsePostflopFlipsAreDecidedByConvergedEv === true;
     const evIndifference = (): HorseEvIndifferenceContext | undefined =>
       params.evIndifference && {
         ...params.evIndifference,
@@ -34260,7 +34301,8 @@ export class HorseLogic {
         );
       // horsePostflopIsPricedNeverRolled (default OFF): the main single-board postflop estimate is converged, 3x its
       // budget without the early exit, drawn from a stream keyed by the node (the token stream's key) and put back.
-      const pnrConverge = pnr && (street === 'flop' || street === 'turn' || street === 'river');
+      const pnrConverge =
+        (pnr || cev) && (street === 'flop' || street === 'turn' || street === 'river');
       if (nodeKeyedTokenEquity || pnrConverge) {
         const streamBeforeTokenEquity = saveFastRandom();
         seedFastRandom(
@@ -34297,14 +34339,17 @@ export class HorseLogic {
               (vi.iterations *
                 (nodeKeyedTokenEquity
                   ? NODE_KEYED_TOKEN_EQUITY_BUDGET_MULTIPLE
-                  : POSTFLOP_PRICED_EQUITY_MULTIPLE)) /
+                  : pnr
+                    ? POSTFLOP_PRICED_EQUITY_MULTIPLE
+                    : CONVERGED_EV_EQUITY_MULTIPLE)) /
                 depthScale
             )
           );
           equity = runTokenEquitySim(tokenIters, false);
           if (pnrConverge) {
             pnrEquitySe = postflopEquitySe(equity, tokenIters);
-            if (tele15) noteFire('horse_postflop_priced_never_rolled_converged_equity');
+            if (tele15 && pnr) noteFire('horse_postflop_priced_never_rolled_converged_equity');
+            if (tele15 && cev) noteFire('horse_postflop_flips_converged_ev_equity');
           }
         } finally {
           restoreFastRandom(streamBeforeTokenEquity);
@@ -35692,7 +35737,7 @@ export class HorseLogic {
     // horseBluffIsPricedNeverRolled (default OFF): a rolled bluff site bets exactly when the bet beats the check on
     // each live opponent's measured fold (HorseBluffIsPricedNeverRolled.ts pricedBluffVerdict). Off: never called.
     const noCoinOld = opts.horseBluffIsPricedNeverRolled === true;
-    const noCoin = noCoinOld || pnr;
+    const noCoin = noCoinOld || pnr || cev;
     const noCoinVerdict = (
       frac: number,
       eqNow: number,
@@ -35748,7 +35793,52 @@ export class HorseLogic {
               : 'horse_postflop_priced_never_rolled_bluff_check'
           );
       }
+      if (cev) {
+        if (v) cevDecidedPending = true;
+        const bbC = gs.bigBlind > 0 ? gs.bigBlind : 1;
+        convergedEvTraceNote({
+          site: 'bluff',
+          bet: v?.bet === true,
+          eq: eqNow,
+          flip: true,
+          evBb: v ? { raise: v.evBet / bbC, check: v.evCheck / bbC } : {},
+          trailBb: 0,
+          pick: v?.bet === true ? 'raise' : 'check',
+          frac,
+          fold: v?.fold,
+        });
+        if (tele15)
+          noteFire(
+            v?.bet
+              ? 'horse_postflop_flips_converged_ev_bluff_bet'
+              : 'horse_postflop_flips_converged_ev_bluff_check'
+          );
+      }
       return v?.bet === true;
+    };
+    // horsePostflopFlipsAreDecidedByConvergedEv: the position (0 low end, 0.5 midpoint, 1 high end) of a rolled bluff
+    // size inside the engine's own band, by the bluff price's EV at each; the midpoint unless an end is worth more.
+    // Every other option reads the midpoint here (0.5), as before.
+    const cevSizeU = (fracAt: (u: number) => number, eqNow: number): number => {
+      if (!cev) return 0.5;
+      const u = convergedEvSizePosition(
+        (x) => noCoinVerdict(fracAt(x), eqNow)?.evBet ?? null,
+        1e-9 * Math.max(pot, 1)
+      );
+      if (tele15 && u !== 0.5) noteFire('horse_postflop_flips_converged_ev_bluff_size');
+      const bbC = gs.bigBlind > 0 ? gs.bigBlind : 1;
+      const evOf = (x: number): number => (noCoinVerdict(fracAt(x), eqNow)?.evBet ?? 0) / bbC;
+      convergedEvTraceNote({
+        site: 'bluff_size',
+        bet: true,
+        eq: eqNow,
+        flip: true,
+        evBb: { low: evOf(0), mid: evOf(0.5), high: evOf(1) },
+        trailBb: Math.max(evOf(0), evOf(0.5), evOf(1)) - evOf(u),
+        pick: u === 0 ? 'low' : u === 1 ? 'high' : 'mid',
+        frac: fracAt(u),
+      });
+      return u;
     };
     // horsePostflopIsPricedNeverRolled: a value site's bet (raise) against the check (call), priced on the measured
     // continuing range where its cell qualifies, else the recorded fallback (HorsePostflopIsPricedNeverRolled.ts).
@@ -35819,7 +35909,42 @@ export class HorseLogic {
       if (tele15 && tieByEv) noteFire('horse_postflop_priced_never_rolled_v38_ev');
       if (tele15 && !tieByEv) noteFire('horse_postflop_priced_never_rolled_v38_lower_variance');
     };
-    const pnrTie = pnr && !detCoreEv ? { pricedTie: { equitySe: pnrEquitySe } } : {};
+    const pnrTie =
+      pnr && !detCoreEv
+        ? { pricedTie: { equitySe: pnrEquitySe } }
+        : cev && !detCoreEv
+          ? { convergedEvPick: true }
+          : {};
+    // horsePostflopFlipsAreDecidedByConvergedEv: a V38 verdict the highest converged EV decided (no draw, no tie rule).
+    const cevNoteV38 = (
+      site: string,
+      v: { flip: boolean } | undefined,
+      pick: string,
+      evs: ReadonlyArray<{ kind: string; ev: number }>,
+      bestEv: number,
+      pickEv: number
+    ): void => {
+      if (!cev || v === undefined) return;
+      const bbC = gs.bigBlind > 0 ? gs.bigBlind : 1;
+      const evBb: Record<string, number> = {};
+      for (const a of evs) {
+        const k = a.kind === 'bet' ? 'raise' : a.kind;
+        if (evBb[k] === undefined || a.ev / bbC > evBb[k]) evBb[k] = a.ev / bbC;
+      }
+      convergedEvTraceNote({
+        site,
+        bet: pick === 'bet' || pick === 'raise' || pick === 'call',
+        eq: equity,
+        flip: v.flip,
+        evBb,
+        trailBb: (bestEv - pickEv) / bbC,
+        pick: pick === 'bet' ? 'raise' : pick,
+      });
+      if (v.flip) {
+        cevDecidedPending = true;
+        if (tele15) noteFire('horse_postflop_flips_converged_ev_v38_pick');
+      }
+    };
     const planBarrel = (equityNow: number): void => {
       if (!useBarrels || isRiver) return;
       // Only bluffs/semi-bluffs need a plan — value hands bet themselves.
@@ -35869,6 +35994,7 @@ export class HorseLogic {
           intent = noCoinVerdict(cont, equityNow, next, pot * (1 + 2 * cont), 'agg')?.bet === true;
           if (tele15 && noCoinOld) noteFire('horse_bluff_priced_never_rolled_plan');
           if (tele15 && pnr) noteFire('horse_postflop_priced_never_rolled_plan');
+          if (tele15 && cev) noteFire('horse_postflop_flips_converged_ev_plan');
         } else {
           intent = fastRandom() < (tourneyAggro ? 0.5 : 0.35);
           if (tourneyAggro && tele15) noteDecisionSource('v57_barrel_intent_roll');
@@ -37787,29 +37913,35 @@ export class HorseLogic {
               );
             }
             const effRb = Math.min(stack, oppRb.stack + (isFinite(oppRb.bet) ? oppRb.bet : 0));
-            const sizeRb = riverBluffSize({
-              potLimit: vi.isPotLimit,
-              pot,
-              effectiveStack: effRb,
-              nutBlocker: eligRb.selection === 'blocker' || eligRb.selection === 'blockerAndDraw',
-              riverHelpsHero: rangeChange?.improves === true || rangeChange?.nutAdvantage === true,
-              icmRisk: isTournamentMode(gs) ? risk : 0,
-              u: noCoin ? 0.5 : fastRandom(),
-              // Fixed limit: the river's one legal bet. The controller publishes
-              // it; otherwise the big bet is twice the hand's small bet.
-              ...(vi.isFixedLimit
-                ? {
-                    fixedLimitBet:
-                      Number.isFinite(gs.fixedBetSize) && (gs.fixedBetSize as number) > 0
-                        ? (gs.fixedBetSize as number)
-                        : 2 *
-                          (Number.isFinite(gs.fixedLimitSmallBet) &&
-                          (gs.fixedLimitSmallBet as number) > 0
-                            ? (gs.fixedLimitSmallBet as number)
-                            : gs.bigBlind),
-                  }
-                : {}),
-            });
+            const sizeRbAt = (uAt: number) =>
+              riverBluffSize({
+                potLimit: vi.isPotLimit,
+                pot,
+                effectiveStack: effRb,
+                nutBlocker: eligRb.selection === 'blocker' || eligRb.selection === 'blockerAndDraw',
+                riverHelpsHero:
+                  rangeChange?.improves === true || rangeChange?.nutAdvantage === true,
+                icmRisk: isTournamentMode(gs) ? risk : 0,
+                u: uAt,
+                // Fixed limit: the river's one legal bet. The controller publishes
+                // it; otherwise the big bet is twice the hand's small bet.
+                ...(vi.isFixedLimit
+                  ? {
+                      fixedLimitBet:
+                        Number.isFinite(gs.fixedBetSize) && (gs.fixedBetSize as number) > 0
+                          ? (gs.fixedBetSize as number)
+                          : 2 *
+                            (Number.isFinite(gs.fixedLimitSmallBet) &&
+                            (gs.fixedLimitSmallBet as number) > 0
+                              ? (gs.fixedLimitSmallBet as number)
+                              : gs.bigBlind),
+                    }
+                  : {}),
+              });
+            // horsePostflopFlipsAreDecidedByConvergedEv: the band position by the bluff price (others: the midpoint).
+            const sizeRb = sizeRbAt(
+              noCoin ? cevSizeU((u) => sizeRbAt(u).sizeFrac, equity) : fastRandom()
+            );
             const compRb =
               ownRange && opponentRange
                 ? estimateRiverRangeComposition(board, ownRange, opponentRange, vi)
@@ -38347,14 +38479,19 @@ export class HorseLogic {
               const os = (isFinite(o.stack) ? o.stack : 0) + (isFinite(o.bet) ? o.bet : 0);
               if (os > deepestMw) deepestMw = os;
             }
-            const sizeMw = multiwayRiverBluffSize({
-              potLimit: vi.isPotLimit,
-              pot,
-              effectiveStack: Math.min(stack, deepestMw),
-              scareBlocked: scare.any,
-              icmRisk: isTournamentMode(gs) ? risk : 0,
-              u: noCoin ? 0.5 : fastRandom(),
-            });
+            const sizeMwAt = (uAt: number) =>
+              multiwayRiverBluffSize({
+                potLimit: vi.isPotLimit,
+                pot,
+                effectiveStack: Math.min(stack, deepestMw),
+                scareBlocked: scare.any,
+                icmRisk: isTournamentMode(gs) ? risk : 0,
+                u: uAt,
+              });
+            // horsePostflopFlipsAreDecidedByConvergedEv: the band position by the bluff price (others: the midpoint).
+            const sizeMw = sizeMwAt(
+              noCoin ? cevSizeU((u) => sizeMwAt(u).sizeFrac, equity) : fastRandom()
+            );
             const readsMw: MultiwayOpponentRead[] = [];
             if (useMind) {
               for (const o of opponents) {
@@ -38666,16 +38803,21 @@ export class HorseLogic {
           // holdemFlopFirstBetIsPriced: the bluff table's size draw and roll are not reached in scope.
           const pricedFt = flopFirstBetPriced('r1', true);
           if (pricedFt) return pricedFt;
-          const sizeFt = flopTurnBluffSize({
-            potLimit: vi.isPotLimit,
-            street: street === 'flop' ? 'flop' : 'turn',
-            line: eligFt.line,
-            selection: eligFt.selection,
-            dryRangeBoard: boardFavorsAggressor === true && wetness < 0.45,
-            pot,
-            effectiveStack: effFt,
-            u: noCoin ? 0.5 : fastRandom(),
-          });
+          const sizeFtAt = (uAt: number) =>
+            flopTurnBluffSize({
+              potLimit: vi.isPotLimit,
+              street: street === 'flop' ? 'flop' : 'turn',
+              line: eligFt.line,
+              selection: eligFt.selection,
+              dryRangeBoard: boardFavorsAggressor === true && wetness < 0.45,
+              pot,
+              effectiveStack: effFt,
+              u: uAt,
+            });
+          // horsePostflopFlipsAreDecidedByConvergedEv: the band position by the bluff price (others: the midpoint).
+          const sizeFt = sizeFtAt(
+            noCoin ? cevSizeU((u) => sizeFtAt(u).sizeFrac, equity) : fastRandom()
+          );
           if (
             sizeFt.sizeFrac > 0 &&
             (noCoin ? noCoinBets(sizeFt.sizeFrac, equity) : fastRandom() < pFtUse)
@@ -40448,6 +40590,14 @@ export class HorseLogic {
           noteFire(`omaha_flop_bet_raise_branch_${omahaFlopBetRaiseBranchChange(verdict38)}`);
         }
         pnrNoteTie('v38', verdict38.pricedTie, verdict38.pick.kind === 'bet');
+        cevNoteV38(
+          'v38',
+          verdict38.convergedEv,
+          verdict38.pick.kind,
+          verdict38.candidates,
+          verdict38.best.ev,
+          verdict38.pick.ev
+        );
         if (verdict38.pick.kind === 'bet') {
           if (detCoreEv && verdict38.deterministicMixResolved && tele15) {
             noteFire('horse_core_ev_deterministic_mix_resolved');
@@ -40792,7 +40942,12 @@ export class HorseLogic {
         return this.betSize(
           planHandKey,
           pot,
-          (sizeBase + 0.2 + (noCoin ? 0.075 : fastRandom() * 0.15)) * ploDamp,
+          (sizeBase +
+            0.2 +
+            (noCoin
+              ? 0.15 * cevSizeU((u) => (sizeBase + 0.2 + 0.15 * u) * ploDamp, equity)
+              : fastRandom() * 0.15)) *
+            ploDamp,
           player,
           gs,
           vi,
@@ -40874,8 +41029,12 @@ export class HorseLogic {
               ? 0.5
               : Infinity,
             overbetBluff
-              ? 1.3 + (noCoin ? 0.15 : fastRandom() * 0.3)
-              : sizeBase + 0.15 + (noCoin ? 0.1 : fastRandom() * 0.2)
+              ? 1.3 + (noCoin ? 0.3 * cevSizeU((u) => 1.3 + 0.3 * u, equity) : fastRandom() * 0.3)
+              : sizeBase +
+                  0.15 +
+                  (noCoin
+                    ? 0.2 * cevSizeU((u) => sizeBase + 0.15 + 0.2 * u, equity)
+                    : fastRandom() * 0.2)
           ),
           player,
           gs,
@@ -44776,6 +44935,17 @@ export class HorseLogic {
           ...(bombPotInScope38 ? { deterministicEv: true } : {}),
         });
         pnrNoteTie('v38_river_call', v.pricedTie, v.call);
+        cevNoteV38(
+          'v38_river_call',
+          v.convergedEv,
+          v.call ? 'call' : 'fold',
+          [
+            { kind: 'call', ev: v.evCall },
+            { kind: 'fold', ev: 0 },
+          ],
+          Math.max(v.evCall, 0),
+          v.call ? v.evCall : 0
+        );
         if (detCoreEv && v.deterministicBandResolved && tele15) {
           noteFire('horse_core_ev_deterministic_river_band_resolved');
           noteFire('horse_core_ev_deterministic_decided');
@@ -44887,6 +45057,14 @@ export class HorseLogic {
         ...(bombPotInScope38 ? { deterministicEv: true } : {}),
       });
       pnrNoteTie('v38_facing', verdict38.pricedTie, verdict38.pick.kind === 'raise');
+      cevNoteV38(
+        'v38_facing',
+        verdict38.convergedEv,
+        verdict38.pick.kind,
+        verdict38.candidates,
+        verdict38.best.ev,
+        verdict38.pick.ev
+      );
       const callEv = verdict38.candidates.find((a) => a.kind === 'call');
       if (
         comboRaise38 &&
