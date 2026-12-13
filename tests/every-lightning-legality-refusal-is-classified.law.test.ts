@@ -554,16 +554,22 @@ describe('Wave 1 migration invariants (20261213053925): atomicity, observation-o
     );
   });
 
-  it('fn_cash_game_lobby enriches seats with leave_pending, hr_blind_off, and hr_hands_remaining via single-row LATERAL join', () => {
+  it('fn_cash_game_lobby enriches seats with occupancy_id, leave_pending, hr_blind_off (gated on remaining > 0), hr_hands_remaining, and game club_id/union_id via single-row LATERAL join', () => {
     const lobby = latestFunctionBody('public.fn_cash_game_lobby');
     const lobbyCode = stripSqlComments(lobby.body);
+    expect(lobbyCode, `${lobby.file} missing occupancy_id`).toContain(
+      "'occupancy_id', ts.occupancy_id"
+    );
     expect(lobbyCode, `${lobby.file} missing leave_pending`).toContain(
       "'leave_pending', coalesce(ts.leave_pending, false)"
     );
-    expect(lobbyCode, `${lobby.file} missing hr_blind_off`).toContain(
-      "'hr_blind_off', coalesce(cps.hr_blind_off, false)"
+    expect(lobbyCode, `${lobby.file} missing hr_blind_off gated on hands_remaining > 0`).toMatch(
+      /'hr_blind_off',\s*\(\s*coalesce\(cps\.hr_blind_off,\s*false\)\s+AND\s+coalesce\(cps\.hands_remaining,\s*0\)\s*>\s*0\s*\)/i
     );
     expect(lobbyCode, `${lobby.file} missing hr_hands_remaining`).toContain("'hr_hands_remaining'");
+    expect(lobbyCode, `${lobby.file} missing game club_id/union_id`).toContain(
+      "'club_id', g.club_id, 'union_id', g.union_id"
+    );
     expect(lobbyCode, `${lobby.file} missing LEFT JOIN LATERAL`).toContain('LEFT JOIN LATERAL');
     expect(lobbyCode, `${lobby.file} missing LIMIT 1`).toContain('LIMIT 1');
     expect(WAVE1_SQL).toContain('CASH_GAME_LOBBY_SECURITY_METADATA_CHANGED');
