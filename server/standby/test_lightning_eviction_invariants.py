@@ -624,6 +624,87 @@ UPDATE public.tables SET lifecycle = 'closed' WHERE id = '30000000-0000-4000-800
             self.assertEqual(out_closed['strandedAnchorSeats'], 0)
             self.assertEqual(out_closed['stalledBlindOffSessions'], 0)
             self.assertEqual(out_closed['stuckLeavePendingSeats'], 0)
+
+            # 10. Classic Cash / Must Move voluntary leave_pending held by active Hit-and-Run
+            #     blind-off (progress < 10m) MUST NOT false-positive stuck_leave_pending, whereas:
+            #     - stalled blind-off (progress > 10m) MUST FAIL;
+            #     - asked-before-HR exempt seat (sdr.created_at <= hr_started_at) MUST FAIL;
+            #     - forced leave_mode MUST FAIL;
+            #     - active Lightning cluster seat MUST FAIL even with hr_blind_off=true.
+            classic_active_blindoff_sql = """
+INSERT INTO public.cash_games VALUES ('70000000-0000-4000-8000-000000000010', 'must_move', false, 0);
+INSERT INTO public.tables VALUES ('30000000-0000-4000-8000-000000000010', '70000000-0000-4000-8000-000000000010', NULL, 'active', 'live', false);
+INSERT INTO public.table_seats (id, occupancy_id, table_id, user_id, seat_number, stack, joined_at, left_at, is_sitting_out, leave_pending) VALUES
+  ('40000000-0000-4000-8000-000000000010', '41000000-0000-4000-8000-000000000010', '30000000-0000-4000-8000-000000000010', '10000000-0000-4000-8000-000000000010', 6, 85.00, clock_timestamp() - interval '25 minutes', NULL, true, true);
+INSERT INTO public.seat_departure_requests VALUES
+  ('41000000-0000-4000-8000-000000000010', '10000000-0000-4000-8000-000000000010', '30000000-0000-4000-8000-000000000010', 6, 'voluntary', clock_timestamp() - interval '8 minutes');
+INSERT INTO public.cash_player_session (id, player_id, table_id, baseline, opened_at, closed_at, hr_hands_required, hr_hands_played, hr_completed, hr_blind_off, hr_engine_ack, hr_started_at, stay_last_tick_at) VALUES
+  ('50000000-0000-4000-8000-000000000010', '10000000-0000-4000-8000-000000000010', '30000000-0000-4000-8000-000000000010', 50.00, clock_timestamp() - interval '25 minutes', NULL, 20, 9, false, true, true, clock_timestamp() - interval '15 minutes', clock_timestamp() - interval '2 minutes');
+"""
+            subprocess.run(psql_base, input=classic_active_blindoff_sql, check=True, capture_output=True, text=True)
+            r_classic_ok = run_check(recheck_seconds=0)
+            self.assertEqual(r_classic_ok.returncode, 0, r_classic_ok.stderr)
+            self.assertEqual(json.loads(r_classic_ok.stdout)['stuckLeavePendingSeats'], 0)
+
+            # 10b. Stall progress > 10m (e.g. Wave B's p.leave_pending !== true deadlock) -> MUST FAIL!
+            subprocess.run(
+                psql_base,
+                input="UPDATE public.cash_player_session SET stay_last_tick_at = clock_timestamp() - interval '12 minutes' WHERE id = '50000000-0000-4000-8000-000000000010';",
+                check=True, capture_output=True, text=True,
+            )
+            r_classic_stalled = run_check(recheck_seconds=0)
+            self.assertEqual(r_classic_stalled.returncode, 1)
+            self.assertEqual(json.loads(r_classic_stalled.stdout)['stuckLeavePendingSeats'], 1)
+
+            # 10c. Restore fresh progress, but sdr.created_at <= hr_started_at (asked before HR started -> exempt!) -> MUST FAIL!
+            subprocess.run(
+                psql_base,
+                input="UPDATE public.cash_player_session SET stay_last_tick_at = clock_timestamp() - interval '1 minute', hr_started_at = clock_timestamp() - interval '7 minutes' WHERE id = '50000000-0000-4000-8000-000000000010';",
+                check=True, capture_output=True, text=True,
+            )
+            r_asked_before = run_check(recheck_seconds=0)
+            self.assertEqual(r_asked_before.returncode, 1)
+            self.assertEqual(json.loads(r_asked_before.stdout)['stuckLeavePendingSeats'], 1)
+
+            # 10d. Restore hr_started_at before sdr, but switch leave_mode='forced' -> MUST FAIL!
+            subprocess.run(
+                psql_base,
+                input="""
+UPDATE public.cash_player_session SET hr_started_at = clock_timestamp() - interval '15 minutes' WHERE id = '50000000-0000-4000-8000-000000000010';
+UPDATE public.seat_departure_requests SET leave_mode = 'forced' WHERE occupancy_id = '41000000-0000-4000-8000-000000000010';
+""",
+                check=True, capture_output=True, text=True,
+            )
+            r_forced = run_check(recheck_seconds=0)
+            self.assertEqual(r_forced.returncode, 1)
+            self.assertEqual(json.loads(r_forced.stdout)['stuckLeavePendingSeats'], 1)
+
+            # 10e. Restore voluntary, but turn cluster into active Lightning -> MUST FAIL (Lightning must clear leave_pending)!
+            subprocess.run(
+                psql_base,
+                input="""
+UPDATE public.seat_departure_requests SET leave_mode = 'voluntary' WHERE occupancy_id = '41000000-0000-4000-8000-000000000010';
+UPDATE public.cash_games SET cluster_mode = 'lightning', lightning_enabled = true WHERE id = '70000000-0000-4000-8000-000000000010';
+""",
+                check=True, capture_output=True, text=True,
+            )
+            r_lightning_lp = run_check(recheck_seconds=0)
+            self.assertEqual(r_lightning_lp.returncode, 1)
+            self.assertEqual(json.loads(r_lightning_lp.stdout)['stuckLeavePendingSeats'], 1)
+
+            # 10f. Back to must_move, delete seat_departure_requests row (NULL sdr join!) ->
+            #      three-valued SQL logic must NOT drop the row; MUST FAIL!
+            subprocess.run(
+                psql_base,
+                input="""
+UPDATE public.cash_games SET cluster_mode = 'must_move', lightning_enabled = false WHERE id = '70000000-0000-4000-8000-000000000010';
+DELETE FROM public.seat_departure_requests WHERE occupancy_id = '41000000-0000-4000-8000-000000000010';
+""",
+                check=True, capture_output=True, text=True,
+            )
+            r_missing_sdr = run_check(recheck_seconds=0)
+            self.assertEqual(r_missing_sdr.returncode, 1)
+            self.assertEqual(json.loads(r_missing_sdr.stdout)['stuckLeavePendingSeats'], 1)
         finally:
             if started:
                 subprocess.run(

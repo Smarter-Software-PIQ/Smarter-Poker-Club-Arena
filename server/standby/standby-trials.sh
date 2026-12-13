@@ -1305,6 +1305,9 @@ DECLARE
   v_epoch_started_expr text;
   v_sdr_join text;
   v_sdr_created_expr text;
+  v_sdr_voluntary_expr text;
+  v_sdr_after_hr_expr text;
+  v_sdr_after_bw_expr text;
   v_hss_filter text;
 BEGIN
   IF to_regclass('public.cash_games') IS NULL
@@ -1376,9 +1379,15 @@ BEGIN
           ON sdr.occupancy_id = (to_jsonb(ts)->>'occupancy_id')::uuid
       $d$;
       v_sdr_created_expr := $ds$COALESCE((to_jsonb(sdr)->>'created_at')::timestamptz, ts.joined_at)$ds$;
+      v_sdr_voluntary_expr := $sv$COALESCE((to_jsonb(sdr)->>'leave_mode') = 'voluntary', false)$sv$;
+      v_sdr_after_hr_expr := $sh$(cs.hr_started_at IS NULL OR (to_jsonb(sdr)->>'created_at')::timestamptz > cs.hr_started_at)$sh$;
+      v_sdr_after_bw_expr := $sb$((to_jsonb(cs)->>'hr_big_win_at')::timestamptz IS NULL OR (to_jsonb(sdr)->>'created_at')::timestamptz > (to_jsonb(cs)->>'hr_big_win_at')::timestamptz)$sb$;
     ELSE
       v_sdr_join := '';
       v_sdr_created_expr := 'ts.joined_at';
+      v_sdr_voluntary_expr := 'false';
+      v_sdr_after_hr_expr := 'false';
+      v_sdr_after_bw_expr := 'false';
     END IF;
 
     v_hss_filter := CASE
@@ -1600,6 +1609,7 @@ BEGIN
           %s AS pending_since
         FROM public.table_seats ts
         JOIN public.tables t ON t.id = ts.table_id
+        LEFT JOIN public.cash_games cg ON cg.id = t.cluster_id
         %s
         WHERE ts.left_at IS NULL
           AND COALESCE((to_jsonb(ts)->>'leave_pending')::boolean, false) IS TRUE
@@ -1618,6 +1628,40 @@ BEGIN
             )
           )
           %s
+          AND NOT (
+            (cg.cluster_mode IS DISTINCT FROM 'lightning' OR COALESCE(cg.lightning_enabled, false) IS FALSE)
+            AND %s
+            AND EXISTS (
+              SELECT 1
+              FROM public.cash_player_session cs
+              WHERE cs.table_id = ts.table_id
+                AND cs.player_id = ts.user_id
+                AND cs.closed_at IS NULL
+                AND COALESCE((to_jsonb(cs)->>'scope_type'), 'table') = 'table'
+                AND cs.hr_blind_off IS TRUE
+                AND COALESCE((to_jsonb(cs)->>'hr_engine_ack')::boolean, false) IS TRUE
+                AND (
+                  (
+                    COALESCE(cs.hr_completed, false) IS FALSE
+                    AND COALESCE(ts.stack, 0) > COALESCE(cs.baseline, 0)
+                    AND COALESCE(cs.hr_hands_required, 0) > COALESCE(cs.hr_hands_played, 0)
+                    AND %s
+                  )
+                  OR (
+                    COALESCE(ts.stack, 0) > 0
+                    AND COALESCE((to_jsonb(cs)->>'hr_big_win_required')::integer, 0)
+                      > COALESCE((to_jsonb(cs)->>'hr_big_win_played')::integer, 0)
+                    AND %s
+                  )
+                )
+                AND GREATEST(
+                  cs.opened_at,
+                  COALESCE(cs.hr_started_at, '-infinity'::timestamptz),
+                  COALESCE((to_jsonb(cs)->>'hr_big_win_at')::timestamptz, '-infinity'::timestamptz),
+                  COALESCE((to_jsonb(cs)->>'stay_last_tick_at')::timestamptz, '-infinity'::timestamptz)
+                ) > clock_timestamp() - interval '10 minutes'
+            )
+          )
         ORDER BY pending_since ASC
       )
       SELECT json_build_object(
@@ -1643,7 +1687,10 @@ BEGIN
       v_sdr_created_expr,
       v_sdr_join,
       v_sdr_created_expr,
-      v_hss_filter
+      v_hss_filter,
+      v_sdr_voluntary_expr,
+      v_sdr_after_hr_expr,
+      v_sdr_after_bw_expr
     ) INTO v_out;
   END IF;
   PERFORM set_config('standby.lightning_invariants', v_out::text, true);
