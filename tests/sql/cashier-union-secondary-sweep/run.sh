@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Native PostgreSQL 17 before/after proof for
-# 20261213024000_harden_club_bank_reverse_promo_disburse_and_union_bbj_spin_rpcs.sql:
+# 20261213024000_harden_reverse_promo_and_union_bbj_spin_rpcs.sql:
 #   1. Installs all 8 exact live production pre-images and verifies exact MD5 matches.
 #   2. Reproduces BEFORE defects on real PG17:
 #      - fn_club_bank_reverse accepts a dead/revoked authenticated session (no 28000)
@@ -25,7 +25,7 @@ set -euo pipefail
 
 HERE=$(cd "$(dirname "$0")" && pwd)
 ROOT=$(cd "$HERE/../../.." && pwd)
-MIGRATION="$ROOT/supabase/migrations/20261213024000_harden_club_bank_reverse_promo_disburse_and_union_bbj_spin_rpcs.sql"
+MIGRATION="$ROOT/supabase/migrations/20261213024000_harden_reverse_promo_and_union_bbj_spin_rpcs.sql"
 
 if [ -n "${PG_BIN:-}" ]; then
   BIN="$PG_BIN"

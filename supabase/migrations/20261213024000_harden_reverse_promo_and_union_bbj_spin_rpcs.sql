@@ -1,4 +1,4 @@
--- 20261213024000_harden_club_bank_reverse_promo_disburse_and_union_bbj_spin_rpcs.sql
+-- 20261213024000_harden_reverse_promo_and_union_bbj_spin_rpcs.sql
 --
 -- WHAT THIS CHANGES, AND WHY:
 --   Hardens five production defects found during the secondary end-to-end
