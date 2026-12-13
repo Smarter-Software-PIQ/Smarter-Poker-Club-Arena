@@ -1,4 +1,4 @@
--- @live-proof: ((SELECT count(*) = 3 FROM information_schema.columns WHERE table_schema = 'public' AND ((table_name = 'commander_promotion_awards' AND column_name = 'prize_value' AND data_type = 'numeric') OR (table_name = 'commander_promotions' AND column_name IN ('prize_value', 'total_value_awarded') AND data_type = 'numeric'))) AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'commander_jackpot_ledger' AND column_name = 'idempotency_key') AND EXISTS (SELECT 1 FROM pg_catalog.pg_constraint con JOIN pg_catalog.pg_class c ON c.oid = con.conrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'commander_jackpot_ledger' AND con.conname = 'uq_commander_jackpot_ledger_idempotency_key' AND con.contype = 'u') AND (SELECT count(*) = 4 AND count(DISTINCT p.proname) = 4 AND bool_and(NOT p.prosecdef AND 'search_path=pg_catalog, public' = ANY (COALESCE(p.proconfig, ARRAY[]::text[])) AND has_function_privilege('service_role', p.oid, 'EXECUTE') AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname IN ('fn_commander_comp_liability_aging', 'fn_commander_jackpot_ledger_mutate', 'fn_commander_promo_payout_atomic', 'fn_commander_display_heartbeat_telemetry')) AND (SELECT count(*) = 1 FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid WHERE n.nspname = 'public' AND c.relname = 'commander_table_displays' AND NOT t.tgisinternal AND t.tgname = 'trg_commander_table_displays_touch' AND p.proname = 'fn_commander_table_displays_touch_updated_at') AND NOT EXISTS (SELECT 1 FROM public.commander_tax_events WHERE event_type = 'jackpot'))
+-- @live-proof: ((SELECT count(*) = 3 FROM information_schema.columns WHERE table_schema = 'public' AND ((table_name = 'commander_promotion_awards' AND column_name = 'prize_value' AND data_type = 'numeric') OR (table_name = 'commander_promotions' AND column_name IN ('prize_value', 'total_value_awarded') AND data_type = 'numeric'))) AND EXISTS (SELECT 1 FROM information_schema.columns WHERE table_schema = 'public' AND table_name = 'commander_jackpot_ledger' AND column_name = 'idempotency_key') AND EXISTS (SELECT 1 FROM pg_catalog.pg_constraint con JOIN pg_catalog.pg_class c ON c.oid = con.conrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'commander_jackpot_ledger' AND con.conname = 'uq_commander_jackpot_ledger_idempotency_key' AND con.contype = 'u') AND (SELECT count(*) = 6 AND count(DISTINCT p.proname) = 6 AND bool_and(NOT p.prosecdef AND 'search_path=pg_catalog, public' = ANY (COALESCE(p.proconfig, ARRAY[]::text[])) AND has_function_privilege('service_role', p.oid, 'EXECUTE') AND NOT has_function_privilege('anon', p.oid, 'EXECUTE') AND NOT has_function_privilege('authenticated', p.oid, 'EXECUTE')) FROM pg_catalog.pg_proc p JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace WHERE n.nspname = 'public' AND p.proname IN ('fn_commander_comp_liability_aging', 'fn_commander_jackpot_ledger_mutate', 'fn_commander_promo_payout_atomic', 'fn_commander_display_heartbeat_telemetry', 'fn_touch_updated_at', 'fn_commander_table_displays_touch_updated_at')) AND (SELECT count(*) = 1 FROM pg_catalog.pg_trigger t JOIN pg_catalog.pg_class c ON c.oid = t.tgrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace JOIN pg_catalog.pg_proc p ON p.oid = t.tgfoid WHERE n.nspname = 'public' AND c.relname = 'commander_table_displays' AND NOT t.tgisinternal AND t.tgname = 'trg_commander_table_displays_touch' AND p.proname = 'fn_commander_table_displays_touch_updated_at') AND NOT EXISTS (SELECT 1 FROM public.commander_tax_events WHERE event_type = 'jackpot'))
 -- 20261213064537_commander_phase5_atomic_rpcs_hardening
 --
 -- Reserved on 2026-12-13 06:45:37 UTC for Commander Phase 5 Lane P5-DB.
@@ -111,6 +111,9 @@ BEGIN
   RETURN NEW;
 END $fn$;
 
+REVOKE ALL ON FUNCTION public.fn_touch_updated_at() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_touch_updated_at() TO service_role;
+
 CREATE OR REPLACE FUNCTION public.fn_commander_table_displays_touch_updated_at()
 RETURNS trigger
 LANGUAGE plpgsql
@@ -160,6 +163,9 @@ BEGIN
   RETURN NEW;
 END $fn$;
 
+REVOKE ALL ON FUNCTION public.fn_commander_table_displays_touch_updated_at() FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_commander_table_displays_touch_updated_at() TO service_role;
+
 DROP TRIGGER IF EXISTS trg_commander_table_displays_touch ON public.commander_table_displays;
 CREATE TRIGGER trg_commander_table_displays_touch
   BEFORE UPDATE ON public.commander_table_displays
@@ -208,6 +214,19 @@ BEGIN
   END;
   v_reported_screen := NULLIF(btrim(COALESCE(p_reported_screen, '')), '');
   v_now := COALESCE(p_now, now());
+
+  IF v_reported_screen IS NOT NULL AND p_reported_tournament_id IS NOT NULL THEN
+    IF NOT EXISTS (
+      SELECT 1
+        FROM public.commander_tournaments t
+       WHERE t.id = p_reported_tournament_id
+         AND t.venue_id = p_venue_id
+    ) THEN
+      RAISE EXCEPTION 'fn_commander_display_heartbeat_telemetry: reported_tournament_id % does not belong to venue %',
+        p_reported_tournament_id, p_venue_id
+        USING ERRCODE = '22023';
+    END IF;
+  END IF;
 
   UPDATE public.commander_table_displays d
      SET is_online = true,
@@ -585,7 +604,9 @@ DECLARE
   v_target_pool text := NULL;
   v_cage_idem text;
   v_transfer_idem text;
+  v_ledger_idem text;
   v_tax_notes text;
+  v_tax_source_tag text := NULL;
   v_tax_event_type text;
   v_auto_drain boolean;
   v_now timestamptz;
@@ -608,6 +629,7 @@ DECLARE
   v_house_topup_cents bigint := 0;
   v_amount_dollars numeric := 0;
   v_entry public.commander_jackpot_ledger;
+  v_existing_entry public.commander_jackpot_ledger;
   v_target_entry public.commander_jackpot_ledger;
   v_transfer_out_id uuid := NULL;
   v_seed_in_id uuid := NULL;
@@ -755,6 +777,7 @@ BEGIN
            OR v_entry.entry_type IS DISTINCT FROM 'adjustment'
            OR v_entry.amount_cents IS DISTINCT FROM (-p_amount_cents)
            OR v_target_entry.id IS NULL
+           OR v_target_entry.entry_type IS DISTINCT FROM 'seed_in'
            OR v_target_entry.pool_key IS DISTINCT FROM v_target_pool
            OR v_target_entry.amount_cents IS DISTINCT FROM p_amount_cents THEN
           RAISE EXCEPTION 'fn_commander_jackpot_ledger_mutate: idempotency_key conflict'
@@ -879,6 +902,82 @@ BEGIN
     );
   END IF;
 
+  -- Enforce idempotency across ALL non-transfer mutations (including payout
+  -- retries using p_cage_idempotency_key) before reading/mutating pool balances.
+  v_ledger_idem := COALESCE(
+    NULLIF(btrim(COALESCE(p_idempotency_key, '')), ''),
+    CASE WHEN v_entry_type = 'payout' THEN v_cage_idem ELSE NULL END
+  );
+
+  IF v_ledger_idem IS NOT NULL THEN
+    SELECT l.*
+      INTO v_existing_entry
+      FROM public.commander_jackpot_ledger l
+     WHERE l.idempotency_key = v_ledger_idem
+     LIMIT 1;
+
+    IF FOUND THEN
+      IF v_existing_entry.venue_id IS DISTINCT FROM p_venue_id
+         OR v_existing_entry.pool_key IS DISTINCT FROM v_pool_key
+         OR v_existing_entry.entry_type IS DISTINCT FROM v_entry_type
+         OR v_existing_entry.amount_cents IS DISTINCT FROM p_amount_cents THEN
+        RAISE EXCEPTION 'fn_commander_jackpot_ledger_mutate: idempotency_key conflict'
+          USING ERRCODE = '23505';
+      END IF;
+
+      IF v_entry_type = 'payout' AND v_cage_idem IS NOT NULL THEN
+        SELECT ct.id
+          INTO v_cage_tx_id
+          FROM public.commander_cash_transactions ct
+         WHERE ct.idempotency_key = v_cage_idem
+           AND ct.venue_id = p_venue_id
+         LIMIT 1;
+        v_cage_recorded := (v_cage_tx_id IS NOT NULL);
+      END IF;
+
+      IF v_entry_type = 'payout' AND p_tax_player_id IS NOT NULL THEN
+        SELECT te.id
+          INTO v_tax_event_id
+          FROM public.commander_tax_events te
+         WHERE te.venue_id = p_venue_id
+           AND position('[RECORD_ID:' || v_existing_entry.id::text || ']' IN COALESCE(te.notes, '')) > 0
+         ORDER BY te.created_at DESC
+         LIMIT 1;
+      END IF;
+
+      SELECT l.balance_after_cents
+        INTO v_pool_balance_cents
+        FROM public.commander_jackpot_ledger l
+       WHERE l.venue_id = p_venue_id
+         AND l.pool_key = v_pool_key
+       ORDER BY l.created_at DESC, l.id DESC
+       LIMIT 1;
+      v_pool_balance_cents := COALESCE(v_pool_balance_cents, v_existing_entry.balance_after_cents);
+
+      IF v_effective_backup_key IS NOT NULL THEN
+        SELECT l.balance_after_cents
+          INTO v_backup_balance_cents
+          FROM public.commander_jackpot_ledger l
+         WHERE l.venue_id = p_venue_id
+           AND l.pool_key = v_effective_backup_key
+         ORDER BY l.created_at DESC, l.id DESC
+         LIMIT 1;
+      END IF;
+
+      RETURN jsonb_build_object(
+        'entry', to_jsonb(v_existing_entry),
+        'backup_auto_seed', NULL,
+        'cage_recorded', v_cage_recorded,
+        'cage_tx_id', v_cage_tx_id,
+        'tax_event_id', v_tax_event_id,
+        'pool_balance_cents', v_pool_balance_cents,
+        'balance_after_cents', v_existing_entry.balance_after_cents,
+        'backup_balance_cents', v_backup_balance_cents,
+        'replayed', true
+      );
+    END IF;
+  END IF;
+
   SELECT l.balance_after_cents, l.created_at
     INTO v_current_balance_cents, v_pool_last_at
     FROM public.commander_jackpot_ledger l
@@ -920,10 +1019,10 @@ BEGIN
   END IF;
 
   INSERT INTO public.commander_jackpot_ledger
-    (venue_id, pool_key, entry_type, amount_cents, balance_after_cents, notes, created_by, created_at)
+    (venue_id, pool_key, entry_type, amount_cents, balance_after_cents, notes, created_by, created_at, idempotency_key)
   VALUES
     (p_venue_id, v_pool_key, v_entry_type, p_amount_cents, v_after_primary_cents,
-     v_notes, v_created_by, v_write_now)
+     v_notes, v_created_by, v_write_now, v_ledger_idem)
   RETURNING * INTO v_entry;
 
   v_pool_balance_cents := v_after_primary_cents;
@@ -1083,34 +1182,21 @@ BEGIN
     IF p_tax_player_id IS NOT NULL AND (p_amount_cents / 100.0) >= v_tax_threshold THEN
       v_tax_event_date := COALESCE(p_tax_event_date, (v_now AT TIME ZONE 'UTC')::date);
       v_record_tag := '[RECORD_ID:' || v_entry.id::text || ']';
+      v_tax_source_tag := substring(COALESCE(v_tax_notes, '') FROM '(\[Source:[^\]]+\])');
 
-      IF v_tax_notes IS NOT NULL THEN
-        SELECT te.id
-          INTO v_tax_event_id
-          FROM public.commander_tax_events te
-         WHERE te.venue_id = p_venue_id
-           AND te.player_id = p_tax_player_id
-           AND te.event_type = v_tax_event_type
-           AND te.event_date = v_tax_event_date
-           AND (
-             position(v_tax_notes IN COALESCE(te.notes, '')) > 0
-             OR position(v_record_tag IN COALESCE(te.notes, '')) > 0
-           )
-         ORDER BY te.created_at DESC
-         LIMIT 1;
-      ELSE
-        SELECT te.id
-          INTO v_tax_event_id
-          FROM public.commander_tax_events te
-         WHERE te.venue_id = p_venue_id
-           AND te.player_id = p_tax_player_id
-           AND te.event_type = v_tax_event_type
-           AND te.event_date = v_tax_event_date
-           AND te.gross_amount = v_amount_dollars
-           AND position(v_record_tag IN COALESCE(te.notes, '')) > 0
-         ORDER BY te.created_at DESC
-         LIMIT 1;
-      END IF;
+      SELECT te.id
+        INTO v_tax_event_id
+        FROM public.commander_tax_events te
+       WHERE te.venue_id = p_venue_id
+         AND te.player_id = p_tax_player_id
+         AND te.event_type = v_tax_event_type
+         AND te.event_date = v_tax_event_date
+         AND (
+           position(v_record_tag IN COALESCE(te.notes, '')) > 0
+           OR (v_tax_source_tag IS NOT NULL AND position(v_tax_source_tag IN COALESCE(te.notes, '')) > 0)
+         )
+       ORDER BY te.created_at DESC
+       LIMIT 1;
 
       IF v_tax_event_id IS NULL THEN
         SELECT te.tin_status
@@ -1119,7 +1205,7 @@ BEGIN
          WHERE te.venue_id = p_venue_id
            AND te.player_id = p_tax_player_id
            AND te.tin_status IS NOT NULL
-         ORDER BY te.created_at DESC, te.id DESC
+         ORDER BY COALESCE(te.tin_status_at, te.created_at) DESC, te.created_at DESC, te.id DESC
          LIMIT 1;
 
         IF v_prior_tin_status = 'refused' THEN
@@ -1249,9 +1335,13 @@ DECLARE
   v_award public.commander_promotion_awards;
   v_linked_award public.commander_promotion_awards;
   v_linked_award_id uuid := NULL;
+  v_linked_award_voided_count integer := 0;
   v_linked_hh_id uuid := NULL;
   v_linked_hh_text text := NULL;
   v_linked_hh_voided boolean := false;
+  v_probe_award_type text := NULL;
+  v_probe_meta jsonb := NULL;
+  v_probe_notes text := NULL;
   v_record jsonb := NULL;
   v_cage_tx_id uuid := NULL;
   v_cage_existing_venue_id integer := NULL;
@@ -1319,6 +1409,17 @@ BEGIN
       USING ERRCODE = '22023';
   END IF;
 
+  IF p_promotion_id IS NOT NULL AND NOT EXISTS (
+    SELECT 1
+      FROM public.commander_promotions p
+     WHERE p.id = p_promotion_id
+       AND p.venue_id = p_venue_id
+  ) THEN
+    RAISE EXCEPTION 'fn_commander_promo_payout_atomic: promotion_id % does not belong to venue %',
+      p_promotion_id, p_venue_id
+      USING ERRCODE = '22023';
+  END IF;
+
   v_now := COALESCE(p_now, now());
   v_now_iso := to_char(v_now AT TIME ZONE 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"');
   v_cage_idem := NULLIF(btrim(COALESCE(p_cage_idempotency_key, '')), '');
@@ -1329,6 +1430,12 @@ BEGIN
   END;
 
   IF v_source_kind = 'high_hand' THEN
+    -- Canonical per-high-hand advisory lock shared with linked award void path
+    -- so concurrent high-hand void and linked award void cannot AB-BA deadlock.
+    PERFORM pg_catalog.pg_advisory_xact_lock(
+      pg_catalog.hashtextextended('cmd_hh_award_link:' || p_venue_id::text || ':' || p_record_id::text, 0)
+    );
+
     SELECT *
       INTO v_hh
       FROM public.commander_high_hands h
@@ -1406,14 +1513,31 @@ BEGIN
           FROM public.commander_promotion_awards a
          WHERE a.venue_id = p_venue_id
            AND a.promotion_id = p_linked_promotion_id
+           AND a.status IS DISTINCT FROM 'void'
            AND (
              a.metadata->>'high_hand_id' = p_record_id::text
              OR a.notes = 'High Hand ID ' || p_record_id::text
            )
          ORDER BY a.created_at DESC
-         LIMIT 1;
+         LIMIT 1
+         FOR UPDATE;
 
-        IF NOT FOUND THEN
+        IF FOUND THEN
+          IF v_linked_award.status IS DISTINCT FROM 'paid' THEN
+            UPDATE public.commander_promotion_awards a
+               SET status      = 'paid',
+                   prize_value = v_amount,
+                   player_id   = COALESCE(v_player_id, a.player_id),
+                   player_name = COALESCE(NULLIF(btrim(COALESCE(p_player_name, '')), ''), a.player_name),
+                   approved_by = COALESCE(a.approved_by, p_staff_id),
+                   approved_at = COALESCE(a.approved_at, v_now),
+                   paid_at     = COALESCE(a.paid_at, v_now),
+                   metadata    = COALESCE(a.metadata, '{}'::jsonb) || COALESCE(p_metadata, '{}'::jsonb) || jsonb_build_object('high_hand_id', p_record_id)
+             WHERE a.id = v_linked_award.id
+               AND a.venue_id = p_venue_id
+            RETURNING a.* INTO v_linked_award;
+          END IF;
+        ELSE
           INSERT INTO public.commander_promotion_awards
             (venue_id, promotion_id, player_id, player_name, award_type, prize_value,
              prize_description, status, approved_by, approved_at, paid_at, notes, metadata)
@@ -1454,9 +1578,60 @@ BEGIN
          AND h.venue_id = p_venue_id
       RETURNING h.* INTO v_hh;
 
+      -- Symmetric cascade: void any venue-scoped linked high-hand promotion awards.
+      UPDATE public.commander_promotion_awards a
+         SET status   = 'void',
+             metadata = COALESCE(a.metadata, '{}'::jsonb) || jsonb_build_object(
+               'updated_by', p_staff_id,
+               'updated_at', v_now_iso,
+               'voided_via_high_hand', p_record_id
+             )
+       WHERE a.venue_id = p_venue_id
+         AND a.award_type = 'high_hand'
+         AND a.status IS DISTINCT FROM 'void'
+         AND (
+           a.metadata->>'high_hand_id' = p_record_id::text
+           OR a.notes = 'High Hand ID ' || p_record_id::text
+         );
+      GET DIAGNOSTICS v_linked_award_voided_count = ROW_COUNT;
+
       v_record := to_jsonb(v_hh);
     END IF;
   ELSE
+    -- Acquire canonical per-high-hand advisory lock BEFORE row-locking the
+    -- award when voiding a high-hand award, matching the high_hand void lock order.
+    IF v_action = 'void' THEN
+      SELECT a.award_type, a.metadata, a.notes
+        INTO v_probe_award_type, v_probe_meta, v_probe_notes
+        FROM public.commander_promotion_awards a
+       WHERE a.id = p_record_id
+         AND a.venue_id = p_venue_id;
+
+      IF FOUND AND v_probe_award_type = 'high_hand' THEN
+        v_linked_hh_text := NULLIF(btrim(COALESCE(v_probe_meta->>'high_hand_id', '')), '');
+        IF v_linked_hh_text IS NOT NULL
+           AND v_linked_hh_text ~ '^[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}$' THEN
+          v_linked_hh_id := v_linked_hh_text::uuid;
+        ELSE
+          v_linked_hh_text := substring(
+            COALESCE(v_probe_notes, '')
+            FROM 'High Hand ID ([0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12})'
+          );
+          IF v_linked_hh_text IS NOT NULL THEN
+            v_linked_hh_id := v_linked_hh_text::uuid;
+          END IF;
+        END IF;
+
+        IF v_linked_hh_id IS NOT NULL THEN
+          PERFORM pg_catalog.pg_advisory_xact_lock(
+            pg_catalog.hashtextextended('cmd_hh_award_link:' || p_venue_id::text || ':' || v_linked_hh_id::text, 0)
+          );
+        END IF;
+      END IF;
+      v_linked_hh_id := NULL;
+      v_linked_hh_text := NULL;
+    END IF;
+
     SELECT *
       INTO v_award
       FROM public.commander_promotion_awards a
@@ -1621,7 +1796,7 @@ BEGIN
          WHERE te.venue_id = p_venue_id
            AND te.player_id = v_player_id
            AND te.tin_status IS NOT NULL
-         ORDER BY te.created_at DESC, te.id DESC
+         ORDER BY COALESCE(te.tin_status_at, te.created_at) DESC, te.created_at DESC, te.id DESC
          LIMIT 1;
 
         IF v_prior_tin_status = 'refused' THEN
@@ -1772,6 +1947,7 @@ BEGIN
     'print_job_id', v_print_job_id,
     'linked_award_id', v_linked_award_id,
     'linked_award', CASE WHEN v_linked_award_id IS NOT NULL THEN to_jsonb(v_linked_award) ELSE NULL END,
+    'linked_award_voided_count', v_linked_award_voided_count,
     'linked_high_hand_id', v_linked_hh_id,
     'linked_high_hand_voided', v_linked_hh_voided
   );
