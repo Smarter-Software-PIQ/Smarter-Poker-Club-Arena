@@ -651,7 +651,10 @@ import {
   lightningFoldOnTurn,
   type LightningFoldKind,
 } from '../lightning/lightningActions';
-import { useLightningAnchorHandoff } from '../lightning/useLightningAnchorHandoff';
+import {
+  shouldSuppressTableAwayBeacon,
+  useLightningAnchorHandoff,
+} from '../lightning/useLightningAnchorHandoff';
 import { openLightningSessionSummary } from '../lightning/lightningSummaryStore';
 import { readLightningPrefs } from '../lightning/lightningPrefs';
 import { createLightningMilestoneTracker } from '../lightning/lightningMilestone';
@@ -1048,6 +1051,7 @@ interface TableState {
    * behind it (Dan 2026-09-05).
    */
   clusterId: string | null;
+  dealingHaltedReason?: string | null;
   /**
    * THE VPIP FLOOR (Dan 2026-09-05): "IF THEY HAVE AN ANTE OR VPIP
    * REQUIREMENT THAT SHOULD ALSO BE ON THE TABLE." The career VPIP a seat must
@@ -2968,6 +2972,7 @@ function LiveTablePage({
       anteMode: null,
       gameStyle: null,
       clusterId: null,
+      dealingHaltedReason: null,
       vpipFloor: null,
       handVariant: null,
       boardStage: 'preflop',
@@ -3711,6 +3716,14 @@ function LiveTablePage({
            itself already clamped never to fall below an occupied seat, so this
            still cannot erase a seated player. */
         ...(lightningObserver ? { heroSeat: 0 } : {}),
+        ...(engineSnapshot && 'dealing_halted_reason' in engineSnapshot
+          ? {
+              dealingHaltedReason:
+                typeof engineSnapshot.dealing_halted_reason === 'string'
+                  ? engineSnapshot.dealing_halted_reason
+                  : null,
+            }
+          : {}),
         ...(lightningHeroSeat > 0 && lightningHeroSeat !== prev.heroSeat
           ? { heroSeat: lightningHeroSeat }
           : {}),
@@ -4999,18 +5012,20 @@ function LiveTablePage({
       // them AWAY before their first heartbeat can clear it — and they sit stuck
       // AWAY, never dealt in, until they reload.
       //
-      // Suppress the beacon when BOTH:
-      //   a) the seat was acquired less than 5 s ago, AND
-      //   b) the engine WS has not yet reported 'connected'
-      const acquiredAt = seatAcquiredAtRef.current;
-      const seatAge = acquiredAt != null ? Date.now() - acquiredAt : Infinity;
+      // Suppress the beacon for Lightning pool rooms (no table engine; presence
+      // is owned by the room socket), during active anchor->Lightning handoff
+      // navigation, or during the 5 s fresh-join iOS Safari pagehide window
+      // before the engine WS reports 'connected'.
       if (
-        event?.type === 'pagehide' &&
-        acquiredAt != null &&
-        seatAge < 5_000 &&
-        engineWsStatus !== 'connected'
+        shouldSuppressTableAwayBeacon({
+          tableId,
+          eventType: event?.type,
+          isLightningRoom: Boolean(lightningRoomRef.current),
+          seatAcquiredAtMs: seatAcquiredAtRef.current,
+          engineWsConnected: engineWsStatus === 'connected',
+        })
       ) {
-        return; // spurious iOS pagehide on fresh-join — skip the beacon
+        return;
       }
 
       let accessToken: string | null = null;
@@ -16949,6 +16964,8 @@ function LiveTablePage({
         bomb_pot_button_policy: string | null;
         /** The must-move game this table belongs to (Operation Table Stakes), or null. */
         cluster_id: string | null;
+        /** Halt reason while the Cluster is parked for Lightning conversion/play. */
+        dealing_halted_reason?: string | null;
         /** THE VPIP FLOOR (Dan 2026-09-05): the rule the felt prints. */
         nit_game: boolean | null;
         maintain_percent_min: number | null;
@@ -16964,7 +16981,7 @@ function LiveTablePage({
         const res = await supabase
           .from('tables')
           .select(
-            'id, union_id, arena:clubs!fk_tables_club_id(id, asset, is_platform, union_id), name, game_variant, game_type, tournament_id, all_in_or_fold, stakes, small_blind, big_blind, max_players, club_id, settings, min_buy_in, max_buy_in, straddle_enabled, bomb_pot_enabled, bomb_pot_frequency, bomb_pot_ante_multiplier, bomb_pot_double_board, bomb_pot_board_count, bomb_pot_trigger_mode, bomb_pot_interval_seconds, bomb_pot_variant, bomb_pot_announce_seconds, bomb_pot_ante_fixed, bomb_pot_min_players, bomb_pot_button_policy, cluster_id, nit_game, maintain_percent_min, maintain_hands'
+            'id, union_id, arena:clubs!fk_tables_club_id(id, asset, is_platform, union_id), name, game_variant, game_type, tournament_id, all_in_or_fold, stakes, small_blind, big_blind, max_players, club_id, settings, min_buy_in, max_buy_in, straddle_enabled, bomb_pot_enabled, bomb_pot_frequency, bomb_pot_ante_multiplier, bomb_pot_double_board, bomb_pot_board_count, bomb_pot_trigger_mode, bomb_pot_interval_seconds, bomb_pot_variant, bomb_pot_announce_seconds, bomb_pot_ante_fixed, bomb_pot_min_players, bomb_pot_button_policy, cluster_id, dealing_halted_reason, nit_game, maintain_percent_min, maintain_hands'
           )
           .eq('id', tableId)
           .maybeSingle();
@@ -17138,6 +17155,7 @@ function LiveTablePage({
                       ? formatBlindPair(table.small_blind, table.big_blind)
                       : '?/?',
             maxPlayers: engineOwnsRoster ? prev.maxPlayers : table.max_players || 6,
+            dealingHaltedReason: table.dealing_halted_reason ?? null,
             /* THE VPIP FLOOR (Dan 2026-09-05): only a nit-game table has one;
              a floor of 0 is no floor. Same columns fn_nit_evictions judges by. */
             vpipFloor:
@@ -30173,6 +30191,10 @@ function LiveTablePage({
       : lightningAnchorFunding?.tableId === tableId && lightningAnchorFunding?.userId === userId
         ? lightningAnchorFunding.funded
         : undefined,
+    anchorHaltedForLightning:
+      lightningObserver ||
+      tableState.dealingHaltedReason === 'lightning' ||
+      anchorLightningClusterId !== null,
     follow: (poolSessionId) => {
       finalLightningDeal.followIntoRoom(poolSessionId);
       if (embeddedTableId) {
@@ -36305,6 +36327,7 @@ function LiveTablePage({
         lightning={Boolean(lightningRoomClusterId)}
         seatChangeEnabled={seatChangeEnabled}
         asset={tableState.arenaAsset === 'diamonds' ? 'diamonds' : 'chips'}
+        clubId={lightningClubId ?? (actualClubIdLoaded ? actualClubIdRef.current || null : null)}
         currentTableId={tableId}
         onClose={() => setShowMustMoveLobby(false)}
         onGoToTable={(dest) => {

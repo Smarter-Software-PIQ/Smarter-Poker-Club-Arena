@@ -68,6 +68,8 @@ async function tokenForConnection(
 export type EngineSnapshot = Record<string, unknown> & {
   /** Public virtual hand projected onto a physical Lightning anchor. */
   lightning_observer?: boolean;
+  /** Table halt reason when projected by the engine (e.g. 'lightning'). */
+  dealing_halted_reason?: string | null;
 };
 
 export interface ServerSnapshotMessage {
