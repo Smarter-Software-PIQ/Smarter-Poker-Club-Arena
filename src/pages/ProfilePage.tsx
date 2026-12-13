@@ -685,13 +685,21 @@ export default function ProfilePage() {
         // Re-load profile when updated from settings or other pages
         supabase.auth
           .getUser()
-          .then(({ data: { user: authUser } }) => {
+          .then(({ data: { user: authUser }, error: authErr }) => {
+            if (authErr) {
+              reportError(authErr, 'ProfilePage.profileUpdated.getUser');
+              return;
+            }
             if (authUser && ownsActiveAccount(authUser.id)) {
               const requestedUserId = authUser.id;
               ownProfile(requestedUserId)
                 .select(PROFILE_COLUMNS)
                 .maybeSingle()
-                .then(({ data: profile }) => {
+                .then(({ data: profile, error: profileErr }) => {
+                  if (profileErr) {
+                    reportError(profileErr, 'ProfilePage.profileUpdated.profile');
+                    return;
+                  }
                   if (
                     profile &&
                     profile.id === requestedUserId &&
@@ -718,7 +726,11 @@ export default function ProfilePage() {
         // Refresh stats after a hand is completed
         supabase.auth
           .getUser()
-          .then(({ data: { user: authUser } }) => {
+          .then(({ data: { user: authUser }, error: authErr }) => {
+            if (authErr) {
+              reportError(authErr, 'ProfilePage.handCompleted.getUser');
+              return;
+            }
             if (authUser && ownsActiveAccount(authUser.id)) {
               const requestedUserId = authUser.id;
               readSeparatedProfileStats(requestedUserId).then(({ data, error }) => {
@@ -739,7 +751,11 @@ export default function ProfilePage() {
       invalidateProfileCache();
       supabase.auth
         .getUser()
-        .then(({ data: { user: authUser } }) => {
+        .then(({ data: { user: authUser }, error: authErr }) => {
+          if (authErr) {
+            reportError(authErr, 'ProfilePage.refreshDiamondBalance.getUser');
+            return;
+          }
           if (authUser && ownsActiveAccount(authUser.id)) {
             const requestedUserId = authUser.id;
             /* getBalance throws when the balance could not be read; the last
@@ -778,13 +794,21 @@ export default function ProfilePage() {
         if (payload?.rewardType === 'diamonds') setShowDiamondRain(true);
         supabase.auth
           .getUser()
-          .then(({ data: { user: authUser } }) => {
+          .then(({ data: { user: authUser }, error: authErr }) => {
+            if (authErr) {
+              reportError(authErr, 'ProfilePage.dailyReward.getUser');
+              return;
+            }
             if (authUser && ownsActiveAccount(authUser.id)) {
               const requestedUserId = authUser.id;
               ownProfile(requestedUserId)
                 .select('diamonds, login_streak')
                 .maybeSingle()
-                .then(({ data }) => {
+                .then(({ data, error: profileErr }) => {
+                  if (profileErr) {
+                    reportError(profileErr, 'ProfilePage.dailyReward.profile');
+                    return;
+                  }
                   if (data && ownsActiveAccount(requestedUserId)) {
                     setDiamonds(data.diamonds || 0);
                     setDailyStreak(data.login_streak || 0);
@@ -805,13 +829,21 @@ export default function ProfilePage() {
         if (payload?.rewardType === 'diamonds') setShowDiamondRain(true);
         supabase.auth
           .getUser()
-          .then(({ data: { user: authUser } }) => {
+          .then(({ data: { user: authUser }, error: authErr }) => {
+            if (authErr) {
+              reportError(authErr, 'ProfilePage.missionClaim.getUser');
+              return;
+            }
             if (authUser && ownsActiveAccount(authUser.id)) {
               const requestedUserId = authUser.id;
               ownProfile(requestedUserId)
                 .select('diamonds')
                 .maybeSingle()
-                .then(({ data }) => {
+                .then(({ data, error: profileErr }) => {
+                  if (profileErr) {
+                    reportError(profileErr, 'ProfilePage.missionClaim.profile');
+                    return;
+                  }
                   if (data && ownsActiveAccount(requestedUserId)) {
                     setDiamonds(data.diamonds || 0);
                   }
@@ -836,13 +868,21 @@ export default function ProfilePage() {
         if (payload?.type === 'diamonds') setShowDiamondRain(true);
         supabase.auth
           .getUser()
-          .then(({ data: { user: authUser } }) => {
+          .then(({ data: { user: authUser }, error: authErr }) => {
+            if (authErr) {
+              reportError(authErr, 'ProfilePage.wheelSpin.getUser');
+              return;
+            }
             if (authUser && ownsActiveAccount(authUser.id)) {
               const requestedUserId = authUser.id;
               ownProfile(requestedUserId)
                 .select('diamonds')
                 .maybeSingle()
-                .then(({ data }) => {
+                .then(({ data, error: profileErr }) => {
+                  if (profileErr) {
+                    reportError(profileErr, 'ProfilePage.wheelSpin.profile');
+                    return;
+                  }
                   if (data && ownsActiveAccount(requestedUserId)) {
                     setDiamonds(data.diamonds || 0);
                   }

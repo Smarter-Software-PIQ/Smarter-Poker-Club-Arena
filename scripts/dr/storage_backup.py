@@ -47,6 +47,7 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -63,6 +64,64 @@ MANIFEST_FORMAT = 1
 DEFAULT_BATCH_BYTES = 512 * 1024 * 1024
 DEFAULT_FLOOR_BYTES = 40 * 1024 ** 3  # the Backup host's certification refuses under 12 GiB
 HTTP_TIMEOUT_S = 120
+
+_ACTIVE_PROCS_LOCK = threading.Lock()
+_ACTIVE_PROCS: set[subprocess.Popen] = set()
+
+
+def _stop_proc(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+    except OSError:
+        return
+    try:
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def _terminate_active_procs() -> None:
+    with _ACTIVE_PROCS_LOCK:
+        procs = list(_ACTIVE_PROCS)
+    for proc in procs:
+        _stop_proc(proc)
+
+
+def _handle_sigterm(_signum, _frame) -> None:
+    _terminate_active_procs()
+    raise SystemExit(143)
+
+
+def _run_managed(cmd: list[str], *, input_bytes: bytes | None = None, timeout: int | None = None,
+                 env: dict | None = None) -> tuple[int, bytes, bytes]:
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE if input_bytes is not None else None,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+    )
+    with _ACTIVE_PROCS_LOCK:
+        _ACTIVE_PROCS.add(proc)
+    try:
+        stdout, stderr = proc.communicate(input=input_bytes, timeout=timeout)
+        return proc.returncode, stdout, stderr
+    except BaseException:
+        _stop_proc(proc)
+        raise
+    finally:
+        with _ACTIVE_PROCS_LOCK:
+            _ACTIVE_PROCS.discard(proc)
+        _stop_proc(proc)
 
 # The SELECT the workflow runs (psql -At) to produce the listing, one JSON
 # object per line. Kept here so the test and the workflow read one text.
@@ -177,10 +236,10 @@ class SshTarget:
         self.ssh_base = ['ssh', *self.ssh_opts, f'root@{host}']
 
     def run(self, remote: str, data: bytes | None = None) -> bytes:
-        res = subprocess.run([*self.ssh_base, remote], input=data, capture_output=True, timeout=600)
-        if res.returncode != 0:
-            raise RuntimeError(f'backup host refused ({res.returncode}): {res.stderr.decode(errors="replace")[-400:]}')
-        return res.stdout
+        rc, stdout, stderr = _run_managed([*self.ssh_base, remote], input_bytes=data, timeout=600)
+        if rc != 0:
+            raise RuntimeError(f'backup host refused ({rc}): {stderr.decode(errors="replace")[-400:]}')
+        return stdout
 
     def read_index(self) -> dict:
         q = shlex.quote(self.root)
@@ -196,9 +255,12 @@ class SshTarget:
 
     def ship(self, stage: Path) -> None:
         rsh = ' '.join(shlex.quote(a) for a in ['ssh', *self.ssh_opts])
-        res = subprocess.run(['rsync', '-a', '--ignore-existing', '--chmod=D700,F600', '--rsync-path=ionice -c3 nice -n 19 rsync', '-e', rsh, f'{stage}/', f'root@{self.host}:{self.root}/'], capture_output=True, timeout=3600)  # -i key, BatchMode=yes, IdentitiesOnly=yes, ConnectTimeout=15 via rsh
-        if res.returncode != 0:
-            raise RuntimeError(f'rsync to the backup host failed ({res.returncode}): {res.stderr.decode(errors="replace")[-400:]}')
+        rc, _stdout, stderr = _run_managed(
+            ['rsync', '-a', '--ignore-existing', '--chmod=D700,F600', '--rsync-path=ionice -c3 nice -n 19 rsync', '-e', rsh, f'{stage}/', f'root@{self.host}:{self.root}/'],
+            timeout=3600,
+        )  # -i key, BatchMode=yes, IdentitiesOnly=yes, ConnectTimeout=15 via rsh
+        if rc != 0:
+            raise RuntimeError(f'rsync to the backup host failed ({rc}): {stderr.decode(errors="replace")[-400:]}')
 
     def write_text(self, rel: str, text: str) -> None:
         dst = shlex.quote(f'{self.root}/{rel}')
@@ -292,6 +354,8 @@ def encrypt_stream(chunks: Iterable[bytes], out_path: Path, recipient_file: str,
              '--recipient-file', recipient_file, '--encrypt', '--output', str(out_path)],
             stdin=subprocess.PIPE, stderr=errf, env=gpg_env(gnupghome),
         )
+        with _ACTIVE_PROCS_LOCK:
+            _ACTIVE_PROCS.add(proc)
         digest = hashlib.sha256()
         total = 0
         try:
@@ -300,12 +364,16 @@ def encrypt_stream(chunks: Iterable[bytes], out_path: Path, recipient_file: str,
                 total += len(chunk)
                 proc.stdin.write(chunk)
             proc.stdin.close()
+            rc = proc.wait()
         except BaseException:
-            proc.kill()
-            proc.wait()
+            _stop_proc(proc)
             out_path.unlink(missing_ok=True)
             raise
-        if proc.wait() != 0:
+        finally:
+            with _ACTIVE_PROCS_LOCK:
+                _ACTIVE_PROCS.discard(proc)
+            _stop_proc(proc)
+        if rc != 0:
             out_path.unlink(missing_ok=True)
             errf.seek(0)
             raise RuntimeError(f'gpg encrypt failed: {errf.read().decode(errors="replace")[-300:]}')
@@ -316,10 +384,10 @@ def decrypt_bytes(path: Path, gnupghome: str | None, passphrase_file: str | None
     cmd = ['gpg', '--batch', '--quiet', '--decrypt']
     if passphrase_file:
         cmd[1:1] = ['--pinentry-mode', 'loopback', '--passphrase-file', passphrase_file]
-    res = subprocess.run([*cmd, str(path)], capture_output=True, env=gpg_env(gnupghome))
-    if res.returncode != 0:
-        raise RuntimeError(f'gpg could not decrypt {path.name}: {res.stderr.decode(errors="replace")[-300:]}')
-    return res.stdout
+    rc, stdout, stderr = _run_managed([*cmd, str(path)], env=gpg_env(gnupghome))
+    if rc != 0:
+        raise RuntimeError(f'gpg could not decrypt {path.name}: {stderr.decode(errors="replace")[-300:]}')
+    return stdout
 
 
 def encrypt_bytes(data: bytes, out_path: Path, recipient_file: str, gnupghome: str) -> None:
@@ -567,6 +635,8 @@ def run_restore(*, source: Path, api: StorageApi, gnupghome: str | None, passphr
 
 
 def main(argv: list[str] | None = None) -> int:
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, _handle_sigterm)
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('listing-sql', help='print the storage.objects listing SELECT')

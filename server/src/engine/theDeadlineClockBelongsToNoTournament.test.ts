@@ -90,7 +90,7 @@ describe('the deadline clock belongs to no tournament', () => {
   let consoleError: MockInstance;
 
   beforeEach(() => {
-    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0), shouldAdvanceTime: true });
+    vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     consoleError = vi.spyOn(console, 'error').mockImplementation(() => undefined);
   });
 
@@ -156,6 +156,20 @@ describe('the deadline clock belongs to no tournament', () => {
     await settle(80);
 
     expect(callbackThrows(consoleError)).toBe(0);
+    expect(seen).toEqual([A.tournamentId]);
+  });
+
+  it('uses real Node timers so an unwrapped setInterval inherits ALS tournament authority (non-vacuous self-check)', async () => {
+    const seen: Array<string | null> = [];
+    await new Promise<void>((resolve) => {
+      runWithTournamentDataAuthority(A, () => {
+        const timer = setInterval(() => {
+          clearInterval(timer);
+          seen.push(currentTournamentDataAuthority()?.tournamentId ?? null);
+          resolve();
+        }, 5);
+      });
+    });
     expect(seen).toEqual([A.tournamentId]);
   });
 });

@@ -4,7 +4,7 @@
  *   - scripts/dr/build-native-export-client.py
  *   - scripts/dr/native-supabase-export.py
  */
-import { execFileSync, spawnSync } from 'node:child_process';
+import { execFileSync, spawn, spawnSync } from 'node:child_process';
 import {
   chmodSync,
   existsSync,
@@ -24,6 +24,26 @@ import { describe, expect, it } from 'vitest';
 const ROOT = resolve(__dirname, '../..');
 const BACKUP_SCRIPT = resolve(ROOT, 'scripts/dr/backup-engine-secrets.sh');
 const BUILDER_SCRIPT = resolve(ROOT, 'scripts/dr/build-native-export-client.py');
+const NATIVE_EXPORT_SCRIPT = resolve(ROOT, 'scripts/dr/native-supabase-export.py');
+const STORAGE_BACKUP_SCRIPT = resolve(ROOT, 'scripts/dr/storage_backup.py');
+
+async function waitFor(predicate: () => boolean, timeoutMs = 10_000): Promise<boolean> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    if (predicate()) return true;
+    await new Promise((r) => setTimeout(r, 25));
+  }
+  return predicate();
+}
+
+function pidAlive(pid: number): boolean {
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch {
+    return false;
+  }
+}
 
 function makeBackupFixture(opts: { sshBody?: string; keygenExit?: number; pass?: string } = {}) {
   const dir = mkdtempSync(join(tmpdir(), 'dr-backup-test-'));
@@ -75,7 +95,9 @@ describe('scripts/dr/backup-engine-secrets.sh hardening', () => {
     const source = readFileSync(BACKUP_SCRIPT, 'utf8');
     expect(source).not.toContain('-pass pass:');
     expect(source).toContain('-pass env:DR_BACKUP_PASS');
-    expect(source).toContain('trap cleanup EXIT INT TERM HUP');
+    expect(source).toContain('trap cleanup EXIT');
+    expect(source).toContain("trap 'exit 143' TERM");
+    expect(source).not.toContain('trap cleanup EXIT INT TERM HUP');
   });
 
   it('encrypts, round-trip verifies, and atomically promotes .enc and .stamp with 0600 permissions', () => {
@@ -166,6 +188,49 @@ describe('scripts/dr/backup-engine-secrets.sh hardening', () => {
       rmSync(fxBadHostKey.dir, { recursive: true, force: true });
     }
   });
+
+  it('exits 143 on SIGTERM, terminates ssh, cleans up all temp/staged files, and never runs subsequent lines', async () => {
+    const tmpBase = mkdtempSync(join(tmpdir(), 'dr-backup-term-tmp-'));
+    const pidFile = join(tmpBase, 'ssh.pid');
+    const fx = makeBackupFixture({
+      sshBody: [
+        '#!/usr/bin/env bash',
+        `echo $$ > "${pidFile}"`,
+        'sleep 30',
+        'for k in A B C D E F G H I J; do echo "KEY_${k}=val_${k}"; done',
+      ].join('\n'),
+    });
+    const isolatedTmp = join(fx.dir, 'isolated-tmp');
+    mkdirSync(isolatedTmp);
+    try {
+      const child = spawn('bash', [BACKUP_SCRIPT, '--authorized-offline-backup'], {
+        env: { ...fx.env, TMPDIR: isolatedTmp },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      let stdout = '';
+      let stderr = '';
+      child.stdout.on('data', (chunk) => (stdout += chunk));
+      child.stderr.on('data', (chunk) => (stderr += chunk));
+      const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+        (resolveExit) => child.on('exit', (code, signal) => resolveExit({ code, signal }))
+      );
+
+      expect(await waitFor(() => existsSync(pidFile), 10_000), stderr).toBe(true);
+      const sshPid = Number(readFileSync(pidFile, 'utf8').trim());
+      expect(sshPid).toBeGreaterThan(0);
+
+      child.kill('SIGTERM');
+      const res = await exited;
+      expect(res.code, `stdout=${stdout} stderr=${stderr}`).toBe(143);
+      expect(await waitFor(() => !pidAlive(sshPid), 5_000)).toBe(true);
+      expect(readdirSync(isolatedTmp)).toEqual([]);
+      expect(readdirSync(fx.backupDir)).toEqual([]);
+      expect(stdout).not.toContain('sealed engine DR backup refreshed');
+    } finally {
+      rmSync(fx.dir, { recursive: true, force: true });
+      rmSync(tmpBase, { recursive: true, force: true });
+    }
+  });
 });
 
 describe('scripts/dr/build-native-export-client.py hardening', () => {
@@ -237,5 +302,135 @@ with tempfile.TemporaryDirectory() as td:
 `;
     const res = spawnSync('python3', ['-B', '-c', program], { encoding: 'utf8' });
     expect(res.status, res.stderr + res.stdout).toBe(0);
+  });
+
+  it('cleans up partial archive and tmp receipt on BaseException (SystemExit from SIGTERM)', () => {
+    const program = `
+import importlib.util, tempfile, unittest.mock
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location('builder', ${JSON.stringify(BUILDER_SCRIPT)})
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+class InterruptResp:
+    def __enter__(self): return self
+    def __exit__(self, *a): return False
+    def read(self, n): raise SystemExit(143)
+
+with tempfile.TemporaryDirectory() as td:
+    work = Path(td)
+    with unittest.mock.patch.object(mod.urllib.request, 'urlopen', return_value=InterruptResp()):
+        try:
+            mod.download_verified_archive(work, url='https://example.invalid/pg.tar.bz2', expected_sha='0'*64)
+            raise AssertionError('expected SystemExit')
+        except SystemExit as err:
+            assert err.code == 143
+    assert list(work.iterdir()) == [], f'leftover partial: {list(work.iterdir())}'
+`;
+    const res = spawnSync('python3', ['-B', '-c', program], { encoding: 'utf8' });
+    expect(res.status, res.stderr + res.stdout).toBe(0);
+  });
+});
+
+describe('scripts/dr/native-supabase-export.py and storage_backup.py SIGTERM/syntax hardening', () => {
+  it('converts malformed shlex quotes in CLI dry-run output into ExportError instead of raw ValueError', () => {
+    const program = `
+import importlib.util
+spec = importlib.util.spec_from_file_location('native_export', ${JSON.stringify(NATIVE_EXPORT_SCRIPT)})
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+
+try:
+    mod.connection_environment("export PGPASSWORD='unterminated\\n")
+    raise AssertionError('expected ExportError')
+except mod.ExportError as err:
+    assert str(err) == 'CLI connection syntax changed', str(err)
+`;
+    const res = spawnSync('python3', ['-B', '-c', program], { encoding: 'utf8' });
+    expect(res.status, res.stderr + res.stdout).toBe(0);
+  });
+
+  it('terminates active pg_dump child and removes *.partial on SIGTERM with exit 143', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dr-native-term-'));
+    const pidFile = join(dir, 'pg_dump.pid');
+    const stub = join(dir, 'pg_dump_stub.sh');
+    const outFile = join(dir, 'dump.sql');
+    writeFileSync(
+      stub,
+      ['#!/usr/bin/env bash', `echo $$ > "${pidFile}"`, 'echo "partial-header"', 'sleep 30'].join(
+        '\n'
+      ) + '\n'
+    );
+    chmodSync(stub, 0o755);
+
+    const runner = `
+import importlib.util, os, signal
+from pathlib import Path
+
+spec = importlib.util.spec_from_file_location('native_export', ${JSON.stringify(NATIVE_EXPORT_SCRIPT)})
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+signal.signal(signal.SIGTERM, mod._handle_sigterm)
+mod.export(${JSON.stringify(stub)}, dict(os.environ), Path(${JSON.stringify(outFile)}), 'schema', 60)
+`;
+    try {
+      const child = spawn('python3', ['-B', '-c', runner], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let stderr = '';
+      child.stderr.on('data', (chunk) => (stderr += chunk));
+      const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+        (resolveExit) => child.on('exit', (code, signal) => resolveExit({ code, signal }))
+      );
+
+      expect(await waitFor(() => existsSync(pidFile), 10_000), stderr).toBe(true);
+      const pgDumpPid = Number(readFileSync(pidFile, 'utf8').trim());
+      expect(pgDumpPid).toBeGreaterThan(0);
+
+      child.kill('SIGTERM');
+      const res = await exited;
+      expect(res.code, stderr).toBe(143);
+      expect(await waitFor(() => !pidAlive(pgDumpPid), 5_000)).toBe(true);
+      expect(existsSync(`${outFile}.partial`)).toBe(false);
+      expect(existsSync(outFile)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
+  it('storage_backup.py installs SIGTERM handler and terminates managed child processes', async () => {
+    const dir = mkdtempSync(join(tmpdir(), 'dr-storage-term-'));
+    const pidFile = join(dir, 'child.pid');
+    const stub = join(dir, 'sleep_stub.sh');
+    writeFileSync(
+      stub,
+      ['#!/usr/bin/env bash', `echo $$ > "${pidFile}"`, 'sleep 30'].join('\n') + '\n'
+    );
+    chmodSync(stub, 0o755);
+
+    const runner = `
+import importlib.util, signal
+spec = importlib.util.spec_from_file_location('storage_backup', ${JSON.stringify(STORAGE_BACKUP_SCRIPT)})
+mod = importlib.util.module_from_spec(spec)
+spec.loader.exec_module(mod)
+signal.signal(signal.SIGTERM, mod._handle_sigterm)
+mod._run_managed([${JSON.stringify(stub)}], timeout=60)
+`;
+    try {
+      const child = spawn('python3', ['-B', '-c', runner], { stdio: ['ignore', 'pipe', 'pipe'] });
+      let stderr = '';
+      child.stderr.on('data', (chunk) => (stderr += chunk));
+      const exited = new Promise<{ code: number | null; signal: NodeJS.Signals | null }>(
+        (resolveExit) => child.on('exit', (code, signal) => resolveExit({ code, signal }))
+      );
+
+      expect(await waitFor(() => existsSync(pidFile), 10_000), stderr).toBe(true);
+      const stubPid = Number(readFileSync(pidFile, 'utf8').trim());
+      child.kill('SIGTERM');
+      const res = await exited;
+      expect(res.code, stderr).toBe(143);
+      expect(await waitFor(() => !pidAlive(stubPid), 5_000)).toBe(true);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 });

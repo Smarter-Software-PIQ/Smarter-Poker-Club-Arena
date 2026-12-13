@@ -82,6 +82,10 @@ function appliedRow(over: Record<string, unknown> = {}) {
   };
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
   vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });

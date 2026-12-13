@@ -95,6 +95,9 @@ export function refusalText(
   if (counted) {
     return `Only ${counted[1]} Of ${counted[2]} Staff Have Two-Factor. Every Owner, Co-Owner And Admin Must Turn It On First.`;
   }
+  if (err?.code === '28000' || msg.startsWith('SESSION_REVOKED')) {
+    return 'Your Session Has Ended. Sign In Again To Change This Rule.';
+  }
   if (msg.startsWith('REMINDER_COOLDOWN')) {
     return 'Staff Were Already Reminded In The Last 24 Hours. Try Again Later.';
   }

@@ -496,8 +496,15 @@ describe('LAW 9 - cutover reconnect storms survive post-boot grace while abuse f
       res.statusCode = 404;
       res.end();
     });
+    let onSubscribed: (() => void) | null = null;
     const server = new EngineWebSocketServer({
-      hub: { subscribe: vi.fn(), unsubscribe: vi.fn(), resync: vi.fn() } as never,
+      hub: {
+        subscribe: vi.fn(() => {
+          onSubscribed?.();
+        }),
+        unsubscribe: vi.fn(),
+        resync: vi.fn(),
+      } as never,
       tableExists: (id: string) => id === TABLE && loaded,
       verifyToken,
       authorizeConnection,
@@ -514,14 +521,18 @@ describe('LAW 9 - cutover reconnect storms survive post-boot grace while abuse f
         | { kind: 'http'; status: number }
         | { kind: 'open' }
       >((resolve) => {
+        let settled = false;
         const ws = new WebSocket(`ws://127.0.0.1:${port}/ws/table/${TABLE}`, ['bearer', JWT], {
           headers: { 'x-forwarded-for': ip },
         });
         const done = (o: any) => {
+          if (settled) return;
+          settled = true;
+          onSubscribed = null;
           resolve(o);
           ws.terminate();
         };
-        ws.on('open', () => setTimeout(() => done({ kind: 'open' }), 100));
+        onSubscribed = () => done({ kind: 'open' });
         ws.on('unexpected-response', (_req, res) =>
           done({ kind: 'http', status: res.statusCode ?? 0 })
         );

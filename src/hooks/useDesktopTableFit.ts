@@ -1,6 +1,8 @@
 import {
   useEffect,
+  useLayoutEffect,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type CSSProperties,
@@ -8,6 +10,7 @@ import {
 } from 'react';
 import {
   computeDesktopTableFit,
+  DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W,
   dismissDesktopZoomHint,
   evaluateDesktopZoomHint,
   getDesktopTableSizeMode,
@@ -32,25 +35,72 @@ export interface UseDesktopTableFitResult {
   readonly isFullscreen: boolean;
 }
 
-function readViewport(): {
+interface ViewportSnapshot {
   w: number;
   h: number;
   outerW: number;
   dpr: number;
   visualScale: number;
   finePointer: boolean;
-} {
+  hoverCapable: boolean;
+  screenWidth: number;
+}
+
+function readViewport(): ViewportSnapshot {
   if (typeof window === 'undefined') {
-    return { w: 1024, h: 768, outerW: 1024, dpr: 1, visualScale: 1, finePointer: false };
+    return {
+      w: 1024,
+      h: 768,
+      outerW: 1024,
+      dpr: 1,
+      visualScale: 1,
+      finePointer: false,
+      hoverCapable: false,
+      screenWidth: 1024,
+    };
   }
+  const finePrimary = window.matchMedia?.('(pointer: fine)').matches === true;
+  const anyFine = window.matchMedia?.('(any-pointer: fine)').matches === true;
+  const hoverCapable =
+    window.matchMedia?.('(hover: hover)').matches === true ||
+    window.matchMedia?.('(any-hover: hover)').matches === true;
+  const screenWidth = typeof screen !== 'undefined' ? screen.width || 0 : 0;
+  // Treat 2-in-1 touchscreen Windows laptops with an attached mouse/trackpad
+  // as fine-pointer ONLY when hover is also supported on a desktop-sized screen.
+  const finePointer =
+    finePrimary || (anyFine && hoverCapable && screenWidth >= DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W);
   return {
     w: window.innerWidth,
     h: window.innerHeight,
     outerW: window.outerWidth || window.innerWidth,
     dpr: window.devicePixelRatio || 1,
     visualScale: window.visualViewport?.scale ?? 1,
-    finePointer: window.matchMedia?.('(pointer: fine)').matches === true,
+    finePointer,
+    hoverCapable,
+    screenWidth,
   };
+}
+
+function sameViewport(prev: ViewportSnapshot, next: ViewportSnapshot): boolean {
+  return (
+    prev.w === next.w &&
+    prev.h === next.h &&
+    prev.outerW === next.outerW &&
+    prev.dpr === next.dpr &&
+    prev.visualScale === next.visualScale &&
+    prev.finePointer === next.finePointer &&
+    prev.hoverCapable === next.hoverCapable &&
+    prev.screenWidth === next.screenWidth
+  );
+}
+
+function readTileModeFor(el: HTMLDivElement | null): 'none' | 'legacy' | 'interactive' {
+  if (!el) return 'none';
+  const tileCell = el.closest('.multi-table-grid__cell');
+  if (!tileCell) return 'none';
+  return tileCell.classList.contains('multi-table-grid__cell--interactive')
+    ? 'interactive'
+    : 'legacy';
 }
 
 /**
@@ -59,11 +109,14 @@ function readViewport(): {
  * inside the felt's static reserve graph.
  *
  * Automatically yields on phones, portrait tablets (<= 768px), phone landscape
- * (<= 500px tall), and MultiTablePage tile-view cells.
+ * (<= 500px tall), and MultiTablePage legacy tile-view cells. Synchronizes cleanly
+ * across fullscreen enter/exit, Windows Snap split-screen animations, and hidden
+ * multi-table tab switches (`display: none -> visible`).
  */
 export function useDesktopTableFit(
   pageRootRef: RefObject<HTMLDivElement | null>,
-  disabled = false
+  disabled = false,
+  isVisible = true
 ): UseDesktopTableFitResult {
   const mode = useSyncExternalStore<DesktopTableSizeMode>(
     subscribeDesktopTableSizeMode,
@@ -83,33 +136,71 @@ export function useDesktopTableFit(
   });
   const [tileMode, setTileMode] = useState<'none' | 'legacy' | 'interactive'>('none');
   const [isFullscreen, setIsFullscreen] = useState(isDocumentFullscreen);
+  const hasMeasuredElementRef = useRef(false);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
     let rafId: number | null = null;
-    const syncViewport = () => {
+    const settleTimers = new Set<number>();
+
+    const clearSettleTimers = () => {
+      for (const id of settleTimers) window.clearTimeout(id);
+      settleTimers.clear();
+    };
+
+    const syncViewportAndElement = () => {
       rafId = null;
       const next = readViewport();
-      setViewport((prev) =>
-        prev.w === next.w &&
-        prev.h === next.h &&
-        prev.outerW === next.outerW &&
-        prev.dpr === next.dpr &&
-        prev.visualScale === next.visualScale &&
-        prev.finePointer === next.finePointer
-          ? prev
-          : next
-      );
+      setViewport((prev) => (sameViewport(prev, next) ? prev : next));
       setIsFullscreen(isDocumentFullscreen());
+      const el = pageRootRef.current;
+      if (el) {
+        const nextTileMode = readTileModeFor(el);
+        setTileMode((prev) => (prev === nextTileMode ? prev : nextTileMode));
+        if (el.clientWidth > 0 && el.clientHeight > 0) {
+          hasMeasuredElementRef.current = true;
+          const w = el.clientWidth;
+          const h = el.clientHeight;
+          setSlot((prev) =>
+            Math.abs(prev.w - w) < 1 && Math.abs(prev.h - h) < 1 ? prev : { w, h }
+          );
+        }
+      }
     };
+
     const scheduleSync = () => {
       if (rafId !== null) return;
-      rafId = window.requestAnimationFrame(syncViewport);
+      rafId = window.requestAnimationFrame(syncViewportAndElement);
     };
-    const onFullscreen = () => setIsFullscreen(isDocumentFullscreen());
 
-    window.addEventListener('resize', scheduleSync);
+    // Bounded one-shot post-transition settle re-measures for OS fullscreen
+    // exit / Windows Snap animations where final clientWidth/clientHeight land
+    // 100–320ms after `fullscreenchange` or the last `resize` event.
+    const scheduleSettledSync = (delays: readonly number[]) => {
+      scheduleSync();
+      clearSettleTimers();
+      for (const delay of delays) {
+        const id = window.setTimeout(() => {
+          settleTimers.delete(id);
+          scheduleSync();
+        }, delay);
+        settleTimers.add(id);
+      }
+    };
+
+    const onResize = () => scheduleSettledSync([160]);
+    const onFullscreen = () => scheduleSettledSync([120, 320]);
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'visible') {
+        scheduleSettledSync([120, 320]);
+      }
+    };
+    const onPageShow = () => scheduleSettledSync([120, 320]);
+
+    window.addEventListener('resize', onResize);
+    window.addEventListener('pageshow', onPageShow);
     document.addEventListener('fullscreenchange', onFullscreen);
+    document.addEventListener('visibilitychange', onVisibilityChange);
     const vv = window.visualViewport;
     vv?.addEventListener('resize', scheduleSync);
 
@@ -131,7 +222,7 @@ export function useDesktopTableFit(
           dprMql.removeEventListener?.('change', activeDprHandler);
         }
         activeDprHandler = null;
-        scheduleSync();
+        scheduleSettledSync([120, 320]);
         armDprWatch();
       };
       activeDprHandler = onDprChange;
@@ -141,45 +232,42 @@ export function useDesktopTableFit(
 
     return () => {
       disposed = true;
+      clearSettleTimers();
       if (rafId !== null) window.cancelAnimationFrame(rafId);
       if (dprMql && activeDprHandler) {
         dprMql.removeEventListener?.('change', activeDprHandler);
       }
-      window.removeEventListener('resize', scheduleSync);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('pageshow', onPageShow);
       document.removeEventListener('fullscreenchange', onFullscreen);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
       vv?.removeEventListener('resize', scheduleSync);
       fsMql?.removeEventListener?.('change', onFullscreen);
     };
-  }, []);
+  }, [pageRootRef]);
 
   useEffect(() => {
     const el = pageRootRef.current;
     if (!el) return;
     let cancelled = false;
 
-    const readTileMode = (): 'none' | 'legacy' | 'interactive' => {
-      const tileCell = el.closest('.multi-table-grid__cell');
-      if (!tileCell) return 'none';
-      return tileCell.classList.contains('multi-table-grid__cell--interactive')
-        ? 'interactive'
-        : 'legacy';
-    };
-
-    const syncSlot = (w: number, h: number) => {
+    const syncSlot = (w: number, h: number, measuredFromElement: boolean) => {
       if (cancelled) return;
-      const nextTileMode = readTileMode();
+      const nextTileMode = readTileModeFor(el);
       setTileMode((prev) => (prev === nextTileMode ? prev : nextTileMode));
       if (w > 0 && h > 0) {
+        if (measuredFromElement) hasMeasuredElementRef.current = true;
         setSlot((prev) => (Math.abs(prev.w - w) < 1 && Math.abs(prev.h - h) < 1 ? prev : { w, h }));
       }
     };
 
-    const initialTileMode = readTileMode();
-    const initialW =
-      el.clientWidth > 0 ? el.clientWidth : initialTileMode === 'none' ? readViewport().w : 0;
-    const initialH =
-      el.clientHeight > 0 ? el.clientHeight : initialTileMode === 'none' ? readViewport().h : 0;
-    syncSlot(initialW, initialH);
+    const initialTileMode = readTileModeFor(el);
+    if (el.clientWidth > 0 && el.clientHeight > 0) {
+      syncSlot(el.clientWidth, el.clientHeight, true);
+    } else if (isVisible && initialTileMode === 'none' && !hasMeasuredElementRef.current) {
+      const initialVp = readViewport();
+      syncSlot(initialVp.w, initialVp.h, false);
+    }
 
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
@@ -187,7 +275,7 @@ export function useDesktopTableFit(
         if (cancelled) return;
         const r = entries[0]?.contentRect;
         if (!r || r.width <= 0 || r.height <= 0) return;
-        syncSlot(r.width, r.height);
+        syncSlot(r.width, r.height, true);
       });
       ro.observe(el);
     }
@@ -197,7 +285,7 @@ export function useDesktopTableFit(
     if (tileCell && typeof MutationObserver !== 'undefined') {
       mo = new MutationObserver(() => {
         if (cancelled) return;
-        syncSlot(el.clientWidth, el.clientHeight);
+        syncSlot(el.clientWidth, el.clientHeight, el.clientWidth > 0 && el.clientHeight > 0);
       });
       mo.observe(tileCell, { attributes: true, attributeFilter: ['class'] });
     }
@@ -207,34 +295,47 @@ export function useDesktopTableFit(
       ro?.disconnect();
       mo?.disconnect();
     };
-  }, [pageRootRef]);
+  }, [pageRootRef, isVisible]);
 
-  // Re-check tileMode when the viewport resizes across desktop grid breakpoints
-  // without tearing down the ResizeObserver on every pixel of drag-resize.
-  useEffect(() => {
+  // Synchronously re-measure on visibility return (`display: none` -> visible),
+  // fullscreen transitions, or viewport changes so switching back to any
+  // previously opened tab immediately recovers exact visible slot dimensions
+  // without ever letting a `display: none` (`0x0`) tab clobber `slot`.
+  useLayoutEffect(() => {
+    if (!isVisible) return;
     const el = pageRootRef.current;
     if (!el) return;
-    const tileCell = el.closest('.multi-table-grid__cell');
-    const nextTileMode: 'none' | 'legacy' | 'interactive' = !tileCell
-      ? 'none'
-      : tileCell.classList.contains('multi-table-grid__cell--interactive')
-        ? 'interactive'
-        : 'legacy';
-    setTileMode((prev) => (prev === nextTileMode ? prev : nextTileMode));
-    if (el.clientWidth > 0 && el.clientHeight > 0) {
-      setSlot((prev) =>
-        Math.abs(prev.w - el.clientWidth) < 1 && Math.abs(prev.h - el.clientHeight) < 1
-          ? prev
-          : { w: el.clientWidth, h: el.clientHeight }
-      );
-    } else if (nextTileMode === 'none' && viewport.w > 0 && viewport.h > 0) {
-      setSlot((prev) =>
-        Math.abs(prev.w - viewport.w) < 1 && Math.abs(prev.h - viewport.h) < 1
-          ? prev
-          : { w: viewport.w, h: viewport.h }
-      );
-    }
-  }, [pageRootRef, viewport.w, viewport.h]);
+
+    const measureNow = () => {
+      const nextVp = readViewport();
+      setViewport((prev) => (sameViewport(prev, nextVp) ? prev : nextVp));
+      setIsFullscreen(isDocumentFullscreen());
+      const nextTileMode = readTileModeFor(el);
+      setTileMode((prev) => (prev === nextTileMode ? prev : nextTileMode));
+      if (el.clientWidth > 0 && el.clientHeight > 0) {
+        hasMeasuredElementRef.current = true;
+        const w = el.clientWidth;
+        const h = el.clientHeight;
+        setSlot((prev) => (Math.abs(prev.w - w) < 1 && Math.abs(prev.h - h) < 1 ? prev : { w, h }));
+      } else if (
+        nextTileMode === 'none' &&
+        !hasMeasuredElementRef.current &&
+        nextVp.w > 0 &&
+        nextVp.h > 0
+      ) {
+        setSlot((prev) =>
+          Math.abs(prev.w - nextVp.w) < 1 && Math.abs(prev.h - nextVp.h) < 1
+            ? prev
+            : { w: nextVp.w, h: nextVp.h }
+        );
+      }
+    };
+
+    measureNow();
+    if (typeof window === 'undefined') return;
+    const rafId = window.requestAnimationFrame(measureNow);
+    return () => window.cancelAnimationFrame(rafId);
+  }, [pageRootRef, isVisible, isFullscreen, viewport.w, viewport.h]);
 
   const fit = useMemo(
     () =>
@@ -247,8 +348,21 @@ export function useDesktopTableFit(
         disabled: disabled || tileMode === 'legacy',
         allowCompactSlot: tileMode === 'interactive',
         finePointer: viewport.finePointer,
+        hoverCapable: viewport.hoverCapable,
+        screenWidth: viewport.screenWidth,
       }),
-    [viewport.w, viewport.h, viewport.finePointer, slot.w, slot.h, mode, disabled, tileMode]
+    [
+      viewport.w,
+      viewport.h,
+      viewport.finePointer,
+      viewport.hoverCapable,
+      viewport.screenWidth,
+      slot.w,
+      slot.h,
+      mode,
+      disabled,
+      tileMode,
+    ]
   );
 
   const stageStyle = useMemo<CSSProperties | undefined>(() => {
