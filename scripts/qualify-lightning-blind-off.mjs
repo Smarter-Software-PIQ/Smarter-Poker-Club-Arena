@@ -1381,8 +1381,174 @@ try {
   await runAuditL6();
   await runAuditL7();
 
+  // =========================================================================
+  // 20261213174500: Classic Cash / Must Move active blind-off leave_pending
+  // parity in fn_lightning_alert_sweep (Section B9 raise + Section C resolve).
+  // =========================================================================
+  const alertSweepSig = 'public.fn_lightning_alert_sweep(timestamp with time zone)';
+  const alertSweepPre = query('after', `SELECT md5(pg_get_functiondef('${alertSweepSig}'::regprocedure));`, [
+    '-At',
+  ]).trim();
+  if (alertSweepPre !== 'acc803e6716136217404044717e06ca4') {
+    throw Error(`20261213174500 pre-image mismatch: got=${alertSweepPre}`);
+  }
+  const classicBlindOffSeed = `
+    SELECT sim.wave2_reset();
+    DELETE FROM public.financial_alerts;
+    UPDATE public.cash_games SET cluster_mode = 'must_move', lightning_enabled = false WHERE id = sim.c();
+    UPDATE public.table_seats SET leave_pending = true, is_sitting_out = true WHERE table_id = sim.t() AND user_id = sim.h();
+    INSERT INTO public.seat_departure_requests(occupancy_id, user_id, table_id, seat_number, leave_mode, created_at)
+    SELECT occupancy_id, user_id, table_id, seat_number, 'voluntary', now() - interval '8 minutes'
+      FROM public.table_seats WHERE table_id = sim.t() AND user_id = sim.h();
+    UPDATE public.cash_player_session
+       SET hr_blind_off = true,
+           hr_engine_ack = true,
+           opened_at = now() - interval '25 minutes',
+           hr_started_at = now() - interval '15 minutes',
+           stay_last_tick_at = now() - interval '2 minutes'
+     WHERE player_id = sim.h() AND closed_at IS NULL;
+  `;
+  // BEFORE 20261213174500: healthy active Classic blind-off falsely raises stuck_leave_pending.
+  query(
+    'after',
+    `
+    ${classicBlindOffSeed}
+    SELECT public.fn_lightning_alert_sweep(now());
+    SELECT sim.ok(
+      (SELECT count(*) FROM public.financial_alerts
+        WHERE source = 'lightning_alerts' AND context ->> 'check' = 'stuck_leave_pending'
+          AND resolved IS NOT TRUE) = 1,
+      'A9 before-fix false positive on healthy Classic blind-off reproduced'
+    );
+    `
+  );
+  console.log('A9_BEFORE_FALSE_POSITIVE_REPRODUCED');
+
+  const alertSweepFixSql = migrationText('20261213174500');
+  query('after', "SELECT set_config('test.engine','true',false);\n" + alertSweepFixSql);
+  const alertSweepAgain = spawnSync(path.join(pg, 'psql'), psql('after'), {
+    input: "SELECT set_config('test.engine','true',false);\n" + alertSweepFixSql,
+    encoding: 'utf8',
+    ...identity,
+  });
+  if (alertSweepAgain.status === 0 || !/LIGHTNING_ALERT_SWEEP_PREIMAGE_DRIFTED/.test(alertSweepAgain.stderr)) {
+    throw Error('20261213174500 did not refuse a changed installed image');
+  }
+  for (const [, predicate] of alertSweepFixSql.matchAll(/^-- @live-proof: (.+)$/gm)) {
+    if (query('after', 'SELECT (' + predicate + ');', ['-At']).trim() !== 't')
+      throw Error('Installed 20261213174500 @live-proof predicate failed: ' + predicate);
+  }
+  const alertSweepAcl = query(
+    'after',
+    `SELECT prosecdef, has_function_privilege('anon', '${alertSweepSig}'::regprocedure, 'EXECUTE'), has_function_privilege('authenticated', '${alertSweepSig}'::regprocedure, 'EXECUTE'), has_function_privilege('service_role', '${alertSweepSig}'::regprocedure, 'EXECUTE') FROM pg_proc WHERE oid = '${alertSweepSig}'::regprocedure;`,
+    ['-At', '-F', ',']
+  ).trim();
+  if (alertSweepAcl !== 't,f,f,t') {
+    throw Error(`20261213174500 secdef/ACL drift: got=${alertSweepAcl}`);
+  }
+
+  // AFTER 20261213174500:
+  // 1. Existing open false-positive alert auto-resolves in Section C when seat is actively blinding off.
+  // 2. Fresh sweep on healthy active Classic blind-off raises 0 alerts.
+  // 3. Stalled Classic blind-off (>10m without progress) raises 1 alert, then resumes -> auto-resolves.
+  // 4. Asked-before-HR exempt seat raises 1 alert.
+  // 5. Forced leave_mode raises 1 alert.
+  // 6. Active Lightning cluster raises 1 alert even with hr_blind_off=true.
+  // 7. Missing seat_departure_requests row (NULL sdr join) raises 1 alert.
+  query(
+    'after',
+    `
+    SELECT public.fn_lightning_alert_sweep(now());
+    SELECT sim.ok(
+      (SELECT count(*) FROM public.financial_alerts
+        WHERE source = 'lightning_alerts' AND context ->> 'check' = 'stuck_leave_pending'
+          AND resolved IS NOT TRUE) = 0
+      AND (SELECT count(*) FROM public.financial_alerts
+        WHERE source = 'lightning_alerts' AND context ->> 'check' = 'stuck_leave_pending'
+          AND resolved IS TRUE) = 1,
+      'A9a active Classic blind-off auto-resolves prior false-positive alert and stays clear'
+    );
+
+    -- Stalled Classic blind-off (>10m without progress) MUST alert, then resuming progress MUST auto-resolve.
+    DELETE FROM public.financial_alerts;
+    UPDATE public.cash_player_session
+       SET stay_last_tick_at = now() - interval '12 minutes'
+     WHERE player_id = sim.h() AND closed_at IS NULL;
+    SELECT public.fn_lightning_alert_sweep(now());
+    SELECT sim.ok(
+      (SELECT count(*) FROM public.financial_alerts
+        WHERE source = 'lightning_alerts' AND context ->> 'check' = 'stuck_leave_pending'
+          AND resolved IS NOT TRUE) = 1,
+      'A9b stalled Classic blind-off (>10m) raises stuck_leave_pending'
+    );
+    UPDATE public.cash_player_session
+       SET stay_last_tick_at = now() - interval '1 minute'
+     WHERE player_id = sim.h() AND closed_at IS NULL;
+    SELECT public.fn_lightning_alert_sweep(now());
+    SELECT sim.ok(
+      (SELECT count(*) FROM public.financial_alerts
+        WHERE source = 'lightning_alerts' AND context ->> 'check' = 'stuck_leave_pending'
+          AND resolved IS NOT TRUE) = 0,
+      'A9c resumed Classic blind-off auto-resolves stuck_leave_pending'
+    );
+
+    -- Asked-before-HR exempt seat (sdr.created_at <= hr_started_at) MUST alert.
+    DELETE FROM public.financial_alerts;
+    UPDATE public.cash_player_session
+       SET hr_started_at = now() - interval '7 minutes'
+     WHERE player_id = sim.h() AND closed_at IS NULL;
+    SELECT public.fn_lightning_alert_sweep(now());
+    SELECT sim.ok(
+      (SELECT count(*) FROM public.financial_alerts
+        WHERE source = 'lightning_alerts' AND context ->> 'check' = 'stuck_leave_pending'
+          AND resolved IS NOT TRUE) = 1,
+      'A9d asked-before-HR exempt leave_pending raises stuck_leave_pending'
+    );
+
+    -- Forced admin kick MUST alert.
+    DELETE FROM public.financial_alerts;
+    UPDATE public.cash_player_session
+       SET hr_started_at = now() - interval '15 minutes'
+     WHERE player_id = sim.h() AND closed_at IS NULL;
+    UPDATE public.seat_departure_requests SET leave_mode = 'forced' WHERE user_id = sim.h();
+    SELECT public.fn_lightning_alert_sweep(now());
+    SELECT sim.ok(
+      (SELECT count(*) FROM public.financial_alerts
+        WHERE source = 'lightning_alerts' AND context ->> 'check' = 'stuck_leave_pending'
+          AND resolved IS NOT TRUE) = 1,
+      'A9e forced leave_mode raises stuck_leave_pending'
+    );
+
+    -- Active Lightning cluster MUST alert even with hr_blind_off=true.
+    DELETE FROM public.financial_alerts;
+    UPDATE public.seat_departure_requests SET leave_mode = 'voluntary' WHERE user_id = sim.h();
+    UPDATE public.cash_games SET cluster_mode = 'lightning', lightning_enabled = true WHERE id = sim.c();
+    SELECT public.fn_lightning_alert_sweep(now());
+    SELECT sim.ok(
+      (SELECT count(*) FROM public.financial_alerts
+        WHERE source = 'lightning_alerts' AND context ->> 'check' = 'stuck_leave_pending'
+          AND resolved IS NOT TRUE) = 1,
+      'A9f active Lightning cluster leave_pending raises stuck_leave_pending'
+    );
+
+    -- Missing seat_departure_requests row (NULL sdr join) MUST alert.
+    DELETE FROM public.financial_alerts;
+    UPDATE public.cash_games SET cluster_mode = 'must_move', lightning_enabled = false WHERE id = sim.c();
+    DELETE FROM public.seat_departure_requests WHERE user_id = sim.h();
+    UPDATE public.table_seats SET joined_at = now() - interval '25 minutes' WHERE table_id = sim.t() AND user_id = sim.h();
+    SELECT public.fn_lightning_alert_sweep(now());
+    SELECT sim.ok(
+      (SELECT count(*) FROM public.financial_alerts
+        WHERE source = 'lightning_alerts' AND context ->> 'check' = 'stuck_leave_pending'
+          AND resolved IS NOT TRUE) = 1,
+      'A9g missing seat_departure_requests row raises stuck_leave_pending'
+    );
+    `
+  );
+  console.log('A9_CLASSIC_BLINDOFF_LEAVE_PENDING_PARITY_PASS');
+
   console.log(
-    'LIGHTNING_WAVE2_AUDIT_QUALIFIED: all 17 functions, 3 partial indexes, A1-A8, and L1-L7 proved on PG 17'
+    'LIGHTNING_WAVE2_AUDIT_QUALIFIED: all 17 functions, 3 partial indexes, A1-A9, and L1-L7 proved on PG 17'
   );
 
   // When server dependencies are installed (local checkout / full CI shards),
