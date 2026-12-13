@@ -5012,10 +5012,11 @@ function LiveTablePage({
       // them AWAY before their first heartbeat can clear it — and they sit stuck
       // AWAY, never dealt in, until they reload.
       //
-      // Suppress the beacon for Lightning pool rooms (no table engine; presence
-      // is owned by the room socket), during active anchor->Lightning handoff
-      // navigation, or during the 5 s fresh-join iOS Safari pagehide window
-      // before the engine WS reports 'connected'.
+      // Suppress the beacon during active anchor->Lightning handoff navigation,
+      // spurious pre-connect iOS Safari pagehide on an incoming Lightning room,
+      // or the 5 s fresh-join iOS Safari pagehide window before the engine WS
+      // reports 'connected'. Established Lightning pool rooms still send /away
+      // so the engine stamps absence immediately on mobile backgrounding.
       if (
         shouldSuppressTableAwayBeacon({
           tableId,
@@ -16981,7 +16982,7 @@ function LiveTablePage({
         const res = await supabase
           .from('tables')
           .select(
-            'id, union_id, arena:clubs!fk_tables_club_id(id, asset, is_platform, union_id), name, game_variant, game_type, tournament_id, all_in_or_fold, stakes, small_blind, big_blind, max_players, club_id, settings, min_buy_in, max_buy_in, straddle_enabled, bomb_pot_enabled, bomb_pot_frequency, bomb_pot_ante_multiplier, bomb_pot_double_board, bomb_pot_board_count, bomb_pot_trigger_mode, bomb_pot_interval_seconds, bomb_pot_variant, bomb_pot_announce_seconds, bomb_pot_ante_fixed, bomb_pot_min_players, bomb_pot_button_policy, cluster_id, dealing_halted_reason, nit_game, maintain_percent_min, maintain_hands'
+            'id, union_id, arena:clubs!fk_tables_club_id(id, asset, is_platform, union_id), name, game_variant, game_type, tournament_id, all_in_or_fold, stakes, small_blind, big_blind, max_players, club_id, settings, dealing_halted_reason, min_buy_in, max_buy_in, straddle_enabled, bomb_pot_enabled, bomb_pot_frequency, bomb_pot_ante_multiplier, bomb_pot_double_board, bomb_pot_board_count, bomb_pot_trigger_mode, bomb_pot_interval_seconds, bomb_pot_variant, bomb_pot_announce_seconds, bomb_pot_ante_fixed, bomb_pot_min_players, bomb_pot_button_policy, cluster_id, nit_game, maintain_percent_min, maintain_hands'
           )
           .eq('id', tableId)
           .maybeSingle();
