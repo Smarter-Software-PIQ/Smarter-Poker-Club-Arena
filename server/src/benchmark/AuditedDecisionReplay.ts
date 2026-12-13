@@ -66,8 +66,12 @@
  *    not newly wrong: by the audit's own verdict rule (CORRECT iff EV >= EV(best) - tol) the new action is itself
  *    CORRECT. Nothing else moves: fixed, still wrong, resizes, audit2, unpriced nodes and packs without prices score
  *    exactly as without the option, and with the option off (the default) every count, row and report is unchanged.
- *    A report scored with it carries equalClass and refuses to print an authority Replay row (the switch-on law and
- *    its DB rule are not amended by this code).
+ *    A report scored with it carries equalClass and never prints a two-count authority line or Replay row
+ *    (replayBarLine / replayBarRows throw). THREE-COUNT ROWS (2026-12-13, law amendment): the one path that writes an
+ *    authority row with the class is benchmark/EqualClassReplayRow.ts (CLI --row-equal): it scores the same files both
+ *    ways, writes a receipt (per equal node: hashed node key, the arm's action, the audit's own prices and tolerance)
+ *    and prints the two-count row and the three-count row together. parseReplayBarRows reads the three-count row
+ *    (`equal N; class equal-within-tol; receipt <sha256>; ruling <date>`); the law recomputes the receipt.
  *  - HARNESS REFUSALS (2026-12-10): a replay line may carry the node and `refused: <reason>` and no arms (the
  *    harness writes 'bounty_figures_missing' for a bounty-event node it cannot replay with the event's bounty
  *    figures, #13069). parseReplayFile keeps it apart (ReplayFile.refused): it is not replayed, never scored, and
@@ -1494,7 +1498,7 @@ export function scoreReplay(
 }
 
 const EQUAL_CLASS_REFUSAL =
-  'the equal class is a proposal (docs/audits/2026-12-11-equal-class-proposal.md), not the switch-on law: an authority replay line or Replay row is written only from a report scored without --equal-within-tol';
+  'a report scored with the equal class writes no two-count authority line or row (its newlyWrong already leaves the equal moves out): score without --equal-within-tol, or write the three-count row with its receipt through the explicit path (--row-equal; benchmark/EqualClassReplayRow.ts)';
 
 /**
  * The equal-class reading of one arm (information for the lead's review; never an authority row): per source, the
@@ -1754,6 +1758,12 @@ export function replayRefusals(validity: ArmValidity[], o: ReplayRefusalOptions 
  *   - Replay: LEGACY (<reason>)      a replay recorded in prose only, before this row existed
  * A run row needs fixed, newlyWrong, changed (whole numbers), set (the name of the audited decision set) and scorer
  * (the commit of this scorer, 7 to 40 hex characters); further `key value` fields are kept as written.
+ *
+ * THREE-COUNT ROW (2026-12-13 amendment; written only by benchmark/EqualClassReplayRow.ts, CLI --row-equal):
+ *   - Replay: fixed N; newlyWrong N; equal N; changed N; ...; set <name>; scorer <commit>; ...; class equal-within-tol; receipt <sha256>; ruling <YYYY-MM-DD>
+ * `equal`, `class`, `receipt` and `ruling` come together or not at all: a row with any of them needs equal (a whole
+ * number), `class equal-within-tol`, receipt (sha256 of the committed equal-class receipt, 64 hex) and ruling (the
+ * date of the lead ruling). A row with none of the four is the two-count row, parsed exactly as before.
  */
 export type ReplayBarRow =
   | {
@@ -1764,8 +1774,14 @@ export type ReplayBarRow =
       set: string;
       scorer: string;
       fields: Record<string, string>;
+      /** Present only on a three-count row: its equal count, the sha256 of its receipt and the ruling date. */
+      equalClass?: { equal: number; receipt: string; ruling: string };
     }
   | { state: 'NOT RUN' | 'LEGACY'; reason: string };
+
+/** The four fields only a three-count row carries. */
+export const THREE_COUNT_FIELDS: readonly string[] = ['equal', 'class', 'receipt', 'ruling'];
+export const EQUAL_CLASS_NAME = 'equal-within-tol';
 
 export const REPLAY_BAR_ROW_PREFIX = '- Replay: ';
 
@@ -1797,6 +1813,16 @@ export function parseReplayBarRows(markdown: string): {
     if (!bad && !fields.set) bad = 'set (the audited decision set) is missing';
     if (!bad && !/^[0-9a-f]{7,40}$/.test(fields.scorer ?? ''))
       bad = 'scorer must be the scorer commit (7 to 40 hex characters)';
+    const threeCount = THREE_COUNT_FIELDS.some((k) => Object.hasOwn(fields, k));
+    if (!bad && threeCount) {
+      if (!/^\d+$/.test(fields.equal ?? '')) bad = 'a three-count row needs equal (a whole number)';
+      else if (fields.class !== EQUAL_CLASS_NAME)
+        bad = `a three-count row needs "class ${EQUAL_CLASS_NAME}"`;
+      else if (!/^[0-9a-f]{64}$/.test(fields.receipt ?? ''))
+        bad = 'a three-count row needs receipt (the sha256 of its committed equal-class receipt)';
+      else if (!/^\d{4}-\d{2}-\d{2}$/.test(fields.ruling ?? ''))
+        bad = 'a three-count row needs ruling (the date of the lead ruling, YYYY-MM-DD)';
+    }
     if (bad) malformed.push(`${line} [${bad}]`);
     else
       rows.push({
@@ -1807,6 +1833,15 @@ export function parseReplayBarRows(markdown: string): {
         set: fields.set,
         scorer: fields.scorer,
         fields,
+        ...(threeCount
+          ? {
+              equalClass: {
+                equal: Number(fields.equal),
+                receipt: fields.receipt,
+                ruling: fields.ruling,
+              },
+            }
+          : {}),
       });
   }
   return { rows, malformed };

@@ -278,6 +278,32 @@ describe('horse option preflight: each gap is a FAIL with its remedy and file', 
     expect(all(g).doc.status).toBe('FAIL');
   });
 
+  it('reads a three-count Replay row as the replay law does (rule 5, 2026-12-13): equal counts on neither side', () => {
+    const TWO =
+      '- Replay: fixed 2; newlyWrong 4; changed 6; set SYN restricted; scorer 86ab7637d9e; source placed verdict-only; arm on vs off';
+    const THREE = (fixed: number, wrong: number, equal: number) =>
+      `- Replay: fixed ${fixed}; newlyWrong ${wrong}; equal ${equal}; changed 6; set SYN restricted; scorer 86ab7637d9e; source placed verdict-only; arm on vs off; class equal-within-tol; receipt ${'a'.repeat(64)}; ruling 2026-12-13`;
+    const doc = (...rows: string[]) => {
+      const f = legacy();
+      f[`docs/horse-option-authority.d/${O}.md`] = DOC.replace(
+        '**Evidence NOT MET**',
+        '**Evidence MET**'
+      ).replace(/^- Replay:.*$/m, rows.join('\n'));
+      return all(f).doc;
+    };
+    // Two-count alone: 4 newly wrong against 2 fixed fails a MET claim, as before.
+    expect(doc(TWO).detail).toContain('made 4 newly wrong against 2 fixed');
+    // Beside its three-count row (the same row, 3 equal moves out of newly wrong) it is read through that row.
+    expect(doc(TWO, THREE(2, 1, 3)).status).toBe('PASS');
+    // A three-count row that does not add up to the two-count row does not excuse it.
+    expect(doc(TWO, THREE(2, 1, 2)).detail).toContain('made 4 newly wrong against 2 fixed');
+    // Equal never carries a row: fixed 0, or newly wrong above fixed, fails whatever the equal count.
+    expect(
+      doc(TWO.replace('fixed 2; newlyWrong 4', 'fixed 0; newlyWrong 4'), THREE(0, 0, 4)).detail
+    ).toContain('it needs fixed >= 1 and fixed >= newly wrong');
+    expect(doc(TWO, THREE(2, 3, 1)).detail).toContain('fixed 2, newly wrong 3');
+  });
+
   it('an acted-receipts json holding a key twice (a hand-merged file), or no entry', () => {
     const f = legacy();
     f['scripts/ops/horse-option-acted-receipts.json'] =

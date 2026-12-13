@@ -1,5 +1,7 @@
 # Proposal (not adopted): how a corrected response cell would supersede the pooled one in the HVH-TRN2 audit
 
+> **Status, 2026-12-13 (lead-20 ruling): the reading "11 of 11 RobustlyPriced nodes clear" is WITHDRAWN.** An independent rebuild found 8 cleared, 3 depending and 0 refuted on today's opponents (restricted view; 3 of 11 in the full view), and 2 cleared, 3 depending and 6 not cleared on the opponents who played the HVH48-E hands, before 2026-11-22. The table below is correct for its own window, which lies entirely after that date. No supersession follows from it. See `docs/audits/2026-12-13-three-count-replay-row.md`. The text below is unchanged.
+
 2026-12-11, PLO lead-19 worker bd3. A proposal for the lane lead to rule on. It changes no law, no scorer and no
 authority row. Evidence: `RESULT.md` in this folder (plan hashed before judging).
 

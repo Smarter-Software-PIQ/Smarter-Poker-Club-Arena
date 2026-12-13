@@ -96,5 +96,13 @@
 /scripts/ci/check-lockfile-integrity.mjs
 /scripts/ci/check-sensitive-paths-reviewed.mjs
 /scripts/ci/independent-security-review.mjs
+# The switch-on gate of a Horse option (2026-12-13): the replay law, the code that
+# writes and re-checks a three-count Replay row, and the committed equal-class
+# receipts. A pull request that changes the law or adds or changes a receipt
+# needs a review by another session on its exact head
+# (server/src/engine/EveryHorseOptionRecordsItsReplay.law.test.ts, rule 5 c).
+/server/src/engine/EveryHorseOptionRecordsItsReplay.law.test.ts
+/server/src/benchmark/EqualClassReplayRow.ts
+/docs/horse-option-equal-class.d/
 # independent-review: body-only
 /docs/security/INCIDENT-RUNBOOK.md

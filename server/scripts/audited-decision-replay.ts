@@ -11,6 +11,9 @@
  *     (--replay <replay.jsonl> [--base off] [--json <report.json>] [--line <arm>]
  *        [--allow-unchanged <arm>[,<arm>]] [--row <arm> --set <set name> [--scorer-commit <sha>]]
  *        [--equal-within-tol [--equal-line <arm>]]
+ *        [--row-equal <arm> --set <set name> --option <option> --ruling <YYYY-MM-DD>
+ *           --audit-record <docs/audits/... path> --receipt <out.json> [--scorer-commit <sha>]]
+ *        [--verify-equal-receipt <committed receipt.json>]
  *      | --emit-nodes <nodes.jsonl>)
  *
  * --placed reads audited decisions already placed at their node (scripts/hvh48-audit-nodes.py writes them for the
@@ -39,7 +42,14 @@
  * --equal-within-tol (2026-12-11, proposal, off by default) scores the equal class (scoreReplay ScoreOptions): a change
  * away from an audited-CORRECT action to one the node's own prices put within its tolerance of the best priced action
  * is counted equal, not newly wrong. Such a report prints the equal counts and --equal-line <arm>; it refuses --line
- * and --row (no authority line or row is written from it). Without the flag every output is unchanged.
+ * and --row (no two-count authority line or row is written from it). Without the flag every output is unchanged.
+ * --row-equal (2026-12-13, the three-count row of the replay law's rule 5) is the ONE path that writes an authority
+ * row with the equal class: on a single --placed set it scores both readings itself, writes the equal-class receipt
+ * to --receipt (commit it as docs/horse-option-equal-class.d/<option>.<slug>.json) and prints the two-count row and
+ * the three-count row, to be copied together. It is refused with --equal-within-tol, --row or --line, on any other
+ * source, on a set without prices, when no decision is equal, and when the arms' option sets are not declared.
+ * --verify-equal-receipt rebuilds a committed receipt from --placed and --replay and exits 1 unless it reproduces
+ * byte for byte (the independent reviewer's check; the frozen sets are not in the repository).
  */
 import { execFileSync } from 'node:child_process';
 import { readFileSync, writeFileSync } from 'node:fs';
@@ -48,6 +58,7 @@ import { fileURLToPath } from 'node:url';
 import {
   equalClassLine,
   audit2Decisions,
+  parseReplayBarRows,
   harnessRefusals,
   nodeKey,
   parseReplayFile,
@@ -63,6 +74,10 @@ import {
   type AuditSource,
   type AuditedDecision,
 } from '../src/benchmark/AuditedDecisionReplay.js';
+import {
+  buildEqualClassRows,
+  verifyEqualClassReceipt,
+} from '../src/benchmark/EqualClassReplayRow.js';
 
 const args = process.argv.slice(2);
 const opt = (name: string): string | undefined => {
@@ -150,11 +165,28 @@ if (emit) {
   const equalOn = args.includes('--equal-within-tol');
   if (equalOn && (rowArm || opt('line'))) {
     console.error(
-      'REFUSED: --equal-within-tol is the equal-class proposal; --line and --row (authority output) are written only without it.'
+      'REFUSED: --equal-within-tol leaves the equal moves out of newlyWrong; --line and --row (the two-count authority output) are written only without it. The three-count row has its own path: --row-equal.'
     );
     process.exit(2);
   }
-  const file = parseReplayFile(read(rp));
+  const rowEqualArm = opt('row-equal');
+  const verifyReceipt = opt('verify-equal-receipt');
+  if (rowEqualArm || verifyReceipt) {
+    const why =
+      equalOn || rowArm || opt('line')
+        ? 'it scores both readings itself; give it without --equal-within-tol, --row and --line'
+        : audits.length !== 1 || audits[0].source !== 'placed' || !pl
+          ? 'it reads one --placed set and nothing else (only a placed set carries the audit prices)'
+          : rowEqualArm && verifyReceipt
+            ? '--row-equal writes a receipt, --verify-equal-receipt checks one: one at a time'
+            : '';
+    if (why) {
+      console.error(`REFUSED: ${rowEqualArm ? '--row-equal' : '--verify-equal-receipt'}: ${why}.`);
+      process.exit(2);
+    }
+  }
+  const replayText = read(rp);
+  const file = parseReplayFile(replayText);
   const validity = replayValidity(file, base);
   for (const v of validity) {
     const set =
@@ -173,7 +205,7 @@ if (emit) {
   }
   const refusals = replayRefusals(validity, {
     allowUnchanged: list('allow-unchanged'),
-    requireOptionsFor: rowArm ? [base, rowArm] : [],
+    requireOptionsFor: rowArm ? [base, rowArm] : rowEqualArm ? [base, rowEqualArm] : [],
   });
   if (refusals.length) {
     for (const r of refusals) console.error(`REFUSED: ${r}`);
@@ -256,6 +288,55 @@ if (emit) {
     console.log(`\nAuthority Replay row(s) (${rowArm}), copy unedited:`);
     for (const row of replayBarRows(report, rowArm, { set, scorer: scorerCommit() }))
       console.log(row);
+  }
+  if (rowEqualArm && pl) {
+    const need = (name: string): string => {
+      const v = opt(name);
+      if (!v) throw new Error(`--row-equal needs --${name}`);
+      return v;
+    };
+    const out = need('receipt');
+    try {
+      const built = buildEqualClassRows({
+        option: need('option'),
+        set: need('set'),
+        ruling: need('ruling'),
+        auditRecord: need('audit-record'),
+        scorer: scorerCommit(),
+        base,
+        arm: rowEqualArm,
+        nodesText: read(pl),
+        replayText,
+        decisions: audits[0].decisions,
+        replay: file.rows,
+      });
+      writeFileSync(out, built.receiptText);
+      console.log(
+        `\nThree-count Replay rows (${rowEqualArm}): copy BOTH unedited (the two-count row stays beside the three-count row); commit the receipt ${out} (sha256 ${built.receiptSha256}) as docs/horse-option-equal-class.d/${built.receipt.option}.<slug>.json:`
+      );
+      console.log(built.twoCountRow);
+      console.log(built.threeCountRow);
+      if (parseReplayBarRows(`${built.twoCountRow}\n${built.threeCountRow}`).rows.length !== 2)
+        throw new Error('the two rows are not machine-readable');
+    } catch (e) {
+      console.error(`REFUSED: ${(e as Error).message}`);
+      process.exit(2);
+    }
+  }
+  if (verifyReceipt && pl) {
+    const bad = verifyEqualClassReceipt(read(verifyReceipt), {
+      nodesText: read(pl),
+      replayText,
+      decisions: audits[0].decisions,
+      replay: file.rows,
+    });
+    if (bad.length) {
+      for (const b of bad) console.error(`NOT REPRODUCED: ${b}`);
+      problems++;
+    } else
+      console.log(
+        `\nREPRODUCED: ${verifyReceipt} is the receipt these two files yield, byte for byte.`
+      );
   }
   const json = opt('json');
   if (json) writeFileSync(json, JSON.stringify(report, null, 1) + '\n');

@@ -1,5 +1,7 @@
 # Re-judging with the opener's answer to an all-in read by price and position: result
 
+> **Status, 2026-12-13 (lead-20 ruling): the reading "11 of 11 RobustlyPriced nodes clear" is WITHDRAWN.** An independent rebuild found 8 cleared, 3 depending and 0 refuted on today's opponents (restricted view; 3 of 11 in the full view), and 2 cleared, 3 depending and 6 not cleared on the opponents who played the HVH48-E hands, before 2026-11-22. The table below is correct for its own window, which lies entirely after that date. No supersession follows from it. See `docs/audits/2026-12-13-three-count-replay-row.md`. The text below is unchanged.
+
 2026-12-11, PLO lead-19 worker bd3 (lane folder `plo-lead16-01BNteGa/bd3/rejudge/`). Plan: `PLAN.txt` in this folder (the lane file `PLAN.md`, byte for byte; a `.txt` so no formatter rewrites it), sha256
 `86dc343bbf272deb2780475363ab5c886fb33f7d820ab618a6f491900771e893`, written and hashed before any node was judged with the
 corrected cell. One judging run per set. Nothing here changes a law, the scorer, an authority row or a switch.

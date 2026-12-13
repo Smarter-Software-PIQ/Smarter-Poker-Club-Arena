@@ -477,7 +477,8 @@ export function parseReplayRows(markdown) {
     if (!bad && !fields.set) bad = 'set (the audited decision set) is missing';
     if (!bad && !/^[0-9a-f]{7,40}$/.test(fields.scorer ?? '')) bad = 'scorer must be the scorer commit';
     if (bad) malformed.push(`${line.slice(0, 80)} [${bad}]`);
-    else rows.push({ state: 'RUN', fixed: Number(fields.fixed), newlyWrong: Number(fields.newlyWrong), set: fields.set });
+    // `equal` marks a three-count row (replay law rule 5, 2026-12-13): `equal N; class equal-within-tol; receipt ...; ruling ...`.
+    else rows.push({ state: 'RUN', fixed: Number(fields.fixed), newlyWrong: Number(fields.newlyWrong), set: fields.set, source: fields.source, arm: fields.arm, ...(/^\d+$/.test(fields.equal ?? '') ? { equal: Number(fields.equal) } : {}) });
   }
   return { rows, malformed };
 }
@@ -509,9 +510,20 @@ export function checkAuthorityDoc(tree, option) {
   if (!run.length && notRun.length > 1) issues.push(`${notRun.length} NOT RUN / LEGACY rows; one says it`);
   const met = /\bEvidence MET\b/.test(status);
   if (met && run.length === 0) issues.push('claims "Evidence MET" without a run Replay row');
-  for (const r of run)
-    if (met && r.newlyWrong > r.fixed)
+  // Replay law rule 5: the two-count row that stands beside a three-count row (same set, source and arm, the equal
+  // moves back in newlyWrong) is read through that row. This preflight only mirrors the reading; the law itself
+  // checks the receipt, the ruling line and the pairing, and is the judge.
+  const besideThreeCount = (r) =>
+    r.equal === undefined &&
+    run.some((t) => t.equal !== undefined && t.set === r.set && t.source === r.source && t.arm === r.arm && t.fixed === r.fixed && t.newlyWrong + t.equal === r.newlyWrong);
+  for (const r of run) {
+    if (!met) continue;
+    if (r.equal !== undefined) {
+      if (r.fixed < 1 || r.newlyWrong > r.fixed)
+        issues.push(`claims "Evidence MET" but the three-count row on set "${r.set}" has fixed ${r.fixed}, newly wrong ${r.newlyWrong} (equal ${r.equal} counts on neither side; it needs fixed >= 1 and fixed >= newly wrong)`);
+    } else if (r.newlyWrong > r.fixed && !besideThreeCount(r))
       issues.push(`claims "Evidence MET" but set "${r.set}" made ${r.newlyWrong} newly wrong against ${r.fixed} fixed`);
+  }
   if (issues.length)
     return result('authority-doc', T, FAIL, [...issues, ...notes].join('; '), 'Fix the doc as named; the scorer writes run rows with --row.', [file]);
   const replay = run.length ? `${run.length} Replay run row(s)` : `Replay ${notRun[0].state} (${notRun[0].reason.slice(0, 60)})`;

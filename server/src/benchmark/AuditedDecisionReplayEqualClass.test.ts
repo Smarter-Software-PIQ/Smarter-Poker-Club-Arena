@@ -195,10 +195,12 @@ describe('audited decision replay: the equal class (opt-in, 2026-12-11 proposal)
 
   it('a report scored with the equal class never yields an authority line or Replay row; the default still does', () => {
     const on = scoreReplay(audits, replay, 'off', { equalWithinTol: true });
+    // 2026-12-13: the refusal of #13169 stays for the two-count line and row; the three-count row has its own
+    // explicit path (EqualClassReplayRow.test.ts).
     expect(() => replayBarRows(on, 'on', { set: 'SYN', scorer: 'abcdef1' })).toThrow(
-      /equal class is a proposal/
+      /writes no two-count authority line or row/
     );
-    expect(() => replayBarLine(on, 'on')).toThrow(/equal class is a proposal/);
+    expect(() => replayBarLine(on, 'on')).toThrow(/writes no two-count authority line or row/);
     expect(equalClassLine(on, 'on')).toContain('fixed 1; newlyWrong 4; equal 2; changed 8');
     const off = scoreReplay(audits, replay);
     expect(replayBarRows(off, 'on', { set: 'SYN', scorer: 'abcdef1' })[0]).toContain(
@@ -245,7 +247,9 @@ describe('audited decision replay: the equal class (opt-in, 2026-12-11 proposal)
         'abcdef1',
       ]);
       expect(refused.status).toBe(2);
-      expect(refused.stderr).toContain('REFUSED: --equal-within-tol is the equal-class proposal');
+      expect(refused.stderr).toContain(
+        'REFUSED: --equal-within-tol leaves the equal moves out of newlyWrong'
+      );
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
