@@ -2900,15 +2900,30 @@ groups:
   #
   # Baseline on engine-01 when this was written: 14 webhook notifications
   # delivered, `reason="serverError"` 0, `reason="clientError"` 1 (a single 4xx
-  # from before the bearer was in place). So the threshold is "any failure in
-  # fifteen minutes", which is quiet today and cannot be quiet if the pager
-  # stops working.
+  # from before the bearer was in place).
+  #
+  # SUSTAINED FAILURE REQUIRED (2026-12-13, incident 0f8762c7):
+  # Previously `increase(...[15m]) > 0` with `for: 5m` was mathematically
+  # defeated by any single transient failure (e.g., 1 HTTP 503 during a brief
+  # Postgres restart that Alertmanager's own retry healed 25 seconds later):
+  # because `[15m] > 5m`, one isolated failure kept the expression true for
+  # 15 straight minutes, paging the owner 5 minutes AFTER recovery and staying
+  # stuck firing for 10 more minutes. Requiring `>= 2` in `[15m]` AND an active
+  # failure inside a recent window strictly shorter than `for:` (`[4m] < 5m`
+  # for webhook, whose routes flush every `1m`; `[6m] < 7m` for email, whose
+  # `email-critical` route flushes every `5m`) guarantees that transient blips
+  # stay quiet while sustained delivery loss still fires reliably and resolves
+  # promptly after recovery. Pinned by
+  # tests/pager-delivery-requires-sustained-failure.law.test.ts and
+  # tests/monitoring/pager-delivery-failing.test.yml.
   - name: pager-health
     interval: 30s
     rules:
       - alert: PagerDeliveryFailing
         expr: |
-          sum(increase(alertmanager_notifications_failed_total{integration="webhook"}[15m])) > 0
+          sum(increase(alertmanager_notifications_failed_total{integration="webhook"}[15m])) >= 2
+          and
+          sum(increase(alertmanager_notifications_failed_total{integration="webhook"}[4m])) > 0
         for: 5m
         labels:
           severity: critical
@@ -2946,8 +2961,10 @@ groups:
 
       - alert: CriticalEmailDeliveryFailing
         expr: |
-          sum(increase(alertmanager_notifications_failed_total{integration="email"}[15m])) > 0
-        for: 5m
+          sum(increase(alertmanager_notifications_failed_total{integration="email"}[15m])) >= 2
+          and
+          sum(increase(alertmanager_notifications_failed_total{integration="email"}[6m])) > 0
+        for: 7m
         labels:
           severity: warning
           component: monitoring
