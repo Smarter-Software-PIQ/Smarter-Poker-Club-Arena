@@ -29023,7 +29023,8 @@ function LiveTablePage({
   >(null);
   const heroSeatPlayerNow =
     tableState.heroSeat > 0 ? getPlayerAtSeat(tableState.heroSeat) : undefined;
-  const isHeroActionPanelTurn = heroPromptedToAct && heroDecisionReady && !dealInFlight;
+  const isHeroActionPanelReady = !suppressPanelForPreAction && !dealInFlight;
+  const isHeroActionPanelTurn = isHeroTurnContext && heroDecisionReady && isHeroActionPanelReady;
   const canPreActRightNow =
     handStillTakingAction &&
     !lightningDealPending &&
@@ -29089,11 +29090,11 @@ function LiveTablePage({
        computes as `idx === activeIndex && !hidden`; as a standalone route it
        defaults to true, which is correct — there is only one table. */
     isActive,
-    /* Matches ActionPanel's exact render gate (`heroPromptedToAct &&
-       heroDecisionReady && !dealInFlight`) so the 250ms `suppressPanelForPreAction`
+    /* Matches ActionPanel's exact render gate (`isHeroTurnContext && heroDecisionReady &&
+       !suppressPanelForPreAction && !dealInFlight`) so the 250ms `suppressPanelForPreAction`
        auto-execution beat routes F/C/Esc to pre-actions rather than firing live
        turn actions or spending a paid time bank on an auto-folding turn. */
-    isHeroTurn: isHeroActionPanelTurn,
+    isHeroTurn: isHeroTurnContext && heroDecisionReady && isHeroActionPanelReady,
     isSizingOpen: raisePanelOpen,
     isSpectator: !heroAtTable,
     isModalOpen:
