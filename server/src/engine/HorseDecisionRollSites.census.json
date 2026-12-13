@@ -3335,9 +3335,17 @@
       "file": "services/HorseLoneTable.ts",
       "fn": "newTableHorseJoinTargetDelayMs",
       "kind": "draw",
-      "text": "const jitter = fnv1a32(`${tableId}|new-table-join|${bucket}`) % NEW_TABLE_HUMAN_JOIN_JITTER_MS;",
+      "text": "const u = (fnv1a32(`${tableId}|new-table-join|${bucket}`) % 10_000) / 10_000;",
       "cls": "C",
-      "why": "Horse fleet new-table arrival delay jitter in [40s, 55s) (out of hand)"
+      "why": "Horse fleet new-table arrival delay jitter in [40s, 75s) (out of hand)"
+    },
+    {
+      "file": "services/HorseLoneTable.ts",
+      "fn": "newTableSubsequentHorseGapTargetMs",
+      "kind": "draw",
+      "text": "fnv1a32(`${tableId}|new-table-stagger|${horseCount}|${bucket}`) %",
+      "cls": "C",
+      "why": "Horse fleet subsequent-horse opening ramp stagger gap in [25s, 45s) (out of hand)"
     },
     {
       "file": "services/HorseSessionRotator.ts",

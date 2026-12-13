@@ -717,8 +717,8 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
       await vi.advanceTimersByTimeAsync(39_999);
       expect(seatHorseSpy).not.toHaveBeenCalled();
 
-      // Seats once the deterministic 40–55s window elapses and wakes the table.
-      await vi.advanceTimersByTimeAsync(20_000);
+      // Seats once the deterministic 40–75s window elapses and wakes the table.
+      await vi.advanceTimersByTimeAsync(40_000);
 
       expect(seatHorseSpy).toHaveBeenCalledTimes(1);
       expect(seatHorseSpy.mock.calls[0][0]).toBe('cash-rescue-1');
