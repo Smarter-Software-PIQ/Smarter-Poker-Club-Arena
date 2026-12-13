@@ -13,12 +13,8 @@ import { formatWaitlistTableSpawnCallout } from '../../lib/waitlistUx';
  *
  * Desktop: right-side drawer. Small screens: full-width sheet. Esc closes.
  *
- * ONE FRAME: THE GAME CARD (Dan 2026-10-23): "ONLY THE 'GAME CARD' SHOULD
- * HAVE A FRAME, ALL THE REST OF THE INFO SHOULD BE DISPLAYED IN ITS REGULAR
- * WEB PAGE LAYOUT, NOT THE BULKY FRAME BELOW IT." The approved game card keeps
- * its art; every section under it (Game Information, Seat Map, Rules, Waiting
- * List, and the tournament Overview / Blind Structure / Payouts / Format) is a
- * plain PanelSection: a lit heading, rows on hairline rules, no chassis.
+ * The Table Command cash detail uses the same Game Card and live actions
+ * as the board, with a separate image header and compact facts below it.
  */
 
 import {
@@ -84,6 +80,7 @@ import { ArenaEventCard } from './ArenaEventCard';
 import './PremiumGameLobbyPanel.css';
 import { formatPrizeAtUnit, formatTableChips } from '../../utils/format';
 import { mediaUrl } from '../../utils/mediaBase';
+import { isFixedLimitVariant } from '../../lib/bettingStructure';
 import { PlayerNoteMarker } from '../common/PlayerNoteMarker';
 import { useNoteMarkerLookup } from '../../hooks/useNoteMarkerLookup';
 
@@ -943,6 +940,11 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
      back, which is what stopped the literal text "NaN" appearing on the
      buy-in plaque when a row carried a null big_blind. */
   const cashRange = cashRaw ? cashBuyInRange(cashRaw) : null;
+  const cashHeadingIcon = isLightning
+    ? 'lightning-chip-v1.png'
+    : isFixedLimitVariant(cashRaw?.game_variant)
+      ? 'fixed-limit-chip-v1.png'
+      : 'classic-spade-chip-v1.png';
   const minBuy = cashRange ? cashRange.min : 0;
   const maxBuy = cashRange ? cashRange.max : 0;
   /* ITEM E audit, 2026-08-26: cashBuyInRange returns {min:0,max:0,unknown:true}
@@ -1035,6 +1037,14 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
         onClick={(e) => e.stopPropagation()}
       >
         <header className="glp__head">
+          {isCash && (
+            <img
+              alt=""
+              className="glp__cash-emblem"
+              data-lightning={isLightning || undefined}
+              src={mediaUrl(`game-card-icons/${cashHeadingIcon}`)}
+            />
+          )}
           <span className="glp__head-title" title={entry.name}>
             {isCash && <small>Table Lobby</small>}
             <b>{entry.name}</b>
@@ -1069,29 +1079,37 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
               destination={satelliteDestination}
             />
           )}
-          {entry.status !== 'completed' && entry.status !== 'closed' && (
+          {(isCash || (entry.status !== 'completed' && entry.status !== 'closed')) && (
             <div className="glp__invite-bar">
-              <button
-                type="button"
-                className="glp__invitebtn"
-                onClick={() => void handleInviteToGame()}
-              >
-                <InviteLinkIcon />
-                <span>
-                  {inviteFeedback === 'copied'
-                    ? 'Invite Link Copied'
-                    : inviteFeedback === 'shared'
-                      ? 'Invite Link Shared'
-                      : 'Invite To Game'}
-                </span>
-              </button>
+              {isCash && (
+                <div className="glp__seating-copy">
+                  <h3>{isLightning ? 'Seating' : 'Seating & Waitlist'}</h3>
+                  {cta.note && <p role="status">{cta.note}</p>}
+                </div>
+              )}
+              {entry.status !== 'completed' && entry.status !== 'closed' && (
+                <button
+                  type="button"
+                  className="glp__invitebtn"
+                  onClick={() => void handleInviteToGame()}
+                >
+                  <InviteLinkIcon />
+                  <span>
+                    {inviteFeedback === 'copied'
+                      ? 'Invite Link Copied'
+                      : inviteFeedback === 'shared'
+                        ? 'Invite Link Shared'
+                        : 'Invite To Game'}
+                  </span>
+                </button>
+              )}
               {inviteFallbackUrl && (
                 <ShareLinkFallback url={inviteFallbackUrl} label="Game Invite Link" />
               )}
             </div>
           )}
           {cta.needsAuth && !currentUserId && <p className="sc-copy">Sign In To Play</p>}
-          {cta.note && (
+          {!isCash && cta.note && (
             <p className="sc-copy" role="status">
               {cta.note}
             </p>
@@ -1101,96 +1119,107 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
           {isCash && cashRaw && (
             <>
               <section className="glp__section">
-                <h3 className="glp__h">Game Information</h3>
-                <dl className="glp__grid">
+                <div className="glp__command-facts">
                   <div>
-                    <dt>Game</dt>
-                    {/* The short label, as the card's GAME TYPE plaque prints it -
+                    <h3 className="glp__h">Game Information</h3>
+                    <dl className="glp__grid">
+                      <div>
+                        <dt>Game</dt>
+                        {/* The short label, as the card's GAME TYPE plaque prints it -
                         "Pot Limit Omaha 5" does not fit a plaque and was clipping
                         to "Pot Limit Omah..."; the long name rides on the title. */}
-                    <dd title={entry.variantLabel}>{entry.gameLabel}</dd>
-                  </div>
-                  {/* `stakesLabel: string | null` — null means "this row cannot
+                        <dd title={entry.variantLabel}>{entry.gameLabel}</dd>
+                      </div>
+                      {/* `stakesLabel: string | null` — null means "this row cannot
                       say its stakes", and the contract (lobbyEntries) is that
                       it then says NOTHING. Printing the heading over an empty
                       cell broke that; the board's COL_STAKES already drops the
                       cell (ITEM E audit, 2026-08-26). */}
-                  {entry.stakesLabel && (
-                    <div>
-                      <dt>Blinds</dt>
-                      <dd className="glp__mono">{entry.stakesLabel}</dd>
-                    </div>
-                  )}
-                  <div>
-                    <dt>Buy-In</dt>
-                    <dd className="glp__mono">
-                      {/* cashMoney honours cashBuyInRange's `unknown` flag the
+                      {entry.stakesLabel && (
+                        <div>
+                          <dt>Blinds</dt>
+                          <dd className="glp__mono">{entry.stakesLabel}</dd>
+                        </div>
+                      )}
+                      <div>
+                        <dt>Buy-In</dt>
+                        <dd className="glp__mono">
+                          {/* cashMoney honours cashBuyInRange's `unknown` flag the
                           way the card's buyInLabel does — 0/0 was "a claim
                           about money that is not merely unknown but wrong". */}
-                      {cashRange?.unlimited
-                        ? `${cashMoney(minBuy)} Min / No Maximum`
-                        : `${cashMoney(minBuy)} - ${cashMoney(maxBuy)}`}
-                    </dd>
-                  </div>
-                  {entry.game ? (
-                    <>
-                      {/* R10: a must-move game counts its players like a
-                          tournament, with no denominator, and says how many
-                          tables are open beside it. "57 / -" was a table's
-                          shape printed on a game. */}
-                      <div>
-                        <dt>Players</dt>
-                        <dd className="glp__mono">{entry.players.toLocaleString()}</dd>
+                          {cashRange?.unlimited
+                            ? `${cashMoney(minBuy)} Min / No Maximum`
+                            : `${cashMoney(minBuy)} - ${cashMoney(maxBuy)}`}
+                        </dd>
                       </div>
-                      <div>
-                        <dt>Tables</dt>
-                        <dd className="glp__mono">{entry.game.tables.toLocaleString()}</dd>
-                      </div>
-                    </>
-                  ) : (
-                    <div>
-                      <dt>Players</dt>
-                      <dd className="glp__mono">
-                        {/* `|| '-'` to match the tournament row below: a table
-                            with no seat count rendered "3 / 0", which reads as a
-                            zero-seat table rather than an unknown one. */}
-                        {entry.players} / {entry.capacity || '-'}
-                      </dd>
-                    </div>
-                  )}
-                  {/* COLUMNS, not the settings blob. `settings` is {} on every
+                      {/* COLUMNS, not the settings blob. `settings` is {} on every
                       live cash table, so this branch never fired while the CARD
                       showed an ANTE medallion read off the column — the row and
                       the panel you open by clicking it disagreed about the same
                       table. Falls back to the blob for a table created through
                       the older modal, which does write it. */}
-                  {(cashRaw?.ante_enabled === true || settings?.ante_enabled === true) && (
-                    <div>
-                      <dt>Ante</dt>
-                      <dd className="glp__mono">
-                        {Number(cashRaw?.ante ?? settings?.ante_amount) > 0
-                          ? Number(cashRaw?.ante ?? settings?.ante_amount).toLocaleString()
-                          : 'On'}
-                      </dd>
-                    </div>
-                  )}
-                  {avgPot != null && avgPot > 0 && (
-                    <div>
-                      <dt>Avg Pot</dt>
-                      <dd className="glp__mono">{formatTableChips(avgPot)}</dd>
-                    </div>
-                  )}
-                  {!isLightning && (
-                    <div>
-                      <dt>Waiting</dt>
-                      <dd className="glp__mono">{queue?.count ?? '-'}</dd>
-                    </div>
-                  )}
-                  <div>
-                    <dt>Status</dt>
-                    <dd>{entry.statusLabel}</dd>
+                      {(cashRaw?.ante_enabled === true || settings?.ante_enabled === true) && (
+                        <div>
+                          <dt>Ante</dt>
+                          <dd className="glp__mono">
+                            {Number(cashRaw?.ante ?? settings?.ante_amount) > 0
+                              ? Number(cashRaw?.ante ?? settings?.ante_amount).toLocaleString()
+                              : 'On'}
+                          </dd>
+                        </div>
+                      )}
+                      {avgPot != null && avgPot > 0 && (
+                        <div>
+                          <dt>Avg Pot</dt>
+                          <dd className="glp__mono">{formatTableChips(avgPot)}</dd>
+                        </div>
+                      )}
+                    </dl>
                   </div>
-                </dl>
+                  <div>
+                    <h3 className="glp__h">Table Activity</h3>
+                    <dl className="glp__grid">
+                      {entry.game ? (
+                        <>
+                          {/* R10: a must-move game counts its players like a
+                          tournament, with no denominator, and says how many
+                          tables are open beside it. "57 / -" was a table's
+                          shape printed on a game. */}
+                          <div>
+                            <dt>Players</dt>
+                            <dd className="glp__mono">{entry.players.toLocaleString()}</dd>
+                          </div>
+                          <div>
+                            <dt>Tables</dt>
+                            <dd className="glp__mono">{entry.game.tables.toLocaleString()}</dd>
+                          </div>
+                        </>
+                      ) : (
+                        <div>
+                          <dt>Players</dt>
+                          <dd className="glp__mono">
+                            {/* `|| '-'` to match the tournament row below: a table
+                            with no seat count rendered "3 / 0", which reads as a
+                            zero-seat table rather than an unknown one. */}
+                            {entry.players} / {entry.capacity || '-'}
+                          </dd>
+                        </div>
+                      )}
+                      {!isLightning && (
+                        <div>
+                          <dt>Waiting</dt>
+                          <dd className="glp__mono">{queue?.count ?? '-'}</dd>
+                        </div>
+                      )}
+                      <div>
+                        <dt>Status</dt>
+                        <dd>
+                          <span className="glp__activity-status">{entry.statusLabel}</span>
+                        </dd>
+                      </div>
+                    </dl>
+                  </div>
+                </div>
                 {/* THE TICK FOR STAFF (Dan 2026-09-05): "Tick 4s Ago: Moves
                     Planned 2, Feeder Opened". Staff of the club, must-move
                     games only. Amber once the controller has been quiet for
@@ -1280,7 +1309,10 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
 
               {!isLightning && queue && queue.rows.length > 0 && (
                 <section className="glp__section">
-                  <h3 className="glp__h">Waiting List</h3>
+                  <div className="glp__section-head">
+                    <h3 className="glp__h">Waiting List</h3>
+                    <span className="glp__activity-status">{queue.count} Waiting</span>
+                  </div>
                   {/* Dan 2026-08-26: real names, real times. Every non-hero row
                       used to render the literal string 'Player' with a
                       fabricated ~5m-per-position ETA. The service now resolves
