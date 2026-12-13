@@ -2140,12 +2140,38 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
     if (seat?.occupancy_id) this.leaveHeldByClock.set(userId, seat.occupancy_id);
     this.chipContinuity.markBlindOff(userId, true);
     if (!this.isLightningAnchorNow()) {
+      const expectedOccupancy = seat?.occupancy_id;
       this.detachTableWork(
         'setCashSessionBlindOff',
-        setCashSessionBlindOff(this.tableId, userId, true)
+        (async () => {
+          const ok = await setCashSessionBlindOff(this.tableId, userId, true);
+          if (ok === false || !this.lifecycleCanMutate()) return;
+          const currentSeat = this.seatedPlayers.find(
+            (p) =>
+              p.user_id === userId && (!expectedOccupancy || p.occupancy_id === expectedOccupancy)
+          );
+          if (!currentSeat || !this.leaveHeldByClock.has(userId)) return;
+          await this.chipContinuity.evaluate([{ user_id: userId, active: true }]);
+          if (!this.lifecycleCanMutate()) return;
+          const recheckedSeat = this.seatedPlayers.find(
+            (p) =>
+              p.user_id === userId && (!expectedOccupancy || p.occupancy_id === expectedOccupancy)
+          );
+          if (!recheckedSeat || !this.leaveHeldByClock.has(userId)) return;
+          const lock = this.chipContinuity.leaveLock(
+            userId,
+            this.handCountStack(userId, recheckedSeat.stack)
+          );
+          if (!lock.locked) {
+            await this.releaseLeavesHeldByClock();
+          }
+        })()
       );
       this.disconnectEngine.markClientSitOut(this.tableId, userId);
       this.sitOutLeaver(userId, this.foldLeaverNow(userId));
+      if (seat && this.disconnectEngine.isSittingOut(this.tableId, userId)) {
+        seat.is_sitting_out = true;
+      }
     } else {
       // A Lightning blind off is dealt in the pool, which refuses any sat-out
       // anchor seat (SITTING_OUT). Clear in-memory sit-out alongside the
@@ -2154,7 +2180,19 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
       // so a sat-out eviction that transitions into blind off never deadlocks.
       this.syncLightningBlindOffToDb(userId, seat?.occupancy_id);
       if (this.disconnectEngine.isSittingOut(this.tableId, userId)) {
-        this.disconnectEngine.sitBack(this.tableId, userId);
+        // Suppress seatSitOutPersistence -> fn_cash_seat_sitout(..., false):
+        // fn_cash_session_set_blind_off already clears is_sitting_out atomically,
+        // whereas fn_cash_seat_sitout(false) treats it as an interactive "I'm Back"
+        // and would overwrite hr_blind_off back to false in Postgres.
+        const sitOutKey = seat?.occupancy_id
+          ? `${this.tableId}:${userId}:${seat.occupancy_id}`
+          : null;
+        if (sitOutKey) this.committedSeatSitOut?.add(sitOutKey);
+        try {
+          this.disconnectEngine.sitBack(this.tableId, userId);
+        } finally {
+          if (sitOutKey) this.committedSeatSitOut?.delete(sitOutKey);
+        }
       }
       if (seat) seat.is_sitting_out = false;
     }
@@ -2636,10 +2674,15 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
         // Lightning anchor's count moves at every Lightning settlement (a
         // database trigger), which this engine's mirror does not see, so it
         // is read fresh first.
-        if (!opts.forced && this.isLightningAnchorNow()) {
+        if (
+          !opts.forced &&
+          (this.isLightningAnchorNow() ||
+            this.chipContinuity.leaveLock(userId, this.handCountStack(userId, player.stack)).locked)
+        ) {
           await this.chipContinuity.evaluate([
             { user_id: userId, active: this.isContinuityActive(userId) },
           ]);
+          if (this.seatedPlayers.find((p) => p.user_id === userId) !== player) return stale();
         }
         if (!opts.forced) {
           const lock = this.chipContinuity.leaveLock(
@@ -3073,6 +3116,10 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
     const seat = this.seatedPlayers.find(
       (p) => p.user_id === userId && p.occupancy_id === occupancyId
     );
+    if (leaveMode === 'forced') {
+      this.leaveHeldByClock.delete(userId);
+      this.lightningBlindOffDbSyncPending?.delete(userId);
+    }
     this.noteLightningDeferredLeave(userId, occupancyId);
     if (seat) {
       seat.leave_pending = true;

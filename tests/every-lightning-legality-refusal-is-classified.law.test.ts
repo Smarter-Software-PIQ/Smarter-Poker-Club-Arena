@@ -28,6 +28,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { classifyChangedPaths } from '../scripts/ci/classify-ci-changes.mjs';
 import { migrationFiles, migrationNames } from './helpers/migrationCorpus';
 
 const ROOT = join(__dirname, '..');
@@ -41,27 +42,79 @@ const WAVE1_PATH =
 const WAVE1_SQL = read(WAVE1_PATH);
 
 function stripSqlComments(sql: string): string {
-  return sql.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
+  let out = '';
+  let i = 0;
+  while (i < sql.length) {
+    if (sql[i] === "'") {
+      out += sql[i++];
+      while (i < sql.length) {
+        out += sql[i];
+        if (sql[i] === "'") {
+          if (sql[i + 1] === "'") {
+            out += sql[i + 1];
+            i += 2;
+            continue;
+          }
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+    if (sql[i] === '-' && sql[i + 1] === '-') {
+      while (i < sql.length && sql[i] !== '\n') i += 1;
+      continue;
+    }
+    if (sql[i] === '/' && sql[i + 1] === '*') {
+      let depth = 1;
+      i += 2;
+      while (i < sql.length && depth > 0) {
+        if (sql[i] === '/' && sql[i + 1] === '*') {
+          depth += 1;
+          i += 2;
+        } else if (sql[i] === '*' && sql[i + 1] === '/') {
+          depth -= 1;
+          i += 2;
+        } else {
+          if (sql[i] === '\n') out += '\n';
+          i += 1;
+        }
+      }
+      continue;
+    }
+    out += sql[i++];
+  }
+  return out;
 }
 
 function applyAnchoredPatches(
   sql: string,
   qualifiedName: string,
-  currentBody: string
+  currentBody: string,
+  fileName: string
 ): { body: string; applied: boolean } {
+  const clean = stripSqlComments(sql);
   const escaped = qualifiedName.replace('.', '\\.');
   const doRe = /DO\s+\$([a-zA-Z0-9_]*)\$([\s\S]*?)\$\1\$\s*;/gi;
   const sigRe = new RegExp(`'${escaped}\\s*\\([^']*\\)'\\s*::\\s*regprocedure`, 'i');
+  const bareSigRe = new RegExp(`'${escaped}\\s*\\([^']*\\)'`, 'i');
   let body = currentBody;
   let applied = false;
 
-  for (const match of sql.matchAll(doRe)) {
+  for (const match of clean.matchAll(doRe)) {
     const block = match[2];
-    if (
-      !sigRe.test(block) ||
-      !/\bpg_get_functiondef\b/i.test(block) ||
-      !/\bEXECUTE\b/i.test(block)
-    ) {
+    const touchesTarget = sigRe.test(block) || bareSigRe.test(block);
+    if (!touchesTarget || !/\bpg_get_functiondef\b/i.test(block) || !/\bEXECUTE\b/i.test(block)) {
+      continue;
+    }
+    // Distinguish a real in-place rewrite of this target from a read-only md5(pg_get_functiondef(...))
+    // pin inside a DO block that rewrites a different function.
+    const withoutMd5Pins = block.replace(
+      /\bmd5\s*\(\s*(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(\s*[^)]*\)\s*\)/gi,
+      ''
+    );
+    if (!sigRe.test(withoutMd5Pins) && !bareSigRe.test(withoutMd5Pins)) {
       continue;
     }
 
@@ -78,43 +131,95 @@ function applyAnchoredPatches(
       else if (name.startsWith('v_n')) news.set(name.slice(3), val);
     }
 
+    let appliedInBlock = false;
     for (const [key, oldText] of olds.entries()) {
       const newText = news.get(key);
       if (newText === undefined) continue;
       if (!body.includes(oldText)) {
         throw new Error(
-          `Anchored patch for ${qualifiedName} (key=${key || 'default'}) did not match reconstructed body`
+          `Anchored patch for ${qualifiedName} in ${fileName} (key=${key || 'default'}) did not match reconstructed body`
         );
       }
       body = body.replace(oldText, newText);
       applied = true;
+      appliedInBlock = true;
+    }
+
+    if (!appliedInBlock) {
+      throw new Error(
+        `Unrecognized DO in-place patch touching ${qualifiedName} in ${fileName}: fail-closed (update anchored patch parser or use CREATE OR REPLACE FUNCTION)`
+      );
     }
   }
   return { body, applied };
 }
 
+const WAVE1_PREIMAGES_SQL = read('scripts/qualification/lightning-blind-off/wave1-preimages.sql');
+
 function latestFunctionBody(qualifiedName: string): { file: string; body: string } {
   const escaped = qualifiedName.replace('.', '\\.');
   const re = new RegExp(
-    `CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+${escaped}\\s*\\([\\s\\S]*?\\$([a-zA-Z0-9_]*)\\$([\\s\\S]*?)\\$\\1\\$`,
+    `CREATE\\s+(?:OR\\s+REPLACE\\s+)?FUNCTION\\s+${escaped}\\s*\\([\\s\\S]*?\\bAS\\s+\\$([a-zA-Z0-9_]*)\\$([\\s\\S]*?)\\$\\1\\$`,
     'gi'
   );
+  // First locate the latest migration containing CREATE [OR REPLACE] FUNCTION for this target
+  // (comment-stripped so commented-out definitions never spoof or mis-anchor the search).
+  let lastCreateIdx = -1;
   let found: { file: string; body: string } | null = null;
-  for (const m of ALL_MIGRATIONS) {
-    let replacedInFile = false;
-    for (const match of m.sql.matchAll(re)) {
+  let tailAfterCreate = '';
+  for (let i = 0; i < ALL_MIGRATIONS.length; i += 1) {
+    const m = ALL_MIGRATIONS[i];
+    const cleanSql = stripSqlComments(m.sql);
+    for (const match of cleanSql.matchAll(re)) {
+      lastCreateIdx = i;
       found = { file: m.name, body: match[2] };
-      replacedInFile = true;
-    }
-    if (found && !replacedInFile) {
-      const patched = applyAnchoredPatches(m.sql, qualifiedName, found.body);
-      if (patched.applied) {
-        found = { file: m.name, body: patched.body };
-      }
+      tailAfterCreate = cleanSql.slice((match.index ?? 0) + match[0].length);
     }
   }
-  if (!found) {
+  if (!found || lastCreateIdx < 0) {
     throw new Error(`No CREATE FUNCTION definition found for ${qualifiedName}`);
+  }
+  // If the last full CREATE FUNCTION predates Wave 1 and Wave 1's MD5-verified pre-image snapshot
+  // carries this function (e.g. fn_cash_game_lobby, patched in-place by Wave 1), seed from that
+  // verified pre-image and strictly apply every migration >= WAVE1_VERSION fail-closed.
+  const latestCreateVersion = found.file.slice(0, 14);
+  if (latestCreateVersion < WAVE1_VERSION) {
+    const cleanPreimages = stripSqlComments(WAVE1_PREIMAGES_SQL);
+    let preimageBody: string | null = null;
+    for (const match of cleanPreimages.matchAll(re)) {
+      preimageBody = match[2];
+    }
+    if (preimageBody !== null) {
+      found = { file: 'wave1-preimages.sql', body: preimageBody };
+      const wave1Idx = ALL_MIGRATIONS.findIndex((m) => m.name.slice(0, 14) >= WAVE1_VERSION);
+      if (wave1Idx >= 0) {
+        for (let i = wave1Idx; i < ALL_MIGRATIONS.length; i += 1) {
+          const m = ALL_MIGRATIONS[i];
+          const patched = applyAnchoredPatches(m.sql, qualifiedName, found.body, m.name);
+          if (patched.applied) {
+            found = { file: m.name, body: patched.body };
+          }
+        }
+      }
+      return found;
+    }
+  }
+  // Apply any anchored DO patch in the tail of that file and every subsequent migration, failing closed on unrecognized patches.
+  const sameFilePatch = applyAnchoredPatches(
+    tailAfterCreate,
+    qualifiedName,
+    found.body,
+    found.file
+  );
+  if (sameFilePatch.applied) {
+    found = { file: found.file, body: sameFilePatch.body };
+  }
+  for (let i = lastCreateIdx + 1; i < ALL_MIGRATIONS.length; i += 1) {
+    const m = ALL_MIGRATIONS[i];
+    const patched = applyAnchoredPatches(m.sql, qualifiedName, found.body, m.name);
+    if (patched.applied) {
+      found = { file: m.name, body: patched.body };
+    }
   }
   return found;
 }
@@ -156,17 +261,41 @@ function parseLegalityCaseArms(body: string): ParsedCaseArm[] {
   const clean = stripSqlComments(body);
   const cteStart = clean.search(/\bc\s+AS\s+MATERIALIZED\s*\(/i);
   expect(cteStart, 'c AS MATERIALIZED CTE missing').toBeGreaterThan(-1);
-  const caseStart = clean.indexOf('CASE', cteStart);
-  expect(caseStart, 'CASE block inside c CTE missing').toBeGreaterThan(cteStart);
-  const caseEnd = clean.search(/END\s+AS\s+code\b/i);
-  expect(caseEnd, 'END AS code missing').toBeGreaterThan(caseStart);
+  const caseRel = clean.slice(cteStart).search(/\bCASE\b/i);
+  expect(caseRel, 'CASE block inside c CTE missing').toBeGreaterThan(-1);
+  const caseStart = cteStart + caseRel;
+  const caseEndRel = clean.slice(caseStart).search(/\bEND\s+AS\s+code\b/i);
+  expect(caseEndRel, 'END AS code missing').toBeGreaterThan(0);
+  const caseEnd = caseStart + caseEndRel;
   const caseBlock = clean.slice(caseStart + 'CASE'.length, caseEnd);
 
-  const arms: ParsedCaseArm[] = [];
-  const armRe = /WHEN\s+([\s\S]*?)\s+THEN\s+'([A-Z0-9_]+)'/g;
-  for (const m of caseBlock.matchAll(armRe)) {
-    arms.push({ condition: m[1].trim(), code: m[2] });
+  // Reject nested CASE expressions inside the legality refusal CASE block.
+  expect(caseBlock, 'nested CASE inside legality refusal CASE block is forbidden').not.toMatch(
+    /\bCASE\b/i
+  );
+
+  // Reject any non-NULL ELSE fallback that could emit an unclassified code.
+  const elseMatches = [...caseBlock.matchAll(/\bELSE\b\s+([^\s;,)]+)/gi)];
+  for (const em of elseMatches) {
+    expect(em[1].toUpperCase(), `legality CASE ELSE clause must be NULL, got ${em[1]}`).toBe(
+      'NULL'
+    );
   }
+
+  const arms: ParsedCaseArm[] = [];
+  const armRe = /\bWHEN\s+([\s\S]*?)\s+THEN\s+'([^']*)'/gi;
+  for (const m of caseBlock.matchAll(armRe)) {
+    const code = m[2];
+    expect(code, `legality refusal code '${code}' must be uppercase [A-Z0-9_]+`).toMatch(
+      /^[A-Z0-9_]+$/
+    );
+    arms.push({ condition: m[1].trim(), code });
+  }
+  const totalWhenCount = (caseBlock.match(/\bWHEN\b/gi) ?? []).length;
+  expect(
+    arms.length,
+    'every WHEN arm in legality CASE block must emit a single-quoted refusal code literal'
+  ).toBe(totalWhenCount);
   return arms;
 }
 
@@ -426,15 +555,21 @@ describe('Wave 1 migration invariants (20261213053925): atomicity, observation-o
   });
 
   it('fn_cash_game_lobby enriches seats with leave_pending, hr_blind_off, and hr_hands_remaining via single-row LATERAL join', () => {
-    expect(WAVE1_SQL).toContain("'leave_pending', coalesce(ts.leave_pending, false)");
-    expect(WAVE1_SQL).toContain("'hr_blind_off', coalesce(cps.hr_blind_off, false)");
-    expect(WAVE1_SQL).toContain("'hr_hands_remaining'");
-    expect(WAVE1_SQL).toContain('LEFT JOIN LATERAL');
-    expect(WAVE1_SQL).toContain('LIMIT 1');
+    const lobby = latestFunctionBody('public.fn_cash_game_lobby');
+    const lobbyCode = stripSqlComments(lobby.body);
+    expect(lobbyCode, `${lobby.file} missing leave_pending`).toContain(
+      "'leave_pending', coalesce(ts.leave_pending, false)"
+    );
+    expect(lobbyCode, `${lobby.file} missing hr_blind_off`).toContain(
+      "'hr_blind_off', coalesce(cps.hr_blind_off, false)"
+    );
+    expect(lobbyCode, `${lobby.file} missing hr_hands_remaining`).toContain("'hr_hands_remaining'");
+    expect(lobbyCode, `${lobby.file} missing LEFT JOIN LATERAL`).toContain('LEFT JOIN LATERAL');
+    expect(lobbyCode, `${lobby.file} missing LIMIT 1`).toContain('LIMIT 1');
     expect(WAVE1_SQL).toContain('CASH_GAME_LOBBY_SECURITY_METADATA_CHANGED');
   });
 
-  it('native PG 17 qualification harness proves W1..W10, duplicate-install refusal, and L1/L2 after Wave 1', () => {
+  it('native PG 17 qualification harnesses (SQL + Engine E2E) prove Wave 1 and CI classifier admits required jobs', () => {
     const harness = read('scripts/qualify-lightning-blind-off.mjs');
     expect(harness).toContain(WAVE1_VERSION);
     expect(harness).toContain('wave1-proof.sql');
@@ -444,6 +579,25 @@ describe('Wave 1 migration invariants (20261213053925): atomicity, observation-o
     expect(harness).toContain('WAVE1_L3_REAPER_VS_TOPUP_INTENT_NO_DEADLOCK_PASS');
     expect(harness).toContain('WAVE1_L3B_SET_BLIND_OFF_VS_TOPUP_INTENT_NO_DEADLOCK_PASS');
 
+    const e2eHarness = read('scripts/qualify-lightning-engine-e2e.mjs');
+    expect(e2eHarness).toContain(WAVE1_VERSION);
+    expect(e2eHarness).toContain('wave1-schema.sql');
+    expect(e2eHarness).toContain('wave1-preimages.sql');
+    expect(e2eHarness).toContain('@live-proof:');
+
+    for (const p of [
+      'scripts/qualify-lightning-blind-off.mjs',
+      'scripts/qualify-lightning-engine-e2e.mjs',
+      'scripts/qualification/lightning-blind-off/wave1-proof.sql',
+    ]) {
+      const flags = classifyChangedPaths([p]);
+      expect(flags.server, `${p} must admit server/accounting CI`).toBe(true);
+      expect(flags.tests, `${p} must admit tests CI`).toBe(true);
+    }
+    expect(classifyChangedPaths(['scripts/ci/check-migration-preimage-collisions.mjs']).tests).toBe(
+      true
+    );
+
     const proof = read('scripts/qualification/lightning-blind-off/wave1-proof.sql');
     for (const id of ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9']) {
       expect(proof).toContain(`${id} STRAND REPRODUCED`);
@@ -452,5 +606,47 @@ describe('Wave 1 migration invariants (20261213053925): atomicity, observation-o
     expect(proof).toContain(
       'W10 exact ACLs and SECURITY DEFINER posture preserved on all 10 functions'
     );
+  });
+
+  it('parser self-tests: fails closed on unrecognized DO patch, nested CASE, non-NULL ELSE, and lowercase code', () => {
+    expect(() =>
+      applyAnchoredPatches(
+        `DO $bad$ DECLARE s text; BEGIN s := pg_get_functiondef('public.fn_lightning_player_legality(uuid,timestamptz,uuid[],jsonb)'::regprocedure); EXECUTE replace(s, 'x', 'y'); END $bad$;`,
+        'public.fn_lightning_player_legality',
+        'BEGIN END;',
+        'synthetic.sql'
+      )
+    ).toThrow(/Unrecognized DO in-place patch/);
+
+    expect(() =>
+      parseLegalityCaseArms(`
+        WITH c AS MATERIALIZED (
+          SELECT CASE
+            WHEN true THEN CASE WHEN false THEN 'A' ELSE 'B' END
+          END AS code
+        ) SELECT 1;
+      `)
+    ).toThrow();
+
+    expect(() =>
+      parseLegalityCaseArms(`
+        WITH c AS MATERIALIZED (
+          SELECT CASE
+            WHEN true THEN 'DISCONNECTED'
+            ELSE 'UNCLASSIFIED'
+          END AS code
+        ) SELECT 1;
+      `)
+    ).toThrow();
+
+    expect(() =>
+      parseLegalityCaseArms(`
+        WITH c AS MATERIALIZED (
+          SELECT CASE
+            WHEN true THEN 'lowercase_code'
+          END AS code
+        ) SELECT 1;
+      `)
+    ).toThrow();
   });
 });

@@ -1194,6 +1194,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         const candidates = this.seatedPlayers.filter(
           (p) =>
             p.stack > 0 &&
+            p.leave_pending !== true &&
             (!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
               this.dealsInWhileSittingOut(p.user_id)) &&
             !this.waitingForBB.has(p.user_id) &&
@@ -7258,10 +7259,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
     const inLiveHand = (userId: string): boolean =>
       this.handController?.getState()?.players?.some((h) => h.user_id === userId) === true;
+    // Include 0-stack and sat-out seats here: `lightningSeatsWhosePoolSessionEnded`
+    // only returns seats whose pool session is confirmed closed (exited_at IS NOT NULL)
+    // with no open pool session in the cluster (an ordinary Sit Out keeps its pool
+    // session open and is never returned). Standing up 0-stack humans and sat-out
+    // RG/restricted/disconnect/stop_playing exits prevents parked-anchor stranding.
     const players = this.seatedPlayers.filter(
       (p) =>
-        Number(p.stack) > 0 &&
-        p.is_sitting_out !== true &&
         p.leave_pending !== true &&
         !!p.seat_id &&
         !!p.seat_joined_at &&

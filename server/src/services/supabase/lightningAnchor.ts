@@ -408,25 +408,34 @@ export async function lightningUnstampedPoolSessions(
     }
     return out;
   }
-  // Cluster-wide read: deterministic order + bounded pagination so PostgREST's
-  // 1,000-row default cap cannot silently truncate a large active cluster.
+  // Cluster-wide read: deterministic keyset pagination (`id > lastId`, ordered by
+  // id ASC with bounded limit) so PostgREST's 1,000-row cap cannot silently truncate
+  // or skip rows when concurrent inserts/deletes occur mid-scan.
+  let lastId: string | null = null;
   for (let page = 0; page < LIGHTNING_UNSTAMPED_MAX_PAGES; page++) {
-    const from = page * LIGHTNING_UNSTAMPED_PAGE_SIZE;
-    const to = from + LIGHTNING_UNSTAMPED_PAGE_SIZE - 1;
-    const { data, error } = await supabase
+    let query = supabase
       .from('lightning_pool_session')
       .select('id, player_id')
       .eq('cluster_id', clusterId)
       .is('exited_at', null)
-      .is('disconnected_at', null)
+      .is('disconnected_at', null);
+    if (lastId !== null) {
+      query = query.gt('id', lastId);
+    }
+    const { data, error } = await query
       .order('id', { ascending: true })
-      .range(from, to);
+      .limit(LIGHTNING_UNSTAMPED_PAGE_SIZE);
     if (error) throw new Error(`lightning_pool_session read failed: ${error.message}`);
     const rows = (data ?? []) as Array<{ id?: unknown; player_id?: unknown }>;
+    let pageLastId: string | null = null;
     for (const r of rows) {
-      if (isUuid(r.id) && isUuid(r.player_id)) out.set(r.player_id, r.id);
+      if (isUuid(r.id)) {
+        pageLastId = r.id;
+        if (isUuid(r.player_id)) out.set(r.player_id, r.id);
+      }
     }
-    if (rows.length < LIGHTNING_UNSTAMPED_PAGE_SIZE) break;
+    if (rows.length < LIGHTNING_UNSTAMPED_PAGE_SIZE || pageLastId === null) break;
+    lastId = pageLastId;
     if (page === LIGHTNING_UNSTAMPED_MAX_PAGES - 1) {
       console.warn(
         `[lightningUnstampedPoolSessions] cluster=${clusterId} reached pagination cap (${LIGHTNING_UNSTAMPED_MAX_PAGES * LIGHTNING_UNSTAMPED_PAGE_SIZE} rows)`

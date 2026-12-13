@@ -8,7 +8,7 @@
  */
 import { createHash } from 'node:crypto';
 import { describe, it, expect } from 'vitest';
-import { readFileSync, existsSync } from 'node:fs';
+import { readFileSync, existsSync, readdirSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { classifyChangedPaths } from '../scripts/ci/classify-ci-changes.mjs';
 
@@ -198,6 +198,116 @@ describe('the Backup Engine refuses partial restores and proves automatic recove
       { encoding: 'utf8', timeout: 15000 }
     );
     expect(result.status, result.stderr).toBe(0);
+  });
+
+  it('runs Lightning eviction invariants standby suite in DR posture', () => {
+    const result = spawnSync(
+      'python3',
+      ['-B', '-m', 'unittest', '-v', 'server/standby/test_lightning_eviction_invariants.py'],
+      { cwd: root('.'), encoding: 'utf8', timeout: 60000 }
+    );
+    expect(result.status, `${result.stdout}\n${result.stderr}`).toBe(0);
+  }, 65000);
+
+  it('every server/standby/test_*.py file on disk is wired into dr-posture or CI workflows', () => {
+    const standbyTests = readdirSync(root('server/standby')).filter(
+      (f) => f.startsWith('test_') && f.endsWith('.py')
+    );
+    expect(standbyTests.length).toBeGreaterThanOrEqual(3);
+    const drText = readFileSync(root('tests/dr-posture.test.ts'), 'utf8');
+    const workflowTexts = readdirSync(root('.github/workflows'))
+      .filter((f) => f.endsWith('.yml') || f.endsWith('.yaml'))
+      .map((f) => readFileSync(root(`.github/workflows/${f}`), 'utf8'))
+      .join('\n');
+    const combined = `${drText}\n${workflowTexts}`;
+    const unwired = standbyTests.filter((name) => !combined.includes(name));
+    expect(unwired).toEqual([]);
+  });
+
+  it('cmd_certify fails closed when check_lightning_eviction_invariants is missing or emits non-JSON on rc=1', () => {
+    const sha = 'b'.repeat(40);
+    for (const [mode, overrideSnippet, expectedReason, expectedStatus] of [
+      [
+        'missing-helper',
+        'unset -f check_lightning_eviction_invariants',
+        'lightning_eviction_invariants_unavailable',
+        'unavailable',
+      ],
+      [
+        'non-json-rc1',
+        'check_lightning_eviction_invariants() { echo "corrupt-not-json"; return 1; }',
+        'lightning_eviction_invariants_failed',
+        'unreadable',
+      ],
+      [
+        'non-json-rc0',
+        'check_lightning_eviction_invariants() { echo "corrupt-not-json"; return 0; }',
+        'lightning_eviction_invariants_unreadable',
+        'unreadable',
+      ],
+    ] as const) {
+      const result = standbyShell(
+        `
+        CERT_DIR="$STATE_DIR/certs"
+        mkdir -p "$CERT_DIR"
+        log() { printf '%s\\n' "$*" >> "$STATE_DIR/log"; }
+        sleep() { :; }
+        reclaim_backup_disk() { :; }
+        backup_disk_free_gib() { echo 40; }
+        check_host_clock_skew() { echo '{"status":"ok","offsetMs":1.0}'; }
+        BACKUP_HOST_POSTURE_SCRIPT="$STATE_DIR/no-posture"
+        assert_valid_copy() { return 0; }
+        trial_regression_replay() { return 0; }
+        cmd_run() { return 0; }
+        wait_live() { echo ok; return 0; }
+        health() { echo '{"releaseSha":"${sha}","liveness":"ok","dealRate":{"handsInWindow":5},"memory":{"rssMb":128}}'; }
+        curl() { echo '{"releaseSha":"${sha}"}'; }
+        docker() {
+          case "$1 $2" in
+            "inspect -f")
+              case "$3" in
+                "{{.Id}}") echo "cid-1" ;;
+                "{{.HostConfig.RestartPolicy.Name}}") echo "unless-stopped" ;;
+                "{{.RestartCount}}") echo "1" ;;
+                "{{.State.Running}}") echo "true" ;;
+              esac
+              ;;
+            "stats --no-stream") echo "128MiB / 8GiB" ;;
+          esac
+          return 0
+        }
+        crash_container() { return 0; }
+        wait_auto_recovery() { echo 1; return 0; }
+        psql_db() { echo 0; return 0; }
+        check_soak_hand_gap_delay() { echo '{"status":"pass"}'; return 0; }
+        judge_soak_memory_growth() { echo '{"status":"pass"}'; return 0; }
+        count_fatal_logs() { echo 0; return 0; }
+        check_engine_lifecycle_logs() { echo '{"status":"pass","count":0}'; return 0; }
+        mark_copy_spent() { return 0; }
+        prune_standby_docker_cache() { return 0; }
+        python3() {
+          if [ "\${1:-}" = "/usr/local/share/club-arena-standby/qualify-tournament-freeze-fixes.py" ]; then
+            return 0
+          fi
+          command python3 "$@"
+        }
+        ${overrideSnippet}
+        rc=0
+        cmd_certify "${sha}" 0 > "$STATE_DIR/cert.stdout" || rc=$?
+        echo "RC=$rc"
+        echo "---CERT---"
+        cat "$CERT_DIR/${sha}.json"
+      `,
+        validCopy
+      );
+      expect(result.status, `${mode}: ${result.stderr}`).toBe(0);
+      expect(result.stdout, mode).toContain('RC=1');
+      const certRaw = result.stdout.split('---CERT---')[1].trim();
+      const cert = JSON.parse(certRaw);
+      expect(cert.verdict, mode).toBe('fail');
+      expect(cert.reasons, mode).toContain(expectedReason);
+      expect(cert.lightningEvictionInvariants.status, mode).toBe(expectedStatus);
+    }
   });
 
   it('qualifies real sequence ownership in the required native accounting job', () => {

@@ -555,4 +555,92 @@ describe('POST /away for Lightning rooms', () => {
     expect(aliveBody).not.toContain('notifyRoomResumed');
     expect(aliveBody).not.toContain('lightningRooms');
   });
+
+  it('POST /away auth-latency race vs WS RESYNC: stale visibilitySeq or requestReceivedAtMs < lastResumedAtMs is ignored', async () => {
+    let clock = FIXED_NOW;
+    const rpc = vi.fn(async () => ({
+      data: {
+        ok: true,
+        disconnected: [{ player_id: ACTOR, pool_session_id: ROOM_ACTOR }],
+        reconnected: [],
+      },
+      error: null,
+    }));
+    const reporter = new LightningPresenceReporter({
+      rpc: rpc as never,
+      logger: quiet,
+      now: () => clock,
+      debounceMs: 2_000,
+    });
+    const registry = new LightningRegistry({
+      presenceReport: reporter,
+      viewAccess: async () => true,
+      roomOwner: async () => ({ playerId: ACTOR, clusterId: CLUSTER }),
+      anchorPresence: () => [],
+      now: () => clock,
+    });
+    await registry.authorize(ROOM_ACTOR, ACTOR);
+    registry.connect(ROOM_ACTOR, ACTOR);
+    await reporter.flush(CLUSTER);
+    rpc.mockClear();
+
+    // Case 1: HTTP POST /away arrives at T=0, auth stalls until T=500ms; meanwhile WS RESYNC arrives at T=200ms.
+    let resolveAuth!: (v: { userId: string }) => void;
+    vi.mocked(authenticateRequest).mockImplementationOnce(
+      () =>
+        new Promise((resolve) => {
+          resolveAuth = resolve;
+        })
+    );
+    vi.mocked(readBody).mockResolvedValueOnce(
+      JSON.stringify({ tableId: ROOM_ACTOR, visibilitySeq: 3 })
+    );
+    const { res, captured } = mockRes();
+    const awayReqPromise = handleAway(mockReq(), res, {
+      gameServer: { getTableEngine: () => undefined },
+      lightningRegistry: registry,
+    });
+
+    // Advance time 200ms: WS RESYNC arrives with visibilitySeq=4 while HTTP auth is still pending!
+    // Room wasn't yet marked away (returns false), but lastResumeSeq & lastResumedAtMs advance!
+    clock += 200;
+    vi.setSystemTime(clock);
+    expect(registry.notifyRoomResumed(ROOM_ACTOR, ACTOR, 4)).toBe(false);
+
+    // Advance time another 300ms: slow HTTP auth resolves and notifyRoomAway runs with captured T=0 & seq=3.
+    clock += 300;
+    vi.setSystemTime(clock);
+    resolveAuth({ userId: ACTOR });
+    await awayReqPromise;
+
+    expect(captured.statusCode).toBe(200);
+    // Stale /away MUST NOT mark away=true or report disconnected!
+    expect([...registry.presenceReports()][0]?.players[0]?.presence).toBe('connected');
+    expect(registry.isPlayerConnectedAnywhere(CLUSTER, ACTOR)).toBe(true);
+    expect(reporter.pendingCount()).toBe(0);
+    await reporter.flush(CLUSTER);
+    expect(rpc).not.toHaveBeenCalled();
+
+    // Case 2: Timestamp-only fence (no visibilitySeq): requestReceivedAtMs < lastResumedAtMs is ignored (room stays tracked/connected).
+    expect(
+      await registry.notifyRoomAway(ROOM_ACTOR, ACTOR, { requestReceivedAtMs: FIXED_NOW })
+    ).toBe(true);
+    expect(registry.isPlayerConnectedAnywhere(CLUSTER, ACTOR)).toBe(true);
+    expect([...registry.presenceReports()][0]?.players[0]?.presence).toBe('connected');
+    expect(reporter.pendingCount()).toBe(0);
+
+    // Case 3: Fresh visibilitySeq (5 > 4) with fresh timestamp DOES mark away and report disconnected.
+    clock += 100;
+    vi.setSystemTime(clock);
+    expect(
+      await registry.notifyRoomAway(ROOM_ACTOR, ACTOR, {
+        requestReceivedAtMs: clock,
+        visibilitySeq: 5,
+      })
+    ).toBe(true);
+    expect(registry.isPlayerConnectedAnywhere(CLUSTER, ACTOR)).toBe(false);
+    expect(reporter.pendingCount()).toBe(1);
+
+    await reporter.stop();
+  });
 });

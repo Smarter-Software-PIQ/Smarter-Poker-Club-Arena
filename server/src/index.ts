@@ -182,6 +182,9 @@ const engineWs = new EngineWebSocketServer({
     // socket was down - the client de-duplicates on the ledger row id.
     engine?.rePushAddOnAdjusted(userId);
   },
+  onRoomResumed: (tableId, userId, visibilitySeq) => {
+    gameServer.lightningRooms.notifyRoomResumed(tableId, userId, visibilitySeq);
+  },
   // CONNECTIVITY UPGRADE (2026-08-22): wire transport presence straight into
   // the engine's DisconnectEngine. The transport knows a player dropped within
   // milliseconds; before this the engine waited up to 30s for the HTTP

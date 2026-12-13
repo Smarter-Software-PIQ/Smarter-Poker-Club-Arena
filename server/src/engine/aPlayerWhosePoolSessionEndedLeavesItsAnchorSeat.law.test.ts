@@ -246,10 +246,7 @@ describe('a player whose Lightning pool session ended leaves their anchor seat',
   });
 
   it.each([
-    ['sitting out (a break the player took)', { is_sitting_out: true }],
     ['already leaving', { leave_pending: true }],
-    ['busted (the bust recovery owns it)', { stack: 0 }],
-    ['sitting out, a person', { is_sitting_out: true, is_horse: false, user_id: personId }],
     ['already leaving, a person', { leave_pending: true, is_horse: false, user_id: personId }],
   ])('a player %s is not asked', async (_label, overrides) => {
     const e = parkedAnchor(overrides);
@@ -260,6 +257,37 @@ describe('a player whose Lightning pool session ended leaves their anchor seat',
     expect(mocks.ended).not.toHaveBeenCalled();
     expect(e.leaveTable).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['sitting out horse with confirmed ended pool session', { is_sitting_out: true }, horseId],
+    [
+      'sitting out human with confirmed ended pool session',
+      { is_sitting_out: true, is_horse: false, user_id: personId },
+      personId,
+    ],
+    ['0-stack horse with confirmed ended pool session', { stack: 0 }, horseId],
+    [
+      '0-stack human with confirmed ended pool session',
+      { stack: 0, is_horse: false, user_id: personId },
+      personId,
+    ],
+  ])(
+    'a %s stands up cleanly via leaveTable (ordinary breaks keep an open pool session and are not returned by ended)',
+    async (_label, overrides, expectedUser) => {
+      const e = parkedAnchor(overrides);
+      mocks.ended.mockResolvedValue(new Map([[seatId, 'rg_limit']]));
+      await e.standUpPlayersWhosePoolSessionEnded();
+      expect(e.leaveTable).not.toHaveBeenCalled(); // first sighting only
+      clock += CHECK;
+      await e.standUpPlayersWhosePoolSessionEnded();
+      expect(e.leaveTable).toHaveBeenCalledTimes(1);
+      expect(e.leaveTable).toHaveBeenCalledWith(expectedUser, {
+        occupancyId: occupancy,
+        seatNumber: 3,
+        confirmHandCount: true,
+      });
+    }
+  );
 
   it('a transient leave refusal keeps the player seated and it asks again', async () => {
     const e = parkedAnchor();

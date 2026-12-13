@@ -224,7 +224,7 @@ describe('LightningRegistry unstamped pool session coalescing and stamped-ID tra
     const registry = new LightningRegistry({
       readUnstampedSessions: readUnstamped,
       now: () => clock,
-    });
+    }) as any;
 
     expect(await registry.unstampedPoolSessions(CLUSTER, [P1])).toEqual(new Map([[P1, S1]]));
     clock += 4_000;
@@ -306,7 +306,7 @@ describe('LightningRegistry unstamped pool session coalescing and stamped-ID tra
     const registry = new LightningRegistry({
       readUnstampedSessions: readUnstamped,
       now: () => clock,
-    });
+    }) as any;
 
     await expect(registry.unstampedPoolSessions(CLUSTER, [P1])).rejects.toThrow(
       'pool read timeout'
@@ -376,9 +376,10 @@ describe('LightningRegistry unstamped pool session coalescing and stamped-ID tra
     expect(readUnstamped).toHaveBeenCalledTimes(1);
   });
 
-  it('cluster-wide lightningUnstampedPoolSessions orders by id and paginates past PostgREST 1,000-row cap', async () => {
+  it('cluster-wide lightningUnstampedPoolSessions orders by id and keyset-paginates past PostgREST 1,000-row cap', async () => {
     vi.resetModules();
-    const ranges: Array<[number, number]> = [];
+    const cursors: Array<[string, string]> = [];
+    const limits: number[] = [];
     const orders: Array<[string, unknown]> = [];
     const page0 = Array.from({ length: 1_000 }, (_, i) => ({
       id: `a0000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
@@ -388,6 +389,7 @@ describe('LightningRegistry unstamped pool session coalescing and stamped-ID tra
       { id: S1, player_id: P1 },
       { id: S2, player_id: P2 },
     ];
+    let callIdx = 0;
     const pages = [page0, page1];
 
     vi.doMock('../services/supabase/client.js', () => ({
@@ -404,19 +406,22 @@ describe('LightningRegistry unstamped pool session coalescing and stamped-ID tra
             };
             return chain;
           }
-          let pageIdx = 0;
           const chain: any = {
             select: () => chain,
             eq: () => chain,
             is: () => chain,
+            gt: (col: string, val: string) => {
+              cursors.push([col, val]);
+              return chain;
+            },
             order: (col: string, opts?: unknown) => {
               orders.push([col, opts]);
               return chain;
             },
-            range: (from: number, to: number) => {
-              ranges.push([from, to]);
-              pageIdx = Math.floor(from / 1_000);
-              return Promise.resolve({ data: pages[pageIdx] ?? [], error: null });
+            limit: (n: number) => {
+              limits.push(n);
+              const rows = pages[callIdx++] ?? [];
+              return Promise.resolve({ data: rows, error: null });
             },
           };
           return chain;
@@ -435,11 +440,75 @@ describe('LightningRegistry unstamped pool session coalescing and stamped-ID tra
       ['id', { ascending: true }],
       ['id', { ascending: true }],
     ]);
-    expect(ranges).toEqual([
-      [0, 999],
-      [1_000, 1_999],
-    ]);
+    expect(limits).toEqual([1_000, 1_000]);
+    expect(cursors).toEqual([['id', 'a0000000-0000-4000-8000-000000000999']]);
     vi.doUnmock('../services/supabase/client.js');
     vi.resetModules();
+  });
+
+  it('prunes expired stampedDisconnected entries on sweep and deletes cluster maps when cluster leaves Lightning', async () => {
+    const readUnstamped = vi.fn(async () => new Map<string, string>([[P1, S1]]));
+    const registry = new LightningRegistry({
+      readUnstampedSessions: readUnstamped,
+      now: () => clock,
+    }) as any;
+
+    registry.notePresenceReportOutcome({
+      clusterId: CLUSTER,
+      disconnectedPlayerIds: [P1, P2],
+      reconnectedPlayerIds: [],
+    });
+    expect(registry.stampedDisconnected.get(CLUSTER)?.size).toBe(2);
+
+    // Advance past TTL and run sweepEndedRooms -> expired entries AND empty cluster map deleted!
+    clock += LIGHTNING_STAMPED_REMEMBER_TTL_MS + 1;
+    registry.sweepEndedRooms();
+    expect(registry.stampedDisconnected.has(CLUSTER)).toBe(false);
+
+    // Re-populate and close cluster via setClusterStatus(CLUSTER, null) -> cleans stampedDisconnected & unstampedInvalidationGen.
+    registry.notePresenceReportOutcome({
+      clusterId: CLUSTER,
+      disconnectedPlayerIds: [P1],
+      reconnectedPlayerIds: [],
+    });
+    registry.invalidateUnstampedCache(CLUSTER);
+    expect(registry.stampedDisconnected.has(CLUSTER)).toBe(true);
+    expect(registry.unstampedInvalidationGen.has(CLUSTER)).toBe(true);
+
+    registry.setClusterStatus(CLUSTER, null);
+    expect(registry.stampedDisconnected.has(CLUSTER)).toBe(false);
+    expect(registry.unstampedInvalidationGen.has(CLUSTER)).toBe(false);
+  });
+
+  it('invalidateUnstampedCache deletes unstampedInFlight so callers after invalidation do not join a stale pre-invalidation fetch', async () => {
+    let resolveFirst!: (v: Map<string, string>) => void;
+    const firstFetch = new Promise<Map<string, string>>((resolve) => {
+      resolveFirst = resolve;
+    });
+    let callCount = 0;
+    const readUnstamped = vi.fn(async () => {
+      callCount++;
+      if (callCount === 1) return firstFetch;
+      return new Map<string, string>([[P2, S2]]);
+    });
+    const registry = new LightningRegistry({
+      readUnstampedSessions: readUnstamped,
+      now: () => clock,
+    }) as any;
+
+    // Caller 1 starts a fetch (in-flight).
+    const p1 = registry.unstampedPoolSessions(CLUSTER, [P1, P2]);
+    // Cache is invalidated while Caller 1's fetch is still in flight (e.g., player reconnected or room updated).
+    registry.invalidateUnstampedCache(CLUSTER);
+    // Caller 2 arrives AFTER invalidation -> MUST start a fresh fetch instead of joining stale p1!
+    const p2 = registry.unstampedPoolSessions(CLUSTER, [P1, P2]);
+    expect(await p2).toEqual(new Map([[P2, S2]]));
+    expect(readUnstamped).toHaveBeenCalledTimes(2);
+
+    // Even when stale fetch 1 later resolves, it MUST NOT overwrite the newer cache!
+    resolveFirst(new Map([[P1, S1]]));
+    await p1;
+    expect(await registry.unstampedPoolSessions(CLUSTER, [P1, P2])).toEqual(new Map([[P2, S2]]));
+    expect(readUnstamped).toHaveBeenCalledTimes(2);
   });
 });

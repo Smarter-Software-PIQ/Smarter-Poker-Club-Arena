@@ -3527,14 +3527,27 @@ cmd_certify() {
     fi
     rm -f "$mem_samples"
   fi
-  if [ "$verdict" = pass ] && declare -F check_lightning_eviction_invariants >/dev/null; then
-    li_rc=0
-    lightning_invariants_check=$(check_lightning_eviction_invariants) || li_rc=$?
-    if [ "$li_rc" -eq 1 ]; then
-      record 'lightning_eviction_invariants_failed'
-    elif [ "$li_rc" -ne 0 ]; then
-      lightning_invariants_check='{"status":"unreadable"}'
-      record 'lightning_eviction_invariants_unreadable'
+  if [ "$verdict" = pass ]; then
+    if declare -F check_lightning_eviction_invariants >/dev/null; then
+      li_rc=0
+      lightning_invariants_check=$(check_lightning_eviction_invariants) || li_rc=$?
+      if ! printf '%s' "$lightning_invariants_check" | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin), dict)' 2>/dev/null; then
+        lightning_invariants_check='{"status":"unreadable","reason":"invalid_json"}'
+        if [ "$li_rc" -eq 0 ]; then
+          li_rc=2
+        fi
+      fi
+      if [ "$li_rc" -eq 1 ]; then
+        record 'lightning_eviction_invariants_failed'
+      elif [ "$li_rc" -ne 0 ]; then
+        if [ "$lightning_invariants_check" != '{"status":"unreadable","reason":"invalid_json"}' ]; then
+          lightning_invariants_check='{"status":"unreadable"}'
+        fi
+        record 'lightning_eviction_invariants_unreadable'
+      fi
+    else
+      lightning_invariants_check='{"status":"unavailable","reason":"helper_missing"}'
+      record 'lightning_eviction_invariants_unavailable'
     fi
   fi
   if [ "$verdict" = pass ]; then

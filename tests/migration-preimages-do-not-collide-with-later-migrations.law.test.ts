@@ -354,4 +354,221 @@ describe('migration pre-image MD5 freshness check', () => {
     expect(checkedCount).toBeGreaterThan(0);
     expect(collisions).toEqual([]);
   });
+
+  it('F8-1: comment-like tokens inside string literals or nested dollar-quotes never swallow subsequent MD5 pins', () => {
+    const migrations = [
+      {
+        file: 'supabase/migrations/20261120010000_first.sql',
+        sql: `-- @live-proof: md5(pg_get_functiondef('public.fn_str(uuid)'::regprocedure)) = '${MD5_B}'`,
+      },
+      {
+        file: 'supabase/migrations/20261120020000_stale_after_string_comment.sql',
+        sql: `
+          DO $pins$
+          DECLARE
+            v_note text := 'http://example.com /* unclosed block comment token in string';
+            v_tpl text := $inner$ /* another unclosed block comment inside dollar quote $inner$;
+          BEGIN
+            IF md5(pg_get_functiondef('public.fn_str(uuid)'::regprocedure)) IS DISTINCT FROM '${MD5_A}' THEN
+              RAISE EXCEPTION 'pre-image drifted';
+            END IF;
+          END $pins$;
+        `,
+      },
+    ];
+    const collisions = findPreimageCollisions(migrations);
+    expect(collisions).toHaveLength(1);
+    expect(collisions[0]).toMatchObject({
+      expectedPreMd5: MD5_A,
+      earlierPostMd5: MD5_B,
+    });
+  });
+
+  it('F8-2: normalizes int, float4, decimal, and bare timestamp/time PG type aliases', () => {
+    expect(normalizeSignature('public.fn_alias(int, float4, decimal, timestamp, time)')).toBe(
+      normalizeSignature(
+        'public.fn_alias(integer, real, numeric, timestamp without time zone, time without time zone)'
+      )
+    );
+    const migrations = [
+      {
+        file: 'supabase/migrations/20261120010000_first.sql',
+        sql: `-- @live-proof: md5(pg_get_functiondef('public.fn_alias(integer, real, numeric, timestamp without time zone, time without time zone)'::regprocedure)) = '${MD5_B}'`,
+      },
+      {
+        file: 'supabase/migrations/20261120020000_alias_stale.sql',
+        sql: `
+          DO $pins$
+          BEGIN
+            IF md5(pg_get_functiondef('public.fn_alias(int, float4, decimal, timestamp, time)'::regprocedure)) IS DISTINCT FROM '${MD5_A}' THEN
+              RAISE EXCEPTION 'pre-image drifted';
+            END IF;
+          END $pins$;
+        `,
+      },
+    ];
+    expect(findPreimageCollisions(migrations)).toHaveLength(1);
+  });
+
+  it('F8-3: in-place DO rewrite does NOT wipe read-only md5(pg_get_functiondef) dependency pins and handles lowercase do blocks', () => {
+    const migrations = [
+      {
+        file: 'supabase/migrations/20261120010000_dep_pinned.sql',
+        sql: `-- @live-proof: md5(pg_get_functiondef('public.fn_dep(uuid)'::regprocedure)) = '${MD5_B}'`,
+      },
+      {
+        file: 'supabase/migrations/20261120020000_target_pinned.sql',
+        sql: `-- @live-proof: md5(pg_get_functiondef('public.fn_target(uuid)'::regprocedure)) = '${MD5_B}'`,
+      },
+      {
+        file: 'supabase/migrations/20261120030000_rewrite_target_check_dep.sql',
+        sql: `
+          do $patch$
+          DECLARE
+            v_def text;
+          BEGIN
+            IF md5(pg_get_functiondef('public.fn_dep(uuid)'::regprocedure)) IS DISTINCT FROM '${MD5_B}' THEN
+              RAISE EXCEPTION 'dep drifted';
+            END IF;
+            v_def := pg_get_functiondef('public.fn_target(uuid)'::regprocedure);
+            v_def := replace(v_def, 'a', 'b');
+            EXECUTE v_def;
+          END $patch$;
+        `,
+      },
+      {
+        file: 'supabase/migrations/20261120040000_stale_dep_and_fresh_target.sql',
+        sql: `
+          DO $pins$
+          BEGIN
+            IF md5(pg_get_functiondef('public.fn_dep(uuid)'::regprocedure)) IS DISTINCT FROM '${MD5_A}' THEN
+              RAISE EXCEPTION 'dep pre-image drifted';
+            END IF;
+            IF md5(pg_get_functiondef('public.fn_target(uuid)'::regprocedure)) IS DISTINCT FROM '${MD5_C}' THEN
+              RAISE EXCEPTION 'target pre-image drifted';
+            END IF;
+          END $pins$;
+        `,
+      },
+    ];
+    const collisions = findPreimageCollisions(migrations);
+    // fn_target was rewritten unpinned (lowercase `do`) -> no false collision on fn_target;
+    // fn_dep was only read via md5(pg_get_functiondef(...)) -> its collision MUST still be caught!
+    expect(collisions).toHaveLength(1);
+    expect(collisions[0]).toMatchObject({
+      signature: 'public.fn_dep(uuid)',
+      expectedPreMd5: MD5_A,
+      earlierPostMd5: MD5_B,
+    });
+  });
+
+  it('F8-4: isPostImageAssertionContext matches exact overload signature and actual enclosing DO block (not closed earlier DO $post$)', () => {
+    const migrations = [
+      {
+        file: 'supabase/migrations/20261120010000_overload_pinned.sql',
+        sql: `-- @live-proof: md5(pg_get_functiondef('public.fn_ov(uuid, integer)'::regprocedure)) = '${MD5_B}'`,
+      },
+      {
+        file: 'supabase/migrations/20261120020000_sibling_create_and_closed_post_block.sql',
+        sql: `
+          CREATE OR REPLACE FUNCTION public.fn_ov(p_id uuid) RETURNS void LANGUAGE sql AS $$ SELECT; $$;
+          DO $post_ov$
+          BEGIN
+            IF md5(pg_get_functiondef('public.fn_ov(uuid)'::regprocedure)) IS DISTINCT FROM '${MD5_C}' THEN
+              RAISE EXCEPTION 'post-image drifted';
+            END IF;
+          END $post_ov$;
+          DO $check$
+          BEGIN
+            IF md5(pg_get_functiondef('public.fn_ov(uuid, integer)'::regprocedure)) IS DISTINCT FROM '${MD5_A}' THEN
+              RAISE EXCEPTION 'pre-image drifted';
+            END IF;
+          END $check$;
+        `,
+      },
+    ];
+    const collisions = findPreimageCollisions(migrations);
+    expect(collisions).toHaveLength(1);
+    expect(collisions[0]).toMatchObject({
+      signature: 'public.fn_ov(uuid, integer)',
+      expectedPreMd5: MD5_A,
+      earlierPostMd5: MD5_B,
+    });
+  });
+
+  it('F8-5: detects 3-column / ordinal-prefixed VALUES tuples and single-hop variable-bound MD5 pins', () => {
+    const migrations = [
+      {
+        file: 'supabase/migrations/20261120010000_ordinal_tuple.sql',
+        sql: `
+          DO $subs$
+          BEGIN
+            FOR r IN SELECT * FROM (VALUES
+              (1, 'public.fn_flex(uuid)', '${MD5_A}', '${MD5_B}'),
+              ('public.fn_three(uuid)', '${MD5_A}', '${MD5_B}')
+            ) AS t(sig, pre_md5, post_md5) LOOP NULL; END LOOP;
+          END $subs$;
+        `,
+      },
+      {
+        file: 'supabase/migrations/20261120020000_var_bound_stale.sql',
+        sql: `
+          DO $guard$
+          DECLARE
+            v_fn regprocedure := 'public.fn_flex(uuid)'::regprocedure;
+            v_actual text := md5(pg_get_functiondef('public.fn_three(uuid)'::regprocedure));
+          BEGIN
+            IF md5(pg_get_functiondef(v_fn)) IS DISTINCT FROM '${MD5_A}' THEN
+              RAISE EXCEPTION 'flex pre-image drifted';
+            END IF;
+            IF v_actual IS DISTINCT FROM '${MD5_A}' THEN
+              RAISE EXCEPTION 'three pre-image drifted';
+            END IF;
+          END $guard$;
+        `,
+      },
+    ];
+    const collisions = findPreimageCollisions(migrations);
+    expect(collisions).toHaveLength(2);
+    expect(collisions.map((c) => c.signature).sort()).toEqual([
+      'public.fn_flex(uuid)',
+      'public.fn_three(uuid)',
+    ]);
+  });
+
+  it('F8-6: earlier migrations (< 20261120000000) contribute recordedPostImages to collision tracking', () => {
+    const collisions = findPreimageCollisions([
+      {
+        file: 'supabase/migrations/20261115000000_recorded_earlier.sql',
+        sql: `-- recorded migration without in-file post-image comment\nSELECT 1;`,
+        recordedPostImages: [
+          {
+            sig: 'public.fn_recorded_early(uuid)',
+            normalizedSig: 'public.fn_recorded_early(uuid)',
+            md5: MD5_B,
+            line: 0,
+            kind: 'recorded-manifest',
+          },
+        ],
+      },
+      {
+        file: 'supabase/migrations/20261120010000_stale_pin.sql',
+        sql: `
+          DO $pins$
+          BEGIN
+            IF md5(pg_get_functiondef('public.fn_recorded_early(uuid)'::regprocedure)) IS DISTINCT FROM '${MD5_A}' THEN
+              RAISE EXCEPTION 'pre-image drifted';
+            END IF;
+          END $pins$;
+        `,
+      },
+    ]);
+    expect(collisions).toHaveLength(1);
+    expect(collisions[0]).toMatchObject({
+      signature: 'public.fn_recorded_early(uuid)',
+      expectedPreMd5: MD5_A,
+      earlierPostMd5: MD5_B,
+      earlierFile: 'supabase/migrations/20261115000000_recorded_earlier.sql',
+    });
+  });
 });

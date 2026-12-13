@@ -69,16 +69,34 @@ on:
       - supabase/migrations/20260908220604_bind_cashout_requests_to_seat_occupancy.sql
       - supabase/migrations/20261115151713_a_sitting_out_lightning_player_completes_the_owed_hands.sql
       - server/src/engine/SeatSitOutPersistence.ts
+      - server/src/engine/ServerTableEngine.ts
       - server/src/engine/ServerTableEngineBase.ts
+      - server/src/engine/ServerTableEngineDealing.ts
+      - server/src/engine/ServerTableEngineTurns.ts
       - server/src/handlers/sitout.ts
+      - server/src/handlers/away.ts
+      - server/src/handlers/admin.ts
+      - server/src/lightning/LightningRegistry.ts
+      - server/src/lightning/LightningPresenceReporter.ts
+      - server/src/lightning/LightningEvictionEndToEndPg17.test.ts
+      - server/src/services/supabase/lightningAnchor.ts
+      - server/standby/standby-trials.sh
+      - server/standby/standby-engine.sh
+      - server/standby/test_lightning_eviction_invariants.py
       - src/lightning/useLightningSitOut.ts
+      - supabase/migrations/20261212214541_lightning_disconnect_reaper_and_blind_off_complete_owed_seat.sql
+      - supabase/migrations/20261213053925_lightning_legality_blind_off_alerts_and_lobby_status.sql
       - scripts/qualify-lightning-blind-off.mjs
+      - scripts/qualify-lightning-engine-e2e.mjs
+      - scripts/ci/check-migration-preimage-collisions.mjs
       - supabase/migrations/20261113225904_a_lightning_leave_that_owes_hands_returns_the_seat_to_the_po.sql
       - scripts/qualify-lightning-owed-leave.mjs
       - scripts/qualification/lightning-owed-leave/**
       - scripts/qualification/lightning-blind-off/**
       - scripts/qualification/stable-admin-floor/fixture.mjs
       - tests/a-lightning-blind-off-always-completes.law.test.ts
+      - tests/a-lightning-disconnect-or-sitout-never-strands-an-owed-seat.law.test.ts
+      - tests/every-lightning-legality-refusal-is-classified.law.test.ts
       - scripts/ci/test-lightning-stats-facts.py
       - scripts/ci/test-lightning-hand-counts-every-player-dealt-in.py
       - .github/workflows/lightning-hand-counts-every-player-dealt-in.yml

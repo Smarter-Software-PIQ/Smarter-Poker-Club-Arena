@@ -14,15 +14,23 @@ ENGINE = STANDBY_DIR / 'standby-engine.sh'
 
 
 def find_pg_bin() -> Path | None:
-    candidates = []
-    if os.environ.get('PG_BIN'):
-        candidates.append(Path(os.environ['PG_BIN']))
-    candidates.extend([
+    explicit = os.environ.get('PG_BIN')
+    if explicit:
+        candidate = Path(explicit)
+        if (
+            (candidate / 'initdb').exists()
+            and (candidate / 'pg_ctl').exists()
+            and (candidate / 'psql').exists()
+        ):
+            return candidate
+        raise FileNotFoundError(
+            f'PG_BIN={explicit!r} was explicitly set, but initdb/pg_ctl/psql were not found there'
+        )
+    for c in (
         Path('/usr/lib/postgresql/17/bin'),
         Path('/opt/homebrew/opt/postgresql@17/bin'),
         Path('/opt/homebrew/bin'),
-    ])
-    for c in candidates:
+    ):
         if (c / 'initdb').exists() and (c / 'pg_ctl').exists() and (c / 'psql').exists():
             return c
     return None
@@ -106,7 +114,12 @@ class LightningEvictionInvariantsUnitTests(unittest.TestCase):
         self.assertIn("hr_engine_ack", sql)
         self.assertIn("public.lightning_reservation", sql)
         self.assertIn("public.lightning_pool_slot", sql)
+        self.assertIn("public.cash_cluster_epoch", sql)
+        self.assertIn("public.seat_departure_requests", sql)
+        self.assertIn("public.hand_state_snapshots", sql)
         self.assertIn('structurally_broken', sql)
+        self.assertIn('stuck_leave_pending', sql)
+        self.assertIn("COALESCE((to_jsonb(t)->>'lifecycle'), '') <> 'closed'", sql)
 
     def test_cmd_certify_invokes_check_and_embeds_verdict(self):
         src = ENGINE.read_text(encoding='utf-8')
@@ -114,15 +127,31 @@ class LightningEvictionInvariantsUnitTests(unittest.TestCase):
         self.assertIn('lightning_invariants_check=$(check_lightning_eviction_invariants)', certify)
         self.assertIn("record 'lightning_eviction_invariants_failed'", certify)
         self.assertIn("record 'lightning_eviction_invariants_unreadable'", certify)
+        self.assertIn("record 'lightning_eviction_invariants_unavailable'", certify)
+        self.assertIn('{"status":"unreadable","reason":"invalid_json"}', certify)
         self.assertIn('"lightningEvictionInvariants": json.loads(sys.argv[13])', certify)
+
+    def test_find_pg_bin_fails_closed_when_explicit_pg_bin_is_missing(self):
+        prev = os.environ.get('PG_BIN')
+        os.environ['PG_BIN'] = '/nonexistent/pg17/bin/path'
+        try:
+            with self.assertRaises(FileNotFoundError):
+                find_pg_bin()
+        finally:
+            if prev is None:
+                os.environ.pop('PG_BIN', None)
+            else:
+                os.environ['PG_BIN'] = prev
 
     def test_passes_on_zero_violations(self):
         payload = json.dumps({
             'status': 'pass',
             'strandedAnchorSeats': 0,
             'stalledBlindOffSessions': 0,
+            'stuckLeavePendingSeats': 0,
             'strandedSamples': [],
             'stalledSamples': [],
+            'stuckLeavePendingSamples': [],
         })
         res = run_trial_fn('check_lightning_eviction_invariants', payload)
         self.assertEqual(res.returncode, 0, res.stderr)
@@ -133,8 +162,10 @@ class LightningEvictionInvariantsUnitTests(unittest.TestCase):
             'status': 'not_armed',
             'strandedAnchorSeats': 0,
             'stalledBlindOffSessions': 0,
+            'stuckLeavePendingSeats': 0,
             'strandedSamples': [],
             'stalledSamples': [],
+            'stuckLeavePendingSamples': [],
         })
         res = run_trial_fn('check_lightning_eviction_invariants', payload)
         self.assertEqual(res.returncode, 0, res.stderr)
@@ -145,8 +176,10 @@ class LightningEvictionInvariantsUnitTests(unittest.TestCase):
             'status': 'fail',
             'strandedAnchorSeats': 1,
             'stalledBlindOffSessions': 0,
+            'stuckLeavePendingSeats': 0,
             'strandedSamples': [{'user_id': 'u1', 'exit_reason': 'disconnect_expired'}],
             'stalledSamples': [],
+            'stuckLeavePendingSamples': [],
         })
         res = run_trial_fn('check_lightning_eviction_invariants', payload)
         self.assertEqual(res.returncode, 1)
@@ -155,13 +188,32 @@ class LightningEvictionInvariantsUnitTests(unittest.TestCase):
         self.assertEqual(out['strandedAnchorSeats'], 1)
         self.assertIn('strandedAnchorSeats=1', res.stderr)
 
+    def test_fails_when_stuck_leave_pending_detected(self):
+        payload = json.dumps({
+            'status': 'pass',  # Even if raw status lied, count > 0 must fail closed.
+            'strandedAnchorSeats': 0,
+            'stalledBlindOffSessions': 0,
+            'stuckLeavePendingSeats': 1,
+            'strandedSamples': [],
+            'stalledSamples': [],
+            'stuckLeavePendingSamples': [{'user_id': 'u2', 'table_id': 't1'}],
+        })
+        res = run_trial_fn('check_lightning_eviction_invariants', payload)
+        self.assertEqual(res.returncode, 1)
+        out = json.loads(res.stdout)
+        self.assertEqual(out['status'], 'fail')
+        self.assertEqual(out['stuckLeavePendingSeats'], 1)
+        self.assertIn('stuckLeavePendingSeats=1', res.stderr)
+
     def test_fails_when_stalled_blind_off_detected(self):
         payload = json.dumps({
             'status': 'pass',  # Even if raw status lied, count > 0 must fail closed.
             'strandedAnchorSeats': 0,
             'stalledBlindOffSessions': 2,
+            'stuckLeavePendingSeats': 0,
             'strandedSamples': [],
             'stalledSamples': [{'session_id': 's1', 'player_id': 'p1', 'hands_owed': 7, 'structurally_broken': True}],
+            'stuckLeavePendingSamples': [],
         })
         res = run_trial_fn('check_lightning_eviction_invariants', payload)
         self.assertEqual(res.returncode, 1)
@@ -174,6 +226,7 @@ class LightningEvictionInvariantsUnitTests(unittest.TestCase):
             'status': 'fail',
             'strandedAnchorSeats': 0,
             'stalledBlindOffSessions': 1,
+            'stuckLeavePendingSeats': 0,
             'strandedSamples': [],
             'stalledSamples': [{
                 'session_id': 's-broken',
@@ -183,6 +236,7 @@ class LightningEvictionInvariantsUnitTests(unittest.TestCase):
                 'hr_big_win_played': 0,
                 'structurally_broken': True,
             }],
+            'stuckLeavePendingSamples': [],
         })
         # Even with a 60s recheck window and real sleep, structurally broken skips recheck -> 1 call, instant fail.
         proc, calls = run_trial_fn_sequence([(payload, 0)], recheck_seconds=60, mock_sleep=False)
@@ -195,6 +249,7 @@ class LightningEvictionInvariantsUnitTests(unittest.TestCase):
             'status': 'fail',
             'strandedAnchorSeats': 0,
             'stalledBlindOffSessions': 1,
+            'stuckLeavePendingSeats': 0,
             'strandedSamples': [],
             'stalledSamples': [{
                 'session_id': 's-fresh',
@@ -204,12 +259,14 @@ class LightningEvictionInvariantsUnitTests(unittest.TestCase):
                 'hr_big_win_played': 0,
                 'structurally_broken': False,
             }],
+            'stuckLeavePendingSamples': [],
         })
         # Case A: hr_hands_played advanced 3 -> 4 during the recheck window.
         pass2_advanced = json.dumps({
             'status': 'fail',
             'strandedAnchorSeats': 0,
             'stalledBlindOffSessions': 1,
+            'stuckLeavePendingSeats': 0,
             'strandedSamples': [],
             'stalledSamples': [{
                 'session_id': 's-fresh',
@@ -219,6 +276,7 @@ class LightningEvictionInvariantsUnitTests(unittest.TestCase):
                 'hr_big_win_played': 0,
                 'structurally_broken': False,
             }],
+            'stuckLeavePendingSamples': [],
         })
         proc, calls = run_trial_fn_sequence([(pass1, 0), (pass2_advanced, 0)], recheck_seconds=8)
         self.assertEqual(proc.returncode, 0, proc.stderr)
@@ -232,8 +290,10 @@ class LightningEvictionInvariantsUnitTests(unittest.TestCase):
             'status': 'pass',
             'strandedAnchorSeats': 0,
             'stalledBlindOffSessions': 0,
+            'stuckLeavePendingSeats': 0,
             'strandedSamples': [],
             'stalledSamples': [],
+            'stuckLeavePendingSamples': [],
         })
         proc2, calls2 = run_trial_fn_sequence([(pass1, 0), (pass2_clear, 0)], recheck_seconds=8)
         self.assertEqual(proc2.returncode, 0, proc2.stderr)
@@ -245,6 +305,7 @@ class LightningEvictionInvariantsUnitTests(unittest.TestCase):
             'status': 'fail',
             'strandedAnchorSeats': 0,
             'stalledBlindOffSessions': 1,
+            'stuckLeavePendingSeats': 0,
             'strandedSamples': [],
             'stalledSamples': [{
                 'session_id': 's-stuck',
@@ -254,6 +315,7 @@ class LightningEvictionInvariantsUnitTests(unittest.TestCase):
                 'hr_big_win_played': 0,
                 'structurally_broken': False,
             }],
+            'stuckLeavePendingSamples': [],
         })
         proc, calls = run_trial_fn_sequence([(stalled, 0), (stalled, 0)], recheck_seconds=8)
         self.assertEqual(proc.returncode, 1)
@@ -319,11 +381,27 @@ check_lightning_eviction_invariants
 
             # 2. Install production-shape Lightning tables + indexes and verify clean pass.
             schema_sql = """
-CREATE TABLE public.cash_games (id uuid PRIMARY KEY, cluster_mode text, lightning_enabled boolean);
-CREATE TABLE public.tables (id uuid PRIMARY KEY, cluster_id uuid, status text DEFAULT 'active', is_deleted boolean DEFAULT false);
+CREATE TABLE public.cash_games (id uuid PRIMARY KEY, cluster_mode text, lightning_enabled boolean, cluster_epoch integer DEFAULT 1);
+CREATE TABLE public.cash_cluster_epoch (
+  cluster_id uuid NOT NULL, epoch integer NOT NULL, mode text NOT NULL,
+  started_at timestamptz NOT NULL DEFAULT clock_timestamp(), ended_at timestamptz,
+  PRIMARY KEY (cluster_id, epoch)
+);
+CREATE TABLE public.tables (
+  id uuid PRIMARY KEY, cluster_id uuid, tournament_id uuid DEFAULT NULL,
+  status text DEFAULT 'active', lifecycle text DEFAULT 'live', is_deleted boolean DEFAULT false
+);
 CREATE TABLE public.table_seats (
-  id uuid PRIMARY KEY, table_id uuid, user_id uuid, seat_number integer,
-  stack numeric, joined_at timestamptz, left_at timestamptz, is_sitting_out boolean DEFAULT false
+  id uuid PRIMARY KEY, occupancy_id uuid DEFAULT gen_random_uuid(), table_id uuid, user_id uuid, seat_number integer,
+  stack numeric, joined_at timestamptz, left_at timestamptz, is_sitting_out boolean DEFAULT false,
+  leave_pending boolean DEFAULT false
+);
+CREATE TABLE public.seat_departure_requests (
+  occupancy_id uuid PRIMARY KEY, user_id uuid NOT NULL, table_id uuid NOT NULL,
+  seat_number integer NOT NULL, leave_mode text NOT NULL, created_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE TABLE public.hand_state_snapshots (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(), table_id uuid NOT NULL, is_complete boolean NOT NULL DEFAULT false
 );
 CREATE TABLE public.cash_player_session (
   id uuid PRIMARY KEY, player_id uuid, table_id uuid, baseline numeric,
@@ -331,7 +409,8 @@ CREATE TABLE public.cash_player_session (
   hr_hands_required integer DEFAULT 0, hr_hands_played integer DEFAULT 0,
   hr_completed boolean DEFAULT false, hr_blind_off boolean DEFAULT false,
   hr_engine_ack boolean DEFAULT false, hr_started_at timestamptz,
-  hr_big_win_required integer DEFAULT 0, hr_big_win_played integer DEFAULT 0
+  hr_big_win_required integer DEFAULT 0, hr_big_win_played integer DEFAULT 0,
+  hr_big_win_at timestamptz, stay_last_tick_at timestamptz
 );
 CREATE TABLE public.lightning_pool_session (
   id uuid PRIMARY KEY, cluster_id uuid, player_id uuid, anchor_seat_id uuid,
@@ -347,7 +426,7 @@ CREATE TABLE public.lightning_reservation (
   state text, expires_at timestamptz
 );
 CREATE TABLE public.lightning_hand (
-  hand_id uuid PRIMARY KEY, cluster_id uuid,
+  hand_id uuid PRIMARY KEY, cluster_id uuid, cluster_epoch integer DEFAULT 1,
   formed_at timestamptz NOT NULL DEFAULT clock_timestamp(),
   settled_at timestamptz
 );
@@ -357,11 +436,12 @@ CREATE TABLE public.lightning_hand_player (
   PRIMARY KEY (hand_id, player_id)
 );
 
-INSERT INTO public.cash_games VALUES ('70000000-0000-4000-8000-000000000001', 'lightning', true);
-INSERT INTO public.tables VALUES ('30000000-0000-4000-8000-000000000001', '70000000-0000-4000-8000-000000000001', 'active', false);
+INSERT INTO public.cash_games VALUES ('70000000-0000-4000-8000-000000000001', 'lightning', true, 1);
+INSERT INTO public.cash_cluster_epoch VALUES ('70000000-0000-4000-8000-000000000001', 1, 'lightning', clock_timestamp() - interval '30 minutes', NULL);
+INSERT INTO public.tables VALUES ('30000000-0000-4000-8000-000000000001', '70000000-0000-4000-8000-000000000001', NULL, 'active', 'live', false);
 INSERT INTO public.lightning_hand VALUES
-  ('80000000-0000-4000-8000-000000000001', '70000000-0000-4000-8000-000000000001', clock_timestamp() - interval '21 minutes', clock_timestamp() - interval '20 minutes'),
-  ('80000000-0000-4000-8000-000000000002', '70000000-0000-4000-8000-000000000001', clock_timestamp() - interval '2 minutes', clock_timestamp() - interval '1 minute');
+  ('80000000-0000-4000-8000-000000000001', '70000000-0000-4000-8000-000000000001', 1, clock_timestamp() - interval '21 minutes', clock_timestamp() - interval '20 minutes'),
+  ('80000000-0000-4000-8000-000000000002', '70000000-0000-4000-8000-000000000001', 1, clock_timestamp() - interval '2 minutes', clock_timestamp() - interval '1 minute');
 """
             subprocess.run(psql_base, input=schema_sql, check=True, capture_output=True, text=True)
             r1 = run_check()
@@ -370,9 +450,9 @@ INSERT INTO public.lightning_hand VALUES
 
             # 3. Unacknowledged obligation (hr_engine_ack = false) MUST NOT false-positive.
             unacked_sql = """
-INSERT INTO public.table_seats VALUES
+INSERT INTO public.table_seats (id, table_id, user_id, seat_number, stack, joined_at, left_at, is_sitting_out) VALUES
   ('40000000-0000-4000-8000-000000000009', '30000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000009', 9, 90.00, clock_timestamp() - interval '30 minutes', NULL, false);
-INSERT INTO public.cash_player_session VALUES
+INSERT INTO public.cash_player_session (id, player_id, table_id, baseline, opened_at, closed_at, hr_hands_required, hr_hands_played, hr_completed, hr_blind_off, hr_engine_ack, hr_started_at, hr_big_win_required, hr_big_win_played) VALUES
   ('50000000-0000-4000-8000-000000000009', '10000000-0000-4000-8000-000000000009', '30000000-0000-4000-8000-000000000001', 50.00, clock_timestamp() - interval '30 minutes', NULL, 10, 0, false, true, false, clock_timestamp() - interval '25 minutes', 0, 0);
 INSERT INTO public.lightning_pool_session VALUES
   ('60000000-0000-4000-8000-000000000009', '70000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000009', '40000000-0000-4000-8000-000000000009', '50000000-0000-4000-8000-000000000009', clock_timestamp() - interval '25 minutes', NULL, NULL, clock_timestamp() - interval '20 minutes');
@@ -387,10 +467,10 @@ INSERT INTO public.lightning_pool_slot VALUES
             # 4. Seed 1 stranded anchor seat + 1 structurally broken blind-off (missing open pool slot, even though hr_started_at is 1m ago).
             # Verify it fails IMMEDIATELY without waiting for a 60s recheck window!
             seed_broken = """
-INSERT INTO public.table_seats VALUES
+INSERT INTO public.table_seats (id, table_id, user_id, seat_number, stack, joined_at, left_at, is_sitting_out) VALUES
   ('40000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', 1, 75.00, clock_timestamp() - interval '30 minutes', NULL, false),
   ('40000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000002', 2, 90.00, clock_timestamp() - interval '30 minutes', NULL, false);
-INSERT INTO public.cash_player_session VALUES
+INSERT INTO public.cash_player_session (id, player_id, table_id, baseline, opened_at, closed_at, hr_hands_required, hr_hands_played, hr_completed, hr_blind_off, hr_engine_ack, hr_started_at, hr_big_win_required, hr_big_win_played) VALUES
   ('50000000-0000-4000-8000-000000000001', '10000000-0000-4000-8000-000000000001', '30000000-0000-4000-8000-000000000001', 50.00, clock_timestamp() - interval '30 minutes', NULL, 0, 0, false, false, false, NULL, 0, 0),
   ('50000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000002', '30000000-0000-4000-8000-000000000001', 50.00, clock_timestamp() - interval '30 minutes', NULL, 10, 3, false, true, true, clock_timestamp() - interval '1 minute', 0, 0);
 INSERT INTO public.lightning_pool_session VALUES
@@ -407,6 +487,7 @@ INSERT INTO public.lightning_pool_session VALUES
             self.assertEqual(out2['status'], 'fail')
             self.assertEqual(out2['strandedAnchorSeats'], 1)
             self.assertEqual(out2['stalledBlindOffSessions'], 1)
+            self.assertEqual(out2['stuckLeavePendingSeats'], 0)
             self.assertTrue(out2['stalledSamples'][0]['structurally_broken'])
 
             # 5. Give player 1 a pending reservation (forming window) and fix player 2 into a
@@ -442,6 +523,107 @@ UPDATE public.cash_player_session
             self.assertEqual(out3['status'], 'pass')
             self.assertEqual(out3['strandedAnchorSeats'], 0)
             self.assertEqual(out3['stalledBlindOffSessions'], 0)
+            self.assertEqual(out3['stuckLeavePendingSeats'], 0)
+
+            # 6. Fresh stay_last_tick_at (< 15m) prevents false-flagging an otherwise old blind-off session.
+            fresh_tick_sql = """
+UPDATE public.cash_player_session
+   SET stay_last_tick_at = clock_timestamp() - interval '2 minutes'
+ WHERE id = '50000000-0000-4000-8000-000000000002';
+"""
+            subprocess.run(psql_base, input=fresh_tick_sql, check=True, capture_output=True, text=True)
+            r_tick = run_check(recheck_seconds=0)
+            self.assertEqual(r_tick.returncode, 0, r_tick.stderr)
+            self.assertEqual(json.loads(r_tick.stdout)['stalledBlindOffSessions'], 0)
+
+            # 7. Never-entered stranded anchor seat (no lightning_pool_session row at all):
+            #    - Clamped to cash_cluster_epoch.started_at: fresh epoch (< 5m) -> 0 stranded.
+            #    - Once epoch is > 5m old -> caught with exit_reason='never_entered'.
+            #    - Setting leave_pending=true excludes it from stranded (tracked by stuck_leave_pending).
+            never_entered_sql = """
+INSERT INTO public.cash_games VALUES ('70000000-0000-4000-8000-000000000002', 'lightning', true, 2);
+INSERT INTO public.cash_cluster_epoch VALUES ('70000000-0000-4000-8000-000000000002', 2, 'lightning', clock_timestamp() - interval '1 minute', NULL);
+INSERT INTO public.tables VALUES ('30000000-0000-4000-8000-000000000002', '70000000-0000-4000-8000-000000000002', NULL, 'active', 'live', false);
+INSERT INTO public.table_seats (id, occupancy_id, table_id, user_id, seat_number, stack, joined_at, left_at, is_sitting_out, leave_pending) VALUES
+  ('40000000-0000-4000-8000-000000000003', '41000000-0000-4000-8000-000000000003', '30000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000003', 3, 100.00, clock_timestamp() - interval '30 minutes', NULL, false, false);
+"""
+            subprocess.run(psql_base, input=never_entered_sql, check=True, capture_output=True, text=True)
+            r_fresh_epoch = run_check(recheck_seconds=0)
+            self.assertEqual(r_fresh_epoch.returncode, 0, r_fresh_epoch.stderr)
+            self.assertEqual(json.loads(r_fresh_epoch.stdout)['strandedAnchorSeats'], 0)
+
+            subprocess.run(
+                psql_base,
+                input="UPDATE public.cash_cluster_epoch SET started_at = clock_timestamp() - interval '10 minutes' WHERE cluster_id = '70000000-0000-4000-8000-000000000002' AND epoch = 2;",
+                check=True, capture_output=True, text=True,
+            )
+            r_never = run_check(recheck_seconds=0)
+            self.assertEqual(r_never.returncode, 1)
+            out_never = json.loads(r_never.stdout)
+            self.assertEqual(out_never['strandedAnchorSeats'], 1)
+            self.assertEqual(out_never['strandedSamples'][0]['exit_reason'], 'never_entered')
+
+            # 8. Structurally broken blind-off on a cluster with ZERO lightning_hand rows MUST STILL FAIL!
+            zero_hand_broken_sql = """
+UPDATE public.table_seats SET leave_pending = true WHERE id = '40000000-0000-4000-8000-000000000003';
+INSERT INTO public.seat_departure_requests VALUES
+  ('41000000-0000-4000-8000-000000000003', '10000000-0000-4000-8000-000000000003', '30000000-0000-4000-8000-000000000002', 3, 'voluntary', clock_timestamp() - interval '1 minute');
+INSERT INTO public.table_seats (id, occupancy_id, table_id, user_id, seat_number, stack, joined_at, left_at, is_sitting_out, leave_pending) VALUES
+  ('40000000-0000-4000-8000-000000000004', '41000000-0000-4000-8000-000000000004', '30000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000004', 4, 80.00, clock_timestamp() - interval '2 minutes', NULL, true, false);
+INSERT INTO public.cash_player_session (id, player_id, table_id, baseline, opened_at, closed_at, hr_hands_required, hr_hands_played, hr_completed, hr_blind_off, hr_engine_ack, hr_started_at) VALUES
+  ('50000000-0000-4000-8000-000000000004', '10000000-0000-4000-8000-000000000004', '30000000-0000-4000-8000-000000000002', 50.00, clock_timestamp() - interval '2 minutes', NULL, 10, 1, false, true, true, clock_timestamp() - interval '1 minute');
+"""
+            subprocess.run(psql_base, input=zero_hand_broken_sql, check=True, capture_output=True, text=True)
+            r_zero_hand = run_check(recheck_seconds=0)
+            self.assertEqual(r_zero_hand.returncode, 1)
+            out_zh = json.loads(r_zero_hand.stdout)
+            # Seat 3 has leave_pending=true + fresh sdr (1m) -> excluded from stranded AND not stuck!
+            self.assertEqual(out_zh['strandedAnchorSeats'], 0)
+            self.assertEqual(out_zh['stuckLeavePendingSeats'], 0)
+            # Seat 4 is structurally broken (sitting out & no pool session) on cluster 2 which has 0 lightning_hand rows -> caught!
+            self.assertEqual(out_zh['stalledBlindOffSessions'], 1)
+            self.assertTrue(out_zh['stalledSamples'][0]['structurally_broken'])
+
+            # 9. stuck_leave_pending catches > 5m old sdr.created_at, respects incomplete hand_state_snapshots,
+            #    and ignores tables with lifecycle='closed'!
+            stuck_lp_sql = """
+UPDATE public.cash_player_session SET closed_at = clock_timestamp() WHERE id = '50000000-0000-4000-8000-000000000004';
+UPDATE public.seat_departure_requests SET created_at = clock_timestamp() - interval '10 minutes' WHERE occupancy_id = '41000000-0000-4000-8000-000000000003';
+"""
+            subprocess.run(psql_base, input=stuck_lp_sql, check=True, capture_output=True, text=True)
+            r_stuck = run_check(recheck_seconds=0)
+            self.assertEqual(r_stuck.returncode, 1)
+            out_stuck = json.loads(r_stuck.stdout)
+            self.assertEqual(out_stuck['stuckLeavePendingSeats'], 1)
+            self.assertEqual(out_stuck['stuckLeavePendingSamples'][0]['user_id'], '10000000-0000-4000-8000-000000000003')
+
+            # Incomplete hand_state_snapshot on that table suppresses stuck_leave_pending (hand still finishing).
+            subprocess.run(
+                psql_base,
+                input="INSERT INTO public.hand_state_snapshots (table_id, is_complete) VALUES ('30000000-0000-4000-8000-000000000002', false);",
+                check=True, capture_output=True, text=True,
+            )
+            r_hss = run_check(recheck_seconds=0)
+            self.assertEqual(r_hss.returncode, 0, r_hss.stderr)
+            self.assertEqual(json.loads(r_hss.stdout)['stuckLeavePendingSeats'], 0)
+
+            # Complete the snapshot, re-open broken blind-off + stranded seat on table 2, then mark table 2 lifecycle='closed'
+            # (while keeping status='active' & is_deleted=false) -> ALL three CTEs must ignore lifecycle='closed'!
+            closed_lifecycle_sql = """
+UPDATE public.hand_state_snapshots SET is_complete = true WHERE table_id = '30000000-0000-4000-8000-000000000002';
+UPDATE public.cash_player_session SET closed_at = NULL WHERE id = '50000000-0000-4000-8000-000000000004';
+INSERT INTO public.table_seats (id, occupancy_id, table_id, user_id, seat_number, stack, joined_at, left_at, is_sitting_out, leave_pending) VALUES
+  ('40000000-0000-4000-8000-000000000005', '41000000-0000-4000-8000-000000000005', '30000000-0000-4000-8000-000000000002', '10000000-0000-4000-8000-000000000005', 5, 60.00, clock_timestamp() - interval '30 minutes', NULL, false, false);
+UPDATE public.tables SET lifecycle = 'closed' WHERE id = '30000000-0000-4000-8000-000000000002';
+"""
+            subprocess.run(psql_base, input=closed_lifecycle_sql, check=True, capture_output=True, text=True)
+            r_closed = run_check(recheck_seconds=0)
+            self.assertEqual(r_closed.returncode, 0, r_closed.stderr)
+            out_closed = json.loads(r_closed.stdout)
+            self.assertEqual(out_closed['status'], 'pass')
+            self.assertEqual(out_closed['strandedAnchorSeats'], 0)
+            self.assertEqual(out_closed['stalledBlindOffSessions'], 0)
+            self.assertEqual(out_closed['stuckLeavePendingSeats'], 0)
         finally:
             if started:
                 subprocess.run(
