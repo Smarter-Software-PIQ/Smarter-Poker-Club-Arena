@@ -28,6 +28,8 @@ import {
   isMysteryBountyTableRow,
 } from '../../src/utils/mysteryBountyTable';
 import { useTableStudioCollections } from '../../src/hooks/useTableStudioCollections';
+import { fetchUnionTournaments } from '../../src/pages/UnionDetailPage';
+import MessengerChat from '../../src/components/messenger/dock/MessengerChat';
 
 const ROOT = resolve(__dirname, '../..');
 const readSrc = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
@@ -131,17 +133,31 @@ describe('Phase 15: TablePage mystery-chest channel gating and broadcast de-stac
     expect(callsC).toHaveLength(1);
   });
 
-  it('TablePage gates mystery-chest-${tableId} on isMysteryBountyTable and uses attachMysteryChestOpenedListener', () => {
+  it('TablePage gates mystery-chest-${tableId} on isMysteryBountyTable, guards tournData === null monotonically, and uses attachMysteryChestOpenedListener', () => {
     const tablePage = stripComments(readSrc('src/pages/TablePage.tsx'));
     expect(tablePage).toContain(
       'const [isMysteryBountyTable, setIsMysteryBountyTable] = useState(false);'
     );
     expect(tablePage).toContain('if (!tableId || !isMysteryBountyTable) return;');
-    expect(tablePage).toContain('setIsMysteryBountyTable(isMysteryBountyTableRow(tournData));');
+    expect(tablePage).toContain('if (isMounted && tournData) {');
+    expect(tablePage).toContain(
+      'setIsMysteryBountyTable((prev) => prev || isMysteryBountyTableRow(tournData));'
+    );
+    expect(tablePage).not.toContain('setIsMysteryBountyTable(isMysteryBountyTableRow(tournData));');
     expect(tablePage).toContain('const detachOpenedListener = attachMysteryChestOpenedListener(');
     expect(tablePage).toContain('detachOpenedListener();');
     expect(tablePage).toContain("if (chan.state !== 'joined' && chan.state !== 'joining')");
     expect(tablePage).toContain('}, [tableId, isMysteryBountyTable]);');
+
+    // Behavioral monotonicity check: once detected as Mystery Bounty, a subsequent
+    // transient null or partial row cannot clobber the flag back to false.
+    const applyMonotonic = (prev: boolean, row: Parameters<typeof isMysteryBountyTableRow>[0]) =>
+      row ? prev || isMysteryBountyTableRow(row) : prev;
+    expect(applyMonotonic(false, { is_mystery_bounty: true })).toBe(true);
+    expect(applyMonotonic(true, null)).toBe(true);
+    expect(applyMonotonic(true, undefined)).toBe(true);
+    expect(applyMonotonic(true, { is_mystery_bounty: false })).toBe(true);
+    expect(applyMonotonic(false, { is_mystery_bounty: false, tournament_type: 'MTT' })).toBe(false);
   });
 });
 
@@ -233,15 +249,24 @@ describe('Phase 15: ShareHand lazyWithRetry verification', () => {
   });
 });
 
-describe('Phase 15: UnionDetailPage explicit projection and dead query removal', () => {
-  it('replaces wide *, clubs(name) projection with explicit 13-field projection + bounded limit and removes dead .limit(0) query', () => {
+describe('Phase 15/16: UnionDetailPage explicit projection, active-first query, and NULLS LAST guard', () => {
+  it('replaces wide *, clubs(name) projection with explicit 13-field projection, queries active statuses with nullsFirst: false, and shares fetchUnionTournaments across load and refresh', () => {
     const src = stripComments(readSrc('src/pages/UnionDetailPage.tsx'));
     expect(src).not.toContain(".select('*, clubs(name)')");
     expect(src).not.toContain('.limit(0)');
     expect(src).not.toContain(".eq('is_xmtt', true)");
+    // Never fall back to bare DESC ordering without nullsFirst: false (PostgreSQL defaults to NULLS FIRST).
+    expect(src).not.toContain(".order('start_time', { ascending: false })");
 
     expect(src).toContain('const UNION_TOURNAMENTS_SELECT =');
     expect(src).toContain('const UNION_TOURNAMENTS_LIMIT = 200;');
+    expect(src).toContain('const UNION_RECENT_CLOSED_TOURNAMENTS_LIMIT = 50;');
+    expect(src).toContain(
+      "const UNION_ACTIVE_TOURNAMENT_STATUSES = ['REGISTERING', 'ANNOUNCED', 'RUNNING'] as const;"
+    );
+    expect(src).toContain(
+      "const UNION_CLOSED_TOURNAMENT_STATUSES = ['COMPLETED', 'CANCELLED'] as const;"
+    );
 
     const requiredFields = [
       'id',
@@ -265,13 +290,202 @@ describe('Phase 15: UnionDetailPage explicit projection and dead query removal',
       expect(projectedCols).toContain(field);
     }
 
-    // Both initial load and modal refresh use the narrow projection and bounded newest-first limit.
+    // Shared helper queries active + recent closed in Promise.all with nullsFirst: false.
     const selectUses = src.match(/\.select\(UNION_TOURNAMENTS_SELECT\)/g) ?? [];
     expect(selectUses).toHaveLength(2);
-    const limitUses = src.match(/\.limit\(UNION_TOURNAMENTS_LIMIT\)/g) ?? [];
-    expect(limitUses).toHaveLength(2);
-    const orderUses = src.match(/\.order\('start_time', \{ ascending: false \}\)/g) ?? [];
-    expect(orderUses).toHaveLength(2);
+    expect(src).toContain(".in('status', [...UNION_ACTIVE_TOURNAMENT_STATUSES])");
+    expect(src).toContain(".in('status', [...UNION_CLOSED_TOURNAMENT_STATUSES])");
+    expect(src).toContain(".order('start_time', { ascending: true, nullsFirst: false })");
+    expect(src).toContain(".order('start_time', { ascending: false, nullsFirst: false })");
+    expect(src).toContain('.limit(UNION_TOURNAMENTS_LIMIT)');
+    expect(src).toContain('.limit(UNION_RECENT_CLOSED_TOURNAMENTS_LIMIT)');
+
+    // Both initial load and CreateTournamentModal onSuccess call the shared helper.
+    const helperCalls = src.match(/fetchUnionTournaments\(/g) ?? [];
+    expect(helperCalls.length).toBeGreaterThanOrEqual(3); // 1 export def + 2 call sites
+  });
+
+  it('fetchUnionTournaments preserves live dated MTTs even when >= 200 historical NULL-start_time SNG/Spin rows exist', async () => {
+    const from = vi.mocked(supabase.from);
+    const originalFrom = from.getMockImplementation();
+
+    type Row = {
+      id: string;
+      union_id: string;
+      name: string;
+      status: string;
+      start_time: string | null;
+    };
+
+    const historicalNullRows: Row[] = Array.from({ length: 240 }, (_, i) => ({
+      id: `sng-closed-${i}`,
+      union_id: 'union-1',
+      name: `Historical Spin ${i}`,
+      status: 'COMPLETED',
+      start_time: null,
+    }));
+    const allRows: Row[] = [
+      ...historicalNullRows,
+      {
+        id: 'mtt-closed-new',
+        union_id: 'union-1',
+        name: 'Yesterday Major',
+        status: 'COMPLETED',
+        start_time: '2026-12-12T20:00:00Z',
+      },
+      {
+        id: 'mtt-closed-old',
+        union_id: 'union-1',
+        name: 'Last Week Major',
+        status: 'CANCELLED',
+        start_time: '2026-12-08T20:00:00Z',
+      },
+      {
+        id: 'mtt-running',
+        union_id: 'union-1',
+        name: 'Live Running MTT',
+        status: 'RUNNING',
+        start_time: '2026-12-13T15:00:00Z',
+      },
+      {
+        id: 'mtt-reg-late',
+        union_id: 'union-1',
+        name: 'Evening Registering MTT',
+        status: 'REGISTERING',
+        start_time: '2026-12-13T21:00:00Z',
+      },
+      {
+        id: 'mtt-reg-soon',
+        union_id: 'union-1',
+        name: 'Soonest Registering MTT',
+        status: 'REGISTERING',
+        start_time: '2026-12-13T17:00:00Z',
+      },
+      {
+        id: 'sng-reg-null',
+        union_id: 'union-1',
+        name: 'Active SNG Starts When Full',
+        status: 'REGISTERING',
+        start_time: null,
+      },
+      {
+        id: 'mtt-announced',
+        union_id: 'union-1',
+        name: 'Announced Sunday MTT',
+        status: 'ANNOUNCED',
+        start_time: '2026-12-14T18:00:00Z',
+      },
+    ];
+
+    const recordedQueries: Array<{
+      statuses: string[] | null;
+      orderCol: string | null;
+      orderOpts: { ascending?: boolean; nullsFirst?: boolean } | null;
+      limit: number | null;
+    }> = [];
+
+    from.mockImplementation((() => {
+      const state: {
+        unionId: string | null;
+        statuses: string[] | null;
+        orderCol: string | null;
+        orderOpts: { ascending?: boolean; nullsFirst?: boolean } | null;
+        limit: number | null;
+      } = {
+        unionId: null,
+        statuses: null,
+        orderCol: null,
+        orderOpts: null,
+        limit: null,
+      };
+      const builder: Record<string, unknown> = {
+        select: vi.fn(() => builder),
+        eq: vi.fn((col: string, val: string) => {
+          if (col === 'union_id') state.unionId = val;
+          return builder;
+        }),
+        in: vi.fn((col: string, vals: string[]) => {
+          if (col === 'status') state.statuses = vals;
+          return builder;
+        }),
+        order: vi.fn((col: string, opts?: { ascending?: boolean; nullsFirst?: boolean }) => {
+          state.orderCol = col;
+          state.orderOpts = opts ?? {};
+          return builder;
+        }),
+        limit: vi.fn((n: number) => {
+          state.limit = n;
+          return builder;
+        }),
+        then: (resolve: (v: unknown) => unknown) => {
+          recordedQueries.push({
+            statuses: state.statuses,
+            orderCol: state.orderCol,
+            orderOpts: state.orderOpts,
+            limit: state.limit,
+          });
+          let rows = allRows.filter((r) => !state.unionId || r.union_id === state.unionId);
+          if (state.statuses) {
+            rows = rows.filter((r) => state.statuses!.includes(r.status));
+          }
+          // Faithful PostgreSQL ORDER BY emulation: DESC defaults to NULLS FIRST unless nullsFirst: false!
+          if (state.orderCol === 'start_time') {
+            const asc = state.orderOpts?.ascending !== false;
+            const nullsFirst =
+              state.orderOpts?.nullsFirst !== undefined ? state.orderOpts.nullsFirst : !asc;
+            rows = [...rows].sort((a, b) => {
+              if (a.start_time === null && b.start_time === null) return 0;
+              if (a.start_time === null) return nullsFirst ? -1 : 1;
+              if (b.start_time === null) return nullsFirst ? 1 : -1;
+              const diff = new Date(a.start_time).getTime() - new Date(b.start_time).getTime();
+              return asc ? diff : -diff;
+            });
+          }
+          if (typeof state.limit === 'number') {
+            rows = rows.slice(0, state.limit);
+          }
+          return Promise.resolve({ data: rows, error: null }).then(resolve);
+        },
+      };
+      return builder;
+    }) as never);
+
+    try {
+      const { tournaments, activeError, closedError } = await fetchUnionTournaments(
+        'union-1',
+        'phase16.test'
+      );
+      expect(activeError).toBeNull();
+      expect(closedError).toBeNull();
+      expect(recordedQueries).toHaveLength(2);
+      expect(recordedQueries[0]).toEqual({
+        statuses: ['REGISTERING', 'ANNOUNCED', 'RUNNING'],
+        orderCol: 'start_time',
+        orderOpts: { ascending: true, nullsFirst: false },
+        limit: 200,
+      });
+      expect(recordedQueries[1]).toEqual({
+        statuses: ['COMPLETED', 'CANCELLED'],
+        orderCol: 'start_time',
+        orderOpts: { ascending: false, nullsFirst: false },
+        limit: 50,
+      });
+
+      // Every live tournament survives (5 active) + bounded 50 closed = 55 total.
+      expect(tournaments).toHaveLength(55);
+      // Active tournaments come first, ordered REGISTERING (soonest first, NULL last) -> ANNOUNCED -> RUNNING -> COMPLETED (dated first) -> CANCELLED.
+      expect(tournaments.slice(0, 6).map((t) => t.id)).toEqual([
+        'mtt-reg-soon',
+        'mtt-reg-late',
+        'sng-reg-null',
+        'mtt-announced',
+        'mtt-running',
+        'mtt-closed-new',
+      ]);
+      expect(tournaments.some((t) => t.id === 'mtt-closed-old')).toBe(true);
+    } finally {
+      from.mockImplementation(originalFrom as never);
+    }
   });
 });
 
@@ -321,16 +535,159 @@ describe('Phase 15: Realtime duplicate listener stacking guards', () => {
     }
   });
 
-  it('MessengerChat guards shared typing:${id} broadcast listeners against stacking while preserving liveWasJoined teardown', () => {
+  it('MessengerChat guards shared typing:${id} broadcast listeners against stacking and ref-counts ownedByDock teardown', () => {
     const chat = stripComments(readSrc('src/components/messenger/dock/MessengerChat.jsx'));
     expect(chat).toContain('const typingBroadcastListeners = new WeakMap();');
     expect(chat).toContain('let liveListeners = typingBroadcastListeners.get(rawLive);');
     expect(chat).toContain('if (!liveListeners) {');
+    expect(chat).toContain('ownedByDock: !liveWasJoined');
     expect(chat).toContain('liveListeners.typing.add(onTyping);');
     expect(chat).toContain('liveListeners.readReceipt.add(onReadReceipt);');
     expect(chat).toContain('liveListeners.typing.delete(onTyping);');
     expect(chat).toContain('liveListeners.readReceipt.delete(onReadReceipt);');
     expect(chat).toContain('if (!liveWasJoined) live.subscribe();');
-    expect(chat).toContain('if (!liveWasJoined) services.supabase.removeChannel(live);');
+    expect(chat).toContain('liveListeners.typing.size === 0 &&');
+    expect(chat).toContain('liveListeners.readReceipt.size === 0 &&');
+    expect(chat).toContain('liveListeners.ownedByDock');
+    expect(chat).toContain('liveListeners.ownedByDock = false;');
+    expect(chat).toContain('services.supabase.removeChannel(live);');
+    expect(chat).not.toContain('if (!liveWasJoined) services.supabase.removeChannel(live);');
+  });
+
+  it('MessengerChat keeps shared typing:${id} alive when Mount A unmounts before Mount B, then tears down after Mount B unmounts', async () => {
+    const makeHarness = (initialTypingState: 'closed' | 'joined') => {
+      const broadcastHandlers: Record<string, Array<(event: { payload?: unknown }) => void>> = {
+        typing: [],
+        read_receipt: [],
+      };
+      const sharedTypingChannel: Record<string, unknown> = {
+        topic: 'typing:conv-shared',
+        state: initialTypingState,
+        on: vi.fn(
+          (
+            _type: string,
+            filter: { event: string },
+            cb: (event: { payload?: unknown }) => void
+          ) => {
+            if (broadcastHandlers[filter.event]) {
+              broadcastHandlers[filter.event].push(cb);
+            }
+            return sharedTypingChannel;
+          }
+        ),
+        subscribe: vi.fn(() => {
+          sharedTypingChannel.state = 'joined';
+          return sharedTypingChannel;
+        }),
+        send: vi.fn().mockResolvedValue('ok'),
+      };
+
+      const removedChannels: unknown[] = [];
+      const services = {
+        supabase: {
+          channel: vi.fn((name: string) => {
+            if (name === 'typing:conv-shared') return sharedTypingChannel;
+            const convChan: Record<string, unknown> = {
+              topic: name,
+              on: vi.fn(() => convChan),
+              subscribe: vi.fn(() => convChan),
+            };
+            return convChan;
+          }),
+          removeChannel: vi.fn((ch: unknown) => {
+            removedChannels.push(ch);
+            if (ch === sharedTypingChannel) {
+              sharedTypingChannel.state = 'closed';
+            }
+            return Promise.resolve('ok');
+          }),
+        },
+        request: vi.fn(async () => ({
+          ok: true,
+          status: 200,
+          json: async () => ({ success: true, messages: [], hasMore: false }),
+        })),
+        listenBroadcast: vi.fn(() => () => {}),
+        broadcastSync: vi.fn(),
+        uploadMedia: vi.fn(),
+      };
+
+      const continuityController = {
+        errors: new Map(),
+        state: () => ({
+          draft: { text: '', replyToId: null, conflict: null },
+          position: { messageId: null, offset: 0 },
+        }),
+        edit: vi.fn(),
+        write: vi.fn().mockResolvedValue(undefined),
+        read: vi.fn().mockResolvedValue(undefined),
+        acceptLocal: vi.fn(),
+        acceptCommit: vi.fn(),
+        clearDraftIfUnchanged: vi.fn(),
+        resolve: vi.fn(),
+        subscribe: vi.fn(() => () => {}),
+      };
+      const continuityOwner = { get: () => continuityController };
+      const identity = { current: 'actor-1' };
+      const conversation = {
+        id: 'conv-shared',
+        otherUser: { id: 'peer-2', username: 'PeerTwo', full_name: 'Peer Two' },
+      };
+
+      return {
+        sharedTypingChannel,
+        broadcastHandlers,
+        removedChannels,
+        services,
+        props: {
+          actorId: 'actor-1',
+          identity,
+          conversation,
+          services,
+          continuityOwner,
+          onMinimize: vi.fn(),
+          onClose: vi.fn(),
+          onRead: vi.fn(),
+        },
+      };
+    };
+
+    // Case 1: Dock creates/owns channel across two concurrent mounts.
+    const owned = makeHarness('closed');
+    const mountA = render(React.createElement(MessengerChat as never, owned.props));
+    const mountB = render(React.createElement(MessengerChat as never, owned.props));
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    // Only one broadcast listener pair registered and only one subscribe() call.
+    expect(owned.broadcastHandlers.typing).toHaveLength(1);
+    expect(owned.broadcastHandlers.read_receipt).toHaveLength(1);
+    expect(owned.sharedTypingChannel.subscribe).toHaveBeenCalledTimes(1);
+
+    // Mount A unmounts FIRST: shared channel MUST NOT be torn down while Mount B is live!
+    mountA.unmount();
+    expect(owned.removedChannels).not.toContain(owned.sharedTypingChannel);
+    expect(owned.sharedTypingChannel.state).toBe('joined');
+
+    // Mount B STILL receives live typing broadcasts after Mount A unmounted.
+    act(() => {
+      owned.broadcastHandlers.typing[0]({ payload: { userId: 'peer-2' } });
+    });
+    expect(mountB.container.textContent).toMatch(/typing/i);
+
+    // Mount B unmounts SECOND: last dock listener leaves, so owned channel IS removed once.
+    mountB.unmount();
+    expect(owned.removedChannels.filter((ch) => ch === owned.sharedTypingChannel)).toHaveLength(1);
+
+    // Case 2: Channel was already joined by an external caller before dock mounted.
+    const external = makeHarness('joined');
+    const mountExt = render(React.createElement(MessengerChat as never, external.props));
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(external.sharedTypingChannel.subscribe).not.toHaveBeenCalled();
+    mountExt.unmount();
+    expect(external.removedChannels).not.toContain(external.sharedTypingChannel);
   });
 });

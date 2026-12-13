@@ -17906,8 +17906,8 @@ function LiveTablePage({
             setSeatFirstBuyIn(null);
           }
 
-          if (isMounted) {
-            setIsMysteryBountyTable(isMysteryBountyTableRow(tournData));
+          if (isMounted && tournData) {
+            setIsMysteryBountyTable((prev) => prev || isMysteryBountyTableRow(tournData));
             setMysteryChestsLive(mysteryChestsLiveFromRow(tournData));
             setMysteryChestsOnly(mysteryChestsOnlyFromRow(tournData));
           }

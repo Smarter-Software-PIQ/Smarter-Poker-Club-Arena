@@ -16,11 +16,14 @@
 //      after completing at least one rebuild).
 //   1: refused before executing any index rebuild (bad config or safety gate).
 //   3: runtime/database error during execution (attempts non-blocking cleanup
-//      of any newly created invalid _ccnew artifact before exiting).
+//      of any newly created invalid _ccnew/_ccold artifact before exiting).
 
 import { appendFileSync, readFileSync } from 'node:fs';
 import {
   ALLOWLISTED_TABLES,
+  DROP_ORPHAN_BACKOFF_MS,
+  DROP_ORPHAN_MAX_ATTEMPTS,
+  INVALID_ORPHAN_SUFFIX_RE,
   buildDropInvalidOrphanSql,
   buildReindexConcurrentlySql,
   evaluateDiskHeadroom,
@@ -28,6 +31,7 @@ import {
   formatBytesGiB,
   isRecoverableReindexError,
   parseConfig,
+  retryOnLockTimeout,
   sanitizeDatabaseUrl,
 } from './reindex-concurrently-bloat-lib.mjs';
 
@@ -234,6 +238,27 @@ async function queryRelationSizeBytes(fqIndex) {
   return raw === null || raw === undefined ? null : Number(raw);
 }
 
+async function queryTargetIndexState(fqIndex) {
+  const { rows } = await client.query(
+    `SELECT
+       pg_relation_size(c.oid)::bigint AS index_bytes,
+       i.indisvalid,
+       i.indisready
+     FROM pg_index i
+     JOIN pg_class c ON c.oid = i.indexrelid
+     JOIN pg_namespace n ON n.oid = c.relnamespace
+     WHERE (n.nspname || '.' || c.relname) = $1
+     LIMIT 1`,
+    [fqIndex]
+  );
+  if (rows.length === 0) return null;
+  return {
+    indexBytes: Number(rows[0].index_bytes),
+    indisvalid: Boolean(rows[0].indisvalid),
+    indisready: Boolean(rows[0].indisready),
+  };
+}
+
 async function dropInvalidOrphan(orphan) {
   const sql = buildDropInvalidOrphanSql({
     schema: orphan.schema,
@@ -243,7 +268,15 @@ async function dropInvalidOrphan(orphan) {
   await client.query('SET statement_timeout = 0');
   await client.query("SET lock_timeout = '5s'");
   try {
-    await client.query(sql);
+    await retryOnLockTimeout(() => client.query(sql), {
+      maxAttempts: DROP_ORPHAN_MAX_ATTEMPTS,
+      backoffMs: DROP_ORPHAN_BACKOFF_MS,
+      onRetry: (attempt, delayMs, err) => {
+        console.warn(
+          `[reindex] RETRY dropInvalidOrphan ${orphan.fqIndex} (attempt ${attempt}/${DROP_ORPHAN_MAX_ATTEMPTS} hit ${err.code}, waiting ${delayMs}ms)`
+        );
+      },
+    });
   } finally {
     await client.query("SET statement_timeout = '30s'").catch(() => {});
   }
@@ -315,6 +348,20 @@ try {
         `[reindex] REFUSED (cleanup-invalid-only): frozen=${gates.frozen}, backup_busy=${gates.backupBusy}`
       );
     }
+    if (timeGate.inChicagoMaintenanceWindow) {
+      await client.end().catch(() => {});
+      finish(
+        1,
+        `[reindex] REFUSED (cleanup-invalid-only): America/Chicago ${timeGate.chicagoTime} is inside 03:30-04:15 maintenance window`
+      );
+    }
+    if (idleTxn.count > 0) {
+      await client.end().catch(() => {});
+      finish(
+        1,
+        `[reindex] REFUSED (cleanup-invalid-only): ${idleTxn.count} idle-in-transaction session(s) older than 30s (oldest ${idleTxn.oldestSec}s)`
+      );
+    }
     const scopedOrphans = orphans.filter((o) => config.targetTables.includes(o.fqTable));
     if (scopedOrphans.length === 0) {
       await client.end().catch(() => {});
@@ -361,10 +408,17 @@ try {
   let stopReason = 'all requested indexes processed';
   let refusedBeforeAnyWork = null;
 
-  for (const target of orderedTargets) {
+  const deferRemaining = (startIndex, reason) => {
+    for (let j = startIndex; j < orderedTargets.length; j++) {
+      skipped.push({ fqIndex: orderedTargets[j].fqIndex, reason });
+    }
+  };
+
+  for (let i = 0; i < orderedTargets.length; i++) {
+    const target = orderedTargets[i];
     if (Date.now() >= deadlineMs) {
       stopReason = `max_minutes (${config.maxMinutes}) reached`;
-      skipped.push({ fqIndex: target.fqIndex, reason: stopReason });
+      deferRemaining(i, stopReason);
       break;
     }
 
@@ -376,8 +430,8 @@ try {
         refusedBeforeAnyWork = reason;
       } else {
         stopReason = reason;
-        skipped.push({ fqIndex: target.fqIndex, reason });
       }
+      deferRemaining(i, reason);
       break;
     }
 
@@ -389,8 +443,8 @@ try {
         refusedBeforeAnyWork = reason;
       } else {
         stopReason = reason;
-        skipped.push({ fqIndex: target.fqIndex, reason });
       }
+      deferRemaining(i, reason);
       break;
     }
 
@@ -402,8 +456,8 @@ try {
         refusedBeforeAnyWork = reason;
       } else {
         stopReason = reason;
-        skipped.push({ fqIndex: target.fqIndex, reason });
       }
+      deferRemaining(i, reason);
       break;
     }
 
@@ -416,17 +470,25 @@ try {
         refusedBeforeAnyWork = reason;
       } else {
         stopReason = reason;
-        skipped.push({ fqIndex: target.fqIndex, reason });
       }
+      deferRemaining(i, reason);
       break;
     }
 
-    // Gate 5: Target existence and live size
-    const beforeBytes = await queryRelationSizeBytes(target.fqIndex);
-    if (beforeBytes === null) {
+    // Gate 5: Target existence, validity (indisvalid = true), and live size
+    const targetState = await queryTargetIndexState(target.fqIndex);
+    if (targetState === null) {
       skipped.push({ fqIndex: target.fqIndex, reason: 'index does not exist in catalog' });
       continue;
     }
+    if (!targetState.indisvalid) {
+      const reason =
+        'target index is already invalid (indisvalid = false); inspect or clean up before reindexing';
+      console.warn(`[reindex] SKIP ${target.fqIndex}: ${reason}`);
+      skipped.push({ fqIndex: target.fqIndex, reason });
+      continue;
+    }
+    const beforeBytes = targetState.indexBytes;
 
     // Gate 6: Free disk headroom check
     const liveDisk = await queryFreeDiskHeadroomMetric();
@@ -462,13 +524,13 @@ try {
       console.error(
         `[reindex] ERROR rebuilding ${target.fqIndex}: ${err.code || 'NO_CODE'} ${err.message}`
       );
-      let cleanupNote = 'no new invalid _ccnew orphan detected';
+      let cleanupNote = 'no new invalid _ccnew/_ccold orphan detected';
       let cleanupSucceeded = false;
       let remainingOrphansCount = null;
       try {
         const postTableOrphans = await queryInvalidOrphans([target.fqTable]);
         const newlyCreated = postTableOrphans.filter(
-          (o) => !preTableOrphans.has(o.fqIndex) && /_ccnew[0-9]*$/.test(o.indexName)
+          (o) => !preTableOrphans.has(o.fqIndex) && INVALID_ORPHAN_SUFFIX_RE.test(o.indexName)
         );
         if (newlyCreated.length > 0) {
           const cleaned = [];

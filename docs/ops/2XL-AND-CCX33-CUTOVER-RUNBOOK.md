@@ -4,13 +4,13 @@
 
 This runbook covers the guarded `04:00-04:05 America/Chicago` maintenance-window procedures for right-sizing the two largest fixed monthly infrastructure bills in Club Arena, followed by the staged post-2XL IOPS, B-tree bloat reclaim, disk shrink, and optional `XL` evaluation sequence:
 
-| Change                              | Current Tier                     | Target Tier                      |  Monthly Savings | Execution Window                |
-| ----------------------------------- | -------------------------------- | -------------------------------- | ---------------: | ------------------------------- |
-| Hetzner `club-arena-engine` host    | `ccx43` (`$329.49/mo`)           | `ccx33` (`$165.99/mo`)           |    `-$163.50/mo` | `04:00-04:05 America/Chicago`   |
-| Supabase Postgres compute           | `ci_4xlarge` / `4XL` (`$964/mo`) | `ci_2xlarge` / `2XL` (`$410/mo`) |    `-$554.00/mo` | `04:00-04:05 America/Chicago`   |
-| Supabase disk IOPS (post-2XL)       | `6,000 IOPS`                     | `3,000 IOPS`                     |     `-$72.00/mo` | Online after 24h-7d `2XL` proof |
-| Supabase disk throughput (post-2XL) | `300 MB/s`                       | `125 MB/s`                       |     `-$16.63/mo` | Online after 24h-7d `2XL` proof |
-| B-tree bloat reclaim + disk shrink  | `2,454 GB` provisioned           | Right-sized after PG `17.12`     | Volume-dependent | Off-peak `:05..:47` UTC         |
+| Change                              | Current Tier                     | Target Tier                      |  Monthly Savings | Execution Window                | Status                                                           |
+| ----------------------------------- | -------------------------------- | -------------------------------- | ---------------: | ------------------------------- | ---------------------------------------------------------------- |
+| Hetzner `club-arena-engine` host    | `ccx43` (`$329.49/mo`)           | `ccx33` (`$165.99/mo`)           |    `-$163.50/mo` | `04:00-04:05 America/Chicago`   | Completed live `2026-12-13` (server `180334729`, `5.161.252.33`) |
+| Supabase Postgres compute           | `ci_4xlarge` / `4XL` (`$964/mo`) | `ci_2xlarge` / `2XL` (`$410/mo`) |    `-$554.00/mo` | `04:00-04:05 America/Chicago`   | Completed live `2026-12-13`                                      |
+| Supabase disk IOPS (post-2XL)       | `6,000 IOPS`                     | `3,000 IOPS`                     |     `-$72.00/mo` | Online after 24h-7d `2XL` proof | Pending 24h-7d `2XL` soak                                        |
+| Supabase disk throughput (post-2XL) | `300 MB/s`                       | `125 MB/s`                       |     `-$16.63/mo` | Online after 24h-7d `2XL` proof | Pending 24h-7d `2XL` soak                                        |
+| B-tree bloat reclaim + disk shrink  | `2,454 GB` provisioned           | Right-sized after PG `17.12`     | Volume-dependent | Off-peak `:05..:47` UTC         | Reclaim active (52 allowlisted indexes); shrink post-17.12       |
 
 Do not execute both host/compute resizes inside the same five-minute maintenance break. Run each cutover in its own `04:00-04:05 America/Chicago` maintenance window (after the `03:58` last-hand notice) so rollback and verification remain isolated and unambiguous. Follow `docs/ENGINE-RELEASE-RUNBOOK.md` for all engine custody, freeze, thaw, and rollback safeguards, and `docs/ops/host-hardening-2026-12-11.md` for host firewall and SSH baselines.
 
@@ -20,6 +20,8 @@ Always reach production hosts from the Ops Mac using the fail-closed aliases `ss
 
 ## Part 1: Hetzner `club-arena-engine` Resize (`ccx43` -> `ccx33`, `-$163.50/mo`)
 
+**Status:** Completed live `2026-12-13` on `ccx33` server `180334729` serving Primary IP `5.161.252.33` (`$165.99/mo`). Procedure retained below as canonical reference.
+
 ### Preconditions (Verify Before `03:50 America/Chicago`)
 
 1. Run `node scripts/ops/cutover-status.mjs` and confirm:
@@ -27,11 +29,13 @@ Always reach production hosts from the Ops Mac using the fail-closed aliases `ss
    - No `.github/workflows/stage-engine-release.yml`, `.github/workflows/auto-deploy-hetzner.yml`, `.github/workflows/backup-engine.yml`, or `.github/workflows/apply-merged-migration.yml` run is `in_progress`.
    - Confirm a fresh Backup-certified engine artifact exists for the serving `releaseSha` (see `docs/ENGINE-RELEASE-RUNBOOK.md`).
 2. Verify root filesystem headroom against the `ccx33` `240 GB` NVMe disk ceiling (`184 GB < 240 GB` live baseline):
+
    ```bash
    ssh ca-engine 'df -BG / && du -sh /var/lib/docker /root/* 2>/dev/null | sort -hr | head -n 15'
    ```
 
    - Optional pre-cutover cleanup for extra headroom: archive historical `hvh-preserve-*` directories from `ca-engine` onto `/Volumes/SmarterArchives` on the Ops Mac using `rsync -a ca-engine:/path/to/hvh-preserve-* /Volumes/SmarterArchives/agent-evidence/` and verify checksums before removing archived copies from `ca-engine`.
+
 3. Confirm Docker and the `club-arena-engine` container restart policy are enabled across reboot (matching `docs/ops/4am-kernel-reboot-runbook.md`):
    ```bash
    ssh ca-engine 'systemctl is-enabled docker && docker inspect --format "{{.HostConfig.RestartPolicy.Name}}" club-arena-engine'
@@ -40,7 +44,7 @@ Always reach production hosts from the Ops Mac using the fail-closed aliases `ss
 
 ### Execution Procedure (`04:00-04:05 America/Chicago`)
 
-Choose Path A (compute-only resize keeping existing disk size) or Path B (Primary IP swap onto a pre-provisioned `ccx33` with a fresh `240 GB` NVMe volume; required if downsizing the root disk itself because Hetzner `change_type` cannot shrink an already-expanded `320 GB` disk):
+Choose Path A (compute-only resize keeping existing disk size) or Path B (Primary IP swap onto a pre-provisioned `ccx33` with a fresh `240 GB` NVMe volume; required if downsizing the root disk itself because Hetzner `change_type` cannot shrink an already-expanded `360 GB` disk):
 
 - **Path A (In-Place `change_type` keeping disk size):**
   1. Wait for the `03:58` last-hand notice and confirmed `04:00 America/Chicago` maintenance freeze (zero active mid-air hands; no competing engine release).
@@ -75,6 +79,8 @@ Choose Path A (compute-only resize keeping existing disk size) or Path B (Primar
 ---
 
 ## Part 2: Supabase Compute Right-Size (`4XL` -> `2XL`, `-$554.00/mo`)
+
+**Status:** Completed live `2026-12-13` (`ci_4xlarge` -> `ci_2xlarge`, `$410/mo`). Procedure retained below as canonical reference.
 
 ### Why `4XL -> 2XL` MUST Happen Before Lowering Disk IOPS (`6,000 -> 3,000`)
 
