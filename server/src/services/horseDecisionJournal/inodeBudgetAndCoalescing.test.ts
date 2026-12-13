@@ -6,9 +6,10 @@
    These tests pin the three-part permanent root-cause fix:
      1. Live-writer micro-batch coalescing (default 250ms, immediate flush at
         16 records / 256 KiB / stop()) packs ~8-10x more records per segment.
-     2. Live-writer soft per-shard segment target (500K for legacy shards 0-1
-        preserving shard 0's 237,613 Phase 6A/6B hold; 350K for shards 2+;
-        3.1M max across 8 shards = 14.1% of 22M inodes) drains existing excess
+     2. Live-writer soft per-shard segment target (500K across all shards: legacy
+        shards 0-1 preserve shard 0's 237,613 Phase 6A/6B hold, and shards 2+ match
+        500K for 4-shard ccx33 symmetry -> 2.0M max across 4 shards = 9.1% of 22M
+        inodes; 4.0M max across 8 shards = 18.2%) drains existing excess
         via the B1 non-dropping ring drain (RING_RETIRE_LIMIT per append) with
         zero dropped capture and zero hold starvation.
      3. Filesystem inode floor (40% free inodes default) causes the 72h byte
@@ -83,10 +84,10 @@ class FakeWorker implements HorseJournalWorker {
 }
 
 describe('live writer inode budget and coalescing configuration', () => {
-  it('bounds 8 shards well below 30% of a 22M-inode filesystem while preserving holds and record cap', () => {
+  it('bounds 4-shard and 8-shard fleets symmetrically well below 30% of a 22M-inode filesystem while preserving holds and record cap', () => {
     expect(HORSE_JOURNAL_ARCHIVE_SEGMENTS).toBe(2_000_000);
     expect(HORSE_JOURNAL_WRITER_TARGET_SEGMENTS).toBe(500_000);
-    expect(HORSE_JOURNAL_WRITER_ADDITIONAL_TARGET_SEGMENTS).toBe(350_000);
+    expect(HORSE_JOURNAL_WRITER_ADDITIONAL_TARGET_SEGMENTS).toBe(500_000);
     expect(HORSE_JOURNAL_RETENTION_DISK_FLOOR_INODE_PCT).toBe(40);
 
     const shardTargets = Array.from({ length: 8 }, (_, index) =>
@@ -94,18 +95,24 @@ describe('live writer inode budget and coalescing configuration', () => {
     );
     expect(shardTargets[0]!.targetMaxSegments).toBe(500_000);
     expect(shardTargets[1]!.targetMaxSegments).toBe(500_000);
-    for (let i = 2; i < 8; i++) expect(shardTargets[i]!.targetMaxSegments).toBe(350_000);
+    for (let i = 2; i < 8; i++) expect(shardTargets[i]!.targetMaxSegments).toBe(500_000);
     for (const s of shardTargets) {
       expect(s.maxSegments).toBe(HORSE_JOURNAL_ARCHIVE_SEGMENTS);
       expect(s.diskFloorInodePct).toBe(40);
     }
 
+    const totalFourShardSegments = shardTargets
+      .slice(0, 4)
+      .reduce((n, s) => n + (s.targetMaxSegments ?? 0), 0);
+    expect(totalFourShardSegments).toBe(2_000_000);
+    expect(totalFourShardSegments / 22_000_000).toBeLessThan(0.1);
+
     const totalEightShardSegments = shardTargets.reduce(
       (n, s) => n + (s.targetMaxSegments ?? 0),
       0
     );
-    expect(totalEightShardSegments).toBe(3_100_000);
-    expect(totalEightShardSegments / 22_000_000).toBeLessThan(0.15);
+    expect(totalEightShardSegments).toBe(4_000_000);
+    expect(totalEightShardSegments / 22_000_000).toBeLessThan(0.2);
 
     // Shard 0's 237,613 Phase 6A/6B held segments fit comfortably inside shard 0's target and hold budget.
     expect(

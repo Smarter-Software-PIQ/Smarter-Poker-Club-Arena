@@ -343,6 +343,8 @@ const managedGameOneDoor =
 // matrix. Changes to a driver, captured owner or manifest must run it too.
 const stableAdminQualification =
   /^(scripts\/qualify-stable-admin-(?:floor|close-selector|cancel-stops-pg17|cancel-lane-pg17)\.mjs$|scripts\/qualification\/stable-admin-(?:floor|close-selector|cancel-stops|cancel-lane)\/|scripts\/ci\/schema-manifest\.d\/stable-admin-[a-z-]+\.json$)/;
+const lightningBlindOffQualification =
+  /^(?:scripts\/qualify-lightning-(?:blind-off|engine-e2e)\.mjs$|scripts\/qualification\/lightning-blind-off\/)/;
 
 // Spin qualification and every reviewed input use the existing accounting job.
 const spinExpiry =
@@ -796,6 +798,7 @@ export function classifyChangedPaths(paths) {
       matches(dataConsolePostgres) ||
       matches(managedGameOneDoor) ||
       matches(stableAdminQualification) ||
+      matches(lightningBlindOffQualification) ||
       nativeIsolationTool ||
       spinRules ||
       horsePriority ||
@@ -865,6 +868,8 @@ export function classifyChangedPaths(paths) {
       midwayScheduleReview ||
       matches(nativeRecovery) ||
       matches(stableAdminQualification) ||
+      matches(lightningBlindOffQualification) ||
+      matches(/^scripts\/ci\/check-migration-preimage-collisions\.mjs$/) ||
       matches(mttPreparation) ||
       matches(mttActivation) ||
       matches(f06HandAuthority) ||

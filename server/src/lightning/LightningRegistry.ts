@@ -87,6 +87,24 @@ interface RoomInfo {
    * resolving after resume/reconnect never re-stamps `away` / `disconnected`.
    */
   awayGen?: number;
+  /**
+   * Latest client visibility sequence number confirmed on foreground resume
+   * (`RESYNC`). Any `POST /away` with `visibilitySeq <= lastResumeSeq` is
+   * rejected as stale even if HTTP auth delayed it behind the WS `RESYNC`.
+   */
+  lastResumeSeq?: number;
+  /**
+   * Latest client visibility sequence accepted on `POST /away`. Prevents an
+   * out-of-order delayed `RESYNC` with an older sequence from clearing a newer
+   * away transition.
+   */
+  lastAwaySeq?: number;
+  /**
+   * Server epoch ms of the latest foreground resume (`notifyRoomResumed` /
+   * `connect`). Any `POST /away` received before this timestamp
+   * (`requestReceivedAtMs < lastResumedAtMs`) is rejected as stale.
+   */
+  lastResumedAtMs?: number;
 }
 
 /**
@@ -556,9 +574,17 @@ export class LightningRegistry {
     const controlledBefore = this.isClientControlling(userId, roomId);
     const wasAway = info.away === true;
     info.awayGen = (info.awayGen ?? 0) + 1;
+    info.lastResumedAtMs = Math.max(info.lastResumedAtMs ?? 0, this.clock());
     info.away = false;
     info.sockets++;
-    if (info.sockets === 1) info.socketSession = (info.socketSession ?? 0) + 1;
+    if (info.sockets === 1) {
+      info.socketSession = (info.socketSession ?? 0) + 1;
+      // Reset per-tab visibility sequence watermarks for the fresh socket
+      // session (page reload / tab reopen starts a new client seq at 1), while
+      // keeping monotonic lastResumedAtMs to fence pre-reload HTTP POST /away.
+      info.lastResumeSeq = undefined;
+      info.lastAwaySeq = undefined;
+    }
     if (platform) info.platform = platform;
     this.hostByRoom.get(roomId)?.notePresence(userId, true);
     if (!controlledBefore && this.isClientControlling(userId, roomId))
@@ -622,6 +648,10 @@ export class LightningRegistry {
     if (!info || info.userId !== userId) return;
     const had = info.sockets;
     info.sockets = Math.max(0, info.sockets - 1);
+    if (had > 0) {
+      info.lastResumeSeq = undefined;
+      info.lastAwaySeq = undefined;
+    }
     if (info.sockets === 0) {
       const wasControlling = info.clientClaimed === true && had > 0;
       info.awayGen = (info.awayGen ?? 0) + 1;
@@ -679,10 +709,33 @@ export class LightningRegistry {
    * socket remains for `(clusterId, userId)`, marks the room `away = true` and
    * triggers immediate Lightning disconnect reporting into `LightningPresenceReporter`.
    */
-  async notifyRoomAway(roomId: string, userId: string): Promise<boolean> {
+  async notifyRoomAway(
+    roomId: string,
+    userId: string,
+    opts?: { requestReceivedAtMs?: number; visibilitySeq?: number }
+  ): Promise<boolean> {
     if (!isUuid(roomId) || !isUuid(userId)) return false;
     const info = this.rooms.get(roomId);
     if (!info || info.userId !== userId) return false;
+    const requestReceivedAtMs =
+      typeof opts?.requestReceivedAtMs === 'number' && Number.isFinite(opts.requestReceivedAtMs)
+        ? opts.requestReceivedAtMs
+        : undefined;
+    const visibilitySeq =
+      typeof opts?.visibilitySeq === 'number' &&
+      Number.isSafeInteger(opts.visibilitySeq) &&
+      opts.visibilitySeq >= 0
+        ? opts.visibilitySeq
+        : undefined;
+    const isStaleAway = (target: RoomInfo): boolean =>
+      (visibilitySeq !== undefined &&
+        target.lastResumeSeq !== undefined &&
+        visibilitySeq <= target.lastResumeSeq) ||
+      (requestReceivedAtMs !== undefined &&
+        target.lastResumedAtMs !== undefined &&
+        requestReceivedAtMs < target.lastResumedAtMs);
+    if (isStaleAway(info)) return true;
+
     const startAwayGen = info.awayGen ?? 0;
     const startSocketSession = info.socketSession ?? 0;
     const startSockets = info.sockets;
@@ -701,14 +754,18 @@ export class LightningRegistry {
       }
     }
     // Abort if the player resumed, reconnected, acted, or opened a new socket
-    // while `roomOwner` was awaiting.
+    // while `roomOwner` was awaiting, or if the away beacon predates a resume.
     if (
       this.rooms.get(roomId) !== info ||
       (info.awayGen ?? 0) !== startAwayGen ||
       (info.socketSession ?? 0) !== startSocketSession ||
-      info.sockets > startSockets
+      info.sockets > startSockets ||
+      isStaleAway(info)
     ) {
       return true;
+    }
+    if (visibilitySeq !== undefined) {
+      info.lastAwaySeq = Math.max(info.lastAwaySeq ?? -1, visibilitySeq);
     }
     if (!clusterId) return true;
     if (this.hasOtherActivePresence(clusterId, userId, roomId)) {
@@ -736,16 +793,28 @@ export class LightningRegistry {
    * / `pageshow` / native resume, `RENDER_ACK`, or client action/claim — never
    * passive background `PONG`).
    *
-   * Always bumps `awayGen` for the owned room to fence any in-flight
-   * `notifyRoomAway()` lookup. When `info.away === true`, clears `away`, clears
-   * `stampedDisconnected` / invalidates the cluster unstamped cache, emits
-   * `reconnected`, and wakes `arrivalListener`.
+   * Always bumps `awayGen`, advances `lastResumedAtMs` / `lastResumeSeq` for
+   * the owned room to fence any in-flight or HTTP-delayed `notifyRoomAway()`.
+   * When `info.away === true`, clears `away`, clears `stampedDisconnected` /
+   * invalidates the cluster unstamped cache, emits `reconnected`, and wakes
+   * `arrivalListener`.
    */
-  notifyRoomResumed(roomId: string, userId: string): boolean {
+  notifyRoomResumed(roomId: string, userId: string, visibilitySeq?: number): boolean {
     if (!isUuid(roomId) || !isUuid(userId)) return false;
     const info = this.rooms.get(roomId);
     if (!info || info.userId !== userId) return false;
+    const validSeq =
+      typeof visibilitySeq === 'number' && Number.isSafeInteger(visibilitySeq) && visibilitySeq >= 0
+        ? visibilitySeq
+        : undefined;
+    if (validSeq !== undefined && info.lastAwaySeq !== undefined && validSeq < info.lastAwaySeq) {
+      return false;
+    }
     info.awayGen = (info.awayGen ?? 0) + 1;
+    info.lastResumedAtMs = Math.max(info.lastResumedAtMs ?? 0, this.clock());
+    if (validSeq !== undefined) {
+      info.lastResumeSeq = Math.max(info.lastResumeSeq ?? 0, validSeq);
+    }
     if (info.away !== true) return false;
     const controlledBefore = this.isClientControlling(userId, roomId);
     info.away = false;
@@ -846,8 +915,35 @@ export class LightningRegistry {
     }
   }
 
+  private pruneStampedDisconnected(now: number, clusterId?: string): void {
+    if (clusterId !== undefined) {
+      const clusterStamped = this.stampedDisconnected.get(clusterId);
+      if (!clusterStamped) return;
+      for (const [pid, ts] of [...clusterStamped]) {
+        if (now - ts >= LIGHTNING_STAMPED_REMEMBER_TTL_MS) {
+          clusterStamped.delete(pid);
+        }
+      }
+      if (clusterStamped.size === 0) {
+        this.stampedDisconnected.delete(clusterId);
+      }
+      return;
+    }
+    for (const [cid, clusterStamped] of [...this.stampedDisconnected]) {
+      for (const [pid, ts] of [...clusterStamped]) {
+        if (now - ts >= LIGHTNING_STAMPED_REMEMBER_TTL_MS) {
+          clusterStamped.delete(pid);
+        }
+      }
+      if (clusterStamped.size === 0) {
+        this.stampedDisconnected.delete(cid);
+      }
+    }
+  }
+
   private invalidateUnstampedCache(clusterId: string): void {
     this.unstampedCache.delete(clusterId);
+    this.unstampedInFlight.delete(clusterId);
     this.unstampedInvalidationGen.set(
       clusterId,
       (this.unstampedInvalidationGen.get(clusterId) ?? 0) + 1
@@ -890,6 +986,7 @@ export class LightningRegistry {
     const out = new Map<string, string>();
     if (!isUuid(clusterId)) return out;
     const now = this.clock();
+    this.pruneStampedDisconnected(now, clusterId);
     const clusterStamped = this.stampedDisconnected.get(clusterId);
     const wanted: string[] = [];
     const seen = new Set<string>();
@@ -897,14 +994,10 @@ export class LightningRegistry {
       if (!isUuid(playerId) || seen.has(playerId)) continue;
       seen.add(playerId);
       const stampedAt = clusterStamped?.get(playerId);
-      if (stampedAt !== undefined) {
-        if (now - stampedAt < LIGHTNING_STAMPED_REMEMBER_TTL_MS) continue;
-        clusterStamped!.delete(playerId);
+      if (stampedAt !== undefined && now - stampedAt < LIGHTNING_STAMPED_REMEMBER_TTL_MS) {
+        continue;
       }
       wanted.push(playerId);
-    }
-    if (clusterStamped && clusterStamped.size === 0) {
-      this.stampedDisconnected.delete(clusterId);
     }
     if (wanted.length === 0) return out;
 
@@ -920,14 +1013,18 @@ export class LightningRegistry {
         pending = this.readUnstampedSessions(clusterId)
           .then((rows) => {
             const copy = new Map(rows);
+            const doneAt = this.clock();
+            this.pruneStampedDisconnected(doneAt, clusterId);
             const stampedNow = this.stampedDisconnected.get(clusterId);
             if (stampedNow) {
-              const doneAt = this.clock();
               for (const [pid, ts] of stampedNow) {
                 if (doneAt - ts < LIGHTNING_STAMPED_REMEMBER_TTL_MS) copy.delete(pid);
               }
             }
-            if ((this.unstampedInvalidationGen.get(clusterId) ?? 0) === gen) {
+            if (
+              this.unstampedInFlight.get(clusterId) === pending &&
+              (this.unstampedInvalidationGen.get(clusterId) ?? 0) === gen
+            ) {
               this.unstampedCache.set(clusterId, { atMs: fetchAt, sessions: copy });
             }
             return copy;
@@ -1174,6 +1271,13 @@ export class LightningRegistry {
   sweepEndedRooms(): Promise<number> {
     if (this.sweeping) return this.sweeping;
     const run = (async () => {
+      const now = this.clock();
+      this.pruneStampedDisconnected(now);
+      for (const [cid, entry] of [...this.unstampedCache]) {
+        if (now - entry.atMs >= LIGHTNING_UNSTAMPED_COALESCE_TTL_MS) {
+          this.unstampedCache.delete(cid);
+        }
+      }
       let closed = 0;
       for (const [room, info] of [...this.rooms]) {
         if (info.sockets === 0 || this.hostByRoom.has(room)) continue;
@@ -1220,10 +1324,32 @@ export class LightningRegistry {
   setClusterStatus(clusterId: string, status: 'ending' | 'paused' | null): void {
     if (!isUuid(clusterId)) return;
     const prev = this.clusterStatuses.get(clusterId) ?? null;
-    if (prev === status) return;
+    if (prev === status) {
+      if (status === null) {
+        let hasClusterRoom = false;
+        for (const [room, info] of this.rooms) {
+          const cluster = info.clusterId ?? this.hostByRoom.get(room)?.clusterId ?? null;
+          if (cluster === clusterId) {
+            hasClusterRoom = true;
+            break;
+          }
+        }
+        if (!hasClusterRoom) {
+          this.unstampedCache.delete(clusterId);
+          this.unstampedInFlight.delete(clusterId);
+          this.stampedDisconnected.delete(clusterId);
+          this.unstampedInvalidationGen.delete(clusterId);
+        }
+      }
+      return;
+    }
     if (status === null) this.clusterStatuses.delete(clusterId);
     else this.clusterStatuses.set(clusterId, status);
     this.invalidateUnstampedCache(clusterId);
+    if (status === null) {
+      this.stampedDisconnected.delete(clusterId);
+      this.unstampedInvalidationGen.delete(clusterId);
+    }
     const frame = this.clusterStatusFrame(clusterId);
     for (const [room, info] of this.rooms) {
       const cluster = info.clusterId ?? this.hostByRoom.get(room)?.clusterId ?? null;

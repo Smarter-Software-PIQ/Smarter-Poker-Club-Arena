@@ -2055,10 +2055,10 @@ export default function ActionPanel({
           }}
           disabled={!canFold}
           title={isDesktop ? `Fold (${foldKeyLabel})` : undefined}
+          aria-keyshortcuts={isDesktop ? foldKeyLabel : undefined}
           aria-label="Fold"
         >
           <span className="action-btn__label">Fold</span>
-          {isDesktop && <span className="action-btn__shortcut">{foldKeyLabel}</span>}
           <TapHaptic disabled={!canFold} radius="10px" />
         </button>
 
@@ -2072,6 +2072,7 @@ export default function ActionPanel({
               onAction('check');
             }}
             title={isDesktop ? `Check/Call (${callKeyLabel})` : undefined}
+            aria-keyshortcuts={isDesktop ? callKeyLabel : undefined}
             aria-label="Check"
           >
             <span className="action-btn__label">Check</span>
@@ -2083,7 +2084,6 @@ export default function ActionPanel({
                 {desktopSprLabel}
               </span>
             )}
-            {isDesktop && <span className="action-btn__shortcut">{callKeyLabel}</span>}
             <TapHaptic radius="10px" />
           </button>
         ) : canCall || shoveOrFold ? (
@@ -2095,6 +2095,7 @@ export default function ActionPanel({
               onAction('call');
             }}
             title={isDesktop ? `Check/Call (${callKeyLabel})` : undefined}
+            aria-keyshortcuts={isDesktop ? callKeyLabel : undefined}
             aria-label={`Call ${asBB(callAmount) ?? formatChips(callAmount)}`}
           >
             <span className="action-btn__label">Call</span>
@@ -2110,7 +2111,6 @@ export default function ActionPanel({
                 {desktopSprLabel ? ` | ${desktopSprLabel}` : ''}
               </span>
             )}
-            {isDesktop && <span className="action-btn__shortcut">{callKeyLabel}</span>}
             <TapHaptic radius="10px" />
           </button>
         ) : (
@@ -2129,6 +2129,7 @@ export default function ActionPanel({
             }`}
             onClick={handleAllIn}
             title={isDesktop ? `All In (${allInKeyLabel}), Press Again To Confirm` : undefined}
+            aria-keyshortcuts={isDesktop ? allInKeyLabel : undefined}
             aria-label={allInArmed ? 'Confirm All In' : 'All In'}
             aria-pressed={allInArmed}
           >
@@ -2140,7 +2141,6 @@ export default function ActionPanel({
                 an amount that contradicts the action is a trap"; the LABEL
                 kept the trap, and the label is the part the player reads. */}
             <span className="action-btn__amount">{wagerAmount(allInThreshold)}</span>
-            {isDesktop && <span className="action-btn__shortcut">{allInKeyLabel}</span>}
             <TapHaptic radius="10px" />
           </button>
         ) : (
@@ -2151,6 +2151,7 @@ export default function ActionPanel({
             onClick={handleRaiseClick}
             disabled={!canRaise}
             title={isDesktop ? `Raise/Bet (${raiseKeyLabel})` : undefined}
+            aria-keyshortcuts={isDesktop ? raiseKeyLabel : undefined}
             /* The button survives the overlay opening now (Dan 2026-08-25,
                item 5), so it is a disclosure control rather than a one-way
                door: say which way the next tap goes. */
@@ -2181,7 +2182,6 @@ export default function ActionPanel({
                 on this street. Hiding it (correct for no-limit, per the spec
                 note above) would mean tapping blind, so print it. */}
             {isFixedLimit && <span className="action-btn__amount">{wagerAmount(minRaise)}</span>}
-            {isDesktop && <span className="action-btn__shortcut">{raiseKeyLabel}</span>}
             <TapHaptic disabled={!canRaise} radius="10px" />
           </button>
         )}

@@ -321,6 +321,13 @@ export interface EngineWebSocketServerOptions {
    */
   onResync?: (tableId: string, userId: string) => void;
   /**
+   * Explicit foreground-resume callback on WS `RESYNC` frames carrying optional
+   * `visibilitySeq`. Runs even when durable session re-check is transiently
+   * `'unknown'` (never on `'revoked'`), so `info.away` never stays stuck true
+   * while the admitted socket already received a public `SNAPSHOT`.
+   */
+  onRoomResumed?: (tableId: string, userId: string, visibilitySeq?: number) => void;
+  /**
    * CONNECTIVITY UPGRADE (2026-08-22): transport-level presence wiring.
    * Before this, the engine's DisconnectEngine learned about a dropped player
    * ONLY from the HTTP heartbeat going stale (30s of dead air) even though the
@@ -381,6 +388,7 @@ interface ConnectionState {
   renewing?: boolean;
   privateSend?: AuthorizedPrivateSend;
   sessionRead?: Promise<boolean>;
+  sessionRevoked?: boolean;
   /** Epoch ms of the next re-auth. Staggered at connect, see REAUTH_INTERVAL_MS. */
   nextReauthAt: number;
   /** Single-table path: the table from the upgrade URL. Mux path: ''. */
@@ -595,6 +603,7 @@ export class EngineWebSocketServer {
         connection.token !== token
       )
         continue;
+      connection.sessionRevoked = true;
       try {
         ws.close(4401, 'auth:session_not_found');
       } catch {
@@ -633,6 +642,7 @@ export class EngineWebSocketServer {
       if (this.closing || this.connections.get(conn.ws) !== conn || conn.token !== token)
         return false;
       if (verdict === 'revoked') {
+        conn.sessionRevoked = true;
         try {
           conn.ws.close(4401, 'auth:session_not_found');
         } catch {
@@ -668,6 +678,11 @@ export class EngineWebSocketServer {
     userId: string
   ) => Promise<TableConnectionAccess>;
   private readonly onResync?: (tableId: string, userId: string) => void;
+  private readonly onRoomResumed?: (
+    tableId: string,
+    userId: string,
+    visibilitySeq?: number
+  ) => void;
   private readonly onConnect?: (
     tableId: string,
     userId: string,
@@ -719,6 +734,7 @@ export class EngineWebSocketServer {
       }
     };
     this.onResync = opts.onResync;
+    this.onRoomResumed = opts.onRoomResumed;
     this.onConnect = opts.onConnect;
     this.onAlive = opts.onAlive;
     this.onLatency = opts.onLatency;
@@ -1480,6 +1496,15 @@ export class EngineWebSocketServer {
     }
   }
 
+  private notifyRoomResumed(tableId: string, userId: string, visibilitySeq?: number): void {
+    if (!tableId || !userId) return;
+    try {
+      this.onRoomResumed?.(tableId, userId, visibilitySeq);
+    } catch (error) {
+      reportError(error, 'EngineWS.room_resumed');
+    }
+  }
+
   /** Retire a physical connection before any callback can revive its adapters. */
   private retireConnection(
     conn: ConnectionState,
@@ -1584,13 +1609,14 @@ export class EngineWebSocketServer {
       if (!this.sendControl(conn, { type: 'SUBSCRIBED', tableId })) return;
       this.hub.resync(tableId, existing);
       this.notifyAlive(tableId, conn.userId);
-      if (
-        !(await this.sessionCanReceive(conn)) ||
-        !this.connectionCanWrite(conn) ||
-        conn.subs.get(tableId) !== existing
-      )
-        return;
-      this.resyncPlayer(tableId, conn.userId);
+      const allowed = await this.sessionCanReceive(conn);
+      if (!this.connectionCanWrite(conn) || conn.subs.get(tableId) !== existing) return;
+      if (allowed) {
+        this.resyncPlayer(tableId, conn.userId);
+        this.notifyRoomResumed(tableId, conn.userId);
+      } else if (!conn.sessionRevoked) {
+        this.notifyRoomResumed(tableId, conn.userId);
+      }
       return;
     }
     // Audit round 4: counting only SETTLED subscriptions let a client that
@@ -1808,6 +1834,7 @@ export class EngineWebSocketServer {
       r?: unknown;
       ts?: unknown;
       token?: unknown;
+      visibilitySeq?: unknown;
     }
   ): void {
     const rawTableId = typeof msg.tableId === 'string' ? msg.tableId : '';
@@ -1854,6 +1881,11 @@ export class EngineWebSocketServer {
         if (!tableId || !conn.subs) return;
         const sub = conn.subs.get(tableId);
         if (sub && typeof sub !== 'symbol') {
+          const rawSeq = msg.visibilitySeq;
+          const visibilitySeq =
+            typeof rawSeq === 'number' && Number.isSafeInteger(rawSeq) && rawSeq >= 0
+              ? rawSeq
+              : undefined;
           // Public state answers now; private state waits for a definite
           // Alive (see the idempotent SUBSCRIBE note in handleMuxSubscribe).
           try {
@@ -1865,9 +1897,16 @@ export class EngineWebSocketServer {
           }
           void this.sessionCanReceive(conn)
             .then((allowed) => {
-              if (!allowed || !this.connectionCanWrite(conn) || conn.subs?.get(tableId) !== sub)
-                return;
-              this.resyncPlayer(tableId, conn.userId);
+              if (!this.connectionCanWrite(conn) || conn.subs?.get(tableId) !== sub) return;
+              if (allowed) {
+                this.resyncPlayer(tableId, conn.userId);
+                this.notifyRoomResumed(tableId, conn.userId, visibilitySeq);
+              } else if (!conn.sessionRevoked) {
+                // Transient auth/session read outage ('unknown'): private hole cards
+                // remain withheld, but foreground room presence still clears `away`
+                // so the player is never reaped while staring at the live public snapshot.
+                this.notifyRoomResumed(tableId, conn.userId, visibilitySeq);
+              }
             })
             .catch((error) => reportError(error, 'EngineWS.authorized_resync', { tableId }));
         }
@@ -1927,7 +1966,13 @@ export class EngineWebSocketServer {
     if (conn.isMux) {
       this.handleMuxMessage(
         conn,
-        msg as { type?: string; tableId?: unknown; platform?: unknown; hand_id?: unknown }
+        msg as {
+          type?: string;
+          tableId?: unknown;
+          platform?: unknown;
+          hand_id?: unknown;
+          visibilitySeq?: unknown;
+        }
       );
       return;
     }
@@ -1945,6 +1990,11 @@ export class EngineWebSocketServer {
         return;
       case 'RESYNC': {
         const sub = (conn.ws as unknown as { __sub: HubSubscriber }).__sub;
+        const rawSeq = (msg as { visibilitySeq?: unknown }).visibilitySeq;
+        const visibilitySeq =
+          typeof rawSeq === 'number' && Number.isSafeInteger(rawSeq) && rawSeq >= 0
+            ? rawSeq
+            : undefined;
         // FIX 2 (2026-07-24): re-deliver hole cards alongside the public
         // snapshot — the RESYNC snapshot only carries scrubbed public state.
         // Public state answers now; private state waits for a definite Alive
@@ -1958,8 +2008,13 @@ export class EngineWebSocketServer {
         }
         void this.sessionCanReceive(conn)
           .then((allowed) => {
-            if (!allowed || !this.connectionCanWrite(conn)) return;
-            this.resyncPlayer(conn.tableId, conn.userId);
+            if (!this.connectionCanWrite(conn)) return;
+            if (allowed) {
+              this.resyncPlayer(conn.tableId, conn.userId);
+              this.notifyRoomResumed(conn.tableId, conn.userId, visibilitySeq);
+            } else if (!conn.sessionRevoked) {
+              this.notifyRoomResumed(conn.tableId, conn.userId, visibilitySeq);
+            }
           })
           .catch((error) =>
             reportError(error, 'EngineWS.authorized_resync', { tableId: conn.tableId })

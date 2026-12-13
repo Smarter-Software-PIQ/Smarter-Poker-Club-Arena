@@ -334,4 +334,6 @@ done
 cd "$repo/server"
 npx vitest run src/engine/CashoutDeparturePostgres.test.ts
 cd "$repo"
+PG_BIN="$PGBIN" python3 -B -m unittest -v "$repo/server/standby/test_lightning_eviction_invariants.py"
+PG_BIN="$PGBIN" node "$repo/scripts/qualify-lightning-blind-off.mjs"
 PG_BIN="$PGBIN" node "$repo/scripts/qualify-lightning-engine-e2e.mjs"

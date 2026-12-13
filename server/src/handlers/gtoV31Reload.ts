@@ -2,7 +2,10 @@ import type { IncomingMessage, ServerResponse } from 'node:http';
 import { readBody } from '../http/body.js';
 import { sendJSON } from '../http/respond.js';
 import { supabase } from '../services/supabase/client.js';
-import { getLiveHorseDecisionWorker } from '../engine/horseDecision/lane.js';
+import {
+  getLiveHorseDecisionWorker,
+  MAX_HORSE_DECISION_WORKERS,
+} from '../engine/horseDecision/lane.js';
 import {
   v31ControlIdentity,
   type V31ControlAck,
@@ -25,7 +28,8 @@ export class V31ReloadRequests {
   >();
   constructor(
     private authority: (id: Identity) => Promise<number>,
-    private dispatch: (request: V31ControlRequest) => Promise<Ack[]>
+    private dispatch: (request: V31ControlRequest) => Promise<Ack[]>,
+    private expectedWorkers: () => number = () => MAX_HORSE_DECISION_WORKERS
   ) {}
   async run(value: unknown, operation: 'reload' | 'status'): Promise<V31ReloadReceipt> {
     if (
@@ -51,6 +55,13 @@ export class V31ReloadRequests {
     }
     const pending = (async () => {
       // Current authority is checked before any message can request a worker load.
+      const expectedWorkerCount = this.expectedWorkers();
+      if (
+        !Number.isSafeInteger(expectedWorkerCount) ||
+        expectedWorkerCount < 1 ||
+        expectedWorkerCount > MAX_HORSE_DECISION_WORKERS
+      )
+        throw Error('worker_owner_unavailable');
       const expectedCells = await this.authority(id);
       if (!Number.isSafeInteger(expectedCells) || expectedCells < 1 || expectedCells > 10000)
         throw Error('active_census_invalid');
@@ -62,14 +73,15 @@ export class V31ReloadRequests {
       });
       if ((await this.authority(id)) !== expectedCells)
         throw Error('active_authority_changed_during_reload');
+      if (this.expectedWorkers() !== expectedWorkerCount) throw Error('worker_owner_unavailable');
       const complete =
-        workers.length === 8 &&
-        new Set(workers.map((w) => w.worker)).size === 8 &&
+        workers.length === expectedWorkerCount &&
+        new Set(workers.map((w) => w.worker)).size === expectedWorkerCount &&
         workers.every(
           (w) =>
             Number.isInteger(w.worker) &&
             w.worker >= 0 &&
-            w.worker < 8 &&
+            w.worker < expectedWorkerCount &&
             w.requestId === id.requestId &&
             w.operation === operation &&
             w.ok &&
@@ -112,10 +124,17 @@ const requests = new V31ReloadRequests(
   },
   async (request) => {
     const lane = getLiveHorseDecisionWorker();
-    if (lane.status().workerCount !== 8 || !lane.requestV31Control)
-      throw Error('eight_worker_owner_unavailable');
+    const workerCount = lane.status().workerCount;
+    if (
+      !Number.isSafeInteger(workerCount) ||
+      workerCount < 1 ||
+      workerCount > MAX_HORSE_DECISION_WORKERS ||
+      !lane.requestV31Control
+    )
+      throw Error('worker_owner_unavailable');
     return lane.requestV31Control(request);
-  }
+  },
+  () => getLiveHorseDecisionWorker().status().workerCount
 );
 /** Existing router INTERNAL_API_KEY is the sole request authority. No new secret. */
 export async function handleGtoV31Reload(

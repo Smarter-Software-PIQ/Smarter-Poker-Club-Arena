@@ -412,5 +412,68 @@ for (const [label, userId, occupancyId, isHorse] of [
       });
       expect(engine.seatedPlayers).toHaveLength(0);
     });
+
+    it('wakes a dormant cash table engine via ensureCashTableEngine before returning 404', async () => {
+      const engine = buildParkedLightningAnchor(userId, occupancyId, isHorse);
+      let loaded: typeof engine | undefined = undefined;
+      const ensureCashTableEngine = vi.fn(async (id: string) => {
+        if (id === TABLE) loaded = engine;
+        return true;
+      });
+      vi.mocked(readBody).mockResolvedValue(
+        JSON.stringify({
+          tableId: TABLE,
+          userId,
+          occupancyId,
+          seatNumber: 3,
+          reason: 'wake dormant anchor for kick',
+        })
+      );
+
+      const { res, captured } = mockRes();
+      await handleAdminKickOccupancy(mockReq(), res, {
+        gameServer: {
+          getTableEngine: (id) => (id === TABLE ? loaded : undefined),
+          ensureCashTableEngine,
+        },
+      });
+
+      expect(ensureCashTableEngine).toHaveBeenCalledWith(TABLE);
+      expect(captured.statusCode).toBe(200);
+      expect((parseJson(captured) as Record<string, unknown>).success).toBe(true);
+    });
+
+    it('mid-Lightning-hand kick on a blinded-off player clears leaveHeldByClock & lightningBlindOffDbSyncPending so restoreBlindOffFromSessions never fights it', async () => {
+      const engine = buildParkedLightningAnchor(userId, occupancyId, isHorse);
+      engine.leaveHeldByClock.set(userId, occupancyId);
+      engine.lightningBlindOffDbSyncPending.set(userId, occupancyId);
+      engine.chipContinuity.rows.get(userId).blind_off = true;
+      db.liveHand.set(userId, LIVE_HAND);
+
+      vi.mocked(readBody).mockResolvedValue(
+        JSON.stringify({
+          tableId: TABLE,
+          userId,
+          occupancyId,
+          seatNumber: 3,
+          reason: 'kick blinded-off player mid-hand',
+        })
+      );
+
+      const { res, captured } = mockRes();
+      await handleAdminKickOccupancy(mockReq(), res, {
+        gameServer: { getTableEngine: (id) => (id === TABLE ? engine : undefined) },
+      });
+
+      expect(captured.statusCode).toBe(200);
+      expect(engine.seatedPlayers[0].leave_pending).toBe(true);
+      expect(engine.leaveHeldByClock.has(userId)).toBe(false);
+      expect(engine.lightningBlindOffDbSyncPending.has(userId)).toBe(false);
+
+      // Running restoreBlindOffFromSessions while leave_pending=true MUST NOT re-add leaveHeldByClock!
+      engine.restoreBlindOffFromSessions();
+      expect(engine.leaveHeldByClock.has(userId)).toBe(false);
+      expect(engine.lightningBlindOffDbSyncPending.has(userId)).toBe(false);
+    });
   });
 }
