@@ -210,11 +210,11 @@ function isFreeEntry(event: HumanDemandSupplyEvent): boolean {
 }
 
 /**
- * Owner-exempt names. The Nightly 20K, the 40 Chip Freezeouts (ruling: about 200 players) and the Sunday events
- * keep their normal field with or without a person. A name that cannot be read is exempt.
+ * Owner-exempt names. The Nightly 35K (and historical Nightly 20K), the 40 Chip Freezeouts (ruling: about 200 players)
+ * and the Sunday events keep their normal field with or without a person. A name that cannot be read is exempt.
  */
 export const SMALLER_FIELD_EXEMPT_NAMES: readonly RegExp[] = Object.freeze([
-  /nightly\s*20k/i,
+  /nightly\s*(?:20|35)k/i,
   /\b40\s*chip\b.*\bfreezeout\b/i,
   /\bsunday\b/i,
 ]);

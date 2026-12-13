@@ -158,6 +158,7 @@ describe('horse supply follows human demand in tournaments', () => {
     const exempt = [
       { ...ordinary, free_buy: true, buy_in_amount: 0, name: 'Prime Time Free Buy (NLH)' },
       { ...ordinary, buy_in_amount: 0, buy_in_fee: 0, name: 'Coffee Break Freeroll' },
+      { ...ordinary, name: 'Nightly 35K (NLH)', guaranteed_prize: 35000 },
       { ...ordinary, name: 'Nightly 20K (NLH)', guaranteed_prize: 20000 },
       { ...ordinary, name: '40 Chip Freezeout - 1.5K GTD (NLH)', guaranteed_prize: 1500 },
       { ...ordinary, name: '40 Chip Bounty Freezeout - 2.5K GTD (NLH)', guaranteed_prize: 2500 },
