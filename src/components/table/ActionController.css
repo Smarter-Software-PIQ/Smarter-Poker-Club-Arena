@@ -349,6 +349,7 @@
 .action-panel[data-controller-color] .raise-main--no-presets .raise-header {
   bottom: 55%;
 }
+.pre-action-bar .pre-action-btn,
 .action-panel[data-controller-color] .action-btn {
   position: relative;
   isolation: isolate;
@@ -360,6 +361,7 @@
 .action-panel[data-controller-color] .action-btn::after {
   display: none;
 }
+.pre-action-bar .pre-action-btn::before,
 .action-panel[data-controller-color] .action-btn::before {
   content: '';
   position: absolute;
@@ -382,6 +384,7 @@
 .action-panel[data-controller-color] .action-btn--allin::before {
   filter: hue-rotate(130deg);
 }
+.pre-action-bar .pre-action-btn:is(.check, .call, .call-any)::before,
 .action-panel[data-controller-color] .action-btn--check::before,
 .action-panel[data-controller-color] .action-btn--call::before {
   filter: hue-rotate(265deg);
@@ -459,6 +462,7 @@
 }
 
 /* Red is reserved for All In. Fold uses neutral machined steel. */
+.pre-action-bar .pre-action-btn.fold::before,
 .action-panel[data-controller-color] .action-btn--fold::before {
   filter: grayscale(1) brightness(0.8);
 }

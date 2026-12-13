@@ -306,6 +306,15 @@ class TableEngine {
     for (const ws of this.sockets) this.send(ws);
   }
 
+  publicHandOnly(): void {
+    this.all({ type: 'SNAPSHOT', tableId: this.id, seq: ++this.seq, state: this.state });
+  }
+
+  giveHeroTurn(): void {
+    this.state = { ...this.state, current_player: PLAYER };
+    this.publicHandOnly();
+  }
+
   nextLightningDeal(): void {
     const next = this.state.hand_number + 1;
     const id = '4a4d0000-0000-4000-8000-' + String(next).padStart(12, '0');
@@ -1044,6 +1053,55 @@ test.describe('the action pill', () => {
     hasTouch: true,
     isMobile: true,
     deviceScaleFactor: 3,
+  });
+
+  test('pre-choices require this deal and match the live action buttons', async ({ page }) => {
+    const engine = await openTable(
+      page,
+      { ...SCENARIOS[0], plo5: true, pricedOffTurn: true },
+      true
+    );
+    const pre = page.locator('.pre-action-bar');
+    try {
+      engine.publicHandOnly();
+      await expect(page.locator('.seat-wrapper--hero')).toBeVisible();
+      await expect(page.locator('.table-page')).toHaveAttribute('data-hero-action', 'none');
+      await expect(pre).toHaveCount(0);
+      engine.deliverDealtHand();
+      await expect(pre).toBeVisible();
+      const paint = (selector: string) =>
+        page.locator(selector).evaluate((button) => {
+          const label = button.querySelector('[class$="__label"]')!;
+          const face = getComputedStyle(button, '::before');
+          const box = label.getBoundingClientRect();
+          const target = button.getBoundingClientRect();
+          if (
+            box.left < target.left ||
+            box.right > target.right ||
+            box.bottom > target.bottom ||
+            box.top < target.top
+          )
+            throw new Error('The action label extends beyond its button');
+          return {
+            size: getComputedStyle(label).fontSize,
+            weight: getComputedStyle(label).fontWeight,
+            art: face.backgroundImage,
+            filter: face.filter,
+          };
+        });
+      const fold = await paint('.pre-action-btn.fold');
+      const call = await paint('.pre-action-btn.call');
+      expect(await paint('.pre-action-btn.call-any')).toEqual(call);
+      expect(fold.art).toContain('chassis.webp');
+      expect(Number.parseFloat(fold.size)).toBeGreaterThanOrEqual(24);
+      engine.giveHeroTurn();
+      await expect(pre).toHaveCount(0);
+      await expect(page.locator('.action-btn--fold')).toBeVisible();
+      expect(await paint('.action-btn--fold')).toEqual(fold);
+      expect(await paint('.action-btn--call')).toEqual(call);
+    } finally {
+      engine.dispose();
+    }
   });
 
   test("shows the hero's cards only; the hero's action shows on the seat", async ({ page }) => {
