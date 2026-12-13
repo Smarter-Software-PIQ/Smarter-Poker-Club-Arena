@@ -37,6 +37,7 @@ type PendingCloudWrite = {
 };
 
 const EMPTY_LOADOUTS: Array<TableStudioLoadout | null> = [null, null, null];
+let tableStudioPreferencesChannelSeq = 0;
 
 function readJson(key: string): unknown {
   try {
@@ -623,8 +624,9 @@ export function useTableStudioCollections(isOpen: boolean, userId: string) {
         setSyncState('synced');
       }
     };
+    const instanceSuffix = `${++tableStudioPreferencesChannelSeq}-${Math.random().toString(36).slice(2, 7)}`;
     const channel = supabase
-      .channel(`table-studio-preferences:${realtimeOwner}`)
+      .channel(`table-studio-preferences:${realtimeOwner}:${instanceSuffix}`)
       .on(
         'postgres_changes',
         {

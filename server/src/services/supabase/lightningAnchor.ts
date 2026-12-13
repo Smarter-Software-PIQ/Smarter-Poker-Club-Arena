@@ -362,6 +362,49 @@ export async function lightningStampedPoolSessions(
 }
 
 /**
+ * THE OPEN POOL SESSIONS THAT DO NOT YET CARRY A DISCONNECT STAMP (2026-12-12).
+ *
+ * Of these players, which hold an OPEN pool session in this Cluster (while the
+ * Cluster IS actively Lightning — never frozen, paused, draining, or must_move)
+ * whose `disconnected_at` is still NULL: player id -> pool_session_id.
+ *
+ * The parked anchor asks this ONLY for seated players who have neither an
+ * anchor socket nor a Lightning room socket anywhere in this process, so an
+ * active player in their room or at their anchor never reaches this read.
+ *
+ * READS ONLY, and it throws when it cannot answer: an unreadable pool is not
+ * an empty one, and the caller reports nobody on a throw (10.86 rule 2).
+ */
+export async function lightningUnstampedPoolSessions(
+  clusterId: string,
+  playerIds: string[]
+): Promise<Map<string, string>> {
+  const out = new Map<string, string>();
+  const players = [...new Set(playerIds.filter(isUuid))];
+  if (!isUuid(clusterId) || players.length === 0) return out;
+  const { data: game, error: gameError } = await supabase
+    .from('cash_games')
+    .select('cluster_mode, lightning_enabled')
+    .eq('id', clusterId)
+    .maybeSingle();
+  if (gameError) throw new Error(`cash_games read failed: ${gameError.message}`);
+  const g = game as { cluster_mode?: unknown; lightning_enabled?: unknown } | null;
+  if (!g || g.cluster_mode !== 'lightning' || g.lightning_enabled !== true) return out;
+  const { data, error } = await supabase
+    .from('lightning_pool_session')
+    .select('id, player_id')
+    .eq('cluster_id', clusterId)
+    .in('player_id', players)
+    .is('exited_at', null)
+    .is('disconnected_at', null);
+  if (error) throw new Error(`lightning_pool_session read failed: ${error.message}`);
+  for (const r of (data ?? []) as Array<{ id?: unknown; player_id?: unknown }>) {
+    if (isUuid(r.id) && isUuid(r.player_id)) out.set(r.player_id, r.id);
+  }
+  return out;
+}
+
+/**
  * `cash_games.cluster_mode` of a Cluster ('lightning', 'must_move', ...), or
  * null when the row has none. A READ for the parked anchor's sit-out clock
  * (ServerTableEngineDealing.standUpExpiredLightningSitOuts), which runs only

@@ -1052,11 +1052,13 @@ export const SeatSlot = memo(
      */
     const callbacksRef = useRef({ onSit, onAction, onAvatarClick, onNoteOpen, onQuickNote });
     callbacksRef.current = { onSit, onAction, onAvatarClick, onNoteOpen, onQuickNote };
-    // Desktop mouse-only nameplate hover quick-inspect (zero DOM at rest so
-    // resting seat markup and mobile touch behavior stay byte-identical).
+    // Desktop mouse hover AND WCAG 2.1 AA keyboard focus nameplate quick-inspect
+    // (zero DOM at rest so resting seat markup and mobile touch stay byte-identical).
     const [plateHovered, setPlateHovered] = useState(false);
+    const [plateFocused, setPlateFocused] = useState(false);
     useEffect(() => {
       setPlateHovered(false);
+      setPlateFocused(false);
     }, [player?.id, player?.isHero, player?.status]);
 
     /**
@@ -3404,6 +3406,10 @@ export const SeatSlot = memo(
             role={avatarClickable ? 'button' : undefined}
             tabIndex={avatarClickable ? 0 : undefined}
             aria-label={avatarClickable ? `Player Actions For ${player.name}` : undefined}
+            onFocus={
+              !player.isHero && !foldIdentityHidden ? () => setPlateFocused(true) : undefined
+            }
+            onBlur={!player.isHero ? () => setPlateFocused(false) : undefined}
             onKeyDown={
               avatarClickable
                 ? (e) => {
@@ -3718,7 +3724,7 @@ export const SeatSlot = memo(
           onPointerLeave={!player.isHero ? () => setPlateHovered(false) : undefined}
           onPointerCancel={!player.isHero ? () => setPlateHovered(false) : undefined}
         >
-          {!player.isHero && !foldIdentityHidden && plateHovered && (
+          {!player.isHero && !foldIdentityHidden && (plateHovered || plateFocused) && (
             <div className="seat__hover-inspect" role="tooltip">
               <span className="seat__hover-inspect-name">{player.name?.trim() || 'Player'}</span>
               {!player.stackPending && (

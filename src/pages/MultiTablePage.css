@@ -1805,5 +1805,43 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   text-align: left;
 }
 .mtp-player-follow button:focus-visible {
-  outline: 1px solid #45adff;
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
+}
+
+/* PR 4C: Advisory multi-table turn-order rank badge (#1, #2, #3) — strictly advisory, zero auto-switch */
+.multi-table-grid__pane-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(69, 173, 255, 0.58);
+  background: rgba(69, 173, 255, 0.22);
+  color: #eaf6ff;
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* PR 4C: WCAG 2.1 AA visually hidden live announcer & high-contrast focus rings */
+.multi-table-page .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.multi-table-grid__pane-btn:focus-visible,
+.multi-table-page__urgent-pill:focus-visible,
+.multi-table-page__popout-blocked-btn:focus-visible,
+.multi-table-page__pnl-chip:focus-visible {
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
 }

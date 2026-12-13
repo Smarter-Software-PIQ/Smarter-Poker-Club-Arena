@@ -82,6 +82,32 @@ const RAW_ALLOWLIST = [
     'horse_adaptive_batch_hand_membership',
     'horse_adaptive_membership_batch_cover',
   ],
+  // public.hand_history (Phase 15 hot-gameplay heavily bloated >= 100 MB indexes)
+  ['public', 'hand_history', 'idx_hand_history_time_identity'],
+  ['public', 'hand_history', 'idx_hand_history_created'],
+  ['public', 'hand_history', 'idx_hand_history_table_created_id'],
+  ['public', 'hand_history', 'idx_hand_history_hand_number_lookup'],
+  ['public', 'hand_history', 'uq_hand_history_global_hand_number'],
+  ['public', 'hand_history', 'idx_hand_history_players_gin'],
+  ['public', 'hand_history', 'idx_hand_history_table_handnum'],
+  ['public', 'hand_history', 'idx_hand_history_tournament_created'],
+  ['public', 'hand_history', 'hand_history_pkey'],
+  ['public', 'hand_history', 'idx_hand_history_table_created'],
+  ['public', 'hand_history', 'idx_hand_history_horse_legacy_context'],
+  ['public', 'hand_history', 'idx_hand_history_cash_rake_unbanked'],
+  // public.hand_atomic_commits (Phase 15 hot-gameplay heavily bloated >= 100 MB indexes)
+  ['public', 'hand_atomic_commits', 'hand_atomic_commits_hand_number_key'],
+  ['public', 'hand_atomic_commits', 'hand_atomic_commits_pkey'],
+  ['public', 'hand_atomic_commits', 'hand_atomic_commits_hand_id_key'],
+  ['public', 'hand_atomic_commits', 'idx_hand_atomic_commit_identity'],
+  ['public', 'hand_atomic_commits', 'idx_hand_atomic_commits_hand_id_committed_cover'],
+  ['public', 'hand_atomic_commits', 'horse_accepted_window_time'],
+  // public.hand_state_snapshots (Phase 15 hot-gameplay heavily bloated >= 100 MB indexes)
+  ['public', 'hand_state_snapshots', 'idx_hand_state_snapshots_created_at'],
+  ['public', 'hand_state_snapshots', 'idx_hand_state_snapshots_table_hand'],
+  ['public', 'hand_state_snapshots', 'hand_state_snapshots_pkey'],
+  ['public', 'hand_state_snapshots', 'idx_hand_state_snapshots_retention_cover'],
+  ['public', 'hand_state_snapshots', 'idx_hand_state_snapshots_table_complete'],
 ];
 
 export const ALLOWLISTED_INDEXES = Object.freeze(
@@ -483,6 +509,11 @@ export function buildDropInvalidOrphanSql({ schema, table, indexName }) {
     throw new Error(`Refused dropping non-orphan index without _ccnew/_ccold suffix: ${schema}.${indexName}`);
   }
   return `DROP INDEX CONCURRENTLY IF EXISTS ${quoteIdent(schema, 'schema')}.${quoteIdent(indexName, 'indexName')}`;
+}
+
+export function isRecoverableReindexError(err) {
+  const code = err && typeof err === 'object' ? err.code : undefined;
+  return code === '55P03' || code === '57014';
 }
 
 export function formatBytesGiB(bytes) {

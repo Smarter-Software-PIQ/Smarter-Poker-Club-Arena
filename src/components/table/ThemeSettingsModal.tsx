@@ -116,6 +116,8 @@ type ThemeAssetCategory = Exclude<keyof TableStudioLoadout, 'name' | 'saved_at'>
 type BackgroundGroup = 'places-rooms' | 'skins';
 type AssetFilter = 'all' | 'free' | 'vip' | 'favorites' | 'recent';
 
+let entitlementRealtimeChannelSeq = 0;
+
 /**
  * Table Studio opens several independent, security-sensitive reads at once.
  * PostgREST can briefly answer PGRST002 while its schema cache reconnects;
@@ -1168,8 +1170,9 @@ export function ThemeSettingsModal({
         setOwnershipRevision((revision) => revision + 1);
       }, 250);
     };
+    const instanceSuffix = `${++entitlementRealtimeChannelSeq}-${Math.random().toString(36).slice(2, 7)}`;
     const channel = supabase
-      .channel(`table-studio-entitlements:${userId}`)
+      .channel(`table-studio-entitlements:${userId}:${instanceSuffix}`)
       .on(
         'postgres_changes',
         {

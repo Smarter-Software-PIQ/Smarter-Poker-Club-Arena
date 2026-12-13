@@ -35,10 +35,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   ended: vi.fn(),
   frozen: vi.fn(() => false),
+  evaluate: vi.fn(async () => [] as unknown[]),
+  blindOff: vi.fn(async () => true),
+  cashoutVoluntary: vi.fn(),
 }));
 vi.mock('../services/supabase/lightningAnchor.js', async (original) => ({
   ...(await original<typeof import('../services/supabase/lightningAnchor.js')>()),
   lightningSeatsWhosePoolSessionEnded: (...args: unknown[]) => mocks.ended(...args),
+}));
+vi.mock('../services/supabase/cashSessions.js', async (original) => ({
+  ...(await original<typeof import('../services/supabase/cashSessions.js')>()),
+  evaluateCashSessions: (...args: unknown[]) => mocks.evaluate(...(args as [])),
+  setCashSessionBlindOff: (...args: unknown[]) => mocks.blindOff(...(args as [])),
+  atomicCashoutVoluntary: (...args: unknown[]) => mocks.cashoutVoluntary(...(args as [])),
+}));
+vi.mock('../services/supabase.js', async (original) => ({
+  ...(await original<typeof import('../services/supabase.js')>()),
+  atomicCashoutVoluntary: (...args: unknown[]) => mocks.cashoutVoluntary(...(args as [])),
 }));
 vi.mock('../maintenance/freezeState.js', async (original) => ({
   ...(await original<typeof import('../maintenance/freezeState.js')>()),
@@ -67,6 +80,9 @@ afterEach(() => {
   vi.restoreAllMocks();
   mocks.ended.mockReset();
   mocks.frozen.mockImplementation(() => false);
+  mocks.evaluate.mockReset().mockResolvedValue([]);
+  mocks.blindOff.mockReset().mockResolvedValue(true);
+  mocks.cashoutVoluntary.mockReset();
 });
 
 const personId = '1a2b3c4d-0000-4000-8000-0000000000c1';
@@ -114,6 +130,7 @@ describe('a player whose Lightning pool session ended leaves their anchor seat',
     expect(override.length).toBeGreaterThan(0);
     const body = override.slice(0, override.indexOf('\n  }\n') + 4);
     expect(body).toMatch(/await this\.leaveTable\(player\.user_id, \{/);
+    expect(body).toMatch(/confirmHandCount:\s*true/);
     // One rule for every player (10.5): no horse condition anywhere in it.
     expect(body).not.toMatch(/is_?[Hh]orse/);
     expect(override).toMatch(/lightningSeatsWhosePoolSessionEnded\(/);
@@ -142,6 +159,7 @@ describe('a player whose Lightning pool session ended leaves their anchor seat',
     expect(e.leaveTable).toHaveBeenCalledWith(horseId, {
       occupancyId: occupancy,
       seatNumber: 3,
+      confirmHandCount: true,
     });
   });
 
@@ -156,10 +174,11 @@ describe('a player whose Lightning pool session ended leaves their anchor seat',
     clock += CHECK;
     await e.standUpPlayersWhosePoolSessionEnded();
     expect(e.leaveTable).toHaveBeenCalledTimes(1);
-    // Their own ordinary Leave: occupancy-scoped, never forced.
+    // Their own ordinary Leave: occupancy-scoped, non-interactive confirmation, never forced.
     expect(e.leaveTable).toHaveBeenCalledWith(personId, {
       occupancyId: occupancy,
       seatNumber: 3,
+      confirmHandCount: true,
     });
   });
 
@@ -231,13 +250,12 @@ describe('a player whose Lightning pool session ended leaves their anchor seat',
     expect(e.leaveTable).not.toHaveBeenCalled();
   });
 
-  it('a stay clock that refuses keeps the player seated and it asks again', async () => {
+  it('a transient leave refusal keeps the player seated and it asks again', async () => {
     const e = parkedAnchor();
     e.leaveTable = vi.fn(async () => ({
       success: false,
       immediate: false,
-      code: 'LEAVE_LOCKED',
-      stay_remaining_ms: 60_000,
+      error: 'Could Not Leave The Table Right Now.',
     }));
     mocks.ended.mockResolvedValue(new Map([[seatId, 'disconnect_expired']]));
     await e.standUpPlayersWhosePoolSessionEnded();
@@ -247,6 +265,81 @@ describe('a player whose Lightning pool session ended leaves their anchor seat',
     await e.standUpPlayersWhosePoolSessionEnded();
     expect(e.leaveTable).toHaveBeenCalledTimes(2);
   });
+
+  it.each([
+    ['human (solrac719 shape)', { user_id: personId, is_horse: false, username: 'solrac719' }],
+    ['horse twin', { user_id: horseId, is_horse: true, username: 'horse' }],
+  ])(
+    'an ended pool session owing Hit-and-Run hands enters blind-off through real leaveTable (%s)',
+    async (_label, overrides) => {
+      const e = new ServerTableEngine(table) as any;
+      e.tableInfo = {
+        id: table,
+        club_id: 'club',
+        small_blind: 0.25,
+        big_blind: 0.5,
+        game_variant: 'plo4',
+        game_type: 'cash',
+        cluster_id: cluster,
+      };
+      e.dealingHaltLock = true;
+      e.dealingHaltReason = 'lightning';
+      e.seatedPlayers = [
+        {
+          user_id: overrides.user_id,
+          seat_id: seatId,
+          seat_joined_at: '2026-12-12T01:58:35.369166+00:00',
+          occupancy_id: occupancy,
+          username: overrides.username,
+          stack: 74.86,
+          seat_number: 1,
+          is_horse: overrides.is_horse,
+        },
+      ];
+      e.isTournamentTable = () => false;
+      e.lifecycleCanMutate = () => true;
+      e.hub = { emitEvent: vi.fn(), publish: vi.fn() };
+      e.broadcastCurrentState = vi.fn(async () => undefined);
+      mocks.evaluate.mockResolvedValue([
+        {
+          user_id: overrides.user_id,
+          baseline: 60,
+          stack: 74.86,
+          stay_remaining_ms: 0,
+          stay_running: false,
+          stay_last_tick_at: new Date(clock).toISOString(),
+          stay_clock_ms: 0,
+          leave_locked: true,
+          hands_required: 10,
+          hands_played: 0,
+          hands_remaining: 10,
+          hit_run_completed: false,
+          blind_off: false,
+        },
+      ]);
+      mocks.ended.mockResolvedValue(new Map([[seatId, 'disconnect_expired']]));
+
+      await e.standUpPlayersWhosePoolSessionEnded();
+      expect(mocks.blindOff).not.toHaveBeenCalled();
+
+      clock += CHECK;
+      await e.standUpPlayersWhosePoolSessionEnded();
+
+      // Must enter blind-off instead of failing LEAVE_LOCKED (needs_confirmation) in an infinite loop.
+      expect(e.leaveHeldByClock.get(overrides.user_id)).toBe(occupancy);
+      expect(mocks.blindOff).toHaveBeenCalledWith(table, overrides.user_id, true);
+      expect(mocks.cashoutVoluntary).not.toHaveBeenCalled();
+      expect(e.hub.emitEvent).toHaveBeenCalledWith(
+        table,
+        expect.objectContaining({
+          type: 'leave_blind_off',
+          user_id: overrides.user_id,
+          hands_remaining: 10,
+        })
+      );
+      expect(e.poolEndedSince.has(occupancy)).toBe(false);
+    }
+  );
 });
 
 describe('the read: which seats lost their pool session', () => {

@@ -26,6 +26,7 @@ import {
   evaluateDiskHeadroom,
   evaluateTimeWindow,
   formatBytesGiB,
+  isRecoverableReindexError,
   parseConfig,
   sanitizeDatabaseUrl,
 } from './reindex-concurrently-bloat-lib.mjs';
@@ -105,10 +106,10 @@ async function queryFreeDiskHeadroomMetric() {
   const primary = await client.query(
     `SELECT
        sampled_at,
-       (sample ->> 'fs_data_avail_b')::bigint AS fs_avail_bytes
+       trunc((sample ->> 'fs_data_avail_b')::numeric)::bigint AS fs_avail_bytes
      FROM smarter_private.infra_metric_samples
      WHERE sample ? 'fs_data_avail_b'
-       AND pg_catalog.pg_input_is_valid(sample ->> 'fs_data_avail_b', 'bigint')
+       AND pg_catalog.pg_input_is_valid(sample ->> 'fs_data_avail_b', 'numeric')
      ORDER BY sampled_at DESC
      LIMIT 1`
   );
@@ -462,6 +463,8 @@ try {
         `[reindex] ERROR rebuilding ${target.fqIndex}: ${err.code || 'NO_CODE'} ${err.message}`
       );
       let cleanupNote = 'no new invalid _ccnew orphan detected';
+      let cleanupSucceeded = false;
+      let remainingOrphansCount = null;
       try {
         const postTableOrphans = await queryInvalidOrphans([target.fqTable]);
         const newlyCreated = postTableOrphans.filter(
@@ -474,9 +477,30 @@ try {
             cleaned.push(orphan.fqIndex);
           }
           cleanupNote = `cleaned up newly created invalid orphan(s): ${cleaned.join(', ')}`;
+          const afterCleanupOrphans = await queryInvalidOrphans([target.fqTable]);
+          remainingOrphansCount = afterCleanupOrphans.length;
+        } else {
+          remainingOrphansCount = postTableOrphans.length;
+        }
+        if (remainingOrphansCount === 0) {
+          cleanupSucceeded = true;
+        } else {
+          cleanupNote = `${cleanupNote}; ${remainingOrphansCount} invalid orphan(s) still remain on ${target.fqTable}`;
         }
       } catch (cleanupErr) {
+        cleanupSucceeded = false;
         cleanupNote = `orphan cleanup FAILED (${cleanupErr.code || 'NO_CODE'}: ${cleanupErr.message}); dispatch cleanup-invalid-only`;
+      }
+      if (
+        cleanupSucceeded &&
+        remainingOrphansCount === 0 &&
+        orderedTargets.length > 1 &&
+        isRecoverableReindexError(err)
+      ) {
+        const skipReason = `${err.code}: ${err.message} (${cleanupNote})`;
+        console.warn(`[reindex] SKIP_AFTER_CLEANUP ${target.fqIndex}: ${skipReason}`);
+        skipped.push({ fqIndex: target.fqIndex, reason: skipReason });
+        continue;
       }
       await client.end().catch(() => {});
       finish(

@@ -95,6 +95,10 @@ interface FinancialSummary {
 // MAIN COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
 
+const UNION_TOURNAMENTS_SELECT =
+  'id, club_id, union_id, name, status, hide_club_name, buy_in_amount, buy_in_fee, current_players, max_players, format_contract, start_time, clubs(name)';
+const UNION_TOURNAMENTS_LIMIT = 200;
+
 function statementMoney(value: number | null): string {
   return value === null
     ? 'Unavailable'
@@ -385,34 +389,20 @@ export default function UnionDetailPage() {
         setTables(sortedTables);
 
         if (unionData?.settings?.crossClubTournaments && clubsData && clubsData.length > 0) {
-          const clubIds = clubsData.map((c) => c.clubId);
-          const [
-            { data: clubTournaments, error: clubTErr },
-            { data: xmttTournaments, error: xmttTErr },
-          ] = await Promise.all([
-            // PRIVACY + COMPLETENESS FIX 2026-08-19: the first query listed by
-            // member club id, exposing every club's PRIVATE tournaments
-            // union-wide; the second required is_xmtt, hiding union-owned
-            // non-XMTT games. Both are replaced by one union-scoped query:
-            // union-OWNED tournaments only (private games carry union_id NULL).
-            supabase
-              .from('tournaments')
-              .select('*, clubs(name)')
-              .eq('union_id', unionId)
-              .order('start_time', { ascending: true }),
-            supabase
-              .from('tournaments')
-              .select('*, clubs(name)')
-              .eq('union_id', unionId)
-              .eq('is_xmtt', true)
-              .limit(0),
-          ]);
+          // PRIVACY + COMPLETENESS FIX 2026-08-19: list union-OWNED tournaments
+          // only (private club games carry union_id NULL). Explicit 13-field
+          // projection + bounded newest-first limit avoid pulling all 117
+          // columns and drop the dead .limit(0) secondary round-trip.
+          const { data: clubTournaments, error: clubTErr } = await supabase
+            .from('tournaments')
+            .select(UNION_TOURNAMENTS_SELECT)
+            .eq('union_id', unionId)
+            .order('start_time', { ascending: false })
+            .limit(UNION_TOURNAMENTS_LIMIT);
           if (clubTErr) reportError(clubTErr, 'UnionDetailPage.clubTournaments');
-          if (xmttTErr) reportError(xmttTErr, 'UnionDetailPage.xmttTournaments');
           if (!isMounted) return;
-          const allTournaments = [...(clubTournaments || []), ...(xmttTournaments || [])];
           const seen = new Set<string>();
-          const tournaments = allTournaments.filter((t) => {
+          const tournaments = ((clubTournaments || []) as unknown as Tournament[]).filter((t) => {
             if (seen.has(t.id)) return false;
             seen.add(t.id);
             return true;
@@ -424,7 +414,7 @@ export default function UnionDetailPage() {
             COMPLETED: 3,
             CANCELLED: 4,
           };
-          const sorted = (tournaments || []).sort((a: Tournament, b: Tournament) => {
+          const sorted = tournaments.sort((a: Tournament, b: Tournament) => {
             const aOrder = statusOrder[a.status] ?? 5;
             const bOrder = statusOrder[b.status] ?? 5;
             if (aOrder !== bOrder) return aOrder - bOrder;
@@ -1734,48 +1724,40 @@ export default function UnionDetailPage() {
           onClose={() => setShowXmttModal(false)}
           onSuccess={() => {
             setShowXmttModal(false);
-            // Reload union tournaments (club-hosted + XMTT, same as initial load)
+            // Reload union tournaments (same bounded projection as initial load)
             if (union?.settings?.crossClubTournaments && clubs.length > 0) {
-              const clubIds = clubs.map((c) => c.clubId);
-              Promise.all([
-                // PRIVACY + COMPLETENESS FIX 2026-08-19 — see note above.
-                supabase
-                  .from('tournaments')
-                  .select('*, clubs(name)')
-                  .eq('union_id', unionId)
-                  .order('start_time', { ascending: true }),
-                supabase
-                  .from('tournaments')
-                  .select('*, clubs(name)')
-                  .eq('union_id', unionId)
-                  .eq('is_xmtt', true)
-                  .limit(0),
-              ]).then(([{ data: clubT, error: clubTErr }, { data: xmttT, error: xmttTErr }]) => {
-                if (clubTErr) reportError(clubTErr, 'UnionDetailPage.refreshClubTournaments');
-                if (xmttTErr) reportError(xmttTErr, 'UnionDetailPage.refreshXmttTournaments');
-                if (clubTErr && xmttTErr) return;
-                const allT = [...(clubT || []), ...(xmttT || [])];
-                const seen = new Set<string>();
-                const deduped = allT.filter((t) => {
-                  if (seen.has(t.id)) return false;
-                  seen.add(t.id);
-                  return true;
+              supabase
+                .from('tournaments')
+                .select(UNION_TOURNAMENTS_SELECT)
+                .eq('union_id', unionId)
+                .order('start_time', { ascending: false })
+                .limit(UNION_TOURNAMENTS_LIMIT)
+                .then(({ data: clubT, error: clubTErr }) => {
+                  if (clubTErr) {
+                    reportError(clubTErr, 'UnionDetailPage.refreshClubTournaments');
+                    return;
+                  }
+                  const seen = new Set<string>();
+                  const deduped = ((clubT || []) as unknown as Tournament[]).filter((t) => {
+                    if (seen.has(t.id)) return false;
+                    seen.add(t.id);
+                    return true;
+                  });
+                  const statusOrder: Record<string, number> = {
+                    REGISTERING: 0,
+                    ANNOUNCED: 1,
+                    RUNNING: 2,
+                    COMPLETED: 3,
+                    CANCELLED: 4,
+                  };
+                  deduped.sort((a: Tournament, b: Tournament) => {
+                    const aO = statusOrder[a.status] ?? 5;
+                    const bO = statusOrder[b.status] ?? 5;
+                    if (aO !== bO) return aO - bO;
+                    return new Date(b.start_time).getTime() - new Date(a.start_time).getTime();
+                  });
+                  setUnionTournaments(deduped);
                 });
-                const statusOrder: Record<string, number> = {
-                  REGISTERING: 0,
-                  ANNOUNCED: 1,
-                  RUNNING: 2,
-                  COMPLETED: 3,
-                  CANCELLED: 4,
-                };
-                deduped.sort((a: any, b: any) => {
-                  const aO = statusOrder[a.status] ?? 5;
-                  const bO = statusOrder[b.status] ?? 5;
-                  if (aO !== bO) return aO - bO;
-                  return new Date(b.start_time).getTime() - new Date(a.start_time).getTime();
-                });
-                setUnionTournaments(deduped);
-              });
             }
           }}
         />

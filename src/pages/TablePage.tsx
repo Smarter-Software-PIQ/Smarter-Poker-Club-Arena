@@ -934,7 +934,9 @@ import { formatPopupText } from '../utils/popupStyle';
 import {
   MYSTERY_BOUNTIES_LIVE_TEXT,
   MYSTERY_BOUNTY_PRIZES_SET_TEXT,
+  attachMysteryChestOpenedListener,
   claimMysteryLiveAnnouncement,
+  isMysteryBountyTableRow,
   mysteryChestsLiveFromRow,
   mysteryChestsOnlyFromRow,
   observeHead,
@@ -2159,6 +2161,8 @@ function LiveTablePage({
   const [mysteryChestsLive, setMysteryChestsLive] = useState(false);
   /* Chests only (Dan 2026-10-22): no head is advertised before the money. */
   const [mysteryChestsOnly, setMysteryChestsOnly] = useState(false);
+  /* Gate mystery-chest-${tableId} Realtime subscription to Mystery Bounty tables only. */
+  const [isMysteryBountyTable, setIsMysteryBountyTable] = useState(false);
   const mysteryLiveAnnouncedRef = useRef<Set<string>>(new Set());
   /** Events whose "Prizes Are Set" popup this table has already raised. */
   const mysteryPrizesSetAnnouncedRef = useRef<Set<string>>(new Set());
@@ -2469,6 +2473,7 @@ function LiveTablePage({
         });
         if (cancelled || error) return;
         const open = ((data as { open?: any[] } | null)?.open ?? []) as any[];
+        if (open.length > 0) setIsMysteryBountyTable(true);
         for (const a of open) {
           const awardKey = String(a?.award_id || '');
           if (!awardKey || chestSeenRef.current.has(awardKey)) continue;
@@ -2534,29 +2539,40 @@ function LiveTablePage({
   const restoreMysteryBountyStateRef = useRef(restoreMysteryBountyState);
   restoreMysteryBountyStateRef.current = restoreMysteryBountyState;
 
-  // Listen for that tap. Every client subscribes, including the winner's —
-  // runOpen() is idempotent, so the echo of their own broadcast is harmless.
+  // Reset Mystery Bounty table gate on tableId navigation before metadata loads.
   useEffect(() => {
-    if (!tableId) return;
-    const chan = masterBus.getOrCreateChannel(`mystery-chest-${tableId}`);
+    setIsMysteryBountyTable(false);
+  }, [tableId]);
+
+  // Listen for that tap. Every client at a Mystery Bounty table subscribes,
+  // including the winner's - runOpen() is idempotent, so the echo of their own
+  // broadcast is harmless. Cash tables, Spins, SNGs, and non-mystery MTTs skip
+  // opening this Realtime channel completely.
+  useEffect(() => {
+    if (!tableId || !isMysteryBountyTable) return;
+    const channelKey = `mystery-chest-${tableId}`;
+    const chan = masterBus.getOrCreateChannel(channelKey);
     chestChannelRef.current = chan;
-    chan.on('broadcast', { event: 'mystery_chest_opened' }, (msg: { payload?: unknown }) => {
-      /* PICK 1 OF 3: the tap carries the chest the revealer picked, and
-         whether the 5-second window ran out and drew it at random. Show it at
-         once; the offer (every chest's amount) is read by the effect below
-         until it lands. */
-      const p = (msg?.payload ?? {}) as { awardId?: unknown; slot?: unknown; auto?: unknown };
-      const awardId = typeof p.awardId === 'string' ? p.awardId : '';
-      // Only the chest it was sent for. An older sender with no award id opens
-      // only a chest that has none either (the legacy one-shot path).
-      markChestOpened(awardId || MYSTERY_CHEST_LEGACY_KEY);
-      if (!awardId) return;
-      const slot = Math.floor(Number(p.slot));
-      if (slot >= 1 && slot <= 3) {
-        setChestRemoteSlots((prev) => ({ ...prev, [awardId]: { slot, auto: p.auto === true } }));
+    const detachOpenedListener = attachMysteryChestOpenedListener(
+      chan,
+      (msg: { payload?: unknown }) => {
+        /* PICK 1 OF 3: the tap carries the chest the revealer picked, and
+           whether the 5-second window ran out and drew it at random. Show it at
+           once; the offer (every chest's amount) is read by the effect below
+           until it lands. */
+        const p = (msg?.payload ?? {}) as { awardId?: unknown; slot?: unknown; auto?: unknown };
+        const awardId = typeof p.awardId === 'string' ? p.awardId : '';
+        // Only the chest it was sent for. An older sender with no award id opens
+        // only a chest that has none either (the legacy one-shot path).
+        markChestOpened(awardId || MYSTERY_CHEST_LEGACY_KEY);
+        if (!awardId) return;
+        const slot = Math.floor(Number(p.slot));
+        if (slot >= 1 && slot <= 3) {
+          setChestRemoteSlots((prev) => ({ ...prev, [awardId]: { slot, auto: p.auto === true } }));
+        }
       }
-    });
-    if (chan.state !== 'joined') {
+    );
+    if (chan.state !== 'joined' && chan.state !== 'joining') {
       try {
         chan.subscribe();
       } catch (err) {
@@ -2564,17 +2580,18 @@ function LiveTablePage({
       }
     }
     return () => {
+      detachOpenedListener();
       chestChannelRef.current = null;
       // 2026-08-22: actually release the channel. Nulling the ref alone
       // leaked one subscribed Supabase channel per table mount (x6 in
       // MultiTablePage) for the life of the page.
       try {
-        masterBus.removeRegisteredChannel(`mystery-chest-${tableId}`, chan);
+        masterBus.removeRegisteredChannel(channelKey, chan);
       } catch {
         /* best effort */
       }
     };
-  }, [tableId]);
+  }, [tableId, isMysteryBountyTable]);
   /**
    * FIRST-PAINT IDENTITY (2026-08-28, flash sweep): these began at
    * 'Player' / '' and the real name and avatar arrived only after
@@ -17813,6 +17830,7 @@ function LiveTablePage({
           }
 
           if (isMounted) {
+            setIsMysteryBountyTable(isMysteryBountyTableRow(tournData));
             setMysteryChestsLive(mysteryChestsLiveFromRow(tournData));
             setMysteryChestsOnly(mysteryChestsOnlyFromRow(tournData));
           }
@@ -19248,6 +19266,7 @@ function LiveTablePage({
                 // Same table scoping as the reveal: this rides the tournament
                 // channel, so a knockout on table 3 must not open a chest here.
                 if (p.tableId && p.tableId !== tableId) return;
+                setIsMysteryBountyTable(true);
                 const awardKey = String(p.awardId || '');
                 if (!awardKey || chestSeenRef.current.has(awardKey)) return;
                 chestSeenRef.current.add(awardKey);
@@ -19270,6 +19289,7 @@ function LiveTablePage({
                    this, so the table learned the phase had changed from its
                    first chest. Every seat's badge turns to the mystery prize,
                    and the table is told once per event. */
+                setIsMysteryBountyTable(true);
                 setMysteryChestsLive(true);
                 const tid = tableStateRef.current.tournamentId || table.tournament_id;
                 if (claimMysteryLiveAnnouncement(mysteryLiveAnnouncedRef.current, tid)) {
@@ -19279,6 +19299,7 @@ function LiveTablePage({
                 /* THE PRIZES ARE SET (Dan 2026-11-13). Entry has closed and the
                    ladder is sealed from the finalized pool; tell the table once
                    per event, and let the tap open the lobby on Bounties. */
+                setIsMysteryBountyTable(true);
                 const tid = tableStateRef.current.tournamentId || table.tournament_id;
                 if (claimMysteryLiveAnnouncement(mysteryPrizesSetAnnouncedRef.current, tid)) {
                   toast.info(MYSTERY_BOUNTY_PRIZES_SET_TEXT, 6000, () => {
@@ -19339,6 +19360,7 @@ function LiveTablePage({
                   if (b.tableId && b.tableId !== tableId) {
                     return;
                   }
+                  setIsMysteryBountyTable(true);
                   // TWO-PHASE REVEAL. The amount now arrives in CENTS on
                   // `amountCents`; `amount` is the pre-2026-08-25 field and is
                   // kept as the fallback so an older engine build still shows a
@@ -19892,6 +19914,7 @@ function LiveTablePage({
         bountyMapPollTimer = null;
       }
       bountyMapRefreshRef.current = null;
+      setIsMysteryBountyTable(false);
       setMysteryChestsLive(false);
       setMysteryChestsOnly(false);
       addOnPresentationEpochRef.current += 1;
@@ -25151,13 +25174,18 @@ function LiveTablePage({
     ? landscapeSeatLayoutFor(ringSize)
     : seatLayoutFor(ringSize);
 
-  // SEAT AUTO-ROTATION — hero always renders at bottom-centre.
+  // SEAT AUTO-ROTATION — hero renders at bottom-centre by default, or at the
+  // player's chosen desktop preferred visual slot for 6/8/9-max rings (PR 4C).
   // seatRotationMap[physicalSeatIndex] = { pos, visualIndex }. Already rotated:
   // anything indexing it must NOT rotate again (that bug put the dealer button
   // on the wrong seat). See rotateSeatsForHero.
+  const preferredVisualSlot =
+    desktopFit.fit.eligible && (ringSize === 6 || ringSize === 8 || ringSize === 9)
+      ? (desktopPrefs.preferredSeats[ringSize] ?? 0)
+      : 0;
   const seatRotationMap = useMemo(
-    () => rotateSeatsForHero(baseSeatPositions, tableState.heroSeat),
-    [baseSeatPositions, tableState.heroSeat]
+    () => rotateSeatsForHero(baseSeatPositions, tableState.heroSeat, preferredVisualSlot),
+    [baseSeatPositions, tableState.heroSeat, preferredVisualSlot]
   );
 
   // The rake the Game Rules modal falls back to when nothing overrides it.
@@ -28925,13 +28953,66 @@ function LiveTablePage({
   // the confirm handler for a slider that never existed, so nothing could reach
   // it, while the live path did the same clamping and optimistic update.
 
-  // Keyboard Shortcuts — wired to table actions (Phase 8)
+  // Keyboard Shortcuts — wired to table actions (Phase 8 + Phase 4C)
   // ONE keyboard system since 2026-08-28; TablePage's own duplicate listener is
   // deleted. See the gravestone above handleActionPanelAction.
   // Shift+F uses the same immediate fold as the original controls.
   const lightningHotkeysRef = useRef<{
     fold: (() => void) | null;
   }>({ fold: null });
+  const handlePreActionChangeRef = useRef<
+    ((next: 'fold' | 'check' | 'call' | 'callAny' | null) => void) | null
+  >(null);
+  const heroSeatPlayerNow =
+    tableState.heroSeat > 0 ? getPlayerAtSeat(tableState.heroSeat) : undefined;
+  const canPreActRightNow =
+    handStillTakingAction &&
+    !lightningDealPending &&
+    tableState.heroSeat > 0 &&
+    (tableState.currentPlayerSeat !== tableState.heroSeat || suppressPanelForPreAction) &&
+    (heroFacesADecision || suppressPanelForPreAction) &&
+    heroSeatPlayerNow?.status !== 'folded' &&
+    heroSeatPlayerNow?.status !== 'away' &&
+    heroSeatPlayerNow?.status !== 'all_in';
+  const canCheckPreActionNow =
+    lightningRoom && lightningHeroToCall(engineSnapshot, userId) !== null
+      ? lightningHeroToCall(engineSnapshot, userId)! <= 0
+      : (tableState.currentBet || 0) <= (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0);
+  // Clear the PreActionBar bridge ref whenever pre-actions are unavailable so
+  // a stale callback can never fire across a turn transition or teardown.
+  useEffect(() => {
+    if (!canPreActRightNow) {
+      handlePreActionChangeRef.current = null;
+    }
+  }, [canPreActRightNow]);
+
+  // WCAG 2.1 AA polite screen-reader announcement on hero turn arrival (PR 4C)
+  const [turnLiveAnnouncement, setTurnLiveAnnouncement] = useState('');
+  const wasHeroTurnActiveRef = useRef(false);
+  const isHeroTurnActiveNow = Boolean(isHeroTurnContext && heroDecisionReady && isActive);
+  useEffect(() => {
+    if (isHeroTurnActiveNow && !wasHeroTurnActiveRef.current) {
+      const label = (tableState.tableName || 'Table').trim();
+      const heroPutIn =
+        tableState.heroSeat > 0 ? tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0 : 0;
+      const toCall = Math.max(0, (tableState.currentBet || 0) - heroPutIn);
+      setTurnLiveAnnouncement(
+        toCall <= 0
+          ? `Your Turn At ${label}, Check Or Bet`
+          : `Your Turn At ${label}, Call ${toCall.toLocaleString('en-US')} Or Raise`
+      );
+    } else if (!isHeroTurnActiveNow && wasHeroTurnActiveRef.current) {
+      setTurnLiveAnnouncement('');
+    }
+    wasHeroTurnActiveRef.current = isHeroTurnActiveNow;
+  }, [
+    isHeroTurnActiveNow,
+    tableState.tableName,
+    tableState.currentBet,
+    tableState.heroSeat,
+    tableState.lastBetAmounts,
+  ]);
+
   useTableKeyboard({
     /* WHICH TABLE IS THE PLAYER LOOKING AT. Without this every mounted
        TablePage answered the keyboard, so hero with action on two tables folded
@@ -28990,6 +29071,28 @@ function LiveTablePage({
     hotkeys: desktopPrefs.hotkeys,
     onToggleCheatSheet: () => setShowDesktopShortcutSheet((v) => !v),
     shouldBlockAction: () => isMultiTable && isTurnFocusGuardActive(focusGuardArmedAtRef.current),
+    canPreAct: canPreActRightNow,
+    onPreActionFold: () => {
+      handlePreActionChangeRef.current?.(preAction === 'fold' ? null : 'fold');
+    },
+    onPreActionCallCheck: () => {
+      // Safe pre-action hotkey: Check or Call-current ONLY (NEVER arms callAny).
+      const safeChoice = canCheckPreActionNow ? 'check' : 'call';
+      handlePreActionChangeRef.current?.(preAction === safeChoice ? null : safeChoice);
+    },
+    onDisarmPreAction: () => {
+      if (preAction !== null) {
+        handlePreActionChangeRef.current?.(null);
+      }
+    },
+    onActivateTimeBank: () => {
+      if (!timeBankActive && !timeBankArmed) {
+        void handleActivateTimeBank();
+      }
+    },
+    onToggleDisplayBB: () => toggleV8Setting('show_stack_in_bb'),
+    spacebarCheckFold: desktopPrefs.spacebarCheckFold,
+    onSpacebarCheckFold: () => void handleActionPanelAction(canCheckRightNow() ? 'check' : 'fold'),
     /* Every action key runs the SAME function the on-screen button runs.
        2026-08-28: these pointed at `handleFold` / `handleCall`, a parallel pair
        that skipped the VPIP/PFR counting inside handleActionPanelAction — so a
@@ -29008,8 +29111,9 @@ function LiveTablePage({
     },
     onRaise: handleRaise,
     /* P4 2026-09-05: B = Rabbit Hunt. The tile registers its handler only
-       while an offer is up, so this is a no-op the rest of the time. */
+       while an offer is up, so hasRabbitHuntOffer gates Chips/BB fallback cleanly. */
     onRabbitHunt: () => rabbitHotkeyRef.current?.(),
+    hasRabbitHuntOffer: () => Boolean(rabbitHotkeyRef.current),
     /* Shift+L: Log the last completed canonical hand to World Hub Personal Assistant. */
     onLogLastHand: () => logLastHandHotkeyRef.current?.(),
     /* LIGHTNING PHASE 12: present only in a Lightning room whose platform row
@@ -32334,7 +32438,7 @@ function LiveTablePage({
                      it. The lift is a CSS transform keyed to the action bar's
                      own height, so the two can never drift apart. */
                   isHeroSeat(pos) ? ' seat-wrapper--hero' : ''
-                }${
+                }${player?.isHero && preferredVisualSlot > 0 ? ' seat-wrapper--hero-custom-slot' : ''}${
                   /* Dan 2026-08-23: "when cards are displayed for showdown,
                      they need to be layer one on top of the avatars...
                      currently the avatars appear over the cards at showdown."
@@ -34123,6 +34227,7 @@ function LiveTablePage({
                   }
                   isMyTurn={false}
                   preAction={preAction}
+                  handlerRef={handlePreActionChangeRef}
                   onPreActionChange={(next) => {
                     // The shared handler queues a priced preflop Fold until
                     // its turn; postflop Lightning Fold releases immediately.
@@ -36135,6 +36240,16 @@ function LiveTablePage({
         armed={isHeroOnTheClock}
         soundEnabled={isSoundEnabled && ambientSoundsAllowed}
       />
+      {/* WCAG 2.1 AA polite turn-arrival announcer (PR 4C) */}
+      <div
+        className="sr-only"
+        role="status"
+        aria-live="polite"
+        aria-atomic="true"
+        data-testid="table-turn-announcer"
+      >
+        {turnLiveAnnouncement}
+      </div>
       {/* BAD BEAT JACKPOT HIT (bottom-right, three seconds, Dan 2026-08-26) is
           rendered ONCE by BBJHitAnnouncer in PersistentTableLayer, never per
           table - a card drawn inside a display:none slot is a card nobody

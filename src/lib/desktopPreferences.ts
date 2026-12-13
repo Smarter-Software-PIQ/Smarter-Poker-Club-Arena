@@ -20,7 +20,7 @@ import {
   type DesktopTableFitResult,
   type DesktopZoomHintState,
 } from './desktopTableFit';
-import { clearStoredPopoutGeometries } from './desktopMultiTable';
+import { clearStoredPopoutGeometries, type DesktopMultiTableLayoutMode } from './desktopMultiTable';
 
 export interface DesktopHotkeys {
   readonly fold: string;
@@ -28,6 +28,15 @@ export interface DesktopHotkeys {
   readonly raise: string;
   readonly allIn: string;
   readonly cheatSheet: string;
+}
+
+export interface DesktopPreferredSeats {
+  /** Visual slot index (0 = Auto bottom-center, 1..5 = custom visual chair on 6-Max). */
+  readonly 6: number;
+  /** Visual slot index (0 = Auto bottom-center, 1..7 = custom visual chair on 8-Max). */
+  readonly 8: number;
+  /** Visual slot index (0 = Auto bottom-center, 1..8 = custom visual chair on 9-Max). */
+  readonly 9: number;
 }
 
 export interface DesktopPreferences {
@@ -46,6 +55,14 @@ export interface DesktopPreferences {
   readonly highContrastDeck: boolean;
   /** Collapsible widescreen (>= 1440px) left-wing tournament/session info dock. */
   readonly leftDockOpen: boolean;
+  /** Opt-in safe Spacebar Check/Fold on hero turn (default false; never fires inside inputs/buttons). */
+  readonly spacebarCheckFold: boolean;
+  /** Opt-in Mouse Back/Forward side buttons (3/4) switch between open multi-table panes. */
+  readonly mouseSideButtonSwitch: boolean;
+  /** Explicit desktop multi-table grid layout override ('auto' | 'single' | '1x2' | '1x3' | '2x2'). */
+  readonly multiTableLayoutMode: DesktopMultiTableLayoutMode;
+  /** Preferred visual chair slot for desktop auto-rotation (0 = Auto bottom-center). */
+  readonly preferredSeats: DesktopPreferredSeats;
 }
 
 export const DEFAULT_DESKTOP_HOTKEYS: DesktopHotkeys = {
@@ -54,6 +71,12 @@ export const DEFAULT_DESKTOP_HOTKEYS: DesktopHotkeys = {
   raise: 'r',
   allIn: 'a',
   cheatSheet: '?',
+};
+
+export const DEFAULT_DESKTOP_PREFERRED_SEATS: DesktopPreferredSeats = {
+  6: 0,
+  8: 0,
+  9: 0,
 };
 
 export const DEFAULT_DESKTOP_PREFERENCES: DesktopPreferences = {
@@ -65,6 +88,10 @@ export const DEFAULT_DESKTOP_PREFERENCES: DesktopPreferences = {
   landscapeMode: false,
   highContrastDeck: false,
   leftDockOpen: false,
+  spacebarCheckFold: false,
+  mouseSideButtonSwitch: false,
+  multiTableLayoutMode: 'auto',
+  preferredSeats: DEFAULT_DESKTOP_PREFERRED_SEATS,
 };
 
 const STORAGE_PREFIX = 'sp_desktop_prefs_v1';
@@ -139,6 +166,28 @@ export function sanitizeCustomPresets(
   return [...rounded, fourth];
 }
 
+export function sanitizeMultiTableLayoutMode(raw: unknown): DesktopMultiTableLayoutMode {
+  if (raw === 'auto' || raw === 'single' || raw === '1x2' || raw === '1x3' || raw === '2x2') {
+    return raw;
+  }
+  return 'auto';
+}
+
+export function sanitizePreferredSeats(raw: unknown): DesktopPreferredSeats {
+  if (!raw || typeof raw !== 'object') return DEFAULT_DESKTOP_PREFERRED_SEATS;
+  const rec = raw as Record<string, unknown>;
+  const clampSeat = (val: unknown, max: number): number => {
+    const n = Number(val);
+    if (!Number.isInteger(n) || n < 0 || n >= max) return 0;
+    return n;
+  };
+  return {
+    6: clampSeat(rec[6] ?? rec['6'], 6),
+    8: clampSeat(rec[8] ?? rec['8'], 8),
+    9: clampSeat(rec[9] ?? rec['9'], 9),
+  };
+}
+
 export function normalizeDesktopPreferences(raw: unknown): DesktopPreferences {
   if (!raw || typeof raw !== 'object') return DEFAULT_DESKTOP_PREFERENCES;
   const rec = raw as Record<string, unknown>;
@@ -151,6 +200,10 @@ export function normalizeDesktopPreferences(raw: unknown): DesktopPreferences {
     landscapeMode: rec.landscapeMode === true,
     highContrastDeck: rec.highContrastDeck === true,
     leftDockOpen: rec.leftDockOpen === true,
+    spacebarCheckFold: rec.spacebarCheckFold === true,
+    mouseSideButtonSwitch: rec.mouseSideButtonSwitch === true,
+    multiTableLayoutMode: sanitizeMultiTableLayoutMode(rec.multiTableLayoutMode),
+    preferredSeats: sanitizePreferredSeats(rec.preferredSeats),
   };
 }
 
@@ -251,6 +304,9 @@ export function updateDesktopPreferences(
       hotkeys: patch.hotkeys
         ? sanitizeHotkeys({ ...current.hotkeys, ...patch.hotkeys })
         : current.hotkeys,
+      preferredSeats: patch.preferredSeats
+        ? sanitizePreferredSeats({ ...current.preferredSeats, ...patch.preferredSeats })
+        : current.preferredSeats,
     },
     userId
   );
