@@ -6,6 +6,8 @@
  * 3. AdminDashboardPage DashboardTab monotonic sequence guard on clubId switch (club-a -> club-b)
  *    + head: true exact counts on 30-day club_members and cashout_requests.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
