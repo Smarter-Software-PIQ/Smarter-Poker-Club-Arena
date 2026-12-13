@@ -1,4 +1,4 @@
--- 20261213111138_lightning_audit_sql_deadlocks_compliance_alerts_and_lobby_parity.sql
+-- 20261213111138_lightning_audit_deadlocks_compliance_alerts_lobby.sql
 --
 -- Reserved by scripts/reserve-migration-version.sh on 2026-12-13 11:11:38 UTC.
 --
