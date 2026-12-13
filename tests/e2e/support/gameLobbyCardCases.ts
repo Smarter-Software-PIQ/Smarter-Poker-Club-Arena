@@ -83,6 +83,31 @@ export function registerGameLobbyCardCases() {
         await page.addScriptTag({
           content: bundled.outputFiles.find((file) => file.path.endsWith('.js'))!.text,
         });
+        if (kind === 'cash-nlh') {
+          const header = page.locator('.glp__head');
+          const emblem = header.locator('img');
+          await expect(emblem).toHaveAttribute('src', /classic-spade-chip-v1\.png$/);
+          await expect
+            .poll(() => emblem.evaluate((img: HTMLImageElement) => img.naturalWidth))
+            .toBeGreaterThan(0);
+          await expect(header.getByRole('button')).toHaveCount(1);
+          const close = await header
+            .getByRole('button', { name: 'Close Game Lobby' })
+            .boundingBox();
+          expect(close!.height).toBeGreaterThanOrEqual(44);
+          expect(close!.width).toBeGreaterThanOrEqual(44);
+          await expect(page.getByRole('heading', { name: 'Seating & Waitlist' })).toBeVisible();
+          await expect(page.getByRole('button', { name: 'Invite To Game' })).toBeVisible();
+          const facts = page.locator('.glp__command-facts');
+          const game = await facts.getByRole('heading', { name: 'Game Information' }).boundingBox();
+          const activity = await facts
+            .getByRole('heading', { name: 'Table Activity' })
+            .boundingBox();
+          expect(activity!.x).toBeGreaterThan(game!.x);
+          expect(activity!.y).toBeCloseTo(game!.y, 0);
+          await expect(facts.getByText('Buy-In', { exact: true })).toBeVisible();
+          await expect(facts.getByText('Players', { exact: true })).toBeVisible();
+        }
         const card = page.locator('.glp__arena-card');
         await expect(card, kind).toBeVisible();
         const before = await card.boundingBox();
