@@ -26,6 +26,7 @@
     "src/benchmark/sparringRun.ts",
     "src/benchmark/AuditedDecisionReplay.ts",
     "src/benchmark/ConditionBMonitor.ts",
+    "src/benchmark/EqualClassReplayRow.ts",
     "src/benchmark/GtoV31HumanCoverage.ts",
     "src/benchmark/GtoV31HumanReplay.ts",
     "src/benchmark/HoldemCashActionProbe.ts",

@@ -37,7 +37,7 @@
  *   - an arm is identical to the base arm on every compared row and was not declared so (--allow-unchanged), or
  *   - --row is asked from arms whose option set is not declared.
  * --row prints the machine-read Replay row(s) of the option's authority file (docs/horse-option-authority.d/README.md)
- * for one arm; the scorer commit is read from git (the last commit of the two scorer files, which must be clean)
+ * for one arm; the scorer commit is read from git (the last commit of the three scorer files, which must be clean)
  * unless --scorer-commit names it.
  * --equal-within-tol (2026-12-11, proposal, off by default) scores the equal class (scoreReplay ScoreOptions): a change
  * away from an audited-CORRECT action to one the node's own prices put within its tolerance of the best priced action
@@ -91,12 +91,16 @@ const list = (name: string): string[] =>
     .map((x) => x.trim())
     .filter(Boolean);
 
-/** The commit the scorer ran at: the last commit of its two files, refused when either has uncommitted changes. */
+/** The commit the scorer ran at: the last commit of its three files, refused when any has uncommitted changes. */
 function scorerCommit(): string {
   const given = opt('scorer-commit');
   if (given) return given;
   const server = join(dirname(fileURLToPath(import.meta.url)), '..');
-  const files = ['scripts/audited-decision-replay.ts', 'src/benchmark/AuditedDecisionReplay.ts'];
+  const files = [
+    'scripts/audited-decision-replay.ts',
+    'src/benchmark/AuditedDecisionReplay.ts',
+    'src/benchmark/EqualClassReplayRow.ts',
+  ];
   const git = (...a: string[]) => execFileSync('git', a, { cwd: server, encoding: 'utf8' }).trim();
   if (git('status', '--porcelain', '--', ...files))
     throw new Error(
