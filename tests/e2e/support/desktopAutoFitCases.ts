@@ -307,14 +307,25 @@ export function registerDesktopAutoFitCases(
               ).map((seat) => {
                 const card = seat.querySelector<HTMLElement>('.seat__cards--opponent .seat__card')!;
                 const avatar = rectOf(seat.querySelector('.seat__avatar-wrap')!);
+                const plate = rectOf(seat.querySelector('.seat__info')!);
                 const bounty = rectOf(seat.querySelector('.seat__bounty')!);
                 const cardRect = rectOf(card);
+                const cardCenterX = (cardRect.left + cardRect.right) / 2;
+                const seatCenterX = (plate.left + plate.right) / 2;
+                const side = seat.classList.contains('seat--cards-left') ? 'left' : 'right';
                 return {
                   seat: seat.dataset.seatNum!,
+                  side,
                   unscaledCardH: parseFloat(getComputedStyle(card).height),
+                  unscaledAvatarH: parseFloat(
+                    getComputedStyle(seat.querySelector('.seat__avatar-wrap')!).height
+                  ),
                   renderedCardH: cardRect.height,
-                  overlapsAvatar: intersects(cardRect, avatar, 2),
+                  isOutboard:
+                    side === 'left' ? cardCenterX < seatCenterX : cardCenterX > seatCenterX,
+                  overlapsPlate: intersects(cardRect, plate, 2),
                   overlapsBounty: intersects(cardRect, bounty, 2),
+                  avatarHeight: avatar.height,
                 };
               });
 
@@ -390,9 +401,17 @@ export function registerDesktopAutoFitCases(
           for (const c of measured.opponentCardChecks) {
             expect(
               c.unscaledCardH,
-              `seat ${c.seat}: readable >=26px card back`
-            ).toBeGreaterThanOrEqual(25.5);
-            expect(c.overlapsAvatar, `seat ${c.seat}: card back clear of avatar`).toBe(false);
+              `seat ${c.seat}: compact PokerBros card back (>= 17px)`
+            ).toBeGreaterThanOrEqual(16.5);
+            expect(
+              c.unscaledCardH,
+              `seat ${c.seat}: compact PokerBros card back (<= 0.36x avatar)`
+            ).toBeLessThanOrEqual(Math.max(17.5, c.unscaledAvatarH * 0.36));
+            expect(
+              c.isOutboard,
+              `seat ${c.seat}: card back stays strictly outboard (${c.side})`
+            ).toBe(true);
+            expect(c.overlapsPlate, `seat ${c.seat}: card back stays above plate`).toBe(false);
             expect(c.overlapsBounty, `seat ${c.seat}: card back clear of bounty`).toBe(false);
           }
 
@@ -1640,7 +1659,8 @@ export function registerDesktopAutoFitCases(
 
       const nativeDesktop = await readSizes();
       expect(nativeDesktop.heroCardW).toBeGreaterThanOrEqual(88);
-      expect(nativeDesktop.oppCardH).toBeGreaterThanOrEqual(38);
+      expect(nativeDesktop.oppCardH).toBeGreaterThanOrEqual(17);
+      expect(nativeDesktop.oppCardH).toBeLessThanOrEqual(32);
       expect(nativeDesktop.chipW).toBeGreaterThanOrEqual(21);
       expect(nativeDesktop.dealerW).toBeGreaterThanOrEqual(40);
       expect(nativeDesktop.bet).toBeGreaterThanOrEqual(19);
@@ -1655,6 +1675,7 @@ export function registerDesktopAutoFitCases(
       expect(nativeDesktop.tdRowH).toBeGreaterThanOrEqual(56);
 
       // Compact scaled desktop stage ("the rake"'s constrained laptop/split-screen) compensates upward
+      // for Hero cards, chips, and typography while keeping opponent face-down cards compact.
       await page.evaluate(() => {
         const tp = document.getElementById('tp')!;
         tp.classList.add('table-page--desktop-stage');
@@ -1662,7 +1683,7 @@ export function registerDesktopAutoFitCases(
       });
       const compactStage = await readSizes();
       expect(compactStage.heroCardW).toBeGreaterThan(nativeDesktop.heroCardW);
-      expect(compactStage.oppCardH).toBeGreaterThan(nativeDesktop.oppCardH);
+      expect(compactStage.oppCardH).toBeLessThanOrEqual(32);
       expect(compactStage.chipW).toBeGreaterThan(nativeDesktop.chipW);
       expect(compactStage.bet).toBeGreaterThan(nativeDesktop.bet);
       expect(compactStage.pot).toBeGreaterThan(nativeDesktop.pot);

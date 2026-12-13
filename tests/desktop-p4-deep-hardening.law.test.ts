@@ -71,9 +71,8 @@ describe('desktop deep hardening permanent regression laws', () => {
     // Scaled stage coordinate division in CommunityCards & useProtectedCardLayout + Landscape felt window
     expect(COMM_CARDS_TSX).toContain('dealtCard.offsetWidth');
     expect(DEALER_BTN_TSX).toContain('heroVisualIndex?: number');
-    expect(PROTECTED_LAYOUT_TS).toContain(
-      'placeHiddenFans(scaler, page, page.getBoundingClientRect(), postScale)'
-    );
+    expect(PROTECTED_LAYOUT_TS).not.toContain('placeHiddenFans(');
+    expect(PROTECTED_LAYOUT_TS).toContain("fan.style.removeProperty('--sp-fan-clear-x')");
     expect(PROTECTED_PLACEMENT_TS).toContain('.seat__allin-puck,.seat__wager-group');
     expect(TABLE_GEO_TS).toContain('LANDSCAPE_FELT_WINDOW');
     expect(TABLE_GEO_TS).toContain('heroAtBottomCenter');

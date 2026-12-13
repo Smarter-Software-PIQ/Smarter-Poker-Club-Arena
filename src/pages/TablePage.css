@@ -5947,41 +5947,9 @@ html.reduced-effects .table-page .seat__info,
   --sp-card2-step: calc(var(--sp-card2-w) * 0.74);
 }
 
-.table-page.table-page--desktop-ui .seat__cards--opponent:not(.seat__cards--revealed),
-.table-page.table-page--desktop-stage .seat__cards--opponent:not(.seat__cards--revealed) {
-  --vh-card-h: max(38px, calc(var(--seat-avatar-size, 84px) * 0.56));
-  --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
-  --vh-step-f: var(--vh-step-f-base, 0.4);
-  --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
-  --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
-  --vh-rot-scale: 0.45;
-  --vh-outer-angle: calc(
-    (var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 0.45)
-  );
-  --vh-corner-drop: calc(
-    var(--vh-card-w) * 0.5 * sin(var(--vh-outer-angle)) + var(--vh-card-h) * 0.2 *
-      (1 - cos(var(--vh-outer-angle)))
-  );
-  top: calc(
-    var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop)
-  );
-}
-
-.table-page.table-page--desktop-stage[data-desktop-stage-compact='1']
-  .seat__cards--opponent:not(.seat__cards--revealed) {
-  --vh-card-h: max(46px, calc(var(--seat-avatar-size, 84px) * 0.66));
-  --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
-  --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
-  --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
-  --vh-corner-drop: calc(
-    var(--vh-card-w) * 0.5 * sin(var(--vh-outer-angle)) + var(--vh-card-h) * 0.2 *
-      (1 - cos(var(--vh-outer-angle)))
-  );
-  top: calc(
-    var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop)
-  );
-}
-
+/* Opponent face-down hole cards stay at the canonical compact PokerBros rosette
+   size (`SeatSlot.css` 0.346 × avatar, 17px floor) and strictly outboard of the
+   seat — never inflated or pushed onto the table. Keep only the crisp rim here. */
 .table-page.table-page--desktop-ui .seat__cards--opponent:not(.seat__cards--revealed) .seat__card,
 .table-page.table-page--desktop-stage
   .seat__cards--opponent:not(.seat__cards--revealed)
