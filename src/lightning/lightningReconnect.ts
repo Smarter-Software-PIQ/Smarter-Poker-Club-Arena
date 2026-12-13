@@ -318,16 +318,31 @@ export function useLightningSessionEnd(input: {
 }): { ended: LightningSessionEnd | null; pendingRef: { readonly current: boolean } } {
   const { clusterId, roomId, roomClosed, onStillOpen } = input;
   const [ended, setEnded] = useState<LightningSessionEnd | null>(null);
+  const mountedRef = useRef(true);
   const concludedRef = useRef(false);
   const askingRef = useRef(false);
   const unavailableRef = useRef(false);
+  const requestSeqRef = useRef(0);
+  const clusterRef = useRef(clusterId);
+  clusterRef.current = clusterId;
   const roomRef = useRef(roomId);
   roomRef.current = roomId;
   const stillOpenRef = useRef(onStillOpen);
   stillOpenRef.current = onStillOpen;
 
-  // A different room starts from nothing.
   useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      requestSeqRef.current += 1;
+      askingRef.current = false;
+    };
+  }, []);
+
+  // A different room starts from nothing and cancels any in-flight check for the prior room.
+  useEffect(() => {
+    requestSeqRef.current += 1;
+    askingRef.current = false;
     concludedRef.current = false;
     setEnded(null);
   }, [clusterId, roomId]);
@@ -335,11 +350,19 @@ export function useLightningSessionEnd(input: {
   useEffect(() => {
     if (!clusterId || !roomId || roomClosed === null || roomClosed === undefined) return;
     if (concludedRef.current || askingRef.current || unavailableRef.current) return;
+    const seq = ++requestSeqRef.current;
     askingRef.current = true;
     void (async () => {
       try {
         const state = await fetchLightningReconnectState(clusterId);
-        if (roomRef.current !== roomId) return;
+        if (
+          !mountedRef.current ||
+          requestSeqRef.current !== seq ||
+          roomRef.current !== roomId ||
+          clusterRef.current !== clusterId
+        ) {
+          return;
+        }
         if (state === null) {
           // Deploy window: the RPC is not there. Phase 7's path stands alone.
           unavailableRef.current = true;
@@ -365,9 +388,12 @@ export function useLightningSessionEnd(input: {
           });
         }
       } catch (err) {
+        if (!mountedRef.current || requestSeqRef.current !== seq) return;
         reportError(err, 'lightning.reconnect_state_read_failed', { clusterId });
       } finally {
-        askingRef.current = false;
+        if (requestSeqRef.current === seq) {
+          askingRef.current = false;
+        }
       }
     })();
   }, [clusterId, roomId, roomClosed]);

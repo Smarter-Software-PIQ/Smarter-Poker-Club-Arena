@@ -87,7 +87,14 @@ import {
   REAUTH_MAX_PER_SWEEP,
   MAX_SOCKETS_PER_USER,
   SHUTDOWN_CLOSE_GRACE_MS,
+  extractClientIp,
 } from './EngineWebSocketServer.js';
+import {
+  connectionFloodGuard,
+  refuseFlood,
+  type ConnectionFloodGuard,
+} from './connectionFloodGuard.js';
+import { upgradeSocketOpen } from './upgradeSocketGuard.js';
 
 /** B13: how long a club-membership verdict may be reused. */
 const CLUB_MEMBERSHIP_TTL_MS = 60_000;
@@ -249,6 +256,51 @@ export class ChannelWebSocketServer {
       await this.revokePlayerSessions(userId, isCurrent);
     }
   }
+  /**
+   * Promptly evict a user's club channel access after a kick, ban or suspension.
+   * Clears cached membership verdicts immediately so reconnects cannot ride a
+   * stale 60s grant, cancels pending club joins, and leaves the active room.
+   */
+  public revokeClubAccess(userId: string, clubId?: string | null): number {
+    const normalizedClubId =
+      typeof clubId === 'string' && UUID_RE.test(clubId) ? clubId.toLowerCase() : null;
+    const prefix = `${userId}|`;
+    if (normalizedClubId) {
+      this.clubMembershipCache.delete(`${userId}|${normalizedClubId}`);
+    } else {
+      for (const key of Array.from(this.clubMembershipCache.keys())) {
+        if (key.startsWith(prefix)) this.clubMembershipCache.delete(key);
+      }
+    }
+    // Club membership loss also invalidates cached club tournament access verdicts.
+    for (const key of Array.from(this.tournamentAccessCache.keys())) {
+      if (key.startsWith(prefix)) this.tournamentAccessCache.delete(key);
+    }
+    let evicted = 0;
+    for (const [ws, conn] of Array.from(this.connections)) {
+      if (conn.userId !== userId) continue;
+      if (normalizedClubId) {
+        this.cancelClubJoin(conn, normalizedClubId);
+        if (channelHub.isInClub(userId, normalizedClubId)) {
+          channelHub.leaveClub(userId, normalizedClubId);
+          evicted++;
+          if (ws.readyState === WebSocket.OPEN) {
+            channelHub.sendWs(ws, {
+              type: 'CHANNEL_ERROR',
+              code: 'CLUB_ACCESS_REVOKED',
+              message: `Access to club ${normalizedClubId} has been revoked`,
+            });
+          }
+        }
+      } else {
+        evicted++;
+        // Retire immediately so connections, pending joins, channelHub presence,
+        // and half-open TCP peers are cleaned up deterministically.
+        this.retireConnection(ws, 4403, 'access:revoked');
+      }
+    }
+    return evicted;
+  }
   private async sessionCanReceive(conn: ConnectionState): Promise<boolean> {
     if (this.closing || this.connections.get(conn.ws) !== conn) return false;
     if (conn.sessionRead) return conn.sessionRead;
@@ -288,7 +340,9 @@ export class ChannelWebSocketServer {
     private readonly tournamentAccess: (
       tournamentId: string,
       userId: string
-    ) => Promise<TournamentViewerVerdict> = tournamentViewerVerdict
+    ) => Promise<TournamentViewerVerdict> = tournamentViewerVerdict,
+    /** Connection flood guard (injectable for isolated tests; defaults to shared singleton). */
+    private readonly floodGuard: ConnectionFloodGuard = connectionFloodGuard
   ) {
     this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_PAYLOAD_BYTES });
   }
@@ -316,6 +370,14 @@ export class ChannelWebSocketServer {
       // A browser page that is not ours may not open the channel socket,
       // whatever token it carries (upgradeOrigin.ts).
       if (refuseForeignOrigin(req, socket)) return;
+
+      // Connection flood guard (2026-12-11): the same shared limits as the
+      // table and multi sockets, before the protocol gate and the token.
+      const floodVerdict = this.floodGuard.admitAddress(extractClientIp(req), socket, 'channel');
+      if (!floodVerdict.admitted) {
+        refuseFlood(this.wss, req, socket, head, floodVerdict, release);
+        return;
+      }
 
       /* Protocol gate (Realtime Phase 4, 2026-09-05), the same one the table
          sockets carry and for the same reason: the origin keeps old assets, so
@@ -373,7 +435,16 @@ export class ChannelWebSocketServer {
             );
             return;
           }
+          if (!upgradeSocketOpen(socket)) {
+            socket.destroy();
+            return;
+          }
           const userId = auth.userId;
+          const accountVerdict = this.floodGuard.admitAccount(userId, 'channel');
+          if (!accountVerdict.admitted) {
+            refuseFlood(this.wss, req, socket, head, accountVerdict, release);
+            return;
+          }
           handOffUpgrade(
             this.wss,
             req,

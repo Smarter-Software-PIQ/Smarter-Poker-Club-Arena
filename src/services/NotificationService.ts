@@ -287,13 +287,15 @@ class NotificationServiceClass {
   ): Promise<Notification[]> {
     let query = supabase
       .from('notifications')
-      .select('id, user_id, type, title, message, metadata, data, read, action_url, created_at')
+      .select(
+        'id, user_id, type, title, message, metadata, data, read, is_read, action_url, created_at'
+      )
       .eq('user_id', userId)
       .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR)
       .order('created_at', { ascending: false });
 
     if (options?.unreadOnly) {
-      query = query.eq('read', false);
+      query = query.or('read.eq.false,read.is.null,is_read.eq.false,is_read.is.null');
     }
 
     query = query.limit(options?.limit || 100);
@@ -316,7 +318,8 @@ class NotificationServiceClass {
       .from('notifications')
       .select('*', { count: 'exact', head: true })
       .eq('user_id', userId)
-      .eq('read', false)
+      .not('read', 'is', true)
+      .not('is_read', 'is', true)
       .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR);
 
     if (error) {
@@ -332,11 +335,15 @@ class NotificationServiceClass {
    */
   async markAsRead(notificationId: string): Promise<boolean> {
     // Get the notification's user_id before updating (needed for re-count)
-    const { data: notif } = await supabase
+    const { data: notif, error: notifError } = await supabase
       .from('notifications')
       .select('user_id')
       .eq('id', notificationId)
       .maybeSingle();
+
+    if (notifError) {
+      reportError(notifError, 'NotificationService.markAsRead.lookup_failed');
+    }
 
     const { error } = await supabase
       .from('notifications')
@@ -353,13 +360,18 @@ class NotificationServiceClass {
 
     // Re-count and emit for other consumers
     if (notif?.user_id) {
-      const { count: remaining } = await supabase
+      const { count: remaining, error: countError } = await supabase
         .from('notifications')
         .select('*', { count: 'exact', head: true })
         .eq('user_id', notif.user_id)
-        .eq('read', false)
+        .not('read', 'is', true)
+        .not('is_read', 'is', true)
         .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR);
-      masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count: remaining || 0 });
+      if (countError) {
+        reportError(countError, 'NotificationService.markAsRead.recount_failed');
+      } else {
+        masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count: remaining || 0 });
+      }
     }
 
     return true;
@@ -405,6 +417,7 @@ class NotificationServiceClass {
         metadata: notification.metadata,
         action_url: actionUrl,
         read: false,
+        is_read: false,
       })
       .select()
       .maybeSingle();
@@ -821,7 +834,7 @@ class NotificationServiceClass {
       message: data.message as string,
       metadata,
       ...(actionUrl ? { actionUrl } : {}),
-      isRead: (data.read ?? false) as boolean,
+      isRead: Boolean(data.read || data.is_read),
       createdAt: data.created_at as string,
     };
   }

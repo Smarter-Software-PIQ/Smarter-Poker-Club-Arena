@@ -241,13 +241,25 @@ export function DashboardTab({ clubId }: { clubId: string }) {
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState<string | null>(null);
   const isMounted = useIsMounted();
+  // `loadSeqRef` tracks clubId / mount staleness ONLY — never bumped by a
+  // normal refresh, so steady realtime traffic cannot cancel an in-flight
+  // load and trap the spinner.
   const loadSeqRef = useRef(0);
+  const inFlightRef = useRef(false);
+  const rerunRequestedRef = useRef(false);
+  const healthRef = useRef<HealthData | null>(null);
 
   const load = useCallback(async () => {
-    const seq = ++loadSeqRef.current;
+    if (inFlightRef.current) {
+      rerunRequestedRef.current = true;
+      return;
+    }
+    const seq = loadSeqRef.current;
     const isCurrent = () => isMounted.current && seq === loadSeqRef.current;
+    inFlightRef.current = true;
+    rerunRequestedRef.current = false;
     try {
-      setLoading(true);
+      if (healthRef.current === null) setLoading(true);
       setLoadError(null);
       const uuid = await resolveClubUUID(clubId);
       if (!isCurrent()) return;
@@ -323,6 +335,18 @@ export function DashboardTab({ clubId }: { clubId: string }) {
 
       if (!isCurrent()) return;
 
+      const queryError =
+        membersRes.error ||
+        tablesRes.error ||
+        rakeRes.error ||
+        newMembersRes.error ||
+        totalCashoutsRes.error ||
+        approvedCashoutsRes.error;
+      if (queryError) {
+        reportError(queryError, 'AdminDashboardPage.DashboardTab.load');
+        throw queryError;
+      }
+
       const members = membersRes.data || [];
       const tables = tablesRes.data || [];
       const rakeData = rakeRes.data || [];
@@ -376,7 +400,7 @@ export function DashboardTab({ clubId }: { clubId: string }) {
       const status =
         healthScore >= 70 ? 'Healthy' : healthScore >= 40 ? 'Needs Attention' : 'Critical';
 
-      setHealth({
+      const nextHealth: HealthData = {
         healthScore: Math.min(100, healthScore),
         color,
         status,
@@ -400,7 +424,9 @@ export function DashboardTab({ clubId }: { clubId: string }) {
             buyins: approvedCashouts,
           },
         },
-      });
+      };
+      healthRef.current = nextHealth;
+      setHealth(nextHealth);
 
       setStats({
         totalVolume: totalRake,
@@ -417,11 +443,22 @@ export function DashboardTab({ clubId }: { clubId: string }) {
             : 'Failed To Load Dashboard'
         );
     } finally {
-      if (isCurrent()) setLoading(false);
+      if (isCurrent()) {
+        inFlightRef.current = false;
+        setLoading(false);
+        if (rerunRequestedRef.current) {
+          rerunRequestedRef.current = false;
+          void load();
+        }
+      }
     }
   }, [clubId, isMounted]);
 
   useEffect(() => {
+    loadSeqRef.current += 1;
+    inFlightRef.current = false;
+    rerunRequestedRef.current = false;
+    healthRef.current = null;
     setHealth(null);
     setStats(null);
     setLoadError(null);
@@ -429,6 +466,8 @@ export function DashboardTab({ clubId }: { clubId: string }) {
     void load();
     return () => {
       loadSeqRef.current += 1;
+      inFlightRef.current = false;
+      rerunRequestedRef.current = false;
     };
   }, [load]);
 
@@ -470,7 +509,17 @@ export function DashboardTab({ clubId }: { clubId: string }) {
     if (!clubId) return;
     let isMounted = true;
     let acquiredChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
+    let realtimeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
     const channelKey = `admin-dashboard-${clubId}`;
+
+    const scheduleRealtimeReload = () => {
+      if (!isMounted) return;
+      if (realtimeDebounceTimer !== null) clearTimeout(realtimeDebounceTimer);
+      realtimeDebounceTimer = setTimeout(() => {
+        realtimeDebounceTimer = null;
+        if (isMounted) void loadRef.current();
+      }, 450);
+    };
 
     const setupRealtime = async () => {
       const resolvedId = await resolveClubUUID(clubId);
@@ -487,7 +536,7 @@ export function DashboardTab({ clubId }: { clubId: string }) {
             table: 'club_members',
             filter: `club_id=eq.${resolvedId}`,
           },
-          () => loadRef.current()
+          scheduleRealtimeReload
         )
         .on(
           'postgres_changes',
@@ -497,7 +546,7 @@ export function DashboardTab({ clubId }: { clubId: string }) {
             table: 'cashout_requests',
             filter: `club_id=eq.${resolvedId}`,
           },
-          () => loadRef.current()
+          scheduleRealtimeReload
         )
         .subscribe((status: string, err?: Error) => {
           if (status === 'CHANNEL_ERROR') {
@@ -516,6 +565,10 @@ export function DashboardTab({ clubId }: { clubId: string }) {
 
     return () => {
       isMounted = false;
+      if (realtimeDebounceTimer !== null) {
+        clearTimeout(realtimeDebounceTimer);
+        realtimeDebounceTimer = null;
+      }
       masterBus.removeChannelFactory?.(channelKey);
       if (acquiredChannel) {
         masterBus.removeRegisteredChannel(channelKey, acquiredChannel);
@@ -526,7 +579,7 @@ export function DashboardTab({ clubId }: { clubId: string }) {
   // ── Visibility Refresh — refresh on tab focus after 30s ──
   useVisibilityRefresh(load);
 
-  if (loading)
+  if (loading && health === null)
     return (
       <div className="admin-tab-content">
         <div className="admin-skeleton-row">
@@ -540,12 +593,12 @@ export function DashboardTab({ clubId }: { clubId: string }) {
       </div>
     );
 
-  if (loadError || !health)
+  if (!health)
     return (
       <div className="admin-error-state">
         <div className="admin-error-icon">⚠</div>
         <div className="admin-error-msg">{loadError || 'Failed To Load Health Metrics'}</div>
-        <button onClick={load} className="admin-btn admin-btn-primary">
+        <button onClick={() => void load()} className="admin-btn admin-btn-primary">
           ↻ Retry
         </button>
       </div>
@@ -557,6 +610,18 @@ export function DashboardTab({ clubId }: { clubId: string }) {
 
   return (
     <div className="admin-tab-content">
+      {loadError && (
+        <div
+          className="admin-error-state"
+          role="alert"
+          style={{ marginBottom: '12px', padding: '10px 14px', flexDirection: 'row', gap: '12px' }}
+        >
+          <span className="admin-error-msg">{loadError} - Showing Last Loaded Metrics.</span>
+          <button onClick={() => void load()} className="admin-btn admin-btn-primary">
+            ↻ Retry
+          </button>
+        </div>
+      )}
       <div className="admin-dashboard-grid">
         {/* Health Score Ring */}
         <div className="admin-health-card" style={{ borderColor: `${hColor}44` }}>
@@ -814,6 +879,20 @@ interface DbHeadroomMetrics {
   unused_large_indexes_bytes?: number;
   database_size_bytes?: number;
   bloat_and_txn_healthy?: boolean;
+  infra_day?: string | null;
+  mem_used_peak_pct?: number | null;
+  swap_used_peak_mb?: number | null;
+  read_iops_peak?: number | null;
+  connections_peak?: number | null;
+  fs_avail_gb_min?: number | null;
+  ready_for_2xl_compute?: boolean | null;
+  compute_id?: string | null;
+  compute_name?: string | null;
+  compute_memory_gb?: number | null;
+  iops_provisioned?: number | null;
+  rw_iops_peak?: number | null;
+  on_2xl_or_smaller?: boolean | null;
+  ready_for_xl_compute?: boolean | null;
 }
 
 interface DbHeadroomPayload {
@@ -822,6 +901,114 @@ interface DbHeadroomPayload {
   headroom?: DbHeadroomMetrics;
   top_dead_tuple_tables?: DbHeadroomTopTable[];
   unused_large_indexes?: DbHeadroomUnusedIndex[];
+}
+
+const SMALLER_OR_2XL_COMPUTE_IDS = new Set([
+  'ci_2xlarge',
+  'ci_xlarge',
+  'ci_large',
+  'ci_medium',
+  'ci_small',
+  'ci_micro',
+  'ci_nano',
+]);
+
+interface PlatformHeadroomStatus {
+  isOn2xlOrSmaller: boolean;
+  tierLabel: string;
+  badgeLabel: string;
+  badgeClass: string;
+  gateValue: string;
+  nextStepLabel: string | null;
+}
+
+function resolvePlatformHeadroomStatus(headroom: DbHeadroomMetrics): PlatformHeadroomStatus {
+  const computeId = typeof headroom.compute_id === 'string' ? headroom.compute_id.trim() : '';
+  const isOn2xlOrSmaller =
+    headroom.on_2xl_or_smaller === true ||
+    (headroom.on_2xl_or_smaller !== false &&
+      ((computeId !== '' && SMALLER_OR_2XL_COMPUTE_IDS.has(computeId)) ||
+        (computeId === '' &&
+          headroom.compute_memory_gb != null &&
+          headroom.compute_memory_gb <= 36) ||
+        (computeId === '' &&
+          headroom.compute_memory_gb == null &&
+          headroom.max_connections <= 400)));
+
+  const tierLabel =
+    (typeof headroom.compute_name === 'string' && headroom.compute_name.trim()) ||
+    (isOn2xlOrSmaller ? '2XL' : '4XL');
+
+  const connectionsHealthy = isOn2xlOrSmaller
+    ? headroom.total_connections <= Math.min(Math.floor(headroom.max_connections * 0.5), 190)
+    : headroom.ready_for_2xl_connections;
+
+  const preCutover2xlReady =
+    headroom.ready_for_2xl_connections && headroom.ready_for_2xl_compute === true;
+
+  const nextStepLabel =
+    isOn2xlOrSmaller && headroom.ready_for_xl_compute === true
+      ? 'XL Ready'
+      : isOn2xlOrSmaller && headroom.ready_for_xl_compute === false
+        ? 'Hold 2XL'
+        : null;
+
+  let badgeLabel: string;
+  let badgeClass: string;
+  let gateValue: string;
+
+  if (isOn2xlOrSmaller) {
+    gateValue =
+      headroom.ready_for_2xl_compute === true
+        ? '2XL Healthy'
+        : headroom.ready_for_2xl_compute === false
+          ? '2XL Pressure'
+          : 'Awaiting 24h Telemetry';
+
+    if (!connectionsHealthy) {
+      badgeLabel = 'Watch Connections';
+      badgeClass = 'admin-badge admin-badge-yellow';
+    } else if (headroom.ready_for_2xl_compute === true) {
+      badgeLabel = '2XL Healthy';
+      badgeClass = 'admin-badge admin-badge-green';
+    } else if (headroom.ready_for_2xl_compute === false) {
+      badgeLabel = '2XL Pressure';
+      badgeClass = 'admin-badge admin-badge-yellow';
+    } else {
+      badgeLabel = 'Awaiting 24h Telemetry';
+      badgeClass = 'admin-badge';
+    }
+  } else {
+    gateValue =
+      headroom.ready_for_2xl_compute === true
+        ? 'Ready For 2XL'
+        : headroom.ready_for_2xl_compute === false
+          ? 'Hold On 4XL'
+          : 'Awaiting 24h Telemetry';
+
+    if (preCutover2xlReady) {
+      badgeLabel = '2XL Ready';
+      badgeClass = 'admin-badge admin-badge-green';
+    } else if (!headroom.ready_for_2xl_connections) {
+      badgeLabel = 'Watch Connections';
+      badgeClass = 'admin-badge admin-badge-yellow';
+    } else if (headroom.ready_for_2xl_compute === false) {
+      badgeLabel = 'Hold On 4XL';
+      badgeClass = 'admin-badge admin-badge-yellow';
+    } else {
+      badgeLabel = 'Awaiting 24h Telemetry';
+      badgeClass = 'admin-badge';
+    }
+  }
+
+  return {
+    isOn2xlOrSmaller,
+    tierLabel,
+    badgeLabel,
+    badgeClass,
+    gateValue,
+    nextStepLabel,
+  };
 }
 
 function formatCompactBytes(bytes: number): string {
@@ -835,7 +1022,7 @@ function formatCompactBytes(bytes: number): string {
   return `${gb.toFixed(2)} GB`;
 }
 
-function PlatformHeadroomCard({ clubId }: { clubId: string }) {
+export function PlatformHeadroomCard({ clubId }: { clubId: string }) {
   const isMounted = useIsMounted();
   const [data, setData] = useState<DbHeadroomPayload | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -869,6 +1056,7 @@ function PlatformHeadroomCard({ clubId }: { clubId: string }) {
   if (!data?.ok || !data.headroom) return null;
 
   const { headroom } = data;
+  const status = resolvePlatformHeadroomStatus(headroom);
   const topTables = data.top_dead_tuple_tables ?? [];
   const unusedIndexes = data.unused_large_indexes ?? [];
 
@@ -877,15 +1065,7 @@ function PlatformHeadroomCard({ clubId }: { clubId: string }) {
       <h3 className="admin-card-title">
         <span>Platform Database Headroom</span>
         <span style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
-          <span
-            className={
-              headroom.ready_for_2xl_connections
-                ? 'admin-badge admin-badge-green'
-                : 'admin-badge admin-badge-yellow'
-            }
-          >
-            {headroom.ready_for_2xl_connections ? '2XL Ready' : 'Watch Connections'}
-          </span>
+          <span className={status.badgeClass}>{status.badgeLabel}</span>
           <button
             type="button"
             className="admin-btn admin-btn-ghost"
@@ -945,6 +1125,29 @@ function PlatformHeadroomCard({ clubId }: { clubId: string }) {
             {headroom.unused_large_indexes_count === 0
               ? 'No Bloat Detected'
               : `${formatCompactBytes(headroom.unused_large_indexes_bytes ?? 0)} Reclaimable`}
+          </div>
+        </div>
+        <div className="admin-stat-card">
+          <div className="admin-stat-label">2XL Compute Gate</div>
+          <div className="admin-stat-value">{status.gateValue}</div>
+          <div className="admin-stat-detail">
+            {`Tier: ${status.tierLabel}${
+              status.nextStepLabel ? ` (${status.nextStepLabel})` : ''
+            } | Day: ${headroom.infra_day ?? 'N/A'} | Peak Mem: ${
+              headroom.mem_used_peak_pct != null
+                ? `${Number(headroom.mem_used_peak_pct).toFixed(1)}%`
+                : 'N/A'
+            } | Read IOPS: ${
+              headroom.read_iops_peak != null ? fmt(headroom.read_iops_peak) : 'N/A'
+            } | Peak Conns: ${
+              headroom.connections_peak != null ? fmt(headroom.connections_peak) : 'N/A'
+            } | Swap: ${
+              headroom.swap_used_peak_mb != null ? `${fmt(headroom.swap_used_peak_mb)} MB` : 'N/A'
+            } | Free Disk Min: ${
+              headroom.fs_avail_gb_min != null
+                ? `${Number(headroom.fs_avail_gb_min).toFixed(0)} GB`
+                : 'N/A'
+            }`}
           </div>
         </div>
       </div>
@@ -1052,11 +1255,13 @@ function AuditLogTab({ clubId }: { clubId: string }) {
 
         const profileMap: Record<string, string> = {};
         if (allIds.length > 0) {
-          const { data: profiles } = await supabase
+          const { data: profiles, error: profilesError } = await supabase
             .from('profiles')
             .select(`id, ${PLAYER_NAME_COLUMNS}`)
             .in('id', allIds);
-          if (profiles) {
+          if (profilesError) {
+            reportError(profilesError, 'AdminDashboardPage.audit_profiles_fetch');
+          } else if (profiles) {
             profiles.forEach((p: ProfileRow) => {
               profileMap[p.id] = playerDisplayName(p);
             });
@@ -1528,11 +1733,19 @@ function SettingsTab({ clubId }: { clubId: string }) {
     (async () => {
       try {
         const uuid = await resolveClubUUID(clubId);
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('clubs')
           .select('settings')
           .eq('id', uuid)
           .maybeSingle();
+        if (error) {
+          reportError(error, 'AdminDashboardPage.settings_load');
+          if (isMounted.current) {
+            setErr(safeErrorMessage(error));
+            setLoading(false);
+          }
+          return;
+        }
         if (isMounted.current) {
           setSettings(data?.settings || {});
           setLoading(false);
@@ -1650,12 +1863,14 @@ function HierarchyTab({ clubId }: { clubId: string }) {
       const treeData = data || [];
       if (treeData.length > 0) {
         const treeUserIds = treeData.map((m: HierarchyNode) => m.user_id);
-        const { data: treeProfiles } = await supabase
+        const { data: treeProfiles, error: treeProfilesError } = await supabase
           .from('profiles')
           .select(`id, ${PLAYER_NAME_COLUMNS}`)
           .in('id', treeUserIds);
         const treeProfileMap: Record<string, any> = {};
-        if (treeProfiles) {
+        if (treeProfilesError) {
+          reportError(treeProfilesError, 'AdminDashboardPage.hierarchy_profiles_fetch');
+        } else if (treeProfiles) {
           for (const p of treeProfiles) treeProfileMap[p.id] = p;
         }
         for (const m of treeData) {
@@ -1868,11 +2083,19 @@ function BrandingTab({ clubId }: { clubId: string }) {
     (async () => {
       try {
         const uuid = await resolveClubUUID(clubId);
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('clubs')
           .select('color_theme')
           .eq('id', uuid)
           .maybeSingle();
+        if (error) {
+          reportError(error, 'AdminDashboardPage.branding_load');
+          if (isMounted.current) {
+            setErr(safeErrorMessage(error));
+            setLoading(false);
+          }
+          return;
+        }
         if (isMounted.current) {
           setTheme(data?.color_theme || {});
           setLoading(false);
@@ -2036,9 +2259,13 @@ function BrandingTab({ clubId }: { clubId: string }) {
 function RecommendationsTab({ clubId }: { clubId: string }) {
   const [recs, setRecs] = useState<any[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const isMounted = useIsMounted();
 
   useEffect(() => {
+    let active = true;
+    setLoading(true);
+    setLoadError(null);
     (async () => {
       try {
         const uuid = await resolveClubUUID(clubId);
@@ -2051,7 +2278,11 @@ function RecommendationsTab({ clubId }: { clubId: string }) {
            runs a SECOND full scan of the same predicate to produce it, and on
            club_members that scan goes through four RLS policies. It was paying
            twice for a number nothing read. */
-        const [{ data: members }, { data: tables }, { data: anns }] = await Promise.all([
+        const [
+          { data: members, error: membersErr },
+          { data: tables, error: tablesErr },
+          { data: anns, error: annsErr },
+        ] = await Promise.all([
           supabase
             .from('club_members')
             .select('user_id, is_active, role, last_active_at')
@@ -2059,6 +2290,11 @@ function RecommendationsTab({ clubId }: { clubId: string }) {
           supabase.from('tables').select('id, current_players, status').or(gamesScope),
           supabase.from('club_announcements').select('id').eq('club_id', uuid),
         ]);
+        const queryErr = membersErr || tablesErr || annsErr;
+        if (queryErr) {
+          reportError(queryErr, 'AdminDashboardPage.RecommendationsTab.load');
+          throw queryErr;
+        }
         const mems = members || [];
         const tbls = tables || [];
         const recommendations: Recommendation[] = [];
@@ -2120,19 +2356,39 @@ function RecommendationsTab({ clubId }: { clubId: string }) {
           });
         }
 
-        if (isMounted.current) setRecs(recommendations);
+        if (active && isMounted.current) setRecs(recommendations);
       } catch (err) {
-        console.warn('[AdminDash/Recommendations] Load failed:', err);
+        reportError(err, 'AdminDashboardPage.RecommendationsTab.load_failed');
+        if (active && isMounted.current) {
+          setLoadError(
+            err instanceof Error
+              ? safeErrorMessage(err, 'Could Not Load Recommendations')
+              : 'Could Not Load Recommendations'
+          );
+        }
       } finally {
-        if (isMounted.current) setLoading(false);
+        if (active && isMounted.current) setLoading(false);
       }
     })();
+    return () => {
+      active = false;
+    };
   }, [clubId]);
 
   if (loading)
     return (
       <div className="admin-tab-content">
         <div className="admin-skeleton" style={{ height: '200px' }} />
+      </div>
+    );
+
+  if (loadError)
+    return (
+      <div className="admin-tab-content">
+        <div className="admin-error-state" role="alert">
+          <div className="admin-error-icon">⚠</div>
+          <div className="admin-error-msg">{loadError}</div>
+        </div>
       </div>
     );
 
@@ -2344,24 +2600,32 @@ function AnalyticsTab({ clubId }: { clubId: string }) {
         const uuid = await resolveClubUUID(clubId);
         // P2-1: union games carry the union container as club_id
         const gamesScope = await clubGamesOrFilter(uuid);
-        const [{ data: _members, count: memberCount }, { data: tables }, { data: sessions }] =
-          await Promise.all([
-            supabase
-              .from('club_members')
-              .select('user_id, created_at, role', { count: 'exact' })
-              .eq('club_id', uuid),
-            supabase
-              .from('tables')
-              .select('id, current_players, status, total_hands_dealt:hands_dealt')
-              .or(gamesScope),
-            supabase
-              .from('player_sessions')
-              .select('total_hands, net_result, duration_minutes')
-              .eq('club_id', uuid)
-              .gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString())
-              .order('created_at', { ascending: false })
-              .limit(2000),
-          ]);
+        const [
+          { data: _members, count: memberCount, error: membersErr },
+          { data: tables, error: tablesErr },
+          { data: sessions, error: sessionsErr },
+        ] = await Promise.all([
+          supabase
+            .from('club_members')
+            .select('user_id, created_at, role', { count: 'exact' })
+            .eq('club_id', uuid),
+          supabase
+            .from('tables')
+            .select('id, current_players, status, total_hands_dealt:hands_dealt')
+            .or(gamesScope),
+          supabase
+            .from('player_sessions')
+            .select('total_hands, net_result, duration_minutes')
+            .eq('club_id', uuid)
+            .gte('created_at', new Date(Date.now() - 7 * 86400000).toISOString())
+            .order('created_at', { ascending: false })
+            .limit(2000),
+        ]);
+        const analyticsErr = membersErr || tablesErr || sessionsErr;
+        if (analyticsErr) {
+          reportError(analyticsErr, 'AdminDashboardPage.AnalyticsTab.load');
+          throw analyticsErr;
+        }
 
         const tbls = tables || [];
         const sess = sessions || [];
@@ -2647,19 +2911,20 @@ function ClubAdminDashboard({
         }
 
         if (!targetClub) {
-          const { data: mems } = await supabase
+          const { data: mems, error: memsError } = await supabase
             .from('club_members')
             .select('club_id, role')
             .eq('user_id', userId)
             .in('role', ['owner', 'co_owner', 'admin', 'manager'])
             .order('joined_at', { ascending: true });
+          if (memsError) throw memsError;
           targetClub = pickPreferredClubId((mems || []).map((m) => m.club_id));
         }
 
         if (targetClub && !cancelled) {
           setClubId(targetClub);
           // Verify role
-          const { data: memRole } = await supabase
+          const { data: memRole, error: roleError } = await supabase
             .from('club_members')
             .select('role')
             .eq('club_id', targetClub)
@@ -2667,6 +2932,7 @@ function ClubAdminDashboard({
             .maybeSingle();
 
           if (cancelled) return;
+          if (roleError) throw roleError;
           if (memRole) {
             setRole(memRole.role);
             if (!['owner', 'co_owner', 'admin', 'manager'].includes(memRole.role)) {

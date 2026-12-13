@@ -60,7 +60,8 @@
    name pushes the badges off the right edge instead of ellipsing.
    ───────────────────────────────────────────────────────────────────────── */
 .et-row {
-  grid-template-columns: 34px auto minmax(0, 1fr) auto;
+  box-sizing: border-box;
+  grid-template-columns: minmax(34px, auto) auto minmax(0, 1fr) auto;
   /* Not interactive: no pointer, no lift. Stated rather than inherited so a
      later edit has to argue with this comment first. */
   cursor: default;
@@ -68,8 +69,10 @@
 
 .et-ordinal {
   min-width: 34px;
-  font-size: 13px;
-  font-weight: 800;
+  font:
+    800 15px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
   color: var(--tl-text-hint);
   font-variant-numeric: tabular-nums;
   text-align: right;
@@ -86,8 +89,12 @@
 }
 
 .et-id {
+  font:
+    600 var(--tl-player-detail-size, 14px) / 1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
   font-variant-numeric: tabular-nums;
-  letter-spacing: 0.4px;
+  letter-spacing: 0.3px;
   color: var(--tl-text-dim);
 }
 
@@ -100,6 +107,12 @@
 }
 
 .et-marks .tl-badge {
+  padding: 2px 7px;
+  font:
+    800 11px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.4px;
   font-variant-numeric: tabular-nums;
 }
 
@@ -111,13 +124,13 @@
    ───────────────────────────────────────────────────────────────────────── */
 @media (max-width: 420px) {
   .et-row {
-    grid-template-columns: 28px auto minmax(0, 1fr) auto;
+    grid-template-columns: minmax(28px, auto) auto minmax(0, 1fr) auto;
     gap: 8px;
   }
 
   .et-ordinal {
     min-width: 28px;
-    font-size: 12px;
+    font-size: 14px;
   }
 
   .et-marks {
@@ -134,8 +147,8 @@
 
   .et-marks .tl-badge {
     padding: 2px 6px;
-    font-size: 8px;
-    letter-spacing: 0.5px;
+    font-size: 10px;
+    letter-spacing: 0.4px;
   }
 
   .et-scroll {
@@ -203,9 +216,10 @@
   margin: 0 0 10px;
   padding: 7px 10px;
   border-radius: var(--tl-radius-sm);
-  font-size: 10px;
-  font-weight: 700;
-  line-height: 1.4;
+  font:
+    700 12px/1.35 'Arial Narrow',
+    Arial,
+    sans-serif;
   color: var(--tl-danger-soft);
   background: linear-gradient(180deg, rgba(239, 68, 68, 0.12) 0%, rgba(19, 27, 40, 0.7) 100%);
   border: 1px solid rgba(239, 68, 68, 0.3);

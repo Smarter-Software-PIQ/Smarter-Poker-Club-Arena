@@ -52,12 +52,20 @@
  */
 import { useState, useEffect, useCallback, useRef } from 'react';
 import { createPortal } from 'react-dom';
+import { supabase } from '../../lib/supabase';
+import { masterBus } from '../../core/MasterBus';
+import { useAuthUser } from '../../hooks/useAuthUser';
 import { useIsMounted } from '../../hooks/useIsMounted';
 import { reportError } from '../../utils/errorReporter';
 import { fmt, formatWalletChips } from '../../utils/format';
 import { enumToTitleCase, titleCase } from '../../utils/titleCase';
-import { exactChipFigure } from '../../utils/cashierAmount';
+import { chipCents, exactChipFigure, parseTradeAmount } from '../../utils/cashierAmount';
 import unionApi from '../../services/UnionApiService';
+import {
+  acknowledgeDurableUnionWalletOperation,
+  reserveDurableUnionWalletOperation,
+  type UnionWalletIntentScope,
+} from '../../services/UnionWalletRecovery';
 import {
   WalletDesk,
   WalletDeskHeading,
@@ -66,7 +74,7 @@ import {
 } from '../wallet/WalletDesk';
 import '../wallet/WalletDesk.css';
 import UnionTreasuryLog from './UnionTreasuryLog';
-import { platformFrozenMessage } from '../../utils/platformFrozen';
+import { safeErrorMessage } from '../../utils/safeErrorMessage';
 
 export type TreasuryDetailMode = 'rake' | 'bbj' | 'backup';
 
@@ -196,6 +204,7 @@ export default function UnionTreasuryDetailModal({
   onMoved,
   onSendFrom,
 }: UnionTreasuryDetailModalProps) {
+  const { user } = useAuthUser();
   const [loading, setLoading] = useState(false);
   const [rake, setRake] = useState<RakeDetail | null>(null);
   const [bbj, setBbj] = useState<BbjDetail | null>(null);
@@ -205,38 +214,53 @@ export default function UnionTreasuryDetailModal({
   const [dest, setDest] = useState<'main' | 'promo'>('main');
   const [busy, setBusy] = useState(false);
   const busyRef = useRef(false);
+  const loadSeqRef = useRef(0);
   const isMounted = useIsMounted();
 
   const isBbj = mode === 'bbj' || mode === 'backup';
 
-  const load = useCallback(async () => {
-    if (!unionId) return;
-    setLoading(true);
-    setNotice(null);
-    try {
-      if (isBbj) {
-        const d = await unionApi.bbjDetail(unionId);
-        if (isMounted.current) setBbj(d as unknown as BbjDetail);
-      } else {
-        const d = await unionApi.rakeDetail(unionId);
-        if (isMounted.current) setRake(d as unknown as RakeDetail);
+  const load = useCallback(
+    async (preserveNotice = false) => {
+      if (!unionId) return;
+      const seq = ++loadSeqRef.current;
+      const isCurrent = () => isMounted.current && seq === loadSeqRef.current;
+      setLoading(true);
+      if (!preserveNotice) setNotice(null);
+      try {
+        if (isBbj) {
+          const d = await unionApi.bbjDetail(unionId);
+          if (isCurrent()) setBbj(d as unknown as BbjDetail);
+        } else {
+          const d = await unionApi.rakeDetail(unionId);
+          if (isCurrent()) setRake(d as unknown as RakeDetail);
+        }
+      } catch (e) {
+        reportError(e, 'UnionTreasuryDetail.load');
+        if (isCurrent()) {
+          setNotice({
+            ok: false,
+            text: safeErrorMessage(e, 'Could Not Load This Treasury.'),
+          });
+        }
+      } finally {
+        if (isCurrent()) setLoading(false);
       }
-    } catch (e) {
-      reportError(e, 'UnionTreasuryDetail.load');
-      if (isMounted.current) {
-        setNotice({
-          ok: false,
-          text: e instanceof Error ? e.message : 'Could Not Load This Treasury.',
-        });
-      }
-    } finally {
-      if (isMounted.current) setLoading(false);
-    }
-  }, [unionId, isBbj, isMounted]);
+    },
+    [unionId, isBbj, isMounted]
+  );
 
   useEffect(() => {
-    if (isOpen) void load();
-  }, [isOpen, load]);
+    setAmount('');
+    setNotice(null);
+    if (isOpen) {
+      void load(false);
+    } else {
+      loadSeqRef.current += 1;
+    }
+    return () => {
+      loadSeqRef.current += 1;
+    };
+  }, [isOpen, mode, load]);
 
   // Escape closes. Bound only while open so it cannot swallow the key from
   // whatever is underneath. A transfer in flight holds the desk open.
@@ -251,36 +275,90 @@ export default function UnionTreasuryDetailModal({
 
   const moveBackup = useCallback(async () => {
     if (busyRef.current) return;
-    const amt = Number(amount);
-    if (!Number.isFinite(amt) || amt <= 0) {
-      setNotice({ ok: false, text: 'Enter An Amount Greater Than Zero.' });
+    if (!user?.id) {
+      setNotice({ ok: false, text: 'You Are Signed Out. Sign In Again To Move Funds.' });
       return;
     }
-    const available = bbj?.banks.backup ?? 0;
+    const parsed = parseTradeAmount(amount);
+    if (!parsed.ok) {
+      setNotice({ ok: false, text: parsed.error });
+      return;
+    }
+    const amt = parsed.value;
+    if (amt > 1_000_000_000) {
+      setNotice({ ok: false, text: 'Amount Exceeds The Single Transfer Limit.' });
+      return;
+    }
+    const available = chipCents(bbj?.banks.backup ?? 0);
     if (amt > available) {
       // Checked here for a fast, specific message. fn_union_bbj_backup_transfer
       // checks it again inside the transaction, and that is the one that counts.
       setNotice({ ok: false, text: `Backup Holds Only ${formatWalletChips(available)}.` });
       return;
     }
+    const scope: UnionWalletIntentScope = {
+      userId: user.id,
+      unionId,
+      walletKey: 'bbj',
+      signature: JSON.stringify(['bbj_backup_transfer', dest, String(amt)]),
+    };
+    const rpc = (name: string, args: Record<string, unknown>) => supabase.rpc(name, args);
+    let opId: string | null = null;
+    const acknowledge = async () => {
+      if (!opId) return;
+      try {
+        await acknowledgeDurableUnionWalletOperation(scope, opId, rpc);
+      } catch (ackErr) {
+        reportError(ackErr, 'UnionTreasuryDetail.intent_acknowledgement_failed');
+      }
+    };
+    const notifyMoved = () => {
+      try {
+        onMoved?.();
+      } catch (cbErr) {
+        reportError(cbErr, 'UnionTreasuryDetail.on_moved_failed');
+      }
+    };
     busyRef.current = true;
     setBusy(true);
     setNotice(null);
     try {
-      const res = await unionApi.bbjBackupTransfer(unionId, amt, dest);
+      opId = await reserveDurableUnionWalletOperation(scope, rpc);
+      const res = await unionApi.bbjBackupTransfer(unionId, amt, dest, undefined, opId);
+      await acknowledge();
       if (isMounted.current) {
         setNotice({ ok: true, text: String(res.message || 'Transfer Complete.') });
         setAmount('');
       }
-      await load();
-      onMoved?.();
-    } catch (e) {
+      masterBus.emit('BALANCE_UPDATED', { source: 'bbj_backup_transfer' });
+      await load(true);
+      notifyMoved();
+    } catch (e: any) {
+      if (e?.duplicate === true) {
+        await acknowledge();
+        if (isMounted.current) {
+          setNotice({
+            ok: true,
+            text: 'This Transfer Was Already Processed. Refreshing Jackpot Balances.',
+          });
+          setAmount('');
+        }
+        masterBus.emit('BALANCE_UPDATED', { source: 'bbj_backup_transfer' });
+        await load(true);
+        notifyMoved();
+        return;
+      }
+      if (e?.definitive === true) await acknowledge();
       reportError(e, 'UnionTreasuryDetail.backupTransfer');
       if (isMounted.current) {
         setNotice({
           ok: false,
-          // Maintenance break refusal is definitive (2026-10-16).
-          text: platformFrozenMessage(e) ?? (e instanceof Error ? e.message : 'Transfer Failed.'),
+          text: safeErrorMessage(
+            e,
+            e?.definitive === true
+              ? 'Transfer Failed.'
+              : 'Outcome Not Yet Confirmed. Repeat The Same Move To Confirm It. It Cannot Run Twice.'
+          ),
         });
       }
     } finally {
@@ -289,7 +367,7 @@ export default function UnionTreasuryDetailModal({
         setBusy(false);
       }
     }
-  }, [amount, dest, bbj, unionId, load, onMoved, isMounted]);
+  }, [amount, dest, bbj, unionId, user?.id, load, onMoved, isMounted]);
 
   if (!isOpen) return null;
 
@@ -323,8 +401,11 @@ export default function UnionTreasuryDetailModal({
     actions.push(
       {
         label: 'Max',
-        onClick: () => setAmount(String(bbj?.banks.backup ?? 0)),
-        disabled: busy || !bbj,
+        onClick: () => {
+          const maxCents = chipCents(bbj?.banks.backup ?? 0);
+          setAmount(maxCents > 0 ? maxCents.toFixed(2).replace(/\.00$/, '') : '');
+        },
+        disabled: busy || !bbj || chipCents(bbj.banks.backup) <= 0,
         'aria-label': 'Move The Whole Backup',
       },
       {
@@ -491,7 +572,7 @@ export default function UnionTreasuryDetailModal({
               <label className="wdesk__search">
                 <input
                   type="number"
-                  min="0"
+                  min="0.01"
                   step="0.01"
                   inputMode="decimal"
                   placeholder="Amount"

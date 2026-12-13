@@ -3314,6 +3314,7 @@ cmd_certify() {
   local SWAP_PEAK_DB_CONNECTIONS=null rollback_db_conns=null forward_db_conns=null swap_peak_db_connections=null
   local lifecycle_check='null' hand_gap_check='null' lc_rc hg_rc lc_count soak_started soak_window_min
   local memory_growth_check='null' mg_rc mem_samples='' mem_rss mem_container soak_completed=0
+  local lightning_invariants_check='null' li_rc=0
   local posture_fast_fail=0
   valid_sha "$sha"
   started=$(date +%s)
@@ -3527,6 +3528,29 @@ cmd_certify() {
     rm -f "$mem_samples"
   fi
   if [ "$verdict" = pass ]; then
+    if declare -F check_lightning_eviction_invariants >/dev/null; then
+      li_rc=0
+      lightning_invariants_check=$(check_lightning_eviction_invariants) || li_rc=$?
+      if ! printf '%s' "$lightning_invariants_check" | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin), dict)' 2>/dev/null; then
+        lightning_invariants_check='{"status":"unreadable","reason":"invalid_json"}'
+        if [ "$li_rc" -eq 0 ]; then
+          li_rc=2
+        fi
+      fi
+      if [ "$li_rc" -eq 1 ]; then
+        record 'lightning_eviction_invariants_failed'
+      elif [ "$li_rc" -ne 0 ]; then
+        if [ "$lightning_invariants_check" != '{"status":"unreadable","reason":"invalid_json"}' ]; then
+          lightning_invariants_check='{"status":"unreadable"}'
+        fi
+        record 'lightning_eviction_invariants_unreadable'
+      fi
+    else
+      lightning_invariants_check='{"status":"unavailable","reason":"helper_missing"}'
+      record 'lightning_eviction_invariants_unavailable'
+    fi
+  fi
+  if [ "$verdict" = pass ]; then
     local qual_t0; qual_t0=$(date +%s)
     if python3 /usr/local/share/club-arena-standby/qualify-tournament-freeze-fixes.py "$sha" >&2; then
       log "certify $sha: tournament-freeze qualification ok in $(( $(date +%s) - qual_t0 ))s"
@@ -3575,7 +3599,7 @@ cmd_certify() {
   [ ${#reasons[@]} -eq 0 ] || reasons_json=$(printf '%s\n' "${reasons[@]}" | python3 -c 'import json,sys; print(json.dumps([l.strip() for l in sys.stdin if l.strip()]))')
   local script_sha256
   script_sha256=$(sha256sum "${BASH_SOURCE[0]}" 2>/dev/null | cut -d' ' -f1 || shasum -a 256 "${BASH_SOURCE[0]}" | cut -d' ' -f1)
-  python3 - "$result" "$serving" "$rollback_seconds" "$forward_seconds" "$player_reconnect" "$lifecycle_check" "$hand_gap_check" "$memory_growth_check" "$rehearsal_failure" "$swap_peak_db_connections" "$clock_skew_check" "$backup_host_posture" <<PY
+  python3 - "$result" "$serving" "$rollback_seconds" "$forward_seconds" "$player_reconnect" "$lifecycle_check" "$hand_gap_check" "$memory_growth_check" "$rehearsal_failure" "$swap_peak_db_connections" "$clock_skew_check" "$backup_host_posture" "$lightning_invariants_check" <<PY
 import json, sys, time
 doc = {"schema": "club-arena-standby-certificate/v1", "sha": "$sha", "verdict": "$verdict",
        "reasons": $reasons_json, "certifiedAt": time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime()),
@@ -3589,6 +3613,7 @@ doc = {"schema": "club-arena-standby-certificate/v1", "sha": "$sha", "verdict": 
        "swapPeakDbConnections": json.loads(sys.argv[10]),
        "clockSkewCheck": json.loads(sys.argv[11]),
        "backupHostPosture": json.loads(sys.argv[12]),
+       "lightningEvictionInvariants": json.loads(sys.argv[13]),
        "seed": json.load(open("$STATE_DIR/seed.json")) if __import__("os").path.exists("$STATE_DIR/seed.json") else None,
        "database": json.load(open("$STATE_DIR/database.json")) if __import__("os").path.exists("$STATE_DIR/database.json") else None}
 open(sys.argv[1], "w").write(json.dumps(doc, indent=2) + "\n")

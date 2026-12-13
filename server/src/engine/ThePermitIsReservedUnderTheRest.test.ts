@@ -29,7 +29,7 @@
  *     and the next attempt begins fresh instead of replaying the refusal;
  *   - a table without F06 admission (cash) is untouched.
  */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../services/supabase/client.js', () => ({
   supabase: {
@@ -50,7 +50,48 @@ vi.mock('../services/engineAlerts.js', () => ({
 }));
 import { disposeEngines, fixture } from './f06RestDealFixture.test-support.js';
 
-afterEach(() => disposeEngines());
+beforeEach(() => {
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
+});
+
+async function runWithFakeTimers<T>(work: Promise<T>, stepMs = 10, maxSteps = 600): Promise<T> {
+  let settled = false;
+  let value!: T;
+  let error: unknown;
+  let rejected = false;
+  work.then(
+    (v) => {
+      settled = true;
+      value = v;
+    },
+    (e) => {
+      settled = true;
+      rejected = true;
+      error = e;
+    }
+  );
+  for (let i = 0; i < maxSteps && !settled; i++) {
+    await vi.advanceTimersByTimeAsync(stepMs);
+  }
+  if (!settled) throw new Error('fake-timer work did not settle');
+  if (rejected) throw error;
+  return value;
+}
+
+async function dealsTheNextHandWithFakeTimers(f: ReturnType<typeof fixture>, stepMs = 10) {
+  const deal = f.engine.dealHand(f.seats);
+  for (let i = 0; i < 600 && f.started.mock.calls.length === 0; i++) {
+    await vi.advanceTimersByTimeAsync(stepMs);
+  }
+  expect(f.started).toHaveBeenCalledOnce();
+  f.engine.activeHandWaitRelease?.release('fixture_done');
+  await runWithFakeTimers(deal, stepMs);
+}
+
+afterEach(() => {
+  disposeEngines();
+  vi.useRealTimers();
+});
 
 const HOLDS: Array<[string, (engine: any) => void]> = [
   ['the maintenance break', (e) => e.pauseForMaintenance(300_000)],
@@ -80,10 +121,10 @@ describe('the F06 permit is reserved under the rest', () => {
 
   it('reserves before the rest ends and starts the hand only after it', async () => {
     const f = fixture();
-    const restEndsAt = await f.armRestAndLead(1300);
+    const restEndsAt = await runWithFakeTimers(f.armRestAndLead(1300));
     // The lead stopped about F06_RESERVE_LEAD_MS short of the rest.
     expect(restEndsAt - Date.now()).toBeGreaterThan(800);
-    await f.dealsTheNextHand();
+    await dealsTheNextHandWithFakeTimers(f);
     expect(f.beginAt).toHaveLength(1);
     expect(f.beginAt[0]).toBeLessThan(restEndsAt - 500);
     expect(f.startedAt[0]).toBeGreaterThanOrEqual(restEndsAt);
@@ -101,8 +142,8 @@ describe('the F06 permit is reserved under the rest', () => {
     async (_name, hold) => {
       // Applied while fn_f06_begin_hand is in flight: no build, no save.
       const f = fixture({ onBegin: () => hold(f.engine) });
-      await f.armRestAndLead(1100);
-      await f.engine.dealHand(f.seats);
+      await runWithFakeTimers(f.armRestAndLead(1100));
+      await runWithFakeTimers(f.engine.dealHand(f.seats));
       expect(f.started).not.toHaveBeenCalled();
       expect(f.retainedAt).toEqual([]);
       expect(f.cancels()).toBe(1);
@@ -120,8 +161,8 @@ describe('the F06 permit is reserved under the rest', () => {
     async (_name, hold) => {
       // Applied after the reservation and the seq-0 save, while the rest runs.
       const f = fixture({ onBegin: () => void setTimeout(() => hold(f.engine), 100) });
-      await f.armRestAndLead(1100);
-      await f.engine.dealHand(f.seats);
+      await runWithFakeTimers(f.armRestAndLead(1100));
+      await runWithFakeTimers(f.engine.dealHand(f.seats));
       expect(f.started).not.toHaveBeenCalled();
       expect(f.retainedAt).toHaveLength(1);
       expect(f.engine.dealAbandonedAtRestEnd).toBe(true);
@@ -152,8 +193,8 @@ describe('the F06 permit is reserved under the rest', () => {
         if (n === 1) setTimeout(() => (f.engine.adminPauseLock = true), 100);
       },
     });
-    await f.armRestAndLead(1100);
-    await f.engine.dealHand(f.seats);
+    await runWithFakeTimers(f.armRestAndLead(1100));
+    await runWithFakeTimers(f.engine.dealHand(f.seats));
     expect(f.started).not.toHaveBeenCalled();
     const calls = f.rpc.mock.calls.filter(([n]) => n === 'fn_f06_cancel_retained_prepared_hand');
     expect(calls).toHaveLength(2);
@@ -162,7 +203,7 @@ describe('the F06 permit is reserved under the rest', () => {
     expect(f.engine.f06PermitPhase()).toBe('none');
     expect(f.killed).not.toHaveBeenCalled();
     f.engine.adminPauseLock = false;
-    await f.dealsTheNextHand();
+    await dealsTheNextHandWithFakeTimers(f);
     expect([...f.db.values()].map((row) => row.state)).toEqual(['never_started', 'reserved']);
   });
 
@@ -171,8 +212,8 @@ describe('the F06 permit is reserved under the rest', () => {
       refuseRetainedCancel: true,
       onBegin: () => void setTimeout(() => (f.engine.adminPauseLock = true), 100),
     });
-    await f.armRestAndLead(1100);
-    await f.engine.dealHand(f.seats);
+    await runWithFakeTimers(f.armRestAndLead(1100));
+    await runWithFakeTimers(f.engine.dealHand(f.seats));
     expect(f.started).not.toHaveBeenCalled();
     expect(f.killed).toHaveBeenCalledWith('retained_original_start_unproven');
     expect([...f.capsules.keys()]).toHaveLength(1);
@@ -184,8 +225,8 @@ describe('the F06 permit is reserved under the rest', () => {
       refuseRetainedCancel: true,
       onBegin: () => void setTimeout(() => (f.engine.running = false), 100),
     });
-    await f.armRestAndLead(1100);
-    await f.engine.dealHand(f.seats);
+    await runWithFakeTimers(f.armRestAndLead(1100));
+    await runWithFakeTimers(f.engine.dealHand(f.seats));
     expect(f.started).not.toHaveBeenCalled();
     expect(f.killed).not.toHaveBeenCalled();
     expect([...f.capsules.keys()]).toHaveLength(1);
@@ -194,7 +235,7 @@ describe('the F06 permit is reserved under the rest', () => {
 
   it('a hold that meets a saved original past the last look is released, not fenced', async () => {
     const f = fixture();
-    await f.armRestAndLead(400);
+    await runWithFakeTimers(f.armRestAndLead(400));
     // A financial start boundary held past the rest: the hold lands after
     // the last look and before the start, the old fence site.
     let releaseStart: () => void = () => {};
@@ -207,10 +248,13 @@ describe('the F06 permit is reserved under the rest', () => {
       return original();
     };
     const deal = f.engine.dealHand(f.seats);
-    await vi.waitFor(() => expect(reached).toBe(true), { timeout: 3000 });
+    for (let i = 0; i < 200 && !reached; i++) {
+      await vi.advanceTimersByTimeAsync(10);
+    }
+    expect(reached).toBe(true);
     f.engine.dealingHaltLock = true;
     releaseStart();
-    await deal;
+    await runWithFakeTimers(deal);
     expect(f.started).not.toHaveBeenCalled();
     expect(f.retainedCancels()).toBe(1);
     expect(f.killed).not.toHaveBeenCalled();
@@ -224,16 +268,18 @@ describe('the F06 permit is reserved under the rest', () => {
         if (n === 1) f.engine.adminPauseLock = true;
       },
     });
-    await f.armRestAndLead(1100);
+    await runWithFakeTimers(f.armRestAndLead(1100));
     // The same pause path as a hold that arrives after the reservation always
     // had: the lost receipt surfaces to the loop's error handling, and the
     // permit stays held as a positive cancellation intent - never re-begun.
-    await expect(f.engine.dealHand(f.seats)).rejects.toThrow('f06_prepared_cancellation_unknown');
+    await expect(runWithFakeTimers(f.engine.dealHand(f.seats))).rejects.toThrow(
+      'f06_prepared_cancellation_unknown'
+    );
     expect(f.started).not.toHaveBeenCalled();
     expect(f.engine.f06PermitPhase()).toBe('terminated');
     expect(f.engine.hasUnresolvedF06Preparation()).toBe(true);
     f.engine.adminPauseLock = false;
-    await f.dealsTheNextHand();
+    await dealsTheNextHandWithFakeTimers(f);
     const names = f.rpc.mock.calls.map(([name]) => name);
     expect(names).toEqual([
       'fn_f06_begin_hand',
@@ -248,15 +294,17 @@ describe('the F06 permit is reserved under the rest', () => {
 
   it('a begin refused for a named reason frees the slot and the next attempt begins fresh', async () => {
     const f = fixture({ refuseBegin: { 1: 'source_excluded' } });
-    await f.armRestAndLead(1100);
-    await expect(f.engine.dealHand(f.seats)).rejects.toThrow('f06_begin_refused:source_excluded');
+    await runWithFakeTimers(f.armRestAndLead(1100));
+    await expect(runWithFakeTimers(f.engine.dealHand(f.seats))).rejects.toThrow(
+      'f06_begin_refused:source_excluded'
+    );
     expect(f.engine.f06PermitPhase()).toBe('none');
     expect(f.cancels()).toBe(0); // Nothing was reserved; nothing to release.
     // The armed rest the attempt never finished stays for the loop; its blind
     // read is dropped so the next rest reads the level fresh.
     expect(f.engine.restFinishesInsideDeal).toBe(false);
     expect(f.engine.restBlindRead).toBeNull();
-    await f.dealsTheNextHand();
+    await dealsTheNextHandWithFakeTimers(f);
     expect(f.rpc.mock.calls.map(([name]) => name)).toEqual([
       'fn_f06_begin_hand', // refused: source_excluded, no row
       'fn_f06_begin_hand', // a fresh permit, not a replay of the refused one
@@ -268,9 +316,9 @@ describe('the F06 permit is reserved under the rest', () => {
   it('a table that does not reserve under the rest is dealt exactly as before', async () => {
     const f = fixture();
     f.engine.nextHandNotBeforeMs = Date.now() + 400;
-    await f.engine.awaitNextHandRest();
+    await runWithFakeTimers(f.engine.awaitNextHandRest());
     const restWaitedTo = Date.now();
-    await f.dealsTheNextHand();
+    await dealsTheNextHandWithFakeTimers(f);
     expect(f.beginAt[0]).toBeGreaterThanOrEqual(restWaitedTo);
     expect(f.engine.dealAbandonedAtRestEnd).toBe(false);
   });

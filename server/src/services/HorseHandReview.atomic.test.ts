@@ -104,7 +104,7 @@ const atomicCalls = () => db.rpc.mock.calls.filter(([name]) => name === 'fn_hhr_
 beforeEach(() => {
   // The once-per-process prune arms a ten-minute timer on the first call;
   // a fake clock keeps it from firing (or outliving the file).
-  vi.useFakeTimers({ toFake: ['setTimeout'] });
+  vi.useFakeTimers({ toFake: ['setTimeout'], now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   vi.stubEnv('HORSE_HAND_REVIEW_ENABLED', 'true');
   vi.stubEnv('HORSE_NET_ROLLUP_ENABLED', 'false'); // no nets interval left behind
   db.rpc.mockReset();

@@ -596,7 +596,7 @@ it('keeps distinct isolate ownership and main-cache totals in the existing pool 
         source: 'node_v8_heap_statistics',
         threadId: 10 + i,
         shardIndex: i,
-        sampledAtMs: Date.now(),
+        sampledAtMs: Date.UTC(2026, 11, 11, 18, 0, 0),
         heapUsedBytes: 100 + i,
         heapTotalBytes: 200,
         heapLimitBytes: 1000,

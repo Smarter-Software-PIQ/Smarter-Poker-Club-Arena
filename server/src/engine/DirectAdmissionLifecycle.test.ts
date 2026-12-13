@@ -437,7 +437,7 @@ describe('direct table admission lifecycle', () => {
   });
 
   it('settles the real shutdown pass through both scopes without a swallowed renewal error', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const server = bareServer();
     server.running = false;
     server.shutdownOwnershipLeaseRenewalActive = true;
@@ -489,7 +489,7 @@ describe('direct table admission lifecycle', () => {
   });
 
   it('renews ownership beyond the proof window while discovery remains blocked', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const server = bareServer();
     const discovery = deferred();
     const discoveryOperation = discovery.promise;

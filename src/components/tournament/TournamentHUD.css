@@ -60,6 +60,16 @@
   --sp-tdock-now: var(--sp-tdock-line-h);
 }
 
+/* Desktop tournament dock gives enlarged desktop labels & values full vertical
+   breathing room (58px data row) so bottom text never clips, while keeping the
+   single --sp-tdock-reserve and --sp-action-reserve declarations above as the
+   sole source of truth (feltReserveIsStatic + the-tournament-box-is-under-the-action-bar). */
+.table-page--tournament.table-page--desktop-ui,
+.table-page--tournament.table-page--desktop-stage {
+  --sp-tdock-line-h: 38px;
+  --sp-tdock-row-h: 58px;
+}
+
 /* ─── THE BARS STAND ON THE DOCK ────────────────────────────────────────────
    Keep the inset or minimum gap between the controls and the visible dock.
    The dock itself ends at the viewport edge. The bottom rows restate their
@@ -87,7 +97,7 @@
 /* The nine-chair observer uses the seated rail. Keep the spectator line
    and both rows of tournament information below its bottom nameplate. */
 @media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
-  .table-page--tournament[data-seats='9'][data-hero='false'] {
+  .table-page--tournament[data-seats='9'][data-hero='false']:not(.table-page--desktop-stage) {
     /* An inset already supplies the clearance. On a square-edge phone
        take only the missing pixels from the header, keeping the data row. */
     --sp-tdock-line-h: min(
@@ -95,7 +105,8 @@
       calc(28px + var(--sp-bar-inset, env(safe-area-inset-bottom, 0px)))
     );
   }
-  .table-page--tournament[data-seats='9'][data-hero='false'] .spectator-footer-bar {
+  .table-page--tournament[data-seats='9'][data-hero='false']:not(.table-page--desktop-stage)
+    .spectator-footer-bar {
     width: calc(50% - 80px);
     align-self: flex-end;
   }

@@ -71,6 +71,8 @@
   --tl-player-name-size: 20px;
   --tl-player-detail-size: 14px;
   --tl-player-avatar-size: 36px;
+  --tl-ranking-chips-size: 20px;
+  --tl-ranking-bb-size: 15px;
 
   --tl-ease: cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }

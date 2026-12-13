@@ -129,7 +129,7 @@ describe('cash_bust hand-gap hardening', () => {
   });
 
   it('waitForRebuyDecisions snap-continues immediately when a busted seat already left (left_at IS NOT NULL)', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const engine = makeCashEngine();
     vi.spyOn(supabase, 'from').mockImplementation(
       fromStub({
@@ -149,7 +149,7 @@ describe('cash_bust hand-gap hardening', () => {
   });
 
   it('waitForRebuyDecisions still fails open on a database read error', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const engine = makeCashEngine();
     vi.spyOn(supabase, 'from').mockImplementation(
       fromStub({
@@ -170,7 +170,7 @@ describe('cash_bust hand-gap hardening', () => {
   });
 
   it('waitForRebuyDecisions never overshoots its deadline when a DB poll hangs past totalMs', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const engine = makeCashEngine();
     vi.spyOn(supabase, 'from').mockImplementation(
       fromStub({
@@ -198,7 +198,7 @@ describe('cash_bust hand-gap hardening', () => {
   });
 
   it('prepares new-player time-bank reads under an active rest and skips when no rest is armed', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const engine = makeCashEngine();
     const seats = [
       {
@@ -300,7 +300,7 @@ describe('cash_bust hand-gap hardening', () => {
   });
 
   it('deduplicates in-flight preparedTimeBankReads across a second dealing pass and clears them on pause/stop/restart', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const engine = makeCashEngine();
     const seats = [
       {

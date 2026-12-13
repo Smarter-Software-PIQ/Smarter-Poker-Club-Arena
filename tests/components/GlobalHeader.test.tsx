@@ -93,8 +93,16 @@ describe('GlobalHeader Component', () => {
     expect(headerPortrait().parentElement).toHaveAttribute('aria-hidden', 'true');
   });
 
+  it('prefixes relative /avatars/* table paths to the World Hub origin without image transforms', () => {
+    headerData.avatarUrl = '/avatars/table/free_owl@2x.webp';
+    render(header());
+    expect(headerPortrait()).toHaveAttribute(
+      'src',
+      'https://smarter.poker/avatars/table/free_owl@2x.webp'
+    );
+  });
+
   it.each([
-    '/avatars/table/free_owl@2x.webp',
     'https://example.supabase.co/storage/v1/object/public/avatars/a.png',
     'https://example.supabase.co/storage/v1/object/public/avatars/a.gif',
     'https://example.supabase.co/storage/v1/object/public/avatars/a.webp',
@@ -195,7 +203,9 @@ describe('GlobalHeader Component', () => {
     expect(screen.queryByRole('button', { name: /VIP Member/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Messages/i })).toBeInTheDocument();
     expect(screen.getByRole('link', { name: /Notifications/i })).toBeInTheDocument();
-    expect(document.querySelector('img[src="/avatars/test-user.png"]')).toBeInTheDocument();
+    expect(
+      document.querySelector('img[src="https://smarter.poker/avatars/test-user.png"]')
+    ).toBeInTheDocument();
 
     // Zero text captions inside action controls when badges are 0.
     expect(screen.getByRole('button', { name: /My Wallet/i }).textContent).toBe('');

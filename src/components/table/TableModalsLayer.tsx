@@ -174,6 +174,8 @@ export interface TableModalsLayerProps {
   showHandReplay: boolean;
   lastHandId: string | null;
   onCloseHandReplay: () => void;
+  /** Active table card back design so replay modals match the player's deck. */
+  activeCardBack?: string;
 
   // Game Rules Modal
   showGameRules: boolean;
@@ -551,6 +553,8 @@ export interface TableModalsLayerProps {
   /** False for a spectator: the empty state says they are watching, not that the table has no hands. */
   handHistoryViewerSeated?: boolean;
   onCloseHandHistory: () => void;
+  disableHandHistoryDesktopDock?: boolean;
+  onSwitchHandHistoryToChat?: () => void;
   onReplay?: (hand: HandRecord) => void;
   /** Open the Hand Detail modal at the hand passed in. */
   onOpenHandDetail?: (hand: HandRecord) => void;
@@ -610,6 +614,7 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
     showHandReplay,
     lastHandId,
     onCloseHandReplay,
+    activeCardBack,
     // Game Rules
     showGameRules,
     isStraddleEnabled,
@@ -789,6 +794,8 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
     handHistoryState,
     handHistoryViewerSeated,
     onCloseHandHistory,
+    disableHandHistoryDesktopDock,
+    onSwitchHandHistoryToChat,
     onReplay,
     onOpenHandDetail,
     // Session HUD
@@ -950,7 +957,11 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
             </button>
             {lastHandId ? (
               <TableErrorBoundary componentName="HandReplay" subPanel>
-                <HandReplay handId={lastHandId} onClose={onCloseHandReplay} />
+                <HandReplay
+                  handId={lastHandId}
+                  onClose={onCloseHandReplay}
+                  cardBack={activeCardBack}
+                />
               </TableErrorBoundary>
             ) : (
               <div className="no-hand-history">
@@ -1131,7 +1142,7 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
                 ? diamondJackpotStake?.payout_percent
                 : getBBJPayoutPercentForBB(safeBB(blinds))
             }
-            isHit={showBBJ}
+            isHit={isActive && showBBJ && !(showBBJCelebration && bbjCelebrationData)}
             onOpenDetails={() => setShowBBJDetails(true)}
             miniAmount={bbjMiniAmount}
             miniQualifyingHand={bbjMiniInfo.eligible ? bbjMiniInfo.shortLabel : null}
@@ -1159,6 +1170,7 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
       {bbjCelebrationData && (
         <BBJCelebration
           visible={showBBJCelebration}
+          active={isActive}
           asset={jackpotAsset}
           chipDestination={bbjCelebrationData.chipDestination}
           totalPayout={bbjCelebrationData.totalPayout}
@@ -1592,6 +1604,8 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
           viewerSeated={handHistoryViewerSeated}
           onReplay={onReplay}
           onOpenDetail={onOpenHandDetail}
+          disableDesktopDock={disableHandHistoryDesktopDock}
+          onSwitchToChat={onSwitchHandHistoryToChat}
         />
       </TableErrorBoundary>
 

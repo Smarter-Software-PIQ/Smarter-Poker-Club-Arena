@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { supabase } from '../services/supabase.js';
 import { TournamentManagerBase } from './TournamentManagerBase.js';
 import type { GameServer } from '../GameServer.js';
@@ -22,7 +22,13 @@ class Countdown extends TournamentManagerBase {
     return true;
   }
 }
-afterEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 11, 18, 0, 0) });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 function fixture() {
   const manager = new Countdown();
   manager.activate();

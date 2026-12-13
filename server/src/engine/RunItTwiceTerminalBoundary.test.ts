@@ -219,7 +219,7 @@ describe('Run It Twice terminal error boundary', () => {
   it.each(['quarantine', 'physical_write'] as const)(
     'quiesces the exact pending pineapple beat at the stop fence: %s',
     async (mode) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       const { engine } = harness();
       expect(engine.claimProcessOwnership()).toBe(true);
       const controller = new HandController(
@@ -408,7 +408,7 @@ describe('Run It Twice terminal error boundary', () => {
   it.each(['rit', 'insurance'] as const)(
     'drops a late %s response while stop retains unfinished cash custody',
     async (kind) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       const { engine, controller } = harness();
       expect(engine.claimProcessOwnership()).toBe(true);
       const original = controller.serializeRecoveryState();

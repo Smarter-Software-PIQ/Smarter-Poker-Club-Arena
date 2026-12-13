@@ -296,13 +296,17 @@ export default function ChipTransferModal({
 
       // Get the club name for the audit description.
       const { column: clubCol, value: clubVal } = await resolveClubLookupFilter(clubId);
-      const { data: club } = await supabase
+      const { data: club, error: clubErr } = await supabase
         .from('clubs')
         .select('name')
         .eq(clubCol, clubVal)
         .maybeSingle();
       if (!isLatest()) return;
-      setClubName(club?.name || '');
+      if (clubErr) {
+        reportError(clubErr, 'ChipTransferModal.club_name_read');
+      } else {
+        setClubName(club?.name || '');
+      }
     } catch (err) {
       reportError(err, 'ChipTransferModal.Failed_to_load_sender_info');
     }

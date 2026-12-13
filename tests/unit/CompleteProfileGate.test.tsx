@@ -264,4 +264,30 @@ describe('Default poker avatar is Shadow Ninja when none is selected', () => {
     );
     expect(onComplete).toHaveBeenCalledTimes(1);
   });
+
+  it('replaces a stale legacy letter-SVG avatar in store with Shadow Ninja on Enter Arena', async () => {
+    const { generateAvatarSvg } = await import('../../src/utils/avatarGenerator');
+    mocks.user = {
+      id: 'user-legacy',
+      username: 'OldLetterUser',
+      display_name: 'Old Letter User',
+      avatar_url: generateAvatarSvg('user-legacy', 'OL'),
+      vip_level: 'bronze',
+    };
+    const onComplete = vi.fn();
+
+    render(<CompleteProfileModal isOpen onComplete={onComplete} />);
+
+    const preview = screen.getByAltText('Your Avatar') as HTMLImageElement;
+    expect(preview.getAttribute('src')).toContain('/avatars/table/free_ninja@2x.webp');
+
+    fireEvent.click(screen.getByRole('button', { name: /Enter Arena/i }));
+
+    await waitFor(() => expect(mocks.setUserAvatar).toHaveBeenCalledTimes(1));
+    expect(mocks.setUserAvatar).toHaveBeenCalledWith(
+      'user-legacy',
+      '/avatars/table/free_ninja@2x.webp'
+    );
+    expect(onComplete).toHaveBeenCalledTimes(1);
+  });
 });

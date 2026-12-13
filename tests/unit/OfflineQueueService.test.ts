@@ -14,10 +14,23 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 // ─── Mock dependencies ────────────────────────────────────────────────────
 
+const mockUnsubscribe = vi.fn();
+const authListeners: Array<
+  (event: { payload: { userId: string | null; isAuthenticated: boolean } }) => void
+> = [];
+
 vi.mock('../../src/core/MasterBus', () => ({
   masterBus: {
     emit: vi.fn(),
-    subscribe: vi.fn(() => vi.fn()),
+    subscribe: vi.fn(
+      (
+        event: string,
+        cb: (e: { payload: { userId: string | null; isAuthenticated: boolean } }) => void
+      ) => {
+        if (event === 'AUTH_STATE_CHANGED') authListeners.push(cb);
+        return mockUnsubscribe;
+      }
+    ),
   },
 }));
 
@@ -28,10 +41,13 @@ import { OfflineQueueService } from '../../src/services/OfflineQueueService';
 describe('OfflineQueueService', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+    authListeners.length = 0;
     // Ensure db is null for safe testing (no IndexedDB in Vitest)
     OfflineQueueService.db = null;
     OfflineQueueService._isReplaying = false;
     OfflineQueueService._onlineHandler = null;
+    OfflineQueueService._authUnsubscribe = null;
+    OfflineQueueService._lastUserId = null;
   });
 
   // ─────────────────────────────────────────────────────────────────────────
@@ -168,6 +184,65 @@ describe('OfflineQueueService', () => {
         retries: 0,
       });
       expect(dropped).toBe(true);
+    });
+  });
+
+  describe('logout/account-switch clearing and bounded throw retries', () => {
+    it('clears the queue on AUTH_STATE_CHANGED logout and cross-account switch, and unsubscribes on dispose', async () => {
+      const openSpy = vi
+        .spyOn(OfflineQueueService, 'openDB')
+        .mockResolvedValue({ close: vi.fn() } as unknown as IDBDatabase);
+      const clearSpy = vi.spyOn(OfflineQueueService, 'clearAll').mockResolvedValue();
+
+      await OfflineQueueService.init();
+      expect(authListeners).toHaveLength(1);
+
+      // Initial sign-in as user-1 does not clear
+      authListeners[0]({ payload: { userId: 'user-1', isAuthenticated: true } });
+      expect(clearSpy).not.toHaveBeenCalled();
+
+      // Cross-account switch user-1 -> user-2 clears
+      authListeners[0]({ payload: { userId: 'user-2', isAuthenticated: true } });
+      expect(clearSpy).toHaveBeenCalledTimes(1);
+
+      // Logout clears
+      authListeners[0]({ payload: { userId: null, isAuthenticated: false } });
+      expect(clearSpy).toHaveBeenCalledTimes(2);
+
+      OfflineQueueService.dispose();
+      expect(mockUnsubscribe).toHaveBeenCalledTimes(1);
+      expect(OfflineQueueService._authUnsubscribe).toBeNull();
+      openSpy.mockRestore();
+      clearSpy.mockRestore();
+    });
+
+    it('increments retries and drops a mutation after 3 thrown errors during replay', async () => {
+      OfflineQueueService.db = {} as IDBDatabase;
+      const mutation = {
+        id: 'm-throw',
+        operationId: 'op-throw',
+        action: 'TABLE_BUYIN' as const,
+        payload: {},
+        createdAt: 1_700_000_000_000,
+        retries: 2,
+      };
+      const getAllSpy = vi.spyOn(OfflineQueueService, 'getAll').mockResolvedValue([mutation]);
+      const execSpy = vi
+        .spyOn(OfflineQueueService, 'executeMutation')
+        .mockRejectedValue(new Error('transient boom'));
+      const removeSpy = vi.spyOn(OfflineQueueService, 'remove').mockResolvedValue();
+      const updateSpy = vi.spyOn(OfflineQueueService, 'update').mockResolvedValue();
+
+      const res = await OfflineQueueService.replayQueue();
+      expect(res).toEqual({ replayed: 0, failed: 1 });
+      expect(mutation.retries).toBe(3);
+      expect(removeSpy).toHaveBeenCalledWith('m-throw');
+      expect(updateSpy).not.toHaveBeenCalled();
+
+      getAllSpy.mockRestore();
+      execSpy.mockRestore();
+      removeSpy.mockRestore();
+      updateSpy.mockRestore();
     });
   });
 });

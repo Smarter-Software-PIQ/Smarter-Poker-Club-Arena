@@ -1024,7 +1024,8 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
         run:
           'node scripts/ci/check-actions-pinned.mjs\n' +
           'node scripts/ci/check-lockfile-integrity.mjs\n' +
-          'node --test tests/operations/supply-chain-and-sensitive-paths.test.mjs\n',
+          'node --test tests/operations/supply-chain-and-sensitive-paths.test.mjs\n' +
+          'node --test tests/operations/independent-security-review.test.mjs\n',
       });
       expect(steps[at + 1]).toStrictEqual({
         name: 'sensitive-paths-reviewed',

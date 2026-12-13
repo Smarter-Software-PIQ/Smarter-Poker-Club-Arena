@@ -1,8 +1,9 @@
-import { lazy, Suspense } from 'react';
+import { Suspense } from 'react';
 import { useLocation } from 'react-router-dom';
 import { getClubOperationContext } from '../../config/clubOperationsNavigation';
 import { useClubNavigationAccess } from '../../hooks/useClubNavigationAccess';
 import { isDiamondArenaClubKey } from '../../lib/constants';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
 /**
  * The compact sibling rail for club staff pages. The fuller tool inventory
@@ -47,4 +48,4 @@ export default function ClubOperationsRail() {
   );
 }
 
-const ClubOperationsRailBody = lazy(() => import('./ClubOperationsRailBody'));
+const ClubOperationsRailBody = lazyWithRetry(() => import('./ClubOperationsRailBody'));

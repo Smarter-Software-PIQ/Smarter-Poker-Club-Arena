@@ -18,7 +18,11 @@
  * suspended and woke three seconds before that deadline was shown a fresh
  * twenty seconds and folded three seconds later.
  */
-import { describe, it, expect, afterEach, vi } from 'vitest';
+import { beforeEach, describe, it, expect, afterEach, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
 import { ServerTableEngine } from './ServerTableEngine.js';
 
 const TABLE = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';

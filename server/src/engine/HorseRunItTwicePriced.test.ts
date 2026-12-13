@@ -136,7 +136,7 @@ describe('horseRunItTwiceIsPriced (default OFF)', () => {
       type: 'STYLE_SWITCH_STATE' as const,
       seq: 7,
       status: 'ok' as const,
-      readAtEpochMs: Date.now(),
+      readAtEpochMs: Date.UTC(2026, 11, 11, 18, 0, 0),
       config: {
         version: 2,
         style: { version: 1, options: {} },

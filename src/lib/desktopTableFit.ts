@@ -42,8 +42,23 @@ export interface DesktopTableSizePreset {
 
 export const DESKTOP_STAGE_MIN_VIEWPORT_W = 769;
 export const DESKTOP_STAGE_MIN_VIEWPORT_H = 501;
+/** Fine-pointer desktop/laptop floor (e.g. 1366x768 @ 150% or 1280x720 @ 125–150%
+ *  Windows Display Scale where innerHeight drops to ~390–460px). Touch phones in
+ *  landscape remain gated at DESKTOP_STAGE_MIN_VIEWPORT_H (501px). */
+export const DESKTOP_STAGE_MIN_FINE_POINTER_H = 360;
+/** Narrow desktop split-screen width floor (Windows 1080p @ 150% half-screen is
+ *  640px, 768p laptop half-screen is 683px, 1080p @ 125% half-screen is 768px).
+ *  Activated ONLY when the host display is genuinely desktop-sized
+ *  (`screen.width >= 1024`) with fine pointer + hover capability so phones,
+ *  iPads, and mobile/tablet emulations remain strictly untouched. */
+export const DESKTOP_SPLIT_SCREEN_MIN_VIEWPORT_W = 481;
+export const DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W = 1024;
 export const DESKTOP_ZOOM_HINT_SCALE_THRESHOLD = 0.78;
 export const DESKTOP_STAGE_MIN_SCALE = 0.35;
+/** Compact multi-table grid tiles (2x2 on 1280x720 / 1366x768) can be ~260–325px
+ *  tall; a 0.24 floor keeps canonical 1000px stage scaling exact without
+ *  overflowing or clipping the bottom ActionPanel inside `overflow: hidden`. */
+export const DESKTOP_TILE_MIN_SCALE = 0.24;
 
 export const DESKTOP_SIZE_MODE_ORDER: readonly DesktopTableSizeMode[] = [
   'auto',
@@ -130,6 +145,41 @@ export function nextDesktopTableSizeMode(current: DesktopTableSizeMode): Desktop
 }
 
 /**
+ * Return true when this viewport belongs to a desktop browser (either >= 769px
+ * wide, or a narrow 481..768px Windows/Mac split-screen window on a real
+ * >= 1024px desktop monitor with fine pointer + hover capability).
+ */
+export function isDesktopViewportEligible(input: {
+  viewportWidth: number;
+  viewportHeight?: number;
+  finePointer?: boolean;
+  hoverCapable?: boolean;
+  screenWidth?: number;
+}): boolean {
+  const vw = Number.isFinite(input.viewportWidth) ? input.viewportWidth : 0;
+  const vh =
+    input.viewportHeight === undefined
+      ? DESKTOP_STAGE_MIN_VIEWPORT_H
+      : Number.isFinite(input.viewportHeight)
+        ? input.viewportHeight
+        : 0;
+  if (vw >= DESKTOP_STAGE_MIN_VIEWPORT_W) {
+    const minH = input.finePointer
+      ? DESKTOP_STAGE_MIN_FINE_POINTER_H
+      : DESKTOP_STAGE_MIN_VIEWPORT_H;
+    return vh >= minH;
+  }
+  const sw = Number.isFinite(input.screenWidth ?? 0) ? (input.screenWidth ?? 0) : 0;
+  return (
+    vw >= DESKTOP_SPLIT_SCREEN_MIN_VIEWPORT_W &&
+    vh >= DESKTOP_STAGE_MIN_FINE_POINTER_H &&
+    input.finePointer === true &&
+    input.hoverCapable === true &&
+    sw >= DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W
+  );
+}
+
+/**
  * Compute whether the desktop canonical stage should wrap this table slot and
  * at what uniform scale.
  *
@@ -146,6 +196,28 @@ export function computeDesktopTableFit(input: {
    *  individual pane width can be narrower than 769px while the browser window
    *  is full desktop width. */
   allowCompactSlot?: boolean;
+  /** True when the host browser reports a fine pointer (`(pointer: fine)` —
+   *  desktop/laptop mouse or trackpad), lowering the height floor to 360px so
+   *  1366x768 @ 150% and 1280x720 @ 125–150% Windows laptops stay on Auto-Fit
+   *  while landscape touch phones stay strictly untouched. */
+  finePointer?: boolean;
+  /** True when the host browser supports pointer hover (`(hover: hover)` or
+   *  `(any-hover: hover)`). Combined with `finePointer` and `screenWidth >= 1024`
+   *  to keep narrow Windows/Mac split-screen windows (481..768px) on desktop
+   *  Auto-Fit without ever touching iPads or phones. */
+  hoverCapable?: boolean;
+  /** Host monitor width (`window.screen.width`). Used exclusively alongside
+   *  `finePointer` and `hoverCapable` to recognize narrow desktop split-screen. */
+  screenWidth?: number;
+  /** Host devicePixelRatio (used for device-pixel scale quantization on non-Retina
+   *  Windows displays so fractional transforms stay razor-sharp). */
+  devicePixelRatio?: number;
+  /** True when the opt-in 16:10 Widescreen Landscape Oval is active on a
+   *  single-table widescreen monitor (>= 1100x600). Because the horizontal oval
+   *  natively fills >= 1100x600 at 1:1 without needing the 1000px portrait
+   *  stage, disabling portrait stage scaling prevents double-shrinking `vw`
+   *  widths and keeps unscaled side-wing margins aligned 1:1. */
+  landscapeOvalActive?: boolean;
 }): DesktopTableFitResult {
   const mode = isDesktopTableSizeMode(input.mode) ? input.mode : 'auto';
   const preset = DESKTOP_TABLE_SIZE_PRESETS[mode];
@@ -153,14 +225,34 @@ export function computeDesktopTableFit(input: {
   const vh = Number.isFinite(input.viewportHeight) ? input.viewportHeight : 0;
   const sw = Number.isFinite(input.slotWidth) ? input.slotWidth : 0;
   const sh = Number.isFinite(input.slotHeight) ? input.slotHeight : 0;
+  const screenW = Number.isFinite(input.screenWidth ?? 0) ? (input.screenWidth ?? 0) : 0;
 
-  // Never alter phones, portrait tablets (<=768px), phone landscape (<=500px tall),
-  // or legacy mobile tile-view cells (which apply their own 0.5 tile transform).
-  const minSlotW = input.allowCompactSlot ? 300 : DESKTOP_STAGE_MIN_VIEWPORT_W;
+  // Narrow desktop split-screen (481..768px wide, e.g. Windows half-screen snap
+  // on 1080p @ 150% = 640px, 768p = 683px, 1080p @ 125% = 768px). Requires a
+  // genuine desktop screen (>= 1024px) plus fine pointer + hover so phones,
+  // iPads (<= 768px screen, coarse pointer), and mobile/tablet tests stay untouched.
+  const isNarrowDesktopSplit =
+    vw >= DESKTOP_SPLIT_SCREEN_MIN_VIEWPORT_W &&
+    vw < DESKTOP_STAGE_MIN_VIEWPORT_W &&
+    vh >= DESKTOP_STAGE_MIN_FINE_POINTER_H &&
+    input.finePointer === true &&
+    input.hoverCapable === true &&
+    screenW >= DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W;
+
+  // Never alter phones, portrait tablets (<=768px), coarse-pointer phone landscape
+  // (<=500px tall), or legacy mobile tile-view cells (which apply scale(0.5)).
+  const minSlotW = input.allowCompactSlot
+    ? 300
+    : isNarrowDesktopSplit
+      ? DESKTOP_SPLIT_SCREEN_MIN_VIEWPORT_W
+      : DESKTOP_STAGE_MIN_VIEWPORT_W;
+  const minViewportH = input.finePointer
+    ? DESKTOP_STAGE_MIN_FINE_POINTER_H
+    : DESKTOP_STAGE_MIN_VIEWPORT_H;
   const eligible =
     !input.disabled &&
-    vw >= DESKTOP_STAGE_MIN_VIEWPORT_W &&
-    vh >= DESKTOP_STAGE_MIN_VIEWPORT_H &&
+    (vw >= DESKTOP_STAGE_MIN_VIEWPORT_W || isNarrowDesktopSplit) &&
+    vh >= minViewportH &&
     sw >= minSlotW &&
     sh > 0;
 
@@ -177,23 +269,48 @@ export function computeDesktopTableFit(input: {
     };
   }
 
+  if (input.landscapeOvalActive && !input.allowCompactSlot) {
+    return {
+      eligible: true,
+      active: false,
+      mode,
+      scale: 1,
+      stageWidthPx: sw,
+      stageHeightPx: sh,
+      stageClass: '',
+      canonicalHeightPx: preset.canonicalHeightPx,
+    };
+  }
+
+  const effectiveMinStageW = isNarrowDesktopSplit
+    ? Math.max(preset.minStageWidthPx, DESKTOP_STAGE_MIN_VIEWPORT_W)
+    : preset.minStageWidthPx;
+  const minScale = input.allowCompactSlot ? DESKTOP_TILE_MIN_SCALE : DESKTOP_STAGE_MIN_SCALE;
   const rawScale = Math.min(
     preset.maxScale,
     sh / preset.canonicalHeightPx,
-    sw / preset.minStageWidthPx
+    sw / effectiveMinStageW
   );
-  const scale =
-    Math.round(Math.max(DESKTOP_STAGE_MIN_SCALE, Math.min(preset.maxScale, rawScale)) * 10000) /
-    10000;
+  const clampedScale = Math.max(minScale, Math.min(preset.maxScale, rawScale));
+  const scale = quantizeDesktopScale(
+    clampedScale,
+    preset.canonicalHeightPx,
+    input.devicePixelRatio ?? 1,
+    minScale,
+    preset.maxScale
+  );
 
   // On tall monitors in Auto/Regular where native 1:1 layout already has full
   // canonical height and width, keep native unscaled rendering (zero transform).
+  // Narrow desktop split-screen windows (481..768px) always engage the canonical
+  // desktop stage so <=768px mobile media queries cannot deform the table.
   const needsTransform =
+    isNarrowDesktopSplit ||
     mode === 'compact' ||
     mode === 'large' ||
     mode === 'max' ||
     sh < preset.canonicalHeightPx ||
-    sw < preset.minStageWidthPx ||
+    sw < effectiveMinStageW ||
     Math.abs(scale - 1) > 0.005;
 
   if (!needsTransform) {
@@ -209,8 +326,12 @@ export function computeDesktopTableFit(input: {
     };
   }
 
-  const stageWidthPx = Math.max(preset.minStageWidthPx, Math.round(sw / scale));
-  const stageHeightPx = Math.max(preset.canonicalHeightPx, Math.round(sh / scale));
+  // Size the unscaled stage box to the exact slot divided by scale so
+  // `stageHeightPx * scale <= sh` and `stageWidthPx * scale <= sw` ALWAYS hold
+  // (preventing bottom ActionPanel/Hero clipping inside `overflow: hidden` 2x2
+  // grid tiles or ultra-short 360px windows when clamped at `minScale`).
+  const stageWidthPx = Math.max(1, Math.round(sw / scale));
+  const stageHeightPx = Math.max(1, Math.round(sh / scale));
 
   return {
     eligible: true,
@@ -226,7 +347,7 @@ export function computeDesktopTableFit(input: {
 
 export interface DesktopZoomHintState {
   readonly showHint: boolean;
-  readonly reason: 'browser_zoom' | 'short_viewport' | null;
+  readonly reason: 'browser_zoom' | 'os_display_scale' | 'short_viewport' | null;
   readonly scalePct: number;
 }
 
@@ -234,6 +355,10 @@ export interface DesktopZoomHintState {
  * Surface a one-time dismissible tip when desktop Auto-Fit is compressing
  * heavily (typically Windows 125%–150% DPI scaling, a 768p laptop, or a
  * player who previously pressed Ctrl+ trying to read cards).
+ *
+ * Distinguishes actual browser zoom (outerWidth / innerWidth ratio or
+ * visualViewportScale) from Windows/Linux OS DPI display scaling so Windows
+ * 150% DPI users are not given Ctrl+0 advice that does not apply to OS scaling.
  */
 export function evaluateDesktopZoomHint(input: {
   fit: DesktopTableFitResult;
@@ -241,7 +366,14 @@ export function evaluateDesktopZoomHint(input: {
   devicePixelRatio?: number;
   screenHeight?: number;
   viewportHeight?: number;
+  outerWidth?: number;
+  innerWidth?: number;
+  visualViewportScale?: number;
   isFullscreen?: boolean;
+  /** Optional browser userAgent so Firefox (Gecko) Ctrl+ zoom — which scales
+   *  devicePixelRatio without shrinking innerWidth relative to outerWidth — is
+   *  classified accurately alongside Chromium/WebKit. */
+  userAgent?: string;
 }): DesktopZoomHintState {
   const scalePct = Math.round(input.fit.scale * 100);
   if (
@@ -253,9 +385,53 @@ export function evaluateDesktopZoomHint(input: {
     return { showHint: false, reason: null, scalePct };
   }
   const dpr = input.devicePixelRatio ?? 1;
-  // Non-integer DPR like 1.1, 1.25, 1.33, 1.5, 1.75 on a short desktop viewport
-  // strongly indicates browser zoom or OS display scaling.
-  const likelyZoomed = dpr > 1.05 && Math.abs(dpr - 2) > 0.05 && Math.abs(dpr - 3) > 0.05;
+  const vvs = input.visualViewportScale ?? 1;
+  const ua = input.userAgent ?? (typeof navigator !== 'undefined' ? navigator.userAgent || '' : '');
+  const isFirefoxGecko = /Firefox\//i.test(ua) && !/Seamonkey\//i.test(ua);
+  const hasWindowWidths =
+    typeof input.outerWidth === 'number' &&
+    typeof input.innerWidth === 'number' &&
+    input.outerWidth > 0 &&
+    input.innerWidth > 0;
+
+  if (hasWindowWidths) {
+    const ratio = input.outerWidth! / input.innerWidth!;
+    // A docked browser sidebar / bookmarks panel / DevTools narrows innerWidth
+    // relative to outerWidth even at 100% browser zoom (dpr <= 1.05, or exact 2x
+    // Retina display with ratio < 1.75). Only classify ratio > 1.08 as browser
+    // zoom when DPR corroborates zoom-in; zoomed-out ratio < 0.92 stays zoom.
+    const retinaSidebar = Math.abs(dpr - 2) <= 0.05 && ratio < 1.75;
+    const zoomedInByRatio = ratio > 1.08 && dpr > 1.05 && !retinaSidebar;
+    // Firefox scales devicePixelRatio on Ctrl+ zoom while keeping outerWidth /
+    // innerWidth near 1.0. Standard Windows OS scales are 1.25 / 1.5 / 1.75 / 2;
+    // non-standard fractional DPR steps (1.1, 1.2, 1.33, 1.67, 1.8, 2.2, 2.4, etc.)
+    // on Gecko strongly indicate Firefox page zoom rather than OS DPI scaling.
+    const standardOsDpr =
+      Math.abs(dpr - 1) <= 0.03 ||
+      Math.abs(dpr - 1.25) <= 0.03 ||
+      Math.abs(dpr - 1.5) <= 0.03 ||
+      Math.abs(dpr - 1.75) <= 0.03 ||
+      Math.abs(dpr - 2) <= 0.03 ||
+      Math.abs(dpr - 2.5) <= 0.03 ||
+      Math.abs(dpr - 3) <= 0.03;
+    const firefoxPageZoom = isFirefoxGecko && dpr > 1.05 && !standardOsDpr;
+    const browserZoomed =
+      vvs > 1.05 || firefoxPageZoom || (!input.isFullscreen && (zoomedInByRatio || ratio < 0.92));
+    if (browserZoomed) {
+      return { showHint: true, reason: 'browser_zoom', scalePct };
+    }
+    const fractionalOsDpr = dpr > 1.05 && Math.abs(dpr - 2) > 0.05 && Math.abs(dpr - 3) > 0.05;
+    return {
+      showHint: true,
+      reason: fractionalOsDpr ? 'os_display_scale' : 'short_viewport',
+      scalePct,
+    };
+  }
+
+  // Fallback when caller does not supply outerWidth/innerWidth: fractional DPR
+  // strongly indicates browser zoom or OS scaling.
+  const likelyZoomed =
+    vvs > 1.05 || (dpr > 1.05 && Math.abs(dpr - 2) > 0.05 && Math.abs(dpr - 3) > 0.05);
   return {
     showHint: true,
     reason: likelyZoomed ? 'browser_zoom' : 'short_viewport',
@@ -412,6 +588,18 @@ export function dismissDesktopZoomHint(): void {
   for (const listener of hintListeners) listener();
 }
 
+export function resetDesktopZoomHintDismissed(): void {
+  cachedHintDismissed = false;
+  if (typeof window !== 'undefined') {
+    try {
+      window.localStorage.removeItem(ZOOM_HINT_DISMISSED_KEY);
+    } catch {
+      // Ignore storage failures.
+    }
+  }
+  for (const listener of hintListeners) listener();
+}
+
 export function subscribeDesktopZoomHintDismissed(listener: () => void): () => void {
   hintListeners.add(listener);
   return () => {
@@ -522,26 +710,314 @@ export async function promptDesktopPwaInstall(): Promise<'accepted' | 'dismissed
   }
 }
 
-// ─── FULLSCREEN HELPERS ───────────────────────────────────────────────────────
+// ─── CROSS-BROWSER SCALE QUANTIZATION, MEDIA QUERIES & HARDWARE THROTTLE ──────
+
+/**
+ * Quantizes the stage CSS transform scale to integer physical device pixels
+ * along the canonical height axis on non-Retina / fractional-DPI monitors
+ * (never exceeding `rawScale`, so `stageHeightPx * scale <= slotHeight` holds
+ * strictly). Reduces DirectWrite / Skia subpixel blur on Windows Chrome/Edge/Firefox.
+ */
+export function quantizeDesktopScale(
+  rawScale: number,
+  canonicalHeightPx: number,
+  devicePixelRatio = 1,
+  minScale = DESKTOP_STAGE_MIN_SCALE,
+  maxScale = 1.25
+): number {
+  const bounded = Math.max(minScale, Math.min(maxScale, rawScale));
+  if (Math.abs(bounded - 1) <= 0.004) return 1;
+  const dpr = Number.isFinite(devicePixelRatio) && devicePixelRatio > 0 ? devicePixelRatio : 1;
+  const denom = Math.max(1, canonicalHeightPx * dpr);
+  // Floor to the nearest whole physical pixel so the scaled stage never grows
+  // even 0.5px past the available slot height.
+  const quantized = Math.floor(bounded * denom) / denom;
+  const safe = Math.max(minScale, Math.min(maxScale, quantized));
+  return Math.round(safe * 10000) / 10000;
+}
+
+type LegacyMediaQueryList = MediaQueryList & {
+  addListener?: (listener: (ev: MediaQueryListEvent) => void) => void;
+  removeListener?: (listener: (ev: MediaQueryListEvent) => void) => void;
+};
+
+/**
+ * Cross-browser MediaQueryList subscription supporting modern `addEventListener`
+ * and legacy `addListener` (Safari < 14 and older embedded WebViews).
+ */
+export function subscribeMediaQuery(
+  mql: MediaQueryList | null | undefined,
+  listener: () => void
+): () => void {
+  if (!mql) return () => {};
+  const legacy = mql as LegacyMediaQueryList;
+  if (typeof mql.addEventListener === 'function') {
+    mql.addEventListener('change', listener);
+    return () => mql.removeEventListener('change', listener);
+  }
+  if (typeof legacy.addListener === 'function') {
+    legacy.addListener(listener);
+    return () => legacy.removeListener?.(listener);
+  }
+  return () => {};
+}
+
+export const DESKTOP_DISPLAY_REPAIR_EVENT = 'sp:desktop-display-repair';
+
+/**
+ * Broadcasts a 1-click zero-reload display repair event so useDesktopTableFit,
+ * useProtectedCardLayout, and eager CardImage canvases re-measure and repaint
+ * cleanly without reloading or interrupting the table WebSocket.
+ */
+export function triggerDesktopDisplayRepair(): void {
+  resetDesktopTableSizeMode();
+  resetDesktopZoomHintDismissed();
+  if (typeof window !== 'undefined') {
+    try {
+      window.dispatchEvent(new CustomEvent(DESKTOP_DISPLAY_REPAIR_EVENT));
+    } catch {
+      // Ignore constrained environment failures.
+    }
+  }
+}
+
+let cachedSoftwareRenderer: boolean | null = null;
+
+function detectSoftwareWebGLRenderer(): boolean {
+  if (cachedSoftwareRenderer !== null) return cachedSoftwareRenderer;
+  if (typeof document === 'undefined') {
+    cachedSoftwareRenderer = false;
+    return false;
+  }
+  try {
+    const canvas = document.createElement('canvas');
+    const gl = (canvas.getContext('webgl') ||
+      canvas.getContext('experimental-webgl')) as WebGLRenderingContext | null;
+    if (!gl) {
+      cachedSoftwareRenderer = false;
+      return false;
+    }
+    const ext = gl.getExtension('WEBGL_debug_renderer_info');
+    const renderer = ext
+      ? String(gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) || '')
+      : String(gl.getParameter(gl.RENDERER) || '');
+    cachedSoftwareRenderer =
+      /swiftshader|llvmpipe|softpipe|microsoft basic render|mesa offscreen/i.test(renderer);
+  } catch {
+    cachedSoftwareRenderer = false;
+  }
+  return cachedSoftwareRenderer;
+}
+
+/**
+ * Returns true when running in a multi-table tiled grid on a software renderer,
+ * low-core/low-RAM host, or reduced-transparency OS preference so per-seat
+ * backdrop-filter blurs auto-throttle to keep 60fps interaction responsiveness.
+ */
+export function shouldEnableReducedDesktopEffects(input?: {
+  isTiledGrid?: boolean;
+  hardwareConcurrency?: number;
+  deviceMemory?: number;
+  prefersReducedTransparency?: boolean;
+  softwareRenderer?: boolean;
+}): boolean {
+  const prefersReduced =
+    input?.prefersReducedTransparency ??
+    (typeof window !== 'undefined' &&
+      window.matchMedia?.('(prefers-reduced-transparency: reduce)').matches === true);
+  if (prefersReduced) return true;
+  if (input?.softwareRenderer === true) return true;
+  if (
+    input?.softwareRenderer === undefined &&
+    input?.isTiledGrid &&
+    detectSoftwareWebGLRenderer()
+  ) {
+    return true;
+  }
+  if (!input?.isTiledGrid) return false;
+  const cores =
+    input.hardwareConcurrency ??
+    (typeof navigator !== 'undefined' ? navigator.hardwareConcurrency : undefined);
+  const mem =
+    input.deviceMemory ??
+    (typeof navigator !== 'undefined'
+      ? (navigator as Navigator & { deviceMemory?: number }).deviceMemory
+      : undefined);
+  return (
+    (typeof cores === 'number' && cores > 0 && cores <= 2) ||
+    (typeof mem === 'number' && mem > 0 && mem <= 4)
+  );
+}
+
+// ─── ZERO-PII CLIENT LAYOUT HEALTH INSPECTOR ──────────────────────────────────
+
+export interface DesktopLayoutHealthReport {
+  readonly anomalyCount: number;
+  readonly anomalies: readonly string[];
+  readonly viewport: string;
+  readonly dpr: number;
+  readonly scale: number;
+  readonly isFullscreen: boolean;
+  readonly mode: DesktopTableSizeMode;
+}
+
+function rectIntersectionArea(a: DOMRect, b: DOMRect): number {
+  const x = Math.max(0, Math.min(a.right, b.right) - Math.max(a.left, b.left));
+  const y = Math.max(0, Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top));
+  return x * y;
+}
+
+/**
+ * Lightweight, zero-PII DOM geometry sanity check for settled desktop tables:
+ * detects clipped ActionPanel bottoms or hidden/severely-occluded in-hand
+ * opponent card backs so unusual browser/OS/GPU regressions surface automatically.
+ */
+export function inspectDesktopTableLayoutHealth(
+  pageRoot: HTMLElement | null,
+  meta: {
+    viewportWidth: number;
+    viewportHeight: number;
+    dpr: number;
+    scale: number;
+    isFullscreen: boolean;
+    mode: DesktopTableSizeMode;
+  }
+): DesktopLayoutHealthReport {
+  const anomalies: string[] = [];
+  if (pageRoot && meta.viewportWidth > 0 && meta.viewportHeight > 0) {
+    const actionPanel = pageRoot.querySelector<HTMLElement>('.action-panel');
+    if (actionPanel) {
+      const apRect = actionPanel.getBoundingClientRect();
+      if (apRect.width > 0 && apRect.height > 0 && apRect.bottom > meta.viewportHeight + 6) {
+        anomalies.push('action_panel_clipped_bottom');
+      }
+    }
+    const obstacles = Array.from(
+      pageRoot.querySelectorAll<HTMLElement>('.seat__info,.seat__bounty')
+    )
+      .map((el) => el.getBoundingClientRect())
+      .filter((r) => r.width > 0 && r.height > 0);
+    const opponentFans = pageRoot.querySelectorAll<HTMLElement>(
+      '.seat--in-hand .seat__cards--opponent:not(.seat__cards--revealed)'
+    );
+    for (const fan of opponentFans) {
+      const rect = fan.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) {
+        anomalies.push('opponent_cards_collapsed');
+        break;
+      }
+      if (
+        rect.right < 2 ||
+        rect.bottom < 2 ||
+        rect.left > meta.viewportWidth - 2 ||
+        rect.top > meta.viewportHeight - 2
+      ) {
+        anomalies.push('opponent_cards_offscreen');
+        break;
+      }
+      const area = rect.width * rect.height;
+      if (area > 0) {
+        let maxOverlap = 0;
+        for (const obs of obstacles) {
+          const hit = rectIntersectionArea(rect, obs);
+          if (hit > maxOverlap) maxOverlap = hit;
+        }
+        if (maxOverlap / area > 0.6) {
+          anomalies.push('opponent_cards_occluded');
+          break;
+        }
+      }
+    }
+  }
+  return {
+    anomalyCount: anomalies.length,
+    anomalies,
+    viewport: `${Math.round(meta.viewportWidth)}x${Math.round(meta.viewportHeight)}`,
+    dpr: Math.round(meta.dpr * 100) / 100,
+    scale: Math.round(meta.scale * 1000) / 1000,
+    isFullscreen: meta.isFullscreen,
+    mode: meta.mode,
+  };
+}
+
+// ─── FULLSCREEN HELPERS (STANDARD + SAFARI WEBKIT + F11 DISPLAY-MODE) ─────────
+
+type WebkitFullscreenDocument = Document & {
+  webkitFullscreenElement?: Element | null;
+  webkitFullscreenEnabled?: boolean;
+  webkitExitFullscreen?: () => Promise<void> | void;
+};
+
+type WebkitFullscreenElement = HTMLElement & {
+  webkitRequestFullscreen?: () => Promise<void> | void;
+};
+
+const FULLSCREEN_EXIT_ESC_GRACE_MS = 180;
+let lastFullscreenExitAtMs = 0;
+
+export function markFullscreenExitNow(nowMs = Date.now()): void {
+  lastFullscreenExitAtMs = nowMs;
+}
+
+export function wasRecentFullscreenExit(nowMs = Date.now()): boolean {
+  const delta = nowMs - lastFullscreenExitAtMs;
+  return lastFullscreenExitAtMs > 0 && delta >= 0 && delta <= FULLSCREEN_EXIT_ESC_GRACE_MS;
+}
+
+export function _resetCrossBrowserFitStateForTests(): void {
+  cachedSoftwareRenderer = null;
+  lastFullscreenExitAtMs = 0;
+}
+
+export function isFullscreenSupported(): boolean {
+  if (typeof document === 'undefined') return false;
+  const doc = document as WebkitFullscreenDocument;
+  const root = document.documentElement as WebkitFullscreenElement | null;
+  if (!root) return false;
+  const hasApi =
+    typeof root.requestFullscreen === 'function' ||
+    typeof root.webkitRequestFullscreen === 'function';
+  if (!hasApi) return false;
+  // Respect Permissions-Policy / sandboxed iframe / iOS Safari restrictions.
+  if (typeof doc.fullscreenEnabled === 'boolean') return doc.fullscreenEnabled;
+  if (typeof doc.webkitFullscreenEnabled === 'boolean') return doc.webkitFullscreenEnabled;
+  return true;
+}
 
 export function isDocumentFullscreen(): boolean {
   if (typeof document === 'undefined') return false;
-  return Boolean(document.fullscreenElement);
+  const doc = document as WebkitFullscreenDocument;
+  if (doc.fullscreenElement || doc.webkitFullscreenElement) return true;
+  if (typeof window !== 'undefined' && window.matchMedia?.('(display-mode: fullscreen)').matches) {
+    return true;
+  }
+  return false;
 }
 
 export async function toggleDocumentFullscreen(): Promise<boolean> {
   if (typeof document === 'undefined') return false;
+  const doc = document as WebkitFullscreenDocument;
+  const root = document.documentElement as WebkitFullscreenElement | null;
   try {
-    if (document.fullscreenElement) {
-      await document.exitFullscreen();
+    if (doc.fullscreenElement && typeof doc.exitFullscreen === 'function') {
+      await doc.exitFullscreen();
       return false;
     }
-    if (document.documentElement?.requestFullscreen) {
-      await document.documentElement.requestFullscreen();
+    if (doc.webkitFullscreenElement && typeof doc.webkitExitFullscreen === 'function') {
+      await Promise.resolve(doc.webkitExitFullscreen());
+      return false;
+    }
+    if (!isFullscreenSupported() || !root) return isDocumentFullscreen();
+    if (typeof root.requestFullscreen === 'function') {
+      await root.requestFullscreen();
+      return true;
+    }
+    if (typeof root.webkitRequestFullscreen === 'function') {
+      await Promise.resolve(root.webkitRequestFullscreen());
       return true;
     }
   } catch {
     // Fullscreen can be declined by sandboxed iframe or browser gesture rules.
   }
-  return Boolean(document.fullscreenElement);
+  return isDocumentFullscreen();
 }

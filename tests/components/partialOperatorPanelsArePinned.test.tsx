@@ -188,7 +188,7 @@ describe('the promotion standings keep every figure, word, region and control', 
           "hooks": [],
         },
         "regions": [],
-        "text": "1st | P | Player 1 | 19,255.12 | Prize | 250 | 2nd | P | Player 2 | 9,000 | Prize | 100 | #4 | P | Player 4 | 50.50 | Your Position | #15 | K | Kingfish | (You) | 812",
+        "text": "1st | Player 1 | 19,255.12 | Prize | 250 | 2nd | Player 2 | 9,000 | Prize | 100 | #4 | Player 4 | 50.50 | Your Position | #15 | Kingfish | (You) | 812",
       }
     `);
   });
@@ -208,7 +208,7 @@ describe('the promotion standings keep every figure, word, region and control', 
           "hooks": [],
         },
         "regions": [],
-        "text": "Promotion Rankings | Weekly Rankings | Standings | 1st | K | Kingfish | (You) | 19,255.12 | Prize | 250",
+        "text": "Promotion Rankings | Weekly Rankings | Standings | 1st | Kingfish | (You) | 19,255.12 | Prize | 250",
       }
     `);
   });

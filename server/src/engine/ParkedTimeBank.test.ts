@@ -1,4 +1,12 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 11, 18, 0, 0) });
+});
+
+afterEach(() => {
+  vi.useRealTimers();
+});
 const data = vi.hoisted(() => ({
   row: null as any,
   rpc: vi.fn(),

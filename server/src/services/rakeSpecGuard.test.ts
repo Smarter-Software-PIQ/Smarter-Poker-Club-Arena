@@ -182,7 +182,7 @@ describe('rakeSpecGuard: it never holds a table (Dan 2026-09-02 risk ruling)', (
   });
 
   it('stop joins an interval check before shutdown may release ownership', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let calls = 0;
     let finishCheck!: () => void;
     const delayedClient: { rpc: Rpc } = {

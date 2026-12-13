@@ -158,7 +158,7 @@ import { downloadBlob } from '../../utils/downloadCsv';
 import { statementCsvCell } from '../../utils/cashierStatementCsv';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { compactChips, formatWalletChips } from '../../utils/format';
-import { generateAvatarSvg } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 
 type DestinationWallet = CashierDestination;
@@ -369,6 +369,9 @@ export default function WalletCashierModal({
   const toast = useToast();
   const isMounted = useIsMounted();
   useEffect(() => (isOpen ? holdUnsavedWork() : undefined), [isOpen]);
+  useEffect(() => {
+    if (!isOpen) setOwnerClaimsAutoExpand(0);
+  }, [isOpen]);
 
   const [clubLoading, setClubLoading] = useState(true);
   const [clubUuid, setClubUuid] = useState<string | null>(null);
@@ -397,6 +400,7 @@ export default function WalletCashierModal({
   const [sending, setSending] = useState(false);
   const [sendError, setSendError] = useState<string | null>(null);
   const [sendReceipt, setSendReceipt] = useState<string | null>(null);
+  const [sendReceiptWarning, setSendReceiptWarning] = useState(false);
   const [confirming, setConfirming] = useState(false);
 
   /**
@@ -436,6 +440,7 @@ export default function WalletCashierModal({
   const [, setNowTick] = useState(0);
   /** Bumped after a claim lands so the agent / promo holder figure re-reads. */
   const [holderNonce, setHolderNonce] = useState(0);
+  const [ownerClaimsAutoExpand, setOwnerClaimsAutoExpand] = useState(0);
   /**
    * A MONEY MOVE THAT GOT NO ANSWER (2026-10-09, dialogs merge; the "unknown
    * outcome" render). A send, claim, claim back or reversal whose request died
@@ -596,6 +601,16 @@ export default function WalletCashierModal({
     // The destination list is derived only from the selected source.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [spendWallet, destination, ownerClaim]);
+  useEffect(() => {
+    if (!isOpen) {
+      setOwnerClaimsAutoExpand(0);
+      setSendReceiptWarning(false);
+    }
+  }, [isOpen]);
+  useEffect(() => {
+    setOwnerClaimsAutoExpand(0);
+    setSendReceiptWarning(false);
+  }, [clubId, tab]);
 
   const balanceScopeRef = useRef(0);
   /* The member the cashier was opened for (initialRecipientId). Cleared on use
@@ -876,6 +891,7 @@ export default function WalletCashierModal({
     setBankSendSource('club_bank');
     setSendError(null);
     setSendReceipt(null);
+    setSendReceiptWarning(false);
     setPromoSource(promoSourceFor(role));
     setPromoPot(null);
     setPromoFloat(null);
@@ -1299,6 +1315,7 @@ export default function WalletCashierModal({
     setSending(true);
     setSendError(null);
     setSendReceipt(null);
+    setSendReceiptWarning(false);
     let closeAfterSuccess = false;
     let reservedOperationId: string | null = null;
     try {
@@ -1403,28 +1420,36 @@ export default function WalletCashierModal({
       await clearCashierWalletOperation(operation);
       if (!isMounted.current || actionView.current !== owningView) return;
       const destLabel = destinationLabel(destination) || 'Wallet';
-      toast?.success?.(
-        ownerReceipt?.message ??
-          (tab === 'claim'
-            ? res.replayed
-              ? `That Claim Had Already Gone Through. ${fmtMovement(amt)} Chips Are Back In ${claimReturnLabel}`
-              : `Claimed ${fmtMovement(amt)} Chips Back From ${titleCase(recipient.name)} Into ${claimReturnLabel}`
-            : res.replayed
-              ? `That Send Had Already Gone Through. ${fmtMovement(amt)} Chips Are With ${titleCase(recipient.name)}`
-              : `Sent ${fmtMovement(amt)} Chips To ${titleCase(recipient.name)} ${destLabel}`),
-        undefined,
-        undefined,
-        operation.operationId
-      );
-      masterBus.emit('CHIPS_DISTRIBUTED', {
-        clubId: clubUuid,
-        amount: ownerReceipt?.collected ?? amt,
-        userId: recipient.user_id,
-      });
+      if (ownerReceipt?.queuedOnly) {
+        (toast?.warning ?? toast?.info)?.(ownerReceipt.message);
+        setOwnerClaimsAutoExpand((n) => n + 1);
+      } else {
+        toast?.success?.(
+          ownerReceipt?.message ??
+            (tab === 'claim'
+              ? res.replayed
+                ? `That Claim Had Already Gone Through. ${fmtMovement(amt)} Chips Are Back In ${claimReturnLabel}`
+                : `Claimed ${fmtMovement(amt)} Chips Back From ${titleCase(recipient.name)} Into ${claimReturnLabel}`
+              : res.replayed
+                ? `That Send Had Already Gone Through. ${fmtMovement(amt)} Chips Are With ${titleCase(recipient.name)}`
+                : `Sent ${fmtMovement(amt)} Chips To ${titleCase(recipient.name)} ${destLabel}`),
+          undefined,
+          undefined,
+          operation.operationId
+        );
+      }
+      if (!ownerReceipt?.queuedOnly) {
+        masterBus.emit('CHIPS_DISTRIBUTED', {
+          clubId: clubUuid,
+          amount: ownerReceipt?.collected ?? amt,
+          userId: recipient.user_id,
+        });
+      }
       masterBus.emit('BALANCE_UPDATED', { source: 'club_bank_cashier', userId: user?.id || '' });
       addRecipient(recipient.user_id);
       setAmount('');
       setReason('');
+      setSendReceiptWarning(Boolean(ownerReceipt?.queuedOnly));
       setSendReceipt(
         ownerReceipt?.message ??
           (tab === 'claim'
@@ -1437,9 +1462,10 @@ export default function WalletCashierModal({
       setUnconfirmed(null);
       refresh();
       /* Dan, 2026-10-22: a confirmed send or claim toasts and closes the
-         cashier. The operator never has to X off a finished movement. Refusals
-         and unknown outcomes keep the cashier open with their reason. */
-      closeAfterSuccess = true;
+         cashier. The operator never has to X off a finished movement. Refusals,
+         zero-collection queued claims and unknown outcomes keep the cashier
+         open with their reason. */
+      closeAfterSuccess = !ownerReceipt?.queuedOnly;
     } catch (e) {
       if (!isMounted.current || actionView.current !== owningView) return;
       reportError(e, 'WalletCashierModal.send');
@@ -2052,6 +2078,7 @@ export default function WalletCashierModal({
                   clubId={clubUuid}
                   memberName={(id) => members.find((member) => member.user_id === id)?.name}
                   actionClassName="cbc-word"
+                  autoExpandKey={ownerClaimsAutoExpand}
                 />
               )}
               {ownerView && walletType === 'agent_wallet' && tab === 'claim' && (
@@ -2221,18 +2248,14 @@ export default function WalletCashierModal({
                       >
                         <img
                           className={transferStyles.playerCardAvatar}
-                          src={
-                            recipient.avatar_url ||
-                            generateAvatarSvg(recipient.user_id, recipient.name)
-                          }
+                          src={getAvatarWithFallback(
+                            recipient.avatar_url,
+                            recipient.user_id,
+                            recipient.name,
+                            44
+                          )}
                           alt=""
-                          onError={(event) => {
-                            event.currentTarget.onerror = null;
-                            event.currentTarget.src = generateAvatarSvg(
-                              recipient.user_id,
-                              recipient.name
-                            );
-                          }}
+                          onError={handleAvatarImageError}
                         />
                         <span className={transferStyles.playerCardPlate}>
                           <span className={transferStyles.playerCardIdentity}>
@@ -2367,17 +2390,18 @@ export default function WalletCashierModal({
                             aria-disabled={block ? true : undefined}
                             title={block ? block.reason : undefined}
                           >
-                            {/* A photograph when there is one; no grey placeholder
-                                square when there is not - the name identifies
-                                the member. */}
-                            {m.avatar_url && (
-                              <img
-                                className="cbc-member-avatar"
-                                src={m.avatar_url}
-                                alt=""
-                                loading="lazy"
-                              />
-                            )}
+                            <img
+                              className="cbc-member-avatar"
+                              src={getAvatarWithFallback(
+                                m.avatar_url,
+                                m.user_id,
+                                m.name || 'Player',
+                                36
+                              )}
+                              alt=""
+                              loading="lazy"
+                              onError={handleAvatarImageError}
+                            />
                             <div className="cbc-member-info">
                               <span className="cbc-member-name">
                                 {titleCase(m.name)}
@@ -2452,6 +2476,7 @@ export default function WalletCashierModal({
                           setBankSendSource(event.target.value as CashierWalletType);
                           setSendError(null);
                           setSendReceipt(null);
+                          setSendReceiptWarning(false);
                         }}
                       >
                         {tab === 'claim' ? (
@@ -2539,7 +2564,11 @@ export default function WalletCashierModal({
                       </div>
                     )}
                     {sendReceipt && (
-                      <div className="cbc-blurb" role="status" ref={revealOnMount}>
+                      <div
+                        className={sendReceiptWarning ? 'cbc-warn' : 'cbc-blurb'}
+                        role={sendReceiptWarning ? 'alert' : 'status'}
+                        ref={revealOnMount}
+                      >
                         {titleCase(sendReceipt)}
                       </div>
                     )}

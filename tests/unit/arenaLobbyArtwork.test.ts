@@ -49,16 +49,33 @@ describe('guarantee in the event title', () => {
     renderToStaticMarkup(createElement(ArenaLobbyTitle, { name, format }));
 
   it('uses the stored guarantee for both standard and format-specific titles', () => {
+    expect(title('Nightly 35K', { guaranteed_prize: 35000 })).toContain('35,000 Guaranteed');
     expect(title('Nightly 20K', { guaranteed_prize: 20000 })).toContain('20,000 Guaranteed');
     expect(
       title('Midnight Freezeout', { variant: 'freezeout', guaranteed_prize: 1500.5 })
     ).toContain('1,500.5 Guaranteed');
   });
 
-  it('uses the approved Nightly badge inside the rebuy event and retains its guarantee', () => {
+  it('uses the approved Nightly 35K Guarantee badge inside the rebuy event and retains its guarantee', () => {
+    const header = title('Nightly 35K', { is_rebuy: true, guaranteed_prize: 35000 });
+    expect(header).toContain('data-format="rebuy"');
+    expect(header).toContain('alt="Nightly 35K Guarantee"');
+    expect(header).toContain('nightly-35k.webp');
+    expect(header).toContain('arena-nightly-badge');
+    expect(title('Nightly 35K (NLH)', { is_rebuy: true, guaranteed_prize: 35000 })).toContain(
+      'alt="Nightly 35K Guarantee"'
+    );
+    expect(title('Satellite Into Nightly 35K', { type: 'satellite' })).not.toContain(
+      'arena-nightly-badge'
+    );
+    expect(header).toContain('35,000 Guaranteed');
+  });
+
+  it('preserves the historical Nightly 20K badge on legacy completed 20K events', () => {
     const header = title('Nightly 20K', { is_rebuy: true, guaranteed_prize: 20000 });
     expect(header).toContain('data-format="rebuy"');
     expect(header).toContain('alt="Nightly 20K"');
+    expect(header).toContain('nightly-20k.webp');
     expect(header).toContain('arena-nightly-badge');
     expect(title('Satellite Into Nightly 20K', { type: 'satellite' })).not.toContain(
       'arena-nightly-badge'
@@ -68,6 +85,9 @@ describe('guarantee in the event title', () => {
 
   it('does not manufacture a guarantee from the name or a missing amount', () => {
     for (const amount of [undefined, null, 0, -5, NaN]) {
+      expect(title('Nightly 35K', { guaranteed_prize: amount })).not.toContain(
+        'event-title-guarantee'
+      );
       expect(title('Nightly 20K', { guaranteed_prize: amount })).not.toContain(
         'event-title-guarantee'
       );

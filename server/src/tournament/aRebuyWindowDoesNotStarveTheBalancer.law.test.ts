@@ -175,7 +175,7 @@ describe('a rebuy window does not starve the balancer', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fixture.frozen = false;
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   });
   afterEach(() => vi.useRealTimers());
 

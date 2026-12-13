@@ -109,8 +109,17 @@ interface HeaderDataState {
   teardown: () => void;
 }
 
+function notifCountKey(userId: string | null): string | null {
+  return userId ? `ca-notif-count:${userId}` : null;
+}
+
+function msgCountKey(userId: string | null): string | null {
+  return userId ? `ca-msg-count:${userId}` : null;
+}
+
 // Hydrate from localStorage for instant badge display on SPA re-entry
-function hydrateCount(key: string): number {
+function hydrateCount(key: string | null): number {
+  if (!key) return 0;
   try {
     return parseInt(localStorage.getItem(key) || '0', 10) || 0;
   } catch {
@@ -118,7 +127,8 @@ function hydrateCount(key: string): number {
   }
 }
 
-function persistCount(key: string, value: number): void {
+function persistCount(key: string | null, value: number): void {
+  if (!key) return;
   try {
     localStorage.setItem(key, String(value));
   } catch {
@@ -292,8 +302,8 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
      cleared. Cosmetics come from the database or they do not appear. */
   equippedFrame: null,
   equippedAura: null,
-  notificationCount: hydrateCount('ca-notif-count'),
-  unreadMessages: hydrateCount('ca-msg-count'),
+  notificationCount: 0,
+  unreadMessages: 0,
 
   _loaded: false,
   _userId: null,
@@ -358,14 +368,14 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
 
   setNotificationCount: (count) => {
     set({ notificationCount: count });
-    persistCount('ca-notif-count', count);
+    persistCount(notifCountKey(get()._userId), count);
     syncAppBadge(count + get().unreadMessages);
     masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count });
   },
 
   setUnreadMessages: (count) => {
     set({ unreadMessages: count });
-    persistCount('ca-msg-count', count);
+    persistCount(msgCountKey(get()._userId), count);
     syncAppBadge(get().notificationCount + count);
     masterBus.emit('UNREAD_DM_COUNT_CHANGED', { userId: get()._userId || '', count });
   },
@@ -384,6 +394,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
         .eq('user_id', userId)
         .or('read.eq.false,read.is.null,is_read.eq.false,is_read.is.null');
       if (error) throw error;
+      masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true });
       return true;
     } catch (error) {
       reportError(error, 'useHeaderDataStore.clear_unread_notifications');
@@ -433,6 +444,16 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
 
     // Paint the cached avatar SYNCHRONOUSLY, before the fetch is even issued,
     // so the first frame of the header already has the player's face.
+    // When switching accounts (_userId !== userId), reset badge counts to the
+    // incoming user's own scoped storage key (0 if none) so account B can never
+    // inherit account A's badge if the initial read fails.
+    const isUserSwitch = state._userId !== userId;
+    const nextNotificationCount = isUserSwitch
+      ? hydrateCount(notifCountKey(userId))
+      : state.notificationCount;
+    const nextUnreadMessages = isUserSwitch
+      ? hydrateCount(msgCountKey(userId))
+      : state.unreadMessages;
     set({
       _loaded: true,
       _userId: userId,
@@ -443,7 +464,12 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
       isVipActive: false,
       _vipFlag: false,
       _vipExpiresAt: null,
+      notificationCount: nextNotificationCount,
+      unreadMessages: nextUnreadMessages,
     });
+    if (isUserSwitch) {
+      syncAppBadge(nextNotificationCount + nextUnreadMessages);
+    }
 
     let appearanceReading = false;
     let appearanceRevision = 0;
@@ -563,8 +589,8 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
         }
 
         set({ notificationCount: notifCount, unreadMessages: msgCount });
-        persistCount('ca-notif-count', notifCount);
-        persistCount('ca-msg-count', msgCount);
+        persistCount(notifCountKey(userId), notifCount);
+        persistCount(msgCountKey(userId), msgCount);
         syncAppBadge(notifCount + msgCount);
         masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count: notifCount });
         masterBus.emit('UNREAD_DM_COUNT_CHANGED', { userId, count: msgCount });
@@ -609,8 +635,8 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
               notificationCount: retryNotifCount,
               unreadMessages: retryMsgCount,
             });
-            persistCount('ca-notif-count', retryNotifCount);
-            persistCount('ca-msg-count', retryMsgCount);
+            persistCount(notifCountKey(userId), retryNotifCount);
+            persistCount(msgCountKey(userId), retryMsgCount);
             syncAppBadge(retryNotifCount + retryMsgCount);
             masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count: retryNotifCount });
             masterBus.emit('UNREAD_DM_COUNT_CHANGED', { userId, count: retryMsgCount });
@@ -870,7 +896,8 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
         // Self-echo guard: skip if count is already the same (avoids redundant localStorage write)
         if (event.payload.count === get().unreadMessages) return;
         set({ unreadMessages: event.payload.count });
-        persistCount('ca-msg-count', event.payload.count);
+        persistCount(msgCountKey(userId), event.payload.count);
+        syncAppBadge(get().notificationCount + event.payload.count);
       }
     });
 
@@ -959,6 +986,10 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
     }
     // Clear localStorage counts to prevent cross-user data bleed
     try {
+      const prevNotifKey = notifCountKey(state._userId);
+      const prevMsgKey = msgCountKey(state._userId);
+      if (prevNotifKey) localStorage.removeItem(prevNotifKey);
+      if (prevMsgKey) localStorage.removeItem(prevMsgKey);
       localStorage.removeItem('ca-notif-count');
       localStorage.removeItem('ca-msg-count');
       localStorage.removeItem(AVATAR_KEY);

@@ -46,7 +46,7 @@ describe('a withdrawn paginated read joins its current request and stops', () =>
   );
 
   it('does not retry when its owner stops during retry backoff', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let current = true;
     const query = vi
       .fn()

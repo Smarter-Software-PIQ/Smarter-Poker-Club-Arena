@@ -366,7 +366,7 @@ describe('the plate choice', () => {
 });
 
 describe('the recorder', () => {
-  beforeEach(() => vi.useFakeTimers());
+  beforeEach(() => vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) }));
   afterEach(() => vi.useRealTimers());
   const deps = (): PlayerHudFormatStoreDeps => ({
     format: { read: async () => [], upsert: async () => [] },

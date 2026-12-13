@@ -86,7 +86,25 @@ class NativeExportBoundaries(unittest.TestCase):
                     with self.assertRaises(DRIVER.ExportError) as raised:
                         DRIVER.export('pg_dump', {}, path, 'full', 1)
                 self.assertFalse(path.exists())
+                self.assertFalse(path.with_name(path.name + '.partial').exists())
                 self.assertNotIn('fixture-secret', str(raised.exception))
+
+    def test_partial_file_is_created_0600_even_under_permissive_umask(self):
+        with tempfile.TemporaryDirectory() as folder:
+            path = Path(folder) / 'perm.dump'
+            observed_mode = {}
+            def run(command, **kwargs):
+                observed_mode['partial'] = path.with_name('perm.dump.partial').stat().st_mode & 0o777
+                kwargs['stdout'].write(b'secret archive')
+                return subprocess.CompletedProcess(command, 0, stderr=b'')
+            old_umask = os.umask(0o022)
+            try:
+                with patch.object(DRIVER.subprocess, 'run', side_effect=run):
+                    DRIVER.export('pg_dump', {}, path, 'full', 10)
+            finally:
+                os.umask(old_umask)
+            self.assertEqual(observed_mode['partial'], 0o600)
+            self.assertEqual(path.stat().st_mode & 0o777, 0o600)
 
     def test_full_dump_has_no_exclusions_and_export_receipt_never_certifies_restore(self):
         with tempfile.TemporaryDirectory() as folder:

@@ -1,10 +1,13 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   TournamentLifecycleAbortedError,
   TournamentLifecycleEpoch,
 } from './TournamentLifecycleEpoch.js';
 
 describe('TournamentLifecycleEpoch', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
   it('invalidates the previous generation before publishing a replacement', () => {
     const lifecycle = new TournamentLifecycleEpoch();
     const first = lifecycle.begin();
@@ -18,7 +21,7 @@ describe('TournamentLifecycleEpoch', () => {
   });
 
   it('makes stop a synchronous fence for awaited continuations and timers', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const lifecycle = new TournamentLifecycleEpoch();
     const token = lifecycle.begin();
     const mutations: string[] = [];

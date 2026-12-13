@@ -177,6 +177,8 @@ export interface HandDetailModalProps {
   tableNameFallback?: string | null;
   /** Optional pre-hydrated saved-hands lookup map keyed by canonical Club Arena hand UUID. */
   savedHandsByHandId?: SavedHandsBatchMap;
+  /** Active card back design so mucked cards match the player's table deck. */
+  cardBack?: string;
 }
 
 /** How many face-down cards a muck shows - the variant's own holding size. */
@@ -489,6 +491,7 @@ function SummaryRow({
   collected,
   arenaAsset,
   anonymousTable = false,
+  cardBack,
 }: {
   arenaAsset?: ReplayModel['arenaAsset'];
   anonymousTable?: boolean;
@@ -497,6 +500,7 @@ function SummaryRow({
   muckCount: number;
   /** GROSS chips the pot paid this player for the whole hand, when known. */
   collected?: number;
+  cardBack?: string;
 }) {
   const money = moneyForHand({ arenaAsset });
   return (
@@ -529,7 +533,9 @@ function SummaryRow({
                 }`}
               />
             ))
-          : Array.from({ length: muckCount }).map((_, i) => <CardBack key={i} size="sm" />)}
+          : Array.from({ length: muckCount }).map((_, i) => (
+              <CardBack key={i} size="sm" style={cardBack} />
+            ))}
         <span className="hdm-sd__handname">{row.hole ? row.handName : 'Mucked'}</span>
       </div>
       <div className="hdm-sd__right">
@@ -588,6 +594,7 @@ export function HandDetailModal({
   pendingLightningDeal = null,
   tableNameFallback = null,
   savedHandsByHandId,
+  cardBack,
 }: HandDetailModalProps) {
   /* THE SUBJECT IS A HAND, NOT A POSITION. `hands` is newest-first and can be
      replaced while the modal is open (a hand finishing behind it). Holding an
@@ -1230,6 +1237,7 @@ export function HandDetailModal({
                 badge={variant}
                 viewerFacts={hand.heroFacts}
                 anonymousTable={anonymousTable}
+                cardBack={cardBack}
               />
             ) : (
               <>
@@ -1265,6 +1273,7 @@ export function HandDetailModal({
                         anonymousTable={anonymousTable || model.anonymousTable === true}
                         muckCount={muckCount}
                         collected={collectedBy.get(row.userId)}
+                        cardBack={cardBack}
                       />
                     ))}
                   </section>

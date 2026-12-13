@@ -181,46 +181,17 @@ export default function TournamentDetails({
   searchOverride,
   onClose,
   currentTableId,
+  followedPlayer,
   inLobbyTab = false,
   requestedTab,
 }: {
   tournamentIdOverride?: string;
   suppressAutoOpenTable?: boolean;
-  /**
-   * Dan 2026-08-28 round 2: the query string that came with an EMBEDDED
-   * destination, "?watch=1" and all.
-   *
-   * On the real route the query lives in `location.search`. In a lobby tab it
-   * cannot: the URL there belongs to /table/:tableId, so `location.search` is
-   * the TABLE's query (name / stakes / code) and has nothing to do with this
-   * tournament. Round 1 therefore lost `?watch=1` entirely and the WATCH
-   * button on a running MTT opened the details page and stopped — the one
-   * control whose whole job is to open the table.
-   *
-   * Passing it in keeps one rule for both mounts: `search` below is "the query
-   * that addressed THIS page", wherever the page is rendered.
-   */
   searchOverride?: string;
-  /**
-   * Dan 2026-10-04: the in-game lobby is a FULL SCREEN popup with one frame.
-   * The popup used to wrap this page in a second chassis with its own head,
-   * its own Close row and its own foot, and on a phone that stack left the
-   * tab panel 52px tall: every tab switched and nothing a player could see
-   * changed. The popup now hands its close handler to this header instead of
-   * drawing chrome around it. Absent on the route and in the lobby tab, where
-   * there is nothing to close.
-   */
   onClose?: () => void;
-  /** The table the popup was opened FROM, so the footer can tell "take your
-      seat" from "you are already in it". Only meaningful with `onClose`. */
   currentTableId?: string;
-  /** The in-table browser tab shares the global navigation; the modal does not. */
+  followedPlayer?: FollowTournamentPlayer;
   inLobbyTab?: boolean;
-  /**
-   * Open a given tab from outside (the table's "Prizes Are Set" popup opens
-   * Bounties). The modal stays mounted, so the initial `?tab=` read cannot do
-   * it a second time: a new `seq` re-applies the request.
-   */
   requestedTab?: { tab: string; seq: number };
 } = {}) {
   const mttStartHold = useTournamentStartHold();
@@ -2017,6 +1988,10 @@ export default function TournamentDetails({
             onWatchPlayer: isWatchable ? watchTable : undefined,
             mysteryBounty: isMysteryBountyEvent ? mysteryBounty : null,
             onOpenTab: setActiveTab,
+            followedPlayer:
+              followedPlayer && followedPlayer.tournamentId === tournament.id
+                ? followedPlayer
+                : null,
           }
         : null,
     [
@@ -2038,6 +2013,7 @@ export default function TournamentDetails({
       watchTable,
       isMysteryBountyEvent,
       mysteryBounty,
+      followedPlayer,
     ]
   );
 

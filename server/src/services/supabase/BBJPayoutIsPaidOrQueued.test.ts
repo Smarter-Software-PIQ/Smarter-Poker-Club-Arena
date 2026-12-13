@@ -82,9 +82,13 @@ function appliedRow(over: Record<string, unknown> = {}) {
   };
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   setBBJPayoutQueue(null);
   /* The freeze flag is module state in maintenance/freezeState and nothing
      else in this file resets it. A stale `true` leaking out of the deferral

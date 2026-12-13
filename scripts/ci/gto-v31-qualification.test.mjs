@@ -194,7 +194,8 @@ test('promotion requests and evaluator arguments carry no override or interpolat
     requestId: '2687c795-6014-4543-85fd-460f418da6c3', cellCount: 107, afterUtc: '2026-11-02T15:20:00.000Z',
     closureDigest: 'e'.repeat(64), boundBy: 'github-actions:repo:run-1-1:dan' };
   assert.deepEqual(promotionRequest(p), p);
-  for (const bad of [{ engineSha: C1.slice(1) }, { servingSha: '0'.repeat(40) }, { cellCount: 0 }, { afterUtc: 'now' }, { requestId: 'x' },
+  assert.deepEqual(promotionRequest({ ...p, workerCount: 4 }), { ...p, workerCount: 4 });
+  for (const bad of [{ engineSha: C1.slice(1) }, { servingSha: '0'.repeat(40) }, { cellCount: 0 }, { workerCount: 0 }, { workerCount: 9 }, { workerCount: '4' }, { afterUtc: 'now' }, { requestId: 'x' },
     { closureDigest: undefined }, { closureDigest: '0'.repeat(64) }, { boundBy: 'a b' }, { boundBy: '' }])
     assert.throws(() => promotionRequest({ ...p, ...bad }));
   assert.deepEqual(evaluatorArguments(id, 'evaluate'), ['scripts/gto-v31-evaluate-worker.mjs', `--dataset=${id}`]);

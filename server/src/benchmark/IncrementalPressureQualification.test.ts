@@ -630,7 +630,7 @@ test('condition(a) producer binds an exact declared profile without a condition(
   const admissionFile = Object.entries(output.files).find(([name]) =>
     name.endsWith('-admission.json')
   )!;
-  const now = Date.now(),
+  const now = Date.UTC(2026, 11, 11, 18, 0, 0),
     selection = {
       schema: 'horse-feature-release-selection-v1' as const,
       qualificationPath: 'docs/evidence/feature-activation/' + admissionFile[0],

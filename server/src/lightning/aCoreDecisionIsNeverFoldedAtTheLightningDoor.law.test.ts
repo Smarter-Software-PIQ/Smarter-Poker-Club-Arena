@@ -89,8 +89,8 @@ const turnOf = (hc: HandController, hero: SeatPlayer, opts?: Record<string, unkn
     actions: [],
     generation: 1,
     fence: 'coreguard-fixture',
-    turnStartMs: Date.now(),
-    now: Date.now(),
+    turnStartMs: Date.UTC(2026, 11, 11, 18, 0, 0),
+    now: Date.UTC(2026, 11, 11, 18, 0, 0),
     ...(opts ? { horseOpts: opts } : {}),
   }) as never;
 

@@ -15,7 +15,7 @@
  *      break) after the chest's failsafe is never shortened.
  *   5. An award whose gate is never closed keeps its failsafe.
  */
-import { describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ServerTableEngine } from '../engine/ServerTableEngine.js';
 import { TournamentManager } from './TournamentManager.js';
 
@@ -31,6 +31,12 @@ function setup() {
 }
 
 describe('a finished chest holds nothing', () => {
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   it('the last finished chest gives back its failsafe', () => {
     const { m, engine, holdUntil } = setup();
     const deadline = Date.now() + 30_000;

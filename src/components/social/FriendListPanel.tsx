@@ -15,6 +15,7 @@ import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useProfilePresence } from '../../hooks/useProfilePresence';
 import { PlayerAvatar } from '../avatars/PlayerAvatar';
+import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { haptic } from '../../services/HapticService';
 import type { VipTier, PresenceStatus } from '../avatars/PlayerAvatar';
 import styles from './FriendListPanel.module.css';
@@ -153,7 +154,7 @@ function FriendListPanelInner({
       const profileMap: Record<string, any> = {};
       if (allFriendIds.length > 0) {
         try {
-          const { data: profiles } = await supabase
+          const { data: profiles, error: profilesError } = await supabase
             .from('profiles')
             // `tier` is NOT a VIP column - it reads 'Newcomer' on every row.
             // VIP is the three columns utils/vipStatus resolves. See ringTier.
@@ -161,6 +162,7 @@ function FriendListPanelInner({
               `id, ${PLAYER_NAME_COLUMNS}, avatar_url, level, is_vip, vip_tier, vip_expires_at`
             )
             .in('id', allFriendIds);
+          if (profilesError) throw profilesError;
           if (profiles) {
             for (const p of profiles) profileMap[p.id] = p;
           }
@@ -437,7 +439,12 @@ function FriendListPanelInner({
               }}
             >
               <PlayerAvatar
-                src={friend.avatarUrl}
+                src={getAvatarWithFallback(
+                  friend.avatarUrl,
+                  friend.friendId,
+                  friend.displayName,
+                  44
+                )}
                 name={friend.displayName}
                 size="md"
                 vipTier={friend.vipTier}

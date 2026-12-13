@@ -29,7 +29,7 @@ import { STORAGE_KEYS } from '../../lib/storage';
 import { persistIdentity } from '../../lib/cachedIdentity';
 import {
   DEFAULT_POKER_AVATAR_URL,
-  generateDefaultAvatar,
+  handleAvatarImageError,
   getAvatarWithFallback,
   getDefaultPokerAvatarUrl,
 } from '../../utils/avatarGenerator';
@@ -624,13 +624,18 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
       try {
         const resolvedId = await resolveClubUUID(clubId!);
         if (!isMounted) return;
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('clubs')
           .select(
             'member_count, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next'
           )
           .eq('id', resolvedId)
           .maybeSingle();
+
+        if (error) {
+          reportError(error, 'HamburgerMenu.fetchClubLevel');
+          return;
+        }
 
         if (data && isMounted) {
           setClubLevelInfo(
@@ -1147,7 +1152,11 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
         .select(PLAYER_NAME_COLUMNS)
         .eq('id', user.id)
         .maybeSingle()
-        .then(({ data }) => {
+        .then(({ data, error }) => {
+          if (error) {
+            reportError(error, 'HamburgerMenu.refreshDisplayName');
+            return;
+          }
           if (data) {
             /* The preference changed, but the arena name did not depend on it
                and still does not. Re-read so the header reflects any other
@@ -1330,11 +1339,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
                   : getDefaultPokerAvatarUrl()
               }
               alt=""
-              onError={(e) => {
-                const image = e.currentTarget;
-                image.onerror = null;
-                image.src = generateDefaultAvatar();
-              }}
+              onError={handleAvatarImageError}
               style={{
                 width: 48,
                 height: 48,

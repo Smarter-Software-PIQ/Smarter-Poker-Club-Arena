@@ -88,7 +88,7 @@ describe('the existing lease cleanup calls its custody-preserving database owner
   });
 
   it('routes the existing hourly callback through owned server lifecycle work', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const work = Promise.resolve();
     const owner = {

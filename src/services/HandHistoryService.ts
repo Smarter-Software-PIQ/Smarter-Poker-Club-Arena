@@ -1497,10 +1497,12 @@ class HandHistoryServiceClass {
 
     try {
       const unique = [...new Set(userIds)];
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('profiles')
         .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
         .in('id', unique);
+
+      if (error) throw error;
 
       for (const p of data || []) {
         map.set(p.id, { username: playerDisplayName(p), avatar_url: p.avatar_url });

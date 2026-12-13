@@ -56,9 +56,10 @@
 .tt-note {
   flex: 0 0 auto;
   margin: 2px 0 0;
-  font-size: 10px;
-  font-weight: 600;
-  line-height: 1.4;
+  font:
+    600 12px/1.35 'Arial Narrow',
+    Arial,
+    sans-serif;
   color: var(--tl-text-hint);
   text-align: center;
 }
@@ -69,6 +70,7 @@
    line, in number order — the whole brief in one grid declaration.
    ───────────────────────────────────────────────────────────────────────── */
 .tt-row {
+  box-sizing: border-box;
   grid-template-columns: 38px minmax(0, 1fr);
   grid-template-areas:
     'idx head'
@@ -102,8 +104,10 @@
   width: 38px;
   height: 38px;
   border-radius: var(--tl-radius-sm);
-  font-size: 15px;
-  font-weight: 800;
+  font:
+    800 16px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
   font-variant-numeric: tabular-nums;
   color: var(--tl-accent);
   background: linear-gradient(180deg, #223046 0%, #0d1120 100%);
@@ -141,6 +145,10 @@
 
 .tt-name {
   min-width: 0;
+  font:
+    700 18px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
 }
 
 .tt-headmeta {
@@ -157,7 +165,11 @@
 }
 
 .tt-seatnum {
-  font-size: 13px;
+  font:
+    800 16px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
 /* ── the spread bar ─────────────────────────────────────────────────────── */
@@ -205,8 +217,19 @@
     0 2px 6px rgba(0, 0, 0, 0.36);
 }
 
+.tt-fig .tl-stat__label {
+  font:
+    700 11px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+}
+
 .tt-figvalue {
-  font-size: 14px;
+  font:
+    800 17px/1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
   text-align: center;
 }
 
@@ -251,6 +274,10 @@
 .tt-blocked {
   grid-area: note;
   margin-top: 1px;
+  font:
+    600 12px/1.25 'Arial Narrow',
+    Arial,
+    sans-serif;
 }
 
 .tt-hint {
@@ -290,10 +317,10 @@
   .tt-index {
     width: 32px;
     height: 32px;
-    font-size: 13px;
+    font-size: 15px;
   }
   .tt-figvalue {
-    font-size: 13px;
+    font-size: 16px;
   }
   .tt-fig {
     padding: 4px 2px;
@@ -301,7 +328,7 @@
   .tt-hint,
   .tt-blocked,
   .tt-mine {
-    font-size: 9px;
+    font-size: 12px;
   }
 }
 

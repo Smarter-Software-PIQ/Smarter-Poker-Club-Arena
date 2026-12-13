@@ -89,7 +89,7 @@ function onlyRow(lane: Lane): RpcRow {
 }
 beforeEach(async () => {
   vi.resetModules();
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   transport.rpc
     .mockReset()
     .mockImplementation(async (_name, { rows }) => ({ data: rows.length, error: null }));

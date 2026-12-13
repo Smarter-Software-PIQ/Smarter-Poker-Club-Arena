@@ -365,7 +365,7 @@
   height: 100%;
   background-image:
     var(--cb-image, none), var(--cb-gradient, linear-gradient(135deg, #1e3a5f 0%, #0d2137 100%));
-  background-size: contain, cover;
+  background-size: cover, cover;
   background-position: center center;
   background-repeat: no-repeat;
   border: 1px solid var(--cb-border, #3a6ea5);
@@ -395,63 +395,63 @@
    through the same mediaUrl() every card FACE already used. The gradient and
    border stay here as the fallback for a missing file. */
 .card-back--classic_red {
-  --cb-gradient: linear-gradient(135deg, #8b0000 0%, #4a0000 100%);
-  --cb-border: #b22222;
+  --cb-gradient: linear-gradient(135deg, #b81927 0%, #630811 100%);
+  --cb-border: #c93b47;
 }
 
 .card-back--classic_blue {
-  --cb-gradient: linear-gradient(135deg, #1e3a5f 0%, #0d2137 100%);
+  --cb-gradient: linear-gradient(135deg, #18498c 0%, #091d42 100%);
   --cb-border: #3a6ea5;
 }
 
 .card-back--diamond {
-  --cb-gradient: linear-gradient(135deg, #5e17eb 0%, #2a0a66 100%);
-  --cb-border: #9b4dca;
+  --cb-gradient: linear-gradient(135deg, #6e225c 0%, #2b0a24 100%);
+  --cb-border: #a65490;
 }
 
 .card-back--gold {
-  --cb-gradient: linear-gradient(135deg, #ffd700 0%, #b8860b 100%);
+  --cb-gradient: linear-gradient(135deg, #d89d22 0%, #734808 100%);
   --cb-border: #daa520;
 }
 
 .card-back--dragon {
-  --cb-gradient: linear-gradient(135deg, #2d1b69 0%, #0f0a26 100%);
-  --cb-border: #7c3aed;
+  --cb-gradient: linear-gradient(135deg, #6e225c 0%, #2b0a24 100%);
+  --cb-border: #a65490;
 }
 
 .card-back--neon {
-  --cb-gradient: linear-gradient(135deg, #00ff9f 0%, #00b8ff 50%, #ff00ff 100%);
-  --cb-border: #00ffff;
+  --cb-gradient: linear-gradient(135deg, #21667a 0%, #0c2b36 100%);
+  --cb-border: #4ea3b8;
 }
 
 .card-back--galaxy {
-  --cb-gradient: linear-gradient(135deg, #0c0c1e 0%, #1a1a3e 50%, #2d1b69 100%);
-  --cb-border: #5b21b6;
+  --cb-gradient: linear-gradient(135deg, #21667a 0%, #0c2b36 100%);
+  --cb-border: #4ea3b8;
 }
 
 .card-back--royal {
-  --cb-gradient: linear-gradient(135deg, #4a0080 0%, #1a0030 100%);
-  --cb-border: #9333ea;
+  --cb-gradient: linear-gradient(135deg, #166a3f 0%, #082e1b 100%);
+  --cb-border: #359460;
 }
 
 .card-back--holographic {
-  --cb-gradient: linear-gradient(135deg, #d3d3d3 0%, #a9a9a9 100%);
-  --cb-border: #808080;
+  --cb-gradient: linear-gradient(135deg, #12707a 0%, #062c32 100%);
+  --cb-border: #36a9b5;
 }
 
 .card-back--carbon {
-  --cb-gradient: linear-gradient(135deg, #434343 0%, #000000 100%);
-  --cb-border: #333333;
+  --cb-gradient: linear-gradient(135deg, #2c313b 0%, #0c0e13 100%);
+  --cb-border: #687385;
 }
 
 .card-back--club-branded {
-  --cb-gradient: linear-gradient(135deg, #8b0000 0%, #4a0000 100%);
-  --cb-border: #b22222;
+  --cb-gradient: linear-gradient(135deg, #7a122a 0%, #320510 100%);
+  --cb-border: #b86c7c;
 }
 
 .card-back--diamond-foil {
-  --cb-gradient: linear-gradient(135deg, #e0e0e0 0%, #ffffff 100%);
-  --cb-border: #cccccc;
+  --cb-gradient: linear-gradient(135deg, #253b94 0%, #0d1642 100%);
+  --cb-border: #6680d6;
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════════
@@ -599,9 +599,11 @@
   line-height: 1;
 }
 
-@container playing-card (max-width: 48px) {
+@container playing-card (max-width: 40px) {
   .card-image--back .card-back {
     --cb-image: var(--cb-compact-image, var(--cb-full-image));
+    background-size: cover, cover;
+    border-color: rgba(255, 255, 255, 0.95);
   }
 }
 
@@ -656,4 +658,40 @@
   50% {
     opacity: 0.62;
   }
+}
+
+/* Opt-in crisp high-contrast desktop deck (PR 3C): stronger stock rim and
+   unmistakable opponent card-back edge contrast with zero compositor promotion. */
+.table-page[data-desktop-high-contrast='1'] .card-image:not(.card-image--back) {
+  box-shadow:
+    0 0 0 2px rgba(255, 255, 255, 0.92),
+    0 3px 10px rgba(0, 0, 0, 0.72);
+}
+
+.table-page[data-desktop-high-contrast='1'] .card-image--back .card-back,
+.table-page[data-desktop-high-contrast='1'] .seat .card-image--back .card-back {
+  border: 2px solid rgba(255, 255, 255, 0.88) !important;
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.82) !important;
+}
+
+.table-page[data-desktop-high-contrast='1']
+  .seat__cards--opponent:not(.seat__cards--revealed)
+  .seat__card--back {
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.86);
+}
+
+/* Keep tiny compact multi-table tiled opponent card backs (13-17px tall,
+   8.6-11.3px wide) crisp in high-contrast mode without thick 2px borders
+   consuming half of the card art, while full-size desktop tables keep the
+   2px high-contrast border intact. */
+.multi-table-grid__cell
+  .table-page[data-desktop-high-contrast='1']
+  .seat__cards--opponent:not(.seat__cards--revealed)
+  .card-image--back
+  .card-back,
+.table-page[data-desktop-stage-compact='1'][data-desktop-high-contrast='1']
+  .seat__cards--opponent:not(.seat__cards--revealed)
+  .card-image--back
+  .card-back {
+  border-width: 1px !important;
 }

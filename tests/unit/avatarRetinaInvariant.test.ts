@@ -16,7 +16,14 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'fs';
 import { AVATAR_ART_REVISION } from '../../src/lib/avatarArtRevision';
-import { getAvatarWithFallback, sizedStorageUrl } from '../../src/utils/avatarGenerator';
+import {
+  generateAvatarSvg,
+  generateDefaultAvatar,
+  getAvatarWithFallback,
+  isLegacyLetterAvatarSvg,
+  sizedStorageUrl,
+} from '../../src/utils/avatarGenerator';
+import { composeQuickAvatar } from '../../src/components/customization/AvatarCustomizer';
 
 const seatSlot = readFileSync('src/components/table/SeatSlot.tsx', 'utf8');
 
@@ -73,6 +80,22 @@ describe('getAvatarWithFallback', () => {
     expect(getAvatarWithFallback(undefined, 'seed', 'Two Words')).toBe(
       `https://smarter.poker/avatars/table/free_ninja@2x.webp?art=${AVATAR_ART_REVISION}`
     );
+  });
+  it('upgrades legacy generated letter-SVG avatars to Shadow Ninja while preserving poker-symbol Quick Avatars', () => {
+    const legacySvg = generateAvatarSvg('user-1', 'Slacky');
+    const defaultSvg = generateDefaultAvatar();
+    const quickSpadeSvg = composeQuickAvatar('♠', '#3b82f6');
+    expect(isLegacyLetterAvatarSvg(legacySvg)).toBe(true);
+    expect(isLegacyLetterAvatarSvg(defaultSvg)).toBe(true);
+    expect(isLegacyLetterAvatarSvg(quickSpadeSvg)).toBe(false);
+    expect(isLegacyLetterAvatarSvg('/avatars/table/free_ninja@2x.webp')).toBe(false);
+    expect(getAvatarWithFallback(legacySvg, 'user-1', 'Slacky')).toBe(
+      `https://smarter.poker/avatars/table/free_ninja@2x.webp?art=${AVATAR_ART_REVISION}`
+    );
+    expect(getAvatarWithFallback(defaultSvg, 'user-1', 'Slacky')).toBe(
+      `https://smarter.poker/avatars/table/free_ninja@2x.webp?art=${AVATAR_ART_REVISION}`
+    );
+    expect(getAvatarWithFallback(quickSpadeSvg, 'user-1', 'Slacky')).toBe(quickSpadeSvg);
   });
   it('sizedStorageUrl leaves non-storage URLs alone', () => {
     expect(sizedStorageUrl('/avatars/table/free_shark.webp', 44)).toBe(

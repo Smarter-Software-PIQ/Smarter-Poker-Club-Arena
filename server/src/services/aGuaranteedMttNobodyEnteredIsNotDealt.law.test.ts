@@ -102,6 +102,7 @@ describe('a guaranteed MTT nobody has entered is not dealt', () => {
     for (const change of [
       { free_buy: true },
       { buy_in_amount: 0, buy_in_fee: 0 },
+      { name: 'Nightly 35K (NLH)' },
       { name: 'Nightly 20K (NLH)' },
       { name: 'Daily 40 Chip Freezeout' },
       { name: 'Sunday Special' },

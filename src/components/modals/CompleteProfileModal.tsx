@@ -38,8 +38,9 @@ import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import { AvatarGallery } from '../customization/AvatarGallery';
 import {
   DEFAULT_POKER_AVATAR_URL,
-  generateAvatarSvg,
+  handleAvatarImageError,
   getAvatarWithFallback,
+  isLegacyLetterAvatarSvg,
 } from '../../utils/avatarGenerator';
 import { avatarService } from '../../services/AvatarService';
 import { escapeLikePattern, isOfferableAlias } from '../../utils/aliasRules';
@@ -173,7 +174,7 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
 
   useEffect(() => {
     if (isOpen) {
-      if (user && !user.avatar_url) {
+      if (user && (!user.avatar_url || isLegacyLetterAvatarSvg(user.avatar_url))) {
         setGeneratedFallbackUrl(DEFAULT_POKER_AVATAR_URL);
       }
       const _mountTimer = setTimeout(() => setMounted(true), 50);
@@ -267,7 +268,9 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
 
   if (!isOpen || !user) return null;
 
-  const currentAvatar = user.avatar_url || generatedFallbackUrl;
+  const storedAvatar =
+    user.avatar_url && !isLegacyLetterAvatarSvg(user.avatar_url) ? user.avatar_url : null;
+  const currentAvatar = storedAvatar || generatedFallbackUrl;
   const hasAvatar = !!currentAvatar;
 
   const handleRandomize = () => {
@@ -452,11 +455,7 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
                       )}
                       alt="Your Avatar"
                       className={styles.avatarImg}
-                      onError={(e) => {
-                        const image = e.currentTarget;
-                        image.onerror = null;
-                        image.src = generateAvatarSvg(user.id, alias || user.username || 'P');
-                      }}
+                      onError={handleAvatarImageError}
                     />
                   ) : (
                     <span className={`sc-label sc-ink--gold ${styles.avatarMissing}`}>

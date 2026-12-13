@@ -125,7 +125,7 @@ describe('gateway-only actor-bound read access', () => {
     await expect(privateRecordGatewaySourceReady(client)).rejects.toThrow('database unavailable');
   });
   it('bounds an unresponsive dedicated readiness query for listener recovery', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const client = { query: vi.fn(() => new Promise(() => {})) } as any;
       const rejected = expect(privateRecordGatewaySourceReady(client)).rejects.toThrow(

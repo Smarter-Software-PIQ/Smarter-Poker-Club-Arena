@@ -503,17 +503,22 @@ class QualificationBuildCachingAndParallelProbes(unittest.TestCase):
         self.assertIn("report['runningAfter'] = identity(args.sha)", src)
 
     def test_vcpu_worker_budget_caps_native_probes_for_live_standby_headroom(self):
-        # 8-vCPU ca-backup host: Node (--cpus 2) + MAX_NATIVE_PROBE_WORKERS (2 x --cpus 2)
-        # = 6 vCPUs peak, preserving 2 full vCPUs headroom for the live standby engine.
+        # 16-vCPU CX53 ca-backup host (club-arena-engine-standby-cx53, 49.13.232.218):
+        # Node (--cpus 2) + MAX_NATIVE_PROBE_WORKERS (2 x --cpus 2) = 6 vCPUs peak,
+        # preserving generous headroom for the live standby engine and database.
         self.assertEqual(
             qualification.MAX_NATIVE_PROBE_WORKERS,
             2,
-            'MAX_NATIVE_PROBE_WORKERS must be capped at 2 during Node + Native overlap to keep 2 vCPUs headroom on 8-vCPU ca-backup',
+            'MAX_NATIVE_PROBE_WORKERS must be capped at 2 during Node + Native overlap to preserve live standby headroom on 16-vCPU CX53 ca-backup (club-arena-engine-standby-cx53, 49.13.232.218)',
         )
         src = Path(__file__).with_name('qualify-tournament-freeze-fixes.py').read_text(encoding='utf-8')
         self.assertIn("'--cpus', '2'", src)
         peak_vcpus = 2 + (qualification.MAX_NATIVE_PROBE_WORKERS * 2)
-        self.assertLessEqual(peak_vcpus, 6, f'peak qualification vCPUs {peak_vcpus} leaves <2 vCPUs headroom on 8-vCPU host')
+        self.assertLessEqual(
+            peak_vcpus,
+            6,
+            f'peak qualification vCPUs {peak_vcpus} exceeds the conservative 6-vCPU budget on 16-vCPU CX53 standby host (club-arena-engine-standby-cx53, 49.13.232.218)',
+        )
 
     def test_fail_fast_terminates_active_popen_subprocesses_immediately(self):
         import threading

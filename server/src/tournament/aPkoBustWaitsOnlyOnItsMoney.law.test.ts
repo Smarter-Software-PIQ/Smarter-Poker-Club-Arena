@@ -277,7 +277,11 @@ function transport(events: Event[], t0: number) {
       return Promise.reject(error);
     }
     const ms =
-      kind === 'read' ? tripLatency('read') : EMPIRICAL ? tripLatency(kind) : tripLatency('read') + extraMs;
+      kind === 'read'
+        ? tripLatency('read')
+        : EMPIRICAL
+          ? tripLatency(kind)
+          : tripLatency('read') + extraMs;
     return new Promise((resolve) => setTimeout(() => resolve(response), ms));
   };
   fixture.from.mockImplementation((table: string) => {
@@ -331,7 +335,10 @@ function transport(events: Event[], t0: number) {
 
 const trip = (n = 1) =>
   new Promise<void>((resolve) =>
-    setTimeout(resolve, Array.from({ length: n }, () => tripLatency('read')).reduce((a, b) => a + b, 0))
+    setTimeout(
+      resolve,
+      Array.from({ length: n }, () => tripLatency('read')).reduce((a, b) => a + b, 0)
+    )
   );
 
 function manager(event: Event, scheduler: any, mode: Mode) {
@@ -442,7 +449,10 @@ async function simulate(
   try {
     for (const event of events) {
       const m = manager(event, scheduler, mode);
-      scheduler.register({ tournamentId: event.id, run: (signal: AbortSignal) => m.runEliminationSweep(signal) });
+      scheduler.register({
+        tournamentId: event.id,
+        run: (signal: AbortSignal) => m.runEliminationSweep(signal),
+      });
       // A committed bust wakes its manager, as the hand commit does.
       for (const bust of event.busts) setTimeout(() => scheduler.wake(event.id), bust.at);
     }
@@ -488,7 +498,7 @@ describe('a PKO bust waits only on its money', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     fixture.frozen = false;
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.spyOn(console, 'log').mockImplementation(() => undefined);
   });
   afterEach(() => {

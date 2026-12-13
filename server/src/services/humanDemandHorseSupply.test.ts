@@ -181,6 +181,7 @@ describe('B. an ordinary paid MTT with no person entered runs a smaller field', 
       [{ ...paid, free_buy: true, name: 'Midday Free Buy (NLH)' }, 'free_entry'],
       [{ ...paid, buy_in_amount: 0, buy_in_fee: 0, name: 'Coffee Break Freeroll' }, 'free_entry'],
       [{ ...paid, buy_in_amount: null }, 'free_entry'],
+      [{ ...guaranteed, name: 'Nightly 35K (NLH)' }, 'owner_exempt_name'],
       [{ ...guaranteed, name: 'Nightly 20K (NLH)' }, 'owner_exempt_name'],
       [{ ...guaranteed, name: '40 Chip Freezeout - 2.5K GTD (NLH)' }, 'owner_exempt_name'],
       [{ ...guaranteed, name: '40 Chip Bounty Freezeout - 2.5K GTD (NLH)' }, 'owner_exempt_name'],
@@ -207,6 +208,7 @@ describe('B. an ordinary paid MTT with no person entered runs a smaller field', 
     expect(humanDemandMatters(on(1), paid)).toBe(true);
     expect(humanDemandMatters(on(1), guaranteed)).toBe(false);
     expect(humanDemandMatters(on(2), guaranteed)).toBe(true);
+    expect(humanDemandMatters(on(2), { ...guaranteed, name: 'Nightly 35K (NLH)' })).toBe(false);
     expect(humanDemandMatters(on(2), { ...guaranteed, name: 'Nightly 20K (NLH)' })).toBe(false);
     expect(humanDemandMatters({ ...on(0), satelliteWaitsForHuman: false }, satellite)).toBe(false);
   });
