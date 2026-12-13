@@ -1,7 +1,10 @@
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import React from 'react';
 import { isPlatformFrozenError, PLATFORM_FROZEN_MESSAGE } from '../../src/utils/platformFrozen';
+import { safeErrorMessage } from '../../src/utils/safeErrorMessage';
 
 const mockGetSession = vi.fn();
 const mockRpc = vi.fn();
@@ -273,5 +276,60 @@ describe('UnionTreasuryDetailModal durable op_id, exact-cent, duplicate recovery
 
     detailSpy.mockRestore();
     xferSpy.mockRestore();
+  });
+
+  it('production mode (DEV=false) preserves Outcome Not Yet Confirmed on ambiguous 5xx failures and never reports Refused', async () => {
+    vi.stubEnv('DEV', false);
+    try {
+      const outcomeUnknown =
+        'Outcome Not Yet Confirmed. Repeat The Same Move To Confirm It. It Cannot Run Twice.';
+      expect(safeErrorMessage(new Error(outcomeUnknown), 'The Action Was Refused.')).toBe(
+        outcomeUnknown
+      );
+      expect(
+        safeErrorMessage(
+          Object.assign(new Error('Union API request failed (HTTP 502)'), {
+            status: 502,
+            definitive: false,
+          }),
+          outcomeUnknown
+        )
+      ).toBe(outcomeUnknown);
+
+      const modalSrc = readFileSync(
+        join(__dirname, '..', '..', 'src', 'components', 'union', 'UnionWalletModal.tsx'),
+        'utf8'
+      );
+      expect(modalSrc).toContain(outcomeUnknown);
+      expect(modalSrc).not.toContain('Confirm It; It Cannot Run Twice.');
+      expect(modalSrc).toContain("safeErrorMessage(err, 'The Action Was Refused.')");
+      expect(modalSrc).toContain('safeErrorMessage(err, UNION_OUTCOME_UNKNOWN)');
+
+      const { default: unionApi } = await import('../../src/services/UnionApiService');
+      const { default: UnionTreasuryDetailModal } =
+        await import('../../src/components/union/UnionTreasuryDetailModal');
+      const detailSpy = vi.spyOn(unionApi, 'bbjDetail').mockImplementation(mockBbjDetail);
+      const xferSpy = vi.spyOn(unionApi, 'bbjBackupTransfer').mockRejectedValueOnce(
+        Object.assign(new Error('Union API request failed (HTTP 502)'), {
+          status: 502,
+          definitive: false,
+          duplicate: false,
+        })
+      );
+
+      render(<UnionTreasuryDetailModal isOpen onClose={vi.fn()} unionId="union-1" mode="backup" />);
+      const input = (await screen.findByLabelText('Amount To Move')) as HTMLInputElement;
+      fireEvent.change(input, { target: { value: '15.25' } });
+      fireEvent.click(screen.getByRole('button', { name: 'Move Funds' }));
+
+      const notice = await screen.findByText(/Outcome Not Yet Confirmed/i);
+      expect(notice.textContent).not.toMatch(/Failed|Refused/i);
+      expect(mockAckOp).not.toHaveBeenCalled();
+
+      detailSpy.mockRestore();
+      xferSpy.mockRestore();
+    } finally {
+      vi.unstubAllEnvs();
+    }
   });
 });

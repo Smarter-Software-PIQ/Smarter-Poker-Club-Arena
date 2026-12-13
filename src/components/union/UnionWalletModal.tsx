@@ -206,7 +206,7 @@ const definitiveRefusal = (message: string): Error & { definitive: true } =>
  * server answers the repeat with the original receipt (`replayed`).
  */
 const UNION_OUTCOME_UNKNOWN =
-  'Outcome Not Yet Confirmed. Repeat The Same Move To Confirm It; It Cannot Run Twice.';
+  'Outcome Not Yet Confirmed. Repeat The Same Move To Confirm It. It Cannot Run Twice.';
 const rpcFailure = (
   error: { message?: string } | null,
   status: number | null | undefined,
@@ -1001,7 +1001,9 @@ export function UnionWalletModal({
           // Maintenance break refusal is definitive (2026-10-16).
           text: isPlatformFrozenError(err)
             ? PLATFORM_FROZEN_MESSAGE
-            : safeErrorMessage(err, 'The Action Was Refused.'),
+            : err?.definitive === true
+              ? safeErrorMessage(err, 'The Action Was Refused.')
+              : safeErrorMessage(err, UNION_OUTCOME_UNKNOWN),
         });
       }
     } finally {

@@ -353,7 +353,12 @@ export default function UnionTreasuryDetailModal({
       if (isMounted.current) {
         setNotice({
           ok: false,
-          text: safeErrorMessage(e, 'Transfer Failed.'),
+          text: safeErrorMessage(
+            e,
+            e?.definitive === true
+              ? 'Transfer Failed.'
+              : 'Outcome Not Yet Confirmed. Repeat The Same Move To Confirm It. It Cannot Run Twice.'
+          ),
         });
       }
     } finally {
