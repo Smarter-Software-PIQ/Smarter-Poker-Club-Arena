@@ -457,6 +457,10 @@ import {
   omahaBetReadVersion,
   omahaBetReadWithRecency,
   omahaBetReadWithoutRecordRows,
+  omahaBetReadEveryHandReady,
+  omahaBetReadLongRowsTaken,
+  omahaBetReadRaiseRecordsRead,
+  omahaBetReadWithEveryHand,
   omahaOwnRecordIncludedHidden,
   omahaOwnRecordKeyOf,
   omahaOwnRecordOf,
@@ -3715,6 +3719,8 @@ function satelliteFirstIn(player: SeatPlayer, gs: HorseGameStateV2): boolean {
 }
 
 let satelliteSeatFrameOpen = false;
+/** omahaBettorRecordCoversRaisesAndEveryHand: its frame is open (the decision it asks is not framed again). */
+let bettorRecordFrameOpen = false;
 /** satelliteSeatEquityReachesEveryStack: the field just built was a stack under the seat line (telemetry only). */
 let satelliteUnderLinePriced = false;
 /**
@@ -18783,6 +18789,14 @@ function omahaFacingBetEvRule(
         noteFire('omaha_people_prior_priced');
         if (ev.anchored.shown > 0) noteFire('omaha_people_prior_record_read');
         if (ev.anchored.changed) noteFire('omaha_people_prior_changed');
+        // omahaBettorRecordCoversRaisesAndEveryHand (default off): the record read says what it found. A raise whose
+        // first-raise cell held a shown raise, and (bet or raise) a cell that was looked up and held no shown wager:
+        // the price then stood on people's cell alone, and the receipt says so instead of saying nothing
+        if (opts.omahaBettorRecordCoversRaisesAndEveryHand === true) {
+          if (ev.anchored.shown > 0) {
+            if (spot.isRaise === true) noteFire('omaha_bettor_record_raise_read');
+          } else noteFire('omaha_bettor_record_cell_empty');
+        }
       }
       if (ev.defend) {
         noteFire('omaha_defend_priced');
@@ -20029,48 +20043,67 @@ function omahaFacingBetEvCount(
                 twoStreet:
                   spot.street === 'turn' && !spot.final && spot.bettorCanBarrelRiver !== false,
                 record:
-                  mind && bettor && spot.isRaise !== true
-                    ? checkedLine
+                  mind && bettor && spot.isRaise === true
+                    ? // omahaBettorRecordCoversRaisesAndEveryHand (default off): a raise reads his first-raise cell of
+                      // the street, as a bet reads his bet cell. Off: a raise reads no record, as before
+                      opts.omahaBettorRecordCoversRaisesAndEveryHand === true
                       ? omahaOwnRecordOf(
                           bettor.user_id,
                           omahaOwnRecordKeyOf({
                             game: variant,
                             street: spot.street,
                             size: potFraction(spot.potFrac),
-                            line: 'checked',
-                            countsHidden: omahaPeoplePriorRecordCountsHidden(hiddenKey),
-                          }),
-                          opts.omahaRecordReadsItsOwnCell === true
+                            line: 'any',
+                            countsHidden: false,
+                            raise: true,
+                          })
                         )
-                      : omahaOwnRecordOf(
-                          bettor.user_id,
-                          omahaOwnRecordKeyOf({
-                            game: variant,
-                            street: spot.street,
-                            size: potFraction(spot.potFrac),
-                            line: (
-                              opts.omahaRecordReadsItsOwnCell === true
-                                ? omahaBetReadIsLaterBarrel(
-                                    gs.actionHistory,
-                                    spot.street,
-                                    spot.bettorSeat
-                                  )
-                                : omahaMeasuredLineOf(
-                                    gs.actionHistory,
-                                    spot.street,
-                                    spot.bettorSeat,
-                                    false
-                                  ) === 'agg'
-                            )
-                              ? 'barrel'
-                              : 'any',
-                            countsHidden:
-                              omahaPeoplePriorRecordCountsHidden(hiddenKey) || riverMucked,
-                          }),
-                          opts.omahaRecordReadsItsOwnCell === true
-                        )
-                    : null,
+                      : null
+                    : mind && bettor
+                      ? checkedLine
+                        ? omahaOwnRecordOf(
+                            bettor.user_id,
+                            omahaOwnRecordKeyOf({
+                              game: variant,
+                              street: spot.street,
+                              size: potFraction(spot.potFrac),
+                              line: 'checked',
+                              countsHidden: omahaPeoplePriorRecordCountsHidden(hiddenKey),
+                            }),
+                            opts.omahaRecordReadsItsOwnCell === true
+                          )
+                        : omahaOwnRecordOf(
+                            bettor.user_id,
+                            omahaOwnRecordKeyOf({
+                              game: variant,
+                              street: spot.street,
+                              size: potFraction(spot.potFrac),
+                              line: (
+                                opts.omahaRecordReadsItsOwnCell === true
+                                  ? omahaBetReadIsLaterBarrel(
+                                      gs.actionHistory,
+                                      spot.street,
+                                      spot.bettorSeat
+                                    )
+                                  : omahaMeasuredLineOf(
+                                      gs.actionHistory,
+                                      spot.street,
+                                      spot.bettorSeat,
+                                      false
+                                    ) === 'agg'
+                              )
+                                ? 'barrel'
+                                : 'any',
+                              countsHidden:
+                                omahaPeoplePriorRecordCountsHidden(hiddenKey) || riverMucked,
+                            }),
+                            opts.omahaRecordReadsItsOwnCell === true
+                          )
+                      : null,
                 ...(ownRatio !== undefined ? { ratioScale: ownRatio } : {}),
+                ...(opts.omahaBettorRecordCoversRaisesAndEveryHand === true && spot.isRaise === true
+                  ? { raiseRecord: true }
+                  : {}),
                 telemetry: telemetryOn(opts),
               };
               const anchored = omahaPeoplePriorShare(priorInput);
@@ -25148,6 +25181,77 @@ export class HorseLogic {
         if (off && off.action !== on.action) {
           noteFire('omaha_facing_bet_tables_per_player_changed');
           noteDecisionRuleReceipt('omaha_facing_bet_tables_per_player_changed', off, on);
+        }
+      }
+      return on;
+    }
+    // omahaBettorRecordCoversRaisesAndEveryHand (PLO lead-20 worker plo-horsebettor 2026-12-13, default OFF;
+    // HorseOmahaBetRead.ts "THE EVERY-HAND BOOT RECORD"): with the option on (after the game scope above) in a PLO4/PLO5
+    // cash TURN or RIVER decision that FACES A BET (the decisions the facing-bet price prices), the decision is made
+    // with its game's every-hand layer added to every read of the per-bettor bet record (the hands of the 72 h before the
+    // boot that the boot read did not load), and a raise reads the bettor's first-raise cell (at the price's own read
+    // site). One rule for every bettor: nothing here reads who a player is. Layer not committed yet: the recent store,
+    // as before, and a receipt says so (the raise cell is still read). PER-HAND OPTION RECEIPT (telemetry armed, and only
+    // when a read took a layer row or a raise cell held a shown raise): the same decision again with the option off, on
+    // the same RNG position (rewound), telemetry suspended and the deep-dive collector detached; it decides nothing, and
+    // a different action records omaha_bettor_record_changed (off action > on action). Off: nothing here runs.
+    if (
+      opts.omahaBettorRecordCoversRaisesAndEveryHand === true &&
+      !bettorRecordFrameOpen &&
+      (gameState.stage === 'turn' || gameState.stage === 'river') &&
+      omahaDecisionFacesABet(player, gameState) &&
+      omahaOptionGameOf(player, gameState) !== null
+    ) {
+      const bettorRecordGame = String(gameState.gameVariant ?? '').toLowerCase();
+      const bettorRecordReady = omahaBetReadEveryHandReady(bettorRecordGame);
+      const bettorRecordRng0 = saveFastRandom();
+      const bettorRecordRows0 = omahaBetReadLongRowsTaken();
+      const bettorRecordRaises0 = omahaBetReadRaiseRecordsRead();
+      bettorRecordFrameOpen = true;
+      let on: HorseDecision;
+      try {
+        on = omahaBetReadWithEveryHand(bettorRecordReady, bettorRecordGame, () =>
+          HorseLogic.decide(
+            player,
+            gameState,
+            style,
+            mods,
+            opts,
+            rangeCapture,
+            planReadCapture,
+            deepDiveCapture
+          )
+        );
+      } finally {
+        bettorRecordFrameOpen = false;
+      }
+      const bettorRecordLayerRead = omahaBetReadLongRowsTaken() !== bettorRecordRows0;
+      const bettorRecordRaiseRead = omahaBetReadRaiseRecordsRead() !== bettorRecordRaises0;
+      if (telemetryOn(opts)) {
+        if (!bettorRecordReady) noteFire('omaha_bettor_record_every_hand_not_ready_seen');
+        else if (bettorRecordLayerRead) noteFire('omaha_bettor_record_every_hand_read');
+      }
+      if (telemetryOn(opts) && (bettorRecordLayerRead || bettorRecordRaiseRead)) {
+        const bettorRecordRng1 = saveFastRandom();
+        let off: HorseDecision | null = null;
+        try {
+          restoreFastRandom(bettorRecordRng0);
+          off = withHorseDeepDiveCapture(undefined, false, () =>
+            withBrainTelemetrySuspended(() =>
+              HorseLogic.decide(player, gameState, style, mods, {
+                ...opts,
+                omahaBettorRecordCoversRaisesAndEveryHand: false,
+              })
+            )
+          );
+        } catch {
+          off = null;
+        } finally {
+          restoreFastRandom(bettorRecordRng1);
+        }
+        if (off && off.action !== on.action) {
+          noteFire('omaha_bettor_record_changed');
+          noteDecisionRuleReceipt('omaha_bettor_record_changed', off, on);
         }
       }
       return on;

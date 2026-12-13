@@ -7,7 +7,21 @@ import {
 import { withIcmTableSharedCacheReadOnly } from '../IcmModel.js';
 import { installOmahaTurn4bHudProviders } from '../opponentHud/OmahaTurn4bHudProviders.js';
 import { warmOmahaMathCore } from '../omahaMathCore/OmahaMathCoreWarmUp.js';
-import { omahaBetReadLearn, omahaBetReadLongBuilder } from '../HorseOmahaBetRead.js';
+import {
+  OMAHA_BET_READ_EVERY_HAND_GAMES,
+  OMAHA_BET_READ_EVERY_HAND_MAX_HANDS,
+  omahaBetReadEveryHandBuilder,
+  omahaBetReadLearn,
+  omahaBetReadLongBuilder,
+  type OmahaBetReadEveryHandGame,
+  type OmahaBetReadHand,
+} from '../HorseOmahaBetRead.js';
+import {
+  BETTOR_RECORD_EVERY_HAND_PAGE_ROWS,
+  bettorRecordEveryHandOf,
+  type BettorRecordEveryHandRow,
+} from '../HorseBettorRecordEveryHand.js';
+import { readBettorRecordEveryHandPage } from '../../services/HorseBettorRecordEveryHandStore.js';
 import { holdemBetReadLearn, holdemBetReadLongBuilder } from '../HorseHoldemBetRead.js';
 import {
   opponentRecordWindowOf,
@@ -521,6 +535,15 @@ export interface HorseDecisionWorkerDependencies {
   ): Promise<OwnRecordRow[] | null>;
   /** The boot read's start (epoch ms); production: HorseExploitHydrator.exploitHydrationSinceMs. */
   ownRecordThroughMs?(): number | null;
+  /** omahaBettorRecordCoversRaisesAndEveryHand test seam (production: services/HorseBettorRecordEveryHandStore.ts):
+   *  one page, newest first, of one game's hands of the boot window that the boot read did not load. */
+  readBettorRecordEveryHandPage?(
+    game: string,
+    sinceMs: number,
+    throughMs: number,
+    before: { createdAt: string; id: string } | null,
+    limit?: number
+  ): Promise<BettorRecordEveryHandRow[] | null>;
   /** Wall clock for the long layer's ages (epoch ms); production: Date.now. */
   wallClockMs?(): number;
   /** Legacy diagnostic injection, retained for caller compatibility. Live
@@ -1084,6 +1107,9 @@ const STAGED_RECEIPTS_HELD = 8;
 const OWN_RECORD_QUEUE_MAX = 5000;
 const OWN_RECORD_MAX_PAGES = 200;
 const OWN_RECORD_BUILD_SLICE = 1000;
+/** omahaBettorRecordCoversRaisesAndEveryHand: hands learned per step on the worker's lane (a request waits behind at
+ *  most one slice; a shown bet costs a card-seeded sample, so a slice is small). */
+export const BETTOR_RECORD_EVERY_HAND_BUILD_SLICE = 20;
 /** One staged receipt as it rides in a later decision record: it names the decision it re-decided. */
 interface StagedOptionShadowReceipt {
   decisionKey: string;
@@ -1402,6 +1428,12 @@ export class HorseDecisionWorkerRuntime {
   /** OPPONENT RECORD LONG WINDOW: the window the runtime settings named (null: the default, nothing written or loaded). */
   private ownRecordWindow: { longDays: number; halfLifeDays: number } | null = null;
   private ownRecordLoad: 'idle' | 'loading' | 'loaded' | 'failed' = 'idle';
+  /** omahaBettorRecordCoversRaisesAndEveryHand (lead-20 plo-horsebettor 2026-12-13): each game's every-hand layer
+   *  loads once per worker, on its own chain, from the first decision that names the option on (or stages it). */
+  private readonly bettorRecordEveryHandLoad: Record<
+    OmahaBetReadEveryHandGame,
+    'idle' | 'loading' | 'loaded' | 'failed'
+  > = { plo4: 'idle', plo5: 'idle' };
   private ownRecordQueue: OwnRecordRow[] = [];
   private ownRecordFlushing = false;
   private ownRecordLastFlushMs = 0;
@@ -4154,6 +4186,21 @@ export class HorseDecisionWorkerRuntime {
       // OPPONENT RECORD LONG WINDOW (2026-12-01): the window this hand's runtime settings name (absent at the default:
       // nothing). The first time a long window is named the worker starts writing and loads the long layer, after the
       // answer and off the decision path (loadOwnRecordLongLayer).
+      // THE EVERY-HAND BOOT RECORD (2026-12-13): the first decision that names
+      // omahaBettorRecordCoversRaisesAndEveryHand on (or stages it in shadow) starts each game's every-hand layer
+      // load, after the answer and off the decision path (loadBettorRecordEveryHandLayer). Off: nothing.
+      try {
+        if (
+          (request.opts as { omahaBettorRecordCoversRaisesAndEveryHand?: unknown } | undefined)
+            ?.omahaBettorRecordCoversRaisesAndEveryHand === true ||
+          shadowPick === 'omahaBettorRecordCoversRaisesAndEveryHand'
+        )
+          for (const g of OMAHA_BET_READ_EVERY_HAND_GAMES)
+            if (this.bettorRecordEveryHandLoad[g] === 'idle')
+              void this.loadBettorRecordEveryHandLayer(g);
+      } catch {
+        this.deps.noteFeature('omaha_bettor_record_every_hand_failed_seen');
+      }
       try {
         const w = opponentRecordWindowOf(request.opts ?? {});
         if (w) {
@@ -4720,6 +4767,98 @@ export class HorseDecisionWorkerRuntime {
         if (this.ownRecordQueue.length >= OWN_RECORD_APPEND_MAX) this.flushOwnRecordRows();
       })
       .catch(() => this.deps.noteFeature('own_record_write_failed_seen'));
+  }
+
+  /**
+   * THE EVERY-HAND BOOT RECORD (omahaBettorRecordCoversRaisesAndEveryHand; lead-20 plo-horsebettor 2026-12-13): loads
+   * ONE game's every-hand layer once per worker: that game's hands of the boot read's own 72 h window that the boot
+   * read did not load (only hands that reached the turn), newest first up to OMAHA_BET_READ_EVERY_HAND_MAX_HANDS, read
+   * in pages off the decision path on this game's own chain (a slow, failed or hung read of one game delays that game
+   * only), learned on the worker's lane in slices of BETTOR_RECORD_EVERY_HAND_BUILD_SLICE hands (a request waits behind
+   * at most one slice), committed in one step. Until then, and on any failure, that game's decisions read the recent
+   * store, as before.
+   */
+  private async loadBettorRecordEveryHandLayer(game: OmahaBetReadEveryHandGame): Promise<void> {
+    if (this.bettorRecordEveryHandLoad[game] !== 'idle') return;
+    this.bettorRecordEveryHandLoad[game] = 'loading';
+    const clock = (): number => (this.deps.wallClockMs ?? Date.now)();
+    const fail = (): void => {
+      this.bettorRecordEveryHandLoad[game] = 'failed';
+      if (game === 'plo4') this.deps.noteFeature('omaha_bettor_record_every_hand_failed_plo4_seen');
+      else this.deps.noteFeature('omaha_bettor_record_every_hand_failed_plo5_seen');
+    };
+    try {
+      const startMs = clock();
+      // the boot read's own window: (its start, its start + 72 h]; hands after it are the live learner's
+      const sinceMs =
+        (this.deps.ownRecordThroughMs ?? exploitHydrationSinceMs)() ?? startMs - 72 * 3600_000;
+      const throughMs = sinceMs + 72 * 3600_000;
+      const read = this.deps.readBettorRecordEveryHandPage ?? readBettorRecordEveryHandPage;
+      const hands: OmahaBetReadHand[] = [];
+      let before: { createdAt: string; id: string } | null = null;
+      let bytes = 0;
+      while (hands.length < OMAHA_BET_READ_EVERY_HAND_MAX_HANDS) {
+        const want = Math.min(
+          BETTOR_RECORD_EVERY_HAND_PAGE_ROWS,
+          OMAHA_BET_READ_EVERY_HAND_MAX_HANDS - hands.length
+        );
+        const got = await read(game, sinceMs, throughMs, before, want);
+        if (got === null) return fail();
+        for (const row of got) {
+          const hand = bettorRecordEveryHandOf(row, game);
+          if (hand) hands.push(hand);
+          bytes += Array.isArray(row.actions) ? row.actions.length : 0;
+        }
+        if (got.length < want) break;
+        const last = got[got.length - 1]!;
+        before = { createdAt: last.created_at, id: last.id };
+      }
+      this.deps.noteDecision(`omaha_bettor_record_load_read_ms_${game}`, clock() - startMs);
+      this.deps.noteDecision(`omaha_bettor_record_load_actions_${game}`, bytes);
+      let b: ReturnType<typeof omahaBetReadEveryHandBuilder> = null;
+      const built = { ms: 0 };
+      const step = (fn: () => void): void => {
+        this.operation = this.operation
+          .then(async () => {
+            try {
+              await this.turnEventLoop();
+            } catch {
+              /* a failed yield must never stall or reject the only lane */
+            }
+          })
+          .then(() => {
+            if (this.bettorRecordEveryHandLoad[game] !== 'loading') return;
+            try {
+              fn();
+            } catch {
+              fail();
+            }
+          });
+      };
+      step(() => {
+        b = omahaBetReadEveryHandBuilder(game, { sinceMs, throughMs, nowMs: startMs });
+        if (!b) fail();
+      });
+      for (let i = 0; i < hands.length; i += BETTOR_RECORD_EVERY_HAND_BUILD_SLICE)
+        step(() => {
+          const s0 = performance.now();
+          b?.add(hands.slice(i, i + BETTOR_RECORD_EVERY_HAND_BUILD_SLICE));
+          const ms = performance.now() - s0;
+          built.ms += ms;
+          this.deps.noteDecision('omaha_bettor_record_load_slice_ms', ms);
+        });
+      step(() => {
+        if (!b || b.commit() === null) return fail();
+        this.bettorRecordEveryHandLoad[game] = 'loaded';
+        if (game === 'plo4')
+          this.deps.noteFeature('omaha_bettor_record_every_hand_loaded_plo4_seen');
+        else this.deps.noteFeature('omaha_bettor_record_every_hand_loaded_plo5_seen');
+        this.deps.noteDecision(`omaha_bettor_record_load_build_ms_${game}`, built.ms);
+        this.deps.noteDecision(`omaha_bettor_record_load_ready_ms_${game}`, clock() - startMs);
+      });
+    } catch {
+      fail();
+    }
   }
 
   /**

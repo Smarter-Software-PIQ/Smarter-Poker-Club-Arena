@@ -6,7 +6,8 @@
  *     --history <dir of partNNNNN.jsonl.gz history rows> --betread <dir of p-YYYY-MM-DD.json people-export days> \
  *     [--arms a=optA+optB,b=optC] [--seeds 1,7,42] [--allow-memory-off] [--bands <traffic band file>] \
  *     [--hud-asof <dir of partNNNNN.jsonl.gz hand_history rows> [--hud-population <population file>]] \
- *     [--bounty-asof <bounty-events.json>] [--betread-hand-asof [--betread-boots <engine-boots.json>]]
+ *     [--bounty-asof <bounty-events.json>] [--betread-hand-asof [--betread-boots <engine-boots.json>
+ *       [--betread-every-hand <dir of q-YYYY-MM-DD.jsonl.gz>]]]
  *
  * --betread-hand-asof: the bet-read learner learns each export hand once the decision is later than the hand's settled
  * time (from --history, the rule the opponent memory keeps), with that time as the hand's time, never the hand being
@@ -14,6 +15,10 @@
  * (a record that follows a player's change lags a day or two). Hands not in --history keep the day rule.
  * Record: docs/horse-root-causes.d/replay-betread-learns-whole-days-two-days-late.md
  *
+ * --betread-every-hand (needs --betread-boots): the PLO4/PLO5 cash hands the boot read does not load (no person dealt
+ * in), one gzip JSON-lines file per UTC day, each hand in the people-export shape plus `ca` (its created time, epoch
+ * ms). The live learner learns them as a worker does (every hand since the installed boot), and at each boot the 72 h
+ * before it become the every-hand layer that option omahaBettorRecordCoversRaisesAndEveryHand reads.
  * --betread-boots (needs --betread-hand-asof): a JSON array of the engine's boot instants (ISO strings with a zone, or
  * epoch ms; engine_lifecycle_logs event 'boot'). Production's bet-read record is memory only: every boot rebuilds it
  * from the hands of the 72 h before the boot, and it learns live after that. With the boots given the replayed record
@@ -126,7 +131,32 @@ if (bd) {
       throw new Error('--betread-boots needs --betread-hand-asof');
     boots = engineBootInstantsOf(JSON.parse(readFileSync(bootsFile, 'utf8')));
   }
-  betRead = new AsOfBetRead(days, args.includes('--betread-hand-asof') ? handTimes : null, boots);
+  let others: Array<{ h: PeopleExportDay['hands'][number]; atMs: number }> | null = null;
+  const everyHandDir = opt('betread-every-hand');
+  if (everyHandDir) {
+    if (!boots) throw new Error('--betread-every-hand needs --betread-boots');
+    others = [];
+    for (const f of readdirSync(everyHandDir)
+      .filter((n) => /^q-\d{4}-\d{2}-\d{2}\.jsonl\.gz$/.test(n))
+      .sort())
+      for (const l of gunzipSync(readFileSync(join(everyHandDir, f)))
+        .toString('utf8')
+        .split('\n')) {
+        if (!l.trim()) continue;
+        const h = JSON.parse(l) as PeopleExportDay['hands'][number] & { ca?: unknown };
+        const atMs = Number(h.ca);
+        if (!Number.isFinite(atMs))
+          throw new Error(`--betread-every-hand: hand ${h.id} has no time`);
+        others.push({ h, atMs });
+      }
+    console.error(`every-hand export hands ${others.length}`);
+  }
+  betRead = new AsOfBetRead(
+    days,
+    args.includes('--betread-hand-asof') ? handTimes : null,
+    boots,
+    others
+  );
 }
 
 let hud: { asOf: OpponentHudAsOf; population: Record<string, HudPopulation> | null } | null = null;
@@ -185,7 +215,7 @@ out.end(() => {
             ? `; hand as-of: ${betRead.timedHands} export hands by their own time, ${betRead.dayRuleHands} with no time ${betRead.bootsMs ? 'not learned' : 'on the day rule'}`
             : '') +
           (betRead.bootsMs
-            ? `; engine boots ${betRead.bootsMs.length}, record rebuilt ${betRead.rebuilds} times from the ${betRead.bootWindowMs / 3_600_000} h before a boot, ${betRead.beforeFirstBoot} decisions before the first boot given`
+            ? `${betRead.otherHands > 0 ? `; every-hand export ${betRead.otherHands} hands, ${betRead.othersLearnedLive} learned live` : ''}; engine boots ${betRead.bootsMs.length}, record rebuilt ${betRead.rebuilds} times from the ${betRead.bootWindowMs / 3_600_000} h before a boot, ${betRead.beforeFirstBoot} decisions before the first boot given`
             : '')
         : '')
   );
