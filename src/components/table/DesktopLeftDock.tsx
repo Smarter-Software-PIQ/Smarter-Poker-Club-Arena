@@ -11,14 +11,16 @@
 
 import React, { useEffect, useMemo, useRef, useState } from 'react';
 import { SpadeConsole } from '../console/SpadeConsole';
-import type { SessionStats } from '../../services/SessionStatsService';
+import { sessionStatsService, type SessionStats } from '../../services/SessionStatsService';
 import type { TournamentHudSnapshot } from '../tournament/TournamentHUD';
+import { masterBus } from '../../core/MasterBus';
 import { serverNow } from '../../utils/serverClock';
 import './DesktopLeftDock.css';
 
 export interface DesktopLeftDockProps {
   isOpen: boolean;
   onClose: () => void;
+  tableId?: string;
   tableName: string;
   isTournament: boolean;
   blindsLabel: string;
@@ -64,6 +66,7 @@ function finiteOrZero(n: number | undefined | null): number {
 export function DesktopLeftDock({
   isOpen,
   onClose,
+  tableId,
   tableName,
   isTournament,
   blindsLabel,
@@ -88,6 +91,23 @@ export function DesktopLeftDock({
   onCloseRef.current = onClose;
   const [, setDurationTick] = useState(0);
   const [, setCountdownTick] = useState(0);
+  const [liveSessionStats, setLiveSessionStats] = useState<SessionStats | null>(null);
+
+  useEffect(() => {
+    setLiveSessionStats(null);
+    if (!isOpen || isTournament || !tableId) return;
+    const unsub = masterBus.subscribe('SESSION_STATS_UPDATE', (event) => {
+      const payload = event.payload as unknown as
+        | { tableId?: string; stats?: SessionStats }
+        | undefined;
+      if (!payload || payload.tableId !== tableId) return;
+      const latest = sessionStatsService.getStats(tableId) ?? payload.stats ?? null;
+      if (latest) setLiveSessionStats({ ...latest });
+    });
+    return () => unsub();
+  }, [isOpen, isTournament, tableId]);
+
+  const effectiveSessionStats = liveSessionStats ?? sessionStats;
 
   useEffect(() => {
     if (!isOpen) return;
@@ -120,7 +140,7 @@ export function DesktopLeftDock({
     };
   }, [isOpen]);
 
-  const trackSessionTime = isOpen && !isTournament && Boolean(sessionStats);
+  const trackSessionTime = isOpen && !isTournament && Boolean(effectiveSessionStats);
   useEffect(() => {
     if (!trackSessionTime) return;
     const timer = window.setInterval(() => {
@@ -215,10 +235,10 @@ export function DesktopLeftDock({
 
   if (!isOpen) return null;
 
-  const net = finiteOrZero(sessionStats?.profitLoss);
+  const net = finiteOrZero(effectiveSessionStats?.profitLoss);
   const netSign = net > 0 ? '+' : '';
   const netTone = net > 0 ? 'sc-ink--green' : net < 0 ? 'sc-ink--red' : 'sc-ink--muted';
-  const bbWon = finiteOrZero(sessionStats?.bigBlindsWon);
+  const bbWon = finiteOrZero(effectiveSessionStats?.bigBlindsWon);
   const bbSign = bbWon > 0 ? '+' : '';
   const safeAnte = finiteOrZero(resolvedAnte);
   const safeSeated = Math.max(0, Math.trunc(finiteOrZero(seatedCount)));
@@ -267,8 +287,8 @@ export function DesktopLeftDock({
         pill={
           isTournament
             ? tournamentPill
-            : sessionStats
-              ? `${Math.max(0, Math.trunc(finiteOrZero(sessionStats.handsPlayed)))} Hands`
+            : effectiveSessionStats
+              ? `${Math.max(0, Math.trunc(finiteOrZero(effectiveSessionStats.handsPlayed)))} Hands`
               : 'Ready'
         }
         pillInk={isTournament ? 'blue' : net > 0 ? 'green' : net < 0 ? 'red' : 'blue'}
@@ -386,7 +406,7 @@ export function DesktopLeftDock({
             </>
           )}
 
-          {!isTournament && sessionStats && (
+          {!isTournament && effectiveSessionStats && (
             <>
               <div className="desktop-left-dock__divider" />
               <div className="desktop-left-dock__row">
@@ -400,20 +420,20 @@ export function DesktopLeftDock({
               <div className="desktop-left-dock__row">
                 <span className="desktop-left-dock__label">Session Time</span>
                 <span className="desktop-left-dock__value">
-                  {formatDuration(sessionStats.sessionStartTime)}
+                  {formatDuration(effectiveSessionStats.sessionStartTime)}
                 </span>
               </div>
               <div className="desktop-left-dock__row">
                 <span className="desktop-left-dock__label">VPIP / PFR</span>
                 <span className="desktop-left-dock__value">
-                  {Math.round(finiteOrZero(sessionStats.vpipPercent))}% /{' '}
-                  {Math.round(finiteOrZero(sessionStats.pfrPercent))}%
+                  {Math.round(finiteOrZero(effectiveSessionStats.vpipPercent))}% /{' '}
+                  {Math.round(finiteOrZero(effectiveSessionStats.pfrPercent))}%
                 </span>
               </div>
               <div className="desktop-left-dock__row">
                 <span className="desktop-left-dock__label">Pace</span>
                 <span className="desktop-left-dock__value">
-                  {Math.round(finiteOrZero(sessionStats.handsPerHour))} Hands/Hr
+                  {Math.round(finiteOrZero(effectiveSessionStats.handsPerHour))} Hands/Hr
                 </span>
               </div>
             </>

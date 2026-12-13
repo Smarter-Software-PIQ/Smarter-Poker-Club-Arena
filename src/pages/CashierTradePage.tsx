@@ -944,8 +944,8 @@ function CashierTradeWorkspace() {
   transferRecoveryRef.current = transferRecovery;
   const [amount, setAmount] = useState('');
   const [sendSource, setSendSource] = useState<SendSource>('agent_wallet');
-  // New tickets use cashable player/agent chips. Promo remains a type only
-  // for exact recovery of a historical submitted intent, never a new choice.
+  // Tickets can be funded from player_wallet, agent_wallet, or (for owner,
+  // co_owner, super_agent, agent, sub_agent) promo_wallet with Play Through.
   const [ticketSource, setTicketSource] = useState<
     'player_wallet' | 'agent_wallet' | 'promo_wallet'
   >('player_wallet');
@@ -3175,12 +3175,12 @@ function CashierTradeWorkspace() {
   // behind a disabled option.
   useEffect(() => {
     if (
-      (selfSelected || !canSendPromoTicket(myRole)) &&
+      (selfSelected || !canSendPromoTicket(myRole) || Boolean(ticketTournament)) &&
       ticketSource === 'promo_wallet' &&
       !transferRecovery
     )
       setTicketSource('player_wallet');
-  }, [selfSelected, myRole, ticketSource, transferRecovery]);
+  }, [selfSelected, myRole, ticketTournament, ticketSource, transferRecovery]);
   useEffect(() => {
     if (
       amountModal === 'ticket' &&
@@ -3397,6 +3397,10 @@ function CashierTradeWorkspace() {
       return;
     }
     if (kind === 'ticket' && ticketSource === 'promo_wallet') {
+      if (!canSendPromoTicket(myRole)) {
+        toast?.error?.('Only Owners, Co-Owners, And Agents May Send Promo Tickets');
+        return;
+      }
       const overLimit = promoAllowance
         ? targets.find(
             (target) =>

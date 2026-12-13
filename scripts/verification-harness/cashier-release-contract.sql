@@ -27,6 +27,7 @@ DECLARE
   v_owner_claims_installed boolean;
   v_owner_claim_hardening_installed boolean;
   v_union_clawback_hardened_installed boolean;
+  v_secondary_sweep_hardened_installed boolean;
   v_staff_2fa_installed boolean;
   v_def text;
   c_staff_2fa_guard constant text := E'\n  -- Staff action: second factor when its policy row says so (20261211030036).\n'
@@ -321,6 +322,11 @@ BEGIN
 
   SELECT EXISTS (
     SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261213024000'
+  ) INTO v_secondary_sweep_hardened_installed;
+
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
      WHERE version = '20261211030036'
        AND name = 'staff_second_factor_policy_and_gate'
   ) INTO v_staff_2fa_installed;
@@ -563,6 +569,9 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_club_bank_reverse(uuid,text,uuid)',
+      -- 20261213024000 restores the missing 28000 live-session guard and
+      -- adds lock_timeout=5s. Hash is after c_staff_2fa_guard stripping.
+      'secondary_sweep_hardened_hash', 'f05a9436c6912d7da680a15a4ec33c58',
       'hash', '57316a8063bd10da0c74dc3cbba4a5c4'
     ),
     jsonb_build_object(
@@ -776,6 +785,10 @@ BEGIN
       'promo_successor_version', '20261116154841',
       'promo_successor_hash', '05904c3ee91fd2929cc9e7acadfa0796',
       'op_lock_successor_hash', '91880852805660c5ef7e83eb7a0f6dbb',
+      -- 20261213024000 validates raw p_amount (fixing dead scale check),
+      -- upgrades search_path to public, pg_temp, and adds lock_timeout=5s.
+      -- Hash is after c_dec11_session_gate_guard stripping.
+      'secondary_sweep_hardened_hash', 'ca0aa4a04f1f8e3993415016e3c79674',
       'search_path', 'search_path=public'
     ),
     jsonb_build_object(
@@ -814,6 +827,10 @@ BEGIN
       'signature', 'public.fn_union_clawback_promo_from_club(uuid,uuid,numeric,text,uuid)',
       -- 20261211015845 adds the live-session guard as the first statement.
       'session_gate_successor_hash', '9bc716af4d6a9bcfc7cffb0b1673413b',
+      -- 20261213024000 refuses raw sub-cent/NaN/>1e9 inputs, adds the
+      -- union-wallet advisory lock before union_wallets -> clubs FOR UPDATE,
+      -- and sets lock_timeout=5s.
+      'secondary_sweep_hardened_hash', 'be9b4b35c63e90090b3120835a110a70',
       'hash', 'd3019113da444c545a7b4475b700ad99',
       'owner_claim_successor_hash', '30cf33342c11d82953df1c067963f665'
     ),
@@ -866,6 +883,10 @@ BEGIN
     END IF;
     IF v_union_clawback_hardened_installed AND v_item ? 'union_clawback_hardened_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'union_clawback_hardened_hash');
+      v_item := v_item - 'search_path';
+    END IF;
+    IF v_secondary_sweep_hardened_installed AND v_item ? 'secondary_sweep_hardened_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'secondary_sweep_hardened_hash');
       v_item := v_item - 'search_path';
     END IF;
     IF v_promo_ticket_redeem_installed AND v_item ? 'promo_ticket_redeem_successor_hash' THEN

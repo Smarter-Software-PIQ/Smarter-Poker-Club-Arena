@@ -120,6 +120,16 @@
   pointer-events: none;
 }
 
+/* Desktop proportional throwables scale using individual CSS `scale` so
+   existing flight/impact `transform` keyframes play untouched (2026-12-13). */
+@media (min-width: 769px) {
+  .table-page .throw-animation__windup,
+  .table-page .throw-animation__spinner,
+  .table-page .throw-animation__impact-icon {
+    scale: clamp(1.18, calc(1 + 0.015vw), 1.42);
+  }
+}
+
 /* =================================================================================
    PHASE 1 -- WINDUP (pop at the thrower's seat)
    ================================================================================= */

@@ -30,6 +30,7 @@ import {
   placeHiddenFans,
   type CardBox,
 } from '../lib/protectedCardPlacement';
+import { DESKTOP_DISPLAY_REPAIR_EVENT, subscribeMediaQuery } from '../lib/desktopTableFit';
 import {
   assignProtectedWagers,
   capWagerSlot,
@@ -905,11 +906,15 @@ export function useProtectedCardLayout(
       // bounties, and the board via placeHiddenFans.
       // Compact <=480px compatibility layouts keep their established outboard fans.
       const desktopInwardFans = window.innerWidth >= 769 && window.innerHeight > 500;
-      const desktopFineShortInwardFans =
-        window.innerWidth >= 769 &&
-        window.innerHeight >= 360 &&
+      const hasFinePointer =
         typeof window.matchMedia === 'function' &&
-        window.matchMedia('(pointer: fine)').matches;
+        (window.matchMedia('(pointer: fine)').matches ||
+          (window.matchMedia('(any-pointer: fine)').matches &&
+            (window.matchMedia('(hover: hover)').matches ||
+              window.matchMedia('(any-hover: hover)').matches) &&
+            (typeof screen !== 'undefined' ? screen.width || 0 : 0) >= 1024));
+      const desktopFineShortInwardFans =
+        window.innerWidth >= 769 && window.innerHeight >= 360 && hasFinePointer;
       const inwardFans =
         desktopStage ||
         desktopInwardFans ||
@@ -943,8 +948,12 @@ export function useProtectedCardLayout(
         : '.seat--hero .seat__cards .seat__card,.seat__cards--revealed .seat__card';
       // Production uses the desktop-width viewport on phones. Preserve the
       // legacy <=480px fallback for browsers that ignore that viewport.
+      // Opt-in 16:10 landscape oval places seat 3 on the horizontal rail — do
+      // not yank it upward toward the portrait top-cap bar.
       const sixMax =
-        page.getAttribute('data-seats') === '6' && (desktopStage || pageBox.width > 480);
+        !page.classList.contains('table-page--desktop-landscape') &&
+        page.getAttribute('data-seats') === '6' &&
+        (desktopStage || pageBox.width > 480);
       for (const pod of scaler.querySelectorAll('.seat-wrapper--cap, .seat-wrapper--top')) {
         const seat = pod.querySelector<HTMLElement>('.seat');
         // The portrait top seat raises its plate and fan together. Other
@@ -996,7 +1005,7 @@ export function useProtectedCardLayout(
         parseFloat(getComputedStyle(page).getPropertyValue('--sp-bbj-plate-h')) || 0;
       const chromeBottom = chrome.length
         ? Math.max(...chrome.map((box) => box.bottom))
-        : pageBox.top + plateHeight;
+        : pageBox.top + plateHeight * scale;
       if (sixMax || (!desktopStage && pageBox.width <= 768)) {
         // Each top pod's own placement, computed exactly as before. A second
         // pass below levels chairs that share one rail line.
@@ -1044,7 +1053,7 @@ export function useProtectedCardLayout(
             const shiftFor = (top: number) => {
               const clearance =
                 largeHand && window.innerHeight > window.innerWidth
-                  ? Math.max(8, cardHeight + 9 - (plateTop - top))
+                  ? Math.max(8, cardHeight + 9 - (plateTop - top) / scale)
                   : 8;
               // Dan 2026-10-26: the six-max top-centre villain rises to the
               // tab/action bar, with only the crown clipped. Corner jackpot
@@ -3149,6 +3158,26 @@ export function useProtectedCardLayout(
       ) {
         clearWagersOfNoteMarkers();
         clearDealerOfHudBoxes();
+        const postScale = tableRenderScale(scaler);
+        const postFineShort =
+          window.innerWidth >= 769 &&
+          window.innerHeight >= 360 &&
+          typeof window.matchMedia === 'function' &&
+          (window.matchMedia('(pointer: fine)').matches ||
+            (window.matchMedia('(any-pointer: fine)').matches &&
+              (window.matchMedia('(hover: hover)').matches ||
+                window.matchMedia('(any-hover: hover)').matches) &&
+              (typeof screen !== 'undefined' ? screen.width || 0 : 0) >= 1024));
+        const postInwardFans =
+          isDesktopStage() ||
+          (window.innerWidth >= 769 && window.innerHeight > 500) ||
+          postFineShort;
+        if (
+          postInwardFans &&
+          scaler.querySelector('.seat__cards--opponent:not(.seat__cards--revealed)')
+        ) {
+          placeHiddenFans(scaler, page, page.getBoundingClientRect(), postScale);
+        }
       }
       if (
         paintReady &&
@@ -3274,13 +3303,30 @@ export function useProtectedCardLayout(
     });
     document.fonts?.addEventListener('loadingdone', schedule);
     document.addEventListener('fullscreenchange', schedule);
+    document.addEventListener('webkitfullscreenchange', schedule);
     window.addEventListener('resize', schedule);
+    window.addEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, schedule);
+    // Multi-monitor DPI drag: re-run protected card/seat placement when window moves
+    // between displays with different devicePixelRatio (even if CSS dimensions match).
+    let unsubDpr: (() => void) | null = null;
+    const armDpr = () => {
+      if (!active || typeof window === 'undefined' || !window.matchMedia) return;
+      const dpr = window.devicePixelRatio || 1;
+      unsubDpr = subscribeMediaQuery(window.matchMedia(`(resolution: ${dpr}dppx)`), () => {
+        unsubDpr?.();
+        unsubDpr = null;
+        schedule();
+        armDpr();
+      });
+    };
+    armDpr();
     scaler.addEventListener('animationend', onMotionEnd);
     scaler.addEventListener('transitionend', onMotionEnd);
     scaler.addEventListener('load', schedule, true);
     scaler.addEventListener('error', schedule, true);
     return () => {
       active = false;
+      unsubDpr?.();
       placeRef.current = null;
       artwork.stop();
       page
@@ -3288,7 +3334,9 @@ export function useProtectedCardLayout(
         ?.style.removeProperty('--sp-hero-hand-tool-shift');
       document.fonts?.removeEventListener('loadingdone', schedule);
       document.removeEventListener('fullscreenchange', schedule);
+      document.removeEventListener('webkitfullscreenchange', schedule);
       window.removeEventListener('resize', schedule);
+      window.removeEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, schedule);
       resetWagers();
       observer.disconnect();
       mutations.disconnect();

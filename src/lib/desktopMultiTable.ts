@@ -29,6 +29,11 @@ export const DESKTOP_THREE_COL_MIN_W = 1500;
 export const TURN_FOCUS_GUARD_MS = 250;
 
 export const TABLE_POPOUT_CHANNEL_NAME = 'sp_club_arena_table_windows_v1';
+export const TABLE_POPOUT_STORAGE_RELAY_KEY = 'sp_club_arena_table_windows_relay_v1';
+export const TABLE_POPOUT_POSTMESSAGE_KIND = 'sp_club_arena_table_popout_v1';
+const POPOUT_STORAGE_RELAY_MAX_AGE_MS = 15_000;
+const POPOUT_TRANSPORT_DEDUPE_MS = 150;
+const POPOUT_GEOMETRY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const TABLE_POPOUT_WINDOW_WIDTH = 620;
 export const TABLE_POPOUT_WINDOW_HEIGHT = 980;
 export const POPOUT_GEOMETRY_STORAGE_KEY = 'sp_desktop_popout_geometry_v1';
@@ -40,6 +45,7 @@ export interface StoredPopoutGeometry {
   readonly top: number;
   readonly width: number;
   readonly height: number;
+  readonly updatedAt?: number;
 }
 
 export interface ScreenVirtualBounds {
@@ -47,25 +53,59 @@ export interface ScreenVirtualBounds {
   readonly availTop: number;
   readonly availWidth: number;
   readonly availHeight: number;
+  /**
+   * Standard Screen.isExtended (Chromium/Edge/Firefox/modern Safari): when
+   * explicitly `false` we know the host currently has a single display only
+   * (for example after unplugging an external monitor), so remembered coords
+   * must clamp strictly inside the single screen rather than ghost-monitor
+   * virtual space.
+   */
+  readonly isExtended?: boolean;
 }
 
-export function clearStoredPopoutGeometries(): void {
+function popoutGeometryStorageKey(userId?: string | null): string {
+  const clean = typeof userId === 'string' ? userId.trim() : '';
+  if (!clean || clean === 'guest') return POPOUT_GEOMETRY_STORAGE_KEY;
+  return `${POPOUT_GEOMETRY_STORAGE_KEY}:${clean}`;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function clearStoredPopoutGeometries(userId?: string | null): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.removeItem(POPOUT_GEOMETRY_STORAGE_KEY);
+    const scopedKey = popoutGeometryStorageKey(userId);
+    window.localStorage.removeItem(scopedKey);
+    if (scopedKey !== POPOUT_GEOMETRY_STORAGE_KEY) {
+      window.localStorage.removeItem(POPOUT_GEOMETRY_STORAGE_KEY);
+    }
   } catch {
     // Ignore storage failures.
   }
 }
 
-export function readStoredPopoutGeometry(slotKey: string): StoredPopoutGeometry | null {
+export function readStoredPopoutGeometry(
+  slotKey: string,
+  userId?: string | null
+): StoredPopoutGeometry | null {
   if (typeof window === 'undefined' || !slotKey) return null;
   try {
-    const raw = window.localStorage.getItem(POPOUT_GEOMETRY_STORAGE_KEY);
+    const scopedKey = popoutGeometryStorageKey(userId);
+    const raw = window.localStorage.getItem(scopedKey);
     if (!raw) return null;
-    const map = JSON.parse(raw) as Record<string, unknown>;
-    const entry = map?.[slotKey] as Record<string, unknown> | undefined;
-    if (!entry || typeof entry !== 'object') return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainRecord(parsed)) return null;
+    const entry = parsed[slotKey];
+    if (!isPlainRecord(entry)) return null;
+    if (
+      typeof entry.updatedAt === 'number' &&
+      Number.isFinite(entry.updatedAt) &&
+      Date.now() - entry.updatedAt > POPOUT_GEOMETRY_TTL_MS
+    ) {
+      return null;
+    }
     const left = Number(entry.left);
     const top = Number(entry.top);
     const width = Number(entry.width);
@@ -91,7 +131,11 @@ export function readStoredPopoutGeometry(slotKey: string): StoredPopoutGeometry 
   }
 }
 
-export function saveStoredPopoutGeometry(slotKey: string, geom: StoredPopoutGeometry): void {
+export function saveStoredPopoutGeometry(
+  slotKey: string,
+  geom: StoredPopoutGeometry,
+  userId?: string | null
+): void {
   if (typeof window === 'undefined' || !slotKey) return;
   if (
     !Number.isFinite(geom.left) ||
@@ -104,13 +148,38 @@ export function saveStoredPopoutGeometry(slotKey: string, geom: StoredPopoutGeom
     return;
   }
   try {
-    const raw = window.localStorage.getItem(POPOUT_GEOMETRY_STORAGE_KEY);
-    const map: Record<string, StoredPopoutGeometry> = raw ? JSON.parse(raw) : {};
+    const storageKey = popoutGeometryStorageKey(userId);
+    const raw = window.localStorage.getItem(storageKey);
+    let map: Record<string, StoredPopoutGeometry> = {};
+    if (raw) {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (isPlainRecord(parsed)) {
+          map = parsed as Record<string, StoredPopoutGeometry>;
+        }
+      } catch {
+        map = {};
+      }
+    }
+    const now = Date.now();
+    // Prune expired entries older than 30 days before writing.
+    for (const key of Object.keys(map)) {
+      const rec = map[key];
+      if (
+        !isPlainRecord(rec) ||
+        (typeof rec.updatedAt === 'number' &&
+          Number.isFinite(rec.updatedAt) &&
+          now - rec.updatedAt > POPOUT_GEOMETRY_TTL_MS)
+      ) {
+        delete map[key];
+      }
+    }
     map[slotKey] = {
       left: Math.round(geom.left),
       top: Math.round(geom.top),
       width: Math.round(geom.width),
       height: Math.round(geom.height),
+      updatedAt: now,
     };
     // Cap stored keys to prevent unbounded localStorage growth.
     const keys = Object.keys(map);
@@ -119,7 +188,7 @@ export function saveStoredPopoutGeometry(slotKey: string, geom: StoredPopoutGeom
         delete map[oldKey];
       }
     }
-    window.localStorage.setItem(POPOUT_GEOMETRY_STORAGE_KEY, JSON.stringify(map));
+    window.localStorage.setItem(storageKey, JSON.stringify(map));
   } catch {
     // Ignore storage quota / private-mode failures.
   }
@@ -141,6 +210,26 @@ export function clampPopoutGeometry(
 
   const width = Math.min(availW, Math.max(POPOUT_MIN_WIDTH, Math.round(geom.width)));
   const height = Math.min(availH, Math.max(POPOUT_MIN_HEIGHT, Math.round(geom.height)));
+
+  // Single-monitor guarantee: when `screen.isExtended === false` (e.g. an
+  // external monitor was just unplugged), clamp strictly onto the active
+  // primary display so a remembered pop-out can never spawn off-screen on a
+  // ghost monitor.
+  if (bounds.isExtended === false) {
+    const maxSingleLeft = availLeft + Math.max(0, availW - width);
+    const maxSingleTop = availTop + Math.max(0, availH - height);
+    const rawLeft = Math.round(geom.left);
+    const rawTop = Math.round(geom.top);
+    const left =
+      rawLeft < availLeft || rawLeft > maxSingleLeft
+        ? availLeft + Math.max(0, Math.round((availW - width) / 2))
+        : rawLeft;
+    const top =
+      rawTop < availTop || rawTop > maxSingleTop
+        ? availTop + Math.max(0, Math.round((availH - height) / 2))
+        : rawTop;
+    return { left, top, width, height };
+  }
 
   // Keep a generous multi-monitor reach (up to 1.5x current display width on either side)
   // while ensuring coordinates that are wildly off-desktop snap back safely.
@@ -230,22 +319,38 @@ export function computeDesktopGridLayout(input: {
   }
 
   if (preferred === '1x2') {
-    return {
-      interactive: true,
-      columns: 2,
-      rows: 1,
-      layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-1',
-    };
+    // 2 columns: single row for 2 tables, balanced 2 rows for 3–4 tables so
+    // extra tables never spill into an undersized implicit grid row.
+    return count > 2
+      ? {
+          interactive: true,
+          columns: 2,
+          rows: 2,
+          layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-2',
+        }
+      : {
+          interactive: true,
+          columns: 2,
+          rows: 1,
+          layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-1',
+        };
   }
 
   if (preferred === '1x3') {
     if (count >= 3 && vw >= DESKTOP_THREE_COL_MIN_W) {
-      return {
-        interactive: true,
-        columns: 3,
-        rows: 1,
-        layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-3-row-1',
-      };
+      return count >= 4
+        ? {
+            interactive: true,
+            columns: 3,
+            rows: 2,
+            layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-3-row-2',
+          }
+        : {
+            interactive: true,
+            columns: 3,
+            rows: 1,
+            layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-3-row-1',
+          };
     }
     return count === 2
       ? {
@@ -263,12 +368,19 @@ export function computeDesktopGridLayout(input: {
   }
 
   if (preferred === '2x2') {
-    return {
-      interactive: true,
-      columns: 2,
-      rows: 2,
-      layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-2',
-    };
+    return count === 2
+      ? {
+          interactive: true,
+          columns: 2,
+          rows: 1,
+          layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-1',
+        }
+      : {
+          interactive: true,
+          columns: 2,
+          rows: 2,
+          layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-2',
+        };
   }
 
   if (count === 2) {
@@ -311,7 +423,7 @@ export function cycleDesktopMultiTableLayoutMode(
   if (tableCount >= 3 && viewportWidth >= DESKTOP_THREE_COL_MIN_W) {
     modes.push('1x3');
   }
-  if (tableCount >= 2) {
+  if (tableCount >= 3) {
     modes.push('2x2');
   }
   const idx = modes.indexOf(current);
@@ -328,23 +440,29 @@ export function isInteractiveTabFocusTarget(target: EventTarget | null): boolean
   if (!target || typeof (target as HTMLElement).tagName !== 'string') return false;
   const el = target as HTMLElement;
   const tag = el.tagName.toUpperCase();
+  if (tag === 'BODY' || tag === 'HTML') return false;
   if (
+    el.isContentEditable ||
     tag === 'BUTTON' ||
     tag === 'A' ||
     tag === 'INPUT' ||
     tag === 'SELECT' ||
     tag === 'TEXTAREA' ||
-    tag === 'SUMMARY'
+    tag === 'SUMMARY' ||
+    tag === 'DETAILS' ||
+    tag === 'IFRAME' ||
+    tag === 'AUDIO' ||
+    tag === 'VIDEO'
   ) {
     return true;
   }
-  const tabIdxAttr = el.getAttribute?.('tabindex');
-  if (tabIdxAttr !== null && tabIdxAttr !== undefined && Number(tabIdxAttr) >= 0) {
+  const rawTabIdx = el.getAttribute?.('tabindex')?.trim();
+  if (rawTabIdx && Number.isFinite(Number(rawTabIdx)) && Number(rawTabIdx) >= 0) {
     return true;
   }
   return Boolean(
     el.closest?.(
-      '.action-panel, .desktop-left-dock, .table-chat, .hh-panel, .table-tab-bar, .multi-table-grid__pane-bar, .multi-table-page__urgent-strip, [role="menu"], [role="tablist"], [role="dialog"]'
+      '.action-panel, .pre-action-bar, .tournament-dock, .table-hud, .table-menu__dropdown, .desktop-left-dock, .desktop-fit-hint, .table-chat, .hh-panel, .table-tab-bar, .multi-table-grid__pane-bar, .multi-table-page__urgent-strip, .multi-table-page__popout-blocked, .multi-table-page__quickjoin, .multi-table-page__session-agg, .multi-table-page__take-seat, .multi-table-page__lobby-tab, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="combobox"], [role="listbox"], [role="slider"], [role="spinbutton"], [role="textbox"], [role="searchbox"], [role="treeitem"], [role="menu"], [role="tablist"], [role="toolbar"], [role="dialog"], [role="alertdialog"], [contenteditable="true"], [contenteditable=""]'
     )
   );
 }
@@ -404,11 +522,12 @@ export function computeUrgentActionQueue(
       c.decisionDeadlineMs > nowMs;
     if (!c.isMyTurn && !hasLiveDecision) continue;
 
-    const deadlineMs = hasLiveDecision
-      ? c.decisionDeadlineMs!
-      : typeof c.turnDeadlineMs === 'number' && Number.isFinite(c.turnDeadlineMs)
+    const turnDeadline =
+      c.isMyTurn && typeof c.turnDeadlineMs === 'number' && Number.isFinite(c.turnDeadlineMs)
         ? c.turnDeadlineMs
         : Number.POSITIVE_INFINITY;
+    const decisionDeadline = hasLiveDecision ? c.decisionDeadlineMs! : Number.POSITIVE_INFINITY;
+    const deadlineMs = Math.min(turnDeadline, decisionDeadline);
 
     const secondsLeft = Number.isFinite(deadlineMs)
       ? Math.max(0, Math.ceil((deadlineMs - nowMs) / 1000))
@@ -448,12 +567,45 @@ export function shouldPlayTableAudioAlert(input: {
 }
 
 export type TablePopoutMessage =
-  | { type: 'POPOUT_OPENED'; tableId: string; senderId: string }
-  | { type: 'POPOUT_CLOSED'; tableId: string; senderId: string }
-  | { type: 'POPOUT_FOCUS'; tableId: string; senderId: string }
-  | { type: 'POPOUT_MUTE_SYNC'; tableId: string; muted: boolean; senderId: string }
-  | { type: 'LEADER_ANNOUNCE'; tableId: string; senderId: string; sentAt: number; priority: number }
-  | { type: 'LEADER_RESIGN'; tableId: string; senderId: string };
+  | { type: 'POPOUT_OPENED'; tableId: string; senderId: string; userId?: string }
+  | { type: 'POPOUT_CLOSED'; tableId: string; senderId: string; userId?: string }
+  | { type: 'POPOUT_FOCUS'; tableId: string; senderId: string; userId?: string }
+  | { type: 'POPOUT_MUTE_SYNC'; tableId: string; muted: boolean; senderId: string; userId?: string }
+  | {
+      type: 'LEADER_ANNOUNCE';
+      tableId: string;
+      senderId: string;
+      sentAt: number;
+      priority: number;
+      userId?: string;
+    }
+  | { type: 'LEADER_RESIGN'; tableId: string; senderId: string; userId?: string };
+
+export function isValidPopoutMessage(data: unknown): data is TablePopoutMessage {
+  if (!isPlainRecord(data)) return false;
+  const { type, tableId, senderId, userId } = data;
+  if (typeof type !== 'string' || typeof tableId !== 'string' || tableId.length === 0) return false;
+  if (typeof senderId !== 'string' || senderId.length === 0) return false;
+  if (userId !== undefined && typeof userId !== 'string') return false;
+  switch (type) {
+    case 'POPOUT_OPENED':
+    case 'POPOUT_CLOSED':
+    case 'POPOUT_FOCUS':
+    case 'LEADER_RESIGN':
+      return true;
+    case 'POPOUT_MUTE_SYNC':
+      return typeof data.muted === 'boolean';
+    case 'LEADER_ANNOUNCE':
+      return (
+        typeof data.sentAt === 'number' &&
+        Number.isFinite(data.sentAt) &&
+        typeof data.priority === 'number' &&
+        Number.isFinite(data.priority)
+      );
+    default:
+      return false;
+  }
+}
 
 export function isPopoutTableWindow(): boolean {
   if (typeof window === 'undefined') return false;
@@ -479,6 +631,74 @@ export function buildPopoutTableUrl(tableId: string, origin?: string, basePath?:
 
 let sharedPopoutPostChannel: BroadcastChannel | null = null;
 let sharedPopoutPostChannelCtor: typeof BroadcastChannel | null = null;
+const trackedPopoutWindows = new Map<string, Window>();
+
+/**
+ * Inspects child pop-out `Window` references opened by this main window and
+ * returns every `tableId` whose pop-out window has already closed (`win.closed`),
+ * removing stale handles. Recovers main-tab audio immediately on Safari and
+ * crashed pop-out tabs where `beforeunload` / `pagehide` never fired.
+ */
+export function sweepClosedPopoutWindows(): string[] {
+  const closedIds: string[] = [];
+  for (const [tableId, win] of trackedPopoutWindows.entries()) {
+    let isClosed = false;
+    try {
+      isClosed = !win || win.closed === true;
+    } catch {
+      isClosed = true;
+    }
+    if (isClosed) {
+      trackedPopoutWindows.delete(tableId);
+      closedIds.push(tableId);
+    }
+  }
+  return closedIds;
+}
+
+/** Test-only helper to reset tracked pop-out child handles between unit tests. */
+export function _clearTrackedPopoutWindowsForTests(): void {
+  trackedPopoutWindows.clear();
+}
+
+function popoutMessageSignature(msg: TablePopoutMessage): string {
+  const mutedPart = msg.type === 'POPOUT_MUTE_SYNC' ? String(msg.muted) : '';
+  const sentAtPart = msg.type === 'LEADER_ANNOUNCE' ? String(msg.sentAt) : '';
+  return `${msg.type}|${msg.tableId}|${msg.senderId}|${msg.userId ?? ''}|${mutedPart}|${sentAtPart}`;
+}
+
+function postViaWindowPostMessage(msg: TablePopoutMessage): void {
+  if (typeof window === 'undefined') return;
+  const targetOrigin =
+    typeof window.location?.origin === 'string' &&
+    window.location.origin.length > 0 &&
+    window.location.origin !== 'null'
+      ? window.location.origin
+      : null;
+  if (!targetOrigin) return;
+  const envelope = { kind: TABLE_POPOUT_POSTMESSAGE_KIND, msg };
+
+  try {
+    const opener = window.opener as Window | null | undefined;
+    if (opener && opener !== window && !opener.closed) {
+      opener.postMessage(envelope, targetOrigin);
+    }
+  } catch {
+    // Ignore cross-origin or detached opener failures.
+  }
+
+  for (const [tableId, child] of trackedPopoutWindows.entries()) {
+    try {
+      if (!child || child.closed) {
+        trackedPopoutWindows.delete(tableId);
+        continue;
+      }
+      child.postMessage(envelope, targetOrigin);
+    } catch {
+      // Ignore closed/detached child window errors.
+    }
+  }
+}
 
 function getSharedPopoutPostChannel(): BroadcastChannel | null {
   if (typeof BroadcastChannel === 'undefined') return null;
@@ -501,11 +721,37 @@ function getSharedPopoutPostChannel(): BroadcastChannel | null {
   }
 }
 
+function postViaStorageFallback(msg: TablePopoutMessage): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const envelope = JSON.stringify({
+      msg,
+      ts: Date.now(),
+      nonce: Math.random().toString(36).slice(2, 8),
+    });
+    window.localStorage.setItem(TABLE_POPOUT_STORAGE_RELAY_KEY, envelope);
+    window.localStorage.removeItem(TABLE_POPOUT_STORAGE_RELAY_KEY);
+  } catch {
+    // Ignore storage quota or private-mode restrictions.
+  }
+}
+
 export function postTablePopoutMessage(msg: TablePopoutMessage): void {
-  if (typeof BroadcastChannel === 'undefined') return;
+  if (!isValidPopoutMessage(msg)) return;
+  // 3rd transport tier: direct same-origin opener/child `window.postMessage`
+  // keeps pop-out mute/focus/close sync alive even in strict Safari/Brave/Firefox
+  // partitioned-storage contexts where BroadcastChannel and localStorage are isolated.
+  postViaWindowPostMessage(msg);
+  if (typeof BroadcastChannel === 'undefined') {
+    postViaStorageFallback(msg);
+    return;
+  }
   try {
     const ch = getSharedPopoutPostChannel();
-    if (!ch) return;
+    if (!ch) {
+      postViaStorageFallback(msg);
+      return;
+    }
     ch.postMessage(msg);
   } catch {
     // Reset cached channel on error (e.g. closed/invalidated context) and retry once.
@@ -518,9 +764,13 @@ export function postTablePopoutMessage(msg: TablePopoutMessage): void {
     sharedPopoutPostChannelCtor = null;
     try {
       const fresh = getSharedPopoutPostChannel();
-      fresh?.postMessage(msg);
+      if (fresh) {
+        fresh.postMessage(msg);
+      } else {
+        postViaStorageFallback(msg);
+      }
     } catch {
-      // Ignore restricted/private BroadcastChannel contexts.
+      postViaStorageFallback(msg);
     }
   }
 }
@@ -528,42 +778,122 @@ export function postTablePopoutMessage(msg: TablePopoutMessage): void {
 export function subscribeTablePopoutChannel(
   onMessage: (msg: TablePopoutMessage) => void
 ): () => void {
-  if (typeof BroadcastChannel === 'undefined') return () => {};
-  try {
-    const ch = new BroadcastChannel(TABLE_POPOUT_CHANNEL_NAME);
-    const handler = (event: MessageEvent<TablePopoutMessage>) => {
-      if (
-        event.data &&
-        typeof event.data.type === 'string' &&
-        typeof event.data.tableId === 'string'
-      ) {
-        onMessage(event.data);
+  const primarySeenAt = new Map<string, number>();
+  const postMsgSeenAt = new Map<string, number>();
+
+  const pruneSeen = (map: Map<string, number>, now: number) => {
+    if (map.size <= 32) return;
+    for (const [k, ts] of map.entries()) {
+      if (now - ts > POPOUT_TRANSPORT_DEDUPE_MS) map.delete(k);
+    }
+  };
+
+  const safeDispatch = (raw: unknown, transport: 'primary' | 'postMessage') => {
+    if (!isValidPopoutMessage(raw)) return;
+    const now = Date.now();
+    const sig = popoutMessageSignature(raw);
+    if (transport === 'primary') {
+      const twinTs = postMsgSeenAt.get(sig);
+      if (twinTs !== undefined && now - twinTs <= POPOUT_TRANSPORT_DEDUPE_MS) {
+        postMsgSeenAt.delete(sig);
+        return;
+      }
+      primarySeenAt.set(sig, now);
+      pruneSeen(primarySeenAt, now);
+    } else {
+      const twinTs = primarySeenAt.get(sig);
+      if (twinTs !== undefined && now - twinTs <= POPOUT_TRANSPORT_DEDUPE_MS) {
+        primarySeenAt.delete(sig);
+        return;
+      }
+      postMsgSeenAt.set(sig, now);
+      pruneSeen(postMsgSeenAt, now);
+    }
+    try {
+      onMessage(raw);
+    } catch {
+      // Never let one subscriber error tear down cross-window coordination.
+    }
+  };
+
+  const cleanups: Array<() => void> = [];
+
+  if (typeof window !== 'undefined') {
+    const onWindowMessage = (event: MessageEvent<unknown>) => {
+      const expectedOrigin = window.location?.origin;
+      if (!expectedOrigin || expectedOrigin === 'null' || event.origin !== expectedOrigin) {
+        return;
+      }
+      if (!isPlainRecord(event.data) || event.data.kind !== TABLE_POPOUT_POSTMESSAGE_KIND) {
+        return;
+      }
+      safeDispatch(event.data.msg, 'postMessage');
+    };
+    window.addEventListener('message', onWindowMessage);
+    cleanups.push(() => window.removeEventListener('message', onWindowMessage));
+  }
+
+  let wiredBroadcast = false;
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      const ch = new BroadcastChannel(TABLE_POPOUT_CHANNEL_NAME);
+      const handler = (event: MessageEvent<unknown>) => safeDispatch(event.data, 'primary');
+      ch.addEventListener('message', handler);
+      cleanups.push(() => {
+        ch.removeEventListener('message', handler);
+        ch.close();
+      });
+      wiredBroadcast = true;
+    } catch {
+      // Fall through to localStorage storage-event fallback below.
+    }
+  }
+
+  if (!wiredBroadcast && typeof window !== 'undefined') {
+    const onStorage = (event: StorageEvent) => {
+      if (event.key !== TABLE_POPOUT_STORAGE_RELAY_KEY || !event.newValue) return;
+      try {
+        const envelope: unknown = JSON.parse(event.newValue);
+        if (!isPlainRecord(envelope)) return;
+        const ts = Number(envelope.ts);
+        if (Number.isFinite(ts) && Math.abs(Date.now() - ts) > POPOUT_STORAGE_RELAY_MAX_AGE_MS) {
+          return;
+        }
+        safeDispatch(envelope.msg, 'primary');
+      } catch {
+        // Ignore corrupt storage relay entries.
       }
     };
-    ch.addEventListener('message', handler);
-    return () => {
-      ch.removeEventListener('message', handler);
-      ch.close();
-    };
-  } catch {
-    return () => {};
+    window.addEventListener('storage', onStorage);
+    cleanups.push(() => window.removeEventListener('storage', onStorage));
   }
+
+  return () => {
+    for (const cleanup of cleanups) {
+      try {
+        cleanup();
+      } catch {
+        // Ignore cleanup errors on teardown.
+      }
+    }
+  };
 }
 
 export function openTablePopoutWindow(
   tableId: string,
   senderId = 'main',
-  options?: { landscapeMode?: boolean }
+  options?: { landscapeMode?: boolean; userId?: string | null }
 ): { opened: boolean; url: string; geometry: StoredPopoutGeometry } {
   const url = buildPopoutTableUrl(tableId);
   const availH = typeof screen !== 'undefined' && screen.availHeight ? screen.availHeight : 1080;
   const availW = typeof screen !== 'undefined' && screen.availWidth ? screen.availWidth : 1920;
   const rawScreen =
     typeof screen !== 'undefined'
-      ? (screen as Screen & { availLeft?: number; availTop?: number })
+      ? (screen as Screen & { availLeft?: number; availTop?: number; isExtended?: boolean })
       : undefined;
   const availLeft = typeof rawScreen?.availLeft === 'number' ? rawScreen.availLeft : 0;
   const availTop = typeof rawScreen?.availTop === 'number' ? rawScreen.availTop : 0;
+  const isExtended = typeof rawScreen?.isExtended === 'boolean' ? rawScreen.isExtended : undefined;
 
   const landscape = options?.landscapeMode === true && availW >= 1100 && availH >= 640;
   const defaultW = landscape
@@ -585,22 +915,42 @@ export function openTablePopoutWindow(
     height: defaultH,
   };
 
-  const saved = readStoredPopoutGeometry(tableId);
+  const saved = options?.userId
+    ? readStoredPopoutGeometry(tableId, options.userId)
+    : readStoredPopoutGeometry(tableId);
   const geometry = saved
-    ? clampPopoutGeometry(saved, { availLeft, availTop, availWidth: availW, availHeight: availH })
+    ? clampPopoutGeometry(saved, {
+        availLeft,
+        availTop,
+        availWidth: availW,
+        availHeight: availH,
+        isExtended,
+      })
     : defaultGeom;
 
   if (typeof window === 'undefined') return { opened: false, url, geometry };
 
   const features = `popup=yes,width=${geometry.width},height=${geometry.height},left=${geometry.left},top=${geometry.top},resizable=yes,scrollbars=no`;
   const win = openNamedWindow(url, `sp-table-${tableId}`, features);
-  if (win) {
+  if (win && !win.closed) {
+    trackedPopoutWindows.set(tableId, win);
     try {
       win.focus();
     } catch {
       // Ignore focus restriction.
     }
-    postTablePopoutMessage({ type: 'POPOUT_OPENED', tableId, senderId });
+    const cleanUid =
+      typeof options?.userId === 'string' &&
+      options.userId.trim().length > 0 &&
+      options.userId.trim() !== 'guest'
+        ? options.userId.trim()
+        : undefined;
+    postTablePopoutMessage({
+      type: 'POPOUT_OPENED',
+      tableId,
+      senderId,
+      ...(cleanUid ? { userId: cleanUid } : {}),
+    });
     return { opened: true, url, geometry };
   }
   return { opened: false, url, geometry };

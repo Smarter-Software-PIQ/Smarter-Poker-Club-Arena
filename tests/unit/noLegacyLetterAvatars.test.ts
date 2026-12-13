@@ -196,12 +196,17 @@ describe('Avatar default & no-legacy-letter-avatar hardening', () => {
       'src/components/table/SpectatorBadge.tsx',
       'src/components/tournament/details/UnionsTab.tsx',
       'src/pages/ClubDetailPage.tsx',
+      'src/pages/LeaderboardPage.tsx',
     ]) {
       const src = readSrc(rel);
       expect(src, `${rel} must route through getAvatarWithFallback`).toContain(
         'getAvatarWithFallback('
       );
     }
+    const leaderboard = readSrc('src/pages/LeaderboardPage.tsx');
+    expect(leaderboard).toContain('handleAvatarImageError');
+    expect(leaderboard).not.toMatch(/leaderboardDisplayName\([^)]*\)\s*\|\|\s*'\?'\)\[0\]/);
+    expect(leaderboard).not.toMatch(/<div className="entry-avatar">\s*<span>You<\/span>/);
     const clubDetail = readSrc('src/pages/ClubDetailPage.tsx');
     expect(clubDetail).not.toMatch(
       /member\.username\.charAt\(0\)|pm\.username\.charAt\(0\)|agent\.displayName\?\.charAt\(0\)/

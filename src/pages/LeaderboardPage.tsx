@@ -37,7 +37,7 @@ import { exportToCSV } from '../lib/export';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useToast } from '../components/common/Toast';
 import { PlayerAvatar } from '../components/avatars/PlayerAvatar';
-import { getAvatarWithFallback } from '../utils/avatarGenerator';
+import { getAvatarWithFallback, handleAvatarImageError } from '../utils/avatarGenerator';
 import { LeaderboardPrizeWizard } from '../components/leaderboard/LeaderboardPrizeWizard';
 import { holdUnsavedWork } from '../lib/navigationGuard';
 import { LeaderboardSettlementCard } from '../components/leaderboard/LeaderboardSettlementCard';
@@ -1754,13 +1754,17 @@ export default function LeaderboardPage() {
                   >
                     <span className={`entry-rank top-3`}>{getRankLabel(entry.rank)}</span>
                     <div className="entry-avatar">
-                      {entry.avatar ? (
-                        <img src={entry.avatar} alt="" loading="lazy" />
-                      ) : (
-                        <span>
-                          {(leaderboardDisplayName(entry.username) || '?')[0]?.toUpperCase()}
-                        </span>
-                      )}
+                      <img
+                        src={getAvatarWithFallback(
+                          entry.avatar,
+                          entry.userId,
+                          leaderboardDisplayName(entry.username) || '?',
+                          36
+                        )}
+                        alt=""
+                        loading="lazy"
+                        onError={handleAvatarImageError}
+                      />
                     </div>
                     <div className="entry-info">
                       <span className="entry-name">
@@ -1799,13 +1803,17 @@ export default function LeaderboardPage() {
                   >
                     <span className="entry-rank">{getRankLabel(entry.rank)}</span>
                     <div className="entry-avatar">
-                      {entry.avatar ? (
-                        <img src={entry.avatar} alt="" loading="lazy" />
-                      ) : (
-                        <span>
-                          {(leaderboardDisplayName(entry.username) || '?')[0]?.toUpperCase()}
-                        </span>
-                      )}
+                      <img
+                        src={getAvatarWithFallback(
+                          entry.avatar,
+                          entry.userId,
+                          leaderboardDisplayName(entry.username) || '?',
+                          36
+                        )}
+                        alt=""
+                        loading="lazy"
+                        onError={handleAvatarImageError}
+                      />
                     </div>
                     <div className="entry-info">
                       <span className="entry-name">
@@ -1860,7 +1868,17 @@ export default function LeaderboardPage() {
                   >
                     <span className="entry-rank">{getRankLabel(userRank.rank)}</span>
                     <div className="entry-avatar">
-                      <span>You</span>
+                      <img
+                        src={getAvatarWithFallback(
+                          user?.avatar_url,
+                          user?.id || 'self',
+                          user?.display_name || user?.username || 'You',
+                          36
+                        )}
+                        alt=""
+                        loading="lazy"
+                        onError={handleAvatarImageError}
+                      />
                     </div>
                     <div className="entry-info">
                       <span className="entry-name">You</span>
@@ -1907,13 +1925,17 @@ export default function LeaderboardPage() {
                     <div className="stats-cell player-cell">
                       <span className="rank-badge">#{index + 1}</span>
                       <div className="entry-avatar">
-                        {stat.avatar ? (
-                          <img src={stat.avatar} alt="" loading="lazy" />
-                        ) : (
-                          <span>
-                            {(leaderboardDisplayName(stat.username) || '?')[0]?.toUpperCase()}
-                          </span>
-                        )}
+                        <img
+                          src={getAvatarWithFallback(
+                            stat.avatar,
+                            stat.userId,
+                            leaderboardDisplayName(stat.username) || '?',
+                            36
+                          )}
+                          alt=""
+                          loading="lazy"
+                          onError={handleAvatarImageError}
+                        />
                       </div>
                       <span className="player-name">
                         {noteMark(stat.userId)}

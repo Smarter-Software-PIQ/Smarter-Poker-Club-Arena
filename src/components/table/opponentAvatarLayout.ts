@@ -1196,13 +1196,16 @@ export function createOpponentAvatarLayout(
     images().find((image) => image.closest('.seat--hero')) ??
     images().find((image) => image.closest('.seat-wrapper--hero'));
   const anchorSeat = () => anchorImage()?.closest<HTMLElement>('.seat');
+  const isDesktopStage = () => page.classList.contains('table-page--desktop-stage');
   const fixedPhoneRail = () =>
+    !isDesktopStage() &&
     page.dataset.seats === '9' &&
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches;
   // The two lower opponents share a rail row. Reserve their vertical position
   // before allocating space for wagers and captions around them.
   const fixedLowerRow = (seat: HTMLElement) => {
     if (
+      isDesktopStage() ||
       page.dataset.seats !== '6' ||
       page.dataset.hero !== 'true' ||
       !matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches
@@ -1221,6 +1224,7 @@ export function createOpponentAvatarLayout(
      clear of it exactly as they keep clear of the board, and it keeps its
      place in the ring order. */
   const railCapSeat = (seat: HTMLElement) =>
+    !isDesktopStage() &&
     topChairRailViewport(window.innerWidth, window.innerHeight) &&
     seat !== anchorSeat() &&
     !!seat.closest('.seat-wrapper--cap,.seat-wrapper--top');
@@ -1305,6 +1309,7 @@ export function createOpponentAvatarLayout(
   };
   const futureCaption = (seat: HTMLElement | null | undefined): Box[] => {
     if (
+      isDesktopStage() ||
       !seat ||
       seat.classList.contains('seat--empty') ||
       !['6', '9'].includes(page.dataset.seats || '') ||
@@ -1340,6 +1345,7 @@ export function createOpponentAvatarLayout(
   const fixedHeroCards = () => {
     const seat = anchorSeat();
     if (
+      isDesktopStage() ||
       !seat?.classList.contains('seat--hero') ||
       !['6', '9'].includes(page.dataset.seats || '') ||
       !matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches

@@ -519,6 +519,20 @@ describe('1. UnionDashboardPage synchronous busy locks & !user guard', () => {
       expect.stringMatching(/^[0-9a-f-]{36}$/i)
     );
 
+    // Retry hitting HTTP 409 { duplicate: true } on sendToClub must recover cleanly
+    // instead of trapping the user behind a permanent retry deadlock.
+    const dupErr = Object.assign(new Error('Operation already processed'), {
+      status: 409,
+      duplicate: true,
+      definitive: true,
+    });
+    vi.mocked(unionApi.sendToClub).mockRejectedValueOnce(dupErr);
+    fireEvent.change(sendSelect, { target: { value: IDS.CLUB_A } });
+    fireEvent.change(sendAmount, { target: { value: '12.34' } });
+    fireEvent.click(sendBtn);
+    await screen.findByText(/This Transfer Was Already Processed/i, {}, WAIT);
+    expect(sendAmount.value).toBe('');
+
     // Static pin: zero parseInt decimal truncation remains across all 5 UnionDashboardPage wallet forms.
     const src = readFileSync(
       join(__dirname, '..', '..', 'src', 'pages', 'UnionDashboardPage.tsx'),

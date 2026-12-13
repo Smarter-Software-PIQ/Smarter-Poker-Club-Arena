@@ -2023,8 +2023,8 @@
   }
 }
 
-/* 2-in-1 touchscreen Windows laptops (Surface/XPS): support mice/trackpads
-   even when the OS reports primary touch pointer. */
+/* 2-in-1 touchscreen Windows laptops (Surface/XPS/Yoga): mirror full keycap
+   and active/focus-visible highlight rules when OS reports primary touch. */
 @media (any-hover: hover) and (any-pointer: fine) {
   .action-panel .action-btn__shortcut {
     display: inline-flex;
@@ -2038,6 +2038,13 @@
     color: rgba(255, 255, 255, 0.72);
     font-weight: 700;
     line-height: 1.35;
+  }
+
+  .action-panel .action-btn:focus-visible:not(:disabled) .action-btn__shortcut,
+  .action-panel .action-btn:active:not(:disabled) .action-btn__shortcut {
+    color: #fff;
+    border-color: rgba(255, 255, 255, 0.58);
+    background: rgba(0, 0, 0, 0.52);
   }
 }
 
@@ -2154,4 +2161,22 @@
 .table-page[data-lightning-hud='true'] .pre-action-bar,
 .table-page[data-lightning-hud='true'] .action-panel--active .action-btn:not(:disabled) {
   animation: none;
+}
+
+/* Cross-browser swipe-back & fast-click selection lock on action controls, plus
+   ellipsis protection if browser Minimum Font Size enlarges button typography. */
+.action-panel,
+.raise-layout {
+  overscroll-behavior: none;
+  overscroll-behavior-x: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+
+.action-panel .action-btn__label,
+.action-panel .action-btn__amount {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
