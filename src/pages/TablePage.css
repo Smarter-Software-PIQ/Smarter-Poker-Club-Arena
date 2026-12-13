@@ -6164,6 +6164,7 @@ html.reduced-effects .table-page .seat__info,
     font-size: min(1.35rem, calc(0.98rem * var(--sp-dt-scale, 1)));
   }
 
+  .table-page .pre-action-bar .pre-action-btn__label,
   .table-page .action-panel .action-btn__label {
     font-size: min(1.48rem, calc(1.26rem * var(--sp-dt-scale, 1)));
     line-height: 1.05;
@@ -6304,6 +6305,7 @@ html.reduced-effects .table-page .seat__info,
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
   }
 
+  .table-page.table-page--desktop-stage .pre-action-bar .pre-action-btn__label,
   .table-page.table-page--desktop-stage .action-panel .action-btn__label {
     font-size: min(1.48rem, calc(1.26rem * var(--sp-dt-scale, 1)));
     line-height: 1.05;

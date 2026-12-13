@@ -177,6 +177,7 @@ describe('The mounted notification feed owns recovery and account state', () => 
     expect(fixture.emit).toHaveBeenCalledWith('NOTIFICATION_READ', {
       notifId: null,
       allRead: true,
+      userId: 'account-a',
     });
     expect(screen.queryByRole('button', { name: 'Mark All Read', exact: true })).toBeNull();
   });
