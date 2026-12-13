@@ -1492,6 +1492,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     "Hold'em tournaments, preflop, three or more dealt: a blind facing the first, non-all-in raise, nobody else in, <= 25bb",
     'fold, call or all in replaces the decision only where it beats it by 0.10bb under every model (anchored moved, anchored solution, v1 measured); no random draw',
   ],
+  holdemTournamentAllInPriceCountsTheBounty: [
+    HOLDEM,
+    "Hold'em tournaments with a live bounty (PKO, flat knockout, active mystery), preflop: the call of an all-in at 25bb or less (or committed) and the first-in jam at 15bb or less, where the Horse covers the player at risk",
+    'the head a knockout pays now, in chips at (prize pool + bounties still in play) / chips in play, joins the price; a chip-only chart fold changes only where min(chip EV, 0) + head EV > 0; no random draw',
+  ],
   holdemTournamentShortHandedBlindsReadTheOpener: [
     HOLDEM,
     "Hold'em tournaments, preflop: two dealt, the big blind facing the small blind's non-all-in raise (any depth, where no raise-defence option owns it); three dealt, the small blind first in",
