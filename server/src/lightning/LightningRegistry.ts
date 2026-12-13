@@ -71,6 +71,22 @@ interface RoomInfo {
    * from a later session is a resume, not a render (2026-10-23).
    */
   socketSession?: number;
+  /**
+   * True when the room's single live socket sent an explicit `POST /away`
+   * beacon (`pagehide` / tab hidden) and has not yet resumed (`RESYNC`,
+   * `RENDER_ACK`, client action/claim, or a new socket `connect`). Keeps RAM
+   * presence symmetric with DB `disconnected_at` without relying on passive
+   * background `PONG`.
+   */
+  away?: boolean;
+  /**
+   * Monotonic per-room presence/resume epoch incremented on `connect()`,
+   * `disconnect()` (when the last socket closes), `renderAck()`,
+   * `noteClientClaim()`, and `notifyRoomResumed()`. Fences async
+   * `notifyRoomAway()` across `await this.roomOwner(roomId)` so a slow lookup
+   * resolving after resume/reconnect never re-stamps `away` / `disconnected`.
+   */
+  awayGen?: number;
 }
 
 /**
@@ -538,15 +554,19 @@ export class LightningRegistry {
     const info = this.rooms.get(roomId);
     if (!info || info.userId !== userId) return;
     const controlledBefore = this.isClientControlling(userId, roomId);
+    const wasAway = info.away === true;
+    info.awayGen = (info.awayGen ?? 0) + 1;
+    info.away = false;
     info.sockets++;
     if (info.sockets === 1) info.socketSession = (info.socketSession ?? 0) + 1;
     if (platform) info.platform = platform;
     this.hostByRoom.get(roomId)?.notePresence(userId, true);
     if (!controlledBefore && this.isClientControlling(userId, roomId))
       this.hostByRoom.get(roomId)?.noteClientControl(userId);
-    // FIRST socket back: a transition, told once (Lightning Phase 9). A second
-    // socket in the same room changes nothing the database should hear.
-    if (info.sockets === 1 && info.clusterId) {
+    // FIRST socket back (or returning from explicit `POST /away`): a transition,
+    // told once (Lightning Phase 9). A second non-away socket in the same room
+    // changes nothing the database should hear.
+    if ((info.sockets === 1 || wasAway) && info.clusterId) {
       this.clearStampedPlayer(info.clusterId, userId);
       this.reportPresence('reconnected', info.clusterId, userId);
       // LIGHTNING PHASE 12: a player arrived in the pool - admission wake.
@@ -555,7 +575,7 @@ export class LightningRegistry {
       } catch {
         /* a listener must never take the registry down */
       }
-    } else if (info.sockets === 1 && !info.clusterId) {
+    } else if ((info.sockets === 1 || wasAway) && !info.clusterId) {
       this.clearStampedPlayer(null, userId);
       this.learnRoomCluster(roomId, info);
     }
@@ -585,7 +605,7 @@ export class LightningRegistry {
           return;
         if (!o || o.playerId !== info.userId || !isUuid(o.clusterId)) return;
         info.clusterId = o.clusterId;
-        if (info.sockets === 0) return;
+        if (info.sockets === 0 || info.away === true) return;
         this.clearStampedPlayer(o.clusterId, info.userId);
         this.reportPresence('reconnected', o.clusterId, info.userId);
         try {
@@ -604,6 +624,8 @@ export class LightningRegistry {
     info.sockets = Math.max(0, info.sockets - 1);
     if (info.sockets === 0) {
       const wasControlling = info.clientClaimed === true && had > 0;
+      info.awayGen = (info.awayGen ?? 0) + 1;
+      info.away = false;
       info.clientClaimed = false;
       this.hostByRoom.get(roomId)?.notePresence(userId, false);
       // After the ordinary disconnect handling: a horse seat its own client
@@ -651,16 +673,19 @@ export class LightningRegistry {
    *
    * Strictly checks room ownership against the JWT's `userId` (never a body
    * field). If this process does not recognize `roomId` as `userId`'s room,
-   * returns `false` without side effects. If owned by `userId`, triggers
-   * immediate Lightning disconnect reporting for `(clusterId, userId)` unless
-   * the player still holds another live socket (a second socket on this room,
-   * another Lightning room socket in the same Cluster, or a live anchor
-   * socket — failing closed if anchor presence throws).
+   * returns `false` without side effects. Captures `awayGen` / socket state
+   * before awaiting `roomOwner` so a concurrent resume or reconnect aborts
+   * cleanly without stamping away. When owned by `userId` and no other active
+   * socket remains for `(clusterId, userId)`, marks the room `away = true` and
+   * triggers immediate Lightning disconnect reporting into `LightningPresenceReporter`.
    */
   async notifyRoomAway(roomId: string, userId: string): Promise<boolean> {
     if (!isUuid(roomId) || !isUuid(userId)) return false;
     const info = this.rooms.get(roomId);
     if (!info || info.userId !== userId) return false;
+    const startAwayGen = info.awayGen ?? 0;
+    const startSocketSession = info.socketSession ?? 0;
+    const startSockets = info.sockets;
     let clusterId = info.clusterId ?? this.hostByRoom.get(roomId)?.clusterId ?? null;
     if (!clusterId) {
       try {
@@ -675,9 +700,74 @@ export class LightningRegistry {
         /* fail-closed: cannot attribute cluster -> cannot stamp disconnected */
       }
     }
-    if (clusterId && !this.hasOtherActivePresence(clusterId, userId, roomId)) {
+    // Abort if the player resumed, reconnected, acted, or opened a new socket
+    // while `roomOwner` was awaiting.
+    if (
+      this.rooms.get(roomId) !== info ||
+      (info.awayGen ?? 0) !== startAwayGen ||
+      (info.socketSession ?? 0) !== startSocketSession ||
+      info.sockets > startSockets
+    ) {
+      return true;
+    }
+    if (!clusterId) return true;
+    if (this.hasOtherActivePresence(clusterId, userId, roomId)) {
+      // Mark this single-socket room away even while another room/anchor holds
+      // presence, so if that sibling also hides or drops later this room does
+      // not falsely look live. Never mark away when >1 socket shares this room.
+      if (info.sockets === 1) {
+        info.away = true;
+        this.hostByRoom.get(roomId)?.notePresence(userId, false);
+      }
+      return true;
+    }
+    if (info.sockets > 0) {
+      info.away = true;
+      this.hostByRoom.get(roomId)?.notePresence(userId, false);
+    }
+    this.clearStampedPlayer(clusterId, userId);
+    this.reportPresence('disconnected', clusterId, userId);
+    return true;
+  }
+
+  /**
+   * Symmetric foreground-resume transition for a Lightning room whose socket
+   * stayed open across `POST /away` (`RESYNC` on `visibilitychange === 'visible'`
+   * / `pageshow` / native resume, `RENDER_ACK`, or client action/claim — never
+   * passive background `PONG`).
+   *
+   * Always bumps `awayGen` for the owned room to fence any in-flight
+   * `notifyRoomAway()` lookup. When `info.away === true`, clears `away`, clears
+   * `stampedDisconnected` / invalidates the cluster unstamped cache, emits
+   * `reconnected`, and wakes `arrivalListener`.
+   */
+  notifyRoomResumed(roomId: string, userId: string): boolean {
+    if (!isUuid(roomId) || !isUuid(userId)) return false;
+    const info = this.rooms.get(roomId);
+    if (!info || info.userId !== userId) return false;
+    info.awayGen = (info.awayGen ?? 0) + 1;
+    if (info.away !== true) return false;
+    const controlledBefore = this.isClientControlling(userId, roomId);
+    info.away = false;
+    if (info.sockets > 0) {
+      this.hostByRoom.get(roomId)?.notePresence(userId, true);
+      if (!controlledBefore && this.isClientControlling(userId, roomId)) {
+        this.hostByRoom.get(roomId)?.noteClientControl(userId);
+      }
+    }
+    const clusterId = info.clusterId ?? this.hostByRoom.get(roomId)?.clusterId ?? null;
+    if (clusterId) {
+      if (!info.clusterId) info.clusterId = clusterId;
       this.clearStampedPlayer(clusterId, userId);
-      this.reportPresence('disconnected', clusterId, userId);
+      this.reportPresence('reconnected', clusterId, userId);
+      try {
+        this.arrivalListener?.(clusterId);
+      } catch {
+        /* a listener must never take the registry down */
+      }
+    } else {
+      this.clearStampedPlayer(null, userId);
+      if (info.sockets > 0) this.learnRoomCluster(roomId, info);
     }
     return true;
   }
@@ -685,8 +775,8 @@ export class LightningRegistry {
   /**
    * True when `userId` has active presence in `clusterId` BEYOND a single
    * departing socket on `excludingRoomId`: a second socket on the same room,
-   * any live socket on another Lightning room in `clusterId` (or with an
-   * unknown clusterId), or a live anchor engine connection (fail-closed on
+   * any live non-away socket on another Lightning room in `clusterId` (or with
+   * an unknown clusterId), or a live anchor engine connection (fail-closed on
    * anchor presence read failure).
    */
   private hasOtherActivePresence(
@@ -701,6 +791,7 @@ export class LightningRegistry {
       if (
         info.userId === userId &&
         info.sockets > 0 &&
+        info.away !== true &&
         (info.clusterId === clusterId || info.clusterId === null)
       ) {
         return true;
@@ -729,13 +820,16 @@ export class LightningRegistry {
     const now = this.clock();
     if (disconnectedPlayerIds.length > 0) {
       let clusterStamped = this.stampedDisconnected.get(clusterId);
-      if (!clusterStamped) {
-        clusterStamped = new Map();
-        this.stampedDisconnected.set(clusterId, clusterStamped);
-      }
       const cached = this.unstampedCache.get(clusterId);
       for (const playerId of disconnectedPlayerIds) {
         if (!isUuid(playerId)) continue;
+        // Skip stamping in memory if the player has already reconnected/resumed
+        // anywhere in this Cluster while the RPC was in flight.
+        if (this.isPlayerConnectedAnywhere(clusterId, playerId)) continue;
+        if (!clusterStamped) {
+          clusterStamped = new Map();
+          this.stampedDisconnected.set(clusterId, clusterStamped);
+        }
         clusterStamped.set(playerId, now);
         cached?.sessions.delete(playerId);
       }
@@ -869,6 +963,7 @@ export class LightningRegistry {
       if (
         info.userId === playerId &&
         info.sockets > 0 &&
+        info.away !== true &&
         (info.clusterId === clusterId || info.clusterId === null)
       ) {
         return true;
@@ -935,7 +1030,7 @@ export class LightningRegistry {
 
   isConnected(playerId: string, roomId: string): boolean {
     const info = this.rooms.get(roomId);
-    return !!info && info.userId === playerId && info.sockets > 0;
+    return !!info && info.userId === playerId && info.sockets > 0 && info.away !== true;
   }
 
   /**
@@ -953,7 +1048,11 @@ export class LightningRegistry {
   /** The room owner's client acted through the room (or acknowledged its hand). */
   noteClientClaim(roomId: string, userId: string): void {
     const info = this.rooms.get(roomId);
-    if (!info || info.userId !== userId || info.clientClaimed === true) return;
+    if (!info || info.userId !== userId) return;
+    // Any explicit foreground client signal (RENDER_ACK, action, pre-action,
+    // time bank) bumps awayGen unconditionally and clears explicit `POST /away`.
+    this.notifyRoomResumed(roomId, userId);
+    if (info.clientClaimed === true) return;
     info.clientClaimed = true;
     if (this.isClientControlling(userId, roomId))
       this.hostByRoom.get(roomId)?.noteClientControl(userId);
@@ -967,7 +1066,13 @@ export class LightningRegistry {
    */
   hasClusterSocket(clusterId: string, playerId: string): boolean {
     for (const info of this.rooms.values()) {
-      if (info.clusterId === clusterId && info.userId === playerId && info.sockets > 0) return true;
+      if (
+        info.clusterId === clusterId &&
+        info.userId === playerId &&
+        info.sockets > 0 &&
+        info.away !== true
+      )
+        return true;
     }
     return false;
   }
@@ -991,7 +1096,7 @@ export class LightningRegistry {
         players: [
           {
             userId: info.userId,
-            presence: info.sockets > 0 ? 'connected' : 'disconnected',
+            presence: info.sockets > 0 && !info.away ? 'connected' : 'disconnected',
             ...(info.platform ? { platform: info.platform } : {}),
           },
         ],

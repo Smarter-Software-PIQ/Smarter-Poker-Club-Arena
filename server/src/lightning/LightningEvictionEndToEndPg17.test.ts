@@ -132,6 +132,8 @@ function buildPgSupabaseClient() {
       const whereParts: string[] = [];
       const params: unknown[] = [];
       let singleMode: 'many' | 'maybeSingle' = 'many';
+      let orderSql = '';
+      let rangeBounds: { from: number; to: number } | null = null;
 
       const execute = async () => {
         if (!pool) throw new Error('PG17 pool not initialized');
@@ -155,7 +157,13 @@ function buildPgSupabaseClient() {
               .map((c) => c.trim())
               .map((c) => (c === '*' ? '*' : checkIdent(c)))
               .join(', ');
-            sql = `SELECT ${cols} FROM public.${checkIdent(table)}${whereSql}`;
+            let limitSql = '';
+            if (rangeBounds) {
+              const limit = Math.max(0, rangeBounds.to - rangeBounds.from + 1);
+              const offset = Math.max(0, rangeBounds.from);
+              limitSql = ` LIMIT ${limit} OFFSET ${offset}`;
+            }
+            sql = `SELECT ${cols} FROM public.${checkIdent(table)}${whereSql}${orderSql}${limitSql}`;
           }
           const res = await client.query(sql, params);
           await client.query('COMMIT');
@@ -206,6 +214,18 @@ function buildPgSupabaseClient() {
           checkIdent(col);
           if (op === 'is' && val === null) whereParts.push(`${col} IS NOT NULL`);
           else throw new Error(`Unsupported .not(${col}, ${op}, ${String(val)})`);
+          return chain;
+        },
+        order(col: string, opts?: { ascending?: boolean }) {
+          checkIdent(col);
+          orderSql = ` ORDER BY ${col} ${opts?.ascending === false ? 'DESC' : 'ASC'}`;
+          return chain;
+        },
+        range(from: number, to: number) {
+          if (!Number.isInteger(from) || !Number.isInteger(to) || from < 0 || to < from) {
+            throw new Error(`Invalid .range(${from}, ${to})`);
+          }
+          rangeBounds = { from, to };
           return chain;
         },
         maybeSingle() {
@@ -635,6 +655,18 @@ describe.skipIf(!pgHost)('real ServerTableEngine + LightningRegistry <-> Postgre
     );
     expect(stamped[0].disconnected_at).not.toBeNull();
     expect(stamped[0].state).toBe('disconnected');
+
+    // Symmetric foreground return (RESYNC over same still-open WS): clears disconnected_at in real PG17!
+    const resumed = registry.notifyRoomResumed(heroPoolSessionId, HERO);
+    expect(resumed).toBe(true);
+    await reporter.flush(CLUSTER);
+
+    const restored = await sql<{ disconnected_at: string | null; state: string }>(
+      `SELECT disconnected_at, state FROM public.lightning_pool_session WHERE id = $1`,
+      [heroPoolSessionId]
+    );
+    expect(restored[0].disconnected_at).toBeNull();
+    expect(restored[0].state).toBe('active');
 
     await reporter.stop();
   });

@@ -375,6 +375,9 @@ export async function lightningStampedPoolSessions(
  * READS ONLY, and it throws when it cannot answer: an unreadable pool is not
  * an empty one, and the caller reports nobody on a throw (10.86 rule 2).
  */
+const LIGHTNING_UNSTAMPED_PAGE_SIZE = 1_000;
+const LIGHTNING_UNSTAMPED_MAX_PAGES = 5;
+
 export async function lightningUnstampedPoolSessions(
   clusterId: string,
   playerIds?: string[]
@@ -391,17 +394,44 @@ export async function lightningUnstampedPoolSessions(
   if (gameError) throw new Error(`cash_games read failed: ${gameError.message}`);
   const g = game as { cluster_mode?: unknown; lightning_enabled?: unknown } | null;
   if (!g || g.cluster_mode !== 'lightning' || g.lightning_enabled !== true) return out;
-  let query = supabase
-    .from('lightning_pool_session')
-    .select('id, player_id')
-    .eq('cluster_id', clusterId);
   if (players !== null) {
-    query = query.in('player_id', players);
+    const { data, error } = await supabase
+      .from('lightning_pool_session')
+      .select('id, player_id')
+      .eq('cluster_id', clusterId)
+      .in('player_id', players)
+      .is('exited_at', null)
+      .is('disconnected_at', null);
+    if (error) throw new Error(`lightning_pool_session read failed: ${error.message}`);
+    for (const r of (data ?? []) as Array<{ id?: unknown; player_id?: unknown }>) {
+      if (isUuid(r.id) && isUuid(r.player_id)) out.set(r.player_id, r.id);
+    }
+    return out;
   }
-  const { data, error } = await query.is('exited_at', null).is('disconnected_at', null);
-  if (error) throw new Error(`lightning_pool_session read failed: ${error.message}`);
-  for (const r of (data ?? []) as Array<{ id?: unknown; player_id?: unknown }>) {
-    if (isUuid(r.id) && isUuid(r.player_id)) out.set(r.player_id, r.id);
+  // Cluster-wide read: deterministic order + bounded pagination so PostgREST's
+  // 1,000-row default cap cannot silently truncate a large active cluster.
+  for (let page = 0; page < LIGHTNING_UNSTAMPED_MAX_PAGES; page++) {
+    const from = page * LIGHTNING_UNSTAMPED_PAGE_SIZE;
+    const to = from + LIGHTNING_UNSTAMPED_PAGE_SIZE - 1;
+    const { data, error } = await supabase
+      .from('lightning_pool_session')
+      .select('id, player_id')
+      .eq('cluster_id', clusterId)
+      .is('exited_at', null)
+      .is('disconnected_at', null)
+      .order('id', { ascending: true })
+      .range(from, to);
+    if (error) throw new Error(`lightning_pool_session read failed: ${error.message}`);
+    const rows = (data ?? []) as Array<{ id?: unknown; player_id?: unknown }>;
+    for (const r of rows) {
+      if (isUuid(r.id) && isUuid(r.player_id)) out.set(r.player_id, r.id);
+    }
+    if (rows.length < LIGHTNING_UNSTAMPED_PAGE_SIZE) break;
+    if (page === LIGHTNING_UNSTAMPED_MAX_PAGES - 1) {
+      console.warn(
+        `[lightningUnstampedPoolSessions] cluster=${clusterId} reached pagination cap (${LIGHTNING_UNSTAMPED_MAX_PAGES * LIGHTNING_UNSTAMPED_PAGE_SIZE} rows)`
+      );
+    }
   }
   return out;
 }

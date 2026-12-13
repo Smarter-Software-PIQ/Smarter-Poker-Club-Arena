@@ -284,8 +284,8 @@ describe('LightningRegistry unstamped pool session coalescing and stamped-ID tra
     expect(await registry.unstampedPoolSessions(CLUSTER, [P1])).toEqual(new Map([[P1, S1]]));
     expect(readUnstamped).toHaveBeenCalledTimes(1);
 
-    // Also test RPC reconnected outcome alone (e.g. without room socket) clearing stamped set.
-    reporter.disconnected(CLUSTER, P1);
+    // Also test RPC reconnected outcome alone (after room socket disconnects) clearing stamped set.
+    registry.disconnect(S1, P1);
     await reporter.flush(CLUSTER);
     expect(await registry.unstampedPoolSessions(CLUSTER, [P1])).toEqual(new Map());
     expect(readUnstamped).toHaveBeenCalledTimes(1);
@@ -349,5 +349,97 @@ describe('LightningRegistry unstamped pool session coalescing and stamped-ID tra
     expect(readUnstamped).toHaveBeenCalledTimes(1);
 
     await reporter.stop();
+  });
+
+  it('notePresenceReportOutcome skips adding a player to stampedDisconnected if they are already connected anywhere', async () => {
+    const readUnstamped = vi.fn(async () => new Map<string, string>([[P1, S1]]));
+    const registry = new LightningRegistry({
+      readUnstampedSessions: readUnstamped,
+      viewAccess: async () => true,
+      roomOwner: async () => ({ playerId: P1, clusterId: CLUSTER }),
+      now: () => clock,
+    });
+
+    // P1 is currently connected on their Lightning room when a stale disconnected RPC outcome arrives.
+    await registry.authorize(S1, P1);
+    registry.connect(S1, P1);
+    expect(registry.isPlayerConnectedAnywhere(CLUSTER, P1)).toBe(true);
+
+    registry.notePresenceReportOutcome({
+      clusterId: CLUSTER,
+      disconnectedPlayerIds: [P1],
+      reconnectedPlayerIds: [],
+    });
+
+    // P1 must NOT have been recorded in stampedDisconnected -> lookup still queries DB.
+    expect(await registry.unstampedPoolSessions(CLUSTER, [P1])).toEqual(new Map([[P1, S1]]));
+    expect(readUnstamped).toHaveBeenCalledTimes(1);
+  });
+
+  it('cluster-wide lightningUnstampedPoolSessions orders by id and paginates past PostgREST 1,000-row cap', async () => {
+    vi.resetModules();
+    const ranges: Array<[number, number]> = [];
+    const orders: Array<[string, unknown]> = [];
+    const page0 = Array.from({ length: 1_000 }, (_, i) => ({
+      id: `a0000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+      player_id: `b0000000-0000-4000-8000-${String(i).padStart(12, '0')}`,
+    }));
+    const page1 = [
+      { id: S1, player_id: P1 },
+      { id: S2, player_id: P2 },
+    ];
+    const pages = [page0, page1];
+
+    vi.doMock('../services/supabase/client.js', () => ({
+      supabase: {
+        from(table: string) {
+          if (table === 'cash_games') {
+            const chain: any = {
+              select: () => chain,
+              eq: () => chain,
+              maybeSingle: async () => ({
+                data: { cluster_mode: 'lightning', lightning_enabled: true },
+                error: null,
+              }),
+            };
+            return chain;
+          }
+          let pageIdx = 0;
+          const chain: any = {
+            select: () => chain,
+            eq: () => chain,
+            is: () => chain,
+            order: (col: string, opts?: unknown) => {
+              orders.push([col, opts]);
+              return chain;
+            },
+            range: (from: number, to: number) => {
+              ranges.push([from, to]);
+              pageIdx = Math.floor(from / 1_000);
+              return Promise.resolve({ data: pages[pageIdx] ?? [], error: null });
+            },
+          };
+          return chain;
+        },
+      },
+    }));
+
+    const mod = await vi.importActual<typeof import('../services/supabase/lightningAnchor.js')>(
+      '../services/supabase/lightningAnchor.js'
+    );
+    const result = await mod.lightningUnstampedPoolSessions(CLUSTER);
+    expect(result.size).toBe(1_002);
+    expect(result.get(P1)).toBe(S1);
+    expect(result.get(P2)).toBe(S2);
+    expect(orders).toEqual([
+      ['id', { ascending: true }],
+      ['id', { ascending: true }],
+    ]);
+    expect(ranges).toEqual([
+      [0, 999],
+      [1_000, 1_999],
+    ]);
+    vi.doUnmock('../services/supabase/client.js');
+    vi.resetModules();
   });
 });

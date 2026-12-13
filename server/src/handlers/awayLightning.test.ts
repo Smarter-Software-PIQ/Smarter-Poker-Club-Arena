@@ -13,6 +13,8 @@
  *     room socket in the same Cluster, or a live anchor socket — fail-closed if anchor presence throws);
  *   - unknown IDs answer `{ success: true, tracked: false }` without touching the database.
  */
+import { readFileSync } from 'node:fs';
+import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 vi.mock('../http/auth.js', () => ({ authenticateRequest: vi.fn() }));
@@ -321,5 +323,236 @@ describe('POST /away for Lightning rooms', () => {
     await reporter.flush(CLUSTER);
     expect(rpc).toHaveBeenCalledTimes(1);
     await reporter.stop();
+  });
+
+  it('tab hide (POST /away) -> tab return (RESYNC / notifyRoomResumed) on the SAME still-open WS clears away, clears stampedDisconnected, emits reconnected, wakes arrivalListener, and restores presenceReports()', async () => {
+    const rpc = vi.fn(async (_fn: string, args: Record<string, unknown>) => ({
+      data: {
+        ok: true,
+        disconnected: (args.p_disconnected as string[]).map((pid) => ({
+          player_id: pid,
+          pool_session_id: ROOM_ACTOR,
+        })),
+        reconnected: (args.p_reconnected as string[]).map((pid) => ({
+          player_id: pid,
+          pool_session_id: ROOM_ACTOR,
+        })),
+      },
+      error: null,
+    }));
+    const readUnstamped = vi.fn(async () => new Map([[ACTOR, ROOM_ACTOR]]));
+    const arrival = vi.fn();
+    const { registry, reporter } = await setupRegistry({ anchorConnected: false, rpc });
+    const regWithReader = new LightningRegistry({
+      presenceReport: reporter,
+      readUnstampedSessions: readUnstamped,
+      viewAccess: async (roomId, userId) => roomId === ROOM_ACTOR && userId === ACTOR,
+      roomOwner: async () => ({ playerId: ACTOR, clusterId: CLUSTER }),
+      anchorPresence: () => [
+        {
+          tableId: TABLE_PHYSICAL,
+          clusterId: CLUSTER,
+          players: [{ userId: ACTOR, presence: 'disconnected', inputDevice: false }],
+        },
+      ],
+      now: () => FIXED_NOW,
+    });
+    void registry;
+    regWithReader.setArrivalListener(arrival);
+
+    await regWithReader.authorize(ROOM_ACTOR, ACTOR);
+    regWithReader.connect(ROOM_ACTOR, ACTOR);
+    await reporter.flush(CLUSTER);
+    rpc.mockClear();
+    arrival.mockClear();
+
+    expect([...regWithReader.presenceReports()][0]?.players[0]?.presence).toBe('connected');
+    expect(regWithReader.isPlayerConnectedAnywhere(CLUSTER, ACTOR)).toBe(true);
+
+    // 1. Tab hides: POST /away over HTTP while WS stays open (sockets === 1).
+    vi.mocked(readBody).mockResolvedValue(JSON.stringify({ tableId: ROOM_ACTOR }));
+    const r1 = mockRes();
+    await handleAway(mockReq(), r1.res, {
+      gameServer: { getTableEngine: () => undefined },
+      lightningRegistry: regWithReader,
+    });
+    expect(parseJson(r1.captured)).toEqual({ success: true, tracked: true, lightning: true });
+    expect([...regWithReader.presenceReports()][0]?.players[0]?.presence).toBe('disconnected');
+    expect(regWithReader.isPlayerConnectedAnywhere(CLUSTER, ACTOR)).toBe(false);
+    expect(regWithReader.isConnected(ACTOR, ROOM_ACTOR)).toBe(false);
+
+    await reporter.flush(CLUSTER);
+    expect(rpc).toHaveBeenCalledWith('fn_lightning_presence_report', {
+      p_cluster_id: CLUSTER,
+      p_disconnected: [ACTOR],
+      p_reconnected: [],
+      p_now: new Date(FIXED_NOW).toISOString(),
+    });
+    // Stamped in memory -> unstampedPoolSessions skips DB read.
+    expect(await regWithReader.unstampedPoolSessions(CLUSTER, [ACTOR])).toEqual(new Map());
+    expect(readUnstamped).not.toHaveBeenCalled();
+
+    // 2. Tab returns: EngineStateClient sends RESYNC on the SAME open WS (no WS close/reopen).
+    rpc.mockClear();
+    const resumed = regWithReader.notifyRoomResumed(ROOM_ACTOR, ACTOR);
+    expect(resumed).toBe(true);
+    expect([...regWithReader.presenceReports()][0]?.players[0]?.presence).toBe('connected');
+    expect(regWithReader.isPlayerConnectedAnywhere(CLUSTER, ACTOR)).toBe(true);
+    expect(regWithReader.isConnected(ACTOR, ROOM_ACTOR)).toBe(true);
+    expect(arrival).toHaveBeenCalledWith(CLUSTER);
+
+    await reporter.flush(CLUSTER);
+    expect(rpc).toHaveBeenCalledWith('fn_lightning_presence_report', {
+      p_cluster_id: CLUSTER,
+      p_disconnected: [],
+      p_reconnected: [ACTOR],
+      p_now: new Date(FIXED_NOW).toISOString(),
+    });
+    // stampedDisconnected was cleared -> a lookup hits DB fresh.
+    expect(await regWithReader.unstampedPoolSessions(CLUSTER, [ACTOR])).toEqual(
+      new Map([[ACTOR, ROOM_ACTOR]])
+    );
+    expect(readUnstamped).toHaveBeenCalledTimes(1);
+
+    // 3. Even when clientClaimed was already true, a subsequent away -> renderAck / noteClientClaim resumes cleanly.
+    regWithReader.noteClientClaim(ROOM_ACTOR, ACTOR);
+    rpc.mockClear();
+    arrival.mockClear();
+    await regWithReader.notifyRoomAway(ROOM_ACTOR, ACTOR);
+    await reporter.flush(CLUSTER);
+    expect([...regWithReader.presenceReports()][0]?.players[0]?.presence).toBe('disconnected');
+    rpc.mockClear();
+
+    regWithReader.renderAck(ROOM_ACTOR, ACTOR, '60000000-0000-4000-8000-000000000001', true);
+    expect([...regWithReader.presenceReports()][0]?.players[0]?.presence).toBe('connected');
+    expect(arrival).toHaveBeenCalledWith(CLUSTER);
+    await reporter.flush(CLUSTER);
+    expect(rpc).toHaveBeenCalledWith('fn_lightning_presence_report', {
+      p_cluster_id: CLUSTER,
+      p_disconnected: [],
+      p_reconnected: [ACTOR],
+      p_now: new Date(FIXED_NOW).toISOString(),
+    });
+
+    await reporter.stop();
+  });
+
+  it('slow roomOwner() resolving AFTER notifyRoomResumed() or connect() does NOT re-stamp disconnected', async () => {
+    const rpc = vi.fn(async () => ({
+      data: { ok: true, disconnected: [], reconnected: [] },
+      error: null,
+    }));
+    const reporter = new LightningPresenceReporter({
+      rpc: rpc as never,
+      logger: quiet,
+      now: () => FIXED_NOW,
+      debounceMs: 60_000,
+    });
+
+    let ownerCalls = 0;
+    let releaseSlowOwner!: (v: { playerId: string; clusterId: string }) => void;
+    const slowOwner = new Promise<{ playerId: string; clusterId: string }>((resolve) => {
+      releaseSlowOwner = resolve;
+    });
+    const registry = new LightningRegistry({
+      presenceReport: reporter,
+      viewAccess: async () => true,
+      roomOwner: async () => {
+        ownerCalls++;
+        if (ownerCalls <= 2) throw new Error('transient owner lookup failure');
+        return slowOwner;
+      },
+      now: () => FIXED_NOW,
+    });
+
+    // Authorize + connect while roomOwner fails transiently -> clusterId remains null.
+    await registry.authorize(ROOM_ACTOR, ACTOR);
+    registry.connect(ROOM_ACTOR, ACTOR);
+    await Promise.resolve();
+    await Promise.resolve();
+    rpc.mockClear();
+
+    // Start notifyRoomAway: awaits slowOwner (call #3).
+    const awayPromise = registry.notifyRoomAway(ROOM_ACTOR, ACTOR);
+    // Player immediately returns via RESYNC before slowOwner resolves.
+    registry.notifyRoomResumed(ROOM_ACTOR, ACTOR);
+    releaseSlowOwner({ playerId: ACTOR, clusterId: CLUSTER });
+    expect(await awayPromise).toBe(true);
+
+    // Must NOT have marked away or reported disconnected!
+    expect([...registry.presenceReports()][0]?.players[0]?.presence).toBe('connected');
+    expect(registry.isPlayerConnectedAnywhere(CLUSTER, ACTOR)).toBe(true);
+    expect(reporter.pendingCount()).toBe(0);
+    await reporter.flush(CLUSTER);
+    expect(rpc).not.toHaveBeenCalled();
+
+    // Repeat with connect() racing against a slow roomOwner on ROOM_ACTOR_2.
+    let releaseSlowOwner2!: (v: { playerId: string; clusterId: string }) => void;
+    const slowOwner2 = new Promise<{ playerId: string; clusterId: string }>((resolve) => {
+      releaseSlowOwner2 = resolve;
+    });
+    let calls2 = 0;
+    const reg2 = new LightningRegistry({
+      presenceReport: reporter,
+      viewAccess: async () => true,
+      roomOwner: async () => {
+        calls2++;
+        if (calls2 <= 2) throw new Error('transient failure');
+        return slowOwner2;
+      },
+      now: () => FIXED_NOW,
+    });
+    await reg2.authorize(ROOM_ACTOR_2, ACTOR);
+    reg2.connect(ROOM_ACTOR_2, ACTOR);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    const awayP2 = reg2.notifyRoomAway(ROOM_ACTOR_2, ACTOR);
+    // Second socket connects before slowOwner2 resolves.
+    reg2.connect(ROOM_ACTOR_2, ACTOR);
+    releaseSlowOwner2({ playerId: ACTOR, clusterId: CLUSTER });
+    expect(await awayP2).toBe(true);
+
+    expect([...reg2.presenceReports()][0]?.players[0]?.presence).toBe('connected');
+    expect(reporter.pendingCount()).toBe(0);
+    await reporter.stop();
+  });
+
+  it('two open Lightning rooms in the same cluster: hiding both reports disconnected once the second hides (away rooms do not count as active presence)', async () => {
+    const { registry, reporter, rpc } = await setupRegistry({ anchorConnected: false });
+    await registry.authorize(ROOM_ACTOR, ACTOR);
+    await registry.authorize(ROOM_ACTOR_2, ACTOR);
+    registry.connect(ROOM_ACTOR, ACTOR);
+    registry.connect(ROOM_ACTOR_2, ACTOR);
+    await reporter.flush(CLUSTER);
+    rpc.mockClear();
+
+    // Hide room 1: room 2 is still live -> no disconnect report yet, but room 1 is now marked away.
+    await registry.notifyRoomAway(ROOM_ACTOR, ACTOR);
+    expect(reporter.pendingCount()).toBe(0);
+
+    // Hide room 2: room 1 is already away -> NOW reports disconnected!
+    await registry.notifyRoomAway(ROOM_ACTOR_2, ACTOR);
+    expect(reporter.pendingCount()).toBe(1);
+    await reporter.flush(CLUSTER);
+    expect(rpc).toHaveBeenCalledWith('fn_lightning_presence_report', {
+      p_cluster_id: CLUSTER,
+      p_disconnected: [ACTOR],
+      p_reconnected: [],
+      p_now: new Date(FIXED_NOW).toISOString(),
+    });
+    await reporter.stop();
+  });
+
+  it('index.ts wires notifyRoomResumed into onResync and NEVER into passive PONG (onAlive)', () => {
+    const src = readFileSync(join(process.cwd(), 'src', 'index.ts'), 'utf8');
+    const resyncIdx = src.indexOf('onResync: (tableId, userId) => {');
+    const resyncBody = src.slice(resyncIdx, src.indexOf('},', resyncIdx));
+    expect(resyncBody).toContain('gameServer.lightningRooms.notifyRoomResumed(tableId, userId)');
+
+    const aliveIdx = src.indexOf('onAlive: (tableId, userId) => {');
+    const aliveBody = src.slice(aliveIdx, src.indexOf('},', aliveIdx));
+    expect(aliveBody).not.toContain('notifyRoomResumed');
+    expect(aliveBody).not.toContain('lightningRooms');
   });
 });
