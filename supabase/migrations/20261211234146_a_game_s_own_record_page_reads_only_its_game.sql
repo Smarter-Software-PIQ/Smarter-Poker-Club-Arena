@@ -26,6 +26,8 @@
 -- separated, schema-qualified) so the installer sends files sharing a relation
 -- together. The locks line orders only; it never widens a timeout.
 
+-- @live-proof: (to_regprocedure('public.fn_horse_own_record_family_page(timestamptz,timestamptz,timestamptz,text,integer,text)') IS NOT NULL) AND EXISTS (SELECT 1 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname = 'horse_own_record_hands_family_accepted' AND i.indisvalid AND i.indisready) AND has_function_privilege('service_role', 'public.fn_horse_own_record_family_page(timestamptz,timestamptz,timestamptz,text,integer,text)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_horse_own_record_family_page(timestamptz,timestamptz,timestamptz,text,integer,text)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_horse_own_record_family_page(timestamptz,timestamptz,timestamptz,text,integer,text)', 'EXECUTE')
+
 BEGIN;
 
 SET LOCAL lock_timeout = '3s';
