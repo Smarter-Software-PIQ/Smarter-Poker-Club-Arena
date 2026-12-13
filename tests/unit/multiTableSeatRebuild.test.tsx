@@ -730,6 +730,40 @@ describe('Rendered MultiTable authoritative seat rebuild', () => {
     expect(screen.queryByTestId('felt-A')).toBeNull();
   });
 
+  it('opens a logged-hand review inside an in-app hub tab and warns to close a page when 4 pages are already open', async () => {
+    await seatA();
+    await act(async () =>
+      masterBus.emit('OPEN_HUB_TAB', {
+        path: '/hub/personal-assistant/review?hand=saved-1',
+        requestedBy: 'account-a',
+      })
+    );
+    const tabsAfterOpen = screen.getAllByTestId('tabs')[0].textContent!.split(',');
+    expect(tabsAfterOpen.length).toBe(2);
+    expect(tabsAfterOpen.some((id) => id.startsWith('hub:'))).toBe(true);
+
+    // Fill remaining 2 slots so 4 pages are open (1 table + 3 distinct hub pages)
+    await act(async () =>
+      masterBus.emit('OPEN_HUB_TAB', { path: '/hub/social-media', requestedBy: 'account-a' })
+    );
+    await act(async () =>
+      masterBus.emit('OPEN_HUB_TAB', { path: '/hub/training', requestedBy: 'account-a' })
+    );
+    expect(screen.getAllByTestId('tabs')[0].textContent!.split(',').length).toBe(4);
+
+    state.toast.warning.mockClear();
+    await act(async () =>
+      masterBus.emit('OPEN_HUB_TAB', { path: '/hub/trivia', requestedBy: 'account-a' })
+    );
+    expect(screen.getAllByTestId('tabs')[0].textContent!.split(',').length).toBe(4);
+    expect(state.toast.warning).toHaveBeenCalledWith(
+      'Too many pages are open (4 max). Close a page first.',
+      6000,
+      undefined,
+      expect.stringMatching(/^cap-hub-\d+$/)
+    );
+  });
+
   it('does not run an old deferred focus restore after a newer read begins', async () => {
     await seatA();
     await settle(await reconnect(), ['A', 'B', 'C']);

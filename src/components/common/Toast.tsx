@@ -82,7 +82,7 @@ export interface ToastContextValue {
     receiptId?: string
   ) => void;
   error: (message: string, duration?: number, onClick?: () => void) => void;
-  warning: (message: string, duration?: number, onClick?: () => void) => void;
+  warning: (message: string, duration?: number, onClick?: () => void, receiptId?: string) => void;
   info: (message: string, duration?: ToastTiming, onClick?: () => void) => void;
   clock: (message: string, duration?: number, onClick?: () => void) => void;
   removeToast: (id: string) => void;
@@ -444,8 +444,8 @@ export function ToastProvider({
     [showToast]
   );
   const warning = useCallback(
-    (message: string, duration?: number, onClick?: () => void) =>
-      showToast(message, 'warning', duration, onClick),
+    (message: string, duration?: number, onClick?: () => void, receiptId?: string) =>
+      showToast(message, 'warning', duration, onClick, receiptId),
     [showToast]
   );
   const info = useCallback(
