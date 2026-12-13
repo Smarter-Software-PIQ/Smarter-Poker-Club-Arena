@@ -115,6 +115,136 @@ describe('Phase 8: db-2xl-headroom-delta.mjs read-only SQL guard and delta evalu
     expect(failMissing.checks.readIops).toBe(false);
   });
 
+  it('evaluate2xlReadiness is tier-aware for live ci_2xlarge healthy, pressured, null-telemetry, and XL-ready rows', () => {
+    const healthy2xl = evaluate2xlReadiness({
+      compute_id: 'ci_2xlarge',
+      compute_name: '2XL',
+      compute_memory_gb: 32,
+      iops_provisioned: 6000,
+      max_connections: 380,
+      mem_used_peak_pct: 68,
+      swap_used_peak_mb: 489,
+      read_iops_peak: 1800,
+      connections_peak: 74,
+    });
+    expect(healthy2xl.on2xlOrSmaller).toBe(true);
+    expect(healthy2xl.mode).toBe('2xl_live_health');
+    expect(healthy2xl.readyFor2xlCompute).toBe(true);
+    expect(healthy2xl.memUsedPeakGb).toBe(21.76);
+    expect(healthy2xl.blockers).toEqual([]);
+    expect(healthy2xl.readyForXlCompute).toBe(false);
+    expect(healthy2xl.xlReadiness?.blockers.length).toBeGreaterThan(0);
+
+    const xlReady2xl = evaluate2xlReadiness({
+      compute_id: 'ci_2xlarge',
+      compute_name: '2XL',
+      compute_memory_gb: 32,
+      iops_provisioned: 6000,
+      max_connections: 380,
+      mem_used_peak_pct: 42,
+      swap_used_peak_mb: 128,
+      read_iops_peak: 1900,
+      connections_peak: 68,
+    });
+    expect(xlReady2xl.readyFor2xlCompute).toBe(true);
+    expect(xlReady2xl.readyForXlCompute).toBe(true);
+    expect(xlReady2xl.xlReadiness?.blockers).toEqual([]);
+
+    const pressured2xl = evaluate2xlReadiness({
+      compute_id: 'ci_2xlarge',
+      compute_name: '2XL',
+      compute_memory_gb: 32,
+      iops_provisioned: 3000,
+      max_connections: 380,
+      mem_used_peak_pct: 89,
+      swap_used_peak_mb: 1400,
+      read_iops_peak: 2600,
+      connections_peak: 195,
+    });
+    expect(pressured2xl.readyFor2xlCompute).toBe(false);
+    expect(pressured2xl.checks.memory).toBe(false);
+    expect(pressured2xl.checks.swap).toBe(false);
+    expect(pressured2xl.checks.readIops).toBe(false);
+    expect(pressured2xl.checks.connections).toBe(false);
+    expect(pressured2xl.blockers.length).toBe(4);
+
+    const nullTelemetry2xl = evaluate2xlReadiness({
+      compute_id: 'ci_2xlarge',
+      compute_name: '2XL',
+      compute_memory_gb: 32,
+      mem_used_peak_pct: null,
+      read_iops_peak: null,
+      connections_peak: null,
+    });
+    expect(nullTelemetry2xl.readyFor2xlCompute).toBe(false);
+    expect(nullTelemetry2xl.readyForXlCompute).toBeNull();
+
+    const preCutover4xl = evaluate2xlReadiness({
+      compute_id: 'ci_4xlarge',
+      compute_name: '4XL',
+      compute_memory_gb: 64,
+      iops_provisioned: 6000,
+      max_connections: 480,
+      mem_used_peak_pct: 52,
+      swap_used_peak_mb: 0,
+      read_iops_peak: 3200,
+      connections_peak: 70,
+    });
+    expect(preCutover4xl.on2xlOrSmaller).toBe(false);
+    expect(preCutover4xl.mode).toBe('4xl_to_2xl_readiness');
+    expect(preCutover4xl.readyFor2xlCompute).toBe(false);
+    expect(preCutover4xl.readyForXlCompute).toBeNull();
+    expect(preCutover4xl.memUsedPeakGb).toBe(33.28);
+  });
+
+  it('computeHeadroomDelta evaluates 4XL before-window and live 2XL after-window accurately', () => {
+    const rows = [
+      {
+        day: '2026-12-12',
+        metrics: {
+          compute_id: 'ci_4xlarge',
+          compute_name: '4XL',
+          compute_memory_gb: 64,
+          mem_total_gb: 61,
+          iops_provisioned: 6000,
+          rw_iops_peak: 2800,
+          max_connections: 480,
+          mem_used_peak_pct: 38,
+          read_iops_peak: 2100,
+          connections_peak: 72,
+          swap_used_peak_mb: 0,
+          fs_avail_gb_min: 300,
+          cpu_busy_peak_pct: 32,
+        },
+      },
+      {
+        day: '2026-12-13',
+        metrics: {
+          compute_id: 'ci_2xlarge',
+          compute_name: '2XL',
+          compute_memory_gb: 32,
+          mem_total_gb: 31,
+          iops_provisioned: 6000,
+          rw_iops_peak: 2200,
+          max_connections: 380,
+          mem_used_peak_pct: 66,
+          read_iops_peak: 1600,
+          connections_peak: 64,
+          swap_used_peak_mb: 489,
+          fs_avail_gb_min: 310,
+          cpu_busy_peak_pct: 41,
+        },
+      },
+    ];
+    const delta = computeHeadroomDelta(rows, { splitDate: '2026-12-13', windowDays: 7 });
+    expect(delta.tier.compute_id).toBe('ci_2xlarge');
+    expect(delta.tier.on2xlOrSmaller).toBe(true);
+    expect(delta.tier.memUsedPeakGb).toBe(21.12);
+    expect(delta.readyFor2xlCompute).toBe(true);
+    expect(delta.readyForXlCompute).toBe(false);
+    expect(delta.readiness.mode).toBe('2xl_live_health');
+  });
+
   it('computeHeadroomDelta accurately computes before/after averages, peaks, and readiness', () => {
     const rows = [
       {
