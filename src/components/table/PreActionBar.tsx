@@ -3,7 +3,7 @@
  * Allows players to queue actions before it's their turn
  */
 
-import { useRef, useCallback, useEffect } from 'react';
+import { useRef, useCallback, useEffect, type MutableRefObject } from 'react';
 import './PreActionBar.css';
 import { TapHaptic } from '../haptics/TapHaptic';
 
@@ -22,6 +22,10 @@ interface PreActionBarProps {
   onPreActionChange: (action: 'fold' | 'check' | 'call' | 'callAny' | null) => void;
   /** Current bet amount to display on the Call button */
   currentBet?: number;
+  /** Optional ref mirroring the mounted bar's press handler for desktop keyboard shortcuts. */
+  handlerRef?: MutableRefObject<
+    ((action: 'fold' | 'check' | 'call' | 'callAny' | null) => void) | null
+  >;
 }
 
 export default function PreActionBar({
@@ -30,10 +34,17 @@ export default function PreActionBar({
   preAction,
   onPreActionChange,
   currentBet = 0,
+  handlerRef,
 }: PreActionBarProps) {
   // ── Hooks MUST be called unconditionally (React rules-of-hooks) ──────────
   const swipeStartX = useRef<number | null>(null);
   const suppressNextClickRef = useRef(false);
+  if (handlerRef) handlerRef.current = onPreActionChange;
+  useEffect(() => {
+    return () => {
+      if (handlerRef) handlerRef.current = null;
+    };
+  }, [handlerRef]);
 
   // Phase 2 T1-08: spec §5.3 — "You can also SLIDE between them (swipe gesture
   // to switch selection)". The active button list is computed dynamically

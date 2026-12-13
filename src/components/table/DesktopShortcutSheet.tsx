@@ -7,7 +7,7 @@
  * Strictly lazy/table-chunk resident (never imported from src/main.tsx).
  */
 
-import React, { useEffect, useState, useSyncExternalStore } from 'react';
+import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { SpadeConsole } from '../console/SpadeConsole';
 import {
   DEFAULT_DESKTOP_HOTKEYS,
@@ -18,6 +18,7 @@ import {
   subscribeDesktopPreferences,
   updateDesktopPreferences,
   type DesktopHotkeys,
+  type DesktopPreferredSeats,
 } from '../../lib/desktopPreferences';
 import './DesktopShortcutSheet.css';
 
@@ -41,18 +42,35 @@ const BINDABLE_LABELS: readonly { key: BindableAction; label: string }[] = [
 const REFERENCE_SHORTCUTS: readonly { keys: string; desc: string }[] = [
   { keys: '1 - 4', desc: 'Bet Sizing Presets (While Raise Panel Is Open) Or Switch Tables' },
   { keys: '0, 5 - 9, Numpad, =', desc: 'Type Exact Bet Amount Directly While Raising' },
+  {
+    keys: 'F / C (Pre-Turn)',
+    desc: 'Toggle Pre-Action Check Or Fold / Call Current (Never Call Any)',
+  },
+  { keys: 'T', desc: 'Activate Manual Time Bank On Your Turn' },
+  { keys: 'Shift+B / B', desc: 'Toggle Stack Display Chips Or BB (Rabbit Hunt Wins When Active)' },
+  { keys: 'Space (Opt-In)', desc: 'Check Or Fold On Your Turn When Enabled In Controls' },
   { keys: 'Mouse Wheel', desc: 'Adjust Bet By One Step (Hold Shift For One BB)' },
+  { keys: 'Mouse Back / Forward', desc: 'Switch Previous Or Next Table When Enabled In Controls' },
   { keys: 'Right-Click Seat', desc: 'Open Quick Player Note For Opponent' },
-  { keys: 'Hover Nameplate', desc: 'Quick-Inspect Full Name, Stack In BB, And Bounty' },
-  { keys: 'Tab / Shift+Tab', desc: 'Cycle Between Open Tables' },
+  { keys: 'Hover Or Focus Plate', desc: 'Quick-Inspect Full Name, Stack In BB, And Bounty' },
+  { keys: 'Tab / Shift+Tab', desc: 'Cycle Open Tables From Felt, Or Move Focus Inside Controls' },
   { keys: 'Alt+Shift+Arrow Left / Right', desc: 'Reorder Active Table Tab' },
   { keys: 'Alt+U', desc: 'Jump To Most Urgent Waiting Table' },
   {
-    keys: 'M / Shift+M / B / Shift+L',
-    desc: 'Mute Active Table / Mute All Sound / Rabbit Hunt / Log Last Hand',
+    keys: 'M / Shift+M / Shift+L',
+    desc: 'Mute Active Table / Mute All Sound / Log Last Hand',
   },
-  { keys: 'Esc', desc: 'Dismiss Raise Panel, Blur Chat, Or Close Active Dialog' },
+  { keys: 'Esc', desc: 'Disarm Pre-Action, Dismiss Raise Panel, Or Close Active Dialog' },
 ];
+
+const PREFERRED_SEAT_RINGS: readonly { ring: keyof DesktopPreferredSeats; label: string }[] = [
+  { ring: 6, label: '6-Max' },
+  { ring: 8, label: '8-Max' },
+  { ring: 9, label: '9-Max' },
+];
+
+const FOCUSABLE_SELECTOR =
+  'button:not([disabled]), input:not([disabled]):not([tabindex="-1"]), select:not([disabled]), textarea:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])';
 
 export function DesktopShortcutSheet({
   isOpen,
@@ -77,12 +95,64 @@ export function DesktopShortcutSheet({
   );
   const [presetMessage, setPresetMessage] = useState<string | null>(null);
 
+  const dialogRef = useRef<HTMLDivElement | null>(null);
+  const shortcutsTabRef = useRef<HTMLButtonElement | null>(null);
+  const controlsTabRef = useRef<HTMLButtonElement | null>(null);
+  const previouslyFocusedRef = useRef<HTMLElement | null>(null);
+  const tabRef = useRef(tab);
+  tabRef.current = tab;
+
   useEffect(() => {
     if (!isOpen) {
       setCapturing(null);
       setCaptureError(null);
       setPresetMessage(null);
+      const prev = previouslyFocusedRef.current;
+      previouslyFocusedRef.current = null;
+      if (prev && prev.isConnected && typeof prev.focus === 'function') {
+        prev.focus();
+      }
+      return;
     }
+    previouslyFocusedRef.current = document.activeElement as HTMLElement | null;
+    const raf = window.requestAnimationFrame(() => {
+      const target =
+        (tabRef.current === 'shortcuts' ? shortcutsTabRef.current : controlsTabRef.current) ??
+        dialogRef.current;
+      target?.focus();
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [isOpen]);
+
+  // WCAG 2.1 AA dialog focus trap: keeps Tab / Shift+Tab cycling strictly within the dialog.
+  useEffect(() => {
+    if (!isOpen) return;
+    const onTrapKeyDown = (e: KeyboardEvent) => {
+      if (e.key !== 'Tab') return;
+      const root = dialogRef.current;
+      if (!root) return;
+      const focusables = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
+        (el) => el.getAttribute('aria-hidden') !== 'true' && el.tabIndex >= 0
+      );
+      if (focusables.length === 0) return;
+      const first = focusables[0];
+      const last = focusables[focusables.length - 1];
+      const active = document.activeElement as HTMLElement | null;
+      if (!active || !root.contains(active)) {
+        e.preventDefault();
+        (e.shiftKey ? last : first).focus();
+        return;
+      }
+      if (e.shiftKey && active === first) {
+        e.preventDefault();
+        last.focus();
+      } else if (!e.shiftKey && active === last) {
+        e.preventDefault();
+        first.focus();
+      }
+    };
+    window.addEventListener('keydown', onTrapKeyDown, true);
+    return () => window.removeEventListener('keydown', onTrapKeyDown, true);
   }, [isOpen]);
 
   useEffect(() => {
@@ -137,6 +207,24 @@ export function DesktopShortcutSheet({
 
   if (!isOpen) return null;
 
+  const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
+    if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End') {
+      e.preventDefault();
+      const nextTab: 'shortcuts' | 'controls' =
+        e.key === 'Home'
+          ? 'shortcuts'
+          : e.key === 'End'
+            ? 'controls'
+            : tab === 'shortcuts'
+              ? 'controls'
+              : 'shortcuts';
+      setTab(nextTab);
+      window.requestAnimationFrame(() => {
+        (nextTab === 'shortcuts' ? shortcutsTabRef.current : controlsTabRef.current)?.focus();
+      });
+    }
+  };
+
   const handleApplyPresets = () => {
     const preParsed = preflopDraft
       .split(',')
@@ -180,10 +268,12 @@ export function DesktopShortcutSheet({
       }}
     >
       <div
+        ref={dialogRef}
         className="desktop-shortcut-sheet"
         role="dialog"
         aria-modal="true"
         aria-label="Desktop Shortcuts And Controls"
+        tabIndex={-1}
       >
         <SpadeConsole
           onClose={onClose}
@@ -195,29 +285,49 @@ export function DesktopShortcutSheet({
           pillInk="blue"
           foot="foot"
         >
-          <div className="desktop-shortcut-sheet__tabs" role="tablist">
+          <div
+            className="desktop-shortcut-sheet__tabs"
+            role="tablist"
+            aria-label="Desktop Shortcuts And Controls Sections"
+          >
             <button
+              ref={shortcutsTabRef}
+              id="desktop-sheet-tab-shortcuts"
               type="button"
               role="tab"
               aria-selected={tab === 'shortcuts'}
+              aria-controls="desktop-sheet-panel-shortcuts"
+              tabIndex={tab === 'shortcuts' ? 0 : -1}
               className={`desktop-shortcut-sheet__tab${tab === 'shortcuts' ? ' desktop-shortcut-sheet__tab--active' : ''}`}
               onClick={() => setTab('shortcuts')}
+              onKeyDown={handleTabKeyDown}
             >
               Shortcuts
             </button>
             <button
+              ref={controlsTabRef}
+              id="desktop-sheet-tab-controls"
               type="button"
               role="tab"
               aria-selected={tab === 'controls'}
+              aria-controls="desktop-sheet-panel-controls"
+              tabIndex={tab === 'controls' ? 0 : -1}
               className={`desktop-shortcut-sheet__tab${tab === 'controls' ? ' desktop-shortcut-sheet__tab--active' : ''}`}
               onClick={() => setTab('controls')}
+              onKeyDown={handleTabKeyDown}
             >
               Controls And Presets
             </button>
           </div>
 
           {tab === 'shortcuts' ? (
-            <div className="desktop-shortcut-sheet__body">
+            <div
+              id="desktop-sheet-panel-shortcuts"
+              role="tabpanel"
+              aria-labelledby="desktop-sheet-tab-shortcuts"
+              tabIndex={0}
+              className="desktop-shortcut-sheet__body"
+            >
               <div className="desktop-shortcut-sheet__section">
                 <div className="desktop-shortcut-sheet__section-head">
                   <span className="desktop-shortcut-sheet__section-title">
@@ -278,7 +388,13 @@ export function DesktopShortcutSheet({
               </div>
             </div>
           ) : (
-            <div className="desktop-shortcut-sheet__body">
+            <div
+              id="desktop-sheet-panel-controls"
+              role="tabpanel"
+              aria-labelledby="desktop-sheet-tab-controls"
+              tabIndex={0}
+              className="desktop-shortcut-sheet__body"
+            >
               <div className="desktop-shortcut-sheet__section">
                 <span className="desktop-shortcut-sheet__section-title">Custom Bet Presets</span>
                 <label className="desktop-shortcut-sheet__field">
@@ -330,7 +446,47 @@ export function DesktopShortcutSheet({
 
               <div className="desktop-shortcut-sheet__section">
                 <span className="desktop-shortcut-sheet__section-title">
-                  Desktop Display Options
+                  Preferred Seat Auto-Rotation
+                </span>
+                <div className="desktop-shortcut-sheet__seat-grid">
+                  {PREFERRED_SEAT_RINGS.map(({ ring, label }) => {
+                    const currentSlot = prefs.preferredSeats[ring] ?? 0;
+                    return (
+                      <label key={ring} className="desktop-shortcut-sheet__seat-field">
+                        <span className="desktop-shortcut-sheet__field-label">{label}</span>
+                        <select
+                          className="desktop-shortcut-sheet__select"
+                          aria-label={`Preferred Seat For ${label}`}
+                          value={String(currentSlot)}
+                          onChange={(e) => {
+                            const nextSlot = Number(e.target.value);
+                            updateDesktopPreferences(
+                              {
+                                preferredSeats: {
+                                  ...prefs.preferredSeats,
+                                  [ring]: nextSlot,
+                                },
+                              },
+                              userId
+                            );
+                          }}
+                        >
+                          <option value="0">Auto (Bottom)</option>
+                          {Array.from({ length: ring - 1 }, (_, i) => i + 1).map((slot) => (
+                            <option key={slot} value={String(slot)}>
+                              Seat {slot + 1}
+                            </option>
+                          ))}
+                        </select>
+                      </label>
+                    );
+                  })}
+                </div>
+              </div>
+
+              <div className="desktop-shortcut-sheet__section">
+                <span className="desktop-shortcut-sheet__section-title">
+                  Desktop Display And Ergonomics
                 </span>
                 <div className="desktop-shortcut-sheet__toggle-list">
                   <button
@@ -373,6 +529,48 @@ export function DesktopShortcutSheet({
                       className={`desktop-shortcut-sheet__toggle-pill${prefs.actOnHoveredTable ? ' desktop-shortcut-sheet__toggle-pill--on' : ''}`}
                     >
                       {prefs.actOnHoveredTable ? 'On' : 'Off'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={prefs.spacebarCheckFold}
+                    className="desktop-shortcut-sheet__toggle-row"
+                    onClick={() =>
+                      updateDesktopPreferences(
+                        { spacebarCheckFold: !prefs.spacebarCheckFold },
+                        userId
+                      )
+                    }
+                  >
+                    <span className="desktop-shortcut-sheet__toggle-label">
+                      Spacebar Check Or Fold
+                    </span>
+                    <span
+                      className={`desktop-shortcut-sheet__toggle-pill${prefs.spacebarCheckFold ? ' desktop-shortcut-sheet__toggle-pill--on' : ''}`}
+                    >
+                      {prefs.spacebarCheckFold ? 'On' : 'Off'}
+                    </span>
+                  </button>
+                  <button
+                    type="button"
+                    role="switch"
+                    aria-checked={prefs.mouseSideButtonSwitch}
+                    className="desktop-shortcut-sheet__toggle-row"
+                    onClick={() =>
+                      updateDesktopPreferences(
+                        { mouseSideButtonSwitch: !prefs.mouseSideButtonSwitch },
+                        userId
+                      )
+                    }
+                  >
+                    <span className="desktop-shortcut-sheet__toggle-label">
+                      Mouse Side Buttons Switch Tables
+                    </span>
+                    <span
+                      className={`desktop-shortcut-sheet__toggle-pill${prefs.mouseSideButtonSwitch ? ' desktop-shortcut-sheet__toggle-pill--on' : ''}`}
+                    >
+                      {prefs.mouseSideButtonSwitch ? 'On' : 'Off'}
                     </span>
                   </button>
                   <button

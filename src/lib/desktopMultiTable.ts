@@ -183,6 +183,16 @@ export function captureCurrentWindowGeometry(): StoredPopoutGeometry | null {
   return { left, top, width, height };
 }
 
+export type DesktopMultiTableLayoutMode = 'auto' | 'single' | '1x2' | '1x3' | '2x2';
+
+export const DESKTOP_LAYOUT_MODE_LABELS: Readonly<Record<DesktopMultiTableLayoutMode, string>> = {
+  auto: 'Auto',
+  single: 'Single',
+  '1x2': '1x2',
+  '1x3': '1x3',
+  '2x2': '2x2',
+};
+
 export interface DesktopGridLayout {
   readonly interactive: boolean;
   readonly columns: number;
@@ -194,10 +204,21 @@ export function computeDesktopGridLayout(input: {
   viewportWidth: number;
   viewportHeight: number;
   tableCount: number;
+  preferredMode?: DesktopMultiTableLayoutMode;
 }): DesktopGridLayout {
   const vw = Number.isFinite(input.viewportWidth) ? input.viewportWidth : 0;
   const vh = Number.isFinite(input.viewportHeight) ? input.viewportHeight : 0;
   const count = Math.max(0, Math.floor(input.tableCount || 0));
+  const preferred = input.preferredMode ?? 'auto';
+
+  if (preferred === 'single') {
+    return {
+      interactive: false,
+      columns: 1,
+      rows: 1,
+      layoutClass: '',
+    };
+  }
 
   if (count < 2 || vw < DESKTOP_INTERACTIVE_GRID_MIN_W || vh < DESKTOP_INTERACTIVE_GRID_MIN_H) {
     return {
@@ -205,6 +226,48 @@ export function computeDesktopGridLayout(input: {
       columns: 2,
       rows: 2,
       layoutClass: '',
+    };
+  }
+
+  if (preferred === '1x2') {
+    return {
+      interactive: true,
+      columns: 2,
+      rows: 1,
+      layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-1',
+    };
+  }
+
+  if (preferred === '1x3') {
+    if (count >= 3 && vw >= DESKTOP_THREE_COL_MIN_W) {
+      return {
+        interactive: true,
+        columns: 3,
+        rows: 1,
+        layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-3-row-1',
+      };
+    }
+    return count === 2
+      ? {
+          interactive: true,
+          columns: 2,
+          rows: 1,
+          layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-1',
+        }
+      : {
+          interactive: true,
+          columns: 2,
+          rows: 2,
+          layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-2',
+        };
+  }
+
+  if (preferred === '2x2') {
+    return {
+      interactive: true,
+      columns: 2,
+      rows: 2,
+      layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-2',
     };
   }
 
@@ -232,6 +295,58 @@ export function computeDesktopGridLayout(input: {
     rows: 2,
     layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-2',
   };
+}
+
+/**
+ * Cycles explicit desktop multi-table layout modes for the current monitor width
+ * and open table count (omitting 1x3 on narrow screens < 1500px so every offered
+ * option produces a distinct, crisp layout).
+ */
+export function cycleDesktopMultiTableLayoutMode(
+  current: DesktopMultiTableLayoutMode,
+  tableCount: number,
+  viewportWidth: number
+): DesktopMultiTableLayoutMode {
+  const modes: DesktopMultiTableLayoutMode[] = ['auto', 'single', '1x2'];
+  if (tableCount >= 3 && viewportWidth >= DESKTOP_THREE_COL_MIN_W) {
+    modes.push('1x3');
+  }
+  if (tableCount >= 2) {
+    modes.push('2x2');
+  }
+  const idx = modes.indexOf(current);
+  return modes[(idx + 1) % modes.length];
+}
+
+/**
+ * WCAG 2.1 AA safe Tab focus detection for MultiTablePage: returns true when
+ * keyboard focus is currently on or inside an interactive control/panel so
+ * native Tab / Shift+Tab focus traversal works instead of hijacking Tab to
+ * switch tables. Pressing Tab from the felt/body still cycles open tables.
+ */
+export function isInteractiveTabFocusTarget(target: EventTarget | null): boolean {
+  if (!target || typeof (target as HTMLElement).tagName !== 'string') return false;
+  const el = target as HTMLElement;
+  const tag = el.tagName.toUpperCase();
+  if (
+    tag === 'BUTTON' ||
+    tag === 'A' ||
+    tag === 'INPUT' ||
+    tag === 'SELECT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'SUMMARY'
+  ) {
+    return true;
+  }
+  const tabIdxAttr = el.getAttribute?.('tabindex');
+  if (tabIdxAttr !== null && tabIdxAttr !== undefined && Number(tabIdxAttr) >= 0) {
+    return true;
+  }
+  return Boolean(
+    el.closest?.(
+      '.action-panel, .desktop-left-dock, .table-chat, .hh-panel, .table-tab-bar, .multi-table-grid__pane-bar, .multi-table-page__urgent-strip, [role="menu"], [role="tablist"], [role="dialog"]'
+    )
+  );
 }
 
 /**

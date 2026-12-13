@@ -1099,6 +1099,55 @@
   margin-top: 2px;
 }
 
+/* PR 4C: Live Pot-% + BB typing preview and Min/Max clamp badge */
+.raise-value__live-preview {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 5px;
+  margin-top: 3px;
+  font-size: 10.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  color: #b7d7f4;
+}
+
+.raise-value__live-metrics {
+  color: #8fd4ff;
+}
+
+.raise-value__clamp-badge {
+  padding: 1px 6px;
+  border-radius: 999px;
+  font-size: 10px;
+  font-weight: 800;
+  line-height: 1.3;
+}
+
+.raise-value__clamp-badge--min {
+  border: 1px solid rgba(69, 173, 255, 0.52);
+  background: rgba(69, 173, 255, 0.16);
+  color: #cfeaff;
+}
+
+.raise-value__clamp-badge--max {
+  border: 1px solid rgba(239, 68, 68, 0.6);
+  background: rgba(239, 68, 68, 0.2);
+  color: #fecaca;
+}
+
+/* PR 4C: WCAG 2.1 AA high-contrast keyboard focus rings across action controls */
+.action-panel .action-btn:focus-visible,
+.action-panel .raise-preset:focus-visible,
+.action-panel .raise-confirm:focus-visible,
+.action-panel .raise-adjust:focus-visible,
+.action-panel .raise-value__amount:focus-visible,
+.action-panel .raise-value__input:focus-visible {
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
+}
+
 /* ═══════════════════════════════════════════════════════════════
    Phase 2 T1-02 — vertical bet slider on the right (spec §5.2)
    ═══════════════════════════════════════════════════════════════ */

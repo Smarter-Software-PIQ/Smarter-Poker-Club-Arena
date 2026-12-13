@@ -40,7 +40,12 @@ import {
   toggleDocumentFullscreen,
   type DesktopTableSizeMode,
 } from '../../lib/desktopTableFit';
-import { clearStoredPopoutGeometries, isPopoutTableWindow } from '../../lib/desktopMultiTable';
+import {
+  clearStoredPopoutGeometries,
+  DESKTOP_LAYOUT_MODE_LABELS,
+  isPopoutTableWindow,
+  type DesktopMultiTableLayoutMode,
+} from '../../lib/desktopMultiTable';
 import { masterBus } from '../../core/MasterBus';
 import { usePlayerNoteDialogStore } from '../../stores/usePlayerNoteDialogStore';
 import { HUB_SOCIAL_FEED_PATH } from '../../utils/hubTab';
@@ -265,6 +270,9 @@ export interface TableTabBarProps {
   isTileView?: boolean;
   canToggleTileView?: boolean;
   onToggleTileView?: () => void;
+  /** PR 4C: Explicit desktop multi-table layout switcher inside the View hamburger menu. */
+  desktopLayoutMode?: DesktopMultiTableLayoutMode;
+  onCycleDesktopLayoutMode?: () => void;
   /**
    * Supabase realtime link is down or reconnecting. Multi-tabling players
    * cannot otherwise tell that their tables have stopped receiving updates —
@@ -296,6 +304,8 @@ export function TableTabBar({
   isTileView = false,
   canToggleTileView = false,
   onToggleTileView,
+  desktopLayoutMode = 'auto',
+  onCycleDesktopLayoutMode,
 }: TableTabBarProps) {
   const emptySlots = maxTables - tabs.length;
   const [visibleItems, setVisibleItems] = useState<Set<number>>(new Set());
@@ -722,6 +732,17 @@ export function TableTabBar({
         onClick: onToggleTileView,
       });
     }
+    if (isDesktopViewport && onCycleDesktopLayoutMode) {
+      actions.push({
+        id: 'desktop-grid-layout',
+        label: 'Grid Layout',
+        icon: <TileViewIcon />,
+        disabled: !canToggleTileView,
+        badge: DESKTOP_LAYOUT_MODE_LABELS[desktopLayoutMode],
+        keepOpen: true,
+        onClick: onCycleDesktopLayoutMode,
+      });
+    }
     if (isDesktopViewport) {
       const liveFit = computeDesktopTableFit({
         viewportWidth: desktopViewport.w,
@@ -831,6 +852,8 @@ export function TableTabBar({
     isTileView,
     canToggleTileView,
     onToggleTileView,
+    desktopLayoutMode,
+    onCycleDesktopLayoutMode,
     isDesktopViewport,
     desktopViewport.w,
     desktopViewport.h,

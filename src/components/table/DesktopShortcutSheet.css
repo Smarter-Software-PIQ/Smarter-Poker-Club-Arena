@@ -263,3 +263,40 @@
   padding: 8px 14px;
   cursor: pointer;
 }
+
+.desktop-shortcut-sheet__seat-grid {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+}
+
+.desktop-shortcut-sheet__seat-field {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.desktop-shortcut-sheet__select {
+  width: 100%;
+  padding: 7px 8px;
+  border-radius: 8px;
+  border: 1px solid rgba(255, 255, 255, 0.16);
+  background: rgba(5, 10, 18, 0.92);
+  color: #f4f8fc;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+/* PR 4C: WCAG 2.1 AA high-contrast keyboard focus rings */
+.desktop-shortcut-sheet__tab:focus-visible,
+.desktop-shortcut-sheet__keycap-btn:focus-visible,
+.desktop-shortcut-sheet__primary-btn:focus-visible,
+.desktop-shortcut-sheet__ghost-btn:focus-visible,
+.desktop-shortcut-sheet__danger-btn:focus-visible,
+.desktop-shortcut-sheet__toggle-row:focus-visible,
+.desktop-shortcut-sheet__select:focus-visible,
+.desktop-shortcut-sheet__input:focus-visible {
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
+}
