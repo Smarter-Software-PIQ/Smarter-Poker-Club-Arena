@@ -633,7 +633,13 @@ export async function processLeavePending(
    * departed) and is cashed out by the next-hand sweep once the pot has
    * landed. Absent everywhere except settlement.
    */
-  holdSeat?: (userId: string, occupancyId: string) => boolean
+  holdSeat?: (userId: string, occupancyId: string) => boolean,
+  /**
+   * Called when an individual seat's cash-out fails transiently (`out.failed`)
+   * without throwing, so quiet/halted table sweeps keep retrying instead of
+   * permanently latching `queuedLeaveProbeDone = true`.
+   */
+  onSeatFailed?: (userId: string, occupancyId: string) => void
 ): Promise<Array<{ userId: string; occupancyId: string }>> {
   /* Deliberately does NOT select `stack`. This query only ENUMERATES which
      seats asked to leave; the amount comes from the locked read inside
@@ -723,7 +729,10 @@ export async function processLeavePending(
     }
     // Any other failure: the seat is untouched (one transaction) and the next
     // sweep retries it. Only a seat that actually left is reported as gone.
-    if (out.failed) continue;
+    if (out.failed) {
+      onSeatFailed?.(seat.user_id, seat.occupancy_id);
+      continue;
+    }
     cashedOut.push({ userId: seat.user_id, occupancyId: seat.occupancy_id });
     // Reported here, not at the return, so a later seat's failure cannot take
     // this departure down with it (see onDeparted above).

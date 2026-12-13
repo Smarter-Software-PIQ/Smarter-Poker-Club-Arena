@@ -4230,11 +4230,12 @@ export abstract class ServerTableEngineBase {
     return this.isTournamentTable() || (this.isBlindedOff(userId) && this.hasPlayingSeat());
   }
 
-  /** A funded cash seat that is neither sat out nor a held leave. */
+  /** A funded cash seat that is neither sat out, leaving, nor a held leave. */
   protected hasPlayingSeat(): boolean {
     return this.seatedPlayers.some(
       (p) =>
         p.stack > 0 &&
+        p.leave_pending !== true &&
         !this.leaveHeldByClock.has(p.user_id) &&
         !this.disconnectEngine.isSittingOut(this.tableId, p.user_id)
     );
@@ -6030,19 +6031,20 @@ export abstract class ServerTableEngineBase {
         pending.delete(p.user_id);
       }
       // Never fight an in-flight admin kick or voluntary leave_pending seat.
-      // On a Lightning anchor, if an owed seat is hydrated/observed with
-      // leave_pending = true, reset queuedLeaveProbeDone once per occupancy so
-      // the queued-leave / return-to-pool path runs cleanly on startup.
+      // If a seat owing hands (or already marked hr_blind_off) is observed
+      // with leave_pending = true on startup or after a halt, reset
+      // queuedLeaveProbeDone once per occupancy so processLeavePending runs
+      // cleanly (cashing out a forced kick, or handing a refused voluntary
+      // leave to onLeaveRefusedAtSettlement / returnOwedLightningLeaveToPool).
       if (p.leave_pending === true) {
-        if (isLightning) {
-          const lock = this.chipContinuity.leaveLock(
-            p.user_id,
-            this.handCountStack(p.user_id, p.stack)
-          );
-          if (lock.locked && !probed.has(p.occupancy_id)) {
-            probed.add(p.occupancy_id);
-            this.queuedLeaveProbeDone = false;
-          }
+        const lock = this.chipContinuity.leaveLock(
+          p.user_id,
+          this.handCountStack(p.user_id, p.stack)
+        );
+        const row = this.chipContinuity.row(p.user_id);
+        if ((lock.locked || Boolean(row?.blind_off)) && !probed.has(p.occupancy_id)) {
+          probed.add(p.occupancy_id);
+          this.queuedLeaveProbeDone = false;
         }
         continue;
       }
@@ -6184,6 +6186,7 @@ export abstract class ServerTableEngineBase {
             (p) =>
               p.user_id !== userId &&
               p.stack > 0 &&
+              p.leave_pending !== true &&
               !this.leaveHeldByClock.has(p.user_id) &&
               !this.disconnectEngine.isSittingOut(this.tableId, p.user_id)
           );
@@ -6300,9 +6303,17 @@ export abstract class ServerTableEngineBase {
     if (!original || current?.occupancy_id !== original) return;
     this.leaveHeldByClock.set(userId, original);
     // HIT AND RUN: the hand they asked to leave during left them owing hands
-    // in profit; the seat (already sat out) is blinded off for them.
+    // in profit; the seat is blinded off for them (sat out, dealt in and
+    // auto-acted until the owed hands complete).
     if (!this.isLightningAnchorNow()) {
       this.chipContinuity.markBlindOff(userId, true);
+      this.disconnectEngine.markClientSitOut?.(this.tableId, userId);
+      if (!this.disconnectEngine.isSittingOut?.(this.tableId, userId)) {
+        this.disconnectEngine.sitOut?.(this.tableId, userId, 'voluntary');
+      }
+      if (current && this.disconnectEngine.isSittingOut?.(this.tableId, userId)) {
+        current.is_sitting_out = true;
+      }
       this.detachTableWork(
         'setCashSessionBlindOff',
         setCashSessionBlindOff(this.tableId, userId, true)
@@ -8036,7 +8047,7 @@ export abstract class ServerTableEngineBase {
     const releaseSeatBoundary = await this.acquireSeatBoundary();
     try {
       if (!this.lifecycleCanMutate()) return;
-      this.queuedLeaveProbeDone = true;
+      let hadSeatFailure = false;
       const departed = await processLeavePending(
         this.tableId,
         this.tableInfo?.club_id || '',
@@ -8047,9 +8058,14 @@ export abstract class ServerTableEngineBase {
         },
         undefined,
         undefined,
-        (userId, occupancyId) => this.noteLightningDeferredLeave(userId, occupancyId)
+        (userId, occupancyId) => this.noteLightningDeferredLeave(userId, occupancyId),
+        undefined,
+        () => {
+          hadSeatFailure = true;
+        }
       );
       if (!this.lifecycleCanMutate()) return;
+      this.queuedLeaveProbeDone = !hadSeatFailure;
       this.releaseDepartedSeats(departed);
       if (departed.length > 0) {
         this.wakeClusterGame('seat_left');
@@ -9168,6 +9184,8 @@ export abstract class ServerTableEngineBase {
     return this.seatedPlayers.filter(
       (p) =>
         p.stack > 0 &&
+        (p.leave_pending !== true ||
+          (!this.isTournamentTable() && this.dealsInWhileSittingOut(p.user_id))) &&
         (!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
           this.dealsInWhileSittingOut(p.user_id)) &&
         !this.waitingForBB.has(p.user_id) &&

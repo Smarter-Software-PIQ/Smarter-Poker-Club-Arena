@@ -2780,10 +2780,16 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
           // The hand may finish while the database acknowledges the request.
           // foldLeaverNow reads the CURRENT controller, never the snapshot above.
           const stillLive = this.foldLeaverNow(userId);
+          player.leave_pending = true;
+          // CHIP CONTINUITY: a forced (kick) exit overrides any prior Hit-and-Run
+          // blind-off hold immediately so a transient settlement cash-out failure
+          // can never deal an admin-kicked seat into the next hand.
+          if (opts.forced) {
+            this.leaveHeldByClock.delete(userId);
+            this.lightningBlindOffDbSyncPending?.delete(userId);
+          }
 
           emitSeatLeft();
-          // CHIP CONTINUITY: a forced (kick) exit must not be judged by the clock
-          // when settlement processes the leave_pending seat.
 
           // Out of the next deal. Applied now only if this seat's part in the
           // live hand is over; an all-in seat is sat out at settlement instead,
