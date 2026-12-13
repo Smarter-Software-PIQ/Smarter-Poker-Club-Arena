@@ -100,6 +100,10 @@ BEGIN
   ON CONFLICT (op_id) DO NOTHING;
   RETURN true;
 END $function$;
+-- Preserve the installed service-only boundary explicitly on replacement.
+REVOKE ALL ON FUNCTION public.fn_ca_register_diamond_journal_row(uuid) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.fn_ca_register_diamond_journal_row(uuid) TO service_role;
+
 -- Probe the writer's missing-input refusal and the new read against this
 -- transaction's opening receipt without issuing or replaying any movement.
 -- @probe-for: public.fn_ca_register_diamond_journal_row

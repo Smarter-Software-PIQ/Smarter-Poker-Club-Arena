@@ -21,6 +21,11 @@ BEGIN
       RAISE EXCEPTION 'projection accessible to %',audience;
     END IF;
   END LOOP;
+  IF has_function_privilege('anon','public.fn_ca_register_diamond_journal_row(uuid)','EXECUTE')
+     OR has_function_privilege('authenticated','public.fn_ca_register_diamond_journal_row(uuid)','EXECUTE')
+     OR NOT has_function_privilege('service_role','public.fn_ca_register_diamond_journal_row(uuid)','EXECUTE') THEN
+    RAISE EXCEPTION 'unexpected journal caller';
+  END IF;
   IF NOT (SELECT relrowsecurity FROM pg_class WHERE oid='smarter_private.diamond_supply_parts'::regclass)
      OR (SELECT sum(net) FROM smarter_private.diamond_supply_parts) IS DISTINCT FROM 44.5 THEN
     RAISE EXCEPTION 'projection baseline or RLS mismatch';
