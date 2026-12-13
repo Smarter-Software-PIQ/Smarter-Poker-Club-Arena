@@ -330,7 +330,11 @@ DECLARE
   v_created_by text;
   v_backup_pool_key text;
   v_cage_idem text;
+  v_tax_notes text;
   v_now timestamptz;
+  v_write_now timestamptz;
+  v_pool_last_at timestamptz := NULL;
+  v_backup_last_at timestamptz := NULL;
   v_seed_cents bigint;
   v_tax_threshold numeric;
   v_tax_event_date date;
@@ -347,6 +351,9 @@ DECLARE
   v_house_topup_id uuid := NULL;
   v_backup_auto_seed jsonb := NULL;
   v_cage_tx_id uuid := NULL;
+  v_cage_existing_venue_id integer := NULL;
+  v_cage_existing_type text := NULL;
+  v_cage_existing_amount numeric := NULL;
   v_cage_recorded boolean := false;
   v_tax_event_id uuid := NULL;
 BEGIN
@@ -403,6 +410,7 @@ BEGIN
   v_created_by := NULLIF(btrim(COALESCE(p_created_by, '')), '');
   v_backup_pool_key := NULLIF(btrim(COALESCE(p_backup_pool_key, '')), '');
   v_cage_idem := NULLIF(btrim(COALESCE(p_cage_idempotency_key, '')), '');
+  v_tax_notes := NULLIF(btrim(COALESCE(p_tax_notes, '')), '');
   v_now := COALESCE(p_now, now());
 
   IF v_entry_type = 'payout' AND v_seed_cents > 0 AND v_backup_pool_key IS NOT NULL AND v_backup_pool_key = v_pool_key THEN
@@ -415,14 +423,33 @@ BEGIN
     pg_catalog.hashtextextended('commander_jackpot_ledger:' || p_venue_id::text, 0)
   );
 
-  SELECT l.balance_after_cents
-    INTO v_current_balance_cents
+  SELECT l.balance_after_cents, l.created_at
+    INTO v_current_balance_cents, v_pool_last_at
     FROM public.commander_jackpot_ledger l
    WHERE l.venue_id = p_venue_id
      AND l.pool_key = v_pool_key
    ORDER BY l.created_at DESC, l.id DESC
    LIMIT 1;
   v_current_balance_cents := COALESCE(v_current_balance_cents, 0);
+
+  IF v_backup_pool_key IS NOT NULL THEN
+    SELECT l.balance_after_cents, l.created_at
+      INTO v_backup_balance_cents, v_backup_last_at
+      FROM public.commander_jackpot_ledger l
+     WHERE l.venue_id = p_venue_id
+       AND l.pool_key = v_backup_pool_key
+     ORDER BY l.created_at DESC, l.id DESC
+     LIMIT 1;
+    v_backup_balance_cents := GREATEST(0::bigint, COALESCE(v_backup_balance_cents, 0));
+  END IF;
+
+  -- Guarantee strictly monotonic ledger timestamps under the venue lock so
+  -- lock-wait inversion or +2ms auto-seed entries never mask a later mutation.
+  v_write_now := GREATEST(
+    v_now,
+    COALESCE(v_pool_last_at + interval '1 millisecond', v_now),
+    COALESCE(v_backup_last_at + interval '1 millisecond', v_now)
+  );
 
   IF v_entry_type = 'payout' THEN
     v_after_primary_cents := v_current_balance_cents - p_amount_cents;
@@ -440,21 +467,10 @@ BEGIN
     (venue_id, pool_key, entry_type, amount_cents, balance_after_cents, notes, created_by, created_at)
   VALUES
     (p_venue_id, v_pool_key, v_entry_type, p_amount_cents, v_after_primary_cents,
-     v_notes, v_created_by, v_now)
+     v_notes, v_created_by, v_write_now)
   RETURNING * INTO v_entry;
 
   v_pool_balance_cents := v_after_primary_cents;
-
-  IF v_backup_pool_key IS NOT NULL THEN
-    SELECT l.balance_after_cents
-      INTO v_backup_balance_cents
-      FROM public.commander_jackpot_ledger l
-     WHERE l.venue_id = p_venue_id
-       AND l.pool_key = v_backup_pool_key
-     ORDER BY l.created_at DESC, l.id DESC
-     LIMIT 1;
-    v_backup_balance_cents := GREATEST(0::bigint, COALESCE(v_backup_balance_cents, 0));
-  END IF;
 
   IF v_entry_type = 'payout' THEN
     v_amount_dollars := round(p_amount_cents / 100.0, 2);
@@ -474,14 +490,14 @@ BEGIN
           (venue_id, pool_key, entry_type, amount_cents, balance_after_cents, notes, created_by, created_at)
         VALUES
           (p_venue_id, v_backup_pool_key, 'transfer_out', v_backup_transfer_cents, v_backup_balance_cents,
-           'Auto-Seed Transfer Out To ' || v_pool_key, v_created_by, v_now + interval '1 millisecond')
+           'Auto-Seed Transfer Out To ' || v_pool_key, v_created_by, v_write_now + interval '1 millisecond')
         RETURNING id INTO v_transfer_out_id;
 
         INSERT INTO public.commander_jackpot_ledger
           (venue_id, pool_key, entry_type, amount_cents, balance_after_cents, notes, created_by, created_at)
         VALUES
           (p_venue_id, v_pool_key, 'seed_in', v_backup_transfer_cents, v_pool_balance_cents,
-           'Auto-Seeded From ' || v_backup_pool_key, v_created_by, v_now + interval '1 millisecond')
+           'Auto-Seeded From ' || v_backup_pool_key, v_created_by, v_write_now + interval '1 millisecond')
         RETURNING id INTO v_seed_in_id;
       END IF;
 
@@ -498,7 +514,7 @@ BEGIN
                'House Top-Up Seed After Backup (' || v_backup_pool_key || ')'
              ELSE 'House Seed In'
            END,
-           v_created_by, v_now + interval '2 milliseconds')
+           v_created_by, v_write_now + interval '2 milliseconds')
         RETURNING id INTO v_house_topup_id;
       END IF;
 
@@ -541,11 +557,19 @@ BEGIN
       RETURNING id INTO v_cage_tx_id;
 
       IF v_cage_tx_id IS NULL THEN
-        SELECT ct.id
-          INTO v_cage_tx_id
+        SELECT ct.id, ct.venue_id, ct.type, ct.amount
+          INTO v_cage_tx_id, v_cage_existing_venue_id, v_cage_existing_type, v_cage_existing_amount
           FROM public.commander_cash_transactions ct
          WHERE ct.idempotency_key = v_cage_idem
          LIMIT 1;
+
+        IF v_cage_tx_id IS NULL
+           OR v_cage_existing_venue_id IS DISTINCT FROM p_venue_id
+           OR v_cage_existing_type IS DISTINCT FROM 'cash_out'
+           OR round(COALESCE(v_cage_existing_amount, 0), 2) IS DISTINCT FROM v_amount_dollars THEN
+          RAISE EXCEPTION 'fn_commander_jackpot_ledger_mutate: idempotency_key conflict'
+            USING ERRCODE = '23505';
+        END IF;
       END IF;
       v_cage_recorded := (v_cage_tx_id IS NOT NULL);
     END IF;
@@ -553,7 +577,7 @@ BEGIN
     IF p_tax_player_id IS NOT NULL AND (p_amount_cents / 100.0) >= v_tax_threshold THEN
       v_tax_event_date := COALESCE(p_tax_event_date, (v_now AT TIME ZONE 'UTC')::date);
 
-      IF p_tax_notes IS NOT NULL AND btrim(p_tax_notes) <> '' THEN
+      IF v_tax_notes IS NOT NULL THEN
         SELECT te.id
           INTO v_tax_event_id
           FROM public.commander_tax_events te
@@ -561,7 +585,7 @@ BEGIN
            AND te.player_id = p_tax_player_id
            AND te.event_type = 'jackpot'
            AND te.event_date = v_tax_event_date
-           AND te.notes = p_tax_notes
+           AND te.notes = v_tax_notes
          ORDER BY te.created_at DESC
          LIMIT 1;
       ELSE
@@ -585,7 +609,7 @@ BEGIN
            withholding_required, withholding_amount, w2g_generated, notes, created_at)
         VALUES
           (p_venue_id, p_tax_player_id, 'jackpot', v_tax_event_date, v_amount_dollars, 0, v_amount_dollars,
-           false, 0, false, p_tax_notes, v_now)
+           false, 0, false, v_tax_notes, v_now)
         RETURNING id INTO v_tax_event_id;
       END IF;
     END IF;
@@ -655,6 +679,7 @@ DECLARE
   v_record_tag text;
   v_source_tag text;
   v_amount numeric := 0;
+  v_player_id uuid := NULL;
   v_player_name text := 'Winner';
   v_table_number integer := NULL;
   v_cage_label text := 'Promotion Payout';
@@ -662,6 +687,9 @@ DECLARE
   v_award public.commander_promotion_awards;
   v_record jsonb := NULL;
   v_cage_tx_id uuid := NULL;
+  v_cage_existing_venue_id integer := NULL;
+  v_cage_existing_type text := NULL;
+  v_cage_existing_amount numeric := NULL;
   v_tax_event_id uuid := NULL;
   v_tax_deleted integer := 0;
   v_tax_annotated integer := 0;
@@ -699,6 +727,11 @@ BEGIN
   v_tax_threshold := COALESCE(p_tax_threshold, 600);
   IF v_tax_threshold < 0 THEN
     RAISE EXCEPTION 'fn_commander_promo_payout_atomic: p_tax_threshold must be >= 0'
+      USING ERRCODE = '22023';
+  END IF;
+
+  IF p_metadata IS NOT NULL AND jsonb_typeof(p_metadata) <> 'object' THEN
+    RAISE EXCEPTION 'fn_commander_promo_payout_atomic: p_metadata must be a JSON object'
       USING ERRCODE = '22023';
   END IF;
 
@@ -765,6 +798,7 @@ BEGIN
          AND h.venue_id = p_venue_id
       RETURNING h.* INTO v_hh;
 
+      v_player_id := v_hh.player_id;
       v_record := to_jsonb(v_hh);
     ELSE
       IF v_hh.status = 'rejected' THEN
@@ -849,6 +883,9 @@ BEGIN
          AND a.venue_id = p_venue_id
       RETURNING a.* INTO v_award;
 
+      -- Align cage cash_out and W-2G gross amount with the stored integer award prize_value.
+      v_amount := round(v_award.prize_value::numeric, 2);
+      v_player_id := v_award.player_id;
       v_record := to_jsonb(v_award);
     ELSE
       IF v_award.status = 'void' THEN
@@ -888,15 +925,23 @@ BEGIN
       RETURNING id INTO v_cage_tx_id;
 
       IF v_cage_tx_id IS NULL THEN
-        SELECT ct.id
-          INTO v_cage_tx_id
+        SELECT ct.id, ct.venue_id, ct.type, ct.amount
+          INTO v_cage_tx_id, v_cage_existing_venue_id, v_cage_existing_type, v_cage_existing_amount
           FROM public.commander_cash_transactions ct
          WHERE ct.idempotency_key = v_cage_idem
          LIMIT 1;
+
+        IF v_cage_tx_id IS NULL
+           OR v_cage_existing_venue_id IS DISTINCT FROM p_venue_id
+           OR v_cage_existing_type IS DISTINCT FROM 'cash_out'
+           OR round(COALESCE(v_cage_existing_amount, 0), 2) IS DISTINCT FROM v_amount THEN
+          RAISE EXCEPTION 'fn_commander_promo_payout_atomic: idempotency_key conflict'
+            USING ERRCODE = '23505';
+        END IF;
       END IF;
     END IF;
 
-    IF p_player_id IS NOT NULL AND v_amount >= v_tax_threshold THEN
+    IF v_player_id IS NOT NULL AND v_amount >= v_tax_threshold THEN
       v_tax_type := COALESCE(
         NULLIF(btrim(COALESCE(p_tax_event_type, '')), ''),
         CASE WHEN v_source_kind = 'high_hand' THEN 'high_hand' ELSE 'promotion' END
@@ -928,7 +973,7 @@ BEGIN
           (venue_id, player_id, event_type, event_date, gross_amount, buy_in, net_amount,
            withholding_required, withholding_amount, w2g_generated, notes, created_at)
         VALUES
-          (p_venue_id, p_player_id, v_tax_type, v_tax_event_date, v_amount, 0, v_amount,
+          (p_venue_id, v_player_id, v_tax_type, v_tax_event_date, v_amount, 0, v_amount,
            false, 0, false, v_tax_notes, v_now)
         RETURNING id INTO v_tax_event_id;
       END IF;
@@ -1122,11 +1167,16 @@ DECLARE
   v_is_definer boolean;
   v_config text[];
   v_venue_id integer := -2026121301;
+  v_venue_2 integer := -2026121302;
   v_player_id uuid := gen_random_uuid();
   v_now timestamptz := '2026-12-13T01:00:00Z'::timestamptz;
   v_cage_key text := 'probe-jp-cage-' || gen_random_uuid()::text;
   v_res jsonb;
+  v_topup_at timestamptz;
+  v_drop_at timestamptz;
   v_refused_neg boolean := false;
+  v_refused_cross_venue boolean := false;
+  v_refused_amt_conflict boolean := false;
 BEGIN
   SELECT p.prosecdef, p.proconfig
     INTO v_is_definer, v_config
@@ -1148,7 +1198,9 @@ BEGIN
   END IF;
 
   INSERT INTO public.poker_venues (id, name, city, state, is_active, is_suppressed, is_sandbox, data_quality)
-  VALUES (v_venue_id, 'Jackpot Probe Venue', 'Probe City', 'TX', false, true, true, 'name_only')
+  VALUES
+    (v_venue_id, 'Jackpot Probe Venue 1', 'Probe City', 'TX', false, true, true, 'name_only'),
+    (v_venue_2, 'Jackpot Probe Venue 2', 'Probe City', 'TX', false, true, true, 'name_only')
   ON CONFLICT (id) DO NOTHING;
 
   INSERT INTO auth.users (id, email, is_sso_user, is_anonymous)
@@ -1173,7 +1225,7 @@ BEGIN
   v_res := public.fn_commander_jackpot_ledger_mutate(
     v_venue_id, 'primary_bbj', 'payout', 100000, 'Probe BBJ hit', 'Probe Mgr',
     'backup_bbj', 50000, 'Probe Winner', NULL, v_cage_key,
-    v_player_id, DATE '2026-12-13', 600, '[Source: pool-payout:probe]', v_now
+    v_player_id, DATE '2026-12-13', 600, '  [Source: pool-payout:probe]  ', v_now
   );
 
   IF (v_res->>'pool_balance_cents')::bigint IS DISTINCT FROM 50000
@@ -1184,6 +1236,64 @@ BEGIN
      OR (v_res->'backup_auto_seed'->>'backup_transfer_cents')::bigint IS DISTINCT FROM 30000
      OR (v_res->'backup_auto_seed'->>'house_topup_cents')::bigint IS DISTINCT FROM 20000 THEN
     RAISE EXCEPTION 'fn_commander_jackpot_ledger_mutate payout probe mismatch: %', v_res;
+  END IF;
+
+  -- Monotonic timestamp proof: even when the next drop supplies an earlier p_now,
+  -- its written created_at must sort strictly after the +2ms house top-up entry.
+  SELECT l.created_at
+    INTO v_topup_at
+    FROM public.commander_jackpot_ledger l
+   WHERE l.id = (v_res->'backup_auto_seed'->>'house_topup_entry_id')::uuid;
+
+  v_res := public.fn_commander_jackpot_ledger_mutate(
+    v_venue_id, 'primary_bbj', 'drop', 10000, 'Out-of-order clock drop', 'Probe Mgr',
+    NULL, 0, NULL, NULL, NULL, NULL, NULL, 600, NULL, v_now - interval '5 seconds'
+  );
+  v_drop_at := (v_res->'entry'->>'created_at')::timestamptz;
+  IF v_drop_at IS NULL OR v_topup_at IS NULL OR v_drop_at <= v_topup_at
+     OR (v_res->>'pool_balance_cents')::bigint IS DISTINCT FROM 60000 THEN
+    RAISE EXCEPTION 'fn_commander_jackpot_ledger_mutate monotonic timestamp check failed (drop_at=%, topup_at=%, res=%)',
+      v_drop_at, v_topup_at, v_res;
+  END IF;
+
+  -- Cross-venue cage idempotency_key reuse must refuse with 23505.
+  PERFORM public.fn_commander_jackpot_ledger_mutate(
+    v_venue_2, 'primary_bbj', 'drop', 100000, 'Venue 2 drop', 'Probe Mgr',
+    NULL, 0, NULL, NULL, NULL, NULL, NULL, 600, NULL, v_now
+  );
+  BEGIN
+    PERFORM public.fn_commander_jackpot_ledger_mutate(
+      v_venue_2, 'primary_bbj', 'payout', 100000, 'Cross-venue spoof', 'Probe Mgr',
+      NULL, 0, 'Spoof Winner', NULL, v_cage_key,
+      NULL, NULL, 600, NULL, v_now + interval '1 second'
+    );
+  EXCEPTION WHEN unique_violation THEN
+    IF SQLERRM = 'fn_commander_jackpot_ledger_mutate: idempotency_key conflict' THEN
+      v_refused_cross_venue := true;
+    ELSE
+      RAISE;
+    END IF;
+  END;
+  IF NOT v_refused_cross_venue THEN
+    RAISE EXCEPTION 'fn_commander_jackpot_ledger_mutate must refuse cross-venue cage idempotency_key with 23505';
+  END IF;
+
+  -- Same-venue cage idempotency_key reuse with mismatched amount must refuse with 23505.
+  BEGIN
+    PERFORM public.fn_commander_jackpot_ledger_mutate(
+      v_venue_id, 'primary_bbj', 'payout', 50000, 'Amount spoof', 'Probe Mgr',
+      NULL, 0, 'Probe Winner', NULL, v_cage_key,
+      NULL, NULL, 600, NULL, v_now + interval '2 seconds'
+    );
+  EXCEPTION WHEN unique_violation THEN
+    IF SQLERRM = 'fn_commander_jackpot_ledger_mutate: idempotency_key conflict' THEN
+      v_refused_amt_conflict := true;
+    ELSE
+      RAISE;
+    END IF;
+  END;
+  IF NOT v_refused_amt_conflict THEN
+    RAISE EXCEPTION 'fn_commander_jackpot_ledger_mutate must refuse mismatched cage amount with 23505';
   END IF;
 
   -- Over-payout must refuse with P0001.
@@ -1217,16 +1327,25 @@ DECLARE
   v_is_definer boolean;
   v_config text[];
   v_venue_id integer := -2026121301;
+  v_venue_2 integer := -2026121302;
   v_player_id uuid := gen_random_uuid();
   v_promo_id uuid := gen_random_uuid();
+  v_promo_2 uuid := gen_random_uuid();
   v_hh_id uuid := gen_random_uuid();
+  v_hh_2_id uuid := gen_random_uuid();
   v_award_id uuid := gen_random_uuid();
   v_now timestamptz := '2026-12-13T01:05:00Z'::timestamptz;
   v_hh_cage_key text := 'promo-payout:high-hand:' || v_hh_id::text;
   v_aw_cage_key text := 'promo-payout:award:' || v_award_id::text;
   v_res jsonb;
+  v_hh_tax_id uuid;
+  v_hh_tax_notes text;
+  v_aw_cage_amt numeric;
+  v_aw_tax_amt numeric;
   v_refused_double_pay boolean := false;
   v_refused_missing boolean := false;
+  v_refused_cross_venue boolean := false;
+  v_refused_bad_meta boolean := false;
 BEGIN
   SELECT p.prosecdef, p.proconfig
     INTO v_is_definer, v_config
@@ -1248,7 +1367,9 @@ BEGIN
   END IF;
 
   INSERT INTO public.poker_venues (id, name, city, state, is_active, is_suppressed, is_sandbox, data_quality)
-  VALUES (v_venue_id, 'Promo Payout Probe Venue', 'Probe City', 'TX', false, true, true, 'name_only')
+  VALUES
+    (v_venue_id, 'Promo Payout Probe Venue 1', 'Probe City', 'TX', false, true, true, 'name_only'),
+    (v_venue_2, 'Promo Payout Probe Venue 2', 'Probe City', 'TX', false, true, true, 'name_only')
   ON CONFLICT (id) DO NOTHING;
 
   INSERT INTO auth.users (id, email, is_sso_user, is_anonymous)
@@ -1259,12 +1380,15 @@ BEGIN
   ON CONFLICT (id) DO NOTHING;
 
   INSERT INTO public.commander_promotions (id, venue_id, name, promotion_type, prize_type, status)
-  VALUES (v_promo_id, v_venue_id, 'Probe Promo', 'high_hand', 'cash', 'active');
+  VALUES
+    (v_promo_id, v_venue_id, 'Probe Promo 1', 'high_hand', 'cash', 'active'),
+    (v_promo_2, v_venue_2, 'Probe Promo 2', 'high_hand', 'cash', 'active');
 
   INSERT INTO public.commander_high_hands
     (id, venue_id, promotion_id, player_id, player_name, hand_rank, prize_amount, table_number, verified, status)
   VALUES
-    (v_hh_id, v_venue_id, v_promo_id, v_player_id, 'Probe Winner', 'Four Of A Kind', 750.00, 4, true, 'verified');
+    (v_hh_id, v_venue_id, v_promo_id, v_player_id, 'Probe Winner', 'Four Of A Kind', 750.00, 4, true, 'verified'),
+    (v_hh_2_id, v_venue_2, v_promo_2, v_player_id, 'Probe Winner 2', 'Four Of A Kind', 750.00, 2, true, 'verified');
 
   INSERT INTO public.commander_promotion_awards
     (id, promotion_id, venue_id, player_id, player_name, award_type, prize_value, prize_description, status)
@@ -1273,9 +1397,9 @@ BEGIN
 
   SET LOCAL ROLE service_role;
 
-  -- Pay high hand with cage, tax event, and print job.
+  -- Pay high hand with p_player_id => NULL: must still resolve stored player_id and draft W-2G.
   v_res := public.fn_commander_promo_payout_atomic(
-    v_venue_id, 'high_hand', v_hh_id, 'pay', 750.00, 'Probe Winner', v_player_id, 4,
+    v_venue_id, 'high_hand', v_hh_id, 'pay', 750.00, 'Probe Winner', NULL, 4,
     v_promo_id, NULL, 'Probe Mgr', 'Quad Aces [PAID 750 USD]', NULL, v_hh_cage_key,
     'high_hand', DATE '2026-12-13', 600,
     jsonb_build_object('title', 'High Hand Payout', 'receipts', jsonb_build_array(jsonb_build_object('amount', 750))),
@@ -1286,6 +1410,39 @@ BEGIN
      OR (v_res->>'tax_event_id') IS NULL
      OR (v_res->>'print_job_id') IS NULL THEN
     RAISE EXCEPTION 'fn_commander_promo_payout_atomic high_hand pay probe mismatch: %', v_res;
+  END IF;
+  v_hh_tax_id := (v_res->>'tax_event_id')::uuid;
+
+  -- Cross-venue cage idempotency_key reuse must refuse with 23505.
+  BEGIN
+    PERFORM public.fn_commander_promo_payout_atomic(
+      v_venue_2, 'high_hand', v_hh_2_id, 'pay', 750.00, 'Probe Winner 2', v_player_id, 2,
+      v_promo_2, NULL, 'Probe Mgr', 'Cross-venue spoof', NULL, v_hh_cage_key,
+      'high_hand', DATE '2026-12-13', 600, NULL, v_now
+    );
+  EXCEPTION WHEN unique_violation THEN
+    IF SQLERRM = 'fn_commander_promo_payout_atomic: idempotency_key conflict' THEN
+      v_refused_cross_venue := true;
+    ELSE
+      RAISE;
+    END IF;
+  END;
+  IF NOT v_refused_cross_venue THEN
+    RAISE EXCEPTION 'fn_commander_promo_payout_atomic must refuse cross-venue cage idempotency_key with 23505';
+  END IF;
+
+  -- Non-object p_metadata must refuse with 22023.
+  BEGIN
+    PERFORM public.fn_commander_promo_payout_atomic(
+      v_venue_id, 'award', v_award_id, 'pay', 800, 'Probe Winner', NULL, NULL,
+      v_promo_id, NULL, 'Probe Mgr', NULL, '[]'::jsonb, v_aw_cage_key,
+      'promotion', DATE '2026-12-13', 600, NULL, v_now
+    );
+  EXCEPTION WHEN invalid_parameter_value THEN
+    v_refused_bad_meta := true;
+  END;
+  IF NOT v_refused_bad_meta THEN
+    RAISE EXCEPTION 'fn_commander_promo_payout_atomic must refuse non-object p_metadata with 22023';
   END IF;
 
   -- Second pay on paid high hand must refuse with P0001.
@@ -1306,16 +1463,43 @@ BEGIN
     RAISE EXCEPTION 'fn_commander_promo_payout_atomic must refuse double pay with P0001';
   END IF;
 
-  -- Pay award then void award -> voids cage row and deletes ungenerated draft tax event.
+  -- Mark high hand W-2G as generated, then void -> row retained with [VOIDED] appended.
+  UPDATE public.commander_tax_events
+     SET w2g_generated = true
+   WHERE id = v_hh_tax_id;
+
   v_res := public.fn_commander_promo_payout_atomic(
-    v_venue_id, 'award', v_award_id, 'pay', 800, 'Probe Winner', v_player_id, NULL,
+    v_venue_id, 'high_hand', v_hh_id, 'void', NULL, NULL, NULL, NULL,
+    NULL, NULL, 'Probe Mgr', 'Voided after W-2G', NULL, v_hh_cage_key,
+    NULL, NULL, 600, NULL, v_now + interval '30 seconds'
+  );
+  SELECT te.notes
+    INTO v_hh_tax_notes
+    FROM public.commander_tax_events te
+   WHERE te.id = v_hh_tax_id;
+  IF (v_res->'record'->>'status') IS DISTINCT FROM 'rejected'
+     OR (v_res->>'tax_voided_count')::integer IS DISTINCT FROM 1
+     OR v_hh_tax_notes IS NULL
+     OR position('[VOIDED]' IN v_hh_tax_notes) = 0 THEN
+    RAISE EXCEPTION 'fn_commander_promo_payout_atomic generated W-2G void probe mismatch (res=%, notes=%)',
+      v_res, v_hh_tax_notes;
+  END IF;
+
+  -- Pay award with fractional amount (800.40 -> rounded integer 800 aligned across award, cage, tax),
+  -- then void award -> voids cage row and deletes ungenerated draft tax event.
+  v_res := public.fn_commander_promo_payout_atomic(
+    v_venue_id, 'award', v_award_id, 'pay', 800.40, 'Probe Winner', NULL, NULL,
     v_promo_id, NULL, 'Probe Mgr', 'Award paid', jsonb_build_object('probe', true),
     v_aw_cage_key, 'promotion', DATE '2026-12-13', 600, NULL, v_now
   );
+  SELECT ct.amount INTO v_aw_cage_amt FROM public.commander_cash_transactions ct WHERE ct.id = (v_res->>'cage_tx_id')::uuid;
+  SELECT te.gross_amount INTO v_aw_tax_amt FROM public.commander_tax_events te WHERE te.id = (v_res->>'tax_event_id')::uuid;
   IF (v_res->'record'->>'status') IS DISTINCT FROM 'paid'
-     OR (v_res->>'cage_tx_id') IS NULL
-     OR (v_res->>'tax_event_id') IS NULL THEN
-    RAISE EXCEPTION 'fn_commander_promo_payout_atomic award pay probe mismatch: %', v_res;
+     OR (v_res->'record'->>'prize_value')::integer IS DISTINCT FROM 800
+     OR v_aw_cage_amt IS DISTINCT FROM 800.00
+     OR v_aw_tax_amt IS DISTINCT FROM 800.00 THEN
+    RAISE EXCEPTION 'fn_commander_promo_payout_atomic award pay alignment probe mismatch (res=%, cage=%, tax=%)',
+      v_res, v_aw_cage_amt, v_aw_tax_amt;
   END IF;
 
   v_res := public.fn_commander_promo_payout_atomic(
