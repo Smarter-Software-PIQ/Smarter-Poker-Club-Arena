@@ -62,9 +62,14 @@ const api = {
 };
 test('only bounded fixed metadata requests are admitted', () => {
   assert.equal(validateRequest(p, now), p);
+  assert.equal(validateRequest({ ...p, workerCount: 4 }, now).workerCount, 4);
   for (const change of [
     { path: '/private' },
-    { workerCount: 7 },
+    { workerCount: 0 },
+    { workerCount: -1 },
+    { workerCount: 9 },
+    { workerCount: 4.5 },
+    { workerCount: '4' },
     { cellCount: 0 },
     { sourceSha: 'bad' },
     { datasetChecksum: 'bad' },
@@ -318,6 +323,94 @@ test('negative outcomes preserve only fixed metadata and cannot publish private 
     false
   );
   assert.equal(receiptMatches(base, p), false);
+});
+test('4-shard ccx33 host passes readiness validation while mismatched shard counts fail closed', () => {
+  const p4 = { ...p, workerCount: 4 };
+  assert.equal(validateRequest(p4, now), p4);
+  const workers4 = Array.from({ length: 4 }, (_, index) => ({ index, phase: 'ready' }));
+  const h4 = {
+    status: 'ok',
+    releaseSha: p4.sourceSha,
+    liveHorseDecision: { phase: 'ready', workerCount: 4, workers: workers4, solverStores: store },
+  };
+  assert.equal(healthMatches(h4, p4), true);
+  // Mismatched workerCount or incomplete / non-ready worker array fails closed.
+  assert.equal(
+    healthMatches({ ...h4, liveHorseDecision: { ...h4.liveHorseDecision, workerCount: 3 } }, p4),
+    false
+  );
+  assert.equal(
+    healthMatches({ ...h4, liveHorseDecision: { ...h4.liveHorseDecision, workerCount: 8 } }, p4),
+    false
+  );
+  assert.equal(
+    healthMatches(
+      { ...h4, liveHorseDecision: { ...h4.liveHorseDecision, workers: workers4.slice(0, 3) } },
+      p4
+    ),
+    false
+  );
+  assert.equal(
+    healthMatches(
+      {
+        ...h4,
+        liveHorseDecision: {
+          ...h4.liveHorseDecision,
+          workers: workers4.map((w) => (w.index === 2 ? { ...w, phase: 'starting' } : w)),
+        },
+      },
+      p4
+    ),
+    false
+  );
+  assert.equal(
+    healthMatches(
+      {
+        ...h4,
+        liveHorseDecision: {
+          ...h4.liveHorseDecision,
+          workers: workers4.map((w) => (w.index === 3 ? { index: 4, phase: 'ready' } : w)),
+        },
+      },
+      p4
+    ),
+    false
+  );
+
+  const witness = loadedAcceptedWitness(records(), p4, 0, api, now);
+  assert.ok(witness);
+  const r4 = {
+    version: 1,
+    scope: 'v31_loaded_before_natural_accepted_decisions',
+    status: 'verified',
+    sourceSha: p4.sourceSha,
+    observedAt: now,
+    workers: Array.from({ length: 4 }, (_, worker) => ({ ...witness, worker })),
+    qualified: false,
+    activationAllowed: false,
+    policyApplicationProven: false,
+  };
+  assert.equal(receiptMatches(r4, p4), true);
+  // Missing shard (3 of 4) or extra shard (5 of 4) fails closed.
+  assert.equal(receiptMatches({ ...r4, workers: r4.workers.slice(0, 3) }, p4), false);
+  assert.equal(
+    receiptMatches({ ...r4, workers: [...r4.workers, { ...witness, worker: 4 }] }, p4),
+    false
+  );
+
+  // Incomplete outcome enforces 0 <= missingWorker < workerCount (0..3 for 4 shards).
+  const incomplete4 = {
+    version: 1,
+    scope: 'v31_loaded_before_natural_accepted_decisions',
+    status: 'incomplete',
+    reason: 'matching_accepted_decision_unobserved',
+    missingWorker: 3,
+    qualified: false,
+    activationAllowed: false,
+    policyApplicationProven: false,
+  };
+  assert.equal(outcomeMatches(incomplete4, p4), true);
+  assert.equal(outcomeMatches({ ...incomplete4, missingWorker: 4 }, p4), false);
 });
 test('provider reader has fixed pinned authority, read-only compiled APIs and no release path', () => {
   const workflow = readFileSync(

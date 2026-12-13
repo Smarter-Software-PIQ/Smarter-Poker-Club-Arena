@@ -26,8 +26,9 @@ DEADLINE = time.monotonic() + 1200
 COMMANDS = []
 COMMANDS_LOCK = threading.Lock()
 # Cap native PG17 probe concurrency to 2 during Node + Native track overlap:
-# Node (--cpus 2) + 2 native probes (2 x --cpus 2) = 6/8 vCPUs peak, keeping
-# 2 vCPUs headroom for the live club-arena-engine-standby + supabase_db_standby.
+# Node (--cpus 2) + 2 native probes (2 x --cpus 2) = 6 vCPUs peak, leaving
+# 10 vCPUs headroom on the 16-vCPU CX53 standby host (club-arena-engine-standby-cx53,
+# 49.13.232.218) for the live club-arena-engine-standby + supabase_db_standby.
 MAX_NATIVE_PROBE_WORKERS = 2
 ACTIVE_PROCS = set()
 ACTIVE_PROCS_LOCK = threading.Lock()
@@ -410,11 +411,12 @@ def run_qualification_tracks(node_track, native_track, all_containers, cancel_ev
     """Run the independent Node Vitest track and Native PG17 track concurrently.
 
     Both tracks run in isolated --network none containers with disjoint images,
-    logs, and evidence outputs. On an 8-vCPU / 30 GiB Backup host, overlapping
-    the ~35s Node build+Vitest track with the ~109s Native PG build+probes track
-    saves ~35-42s per certification without weakening any assertion while
-    keeping 2 vCPUs headroom for the live standby engine (2 Node + 2x2 Native =
-    6/8 vCPUs). If either track fails, cancel_event fires immediately, active
+    logs, and evidence outputs. On the 16-vCPU CX53 Backup host
+    (club-arena-engine-standby-cx53, 49.13.232.218), overlapping the ~35s Node
+    build+Vitest track with the ~109s Native PG build+probes track saves ~35-42s
+    per certification without weakening any assertion while keeping generous
+    headroom for the live standby engine (2 Node + 2x2 Native = 6/16 vCPUs).
+    If either track fails, cancel_event fires immediately, active
     Popen subprocesses (including docker build) are terminated, and every
     disposable container across both tracks is force-removed before shutdown.
     """
@@ -621,9 +623,10 @@ def main():
             common = ['docker', 'run', '--rm', '--network', 'none', '--cpus', '2', '--memory', '4g',
                       '--mount', 'type=bind,source=' + str(evidence) + ',target=/evidence']
             # All native PG17 probes run in isolated --network none containers with
-            # disjoint evidence and temp directories; running up to 3 concurrently on
-            # the 8-vCPU/30 GiB standby host preserves every assertion while cutting
-            # sequential wall time by ~85s per certification.
+            # disjoint evidence and temp directories; running up to
+            # MAX_NATIVE_PROBE_WORKERS concurrently on the 16-vCPU CX53 standby
+            # host (club-arena-engine-standby-cx53, 49.13.232.218) preserves every
+            # assertion while cutting sequential wall time by ~85s per certification.
             probe_jobs = [
                 ([*common, '--name', containers[1], native_tag, 'scripts/ci/test-hand-submission.py', '--pg-bin',
                   '/nix/var/nix/profiles/default/bin', '--evidence', '/evidence/hand'], output / 'hand-native.log'),

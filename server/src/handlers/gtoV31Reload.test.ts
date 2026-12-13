@@ -8,6 +8,7 @@ vi.mock('../services/supabase/client.js', () => ({
   },
 }));
 vi.mock('../engine/horseDecision/lane.js', () => ({
+  MAX_HORSE_DECISION_WORKERS: 8,
   getLiveHorseDecisionWorker: vi.fn(() => {
     throw Error('REAL_LANE_FORBIDDEN');
   }),
@@ -18,8 +19,8 @@ const id = {
   datasetId: '12345678-1234-4234-8234-123456789abd',
   checksum: 'a'.repeat(64),
 };
-const eight = (r: any) =>
-  Array.from({ length: 8 }, (_, worker) => ({
+const acksFor = (count: number, r: any) =>
+  Array.from({ length: count }, (_, worker) => ({
     type: 'V31_STORE_CONTROL_ACK' as const,
     operation: r.operation,
     requestId: r.requestId,
@@ -29,6 +30,7 @@ const eight = (r: any) =>
     error: null,
     worker,
   }));
+const eight = (r: any) => acksFor(8, r);
 describe('single explicit active-corpus reload owner', () => {
   it('reserves identity before authority await so concurrent duplicates dispatch only once', async () => {
     let ready!: (n: number) => void;
@@ -152,5 +154,42 @@ describe('single explicit active-corpus reload owner', () => {
       'invalid_request'
     );
     expect(authority).not.toHaveBeenCalled();
+  });
+
+  it('completes cleanly on a 4-shard ccx33 host and fails closed on mismatched or out-of-range shard counts', async () => {
+    const owner4 = new V31ReloadRequests(
+      async () => 107,
+      async (r) => acksFor(4, r),
+      () => 4
+    );
+    const receipt = await owner4.run(id, 'reload');
+    expect(receipt.state).toBe('complete');
+    expect(receipt.workers).toHaveLength(4);
+    expect(receipt.workers.map((w) => w.worker)).toEqual([0, 1, 2, 3]);
+
+    // Mismatched worker counts or invalid worker indices for a 4-shard host stay partial.
+    for (const transform of [
+      (w: any[]) => w.slice(0, 3), // only 3 of 4 ready
+      (w: any[]) => [...w, { ...w[0], worker: 4 }], // 5 acks for 4 shards
+      (w: any[]) => w.map((a, i) => (i === 3 ? { ...a, worker: 4 } : a)), // out-of-range index
+      (w: any[]) => w.map((a, i) => (i === 1 ? { ...a, worker: 0 } : a)), // duplicate shard
+    ]) {
+      const mismatched = new V31ReloadRequests(
+        async () => 107,
+        async (r) => transform(acksFor(4, r)),
+        () => 4
+      );
+      expect((await mismatched.run(id, 'reload')).state).toBe('partial');
+    }
+
+    // Invalid live lane worker counts refuse before touching authority or workers.
+    for (const badCount of [0, -1, 9, 4.5, Number.NaN]) {
+      const authority = vi.fn(async () => 107);
+      const dispatch = vi.fn();
+      const badOwner = new V31ReloadRequests(authority, dispatch, () => badCount);
+      await expect(badOwner.run(id, 'reload')).rejects.toThrow('worker_owner_unavailable');
+      expect(authority).not.toHaveBeenCalled();
+      expect(dispatch).not.toHaveBeenCalled();
+    }
   });
 });

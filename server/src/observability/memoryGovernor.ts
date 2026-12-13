@@ -25,21 +25,20 @@
  * Ceilings:
  *  - MEMORY_LIMIT_MB set (the container/host budget for this process):
  *    soft = 80% of it, hard = 95% of it.
- *  - unset: soft = 29491 MB (80% of the hard line), hard = 36864 MB. The hard
- *    line is the RSS ceiling from the owner decisions (Dan, 2026-11-05 14:44
- *    Chicago raised it to 12288 MB; 18:25 Chicago raised it to 3x the 12 GB
- *    worst case, recorded in scripts/ci/verify-engine-release-bundle.mjs):
- *    36864 MB, and RSS must level off. It is also the EngineProcessMemoryHigh warning line in
- *    infra/monitoring/alert-rules.yml, so the live alarm and the release gate
- *    agree. RSS here is WHOLE-PROCESS RSS: the eight horse decision workers,
+ *  - unset: derives the hard fallback from host/cgroup RAM when readable as
+ *    `min(36864, floor(effectiveTotalMb * 0.75))` (and soft = 80% of hard),
+ *    so a 32 GB / 30.6 GiB `ccx33` host scales to ~23.5-24.6 GB hard /
+ *    ~18.8-19.7 GB soft instead of an unreachable 36,864 MB ceiling, while
+ *    64 GB+ hosts clamp at the 36,864 MB owner ceiling (Dan, 2026-11-05
+ *    18:25 Chicago, 3x the 12 GB worst case). When host/cgroup RAM is
+ *    unavailable, falls back to 29491 MB soft / 36864 MB hard.
+ *    RSS here is WHOLE-PROCESS RSS: the horse decision workers,
  *    the equity workers and the journal writers are worker_threads inside
  *    this one process, so their memory is already counted in the figure the
  *    governor samples; the ceiling is not per isolate. The measured steady
  *    state on the current engine is 8.85-10.3 GB whole-process RSS, which
- *    sits below the 36864 MB line, so "a firing means growth again". The old
- *    6144 / 8192 MB pair was set for the 4.85-6.82 GiB band measured
- *    2026-10-17/19, before the horse decision workers' bounded observer
- *    memory existed, and could not be met at any uptime.
+ *    sits well below both the 24 GB ccx33 line and the 36864 MB 64 GB cap,
+ *    so "a firing means growth again".
  *  MEMORY_SOFT_CEILING_MB / MEMORY_HARD_CEILING_MB override either directly.
  *
  * MODE (2026-10-31 safety review, before first deploy). Production RSS was
@@ -68,12 +67,17 @@
  * dispatches.
  */
 
+import { totalmem } from 'node:os';
+
 /* 2026-11-05 18:25 Chicago (Dan): "give the engine 2-3x more memory than it
    will ever need". The 12 GB RSS worst case measured on 71087373 becomes the
-   unit: hard = 36864 MB (3x), soft = 80% of it, both inside the 47 GB the
-   host had free at that worst case. MEMORY_LIMIT_MB still overrides both. */
+   unit: hard = 36864 MB (3x), soft = 80% of it, capped at 75% of effective
+   host/cgroup RAM when smaller (e.g. ~23.5-24.6 GB on 32 GB / 30.6 GiB ccx33)
+   so the fallback ceiling can never exceed physical RAM. MEMORY_LIMIT_MB still
+   overrides both. */
 export const MEMORY_GOVERNOR_FALLBACK_HARD_MB = 36864;
 export const MEMORY_GOVERNOR_FALLBACK_SOFT_MB = Math.floor(MEMORY_GOVERNOR_FALLBACK_HARD_MB * 0.8);
+export const MEMORY_GOVERNOR_HOST_FALLBACK_HARD_RATIO = 0.75;
 export const MEMORY_GOVERNOR_SOFT_RATIO = 0.8;
 export const MEMORY_GOVERNOR_HARD_RATIO = 0.95;
 /** Soft pressure lifts only once RSS is below this share of the soft ceiling. */
@@ -133,7 +137,7 @@ export interface MemoryGovernorThresholds {
   limitMb: number | null;
   softMb: number;
   hardMb: number;
-  source: 'memory_limit_env' | 'fallback' | 'explicit';
+  source: 'memory_limit_env' | 'host_fallback' | 'fallback' | 'explicit';
 }
 
 function positiveMb(value: string | undefined): number | null {
@@ -143,17 +147,66 @@ function positiveMb(value: string | undefined): number | null {
   return Number.isSafeInteger(n) ? n : null;
 }
 
+function detectEffectiveHostTotalMb(): number | null {
+  const candidates: number[] = [];
+  try {
+    const constrained =
+      typeof process.constrainedMemory === 'function' ? process.constrainedMemory() : 0;
+    if (typeof constrained === 'number' && Number.isFinite(constrained) && constrained > 0) {
+      candidates.push(Math.floor(constrained / 1_048_576));
+    }
+  } catch {
+    /* ignore unavailable cgroup constraint */
+  }
+  try {
+    const host = totalmem();
+    if (typeof host === 'number' && Number.isFinite(host) && host > 0) {
+      candidates.push(Math.floor(host / 1_048_576));
+    }
+  } catch {
+    /* ignore unavailable host RAM */
+  }
+  const positive = candidates.filter((v) => Number.isSafeInteger(v) && v > 0);
+  return positive.length > 0 ? Math.min(...positive) : null;
+}
+
 export function memoryGovernorThresholds(
-  env: Record<string, string | undefined> = process.env
+  env: Record<string, string | undefined> = process.env,
+  hostTotalMb?: number | null
 ): MemoryGovernorThresholds {
   const limitMb = positiveMb(env.MEMORY_LIMIT_MB);
-  let softMb = limitMb
-    ? Math.floor(limitMb * MEMORY_GOVERNOR_SOFT_RATIO)
-    : MEMORY_GOVERNOR_FALLBACK_SOFT_MB;
-  let hardMb = limitMb
-    ? Math.floor(limitMb * MEMORY_GOVERNOR_HARD_RATIO)
-    : MEMORY_GOVERNOR_FALLBACK_HARD_MB;
-  let source: MemoryGovernorThresholds['source'] = limitMb ? 'memory_limit_env' : 'fallback';
+  const effectiveTotalMb =
+    hostTotalMb === undefined
+      ? detectEffectiveHostTotalMb()
+      : typeof hostTotalMb === 'number' && Number.isFinite(hostTotalMb) && hostTotalMb > 0
+        ? Math.floor(hostTotalMb)
+        : null;
+
+  let softMb: number;
+  let hardMb: number;
+  let source: MemoryGovernorThresholds['source'];
+
+  if (limitMb) {
+    softMb = Math.floor(limitMb * MEMORY_GOVERNOR_SOFT_RATIO);
+    hardMb = Math.floor(limitMb * MEMORY_GOVERNOR_HARD_RATIO);
+    source = 'memory_limit_env';
+  } else if (effectiveTotalMb !== null) {
+    const scaledHardMb = Math.floor(effectiveTotalMb * MEMORY_GOVERNOR_HOST_FALLBACK_HARD_RATIO);
+    if (scaledHardMb < MEMORY_GOVERNOR_FALLBACK_HARD_MB) {
+      hardMb = Math.max(2, scaledHardMb);
+      softMb = Math.max(1, Math.floor(hardMb * MEMORY_GOVERNOR_SOFT_RATIO));
+      source = 'host_fallback';
+    } else {
+      hardMb = MEMORY_GOVERNOR_FALLBACK_HARD_MB;
+      softMb = MEMORY_GOVERNOR_FALLBACK_SOFT_MB;
+      source = 'fallback';
+    }
+  } else {
+    hardMb = MEMORY_GOVERNOR_FALLBACK_HARD_MB;
+    softMb = MEMORY_GOVERNOR_FALLBACK_SOFT_MB;
+    source = 'fallback';
+  }
+
   const softOverride = positiveMb(env.MEMORY_SOFT_CEILING_MB);
   const hardOverride = positiveMb(env.MEMORY_HARD_CEILING_MB);
   if (softOverride) {
@@ -304,13 +357,15 @@ export class MemoryGovernor {
       onHardCeilingWithheld?: (reason: string) => void;
       onPressureChange?: (level: MemoryPressureLevel, rssMb: number, enforcing: boolean) => void;
       env?: Record<string, string | undefined>;
+      /** Optional host/cgroup RAM ceiling in MB for deterministic fallback sizing. */
+      hostTotalMb?: number | null;
       now?: () => number;
       /** Process start (ms epoch) for the hand-off uptime guard. */
       processStartedAt?: number;
     }
   ) {
     const env = options.env ?? process.env;
-    this.thresholds = memoryGovernorThresholds(env);
+    this.thresholds = memoryGovernorThresholds(env, options.hostTotalMb);
     this.policy = memoryGovernorPolicy(env);
     this.startedAt = options.processStartedAt ?? (options.now ?? Date.now)();
   }
