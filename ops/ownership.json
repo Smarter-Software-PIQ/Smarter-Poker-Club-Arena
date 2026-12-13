@@ -190,7 +190,8 @@
         "supabase/migrations/20261212053229_commander_comp_totals_rpc.sql",
         "supabase/migrations/20261212225922_commander_comp_rpcs_hardening.sql",
         "supabase/migrations/20261213014445_commander_comp_log_indexes.sql",
-        "supabase/migrations/20261213014636_commander_promo_comp_atomic_rpcs.sql"
+        "supabase/migrations/20261213014636_commander_promo_comp_atomic_rpcs.sql",
+        "supabase/migrations/20261213064537_commander_phase5_atomic_rpcs_hardening.sql"
       ],
       "functions": [
         "commander_member_play_rewards",
@@ -202,7 +203,9 @@
         "commander_adjust_member_balances",
         "fn_commander_comp_liability_aging",
         "fn_commander_jackpot_ledger_mutate",
-        "fn_commander_promo_payout_atomic"
+        "fn_commander_promo_payout_atomic",
+        "fn_commander_display_heartbeat_telemetry",
+        "fn_commander_table_displays_touch_updated_at"
       ]
     },
     {
