@@ -1712,7 +1712,7 @@ export function createOpponentAvatarLayout(
         state.lowerLaneKey = stillClear && lowerSeats.length ? signature : undefined;
       }
     }
-    const key = `${scaler.clientWidth}:${scaler.clientHeight}:${page.clientWidth}:${page.clientHeight}:${hero.closest<HTMLElement>('.seat')?.dataset.playerId}:${source(hero)}:${anchor ? 'anchor' : 'native'}:${baseTarget.toFixed(2)}:${scales.join('|')}`;
+    const key = `${scaler.clientWidth}:${scaler.clientHeight}:${page.clientWidth}:${page.clientHeight}:${Math.round(tableRenderScale(scaler) * 1000)}:${page.classList.contains('table-page--desktop-stage') ? 'stage' : 'native'}:${hero.closest<HTMLElement>('.seat')?.dataset.playerId}:${source(hero)}:${anchor ? 'anchor' : 'native'}:${baseTarget.toFixed(2)}:${scales.join('|')}`;
     const replacedChair =
       state.locked &&
       all.some((image) => {

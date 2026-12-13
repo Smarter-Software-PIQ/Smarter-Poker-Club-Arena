@@ -430,13 +430,17 @@ export function useTableEnvironment(
         viewportMetaCreated.content = pokerViewport;
         document.head.appendChild(viewportMetaCreated);
       }
-      // Non-blocking; fails silently on desktop and on anything without the API.
-      try {
-        (screen.orientation as unknown as { lock?: (o: string) => Promise<void> })
-          ?.lock?.('portrait')
-          .catch(() => {});
-      } catch {
-        // Orientation lock not supported — ignore
+      // Portrait orientation lock is strictly for portrait phones — never call
+      // it on desktop or 2-in-1 touchscreen Windows laptops where fullscreen
+      // mode can activate screen.orientation.lock() and deform split-screen recovery.
+      if (devicePortraitPhoneWidth() !== null) {
+        try {
+          (screen.orientation as unknown as { lock?: (o: string) => Promise<void> })
+            ?.lock?.('portrait')
+            .catch(() => {});
+        } catch {
+          // Orientation lock not supported — ignore
+        }
       }
     }
     viewportHolders += 1;
