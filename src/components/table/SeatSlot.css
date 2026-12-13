@@ -6192,14 +6192,14 @@
 
   .table-page.table-page--desktop-stage .seat-wrapper .seat__name,
   .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__name {
-    font-size: min(1.24rem, calc(1rem * var(--sp-dt-scale, 1)));
-    line-height: 1.15;
+    font-size: min(1.28rem, calc(1.04rem * var(--sp-dt-scale, 1)));
+    line-height: 1.14;
   }
 
   .table-page.table-page--desktop-stage .seat-wrapper .seat__stack,
   .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__stack {
-    font-size: min(1.38rem, calc(1.14rem * var(--sp-dt-scale, 1)));
-    line-height: 1.15;
+    font-size: min(1.44rem, calc(1.18rem * var(--sp-dt-scale, 1)));
+    line-height: 1.14;
     font-weight: 800;
   }
 

@@ -16,6 +16,12 @@
   background: radial-gradient(ellipse at center, #12314d, #050c15);
 }
 
+@media (min-width: 769px) {
+  .bbj-celebration-overlay {
+    width: min(460px, 86vw);
+  }
+}
+
 /* Canvas for particles */
 .bbj-canvas {
   position: absolute;

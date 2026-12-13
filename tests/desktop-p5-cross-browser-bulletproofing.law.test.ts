@@ -200,7 +200,28 @@ describe('universal cross-browser desktop bulletproofing law', () => {
     expect(tableCss).toContain('.table-page .pot-display__amount');
     expect(tableCss).toContain('.table-page .pre-action-btn');
     expect(tableCss).toContain('.table-page .tournament-dock__value');
-    expect(seatCss).toContain('calc(1rem * var(--sp-dt-scale, 1))');
-    expect(seatCss).toContain('calc(1.14rem * var(--sp-dt-scale, 1))');
+    expect(tableCss).toContain('--cp-chip-size: clamp(16px');
+    expect(tableCss).toContain('--dealer-btn-size: clamp(32px');
+    expect(tableCss).toContain('max-width: min(740px, calc(100% - 140px))');
+    expect(tableCss).toContain('width: min(calc(100% - 44px), 640px)');
+    expect(tableCss).toContain('pointer-events: none;');
+    expect(seatCss).toContain('calc(1.04rem * var(--sp-dt-scale, 1))');
+    expect(seatCss).toContain('calc(1.18rem * var(--sp-dt-scale, 1))');
+
+    expect(read('src/components/table/ChipAnimation.module.css')).toContain(
+      'clamp(42px, 3.4vw, 56px)'
+    );
+    expect(read('src/components/table/DealAnimation.css')).toContain('clamp(38px, 3.2vw, 54px)');
+    expect(read('src/components/table/ThrowAnimation.css')).toContain('scale: clamp(1.18');
+    expect(read('src/components/table/ChatBubble.css')).toContain('--chat-bubble-max-width, 240px');
+    expect(read('src/components/table/HandReveal.css')).toContain('width: min(380px, 86vw)');
+    expect(read('src/components/table/BombPotOverlay.css')).toContain('scale: clamp(1.18');
+    expect(read('src/components/table/BBJCelebration.css')).toContain('width: min(460px, 86vw)');
+    expect(read('src/components/table/TournamentAnnouncementOverlay.css')).toContain(
+      'scale: clamp(1.15'
+    );
+    expect(read('src/components/table/TableReactions.css')).toContain(
+      'clamp(2.8rem, 2.8vw, 3.8rem)'
+    );
   });
 });

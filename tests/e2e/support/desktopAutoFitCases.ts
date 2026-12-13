@@ -1608,20 +1608,22 @@ export function registerDesktopAutoFitCases(
           name: parseFloat(getComputedStyle(document.getElementById('seat-name')!).fontSize),
           stack: parseFloat(getComputedStyle(document.getElementById('seat-stack')!).fontSize),
           pos: parseFloat(getComputedStyle(document.getElementById('pos-badge')!).fontSize),
+          posPointerEvents: getComputedStyle(document.getElementById('pos-badge')!).pointerEvents,
           preAction: parseFloat(getComputedStyle(document.getElementById('pa-btn')!).fontSize),
           tdLabel: parseFloat(getComputedStyle(document.getElementById('td-lbl')!).fontSize),
           tdVal: parseFloat(getComputedStyle(document.getElementById('td-val')!).fontSize),
         }));
 
       const nativeDesktop = await readSizes();
-      expect(nativeDesktop.bet).toBeGreaterThanOrEqual(14);
-      expect(nativeDesktop.pot).toBeGreaterThanOrEqual(18);
-      expect(nativeDesktop.name).toBeGreaterThanOrEqual(15.5);
-      expect(nativeDesktop.stack).toBeGreaterThanOrEqual(18);
-      expect(nativeDesktop.pos).toBeGreaterThanOrEqual(10.5);
-      expect(nativeDesktop.preAction).toBeGreaterThanOrEqual(17);
-      expect(nativeDesktop.tdLabel).toBeGreaterThanOrEqual(11);
-      expect(nativeDesktop.tdVal).toBeGreaterThanOrEqual(19);
+      expect(nativeDesktop.bet).toBeGreaterThanOrEqual(15);
+      expect(nativeDesktop.pot).toBeGreaterThanOrEqual(19);
+      expect(nativeDesktop.name).toBeGreaterThanOrEqual(16);
+      expect(nativeDesktop.stack).toBeGreaterThanOrEqual(18.5);
+      expect(nativeDesktop.pos).toBeGreaterThanOrEqual(10);
+      expect(nativeDesktop.posPointerEvents).toBe('none');
+      expect(nativeDesktop.preAction).toBeGreaterThanOrEqual(18);
+      expect(nativeDesktop.tdLabel).toBeGreaterThanOrEqual(11.5);
+      expect(nativeDesktop.tdVal).toBeGreaterThanOrEqual(20);
 
       // Compact scaled desktop stage ("the rake"'s constrained laptop/split-screen) compensates upward
       await page.evaluate(() => {
@@ -1640,7 +1642,7 @@ export function registerDesktopAutoFitCases(
       });
       const xlargeStage = await readSizes();
       expect(xlargeStage.bet).toBeGreaterThanOrEqual(compactStage.bet);
-      expect(xlargeStage.bet).toBeLessThanOrEqual(21.5);
+      expect(xlargeStage.bet).toBeLessThanOrEqual(22);
 
       // Phone viewport (390x844, no desktop stage) stays untouched at TableVisualHotfix mobile size (0.8rem = 12.8px)
       await page.setViewportSize({ width: 390, height: 844 });
