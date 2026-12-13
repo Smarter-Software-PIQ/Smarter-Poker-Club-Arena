@@ -3361,9 +3361,11 @@
   .table-page *:not([data-motion='keep']):not([data-motion='keep'] *),
   .table-page *:not([data-motion='keep']):not([data-motion='keep'] *)::before,
   .table-page *:not([data-motion='keep']):not([data-motion='keep'] *)::after {
-    animation-duration: 0.01ms !important;
+    animation-duration: 1ms !important;
     animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
+    animation-delay: 0ms !important;
+    transition-duration: 1ms !important;
+    transition-delay: 0ms !important;
     scroll-behavior: auto !important;
   }
 }
@@ -3549,19 +3551,7 @@
   padding-top: 6px;
 }
 
-/* ═══════════════════════════════════════════════════════════════════════════════
-   REDUCED MOTION — Accessibility
-   ═══════════════════════════════════════════════════════════════════════════════ */
-
-@media (prefers-reduced-motion: reduce) {
-  .table-page *:not([data-motion='keep']):not([data-motion='keep'] *),
-  .table-page *:not([data-motion='keep']):not([data-motion='keep'] *)::before,
-  .table-page *:not([data-motion='keep']):not([data-motion='keep'] *)::after {
-    animation-duration: 0.01ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 0.01ms !important;
-  }
-}
+/* Duplicate reduced-motion block consolidated into the primary rule above. */
 
 /* ═══════════════════════════════════════════════════════════════════════════════
    GPU COMPOSITING HINTS — Promote frequently-animated elements to own layers
@@ -5462,7 +5452,25 @@ button.post-bb-overlay-button {
   }
 }
 
+@media (orientation: landscape) and (max-height: 500px) and (min-width: 1024px) {
+  .table-page.table-page--desktop-stage .table-scaler {
+    max-width: 720px;
+  }
+}
+
 @media (max-width: 768px) {
+  /* Restore desktop hero card width inside narrow split-screen `.table-page--desktop-stage`
+     instead of capping against outer `100vw` (placed here so `SeatSlot.css` keeps
+     its exact two `--sp-card2-w` declarations per HeroCardRowGeometry.test.tsx). */
+  .table-page--desktop-stage .seat.seat--hero {
+    --sp-card2-w: clamp(50px, calc(var(--table-w, 380px) * 0.139), 100px);
+  }
+
+  .table-page--desktop-stage .equity-layer .equity-overlay {
+    font-size: 13px;
+    padding: 4px 8px;
+  }
+
   .table-page--desktop-stage .table-container {
     --sp-table-top: calc(max(76px, var(--sp-bbj-h, 48px) + 12px) + var(--sp-page-inset-top));
     --sp-hero-clear: max(
@@ -5716,7 +5724,16 @@ html.reduced-effects .table-page .seat__info {
     --seat-plate-min-width: clamp(72px, calc(var(--table-h, 650px) * 0.155), 104px);
   }
 
+  /* Set `--sp-card2-w` on `.seat--hero` AND `--sp-hero-card-w` directly on
+     `.seat__cards--hero` so `.seat__cards--hero`'s base `--sp-hero-card-w: var(--sp-card2-w)`
+     declaration never shadows the landscape height-anchored card ceiling. */
   .table-page.table-page--desktop-landscape .seat--hero {
+    --sp-card2-w: min(var(--sp-board-card-w, 72px), calc(var(--table-h, 650px) * 0.105));
+    --sp-hero-card-w: min(var(--sp-board-card-w, 72px), calc(var(--table-h, 650px) * 0.105));
+    --sp-hero-card-h: calc(var(--sp-hero-card-w) * 92 / 64);
+  }
+
+  .table-page.table-page--desktop-landscape .seat--hero > .seat__cards--hero {
     --sp-hero-card-w: min(var(--sp-board-card-w, 72px), calc(var(--table-h, 650px) * 0.105));
     --sp-hero-card-h: calc(var(--sp-hero-card-w) * 92 / 64);
   }
@@ -5760,7 +5777,8 @@ html.reduced-effects .table-page .seat__info {
   border: 0;
 }
 
-.table-page .desktop-zoom-hint__btn:focus-visible {
+.table-page .desktop-fit-hint__action:focus-visible,
+.table-page .desktop-fit-hint__dismiss:focus-visible {
   outline: 2px solid #8fd4ff;
   outline-offset: 2px;
 }

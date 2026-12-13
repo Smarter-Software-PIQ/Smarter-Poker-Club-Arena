@@ -1458,6 +1458,25 @@
   );
 }
 
+/* Preferred Seat Auto-Rotation (PR 4C/hardening): when Hero sits on a non-bottom
+   custom visual slot, never apply the bottom-center -30px vertical chip lift
+   (which pushes chips UP onto Hero's avatar/top rail on upper seats). */
+.seat-wrapper--hero-custom-slot .seat--hero .seat__bet-chips,
+.seat-wrapper--hero-custom-slot .seat--hero .seat__wager-group:has(.seat__allin-puck) {
+  transform: translate(
+    calc(-50% + var(--bet-offset-x, 0px)),
+    calc(-50% + var(--bet-offset-y, 0px))
+  );
+}
+
+/* When Hero sits on a top-cap preferred seat, anchor Hero's action pill below
+   the plate so it never clips off the top edge behind the tab bar / BBJ. */
+.seat-wrapper--hero-custom-slot.seat-wrapper--cap .seat--hero .seat__action,
+.seat-wrapper--hero-custom-slot.seat-wrapper--top .seat--hero .seat__action {
+  top: calc(100% + 4px);
+  bottom: auto;
+}
+
 /* Dan 2026-08-15, verbatim: "HERO SHOULD NEVER BE FADED UNTIL THEY FOLD, EVEN
    WHEN ACTION ISN'T ON THEM. They should never be faded while they have a
    live hand." seat--in-hand is present exactly while status is active/all_in
@@ -6127,11 +6146,16 @@
    card-back visibility strictly under `.table-page--desktop-stage` so phones,
    iPads, and non-stage tablets remain 100% untouched. */
 @media (max-width: 768px) {
-  .table-page--desktop-stage .seat-wrapper {
+  /* Higher-specificity desktop-stage neutralization defeats 481..640px portrait
+     phone rules (up to specificity 0,5,0) without affecting phones or iPads. */
+  .table-page.table-page--desktop-stage .seat-wrapper,
+  .table-page.table-page--desktop-stage[data-seats] .seat-wrapper,
+  .table-page.table-page--desktop-stage[data-seats='6'][data-hero='false'] .seat-wrapper,
+  .table-page.table-page--desktop-stage[data-seats='9'] .seat-wrapper {
     --sp-bust-scale: 1.45;
   }
 
-  .table-page--desktop-stage:not(.table-page--tournament):where(
+  .table-page.table-page--desktop-stage:not(.table-page--tournament):where(
       [data-seats='7'],
       [data-seats='8'],
       [data-seats='9']
@@ -6140,13 +6164,13 @@
     --sp-bust-scale: 1.05;
   }
 
-  .table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat {
+  .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat {
     --seat-avatar-full: clamp(50px, calc(var(--table-w, 360px) * 0.158), 124px);
     --seat-avatar-base: var(--seat-avatar-full);
     --seat-plate-min-width: clamp(66px, calc(var(--table-w, 360px) * 0.235), 112px);
   }
 
-  .table-page--desktop-stage:not(.table-page--tournament):where(
+  .table-page.table-page--desktop-stage:not(.table-page--tournament):where(
       [data-seats='7'],
       [data-seats='8'],
       [data-seats='9']
@@ -6156,38 +6180,53 @@
     --seat-avatar-base: min(var(--seat-avatar-full), 76px);
   }
 
-  .table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__info {
+  .table-page.table-page--desktop-stage .seat-wrapper .seat__info,
+  .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__info {
     min-height: 54px;
     padding: 8px 6px;
   }
 
-  .table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__name {
+  .table-page.table-page--desktop-stage .seat-wrapper .seat__name,
+  .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__name {
     font-size: 0.875rem;
   }
 
-  .table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__stack {
+  .table-page.table-page--desktop-stage .seat-wrapper .seat__stack,
+  .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__stack {
     font-size: 1rem;
   }
 
-  .table-page--desktop-stage .seat.seat--hero {
+  .table-page.table-page--desktop-stage .seat.seat--hero,
+  .table-page.table-page--desktop-stage.table-page--tournament[data-seats='9']
+    .seat-wrapper--hero
+    .seat:not(.seat--empty) {
     --seat-avatar-hero-ratio: 1.3333;
   }
 
-  .table-page--desktop-stage .seat__cards--hero.seat__cards--revealed:has(> :nth-child(4)),
-  .table-page--desktop-stage .seat__cards--hero.seat__cards--revealed:has(> :nth-child(5)),
-  .table-page--desktop-stage .seat__cards--hero.seat__cards--revealed:has(> :nth-child(6)) {
+  .table-page.table-page--desktop-stage
+    .seat__cards--hero.seat__cards--revealed:has(> :nth-child(4)),
+  .table-page.table-page--desktop-stage
+    .seat__cards--hero.seat__cards--revealed:has(> :nth-child(5)),
+  .table-page.table-page--desktop-stage
+    .seat__cards--hero.seat__cards--revealed:has(> :nth-child(6)) {
     --sp-hero-card-w: var(--sp-cardrev-w, 44px);
   }
 
-  .table-page--desktop-stage .seat > .seat__action,
-  .table-page--desktop-stage .seat-wrapper--top .seat__action,
-  .table-page--desktop-stage .seat-wrapper--cap .seat__action {
+  .table-page.table-page--desktop-stage .seat > .seat__action,
+  .table-page.table-page--desktop-stage .seat-wrapper--top .seat__action,
+  .table-page.table-page--desktop-stage .seat-wrapper--cap .seat__action,
+  .table-page.table-page--desktop-stage[data-seats='6'] .seat-wrapper--cap .seat > .seat__action,
+  .table-page.table-page--desktop-stage[data-seats='9'] .seat-wrapper--cap .seat > .seat__action {
     top: -26px;
     bottom: auto;
     left: 50%;
   }
 
-  .table-page--desktop-stage .seat__wager-group:has(.seat__allin-puck) {
+  .table-page.table-page--desktop-stage .seat-wrapper--cap {
+    --sp-six-cap-overlap: 3px;
+  }
+
+  .table-page.table-page--desktop-stage .seat__wager-group:has(.seat__allin-puck) {
     position: absolute;
     left: 50%;
     top: 50%;
@@ -6195,22 +6234,29 @@
       calc(-50% + var(--bet-offset-x, 0px)),
       calc(-50% + var(--bet-offset-y, 0px))
     );
+    translate: calc(var(--sp-opponent-x, 0px) * -1) calc(var(--sp-opponent-y, 0px) * -1);
     display: flex;
     align-items: center;
     gap: 3px;
     z-index: 5;
   }
 
-  .table-page--desktop-stage .seat--hero .seat__wager-group:has(.seat__allin-puck) {
+  .table-page.table-page--desktop-stage
+    .seat-wrapper--hero:not(.seat-wrapper--hero-custom-slot)
+    .seat--hero
+    .seat__wager-group:has(.seat__allin-puck) {
     transform: translate(
       calc(-50% + var(--bet-offset-x, 0px)),
       calc(-50% + var(--bet-offset-y, 0px) - 30px)
     );
   }
 
-  .table-page--desktop-stage .seat__wager-group:has(.seat__allin-puck) > .seat__bet-chips {
+  .table-page.table-page--desktop-stage
+    .seat__wager-group:has(.seat__allin-puck)
+    > .seat__bet-chips {
     position: static;
     transform: none;
+    translate: none;
   }
 
   .table-page--desktop-stage .seat__cards--opponent:not(.seat__cards--revealed) {
@@ -6328,37 +6374,11 @@
     white-space: nowrap;
     text-align: center;
   }
-
-  .seat__hover-inspect-name {
-    max-width: 200px;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    font-size: 12px;
-    font-weight: 800;
-    color: #f4f7fb;
-  }
-
-  .seat__hover-inspect-stack {
-    font-size: 11px;
-    font-weight: 700;
-    color: #4dc660;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .seat__hover-inspect-bounty {
-    font-size: 10.5px;
-    font-weight: 700;
-    color: #74dfff;
-  }
-
-  .seat__hover-inspect-note {
-    font-size: 10px;
-    font-weight: 600;
-    color: #9aa5b3;
-  }
 }
 
-/* 2-in-1 touchscreen Windows laptops with attached mouse/trackpad. */
+/* 2-in-1 touchscreen Windows laptops (Surface/XPS/Yoga): mirror tooltip
+   container when primary pointer reports coarse touch but a fine mouse/trackpad
+   is attached. */
 @media (any-hover: hover) and (any-pointer: fine) {
   .seat__hover-inspect {
     position: absolute;
@@ -6381,6 +6401,34 @@
     white-space: nowrap;
     text-align: center;
   }
+}
+
+.seat__hover-inspect-name {
+  max-width: 200px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 800;
+  color: #f4f7fb;
+}
+
+.seat__hover-inspect-stack {
+  font-size: 11px;
+  font-weight: 700;
+  color: #4dc660;
+  font-variant-numeric: tabular-nums;
+}
+
+.seat__hover-inspect-bounty {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #74dfff;
+}
+
+.seat__hover-inspect-note {
+  font-size: 10px;
+  font-weight: 600;
+  color: #9aa5b3;
 }
 
 /* PR 4C: WCAG 2.1 AA keyboard focus parity for opponent seat quick-inspect
@@ -6414,16 +6462,30 @@
   text-align: center;
 }
 
-/* PR 4C: Desktop Preferred Seat Auto-Rotation — when hero selects a custom chair
-   on the right side of the oval, keep hero's hole cards inboard to the left of
-   the avatar so they never clip off the right rail (including inside narrow
-   481..768px Windows split-screen `.table-page--desktop-stage`). */
+/* PR 4C + Hardening: Desktop Preferred Seat Auto-Rotation.
+   `seatCardSide(x, y)` stamps `.seat--cards-right` on RIGHT-side seats (x >= 50)
+   and `.seat--cards-left` on LEFT-side seats (x < 50). Default `.seat__cards--hero`
+   uses `left: calc(100% + 8px)` (to the right of the avatar), which is already
+   INBOARD for left-side chairs and OUTBOARD for right-side chairs — so right-side
+   chairs MUST flip to `left: auto; right: calc(100% + 8px)` to stay inboard.
+   Also center cards vertically beside the custom-slot pod and disable the bottom-
+   center PLO6 leftward fan shift so Hero never clips off the left rail. */
 @media (min-width: 769px) {
   .seat-wrapper--hero-custom-slot {
     --hero-lift: 0px;
   }
 
-  .seat-wrapper--hero-custom-slot .seat--hero.seat--cards-left > .seat__cards--hero {
+  .seat-wrapper--hero-custom-slot .seat.seat--hero:has(> .seat__cards--hero[data-card-count='6']) {
+    --sp-hero-fan-shift: 0px;
+  }
+
+  .seat-wrapper--hero-custom-slot .seat--hero > .seat__cards--hero {
+    top: 0;
+    bottom: 0;
+    align-items: center;
+  }
+
+  .seat-wrapper--hero-custom-slot .seat--hero.seat--cards-right > .seat__cards--hero {
     left: auto;
     right: calc(100% + 8px);
   }
@@ -6436,9 +6498,40 @@
 
   .table-page--desktop-stage
     .seat-wrapper--hero-custom-slot
-    .seat--hero.seat--cards-left
+    .seat.seat--hero:has(> .seat__cards--hero[data-card-count='6']) {
+    --sp-hero-fan-shift: 0px;
+  }
+
+  .table-page--desktop-stage .seat-wrapper--hero-custom-slot .seat--hero > .seat__cards--hero {
+    top: 0;
+    bottom: 0;
+    align-items: center;
+  }
+
+  .table-page--desktop-stage
+    .seat-wrapper--hero-custom-slot
+    .seat--hero.seat--cards-right
     > .seat__cards--hero {
     left: auto;
     right: calc(100% + 8px);
+  }
+}
+
+/* Reduced-motion hardening: `.seat__info` carries `data-motion="keep"` so its
+   turn-countdown `ActionTimerRing` remains animated (a duration-carrying clock).
+   Explicitly suppress the 5 decorative child animations inside `.seat__info`
+   (including the 1Hz `.seat__tb-active` flash) under `prefers-reduced-motion: reduce`. */
+@media (prefers-reduced-motion: reduce) {
+  .seat__info[data-motion='keep'] .seat__tb-active,
+  .seat__info[data-motion='keep'] .seat__stack--critical,
+  .seat--winner .seat__info[data-motion='keep'] .seat__stack,
+  .seat__info[data-motion='keep'] .seat__stack--up,
+  .seat__info[data-motion='keep'] .seat__stack--down {
+    animation: none !important;
+  }
+
+  .seat__info[data-motion='keep'] .seat__stack-delta {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
   }
 }

@@ -128,7 +128,7 @@ export function DesktopShortcutSheet({
   useEffect(() => {
     if (!isOpen) return;
     const onTrapKeyDown = (e: KeyboardEvent) => {
-      if (e.key !== 'Tab') return;
+      if (e.key !== 'Tab' || capturing) return;
       const root = dialogRef.current;
       if (!root) return;
       const focusables = Array.from(root.querySelectorAll<HTMLElement>(FOCUSABLE_SELECTOR)).filter(
@@ -138,7 +138,7 @@ export function DesktopShortcutSheet({
       const first = focusables[0];
       const last = focusables[focusables.length - 1];
       const active = document.activeElement as HTMLElement | null;
-      if (!active || !root.contains(active)) {
+      if (!active || active === root || !root.contains(active) || !focusables.includes(active)) {
         e.preventDefault();
         (e.shiftKey ? last : first).focus();
         return;
@@ -153,30 +153,57 @@ export function DesktopShortcutSheet({
     };
     window.addEventListener('keydown', onTrapKeyDown, true);
     return () => window.removeEventListener('keydown', onTrapKeyDown, true);
-  }, [isOpen]);
+  }, [isOpen, capturing]);
 
   useEffect(() => {
     setPreflopDraft((prefs.customPreflopPresets ?? [2.5, 3, 3.5, 4]).join(', '));
     setPostflopDraft((prefs.customPostflopPresets ?? [33, 50, 75, 100]).join(', '));
-  }, [prefs.customPreflopPresets, prefs.customPostflopPresets]);
+  }, [prefs.customPreflopPresets, prefs.customPostflopPresets, userId, isOpen]);
 
   useEffect(() => {
     if (!isOpen || capturing) return;
-    const onEscape = (e: KeyboardEvent) => {
-      if (e.key !== 'Escape') return;
-      e.preventDefault();
-      e.stopImmediatePropagation();
-      onClose();
+    const cheatKey = (prefs.hotkeys.cheatSheet || '?').toLowerCase();
+    const onCloseKey = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') {
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        onClose();
+        return;
+      }
+      if (
+        typeof e.key === 'string' &&
+        e.key.toLowerCase() === cheatKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.repeat &&
+        !e.isComposing
+      ) {
+        const t = e.target as HTMLElement | null;
+        if (
+          t &&
+          (t.tagName === 'INPUT' ||
+            t.tagName === 'TEXTAREA' ||
+            t.tagName === 'SELECT' ||
+            t.isContentEditable)
+        ) {
+          return;
+        }
+        e.preventDefault();
+        e.stopImmediatePropagation();
+        onClose();
+      }
     };
-    window.addEventListener('keydown', onEscape, true);
-    return () => window.removeEventListener('keydown', onEscape, true);
-  }, [isOpen, capturing, onClose]);
+    window.addEventListener('keydown', onCloseKey, true);
+    return () => window.removeEventListener('keydown', onCloseKey, true);
+  }, [isOpen, capturing, prefs.hotkeys.cheatSheet, onClose]);
 
   useEffect(() => {
     if (!isOpen || !capturing) return;
     const onKeyDown = (e: KeyboardEvent) => {
       e.preventDefault();
       e.stopPropagation();
+      e.stopImmediatePropagation();
       if (e.key === 'Escape') {
         setCapturing(null);
         setCaptureError(null);
@@ -207,6 +234,12 @@ export function DesktopShortcutSheet({
 
   if (!isOpen) return null;
 
+  const switchTab = (nextTab: 'shortcuts' | 'controls') => {
+    setCapturing(null);
+    setCaptureError(null);
+    setTab(nextTab);
+  };
+
   const handleTabKeyDown = (e: React.KeyboardEvent<HTMLButtonElement>) => {
     if (e.key === 'ArrowRight' || e.key === 'ArrowLeft' || e.key === 'Home' || e.key === 'End') {
       e.preventDefault();
@@ -218,25 +251,31 @@ export function DesktopShortcutSheet({
             : tab === 'shortcuts'
               ? 'controls'
               : 'shortcuts';
-      setTab(nextTab);
-      window.requestAnimationFrame(() => {
-        (nextTab === 'shortcuts' ? shortcutsTabRef.current : controlsTabRef.current)?.focus();
-      });
+      switchTab(nextTab);
+      (nextTab === 'shortcuts' ? shortcutsTabRef.current : controlsTabRef.current)?.focus();
     }
   };
 
   const handleApplyPresets = () => {
-    const preParsed = preflopDraft
-      .split(',')
-      .map((s) => Number(s.trim()))
-      .filter((n) => Number.isFinite(n));
-    const postParsed = postflopDraft
-      .split(',')
-      .map((s) => Number(s.trim().replace(/%$/, '')))
-      .filter((n) => Number.isFinite(n));
-    const validPre = preParsed.length === 4 ? sanitizeCustomPresets(preParsed, 'preflop') : null;
-    const validPost =
-      postParsed.length === 4 ? sanitizeCustomPresets(postParsed, 'postflop') : null;
+    const parseFourStrict = (raw: string, allowPercent: boolean): number[] | null => {
+      const parts = raw.split(',').map((s) => s.trim());
+      if (parts.length > 0 && parts[parts.length - 1] === '') parts.pop();
+      if (parts.length !== 4) return null;
+      const parsed: number[] = [];
+      for (const part of parts) {
+        if (!part) return null;
+        const cleaned = allowPercent ? part.replace(/%$/, '').trim() : part;
+        if (!/^\d+(?:\.\d+)?$/.test(cleaned)) return null;
+        const n = Number(cleaned);
+        if (!Number.isFinite(n)) return null;
+        parsed.push(n);
+      }
+      return parsed;
+    };
+    const preParsed = parseFourStrict(preflopDraft, false);
+    const postParsed = parseFourStrict(postflopDraft, true);
+    const validPre = preParsed ? sanitizeCustomPresets(preParsed, 'preflop') : null;
+    const validPost = postParsed ? sanitizeCustomPresets(postParsed, 'postflop') : null;
     if (!validPre || !validPost) {
       setPresetMessage('Enter Four Valid Values (Preflop 1 To 100 BB, Postflop 1 To 1000 Percent)');
       return;
@@ -254,6 +293,8 @@ export function DesktopShortcutSheet({
   };
 
   const handleResetAll = () => {
+    setCapturing(null);
+    setCaptureError(null);
     resetAllDesktopPreferences(userId);
     setPresetMessage('Desktop Layout And Controls Reset To Auto');
     onResetComplete?.();
@@ -299,7 +340,7 @@ export function DesktopShortcutSheet({
               aria-controls="desktop-sheet-panel-shortcuts"
               tabIndex={tab === 'shortcuts' ? 0 : -1}
               className={`desktop-shortcut-sheet__tab${tab === 'shortcuts' ? ' desktop-shortcut-sheet__tab--active' : ''}`}
-              onClick={() => setTab('shortcuts')}
+              onClick={() => switchTab('shortcuts')}
               onKeyDown={handleTabKeyDown}
             >
               Shortcuts
@@ -313,7 +354,7 @@ export function DesktopShortcutSheet({
               aria-controls="desktop-sheet-panel-controls"
               tabIndex={tab === 'controls' ? 0 : -1}
               className={`desktop-shortcut-sheet__tab${tab === 'controls' ? ' desktop-shortcut-sheet__tab--active' : ''}`}
-              onClick={() => setTab('controls')}
+              onClick={() => switchTab('controls')}
               onKeyDown={handleTabKeyDown}
             >
               Controls And Presets

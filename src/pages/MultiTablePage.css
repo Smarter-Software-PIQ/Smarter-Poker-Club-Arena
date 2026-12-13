@@ -517,6 +517,7 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   gap: 6px;
   padding: 4px;
   background: #000;
+  grid-auto-rows: minmax(0, 1fr);
 }
 
 .multi-table-grid--cols-2-row-1 {
@@ -527,6 +528,11 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
 .multi-table-grid--cols-3-row-1 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-rows: minmax(0, 1fr);
+}
+
+.multi-table-grid--cols-3-row-2 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
 }
 
 .multi-table-grid--cols-2-row-2 {
@@ -683,6 +689,18 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   border-color: rgba(69, 173, 255, 0.65);
   background: rgba(69, 173, 255, 0.22);
   color: #eaf6ff;
+}
+
+.multi-table-page__popout-blocked-btn:focus-visible,
+.multi-table-page__urgent-pill:focus-visible,
+.mtp-lobby-btn:focus-visible,
+.multi-table-page__quickjoin-row:focus-visible,
+.multi-table-page__way-out:focus-visible,
+.multi-table-grid__action:focus-visible,
+.multi-table-grid__raise:focus-visible,
+.multi-table-grid__slider:focus-visible {
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
 }
 
 /* Desktop Action-First Urgent Queue Strip (PR 3B — user-triggered only) */
