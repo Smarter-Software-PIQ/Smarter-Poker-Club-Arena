@@ -31,6 +31,8 @@ export const DEFAULT_MIN_FREE_DISK_FACTOR = 2;
 export const MAX_METRIC_AGE_MS = 24 * 60 * 60 * 1000;
 export const MAX_FUTURE_SKEW_MS = 10 * 60 * 1000;
 export const BYTES_PER_GIB = 1024 * 1024 * 1024;
+export const DROP_ORPHAN_MAX_ATTEMPTS = 3;
+export const DROP_ORPHAN_BACKOFF_MS = Object.freeze([2000, 4000]);
 
 const RAW_ALLOWLIST = [
   // public.ca_hand_facts
@@ -349,16 +351,20 @@ export function evaluateTimeWindow(date = new Date()) {
   const utcMinute = d.getUTCMinutes();
   const chicago = chicagoClockParts(d);
   const reasons = [];
+  const inUtcBreakGuard = utcMinute >= 48 || utcMinute <= 4;
+  const inChicagoMaintenanceWindow = chicago.totalMinutes >= 210 && chicago.totalMinutes <= 255;
 
-  if (utcMinute >= 48 || utcMinute <= 4) {
+  if (inUtcBreakGuard) {
     reasons.push(`UTC minute :${String(utcMinute).padStart(2, '0')} is inside :48..:04 break guard`);
   }
-  if (chicago.totalMinutes >= 210 && chicago.totalMinutes <= 255) {
+  if (inChicagoMaintenanceWindow) {
     reasons.push(`America/Chicago ${chicago.formatted} is inside 03:30-04:15 maintenance window`);
   }
 
   return {
     forbidden: reasons.length > 0,
+    inUtcBreakGuard,
+    inChicagoMaintenanceWindow,
     reasons,
     utcMinute,
     chicagoTime: chicago.formatted,
@@ -514,6 +520,34 @@ export function buildDropInvalidOrphanSql({ schema, table, indexName }) {
 export function isRecoverableReindexError(err) {
   const code = err && typeof err === 'object' ? err.code : undefined;
   return code === '55P03' || code === '57014';
+}
+
+const defaultSleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
+
+export async function retryOnLockTimeout(
+  fn,
+  {
+    maxAttempts = DROP_ORPHAN_MAX_ATTEMPTS,
+    backoffMs = DROP_ORPHAN_BACKOFF_MS,
+    sleepFn = defaultSleep,
+    onRetry,
+  } = {}
+) {
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await fn(attempt);
+    } catch (err) {
+      const code = err && typeof err === 'object' ? err.code : undefined;
+      if (code !== '55P03' || attempt >= maxAttempts) {
+        throw err;
+      }
+      const delayMs = backoffMs[Math.min(attempt - 1, backoffMs.length - 1)] ?? 2000;
+      if (typeof onRetry === 'function') {
+        onRetry(attempt, delayMs, err);
+      }
+      await sleepFn(delayMs);
+    }
+  }
 }
 
 export function formatBytesGiB(bytes) {

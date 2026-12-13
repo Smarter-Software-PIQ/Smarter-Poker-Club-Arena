@@ -609,17 +609,88 @@ describe('LAW: villain face-down hole cards stay strictly outboard, compact, and
       '.seat__cards--dealing:not(.seat__cards--opponent) > .seat__card:nth-child(2)'
     );
 
-    // Every full-res table card back has a matching compact 96x144 variant
+    // Every full-res table card back has a matching high-DPI 2:3 lossless compact
+    // variant (>= 160x240) so rotated villain backs stay razor-sharp with zero moire.
     const backsDir = resolve(ROOT, 'public/cards/backs/table');
     const compactDir = resolve(ROOT, 'public/cards/backs/table/compact');
     const fullBacks = readdirSync(backsDir).filter((f) => f.endsWith('.webp'));
     expect(fullBacks.length).toBeGreaterThan(0);
     for (const file of fullBacks) {
+      const compactPath = resolve(compactDir, file);
       expect(
-        existsSync(resolve(compactDir, file)),
+        existsSync(compactPath),
         `compact villain card-back asset missing for public/cards/backs/table/${file}`
       ).toBe(true);
+      const buf = readFileSync(compactPath);
+      expect(buf.subarray(0, 4).toString('ascii'), `${file} RIFF header`).toBe('RIFF');
+      expect(buf.subarray(8, 12).toString('ascii'), `${file} WEBP header`).toBe('WEBP');
+      const chunkType = buf.subarray(12, 16).toString('ascii');
+      let width = 0;
+      let height = 0;
+      if (chunkType === 'VP8L') {
+        const b0 = buf[21];
+        const b1 = buf[22];
+        const b2 = buf[23];
+        const b3 = buf[24];
+        width = 1 + (((b1 & 0x3f) << 8) | b0);
+        height = 1 + (((b3 & 0x0f) << 10) | (b2 << 2) | ((b1 & 0xc0) >> 6));
+      } else if (chunkType === 'VP8X') {
+        width = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
+        height = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
+      } else if (chunkType === 'VP8 ') {
+        width = buf.readUInt16LE(26) & 0x3fff;
+        height = buf.readUInt16LE(28) & 0x3fff;
+      }
+      expect(
+        width,
+        `compact/${file} width must be >= 160px for Retina crispness`
+      ).toBeGreaterThanOrEqual(160);
+      expect(
+        height,
+        `compact/${file} height must be >= 240px for Retina crispness`
+      ).toBeGreaterThanOrEqual(240);
+      expect(width / height, `compact/${file} must keep exact 2:3 aspect ratio`).toBeCloseTo(
+        2 / 3,
+        3
+      );
     }
+
+    // Crisp single-rim villain card-back rendering contract (no double white outer
+    // shadow, no background-size: contain letterboxing, no blue wrapper corner bleed,
+    // and no parent filter: drop-shadow bitmap blur on rotated villain card fans).
+    const hotfixCss = read('src/components/table/TableVisualHotfix.css');
+    expect(hotfixCss).toMatch(
+      /\.seat__cards--opponent:not\(\.seat__cards--revealed\)[\s\S]*?\.card-image--back[\s\S]*?\.card-back[\s\S]*?background-size:\s*cover,\s*cover\s*!important/
+    );
+    expect(hotfixCss).toMatch(
+      /\.table-page:not\(\[data-desktop-high-contrast='1'\]\)[\s\S]*?\.seat__cards--opponent:not\(\.seat__cards--revealed\)[\s\S]*?border:\s*1px solid rgba\(255,\s*255,\s*255,\s*0\.95\)\s*!important/
+    );
+    expect(hotfixCss).toMatch(
+      /\.table-page\s+\.seat__cards--opponent\s+\.seat__card--back\s*\{[^}]*background-color:\s*transparent\s*!important/
+    );
+    const doubleWhiteHaloViolations = ALL_RULES.filter(
+      (r) =>
+        isOpponentCardsSelector(r.selector) &&
+        !isRevealedSelector(r.selector) &&
+        isCardChildSelector(r.selector) &&
+        !r.selector.includes('.card-back') &&
+        /0\s+0\s+0\s+\d+(?:\.\d+)?px\s+rgba\(\s*255,\s*255,\s*255/.test(r.body)
+    );
+    expect(
+      doubleWhiteHaloViolations.map((r) => `${r.file} [${r.context}] ${r.selector}`),
+      'Opponent .seat__card must not stack a second white outer box-shadow ring over .card-back white border'
+    ).toEqual([]);
+    const parentBlurFilterViolations = ALL_RULES.filter(
+      (r) =>
+        isOpponentCardsSelector(r.selector) &&
+        !isRevealedSelector(r.selector) &&
+        !isCardChildSelector(r.selector) &&
+        extractDecl(r.body, 'filter').some((v) => v.includes('drop-shadow('))
+    );
+    expect(
+      parentBlurFilterViolations.map((r) => `${r.file} [${r.context}] ${r.selector}`),
+      'Opponent card fan wrapper must not apply filter: drop-shadow(...) which raster-blurs rotated mini backs'
+    ).toEqual([]);
 
     // Quiet solo-cash waiting indicator wired on the felt with pointer-events: none
     expect(tablePageTsx).toContain('data-testid="cash-solo-waiting-notice"');

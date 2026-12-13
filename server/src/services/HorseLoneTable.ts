@@ -232,6 +232,38 @@ export const NEW_TABLE_RAMP_WINDOW_MS = 300_000;
 export const NEW_TABLE_SUBSEQUENT_HORSE_MIN_GAP_MS = 25_000;
 export const NEW_TABLE_SUBSEQUENT_HORSE_JITTER_MS = 20_000;
 
+/**
+ * REALISTIC SIT-DOWN + BUY-IN PACING (Dan 2026-12-13):
+ *   "YOU SHOULD NEVER GET TWO PLAYERS SNAPPED INTO THE TABLE. ALSO, THEY NEED
+ *    TO 'SIT DOWN' AND BUY IN, THAT TAKES A FEW SECONDS... IT SHOULD NEVER BE
+ *    INSTANT THE WAY IT WAS."
+ *
+ * Every cash seating path (`performLoneHumanRescue`, `claimOfferedSeats`,
+ * `seedTables`) seats at most ONE horse per cycle onto any table with a human,
+ * and shows the horse's avatar sitting down as "Buying In" (`SeatArrivalDisplay`
+ * `hold`) for 4–9 seconds before committing `atomic_table_buyin` and waking the
+ * table to deal.
+ */
+export const MAX_HORSES_PER_HUMAN_TABLE_PER_CYCLE = 1;
+export const HORSE_SIT_DOWN_BUYIN_MIN_MS = 4_000;
+export const HORSE_SIT_DOWN_BUYIN_JITTER_MS = 5_000;
+
+/**
+ * Deterministic sit-down -> buy-in delay in `[4_000, 9_000)` ms so a horse
+ * joining a human's table sits down visibly as "Buying In" for a few seconds
+ * before chips commit and dealing begins.
+ */
+export function horseSitDownBuyInDelayMs(
+  tableId: string,
+  horseId: string,
+  nowMs: number = Date.now()
+): number {
+  const bucket = Number.isFinite(nowMs) ? Math.floor(nowMs / 10_000) : 0;
+  const jitter =
+    fnv1a32(`${tableId}|${horseId}|sit-down-buyin|${bucket}`) % HORSE_SIT_DOWN_BUYIN_JITTER_MS;
+  return HORSE_SIT_DOWN_BUYIN_MIN_MS + jitter;
+}
+
 function fnv1a32(input: string): number {
   let h = 0x811c9dc5;
   for (let i = 0; i < input.length; i++) {

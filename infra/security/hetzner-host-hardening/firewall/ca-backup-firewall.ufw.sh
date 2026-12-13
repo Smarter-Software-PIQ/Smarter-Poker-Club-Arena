@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# ca-backup-firewall.ufw.sh — reviewed UFW activation and loopback-bind check
-# for ca-backup / engine-standby (5.161.236.0).
+# ca-backup-firewall.ufw.sh - reviewed UFW activation and loopback-bind check
+# for ca-backup / club-arena-engine-standby-cx53 (49.13.232.218; replaces retired 5.161.236.0).
 #
 # Live audit (2026-12-12) found UFW inactive, fail2ban absent, and standby
 # Supabase/Postgres ports 54321 and 54322 published on 0.0.0.0 / [::].
