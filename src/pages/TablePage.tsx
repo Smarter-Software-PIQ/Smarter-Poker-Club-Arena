@@ -458,12 +458,16 @@ import { useDesktopTableFit } from '../hooks/useDesktopTableFit';
 import {
   buildDesktopDisplayDiagnostics,
   formatDesktopDisplayDiagnostics,
+  inspectDesktopTableLayoutHealth,
   isStandaloneDisplayMode,
+  shouldEnableReducedDesktopEffects,
   toggleDocumentFullscreen,
+  triggerDesktopDisplayRepair,
 } from '../lib/desktopTableFit';
 import { isTurnFocusGuardActive } from '../lib/desktopMultiTable';
 import {
   getDesktopPreferences,
+  recordDesktopLayoutAnomalyOnce,
   recordDesktopViewportTelemetryOnce,
   resetAllDesktopPreferences,
   subscribeDesktopPreferences,
@@ -3041,6 +3045,9 @@ function LiveTablePage({
   }, [rawDesktopFit, desktopPrefs.landscapeMode, isTiledGrid]);
   const desktopFitRef = useRef(desktopFit);
   desktopFitRef.current = desktopFit;
+  const reducedDesktopEffects = shouldEnableReducedDesktopEffects({
+    isTiledGrid: Boolean(isTiledGrid),
+  });
 
   useEffect(() => {
     if (!isActive || !desktopFit.fit.eligible) return;
@@ -16712,6 +16719,10 @@ function LiveTablePage({
         resetAllDesktopPreferences(desktopPrefUserId);
         toast?.success?.('Desktop Layout Reset To Auto');
         break;
+      case 'FIX_DISPLAY':
+        triggerDesktopDisplayRepair();
+        toast?.success?.('Display Refreshed');
+        break;
     }
   });
 
@@ -29106,6 +29117,32 @@ function LiveTablePage({
     tableState.lastBetAmounts,
   ]);
 
+  // Zero-PII post-settle desktop layout health check: runs one bounded 450ms
+  // sample after a live hand settles on an eligible desktop viewport so any
+  // clipped ActionPanel or occluded opponent card fan on an unusual OS/browser
+  // surfaces automatically (at most once per session via recordDesktopLayoutAnomalyOnce).
+  useEffect(() => {
+    if (!isActive || !desktopFit.fit.eligible || !tableState.isHandInProgress || dealInFlight) {
+      return;
+    }
+    if (typeof window === 'undefined') return;
+    const timerId = window.setTimeout(() => {
+      const currentFit = desktopFitRef.current;
+      const report = inspectDesktopTableLayoutHealth(pageRootRef.current, {
+        viewportWidth: currentFit.viewportWidth,
+        viewportHeight: currentFit.viewportHeight,
+        dpr: typeof window !== 'undefined' ? window.devicePixelRatio || 1 : 1,
+        scale: currentFit.fit.scale,
+        isFullscreen: currentFit.isFullscreen,
+        mode: currentFit.fit.mode,
+      });
+      if (report.anomalyCount > 0) {
+        recordDesktopLayoutAnomalyOnce(report);
+      }
+    }, 450);
+    return () => window.clearTimeout(timerId);
+  }, [isActive, desktopFit.fit.eligible, tableState.isHandInProgress, dealInFlight]);
+
   useTableKeyboard({
     /* WHICH TABLE IS THE PLAYER LOOKING AT. Without this every mounted
        TablePage answered the keyboard, so hero with action on two tables folded
@@ -29161,6 +29198,10 @@ function LiveTablePage({
       addOnPeriod.active,
     hotkeys: desktopPrefs.hotkeys,
     onToggleCheatSheet: () => setShowDesktopShortcutSheet((v) => !v),
+    onFixDisplay: () => {
+      triggerDesktopDisplayRepair();
+      toast?.success?.('Display Refreshed');
+    },
     shouldBlockAction: () => isMultiTable && isTurnFocusGuardActive(focusGuardArmedAtRef.current),
     canPreAct: canPreActRightNow,
     onPreActionFold: () => {
@@ -34677,8 +34718,14 @@ function LiveTablePage({
 
          Embedded instances now fill their slot instead of the viewport; the
          route case is untouched. */
-      className={`table-page${tableState.isTournament ? ' table-page--tournament' : ''}${tableState.isTournament && (tournamentFormat === 'spin' || (tournamentFormat === 'sng' && Number(tableState.maxPlayers) === 2)) ? ' table-page--short-match' : ''}${embeddedTableId ? ' table-page--embedded' : ''}${desktopFit.fit.active && desktopFit.fit.stageClass ? ` ${desktopFit.fit.stageClass}` : ''}${isDesktopLandscapeActive ? ' table-page--desktop-landscape' : ''}${isAllInMode ? ' table-page--allin-mode' : ''}${heroPromptedToAct ? ' table-page--hero-turn' : ''}${winnerBandActive ? ' table-page--winner-flash' : ''}${isModalActive ? ' table-page--modal-active' : ''}`}
+      className={`table-page${tableState.isTournament ? ' table-page--tournament' : ''}${tableState.isTournament && (tournamentFormat === 'spin' || (tournamentFormat === 'sng' && Number(tableState.maxPlayers) === 2)) ? ' table-page--short-match' : ''}${embeddedTableId ? ' table-page--embedded' : ''}${desktopFit.fit.active && desktopFit.fit.stageClass ? ` ${desktopFit.fit.stageClass}` : ''}${isDesktopLandscapeActive ? ' table-page--desktop-landscape' : ''}${reducedDesktopEffects ? ' table-page--reduced-effects' : ''}${isAllInMode ? ' table-page--allin-mode' : ''}${heroPromptedToAct ? ' table-page--hero-turn' : ''}${winnerBandActive ? ' table-page--winner-flash' : ''}${isModalActive ? ' table-page--modal-active' : ''}`}
       data-desktop-high-contrast={desktopPrefs.highContrastDeck ? '1' : undefined}
+      data-desktop-stage-compact={
+        desktopFit.fit.active && desktopFit.fit.scale < 0.78 ? '1' : undefined
+      }
+      data-desktop-font-scale={
+        desktopPrefs.desktopFontScale !== 'standard' ? desktopPrefs.desktopFontScale : undefined
+      }
       data-desktop-left-dock={showDesktopLeftDock ? '1' : undefined}
       data-desktop-right-wing={isRightWingOpen ? '1' : undefined}
       /* Dan 2026-08-24: a spectator has no hero plate hanging below the
@@ -35051,7 +35098,7 @@ function LiveTablePage({
                 ? `Auto-Fit Active (${desktopFit.zoomHint.scalePct}%) For Your Display Scale`
                 : `Auto-Fit Active (${desktopFit.zoomHint.scalePct}%): Fullscreen Gives A Larger Table`}
           </span>
-          {!desktopFit.isFullscreen && (
+          {!desktopFit.isFullscreen && desktopFit.fullscreenSupported && (
             <button
               type="button"
               className="desktop-fit-hint__action"
@@ -35060,6 +35107,13 @@ function LiveTablePage({
               Fullscreen
             </button>
           )}
+          <button
+            type="button"
+            className="desktop-fit-hint__action"
+            onClick={desktopFit.repairDisplay}
+          >
+            Fix Display
+          </button>
           <button
             type="button"
             className="desktop-fit-hint__dismiss"

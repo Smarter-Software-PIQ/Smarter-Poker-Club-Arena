@@ -54,13 +54,25 @@ export function registerDesktopAutoFitCases(
     resolve(root, 'src/components/table/ActionPanel.css'),
     'utf8'
   );
+  const preActionCss = readFileSync(resolve(root, 'src/components/table/PreActionBar.css'), 'utf8');
+  const chipPhysicsCss = readFileSync(
+    resolve(root, 'src/components/table/ChipPhysics.css'),
+    'utf8'
+  );
+  const potDisplayCss = readFileSync(resolve(root, 'src/components/table/PotDisplay.css'), 'utf8');
   const fullCss = `${css}\n${tournamentCss}`;
-  const phase2Css = `${fullCss}\n${multiTableCss}\n${tableChatCss}\n${handHistoryCss}\n${leftDockCss}\n${cardImageCss}\n${actionPanelCss}\n${hotfixCss}\n${reducedMotionCss}`;
+  const phase2Css = `${chipPhysicsCss}\n${potDisplayCss}\n${preActionCss}\n${fullCss}\n${multiTableCss}\n${tableChatCss}\n${handHistoryCss}\n${leftDockCss}\n${cardImageCss}\n${actionPanelCss}\n${hotfixCss}\n${reducedMotionCss}`;
 
   const bundle = buildSync({
     stdin: {
       contents: `
-        export { computeDesktopTableFit, isDesktopViewportEligible } from './src/lib/desktopTableFit';
+        export {
+          computeDesktopTableFit,
+          evaluateDesktopZoomHint,
+          inspectDesktopTableLayoutHealth,
+          isDesktopViewportEligible,
+          quantizeDesktopScale,
+        } from './src/lib/desktopTableFit';
         export { computeDesktopGridLayout } from './src/lib/desktopMultiTable';
         export { landscapeSeatLayoutFor } from './src/lib/desktopLandscapeGeometry';
         export { seatLayoutFor, rotateSeatsForHero, seatCardSide } from './src/lib/tableSeatGeometry';
@@ -1439,6 +1451,210 @@ export function registerDesktopAutoFitCases(
       }));
       expect(motionCheck.tbAnim).toBe('none');
       expect(motionCheck.ringAnim).toBe('ringCountdown');
+    });
+
+    test('Phase 5 cross-browser bulletproofing: overscroll-x, color-scheme, forced-colors, reduced-effects, deterministic all-in, DPR scale quantization & layout health', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 618 });
+      await page.setContent(`<!doctype html><html><head><style>
+        * { box-sizing: border-box; animation: none !important; transition: none !important; }
+        html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+        ${phase2Css}
+      </style></head><body>
+        <div id="mtp" class="multi-table-page" style="width:100vw;height:100vh;">
+          <div id="tp" class="table-page table-page--embedded table-page--desktop-stage table-page--reduced-effects" style="width:100%;height:100%;position:relative;">
+            <div id="surface" class="table-surface"></div>
+            <div class="seat seat--in-hand" style="position:absolute;left:120px;top:120px;width:120px;height:120px;--sp-opponent-x:12px;--sp-opponent-y:4px;">
+              <div id="wager" class="seat__wager-group seat__wager-group--allin">
+                <div id="wager-chip" class="seat__bet-chips" data-wager-kind="all-in">
+                  <div id="puck" class="seat__allin-puck notranslate" translate="no"><span>ALL</span><span>IN</span></div>
+                </div>
+              </div>
+              <div id="wager-no-has" class="seat__wager-group seat__wager-group--allin">
+                <div id="wager-no-has-chip" class="seat__bet-chips"></div>
+              </div>
+              <div id="cards" class="seat__cards seat__cards--opponent" data-card-count="2" style="width:44px;height:36px;">
+                <div id="card" class="seat__card"><div id="cimg" class="card-image notranslate" translate="no"></div></div>
+              </div>
+              <div id="info" class="seat__info" style="position:relative;top:52px;width:110px;height:40px;"></div>
+            </div>
+            <div id="chat" class="table-chat"></div>
+            <div id="ap" class="action-panel notranslate" translate="no" style="position:absolute;left:0;right:0;bottom:0;height:68px;"></div>
+          </div>
+        </div>
+        <script>${bundle}</script>
+      </body></html>`);
+
+      const crossBrowser = await page.evaluate(() => {
+        const Lab = (window as unknown as { DesktopFitLab: any }).DesktopFitLab;
+        const tpStyle = getComputedStyle(document.getElementById('tp')!);
+        const mtpStyle = getComputedStyle(document.getElementById('mtp')!);
+        const apStyle = getComputedStyle(document.getElementById('ap')!);
+        const chatStyle = getComputedStyle(document.getElementById('chat')!);
+        const infoStyle = getComputedStyle(document.getElementById('info')!);
+        const cardStyle = getComputedStyle(document.getElementById('cimg')!);
+        const supportsForcedColorAdjust =
+          typeof CSS !== 'undefined' && typeof CSS.supports === 'function'
+            ? CSS.supports('forced-color-adjust', 'none')
+            : false;
+
+        const q125 = Lab.quantizeDesktopScale(540 / 900, 900, 1.25);
+        const q150 = Lab.quantizeDesktopScale(540 / 900, 900, 1.5);
+        const cleanHealth = Lab.inspectDesktopTableLayoutHealth(document.getElementById('tp'), {
+          viewportWidth: 1280,
+          viewportHeight: 618,
+          dpr: 1.25,
+          scale: q125,
+          isFullscreen: false,
+          mode: 'auto',
+        });
+
+        // Push ActionPanel 24px below viewport to verify anomaly detector fires
+        const ap = document.getElementById('ap')!;
+        ap.style.bottom = '-24px';
+        const clippedHealth = Lab.inspectDesktopTableLayoutHealth(document.getElementById('tp'), {
+          viewportWidth: 1280,
+          viewportHeight: 618,
+          dpr: 1.25,
+          scale: q125,
+          isFullscreen: false,
+          mode: 'auto',
+        });
+
+        return {
+          tpOverscrollX: tpStyle.overscrollBehaviorX,
+          mtpOverscrollX: mtpStyle.overscrollBehaviorX,
+          apOverscrollX: apStyle.overscrollBehaviorX,
+          chatOverscrollX: chatStyle.overscrollBehaviorX,
+          tpColorScheme: tpStyle.colorScheme,
+          mtpColorScheme: mtpStyle.colorScheme,
+          reducedEffectsBackdrop: infoStyle.backdropFilter,
+          supportsForcedColorAdjust,
+          cardForcedColorAdjust: cardStyle.forcedColorAdjust,
+          wagerNoHasTranslate: getComputedStyle(document.getElementById('wager-no-has')!).translate,
+          wagerNoHasChildTranslate: getComputedStyle(document.getElementById('wager-no-has-chip')!)
+            .translate,
+          apTranslate: ap.getAttribute('translate'),
+          q125Fits: 900 * q125 <= 540.01,
+          q150Fits: 900 * q150 <= 540.01,
+          cleanAnomalyCount: cleanHealth.anomalyCount,
+          clippedAnomalies: clippedHealth.anomalies,
+        };
+      });
+
+      expect(crossBrowser.tpOverscrollX).toBe('none');
+      expect(crossBrowser.mtpOverscrollX).toBe('none');
+      expect(crossBrowser.apOverscrollX).toBe('none');
+      expect(crossBrowser.chatOverscrollX).toBe('none');
+      expect(crossBrowser.tpColorScheme).toContain('dark');
+      expect(crossBrowser.mtpColorScheme).toContain('dark');
+      expect(crossBrowser.reducedEffectsBackdrop).toBe('none');
+      if (crossBrowser.supportsForcedColorAdjust) {
+        expect(crossBrowser.cardForcedColorAdjust).toBe('none');
+      }
+      expect(crossBrowser.wagerNoHasTranslate).toBe('-12px -4px');
+      expect(crossBrowser.wagerNoHasChildTranslate).toBe('none');
+      expect(crossBrowser.apTranslate).toBe('no');
+      expect(crossBrowser.q125Fits).toBe(true);
+      expect(crossBrowser.q150Fits).toBe(true);
+      expect(crossBrowser.cleanAnomalyCount).toBe(0);
+      expect(crossBrowser.clippedAnomalies).toContain('action_panel_clipped_bottom');
+
+      // Verify Desktop Typography & Legibility Upgrade on desktop, compact stage, xlarge pref,
+      // and confirm mobile phones (390x844 without .table-page--desktop-stage) remain untouched.
+      await page.setContent(`<!doctype html><html><head><style>
+        * { box-sizing: border-box; animation: none !important; transition: none !important; }
+        html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; }
+        ${phase2Css}
+      </style></head><body>
+        <div id="tp" class="table-page table-page--embedded">
+          <div class="pot-display">
+            <div class="pot-display__main">
+              <span class="pot-display__label">POT</span>
+              <span id="pot-amt" class="pot-display__amount">500</span>
+            </div>
+          </div>
+          <div class="seat seat--in-hand">
+            <div class="seat__wager-group">
+              <div class="seat__bet-chips">
+                <div class="chip-physics cp--compact"><span id="bet-amt" class="cp-amount">4,888</span></div>
+              </div>
+            </div>
+            <div id="pos-badge" class="seat__position-badge">MP</div>
+            <div class="seat__info">
+              <span id="seat-name" class="seat__name">nitt</span>
+              <span id="seat-stack" class="seat__stack">17,938</span>
+            </div>
+          </div>
+          <div class="pre-action-bar">
+            <button id="pa-btn" class="pre-action-btn">Call 4,888</button>
+          </div>
+          <div class="tournament-dock">
+            <div class="tournament-dock__row">
+              <div class="tournament-dock__seg">
+                <span id="td-lbl" class="tournament-dock__label">Level</span>
+                <span id="td-val" class="tournament-dock__value">2</span>
+              </div>
+            </div>
+          </div>
+        </div>
+      </body></html>`);
+
+      const readSizes = () =>
+        page.evaluate(() => ({
+          bet: parseFloat(getComputedStyle(document.getElementById('bet-amt')!).fontSize),
+          pot: parseFloat(getComputedStyle(document.getElementById('pot-amt')!).fontSize),
+          name: parseFloat(getComputedStyle(document.getElementById('seat-name')!).fontSize),
+          stack: parseFloat(getComputedStyle(document.getElementById('seat-stack')!).fontSize),
+          pos: parseFloat(getComputedStyle(document.getElementById('pos-badge')!).fontSize),
+          posPointerEvents: getComputedStyle(document.getElementById('pos-badge')!).pointerEvents,
+          preAction: parseFloat(getComputedStyle(document.getElementById('pa-btn')!).fontSize),
+          tdLabel: parseFloat(getComputedStyle(document.getElementById('td-lbl')!).fontSize),
+          tdVal: parseFloat(getComputedStyle(document.getElementById('td-val')!).fontSize),
+        }));
+
+      const nativeDesktop = await readSizes();
+      expect(nativeDesktop.bet).toBeGreaterThanOrEqual(15);
+      expect(nativeDesktop.pot).toBeGreaterThanOrEqual(19);
+      expect(nativeDesktop.name).toBeGreaterThanOrEqual(16);
+      expect(nativeDesktop.stack).toBeGreaterThanOrEqual(18.5);
+      expect(nativeDesktop.pos).toBeGreaterThanOrEqual(10);
+      expect(nativeDesktop.posPointerEvents).toBe('none');
+      expect(nativeDesktop.preAction).toBeGreaterThanOrEqual(18);
+      expect(nativeDesktop.tdLabel).toBeGreaterThanOrEqual(11.5);
+      expect(nativeDesktop.tdVal).toBeGreaterThanOrEqual(20);
+
+      // Compact scaled desktop stage ("the rake"'s constrained laptop/split-screen) compensates upward
+      await page.evaluate(() => {
+        const tp = document.getElementById('tp')!;
+        tp.classList.add('table-page--desktop-stage');
+        tp.setAttribute('data-desktop-stage-compact', '1');
+      });
+      const compactStage = await readSizes();
+      expect(compactStage.bet).toBeGreaterThan(nativeDesktop.bet);
+      expect(compactStage.pot).toBeGreaterThan(nativeDesktop.pot);
+      expect(compactStage.preAction).toBeGreaterThan(nativeDesktop.preAction);
+
+      // User Extra Large preference boosts further while respecting bounded ceilings
+      await page.evaluate(() => {
+        document.getElementById('tp')!.setAttribute('data-desktop-font-scale', 'xlarge');
+      });
+      const xlargeStage = await readSizes();
+      expect(xlargeStage.bet).toBeGreaterThanOrEqual(compactStage.bet);
+      expect(xlargeStage.bet).toBeLessThanOrEqual(22);
+
+      // Phone viewport (390x844, no desktop stage) stays untouched at TableVisualHotfix mobile size (0.8rem = 12.8px)
+      await page.setViewportSize({ width: 390, height: 844 });
+      await page.evaluate(() => {
+        const tp = document.getElementById('tp')!;
+        tp.classList.remove('table-page--desktop-stage');
+        tp.removeAttribute('data-desktop-stage-compact');
+        tp.removeAttribute('data-desktop-font-scale');
+      });
+      const mobileSizes = await readSizes();
+      expect(mobileSizes.bet).toBeLessThanOrEqual(13);
+      expect(mobileSizes.bet).toBeLessThan(nativeDesktop.bet);
     });
   });
 }

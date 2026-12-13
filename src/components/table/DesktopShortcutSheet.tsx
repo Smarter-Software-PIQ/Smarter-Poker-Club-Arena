@@ -10,7 +10,9 @@
 import React, { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { SpadeConsole } from '../console/SpadeConsole';
 import {
+  cycleDesktopFontScale,
   DEFAULT_DESKTOP_HOTKEYS,
+  DESKTOP_FONT_SCALE_LABELS,
   getDesktopPreferences,
   resetAllDesktopPreferences,
   sanitizeCustomPresets,
@@ -56,6 +58,7 @@ const REFERENCE_SHORTCUTS: readonly { keys: string; desc: string }[] = [
   { keys: 'Tab / Shift+Tab', desc: 'Cycle Open Tables From Felt, Or Move Focus Inside Controls' },
   { keys: 'Alt+Shift+Arrow Left / Right', desc: 'Reorder Active Table Tab' },
   { keys: 'Alt+U', desc: 'Jump To Most Urgent Waiting Table' },
+  { keys: 'Alt+0', desc: 'Fix Display And Reset View Without Reloading' },
   {
     keys: 'M / Shift+M / Shift+L',
     desc: 'Mute Active Table / Mute All Sound / Log Last Hand',
@@ -447,6 +450,12 @@ export function DesktopShortcutSheet({
                     className="desktop-shortcut-sheet__input"
                     value={preflopDraft}
                     onChange={(e) => setPreflopDraft(e.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
+                    data-1p-ignore=""
+                    data-lpignore="true"
+                    data-bwignore="true"
+                    data-gramm="false"
                     aria-label="Preflop Bet Multipliers"
                   />
                 </label>
@@ -459,6 +468,12 @@ export function DesktopShortcutSheet({
                     className="desktop-shortcut-sheet__input"
                     value={postflopDraft}
                     onChange={(e) => setPostflopDraft(e.target.value)}
+                    autoComplete="off"
+                    spellCheck={false}
+                    data-1p-ignore=""
+                    data-lpignore="true"
+                    data-bwignore="true"
+                    data-gramm="false"
                     aria-label="Postflop Pot Percentages"
                   />
                 </label>
@@ -530,6 +545,23 @@ export function DesktopShortcutSheet({
                   Desktop Display And Ergonomics
                 </span>
                 <div className="desktop-shortcut-sheet__toggle-list">
+                  <button
+                    type="button"
+                    className="desktop-shortcut-sheet__toggle-row"
+                    onClick={() =>
+                      updateDesktopPreferences(
+                        { desktopFontScale: cycleDesktopFontScale(prefs.desktopFontScale) },
+                        userId
+                      )
+                    }
+                  >
+                    <span className="desktop-shortcut-sheet__toggle-label">Desktop Text Size</span>
+                    <span
+                      className={`desktop-shortcut-sheet__toggle-pill${prefs.desktopFontScale !== 'standard' ? ' desktop-shortcut-sheet__toggle-pill--on' : ''}`}
+                    >
+                      {DESKTOP_FONT_SCALE_LABELS[prefs.desktopFontScale]}
+                    </span>
+                  </button>
                   <button
                     type="button"
                     role="switch"

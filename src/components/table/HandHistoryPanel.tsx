@@ -66,6 +66,7 @@ import {
 import { filterBySubjects, handSearchSubject } from '../../lib/handSearch';
 import { formatTableChips } from '../../utils/format';
 import { SpadeConsole } from '../console/SpadeConsole';
+import { subscribeMediaQuery } from '../../lib/desktopTableFit';
 import './HandHistoryPanel.css';
 import { downloadBlob } from '../../utils/downloadCsv';
 import { copyText } from '../../lib/share';
@@ -942,16 +943,20 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
     window.addEventListener('resize', syncDock);
     window.addEventListener('pageshow', syncDockSettled);
     document.addEventListener('fullscreenchange', syncDockSettled);
+    document.addEventListener('webkitfullscreenchange', syncDockSettled);
     document.addEventListener('visibilitychange', onVisibility);
-    const fsMql = window.matchMedia?.('(display-mode: fullscreen)');
-    fsMql?.addEventListener?.('change', syncDockSettled);
+    const unsubFsMql = subscribeMediaQuery(
+      window.matchMedia?.('(display-mode: fullscreen)'),
+      syncDockSettled
+    );
     return () => {
       clearSettleTimers();
       window.removeEventListener('resize', syncDock);
       window.removeEventListener('pageshow', syncDockSettled);
       document.removeEventListener('fullscreenchange', syncDockSettled);
+      document.removeEventListener('webkitfullscreenchange', syncDockSettled);
       document.removeEventListener('visibilitychange', onVisibility);
-      fsMql?.removeEventListener?.('change', syncDockSettled);
+      unsubFsMql();
     };
   }, []);
   const isDockedDesktop = !disableDesktopDock && viewportDocked;

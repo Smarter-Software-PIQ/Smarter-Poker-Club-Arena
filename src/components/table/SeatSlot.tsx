@@ -1056,10 +1056,58 @@ export const SeatSlot = memo(
     // (zero DOM at rest so resting seat markup and mobile touch stay byte-identical).
     const [plateHovered, setPlateHovered] = useState(false);
     const [plateFocused, setPlateFocused] = useState(false);
+    const hoverInspectRef = useRef<HTMLDivElement | null>(null);
     useEffect(() => {
       setPlateHovered(false);
       setPlateFocused(false);
     }, [player?.id, player?.isHero, player?.status]);
+
+    // Keep the quick-inspect popover strictly inside the visible viewport on
+    // narrow split-screen windows / multi-table panes (DOM clamp only; zero
+    // setState inside useLayoutEffect so layout measurement never triggers
+    // synchronous re-render loops).
+    useLayoutEffect(() => {
+      if (!plateHovered && !plateFocused) return;
+      if (typeof window === 'undefined') return;
+      const el = hoverInspectRef.current;
+      if (!el) return;
+      el.style.translate = '';
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const vv = window.visualViewport;
+      const minX = (vv?.offsetLeft ?? 0) + 6;
+      const minY = (vv?.offsetTop ?? 0) + 6;
+      const maxX = (vv?.offsetLeft ?? 0) + (vv?.width ?? window.innerWidth) - 6;
+      const maxY = (vv?.offsetTop ?? 0) + (vv?.height ?? window.innerHeight) - 6;
+      let dx = 0;
+      let dy = 0;
+      if (rect.right > maxX) dx = maxX - rect.right;
+      if (rect.left + dx < minX) dx = minX - rect.left;
+      if (rect.bottom > maxY) dy = maxY - rect.bottom;
+      if (rect.top + dy < minY) dy = minY - rect.top;
+      if (dx !== 0 || dy !== 0) {
+        el.style.translate = `${Math.round(dx)}px ${Math.round(dy)}px`;
+      }
+    }, [plateHovered, plateFocused]);
+
+    // Dismiss quick-inspect popover cleanly on window blur, resize, or scroll
+    // so a tooltip can never hang orphaned across Alt+Tab or viewport changes.
+    useEffect(() => {
+      if (!plateHovered && !plateFocused) return;
+      if (typeof window === 'undefined') return;
+      const dismiss = () => {
+        setPlateHovered(false);
+        setPlateFocused(false);
+      };
+      window.addEventListener('blur', dismiss);
+      window.addEventListener('resize', dismiss);
+      window.addEventListener('scroll', dismiss, true);
+      return () => {
+        window.removeEventListener('blur', dismiss);
+        window.removeEventListener('resize', dismiss);
+        window.removeEventListener('scroll', dismiss, true);
+      };
+    }, [plateHovered, plateFocused]);
 
     /**
      * Dan 2026-08-23: "when a player folds, their blue countdown light should
@@ -3145,7 +3193,8 @@ export const SeatSlot = memo(
             the felt puck below, in front of its own player. */}
         {shownAction && (
           <div
-            className={`seat__action seat__action--${shownAction}`}
+            className={`seat__action seat__action--${shownAction} notranslate`}
+            translate="no"
             role="status"
             aria-label={`${player.name}: ${getActionLabel(shownAction, lastBetAmount, wagerFmt)}`}
           >
@@ -3157,12 +3206,21 @@ export const SeatSlot = memo(
             when the parent flips `isCollectingChips` (on COMMUNITY_CARDS_DEALT
             or HAND_COMPLETE), these chips animate into the pot before being
             cleared. Otherwise the chip stack slides in on fresh bets/raises. */}
-        <div className="seat__wager-group">
+        <div
+          className={
+            showAllInPuck ? 'seat__wager-group seat__wager-group--allin' : 'seat__wager-group'
+          }
+        >
           {showAllInPuck && (
             <div key="all-in-puck" className="seat__bet-chips" data-wager-kind="all-in">
               {/* Its own felt slot keeps the marker in front of this player
                 even when a six-card hand leaves a narrow gap for the chips. */}
-              <div className="seat__allin-puck" role="status" aria-label={`${player.name}: All In`}>
+              <div
+                className="seat__allin-puck notranslate"
+                translate="no"
+                role="status"
+                aria-label={`${player.name}: All In`}
+              >
                 <span>ALL</span>
                 <span>IN</span>
               </div>
@@ -3657,7 +3715,8 @@ export const SeatSlot = memo(
               </div>
               {position && position !== 'D' && position !== 'BTN' && (
                 <div
-                  className={`seat__position-badge seat__position-badge--${position.toLowerCase().replace('+', 'p')}`}
+                  className={`seat__position-badge seat__position-badge--${position.toLowerCase().replace('+', 'p')} notranslate`}
+                  translate="no"
                 >
                   {position}
                 </div>
@@ -3668,7 +3727,8 @@ export const SeatSlot = memo(
             position !== 'D' &&
             position !== 'BTN' && (
               <div
-                className={`seat__position-badge seat__position-badge--${position.toLowerCase().replace('+', 'p')}`}
+                className={`seat__position-badge seat__position-badge--${position.toLowerCase().replace('+', 'p')} notranslate`}
+                translate="no"
               >
                 {position}
               </div>
@@ -3705,7 +3765,7 @@ export const SeatSlot = memo(
           onPointerCancel={!player.isHero ? () => setPlateHovered(false) : undefined}
         >
           {!player.isHero && !foldIdentityHidden && (plateHovered || plateFocused) && (
-            <div className="seat__hover-inspect" role="tooltip">
+            <div ref={hoverInspectRef} className="seat__hover-inspect" role="tooltip">
               <span className="seat__hover-inspect-name">{player.name?.trim() || 'Player'}</span>
               {!player.stackPending && (
                 <span className="seat__hover-inspect-stack">
@@ -3737,7 +3797,8 @@ export const SeatSlot = memo(
           {/* Full names fit one line within the plate (owner 2026-11-01). */}
           <SeatPlayerName name={player.name?.trim() ?? ''} />
           <span
-            className={`seat__stack${stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}`}
+            className={`seat__stack notranslate${stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}`}
+            translate="no"
             aria-busy={!!player.stackPending}
           >
             {player.stackPending

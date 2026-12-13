@@ -2162,3 +2162,21 @@
 .table-page[data-lightning-hud='true'] .action-panel--active .action-btn:not(:disabled) {
   animation: none;
 }
+
+/* Cross-browser swipe-back & fast-click selection lock on action controls, plus
+   ellipsis protection if browser Minimum Font Size enlarges button typography. */
+.action-panel,
+.raise-layout {
+  overscroll-behavior: none;
+  overscroll-behavior-x: none;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+
+.action-panel .action-btn__label,
+.action-panel .action-btn__amount {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}

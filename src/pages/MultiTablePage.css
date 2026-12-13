@@ -21,7 +21,13 @@
      full-bleed states below (loading, loading-overlay, crashed) take the same
      value for the same reason: each one fills the screen on its own. */
   background: #000;
+  color-scheme: dark;
   overflow: hidden;
+  overscroll-behavior: none;
+  overscroll-behavior-x: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  user-select: none;
   z-index: 1;
 }
 
@@ -1859,7 +1865,49 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
 .multi-table-grid__pane-btn:focus-visible,
 .multi-table-page__urgent-pill:focus-visible,
 .multi-table-page__popout-blocked-btn:focus-visible,
+.multi-table-page__audio-unlock-btn:focus-visible,
 .multi-table-page__pnl-chip:focus-visible {
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
+}
+
+/* Pop-out window WebAudio autoplay unlock pill (visible only when AudioContext
+   is suspended in a newly popped-out window before first user interaction). */
+.multi-table-page__audio-unlock-bar {
+  position: fixed;
+  top: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(12, 18, 30, 0.94);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  color: #fef3c7;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.multi-table-page__audio-unlock-copy {
+  white-space: nowrap;
+}
+
+.multi-table-page__audio-unlock-btn {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.75);
+  background: rgba(251, 191, 36, 0.2);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.multi-table-page__audio-unlock-btn:focus-visible {
   outline: 2px solid #8fd4ff;
   outline-offset: 2px;
 }

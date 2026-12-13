@@ -20,6 +20,7 @@ import './CardImage.css';
 import { reportError } from '../../utils/errorReporter';
 import { cardWords, FACE_DOWN_WORDS } from '../../utils/cardWords';
 import { normalizeFaceDeckId, type FaceDeckId } from '../../lib/faceDeck';
+import { DESKTOP_DISPLAY_REPAIR_EVENT, subscribeMediaQuery } from '../../lib/desktopTableFit';
 import { useTableFaceDeck } from './faceDeckContext';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -295,27 +296,58 @@ export function CardImage({
       return;
     }
     let rafId = 0;
-    const paint = () => {
-      drawDecodedCardImage(imagePath, canvas);
+    let pendingForceRedraw = false;
+    const paint = (forceRedraw = false) => {
+      drawDecodedCardImage(imagePath, canvas, forceRedraw);
     };
-    const schedulePaint = () => {
+    const schedulePaint = (forceRedraw = false) => {
+      if (forceRedraw) pendingForceRedraw = true;
       if (rafId !== 0) return;
       rafId = window.requestAnimationFrame(() => {
         rafId = 0;
-        paint();
+        const force = pendingForceRedraw;
+        pendingForceRedraw = false;
+        paint(force);
       });
     };
-    paint();
+    const onResizePaint = () => schedulePaint(false);
+    const onForceRepaint = () => schedulePaint(true);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') schedulePaint(true);
+    };
+    paint(false);
     // Table switches and responsive layouts change the actual card resolution.
     const observer =
-      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(schedulePaint);
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onResizePaint);
     observer?.observe(canvas.parentElement ?? canvas);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', onForceRepaint);
+    window.addEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, onForceRepaint);
+    // Multi-monitor DPI drag: re-paint eager card canvas at the new monitor's DPR.
+    let unsubDpr: (() => void) | null = null;
+    let disposed = false;
+    const armDpr = () => {
+      if (disposed || typeof window === 'undefined' || !window.matchMedia) return;
+      const dpr = window.devicePixelRatio || 1;
+      unsubDpr = subscribeMediaQuery(window.matchMedia(`(resolution: ${dpr}dppx)`), () => {
+        unsubDpr?.();
+        unsubDpr = null;
+        schedulePaint(true);
+        armDpr();
+      });
+    };
+    armDpr();
     return () => {
+      disposed = true;
+      unsubDpr?.();
       if (rafId !== 0) {
         window.cancelAnimationFrame(rafId);
         rafId = 0;
       }
       observer?.disconnect();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', onForceRepaint);
+      window.removeEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, onForceRepaint);
       delete canvas.dataset.cardArtworkReady;
       delete canvas.dataset.cardArtworkUrl;
       canvas.width = 0;
@@ -414,7 +446,8 @@ export function CardImage({
 
     return (
       <div
-        className={`${classes} card-image--colorblind`}
+        className={`${classes} card-image--colorblind notranslate`}
+        translate="no"
         data-face-deck={explicitFaceDeckId}
         data-deck-style="colorblind"
         data-suit={suitName}
@@ -448,7 +481,7 @@ export function CardImage({
   }
 
   return (
-    <div className={classes} data-face-deck={explicitFaceDeckId}>
+    <div className={`${classes} notranslate`} translate="no" data-face-deck={explicitFaceDeckId}>
       <img
         loading={loading}
         decoding={loading === 'eager' ? 'sync' : 'async'}
@@ -761,7 +794,12 @@ export function CardBack({ style, size = 'md', className = '' }: CardBackProps) 
      is what an <img alt> would have been, and this draws its face with a CSS
      background rather than an <img>. */
   return (
-    <div className={classes} role="img" aria-label={FACE_DOWN_WORDS}>
+    <div
+      className={`${classes} notranslate`}
+      translate="no"
+      role="img"
+      aria-label={FACE_DOWN_WORDS}
+    >
       <div
         className={`card-back card-back--${backStyle}`}
         style={
