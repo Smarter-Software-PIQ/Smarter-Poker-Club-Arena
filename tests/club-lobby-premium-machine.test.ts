@@ -210,22 +210,21 @@ describe('responsive premium Club Arena', () => {
        2026-09-01 it pinned the message strip as the LAST child of the wallet
        stack; Dan moved it to the top and the assertion was inverted to pin it
        AHEAD of the club card. On 2026-09-03 he removed it from the layout
-       altogether - "not anywhere baked into the screen" - so the rail carries
-       no message surface at all and the greeting is a full-screen popup on
-       entry. Pinned as an ABSENCE: re-adding a message element to the rail is
-       exactly the regression, and no assertion about what the rail DOES render
-       would catch it. */
+       altogether - "not anywhere baked into the screen" - so the rail carried
+       no message surface and the greeting was a popup on entry.
+       On 2026-12-12 Dan permanently retired the entry popup too ("Do not
+       display that pop up to anyone who joins any club again"), leaving the
+       single inline <LobbyClubMessageRow> under the Player Wallet Balance
+       (Dan 2026-12-06) as the sole player-facing Club Message surface. */
     expect(PAGE).not.toContain('<ClubOwnerMessage');
     expect(PAGE).not.toContain('club-mobile-owner-message');
-    expect(PAGE).toContain('<ClubEntryMessage');
+    expect(PAGE).not.toContain('<ClubEntryMessage');
     /* Dan 2026-12-06: "Under the Player Wallet Balance should be a space for
        the Club Message, the spot that the club owner can manually add any
-       message for all players to see when they log in." That brings ONE
-       message row back, directly under the wallet row, and supersedes the
-       2026-09-03 absence for that row only. The retired strip with its own
-       inline editor and its own cap stays retired (the two absences above):
-       the new row holds no editor and no cap, it opens the one app-level
-       editor. The greeting at the door is unchanged. */
+       message for all players to see when they log in." The retired strip with
+       its own inline editor and its own cap stays retired (the two absences
+       above): the new row holds no editor and no cap, it opens the one
+       app-level editor. */
     const walletRowAt = PAGE.indexOf('<LobbyPlayerWalletRow');
     const messageRowAt = PAGE.indexOf('<LobbyClubMessageRow');
     expect(walletRowAt).toBeGreaterThan(-1);
