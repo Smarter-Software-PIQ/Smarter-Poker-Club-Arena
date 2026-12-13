@@ -37,6 +37,7 @@ import {
   evaluateTimeWindow,
   formatBytesGiB,
   isInsideForbiddenWindow,
+  isRecoverableReindexError,
   parseConfig,
   sanitizeDatabaseUrl,
 } from '../scripts/ci/reindex-concurrently-bloat-lib.mjs';
@@ -79,6 +80,29 @@ const EXPECTED_ALLOWLISTED_INDEXES = [
   'smarter_private.horse_adaptive_statistics_age',
   'smarter_private.horse_adaptive_batch_hand_membership_pkey',
   'smarter_private.horse_adaptive_membership_batch_cover',
+  'public.idx_hand_history_time_identity',
+  'public.idx_hand_history_created',
+  'public.idx_hand_history_table_created_id',
+  'public.idx_hand_history_hand_number_lookup',
+  'public.uq_hand_history_global_hand_number',
+  'public.idx_hand_history_players_gin',
+  'public.idx_hand_history_table_handnum',
+  'public.idx_hand_history_tournament_created',
+  'public.hand_history_pkey',
+  'public.idx_hand_history_table_created',
+  'public.idx_hand_history_horse_legacy_context',
+  'public.idx_hand_history_cash_rake_unbanked',
+  'public.hand_atomic_commits_hand_number_key',
+  'public.hand_atomic_commits_pkey',
+  'public.hand_atomic_commits_hand_id_key',
+  'public.idx_hand_atomic_commit_identity',
+  'public.idx_hand_atomic_commits_hand_id_committed_cover',
+  'public.horse_accepted_window_time',
+  'public.idx_hand_state_snapshots_created_at',
+  'public.idx_hand_state_snapshots_table_hand',
+  'public.hand_state_snapshots_pkey',
+  'public.idx_hand_state_snapshots_retention_cover',
+  'public.idx_hand_state_snapshots_table_complete',
 ];
 
 describe('Phase 14 reindex-concurrently-bloat workflow contract', () => {
@@ -167,12 +191,20 @@ describe('Phase 14 reindex-concurrently-bloat workflow contract', () => {
 });
 
 describe('Phase 14 reindex-concurrently-bloat-lib safety gates and validation', () => {
-  it('hardcodes all 29 allowlisted live-measured B-tree indexes across 8 tables with safe identifiers', () => {
+  it('hardcodes all 52 allowlisted live-measured indexes across 11 tables with safe identifiers', () => {
+    expect(ALLOWLISTED_INDEXES).toHaveLength(52);
     expect(ALLOWLISTED_INDEXES.map((e) => e.fqIndex)).toEqual(EXPECTED_ALLOWLISTED_INDEXES);
     expect(new Set(ALLOWLISTED_INDEXES.map((e) => e.fqIndex)).size).toBe(
       EXPECTED_ALLOWLISTED_INDEXES.length
     );
-    expect(ALLOWLISTED_TABLES).toHaveLength(8);
+    expect(ALLOWLISTED_TABLES).toHaveLength(11);
+    expect(ALLOWLISTED_TABLES).toEqual(
+      expect.arrayContaining([
+        'public.hand_history',
+        'public.hand_atomic_commits',
+        'public.hand_state_snapshots',
+      ])
+    );
     for (const entry of ALLOWLISTED_INDEXES) {
       expect(IDENT_RE.test(entry.schema)).toBe(true);
       expect(IDENT_RE.test(entry.table)).toBe(true);
@@ -281,6 +313,30 @@ describe('Phase 14 reindex-concurrently-bloat-lib safety gates and validation', 
     ).toBe(
       'DROP INDEX CONCURRENTLY IF EXISTS "smarter_private"."horse_adaptive_statistics_age_ccold1"'
     );
+
+    expect(
+      buildReindexConcurrentlySql({
+        schema: 'public',
+        table: 'hand_history',
+        index: 'idx_hand_history_players_gin',
+      })
+    ).toBe('REINDEX INDEX CONCURRENTLY "public"."idx_hand_history_players_gin"');
+
+    expect(
+      buildDropInvalidOrphanSql({
+        schema: 'public',
+        table: 'hand_atomic_commits',
+        indexName: 'hand_atomic_commits_pkey_ccnew',
+      })
+    ).toBe('DROP INDEX CONCURRENTLY IF EXISTS "public"."hand_atomic_commits_pkey_ccnew"');
+
+    expect(
+      buildDropInvalidOrphanSql({
+        schema: 'public',
+        table: 'hand_state_snapshots',
+        indexName: 'hand_state_snapshots_pkey_ccnew',
+      })
+    ).toBe('DROP INDEX CONCURRENTLY IF EXISTS "public"."hand_state_snapshots_pkey_ccnew"');
 
     // Must refuse dropping live index without _ccnew/_ccold suffix or on non-allowlisted table
     expect(() =>
@@ -416,6 +472,36 @@ describe('Phase 14 reindex-concurrently-bloat-lib safety gates and validation', 
     expect(sanitizeDatabaseUrl('http://example.invalid').ok).toBe(false);
     expect(sanitizeDatabaseUrl('').ok).toBe(false);
   });
+
+  it('classifies only transient lock timeout (55P03) and statement cancellation (57014) as recoverable', () => {
+    expect(isRecoverableReindexError({ code: '55P03' })).toBe(true);
+    expect(
+      isRecoverableReindexError(
+        Object.assign(new Error('canceling statement due to lock timeout'), { code: '55P03' })
+      )
+    ).toBe(true);
+    expect(isRecoverableReindexError({ code: '57014' })).toBe(true);
+    expect(
+      isRecoverableReindexError(
+        Object.assign(new Error('canceling statement due to user request'), { code: '57014' })
+      )
+    ).toBe(true);
+
+    for (const nonRecoverable of [
+      { code: '42P01' },
+      { code: '53100' },
+      { code: '57P01' },
+      { code: '40P01' },
+      { code: '' },
+      {},
+      undefined,
+      null,
+      '55P03',
+      '57014',
+    ]) {
+      expect(isRecoverableReindexError(nonRecoverable)).toBe(false);
+    }
+  });
 });
 
 describe('Phase 14 reindex-concurrently-bloat runner script contract', () => {
@@ -445,12 +531,53 @@ describe('Phase 14 reindex-concurrently-bloat runner script contract', () => {
     expect(scriptSrc).toContain("interval '30 seconds'");
     expect(scriptSrc).toContain('smarter_private.infra_metric_samples');
     expect(scriptSrc).toContain('fs_data_avail_b');
+    expect(scriptSrc).toContain(
+      "pg_catalog.pg_input_is_valid(sample ->> 'fs_data_avail_b', 'numeric')"
+    );
+    expect(scriptSrc).toContain(
+      "trunc((sample ->> 'fs_data_avail_b')::numeric)::bigint AS fs_avail_bytes"
+    );
+    expect(scriptSrc).not.toContain(
+      "pg_catalog.pg_input_is_valid(sample ->> 'fs_data_avail_b', 'bigint')"
+    );
     expect(scriptSrc).toContain('smarter_private.infra_metric_days');
     expect(scriptSrc).toContain('fs_avail_gb_min');
     expect(scriptSrc).toContain('NOT i.indisvalid');
     expect(libSrc).toContain('DROP INDEX CONCURRENTLY IF EXISTS');
     expect(scriptSrc).toContain('pg_relation_size');
     expect(scriptSrc).toContain('GITHUB_STEP_SUMMARY');
+  });
+
+  it('recovers per-index on 55P03/57014 in multi-index batches only after verified orphan cleanup', () => {
+    const reindexExecPos = scriptSrc.indexOf('await client.query(sql);');
+    expect(reindexExecPos).toBeGreaterThan(-1);
+    const catchStart = scriptSrc.indexOf('} catch (err) {', reindexExecPos);
+    const finallyStart = scriptSrc.indexOf('} finally {', catchStart);
+    expect(catchStart).toBeGreaterThan(reindexExecPos);
+    expect(finallyStart).toBeGreaterThan(catchStart);
+
+    const catchBlock = scriptSrc.slice(catchStart, finallyStart);
+    const cleanupQueryPos = catchBlock.indexOf('queryInvalidOrphans([target.fqTable])');
+    const dropOrphanPos = catchBlock.indexOf('dropInvalidOrphan(orphan)');
+    const verifyCleanPos = catchBlock.indexOf('remainingOrphansCount === 0');
+    const recoverablePos = catchBlock.indexOf('isRecoverableReindexError(err)');
+    const multiBatchGuardPos = catchBlock.indexOf('orderedTargets.length > 1');
+    const skipLogPos = catchBlock.indexOf('[reindex] SKIP_AFTER_CLEANUP');
+    const failExitPos = catchBlock.indexOf('finish(\n        3,');
+
+    expect(cleanupQueryPos).toBeGreaterThan(-1);
+    expect(dropOrphanPos).toBeGreaterThan(cleanupQueryPos);
+    expect(verifyCleanPos).toBeGreaterThan(dropOrphanPos);
+    expect(recoverablePos).toBeGreaterThan(verifyCleanPos);
+    expect(multiBatchGuardPos).toBeGreaterThan(verifyCleanPos);
+    expect(skipLogPos).toBeGreaterThan(recoverablePos);
+    expect(failExitPos).toBeGreaterThan(skipLogPos);
+    expect(catchBlock).toContain('cleanupSucceeded &&');
+    expect(catchBlock).toContain('remainingOrphansCount === 0 &&');
+    expect(catchBlock).toContain('orderedTargets.length > 1 &&');
+    expect(catchBlock).toContain('isRecoverableReindexError(err)');
+    // Also verify all-skipped batches still fail loudly with exit 1
+    expect(scriptSrc).toContain('if (completed.length === 0 && skipped.length > 0)');
   });
 });
 
