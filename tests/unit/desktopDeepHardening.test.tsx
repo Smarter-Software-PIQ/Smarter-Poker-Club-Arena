@@ -33,6 +33,7 @@ import {
   TABLE_POPOUT_STORAGE_RELAY_KEY,
 } from '../../src/lib/desktopMultiTable';
 import { createDesktopPopoutRelay } from '../../src/lib/desktopPopoutRelay';
+import { placeHiddenFans } from '../../src/lib/protectedCardPlacement';
 import { masterBus } from '../../src/core/MasterBus';
 
 function KeyboardHarness(props: UseTableKeyboardOptions) {
@@ -77,6 +78,43 @@ describe('Track 1 Hardening — 2x2 tile scaling & Landscape Oval non-double-sca
     expect(res.eligible).toBe(true);
     expect(res.active).toBe(false);
     expect(res.scale).toBe(1);
+  });
+
+  it('clears closed opponent fans from taller .seat__wager-group and .seat__allin-puck boxes on desktop all-in chairs', () => {
+    const page = document.createElement('div');
+    page.innerHTML =
+      '<div class="seat" data-seat-num="8">' +
+      '<div class="seat__wager-group">' +
+      '<div class="seat__allin-puck"></div>' +
+      '<div class="seat__bet-chips"></div>' +
+      '</div>' +
+      '<div class="seat__cards--opponent">' +
+      '<div class="seat__card"></div>' +
+      '<div class="seat__card"></div>' +
+      '</div>' +
+      '</div>';
+    const wagerGroup = page.querySelector<HTMLElement>('.seat__wager-group')!;
+    const puck = page.querySelector<HTMLElement>('.seat__allin-puck')!;
+    const chips = page.querySelector<HTMLElement>('.seat__bet-chips')!;
+    const fan = page.querySelector<HTMLElement>('.seat__cards--opponent')!;
+    const cards = Array.from(fan.querySelectorAll<HTMLElement>('.seat__card'));
+
+    // Exact small-desktop 9-max chair 8 geometry: taller ALL IN puck sets wager-group top at 342.3
+    // while bet-chips starts lower at 344.
+    wagerGroup.getBoundingClientRect = () => new DOMRect(555.1, 342.3, 54.2, 22);
+    puck.getBoundingClientRect = () => new DOMRect(555.1, 342.3, 22, 22);
+    chips.getBoundingClientRect = () => new DOMRect(581, 344, 28.3, 19);
+    const dy = () => parseFloat(fan.style.getPropertyValue('--sp-fan-clear-y')) || 0;
+    const dx = () => parseFloat(fan.style.getPropertyValue('--sp-fan-clear-x')) || 0;
+    cards[0].getBoundingClientRect = () => new DOMRect(580 + dx(), 314.5 + dy(), 18, 29);
+    cards[1].getBoundingClientRect = () => new DOMRect(592 + dx(), 314.5 + dy(), 18, 29);
+
+    placeHiddenFans(page, page, new DOMRect(0, 0, 1024, 768), 1);
+
+    // Both closed cards must clear the entire wager-group top (342.3), not just bet-chips (344).
+    for (const card of cards) {
+      expect(card.getBoundingClientRect().bottom).toBeLessThanOrEqual(342.3 - 0.45);
+    }
   });
 });
 

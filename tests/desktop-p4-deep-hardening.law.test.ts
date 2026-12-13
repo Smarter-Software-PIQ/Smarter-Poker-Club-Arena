@@ -18,6 +18,7 @@ const DESKTOP_MULTI_TS = read('src/lib/desktopMultiTable.ts');
 const POPOUT_RELAY_TS = read('src/lib/desktopPopoutRelay.ts');
 const TABLE_GEO_TS = read('src/components/table/tableGeometry.ts');
 const PROTECTED_LAYOUT_TS = read('src/hooks/useProtectedCardLayout.ts');
+const PROTECTED_PLACEMENT_TS = read('src/lib/protectedCardPlacement.ts');
 const TABLE_KEYBOARD_TS = read('src/hooks/useTableKeyboard.ts');
 const ACTION_TSX = read('src/components/table/ActionPanel.tsx');
 const PRE_ACTION_TSX = read('src/components/table/PreActionBar.tsx');
@@ -73,6 +74,7 @@ describe('desktop deep hardening permanent regression laws', () => {
     expect(PROTECTED_LAYOUT_TS).toContain(
       'placeHiddenFans(scaler, page, page.getBoundingClientRect(), postScale)'
     );
+    expect(PROTECTED_PLACEMENT_TS).toContain('.seat__allin-puck,.seat__wager-group');
     expect(TABLE_GEO_TS).toContain('LANDSCAPE_FELT_WINDOW');
     expect(TABLE_GEO_TS).toContain('heroAtBottomCenter');
     // Landscape Oval hero card sizing, compact desktop BBJ plaque, real fit-hint focus ring, and reduced-motion child suppression
