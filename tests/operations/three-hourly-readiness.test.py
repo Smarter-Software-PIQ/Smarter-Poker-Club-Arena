@@ -2213,6 +2213,36 @@ class CopyFreshnessTests(unittest.TestCase):
             self.assertEqual(verdict, "unread", label)
             self.assertIn(str(run[0]["id"]), detail, label)
 
+    def test_ghost_queued_apply_run_older_than_two_hours_before_copy_is_ignored(self):
+        # Run 47900078801 (2026-12-07): orphaned queued Apply Merged Migration run with zero jobs
+        # and no filename, untouched for >2h before the Backup copy, must not poison readiness.
+        ghost = (
+            {
+                "id": 47900078801,
+                "status": "queued",
+                "display_title": "Apply Merged Migration",
+                "created_at": "2026-11-27T07:00:00Z",
+                "updated_at": "2026-11-27T07:00:00Z",
+            },
+            [],
+        )
+        gh_get, gh_text = self._gh([ghost], [], {})
+        verdict, detail = self._judge(gh_get, gh_text, helper=self._helper())
+        self.assertEqual(verdict, "fresh", detail)
+
+    def test_stale_rehearsed_serving_sha_is_disqualified_even_when_apply_logs_are_unread(self):
+        # A certificate whose rollback rehearsal targets an old serving SHA must always be judged
+        # stale/DISQUALIFIED immediately, never masked as "unread" by an unreadable Apply run.
+        old_serving = _sha("1")
+        current_serving = _sha("2")
+        nameless = ({"id": 999, "status": "queued", "created_at": "2026-11-27T11:00:00Z"}, [])
+        gh_get, gh_text = self._gh([nameless], [], {})
+        verdict, detail = self._judge(
+            gh_get, gh_text, helper=self._helper(), cert=self._full_cert(old_serving), serving_sha=current_serving
+        )
+        self.assertEqual(verdict, "stale", detail)
+        self.assertIn(old_serving[:12], detail)
+
     def test_the_skipped_refusal_report_of_a_finished_apply_run_is_not_a_log_to_read(self):
         # Run 46091917200 (2026-11-27): its "Report a refused install" job was skipped and GitHub
         # answers its log with HTTP 404, so every Apply run after a copy read as unread.

@@ -10,7 +10,7 @@ import { useIsMounted } from '../../hooks/useIsMounted';
 import { supabase } from '../../lib/supabase';
 import './PlayerSearch.css';
 import './PlayerSearchArena.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 
 interface Player {
@@ -192,10 +192,18 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
         // club_members.chip_balance is the live pool - it is what
         // fn_club_chip_circulation() counts - and it is already being read here
         // for the club count, so this costs no extra round trip.
-        const { data: memberships } = await supabase
+        const { data: memberships, error: membershipsError } = await supabase
           .from('club_members')
           .select('user_id, club_id, chip_balance')
           .in('user_id', playerIds);
+
+        if (membershipsError) {
+          reportError(membershipsError, 'PlayerSearch.memberships_fetch_error');
+          if (isMounted.current) {
+            setSearchError('Could Not Load Player Club Balances. Please Try Again.');
+          }
+          return;
+        }
 
         if (memberships) {
           memberships.forEach((m) => {
@@ -329,19 +337,13 @@ export const PlayerSearch: React.FC<PlayerSearchProps> = ({
               }}
             >
               <div className="player-avatar">
-                {player.avatar ? (
-                  <img
-                    loading="lazy"
-                    decoding="async"
-                    src={player.avatar}
-                    alt={player.username}
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                    }}
-                  />
-                ) : (
-                  <span>{player.username[0]?.toUpperCase() || '?'}</span>
-                )}
+                <img
+                  loading="lazy"
+                  decoding="async"
+                  src={getAvatarWithFallback(player.avatar, player.id, player.username, 40)}
+                  alt={player.username}
+                  onError={handleAvatarImageError}
+                />
               </div>
               <div className="player-info">
                 <div className="player-header">

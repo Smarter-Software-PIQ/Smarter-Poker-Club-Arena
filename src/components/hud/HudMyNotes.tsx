@@ -11,6 +11,7 @@
  * as "no notes" (CLAUDE.md 10.86).
  */
 import { useEffect, useId, useRef, useState } from 'react';
+import { useIsMounted } from '../../hooks/useIsMounted';
 import {
   LIBRARY_PAGE_SIZE,
   normaliseSearch,
@@ -61,6 +62,10 @@ export function HudMyNotes({
   const [loaded, setLoaded] = useState<Loaded>({ phase: 'loading' });
   const [names, setNames] = useState<{ viewer: string; index: NameIndex } | null>(null);
   const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState<string | null>(null);
+  const isMounted = useIsMounted();
+  const querySeqRef = useRef(0);
+  const loadingMoreRef = useRef(false);
   const readerRef = useRef(reader);
   readerRef.current = reader;
 
@@ -72,6 +77,10 @@ export function HudMyNotes({
 
   useEffect(() => {
     let alive = true;
+    const seq = ++querySeqRef.current;
+    loadingMoreRef.current = false;
+    setLoadingMore(false);
+    setMoreError(null);
     setLoaded({ phase: 'loading' });
     void (async () => {
       try {
@@ -79,7 +88,7 @@ export function HudMyNotes({
           names && names.viewer === viewerId
             ? names.index
             : await readerRef.current.readNames(viewerId);
-        if (!alive) return;
+        if (!alive || querySeqRef.current !== seq) return;
         if (!names || names.viewer !== viewerId) setNames({ viewer: viewerId, index });
         const page = await readerRef.current.readPage(viewerId, {
           sort: 'updated',
@@ -88,7 +97,7 @@ export function HudMyNotes({
           limit: LIBRARY_PAGE_SIZE,
           names: index,
         });
-        if (!alive) return;
+        if (!alive || querySeqRef.current !== seq) return;
         setLoaded({
           phase: 'ready',
           notes: page.notes,
@@ -96,7 +105,7 @@ export function HudMyNotes({
           more: page.notes.length < page.matched,
         });
       } catch (error) {
-        if (!alive) return;
+        if (!alive || querySeqRef.current !== seq) return;
         reportError(error, 'HudMyNotes.load');
         setLoaded({ phase: 'failed' });
       }
@@ -109,16 +118,20 @@ export function HudMyNotes({
   }, [viewerId, search, attempt]);
 
   const loadMore = async () => {
-    if (loaded.phase !== 'ready' || loadingMore) return;
+    if (loaded.phase !== 'ready' || loadingMoreRef.current) return;
+    const seq = querySeqRef.current;
+    loadingMoreRef.current = true;
     setLoadingMore(true);
+    setMoreError(null);
     try {
       const page = await readerRef.current.readPage(viewerId, {
         sort: 'updated',
         search,
         offset: loaded.notes.length,
         limit: LIBRARY_PAGE_SIZE,
-        names: names?.index ?? null,
+        names: names && names.viewer === viewerId ? names.index : null,
       });
+      if (!isMounted.current || querySeqRef.current !== seq) return;
       setLoaded((held) => {
         if (held.phase !== 'ready') return held;
         const seen = new Set(held.notes.map((note) => note.id));
@@ -126,9 +139,14 @@ export function HudMyNotes({
         return { phase: 'ready', notes, matched: page.matched, more: notes.length < page.matched };
       });
     } catch (error) {
+      if (!isMounted.current || querySeqRef.current !== seq) return;
       reportError(error, 'HudMyNotes.more');
+      setMoreError('More Notes Could Not Be Loaded. Try Again.');
     } finally {
-      setLoadingMore(false);
+      if (querySeqRef.current === seq) {
+        loadingMoreRef.current = false;
+        if (isMounted.current) setLoadingMore(false);
+      }
     }
   };
 
@@ -215,6 +233,11 @@ export function HudMyNotes({
               </li>
             ))}
           </ul>
+          {moreError && (
+            <p className="hud-board__empty" role="alert">
+              {moreError}
+            </p>
+          )}
           {loaded.more && (
             <div className="hud-keys">
               <button

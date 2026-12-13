@@ -35,7 +35,7 @@ import {
 } from './CardImage';
 import { SitOutBadge } from './SitOutBadge';
 import { ChipPhysics } from './ChipPhysics';
-import { getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { getAvatarWithFallback, getDefaultPokerAvatarUrl } from '../../utils/avatarGenerator';
 import { soundService, haptic } from '../../services/SoundService';
 import {
   useActionClockProgress,
@@ -80,6 +80,7 @@ const PEEL_SUIT_GLYPH: Record<string, string> = {
 import { cardSlideTelemetry } from '../../services/CardSlideTelemetry';
 import { computePeel, flatPeel, liftAtProgress, type PeelFrame } from './cardPeel';
 import { seatCardSide, type CardSide } from '../../lib/tableSeatGeometry';
+import { VILLAIN_FAN } from './villainFanSpec';
 import './avatarChoreography.css';
 import {
   formatPrizeAtUnit,
@@ -514,6 +515,9 @@ export interface SeatSlotProps {
    * never passes it at an anonymous table (it never passes `hasNote` there).
    */
   onNoteOpen?: (anchor: HTMLElement) => void;
+  /** Desktop right-click shortcut (2026-12-11): opens the single app-level
+   *  Player Note editor directly for this opponent on non-anonymous tables. */
+  onQuickNote?: () => void;
   /** The note preview for this seat is open: the button says so (aria-expanded). */
   noteOpen?: boolean;
   /** Bible V8 §11.1: Show/hide player avatar images */
@@ -773,38 +777,16 @@ function getActionLabel(
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /**
- * THE VILLAIN CLUSTER TUNING — Dan 2026-08-26, corrected same day against the
- * PokerBros close-ups: "THE FANNING WAS ONLY EVER SUPPOSED TO BE DONE FOR THE
- * HERO'S SEAT." A villain's face-down hand is a SMALL rotational cluster —
- * card size fixed at ~0.52 x avatar in CSS — and these two numbers are the
- * ONLY thing that changes with card count:
- *
- *   step  horizontal slide per card, as a fraction of card width. A pair
- *         sits side-by-side (0.42); bigger hands nest their bottoms tighter
- *         because the ROTATION is what separates them.
- *   rot   degrees of splay per card, pivoting about a point below the card's
- *         bottom edge, symmetric around the cluster centre. 7deg keeps a
- *         hold'em pair nearly parallel like the reference; 12deg gives 4-6
- *         cards the full rosette.
+ * THE VILLAIN CLUSTER TUNING — Dan 2026-08-26 (hardened outboard 2026-12-13):
+ * A villain's face-down hand is a compact rotational cluster on the seat's
+ * outboard shoulder (`--vh-card-h: max(17px, calc(var(--seat-avatar-size) * 0.346))`
+ * in SeatSlot.css; tuning constants live in `./villainFanSpec.ts` and are shared
+ * with `mobileAvatarReservations.ts` as a single source of truth).
  *
  * Applied as CSS custom properties on the cluster container (never as inline
  * pixel values), so the geometry stays inspectable in devtools and the
  * responsive system retunes it through --seat-avatar-size alone.
- *
- * 3 is not a live variant; it falls between 2 and 4 so a malformed count
- * clamped into the sane band still renders sensibly.
  */
-const VILLAIN_FAN: Record<number, { step: number; rot: number }> = {
-  /* Dan 2026-08-26 round 3: "more tightly compacted together, not so spread
-     out" — the slide per card came down across the board; the rotation is
-     what separates the backs, exactly like the reference crops. */
-  1: { step: 0.3, rot: 0 },
-  2: { step: 0.3, rot: 7 },
-  3: { step: 0.18, rot: 10 },
-  4: { step: 0.14, rot: 12 },
-  5: { step: 0.13, rot: 12 },
-  6: { step: 0.12, rot: 12 },
-};
 
 /**
  * One card in a seat's row.
@@ -992,6 +974,7 @@ export const SeatSlot = memo(
       hasNote = false,
       noteColor,
       onNoteOpen,
+      onQuickNote,
       noteOpen = false,
       showAvatar = true,
       avatarLoading = 'eager',
@@ -1046,8 +1029,64 @@ export const SeatSlot = memo(
      * to be correct for a click that lands before React commits, and there is
      * nothing to clean up.
      */
-    const callbacksRef = useRef({ onSit, onAction, onAvatarClick, onNoteOpen });
-    callbacksRef.current = { onSit, onAction, onAvatarClick, onNoteOpen };
+    const callbacksRef = useRef({ onSit, onAction, onAvatarClick, onNoteOpen, onQuickNote });
+    callbacksRef.current = { onSit, onAction, onAvatarClick, onNoteOpen, onQuickNote };
+    // Desktop mouse hover AND WCAG 2.1 AA keyboard focus nameplate quick-inspect
+    // (zero DOM at rest so resting seat markup and mobile touch stay byte-identical).
+    const [plateHovered, setPlateHovered] = useState(false);
+    const [plateFocused, setPlateFocused] = useState(false);
+    const hoverInspectRef = useRef<HTMLDivElement | null>(null);
+    useEffect(() => {
+      setPlateHovered(false);
+      setPlateFocused(false);
+    }, [player?.id, player?.isHero, player?.status]);
+
+    // Keep the quick-inspect popover strictly inside the visible viewport on
+    // narrow split-screen windows / multi-table panes (DOM clamp only; zero
+    // setState inside useLayoutEffect so layout measurement never triggers
+    // synchronous re-render loops).
+    useLayoutEffect(() => {
+      if (!plateHovered && !plateFocused) return;
+      if (typeof window === 'undefined') return;
+      const el = hoverInspectRef.current;
+      if (!el) return;
+      el.style.translate = '';
+      const rect = el.getBoundingClientRect();
+      if (rect.width <= 0 || rect.height <= 0) return;
+      const vv = window.visualViewport;
+      const minX = (vv?.offsetLeft ?? 0) + 6;
+      const minY = (vv?.offsetTop ?? 0) + 6;
+      const maxX = (vv?.offsetLeft ?? 0) + (vv?.width ?? window.innerWidth) - 6;
+      const maxY = (vv?.offsetTop ?? 0) + (vv?.height ?? window.innerHeight) - 6;
+      let dx = 0;
+      let dy = 0;
+      if (rect.right > maxX) dx = maxX - rect.right;
+      if (rect.left + dx < minX) dx = minX - rect.left;
+      if (rect.bottom > maxY) dy = maxY - rect.bottom;
+      if (rect.top + dy < minY) dy = minY - rect.top;
+      if (dx !== 0 || dy !== 0) {
+        el.style.translate = `${Math.round(dx)}px ${Math.round(dy)}px`;
+      }
+    }, [plateHovered, plateFocused]);
+
+    // Dismiss quick-inspect popover cleanly on window blur, resize, or scroll
+    // so a tooltip can never hang orphaned across Alt+Tab or viewport changes.
+    useEffect(() => {
+      if (!plateHovered && !plateFocused) return;
+      if (typeof window === 'undefined') return;
+      const dismiss = () => {
+        setPlateHovered(false);
+        setPlateFocused(false);
+      };
+      window.addEventListener('blur', dismiss);
+      window.addEventListener('resize', dismiss);
+      window.addEventListener('scroll', dismiss, true);
+      return () => {
+        window.removeEventListener('blur', dismiss);
+        window.removeEventListener('resize', dismiss);
+        window.removeEventListener('scroll', dismiss, true);
+      };
+    }, [plateHovered, plateFocused]);
 
     /**
      * Dan 2026-08-23: "when a player folds, their blue countdown light should
@@ -1155,9 +1194,9 @@ export const SeatSlot = memo(
 
     /**
      * WHICH SIDE THIS SEAT'S CARDS HANG OFF — see `seatCardSide` in
-     * lib/tableSeatGeometry.ts for the rule itself (outboard at the top cap,
-     * inboard everywhere else) and for why it is derived from position rather
-     * than from a seat index.
+     * lib/tableSeatGeometry.ts for the rule itself (strictly outboard on every
+     * seat: left on left-side seats, right on right-side and top-center seats)
+     * and for why it is derived from position rather than from a seat index.
      *
      * Measured rather than passed as a prop: adding one would mean editing
      * TablePage, which several other workstreams are in at once, and the seat
@@ -1474,7 +1513,14 @@ export const SeatSlot = memo(
      * a different URL simply is not the failed one, so no reset effect, no
      * keys, no imperative DOM.
      */
-    const [failedAvatarUrl, setFailedAvatarUrl] = useState<string | null>(null);
+    /**
+     * Tracks image load failures for the current primary avatar URL so a broken
+     * custom/library URL falls back to Shadow Ninja first (`stage: 1`) instead of
+     * dropping straight to a letter initial. Only if Shadow Ninja itself fails
+     * (`stage: 2`, e.g. offline) does the seat enter `avatarBroken`. Keying on the
+     * primary URL means recovery is automatic when the player changes avatar.
+     */
+    const [avatarError, setAvatarError] = useState<{ url: string; stage: 1 | 2 } | null>(null);
 
     // Winner pop animation — brief scale bounce when isWinner transitions to true
     const [winnerPop, setWinnerPop] = useState(false);
@@ -1815,7 +1861,7 @@ export const SeatSlot = memo(
     );
     useEffect(() => {
       if (!player) return;
-      const showing = !!player.showCards;
+      const showing = !!player.showCards && (player.holeCards?.length ?? 0) > 0;
       if (!showing) {
         // Cards hidden again (new hand) — re-arm for the next reveal.
         prevShowCardsRef.current = false;
@@ -1842,12 +1888,14 @@ export const SeatSlot = memo(
         flipPlayedRef.current = true;
         setRevealHeld(false);
         setIsShowdownFlip(true);
-        // ANIMATION AUDIT 2026-08-19: was 400ms, but card 2 runs 120ms delay
-        // + 350ms flip = 470ms — it snapped face-up at 85%. 600ms covers it.
+        // ANIMATION AUDIT 2026-08-19: 2-card flip runs 120ms + 350ms = 470ms
+        // (600ms window). PLO4/5/6 stagger extends to 400ms + 350ms = 750ms
+        // (850ms window) so cards 3–6 finish flipping cleanly before teardown.
+        const flipWindowMs = (player.holeCards?.length ?? 2) > 2 ? 850 : 600;
         flipEndTimerRef.current = setTimeout(() => {
           setIsShowdownFlip(false);
           flipEndTimerRef.current = null;
-        }, 600 * getAnimationSpeed());
+        }, flipWindowMs * getAnimationSpeed());
       };
       const holdMs = Math.max(0, showdownRevealDelayMs) * getAnimationSpeed();
       if (holdMs > 0) {
@@ -1856,7 +1904,7 @@ export const SeatSlot = memo(
       } else {
         beginFlip();
       }
-    }, [player?.showCards, showdownRevealDelayMs]);
+    }, [player?.showCards, player?.holeCards?.length, showdownRevealDelayMs]);
 
     // ── CARD SLIDE (corner peel) ─────────────────────────────────────────────
     // COMPETITOR-PARITY 2026-08-19 built this as a hinge: the whole back
@@ -2663,12 +2711,18 @@ export const SeatSlot = memo(
     // be the CSS box the photo is actually drawn in. Before the sizing existed,
     // every seat pulled the user's full-resolution upload — 263 KB each on the
     // owner account, nine of them on a full table.
-    const avatarUrl = getAvatarWithFallback(
+    const primaryAvatarUrl = getAvatarWithFallback(
       player.avatar || null,
       player.id,
       player.name,
       player.isHero ? SEAT_AVATAR_PX_HERO : SEAT_AVATAR_PX
     );
+    const defaultNinjaUrl = getDefaultPokerAvatarUrl();
+    const avatarErrorStage = avatarError?.url === primaryAvatarUrl ? avatarError.stage : 0;
+    const avatarUrl =
+      avatarErrorStage === 1 && primaryAvatarUrl !== defaultNinjaUrl
+        ? defaultNinjaUrl
+        : primaryAvatarUrl;
     const bustGain = bustArtGain(avatarUrl);
     // 2026-08-04 PokerBros-style: library bust art (/avatars/table|free|vip/*)
     // is a transparent-background character PNG — render it free-floating
@@ -2691,11 +2745,10 @@ export const SeatSlot = memo(
      * a different costume.
      */
     const isVipBust = isBustArt && /\/avatars\/table\/vip_/.test(avatarUrl);
-    // Only true while THIS url is the one that failed, so a new url recovers
-    // on its own. getAvatarWithFallback never returns empty — with no uploaded
-    // avatar it returns a generated `data:` SVG, which cannot 404 — so this is
-    // reachable only for real network URLs (Storage uploads, /avatars/table/*).
-    const avatarBroken = failedAvatarUrl === avatarUrl;
+    // Only true if the primary avatar URL AND the Shadow Ninja fallback both
+    // failed to load (e.g. completely offline). A normal broken custom URL falls
+    // back to Shadow Ninja (stage 1) rather than showing a letter initial.
+    const avatarBroken = avatarErrorStage === 2;
     /**
      * A broken avatar falls back to the monogram, and the holo mask would be
      * pointing at the URL that just 404'd. Verified in chromium that a dead
@@ -3103,10 +3156,10 @@ export const SeatSlot = memo(
     return (
       <div
         ref={seatRef}
-        /* `seat--cards-left` / `seat--cards-right` is the side derived above —
-           outboard at the top cap, inboard everywhere else, see `seatCardSide`.
-           It rides on the seat rather than on the card row so the CSS can key
-           both the hero row and the opponent row off one class. */
+        /* `seat--cards-left` / `seat--cards-right` is the outboard side derived
+           above via `seatCardSide` (left on left-side seats, right on right-side
+           and center seats). It rides on the seat rather than on the card row
+           so CSS keys both opponent and hero rules off one class. */
         className={`${containerClasses} seat--cards-${cardSide}${foldIdentityHidden ? ' seat--fold-hidden' : ''}`}
         onClick={() => {
           if (!foldIdentityHidden) callbacksRef.current.onAction?.();
@@ -3119,12 +3172,22 @@ export const SeatSlot = memo(
            turn along - the same stale-turn window the countdown ring had. */
         aria-label={`Seat ${seatNumber}: ${player.name}${isActingNow ? ' (Acting Now)' : ''}${player.status === 'folded' ? ' (Folded)' : ''}${player.status === 'all_in' ? ' (All In)' : ''}, Stack ${player.stackPending ? 'Unavailable' : player.stack}`}
         aria-live={isActingNow ? 'polite' : 'off'}
+        onContextMenu={
+          !player.isHero && onQuickNote
+            ? (e) => {
+                e.preventDefault();
+                e.stopPropagation();
+                callbacksRef.current.onQuickNote?.();
+              }
+            : undefined
+        }
       >
         {/* Ordinary actions stay above the avatar. ALL IN is printed only on
             the felt puck below, in front of its own player. */}
         {shownAction && (
           <div
-            className={`seat__action seat__action--${shownAction}`}
+            className={`seat__action seat__action--${shownAction} notranslate`}
+            translate="no"
             role="status"
             aria-label={`${player.name}: ${getActionLabel(shownAction, lastBetAmount, wagerFmt)}`}
           >
@@ -3136,12 +3199,21 @@ export const SeatSlot = memo(
             when the parent flips `isCollectingChips` (on COMMUNITY_CARDS_DEALT
             or HAND_COMPLETE), these chips animate into the pot before being
             cleared. Otherwise the chip stack slides in on fresh bets/raises. */}
-        <div className="seat__wager-group">
+        <div
+          className={
+            showAllInPuck ? 'seat__wager-group seat__wager-group--allin' : 'seat__wager-group'
+          }
+        >
           {showAllInPuck && (
             <div key="all-in-puck" className="seat__bet-chips" data-wager-kind="all-in">
               {/* Its own felt slot keeps the marker in front of this player
                 even when a six-card hand leaves a narrow gap for the chips. */}
-              <div className="seat__allin-puck" role="status" aria-label={`${player.name}: All In`}>
+              <div
+                className="seat__allin-puck notranslate"
+                translate="no"
+                role="status"
+                aria-label={`${player.name}: All In`}
+              >
                 <span>ALL</span>
                 <span>IN</span>
               </div>
@@ -3174,7 +3246,11 @@ export const SeatSlot = memo(
             before unmount; the pod itself never reflows when the cluster
             goes, because it is absolutely positioned. */}
         {!player.isHero &&
-          (player.status === 'active' || player.status === 'all_in' || isFolding || isMucking) &&
+          (player.status === 'active' ||
+            player.status === 'all_in' ||
+            player.status === 'disconnected' ||
+            isFolding ||
+            isMucking) &&
           /* A HAND, NOT FURNITURE (Dan 2026-08-28). See `handInPlay`. Every
              arm after the first is an escape hatch so this can never swallow
              a real hand or a protected animation: cards actually delivered,
@@ -3187,27 +3263,30 @@ export const SeatSlot = memo(
             player.status === 'all_in' ||
             isDealing ||
             isFolding ||
-            isMucking) && (
-            <div
-              className={`seat__cards seat__cards--opponent${player.showCards && player.holeCards?.length && !revealHeld ? ' seat__cards--revealed' : ''}${isFolding || isMucking ? ' seat__cards--folding' : ''}${isShowdownFlip ? ' seat__cards--showdown' : ''}${isDealing ? ' seat__cards--dealing' : ''}${dealPending && !isDealing ? ' seat__cards--deal-pending' : ''}`}
-              data-card-count={opponentCardCount}
-              style={
-                {
-                  /* PHASE 3 2026-08-31: the flying card still counts toward
-                     the fan's geometry while it is on screen. Without this the
-                     cluster re-centres for two cards the same frame the third
-                     starts leaving, and the two survivors visibly slide. */
-                  '--vh-n': opponentCardCount + (discardFlight ? 1 : 0),
-                  '--vh-rot-step': `${(VILLAIN_FAN[opponentCardCount] ?? VILLAIN_FAN[2]).rot}deg`,
-                  /* -base, not --vh-step-f itself: the showdown reveal widens
-                     the step to 0.55 via a class rule, and an inline value
-                     would beat it. */
-                  '--vh-step-f-base': (VILLAIN_FAN[opponentCardCount] ?? VILLAIN_FAN[2]).step,
-                } as React.CSSProperties
-              }
-            >
-              {player.holeCards && player.holeCards.length > 0
-                ? /* TWO ORDERS, NEVER CONFLATED (Dan 2026-08-27, showdown
+            isMucking) &&
+          (() => {
+            const fanCount = Math.min(6, opponentCardCount + (discardFlight ? 1 : 0));
+            const fanSpec = VILLAIN_FAN[fanCount] ?? VILLAIN_FAN[2];
+            return (
+              <div
+                className={`seat__cards seat__cards--opponent${player.showCards && player.holeCards?.length && !revealHeld ? ' seat__cards--revealed' : ''}${isFolding || isMucking ? ' seat__cards--folding' : ''}${isShowdownFlip ? ' seat__cards--showdown' : ''}${isDealing ? ' seat__cards--dealing' : ''}${dealPending && !isDealing ? ' seat__cards--deal-pending' : ''}`}
+                data-card-count={opponentCardCount}
+                style={
+                  {
+                    /* PHASE 3 2026-08-31 & 2026-12-13: while a Crazy Pineapple
+                       discard ghost is in flight, hold the pre-discard count AND
+                       fan tuning (rot/step) so surviving cards never jump twice. */
+                    '--vh-n': fanCount,
+                    '--vh-rot-step': `${fanSpec.rot}deg`,
+                    /* -base, not --vh-step-f itself: the showdown reveal widens
+                       the step to 0.55 via a class rule, and an inline value
+                       would beat it. */
+                    '--vh-step-f-base': fanSpec.step,
+                  } as React.CSSProperties
+                }
+              >
+                {player.holeCards && player.holeCards.length > 0
+                  ? /* TWO ORDERS, NEVER CONFLATED (Dan 2026-08-27, showdown
                      highlighting). `row` is the position in the row as it is
                      DRAWN - left to right, high card first - and drives the
                      React key and `--vh-i`, which is what lays the card out.
@@ -3216,45 +3295,45 @@ export const SeatSlot = memo(
                      asked about. They are equal only when the sort was a no-op;
                      see `displayOrderWithDealtIndex` for the hand that proved
                      they are not the same number. */
-                  displayHoleCards.map(({ card, dealtIndex }, row) => (
-                    <HoleCard
-                      key={row}
-                      card={card}
-                      /* Dan 2026-08-18: null = this specific card was not among
+                    displayHoleCards.map(({ card, dealtIndex }, row) => (
+                      <HoleCard
+                        key={row}
+                        card={card}
+                        /* Dan 2026-08-18: null = this specific card was not among
                        the ones the player chose to show, so it stays down even
                        though the seat itself is revealed.
                        SHOWDOWN SYSTEM 2026-08-25: revealHeld keeps the back on
                        until this seat's turn in the reveal sequence. */
-                      hidden={!player.showCards || card == null || revealHeld}
-                      isWinner={
-                        isWinner &&
-                        (winningHoleCardIndexes
-                          ? winningHoleCardIndexes.includes(dealtIndex)
-                          : true)
-                      }
-                      /* POKERBROS PARITY 2026-08-26: while a winner is on
-                         display, every face-up card outside the winning five
-                         dims — a losing shown hand dims whole, a winner's
-                         unused cards dim around the lit ones. */
-                      isDimmed={
-                        winnerDisplayActive &&
-                        !(
+                        hidden={!player.showCards || card == null || revealHeld}
+                        isWinner={
                           isWinner &&
                           (winningHoleCardIndexes
                             ? winningHoleCardIndexes.includes(dealtIndex)
                             : true)
-                        )
-                      }
-                      deckStyle={deckStyle}
-                      cardBack={cardBack}
-                      /* A revealed villain hand is being read RIGHT NOW - the
+                        }
+                        /* POKERBROS PARITY 2026-08-26: while a winner is on
+                         display, every face-up card outside the winning five
+                         dims — a losing shown hand dims whole, a winner's
+                         unused cards dim around the lit ones. */
+                        isDimmed={
+                          winnerDisplayActive &&
+                          !(
+                            isWinner &&
+                            (winningHoleCardIndexes
+                              ? winningHoleCardIndexes.includes(dealtIndex)
+                              : true)
+                          )
+                        }
+                        deckStyle={deckStyle}
+                        cardBack={cardBack}
+                        /* A revealed villain hand is being read RIGHT NOW - the
                          showdown is the one moment a card face has to be on
                          screen the instant it flips. */
-                      eager={player.showCards}
-                      fanIndex={row}
-                    />
-                  ))
-                : /* Dan 2026-08-23: this used to be exactly two hard-coded backs,
+                        eager={player.showCards}
+                        fanIndex={row}
+                      />
+                    ))
+                  : /* Dan 2026-08-23: this used to be exactly two hard-coded backs,
                    so a PLO4 seat showed a Hold'em hand and a 6-card seat showed
                    a third of one. The count comes from the table because the
                    seat has nothing to count - an opponent's holeCards array is
@@ -3262,32 +3341,33 @@ export const SeatSlot = memo(
                    applies the sane-band clamp so a malformed variant string
                    cannot render 0 cards (a live player who looks like they
                    folded) or a hundred. */
-                  Array.from({ length: opponentCardCount }, (_, i) => (
-                    <HoleCard
-                      key={i}
-                      hidden={true}
-                      deckStyle={deckStyle}
-                      cardBack={cardBack}
-                      fanIndex={i}
-                    />
-                  ))}
-              {/* PHASE 3 2026-08-31: the card on its way to the muck. Drawn
+                    Array.from({ length: opponentCardCount }, (_, i) => (
+                      <HoleCard
+                        key={i}
+                        hidden={true}
+                        deckStyle={deckStyle}
+                        cardBack={cardBack}
+                        fanIndex={i}
+                      />
+                    ))}
+                {/* PHASE 3 2026-08-31: the card on its way to the muck. Drawn
                   OUTSIDE the count above, at the fan position the hand just
                   gave up, so the two remaining backs never reflow to make room
                   for a card that is leaving. Face DOWN, always: this is a
                   villain, and their discard is not revealed in this variant. */}
-              {discardFlight && (
-                <HoleCard
-                  key="discard-flight"
-                  hidden={true}
-                  deckStyle={deckStyle}
-                  cardBack={cardBack}
-                  fanIndex={opponentCardCount}
-                  discardFlight
-                />
-              )}
-            </div>
-          )}
+                {discardFlight && (
+                  <HoleCard
+                    key="discard-flight"
+                    hidden={true}
+                    deckStyle={deckStyle}
+                    cardBack={cardBack}
+                    fanIndex={opponentCardCount}
+                    discardFlight
+                  />
+                )}
+              </div>
+            );
+          })()}
 
         {/* Avatar Circle — large, sits on top of info box */}
         {/* showHolo: eligible art AND on the clock - see holoOnClockDelayMs. */}
@@ -3373,6 +3453,10 @@ export const SeatSlot = memo(
             role={avatarClickable ? 'button' : undefined}
             tabIndex={avatarClickable ? 0 : undefined}
             aria-label={avatarClickable ? `Player Actions For ${player.name}` : undefined}
+            onFocus={
+              !player.isHero && !foldIdentityHidden ? () => setPlateFocused(true) : undefined
+            }
+            onBlur={!player.isHero ? () => setPlateFocused(false) : undefined}
             onKeyDown={
               avatarClickable
                 ? (e) => {
@@ -3454,7 +3538,15 @@ export const SeatSlot = memo(
                   loading={player.isHero || props.arrival ? 'eager' : avatarLoading}
                   decoding="async"
                   fetchPriority={player.isHero ? 'high' : 'auto'}
-                  onError={() => setFailedAvatarUrl(avatarUrl)}
+                  onError={() =>
+                    setAvatarError((prev) => {
+                      const currentStage = prev?.url === primaryAvatarUrl ? prev.stage : 0;
+                      if (currentStage === 0 && primaryAvatarUrl !== defaultNinjaUrl) {
+                        return { url: primaryAvatarUrl, stage: 1 };
+                      }
+                      return { url: primaryAvatarUrl, stage: 2 };
+                    })
+                  }
                 />
               ) : null}
               {showAvatar && avatarBroken ? (
@@ -3632,7 +3724,8 @@ export const SeatSlot = memo(
               </div>
               {position && position !== 'D' && position !== 'BTN' && (
                 <div
-                  className={`seat__position-badge seat__position-badge--${position.toLowerCase().replace('+', 'p')}`}
+                  className={`seat__position-badge seat__position-badge--${position.toLowerCase().replace('+', 'p')} notranslate`}
+                  translate="no"
                 >
                   {position}
                 </div>
@@ -3643,7 +3736,8 @@ export const SeatSlot = memo(
             position !== 'D' &&
             position !== 'BTN' && (
               <div
-                className={`seat__position-badge seat__position-badge--${position.toLowerCase().replace('+', 'p')}`}
+                className={`seat__position-badge seat__position-badge--${position.toLowerCase().replace('+', 'p')} notranslate`}
+                translate="no"
               >
                 {position}
               </div>
@@ -3669,14 +3763,51 @@ export const SeatSlot = memo(
           data-motion="keep"
           inert={foldIdentityHidden}
           aria-hidden={foldIdentityHidden || undefined}
+          onPointerEnter={
+            !player.isHero && !foldIdentityHidden
+              ? (e) => {
+                  if (e.pointerType === 'mouse') setPlateHovered(true);
+                }
+              : undefined
+          }
+          onPointerLeave={!player.isHero ? () => setPlateHovered(false) : undefined}
+          onPointerCancel={!player.isHero ? () => setPlateHovered(false) : undefined}
         >
+          {!player.isHero && !foldIdentityHidden && (plateHovered || plateFocused) && (
+            <div ref={hoverInspectRef} className="seat__hover-inspect" role="tooltip">
+              <span className="seat__hover-inspect-name">{player.name?.trim() || 'Player'}</span>
+              {!player.stackPending && (
+                <span className="seat__hover-inspect-stack">
+                  {formatTableChips(player.stack)}
+                  {bigBlind > 0 ? ` · ${formatBigBlinds(player.stack, bigBlind)}` : ''}
+                </span>
+              )}
+              {!bountyIsMystery && bountyValue != null && bountyValue > 0 && (
+                <span className="seat__hover-inspect-bounty">
+                  Bounty +
+                  {bountyUnitCents === DIAMOND_UNIT_CENTS
+                    ? formatPrizeAtUnit(bountyValue, DIAMOND_UNIT_CENTS)
+                    : bountyValue.toLocaleString('en-US', {
+                        minimumFractionDigits: Number.isInteger(bountyValue) ? 0 : 2,
+                        maximumFractionDigits: 2,
+                      })}
+                </span>
+              )}
+              {onQuickNote && (
+                <span className="seat__hover-inspect-note">
+                  {hasNote ? 'Note Saved · Right-Click To Edit' : 'Right-Click To Add Note'}
+                </span>
+              )}
+            </div>
+          )}
           {/* Native transform clips drain stationary rounded ink. Timing is
               inherited from the same frozen engine-clock anchor above. */}
           {isActingNow && <ActionTimerRing key={timerKey} timing={timerStyle} />}
           {/* Full names fit one line within the plate (owner 2026-11-01). */}
           <SeatPlayerName name={player.name?.trim() ?? ''} />
           <span
-            className={`seat__stack${stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}`}
+            className={`seat__stack notranslate${stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}`}
+            translate="no"
             aria-busy={!!player.stackPending}
           >
             {player.stackPending

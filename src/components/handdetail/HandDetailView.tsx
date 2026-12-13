@@ -84,6 +84,8 @@ export interface HandDetailViewProps {
    * block when the hand had one; nothing otherwise.
    */
   viewerFacts?: HeroHandFacts | null;
+  /** Active or recorded card-back style so mucked cards match the table's deck. */
+  cardBack?: string;
 }
 
 const STREET_WORD: Record<string, string> = {
@@ -239,6 +241,7 @@ function ActionRow({
   arenaAsset,
   privateOwnerTag = 'Yours',
   noteColor = null,
+  cardBack,
 }: {
   /** The viewer's note colour on this player; null when there is no note. */
   noteColor?: string | null;
@@ -248,6 +251,7 @@ function ActionRow({
   isYou: boolean;
   showStack: boolean;
   muckCount: number;
+  cardBack?: string;
 }) {
   const money = moneyForHand({ arenaAsset });
   return (
@@ -281,7 +285,7 @@ function ActionRow({
         ) : (
           row.showsMuck &&
           Array.from({ length: muckCount }).map((_, i) => (
-            <CardBack key={`m-${row.key}-${i}`} size="xs" />
+            <CardBack key={`m-${row.key}-${i}`} size="xs" style={cardBack} />
           ))
         )}
         {sortCardsByRank(row.shownCards ?? []).map((c, i) => (
@@ -313,6 +317,7 @@ function ShowdownRow({
   arenaAsset,
   privateOwnerTag = 'Yours',
   noteColor = null,
+  cardBack,
 }: {
   privateOwnerTag?: string;
   arenaAsset?: ReplayModel['arenaAsset'];
@@ -323,6 +328,7 @@ function ShowdownRow({
   isBadBeat: boolean;
   /** The viewer's note colour on this player; null when there is no note. */
   noteColor?: string | null;
+  cardBack?: string;
 }) {
   const money = moneyForHand({ arenaAsset });
   const net = row.net;
@@ -365,7 +371,7 @@ function ShowdownRow({
                   />
                 ))
               : Array.from({ length: muckCount }).map((_, i) => (
-                  <CardBack key={`hb-${row.key}-${i}`} size="xs" />
+                  <CardBack key={`hb-${row.key}-${i}`} size="xs" style={cardBack} />
                 ))}
           </span>
         </span>
@@ -476,6 +482,7 @@ export function HandDetailView({
   viewerFacts,
   privateOwnerTag = 'Yours',
   anonymousTable = false,
+  cardBack,
 }: HandDetailViewProps) {
   /* The viewer is the signed-in player, read from the store: `currentUserId`
      is whose rows to light, which on a shared replay is the sender. */
@@ -605,6 +612,7 @@ export function HandDetailView({
               showStack={showStack}
               muckCount={muckCount}
               privateOwnerTag={privateOwnerTag}
+              cardBack={cardBack}
             />
           ))}
 
@@ -650,6 +658,7 @@ export function HandDetailView({
               muckCount={muckCount}
               isBadBeat={!!badBeatUserId && row.userId === badBeatUserId}
               privateOwnerTag={privateOwnerTag}
+              cardBack={cardBack}
             />
           ))}
         </section>

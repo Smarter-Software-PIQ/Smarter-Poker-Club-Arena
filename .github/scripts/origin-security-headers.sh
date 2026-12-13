@@ -96,6 +96,51 @@ for path in "${PATHS[@]}"; do
   else
     report "$path" referrer-policy "present: $referrer"
   fi
+
+  csp="$(value_of content-security-policy)"
+  if [ -z "$csp" ]; then
+    MISSING=1; report "$path" content-security-policy MISSING
+  elif ! printf '%s' "$csp" | grep -qi "frame-ancestors 'self'" || ! printf '%s' "$csp" | grep -qi "object-src 'none'"; then
+    MISSING=1; report "$path" content-security-policy "TOO WEAK: $csp"
+  else
+    report "$path" content-security-policy "present"
+  fi
+
+  xfo="$(value_of x-frame-options)"
+  if [ -z "$xfo" ]; then
+    MISSING=1; report "$path" x-frame-options MISSING
+  elif [ "$(printf '%s' "$xfo" | tr '[:upper:]' '[:lower:]')" != "sameorigin" ]; then
+    MISSING=1; report "$path" x-frame-options "WRONG: $xfo"
+  else
+    report "$path" x-frame-options "present: $xfo"
+  fi
+
+  perm="$(value_of permissions-policy)"
+  if [ -z "$perm" ]; then
+    MISSING=1; report "$path" permissions-policy MISSING
+  elif ! printf '%s' "$perm" | grep -qi "usb=()"; then
+    MISSING=1; report "$path" permissions-policy "TOO WEAK: $perm"
+  else
+    report "$path" permissions-policy "present"
+  fi
+
+  coop="$(value_of cross-origin-opener-policy)"
+  if [ -z "$coop" ]; then
+    MISSING=1; report "$path" cross-origin-opener-policy MISSING
+  elif [ "$(printf '%s' "$coop" | tr '[:upper:]' '[:lower:]')" != "same-origin-allow-popups" ]; then
+    MISSING=1; report "$path" cross-origin-opener-policy "WRONG: $coop"
+  else
+    report "$path" cross-origin-opener-policy "present: $coop"
+  fi
+
+  corp="$(value_of cross-origin-resource-policy)"
+  if [ -z "$corp" ]; then
+    MISSING=1; report "$path" cross-origin-resource-policy MISSING
+  elif [ "$(printf '%s' "$corp" | tr '[:upper:]' '[:lower:]')" != "same-site" ]; then
+    MISSING=1; report "$path" cross-origin-resource-policy "WRONG: $corp"
+  else
+    report "$path" cross-origin-resource-policy "present: $corp"
+  fi
 done
 
 if [ "$MISSING" = "1" ]; then

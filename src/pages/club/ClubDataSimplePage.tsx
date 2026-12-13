@@ -45,7 +45,6 @@ import { useClubDataFilters, clubDataContextQuery } from '../../hooks/useClubDat
  */
 
 import {
-  lazy,
   Suspense,
   useCallback,
   useEffect,
@@ -106,8 +105,9 @@ import {
 import { figureDigits, formatWalletChips, type FigureInput } from '../../utils/format';
 
 import { clubDataReportPath } from '../../utils/clubDataReportPath';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const ClubReport = lazy(() => import('./ClubDataPage'));
+const ClubReport = lazyWithRetry(() => import('./ClubDataPage'));
 
 type GameFilter = 'ALL' | 'HOLDEM' | 'OMAHA' | 'MIXED' | 'MTT' | 'SNG';
 type StakesFilter = 'ALL' | 'MICRO' | 'SMALL' | 'MID' | 'HIGH';

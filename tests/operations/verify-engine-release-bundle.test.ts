@@ -1,5 +1,8 @@
 import { describe, expect, it } from 'vitest';
-import { evaluateEngineReleaseCertificationBundle } from '../../scripts/ci/verify-engine-release-bundle.mjs';
+import {
+  RESOURCE_RSS_CEILING_MB,
+  evaluateEngineReleaseCertificationBundle,
+} from '../../scripts/ci/verify-engine-release-bundle.mjs';
 
 function createValidBundle() {
   const sha = '08e3edee7aaa1ca235403e3812504fd6cf88206c';
@@ -79,7 +82,8 @@ describe('verify-engine-release-bundle (Phase 4 certification verifier)', () => 
     expect(res.failures).toContain('resource_window_heap_exceeded_6144mb');
   });
 
-  it('applies the owner 36864 MB RSS ceiling and requires RSS to level off', () => {
+  it('applies the ccx33 24576 MB RSS ceiling and requires RSS to level off', () => {
+    expect(RESOURCE_RSS_CEILING_MB).toBe(24576);
     const at = (rss: number[]) => rss.map((rssMb, i) => ({ activeSeconds: i * 60, rssMb }));
     const ok = createValidBundle();
     ok.resourceWindow.maxRssMB = 9200;
@@ -88,10 +92,14 @@ describe('verify-engine-release-bundle (Phase 4 certification verifier)', () => 
     );
     expect(evaluateEngineReleaseCertificationBundle(ok).failures).toEqual([]);
 
+    const atCeiling = createValidBundle();
+    atCeiling.resourceWindow.maxRssMB = 24576;
+    expect(evaluateEngineReleaseCertificationBundle(atCeiling).failures).toEqual([]);
+
     const over = createValidBundle();
-    over.resourceWindow.maxRssMB = 36865;
+    over.resourceWindow.maxRssMB = 24577;
     expect(evaluateEngineReleaseCertificationBundle(over).failures).toContain(
-      'resource_window_rss_exceeded_36864mb'
+      'resource_window_rss_exceeded_24576mb'
     );
 
     // The measured 8017564a window: ~17 MB per active minute is still climbing.

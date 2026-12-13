@@ -172,7 +172,7 @@ describe('the real client names its rejections', () => {
   });
 
   it('a job that outlives its deadline is expired', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const client = new LiveHorseDecisionWorkerClient({
       workerFactory: () => new SilentWorker() as never,
       onFatal: () => undefined,
@@ -265,9 +265,7 @@ describe('the alert reads the counter across every reason', () => {
     const rules = read('../../../../infra/monitoring/alert-rules.yml');
     const at = rules.indexOf('- alert: HorseDecisionFallbacks');
     const rule = rules.slice(at, rules.indexOf('- alert: ', at + 10));
-    expect(rule).toContain(
-      'expr: sum(rate(poker_horse_decision_fallbacks_total[10m])) * 60 > 5'
-    );
+    expect(rule).toContain('expr: sum(rate(poker_horse_decision_fallbacks_total[10m])) * 60 > 5');
     expect(rule).toContain('severity: critical');
     expect(rule).toContain('poker_horse_decision_fallbacks_total by reason');
     expect(rule).not.toContain('is failing or expiring jobs');

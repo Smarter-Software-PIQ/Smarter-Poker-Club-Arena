@@ -19,7 +19,7 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router-dom';
-import { getAvatarWithFallback, generateAvatarSvg } from '../utils/avatarGenerator';
+import { getAvatarWithFallback, handleAvatarImageError } from '../utils/avatarGenerator';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { useCommittedRosterSearch } from '../hooks/useCommittedRosterSearch';
 import { createRosterRefreshFloor } from '../lib/rosterRefreshFloor';
@@ -2096,16 +2096,7 @@ export const MemberRow = memo(function MemberRow({
           aria-label={`Open ${member.alias}, ${roleLabel(member.role)}, ${status}`}
         />
         <span className="member-avatar">
-          <img
-            src={portrait}
-            alt=""
-            loading="lazy"
-            onError={(event) => {
-              const image = event.currentTarget;
-              image.onerror = null;
-              image.src = generateAvatarSvg(member.user_id, member.alias || '?');
-            }}
-          />
+          <img src={portrait} alt="" loading="lazy" onError={handleAvatarImageError} />
         </span>
         <span className="member-main">
           <span className="member-identity">

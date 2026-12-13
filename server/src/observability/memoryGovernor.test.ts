@@ -5,6 +5,7 @@ import {
   MEMORY_GOVERNOR_FALLBACK_HARD_MB,
   MEMORY_GOVERNOR_FALLBACK_SOFT_MB,
   MEMORY_GOVERNOR_HARD_CONSECUTIVE_SAMPLES,
+  MEMORY_GOVERNOR_HOST_FALLBACK_HARD_RATIO,
   MEMORY_GOVERNOR_DEFAULT_HANDOFF_MIN_UPTIME_S,
   MemoryGovernor,
   journalPressureRetentionSegments,
@@ -25,16 +26,67 @@ describe('memoryGovernorThresholds', () => {
     });
   });
 
-  it('falls back to 29491 soft / 36864 hard (3x the 2026-11-05 worst case, Dan) when the limit is unset or malformed', () => {
+  it('falls back to 29491 soft / 36864 hard (3x the 2026-11-05 worst case, Dan) on 64 GB hosts or when host RAM is unknown', () => {
     expect(MEMORY_GOVERNOR_FALLBACK_HARD_MB).toBe(36864);
     expect(MEMORY_GOVERNOR_FALLBACK_SOFT_MB).toBe(Math.floor(36864 * 0.8));
-    for (const env of [{}, { MEMORY_LIMIT_MB: '' }, { MEMORY_LIMIT_MB: 'lots' }]) {
-      const t = memoryGovernorThresholds(env);
-      expect(t.softMb).toBe(MEMORY_GOVERNOR_FALLBACK_SOFT_MB);
-      expect(t.hardMb).toBe(MEMORY_GOVERNOR_FALLBACK_HARD_MB);
-      expect(t.limitMb).toBeNull();
-      expect(t.source).toBe('fallback');
+    expect(MEMORY_GOVERNOR_HOST_FALLBACK_HARD_RATIO).toBe(0.75);
+    for (const hostTotalMb of [65536, null]) {
+      for (const env of [{}, { MEMORY_LIMIT_MB: '' }, { MEMORY_LIMIT_MB: 'lots' }]) {
+        const t = memoryGovernorThresholds(env, hostTotalMb);
+        expect(t.softMb).toBe(MEMORY_GOVERNOR_FALLBACK_SOFT_MB);
+        expect(t.hardMb).toBe(MEMORY_GOVERNOR_FALLBACK_HARD_MB);
+        expect(t.limitMb).toBeNull();
+        expect(t.source).toBe('fallback');
+        if (hostTotalMb !== null) expect(t.hardMb).toBeLessThan(hostTotalMb);
+      }
     }
+  });
+
+  it('scales fallback ceilings below physical RAM on 32 GB ccx33 hosts when MEMORY_LIMIT_MB is unset', () => {
+    // 32 GB ccx33 (32,857 MB nominal / 31,334 MiB usable): 75% hard, 80% of hard soft.
+    const nominal = memoryGovernorThresholds({}, 32857);
+    expect(nominal).toEqual({
+      limitMb: null,
+      hardMb: Math.floor(32857 * 0.75), // 24,642 MB
+      softMb: Math.floor(Math.floor(32857 * 0.75) * 0.8), // 19,713 MB
+      source: 'host_fallback',
+    });
+    expect(nominal.hardMb).toBeLessThan(32857);
+    expect(nominal.softMb).toBeLessThan(nominal.hardMb);
+
+    const usable = memoryGovernorThresholds({}, 31334);
+    expect(usable).toEqual({
+      limitMb: null,
+      hardMb: 23500,
+      softMb: 18800,
+      source: 'host_fallback',
+    });
+    expect(usable.hardMb).toBeLessThan(31334);
+
+    // Explicit env limits and ceilings ALWAYS override host-derived fallback.
+    expect(memoryGovernorThresholds({ MEMORY_LIMIT_MB: '28000' }, 32857)).toEqual({
+      limitMb: 28000,
+      softMb: 22400,
+      hardMb: 26600,
+      source: 'memory_limit_env',
+    });
+    expect(
+      memoryGovernorThresholds(
+        { MEMORY_SOFT_CEILING_MB: '20000', MEMORY_HARD_CEILING_MB: '25000' },
+        32857
+      )
+    ).toEqual({
+      limitMb: null,
+      softMb: 20000,
+      hardMb: 25000,
+      source: 'explicit',
+    });
+
+    // Omitting hostTotalMb reads live host/cgroup RAM and never exceeds MEMORY_GOVERNOR_FALLBACK_HARD_MB.
+    const live = memoryGovernorThresholds({});
+    expect(live.hardMb).toBeLessThanOrEqual(MEMORY_GOVERNOR_FALLBACK_HARD_MB);
+    expect(live.softMb).toBeLessThan(live.hardMb);
+    expect(['host_fallback', 'fallback']).toContain(live.source);
   });
 
   it('honours explicit overrides and keeps hard above soft', () => {
@@ -234,6 +286,7 @@ describe('MemoryGovernor first deploy safety (2026-10-31 production RSS, 2026-11
       onHandOff,
       onHardCeilingWithheld,
       env: {},
+      hostTotalMb: 65536,
       now: () => 10_000_000,
       processStartedAt: 0,
     });
@@ -269,6 +322,7 @@ describe('MemoryGovernor first deploy safety (2026-10-31 production RSS, 2026-11
       onHandOff,
       onHardCeilingWithheld,
       env: {},
+      hostTotalMb: 65536,
       now: () => 10_000_000,
       processStartedAt: 0,
     });
@@ -295,6 +349,40 @@ describe('MemoryGovernor first deploy safety (2026-10-31 production RSS, 2026-11
     });
   });
 
+  it('on 32 GB ccx33, steady state stays normal while runaway crosses the ~24.6 GB host-scaled ceiling before OOM', () => {
+    const ccx33RunawayMb = [...productionRssMb, 20_000, 24_700, 25_000, 25_500];
+    let i = 0;
+    const onHandOff = vi.fn();
+    const onHardCeilingWithheld = vi.fn();
+    const g = new MemoryGovernor({
+      sampleRssBytes: () => ccx33RunawayMb[Math.min(i++, ccx33RunawayMb.length - 1)] * 1e6,
+      onHandOff,
+      onHardCeilingWithheld,
+      env: {},
+      hostTotalMb: 32857,
+      now: () => 10_000_000,
+      processStartedAt: 0,
+    });
+    for (let n = 0; n < productionRssMb.length; n++) g.sample();
+    expect(g.health()).toMatchObject({
+      level: 'normal',
+      hardCeilingReached: false,
+      thresholdSource: 'host_fallback',
+      softCeilingMb: 19713,
+      hardCeilingMb: 24642,
+    });
+    for (let n = 0; n < 10; n++) g.sample();
+    expect(onHandOff).not.toHaveBeenCalled();
+    expect(onHardCeilingWithheld).toHaveBeenCalledTimes(1);
+    expect(g.health()).toMatchObject({
+      mode: 'observe',
+      level: 'hard',
+      hardCeilingReached: true,
+      thresholdSource: 'host_fallback',
+      hardCeilingMb: 24642,
+    });
+  });
+
   it('enforce without HARD_ACTION=handoff holds new tables but never exits', () => {
     const onHandOff = vi.fn();
     const onHardCeilingWithheld = vi.fn();
@@ -304,6 +392,7 @@ describe('MemoryGovernor first deploy safety (2026-10-31 production RSS, 2026-11
       onHandOff,
       onHardCeilingWithheld,
       env: { MEMORY_GOVERNOR_MODE: 'enforce' },
+      hostTotalMb: 65536,
       now: () => 10_000_000,
       processStartedAt: 0,
     });
@@ -353,7 +442,7 @@ describe('MemoryGovernor first deploy safety (2026-10-31 production RSS, 2026-11
       onHandOff: vi.fn(),
       env: { MEMORY_GOVERNOR_MODE: 'off' },
     });
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       g.start(10);
       vi.advanceTimersByTime(100);

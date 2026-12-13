@@ -127,7 +127,7 @@ describe('V37 the brain context builds the real satellite curve', () => {
       [],
       0,
       {},
-      Date.now(),
+      Date.UTC(2026, 11, 11, 18, 0, 0),
       entitlementFidelity(pool, 100)
     );
 

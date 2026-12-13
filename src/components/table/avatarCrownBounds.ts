@@ -26,6 +26,7 @@ export const AVATAR_CROWN_TOP: Readonly<Record<string, number>> = {
   'custom_complete_d37c37f20ee2cad3@2x.webp': 0.099609,
   'custom_complete_fe70c4d8bb381471@2x.webp': 0.099609,
   'custom_kaelastacks_20261105.png': 0.111328,
+  'custom_slacky_14b3e77af33d@2x.webp': 0.099609,
   'free_android.webp': 0.082353,
   'free_android@2x.webp': 0.079412,
   'free_aztec.webp': 0.082353,
@@ -300,7 +301,8 @@ export function permanentAvatarFocusScale(_image: HTMLElement): number {
  * phone slot. Opponent normalization and persisted paint heights use the same
  * reference, so neither can cancel that ratio on a later layout. */
 export function nineSeatHeroArtRatio(page: HTMLElement, image: HTMLImageElement): number {
-  return page.dataset.seats === '9' &&
+  return !page.classList.contains('table-page--desktop-stage') &&
+    page.dataset.seats === '9' &&
     (image.closest('.seat--hero .seat__avatar--bust') ||
       image.closest('.table-page--tournament .seat-wrapper--hero .seat__avatar--bust')) &&
     matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches

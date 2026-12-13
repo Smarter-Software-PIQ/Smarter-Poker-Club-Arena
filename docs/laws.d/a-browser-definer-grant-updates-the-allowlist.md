@@ -1,0 +1,3 @@
+# tests/a-browser-definer-grant-updates-the-allowlist.law.test.ts
+
+Every migration from 2026-12-12 onward that creates or replaces a parameterless unscoped `SECURITY DEFINER` function in `public` and leaves it executable by browser roles (`anon`, `authenticated`, or default `PUBLIC`) must insert a matching row into `public.ca_browser_definer_allowlist` in the same migration (or revoke `EXECUTE` from `PUBLIC, anon, authenticated`). Added after PR #13188 (`20261211141935`) granted `EXECUTE` on `public.fn_ca_emergency_money_freeze_active()` to `anon, authenticated, service_role` without inserting a `public.ca_browser_definer_allowlist` row, turning `.github/workflows/telemetry-exposure.yml` red.

@@ -550,6 +550,7 @@ describe('the clock, the time bank and a horse', () => {
     'an early fold preserves the owed actor context and original clock (time bank %s)',
     async (bankActive) => {
       vi.useFakeTimers({
+        now: Date.UTC(2026, 11, 11, 18, 0, 0),
         toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
       });
       const formed = formedHand(3, 2270);
@@ -598,6 +599,7 @@ describe('the clock, the time bank and a horse', () => {
 
   it('an idle player gets the clock, then a time bank, then is folded and freed', async () => {
     vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     const formed = formedHand(3, 2300);
@@ -631,6 +633,7 @@ describe('the clock, the time bank and a horse', () => {
 
   it('HIT AND RUN: a blinded-off seat with no socket anywhere is folded on its turn at once, never by the clock', async () => {
     vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     const formed = formedHand(3, 2310);
@@ -666,6 +669,7 @@ describe('the clock, the time bank and a horse', () => {
 
   it.each(['blind-off', 'expired clock'])('a free check by %s supplies no read', async (reason) => {
     vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     const formed = formedHand(3, 2311);
@@ -763,6 +767,7 @@ describe('the clock, the time bank and a horse', () => {
 
   it('a horse acts through the same clock and the same door, inside its deadline', async () => {
     vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     const formed = formedHand(2, 2400);
@@ -784,6 +789,7 @@ describe('the clock, the time bank and a horse', () => {
 
   it('a horse that tanks runs into its bank, not out of its clock, and still acts', async () => {
     vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     const formed = formedHand(2, 2450);
@@ -825,6 +831,7 @@ describe('the clock, the time bank and a horse', () => {
 describe('fencing and settlement', () => {
   it('losing the host table lease abandons the hand before any chip moves', async () => {
     vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     let leased = true;

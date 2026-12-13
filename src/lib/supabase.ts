@@ -65,12 +65,9 @@ async function sendRest(
   // 20261211030036) opens the code prompt and, once the session is aal2,
   // sends the same request again exactly once (stepUp=false on that send).
   // Lazy: nothing of it is in the entry bundle. lib/secondFactor/stepUpFetch.ts.
-  if (
-    stepUp &&
-    resp.status >= 400 &&
-    resp.status < 500 &&
-    /\/rest\/v1\/rpc\//.test(String(input))
-  ) {
+  const requestUrl =
+    typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  if (stepUp && resp.status >= 400 && resp.status < 500 && /\/rest\/v1\/rpc\//.test(requestUrl)) {
     const { stepUpWhenAsked } = await import('./secondFactor/stepUpFetch');
     return stepUpWhenAsked(input, init, resp, (i, n) => sendRest(i, n, false));
   }

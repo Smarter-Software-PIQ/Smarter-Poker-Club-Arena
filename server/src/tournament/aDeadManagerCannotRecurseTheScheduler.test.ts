@@ -126,7 +126,7 @@ describe('a dead manager cannot recurse the elimination scheduler', () => {
   });
 
   it('holds on the delayed-wake path too, where one timer enqueues a due batch and walks it', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const scheduler = new TournamentEliminationScheduler({
       maxConcurrent: 1,
       sweepWarnMs: 0,
@@ -175,7 +175,7 @@ describe('a dead manager cannot recurse the elimination scheduler', () => {
     // closure pumped right there, outside any pump pass, and the routine sweep
     // queued before it took the only slot while the urgent sweep due in the
     // same firing had not been enqueued yet: R ran before U. Urgent goes first.
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const scheduler = new TournamentEliminationScheduler({
       maxConcurrent: 1,
       sweepWarnMs: 0,

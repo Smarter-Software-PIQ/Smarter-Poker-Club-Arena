@@ -1110,6 +1110,14 @@
   animation-delay: calc(210ms * var(--hr-move));
 }
 
+.hr-seat__cards--flip > *:nth-child(5) {
+  animation-delay: calc(280ms * var(--hr-move));
+}
+
+.hr-seat__cards--flip > *:nth-child(6) {
+  animation-delay: calc(350ms * var(--hr-move));
+}
+
 /* A fold: the cards go to the muck and stay gone. */
 @keyframes hrFold {
   to {

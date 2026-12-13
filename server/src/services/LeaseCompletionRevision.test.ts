@@ -1,8 +1,14 @@
-import { it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, it, expect, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import ts from 'typescript';
 import { ServerTableEngine } from '../engine/ServerTableEngine.js';
 import { AllocatorIssuerMeasurement } from './AllocatorIssuerMeasurement.js';
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 const deferred = () => {
   let resolve!: () => void;
   const promise = new Promise<void>((r) => (resolve = r));

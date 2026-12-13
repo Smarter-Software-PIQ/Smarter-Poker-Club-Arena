@@ -36,6 +36,12 @@
   filter: drop-shadow(0 14px 22px rgba(0, 0, 0, 0.6));
 }
 
+@media (min-width: 769px) {
+  .bpo-bomb {
+    scale: clamp(1.18, calc(1 + 0.014vw), 1.42);
+  }
+}
+
 /* The 3D render. The radial mask is what makes the studio-black backdrop
    disappear — without it the bomb arrives as a black square on the felt. */
 .bpo-bomb-art {

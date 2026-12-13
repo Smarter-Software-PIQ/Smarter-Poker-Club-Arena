@@ -75,6 +75,7 @@ async function playHand(
   rules: Record<string, unknown>
 ) {
   vi.useFakeTimers({
+    now: Date.UTC(2026, 11, 11, 18, 0, 0),
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
   });
   const formed = formedHand(6, base);

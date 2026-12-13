@@ -160,9 +160,9 @@ describe('the exact hand class (59534208): PLO5 turn, top two pair, OOP, checked
         `[59534208 class] read=${name} verdict=${v.call ? 'CALL' : 'FOLD'} pWin=${v.pWin.toFixed(4)} pTie=${v.pTie.toFixed(4)} vsValue=${v.vsValue.toFixed(4)} vsOther=${v.vsOther.toFixed(4)} bluffShare=${v.bluffShare.toFixed(4)} price=${v.price.toFixed(4)} ev=${v.ev.toFixed(2)} margin=${v.margin.toFixed(2)}`
       );
       for (const seed of SEEDS) {
-        const t0 = Date.now();
+        const t0 = performance.now();
         const d = decide(st, ON, seed);
-        expect(Date.now() - t0).toBeLessThan(5000);
+        expect(performance.now() - t0).toBeLessThan(5000);
         expect(RAISES.has(d.action)).toBe(false);
         legal(st, d);
       }

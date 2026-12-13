@@ -18,6 +18,7 @@
  */
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
+import { useIsMounted } from '../../hooks/useIsMounted';
 import { supabase } from '../../lib/supabase';
 import { leaveForHub } from '../../lib/openExternal';
 import { confirmDialog } from '../common/confirmDialog';
@@ -52,6 +53,7 @@ export default function JoinNoticeActions({
 }) {
   const navigate = useNavigate();
   const toast = useToast();
+  const isMounted = useIsMounted();
   const busyRef = useRef(false);
   const [busy, setBusy] = useState<'approve' | 'deny' | null>(null);
   const name = titleCase(playerName || 'This Player');
@@ -73,9 +75,10 @@ export default function JoinNoticeActions({
         confirmText: decision === 'approve' ? 'Approve' : 'Deny',
         variant: decision === 'approve' ? 'default' : 'danger',
       });
-      if (!confirmed) return;
+      if (!confirmed || !isMounted.current) return;
       setBusy(decision);
       const { data, error: sessionError } = await supabase.auth.getSession();
+      if (!isMounted.current) return;
       if (sessionError) throw sessionError;
       const token = data?.session?.access_token;
       if (!token) throw new Error('Sign In To Answer This Request');
@@ -86,6 +89,7 @@ export default function JoinNoticeActions({
         body: JSON.stringify({ clubId: notice.clubId, playerId: notice.playerId, decision }),
       });
       const json = await res.json().catch(() => null);
+      if (!isMounted.current) return;
       if (!res.ok || json?.success !== true) {
         throw new Error(
           typeof json?.error === 'string'
@@ -99,14 +103,16 @@ export default function JoinNoticeActions({
       else toast.info(message);
     } catch (error) {
       reportError(error, 'JoinNoticeActions.decide');
-      toast.error(
-        error instanceof Error && error.message
-          ? error.message
-          : 'The Decision Could Not Be Confirmed. Refresh Before Trying Again.'
-      );
+      if (isMounted.current) {
+        toast.error(
+          error instanceof Error && error.message
+            ? error.message
+            : 'The Decision Could Not Be Confirmed. Refresh Before Trying Again.'
+        );
+      }
     } finally {
       busyRef.current = false;
-      setBusy(null);
+      if (isMounted.current) setBusy(null);
     }
   };
 

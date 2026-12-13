@@ -89,6 +89,8 @@
   border-bottom: none;
   border-radius: 18px 18px 0 0;
   overflow: hidden;
+  overscroll-behavior: none;
+  overscroll-behavior-x: none;
   box-shadow:
     0 -8px 32px rgba(0, 0, 0, 0.5),
     0 0 0 1px rgba(255, 255, 255, 0.03),
@@ -797,6 +799,13 @@
     top: var(--table-chat-top);
     bottom: auto;
   }
+
+  /* Narrow desktop split-screen stages (481..768px) keep the desktop bottom-right
+     chat bubble line rather than colliding with the upper-right rail seat. */
+  .table-page--desktop-stage .chat-collapsed {
+    top: auto;
+    bottom: var(--sp-hud-line);
+  }
 }
 
 /* On wide tables Chat sits above the action bar. Reserve its mirrored tile
@@ -891,7 +900,9 @@
 
 .table-chat .table-chat__close:focus-visible,
 .table-chat .table-chat__send:focus-visible,
-.table-chat .qc-preset-btn:focus-visible {
+.table-chat .qc-preset-btn:focus-visible,
+.table-chat .table-chat__scroll-fab:focus-visible,
+.chat-collapsed:focus-visible {
   outline: 2px solid #8fd4ff;
   outline-offset: 2px;
 }
@@ -1037,6 +1048,77 @@
     var(--sd-cobalt-deep)
   ) !important;
   color: #fff !important;
+}
+
+/* Undocked chat inside tiled multi-table grid cells (2x2 / 1x2 / 1x3) must
+   cap its height and width to the tile's own containing block so the close X
+   and header are never clipped above the cell's overflow: hidden top edge. */
+.table-chat.table-chat.table-chat--undocked {
+  height: min(75dvh, 100%);
+  max-height: 100%;
+  max-width: 100%;
+}
+
+/* Widescreen desktop side-wing docking (2026-12-11): on monitors >= 1280px
+   wide, dock open table chat into the right wing beside the centered felt with
+   a non-blocking backdrop so players can read/send messages without covering
+   the board or pausing play. Suppressed via --undocked inside tiled multi-table
+   grid panes so chat never escapes over sibling tables. Placed before the
+   sheet-header safe-area blocks below so source-order laws remain intact. */
+@media (min-width: 1280px) and (min-height: 600px) {
+  .table-chat-backdrop:not(.table-chat-backdrop--undocked) {
+    background: transparent;
+    pointer-events: none;
+  }
+
+  .table-chat.table-chat:not(.table-chat--undocked) {
+    left: auto;
+    right: 12px;
+    top: calc(var(--sp-tabbar-h, 52px) + 12px);
+    bottom: 12px;
+    height: auto;
+    width: min(320px, calc((100vw - 600px) / 2 - 16px));
+    min-width: 280px;
+    max-width: 340px;
+    margin: 0;
+    border-radius: 14px;
+  }
+
+  /* Inside .table-page--embedded (which already begins below the MultiTablePage
+     tab bar), fixed coordinates resolve against the table slot — do not add
+     --sp-tabbar-h a second time. */
+  .table-page--embedded .table-chat.table-chat:not(.table-chat--undocked) {
+    top: 12px;
+  }
+
+  .table-chat:not(.table-chat--undocked) .table-chat__grab {
+    display: none;
+  }
+
+  .table-chat__wing-switch {
+    appearance: none;
+    min-height: 32px;
+    padding: 4px 10px;
+    border: 1px solid rgba(143, 212, 255, 0.35);
+    border-radius: 6px;
+    background: rgba(15, 36, 58, 0.72);
+    color: #8fd4ff;
+    font-size: 12px;
+    font-weight: 700;
+    letter-spacing: 0.03em;
+    cursor: pointer;
+    white-space: nowrap;
+  }
+
+  .table-chat__wing-switch:focus-visible {
+    outline: 2px solid #8fd4ff;
+    outline-offset: 2px;
+  }
+
+  .table-chat__wing-switch:active {
+    background: rgba(69, 173, 255, 0.25);
+    color: #ffffff;
+  }
 }
 
 /* ═══════════════════════════════════════════════════════════════════════════

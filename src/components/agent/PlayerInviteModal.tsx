@@ -36,6 +36,7 @@ import { sanitizePostgrestFilterValue } from '../../utils/postgrestFilter';
 import { AgentService } from '../../services/AgentService';
 import styles from './PlayerInviteModal.module.css';
 import { reportError } from '../../utils/errorReporter';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../../utils/playerDisplayName';
 import { publicOrigin } from '../../lib/appBase';
 import { getMyInviteLink } from '../../services/ClubInviteService';
@@ -177,11 +178,12 @@ export default function PlayerInviteModal({
       if (!isMounted.current || seq !== searchSeqRef.current) return;
 
       // Filter out players already in club
-      const { data: existingMembers } = await supabase
+      const { data: existingMembers, error: existingError } = await supabase
         .from('club_members')
         .select('user_id')
         .eq('club_id', await resolveClubUUID(clubId));
 
+      if (existingError) throw existingError;
       if (!isMounted.current || seq !== searchSeqRef.current) return;
 
       const existingIds = new Set(existingMembers?.map((m) => m.user_id) || []);
@@ -278,13 +280,16 @@ export default function PlayerInviteModal({
 
       // player_number is what the redemption RPC matches on; the raw user id
       // works too and is the fallback when a profile has no number yet.
-      const { data: profile } = await supabase
+      const { data: profile, error: profileError } = await supabase
         .from('profiles')
         .select('player_number')
         .eq('id', agentUserId)
         .maybeSingle();
 
       if (!isMounted.current || seq !== inviteSeqRef.current) return;
+      if (profileError) {
+        reportError(profileError, 'PlayerInviteModal.profile_lookup_failed');
+      }
 
       const ref = referralIdFor(profile?.player_number) || agentUserId;
       let link = `${publicOrigin()}/hub/club-arena/invite/${resolvedClubId}?ref=${ref}`;
@@ -426,19 +431,19 @@ export default function PlayerInviteModal({
                   searchResults.map((player) => (
                     <div key={player.id} className={styles.resultRow}>
                       <span className={styles.playerFace} aria-hidden="true">
-                        {player.avatarUrl ? (
-                          <img
-                            loading="lazy"
-                            decoding="async"
-                            src={player.avatarUrl}
-                            alt=""
-                            className={styles.playerFaceImg}
-                          />
-                        ) : (
-                          <span className={styles.playerInitial}>
-                            {player.displayName.charAt(0)}
-                          </span>
-                        )}
+                        <img
+                          loading="lazy"
+                          decoding="async"
+                          src={getAvatarWithFallback(
+                            player.avatarUrl,
+                            player.id,
+                            player.displayName || player.username || 'Player',
+                            40
+                          )}
+                          alt=""
+                          className={styles.playerFaceImg}
+                          onError={handleAvatarImageError}
+                        />
                       </span>
                       <span className={styles.playerInfo}>
                         <span className={`${styles.playerName} sc-ink--silver`}>

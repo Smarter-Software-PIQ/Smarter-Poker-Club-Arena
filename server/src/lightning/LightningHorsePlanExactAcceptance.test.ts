@@ -143,6 +143,7 @@ async function playHand(
   } = {}
 ) {
   vi.useFakeTimers({
+    now: Date.UTC(2026, 11, 11, 18, 0, 0),
     toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
   });
   const formed = formedHand(2, opts.base ?? 3100);
@@ -224,6 +225,7 @@ describe('Lightning sized shoves retain their original intent', () => {
     'preserves early-fold callback custody when dispatch throws %s transfer',
     async (failureAt) => {
       vi.useFakeTimers({
+        now: Date.UTC(2026, 11, 11, 18, 0, 0),
         toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
       });
       const formed = formedHand(4, 9820);
@@ -259,6 +261,7 @@ describe('Lightning sized shoves retain their original intent', () => {
 
   it('preserves an accepted on-turn fast fold when dispatch unwind throws', async () => {
     vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     const formed = formedHand(2, 9840);
@@ -286,6 +289,7 @@ describe('Lightning sized shoves retain their original intent', () => {
   });
   it('preserves Lightning controller acceptance when effect bookkeeping throws before applied assignment', async () => {
     vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     const formed = formedHand(2, 9830);
@@ -309,6 +313,7 @@ describe('Lightning sized shoves retain their original intent', () => {
   });
   it('releases a returned witness when its ordinary timer dispatch throws', async () => {
     vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     const formed = formedHand(2, 9810);
@@ -332,7 +337,7 @@ describe('Lightning sized shoves retain their original intent', () => {
   it.each(['nlh', 'plo4', 'plo5', 'plo6'])(
     '%s refuses an illegal promoted raise but tolerates an explicit all-in',
     async (variant) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       const { HandController } = await import('../engine/HandController.js');
       const { shapeLightningHorseAction } = await import('./LightningHorse.js');
       const formed = formedHand(4, 9700);

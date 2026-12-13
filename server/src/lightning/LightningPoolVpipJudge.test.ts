@@ -713,6 +713,7 @@ describe('LightningHandHost end-to-end pool VPIP enforcement (humans and Horses 
     humanIndex: number;
   }) {
     vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
       toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
     });
     // Use stable playerIds and poolSessionIds across hands for the same sitting,

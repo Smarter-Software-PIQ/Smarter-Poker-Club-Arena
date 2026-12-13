@@ -222,7 +222,7 @@ describe('the decision deadline is the turn clock: the client', () => {
   // queue in front of a slow main loop. One in-flight slot, a first job that
   // occupies it for seven seconds, and a second job queued behind it.
   it('lets a job with a turn-clock deadline outlive the fixed window in the queue and answer', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const worker = new FakeWorker();
       const client = new LiveHorseDecisionWorkerClient({
@@ -258,7 +258,7 @@ describe('the decision deadline is the turn clock: the client', () => {
   });
 
   it('expires a queued job at its own turn-clock deadline, and says which deadline it was', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const worker = new FakeWorker();
       const client = new LiveHorseDecisionWorkerClient({
@@ -292,7 +292,7 @@ describe('the decision deadline is the turn clock: the client', () => {
   });
 
   it('keeps the fixed window for a caller that passes no deadline', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const worker = new FakeWorker();
       const client = new LiveHorseDecisionWorkerClient({
@@ -310,7 +310,7 @@ describe('the decision deadline is the turn clock: the client', () => {
   });
 
   it('ignores a non-positive or non-finite deadline and keeps the fixed window', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const worker = new FakeWorker();
       const client = new LiveHorseDecisionWorkerClient({
@@ -348,7 +348,7 @@ describe('independent reads do not wait for pooled opponent restoration', () => 
     }
   );
   it('preserves the full compute budget without waiting for an unrelated pooled reader', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const worker = new FakeWorker();
     const client = new LiveHorseDecisionWorkerClient({
       workerFactory: () => worker,

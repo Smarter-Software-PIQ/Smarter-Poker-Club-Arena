@@ -7,6 +7,7 @@
 
 import { arenaDisplayText } from '../lib/arenaDisplay/text';
 import { supabase } from '../lib/supabase';
+import { subscribeRealtime } from '../lib/subscribeRealtime';
 import type { RealtimeChannel, RealtimePostgresChangesPayload } from '@supabase/supabase-js';
 import { masterBus } from '../core/MasterBus';
 import { STORAGE_KEYS } from '../lib/storage';
@@ -161,6 +162,7 @@ interface NotificationCallbacks {
 
 class NotificationServiceClass {
   private channel: RealtimeChannel | null = null;
+  private admissionController: AbortController | null = null;
   private callbacks: NotificationCallbacks = {};
   private currentUserId: string | null = null;
   private reconnectTimer: ReturnType<typeof setTimeout> | null = null;
@@ -175,8 +177,10 @@ class NotificationServiceClass {
 
     this.currentUserId = userId;
     this.callbacks = callbacks;
+    const admission = new AbortController();
+    this.admissionController = admission;
 
-    this.channel = supabase
+    const channel = supabase
       .channel(`notification-service:${userId}`)
       .on(
         'postgres_changes',
@@ -225,8 +229,13 @@ class NotificationServiceClass {
             callbacks.onDelete(old.id as string);
           }
         }
-      )
-      .subscribe((status: string, err?: Error) => {
+      );
+
+    this.channel = channel;
+    void subscribeRealtime(
+      channel,
+      (status: string, err?: Error) => {
+        if (admission.signal.aborted || this.currentUserId !== userId) return;
         if (status === 'CHANNEL_ERROR') {
           if (err)
             reportError(err?.message || err, 'NotificationService._Channel_error_on_notifications');
@@ -236,7 +245,9 @@ class NotificationServiceClass {
           console.warn(`[NotificationService] Channel notification-service:${userId} timed out`);
           this.scheduleReconnect(userId, callbacks);
         }
-      });
+      },
+      admission.signal
+    );
   }
 
   private scheduleReconnect(userId: string, callbacks: NotificationCallbacks): void {
@@ -252,6 +263,10 @@ class NotificationServiceClass {
    * Unsubscribe from notifications
    */
   async unsubscribe(): Promise<void> {
+    if (this.admissionController) {
+      this.admissionController.abort();
+      this.admissionController = null;
+    }
     if (this.reconnectTimer) {
       clearTimeout(this.reconnectTimer);
       this.reconnectTimer = null;
@@ -272,13 +287,15 @@ class NotificationServiceClass {
   ): Promise<Notification[]> {
     let query = supabase
       .from('notifications')
-      .select('id, user_id, type, title, message, metadata, data, read, action_url, created_at')
+      .select(
+        'id, user_id, type, title, message, metadata, data, read, is_read, action_url, created_at'
+      )
       .eq('user_id', userId)
       .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR)
       .order('created_at', { ascending: false });
 
     if (options?.unreadOnly) {
-      query = query.eq('read', false);
+      query = query.or('read.eq.false,read.is.null,is_read.eq.false,is_read.is.null');
     }
 
     query = query.limit(options?.limit || 100);
@@ -301,7 +318,8 @@ class NotificationServiceClass {
       .from('notifications')
       .select('*', { count: 'exact', head: true })
       .eq('user_id', userId)
-      .eq('read', false)
+      .not('read', 'is', true)
+      .not('is_read', 'is', true)
       .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR);
 
     if (error) {
@@ -317,11 +335,15 @@ class NotificationServiceClass {
    */
   async markAsRead(notificationId: string): Promise<boolean> {
     // Get the notification's user_id before updating (needed for re-count)
-    const { data: notif } = await supabase
+    const { data: notif, error: notifError } = await supabase
       .from('notifications')
       .select('user_id')
       .eq('id', notificationId)
       .maybeSingle();
+
+    if (notifError) {
+      reportError(notifError, 'NotificationService.markAsRead.lookup_failed');
+    }
 
     const { error } = await supabase
       .from('notifications')
@@ -338,13 +360,18 @@ class NotificationServiceClass {
 
     // Re-count and emit for other consumers
     if (notif?.user_id) {
-      const { count: remaining } = await supabase
+      const { count: remaining, error: countError } = await supabase
         .from('notifications')
         .select('*', { count: 'exact', head: true })
         .eq('user_id', notif.user_id)
-        .eq('read', false)
+        .not('read', 'is', true)
+        .not('is_read', 'is', true)
         .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR);
-      masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count: remaining || 0 });
+      if (countError) {
+        reportError(countError, 'NotificationService.markAsRead.recount_failed');
+      } else {
+        masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count: remaining || 0 });
+      }
     }
 
     return true;
@@ -390,6 +417,7 @@ class NotificationServiceClass {
         metadata: notification.metadata,
         action_url: actionUrl,
         read: false,
+        is_read: false,
       })
       .select()
       .maybeSingle();
@@ -806,7 +834,7 @@ class NotificationServiceClass {
       message: data.message as string,
       metadata,
       ...(actionUrl ? { actionUrl } : {}),
-      isRead: (data.read ?? false) as boolean,
+      isRead: Boolean(data.read || data.is_read),
       createdAt: data.created_at as string,
     };
   }

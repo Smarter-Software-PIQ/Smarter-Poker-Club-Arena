@@ -226,13 +226,15 @@ describe('rules left the board and none of them were lost', () => {
   });
 
   it('renders every rule, with its explanation, in the game panel', () => {
-    // Two render sites: one for cash and seat-first games, one for tournaments.
-    const sites = [...PANEL.matchAll(/entry\.rules\.map\(\(r\) => \(/g)];
-    expect(sites.length, 'the panel renders no rule list').toBeGreaterThanOrEqual(2);
-    // Label AND the sentence that explains it - the thing an abbreviation on a
-    // phone could never give, since a phone has no hover.
-    expect(PANEL).toContain('{r.label}');
-    expect(PANEL).toContain('{r.tip}');
+    const sites = [...PANEL.matchAll(/entry\.rules\.map\(\(r\) => \(\s*<RuleLine\b/g)];
+    expect(sites, 'both cash and tournament rule lists must use RuleLine').toHaveLength(2);
+    const ruleLine = PANEL.slice(
+      PANEL.indexOf('function RuleLine('),
+      PANEL.indexOf('function PanelSection(')
+    );
+    // Every rule needs a visible label and explanation on touch screens.
+    expect(ruleLine).toMatch(/<b[^>]*>\s*\{[^\n]*r\.label[^\n]*\}/);
+    expect(ruleLine).toContain('<span>{r.tip}</span>');
   });
 
   it('gates the list on nothing but having rules to show', () => {

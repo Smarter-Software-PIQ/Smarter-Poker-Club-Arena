@@ -38,9 +38,9 @@ export function onLoneHumanSeated(fn: CashSeatCommittedListener | null): void {
 
 /**
  * A human just took a seat at a cash table that is still below its deal
- * threshold (`committed.length < minPlayersToDeal()`). Notifies the fleet to
- * run a debounced targeted single-table rescue immediately instead of waiting
- * up to 30 seconds for the next seeding cycle.
+ * threshold (`committed.length < minPlayersToDeal()`). Notifies the fleet so it
+ * schedules a targeted single-table rescue after the mandatory >= 40-second
+ * new-table join delay (`NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS`).
  */
 export function noteLoneHumanSeated(tableId: string | null | undefined): void {
   if (!tableId || !loneHumanListener) return;

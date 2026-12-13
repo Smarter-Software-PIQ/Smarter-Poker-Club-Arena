@@ -25,13 +25,22 @@ DECLARE
   v_promo_all_sources_installed boolean;
   v_promo_hardening_installed boolean;
   v_owner_claims_installed boolean;
+  v_owner_claim_hardening_installed boolean;
+  v_union_clawback_hardened_installed boolean;
+  v_secondary_sweep_hardened_installed boolean;
   v_staff_2fa_installed boolean;
   v_def text;
   c_staff_2fa_guard constant text := E'\n  -- Staff action: second factor when its policy row says so (20261211030036).\n'
     || E'  PERFORM public.fn_ca_require_second_factor();';
   v_receipt_lookup_installed boolean;
   v_session_gate_installed boolean;
+  v_dec11_session_gate_installed boolean;
+  c_dec11_session_gate_guard constant text := E'\n  -- A dead session moves no money and changes no role (20261211232145).\n'
+    || E'  IF NOT public.fn_caller_session_is_live() THEN\n'
+    || E'    RAISE EXCEPTION ''SESSION_REVOKED: this session is signed out - sign in again'' USING ERRCODE = ''28000'';\n'
+    || E'  END IF;';
   v_promo_op_lock_installed boolean;
+  v_promo_ticket_redeem_installed boolean;
   v_promo_exit_source text;
   v_funded_return_source text;
 BEGIN
@@ -302,6 +311,22 @@ BEGIN
   -- reproduces 20261211015845's successor hashes exactly).
   SELECT EXISTS (
     SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261212052543'
+       AND name = 'owner_wallet_claim_live_promo_check_and_strict_fifo_settleme'
+  ) INTO v_owner_claim_hardening_installed;
+
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261212223500'
+  ) INTO v_union_clawback_hardened_installed;
+
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261213024000'
+  ) INTO v_secondary_sweep_hardened_installed;
+
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
      WHERE version = '20261211030036'
        AND name = 'staff_second_factor_policy_and_gate'
   ) INTO v_staff_2fa_installed;
@@ -326,6 +351,16 @@ BEGIN
      WHERE version = '20261211015845'
   ) INTO v_session_gate_installed;
 
+  -- 20261211232145 (Wave N): adds the live-session guard as the first statement
+  -- of fn_promo_disburse and six other Dec 11 SECURITY DEFINER RPCs. Once that
+  -- exact version is recorded, definitions are hashed with exactly that guard
+  -- removed so fn_promo_disburse still matches its pinned op_lock_successor_hash.
+  SELECT EXISTS (
+    SELECT FROM supabase_migrations.schema_migrations
+     WHERE version = '20261211232145'
+       AND name = 'live_session_gate_on_dec11_security_definer_rpcs'
+  ) INTO v_dec11_session_gate_installed;
+
   -- 20261211012506 (security lane W1-C, 2026-12-10): fn_promo_disburse takes
   -- a transaction lock on its op id before it reads its receipt, so one retry
   -- key pays once. Accept its post-image only once that exact file is recorded.
@@ -341,6 +376,22 @@ BEGIN
        AND md5(statements[1]) = 'ade7c294fc896408888c369bbc10a68d'
   ) THEN
     RAISE EXCEPTION 'cashier promo op lock migration history drift';
+  END IF;
+
+  -- 20261212182041: re-enables promo wallet tournament tickets for the five
+  -- authorized roles and attaches a promo_ticket_redeem Play Through grant at
+  -- redemption / tournament entry. Accept fn_redeem_tournament_ticket's
+  -- post-image only once this migration is recorded.
+  SELECT EXISTS (
+    SELECT 1 FROM supabase_migrations.schema_migrations
+     WHERE version = '20261212182041'
+  ) INTO v_promo_ticket_redeem_installed;
+  IF v_promo_ticket_redeem_installed AND NOT EXISTS (
+    SELECT 1 FROM supabase_migrations.schema_migrations
+     WHERE version = '20261212182041'
+       AND name = 'enable_promo_wallet_tickets_with_play_through_at_redemption'
+  ) THEN
+    RAISE EXCEPTION 'cashier promo ticket redeem migration history drift';
   END IF;
 
   v_contract := jsonb_build_array(
@@ -518,6 +569,9 @@ BEGIN
     ),
     jsonb_build_object(
       'signature', 'public.fn_club_bank_reverse(uuid,text,uuid)',
+      -- 20261213024000 restores the missing 28000 live-session guard and
+      -- adds lock_timeout=5s. Hash is after c_staff_2fa_guard stripping.
+      'secondary_sweep_hardened_hash', 'f05a9436c6912d7da680a15a4ec33c58',
       'hash', '57316a8063bd10da0c74dc3cbba4a5c4'
     ),
     jsonb_build_object(
@@ -652,6 +706,9 @@ BEGIN
       'signature', 'public.fn_redeem_tournament_ticket(uuid)',
       -- 20261211015845 adds the live-session guard as the first statement.
       'session_gate_successor_hash', '2fbb6a874fc2247fb6ff8967af1169c3',
+      -- 20261212182041 attaches a promo_ticket_redeem Play Through grant when
+      -- a post-enforcement promo-funded ticket is redeemed.
+      'promo_ticket_redeem_successor_hash', '84691b2a6337e28ebee9cbd3ad1ac5f4',
       -- Installed 20261112204754 adds the promo issue receipt lookup to the
       -- exact 20261015132042 body. Reversing that replacement reproduces
       -- 0bb17681b38164a7a2746e17d07597b3 byte for byte; only its successor is live.
@@ -728,6 +785,10 @@ BEGIN
       'promo_successor_version', '20261116154841',
       'promo_successor_hash', '05904c3ee91fd2929cc9e7acadfa0796',
       'op_lock_successor_hash', '91880852805660c5ef7e83eb7a0f6dbb',
+      -- 20261213024000 validates raw p_amount (fixing dead scale check),
+      -- upgrades search_path to public, pg_temp, and adds lock_timeout=5s.
+      -- Hash is after c_dec11_session_gate_guard stripping.
+      'secondary_sweep_hardened_hash', 'ca0aa4a04f1f8e3993415016e3c79674',
       'search_path', 'search_path=public'
     ),
     jsonb_build_object(
@@ -754,7 +815,11 @@ BEGIN
     jsonb_build_object(
       'signature', 'public.fn_union_clawback_from_club(uuid,uuid,numeric,text,uuid)',
       -- 20261211015845 adds the live-session guard as the first statement.
+      -- 20261212223500 locks union_wallets -> clubs FOR UPDATE, enforces the
+      -- 100,000 floor inside UPDATE, resets autoskip on NOT FOUND, checks
+      -- scale/ceiling, and pins search_path=public, pg_temp + lock_timeout=5s.
       'session_gate_successor_hash', '02be058a6b044071d0d71a5cfe66fe71',
+      'union_clawback_hardened_hash', '30f4695ec1e2af229b9548ecf36c2fd7',
       'hash', 'f7bcdc0eab243e9372d28a3aab5f80b6',
       'search_path', 'search_path=public'
     ),
@@ -762,6 +827,10 @@ BEGIN
       'signature', 'public.fn_union_clawback_promo_from_club(uuid,uuid,numeric,text,uuid)',
       -- 20261211015845 adds the live-session guard as the first statement.
       'session_gate_successor_hash', '9bc716af4d6a9bcfc7cffb0b1673413b',
+      -- 20261213024000 refuses raw sub-cent/NaN/>1e9 inputs, adds the
+      -- union-wallet advisory lock before union_wallets -> clubs FOR UPDATE,
+      -- and sets lock_timeout=5s.
+      'secondary_sweep_hardened_hash', 'be9b4b35c63e90090b3120835a110a70',
       'hash', 'd3019113da444c545a7b4475b700ad99',
       'owner_claim_successor_hash', '30cf33342c11d82953df1c067963f665'
     ),
@@ -812,6 +881,17 @@ BEGIN
     IF v_promo_op_lock_installed AND v_item ? 'op_lock_successor_hash' THEN
       v_item := jsonb_set(v_item, '{hash}', v_item -> 'op_lock_successor_hash');
     END IF;
+    IF v_union_clawback_hardened_installed AND v_item ? 'union_clawback_hardened_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'union_clawback_hardened_hash');
+      v_item := v_item - 'search_path';
+    END IF;
+    IF v_secondary_sweep_hardened_installed AND v_item ? 'secondary_sweep_hardened_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'secondary_sweep_hardened_hash');
+      v_item := v_item - 'search_path';
+    END IF;
+    IF v_promo_ticket_redeem_installed AND v_item ? 'promo_ticket_redeem_successor_hash' THEN
+      v_item := jsonb_set(v_item, '{hash}', v_item -> 'promo_ticket_redeem_successor_hash');
+    END IF;
     v_oid := to_regprocedure(v_item ->> 'signature');
     IF v_oid IS NULL THEN
       RAISE EXCEPTION 'cashier function missing: %', v_item ->> 'signature';
@@ -819,6 +899,14 @@ BEGIN
     SELECT md5(pg_get_functiondef(v_oid)) INTO v_actual_hash;
     IF v_staff_2fa_installed THEN
       v_def := replace(pg_get_functiondef(v_oid), c_staff_2fa_guard, '');
+      v_actual_hash := md5(v_def);
+    END IF;
+    IF v_dec11_session_gate_installed THEN
+      v_def := replace(
+        CASE WHEN v_staff_2fa_installed THEN v_def ELSE pg_get_functiondef(v_oid) END,
+        c_dec11_session_gate_guard,
+        ''
+      );
       v_actual_hash := md5(v_def);
     END IF;
     IF v_actual_hash <> v_item ->> 'hash'
@@ -866,7 +954,10 @@ BEGIN
       jsonb_build_object('signature', 'public.fn_owner_wallet_claims(uuid,uuid)',
         'hash', '62cf3cb39ba31cca96923a7280253b83'),
       jsonb_build_object('signature', 'public.fn_cancel_owner_wallet_claim(uuid)',
-        'hash', '442b3f33cba65cd523de02658013be87')
+        -- 20261212052543 adds fn_ca_require_second_factor(), fn_caller_session_is_live()
+        -- and strips stale pending_reason diagnostic keys on cancellation.
+        'hash', CASE WHEN v_owner_claim_hardening_installed THEN '86a28d197c8f1abceaf16cdad5d01915'
+                     ELSE '442b3f33cba65cd523de02658013be87' END)
     )) LOOP
       v_oid := to_regprocedure(v_item->>'signature');
       IF v_oid IS NULL OR md5(CASE WHEN v_staff_2fa_installed

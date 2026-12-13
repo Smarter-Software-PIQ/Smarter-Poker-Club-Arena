@@ -24,6 +24,27 @@
   box-shadow: 0 12px 40px rgba(0, 0, 0, 0.5);
 }
 
+@media (min-width: 769px) {
+  .hand-reveal {
+    width: min(380px, 86vw);
+    padding: 24px;
+  }
+
+  .hand-reveal__title {
+    font-size: 20px;
+  }
+
+  .hand-reveal__timer {
+    font-size: 17px;
+  }
+
+  .hand-reveal__card {
+    width: 62px;
+    height: 86px;
+    font-size: 22px;
+  }
+}
+
 /* ─── Header ─── */
 .hand-reveal__header {
   display: flex;

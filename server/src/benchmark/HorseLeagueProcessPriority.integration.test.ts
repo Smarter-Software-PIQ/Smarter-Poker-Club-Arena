@@ -220,8 +220,9 @@ it.runIf(hostQualifies)(
       // The fixture's own receipt confirms every child it started; the group's
       // last exit can still land a moment later on a loaded host. Wait for it,
       // bounded well under the ceiling, then require it gone.
-      const groupGoneBy = Date.now() + GROUP_EXIT_GRACE_MS;
-      while (child.pid && groupExists(child.pid) && Date.now() < groupGoneBy) await delay(50);
+      const groupGoneBy = performance.now() + GROUP_EXIT_GRACE_MS;
+      while (child.pid && groupExists(child.pid) && performance.now() < groupGoneBy)
+        await delay(50);
       expect(
         child.pid && groupExists(child.pid),
         'no owned process remains after successful receipt'

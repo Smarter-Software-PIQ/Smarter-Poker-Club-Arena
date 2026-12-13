@@ -141,6 +141,12 @@
       "kind": "twin-event",
       "via": "production integrity audit resolved verdict"
     },
+    "provider-account-watch": {
+      "kind": "in-function",
+      "resolvers": ["fn_provider_account_observe"],
+      "since": "20261212000543 (security swarm item 2)",
+      "condition": "the next provider account watch run absorbs the change into the baseline"
+    },
     "rakeback-settler-read-horizon": {
       "kind": "in-function",
       "resolvers": ["fn_rakeback_settler_stranded_source_check"],
@@ -150,6 +156,12 @@
     "reliability-drill": {
       "kind": "twin-event",
       "via": "reliability drill resolved twin"
+    },
+    "security-decoy": {
+      "kind": "in-function",
+      "resolvers": ["fn_security_decoy_resolve_quiet"],
+      "since": "20261211234233 (security swarm item 1)",
+      "condition": "no further use of a decoy credential from the alert's source for a full clock hour"
     },
     "sp-critical-pager": {
       "kind": "in-function",

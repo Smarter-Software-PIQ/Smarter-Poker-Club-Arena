@@ -63,6 +63,8 @@ function resolveUploadMedia(file) {
   if (mimeType.startsWith('video/')) return { kind: 'video', mimeType };
   return null;
 }
+const typingBroadcastListeners = new WeakMap();
+
 function isSafeMediaUrl(value) {
   if (typeof value !== 'string') return false;
   const url = value.trim();
@@ -610,33 +612,50 @@ export default function MessengerChat({
       });
     const rawLive = services.supabase.channel(`typing:${id}`);
     const liveWasJoined = rawLive?.state === 'joined' || rawLive?.state === 'joining';
-    const live = rawLive
-      .on('broadcast', { event: 'typing' }, (event) => {
-        if (!current() || event.payload?.userId === actorId) return;
-        setTyping(true);
-        clearTimeout(typingTimer.current);
-        typingTimer.current = setTimeout(() => {
-          if (current()) setTyping(false);
-        }, 3000);
-      })
-      .on('broadcast', { event: 'read_receipt' }, (event) => {
-        const payload = event.payload;
-        if (
-          !current() ||
-          payload?.readerId === actorId ||
-          payload?.conversationId !== id ||
-          !Number.isFinite(Date.parse(payload.readThrough))
+    const onTyping = (event) => {
+      if (!current() || event.payload?.userId === actorId) return;
+      setTyping(true);
+      clearTimeout(typingTimer.current);
+      typingTimer.current = setTimeout(() => {
+        if (current()) setTyping(false);
+      }, 3000);
+    };
+    const onReadReceipt = (event) => {
+      const payload = event.payload;
+      if (
+        !current() ||
+        payload?.readerId === actorId ||
+        payload?.conversationId !== id ||
+        !Number.isFinite(Date.parse(payload.readThrough))
+      )
+        return;
+      setMessages((previous) =>
+        previous.map((message) =>
+          message.sender_id === actorId &&
+          Date.parse(message.created_at) <= Date.parse(payload.readThrough)
+            ? { ...message, is_read: true, status: 'read' }
+            : message
         )
-          return;
-        setMessages((previous) =>
-          previous.map((message) =>
-            message.sender_id === actorId &&
-            Date.parse(message.created_at) <= Date.parse(payload.readThrough)
-              ? { ...message, is_read: true, status: 'read' }
-              : message
-          )
-        );
-      });
+      );
+    };
+    let liveListeners = typingBroadcastListeners.get(rawLive);
+    if (!liveListeners) {
+      liveListeners = { typing: new Set(), readReceipt: new Set(), ownedByDock: !liveWasJoined };
+      typingBroadcastListeners.set(rawLive, liveListeners);
+      const activeLiveListeners = liveListeners;
+      rawLive
+        .on('broadcast', { event: 'typing' }, (event) => {
+          for (const listener of [...activeLiveListeners.typing]) listener(event);
+        })
+        .on('broadcast', { event: 'read_receipt' }, (event) => {
+          for (const listener of [...activeLiveListeners.readReceipt]) listener(event);
+        });
+    } else if (!liveWasJoined) {
+      liveListeners.ownedByDock = true;
+    }
+    liveListeners.typing.add(onTyping);
+    liveListeners.readReceipt.add(onReadReceipt);
+    const live = rawLive;
     if (!liveWasJoined) live.subscribe();
     channel.current = live;
     const returned = () => {
@@ -678,7 +697,16 @@ export default function MessengerChat({
       clearTimeout(typingTimer.current);
       stop();
       services.supabase.removeChannel(realtime);
-      if (!liveWasJoined) services.supabase.removeChannel(live);
+      liveListeners.typing.delete(onTyping);
+      liveListeners.readReceipt.delete(onReadReceipt);
+      if (
+        liveListeners.typing.size === 0 &&
+        liveListeners.readReceipt.size === 0 &&
+        liveListeners.ownedByDock
+      ) {
+        liveListeners.ownedByDock = false;
+        services.supabase.removeChannel(live);
+      }
       channel.current = null;
       document.removeEventListener('visibilitychange', returned);
       window.removeEventListener('online', returned);
@@ -959,11 +987,32 @@ export default function MessengerChat({
       }}
     >
       <header className="dock-chat-header">
-        {conversation.otherUser?.avatar_url ? (
-          <img className="dock-chat-avatar" src={conversation.otherUser.avatar_url} alt="" />
-        ) : (
-          <span className="dock-chat-avatar dock-initial">{name.slice(0, 1)}</span>
-        )}
+        <img
+          className="dock-chat-avatar"
+          src={(() => {
+            const raw =
+              typeof conversation.otherUser?.avatar_url === 'string'
+                ? conversation.otherUser.avatar_url.trim()
+                : '';
+            if (!raw) return 'https://smarter.poker/avatars/table/free_ninja@2x.webp';
+            if (/^data:image\/svg\+xml\b/i.test(raw)) {
+              let decoded = raw;
+              try {
+                decoded = decodeURIComponent(raw);
+              } catch {
+                /* keep raw */
+              }
+              if (
+                (/<linearGradient\b/i.test(decoded) && /letter-spacing=["']1["']/i.test(decoded)) ||
+                /<text\b[^>]*>\s*[A-Za-z0-9?]{0,3}\s*<\/text>/i.test(decoded)
+              ) {
+                return 'https://smarter.poker/avatars/table/free_ninja@2x.webp';
+              }
+            }
+            return raw.startsWith('/avatars/') ? `https://smarter.poker${raw}` : raw;
+          })()}
+          alt=""
+        />
         <button type="button" className="dock-chat-person" onClick={openFull}>
           <strong>{name}</strong>
           <small>{typing ? 'Typing...' : 'Messenger'}</small>

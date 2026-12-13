@@ -388,12 +388,17 @@ class AchievementServiceClass {
   }
 
   async getProgress(userId: string, achievementId: string): Promise<number> {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('training_user_achievements')
       .select('progress')
       .eq('user_id', userId)
       .eq('achievement_id', achievementId)
       .maybeSingle();
+
+    if (error) {
+      reportError(error, 'AchievementService.getProgress', { userId, achievementId });
+      throw error;
+    }
 
     return data?.progress || 0;
   }

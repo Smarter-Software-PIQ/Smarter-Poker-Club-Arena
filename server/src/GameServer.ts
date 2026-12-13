@@ -81,6 +81,8 @@ import {
   type EmptyPastStartEvent,
 } from './tournament/emptyPastStartEvent.js';
 import { throughCancellationLane } from './tournament/cancellationLane.js';
+import { forgetTournamentLevel } from './tournament/tournamentLevelRegistry.js';
+import { forgetTournamentSpentLevelBanks } from './engine/TimeBankEngine.js';
 import {
   cancelUnattendedGuaranteedMtt,
   GUARANTEED_MTT_HOLD_DEMAND_READ_MS,
@@ -194,7 +196,10 @@ import { LightningSupervisor } from './lightning/LightningSupervisor.js';
 import type { PresenceTableReport } from './lightning/LightningPresence.js';
 import { LightningHosting, LightningRegistry } from './lightning/LightningRegistry.js';
 import { LightningPresenceReporter } from './lightning/LightningPresenceReporter.js';
-import { setLightningEngineInputDeviceSink } from './lightning/LightningEngineInputDevice.js';
+import {
+  setLightningAnchorAbsenceSink,
+  setLightningEngineInputDeviceSink,
+} from './lightning/LightningEngineInputDevice.js';
 import { LightningAutoRebuyExecutor } from './lightning/LightningAutoRebuy.js';
 import {
   LIGHTNING_PRESENCE_RECONCILE_DELAY_MS,
@@ -254,6 +259,7 @@ import {
   wsProtocolRefusalPrometheusLines,
   wsTrustLimitPrometheusLines,
 } from './transport/wsHelpers.js';
+import { connectionFloodGuard } from './transport/connectionFloodGuard.js';
 import {
   alwaysOnPrometheusLines,
   bountyRecoveryPending,
@@ -793,7 +799,7 @@ export class GameServer {
    */
   static readonly IDLE_CASH_EVICTION_MS = 180_000;
   private idleCashTableSince = new Map<string, number>();
-  private evictingIdleCashTables = new Set<string>();
+  private evictingIdleCashTables = new Map<string, Promise<boolean>>();
   /**
    * Each cash table's failure streak, which - unlike the attempt count above -
    * survives the replacement reaching ready and ends only once a replacement
@@ -2398,8 +2404,9 @@ export class GameServer {
       this.idleCashTableSince.delete(tableId);
       return false;
     }
-    this.evictingIdleCashTables.add(tableId);
-    try {
+    let retired = false;
+    let shouldReadmit = false;
+    const evictionPromise = (async (): Promise<boolean> => {
       const leaseAuthority = engine.getEngineLeaseAuthority();
       try {
         await engine.stop();
@@ -2407,30 +2414,59 @@ export class GameServer {
         if (!engine.hasReleasedProcessOwnership()) throw error;
       }
       if (this.tableEngines.get(tableId) !== engine) return false;
+      // Once engine.stop() has released process ownership, always remove the
+      // stopped engine from tableEngines, release weekly payout custody, and
+      // drop its hub state even if releaseTables fails or is unconfirmed.
+      this.tableEngines.delete(tableId);
+      retired = true;
+      this.idleCashTableSince.delete(tableId);
+      this.releaseWeeklyPayout(engine);
+      tableStateHub.dropTable(tableId);
+
       if (leaseAuthority?.scope === 'cash' && leaseAuthority.verified) {
-        const release = await releaseTables([
-          { tableId, leaseGeneration: leaseAuthority.generation },
-        ]);
+        let release: Awaited<ReturnType<typeof releaseTables>>;
+        try {
+          release = await releaseTables([{ tableId, leaseGeneration: leaseAuthority.generation }]);
+        } catch (error) {
+          this.directTablePendingLeaseReleases.set(tableId, leaseAuthority.generation);
+          throw error;
+        }
         if (release.status !== 'confirmed') {
+          this.directTablePendingLeaseReleases.set(tableId, leaseAuthority.generation);
           throw new Error(
             `Idle cash lease release was not confirmed for ${tableId}/${leaseAuthority.generation}: ` +
               `${release.reason} after ${release.attempts} attempt(s): ${release.detail}`
           );
         }
       }
-      if (this.tableEngines.get(tableId) !== engine) return false;
-      this.tableEngines.delete(tableId);
-      this.idleCashTableSince.delete(tableId);
-      this.releaseWeeklyPayout(engine);
-      tableStateHub.dropTable(tableId);
-      this.clearDirectTableRecovery(tableId);
-      this.directTableRestartBackoff.forget(tableId);
+
+      if (tableStateHub.subscriberCount(tableId) > 0) {
+        shouldReadmit = true;
+      } else {
+        this.clearDirectTableRecovery(tableId);
+        this.directTableRestartBackoff.forget(tableId);
+      }
       console.log(
         `[GameServer] Evicted idle cash table engine ${tableId} (0 seated, 0 subscribers for >=${GameServer.IDLE_CASH_EVICTION_MS / 1000}s; lease released)`
       );
       return true;
+    })();
+    this.evictingIdleCashTables.set(tableId, evictionPromise);
+    try {
+      return await evictionPromise;
     } finally {
-      this.evictingIdleCashTables.delete(tableId);
+      if (this.evictingIdleCashTables.get(tableId) === evictionPromise) {
+        this.evictingIdleCashTables.delete(tableId);
+      }
+      if (
+        retired &&
+        this.running &&
+        (shouldReadmit || tableStateHub.subscriberCount(tableId) > 0)
+      ) {
+        void this.ensureCashTableEngine(tableId).catch((err) =>
+          reportError(err, 'GameServer.idle_cash_eviction_readmit_failed', { tableId })
+        );
+      }
     }
   }
 
@@ -4440,6 +4476,8 @@ export class GameServer {
     /* Where a horse sits reads the button of the hand being dealt (HorseSeatChoice). */
     buttonSeatOf: (tableId) => this.getTableEngine(tableId)?.getCurrentButtonSeat() ?? null,
     wakeCashTable: (tableId) => this.getTableEngine(tableId)?.wakeWaitingForPlayers(),
+    seatArrivalOf: (tableId, userId, request) =>
+      this.getTableEngine(tableId)?.noteSeatArrival(userId, request) ?? null,
   });
   /** Operation Table Stakes, Slice 6: the tables of a must-move game open,
    *  feed, break and sleep on their own. Leader-only, like the fleet. */
@@ -5709,6 +5747,18 @@ export class GameServer {
       setLightningEngineInputDeviceSink((clusterId, playerId, poolSessionId) =>
         this.lightningRooms.engineInputDeviceLive(clusterId, playerId, poolSessionId)
       );
+      // 2026-12-12: a parked anchor reports an absent player whose open pool
+      // session never received a room socket disconnect (conversion without
+      // room subscribe, room-then-anchor drop, or dropped disconnect RPC)
+      // through the same presence reporter a closing room socket uses.
+      setLightningAnchorAbsenceSink({
+        isConnectedAnywhere: (clusterId, playerId) =>
+          this.lightningRooms.isPlayerConnectedAnywhere(clusterId, playerId),
+        reportAbsent: (clusterId, playerId) =>
+          this.lightningRooms.engineAnchorPlayerAbsent(clusterId, playerId),
+        unstampedPoolSessions: (clusterId, playerIds) =>
+          this.lightningRooms.unstampedPoolSessions(clusterId, playerIds),
+      });
 
       // Step 3: Start tournament recurring service (creates MTTs, SNGs, Spins)
       this.tournamentRecurring.start();
@@ -5982,6 +6032,7 @@ export class GameServer {
               this.lightningPresenceReconcileTimer = null;
             }
             setLightningEngineInputDeviceSink(null);
+            setLightningAnchorAbsenceSink(null);
             return this.lightningPresenceReporter.stop();
           },
         ],
@@ -7642,6 +7693,8 @@ export class GameServer {
       ...wsAuthRefusalPrometheusLines(),
       ...wsProtocolRefusalPrometheusLines(),
       ...wsTrustLimitPrometheusLines(),
+      // Connection flood guard refusals (2026-12-11, transport/connectionFloodGuard.ts).
+      ...connectionFloodGuard.prometheusLines(),
       // ── ACTION LATENCY, ALWAYS ON (Realtime programme Phase 1, 2026-09-04)
       // The number that defines how a table feels, scraped for the first
       // time. Two series (audience=human|horse), never per table. See
@@ -13816,6 +13869,8 @@ export class GameServer {
         throw new Error('tournament_abort_runtime_slot_retained');
       this.operatorClosureHolds?.delete(tournamentId);
       await this.clearDurableOperatorClosureHold(operationId, tournamentId);
+      forgetTournamentLevel(tournamentId);
+      forgetTournamentSpentLevelBanks(tournamentId);
       return { ...data, runtime_retired: true };
     }
     if (
@@ -15760,6 +15815,11 @@ export class GameServer {
     generation: number
   ): Promise<DirectTableAdmission> {
     if (!(await this.awaitDealerPrerequisites(generation))) return 'not_wakeable';
+    const inFlightEviction = this.evictingIdleCashTables?.get(tableId);
+    if (inFlightEviction) {
+      await inFlightEviction.catch(() => undefined);
+      if (!this.dealerAdmissionIsCurrent(generation)) return 'not_wakeable';
+    }
     const existingStart = this.tableEngineStartPromises.get(tableId);
     if (existingStart) return existingStart;
     const existingEngine = this.tableEngines.get(tableId);

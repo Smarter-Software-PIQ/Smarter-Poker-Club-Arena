@@ -6049,7 +6049,7 @@ it('round-trips isolate provenance through the real runtime STATUS FIFO and clie
     source: 'node_v8_heap_statistics' as const,
     threadId: 7,
     shardIndex: 2,
-    sampledAtMs: Date.now(),
+    sampledAtMs: Date.UTC(2026, 11, 11, 18, 0, 0),
     heapUsedBytes: 100,
     heapTotalBytes: 200,
     heapLimitBytes: 1000,

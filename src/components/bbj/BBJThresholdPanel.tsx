@@ -31,7 +31,8 @@
  * anyway.
  */
 
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
+import { useIsMounted } from '../../hooks/useIsMounted';
 import { supabase } from '../../lib/supabase';
 import { useToast } from '../common/Toast';
 import { reportError } from '../../utils/errorReporter';
@@ -96,29 +97,37 @@ export default function BBJThresholdPanel({ clubId: clubParam, canEdit }: Props)
   const [labelText, setLabelText] = useState('');
   const [busy, setBusy] = useState(false);
   const [loaded, setLoaded] = useState(false);
+  const isMounted = useIsMounted();
+  const busyRef = useRef(false);
 
   const load = useCallback(async () => {
     if (!clubId) return;
-    const { data, error } = await supabase
-      .from('bbj_notify_thresholds')
-      .select('id, amount, label, enabled')
-      .eq('club_id', clubId)
-      .order('amount', { ascending: true });
-    if (error) {
-      reportError(error, 'BBJThresholdPanel.read_failed', { clubId });
+    try {
+      const { data, error } = await supabase
+        .from('bbj_notify_thresholds')
+        .select('id, amount, label, enabled')
+        .eq('club_id', clubId)
+        .order('amount', { ascending: true });
+      if (!isMounted.current) return;
+      if (error) {
+        reportError(error, 'BBJThresholdPanel.read_failed', { clubId });
+        setLoaded(true);
+        return;
+      }
+      setRows(
+        (data || []).map((r) => ({
+          id: r.id as string,
+          amount: Number(r.amount),
+          label: (r.label as string | null) ?? null,
+          enabled: Boolean(r.enabled),
+        }))
+      );
       setLoaded(true);
-      return;
+    } catch (error) {
+      reportError(error, 'BBJThresholdPanel.read_failed', { clubId });
+      if (isMounted.current) setLoaded(true);
     }
-    setRows(
-      (data || []).map((r) => ({
-        id: r.id as string,
-        amount: Number(r.amount),
-        label: (r.label as string | null) ?? null,
-        enabled: Boolean(r.enabled),
-      }))
-    );
-    setLoaded(true);
-  }, [clubId]);
+  }, [clubId, isMounted]);
 
   useEffect(() => {
     void load();
@@ -133,69 +142,105 @@ export default function BBJThresholdPanel({ clubId: clubParam, canEdit }: Props)
   }, [clubId]);
 
   const add = useCallback(async () => {
+    if (busyRef.current) return;
     const amount = Number(amountText);
     if (!Number.isFinite(amount) || amount <= 0) {
       toast.error('Enter An Amount Above Zero.');
       return;
     }
     if (!clubId) return;
+    busyRef.current = true;
     setBusy(true);
-    const { error } = await supabase.from('bbj_notify_thresholds').insert({
-      club_id: clubId,
-      amount,
-      label: labelText.trim() || null,
-    });
-    setBusy(false);
-    if (error) {
-      /* The unique index is (club_id, amount), so the ordinary refusal here is
-         "you already have that number" rather than anything alarming. */
-      const duplicate = /duplicate|unique/i.test(error.message || '');
-      toast.error(
-        duplicate
-          ? 'That Amount Is Already On The List.'
-          : 'Could Not Save That Threshold. Please Try Again.'
-      );
-      if (!duplicate) reportError(error, 'BBJThresholdPanel.insert_failed', { clubId, amount });
-      return;
+    try {
+      const { error } = await supabase.from('bbj_notify_thresholds').insert({
+        club_id: clubId,
+        amount,
+        label: labelText.trim() || null,
+      });
+      if (error) {
+        /* The unique index is (club_id, amount), so the ordinary refusal here is
+           "you already have that number" rather than anything alarming. */
+        const duplicate = /duplicate|unique/i.test(error.message || '');
+        if (!duplicate) reportError(error, 'BBJThresholdPanel.insert_failed', { clubId, amount });
+        if (isMounted.current) {
+          toast.error(
+            duplicate
+              ? 'That Amount Is Already On The List.'
+              : 'Could Not Save That Threshold. Please Try Again.'
+          );
+        }
+        return;
+      }
+      if (!isMounted.current) return;
+      setAmountText('');
+      setLabelText('');
+      toast.success('Threshold Added. Your Members Will Be Told Once The Jackpot Passes It.');
+      await load();
+    } catch (error) {
+      reportError(error, 'BBJThresholdPanel.insert_failed', { clubId, amount });
+      if (isMounted.current) toast.error('Could Not Save That Threshold. Please Try Again.');
+    } finally {
+      busyRef.current = false;
+      if (isMounted.current) setBusy(false);
     }
-    setAmountText('');
-    setLabelText('');
-    toast.success('Threshold Added. Your Members Will Be Told Once The Jackpot Passes It.');
-    void load();
-  }, [amountText, labelText, clubId, toast, load]);
+  }, [amountText, labelText, clubId, toast, load, isMounted]);
 
   const toggle = useCallback(
     async (row: Threshold) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
       setBusy(true);
-      const { error } = await supabase
-        .from('bbj_notify_thresholds')
-        .update({ enabled: !row.enabled, updated_at: new Date().toISOString() })
-        .eq('id', row.id);
-      setBusy(false);
-      if (error) {
+      try {
+        const { error } = await supabase
+          .from('bbj_notify_thresholds')
+          .update({ enabled: !row.enabled, updated_at: new Date().toISOString() })
+          .eq('id', row.id);
+        if (error) {
+          reportError(error, 'BBJThresholdPanel.toggle_failed', { id: row.id });
+          if (isMounted.current) {
+            toast.error('Could Not Change That Threshold. Please Try Again.');
+          }
+          return;
+        }
+        if (!isMounted.current) return;
+        await load();
+      } catch (error) {
         reportError(error, 'BBJThresholdPanel.toggle_failed', { id: row.id });
-        toast.error('Could Not Change That Threshold. Please Try Again.');
-        return;
+        if (isMounted.current) toast.error('Could Not Change That Threshold. Please Try Again.');
+      } finally {
+        busyRef.current = false;
+        if (isMounted.current) setBusy(false);
       }
-      void load();
     },
-    [toast, load]
+    [toast, load, isMounted]
   );
 
   const remove = useCallback(
     async (row: Threshold) => {
+      if (busyRef.current) return;
+      busyRef.current = true;
       setBusy(true);
-      const { error } = await supabase.from('bbj_notify_thresholds').delete().eq('id', row.id);
-      setBusy(false);
-      if (error) {
+      try {
+        const { error } = await supabase.from('bbj_notify_thresholds').delete().eq('id', row.id);
+        if (error) {
+          reportError(error, 'BBJThresholdPanel.delete_failed', { id: row.id });
+          if (isMounted.current) {
+            toast.error('Could Not Remove That Threshold. Please Try Again.');
+          }
+          return;
+        }
+        if (!isMounted.current) return;
+        toast.success('Threshold Removed.');
+        await load();
+      } catch (error) {
         reportError(error, 'BBJThresholdPanel.delete_failed', { id: row.id });
-        toast.error('Could Not Remove That Threshold. Please Try Again.');
-        return;
+        if (isMounted.current) toast.error('Could Not Remove That Threshold. Please Try Again.');
+      } finally {
+        busyRef.current = false;
+        if (isMounted.current) setBusy(false);
       }
-      toast.success('Threshold Removed.');
-      void load();
     },
-    [toast, load]
+    [toast, load, isMounted]
   );
 
   if (!loaded) return null;
