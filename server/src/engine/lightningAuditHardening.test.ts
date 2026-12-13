@@ -27,6 +27,7 @@ const mocks = vi.hoisted(() => ({
   blindOff: vi.fn(),
   cashoutVoluntary: vi.fn(),
   cashoutForced: vi.fn(),
+  processLeavePending: vi.fn(),
   frozen: { v: false },
   rpc: vi.fn(),
 }));
@@ -41,6 +42,7 @@ vi.mock('../services/supabase/cashSessions.js', async (importOriginal) => ({
 vi.mock('../services/supabase/seats.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   atomicCashout: (...a: unknown[]) => mocks.cashoutForced(...a),
+  processLeavePending: (...a: unknown[]) => mocks.processLeavePending(...a),
 }));
 vi.mock('../services/supabase/client.js', () => ({
   supabase: {
@@ -174,6 +176,7 @@ beforeEach(() => {
   mocks.blindOff.mockResolvedValue(true);
   mocks.cashoutVoluntary.mockResolvedValue({ ok: true, stack: 120 });
   mocks.cashoutForced.mockResolvedValue({ ok: true, stack: 120 });
+  mocks.processLeavePending.mockResolvedValue([]);
   mocks.rpc.mockResolvedValue({ data: null, error: null });
 });
 
@@ -419,7 +422,7 @@ describe('Engine #2 + Client H2 — dealing_halted_reason snapshots, halt transi
     );
   });
 
-  it('ServerTableEngineDealing excludes leave_pending=true from dealable candidates', () => {
+  it('ServerTableEngineDealing excludes ordinary leave_pending=true seats while still dealing Classic blinded-off leave_pending seats', () => {
     const dealingSrc = readFileSync(
       join(process.cwd(), 'src', 'engine', 'ServerTableEngineDealing.ts'),
       'utf8'
@@ -428,5 +431,139 @@ describe('Engine #2 + Client H2 — dealing_halted_reason snapshots, halt transi
     expect(idx).toBeGreaterThan(-1);
     const block = dealingSrc.slice(idx, dealingSrc.indexOf(');', idx) + 2);
     expect(block).toContain('p.leave_pending !== true');
+    expect(block).toMatch(
+      /p\.leave_pending !== true \|\|\s*\(!this\.isTournamentTable\(\) && this\.dealsInWhileSittingOut\(p\.user_id\)\)/
+    );
+  });
+
+  it('Classic Cash / Must Move refused-at-settlement leave_pending + hr_blind_off seat stays dealable with a playing seat and never deadlocks (Backup soak regression)', () => {
+    const activeId = '33333333-0000-4000-8000-000000000033';
+    const activeOcc = 'ffffffff-0000-4000-8000-000000000033';
+    const ordinaryLeavingId = '44444444-0000-4000-8000-000000000044';
+    const ordinaryLeavingOcc = 'ffffffff-0000-4000-8000-000000000044';
+
+    for (const [userId, isHorse] of [
+      [HUMAN, false],
+      [HORSE, true],
+    ] as const) {
+      const e = makeCashEngine(userId, isHorse, {
+        clusterId: CLUSTER,
+        leavePending: true,
+        isSittingOut: false,
+      });
+      e.seatedPlayers.push(
+        {
+          user_id: activeId,
+          username: 'active_player',
+          seat_number: 3,
+          occupancy_id: activeOcc,
+          stack: 100,
+          is_horse: true,
+          is_sitting_out: false,
+          leave_pending: false,
+        },
+        {
+          user_id: ordinaryLeavingId,
+          username: 'ordinary_leaver',
+          seat_number: 4,
+          occupancy_id: ordinaryLeavingOcc,
+          stack: 100,
+          is_horse: false,
+          is_sitting_out: false,
+          leave_pending: true,
+        }
+      );
+      e.disconnectEngine.registerPlayer(TABLE, activeId);
+      e.disconnectEngine.registerPlayer(TABLE, ordinaryLeavingId);
+      e.chipContinuity.rows.set(
+        userId,
+        makeRow(userId, { hands_remaining: 8, leave_locked: true, blind_off: false })
+      );
+
+      // Settlement refuses the mid-hand leave because hands are owed: leave_pending stays true,
+      // seat transitions into client-sat-out blind-off.
+      e.onLeaveRefusedAtSettlement(userId, 0, OCC);
+      expect(e.leaveHeldByClock.get(userId)).toBe(OCC);
+      expect(e.disconnectEngine.isSittingOut(TABLE, userId)).toBe(true);
+      expect(e.disconnectEngine.isClientSitOut(TABLE, userId)).toBe(true);
+      expect(e.seatedPlayers[0].is_sitting_out).toBe(true);
+
+      // Active seat + blinded-off leave_pending seat are dealable (2); ordinary leave_pending seat is excluded!
+      expect(e.isBlindedOff(userId)).toBe(true);
+      expect(e.dealsInWhileSittingOut(userId)).toBe(true);
+      expect(e.dealsInWhileSittingOut(ordinaryLeavingId)).toBe(false);
+      expect(e.dealableCount()).toBe(2);
+
+      // If the active player leaves, an ordinary leave_pending seat does NOT count as a playing seat.
+      e.seatedPlayers = e.seatedPlayers.filter((p: any) => p.user_id !== activeId);
+      expect(e.hasPlayingSeat()).toBe(false);
+      expect(e.dealsInWhileSittingOut(userId)).toBe(false);
+      expect(e.dealableCount()).toBe(0);
+    }
+  });
+
+  it('restoreBlindOffFromSessions on Classic Cash resets queuedLeaveProbeDone once for leave_pending + hr_blind_off without fighting forced kicks', () => {
+    const e = makeCashEngine(HORSE, true, {
+      clusterId: CLUSTER,
+      leavePending: true,
+      isSittingOut: true,
+    });
+    e.queuedLeaveProbeDone = true;
+    e.chipContinuity.rows.set(
+      HORSE,
+      makeRow(HORSE, { hands_remaining: 6, leave_locked: true, blind_off: true })
+    );
+
+    e.restoreBlindOffFromSessions();
+    expect(e.leaveHeldByClock.has(HORSE)).toBe(false);
+    expect(e.queuedLeaveProbeDone).toBe(false);
+
+    // Second pass for the same occupancy does not re-reset queuedLeaveProbeDone.
+    e.queuedLeaveProbeDone = true;
+    e.restoreBlindOffFromSessions();
+    expect(e.queuedLeaveProbeDone).toBe(true);
+  });
+
+  it('sweepQueuedLeaves keeps queuedLeaveProbeDone=false when processLeavePending throws or reports a transient seat failure', async () => {
+    const e = makeCashEngine(HUMAN, false, {
+      clusterId: CLUSTER,
+      dealingHaltLock: true,
+      dealingHaltReason: 'lightning',
+      clusterLightningEnabled: true,
+      leavePending: true,
+    });
+    e.queuedLeaveProbeDone = false;
+
+    // 1. Thrown read error: queuedLeaveProbeDone must stay false so the next pass retries.
+    mocks.processLeavePending.mockRejectedValueOnce(new Error('gateway 502'));
+    await expect(e.sweepQueuedLeaves()).rejects.toThrow('gateway 502');
+    expect(e.queuedLeaveProbeDone).toBe(false);
+    expect(e.shouldSweepQueuedLeaves()).toBe(true);
+
+    // 2. Per-seat transient cashout failure callback: queuedLeaveProbeDone must stay false.
+    mocks.processLeavePending.mockImplementationOnce(
+      async (
+        _tableId: string,
+        _clubId: string,
+        _onLocked?: unknown,
+        _onDeparted?: unknown,
+        _diag?: unknown,
+        _onLightningDeferred?: unknown,
+        _holdSeat?: unknown,
+        onSeatFailed?: (uid: string, occ: string) => void
+      ) => {
+        onSeatFailed?.(HUMAN, OCC);
+        return [];
+      }
+    );
+    await e.sweepQueuedLeaves();
+    expect(e.queuedLeaveProbeDone).toBe(false);
+    expect(e.shouldSweepQueuedLeaves()).toBe(true);
+
+    // 3. Clean sweep (no failure): queuedLeaveProbeDone latches true.
+    mocks.processLeavePending.mockResolvedValueOnce([]);
+    await e.sweepQueuedLeaves();
+    expect(e.queuedLeaveProbeDone).toBe(true);
+    expect(e.shouldSweepQueuedLeaves()).toBe(false);
   });
 });

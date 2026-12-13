@@ -1194,7 +1194,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         const candidates = this.seatedPlayers.filter(
           (p) =>
             p.stack > 0 &&
-            p.leave_pending !== true &&
+            (p.leave_pending !== true ||
+              (!this.isTournamentTable() && this.dealsInWhileSittingOut(p.user_id))) &&
             (!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
               this.dealsInWhileSittingOut(p.user_id)) &&
             !this.waitingForBB.has(p.user_id) &&
@@ -2726,7 +2727,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       let rawSweep: ReturnType<typeof processLeavePending> | null = null;
       let budgetedSweep: ReturnType<typeof processLeavePending> | null = null;
       if (leaveSweepCanRace) {
-        if (this.dealingHaltLock) this.queuedLeaveProbeDone = true;
+        const haltedSweep = Boolean(this.dealingHaltLock);
+        if (haltedSweep) this.queuedLeaveProbeDone = true;
         rawSweep = processLeavePending(
           this.tableId,
           this.tableInfo?.club_id || '',
@@ -2736,8 +2738,18 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           },
           undefined,
           undefined,
-          (userId, occupancyId) => this.noteLightningDeferredLeave(userId, occupancyId)
+          (userId, occupancyId) => this.noteLightningDeferredLeave(userId, occupancyId),
+          undefined,
+          () => {
+            if (haltedSweep) this.queuedLeaveProbeDone = false;
+          }
         );
+        if (haltedSweep) {
+          rawSweep = rawSweep.catch((err) => {
+            this.queuedLeaveProbeDone = false;
+            throw err;
+          });
+        }
         rawSweep = this.timeCashPrepareBranch('leave_pending', rawSweep);
         budgetedSweep = this.withStepBudget(
           'leave_pending',
