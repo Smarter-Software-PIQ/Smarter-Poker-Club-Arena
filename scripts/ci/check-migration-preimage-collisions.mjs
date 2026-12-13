@@ -571,8 +571,10 @@ export function extractMigrationMd5Pins(sql) {
   //    (1, 'schema.fn(args)', '<pre_md5>', '<post_md5>')
   const tupleRe =
     /\(\s*(?:\d+\s*,\s*)?'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'\s*,\s*'([0-9a-f]{32})'\s*,\s*'([0-9a-f]{32})'\s*[,)]/gi;
+  const twoMd5TupleOffsets = new Set();
   let m;
   while ((m = tupleRe.exec(code)) !== null) {
+    twoMd5TupleOffsets.add(m.index);
     const sig = m[1];
     const normalizedSig = normalizeSignature(sig);
     const preMd5 = m[2].toLowerCase();
@@ -596,18 +598,60 @@ export function extractMigrationMd5Pins(sql) {
     });
   }
 
-  // 2. Direct md5(pg_get_functiondef(...)) comparisons:
-  //    md5(pg_get_functiondef('schema.fn(args)'::regprocedure)) IS DISTINCT FROM '<md5>'
-  //    md5(pg_get_functiondef(to_regprocedure('schema.fn(args)'))) <> '<md5>'
-  //    md5(pg_get_functiondef(...)) NOT IN ('<md5a>', '<md5b>')
+  // 1b. Single-MD5 VALUES tuples inside DO blocks whose body hashes function
+  //     definitions via md5(pg_get_functiondef(...)), e.g. DO $postimage$ loops:
+  //     ('schema.fn(args)', '<expected_md5>', ...)
+  const singleTupleRe =
+    /\(\s*(?:\d+\s*,\s*)?'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'\s*,\s*'([0-9a-f]{32})'\s*[,)]/gi;
+  for (const block of doBlocks) {
+    const body = block.body;
+    if (
+      !/\bVALUES\b/i.test(body) ||
+      !/\bmd5\s*\(\s*(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(/i.test(body)
+    ) {
+      continue;
+    }
+    singleTupleRe.lastIndex = 0;
+    while ((m = singleTupleRe.exec(body)) !== null) {
+      const absOffset = block.bodyStart + m.index;
+      if (twoMd5TupleOffsets.has(absOffset)) continue;
+      const sig = m[1];
+      const normalizedSig = normalizeSignature(sig);
+      const md5 = m[2].toLowerCase();
+      const line = lineNumberAt(src, absOffset);
+      if (isPostImageAssertionContext(code, absOffset, m[0].length, normalizedSig, doBlocks)) {
+        postImages.push({
+          sig,
+          normalizedSig,
+          md5,
+          line,
+          kind: 'values-single-post',
+        });
+      } else {
+        preImages.push({
+          sig,
+          normalizedSig,
+          md5,
+          acceptedMd5s: [md5],
+          line,
+          kind: 'values-single-pre',
+          blockStart: block.bodyStart,
+        });
+      }
+    }
+  }
+
+  // 2 & 2b. Direct md5(pg_get_functiondef(...)) comparisons and single-hop
+  //     variable-bound pins inside DO blocks, collected and processed in
+  //     source order so unchanged-dependency re-assertions in a later DO block
+  //     are recognized regardless of direct vs variable-bound syntax.
+  const pinObservations = [];
+
   const directRe =
     /\bmd5\s*\(\s*(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(\s*(?:(?:pg_catalog\s*\.\s*)?to_regprocedure\s*\(\s*'([^']+)'\s*\)|'([^']+)'\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure)\s*\)\s*\)\s*(?:(is\s+distinct\s+from|<>|!=)\s*'([0-9a-f]{32})'|not\s+in\s*\(([^)]+)\))/gi;
   while ((m = directRe.exec(code)) !== null) {
     const sig = m[1] || m[2];
     if (!sig || !sig.includes('(')) continue;
-    const normalizedSig = normalizeSignature(sig);
-    const line = lineNumberAt(src, m.index);
-
     let hashes = [];
     if (m[4]) {
       hashes = [m[4].toLowerCase()];
@@ -615,58 +659,15 @@ export function extractMigrationMd5Pins(sql) {
       hashes = [...m[5].matchAll(/'([0-9a-f]{32})'/gi)].map((h) => h[1].toLowerCase());
     }
     if (hashes.length === 0) continue;
-
-    if (isPostImageAssertionContext(code, m.index, m[0].length, normalizedSig, doBlocks)) {
-      if (hashes.length === 1) {
-        postImages.push({
-          sig,
-          normalizedSig,
-          md5: hashes[0],
-          line,
-          kind: 'post-assertion',
-        });
-      }
-    } else {
-      preImages.push({
-        sig,
-        normalizedSig,
-        md5: hashes[0],
-        acceptedMd5s: hashes,
-        line,
-        kind: 'direct-pin',
-      });
-    }
+    pinObservations.push({
+      sig,
+      hashes,
+      absOffset: m.index,
+      matchLen: m[0].length,
+      preKind: 'direct-pin',
+    });
   }
 
-  // 2b. Single-hop variable-bound pins inside DO blocks:
-  //     v_fn := 'schema.fn(...)'::regprocedure; ... md5(pg_get_functiondef(v_fn)) <> '<md5>'
-  //     v_def := pg_get_functiondef('schema.fn(...)'::regprocedure); ... md5(v_def) <> '<md5>'
-  //     v_actual := md5(pg_get_functiondef('schema.fn(...)'::regprocedure | v_fn)); ... v_actual <> '<md5>'
-  const recordPin = (sig, hashes, absOffset, matchLen) => {
-    if (!sig || !sig.includes('(') || hashes.length === 0) return;
-    const normalizedSig = normalizeSignature(sig);
-    const line = lineNumberAt(src, absOffset);
-    if (isPostImageAssertionContext(code, absOffset, matchLen, normalizedSig, doBlocks)) {
-      if (hashes.length === 1) {
-        postImages.push({
-          sig,
-          normalizedSig,
-          md5: hashes[0],
-          line,
-          kind: 'post-assertion',
-        });
-      }
-    } else {
-      preImages.push({
-        sig,
-        normalizedSig,
-        md5: hashes[0],
-        acceptedMd5s: hashes,
-        line,
-        kind: 'var-bound-pin',
-      });
-    }
-  };
   for (const block of doBlocks) {
     const body = block.body;
     const regprocVars = new Map();
@@ -775,14 +776,93 @@ export function extractMigrationMd5Pins(sql) {
         else hashVars.delete(ev.varName);
       } else if (ev.type === 'cmp-reg') {
         const sig = regprocVars.get(ev.varName);
-        if (sig) recordPin(sig, ev.hashes, block.bodyStart + ev.pos, ev.len);
+        if (sig && ev.hashes.length > 0) {
+          pinObservations.push({
+            sig,
+            hashes: ev.hashes,
+            absOffset: block.bodyStart + ev.pos,
+            matchLen: ev.len,
+            preKind: 'var-bound-pin',
+          });
+        }
       } else if (ev.type === 'cmp-def') {
         const sig = defVars.get(ev.varName);
-        if (sig) recordPin(sig, ev.hashes, block.bodyStart + ev.pos, ev.len);
+        if (sig && ev.hashes.length > 0) {
+          pinObservations.push({
+            sig,
+            hashes: ev.hashes,
+            absOffset: block.bodyStart + ev.pos,
+            matchLen: ev.len,
+            preKind: 'var-bound-pin',
+          });
+        }
       } else if (ev.type === 'cmp-hash') {
         const sig = hashVars.get(ev.varName);
-        if (sig) recordPin(sig, ev.hashes, block.bodyStart + ev.pos, ev.len);
+        if (sig && ev.hashes.length > 0) {
+          pinObservations.push({
+            sig,
+            hashes: ev.hashes,
+            absOffset: block.bodyStart + ev.pos,
+            matchLen: ev.len,
+            preKind: 'var-bound-pin',
+          });
+        }
       }
+    }
+  }
+
+  pinObservations.sort((a, b) => a.absOffset - b.absOffset);
+  for (const obs of pinObservations) {
+    const { sig, hashes, absOffset, matchLen, preKind } = obs;
+    if (!sig || !sig.includes('(') || hashes.length === 0) continue;
+    const normalizedSig = normalizeSignature(sig);
+    const line = lineNumberAt(src, absOffset);
+    const enclosing = doBlocks.find((b) => absOffset >= b.bodyStart && absOffset < b.bodyEnd);
+    const blockStart = enclosing ? enclosing.bodyStart : -1;
+
+    if (isPostImageAssertionContext(code, absOffset, matchLen, normalizedSig, doBlocks)) {
+      if (hashes.length === 1) {
+        postImages.push({
+          sig,
+          normalizedSig,
+          md5: hashes[0],
+          line,
+          kind: 'post-assertion',
+        });
+      }
+    } else if (
+      blockStart >= 0 &&
+      hashes.length === 1 &&
+      !redefinedSigs.has(normalizedSig) &&
+      preImages.some(
+        (p) =>
+          p.normalizedSig === normalizedSig &&
+          p.blockStart !== undefined &&
+          p.blockStart >= 0 &&
+          p.blockStart < blockStart &&
+          p.acceptedMd5s.includes(hashes[0])
+      )
+    ) {
+      // A migration that pins an unchanged dependency function in an early DO block
+      // and re-asserts that exact same MD5 in a later contract-proof DO block
+      // without redefining that overload is proving its post-image stayed identical.
+      postImages.push({
+        sig,
+        normalizedSig,
+        md5: hashes[0],
+        line,
+        kind: 'unchanged-post-assertion',
+      });
+    } else {
+      preImages.push({
+        sig,
+        normalizedSig,
+        md5: hashes[0],
+        acceptedMd5s: hashes,
+        line,
+        kind: preKind,
+        blockStart,
+      });
     }
   }
 

@@ -12,6 +12,7 @@ import { join } from 'node:path';
 import {
   PREIMAGE_COLLISION_CHECKED_FROM,
   checkMigrationsDir,
+  extractMigrationMd5Pins,
   findPreimageCollisions,
   isPreimageCollisionChecked,
   normalizeSignature,
@@ -570,5 +571,113 @@ describe('migration pre-image MD5 freshness check', () => {
       earlierPostMd5: MD5_B,
       earlierFile: 'supabase/migrations/20261115000000_recorded_earlier.sql',
     });
+  });
+
+  it('F8-7: extracts single-MD5 VALUES tuples inside DO $postimage$ and DO $preimage$ verification loops', () => {
+    const migrations = [
+      {
+        file: 'supabase/migrations/20261120010000_values_postimage.sql',
+        sql: `
+          CREATE OR REPLACE FUNCTION public.fn_val_post(p_id uuid) RETURNS void LANGUAGE sql AS $$ SELECT; $$;
+          DO $postimage$
+          DECLARE
+            v_row record;
+            v_actual text;
+          BEGIN
+            FOR v_row IN
+              SELECT * FROM (VALUES
+                ('public.fn_val_post(uuid)', '${MD5_B}', true)
+              ) AS t(sig, expected_md5, expected_secdef)
+            LOOP
+              SELECT md5(pg_get_functiondef(v_row.sig::regprocedure)) INTO v_actual;
+              IF v_actual IS DISTINCT FROM v_row.expected_md5 THEN
+                RAISE EXCEPTION 'POSTIMAGE_MISMATCH %', v_row.sig;
+              END IF;
+            END LOOP;
+          END $postimage$;
+        `,
+      },
+      {
+        file: 'supabase/migrations/20261120020000_values_preimage_stale.sql',
+        sql: `
+          DO $preimage$
+          DECLARE
+            v_row record;
+          BEGIN
+            FOR v_row IN
+              SELECT * FROM (VALUES
+                ('public.fn_val_post(uuid)', '${MD5_A}')
+              ) AS t(sig, expected_md5)
+            LOOP
+              IF md5(pg_get_functiondef(v_row.sig::regprocedure)) IS DISTINCT FROM v_row.expected_md5 THEN
+                RAISE EXCEPTION 'PREIMAGE_MISMATCH %', v_row.sig;
+              END IF;
+            END LOOP;
+          END $preimage$;
+        `,
+      },
+    ];
+    const firstPins = extractMigrationMd5Pins(migrations[0].sql);
+    expect(firstPins.postImages).toHaveLength(1);
+    expect(firstPins.postImages[0]).toMatchObject({
+      normalizedSig: 'public.fn_val_post(uuid)',
+      md5: MD5_B,
+      kind: 'values-single-post',
+    });
+
+    const collisions = findPreimageCollisions(migrations);
+    expect(collisions).toHaveLength(1);
+    expect(collisions[0]).toMatchObject({
+      signature: 'public.fn_val_post(uuid)',
+      expectedPreMd5: MD5_A,
+      earlierPostMd5: MD5_B,
+    });
+  });
+
+  it('F8-8: recognizes unchanged-dependency post-assertion in a later DO block without excusing a modified function', () => {
+    const unchangedSql = `
+      DO $preimage$
+      BEGIN
+        IF md5(pg_get_functiondef('public.fn_dep_ov(uuid)'::regprocedure)) IS DISTINCT FROM '${MD5_A}' THEN
+          RAISE EXCEPTION 'dep_changed';
+        END IF;
+      END $preimage$;
+      CREATE OR REPLACE FUNCTION public.fn_dep_ov(p_id uuid, p_extra text) RETURNS void LANGUAGE sql AS $$ SELECT; $$;
+      DO $contract_proof$
+      BEGIN
+        IF md5(pg_get_functiondef('public.fn_dep_ov(uuid)'::regprocedure)) IS DISTINCT FROM '${MD5_A}' THEN
+          RAISE EXCEPTION 'legacy_dep_body_changed';
+        END IF;
+      END $contract_proof$;
+    `;
+    const unchangedPins = extractMigrationMd5Pins(unchangedSql);
+    expect(unchangedPins.preImages).toHaveLength(1);
+    expect(unchangedPins.postImages).toHaveLength(1);
+    expect(unchangedPins.postImages[0]).toMatchObject({
+      normalizedSig: 'public.fn_dep_ov(uuid)',
+      md5: MD5_A,
+      kind: 'unchanged-post-assertion',
+    });
+
+    // Negative check: when the SAME overload IS redefined AFTER two identical pre-image checks,
+    // neither pre-image check may be misclassified as a post-image declaration.
+    const modifiedSql = `
+      DO $pre1$
+      BEGIN
+        IF md5(pg_get_functiondef('public.fn_mod(uuid)'::regprocedure)) IS DISTINCT FROM '${MD5_A}' THEN
+          RAISE EXCEPTION 'pre1';
+        END IF;
+      END $pre1$;
+      DO $pre2$
+      BEGIN
+        IF md5(pg_get_functiondef('public.fn_mod(uuid)'::regprocedure)) IS DISTINCT FROM '${MD5_A}' THEN
+          RAISE EXCEPTION 'pre2';
+        END IF;
+      END $pre2$;
+      CREATE OR REPLACE FUNCTION public.fn_mod(p_id uuid) RETURNS void LANGUAGE sql AS $$ SELECT; $$;
+    `;
+    const modifiedPins = extractMigrationMd5Pins(modifiedSql);
+    expect(modifiedPins.preImages).toHaveLength(2);
+    expect(modifiedPins.postImages).toHaveLength(0);
   });
 });

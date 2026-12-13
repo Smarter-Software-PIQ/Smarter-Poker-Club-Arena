@@ -30,6 +30,14 @@ import {
 
 const REPO = join(__dirname, '..');
 const FROM = '20261209012000';
+/**
+ * Cutoff for single-MD5 VALUES pre-image loops (`values-single-pre`).
+ * Three historical installed migrations from 2026-12-10..11 (20261210071250,
+ * 20261210191912, 20261211142400) used single-MD5 VALUES pre-image loops
+ * before the analyzer extracted that form; every migration after 20261211150000
+ * is bound by the post-image rule for `values-single-pre` too.
+ */
+const VALUES_SINGLE_PRE_FROM = '20261211150000';
 
 /** Every `<file>: <function>` a migration pins without declaring what it leaves installed. */
 function undeclared(repo: string): string[] {
@@ -44,8 +52,10 @@ function undeclared(repo: string): string[] {
         (p: { normalizedSig: string }) => p.normalizedSig
       )
     );
-    for (const pre of preImages as Array<{ normalizedSig: string }>)
+    for (const pre of preImages as Array<{ normalizedSig: string; kind?: string }>) {
+      if (pre.kind === 'values-single-pre' && file < VALUES_SINGLE_PRE_FROM) continue;
       if (!declared.has(pre.normalizedSig)) missing.push(`${file}: ${pre.normalizedSig}`);
+    }
   }
   return missing;
 }
@@ -159,5 +169,44 @@ describe('a migration that pins a function also declares what it leaves installe
       [stale.file]
     );
     expect(findPreimageCollisions([recording, right])).toEqual([]);
+  });
+
+  it('binds single-MD5 VALUES pre-image loops from 20261211150000 on and accepts matching DO $postimage$ VALUES loops', () => {
+    const repo = mkdtempSync(join(tmpdir(), 'post-image-values-law-'));
+    scratch.push(repo);
+    mkdirSync(join(repo, 'supabase', 'migrations'), { recursive: true });
+    mkdirSync(join(repo, 'scripts', 'ci'), { recursive: true });
+    writeFileSync(
+      join(repo, 'scripts', 'ci', 'recorded-migrations.manifest.json'),
+      JSON.stringify({ recordings: [] })
+    );
+    const preOnlySql = `BEGIN;
+DO $preimage$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES ('${SIG}', '${BEFORE}')) AS t(sig, expected) LOOP
+    IF md5(pg_get_functiondef(r.sig::regprocedure)) IS DISTINCT FROM r.expected THEN
+      RAISE EXCEPTION 'PREIMAGE';
+    END IF;
+  END LOOP;
+END $preimage$;
+COMMIT;\n`;
+    const file = '20261213120000_values_pre_without_post.sql';
+    writeFileSync(join(repo, 'supabase', 'migrations', file), preOnlySql);
+    expect(undeclared(repo)).toEqual([`${file}: ${SIG}`]);
+
+    const withPostSql = `${preOnlySql.replace('COMMIT;', '')}
+DO $postimage$
+DECLARE r record;
+BEGIN
+  FOR r IN SELECT * FROM (VALUES ('${SIG}', '${AFTER}', true)) AS t(sig, expected, secdef) LOOP
+    IF md5(pg_get_functiondef(r.sig::regprocedure)) IS DISTINCT FROM r.expected THEN
+      RAISE EXCEPTION 'POSTIMAGE';
+    END IF;
+  END LOOP;
+END $postimage$;
+COMMIT;\n`;
+    writeFileSync(join(repo, 'supabase', 'migrations', file), withPostSql);
+    expect(undeclared(repo)).toEqual([]);
   });
 });
