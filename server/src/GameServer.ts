@@ -4476,6 +4476,8 @@ export class GameServer {
     /* Where a horse sits reads the button of the hand being dealt (HorseSeatChoice). */
     buttonSeatOf: (tableId) => this.getTableEngine(tableId)?.getCurrentButtonSeat() ?? null,
     wakeCashTable: (tableId) => this.getTableEngine(tableId)?.wakeWaitingForPlayers(),
+    seatArrivalOf: (tableId, userId, request) =>
+      this.getTableEngine(tableId)?.noteSeatArrival(userId, request) ?? null,
   });
   /** Operation Table Stakes, Slice 6: the tables of a must-move game open,
    *  feed, break and sleep on their own. Leader-only, like the fleet. */

@@ -789,6 +789,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       const dealable = this.seatedPlayers.filter(
         (p) =>
           p.stack > 0 &&
+          (p.leave_pending !== true ||
+            (!this.isTournamentTable() && this.dealsInWhileSittingOut(p.user_id))) &&
           // Tournament sit-outs are dealt in (blind-off) — the watchdog must
           // agree with the dealing loop or it would restart an "idle" table.
           (!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||

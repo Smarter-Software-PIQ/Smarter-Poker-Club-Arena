@@ -3348,6 +3348,14 @@
       "why": "Horse fleet subsequent-horse opening ramp stagger gap in [25s, 45s) (out of hand)"
     },
     {
+      "file": "services/HorseLoneTable.ts",
+      "fn": "horseSitDownBuyInDelayMs",
+      "kind": "draw",
+      "text": "fnv1a32(`${tableId}|${horseId}|sit-down-buyin|${bucket}`) % HORSE_SIT_DOWN_BUYIN_JITTER_MS;",
+      "cls": "C",
+      "why": "Horse fleet sit-down Buying In pause duration in [4s, 9s) before atomic_table_buyin (out of hand)"
+    },
+    {
       "file": "services/HorseSessionRotator.ts",
       "fn": "rotate",
       "kind": "draw",
