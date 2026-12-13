@@ -19,7 +19,8 @@ const port = String(45000 + Math.floor(Math.random() * 15000));
 let identity = {};
 let user = process.env.USER || 'postgres';
 if (process.getuid?.() === 0) {
-  const id = (flag) => Number(spawnSync('id', [flag, 'postgres'], { encoding: 'utf8' }).stdout.trim());
+  const id = (flag) =>
+    Number(spawnSync('id', [flag, 'postgres'], { encoding: 'utf8' }).stdout.trim());
   identity = { uid: id('-u'), gid: id('-g') };
   user = 'postgres';
   fs.chownSync(dir, identity.uid, identity.gid);
@@ -29,7 +30,20 @@ function run(bin, argv, options = {}) {
   if (result.status !== 0) throw Error(`${bin} failed: ${result.stderr || result.stdout}`);
   return result.stdout;
 }
-const psql = (db, extra = []) => ['-h', dir, '-p', port, '-U', user, '-d', db, '-v', 'ON_ERROR_STOP=1', '-q', ...extra];
+const psql = (db, extra = []) => [
+  '-h',
+  dir,
+  '-p',
+  port,
+  '-U',
+  user,
+  '-d',
+  db,
+  '-v',
+  'ON_ERROR_STOP=1',
+  '-q',
+  ...extra,
+];
 const query = (db, sql, extra) => run('psql', psql(db, extra), { input: sql });
 const read = (file) => fs.readFileSync(path.join(here, file), 'utf8');
 const manifest = JSON.parse(read('manifest.json'));
@@ -45,14 +59,20 @@ const fromRepository = manifest.fromRepository
 // place by 20261107040516: replay that file's own patch block.
 const clubPatch = /DO \$patch\$[\s\S]*?END \$patch\$;/.exec(
   fs.readFileSync(
-    path.join(root, 'supabase/migrations', migrations.find((m) => m.startsWith('20261107040516'))),
+    path.join(
+      root,
+      'supabase/migrations',
+      migrations.find((m) => m.startsWith('20261107040516'))
+    ),
     'utf8'
   )
 )?.[0];
 if (!clubPatch) throw Error('20261107040516 patch block absent');
 const assertHashes = (db) => {
   for (const [sig, md5] of Object.entries(manifest.installed)) {
-    const got = query(db, `SELECT md5(pg_get_functiondef('${sig}'::regprocedure));`, ['-At']).trim();
+    const got = query(db, `SELECT md5(pg_get_functiondef('${sig}'::regprocedure));`, [
+      '-At',
+    ]).trim();
     if (got !== md5) throw Error(`Fixture image of ${sig} is ${got}, production is ${md5}`);
   }
 };
@@ -63,7 +83,10 @@ function build(db) {
     `DO $$ BEGIN IF current_setting('server_version_num')::int NOT BETWEEN 160000 AND 179999 OR inet_server_addr() IS NOT NULL OR EXISTS (SELECT 1 FROM pg_class WHERE relnamespace = 'public'::regnamespace) THEN RAISE EXCEPTION 'fresh isolated PostgreSQL 16 or 17 only'; END IF; END $$;`
   );
   query(db, read('schema.sql'));
-  query(db, 'SET check_function_bodies = off;\n' + fromRepository + '\n' + read('installed-production.sql'));
+  query(
+    db,
+    'SET check_function_bodies = off;\n' + fromRepository + '\n' + read('installed-production.sql')
+  );
   query(db, clubPatch);
   assertHashes(db);
   query(db, read('sim.sql'));
@@ -72,30 +95,46 @@ let started = false;
 try {
   run('initdb', ['-D', path.join(dir, 'data'), '-A', 'trust', '--no-locale', '-U', user]);
   run('pg_ctl', [
-    '-D', path.join(dir, 'data'), '-l', path.join(dir, 'postgres.log'),
-    '-o', `-k ${dir} -p ${port} -c listen_addresses='' -c shared_memory_type=mmap`, '-w', 'start',
+    '-D',
+    path.join(dir, 'data'),
+    '-l',
+    path.join(dir, 'postgres.log'),
+    '-o',
+    `-k ${dir} -p ${port} -c listen_addresses='' -c shared_memory_type=mmap`,
+    '-w',
+    'start',
   ]);
   started = true;
-  run('psql', psql('postgres'), { input: 'CREATE ROLE service_role; CREATE ROLE authenticated; CREATE ROLE anon;' });
+  run('psql', psql('postgres'), {
+    input: 'CREATE ROLE service_role; CREATE ROLE authenticated; CREATE ROLE anon;',
+  });
   const sql = fs.readFileSync(path.join(root, migration), 'utf8');
 
   build('before');
   const before = query('before', read('behavior.sql'), ['-v', 'mode=before']);
   console.log(before);
   for (const s of ['S1', 'S2', 'S4', 'S6'])
-    if (!before.includes(`${s} STRAND REPRODUCED`)) throw Error(`${s} did not reproduce before the migration`);
+    if (!before.includes(`${s} STRAND REPRODUCED`))
+      throw Error(`${s} did not reproduce before the migration`);
 
   build('after');
   query('after', sql);
   // Installed twice is refused by its own guard, never silently re-patched.
-  const again = spawnSync(path.join(pg, 'psql'), psql('after'), { input: sql, encoding: 'utf8', ...identity });
+  const again = spawnSync(path.join(pg, 'psql'), psql('after'), {
+    input: sql,
+    encoding: 'utf8',
+    ...identity,
+  });
   if (again.status === 0 || !/LIGHTNING_BLIND_OFF_SOURCE_CHANGED/.test(again.stderr))
     throw Error('The migration did not refuse a changed installed image');
   const after = query('after', read('behavior.sql'), ['-v', 'mode=after']);
   console.log(after);
   for (const s of ['S1', 'S2', 'S4', 'S6'])
     if (!after.includes(`${s} COMPLETES`)) throw Error(`${s} did not complete after the migration`);
-  if (!before.includes('LIGHTNING_BLIND_OFF_POSTGRES_PASS before') || !after.includes('LIGHTNING_BLIND_OFF_POSTGRES_PASS after'))
+  if (
+    !before.includes('LIGHTNING_BLIND_OFF_POSTGRES_PASS before') ||
+    !after.includes('LIGHTNING_BLIND_OFF_POSTGRES_PASS after')
+  )
     throw Error('Behavior did not run to its end');
   // The function images above exclude ACLs. Reapply the originating grants
   // before testing which legacy and scoped RPCs PostgREST roles can execute.
@@ -104,9 +143,11 @@ try {
     if (!file) throw Error(`Migration ${version} absent`);
     return fs.readFileSync(path.join(root, 'supabase/migrations', file), 'utf8');
   };
-  const stopAcl = migrationText('20261008111425').split('\n').filter((line) =>
-    /^(REVOKE|GRANT).* ON FUNCTION public\.fn_lightning_stop_playing\(uuid\)/.test(line)
-  );
+  const stopAcl = migrationText('20261008111425')
+    .split('\n')
+    .filter((line) =>
+      /^(REVOKE|GRANT).* ON FUNCTION public\.fn_lightning_stop_playing\(uuid\)/.test(line)
+    );
   if (stopAcl.length !== 2) throw Error('Unrecognized original stop grants');
   query('after', stopAcl.join('\n'));
   query('after', migrationText('20261112203847'));
@@ -119,27 +160,43 @@ try {
   }
   // Additional columns/constraint used by the canonical occupancy-bound
   // departure writer; the blind-off fixture never had to queue this request.
-  query('after', `
+  query(
+    'after',
+    `
     ALTER TABLE table_seats ADD COLUMN status text DEFAULT 'active';
     ALTER TABLE seat_departure_requests ADD PRIMARY KEY(occupancy_id);
-  `);
+  `
+  );
   const departureMigration = migrations.find((name) => name.startsWith('20260908220604'));
-  query('after', original(`supabase/migrations/${departureMigration}`, 'fn_request_seat_departure'));
-  const receiptTable = /CREATE TABLE IF NOT EXISTS public\.seat_cashout_receipts \([\s\S]*?\n\);/.exec(migrationText('20260908220604'));
+  query(
+    'after',
+    original(`supabase/migrations/${departureMigration}`, 'fn_request_seat_departure')
+  );
+  const receiptTable =
+    /CREATE TABLE IF NOT EXISTS public\.seat_cashout_receipts \([\s\S]*?\n\);/.exec(
+      migrationText('20260908220604')
+    );
   if (!receiptTable) throw Error('Canonical occupancy receipt table missing');
   query('after', receiptTable[0]);
-  query('after', original(`supabase/migrations/${departureMigration}`, 'fn_get_seat_cashout_receipt'));
+  query(
+    'after',
+    original(`supabase/migrations/${departureMigration}`, 'fn_get_seat_cashout_receipt')
+  );
   const baseline = query('after', read('scoped-room-leave.sql'), ['-v', 'before=true']);
-  if (!baseline.includes('LEGACY_STALE_ROOM_CLOSED_SUCCESSOR')) throw Error('Legacy stale-tab defect not reproduced');
+  if (!baseline.includes('LEGACY_STALE_ROOM_CLOSED_SUCCESSOR'))
+    throw Error('Legacy stale-tab defect not reproduced');
   query('after', migrationText('20261114220925'));
   const scoped = query('after', read('scoped-room-leave.sql'), ['-v', 'before=false']);
-  if (!scoped.includes('SCOPED_LIGHTNING_LEAVE_POSTGRES_PASS')) throw Error('Scoped leave proof incomplete');
+  if (!scoped.includes('SCOPED_LIGHTNING_LEAVE_POSTGRES_PASS'))
+    throw Error('Scoped leave proof incomplete');
   // Hold A's successful departure open on one real connection. An admission on
   // another must wait for the same anchor and recheck eligibility after commit.
   const owner = spawn(path.join(pg, 'psql'), psql('after', ['-At']), { ...identity });
   const lines = createInterface({ input: owner.stdout });
   let ownerError = '';
-  owner.stderr.on('data', (data) => { ownerError += data; });
+  owner.stderr.on('data', (data) => {
+    ownerError += data;
+  });
   const closed = new Promise((resolve) => owner.on('close', resolve));
   owner.stdin.write(`BEGIN; SELECT set_config('test.engine','true',true);
     SELECT sim.ok(sim.prepare_held_departure() @> '{"ok":true,"blind_off":false}', 'A owns the pending leave');
@@ -148,24 +205,33 @@ try {
   try {
     let held = false;
     for await (const line of lines) {
-      if (line === 'DEPARTURE_HELD') { held = true; break; }
+      if (line === 'DEPARTURE_HELD') {
+        held = true;
+        break;
+      }
     }
     if (!held) throw Error('Departure owner did not retain its transaction: ' + ownerError);
-    query('after', `
+    query(
+      'after',
+      `
       SET lock_timeout = '350ms';
       DO $$ BEGIN
         PERFORM sim.readmit_held_seat();
         RAISE EXCEPTION 'Admission did not serialize with pending physical departure';
       EXCEPTION WHEN lock_not_available THEN NULL; END $$;
-    `);
+    `
+    );
     owner.stdin.end('COMMIT;\n');
-    if (await closed !== 0) throw Error('Departure commit failed: ' + ownerError);
-    query('after', `
+    if ((await closed) !== 0) throw Error('Departure commit failed: ' + ownerError);
+    query(
+      'after',
+      `
       SELECT sim.ok(sim.readmit_held_seat() IS NULL AND
         EXISTS (SELECT 1 FROM seat_departure_requests WHERE user_id = sim.h()) AND
         NOT EXISTS (SELECT 1 FROM lightning_pool_session WHERE player_id = sim.h() AND exited_at IS NULL),
         'pending physical departure bars a successor after the shared lock releases');
-    `);
+    `
+    );
   } finally {
     if (!owner.stdin.writableEnded) owner.stdin.end('ROLLBACK;\n');
     await closed;
@@ -177,7 +243,8 @@ try {
       throw Error('Installed retirement predicate failed: ' + predicate);
   }
   const retired = query('after', read('retired-room-leave.sql'));
-  if (!retired.includes('RETIRED_ROOM_LEAVE_POSTGRES_PASS')) throw Error('Legacy retirement proof incomplete');
+  if (!retired.includes('RETIRED_ROOM_LEAVE_POSTGRES_PASS'))
+    throw Error('Legacy retirement proof incomplete');
   console.log(retired);
   console.log(baseline + scoped);
   console.log('SCOPED_DEPARTURE_SERIALIZES_ADMISSION_PASS');
@@ -297,7 +364,10 @@ try {
   );
   const bigWinMigration = migrations.find((name) => name.startsWith('20261111174148'));
   if (!bigWinMigration) throw Error('Migration 20261111174148 absent');
-  query('after', original(`supabase/migrations/${bigWinMigration}`, 'fn_lightning_blind_off_waive'));
+  query(
+    'after',
+    original(`supabase/migrations/${bigWinMigration}`, 'fn_lightning_blind_off_waive')
+  );
   query(
     'after',
     'REVOKE ALL ON FUNCTION public.fn_lightning_blind_off_waive(uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated; GRANT EXECUTE ON FUNCTION public.fn_lightning_blind_off_waive(uuid, uuid, uuid, text) TO service_role;'
@@ -324,7 +394,10 @@ try {
     encoding: 'utf8',
     ...identity,
   });
-  if (evictionAgain.status === 0 || !/LIGHTNING_EVICTION_PREIMAGE_DRIFTED/.test(evictionAgain.stderr))
+  if (
+    evictionAgain.status === 0 ||
+    !/LIGHTNING_EVICTION_PREIMAGE_DRIFTED/.test(evictionAgain.stderr)
+  )
     throw Error('20261212214541 did not refuse a changed installed image');
   for (const [, predicate] of evictionHardeningSql.matchAll(/^-- @live-proof: (.+)$/gm)) {
     if (query('after', 'SELECT (' + predicate + ');', ['-At']).trim() !== 't')
@@ -345,30 +418,33 @@ try {
   // L1 (2-connection PostgreSQL 17 lock-order proof): fn_cash_session_set_blind_off
   // must lock lightning_pool_session BEFORE cash_player_session so it never
   // deadlocks (40P01) against fn_lightning_reap_expired_disconnects.
-  // Connection A holds lightning_pool_session FOR UPDATE (the reaper cursor lock);
-  // Connection B runs fn_cash_session_set_blind_off(..., true) and must block on
-  // lightning_pool_session BEFORE acquiring cash_player_session so Connection A's
-  // UPDATE cash_player_session succeeds immediately with zero deadlock.
-  {
+  async function runLockOrderL1(label, passBanner) {
     query('after', 'SELECT sim.reset();');
     const connA = spawn(path.join(pg, 'psql'), psql('after', ['-At']), { ...identity });
     const linesA = createInterface({ input: connA.stdout });
     let errA = '';
-    connA.stderr.on('data', (d) => { errA += d; });
+    connA.stderr.on('data', (d) => {
+      errA += d;
+    });
     const doneA = new Promise((resolve) => connA.on('close', resolve));
     const connB = spawn(path.join(pg, 'psql'), psql('after', ['-At']), { ...identity });
     let errB = '';
-    connB.stderr.on('data', (d) => { errB += d; });
+    connB.stderr.on('data', (d) => {
+      errB += d;
+    });
     const doneB = new Promise((resolve) => connB.on('close', resolve));
     try {
       connA.stdin.write(
-        "BEGIN;\nSELECT id FROM public.lightning_pool_session WHERE player_id = sim.h() AND exited_at IS NULL FOR UPDATE;\n\\echo L1_PS_LOCKED\n"
+        'BEGIN;\nSELECT id FROM public.lightning_pool_session WHERE player_id = sim.h() AND exited_at IS NULL FOR UPDATE;\n\\echo L1_PS_LOCKED\n'
       );
       let locked = false;
       for await (const line of linesA) {
-        if (line === 'L1_PS_LOCKED') { locked = true; break; }
+        if (line === 'L1_PS_LOCKED') {
+          locked = true;
+          break;
+        }
       }
-      if (!locked) throw Error('L1 connA did not lock lightning_pool_session: ' + errA);
+      if (!locked) throw Error(`${label} connA did not lock lightning_pool_session: ${errA}`);
       connB.stdin.end(
         "BEGIN;\nSET LOCAL lock_timeout = '5s';\nSELECT set_config('test.engine','true',true);\nSELECT public.fn_cash_session_set_blind_off(sim.t(), sim.h(), true);\nCOMMIT;\n"
       );
@@ -380,20 +456,31 @@ try {
           "SELECT count(*) FROM pg_stat_activity WHERE datname = 'after' AND wait_event_type = 'Lock' AND query LIKE '%fn_cash_session_set_blind_off%';",
           ['-At']
         ).trim();
-        if (Number(w) > 0) { waiting = true; break; }
+        if (Number(w) > 0) {
+          waiting = true;
+          break;
+        }
         await new Promise((r) => setTimeout(r, 50));
       }
-      if (!waiting) throw Error('L1 connB did not block waiting for lightning_pool_session lock: ' + errB);
+      if (!waiting)
+        throw Error(
+          `${label} connB did not block waiting for lightning_pool_session lock: ${errB}`
+        );
       // If connB had already locked cash_player_session, this UPDATE would 40P01 deadlock!
       connA.stdin.end(
         "SET LOCAL lock_timeout = '3s';\nUPDATE public.cash_player_session SET hr_blind_off = true WHERE player_id = sim.h() AND closed_at IS NULL;\nCOMMIT;\n"
       );
       const [codeA, codeB] = await Promise.all([doneA, doneB]);
       if (codeA !== 0 || codeB !== 0) {
-        throw Error(`L1 reaper vs set_blind_off lock-order failed: codeA=${codeA} errA=${errA} codeB=${codeB} errB=${errB}`);
+        throw Error(
+          `${label} reaper vs set_blind_off lock-order failed: codeA=${codeA} errA=${errA} codeB=${codeB} errB=${errB}`
+        );
       }
-      query('after', "SELECT sim.ok((sim.state()->>'blind_off')::boolean AND (sim.state()->>'pool_open')::boolean, 'L1 reaper + set_blind_off serialized cleanly');");
-      console.log('L1_REAPER_VS_SET_BLIND_OFF_NO_DEADLOCK_PASS');
+      query(
+        'after',
+        `SELECT sim.ok((sim.state()->>'blind_off')::boolean AND (sim.state()->>'pool_open')::boolean, '${label} reaper + set_blind_off serialized cleanly');`
+      );
+      console.log(passBanner);
     } finally {
       if (!connA.stdin.writableEnded) connA.stdin.end('ROLLBACK;\n');
       if (!connB.stdin.writableEnded) connB.stdin.end('ROLLBACK;\n');
@@ -405,11 +492,7 @@ try {
   // fn_lightning_reap_expired_disconnects must sort its locked batch by
   // (player_id, id) so multi-row cash_player_session updates follow the same
   // ascending player_id order as fn_cash_session_evaluate (20261123024428).
-  // Seed P_high with an EARLIER disconnected_at than P_low (P_low < P_high).
-  // Connection A holds cash_player_session(P_low) FOR UPDATE; Connection B runs
-  // fn_lightning_reap_expired_disconnects and blocks on P_low BEFORE locking
-  // P_high, so Connection A locks P_high immediately with zero deadlock (40P01).
-  {
+  async function runLockOrderL2(label, passBanner) {
     const pLow = '10000000-0000-4000-8000-000000000001'; // sim.h()
     const pHigh = '10000000-0000-4000-8000-000000000099';
     query(
@@ -436,11 +519,15 @@ try {
     const connA = spawn(path.join(pg, 'psql'), psql('after', ['-At']), { ...identity });
     const linesA = createInterface({ input: connA.stdout });
     let errA = '';
-    connA.stderr.on('data', (d) => { errA += d; });
+    connA.stderr.on('data', (d) => {
+      errA += d;
+    });
     const doneA = new Promise((resolve) => connA.on('close', resolve));
     const connB = spawn(path.join(pg, 'psql'), psql('after', ['-At']), { ...identity });
     let errB = '';
-    connB.stderr.on('data', (d) => { errB += d; });
+    connB.stderr.on('data', (d) => {
+      errB += d;
+    });
     const doneB = new Promise((resolve) => connB.on('close', resolve));
     try {
       connA.stdin.write(
@@ -448,9 +535,12 @@ try {
       );
       let locked = false;
       for await (const line of linesA) {
-        if (line === 'L2_LOW_LOCKED') { locked = true; break; }
+        if (line === 'L2_LOW_LOCKED') {
+          locked = true;
+          break;
+        }
       }
-      if (!locked) throw Error('L2 connA did not lock P_low cash_player_session: ' + errA);
+      if (!locked) throw Error(`${label} connA did not lock P_low cash_player_session: ${errA}`);
       connB.stdin.end(
         "BEGIN;\nSET LOCAL lock_timeout = '5s';\nSELECT public.fn_lightning_reap_expired_disconnects(sim.c(), clock_timestamp(), 200);\nCOMMIT;\n"
       );
@@ -461,23 +551,29 @@ try {
           "SELECT count(*) FROM pg_stat_activity WHERE datname = 'after' AND wait_event_type = 'Lock' AND query LIKE '%fn_lightning_reap_expired_disconnects%';",
           ['-At']
         ).trim();
-        if (Number(w) > 0) { waiting = true; break; }
+        if (Number(w) > 0) {
+          waiting = true;
+          break;
+        }
         await new Promise((r) => setTimeout(r, 50));
       }
-      if (!waiting) throw Error('L2 connB did not block on P_low cash_player_session: ' + errB);
+      if (!waiting)
+        throw Error(`${label} connB did not block on P_low cash_player_session: ${errB}`);
       // If connB had processed P_high first (earlier disconnected_at), locking P_high here would 40P01 deadlock!
       connA.stdin.end(
         `SET LOCAL lock_timeout = '3s';\nSELECT id FROM public.cash_player_session WHERE player_id = '${pHigh}' AND closed_at IS NULL FOR UPDATE;\nCOMMIT;\n`
       );
       const [codeA, codeB] = await Promise.all([doneA, doneB]);
       if (codeA !== 0 || codeB !== 0) {
-        throw Error(`L2 reaper multi-row player_id lock-order failed: codeA=${codeA} errA=${errA} codeB=${codeB} errB=${errB}`);
+        throw Error(
+          `${label} reaper multi-row player_id lock-order failed: codeA=${codeA} errA=${errA} codeB=${codeB} errB=${errB}`
+        );
       }
       query(
         'after',
-        `SELECT sim.ok((SELECT count(*) FROM public.cash_player_session WHERE player_id IN ('${pLow}','${pHigh}') AND closed_at IS NULL AND hr_blind_off) = 2, 'L2 both players transitioned to blind-off without deadlock');`
+        `SELECT sim.ok((SELECT count(*) FROM public.cash_player_session WHERE player_id IN ('${pLow}','${pHigh}') AND closed_at IS NULL AND hr_blind_off) = 2, '${label} both players transitioned to blind-off without deadlock');`
       );
-      console.log('L2_REAPER_BATCH_PLAYER_ID_ORDER_NO_DEADLOCK_PASS');
+      console.log(passBanner);
     } finally {
       if (!connA.stdin.writableEnded) connA.stdin.end('ROLLBACK;\n');
       if (!connB.stdin.writableEnded) connB.stdin.end('ROLLBACK;\n');
@@ -485,7 +581,81 @@ try {
     }
   }
 
-  console.log('LIGHTNING_DISCONNECT_SITOUT_OWED_QUALIFIED: strands reproduced before, completion and lock-order proved after');
+  await runLockOrderL1('L1', 'L1_REAPER_VS_SET_BLIND_OFF_NO_DEADLOCK_PASS');
+  await runLockOrderL2('L2', 'L2_REAPER_BATCH_PLAYER_ID_ORDER_NO_DEADLOCK_PASS');
+
+  console.log(
+    'LIGHTNING_DISCONNECT_SITOUT_OWED_QUALIFIED: strands reproduced before, completion and lock-order proved after'
+  );
+
+  // 2026-12-13 (Wave 1): bring all 9 functions up to exact live production
+  // pre-images, prove every Wave 1 strand/gap BEFORE 20261213053925, apply
+  // 20261213053925 verbatim (pre-image guards, anchored form_hand & lobby
+  // patches, post-image MD5s, all 9 inline @probe-for subtransaction probes),
+  // verify duplicate install refusal + @live-proof MD5s, prove every scenario
+  // completes AFTER, and re-verify both 2-connection lock-order proofs L1 & L2.
+  query('after', read('wave1-schema.sql'));
+  query('after', 'SET check_function_bodies = off;\n' + read('wave1-preimages.sql'));
+  query(
+    'after',
+    `
+    REVOKE ALL ON FUNCTION public.fn_lightning_player_legality(uuid,timestamp with time zone,uuid[],jsonb) FROM PUBLIC, anon, authenticated;
+    GRANT EXECUTE ON FUNCTION public.fn_lightning_player_legality(uuid,timestamp with time zone,uuid[],jsonb) TO service_role;
+    REVOKE ALL ON FUNCTION public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamp with time zone,text,uuid,jsonb) FROM PUBLIC, anon, authenticated;
+    GRANT EXECUTE ON FUNCTION public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamp with time zone,text,uuid,jsonb) TO service_role;
+    REVOKE ALL ON FUNCTION public.fn_lightning_pool_enter(uuid,timestamp with time zone) FROM PUBLIC, anon, authenticated;
+    GRANT EXECUTE ON FUNCTION public.fn_lightning_pool_enter(uuid,timestamp with time zone) TO service_role;
+    REVOKE ALL ON FUNCTION public.fn_cash_session_evaluate(uuid,jsonb) FROM PUBLIC, anon, authenticated;
+    GRANT EXECUTE ON FUNCTION public.fn_cash_session_evaluate(uuid,jsonb) TO service_role;
+    REVOKE ALL ON FUNCTION public.fn_lightning_alert_sweep(timestamp with time zone) FROM PUBLIC, anon, authenticated;
+    GRANT EXECUTE ON FUNCTION public.fn_lightning_alert_sweep(timestamp with time zone) TO service_role;
+    REVOKE ALL ON FUNCTION public.fn_cash_game_lobby(uuid) FROM PUBLIC, anon;
+    GRANT EXECUTE ON FUNCTION public.fn_cash_game_lobby(uuid) TO authenticated, service_role;
+    `
+  );
+
+  const wave1Before = query('after', read('wave1-proof.sql'), ['-v', 'mode=before']);
+  console.log(wave1Before);
+  for (const s of ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9']) {
+    if (!wave1Before.includes(`${s} STRAND REPRODUCED`))
+      throw Error(`${s} did not reproduce before 20261213053925`);
+  }
+  if (!wave1Before.includes('LIGHTNING_WAVE1_POSTGRES_PASS before'))
+    throw Error('Wave 1 before proof did not finish');
+
+  const wave1Sql = migrationText('20261213053925');
+  query('after', "SELECT set_config('test.engine','true',false);\n" + wave1Sql);
+  // Installing twice must be refused by its own pre-image MD5 guard.
+  const wave1Again = spawnSync(path.join(pg, 'psql'), psql('after'), {
+    input: "SELECT set_config('test.engine','true',false);\n" + wave1Sql,
+    encoding: 'utf8',
+    ...identity,
+  });
+  if (wave1Again.status === 0 || !/LIGHTNING_WAVE1_PREIMAGE_DRIFTED/.test(wave1Again.stderr))
+    throw Error('20261213053925 did not refuse a changed installed image');
+  for (const [, predicate] of wave1Sql.matchAll(/^-- @live-proof: (.+)$/gm)) {
+    if (query('after', 'SELECT (' + predicate + ');', ['-At']).trim() !== 't')
+      throw Error('Installed 20261213053925 @live-proof predicate failed: ' + predicate);
+  }
+
+  const wave1After = query('after', read('wave1-proof.sql'), ['-v', 'mode=after']);
+  console.log(wave1After);
+  for (const s of ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9']) {
+    if (!wave1After.includes(`${s} COMPLETES`))
+      throw Error(`${s} did not complete after 20261213053925`);
+  }
+  if (!wave1After.includes('LIGHTNING_WAVE1_POSTGRES_PASS after'))
+    throw Error('Wave 1 after proof did not finish');
+
+  // Re-prove both 2-connection concurrency lock-order proofs (L1, L2) after 20261213053925.
+  query('after', 'SELECT sim.wave1_reset();');
+  await runLockOrderL1('WAVE1_L1', 'WAVE1_L1_REAPER_VS_SET_BLIND_OFF_NO_DEADLOCK_PASS');
+  query('after', 'SELECT sim.wave1_reset();');
+  await runLockOrderL2('WAVE1_L2', 'WAVE1_L2_REAPER_BATCH_PLAYER_ID_ORDER_NO_DEADLOCK_PASS');
+
+  console.log(
+    'LIGHTNING_WAVE1_QUALIFIED: all 9 functions, legality/form_hand/pool_enter/waive/reaper/set_blind_off/evaluate/alerts/lobby and L1/L2 proved on PG 17'
+  );
 } finally {
   if (started) run('pg_ctl', ['-D', path.join(dir, 'data'), '-m', 'immediate', '-w', 'stop']);
   fs.rmSync(dir, { recursive: true, force: true });

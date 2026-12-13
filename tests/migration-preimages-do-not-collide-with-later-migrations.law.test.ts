@@ -67,6 +67,28 @@ describe('migration pre-image MD5 freshness check', () => {
     expect(findPreimageCollisions([pinnedEarlier, rewrite, laterPin])).toEqual([]);
   });
 
+  it('an unpinned VALUES-loop in-place rewrite between them also leaves the post-image unknown', () => {
+    // 20261110214134 rewrote fn_lightning_form_hand via a VALUES loop casting
+    // `r.sig::regprocedure` with no MD5 pin; nested $a$...$a$ replacement text
+    // must be stripped while outer signature literals clear the stale post-image.
+    const valuesRewrite = {
+      file: 'supabase/migrations/20261206000000_values_unpinned_rewrite.sql',
+      sql: `
+        DO $loop$
+        DECLARE r record; s text;
+        BEGIN
+          FOR r IN SELECT * FROM (VALUES
+            (1, 'smarter_private.fn_proof(uuid)', $a$old$a$, $a$new$a$)
+          ) x(ord, sig, old_text, new_text) LOOP
+            s := pg_get_functiondef(r.sig::regprocedure);
+            EXECUTE replace(s, r.old_text, r.new_text);
+          END LOOP;
+        END $loop$;
+      `,
+    };
+    expect(findPreimageCollisions([pinnedEarlier, valuesRewrite, laterPin])).toEqual([]);
+  });
+
   it('a block that only reads the definition for an assertion still lets the collision be caught', () => {
     const readOnly = {
       file: 'supabase/migrations/20261206000000_reads_only.sql',

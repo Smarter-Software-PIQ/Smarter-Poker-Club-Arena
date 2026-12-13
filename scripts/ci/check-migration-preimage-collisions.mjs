@@ -326,6 +326,19 @@ function extractInPlaceRewriteSignatures(code) {
       /(?:'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure|to_regprocedure\s*\(\s*'([^']+\([^']*\))'\s*\))/gi;
     let m;
     while ((m = sigRe.exec(body)) !== null) sigs.add(normalizeSignature(m[1] || m[2]));
+    // Also recognize VALUES-loop in-place rewrites (e.g. 20261110214134) where
+    // the signature string literal lives in a VALUES tuple and the loop casts
+    // a row variable (`r.sig::regprocedure`) into pg_get_functiondef. Strip
+    // nested dollar-quoted replacement bodies first so only outer SQL literals
+    // are inspected.
+    if (
+      /\bVALUES\b/i.test(body) &&
+      /::\s*(?:pg_catalog\s*\.\s*)?regprocedure|to_regprocedure\s*\(/i.test(body)
+    ) {
+      const outerBody = body.replace(/\$([A-Za-z0-9_]*)\$[\s\S]*?\$\1\$/g, "''");
+      const valSigRe = /'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'/g;
+      while ((m = valSigRe.exec(outerBody)) !== null) sigs.add(normalizeSignature(m[1]));
+    }
   }
   return sigs;
 }
