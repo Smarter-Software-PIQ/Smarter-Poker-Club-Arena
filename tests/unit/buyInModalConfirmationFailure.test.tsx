@@ -24,12 +24,14 @@ describe('buy-in confirmation failures', () => {
     vi.mocked(soundService.playBuyInConfirm).mockImplementationOnce(() => {
       throw new Error('audio locked');
     });
-    const onConfirm = vi.fn().mockResolvedValue(undefined);
+    const onConfirm = vi.fn().mockResolvedValue(true);
     render(<BuyInModal {...base} onConfirm={onConfirm} />);
     await act(async () => {
       fireEvent.click(screen.getByText('Buy Chips'));
     });
     expect(onConfirm).toHaveBeenCalledWith(200, false);
+    expect(soundService.playBuyInConfirm).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('alert')).toBeNull();
   });
   it('shows a callback failure inline and allows the next explicit attempt', async () => {
     const onConfirm = vi
@@ -175,3 +177,18 @@ it('clears the previous refusal when a new sheet is opened', async () => {
   rerender(<BuyInModal {...base} onConfirm={onConfirm} />);
   expect(screen.queryByRole('alert')).toBeNull();
 });
+
+it.each([false, { status: 'rejected' as const, message: 'No seat' }, true])(
+  'waits for confirmed admission before playing the cue (%j)',
+  async (outcome) => {
+    let finish!: (value: typeof outcome) => void;
+    const pending = new Promise<typeof outcome>((resolve) => {
+      finish = resolve;
+    });
+    render(<BuyInModal {...base} onConfirm={() => pending} />);
+    fireEvent.click(screen.getByText('Buy Chips'));
+    expect(soundService.playBuyInConfirm).not.toHaveBeenCalled();
+    await act(async () => finish(outcome));
+    expect(soundService.playBuyInConfirm).toHaveBeenCalledTimes(outcome === true ? 1 : 0);
+  }
+);

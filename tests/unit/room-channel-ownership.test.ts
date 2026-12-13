@@ -81,3 +81,64 @@ it('never treats viewer presence replay or refresh as audible seat events', asyn
   expect(seats).toContain('soundService.playSeatTaken()');
   expect(seats).toContain('soundService.playPlayerLeft()');
 });
+
+// Exercise the real scheduler with a clock and two independent foreground windows.
+it('does not carry delayed deal sounds across active tables or replacement hands', async () => {
+  const { readFileSync } = await import('node:fs');
+  const ts = await import('typescript');
+  const page = readFileSync('src/pages/TablePage.tsx', 'utf8');
+  const marker = 'const scheduleDealPresentation = useCallback(';
+  const start = page.indexOf(marker) + marker.length;
+  const end = page.indexOf(',\n    [beginDealHold]', start);
+  expect(end).toBeGreaterThan(start);
+  const code = ts.transpileModule('const schedule = ' + page.slice(start, end), {
+    compilerOptions: { target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const allowed = { current: true };
+  const playShuffle = vi.fn(),
+    playNewHand = vi.fn();
+  const deps = {
+    dealSoundsAllowedRef: allowed,
+    soundService: { isEnabled: () => true, playShuffle, playNewHand },
+    HAND_COMPLETION: { BUTTON_TO_DEAL_MS: 100 },
+    getAnimationSpeed: () => 1,
+    pendingLightningArrivalMsRef: { current: 0 },
+    lightningRoomRef: { current: null },
+    lastDealPresentationHandRef: { current: 0 },
+    unpresentedHandTransitionRef: { current: null },
+    dealPresentationHandRef: { current: 0 },
+    dealStartTimerRef: { current: null },
+    seatDealTimerRef: { current: null },
+    newHandSoundTimerRef: { current: null },
+    beginDealHold: vi.fn(),
+    observeDealPresentationTiming: vi.fn(),
+    setDealAnimationKey: vi.fn(),
+    setIsSeatDealing: vi.fn(),
+  };
+  const schedule = new Function(...Object.keys(deps), code + '\nreturn schedule;')(
+    ...Object.values(deps)
+  );
+  vi.useFakeTimers();
+  try {
+    schedule(1);
+    allowed.current = false;
+    vi.advanceTimersByTime(500);
+    expect(playShuffle).not.toHaveBeenCalled();
+    allowed.current = true;
+    schedule(2);
+    vi.advanceTimersByTime(100);
+    expect(playShuffle).toHaveBeenCalledOnce();
+    allowed.current = false;
+    vi.advanceTimersByTime(300);
+    expect(playNewHand).not.toHaveBeenCalled();
+    allowed.current = true;
+    schedule(3);
+    vi.advanceTimersByTime(150);
+    schedule(4);
+    vi.advanceTimersByTime(500);
+    expect(playNewHand).toHaveBeenCalledOnce();
+  } finally {
+    vi.clearAllTimers();
+    vi.useRealTimers();
+  }
+});
