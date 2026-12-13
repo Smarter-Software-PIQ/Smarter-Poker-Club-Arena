@@ -10,7 +10,7 @@ call is priced by the Horse's exact win, tie and loss shares against his raises 
 differ from people's by more than noise, else people's measured river raises with each player counted once, else
 equilibrium), a tie returning half the pot, two-way past the error of the share; a re-raise stands only with the
 effective nuts; a river bet by a hand that can only chop becomes a check unless his fold past his tying holdings pays
-for it. Tournaments are out of scope. Off: identical (FLAGOFFSHORT). Registered by migration 20261213214044 (no switch
+for it. Tournaments are out of scope. Off: identical (the flag-off check of the pushed head, count in the pull request). Registered by migration 20261213214044 (no switch
 row).
 
 Graded once, Evidence NOT MET: the hand replays as check then fold on every seed, and on real hands the board-playing
