@@ -456,8 +456,8 @@ describe('LAW: a horse waits at least 40 seconds before joining a new human tabl
     // Source wiring: seedTables checks newTableSubsequentHorseRemainingMs and caps to 1 during ramp
     expect(FLEET_SRC).toContain('newTableSubsequentHorseRemainingMs(');
     expect(FLEET_SRC).toContain("'new_table_horse_stagger_delay'");
-    expect(FLEET_SRC).toContain(
-      'if ((newTableRamp.inRamp || (humansAtTable > 0 && seatedHorseCount === 0)) && seatsNeeded > 1)'
+    expect(FLEET_SRC).toMatch(
+      /if\s*\(\s*\(newTableRamp\.inRamp\s*\|\|\s*\(humansAtTable\s*>\s*0\s*&&\s*seatedHorseCount\s*===\s*0\)\)\s*&&\s*seatsNeeded\s*>\s*1\s*\)/
     );
   });
 
