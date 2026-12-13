@@ -1,0 +1,13 @@
+---
+group: Zero Bluffs And Random Bluffs In PLO
+options: [horsePostflopFlipsAreDecidedByConvergedEv]
+guards: [aHorsePostflopFlipsAreDecidedByConvergedEv.law.test.ts]
+---
+
+### horsePostflopFlipsAreDecidedByConvergedEv
+
+- Symptom: stage 2 of the no-coin-flips ruling (`horsePostflopIsPricedNeverRolled`) removed 92.4% of the postflop flips with a person in the hand (595 to 45, Dec 8 and Dec 9) but failed its audited-set bar: on audited decisions the unchanged engine NEVER flips it fixed 2 and made 13 newly wrong.
+- Why and how (lane record nocoin20d, read-only diagnosis of the graded files, 2026-12-13): three of its parts replaced a decision with one the engine itself prices lower, on spots that were never a draw. (1) The tie rule called any EV gap under 2 standard errors a tie and took the passive action: all 32 judged tie changes went passive (bet to check 19, call to fold 13), giving up 0.55 bb on average and up to 3.02 bb by the engine's own EV, against the engine's own indifference limit of 0.12 bb (`HORSE_INDIFFERENCE_EV_BAND_BB`); on Dec 8 and Dec 9, 62 of 152 tie picks moved the action (call to fold gave up 2.41 +/- 0.54 bb, n 32). (2) The fallback value price put the Horse's equity against ALL opponents into a ONE-caller payoff, so multiway it checked 40 of 63 hands at a mean equity of 0.422 against a fair share of 0.325. (3) The PLO value source switched on the prices of `omahaValueRollIsPriced`, itself Evidence NOT MET in both PLO games; and 27 of 130 measured-range verdicts implied more than 100% equity against the folding range.
+- Fix: horsePostflopFlipsAreDecidedByConvergedEv (default OFF; a NEW option, it implies no other): keep the parts the diagnosis found clean (stage 1's bluff price, the converged 3x node-keyed estimate, the pick by EV on it), replace the tie rule by the highest converged EV, always (no passive default; the pick trails the best EV by 0), and drop every value-price path (those sites keep today's behaviour). A rolled bluff size is the best-priced position of the engine's own size band.
+- Guard: aHorsePostflopFlipsAreDecidedByConvergedEv.law.test.ts, aHorsePostflopFlipsAreDecidedByConvergedEvIsFast.law.test.ts.
+- Gap (open): stage 2c, still owed: the value sites (lead, slowplay, dangered check, thin value, value raise) still roll; their price must be rebuilt with an n-caller payoff or a fair-share test, with the fold share and the equity when called taken from ONE model, and with the predicted equity recorded for every source so it can be checked against showdowns. Stage 3, still owed: every preflop draw. Also still rolled postflop: the facing-bet semi-bluff raise tables, the V53 pressure raise, and general size jitter.

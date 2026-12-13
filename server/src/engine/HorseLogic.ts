@@ -35819,6 +35819,8 @@ export class HorseLogic {
     // horsePostflopFlipsAreDecidedByConvergedEv: the position (0 low end, 0.5 midpoint, 1 high end) of a rolled bluff
     // size inside the engine's own band, by the bluff price's EV at each; the midpoint unless an end is worth more.
     // Every other option reads the midpoint here (0.5), as before.
+    const cevFracOr = (frac: number, cevFrac: number | null): number =>
+      cevFrac !== null && Number.isFinite(cevFrac) ? cevFrac : frac;
     const cevSizeU = (fracAt: (u: number) => number, eqNow: number): number => {
       if (!cev) return 0.5;
       const u = convergedEvSizePosition(
@@ -35840,6 +35842,10 @@ export class HorseLogic {
       });
       return u;
     };
+    // The rolled size functions (river, multiway river, flop/turn bluff) take the position chooser; others: nothing.
+    const cevUOf = cev
+      ? { uOf: (sizeFracAt: (u: number) => number): number => cevSizeU(sizeFracAt, equity) }
+      : {};
     // horsePostflopIsPricedNeverRolled: a value site's bet (raise) against the check (call), priced on the measured
     // continuing range where its cell qualifies, else the recorded fallback (HorsePostflopIsPricedNeverRolled.ts).
     const pnrValueBets = (site: string, add: number, facingCall: number = 0): boolean => {
@@ -37913,35 +37919,30 @@ export class HorseLogic {
               );
             }
             const effRb = Math.min(stack, oppRb.stack + (isFinite(oppRb.bet) ? oppRb.bet : 0));
-            const sizeRbAt = (uAt: number) =>
-              riverBluffSize({
-                potLimit: vi.isPotLimit,
-                pot,
-                effectiveStack: effRb,
-                nutBlocker: eligRb.selection === 'blocker' || eligRb.selection === 'blockerAndDraw',
-                riverHelpsHero:
-                  rangeChange?.improves === true || rangeChange?.nutAdvantage === true,
-                icmRisk: isTournamentMode(gs) ? risk : 0,
-                u: uAt,
-                // Fixed limit: the river's one legal bet. The controller publishes
-                // it; otherwise the big bet is twice the hand's small bet.
-                ...(vi.isFixedLimit
-                  ? {
-                      fixedLimitBet:
-                        Number.isFinite(gs.fixedBetSize) && (gs.fixedBetSize as number) > 0
-                          ? (gs.fixedBetSize as number)
-                          : 2 *
-                            (Number.isFinite(gs.fixedLimitSmallBet) &&
-                            (gs.fixedLimitSmallBet as number) > 0
-                              ? (gs.fixedLimitSmallBet as number)
-                              : gs.bigBlind),
-                    }
-                  : {}),
-              });
-            // horsePostflopFlipsAreDecidedByConvergedEv: the band position by the bluff price (others: the midpoint).
-            const sizeRb = sizeRbAt(
-              noCoin ? cevSizeU((u) => sizeRbAt(u).sizeFrac, equity) : fastRandom()
-            );
+            const sizeRb = riverBluffSize({
+              potLimit: vi.isPotLimit,
+              pot,
+              effectiveStack: effRb,
+              nutBlocker: eligRb.selection === 'blocker' || eligRb.selection === 'blockerAndDraw',
+              riverHelpsHero: rangeChange?.improves === true || rangeChange?.nutAdvantage === true,
+              icmRisk: isTournamentMode(gs) ? risk : 0,
+              u: noCoin ? 0.5 : fastRandom(),
+              ...cevUOf,
+              // Fixed limit: the river's one legal bet. The controller publishes
+              // it; otherwise the big bet is twice the hand's small bet.
+              ...(vi.isFixedLimit
+                ? {
+                    fixedLimitBet:
+                      Number.isFinite(gs.fixedBetSize) && (gs.fixedBetSize as number) > 0
+                        ? (gs.fixedBetSize as number)
+                        : 2 *
+                          (Number.isFinite(gs.fixedLimitSmallBet) &&
+                          (gs.fixedLimitSmallBet as number) > 0
+                            ? (gs.fixedLimitSmallBet as number)
+                            : gs.bigBlind),
+                  }
+                : {}),
+            });
             const compRb =
               ownRange && opponentRange
                 ? estimateRiverRangeComposition(board, ownRange, opponentRange, vi)
@@ -38479,19 +38480,15 @@ export class HorseLogic {
               const os = (isFinite(o.stack) ? o.stack : 0) + (isFinite(o.bet) ? o.bet : 0);
               if (os > deepestMw) deepestMw = os;
             }
-            const sizeMwAt = (uAt: number) =>
-              multiwayRiverBluffSize({
-                potLimit: vi.isPotLimit,
-                pot,
-                effectiveStack: Math.min(stack, deepestMw),
-                scareBlocked: scare.any,
-                icmRisk: isTournamentMode(gs) ? risk : 0,
-                u: uAt,
-              });
-            // horsePostflopFlipsAreDecidedByConvergedEv: the band position by the bluff price (others: the midpoint).
-            const sizeMw = sizeMwAt(
-              noCoin ? cevSizeU((u) => sizeMwAt(u).sizeFrac, equity) : fastRandom()
-            );
+            const sizeMw = multiwayRiverBluffSize({
+              potLimit: vi.isPotLimit,
+              pot,
+              effectiveStack: Math.min(stack, deepestMw),
+              scareBlocked: scare.any,
+              icmRisk: isTournamentMode(gs) ? risk : 0,
+              u: noCoin ? 0.5 : fastRandom(),
+              ...cevUOf,
+            });
             const readsMw: MultiwayOpponentRead[] = [];
             if (useMind) {
               for (const o of opponents) {
@@ -38803,21 +38800,17 @@ export class HorseLogic {
           // holdemFlopFirstBetIsPriced: the bluff table's size draw and roll are not reached in scope.
           const pricedFt = flopFirstBetPriced('r1', true);
           if (pricedFt) return pricedFt;
-          const sizeFtAt = (uAt: number) =>
-            flopTurnBluffSize({
-              potLimit: vi.isPotLimit,
-              street: street === 'flop' ? 'flop' : 'turn',
-              line: eligFt.line,
-              selection: eligFt.selection,
-              dryRangeBoard: boardFavorsAggressor === true && wetness < 0.45,
-              pot,
-              effectiveStack: effFt,
-              u: uAt,
-            });
-          // horsePostflopFlipsAreDecidedByConvergedEv: the band position by the bluff price (others: the midpoint).
-          const sizeFt = sizeFtAt(
-            noCoin ? cevSizeU((u) => sizeFtAt(u).sizeFrac, equity) : fastRandom()
-          );
+          const sizeFt = flopTurnBluffSize({
+            potLimit: vi.isPotLimit,
+            street: street === 'flop' ? 'flop' : 'turn',
+            line: eligFt.line,
+            selection: eligFt.selection,
+            dryRangeBoard: boardFavorsAggressor === true && wetness < 0.45,
+            pot,
+            effectiveStack: effFt,
+            u: noCoin ? 0.5 : fastRandom(),
+            ...cevUOf,
+          });
           if (
             sizeFt.sizeFrac > 0 &&
             (noCoin ? noCoinBets(sizeFt.sizeFrac, equity) : fastRandom() < pFtUse)
@@ -40942,12 +40935,15 @@ export class HorseLogic {
         return this.betSize(
           planHandKey,
           pot,
-          (sizeBase +
-            0.2 +
-            (noCoin
-              ? 0.15 * cevSizeU((u) => (sizeBase + 0.2 + 0.15 * u) * ploDamp, equity)
-              : fastRandom() * 0.15)) *
-            ploDamp,
+          cevFracOr(
+            (sizeBase + 0.2 + (noCoin ? 0.075 : fastRandom() * 0.15)) * ploDamp,
+            cev
+              ? (sizeBase +
+                  0.2 +
+                  0.15 * cevSizeU((u) => (sizeBase + 0.2 + 0.15 * u) * ploDamp, equity)) *
+                  ploDamp
+              : null
+          ),
           player,
           gs,
           vi,
@@ -41024,17 +41020,25 @@ export class HorseLogic {
           pot,
           // Preserve V40's weak-made-hand sizing limit in the bluff branch too.
           // A changed range estimate must not turn two called barrels into pot-sized value.
-          Math.min(
-            useV40 && vi.isOmaha && isRiver && made40?.weak && calledBarrels40 >= 2
-              ? 0.5
-              : Infinity,
-            overbetBluff
-              ? 1.3 + (noCoin ? 0.3 * cevSizeU((u) => 1.3 + 0.3 * u, equity) : fastRandom() * 0.3)
-              : sizeBase +
-                  0.15 +
-                  (noCoin
-                    ? 0.2 * cevSizeU((u) => sizeBase + 0.15 + 0.2 * u, equity)
-                    : fastRandom() * 0.2)
+          cevFracOr(
+            Math.min(
+              useV40 && vi.isOmaha && isRiver && made40?.weak && calledBarrels40 >= 2
+                ? 0.5
+                : Infinity,
+              overbetBluff
+                ? 1.3 + (noCoin ? 0.15 : fastRandom() * 0.3)
+                : sizeBase + 0.15 + (noCoin ? 0.1 : fastRandom() * 0.2)
+            ),
+            cev
+              ? Math.min(
+                  useV40 && vi.isOmaha && isRiver && made40?.weak && calledBarrels40 >= 2
+                    ? 0.5
+                    : Infinity,
+                  overbetBluff
+                    ? 1.3 + 0.3 * cevSizeU((u) => 1.3 + 0.3 * u, equity)
+                    : sizeBase + 0.15 + 0.2 * cevSizeU((u) => sizeBase + 0.15 + 0.2 * u, equity)
+                )
+              : null
           ),
           player,
           gs,
