@@ -199,7 +199,8 @@ describe('universal cross-browser desktop bulletproofing law', () => {
     expect(tableCss).toContain("data-desktop-font-scale='xlarge'");
     expect(tableCss).toContain('.table-page.table-page--desktop-ui .seat');
     expect(tableCss).toContain('--sp-card2-w: clamp(74px');
-    expect(tableCss).toContain('--vh-card-h: max(38px');
+    expect(tableCss).not.toContain('--vh-card-h: max(38px');
+    expect(tableCss).not.toContain('--vh-card-h: max(46px');
     expect(tableCss).toContain('.table-page.table-page--desktop-ui .table-scaler');
     expect(tableCss).toContain('--cp-chip-size: clamp(20px');
     expect(tableCss).toContain('--dealer-btn-size: clamp(38px');

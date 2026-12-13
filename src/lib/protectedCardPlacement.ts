@@ -105,7 +105,16 @@ export function placeHiddenFans(
       width: Math.min(pageBox.right, left + fan.width + reach) - minX,
       height: Math.min(pageBox.bottom, top + fan.height + reach) - minY,
     };
-    const placed = placeProtectedCardRow(fan, obstacles, bounds, 0.5) ?? fan;
+    // Hardening (2026-12-13): if the seat carries `.seat--cards-left` or
+    // `.seat--cards-right`, NEVER allow a candidate shift to push the closed
+    // fan inboard toward the table felt (rightward for left seats, leftward
+    // for right seats).
+    const stayOutboard = (candidate: CardBox): boolean => {
+      if (ownSeat?.classList.contains('seat--cards-left')) return candidate.left <= fan.left;
+      if (ownSeat?.classList.contains('seat--cards-right')) return candidate.left >= fan.left;
+      return true;
+    };
+    const placed = placeProtectedCardRow(fan, obstacles, bounds, 0.5, stayOutboard) ?? fan;
     for (const [property, offset] of [
       ['--sp-fan-clear-x', placed.left - left],
       ['--sp-fan-clear-y', placed.top - top],
