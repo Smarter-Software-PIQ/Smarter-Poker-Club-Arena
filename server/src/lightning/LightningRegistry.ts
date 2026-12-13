@@ -577,7 +577,14 @@ export class LightningRegistry {
     info.lastResumedAtMs = Math.max(info.lastResumedAtMs ?? 0, this.clock());
     info.away = false;
     info.sockets++;
-    if (info.sockets === 1) info.socketSession = (info.socketSession ?? 0) + 1;
+    if (info.sockets === 1) {
+      info.socketSession = (info.socketSession ?? 0) + 1;
+      // Reset per-tab visibility sequence watermarks for the fresh socket
+      // session (page reload / tab reopen starts a new client seq at 1), while
+      // keeping monotonic lastResumedAtMs to fence pre-reload HTTP POST /away.
+      info.lastResumeSeq = undefined;
+      info.lastAwaySeq = undefined;
+    }
     if (platform) info.platform = platform;
     this.hostByRoom.get(roomId)?.notePresence(userId, true);
     if (!controlledBefore && this.isClientControlling(userId, roomId))
@@ -641,6 +648,10 @@ export class LightningRegistry {
     if (!info || info.userId !== userId) return;
     const had = info.sockets;
     info.sockets = Math.max(0, info.sockets - 1);
+    if (had > 0) {
+      info.lastResumeSeq = undefined;
+      info.lastAwaySeq = undefined;
+    }
     if (info.sockets === 0) {
       const wasControlling = info.clientClaimed === true && had > 0;
       info.awayGen = (info.awayGen ?? 0) + 1;

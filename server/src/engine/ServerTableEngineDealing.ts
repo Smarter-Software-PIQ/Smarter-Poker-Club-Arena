@@ -7245,8 +7245,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
    * the club wallet, then seat_left and the Cluster wake). Asked once per
    * POOL_ENDED_CHECK_MS, acted on only when the same occupancy reads ended on
    * two asks at least POOL_ENDED_CONFIRM_MS apart, never during the freeze,
-   * never for a seat sitting out, already leaving or in a live hand, and
-   * nothing at all when the pool cannot be read.
+   * never for a seat already leaving or in a live hand, and nothing at all
+   * when the pool cannot be read. Includes sat-out and 0-stack seats whose
+   * current-epoch pool session closed (an ordinary Sit Out keeps its pool
+   * session open and is not returned; prior-epoch and cluster-mode exits are
+   * ignored by `lightningSeatsWhosePoolSessionEnded`).
    */
   protected override async standUpPlayersWhosePoolSessionEnded(): Promise<void> {
     if (this.isTournamentTable() || isMaintenanceFrozen()) return;

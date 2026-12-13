@@ -171,10 +171,6 @@ const engineWs = new EngineWebSocketServer({
     const engine = gameServer.getTableEngine(tableId);
     void engine?.rePushHoleCards(userId);
     gameServer.lightningRooms.rePushHoleCards(tableId, userId);
-    // Symmetric foreground-resume for Lightning rooms whose WS stayed open across POST /away
-    // (sent by EngineStateClient on visibilitychange==='visible', pageshow, native resume).
-    // Never wired into passive PONG (onAlive), because background tabs still answer PING/PONG.
-    gameServer.lightningRooms.notifyRoomResumed(tableId, userId);
     // 2026-09-04 (disconnect audit item 11): and the engine's copy of this
     // player's pre-action, so a reconnected bar shows what is actually armed.
     engine?.rePushPreAction(userId);
@@ -182,6 +178,11 @@ const engineWs = new EngineWebSocketServer({
     // socket was down - the client de-duplicates on the ledger row id.
     engine?.rePushAddOnAdjusted(userId);
   },
+  // Sole WS foreground-resume hook for Lightning rooms whose WS stayed open
+  // across POST /away (sent by EngineStateClient on visibilitychange==='visible',
+  // pageshow, native resume, or idempotent re-SUBSCRIBE). Preserves optional
+  // visibilitySeq ordering fence and is never wired into passive PONG (onAlive)
+  // or onResync.
   onRoomResumed: (tableId, userId, visibilitySeq) => {
     gameServer.lightningRooms.notifyRoomResumed(tableId, userId, visibilitySeq);
   },

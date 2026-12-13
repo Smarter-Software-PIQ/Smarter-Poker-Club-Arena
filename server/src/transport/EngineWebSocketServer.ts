@@ -603,6 +603,7 @@ export class EngineWebSocketServer {
         connection.token !== token
       )
         continue;
+      connection.sessionRevoked = true;
       try {
         ws.close(4401, 'auth:session_not_found');
       } catch {
@@ -1608,13 +1609,14 @@ export class EngineWebSocketServer {
       if (!this.sendControl(conn, { type: 'SUBSCRIBED', tableId })) return;
       this.hub.resync(tableId, existing);
       this.notifyAlive(tableId, conn.userId);
-      if (
-        !(await this.sessionCanReceive(conn)) ||
-        !this.connectionCanWrite(conn) ||
-        conn.subs.get(tableId) !== existing
-      )
-        return;
-      this.resyncPlayer(tableId, conn.userId);
+      const allowed = await this.sessionCanReceive(conn);
+      if (!this.connectionCanWrite(conn) || conn.subs.get(tableId) !== existing) return;
+      if (allowed) {
+        this.resyncPlayer(tableId, conn.userId);
+        this.notifyRoomResumed(tableId, conn.userId);
+      } else if (!conn.sessionRevoked) {
+        this.notifyRoomResumed(tableId, conn.userId);
+      }
       return;
     }
     // Audit round 4: counting only SETTLED subscriptions let a client that

@@ -112,6 +112,9 @@ describe.each([EngineWebSocketServer, ChannelWebSocketServer])(
       );
       await server.revokePlayerSessions('target');
       expect(sockets[0].close).toHaveBeenCalledWith(4401, 'auth:session_not_found');
+      if (Server === EngineWebSocketServer) {
+        expect(server.connections.get(sockets[0]).sessionRevoked).toBe(true);
+      }
       for (const socket of sockets.slice(1)) expect(socket.close).not.toHaveBeenCalled();
     });
   }
@@ -353,6 +356,7 @@ describe('an idempotent mux SUBSCRIBE answers before the session read', () => {
     server.connections = new Map([[ws, conn]]);
     server.hub = { resync: vi.fn() };
     server.resyncPlayer = vi.fn();
+    server.onRoomResumed = vi.fn();
     server.sendControl = vi.fn(() => true);
     return {
       server,
@@ -376,6 +380,7 @@ describe('an idempotent mux SUBSCRIBE answers before the session read', () => {
       finish(verdict);
       await pending;
       expect(server.resyncPlayer).toHaveBeenCalledTimes(verdict === 'alive' ? 1 : 0);
+      expect(server.onRoomResumed).toHaveBeenCalledTimes(verdict === 'revoked' ? 0 : 1);
       if (verdict === 'revoked')
         expect(ws.close).toHaveBeenCalledWith(4401, 'auth:session_not_found');
       else expect(ws.close).not.toHaveBeenCalled();
