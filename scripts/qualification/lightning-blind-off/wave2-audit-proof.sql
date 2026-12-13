@@ -445,12 +445,16 @@ SELECT sim.wave2_reset();
 DO $$
 DECLARE
   v_mode    text := current_setting('test.mode');
+  v_cid     uuid := sim.c();
   v_res     jsonb;
   v_p2      uuid := '10000000-0000-4000-8000-000000000002';
   v_p2_ex   text;
   v_hero_ex text;
 BEGIN
-  -- A4b (F8): already-transitioned blind-off session must not starve newer disconnect under LIMIT 1
+  -- A4b (F8): already-transitioned blind-off session must not starve newer disconnect under LIMIT 1.
+  -- Also run under SET LOCAL ROLE service_role with SELECT/UPDATE revoked on
+  -- smarter_private.lightning_top_up_intents (live 20261028172153 posture) to
+  -- prove SECURITY INVOKER reaper never hits 42501 under service_role.
   UPDATE public.cash_player_session SET hr_blind_off = true WHERE player_id = sim.h() AND closed_at IS NULL;
   UPDATE public.lightning_pool_session
      SET disconnected_at = clock_timestamp() - interval '30 minutes'
@@ -460,7 +464,15 @@ BEGIN
      SET disconnected_at = clock_timestamp() - interval '10 minutes'
    WHERE player_id = v_p2 AND exited_at IS NULL;
 
-  v_res := public.fn_lightning_reap_expired_disconnects(sim.c(), clock_timestamp(), 1);
+  SET LOCAL ROLE service_role;
+  BEGIN
+    PERFORM 1 FROM smarter_private.lightning_top_up_intents LIMIT 1;
+    RAISE EXCEPTION 'service_role unexpectedly had SELECT on smarter_private.lightning_top_up_intents';
+  EXCEPTION WHEN insufficient_privilege THEN
+    NULL;
+  END;
+  v_res := public.fn_lightning_reap_expired_disconnects(v_cid, clock_timestamp(), 1);
+  RESET ROLE;
   SELECT exit_reason INTO v_p2_ex FROM public.lightning_pool_session WHERE player_id = v_p2;
 
   IF v_mode = 'before' THEN
@@ -474,7 +486,9 @@ BEGIN
     -- Once Hero finishes owed hands (0 remaining), the next reaper pass immediately re-picks and closes Hero!
     UPDATE public.cash_player_session SET hr_hands_played = hr_hands_required, hr_completed = true
      WHERE player_id = sim.h() AND closed_at IS NULL;
-    v_res := public.fn_lightning_reap_expired_disconnects(sim.c(), clock_timestamp(), 1);
+    SET LOCAL ROLE service_role;
+    v_res := public.fn_lightning_reap_expired_disconnects(v_cid, clock_timestamp(), 1);
+    RESET ROLE;
     SELECT exit_reason INTO v_hero_ex FROM public.lightning_pool_session WHERE player_id = sim.h();
     IF v_hero_ex IS DISTINCT FROM 'disconnect_expired' THEN
       RAISE EXCEPTION 'A4b hero was not re-picked once owed hands reached 0: hero_ex=% res=%', v_hero_ex, v_res;
@@ -637,6 +651,52 @@ BEGIN
     END IF;
   END IF;
 END $$;
+
+SELECT sim.wave2_reset();
+CREATE OR REPLACE FUNCTION sim.freeze_cluster_mid_sitout() RETURNS trigger LANGUAGE plpgsql AS $$
+BEGIN
+  UPDATE public.cash_games SET cluster_mode = 'frozen' WHERE id = sim.c();
+  RETURN NEW;
+END $$;
+CREATE TRIGGER test_freeze_mid_sitout
+  BEFORE UPDATE OF is_sitting_out ON public.table_seats
+  FOR EACH ROW EXECUTE FUNCTION sim.freeze_cluster_mid_sitout();
+DO $$
+DECLARE
+  v_mode    text := current_setting('test.mode');
+  v_seat    record;
+  v_so      boolean;
+  v_bo      boolean;
+  v_done    boolean;
+  v_refused boolean := false;
+BEGIN
+  IF v_mode <> 'after' THEN
+    RETURN;
+  END IF;
+  -- A5d (Blocking #2 fail-closed guard): if a cluster freezes mid-sitout so
+  -- fn_cash_session_set_blind_off returns false without waiving,
+  -- fn_cash_seat_sitout must check fn_lightning_hands_owed(pool_id, false) so
+  -- it raises 'Blind off transition unconfirmed' and rolls back instead of
+  -- silently flipping is_sitting_out = true.
+  SELECT id, occupancy_id INTO v_seat FROM public.table_seats WHERE table_id = sim.t() AND user_id = sim.h();
+  BEGIN
+    PERFORM public.fn_cash_seat_sitout(sim.t(), sim.h(), v_seat.occupancy_id, true);
+  EXCEPTION WHEN raise_exception THEN
+    IF SQLERRM = 'Blind off transition unconfirmed' THEN
+      v_refused := true;
+    ELSE
+      RAISE;
+    END IF;
+  END;
+  SELECT is_sitting_out INTO v_so FROM public.table_seats WHERE id = v_seat.id;
+  SELECT hr_blind_off, hr_completed INTO v_bo, v_done
+    FROM public.cash_player_session WHERE player_id = sim.h() AND closed_at IS NULL;
+  IF NOT v_refused OR v_so OR v_bo OR v_done THEN
+    RAISE EXCEPTION 'A5d frozen sit-out fail-closed guard failed: refused=% so=% bo=% done=%', v_refused, v_so, v_bo, v_done;
+  END IF;
+END $$;
+DROP TRIGGER test_freeze_mid_sitout ON public.table_seats;
+DROP FUNCTION sim.freeze_cluster_mid_sitout();
 SELECT CASE WHEN sim.mode() = 'before' THEN 'A5 STRAND REPRODUCED' ELSE 'A5 COMPLETES' END;
 
 -- =============================================================================

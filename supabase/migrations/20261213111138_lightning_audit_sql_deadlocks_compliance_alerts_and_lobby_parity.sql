@@ -79,7 +79,7 @@
 --
 -- Single bounded atomic transaction (1s lock_timeout, 5s statement_timeout).
 -- Zero existing seat or money rows modified. Zero horse branches (Law 10.5).
--- @live-proof: (md5(pg_get_functiondef('public.atomic_seat_cashout_locked(uuid,uuid,integer,text)'::regprocedure)) = 'e52a76e764d64e30726f793cac62cc92' AND md5(pg_get_functiondef('public.fn_lightning_owed_leave_returns_to_pool(uuid,uuid,integer,uuid)'::regprocedure)) = '44d67a9207bd3d30150b0c4e77df7267' AND md5(pg_get_functiondef('public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamp with time zone,text,uuid,jsonb)'::regprocedure)) = 'f3a63f863063f1f38dc80c971d918716' AND md5(pg_get_functiondef('public.fn_lightning_presence_report(uuid,uuid[],uuid[],timestamp with time zone)'::regprocedure)) = '353342fb1d0c93d28126ddcaa2c40d1b' AND md5(pg_get_functiondef('public.fn_lightning_settle_hand(uuid,uuid,uuid,text,uuid,jsonb,numeric,numeric,jsonb)'::regprocedure)) = '7d03b45ff8453f44ca898d44353a6170' AND md5(pg_get_functiondef('public.fn_lightning_alert_raise(text,uuid,text,text,text,jsonb)'::regprocedure)) = 'd9de3a68c04f27156747d5750bedc23c' AND md5(pg_get_functiondef('public.fn_lightning_alert_sweep(timestamp with time zone)'::regprocedure)) = 'acc803e6716136217404044717e06ca4' AND md5(pg_get_functiondef('public.fn_cash_session_set_blind_off(uuid,uuid,boolean)'::regprocedure)) = '00dd78ff6dc7406c566337d0d8fab5c7' AND md5(pg_get_functiondef('public.fn_lightning_blind_off_waive(uuid,uuid,uuid,text)'::regprocedure)) = '96210e4c4eddd3af55e9fb0ff2961bb1' AND md5(pg_get_functiondef('public.fn_cash_session_evaluate(uuid,jsonb)'::regprocedure)) = 'fc8d0840e91c62acf6350bec53af5be7' AND md5(pg_get_functiondef('public.fn_lightning_pool_enter(uuid,timestamp with time zone)'::regprocedure)) = '5024fe1f56664f988ec007c6d9c6e677' AND md5(pg_get_functiondef('public.fn_cash_cluster_commit_lightning(uuid,uuid)'::regprocedure)) = 'b92bdcf51e65620eb7afa2e39fcba5a3' AND md5(pg_get_functiondef('public.fn_lightning_reap_expired_disconnects(uuid,timestamp with time zone,integer)'::regprocedure)) = '0a0eab2872570ebbbf348166864e651b' AND md5(pg_get_functiondef('public.fn_lightning_request_room_departure(uuid,uuid,uuid,integer,uuid,boolean)'::regprocedure)) = '7bff4fe8020f767aea5253b5e29d54a3' AND md5(pg_get_functiondef('public.fn_cash_seat_sitout(uuid,uuid,uuid,boolean)'::regprocedure)) = '0d259b89a27fbe62a0e762d1d100f4b0' AND md5(pg_get_functiondef('public.fn_cash_game_lobby(uuid)'::regprocedure)) = '84e691e70d43e333b11053473b032aa8' AND md5(pg_get_functiondef('public.fn_union_oversees_club(uuid,uuid)'::regprocedure)) = '446301cdbc66b1ca26fb6c440b0be855')
+-- @live-proof: (md5(pg_get_functiondef('public.atomic_seat_cashout_locked(uuid,uuid,integer,text)'::regprocedure)) = 'e52a76e764d64e30726f793cac62cc92' AND md5(pg_get_functiondef('public.fn_lightning_owed_leave_returns_to_pool(uuid,uuid,integer,uuid)'::regprocedure)) = '44d67a9207bd3d30150b0c4e77df7267' AND md5(pg_get_functiondef('public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamp with time zone,text,uuid,jsonb)'::regprocedure)) = 'f3a63f863063f1f38dc80c971d918716' AND md5(pg_get_functiondef('public.fn_lightning_presence_report(uuid,uuid[],uuid[],timestamp with time zone)'::regprocedure)) = '353342fb1d0c93d28126ddcaa2c40d1b' AND md5(pg_get_functiondef('public.fn_lightning_settle_hand(uuid,uuid,uuid,text,uuid,jsonb,numeric,numeric,jsonb)'::regprocedure)) = '7e0f57c0420f3ddc8d99ba854ab5b6c5' AND md5(pg_get_functiondef('public.fn_lightning_alert_raise(text,uuid,text,text,text,jsonb)'::regprocedure)) = 'd9de3a68c04f27156747d5750bedc23c' AND md5(pg_get_functiondef('public.fn_lightning_alert_sweep(timestamp with time zone)'::regprocedure)) = 'acc803e6716136217404044717e06ca4' AND md5(pg_get_functiondef('public.fn_cash_session_set_blind_off(uuid,uuid,boolean)'::regprocedure)) = '00dd78ff6dc7406c566337d0d8fab5c7' AND md5(pg_get_functiondef('public.fn_lightning_blind_off_waive(uuid,uuid,uuid,text)'::regprocedure)) = '96210e4c4eddd3af55e9fb0ff2961bb1' AND md5(pg_get_functiondef('public.fn_cash_session_evaluate(uuid,jsonb)'::regprocedure)) = 'fc8d0840e91c62acf6350bec53af5be7' AND md5(pg_get_functiondef('public.fn_lightning_pool_enter(uuid,timestamp with time zone)'::regprocedure)) = '06e7a46998d41e36792f61bcf4b5066a' AND md5(pg_get_functiondef('public.fn_cash_cluster_commit_lightning(uuid,uuid)'::regprocedure)) = 'b92bdcf51e65620eb7afa2e39fcba5a3' AND md5(pg_get_functiondef('public.fn_lightning_reap_expired_disconnects(uuid,timestamp with time zone,integer)'::regprocedure)) = '5b175c890aa8cd08940baf41b4372f15' AND md5(pg_get_functiondef('public.fn_lightning_request_room_departure(uuid,uuid,uuid,integer,uuid,boolean)'::regprocedure)) = '7bff4fe8020f767aea5253b5e29d54a3' AND md5(pg_get_functiondef('public.fn_cash_seat_sitout(uuid,uuid,uuid,boolean)'::regprocedure)) = 'd95782478bbc68e0ddbe7bef14202714' AND md5(pg_get_functiondef('public.fn_cash_game_lobby(uuid)'::regprocedure)) = '84e691e70d43e333b11053473b032aa8' AND md5(pg_get_functiondef('public.fn_union_oversees_club(uuid,uuid)'::regprocedure)) = '446301cdbc66b1ca26fb6c440b0be855')
 
 BEGIN;
 
@@ -485,7 +485,10 @@ END $patch_presence$;
 
 -- 5. fn_lightning_settle_hand (F11): pre-lock target lightning_pool_session
 --    (ORDER BY ps.id FOR UPDATE) then lightning_pool_slot (ORDER BY sl.id FOR
---    UPDATE) BEFORE the bulk stats UPDATEs.
+--    UPDATE) right after Step 5 (table_seats FOR UPDATE) and BEFORE Step 6
+--    (fn_ca_commit_hand_settlement, which may lock cash_player_session via
+--    pending addons), guaranteeing universal total lock order:
+--    tables -> table_seats -> lightning_pool_session -> lightning_pool_slot -> cash_player_session.
 DO $patch_settle_hand$
 DECLARE
   v_sig          constant regprocedure := 'public.fn_lightning_settle_hand(uuid,uuid,uuid,text,uuid,jsonb,numeric,numeric,jsonb)'::regprocedure;
@@ -496,10 +499,12 @@ DECLARE
   v_acl_after    aclitem[];
   v_sec_after    boolean;
   v_owner_after  oid;
-  v_old          constant text := $o_sh$    UPDATE public.lightning_pool_session ps
-       SET hands = ps.hands + 1,$o_sh$;
+  v_old          constant text := $o_sh$    -- 6. THE PHYSICAL RECORD AND ITS POST-COMMIT ENVELOPE, built exactly as the$o_sh$;
   v_new          constant text := $n_sh$    -- CANONICAL LOCK ORDER (20261213111138, F11): lock parent pool sessions
-    -- then child pool slots in ascending id order BEFORE bulk stats UPDATEs.
+    -- then child pool slots in ascending id order right after Step 5 anchor
+    -- table_seats locks and BEFORE Step 6 (fn_ca_commit_hand_settlement, which
+    -- can lock cash_player_session via pending addon resolution), preventing
+    -- any 3-way deadlock cycle against reaper/blind-off/addon paths.
     PERFORM 1
       FROM public.lightning_pool_session ps
      WHERE ps.id IN (SELECT (x ->> 'pool_session_id')::uuid FROM jsonb_array_elements(v_p) x)
@@ -511,8 +516,7 @@ DECLARE
      ORDER BY sl.id
      FOR UPDATE;
 
-    UPDATE public.lightning_pool_session ps
-       SET hands = ps.hands + 1,$n_sh$;
+    -- 6. THE PHYSICAL RECORD AND ITS POST-COMMIT ENVELOPE, built exactly as the$n_sh$;
 BEGIN
   SELECT proacl, prosecdef, proowner
     INTO v_acl_before, v_sec_before, v_owner_before
@@ -1363,7 +1367,7 @@ BEGIN
             cps.id
    LIMIT 1;
 
-  v_blind_off_owed := v_blind_off
+  v_blind_off_owed := coalesce(v_blind_off, false)
     AND coalesce((public.fn_cash_leave_check(s.user_id, s.table_id) ->> 'hands_remaining')::integer, 0) > 0;
 
   IF NOT public.fn_lightning_anchor_is_live_eligible(s.id, g.id, s.user_id)
@@ -1647,9 +1651,7 @@ BEGIN
              AND EXISTS (SELECT 1 FROM public.lightning_pool_slot sl
                           WHERE sl.pool_session_id = ps.id
                             AND sl.closed_at IS NULL)
-             AND NOT EXISTS (SELECT 1 FROM smarter_private.lightning_top_up_intents tui
-                              WHERE tui.anchor_seat_id = ps.anchor_seat_id
-                                AND tui.status = 'pending')
+             AND NOT smarter_private.lightning_top_up_pending(ps.anchor_seat_id)
            )
          ORDER BY coalesce(LEAST(coalesce(ps.disconnected_at, ps.stop_requested_at),
                                  coalesce(ps.stop_requested_at, ps.disconnected_at)), ps.entered_at), ps.id
@@ -1910,7 +1912,7 @@ DECLARE
     -- Re-check owed hands first so blind reflects post-waiver reality (owed > 0)
     -- and a waived sit-out retains is_sitting_out = true.
     IF blind THEN
-      IF pool_id IS NOT NULL THEN owed := public.fn_lightning_hands_owed(pool_id,true);
+      IF pool_id IS NOT NULL THEN owed := public.fn_lightning_hands_owed(pool_id,false);
       ELSE owed := (public.fn_cash_leave_check(p_user_id,p_table_id)->>'hands_remaining')::integer;
       END IF;
       IF owed IS NULL THEN RAISE EXCEPTION 'Hand count unavailable'; END IF;
@@ -2152,7 +2154,7 @@ BEGIN
     RAISE EXCEPTION 'Post-image differs for public.fn_lightning_presence_report(uuid,uuid[],uuid[],timestamp with time zone)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_settle_hand(uuid,uuid,uuid,text,uuid,jsonb,numeric,numeric,jsonb)'::regprocedure))
-       IS DISTINCT FROM '7d03b45ff8453f44ca898d44353a6170' THEN
+       IS DISTINCT FROM '7e0f57c0420f3ddc8d99ba854ab5b6c5' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_lightning_settle_hand(uuid,uuid,uuid,text,uuid,jsonb,numeric,numeric,jsonb)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_alert_raise(text,uuid,text,text,text,jsonb)'::regprocedure))
@@ -2176,7 +2178,7 @@ BEGIN
     RAISE EXCEPTION 'Post-image differs for public.fn_cash_session_evaluate(uuid,jsonb)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_pool_enter(uuid,timestamp with time zone)'::regprocedure))
-       IS DISTINCT FROM '5024fe1f56664f988ec007c6d9c6e677' THEN
+       IS DISTINCT FROM '06e7a46998d41e36792f61bcf4b5066a' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_lightning_pool_enter(uuid,timestamp with time zone)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_cash_cluster_commit_lightning(uuid,uuid)'::regprocedure))
@@ -2184,7 +2186,7 @@ BEGIN
     RAISE EXCEPTION 'Post-image differs for public.fn_cash_cluster_commit_lightning(uuid,uuid)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_reap_expired_disconnects(uuid,timestamp with time zone,integer)'::regprocedure))
-       IS DISTINCT FROM '0a0eab2872570ebbbf348166864e651b' THEN
+       IS DISTINCT FROM '5b175c890aa8cd08940baf41b4372f15' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_lightning_reap_expired_disconnects(uuid,timestamp with time zone,integer)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_request_room_departure(uuid,uuid,uuid,integer,uuid,boolean)'::regprocedure))
@@ -2192,7 +2194,7 @@ BEGIN
     RAISE EXCEPTION 'Post-image differs for public.fn_lightning_request_room_departure(uuid,uuid,uuid,integer,uuid,boolean)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_cash_seat_sitout(uuid,uuid,uuid,boolean)'::regprocedure))
-       IS DISTINCT FROM '0d259b89a27fbe62a0e762d1d100f4b0' THEN
+       IS DISTINCT FROM 'd95782478bbc68e0ddbe7bef14202714' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_cash_seat_sitout(uuid,uuid,uuid,boolean)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_cash_game_lobby(uuid)'::regprocedure))

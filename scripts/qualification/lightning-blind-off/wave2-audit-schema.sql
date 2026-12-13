@@ -260,3 +260,14 @@ BEGIN
   PERFORM sim.wave1_reset(p_hero_stack, p_played);
 END;
 $$;
+
+-- Mirror live 20261028172153 service_role permissions so PG 17 proves
+-- SECURITY INVOKER functions (notably fn_lightning_reap_expired_disconnects)
+-- execute cleanly under SET LOCAL ROLE service_role while direct SELECT/UPDATE
+-- on smarter_private.lightning_top_up_intents is revoked (42501).
+GRANT USAGE ON SCHEMA public, smarter_private TO service_role;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA public TO service_role;
+GRANT USAGE, SELECT ON ALL SEQUENCES IN SCHEMA public TO service_role;
+GRANT EXECUTE ON FUNCTION smarter_private.lightning_top_up_pending(uuid) TO service_role;
+GRANT EXECUTE ON FUNCTION smarter_private.lightning_top_up_finish(uuid, uuid, text) TO service_role;
+REVOKE ALL ON TABLE smarter_private.lightning_top_up_intents FROM PUBLIC, anon, authenticated, service_role;
