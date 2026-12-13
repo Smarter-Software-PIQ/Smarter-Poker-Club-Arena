@@ -128,6 +128,44 @@ export function ClubStaffTwoFactorRule({
     }
   };
 
+  const remind = async () => {
+    if (busyRef.current || !api.remind) return;
+    busyRef.current = true;
+    const changeSeq = ++changeSeqRef.current;
+    setBusy(true);
+    setNote(null);
+    try {
+      const res = await api.remind(clubId);
+      if (!mountedRef.current || changeSeqRef.current !== changeSeq) return;
+      if (res.reminded_count === 0) {
+        setNote({
+          tone: 'live',
+          text: 'All Other Club Staff Already Have Two-Factor On. Turn Yours On Above.',
+        });
+        void refresh();
+      } else {
+        setNote({
+          tone: 'live',
+          text:
+            res.reminded_count === 1
+              ? 'Reminder Sent To 1 Unenrolled Staff Member.'
+              : `Reminder Sent To ${res.reminded_count} Unenrolled Staff Members.`,
+        });
+      }
+    } catch (err) {
+      if (!mountedRef.current || changeSeqRef.current !== changeSeq) return;
+      setNote({
+        tone: 'error',
+        text: refusalText(err as { message?: string; code?: string }, 'remind'),
+      });
+    } finally {
+      if (changeSeqRef.current === changeSeq) {
+        busyRef.current = false;
+        if (mountedRef.current) setBusy(false);
+      }
+    }
+  };
+
   return (
     <section
       className="settings-section arena-case arena-ops-case"
@@ -178,14 +216,21 @@ export function ClubStaffTwoFactorRule({
                 {busy ? 'Saving' : 'Turn Off Staff Two-Factor'}
               </button>
             ) : (
-              <button
-                type="button"
-                disabled={busy || !value.ready}
-                aria-describedby={value.ready ? undefined : 'staff-two-factor-not-ready'}
-                onClick={() => void change(true)}
-              >
-                {busy ? 'Saving' : 'Require Two-Factor For Staff'}
-              </button>
+              <>
+                <button
+                  type="button"
+                  disabled={busy || !value.ready}
+                  aria-describedby={value.ready ? undefined : 'staff-two-factor-not-ready'}
+                  onClick={() => void change(true)}
+                >
+                  {busy ? 'Saving' : 'Require Two-Factor For Staff'}
+                </button>
+                {!value.ready && api.remind && (
+                  <button type="button" disabled={busy} onClick={() => void remind()}>
+                    {busy ? 'Sending' : 'Remind Unenrolled Staff'}
+                  </button>
+                )}
+              </>
             )}
           </div>
           {!value.enforce && !value.ready && (

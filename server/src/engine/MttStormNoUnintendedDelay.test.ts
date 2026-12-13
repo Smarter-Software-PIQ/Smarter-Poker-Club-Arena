@@ -36,8 +36,42 @@ import { disposeEngines, fixture } from './f06RestDealFixture.test-support.js';
 import { classifyHeldStall } from './heldTableStall.js';
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0), shouldAdvanceTime: true });
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
 });
+
+async function runWithFakeTimers<T>(work: Promise<T>, stepMs = 25, maxSteps = 400): Promise<T> {
+  let settled = false;
+  let value!: T;
+  let error: unknown;
+  let rejected = false;
+  work.then(
+    (v) => {
+      settled = true;
+      value = v;
+    },
+    (e) => {
+      settled = true;
+      rejected = true;
+      error = e;
+    }
+  );
+  for (let i = 0; i < maxSteps && !settled; i++) {
+    await vi.advanceTimersByTimeAsync(stepMs);
+  }
+  if (!settled) throw new Error('fake-timer work did not settle');
+  if (rejected) throw error;
+  return value;
+}
+
+async function dealsTheNextHandWithFakeTimers(t: ReturnType<typeof fixture>, stepMs = 25) {
+  const deal = t.engine.dealHand(t.seats);
+  for (let i = 0; i < 400 && t.started.mock.calls.length === 0; i++) {
+    await vi.advanceTimersByTimeAsync(stepMs);
+  }
+  expect(t.started).toHaveBeenCalledOnce();
+  t.engine.activeHandWaitRelease?.release('fixture_done');
+  await runWithFakeTimers(deal, stepMs);
+}
 
 afterEach(() => {
   disposeEngines();
@@ -53,8 +87,8 @@ describe('deterministic MTT storm stress test', () => {
       const t = fixture({ rpcLatencyMs: 150 });
       const armedAt = Date.now();
       t.engine.armNextHandRest(restMs);
-      await t.engine.awaitNextHandRestLead();
-      await t.dealsTheNextHand();
+      await runWithFakeTimers(t.engine.awaitNextHandRestLead());
+      await dealsTheNextHandWithFakeTimers(t);
       gaps.push(t.startedAt[0] - armedAt - restMs);
       disposeEngines();
     }
@@ -103,7 +137,7 @@ describe('deterministic MTT storm stress test', () => {
     engine.handForHandPaused = true;
 
     const gatePromise = engine.awaitPauseGate();
-    await new Promise((r) => setTimeout(r, 25));
+    await vi.advanceTimersByTimeAsync(25);
     expect(engine.getLoopPhase()).toBe('parked_for_pause');
 
     engine.handForHandPaused = false;

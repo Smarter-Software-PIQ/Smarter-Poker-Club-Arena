@@ -1,5 +1,6 @@
 import { useOwnerClaimMemberSearch } from '../hooks/useOwnerClaimMemberSearch';
 import OwnerWalletClaims from '../components/wallet/OwnerWalletClaims';
+import { safeErrorMessage } from '../utils/safeErrorMessage';
 import {
   memberClaimRpc,
   ownerClaimAmount,
@@ -4025,7 +4026,7 @@ function CashierTradeWorkspace() {
     } catch (e) {
       if (!current()) return;
       reportError(e, 'CashierTradePage.claimBack');
-      toast?.error?.((e as Error).message || 'Claim Back Failed');
+      toast?.error?.(safeErrorMessage(e, 'Claim Back Failed'));
     } finally {
       if (reservedOperationId) releaseCashierWalletOperationInFlight(reservedOperationId);
       busyRef.current = false;
@@ -4429,7 +4430,7 @@ function CashierTradeWorkspace() {
     } catch (e) {
       if (!current()) return;
       reportError(e, 'CashierTradePage.claimToBank');
-      toast?.error?.((e as Error).message || 'Claim Back Failed');
+      toast?.error?.(safeErrorMessage(e, 'Claim Back Failed'));
     } finally {
       if (reservedOperationId) releaseCashierWalletOperationInFlight(reservedOperationId);
       busyRef.current = false;

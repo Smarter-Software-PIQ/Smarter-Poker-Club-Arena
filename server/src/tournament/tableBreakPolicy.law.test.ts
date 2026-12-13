@@ -73,6 +73,7 @@ describe('TournamentManager wiring', () => {
   it('never moves a gap-balance player off a table that is still in a hand', () => {
     // Break sources are parked durably and fenced; gap moves wait for the hand.
     expect(src).toMatch(/await this\.requestTournamentBreakPark\(tableId\)/);
+    expect(src).toMatch(/await this\.requestTournamentBreakPark\(tableId, initialBoardEpoch\)/);
     expect(src).toMatch(/const safe = await this\.waitForHandComplete\(t\);/);
     expect(src).toMatch(
       /const safeMoves = moves\.filter\(\(m\) => !unsafeTables\.has\(m\.fromTableId\)\);/

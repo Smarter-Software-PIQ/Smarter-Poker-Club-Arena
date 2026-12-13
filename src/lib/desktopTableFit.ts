@@ -46,6 +46,13 @@ export const DESKTOP_STAGE_MIN_VIEWPORT_H = 501;
  *  Windows Display Scale where innerHeight drops to ~390–460px). Touch phones in
  *  landscape remain gated at DESKTOP_STAGE_MIN_VIEWPORT_H (501px). */
 export const DESKTOP_STAGE_MIN_FINE_POINTER_H = 360;
+/** Narrow desktop split-screen width floor (Windows 1080p @ 150% half-screen is
+ *  640px, 768p laptop half-screen is 683px, 1080p @ 125% half-screen is 768px).
+ *  Activated ONLY when the host display is genuinely desktop-sized
+ *  (`screen.width >= 1024`) with fine pointer + hover capability so phones,
+ *  iPads, and mobile/tablet emulations remain strictly untouched. */
+export const DESKTOP_SPLIT_SCREEN_MIN_VIEWPORT_W = 481;
+export const DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W = 1024;
 export const DESKTOP_ZOOM_HINT_SCALE_THRESHOLD = 0.78;
 export const DESKTOP_STAGE_MIN_SCALE = 0.35;
 
@@ -134,6 +141,41 @@ export function nextDesktopTableSizeMode(current: DesktopTableSizeMode): Desktop
 }
 
 /**
+ * Return true when this viewport belongs to a desktop browser (either >= 769px
+ * wide, or a narrow 481..768px Windows/Mac split-screen window on a real
+ * >= 1024px desktop monitor with fine pointer + hover capability).
+ */
+export function isDesktopViewportEligible(input: {
+  viewportWidth: number;
+  viewportHeight?: number;
+  finePointer?: boolean;
+  hoverCapable?: boolean;
+  screenWidth?: number;
+}): boolean {
+  const vw = Number.isFinite(input.viewportWidth) ? input.viewportWidth : 0;
+  const vh =
+    input.viewportHeight === undefined
+      ? DESKTOP_STAGE_MIN_VIEWPORT_H
+      : Number.isFinite(input.viewportHeight)
+        ? input.viewportHeight
+        : 0;
+  if (vw >= DESKTOP_STAGE_MIN_VIEWPORT_W) {
+    const minH = input.finePointer
+      ? DESKTOP_STAGE_MIN_FINE_POINTER_H
+      : DESKTOP_STAGE_MIN_VIEWPORT_H;
+    return vh >= minH;
+  }
+  const sw = Number.isFinite(input.screenWidth ?? 0) ? (input.screenWidth ?? 0) : 0;
+  return (
+    vw >= DESKTOP_SPLIT_SCREEN_MIN_VIEWPORT_W &&
+    vh >= DESKTOP_STAGE_MIN_FINE_POINTER_H &&
+    input.finePointer === true &&
+    input.hoverCapable === true &&
+    sw >= DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W
+  );
+}
+
+/**
  * Compute whether the desktop canonical stage should wrap this table slot and
  * at what uniform scale.
  *
@@ -155,6 +197,14 @@ export function computeDesktopTableFit(input: {
    *  1366x768 @ 150% and 1280x720 @ 125–150% Windows laptops stay on Auto-Fit
    *  while landscape touch phones stay strictly untouched. */
   finePointer?: boolean;
+  /** True when the host browser supports pointer hover (`(hover: hover)` or
+   *  `(any-hover: hover)`). Combined with `finePointer` and `screenWidth >= 1024`
+   *  to keep narrow Windows/Mac split-screen windows (481..768px) on desktop
+   *  Auto-Fit without ever touching iPads or phones. */
+  hoverCapable?: boolean;
+  /** Host monitor width (`window.screen.width`). Used exclusively alongside
+   *  `finePointer` and `hoverCapable` to recognize narrow desktop split-screen. */
+  screenWidth?: number;
 }): DesktopTableFitResult {
   const mode = isDesktopTableSizeMode(input.mode) ? input.mode : 'auto';
   const preset = DESKTOP_TABLE_SIZE_PRESETS[mode];
@@ -162,16 +212,33 @@ export function computeDesktopTableFit(input: {
   const vh = Number.isFinite(input.viewportHeight) ? input.viewportHeight : 0;
   const sw = Number.isFinite(input.slotWidth) ? input.slotWidth : 0;
   const sh = Number.isFinite(input.slotHeight) ? input.slotHeight : 0;
+  const screenW = Number.isFinite(input.screenWidth ?? 0) ? (input.screenWidth ?? 0) : 0;
+
+  // Narrow desktop split-screen (481..768px wide, e.g. Windows half-screen snap
+  // on 1080p @ 150% = 640px, 768p = 683px, 1080p @ 125% = 768px). Requires a
+  // genuine desktop screen (>= 1024px) plus fine pointer + hover so phones,
+  // iPads (<= 768px screen, coarse pointer), and mobile/tablet tests stay untouched.
+  const isNarrowDesktopSplit =
+    vw >= DESKTOP_SPLIT_SCREEN_MIN_VIEWPORT_W &&
+    vw < DESKTOP_STAGE_MIN_VIEWPORT_W &&
+    vh >= DESKTOP_STAGE_MIN_FINE_POINTER_H &&
+    input.finePointer === true &&
+    input.hoverCapable === true &&
+    screenW >= DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W;
 
   // Never alter phones, portrait tablets (<=768px), coarse-pointer phone landscape
   // (<=500px tall), or legacy mobile tile-view cells (which apply scale(0.5)).
-  const minSlotW = input.allowCompactSlot ? 300 : DESKTOP_STAGE_MIN_VIEWPORT_W;
+  const minSlotW = input.allowCompactSlot
+    ? 300
+    : isNarrowDesktopSplit
+      ? DESKTOP_SPLIT_SCREEN_MIN_VIEWPORT_W
+      : DESKTOP_STAGE_MIN_VIEWPORT_W;
   const minViewportH = input.finePointer
     ? DESKTOP_STAGE_MIN_FINE_POINTER_H
     : DESKTOP_STAGE_MIN_VIEWPORT_H;
   const eligible =
     !input.disabled &&
-    vw >= DESKTOP_STAGE_MIN_VIEWPORT_W &&
+    (vw >= DESKTOP_STAGE_MIN_VIEWPORT_W || isNarrowDesktopSplit) &&
     vh >= minViewportH &&
     sw >= minSlotW &&
     sh > 0;
@@ -189,10 +256,13 @@ export function computeDesktopTableFit(input: {
     };
   }
 
+  const effectiveMinStageW = isNarrowDesktopSplit
+    ? Math.max(preset.minStageWidthPx, DESKTOP_STAGE_MIN_VIEWPORT_W)
+    : preset.minStageWidthPx;
   const rawScale = Math.min(
     preset.maxScale,
     sh / preset.canonicalHeightPx,
-    sw / preset.minStageWidthPx
+    sw / effectiveMinStageW
   );
   const scale =
     Math.round(Math.max(DESKTOP_STAGE_MIN_SCALE, Math.min(preset.maxScale, rawScale)) * 10000) /
@@ -200,12 +270,15 @@ export function computeDesktopTableFit(input: {
 
   // On tall monitors in Auto/Regular where native 1:1 layout already has full
   // canonical height and width, keep native unscaled rendering (zero transform).
+  // Narrow desktop split-screen windows (481..768px) always engage the canonical
+  // desktop stage so <=768px mobile media queries cannot deform the table.
   const needsTransform =
+    isNarrowDesktopSplit ||
     mode === 'compact' ||
     mode === 'large' ||
     mode === 'max' ||
     sh < preset.canonicalHeightPx ||
-    sw < preset.minStageWidthPx ||
+    sw < effectiveMinStageW ||
     Math.abs(scale - 1) > 0.005;
 
   if (!needsTransform) {
@@ -221,7 +294,7 @@ export function computeDesktopTableFit(input: {
     };
   }
 
-  const stageWidthPx = Math.max(preset.minStageWidthPx, Math.round(sw / scale));
+  const stageWidthPx = Math.max(effectiveMinStageW, Math.round(sw / scale));
   const stageHeightPx = Math.max(preset.canonicalHeightPx, Math.round(sh / scale));
 
   return {

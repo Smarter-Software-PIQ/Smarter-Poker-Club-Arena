@@ -226,10 +226,10 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  # The Backup Engine host (club-arena-engine-standby). Firewall: SSH key-only.
-  STANDBY_HOST: 5.161.236.0
+  # The Backup Engine host (club-arena-engine-standby-cx53, Hetzner CX53 nbg1, ID 180302815). Firewall: SSH key-only.
+  STANDBY_HOST: 49.13.232.218
   # Pinned host key, so the lane never trusts a substituted machine.
-  STANDBY_HOST_KEY: '5.161.236.0 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIRbg+oBuQofVZ4KWwVB9IK0vPU26+DjidHmQQ3Dprom'
+  STANDBY_HOST_KEY: '49.13.232.218 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIADwK1hOHZuD/E7vHt8xAyruwBv5E/nbwdIhHOCVaYvq'
   STATUS_CONTEXT: backup-engine/certified
 
 jobs:

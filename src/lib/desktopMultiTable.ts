@@ -490,3 +490,64 @@ export function openTablePopoutWindow(
   }
   return { opened: false, url, geometry };
 }
+
+export interface MultiTableAltShortcutContext {
+  readonly tables: readonly { readonly id: string }[];
+  readonly activeIndex: number;
+  readonly urgentQueue: readonly { readonly tableId: string }[];
+  readonly modalOpen: boolean;
+  readonly onSelectTable: (tableId: string) => void;
+  readonly onReorder: (tableId: string, toIndex: number) => void;
+}
+
+/**
+ * Handles desktop Alt-modified multi-table shortcuts:
+ * - `Alt+U` (matched by `e.code === 'KeyU'` as well as `e.key` so macOS
+ *   `Option+U`, which produces `e.key === 'Dead'`, triggers urgent jump).
+ * - `Alt+Shift+ArrowLeft` / `Alt+Shift+ArrowRight` reorders the active tab
+ *   when more than one tab is open (plain `Alt+ArrowLeft/Right` is never
+ *   intercepted so Windows/Linux browser Back/Forward remains intact).
+ *
+ * Returns `true` when the keydown event was matched as a multi-table shortcut.
+ */
+export function handleMultiTableAltShortcut(
+  e: Pick<
+    KeyboardEvent,
+    'altKey' | 'shiftKey' | 'ctrlKey' | 'metaKey' | 'key' | 'code' | 'preventDefault'
+  >,
+  ctx: MultiTableAltShortcutContext
+): boolean {
+  if (!e.altKey || e.ctrlKey || e.metaKey) return false;
+
+  // Desktop user-triggered urgent jump (Alt+U / macOS Option+U): focuses the
+  // most urgent waiting table ONLY when the player presses Alt+U.
+  if (e.code === 'KeyU' || e.key === 'u' || e.key === 'U') {
+    if (ctx.modalOpen) return true;
+    if (ctx.urgentQueue.length > 0) {
+      e.preventDefault();
+      const activeId = ctx.tables[ctx.activeIndex]?.id;
+      const nextEntry =
+        ctx.urgentQueue.find((entry) => entry.tableId !== activeId) ?? ctx.urgentQueue[0];
+      ctx.onSelectTable(nextEntry.tableId);
+    }
+    return true;
+  }
+
+  // Keyboard tab reorder (Alt+Shift+ArrowLeft / Alt+Shift+ArrowRight):
+  // requires >1 open tab so single-table/lobby views never swallow navigation.
+  if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    if (ctx.modalOpen || ctx.tables.length <= 1) return false;
+    e.preventDefault();
+    const active = ctx.tables[ctx.activeIndex];
+    if (active) {
+      const to =
+        e.key === 'ArrowLeft'
+          ? Math.max(0, ctx.activeIndex - 1)
+          : Math.min(ctx.tables.length - 1, ctx.activeIndex + 1);
+      ctx.onReorder(active.id, to);
+    }
+    return true;
+  }
+
+  return false;
+}

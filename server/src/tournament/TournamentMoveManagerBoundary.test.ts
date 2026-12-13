@@ -51,6 +51,20 @@ function liveEngine(): any {
   };
 }
 
+// Exercise the real chair choice and source ownership without a network
+// request racing the first move. The database fixture has both chairs free.
+function withOpenDestinations(manager: any) {
+  manager.loadBalancerTables = vi.fn(async (ids: string[]) =>
+    ids.map((tableId) => ({
+      tableId,
+      playerCount: 1,
+      maxSeats: 9,
+      players: [{ userId: 'already-seated', seat: 1, stack: 1000 }],
+      reservedSeats: [],
+    }))
+  );
+}
+
 function liveHarness(owned = true): {
   manager: any;
   engine: any;
@@ -70,6 +84,7 @@ function liveHarness(owned = true): {
   manager.eliminationSweepDeadlineAt = 0;
   manager.tableEngines = engines;
   manager.requestUrgentEliminationSweepAfter = vi.fn();
+  withOpenDestinations(manager);
   return { manager, engine, gameServer };
 }
 
@@ -314,6 +329,7 @@ describe('TournamentManager source move ownership', () => {
     manager.eliminationSweepSignal = null;
     manager.eliminationSweepDeadlineAt = 0;
     manager.tableEngines = new Map();
+    withOpenDestinations(manager);
     manager.requestUrgentEliminationSweepAfter = vi.fn();
     moveRpc.mockImplementation(async (input) => receipt(input));
 

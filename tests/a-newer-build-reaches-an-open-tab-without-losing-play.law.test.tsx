@@ -50,6 +50,7 @@ import NewVersionBanner, {
   NEW_VERSION_LAST_PROMPT_AT_KEY,
   NEW_VERSION_PROMPT_COOLDOWN_MS,
   NEW_VERSION_RELOADED_FOR_KEY,
+  parsePromptRecord,
 } from '../src/components/common/NewVersionBanner';
 import { holdLiveTables } from '../src/lib/liveTableHold';
 import { holdUnsavedWork } from '../src/lib/navigationGuard';
@@ -288,7 +289,10 @@ describe('New Version Available', () => {
       await vi.advanceTimersByTimeAsync(0);
     });
     expect(screen.getByTestId('new-version-banner')).toBeTruthy();
-    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBe(String(Date.now()));
+    expect(parsePromptRecord(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY))).toMatchObject({
+      at: Date.now(),
+      kind: 'open',
+    });
   });
 
   it('immediately hides an open banner if the player opens a live table', async () => {
@@ -442,7 +446,10 @@ describe('New Version Available', () => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
     });
     expect(screen.queryByTestId('new-version-banner')).toBeNull();
-    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBe(String(Date.now()));
+    expect(parsePromptRecord(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY))).toMatchObject({
+      at: Date.now(),
+      kind: 'dismiss',
+    });
 
     // Hiding immediately after Escape does not auto-reload into the dismissed build.
     setVisibility('hidden');
@@ -645,7 +652,10 @@ describe('New Version Available', () => {
     await mountPastGrace();
     fireEvent.click(screen.getByRole('button', { name: 'Reload' }));
     await flush();
-    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBe(String(Date.now()));
+    expect(parsePromptRecord(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY))).toMatchObject({
+      at: Date.now(),
+      kind: 'dismiss',
+    });
 
     // Simulate reloading into NEWER, then NEWEST publishing 10 minutes later.
     cleanup();
@@ -753,7 +763,10 @@ describe('New Version Available', () => {
       await vi.advanceTimersByTimeAsync(NEW_VERSION_FRESH_LOAD_GRACE_MS);
     });
     expect(screen.getByTestId('new-version-banner')).toBeTruthy();
-    expect(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY)).toBe(String(Date.now()));
+    expect(parsePromptRecord(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY))).toMatchObject({
+      at: Date.now(),
+      kind: 'open',
+    });
   });
 
   it('native builds skip the feature entirely', async () => {
@@ -962,6 +975,103 @@ describe('New Version Available', () => {
       await vi.advanceTimersByTimeAsync(NEW_VERSION_FRESH_LOAD_GRACE_MS);
     });
     expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+  });
+
+  it('ignores Escape while an aria-modal dialog is open so closing a modal never dismisses the banner or burns cooldown', async () => {
+    served = NEWER;
+    await mountPastGrace();
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+    const openedRecord = parsePromptRecord(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY));
+    expect(openedRecord?.kind).toBe('open');
+
+    const modal = document.createElement('div');
+    modal.setAttribute('role', 'dialog');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+
+    try {
+      await flush(5_000);
+      await act(async () => {
+        // Modal does NOT call preventDefault() on Escape; the banner must still stand down.
+        window.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+      });
+      expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+      expect(parsePromptRecord(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY))).toEqual(
+        openedRecord
+      );
+    } finally {
+      modal.remove();
+    }
+
+    // Because Escape was ignored while the modal was open, dismissedRef was NOT set,
+    // so hiding the tab later can still perform a clean silent auto-reload.
+    setVisibility('hidden');
+    await flush();
+    expect(reload).toHaveBeenCalledTimes(1);
+  });
+
+  it('resolves same-millisecond two-tab open claims deterministically so exactly one tab stays visible', async () => {
+    served = NEWER;
+    await mountPastGrace();
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+
+    const ourRecord = parsePromptRecord(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY));
+    expect(ourRecord).not.toBeNull();
+    expect(ourRecord!.kind).toBe('open');
+    expect(ourRecord!.tabId).toBeTruthy();
+
+    // Case 1: A peer tab with a lexicographically LARGER tabId opens at the exact same ms.
+    // Our tab wins the tie-break and stays visible (no mutual hiding!).
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: NEW_VERSION_LAST_PROMPT_AT_KEY,
+          newValue: JSON.stringify({
+            at: ourRecord!.at,
+            tabId: 'zzz-peer-tab',
+            kind: 'open',
+          }),
+        })
+      );
+    });
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+
+    // Case 2: A peer tab with a lexicographically SMALLER tabId opens at the exact same ms.
+    // Our tab loses the tie-break and hides, leaving the winning peer as the single visible banner.
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: NEW_VERSION_LAST_PROMPT_AT_KEY,
+          newValue: JSON.stringify({
+            at: ourRecord!.at,
+            tabId: '000-peer-tab',
+            kind: 'open',
+          }),
+        })
+      );
+    });
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
+
+    // Case 3: An explicit same-ms `dismiss` from ANY tabId (even lexicographically larger)
+    // always hides peer tabs.
+    cleanup();
+    localStorage.clear();
+    await mountPastGrace();
+    expect(screen.getByTestId('new-version-banner')).toBeTruthy();
+    const secondRecord = parsePromptRecord(localStorage.getItem(NEW_VERSION_LAST_PROMPT_AT_KEY));
+    await act(async () => {
+      window.dispatchEvent(
+        new StorageEvent('storage', {
+          key: NEW_VERSION_LAST_PROMPT_AT_KEY,
+          newValue: JSON.stringify({
+            at: secondRecord!.at,
+            tabId: 'zzz-peer-tab',
+            kind: 'dismiss',
+          }),
+        })
+      );
+    });
+    expect(screen.queryByTestId('new-version-banner')).toBeNull();
   });
 });
 
