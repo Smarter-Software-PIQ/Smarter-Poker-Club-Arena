@@ -13,17 +13,38 @@
  * function, and releasing twice is harmless.
  */
 const holds = new Set<symbol>();
+const listeners = new Set<(held: boolean) => void>();
+
+function notify(held: boolean): void {
+  for (const listener of [...listeners]) {
+    try {
+      listener(held);
+    } catch {
+      /* One listener failing must never drop another's hold notification. */
+    }
+  }
+}
 
 /** Hold while a table is open. Returns the release for this hold only. */
 export function holdLiveTables(): () => void {
   const hold = Symbol('live-table');
+  const wasEmpty = holds.size === 0;
   holds.add(hold);
+  if (wasEmpty) notify(true);
   return () => {
-    holds.delete(hold);
+    if (holds.delete(hold) && holds.size === 0) notify(false);
   };
 }
 
 /** True while any table is held open in this document. */
 export function hasLiveTables(): boolean {
   return holds.size > 0;
+}
+
+/** Subscribe to live-table hold transitions (held <-> clear). Returns unsubscribe. */
+export function onLiveTableHoldChange(listener: (held: boolean) => void): () => void {
+  listeners.add(listener);
+  return () => {
+    listeners.delete(listener);
+  };
 }

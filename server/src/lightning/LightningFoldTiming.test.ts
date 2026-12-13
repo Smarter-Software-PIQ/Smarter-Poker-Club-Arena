@@ -6,7 +6,7 @@ const PROVIDER = '121f80d2-5290-42e5-a32b-4d3a702e2772';
 afterEach(() => vi.useRealTimers());
 
 function fixture() {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   let now = 0;
   const lines: string[] = [];
   const timing = createLightningFoldTiming({ now: () => now, log: (line) => lines.push(line) });

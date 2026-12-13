@@ -42,11 +42,15 @@ export async function checkSettlementLock(clubId: string): Promise<SettlementLoc
 
   try {
     // 1. Check `clubs` table for an explicit settlement lock flag
-    const { data: club } = await supabase
+    const { data: club, error: clubError } = await supabase
       .from('clubs')
       .select('settlement_locked, settlement_lock_until')
       .eq('id', resolvedId)
       .maybeSingle();
+
+    if (clubError) {
+      reportError(clubError, 'settlementLock.club_flag_read');
+    }
 
     if (club?.settlement_locked) {
       // If there is a lock-until timestamp, check if it has expired
@@ -85,7 +89,7 @@ export async function checkSettlementLock(clubId: string): Promise<SettlementLoc
     }
 
     // 2. Check `settlement_locks` table for active time-range lock
-    const { data: lockRow } = await supabase
+    const { data: lockRow, error: lockError } = await supabase
       .from('settlement_locks')
       .select('id, lock_start:locked_at, lock_end:unlock_at, reason:lock_reason')
       .eq('club_id', resolvedId)
@@ -94,6 +98,10 @@ export async function checkSettlementLock(clubId: string): Promise<SettlementLoc
       .order('locked_at', { ascending: false })
       .limit(1)
       .maybeSingle();
+
+    if (lockError) {
+      reportError(lockError, 'settlementLock.lock_row_read');
+    }
 
     if (lockRow) {
       return {

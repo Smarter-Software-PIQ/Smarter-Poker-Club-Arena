@@ -12,6 +12,7 @@ afterEach(() => vi.useRealTimers());
 
 it('the original Lightning host reads the saved store once for the actual dealt humans before FAST', async () => {
   vi.useFakeTimers({
+    now: Date.UTC(2026, 11, 11, 18, 0, 0),
     toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
   });
   const hand = formedHand(6, 6123);

@@ -81,7 +81,7 @@ function server(manager: any): any {
 }
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   reported.length = 0;
   vi.spyOn(console, 'info').mockImplementation(() => {});
   vi.spyOn(console, 'log').mockImplementation(() => {});

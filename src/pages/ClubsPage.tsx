@@ -206,6 +206,7 @@ export default function ClubsPage() {
   /* Set when the last membership read failed; cleared by the next success.
      Never a reason to discard rows that are already on screen. */
   const [loadError, setLoadError] = useState<string | null>(null);
+  const [unionsLoadError, setUnionsLoadError] = useState<string | null>(null);
   const [kingsMembers, setKingsMembers] = useState<number | null>(null);
 
   const [showCreateModal, setShowCreateModal] = useState(false);
@@ -249,14 +250,17 @@ export default function ClubsPage() {
       const {
         data: { user: authUser },
       } = await getAuthUser();
-      const [memberships, unions] = await Promise.all([
+      const [memberships, unionsOutcome] = await Promise.all([
         ClubsService.getUserMemberships(authUser),
         authUser
-          ? unionService.getMyUnions(authUser.id).catch((err) => {
-              console.warn('[ClubsPage] Failed to load unions:', err);
-              return [] as Union[];
-            })
-          : Promise.resolve([] as Union[]),
+          ? unionService
+              .getMyUnions(authUser.id)
+              .then((data) => ({ ok: true as const, data }))
+              .catch((err) => {
+                reportError(err, 'ClubsPage.Failed_to_load_unions');
+                return { ok: false as const, error: err };
+              })
+          : Promise.resolve({ ok: true as const, data: [] as Union[] }),
       ]);
       if (getIsMounted && !getIsMounted()) return;
       setCurrentUserId(authUser?.id || null);
@@ -271,7 +275,6 @@ export default function ClubsPage() {
         const isUnionHouseClub = !!club.union_id && club.id === club.union_id;
         return !isUnionHouseClub || club.owner_id === authUser?.id;
       });
-      const visibleUnions = unions.filter((u) => u.ownerId === authUser?.id);
 
       if (displayedClubs.some(({ club }) => Number(club.club_id) === SHARK_CLUB_ID)) {
         const totals = await readKingsClubDisplayTotals();
@@ -279,18 +282,28 @@ export default function ClubsPage() {
         if (totals?.member_total != null) setKingsMembers(totals.member_total);
       }
       setMyClubs(displayedClubs);
-      setMyUnions(visibleUnions);
       setLoadError(null);
-      // SWR cache write
+      // SWR cache write for clubs
       try {
         localStorage.setItem(STORAGE_KEYS.CLUBS_PAGE_CACHE, JSON.stringify(displayedClubs));
       } catch {
         /* quota */
       }
-      try {
-        localStorage.setItem(STORAGE_KEYS.CLUBS_PAGE_UNIONS_CACHE, JSON.stringify(visibleUnions));
-      } catch {
-        /* quota */
+
+      if (unionsOutcome.ok) {
+        const visibleUnions = unionsOutcome.data.filter((u) => u.ownerId === authUser?.id);
+        setMyUnions(visibleUnions);
+        setUnionsLoadError(null);
+        try {
+          localStorage.setItem(STORAGE_KEYS.CLUBS_PAGE_UNIONS_CACHE, JSON.stringify(visibleUnions));
+        } catch {
+          /* quota */
+        }
+      } else {
+        /* A failed union refresh must not wipe rendered union cards or poison
+           CLUBS_PAGE_UNIONS_CACHE with []. Preserve current state and surface
+           a visible retry notice instead. */
+        setUnionsLoadError('Could Not Refresh Your Unions');
       }
     } catch (err) {
       reportError(err, 'ClubsPage.Failed_to_load_memberships');
@@ -622,6 +635,18 @@ export default function ClubsPage() {
                 </section>
               )}
 
+              {!isLoading && unionsLoadError && (
+                <section className="arena-case arena-ops-case" role="alert">
+                  <p className={styles.emptyCopy}>
+                    {unionsLoadError} - Showing Your Last Loaded Unions.
+                  </p>
+                  <div className="arena-switch arena-ops-keys">
+                    <button type="button" onClick={retryLoad}>
+                      Retry
+                    </button>
+                  </div>
+                </section>
+              )}
               {/* ── Unions ─────────────────────────────────────────────── */}
               {myUnions.length > 0 && (
                 <section className="arena-case arena-ops-case">

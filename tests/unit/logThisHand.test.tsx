@@ -256,9 +256,8 @@ describe('Previous Hands -> Log This Hand -> Review My Play', () => {
     expect(reviewLink.getAttribute('href')).toBe(
       `/hub/personal-assistant/review?hand=${SAVED_ROW_ID_1}`
     );
-    expect(reviewLink.getAttribute('target')).toBe('_blank');
-    expect(reviewLink.getAttribute('rel')).toContain('noopener');
-    expect(reviewLink.getAttribute('rel')).toContain('noreferrer');
+    // Opens inside the in-app "+" tab strip (OPEN_HUB_TAB), never a new browser tab.
+    expect(reviewLink.getAttribute('target')).toBeNull();
     // Stays at the table: modal/table never closes on save.
     expect(onClose).not.toHaveBeenCalled();
   });
@@ -309,7 +308,7 @@ describe('Previous Hands -> Log This Hand -> Review My Play', () => {
     expect(reviewLink.getAttribute('href')).toBe(
       `/hub/personal-assistant/review?hand=${SAVED_ROW_ID_2}`
     );
-    expect(reviewLink.getAttribute('target')).toBe('_blank');
+    expect(reviewLink.getAttribute('target')).toBeNull();
     expect(onClose).not.toHaveBeenCalled();
   });
 
@@ -952,7 +951,7 @@ describe('Previous Hands -> Log This Hand -> Review My Play', () => {
     expect(openLink.getAttribute('href')).toBe(
       `/hub/personal-assistant/review?hand=${SAVED_ROW_ID_1}`
     );
-    expect(openLink.getAttribute('target')).toBe('_blank');
+    expect(openLink.getAttribute('target')).toBeNull();
 
     // HandDetailModal in the same tab updated instantaneously via per-user cache sync
     expect(await screen.findByText('Hand Saved')).toBeTruthy();

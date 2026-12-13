@@ -19,7 +19,13 @@
  * asserted here, including the escalation ladder actually reaching the kill.
  */
 
-import { describe, it, expect, beforeEach, vi } from 'vitest';
+import { afterEach, describe, it, expect, beforeEach, vi } from 'vitest';
+
+const FIXED_NOW = Date.UTC(2026, 11, 11, 18, 0, 0);
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 import { ServerTableEngine } from './ServerTableEngine.js';
 
 const TABLE = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -155,7 +161,10 @@ const run = (h: Harness) => (h.engine as any).runTableWatchdog();
 const trips = (h: Harness) => (h.engine as any).watchdogTrips;
 
 describe('table watchdog - when it must stay out of the way', () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED_NOW);
+  });
 
   it('never kills a table paused by design, no matter how stale (hand-for-hand)', () => {
     // Regression: a hand-for-hand pause longer than the idle window used to
@@ -302,7 +311,10 @@ describe('table watchdog - when it must stay out of the way', () => {
  * is ALIVE, however slow the step is.
  */
 describe('table watchdog - a slow database is not a dead engine', () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED_NOW);
+  });
 
   it('does not kill a table whose loop is still moving, only waiting on the database', () => {
     const h = harness({ noHand: true });
@@ -465,7 +477,10 @@ describe('clearTurnTimer actually cancels (was an empty function)', () => {
  * pause that has taken effect (isParkedByDesign).
  */
 describe('table watchdog - a hand in flight at the break is still a hand', () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED_NOW);
+  });
 
   it('works a stalled hand that was mid-flight when the break raised its flag', () => {
     const h = harness({ hasClock: false });
@@ -583,7 +598,10 @@ describe('table watchdog - a hand in flight at the break is still a hand', () =>
 });
 
 describe('table watchdog - respects live server-owned turn deadlines past 45s', () => {
-  beforeEach(() => vi.restoreAllMocks());
+  beforeEach(() => {
+    vi.restoreAllMocks();
+    vi.spyOn(Date, 'now').mockReturnValue(FIXED_NOW);
+  });
 
   it('does NOT force-fold a connected human whose primary clock expires 840ms from now', () => {
     const h = harness({

@@ -46,7 +46,6 @@ type Reason = 'animation' | 'identifier' | 'jitter' | 'user-requested-pick';
 /** Every file under a render surface that may call Math.random(), and why. */
 const ALLOWED: Record<string, Reason> = {
   'src/components/agent/AgentPromoPanel.tsx': 'identifier', // uuid v4 fallback for an idempotency key
-  'src/components/common/MilestoneToast.tsx': 'identifier', // toast instance id
   'src/components/customization/AvatarCustomizer.tsx': 'identifier', // mutation instance id
   'src/components/customization/AvatarGallery.tsx': 'identifier', // mutation instance id
   'src/components/crash/CrashCurve.tsx': 'animation', // wake particle scatter behind the jet; the multiplier and the crash point come from the server

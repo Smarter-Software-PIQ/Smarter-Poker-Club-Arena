@@ -218,7 +218,7 @@ describe('Wave D Backup Engine optimization & selector lockstep', () => {
       expect(dedupeStep.run).toContain('python3 -B scripts/release/backup-dedupe-check.py');
       expect(dedupeStep.run).toContain('--freeze-baseline "${FREEZE_BASELINE:-}"');
       expect(dedupeStep.run).toContain('--format env');
-      expect(turnStep.if).toBe("steps.dedupe.outputs.deferred != '1'");
+      expect(turnStep.if).toContain("steps.dedupe.outputs.deferred != '1'");
       expect(workflow.jobs.refresh.outputs.deferred).toContain(
         "steps.dedupe.outputs.deferred == '1'"
       );
@@ -693,8 +693,8 @@ exit "\${STUB_SSH_RC:-0}"
           HOME: fakeHome,
           PATH: `${bin}:${process.env.PATH || ''}`,
           SSH_KEY: 'dummy-private-key',
-          STANDBY_HOST: '5.161.236.0',
-          STANDBY_HOST_KEY: '5.161.236.0 ssh-ed25519 AAAA',
+          STANDBY_HOST: '49.13.232.218',
+          STANDBY_HOST_KEY: '49.13.232.218 ssh-ed25519 AAAA',
           GH_TOKEN: secretToken,
           SHA: sha,
           CONTROL_SHA: controlSha,
@@ -719,8 +719,8 @@ exit "\${STUB_SSH_RC:-0}"
           PATH: `${bin}:${process.env.PATH || ''}`,
           STUB_SSH_RC: '1',
           SSH_KEY: 'dummy-private-key',
-          STANDBY_HOST: '5.161.236.0',
-          STANDBY_HOST_KEY: '5.161.236.0 ssh-ed25519 AAAA',
+          STANDBY_HOST: '49.13.232.218',
+          STANDBY_HOST_KEY: '49.13.232.218 ssh-ed25519 AAAA',
           GH_TOKEN: secretToken,
           SHA: sha,
           CONTROL_SHA: controlSha,

@@ -37,31 +37,35 @@
 
 import { withFreezeTime } from '../../hooks/useEntryFreeze';
 import { masterBus } from '../../core/MasterBus';
-import { useEffect, useRef } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { cashQueueFeedback } from './cashQueueFeedback';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { useUserStore } from '../../stores/useUserStore';
 import {
   cancelSeatChange,
   isMainOne,
   joinCashGame,
   joinGameRefusalText,
   leaveCashGameWaitlist,
+  lobbySeatStatusBadge,
   lobbyTableChips,
   lobbyTableLabel,
   mustMoveListRows,
   waitingListRows,
   pendingMoveNotice,
   requestSeatChange,
+  resolveLobbyKickAuthority,
   seatChangeOutcomeText,
   seatChangeRefusalText,
   waitlistedText,
   type LobbyTable,
 } from '../../services/cashGameLobby';
+import type { SeatOccupancyTarget } from '../../services/SeatLeaveIntent';
 import { formatChips } from '../../lib/utils';
 import { exactChips, formatPrizeAtUnit } from '../../utils/format';
 import { CASH_TEMPLATES, cashTemplateKey } from '../../config/cashGames';
 import { useToast } from '../common/Toast';
-import { lobbyReadErrorText } from './mustMoveLobbyCopy';
+import { lobbyKickErrorText, lobbyReadErrorText } from './mustMoveLobbyCopy';
 import { useCashGameLobby } from './useCashGameLobby';
 import './TournamentLobbyModal.css';
 import './MustMoveLobbyModal.css';
@@ -76,6 +80,16 @@ export interface MustMoveLobbyModalProps {
   gameId: string | null | undefined;
   /** The table the viewer is looking at (highlighted in the list). */
   currentTableId: string | null | undefined;
+  /** Optional owning club id used when lobby.game.club_id is absent. */
+  clubId?: string | null;
+  /** Optional explicit table/cluster union scope (null = club-only, undefined = unknown). */
+  unionId?: string | null;
+  /** Optional explicit override for admin kick controls; defaults to fail-closed lookup. */
+  canKickPlayers?: boolean;
+  /** Open Lightning pool session ready for the seated player after conversion. */
+  readyLightningSessionId?: string | null;
+  /** Close the lobby and enter the ready Lightning room. */
+  onViewLightningGame?: () => void;
   onClose: () => void;
   /**
    * JOIN GAME FROM THE LOBBY (Dan 2026-09-05): "if a player 'views table' or
@@ -94,25 +108,38 @@ function lifecycleLabel(t: LobbyTable): string {
   return 'Waiting';
 }
 
-export function MustMoveLobbyModal({
-  isOpen,
-  asset = 'chips',
-  lightning = false,
-  seatChangeEnabled = true,
-  gameId,
-  currentTableId,
-  onClose,
-  onGoToTable,
-}: MustMoveLobbyModalProps) {
+export function MustMoveLobbyModal(props: MustMoveLobbyModalProps) {
+  const {
+    isOpen,
+    asset: rawAsset,
+    lightning = false,
+    seatChangeEnabled = true,
+    gameId,
+    currentTableId,
+    clubId = null,
+    unionId,
+    canKickPlayers,
+    readyLightningSessionId = null,
+    onViewLightningGame,
+    onClose,
+    onGoToTable,
+  } = props;
+  // Distinguish an explicitly passed unresolved `asset={undefined}` (e.g. a
+  // Diamond Lightning room still resolving useLightningFundingArena) from
+  // callers that omit the prop altogether.
+  const hasExplicitAssetProp = 'asset' in props;
+  const resolvedAsset: 'chips' | 'diamonds' | undefined = hasExplicitAssetProp ? rawAsset : 'chips';
+  const displayAsset: 'chips' | 'diamonds' = resolvedAsset ?? 'chips';
   const formatAmount = (amount: number) =>
-    asset === 'diamonds' ? formatPrizeAtUnit(amount, 100) : formatChips(amount);
+    displayAsset === 'diamonds' ? formatPrizeAtUnit(amount, 100) : formatChips(amount);
   /** An average stack is whole chips, never decimals (Dan 2026-11-14). */
   const formatAverageStack = (amount: number) =>
-    asset === 'diamonds'
+    displayAsset === 'diamonds'
       ? formatPrizeAtUnit(Math.trunc(amount), 100)
       : exactChips(Math.trunc(amount));
   const dialogRef = useFocusTrap<HTMLDivElement>(isOpen, '.tlm-close');
   const toast = useToast();
+  const storeViewerId = useUserStore((state) => state.user?.id ?? null);
   const {
     lobby,
     error: readError,
@@ -125,6 +152,40 @@ export function MustMoveLobbyModal({
   const onCloseRef = useRef(onClose);
   onCloseRef.current = onClose;
   const error = readError ? lobbyReadErrorText(readError) : null;
+
+  const effectiveClubId = lobby?.game?.club_id ?? clubId ?? null;
+  const effectiveUnionId = lobby?.game?.union_id !== undefined ? lobby.game.union_id : unionId;
+  const viewerId = lobby?.me?.user_id ?? storeViewerId ?? null;
+  const [resolvedCanKick, setResolvedCanKick] = useState(false);
+  const [kickConfirmKey, setKickConfirmKey] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (canKickPlayers !== undefined) {
+      setResolvedCanKick(Boolean(canKickPlayers));
+      return;
+    }
+    setResolvedCanKick(false);
+    if (!isOpen || !gameId || !viewerId || resolvedAsset === undefined) return;
+    if (resolvedAsset !== 'diamonds' && !effectiveClubId && !effectiveUnionId) return;
+    let active = true;
+    void resolveLobbyKickAuthority({
+      userId: viewerId,
+      clubId: effectiveClubId,
+      unionId: effectiveUnionId,
+      asset: resolvedAsset,
+    }).then((allowed) => {
+      if (active) setResolvedCanKick(allowed);
+    });
+    return () => {
+      active = false;
+    };
+  }, [canKickPlayers, isOpen, gameId, viewerId, effectiveClubId, effectiveUnionId, resolvedAsset]);
+
+  const canKick = canKickPlayers !== undefined ? Boolean(canKickPlayers) : resolvedCanKick;
+
+  useEffect(() => {
+    if (!isOpen || !canKick || !gameId) setKickConfirmKey(null);
+  }, [isOpen, canKick, gameId]);
 
   const safeClose = () => {
     if (!busyRef.current) onCloseRef.current();
@@ -238,7 +299,9 @@ export function MustMoveLobbyModal({
            returns early on `dest === tableId`). The seat is reserved
            server-side either way and the buy-in door is the table's own, so the
            player has to be told which table is now theirs. */
-        toast.success(`Seat Reserved At ${labelFor(r.table_id) ?? r.table_name ?? 'Your Table'}.`);
+        toast.success(`Seat Reserved At ${labelFor(r.table_id) ?? r.table_name ?? 'Your Table'}.`, {
+          vital: true,
+        });
         onClose();
         onGoToTable?.(r.table_id);
       } else {
@@ -252,6 +315,38 @@ export function MustMoveLobbyModal({
       const text = await withFreezeTime(joinGameRefusalText(err));
       if (action.isCurrent()) toast.warning(text);
     } finally {
+      busyRef.current = false;
+      action.finish();
+    }
+  };
+
+  const kick = async (tableId: string, targetUserId: string, target?: SeatOccupancyTarget) => {
+    if (!canKick || !tableId || !targetUserId) return;
+    const action = beginAction();
+    if (!action) return;
+    busyRef.current = true;
+    try {
+      const { tableService } = await import('../../services/TableService');
+      const removal = target
+        ? await tableService.kickPlayer(
+            tableId,
+            targetUserId,
+            'Removed from game lobby by admin',
+            target
+          )
+        : await tableService.kickPlayer(tableId, targetUserId, 'Removed from game lobby by admin');
+      if (!action.isCurrent()) return;
+      if (removal.deferred) {
+        toast.info('Removal Accepted. Cashout Is Pending Until The Hand Finishes.');
+      } else {
+        toast.success('Player Removed From The Table.');
+      }
+      setKickConfirmKey(null);
+      await load();
+    } catch (err) {
+      if (action.isCurrent()) toast.error(lobbyKickErrorText(err));
+    } finally {
+      setKickConfirmKey(null);
       busyRef.current = false;
       action.finish();
     }
@@ -354,6 +449,21 @@ export function MustMoveLobbyModal({
         </div>
 
         <div className="tlm-body mml-body">
+          {readyLightningSessionId && onViewLightningGame && (
+            <div className="mml-lightning-ready" role="status" data-testid="mml-lightning-ready">
+              <span className="mml-lightning-ready-text">
+                Your Game Is Now Lightning. Your Seat Is Ready.
+              </span>
+              <button
+                type="button"
+                className="mml-btn mml-btn--small"
+                disabled={busy}
+                onClick={onViewLightningGame}
+              >
+                View Game
+              </button>
+            </div>
+          )}
           {error && <div className="mml-error">{error}</div>}
           {!lobby && !error && <div className="mml-loading">Reading The Game</div>}
 
@@ -543,19 +653,37 @@ export function MustMoveLobbyModal({
                           </button>
                         )}
                       </div>
-                      <ul className="mml-seats">
+                      <ul
+                        className={`mml-seats${
+                          t.seats.some((seat) => {
+                            if (!seat?.user_id) return false;
+                            const seatMine = Boolean(viewerId && viewerId === seat.user_id);
+                            return (
+                              Boolean(lobbySeatStatusBadge(seat)) || Boolean(canKick && !seatMine)
+                            );
+                          })
+                            ? ' mml-seats--with-actions'
+                            : ''
+                        }`}
+                      >
                         {Array.from({ length: t.max_players }, (_, i) => i + 1).map((n) => {
                           const s = t.seats.find((x) => x.seat_number === n);
-                          const mine = Boolean(s?.user_id && me?.user_id === s.user_id);
+                          const occupied = Boolean(s?.user_id);
+                          const seatName = occupied ? (s?.alias ?? 'Player') : 'Open';
+                          const mine = Boolean(s?.user_id && viewerId && viewerId === s.user_id);
+                          const statusBadge = occupied ? lobbySeatStatusBadge(s) : null;
+                          const showKick = Boolean(canKick && s?.user_id && !mine);
+                          const seatKickKey = s?.user_id ? `${t.id}:${s.user_id}` : null;
+                          const confirmingKick = Boolean(
+                            showKick && seatKickKey && kickConfirmKey === seatKickKey
+                          );
                           return (
                             <li
                               key={n}
-                              className={`mml-seat${!s?.user_id ? ' mml-seat--open' : ''}${mine ? ' mml-seat--me' : ''}`}
+                              className={`mml-seat${!occupied ? ' mml-seat--open' : ''}${mine ? ' mml-seat--me' : ''}${statusBadge || showKick ? ' mml-seat--with-actions' : ''}`}
                             >
                               <span className="mml-seat-n">{n}</span>
-                              <span className="mml-seat-name">
-                                {s?.user_id ? (s.alias ?? 'Player') : 'Open'}
-                              </span>
+                              <span className="mml-seat-name">{seatName}</span>
                               <span className="mml-seat-stack">
                                 {s?.user_id
                                   ? s.stack == null
@@ -563,6 +691,63 @@ export function MustMoveLobbyModal({
                                     : formatAmount(Number(s.stack))
                                   : ''}
                               </span>
+                              {(statusBadge || showKick) && (
+                                <div className="mml-seat-meta">
+                                  {statusBadge && (
+                                    <span
+                                      className={`mml-seat-status mml-seat-status--${statusBadge.tone}`}
+                                      data-seat-status={statusBadge.tone}
+                                    >
+                                      {statusBadge.label}
+                                    </span>
+                                  )}
+                                  {showKick &&
+                                    s?.user_id &&
+                                    (confirmingKick ? (
+                                      <span className="mml-seat-kick-confirm">
+                                        <button
+                                          type="button"
+                                          className="mml-seat-kick-btn mml-seat-kick-btn--confirm"
+                                          disabled={busy}
+                                          aria-label={`Confirm Kick ${seatName}`}
+                                          onClick={() =>
+                                            void kick(
+                                              t.id,
+                                              s.user_id!,
+                                              s.occupancy_id
+                                                ? {
+                                                    seatNumber: s.seat_number,
+                                                    occupancyId: s.occupancy_id,
+                                                  }
+                                                : undefined
+                                            )
+                                          }
+                                        >
+                                          Confirm
+                                        </button>
+                                        <button
+                                          type="button"
+                                          className="mml-seat-kick-btn mml-seat-kick-btn--cancel"
+                                          disabled={busy}
+                                          aria-label={`Cancel Kick ${seatName}`}
+                                          onClick={() => setKickConfirmKey(null)}
+                                        >
+                                          Cancel
+                                        </button>
+                                      </span>
+                                    ) : (
+                                      <button
+                                        type="button"
+                                        className="mml-seat-kick-btn"
+                                        disabled={busy}
+                                        aria-label={`Kick ${seatName}`}
+                                        onClick={() => setKickConfirmKey(seatKickKey)}
+                                      >
+                                        Kick
+                                      </button>
+                                    ))}
+                                </div>
+                              )}
                             </li>
                           );
                         })}

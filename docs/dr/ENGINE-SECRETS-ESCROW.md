@@ -1,7 +1,7 @@
 # Escrow the recovery secrets in the password manager (owner steps)
 
 Gap 4 of `docs/audits/2026-12-10-restore-readiness.md`: the engine's runtime
-secrets (`/opt/club-arena/server/.env` on engine-01) have ONE offline copy, an
+secrets (`/opt/club-arena/server/.env` on engine-01, `ccx33` server `180334729`) have ONE offline copy, an
 encrypted file on the Mac (`~/Documents/club-arena/.dr-backups/engine.env.enc`,
 stamped 2026-09-01T23:37:41Z, read 2026-12-11), and the Storage backup's
 private key (2026-12-11) lives only on the Mac too. If the Mac is lost, both go
@@ -69,9 +69,11 @@ secrets are write-only: they are NOT a recovery copy.
 
 No server has Hetzner backups (2026-12-05 right-size changelog). Each costs 20%
 of that server's monthly price and keeps 7 daily images, rolled in a window
-Hetzner picks. Recommended: engine-01 (`5.161.252.33`) and the static origin
-(`5.161.121.210`, holds the append-only asset pool, gap 5); optional: the
-Backup host (`5.161.236.0`, now also holds the Storage backup).
+Hetzner picks. Recommended: engine-01 (`5.161.252.33`, Ashburn `ccx33` server
+`180334729`) and the static origin (`5.161.121.210`, Ashburn `cpx11`, holds the
+append-only asset pool, gap 5); optional: the Backup host (`49.13.232.218`,
+Nuremberg `cx53` `club-arena-engine-standby-cx53`, now also holds the Storage
+backup).
 
 1. Hetzner Cloud Console -> the Smarter Poker project -> Servers.
 2. Click the server -> **Backups** tab -> **Enable backups** -> confirm the

@@ -130,6 +130,8 @@ interface HandReplayProps {
    */
   source?: ReplaySource | null;
   onClose?: () => void;
+  /** Active or recorded card-back style so face-down replay cards match the deck. */
+  cardBack?: string;
   /**
    * CLIP MODE (Phase 9.1, 2026-09-30): the replay as a camera subject.
    *
@@ -247,12 +249,14 @@ function ReplayBoard({
   handKey,
   badge,
   empty,
+  cardBack,
 }: {
   cards: DeckCard[];
   boardIndex: number;
   handKey: string;
   badge: React.ReactNode;
   empty: React.ReactNode;
+  cardBack?: string;
 }) {
   const squeeze = useCardSqueeze({
     visibleCount: cards.length,
@@ -280,7 +284,7 @@ function ReplayBoard({
               >
                 {on ? (
                   <SqueezeCard
-                    back={<CardBack size="sm" />}
+                    back={<CardBack size="sm" style={cardBack} />}
                     face={<CardImage card={c} size="sm" />}
                   />
                 ) : (
@@ -358,6 +362,7 @@ function Felt({
   motion,
   heroId,
   privateOwnerTag,
+  cardBack,
 }: {
   model: ReplayModel;
   frame: ReplayFrame;
@@ -367,6 +372,7 @@ function Felt({
   heroId: string | null;
   /** The tag on the hero's unshown cards: "Yours", or the sender's name on a shared replay. */
   privateOwnerTag: string;
+  cardBack?: string;
 }) {
   const money = moneyForHand(model);
   const seats = useMemo(() => frameSeats(model), [model]);
@@ -415,6 +421,7 @@ function Felt({
               empty={
                 <span className="hr-felt__board-empty">{bi === 0 ? frame.streetLabel : ''}</span>
               }
+              cardBack={cardBack}
             />
           ))}
         </div>
@@ -483,7 +490,9 @@ function Felt({
                         <CardImage key={i} card={c} size="xs" className="hr-private" />
                       ))
                     : (!isFolded || folding) &&
-                      Array.from({ length: backs }).map((_, i) => <CardBack key={i} size="xs" />)}
+                      Array.from({ length: backs }).map((_, i) => (
+                        <CardBack key={i} size="xs" style={cardBack} />
+                      ))}
               </div>
               <div className="hr-seat__plate">
                 <span className="hr-seat__name">{p.username}</span>
@@ -589,6 +598,7 @@ export default function HandReplay({
   source: propSource = null,
   onClose,
   clip = null,
+  cardBack: propCardBack,
 }: HandReplayProps) {
   const clipMode = clip !== null && clip !== undefined;
   // Route-based usage: /replay/<id>
@@ -1194,6 +1204,7 @@ export default function HandReplay({
             badge={variant}
             viewerFacts={source.viewerFacts}
             privateOwnerTag={privateOwnerTag}
+            cardBack={propCardBack ?? source.sharedTable?.cardBack}
           />
         </div>
       ) : (
@@ -1235,6 +1246,7 @@ export default function HandReplay({
                   motion={motion}
                   heroId={heroId}
                   privateOwnerTag={privateOwnerTag}
+                  cardBack={propCardBack ?? source.sharedTable?.cardBack}
                 />
               )}
               {isSharedStage && !hasInteracted && !isPlaying && at === 0 && frames.length > 1 && (

@@ -84,7 +84,7 @@ describe('engine alert receipt and routing contract', () => {
     expect(engineAlertDeliverySnapshot().pending).toBe(0);
   });
   it('bounds a receiver whose successful response body never completes', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     fetchMock.mockImplementation((_url, options) => ({
       ok: true,
       status: 200,

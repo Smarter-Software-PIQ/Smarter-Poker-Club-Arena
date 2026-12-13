@@ -309,11 +309,16 @@ class PromotionServiceClass {
   async updateWagerProgress(claimId: string, wagerAmount: number): Promise<void> {
     // Use direct update for atomic increment to prevent race conditions
     // on concurrent wager events
-    const { data: claim } = await supabase
+    const { data: claim, error: claimError } = await supabase
       .from('promotion_claims')
       .select('wager_progress')
       .eq('id', claimId)
       .maybeSingle();
+
+    if (claimError) {
+      reportError(claimError, 'PromotionService.updateWagerProgress.read', { claimId });
+      return;
+    }
 
     if (claim) {
       const { error } = await supabase

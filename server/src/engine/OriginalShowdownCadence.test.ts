@@ -22,7 +22,7 @@ it.each([
 ])(
   'counts the completed showdown read once (original/multi-board/BBJ=%j)',
   async ({ original, runs, bbj }) => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const e: any = new ServerTableEngine('cadence-isolated');
     engines.push(e);
     e.running = true;

@@ -1,13 +1,13 @@
 # CI runner topology, and the arithmetic that has to hold
 
-Last changed 2026-12-05 (the EU runner boxes were deleted; see below). Earlier: 2026-09-04. If you are about to add runners, add a box, or move
+Last changed 2026-12-13 (the Ashburn static origin migrated from retired `estate-ci-1` `cpx31` to `cpx11` keeping Primary IP `5.161.121.210`; EU runner boxes deleted 2026-12-05). Earlier: 2026-09-04. If you are about to add runners, add a box, or move
 one, read the arithmetic first - it is the whole point of this file.
 
-## Current fleet (2026-12-05)
+## Current fleet (2026-12-13)
 
-| box                           | type  | location        | role                                                                    | runners |
-| ----------------------------- | ----- | --------------- | ----------------------------------------------------------------------- | ------- |
-| `estate-ci-1` (5.161.121.210) | cpx31 | **Ashburn, VA** | **player-facing static origin only** (`ca-static.smarter.poker`, Caddy) | **0**   |
+| box                                                           | type  | location        | role                                                                    | runners |
+| ------------------------------------------------------------- | ----- | --------------- | ----------------------------------------------------------------------- | ------- |
+| `ca-static` (`5.161.121.210`; replaced retired `estate-ci-1`) | cpx11 | **Ashburn, VA** | **player-facing static origin only** (`ca-static.smarter.poker`, Caddy) | **0**   |
 
 **There are no self-hosted CI runners any more.** Every Club Arena workflow
 names a GitHub-hosted image (`ubuntu-latest`, `ubuntu-24.04`, one `macos-15`),
@@ -67,6 +67,7 @@ Hetzner charges roughly 3.7x in the US for shared-vCPU boxes:
 | cpx41 | 8c / 16G  | (not provisionable) | $141.49       |
 | cpx42 | 8c / 16G  | **$81.99**          | (not offered) |
 | cpx31 | 4c / 8G   | $20.49              | $73.49        |
+| cpx11 | 2c / 2G   | (not offered)       | $20.49        |
 
 **The trap:** the API quotes a `fsn1` price for `cpx41`, but EU datacenters only
 offer the newer generation (`cpx12`..`cpx62`) and creating a `cpx41` there fails

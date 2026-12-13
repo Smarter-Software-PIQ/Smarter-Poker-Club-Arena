@@ -1,0 +1,3 @@
+# tests/a-money-drain-trips-the-wire-while-it-happens.law.test.ts
+
+The money tripwire (20261211213707) reads four drain signals from chip_ledger every five minutes against thresholds kept one row each in a settings table, raises one fleet-addressed Production Alerts warning per episode (never an owner page), trips the emergency money freeze only for the platform-outflow freeze tier (once per cooldown, switchable by one row, never cleared by itself), refuses to install without the emergency freeze, treats Horses and humans alike, and the ledger's chained Chicago-day fingerprint is hashed in the runner and appended off-site to the ledger-fingerprints branch without a new timer or a forced push.

@@ -58,6 +58,7 @@ import {
 } from './serial-journal-index.mjs';
 import { join } from 'node:path';
 import { supersededBy } from './check-migrations-are-live.mjs';
+import { runPostCommitLiveProofs } from './migration-live-proof-runner.mjs';
 import {
   minutesBeforeBreakWindow,
   concurrentIndexBudget,
@@ -1146,6 +1147,15 @@ try {
 }
 
 console.log('[apply] APPLIED');
+const liveProofResult = await runPostCommitLiveProofs(client, sql);
+if (!liveProofResult.ok) {
+  console.error(
+    `[apply] POST-COMMIT LIVE-PROOF FAILED (${liveProofResult.failures.length}/${liveProofResult.count} proof(s) failed). ` +
+      'The migration transaction already committed; inspect the failed @live-proof: expression(s) immediately.'
+  );
+  await client.end().catch(() => {});
+  process.exit(EXIT_REFUSED);
+}
 if (rakeHistory) {
   try {
     await qualifyRakeReportHistory(client, sql, DRY_RUN);

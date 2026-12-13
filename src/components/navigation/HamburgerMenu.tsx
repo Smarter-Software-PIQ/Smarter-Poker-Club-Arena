@@ -27,7 +27,12 @@ import {
 } from '../../stores/useClubMessageStore';
 import { STORAGE_KEYS } from '../../lib/storage';
 import { persistIdentity } from '../../lib/cachedIdentity';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import {
+  DEFAULT_POKER_AVATAR_URL,
+  handleAvatarImageError,
+  getAvatarWithFallback,
+  getDefaultPokerAvatarUrl,
+} from '../../utils/avatarGenerator';
 import { preloadRoute } from '../../utils/ChunkPreloader';
 import { useUserTableSettings } from '../../hooks/useUserTableSettings';
 import { TableSettingsPanel } from '../table/TableSettingsPanel';
@@ -619,13 +624,18 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
       try {
         const resolvedId = await resolveClubUUID(clubId!);
         if (!isMounted) return;
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('clubs')
           .select(
             'member_count, level, hierarchy_units_rounded_up, player_threshold_current, player_threshold_next, hierarchy_threshold_current, hierarchy_threshold_next'
           )
           .eq('id', resolvedId)
           .maybeSingle();
+
+        if (error) {
+          reportError(error, 'HamburgerMenu.fetchClubLevel');
+          return;
+        }
 
         if (data && isMounted) {
           setClubLevelInfo(
@@ -1142,7 +1152,11 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
         .select(PLAYER_NAME_COLUMNS)
         .eq('id', user.id)
         .maybeSingle()
-        .then(({ data }) => {
+        .then(({ data, error }) => {
+          if (error) {
+            reportError(error, 'HamburgerMenu.refreshDisplayName');
+            return;
+          }
           if (data) {
             /* The preference changed, but the arena name did not depend on it
                and still does not. Re-read so the header reflects any other
@@ -1319,8 +1333,13 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
             <img
               loading="lazy"
               decoding="async"
-              src={avatarUrl || generateDefaultAvatar()}
+              src={
+                avatarUrl
+                  ? getAvatarWithFallback(avatarUrl, user?.id || 'me', userName || 'Player', 48)
+                  : getDefaultPokerAvatarUrl()
+              }
               alt=""
+              onError={handleAvatarImageError}
               style={{
                 width: 48,
                 height: 48,
@@ -1979,7 +1998,7 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
           isOpen={showAvatarGallery}
           onClose={() => setShowAvatarGallery(false)}
           userId={user.id}
-          currentAvatarUrl={avatarUrl || generateDefaultAvatar()}
+          currentAvatarUrl={avatarUrl || DEFAULT_POKER_AVATAR_URL}
           isVip={isVIP}
         />
       )}

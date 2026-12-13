@@ -39,7 +39,7 @@ function answer(late: unknown = lateness, lateError: { message: string } | null 
 }
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   vi.clearAllMocks();
   answer();
 });

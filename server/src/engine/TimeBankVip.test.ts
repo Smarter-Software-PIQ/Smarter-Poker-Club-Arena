@@ -162,7 +162,11 @@ describe('engine accounting: base first, DB for the excess', () => {
     h.useOnce(); // 45s used → 15s beyond base
     const calls = h.consumeCalls();
     expect(calls).toHaveLength(1);
-    expect(calls[0][1]).toEqual({ p_user_id: 'u1', p_seconds: 15, p_request_id: expect.any(String) });
+    expect(calls[0][1]).toEqual({
+      p_user_id: 'u1',
+      p_seconds: 15,
+      p_request_id: expect.any(String),
+    });
   });
 
   it('a player with no meta (pre-wiring session) never triggers DB writes', () => {
@@ -195,7 +199,11 @@ describe('engine accounting: base first, DB for the excess', () => {
     engine.timeBankEngine.playerActed(TABLE, 'u1');
     const consume = rpc.mock.calls.filter((call: unknown[]) => call[0] === 'fn_consume_time_bank');
     expect(consume).toHaveLength(1);
-    expect(consume[0][1]).toEqual({ p_user_id: 'u1', p_seconds: 20, p_request_id: expect.any(String) });
+    expect(consume[0][1]).toEqual({
+      p_user_id: 'u1',
+      p_seconds: 20,
+      p_request_id: expect.any(String),
+    });
   });
 
   it('records an expired Lifetime activation once with its actual standard seconds', () => {
@@ -222,7 +230,11 @@ describe('engine accounting: base first, DB for the excess', () => {
 
     const consume = rpc.mock.calls.filter((call: unknown[]) => call[0] === 'fn_consume_time_bank');
     expect(consume).toHaveLength(1);
-    expect(consume[0][1]).toEqual({ p_user_id: 'u1', p_seconds: 20, p_request_id: expect.any(String) });
+    expect(consume[0][1]).toEqual({
+      p_user_id: 'u1',
+      p_seconds: 20,
+      p_request_id: expect.any(String),
+    });
   });
 });
 
@@ -273,7 +285,11 @@ describe('mid-session refresh (diamond top-up)', () => {
     engine.timeBankEngine.playerActed(TABLE, 'u1');
     const consume = rpc.mock.calls.filter((c: unknown[]) => c[0] === 'fn_consume_time_bank');
     expect(consume).toHaveLength(1);
-    expect(consume[0][1]).toEqual({ p_user_id: 'u1', p_seconds: 15, p_request_id: expect.any(String) });
+    expect(consume[0][1]).toEqual({
+      p_user_id: 'u1',
+      p_seconds: 15,
+      p_request_id: expect.any(String),
+    });
   });
 
   it('fails closed (base only) when the allowance fetch errors', async () => {
@@ -374,7 +390,7 @@ describe('mid-session refresh (diamond top-up)', () => {
   });
 
   it('fails closed when a seated Lifetime revalidation cannot finish inside its deadline', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const engine = new ServerTableEngine(TABLE) as any;
       vi.spyOn(supabase, 'rpc').mockReturnValue(new Promise(() => {}) as any);

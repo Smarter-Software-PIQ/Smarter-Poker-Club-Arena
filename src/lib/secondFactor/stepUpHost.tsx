@@ -14,8 +14,28 @@ import { ConsoleSkinProvider } from '../../components/console/consoleSkin';
 import { SecondFactorDialog } from '../../components/security/SecondFactorDialog';
 import type { MfaApi } from './totp';
 
+function defaultSubscribeSignOut(onSignOut: () => void): () => void {
+  try {
+    const { data } = supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT' || !session?.user?.id) {
+        onSignOut();
+      }
+    });
+    return () => {
+      try {
+        data?.subscription?.unsubscribe();
+      } catch {
+        /* ignore teardown errors */
+      }
+    };
+  } catch {
+    return () => {};
+  }
+}
+
 export function askForSecondFactor(
-  mfa: MfaApi = supabase.auth.mfa as unknown as MfaApi
+  mfa: MfaApi = supabase.auth.mfa as unknown as MfaApi,
+  subscribeSignOut: (onSignOut: () => void) => () => void = defaultSubscribeSignOut
 ): Promise<string | null> {
   if (typeof document === 'undefined') return Promise.resolve(null);
   return new Promise((resolve) => {
@@ -23,7 +43,12 @@ export function askForSecondFactor(
     host.setAttribute('data-second-factor-host', '');
     document.body.appendChild(host);
     const root = createRoot(host);
+    let settled = false;
+    let unsubscribe = () => {};
     const done = (token: string | null) => {
+      if (settled) return;
+      settled = true;
+      unsubscribe();
       // Unmount after this render pass finishes.
       queueMicrotask(() => {
         root.unmount();
@@ -31,6 +56,7 @@ export function askForSecondFactor(
       });
       resolve(token);
     };
+    unsubscribe = subscribeSignOut(() => done(null));
     root.render(
       <ConsoleSkinProvider value="smarterdesign">
         <SecondFactorDialog mfa={mfa} purpose="step-up" onDone={done} />

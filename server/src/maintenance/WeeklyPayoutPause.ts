@@ -1,3 +1,5 @@
+import { scheduleAtExactEpochMs } from './deadlineFloorTimer.js';
+
 /** Original weekly money rounds own this pause; maintenance never releases it.
  * Notifications, hand-boundary events and reconnect snapshots drive progress.
  * There is no periodic worker and no financial replay in this controller.
@@ -104,39 +106,59 @@ export class WeeklyPayoutPause {
     }
     if (this.deps.now() >= boundary.expiresAt) throw new Error('weekly_payout_expired_boundary');
     this.current = { ...boundary };
+    const expectedOwner = identity(boundary);
+    const shouldContinue = () =>
+      !this.stopped && this.current !== null && identity(this.current) === expectedOwner;
+    const setUnrefTimer = (fn: () => void, ms: number): ReturnType<typeof setTimeout> => {
+      const handle = setTimeout(fn, ms);
+      handle.unref?.();
+      return handle;
+    };
     if (this.deps.now() < boundary.announcedAt && !this.announcementTimer) {
-      this.announcementTimer = setTimeout(
+      scheduleAtExactEpochMs(
+        boundary.announcedAt,
+        () => this.deps.now(),
+        setUnrefTimer,
+        (handle) => {
+          this.announcementTimer = handle;
+        },
         () => {
-          this.announcementTimer = null;
           for (const engine of this.deps.engines()) this.adopt(engine);
           this.deps.onChanged(this.snapshot());
         },
-        Math.ceil(boundary.announcedAt - this.deps.now())
+        shouldContinue
       );
-      this.announcementTimer.unref?.();
     }
     if (this.deps.now() < boundary.moneyStartsAt && !this.moneyTimer) {
-      this.moneyTimer = setTimeout(
+      scheduleAtExactEpochMs(
+        boundary.moneyStartsAt,
+        () => this.deps.now(),
+        setUnrefTimer,
+        (handle) => {
+          this.moneyTimer = handle;
+        },
         () => {
-          this.moneyTimer = null;
           for (const engine of this.deps.engines()) this.adopt(engine);
           void this.handBoundary().catch((error) => this.deps.onError?.(error));
         },
-        Math.ceil(boundary.moneyStartsAt - this.deps.now())
+        shouldContinue
       );
-      this.moneyTimer.unref?.();
     }
     if (!this.expiryTimer) {
       // One operation deadline, not a periodic payer or repair worker. SQL
       // fences execution before this DB-relative gameplay lease expires.
-      this.expiryTimer = setTimeout(
+      scheduleAtExactEpochMs(
+        boundary.expiresAt,
+        () => this.deps.now(),
+        setUnrefTimer,
+        (handle) => {
+          this.expiryTimer = handle;
+        },
         () => {
-          this.expiryTimer = null;
           this.expire();
         },
-        Math.ceil(boundary.expiresAt - this.deps.now()) + 1
+        shouldContinue
       );
-      this.expiryTimer.unref?.();
     }
     for (const engine of this.deps.engines()) this.adopt(engine);
     this.deps.onChanged(this.deps.now() >= boundary.announcedAt ? this.snapshot() : null);

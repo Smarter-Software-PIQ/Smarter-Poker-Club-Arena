@@ -84,7 +84,7 @@ describe('THE SMARTER HUD: the beta list rollout 1 serves', () => {
   });
 
   it('a read that hangs is given up at the timeout and serves nobody', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const { list } = make(() => new Promise(() => undefined));
       const answer = list.has(OWNER);

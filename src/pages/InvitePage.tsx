@@ -91,6 +91,7 @@ export default function InvitePage() {
   const [loading, setLoading] = useState(true);
   const [joining, setJoining] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [membershipCheckError, setMembershipCheckError] = useState<string | null>(null);
   const [pendingApproval, setPendingApproval] = useState(false);
   const toast = useToast();
 
@@ -126,6 +127,7 @@ export default function InvitePage() {
       if (!getIsMounted || getIsMounted()) {
         setLoading(true);
         setError(null);
+        setMembershipCheckError(null);
       }
       try {
         let clubQuery = supabase
@@ -222,7 +224,7 @@ export default function InvitePage() {
             }
           }
 
-          const { data: membership } = await supabase
+          const { data: membership, error: membershipError } = await supabase
             .from('club_members')
             .select('user_id, status')
             .eq('club_id', clubData.id)
@@ -230,9 +232,16 @@ export default function InvitePage() {
             .maybeSingle();
 
           if (getIsMounted && !getIsMounted()) return;
-          // A 'pending' row is a queued approval request, NOT full membership —
-          // show the "awaiting approval" state instead of "you're a member".
-          if (membership?.status === 'pending') {
+          if (membershipError) {
+            // A transient membership read error must NOT mislabel a valid club
+            // invite as "This Invite Did Not Work". Keep the club card visible
+            // with Join and Retry affordances on the same invite URL.
+            reportError(membershipError, 'InvitePage.membership_check_failed');
+            setMembershipCheckError(
+              'Could Not Check Your Membership Status. You Can Still Join Or Try Again.'
+            );
+            setPendingApproval(false);
+          } else if (membership?.status === 'pending') {
             // ...unless they arrived on an invite link, which is what admits
             // them. This page used to be a dead end for exactly the people it
             // exists for: a player who joined an approval-gated club (all of
@@ -429,7 +438,15 @@ export default function InvitePage() {
             </h2>
             <p>{error || 'That Invitation Link Is Invalid Or Has Expired.'}</p>
             <button
+              type="button"
               className="invite-btn invite-btn--primary"
+              onClick={() => void loadClubInfo()}
+            >
+              Try Again
+            </button>
+            <button
+              type="button"
+              className="invite-btn invite-btn--secondary"
               onClick={() => navigate('/clubs-list')}
             >
               Browse Clubs
@@ -523,13 +540,27 @@ export default function InvitePage() {
               </button>
             </>
           ) : (
-            <button
-              className="invite-btn invite-btn--primary"
-              onClick={handleJoin}
-              disabled={joining}
-            >
-              {joining ? 'Joining…' : 'Join Club'}
-            </button>
+            <>
+              {membershipCheckError && (
+                <div className="invite-pending" role="alert">
+                  <p>{membershipCheckError}</p>
+                  <button
+                    type="button"
+                    className="invite-btn invite-btn--secondary"
+                    onClick={() => void loadClubInfo()}
+                  >
+                    Retry
+                  </button>
+                </div>
+              )}
+              <button
+                className="invite-btn invite-btn--primary"
+                onClick={handleJoin}
+                disabled={joining}
+              >
+                {joining ? 'Joining…' : 'Join Club'}
+              </button>
+            </>
           )}
         </div>
       </div>

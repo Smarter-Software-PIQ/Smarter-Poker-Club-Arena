@@ -153,7 +153,11 @@ describe('P11.3 maniac pressure (2026-10-22) requires a fresh qualification of e
         RETIRED_2026_10_16_PHASE11_SELECTIONS[variant] ??
         PREVIOUS_PHASE11_SELECTIONS[variant]!;
       expect(retained.approvalGeneration).toBeGreaterThan(previous.approvalGeneration);
-      const release = admitHorsePhase11ReleaseAuthority(variant, Date.now(), retained);
+      const release = admitHorsePhase11ReleaseAuthority(
+        variant,
+        Date.UTC(2026, 11, 11, 18, 0, 0),
+        retained
+      );
       expect(release, variant).toEqual({
         status: 'refused',
         reason: 'policy_digest_mismatch',
@@ -192,7 +196,11 @@ describe('P11.3 maniac pressure (2026-10-22) requires a fresh qualification of e
           expiresAt: null,
           withdrawn: null,
         });
-        const release = admitHorsePhase11ReleaseAuthority(variant, Date.now(), generation3);
+        const release = admitHorsePhase11ReleaseAuthority(
+          variant,
+          Date.UTC(2026, 11, 11, 18, 0, 0),
+          generation3
+        );
         expect(release, variant).toEqual({
           status: 'refused',
           reason: 'policy_digest_mismatch',
@@ -225,7 +233,11 @@ describe('P11.3 maniac pressure (2026-10-22) requires a fresh qualification of e
         // Measured under the contract text before its policy_clock entry
         // stated the live declared work; refused before any file is read.
         expect(selection.contractDigest).not.toBe(PHASE11_RUNNING_CONTRACT_DIGEST);
-        const release = admitHorsePhase11ReleaseAuthority(variant, Date.now(), selection);
+        const release = admitHorsePhase11ReleaseAuthority(
+          variant,
+          Date.UTC(2026, 11, 11, 18, 0, 0),
+          selection
+        );
         expect(release, variant).toEqual({
           status: 'refused',
           reason: 'contract_digest_mismatch',
@@ -287,7 +299,11 @@ describe('P11.3 maniac pressure (2026-10-22) requires a fresh qualification of e
         ...PREVIOUS_PHASE11_SELECTIONS[variant]!,
         withdrawn: { at: '2026-10-10T00:00:00.000Z', reason: 'condition_b_lost_after_rake' },
       };
-      const release = admitHorsePhase11ReleaseAuthority(variant, Date.now(), withdrawn);
+      const release = admitHorsePhase11ReleaseAuthority(
+        variant,
+        Date.UTC(2026, 11, 11, 18, 0, 0),
+        withdrawn
+      );
       expect(release, variant).toEqual({
         status: 'withdrawn',
         approvalGeneration: 1,

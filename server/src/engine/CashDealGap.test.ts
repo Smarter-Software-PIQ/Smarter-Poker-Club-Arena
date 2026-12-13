@@ -329,7 +329,7 @@ describe('the breach line is monotonic, complete, partitioned, never silent, and
 
   it('preserves cashDealGapAnchorMs across a second dealing pass after seatBoundaryChangedUnderRest and clears on idle/rebuy/stop', async () => {
     const engine = new ServerTableEngine('11111111-1111-1111-1111-111111111111') as any;
-    const anchor = Date.now() - 1600;
+    const anchor = Date.UTC(2026, 11, 11, 18, 0, 0) - 1600;
     engine.isTournamentTable = () => false;
     engine.lastCompletionAtMs = anchor;
     engine.nextHandNotBeforeMs = null;

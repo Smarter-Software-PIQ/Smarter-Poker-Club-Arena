@@ -24,7 +24,15 @@
  * scripts/dev/probe-chip-continuity.sql and the changelog for the transcript.
  */
 
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import {
@@ -282,11 +290,11 @@ describe('the engine wiring (source pins - each one is a leak that shipped once 
     expect(sliceMethod(BASE, 'protected scheduleHeartbeatCheck()')).toContain(
       'releaseLeavesHeldByClock()'
     );
-    // A Lightning anchor's count moves at the pool's settlement, which this
-    // engine's mirror never sees: every held seat is read fresh before the
-    // release decides (2026-11-09, a completed blind off was never cashed out).
+    // Every held seat is read fresh from the database before deciding on ALL
+    // cash tables (Lightning pool settlements AND Classic Cash / Must Move
+    // RG_EXCLUDED / RESTRICTED compliance waivers).
     const fresh = release.indexOf('await this.chipContinuity.evaluate(');
-    expect(fresh).toBeGreaterThan(release.indexOf('if (this.isLightningAnchorNow()) {'));
+    expect(fresh).toBeGreaterThan(-1);
     expect(fresh).toBeLessThan(release.indexOf('this.handCountStack(userId, seated.stack)'));
     // #10740: a queued Lightning leave that still owes hands goes back to the pool.
     expect(release).toContain('await this.returnOwedLightningLeaveToPool(userId, seated);');

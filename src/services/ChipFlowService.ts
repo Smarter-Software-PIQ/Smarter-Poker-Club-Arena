@@ -65,13 +65,18 @@ export const ChipFlowService = {
     if (amt <= 0) throw new Error('Transfer amount must be positive');
 
     // RATE LIMIT: Max 10 transfers per user per 60 seconds
-    const { data: recentTransfers } = await supabase
+    const { data: recentTransfers, error: rateLimitErr } = await supabase
       .from('wallet_transactions')
       .select('id')
       .eq('user_id', fromUserId)
       .eq('category', 'transfer')
       .gte('created_at', new Date(Date.now() - 60_000).toISOString())
       .limit(11);
+
+    if (rateLimitErr) {
+      reportError(rateLimitErr, 'ChipFlowService.transfer.rate_limit_check', { fromUserId });
+      throw new Error(`Unable to verify transfer rate limit: ${rateLimitErr.message}`);
+    }
 
     if (recentTransfers && recentTransfers.length >= 10) {
       throw new Error(
@@ -125,10 +130,14 @@ export const ChipFlowService = {
    WalletService.getBalances for the measurements. club_members.chip_balance is
    what every server money path actually moves. */
     const liveChips = async (uid: string): Promise<{ balance: number } | null> => {
-      const { data } = await supabase
+      const { data, error } = await supabase
         .from('club_members')
         .select('chip_balance')
         .eq('user_id', uid);
+      if (error) {
+        reportError(error, 'ChipFlowService.transfer.balance_read', { userId: uid });
+        return null;
+      }
       if (!data) return null;
       return { balance: data.reduce((sum, r) => sum + (Number(r.chip_balance ?? 0) || 0), 0) };
     };
@@ -175,15 +184,19 @@ export const ChipFlowService = {
 
       // Return real balance instead of zeros. Live pool (2026-08-27): the
       // old table is frozen; club_members.chip_balance is the live one.
-      const { data: ownerRows } = await supabase
+      const { data: ownerRows, error: ownerRowsErr } = await supabase
         .from('club_members')
         .select('chip_balance')
         .eq('user_id', unionOwnerId);
-      const wallet = ownerRows
-        ? {
-            balance: ownerRows.reduce((sum, r) => sum + (Number(r.chip_balance ?? 0) || 0), 0),
-          }
-        : null;
+      if (ownerRowsErr) {
+        reportError(ownerRowsErr, 'ChipFlowService.unionToClub.balance_read', { unionOwnerId });
+      }
+      const wallet =
+        !ownerRowsErr && ownerRows
+          ? {
+              balance: ownerRows.reduce((sum, r) => sum + (Number(r.chip_balance ?? 0) || 0), 0),
+            }
+          : null;
 
       return {
         success: true,

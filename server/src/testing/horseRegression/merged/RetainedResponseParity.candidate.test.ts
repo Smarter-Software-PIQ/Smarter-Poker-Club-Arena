@@ -44,7 +44,7 @@ vi.mock('../../../services/financialAlerts.js', () => ({
 const observations: any[] = [];
 const controllers: HandController[] = [];
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   vi.stubGlobal(
     'fetch',
     vi.fn(() => {

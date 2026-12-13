@@ -198,6 +198,41 @@ describe('Phase 4 Stream 3 — TableStateHub memory hygiene & broadcast efficien
     vi.advanceTimersByTime(RAILBIRD_COALESCE_MS);
     expect(hub.memoryStats().pendingRailbirdFlushes).toBe(0);
   });
+
+  it('tracks aliasBooks in memoryStats() and reclaims declared/inferred books on dropTable and retained expiry', () => {
+    const hub = new TableStateHub();
+    const t1 = '11111111-1111-4111-8111-111111111111';
+    const t2 = '22222222-2222-4222-8222-222222222222';
+    const u1 = 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa';
+
+    // Case 1: declared anonymous table dropped with 0 subscribers frees aliasBook immediately.
+    hub.declareAnonymous(t1, true);
+    hub.registerSeatUsers(t1, [u1]);
+    expect(hub.memoryStats().aliasBooks).toBe(1);
+    hub.dropTable(t1);
+    expect(hub.memoryStats().aliasBooks).toBe(0);
+
+    // Case 2: declared anonymous table with retained event keeps book until retained expires,
+    // then pruneRetained drops it once no room remains.
+    const sub = makeSub('s-anon', u1);
+    hub.subscribe(t2, sub);
+    hub.declareAnonymous(t2, true);
+    hub.publish(t2, { is_anonymous: true, players: [{ user_id: u1 }] });
+    hub.emitEvent(t2, {
+      type: 'pot_awarded',
+      winners: [{ userId: u1, amount: 50 }],
+      replay_until: Date.now() + 5_000,
+    });
+    hub.unsubscribe(t2, sub);
+    hub.dropTable(t2);
+    expect(hub.memoryStats().rooms).toBe(0);
+    expect(hub.memoryStats().retainedTables).toBe(1);
+    expect(hub.memoryStats().aliasBooks).toBe(1);
+
+    vi.advanceTimersByTime(5_001);
+    expect(hub.memoryStats().retainedTables).toBe(0);
+    expect(hub.memoryStats().aliasBooks).toBe(0);
+  });
 });
 
 describe('Phase 4 Stream 3 — ServerTableEngine seatArrivalExpiryTimer cleanup on stop()', () => {

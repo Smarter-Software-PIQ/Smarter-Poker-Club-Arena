@@ -89,19 +89,17 @@ describe('desktop canonical auto-fit stage and breakpoints', () => {
 });
 
 describe('desktop opponent card-back visibility, bounty layering, and ALL IN banner', () => {
-  it('places desktop opponent closed fans inboard clear of avatars and Post-It markers with a readable >=26px floor', () => {
+  it('keeps desktop opponent closed fans strictly outboard at compact PokerBros size with crisp rim and never flips inboard', () => {
     expect(SEAT_CSS).toMatch(
-      /@media \(min-width: 769px\) and \(min-height: 501px\)\s*\{[\s\S]*?\.table-page \.seat__cards--opponent:not\(\.seat__cards--revealed\)\s*\{[\s\S]*?--vh-card-h:\s*max\(26px,\s*calc\(var\(--seat-avatar-size,\s*84px\) \* 0\.42\)\);/
+      /@media \(min-width: 769px\) and \(min-height: 501px\)\s*\{[\s\S]*?\.table-page \.seat__cards--opponent:not\(\.seat__cards--revealed\)\s*\{[\s\S]*?--vh-card-h:\s*max\(17px,\s*calc\(var\(--seat-avatar-size,\s*84px\) \* 0\.346\)\);/
     );
-    expect(SEAT_CSS).toMatch(
-      /\.table-page \.seat--cards-left \.seat__cards--opponent:not\(\.seat__cards--revealed\)\s*\{[\s\S]*?left:\s*calc\(50% \+ var\(--seat-avatar-size,\s*84px\) \/ 2 \+ 10px\);/
+    expect(SEAT_CSS).not.toMatch(
+      /\.seat--cards-left\s+\.seat__cards--opponent:not\(\.seat__cards--revealed\)\s*\{[^}]*left:\s*calc\(50%/
     );
-    expect(SEAT_CSS).toMatch(
-      /\.table-page \.seat--cards-right \.seat__cards--opponent:not\(\.seat__cards--revealed\)\s*\{[\s\S]*?right:\s*calc\(50% \+ var\(--seat-avatar-size,\s*84px\) \/ 2 \+ 10px\);/
+    expect(SEAT_CSS).not.toMatch(
+      /\.seat--cards-right\s+\.seat__cards--opponent:not\(\.seat__cards--revealed\)\s*\{[^}]*right:\s*calc\(50%/
     );
-    expect(PROTECTED_LAYOUT).toContain(
-      'const desktopInwardFans = window.innerWidth >= 769 && window.innerHeight > 500;'
-    );
+    expect(PROTECTED_LAYOUT).not.toContain('desktopInwardFans');
     expect(PROTECTED_PLACEMENT).toContain('.seat__bounty');
   });
 

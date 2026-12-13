@@ -33,15 +33,16 @@ export async function tournamentViewerVerdict(
   try {
     const { data: tournament, error: tournamentError } = await supabase
       .from('tournaments')
-      .select('club_id, union_id')
+      .select('club_id, union_id, is_private')
       .eq('id', tournamentId)
       .maybeSingle();
     if (tournamentError) return 'unavailable';
     if (!tournament) return 'refused';
-    const scopeId =
-      (typeof tournament.union_id === 'string' && tournament.union_id) ||
-      (typeof tournament.club_id === 'string' && tournament.club_id) ||
-      null;
+    const clubId =
+      typeof tournament.club_id === 'string' && tournament.club_id ? tournament.club_id : null;
+    const unionId =
+      typeof tournament.union_id === 'string' && tournament.union_id ? tournament.union_id : null;
+    const scopeId = unionId || clubId;
     if (!scopeId) return 'allowed';
 
     const { data: entry, error: entryError } = await supabase
@@ -56,7 +57,7 @@ export async function tournamentViewerVerdict(
 
     const { data: club, error: clubError } = await supabase
       .from('clubs')
-      .select('asset, is_platform, union_id, lifecycle_status')
+      .select('asset, is_platform, union_id, lifecycle_status, owner_id')
       .eq('id', scopeId)
       .maybeSingle();
     if (clubError) return 'unavailable';
@@ -70,22 +71,43 @@ export async function tournamentViewerVerdict(
       supabase.rpc('fn_club_scope_ids', { p_club_id: scopeId }),
       supabase
         .from('club_members')
-        .select('club_id')
+        .select('club_id, status')
         .eq('user_id', userId)
         .in('status', ['active', 'approved']),
       supabase.rpc('fn_union_oversees_club', { p_club_id: scopeId, p_user_id: userId }),
     ]);
     if (scope.error || memberships.error || overseer.error) return 'unavailable';
-    if (overseer.data === true) return 'allowed';
     const scopeIds = new Set(
       Array.isArray(scope.data)
         ? scope.data.filter((id): id is string => typeof id === 'string')
         : []
     );
-    const member = (memberships.data ?? []).some(
+    const membershipRows = memberships.data ?? [];
+    const memberInScope = membershipRows.some(
       (row) => typeof row.club_id === 'string' && scopeIds.has(row.club_id)
     );
-    return member ? 'allowed' : 'refused';
+    const canReadGames = overseer.data === true || memberInScope;
+    if (!canReadGames) return 'refused';
+
+    if (tournament.is_private === true && clubId) {
+      let hostClub: { owner_id?: unknown; asset?: unknown } | null = club;
+      if (clubId !== scopeId) {
+        const { data: ownClub, error: ownClubError } = await supabase
+          .from('clubs')
+          .select('owner_id, asset')
+          .eq('id', clubId)
+          .maybeSingle();
+        if (ownClubError) return 'unavailable';
+        hostClub = ownClub;
+      }
+      if (hostClub?.owner_id === userId || hostClub?.asset === 'diamonds') return 'allowed';
+      const activeHostMember = membershipRows.some(
+        (row) => row.club_id === clubId && row.status === 'active'
+      );
+      return activeHostMember ? 'allowed' : 'refused';
+    }
+
+    return 'allowed';
   } catch {
     return 'unavailable';
   }

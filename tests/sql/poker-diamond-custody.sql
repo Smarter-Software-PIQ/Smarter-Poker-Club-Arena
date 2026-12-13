@@ -3,6 +3,7 @@ DO $$ BEGIN
  IF current_database()<>'poker_diamond_phase3_test' OR inet_server_addr() IS NOT NULL
  OR current_setting('port')<>'55472' THEN RAISE EXCEPTION 'isolated phase3 fixture only'; END IF;
 END $$;
+DROP SCHEMA IF EXISTS smarter_private CASCADE;
 DROP SCHEMA IF EXISTS public CASCADE;
 CREATE SCHEMA public;
 CREATE SCHEMA IF NOT EXISTS auth;
@@ -61,6 +62,7 @@ ALTER TABLE ca_mint_ledger ADD COLUMN op_id text UNIQUE, ADD COLUMN diamond_tx_i
  ADD COLUMN supply_after numeric, ADD COLUMN reason text, ADD COLUMN performed_by uuid,
  ADD COLUMN performed_by_label text, ADD COLUMN chip_ledger_id uuid;
 \ir poker-diamond-production-register-fixture.sql
+\ir diamond-journal-supply.sql
 INSERT INTO clubs VALUES('20000000-0000-0000-0000-000000000001','diamonds',true,null);
 INSERT INTO ca_arena_settings VALUES(1,'20000000-0000-0000-0000-000000000001',14);
 \ir ../../supabase/migrations/20260909065458_poker_diamond_custody.sql

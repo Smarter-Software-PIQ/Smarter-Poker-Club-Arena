@@ -237,6 +237,7 @@ function AgentDashboardContent() {
     cashoutsAvailable || (cashoutsRechecking && cashoutRowsScope.current?.() === true);
   const cashoutRowsVerifiedRef = useRef(false);
   const [pendingCashouts, setPendingCashouts] = useState<CashoutRequest[]>([]);
+  const [pendingCashoutsTruncated, setPendingCashoutsTruncated] = useState(false);
   const [commissions, setCommissions] = useState<AgentCommission[]>([]);
   const [recentTx, setRecentTx] = useState<ChipTransaction[]>([]);
 
@@ -437,20 +438,37 @@ function AgentDashboardContent() {
             isClubStaff(membership.role) || m.agent_id === user.id || m.referred_by === user.id
         );
 
-        // Get profiles for all relevant users
-        const allUserIds = (downline || []).map((m: DownlineMember) => m.user_id).filter(Boolean);
+        // Get profiles for all relevant users (chunked to avoid HTTP 414 on large clubs)
+        const allUserIds = Array.from(
+          new Set((downline || []).map((m: DownlineMember) => m.user_id).filter(Boolean))
+        );
         const profileMap: Record<string, AgentProfile> = {};
         if (allUserIds.length > 0) {
-          const { data: profiles, error: profilesError } = await retryFetch(
-            () =>
-              supabase
-                .from('profiles')
-                .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
-                .in('id', allUserIds)
-                .then((r) => r),
-            { maxRetries: 2, isMountedRef: mountedRef }
+          const CHUNK_SIZE = 100;
+          const idChunks: string[][] = [];
+          for (let i = 0; i < allUserIds.length; i += CHUNK_SIZE) {
+            idChunks.push(allUserIds.slice(i, i + CHUNK_SIZE));
+          }
+
+          const profileResults = await Promise.all(
+            idChunks.map((chunk) =>
+              retryFetch(
+                () =>
+                  supabase
+                    .from('profiles')
+                    .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
+                    .in('id', chunk)
+                    .then((r) => r),
+                { maxRetries: 2, isMountedRef: mountedRef }
+              )
+            )
           );
-          if (profilesError) throw profilesError;
+          const profiles: AgentProfile[] = [];
+          for (const { data: chunkProfiles, error: profilesError } of profileResults) {
+            if (profilesError) throw profilesError;
+            if (chunkProfiles) profiles.push(...(chunkProfiles as AgentProfile[]));
+          }
+
           // Who is online now (the presence door) and when each played here
           // last (this club's player_stats). Either may fail on its own; the
           // panel then shows nobody online / no hand played, never an error.
@@ -459,26 +477,31 @@ function AgentDashboardContent() {
             return new Map<string, boolean>();
           });
           const lastPlayed = new Map<string, string>();
-          const { data: played, error: playedError } = await supabase
-            .from('player_stats')
-            .select('user_id, updated_at')
-            .eq('club_id', uuid)
-            .in('user_id', allUserIds);
-          if (playedError) reportError(playedError, 'AgentDashboardPage.lastPlayed');
-          for (const row of (played || []) as { user_id: string; updated_at: string | null }[]) {
-            const prior = lastPlayed.get(row.user_id);
-            if (row.updated_at && (!prior || row.updated_at > prior)) {
-              lastPlayed.set(row.user_id, row.updated_at);
+          const playedResults = await Promise.all(
+            idChunks.map((chunk) =>
+              supabase
+                .from('player_stats')
+                .select('user_id, updated_at')
+                .eq('club_id', uuid)
+                .in('user_id', chunk)
+            )
+          );
+          for (const { data: played, error: playedError } of playedResults) {
+            if (playedError) reportError(playedError, 'AgentDashboardPage.lastPlayed');
+            for (const row of (played || []) as { user_id: string; updated_at: string | null }[]) {
+              const prior = lastPlayed.get(row.user_id);
+              if (row.updated_at && (!prior || row.updated_at > prior)) {
+                lastPlayed.set(row.user_id, row.updated_at);
+              }
             }
           }
-          if (profiles)
-            profiles.forEach((p: AgentProfile) => {
-              profileMap[p.id] = {
-                ...p,
-                online: presence.get(p.id) === true,
-                last_played: lastPlayed.get(p.id),
-              };
-            });
+          profiles.forEach((p: AgentProfile) => {
+            profileMap[p.id] = {
+              ...p,
+              online: presence.get(p.id) === true,
+              last_played: lastPlayed.get(p.id),
+            };
+          });
         }
 
         // Enrich players with profiles
@@ -488,6 +511,10 @@ function AgentDashboardContent() {
         }));
 
         // cashout_requests schema: player_id (not user_id), player_note (not notes), no payment_method
+        // Fetch oldest pending cashouts first (FIFO) with +1 sentinel so any queue
+        // exceeding 200 surfaces a visible truncation notice instead of silently
+        // dropping the oldest waiting requests.
+        const PENDING_CASHOUT_LIMIT = 200;
         const { data: cashouts, error: cashoutError } = await retryFetch(
           () =>
             supabase
@@ -495,7 +522,8 @@ function AgentDashboardContent() {
               .select('id, player_id, club_id, amount, status, player_note, created_at, updated_at')
               .eq('club_id', uuid)
               .eq('status', 'pending')
-              .order('created_at', { ascending: false })
+              .order('created_at', { ascending: true })
+              .limit(PENDING_CASHOUT_LIMIT + 1)
               .then((r) => r),
           { maxRetries: 2, isMountedRef: mountedRef }
         );
@@ -504,6 +532,11 @@ function AgentDashboardContent() {
           cashoutRowsCurrent.current = null;
           throw cashoutError;
         }
+        const rawCashouts = (cashouts || []) as CashoutRequest[];
+        const cashoutsTruncated = rawCashouts.length > PENDING_CASHOUT_LIMIT;
+        const visibleCashouts = cashoutsTruncated
+          ? rawCashouts.slice(0, PENDING_CASHOUT_LIMIT)
+          : rawCashouts;
 
         // Get commission history
         const { data: comms, error: commsError } = await retryFetch(
@@ -559,7 +592,8 @@ function AgentDashboardContent() {
         cashoutRowsVerifiedRef.current = true;
         setCashoutsAvailable(true);
         setPlayers(enrichedPlayers);
-        setPendingCashouts(cashouts || []);
+        setPendingCashouts(visibleCashouts);
+        setPendingCashoutsTruncated(cashoutsTruncated);
         setCommissions(commissionRows);
         loadedCommissionCountRef.current = commissionRows.length;
         setCommissionsHasMore((comms || []).length > commissionWindow);
@@ -579,7 +613,7 @@ function AgentDashboardContent() {
             // landed. Whole arrays, so a cache hit and a fresh load agree.
             JSON.stringify({
               players: enrichedPlayers,
-              pendingCashouts: cashouts || [],
+              pendingCashouts: visibleCashouts,
               commissions: commissionRows,
               recentTx: txRows,
               agents: agentList,
@@ -638,7 +672,7 @@ function AgentDashboardContent() {
       }
 
       if (!targetClub) {
-        const { data: mems } = await retryFetch(
+        const { data: mems, error: memsError } = await retryFetch(
           () =>
             supabase
               .from('club_members')
@@ -651,6 +685,14 @@ function AgentDashboardContent() {
               .then((r) => r),
           { maxRetries: 2, isMountedRef: mountedRef }
         );
+        if (memsError) {
+          reportError(memsError, 'AgentDashboardPage.init.memberships');
+          if (!cancelled) {
+            setError('Could Not Load Your Clubs. Try Again.');
+            setLoading(false);
+          }
+          return;
+        }
         targetClub = pickPreferredClubId((mems || []).map((m: { club_id: string }) => m.club_id));
       }
 
@@ -1501,8 +1543,18 @@ function AgentDashboardContent() {
         <section className="arena-case arena-ops-case" aria-label="Pending Cashout Requests">
           <h2 className="arena-section-title">
             Pending Cashout Requests
-            <small>{cashoutsShown ? `${pendingCashouts.length} Pending` : 'Unavailable'}</small>
+            <small>
+              {cashoutsShown
+                ? `${pendingCashouts.length}${pendingCashoutsTruncated ? '+' : ''} Pending`
+                : 'Unavailable'}
+            </small>
           </h2>
+
+          {pendingCashoutsTruncated && cashoutsShown && (
+            <p className="arena-ops-copy" role="status" data-testid="cashouts-truncation-notice">
+              Showing The Oldest 200 Pending Cashout Requests. Process Earlier Requests To See More.
+            </p>
+          )}
 
           {decisions.error && <p role="status">{decisions.error}</p>}
           {cashoutsRechecking && !cashoutsAvailable && (

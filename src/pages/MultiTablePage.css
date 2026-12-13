@@ -21,7 +21,13 @@
      full-bleed states below (loading, loading-overlay, crashed) take the same
      value for the same reason: each one fills the screen on its own. */
   background: #000;
+  color-scheme: dark;
   overflow: hidden;
+  overscroll-behavior: none;
+  overscroll-behavior-x: none;
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+  user-select: none;
   z-index: 1;
 }
 
@@ -517,6 +523,7 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   gap: 6px;
   padding: 4px;
   background: #000;
+  grid-auto-rows: minmax(0, 1fr);
 }
 
 .multi-table-grid--cols-2-row-1 {
@@ -527,6 +534,11 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
 .multi-table-grid--cols-3-row-1 {
   grid-template-columns: repeat(3, minmax(0, 1fr));
   grid-template-rows: minmax(0, 1fr);
+}
+
+.multi-table-grid--cols-3-row-2 {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-rows: repeat(2, minmax(0, 1fr));
 }
 
 .multi-table-grid--cols-2-row-2 {
@@ -607,6 +619,164 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
   background: rgba(69, 173, 255, 0.22);
   border-color: rgba(69, 173, 255, 0.55);
   color: #fff;
+}
+
+.multi-table-grid__pane-btn--muted {
+  border-color: rgba(239, 68, 68, 0.55);
+  background: rgba(239, 68, 68, 0.16);
+  color: #fecaca;
+}
+
+/* Inactive-pane frame pacing (PR 3B): pause decorative ambient pulses on
+   unfocused non-acting desktop grid panes so the active/acting table runs at
+   smooth 60 fps on budget laptops without delaying turn cues or card deals. */
+.multi-table-grid__cell--idle-pane {
+  contain: layout style paint;
+}
+
+.multi-table-grid__cell--idle-pane .seat__avatar-ring,
+.multi-table-grid__cell--idle-pane .pot-display,
+.multi-table-grid__cell--idle-pane .pot-display__total,
+.multi-table-grid__cell--idle-pane .seat-wrapper--spot,
+.multi-table-grid__cell--idle-pane .allin-banner__text,
+.multi-table-grid__cell--idle-pane .card-image__unreadable {
+  animation-play-state: paused;
+}
+
+.reduced-effects .multi-table-grid__pane-bar,
+.reduced-effects .multi-table-page__popout-blocked {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Pop-out popup-blocker fallback banner (PR 3B) */
+.multi-table-page__popout-blocked {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 12px;
+  background: rgba(11, 18, 32, 0.96);
+  border-bottom: 1px solid rgba(69, 173, 255, 0.32);
+  color: #e4e7ec;
+  font-size: 0.78rem;
+  font-weight: 600;
+  z-index: 26;
+}
+
+.multi-table-page__popout-blocked-copy {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.multi-table-page__popout-blocked-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  flex-shrink: 0;
+}
+
+.multi-table-page__popout-blocked-btn {
+  appearance: none;
+  border: 1px solid rgba(255, 255, 255, 0.18);
+  border-radius: 6px;
+  background: rgba(255, 255, 255, 0.06);
+  color: #dce5ef;
+  font-size: 0.72rem;
+  font-weight: 700;
+  padding: 4px 10px;
+  cursor: pointer;
+}
+
+.multi-table-page__popout-blocked-btn--primary {
+  border-color: rgba(69, 173, 255, 0.65);
+  background: rgba(69, 173, 255, 0.22);
+  color: #eaf6ff;
+}
+
+.multi-table-page__popout-blocked-btn:focus-visible,
+.multi-table-page__urgent-pill:focus-visible,
+.mtp-lobby-btn:focus-visible,
+.multi-table-page__quickjoin-row:focus-visible,
+.multi-table-page__way-out:focus-visible,
+.multi-table-grid__action:focus-visible,
+.multi-table-grid__raise:focus-visible,
+.multi-table-grid__slider:focus-visible {
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
+}
+
+/* Desktop Action-First Urgent Queue Strip (PR 3B — user-triggered only) */
+.multi-table-page__urgent-strip {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 5px 12px;
+  background: rgba(7, 13, 24, 0.96);
+  border-bottom: 1px solid rgba(69, 173, 255, 0.24);
+  z-index: 24;
+  overflow-x: auto;
+}
+
+.multi-table-page__urgent-kicker {
+  flex-shrink: 0;
+  font-family: 'Roboto Condensed', Inter, system-ui, sans-serif;
+  font-size: 0.72rem;
+  font-weight: 800;
+  letter-spacing: 0.06em;
+  color: #8fd2ff;
+  white-space: nowrap;
+}
+
+.multi-table-page__urgent-list {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-width: 0;
+}
+
+.multi-table-page__urgent-pill {
+  appearance: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(69, 173, 255, 0.48);
+  background: rgba(69, 173, 255, 0.14);
+  color: #e6f0fb;
+  font-size: 0.74rem;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+}
+
+.multi-table-page__urgent-pill--active {
+  border-color: rgba(63, 185, 80, 0.72);
+  background: rgba(63, 185, 80, 0.2);
+  color: #f4f8fc;
+}
+
+.multi-table-page__urgent-pill--critical {
+  border-color: rgba(239, 68, 68, 0.85);
+  background: rgba(239, 68, 68, 0.24);
+  color: #fee2e2;
+}
+
+.multi-table-page__urgent-name {
+  max-width: 180px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.multi-table-page__urgent-clock {
+  font-variant-numeric: tabular-nums;
+  font-weight: 800;
+  color: #ffffff;
 }
 
 /* Loading state in tile view */
@@ -719,8 +889,8 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
    MY-TURN GLOW (Initiative 11)
    ═══════════════════════════════════════════════════════════════════════════════ */
 
-/* Pulsing glow border on tile-view cell when it's user's turn */
-.multi-table-grid__cell[style*='box-shadow: 0 0 20px'] {
+/* Pulsing glow border on legacy non-interactive tile-view cell when active */
+.multi-table-grid__cell:not(.multi-table-grid__cell--interactive)[style*='box-shadow: 0 0 20px'] {
   animation: myTurnPulse 1.5s infinite;
 }
 
@@ -1630,21 +1800,114 @@ body[data-ca-pinned-bar='1'] [data-fullscreen-overlay] {
     z-index: 2;
   }
 }
-.mtp-player-follow span {
+.mtp-player-follow span,
+.mtp-player-follow .mtp-player-follow__target {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  font:
+    700 13px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
 }
 .mtp-player-follow button {
   flex-shrink: 0;
   background: transparent;
   border: 0;
   color: #45adff;
-  font: inherit;
+  font:
+    700 13px/1.2 'Arial Narrow',
+    Arial,
+    sans-serif;
   padding: 8px 0;
   cursor: pointer;
 }
+.mtp-player-follow .mtp-player-follow__target {
+  flex-shrink: 1;
+  color: #edf5ff;
+  text-align: left;
+}
 .mtp-player-follow button:focus-visible {
-  outline: 1px solid #45adff;
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
+}
+
+/* PR 4C: Advisory multi-table turn-order rank badge (#1, #2, #3) — strictly advisory, zero auto-switch */
+.multi-table-grid__pane-rank {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  margin-right: 6px;
+  padding: 1px 6px;
+  border-radius: 999px;
+  border: 1px solid rgba(69, 173, 255, 0.58);
+  background: rgba(69, 173, 255, 0.22);
+  color: #eaf6ff;
+  font-size: 10px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+/* PR 4C: WCAG 2.1 AA visually hidden live announcer & high-contrast focus rings */
+.multi-table-page .sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+.multi-table-grid__pane-btn:focus-visible,
+.multi-table-page__urgent-pill:focus-visible,
+.multi-table-page__popout-blocked-btn:focus-visible,
+.multi-table-page__audio-unlock-btn:focus-visible,
+.multi-table-page__pnl-chip:focus-visible {
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
+}
+
+/* Pop-out window WebAudio autoplay unlock pill (visible only when AudioContext
+   is suspended in a newly popped-out window before first user interaction). */
+.multi-table-page__audio-unlock-bar {
+  position: fixed;
+  top: 54px;
+  left: 50%;
+  transform: translateX(-50%);
+  z-index: 900;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: rgba(12, 18, 30, 0.94);
+  border: 1px solid rgba(251, 191, 36, 0.55);
+  box-shadow: 0 6px 18px rgba(0, 0, 0, 0.5);
+  color: #fef3c7;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.multi-table-page__audio-unlock-copy {
+  white-space: nowrap;
+}
+
+.multi-table-page__audio-unlock-btn {
+  padding: 3px 10px;
+  border-radius: 999px;
+  border: 1px solid rgba(251, 191, 36, 0.75);
+  background: rgba(251, 191, 36, 0.2);
+  color: #ffffff;
+  font-size: 11px;
+  font-weight: 800;
+  cursor: pointer;
+}
+
+.multi-table-page__audio-unlock-btn:focus-visible {
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
 }

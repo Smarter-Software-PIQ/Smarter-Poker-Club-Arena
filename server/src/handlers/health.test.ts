@@ -10,6 +10,12 @@ import {
   horsePlo5DepartureEvidence,
   recordHorsePlo5Departure,
 } from '../services/HorsePlo5DepartureEvidence.js';
+import {
+  horseNewTableJoinEvidence,
+  recordNewTableHorseSeated,
+  recordNewTableJoinWithheld,
+  resetHorseNewTableJoinEvidenceForTest,
+} from '../services/HorseNewTableJoinEvidence.js';
 import { horseWorkScheduleEvidence } from '../services/HorseWorkSchedule.js';
 import { overlayCoverEvidence } from '../services/horseOverlayCover.js';
 import {
@@ -23,12 +29,16 @@ describe('handleHealth', () => {
   // `disabled` when no journal directory is configured, so a body read through
   // the default carries the section. The routing verdict never reads it.
   beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
     vi.stubEnv('HORSE_DECISION_JOURNAL_DIR', '');
     resetHorseDecisionLatencyForTest();
+    resetHorseNewTableJoinEvidenceForTest();
   });
   afterEach(() => {
+    vi.restoreAllMocks();
     vi.unstubAllEnvs();
     resetHorseDecisionLatencyForTest();
+    resetHorseNewTableJoinEvidenceForTest();
   });
   const longUptimeMemoryShape = expect.objectContaining({
     uptimeHours: expect.any(Number),
@@ -45,6 +55,7 @@ describe('handleHealth', () => {
     horseJournal: expect.objectContaining({ mode: 'disabled', lastFailureReason: null }),
     horseDiamondSpins: expect.objectContaining({ active: false, spins: 0, errors: 0 }),
     horsePlo5Departure: horsePlo5DepartureEvidence(),
+    horseNewTableJoinDelay: horseNewTableJoinEvidence(),
     horseWorkSchedule: horseWorkScheduleEvidence(),
     overlayCover: overlayCoverEvidence(),
     horseDecisionLatency: horseDecisionLatencyHealth(),
@@ -158,6 +169,7 @@ describe('handleHealth', () => {
       ...status,
       horseJournal,
       horsePlo5Departure: horsePlo5DepartureEvidence(),
+      horseNewTableJoinDelay: horseNewTableJoinEvidence(),
       horseWorkSchedule: horseWorkScheduleEvidence(),
       overlayCover: overlayCoverEvidence(),
       horseDecisionLatency: horseDecisionLatencyHealth(),
@@ -177,6 +189,7 @@ describe('handleHealth', () => {
     expect(parseJson(captured)).toEqual({
       ...status,
       horsePlo5Departure: horsePlo5DepartureEvidence(),
+      horseNewTableJoinDelay: horseNewTableJoinEvidence(),
       horseWorkSchedule: horseWorkScheduleEvidence(),
       overlayCover: overlayCoverEvidence(),
       horseDecisionLatency: horseDecisionLatencyHealth(),
@@ -226,6 +239,7 @@ describe('handleHealth', () => {
       ...status,
       horseDiamondSpins,
       horsePlo5Departure: horsePlo5DepartureEvidence(),
+      horseNewTableJoinDelay: horseNewTableJoinEvidence(),
       horseWorkSchedule: horseWorkScheduleEvidence(),
       overlayCover: overlayCoverEvidence(),
       horseDecisionLatency: horseDecisionLatencyHealth(),
@@ -270,6 +284,7 @@ describe('handleHealth', () => {
     expect(parseJson(captured)).toEqual({
       ...status,
       horsePlo5Departure: after,
+      horseNewTableJoinDelay: horseNewTableJoinEvidence(),
       horseWorkSchedule: horseWorkScheduleEvidence(),
       overlayCover: overlayCoverEvidence(),
       horseDecisionLatency: horseDecisionLatencyHealth(),
@@ -442,6 +457,7 @@ describe('handleWsMetrics', () => {
       observedActive: 2,
       observedFinished: 1,
       pendingRailbirdFlushes: 1,
+      aliasBooks: 0,
     };
     const tableStateHub = {
       totalSubscribers: vi.fn().mockReturnValue(6),
@@ -507,10 +523,13 @@ describe('what /health tells a stranger (review F4.10)', () => {
   };
 
   it('does not say how many seats are people, or how many horses a game is allotted', () => {
+    recordNewTableJoinWithheld('first_horse');
+    recordNewTableHorseSeated('first_horse', 48_500);
     const { json, text, captured } = run(true);
     expect(captured.statusCode).toBe(200);
     expect(json).not.toHaveProperty('humansSeatedTotal');
     expect(json).not.toHaveProperty('horseWorkSchedule');
+    expect(json).not.toHaveProperty('horseNewTableJoinDelay');
     expect(json.stalledTables[0]).not.toHaveProperty('humans');
     expect(text).not.toMatch(/"humans/);
   });
@@ -530,9 +549,19 @@ describe('what /health tells a stranger (review F4.10)', () => {
   });
 
   it('gives a caller on the host the whole body, as before', () => {
+    recordNewTableJoinWithheld('first_horse');
+    recordNewTableHorseSeated('first_horse', 48_500);
     const { json } = run(false);
     expect(json.humansSeatedTotal).toBe(3);
     expect(json.stalledTables[0].humans).toBe(2);
     expect(json).toHaveProperty('horseWorkSchedule');
+    expect(json.horseNewTableJoinDelay).toEqual(
+      expect.objectContaining({
+        minFloorMs: 40_000,
+        earlyViolations: 0,
+        minObservedFirstHorseDelayMs: 48_500,
+        maxObservedFirstHorseDelayMs: 48_500,
+      })
+    );
   });
 });

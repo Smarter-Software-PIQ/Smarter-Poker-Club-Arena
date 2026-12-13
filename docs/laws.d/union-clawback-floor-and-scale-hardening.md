@@ -1,0 +1,3 @@
+# tests/union-clawback-floor-and-scale-hardening.law.test.ts
+
+public.fn_union_clawback_from_club, public.fn_union_deposit_from_wallet, and public.fn_union_send_to_club_atomic enforce exact-cent scale (round(p_amount, 2)), single-transfer ceiling (1e9), pinned search_path=public, pg_temp with lock_timeout=5s, deadlock-free union_wallets -> clubs FOR UPDATE lock ordering, zero app.ledger_autoskip_union_wallets GUC leaks on UPDATE NOT FOUND, and atomic enforcement of Dan's 100,000 opening-grant floor inside UPDATE public.clubs (migration 20261212223500, contract pin in scripts/verification-harness/cashier-release-contract.sql, and native PG17 before/after proof tests/sql/union-clawback-hardening/run.sh).

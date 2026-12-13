@@ -123,7 +123,7 @@ export function SeatNotePreview({ viewerId, target, color, onClose }: SeatNotePr
     // The hero's seat and private cards, as one box.
     let avoid: Box | null = null;
     for (const el of root.querySelectorAll(
-      '.seat-wrapper--hero .seat__avatar-wrap, .seat-wrapper--hero .seat__info, .seat-wrapper--hero .seat__cards--hero .seat__card'
+      '.seat--hero .seat__avatar-wrap, .seat--hero .seat__info, .seat--hero .seat__cards--hero .seat__card, .seat-wrapper--hero .seat__avatar-wrap, .seat-wrapper--hero .seat__info, .seat-wrapper--hero .seat__cards--hero .seat__card'
     )) {
       const box = el.getBoundingClientRect();
       if (!(box.width > 0 && box.height > 0)) continue;

@@ -36,10 +36,19 @@
   gap: 10px;
 }
 
+.rk-hero__head-right {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-shrink: 0;
+}
+
 .rk-hero__label {
-  font-size: 10px;
-  font-weight: 800;
-  letter-spacing: 1.1px;
+  font:
+    800 12px/1.15 'Arial Narrow',
+    Arial,
+    sans-serif;
+  letter-spacing: 0.9px;
   text-transform: uppercase;
   color: var(--tl-accent);
   text-shadow: 0 0 12px rgba(111, 220, 255, 0.4);
@@ -83,11 +92,17 @@
 
 .rk-hero__figure .tl-num {
   text-align: left;
+  font:
+    800 clamp(17px, 4.8vw, var(--tl-ranking-chips-size, 20px)) / 1.1 'Arial Narrow',
+    Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
 }
 
 /* A hero who is behind the chip lead states the gap in the refusal tint, so
    the figure reads as a deficit at a glance rather than as another stat. */
-.rk-hero__behind {
+.rk-hero__behind,
+.rk-hero__figure .rk-bb--short {
   color: var(--tl-danger-soft);
 }
 

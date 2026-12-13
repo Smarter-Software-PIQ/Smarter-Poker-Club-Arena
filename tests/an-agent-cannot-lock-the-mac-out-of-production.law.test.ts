@@ -11,7 +11,7 @@
  *
  * One ssh call can spend several attempts: every key in the ssh-agent, every
  * default identity, then password and keyboard prompts. The fix is that every
- * connection to the engine or the Backup host (5.161.236.0) is FAIL-CLOSED:
+ * connection to the engine or the Backup host (49.13.232.218) is FAIL-CLOSED:
  * non-interactive (BatchMode=yes), exactly the one pinned key
  * (-i <key> + IdentitiesOnly=yes), and a ConnectTimeout. On the Mac the
  * sanctioned aliases `ca-engine` / `ca-backup` in ~/.ssh/config carry all of
@@ -45,7 +45,7 @@ const SKIP = /(^|\/)(fixtures|probes|node_modules)\//;
 
 /** The two production hosts, by address, name, sanctioned alias, or CI variable. */
 const HOSTS =
-  /5\.161\.252\.33|5\.161\.236\.0|engine\.smarter\.poker|\bca-engine\b|\bca-backup\b|\$\{?(HETZNER_HOST|STANDBY_HOST|ENGINE_HOST|READER_HOST|DR_ENGINE_HOST)\b/;
+  /5\.161\.252\.33|49\.13\.232\.218|engine\.smarter\.poker|\bca-engine\b|\bca-backup\b|\$\{?(HETZNER_HOST|STANDBY_HOST|BACKUP_HOST|ENGINE_HOST|READER_HOST|DR_ENGINE_HOST)\b/;
 /** The Mac's sanctioned aliases: their fail-closed settings live in ~/.ssh/config. */
 const ALIAS = /(^|[\s"'`@])(ca-engine|ca-backup)([\s"'`:]|$)/;
 const SHELL_CALL = /(^|[\s"'`(|;&!=])(ssh|scp|rsync)(?=\s)/g;
@@ -182,9 +182,15 @@ describe('an agent cannot lock the Mac out of production', () => {
         `ssh -o BatchMode=yes -o ConnectTimeout=8 -i ~/.ssh/k root@5.161.252.33 true`
       )
     ).toEqual(['IdentitiesOnly=yes']);
+    expect(missingFailClosed(`ssh root@49.13.232.218 'docker ps'`)).toEqual([
+      'BatchMode=yes',
+      'IdentitiesOnly=yes',
+      'ConnectTimeout=<seconds>',
+      '-i <the one pinned key>',
+    ]);
     expect(
       missingFailClosed(
-        `ssh -i ~/.ssh/k -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=10 root@5.161.236.0 true`
+        `ssh -i ~/.ssh/k -o BatchMode=yes -o IdentitiesOnly=yes -o ConnectTimeout=10 root@49.13.232.218 true`
       )
     ).toEqual([]);
     expect(missingFailClosed(`ssh ca-engine 'docker ps'`)).toEqual([]);
@@ -197,7 +203,7 @@ describe('an agent cannot lock the Mac out of production', () => {
     expect(checked).toBeGreaterThan(20);
     expect(
       findings.map((f) => `${f.where} missing ${f.missing.join(', ')}: ${f.command}`),
-      'Each connection to the engine (5.161.252.33) or the Backup host (5.161.236.0) must be ' +
+      'Each connection to the engine (5.161.252.33) or the Backup host (49.13.232.218) must be ' +
         'BatchMode=yes, IdentitiesOnly=yes with one -i key, and a ConnectTimeout - or use the ' +
         "Mac's sanctioned alias `ssh ca-engine` / `ssh ca-backup`. A failed login costs a 24 h fail2ban ban."
     ).toEqual([]);

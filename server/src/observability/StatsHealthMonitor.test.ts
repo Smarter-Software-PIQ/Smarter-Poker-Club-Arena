@@ -501,7 +501,7 @@ describe('StatsHealthMonitor', () => {
   });
 
   it('does not deliver measurement text from a read after its generation stops', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       let complete!: (value: unknown) => void;
       const read = vi.fn(
@@ -735,7 +735,7 @@ describe('StatsHealthMonitor', () => {
   });
 
   it('start() reads immediately and stop() clears the timer', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const { mon, read } = harness([LIVE_SAMPLE]);
       mon.start(1000);

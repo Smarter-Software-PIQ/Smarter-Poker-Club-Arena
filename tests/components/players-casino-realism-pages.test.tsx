@@ -426,7 +426,7 @@ describe('Players detail surfaces', () => {
     expect(portrait).toHaveAttribute('src', url);
     expect(identity.querySelectorAll('img')).toHaveLength(1);
     fireEvent.error(portrait);
-    expect(portrait.getAttribute('src')).toMatch(/^data:image\/svg\+xml/);
+    expect(portrait.getAttribute('src')).toContain('free_ninja@2x.webp');
     expect(within(identity).getByRole('heading', { name: 'River Shark' })).toBeVisible();
   });
 
@@ -439,8 +439,11 @@ describe('Players detail surfaces', () => {
     expect(screen.getByText('ID: 1042')).toBeVisible();
     const identity = screen.getByRole('region', { name: 'River Shark' });
     expect(identity.querySelector('.mm-credential__art, .mm-credential__shade')).toBeNull();
-    expect(identity.querySelector('img')).toBeNull();
-    expect(identity.querySelector('.mm-avatar')).toHaveTextContent(/^R$/);
+    expect(identity.querySelector('.mm-avatar img')).toHaveAttribute(
+      'src',
+      expect.stringContaining('free_ninja@2x.webp')
+    );
+    expect(identity.querySelector('.mm-avatar')).toHaveTextContent('');
 
     fireEvent.click(screen.getByRole('button', { name: 'Open Cyan Rail, Player' }));
     expect(state.navigate).toHaveBeenCalledWith(

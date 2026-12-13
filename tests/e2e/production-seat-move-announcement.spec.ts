@@ -423,7 +423,7 @@ test('the published table explains controlled seat moves without moving a player
     const otherText = `${alias} Was Moved To ${other.name.trim()}`;
     inject(main, timestamp, 'must_move');
     await expect(systemMessage(mainText)).toHaveCount(1);
-    await expect(toastMessage(mainText)).toBeVisible();
+    await expect(toastMessage(mainText)).toHaveCount(0);
     await info.attach('mobile-live-table-seat-move-main', {
       body: await page.screenshot(),
       contentType: 'image/png',
@@ -437,7 +437,8 @@ test('the published table explains controlled seat moves without moving a player
     inject(main, timestamp + 1, 'must_move', true);
     inject(other, timestamp + 2, 'seat_change');
     await expect(systemMessage(otherText)).toHaveCount(1);
-    await expect(toastMessage(otherText)).toBeVisible();
+    await expect(toastMessage(otherText)).toHaveCount(0);
+    await expect(toastMessage(mainText)).toHaveCount(0);
     await expect(systemMessage(mainText)).toHaveCount(1);
     expect(
       nameReads.get(`eq.${main.id}`),
@@ -511,6 +512,11 @@ test('the published table explains controlled seat moves without moving a player
     // rendered actor for the parser control and subsequent hero diagnostic.
     const currentActor = page.locator('.seat[data-player-id]').first();
     await expect(currentActor).toBeVisible();
+    // The chat line is the positive control for the published event parser.
+    // Open it before the synthetic phase so no gesture can reach a live table.
+    if (await openChat.isVisible()) await openChat.click();
+    const chat = page.getByRole('dialog', { name: 'Table Chat', exact: true });
+    await expect(chat).toBeVisible();
     const diagnosticActorId = await currentActor.getAttribute('data-player-id');
     const diagnosticAlias = (await currentActor.locator('.seat__name').innerText()).trim();
     expect(diagnosticActorId).toMatch(UUID);
@@ -533,7 +539,12 @@ test('the published table explains controlled seat moves without moving a player
         },
       })
     );
-    await expect(toastMessage(`${diagnosticAlias} Was Moved To The Main Game`)).toBeVisible();
+    const diagnosticText = `${diagnosticAlias} Was Moved To The Main Game`;
+    await expect(systemMessage(diagnosticText)).toHaveCount(1);
+    await expect(systemMessage(diagnosticText)).toBeVisible();
+    await expect(toastMessage(diagnosticText)).toHaveCount(0);
+    await chat.getByRole('button', { name: 'Close Chat', exact: true }).click();
+    await expect(chat).toBeHidden();
     tableClient!.send(
       JSON.stringify({
         type: 'EVENT',

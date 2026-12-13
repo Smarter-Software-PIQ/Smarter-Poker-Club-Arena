@@ -45,7 +45,7 @@
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import path from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import { fontFileName } from './lib/font-file-name.mjs';
 import { fetchFontInput } from './lib/fetch-font-input.mjs';
 import { FONT_UA, fontInputHash, validateFontInputs } from './ci/client-runtime-font-inputs.mjs';
@@ -57,6 +57,18 @@ const DIST = path.join(ROOT, process.env.CA_DIST || 'dist');
 // CA_PUBLIC_BASE: the bundle's public base. Web '/hub/club-arena/', native '/'.
 const PUBLIC_BASE = (process.env.CA_PUBLIC_BASE || '/hub/club-arena/').replace(/\/?$/, '/');
 const UA = FONT_UA;
+
+export function rewriteFontCssUrls(css, urlToLocal) {
+  const entries = (urlToLocal instanceof Map ? [...urlToLocal.entries()] : Object.entries(urlToLocal))
+    .sort((a, b) => b[0].length - a[0].length);
+  let out = css;
+  for (const [url, localUrl] of entries) {
+    const escaped = url.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+    const re = new RegExp(`url\\(\\s*(['"]?)${escaped}\\1\\s*\\)`, 'g');
+    out = out.replace(re, (_match, quote) => `url(${quote}${localUrl}${quote})`);
+  }
+  return out;
+}
 
 async function main() {
   const htmlPath = path.join(DIST, 'index.html');
@@ -90,7 +102,9 @@ async function main() {
 
   const fontUrls = [
     ...new Set(
-      [...css.matchAll(/url\((https:\/\/fonts\.gstatic\.com\/[^)]+)\)/g)].map((m) => m[1])
+      [...css.matchAll(/url\(\s*(['"]?)(https:\/\/fonts\.gstatic\.com\/[^)'"\s]+)\1\s*\)/g)].map(
+        (m) => m[2]
+      )
     ),
   ];
   if (fontUrls.length === 0) throw new Error('no woff2 URLs found in css');
@@ -99,16 +113,20 @@ async function main() {
   mkdirSync(fontsDir, { recursive: true });
 
   let bytes = 0;
+  const replacements = new Map();
   for (const url of fontUrls) {
     // e.g. https://fonts.gstatic.com/s/inter/v19/xyz.woff2 -> inter-v19-xyz.woff2;
-    // a kit URL (/l/font?kit=...) is named by its hash (lib/font-file-name.mjs).
-    const name = fontFileName(url);
+    // a kit URL (/l/font?kit=...) is content-addressed by URL + bytes
+    // (lib/font-file-name.mjs) so edge-POP byte drift never collides in the
+    // origin's immutable append-only pool/fonts/ directory.
     const buf = await fetchFontInput(url, { kind: 'woff2', userAgent: UA });
+    const name = fontFileName(url, buf);
     writeFileSync(path.join(fontsDir, name), buf);
     bytes += buf.length;
     externalInputs.files.push({ url, sha256: fontInputHash(buf), bytes: buf.length });
-    css = css.split(url).join(`${PUBLIC_BASE}fonts/${name}`);
+    replacements.set(url, `${PUBLIC_BASE}fonts/${name}`);
   }
+  css = rewriteFontCssUrls(css, replacements);
   // PERF PASS 2026-08-22 (handoff item 5): the stylesheet is content-hashed
   // (fonts-<hash>.css) so World Hub can serve it immutable like every other
   // hashed asset — the un-hashed fonts.css revalidated on every cold nav.
@@ -139,23 +157,25 @@ async function main() {
   );
 }
 
-main()
-  .then(() => {
-    // The publisher will refuse a release without this file. Prove it exists
-    // here, where the failure is one line under the command that caused it,
-    // rather than on the origin four minutes later.
-    const stylesheet = path.join(DIST, 'fonts', 'fonts.css');
-    if (!existsSync(stylesheet)) {
-      throw new Error(`${stylesheet} was not written`);
-    }
-  })
-  .catch((err) => {
-    console.error(
-      `[self-host-fonts] FAILED: ${err?.message || err}\n` +
-        `[self-host-fonts] ${path.join(DIST, 'fonts', 'fonts.css')} is required in every ` +
-        'release: the origin serves /fonts/* from an append-only pool whose fonts.css is a ' +
-        'symlink into the live release, so a bundle without it cannot be published. This ' +
-        'build produced no publishable bundle.'
-    );
-    process.exitCode = 1;
-  });
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  main()
+    .then(() => {
+      // The publisher will refuse a release without this file. Prove it exists
+      // here, where the failure is one line under the command that caused it,
+      // rather than on the origin four minutes later.
+      const stylesheet = path.join(DIST, 'fonts', 'fonts.css');
+      if (!existsSync(stylesheet)) {
+        throw new Error(`${stylesheet} was not written`);
+      }
+    })
+    .catch((err) => {
+      console.error(
+        `[self-host-fonts] FAILED: ${err?.message || err}\n` +
+          `[self-host-fonts] ${path.join(DIST, 'fonts', 'fonts.css')} is required in every ` +
+          'release: the origin serves /fonts/* from an append-only pool whose fonts.css is a ' +
+          'symlink into the live release, so a bundle without it cannot be published. This ' +
+          'build produced no publishable bundle.'
+      );
+      process.exitCode = 1;
+    });
+}

@@ -286,17 +286,41 @@ describe('ChannelHub subscription map lifecycle and O(user_subs) teardown', () =
     expect(hub.userClubSubscriptionCount('u1')).toBe(1);
     expect(hub.isInClub('u1', upper)).toBe(true);
     expect(hub.isInClub('u1', lower)).toBe(true);
+    expect(hub.clubSubscriberCount(upper)).toBe(1);
+    expect(hub.clubSubscriberCount(lower)).toBe(1);
+    ws.sent.length = 0;
+    hub.broadcastToClub(upper, {
+      type: 'CLUB_EVENT',
+      clubId: lower,
+      event: { kind: 'announcement' },
+    });
+    expect(ws.sent).toHaveLength(1);
     expect(state.clubSubs.size).toBe(1);
     hub.leaveClub('u1', upper);
     expect(hub.userClubSubscriptionCount('u1')).toBe(0);
+    expect(hub.clubSubscriberCount(upper)).toBe(0);
     expect(state.clubSubs.size).toBe(0);
 
+    const mirrored: string[] = [];
+    hub.setTournamentMirror((tid) => mirrored.push(tid));
     hub.joinTournament('u1', upper);
     hub.joinTournament('u1', lower);
     expect(hub.userTournamentSubscriptionCount('u1')).toBe(1);
     expect(hub.isInTournament('u1', upper)).toBe(true);
+    expect(hub.tournamentSubscriberCount(upper)).toBe(1);
+    expect(hub.tournamentSubscriberCount(lower)).toBe(1);
+    ws.sent.length = 0;
+    hub.broadcastToTournament(upper, {
+      type: 'TOURNAMENT_EVENT',
+      tournamentId: lower,
+      event: { kind: 'level_up' },
+    });
+    expect(ws.sent).toHaveLength(1);
+    expect(mirrored).toEqual([lower]);
+    hub.setTournamentMirror(null);
     hub.leaveTournament('u1', upper);
     expect(hub.userTournamentSubscriptionCount('u1')).toBe(0);
+    expect(hub.tournamentSubscriberCount(upper)).toBe(0);
     expect(state.tournamentSubs.size).toBe(0);
   });
 

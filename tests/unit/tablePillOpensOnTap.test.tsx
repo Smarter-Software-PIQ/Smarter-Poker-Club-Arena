@@ -13,8 +13,11 @@ const bar = readFileSync(resolve(__dirname, '../../src/components/table/TableTab
 describe('the table pill opens on a tap', () => {
   it('a tap on the active pill toggles its menu; another pill still switches tables', () => {
     const fn = bar.slice(bar.indexOf('const handleTabClick = useCallback('));
-    const body = fn.slice(0, fn.indexOf('[onTabSelect, activeTabId, quickMenu, openQuickMenu]'));
-    expect(body).toMatch(/if \(tabId === activeTabId && anchor\) \{/);
+    const body = fn.slice(
+      0,
+      fn.indexOf('[onTabSelect, activeTabId, quickMenu, openQuickMenu, isOffRoute]')
+    );
+    expect(body).toMatch(/if \(!isOffRoute && tabId === activeTabId && anchor\) \{/);
     expect(body).toMatch(/if \(quickMenu\?\.tabId === tabId\) setQuickMenu\(null\);/);
     expect(body).toMatch(/else openQuickMenu\(tabId, anchor\.getBoundingClientRect\(\)\);/);
     expect(body.indexOf('openQuickMenu(tabId')).toBeLessThan(body.indexOf('onTabSelect(tabId)'));

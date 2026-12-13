@@ -233,7 +233,7 @@ function attach(manager: any, engine: any, publish = true) {
 
 describe('a pause a tournament manager armed is a pause it gives back', () => {
   it('a real dealer cannot outwait mystery activation or be released by the break ending', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const manager = managerFixture();
     const engine = dealer();
     attach(manager, engine);

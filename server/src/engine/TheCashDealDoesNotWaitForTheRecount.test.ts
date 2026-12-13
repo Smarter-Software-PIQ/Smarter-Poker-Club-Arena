@@ -423,7 +423,7 @@ describe('2. the committed stacks read beside the envelope', () => {
 
 describe('3. the timing budget', () => {
   it('with every round trip at its measured p99, the deal barrier is two round trips shorter', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const P99 = {
         commit: 1746,

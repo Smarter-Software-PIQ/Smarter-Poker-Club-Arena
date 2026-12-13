@@ -95,7 +95,11 @@ async function requestSeatWithIntent(
     userId +
     ':' +
     tableId +
-    (target?.poolSessionId ? ':' + target.poolSessionId : '');
+    (action.kind === 'kick' && target?.occupancyId
+      ? ':' + target.occupancyId
+      : target?.poolSessionId
+        ? ':' + target.poolSessionId
+        : '');
   const active = running.get(key);
   if (active)
     return target && action.kind === 'kick'
@@ -137,7 +141,45 @@ async function requestSeatWithIntent(
           throw new Error('The Saved Leave Request Could Not Be Verified.');
         intent = saved;
       }
-      if (!intent || (intent.state === 'resolved' && !interveningAction)) {
+      if (action.kind === 'kick' && !target) {
+        // Admin kick without an explicit occupancy target must always verify the
+        // live seat row so a stranded OCC_1 intent can never replay against OCC_2.
+        const { data, error } = await supabase
+          .from('table_seats')
+          .select('seat_number, occupancy_id')
+          .eq('table_id', tableId)
+          .eq('user_id', userId)
+          .is('left_at', null)
+          .maybeSingle();
+        if (error) throw new Error('Could Not Read This Seat. Please Try Again.');
+        if (!data) {
+          storage.removeItem(key);
+          throw new Error('That Player Is No Longer Seated At This Table.');
+        }
+        if (
+          !(
+            intent &&
+            intent.state === 'pending' &&
+            intent.occupancyId === data.occupancy_id &&
+            intent.seatNumber === data.seat_number
+          )
+        ) {
+          const candidate = {
+            version: 1,
+            userId,
+            tableId,
+            seatNumber: data.seat_number,
+            occupancyId: data.occupancy_id,
+            origin: 'physical-table',
+            state: 'pending',
+            action: 'kick',
+            reason: action.reason,
+          };
+          if (!validIntent(candidate, userId, tableId, action.kind))
+            throw new Error('This Seat Identity Could Not Be Verified.');
+          intent = candidate;
+        }
+      } else if (!intent || (intent.state === 'resolved' && !interveningAction)) {
         const { data, error } = target
           ? {
               data: { seat_number: target.seatNumber, occupancy_id: target.occupancyId },
@@ -150,7 +192,13 @@ async function requestSeatWithIntent(
               .eq('user_id', userId)
               .is('left_at', null)
               .maybeSingle();
-        if (error) throw new Error('Could Not Read Your Seat. Please Try Again.');
+        if (error) {
+          throw new Error(
+            action.kind === 'kick'
+              ? 'Could Not Read This Seat. Please Try Again.'
+              : 'Could Not Read Your Seat. Please Try Again.'
+          );
+        }
         if (data) {
           const candidate = {
             version: 1,
@@ -164,11 +212,22 @@ async function requestSeatWithIntent(
             state: 'pending',
             ...(action.kind === 'kick' ? { action: 'kick', reason: action.reason } : {}),
           };
-          if (!validIntent(candidate, userId, tableId, action.kind))
-            throw new Error('Your Seat Identity Could Not Be Verified.');
+          if (!validIntent(candidate, userId, tableId, action.kind)) {
+            throw new Error(
+              action.kind === 'kick'
+                ? 'This Seat Identity Could Not Be Verified.'
+                : 'Your Seat Identity Could Not Be Verified.'
+            );
+          }
           intent = candidate;
         }
-        if (!intent) throw new Error('No Seat Was Found For This Leave Request.');
+        if (!intent) {
+          throw new Error(
+            action.kind === 'kick'
+              ? 'That Player Is No Longer Seated At This Table.'
+              : 'No Seat Was Found For This Leave Request.'
+          );
+        }
       }
       if (
         target &&
@@ -271,7 +330,21 @@ async function requestSeatWithIntent(
         };
       }
       if (result.success !== true) {
-        if (matches && (result.code === 'STALE_OCCUPANCY' || result.code === 'LEAVE_LOCKED')) {
+        const httpStatus =
+          typeof result.httpStatus === 'number'
+            ? result.httpStatus
+            : typeof result.status === 'number'
+              ? result.status
+              : null;
+        if (
+          action.kind === 'kick' &&
+          (httpStatus === 400 || httpStatus === 401 || httpStatus === 403 || httpStatus === 404)
+        ) {
+          storage.removeItem(key);
+        } else if (
+          matches &&
+          (result.code === 'STALE_OCCUPANCY' || result.code === 'LEAVE_LOCKED')
+        ) {
           storage.setItem(key, JSON.stringify({ ...intent, state: 'resolved' }));
         }
         const refusal =

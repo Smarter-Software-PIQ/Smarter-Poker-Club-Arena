@@ -403,12 +403,16 @@ async function decorateWithProfiles(
   metric: LeaderboardMetric
 ): Promise<LeaderboardEntry[]> {
   const userIds = rows.map((s) => s.user_id);
-  const { data: profiles } = await supabase
+  const { data: profiles, error: profilesError } = await supabase
     .from('profiles')
     .select(
       `id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, level, is_vip, vip_tier, vip_expires_at`
     )
     .in('id', userIds);
+
+  if (profilesError) {
+    reportError(profilesError, 'LeaderboardService.decorateWithProfiles');
+  }
 
   const profileMap = new Map((profiles || []).map((p: ProfileRow) => [p.id, p]));
 
@@ -1013,10 +1017,14 @@ export const LeaderboardService = {
       }));
 
       const userIds = statsArray.map((s) => s.userId);
-      const { data: profiles } = await supabase
+      const { data: profiles, error: profilesError } = await supabase
         .from('profiles')
         .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
         .in('id', userIds);
+
+      if (profilesError) {
+        reportError(profilesError, 'LeaderboardService.getClubTournamentStats.profiles');
+      }
 
       const profileMap = new Map((profiles || []).map((p: ProfileRow) => [p.id, p]));
 

@@ -164,7 +164,11 @@ describe('P13.3 maniac pressure (2026-10-22): every selection is null and the PL
         expiresAt: null,
         withdrawn: null,
       });
-      const refused = admitHorsePhase13ReleaseAuthority(variant, Date.now(), retained);
+      const refused = admitHorsePhase13ReleaseAuthority(
+        variant,
+        Date.UTC(2026, 11, 11, 18, 0, 0),
+        retained
+      );
       expect(refused, variant).toEqual({
         status: 'refused',
         reason: 'policy_digest_mismatch',
@@ -293,7 +297,10 @@ describe('P13.3 maniac pressure (2026-10-22): every selection is null and the PL
         // the running policy digest through its own committed selection.
         const retained = RETIRED_2026_10_22_PHASE13_SELECTIONS[variant];
         if (retained?.qualificationPath === `docs/evidence/phase13/${file}`) {
-          expect(admitHorsePhase13ReleaseAuthority(variant, Date.now(), retained), file).toEqual({
+          expect(
+            admitHorsePhase13ReleaseAuthority(variant, Date.UTC(2026, 11, 11, 18, 0, 0), retained),
+            file
+          ).toEqual({
             status: 'refused',
             reason: 'policy_digest_mismatch',
             transient: false,

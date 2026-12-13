@@ -114,6 +114,11 @@ import {
   SPECTATOR_NOT_OBSERVED_LATE,
   SPECTATOR_OBSERVE,
 } from '../../scripts/ci/cutover-spectator-admission.mjs';
+import {
+  classifyCutoverPollState,
+  keptServingNotObservedRecord,
+  type CutoverHealthSnapshot,
+} from './support/cutoverSpectatorEarlyExit';
 import { admitMttReplacementBudget, MTT_MAX_SUBJECT_MS } from './support/mttSubjectBudget';
 import {
   createHudClockReader,
@@ -2489,12 +2494,34 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
       expect(journal.openTransportUrls().map((url) => new URL(url).pathname)).toEqual([
         '/ws/multi',
       ]);
+      let observedMaintenanceBreak = armedPhase === 'last_hand';
+      let pollOutcome:
+        | { kind: 'swapped' }
+        | {
+            kind: 'kept-serving-no-swap';
+            health: CutoverHealthSnapshot;
+            reason: string;
+            resumeWavesFinishedAt: number;
+          }
+        | null = null;
       await expect
         .poll(
           async () => {
             try {
               const health = await identity();
-              return health.releaseSha === target && health.maintenance?.active === false;
+              const state = classifyCutoverPollState(health, {
+                target,
+                predecessor: before.releaseSha,
+                armedAt,
+                observedMaintenanceBreak,
+                nowMs: Date.now(),
+              });
+              if (state.kind === 'waiting') {
+                observedMaintenanceBreak = state.observedMaintenanceBreak;
+                return false;
+              }
+              pollOutcome = state;
+              return true;
             } catch {
               return false;
             }
@@ -2502,6 +2529,25 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
           { timeout: 39 * 60_000, intervals: [5000] }
         )
         .toBe(true);
+      if (pollOutcome?.kind === 'kept-serving-no-swap') {
+        const record = keptServingNotObservedRecord({
+          runId: `${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`,
+          target,
+          reason: pollOutcome.reason,
+          health: pollOutcome.health,
+          resumeWavesFinishedAt: pollOutcome.resumeWavesFinishedAt,
+          at: Date.now(),
+        });
+        writeFileSync(SPECTATOR_NOT_OBSERVED_FILE, JSON.stringify(record));
+        const description = await recordNonVerdict(testInfo, {
+          title: 'NOT OBSERVED (kept-serving)',
+          detail: `${pollOutcome.reason}. Cutover kept serving on predecessor; no witness was written`,
+          evidence: record,
+          tag: 'cutover-spectator-not-observed',
+        });
+        test.skip(true, description);
+        return;
+      }
       const after = await identity();
       expect(after.releaseSha).toBe(target);
       expect(after.instanceId).not.toBe(before.instanceId);

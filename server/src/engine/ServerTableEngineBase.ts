@@ -199,6 +199,7 @@ import {
 } from '../services/supabase/seatMoves.js';
 import { isMaintenanceFrozen, onMaintenanceThaw } from '../maintenance/freezeState.js';
 import { feederStartWaitsForVariety } from '../services/HorseVarietyFirst.js';
+import { seatMoveWaitsForNewHumanTable } from '../services/HorseLoneTable.js';
 import { wakeCluster } from '../cluster/ClusterController.js';
 import {
   gameWideMovesPlannedGeneration,
@@ -207,7 +208,7 @@ import {
   seatArrivalGeneration,
   tableMovesPlannedGeneration,
 } from '../cluster/seatBoundarySignals.js';
-import { noteCashSeatCommitted } from '../cluster/cashSeatCommittedSignal.js';
+import { noteCashSeatCommitted, noteLoneHumanSeated } from '../cluster/cashSeatCommittedSignal.js';
 import {
   clearSeatMoveDestinationRefusal,
   isSeatMoveDestinationRefused,
@@ -1520,7 +1521,7 @@ export abstract class ServerTableEngineBase {
   protected readonly arrivalSitOutIntents = new ArrivalSitOutIntents();
 
   /** Applies kept arrival intents once the roster holds their chair. Seating layer owns it. */
-  protected applyArrivalSitOutIntents(): void {}
+  protected async applyArrivalSitOutIntents(): Promise<void> {}
   /**
    * CHIP STANDARD C3 (2026-09-02): a sweep request counter beside the flag.
    *
@@ -3953,6 +3954,54 @@ export abstract class ServerTableEngineBase {
    * seat is an ordinary sat-out seat and the sit-out eviction handles it.
    */
   protected leaveHeldByClock: Map<string, string> = new Map();
+  /**
+   * LIGHTNING BLIND OFF DB SYNC (2026-12-12): Lightning seats whose blind-off
+   * DB confirmation (`setCashSessionBlindOff(..., true)`) was deferred by a
+   * maintenance freeze or failed transiently and must be retried on the next
+   * un-frozen `restoreBlindOffFromSessions()` pass.
+   */
+  protected lightningBlindOffDbSyncPending: Map<string, string> = new Map();
+  private lightningBlindOffDbSyncInFlight: Set<string> = new Set();
+
+  protected syncLightningBlindOffToDb(userId: string, occupancyId?: string | null): void {
+    if (!this.isLightningAnchorNow()) {
+      this.detachTableWork(
+        'setCashSessionBlindOff',
+        setCashSessionBlindOff(this.tableId, userId, true)
+      );
+      return;
+    }
+    const pending = (this.lightningBlindOffDbSyncPending ??= new Map());
+    const inFlight = (this.lightningBlindOffDbSyncInFlight ??= new Set());
+    const capturedOccupancy =
+      occupancyId ?? this.seatedPlayers.find((p) => p.user_id === userId)?.occupancy_id;
+    if (capturedOccupancy) {
+      pending.set(userId, capturedOccupancy);
+    }
+    if (isMaintenanceFrozen() || inFlight.has(userId)) {
+      return;
+    }
+    inFlight.add(userId);
+    this.detachTableWork(
+      'setCashSessionBlindOff',
+      setCashSessionBlindOff(this.tableId, userId, true)
+        .then((ok) => {
+          if (!ok || isMaintenanceFrozen()) return;
+          const current = this.seatedPlayers.find((p) => p.user_id === userId);
+          if (
+            current &&
+            (!capturedOccupancy ||
+              (current.occupancy_id === capturedOccupancy &&
+                pending.get(userId) === capturedOccupancy))
+          ) {
+            pending.delete(userId);
+          }
+        })
+        .finally(() => {
+          inFlight.delete(userId);
+        })
+    );
+  }
 
   /**
    * HIT AND RUN (owner 2026-11-06): the Seating layer's hold for a leave that
@@ -4182,11 +4231,12 @@ export abstract class ServerTableEngineBase {
     return this.isTournamentTable() || (this.isBlindedOff(userId) && this.hasPlayingSeat());
   }
 
-  /** A funded cash seat that is neither sat out nor a held leave. */
+  /** A funded cash seat that is neither sat out, leaving, nor a held leave. */
   protected hasPlayingSeat(): boolean {
     return this.seatedPlayers.some(
       (p) =>
         p.stack > 0 &&
+        p.leave_pending !== true &&
         !this.leaveHeldByClock.has(p.user_id) &&
         !this.disconnectEngine.isSittingOut(this.tableId, p.user_id)
     );
@@ -4384,6 +4434,9 @@ export abstract class ServerTableEngineBase {
         if (!occupancyId) return;
         const key = `${this.tableId}:${event.playerId}:${occupancyId}`;
         if (this.committedSeatSitOut.has(key)) return;
+        if (!sittingOut && this.isLightningAnchorNow() && this.isBlindedOff(event.playerId)) {
+          return;
+        }
         const state = this.disconnectEngine.getState(this.tableId, event.playerId);
         const version = state ? (this.seatSitOutVersions.get(state) ?? 0) + 1 : 0;
         if (state) this.seatSitOutVersions.set(state, version);
@@ -5333,6 +5386,10 @@ export abstract class ServerTableEngineBase {
         }
         if (!this.lifecycleCanMutate()) return;
         this.restoreSitOutsFromSeats();
+        if (this.arrivalSitOutIntents?.size) {
+          await this.applyArrivalSitOutIntents();
+          if (!this.lifecycleCanMutate()) return;
+        }
         // Dan 2026-08-30: and the cash entry holds, for the same reason the
         // sit-out restore is here rather than only in the dealing loop — a
         // table below the minimum to deal never reaches that loop, so a player
@@ -5955,24 +6012,120 @@ export abstract class ServerTableEngineBase {
    */
   protected restoreBlindOffFromSessions(): void {
     if (this.isTournamentTable()) return;
+    const isLightning = this.isLightningAnchorNow();
+    const pending = (this.lightningBlindOffDbSyncPending ??= new Map());
+    const probed = (this.probedLeavePendingOccupancies ??= new Set());
+    const activeOccupancies = new Set<string>();
     for (const p of this.seatedPlayers ?? []) {
-      if (this.leaveHeldByClock.has(p.user_id) || !p.occupancy_id) continue;
-      const row = this.chipContinuity.row(p.user_id);
-      if (!row?.blind_off) continue;
-      if (this.isLightningAnchorNow()) {
-        // A restart after the final owed deal must still restore the original
-        // departure intention. The normal release door checks the count and
-        // live hand before cashing out; zero owed must not lose that intention.
-        this.leaveHeldByClock.set(p.user_id, p.occupancy_id);
-        this.chipContinuity.markBlindOff(p.user_id, true);
+      if (!p.occupancy_id) continue;
+      activeOccupancies.add(p.occupancy_id);
+      // Prune stale occupancy holds before deciding: a player who departed
+      // occ-1 and re-bought as occ-2 between sweeps must never inherit occ-1's
+      // blind-off hold or pending DB sync onto occ-2.
+      const heldOccupancy = this.leaveHeldByClock.get(p.user_id);
+      if (heldOccupancy && heldOccupancy !== p.occupancy_id) {
+        this.leaveHeldByClock.delete(p.user_id);
+        pending.delete(p.user_id);
+      }
+      const pendingOccupancy = pending.get(p.user_id);
+      if (pendingOccupancy && pendingOccupancy !== p.occupancy_id) {
+        pending.delete(p.user_id);
+      }
+      // Never fight an in-flight admin kick or voluntary leave_pending seat.
+      // If a seat owing hands (or already marked hr_blind_off) is observed
+      // with leave_pending = true on startup or after a halt, reset
+      // queuedLeaveProbeDone once per occupancy so processLeavePending runs
+      // cleanly (cashing out a forced kick, or handing a refused voluntary
+      // leave to onLeaveRefusedAtSettlement / returnOwedLightningLeaveToPool).
+      if (p.leave_pending === true) {
+        const lock = this.chipContinuity.leaveLock(
+          p.user_id,
+          this.handCountStack(p.user_id, p.stack)
+        );
+        const row = this.chipContinuity.row(p.user_id);
+        if ((lock.locked || Boolean(row?.blind_off)) && !probed.has(p.occupancy_id)) {
+          probed.add(p.occupancy_id);
+          this.queuedLeaveProbeDone = false;
+        }
         continue;
       }
+      const alreadyHeld = this.leaveHeldByClock.get(p.user_id) === p.occupancy_id;
+      const row = this.chipContinuity.row(p.user_id);
+      if (isLightning) {
+        const isBlindOff = Boolean(row?.blind_off) || alreadyHeld;
+        if (!isBlindOff) continue;
+        if (!alreadyHeld) {
+          // A restart after the final owed deal must still restore the original
+          // departure intention. The normal release door checks the count and
+          // live hand before cashing out; zero owed must not lose that intention.
+          this.leaveHeldByClock.set(p.user_id, p.occupancy_id);
+          this.chipContinuity.markBlindOff(p.user_id, true);
+        }
+        // A blinded-off Lightning seat must not remain sat out (a sat-out seat
+        // is refused SITTING_OUT by the matcher and skipped by sit-out eviction
+        // once blinded off). Also retry DB confirmation when an earlier attempt
+        // was deferred by a maintenance freeze or failed transiently.
+        const stillSatOut =
+          p.is_sitting_out === true || this.disconnectEngine.isSittingOut(this.tableId, p.user_id);
+        const needsDbSync = stillSatOut || pending.get(p.user_id) === p.occupancy_id;
+        if (needsDbSync) {
+          if (isMaintenanceFrozen()) {
+            pending.set(p.user_id, p.occupancy_id);
+          } else {
+            if (stillSatOut) {
+              const sitOutKey = `${this.tableId}:${p.user_id}:${p.occupancy_id}`;
+              this.committedSeatSitOut?.add(sitOutKey);
+              try {
+                this.disconnectEngine.sitBack(this.tableId, p.user_id);
+              } finally {
+                this.committedSeatSitOut?.delete(sitOutKey);
+              }
+              p.is_sitting_out = false;
+            }
+            this.syncLightningBlindOffToDb(p.user_id, p.occupancy_id);
+          }
+        }
+        continue;
+      }
+      if (!alreadyHeld && !row?.blind_off) continue;
       const lock = this.chipContinuity.leaveLock(
         p.user_id,
         this.handCountStack(p.user_id, p.stack)
       );
-      if (!lock.locked) continue;
-      this.holdLockedLeave(p.user_id, lock.handsRemaining);
+      if (!lock.locked) {
+        if (!alreadyHeld) {
+          // Post-reversion (lightning -> must_move), post-unfreeze (frozen -> must_move),
+          // or classic-cash restart after the final owed hand: hr_blind_off is still true
+          // with 0 hands remaining. Restore the departure hold so releaseLeavesHeldByClock()
+          // cashes the seat out cleanly instead of abandoning it as an ordinary seat.
+          this.leaveHeldByClock.set(p.user_id, p.occupancy_id);
+          this.chipContinuity.markBlindOff(p.user_id, true);
+        }
+        continue;
+      }
+      // On a physical table (including immediately after lightning -> must_move
+      // reversion where the seat was already held in leaveHeldByClock with
+      // is_sitting_out = false), transition both humans and Horses cleanly to
+      // sitting-out client-sit-out blind-off so they auto-check/fold rather than
+      // playing poker or burning 30s action clocks.
+      const needsPhysicalBlindOff =
+        !alreadyHeld ||
+        !this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
+        !this.disconnectEngine.isClientSitOut(this.tableId, p.user_id) ||
+        p.is_sitting_out !== true;
+      if (needsPhysicalBlindOff && !this.pendingSitOut.has(p.user_id)) {
+        this.holdLockedLeave(p.user_id, lock.handsRemaining);
+      }
+    }
+    for (const [id, occ] of pending) {
+      if (this.leaveHeldByClock.get(id) !== occ) {
+        pending.delete(id);
+      }
+    }
+    for (const occ of [...probed]) {
+      if (!activeOccupancies.has(occ)) {
+        probed.delete(occ);
+      }
     }
   }
 
@@ -5996,15 +6149,18 @@ export abstract class ServerTableEngineBase {
       // out. Read every held seat fresh before deciding (the same read POST
       // /leave makes for an anchor); a read that fails keeps the old row and
       // the seat is simply asked again on the next pass.
-      if (this.isLightningAnchorNow()) {
-        const held = [...this.leaveHeldByClock.keys()].filter((userId) =>
-          this.seatedPlayers.some((p) => p.user_id === userId)
+      // Refresh every held seat fresh from the database before deciding on ALL
+      // cash tables (Lightning pool settlements AND Classic Cash / Must Move
+      // compliance waivers such as RG_EXCLUDED / RESTRICTED move in the database
+      // without changing local presence). A read that fails keeps the old row
+      // and the seat is simply asked again on the next pass.
+      const held = [...this.leaveHeldByClock.keys()].filter((userId) =>
+        this.seatedPlayers.some((p) => p.user_id === userId)
+      );
+      if (held.length > 0) {
+        await this.chipContinuity.evaluate(
+          held.map((userId) => ({ user_id: userId, active: this.isContinuityActive(userId) }))
         );
-        if (held.length > 0) {
-          await this.chipContinuity.evaluate(
-            held.map((userId) => ({ user_id: userId, active: this.isContinuityActive(userId) }))
-          );
-        }
       }
       for (const [userId, occupancyId] of [...this.leaveHeldByClock]) {
         const seated = this.seatedPlayers.find((p) => p.user_id === userId);
@@ -6031,6 +6187,7 @@ export abstract class ServerTableEngineBase {
             (p) =>
               p.user_id !== userId &&
               p.stack > 0 &&
+              p.leave_pending !== true &&
               !this.leaveHeldByClock.has(p.user_id) &&
               !this.disconnectEngine.isSittingOut(this.tableId, p.user_id)
           );
@@ -6147,9 +6304,17 @@ export abstract class ServerTableEngineBase {
     if (!original || current?.occupancy_id !== original) return;
     this.leaveHeldByClock.set(userId, original);
     // HIT AND RUN: the hand they asked to leave during left them owing hands
-    // in profit; the seat (already sat out) is blinded off for them.
+    // in profit; the seat is blinded off for them (sat out, dealt in and
+    // auto-acted until the owed hands complete).
     if (!this.isLightningAnchorNow()) {
       this.chipContinuity.markBlindOff(userId, true);
+      this.disconnectEngine.markClientSitOut?.(this.tableId, userId);
+      if (!this.disconnectEngine.isSittingOut?.(this.tableId, userId)) {
+        this.disconnectEngine.sitOut?.(this.tableId, userId, 'voluntary');
+      }
+      if (current && this.disconnectEngine.isSittingOut?.(this.tableId, userId)) {
+        current.is_sitting_out = true;
+      }
       this.detachTableWork(
         'setCashSessionBlindOff',
         setCashSessionBlindOff(this.tableId, userId, true)
@@ -6577,6 +6742,7 @@ export abstract class ServerTableEngineBase {
     return (
       !this.heldDepartures?.has(move.source_occupancy_id) &&
       !feederStartWaitsForVariety(move) &&
+      !seatMoveWaitsForNewHumanTable(move) &&
       !this.isMustMoveDestinationCoolingDown(move)
     );
   }
@@ -7034,6 +7200,13 @@ export abstract class ServerTableEngineBase {
       nextRoster.some((p) => !previous.has(p.user_id))
     )
       noteCashSeatCommitted(this.tableId);
+    else if (
+      !tournamentTable &&
+      nextRoster.length > 0 &&
+      nextRoster.length < this.minPlayersToDeal() &&
+      nextRoster.some((p) => !previous.has(p.user_id))
+    )
+      noteLoneHumanSeated(this.tableId);
     // The roster now speaks for every committed arrival (SeatArrivalDisplay).
     this.seatArrivals.adoptRoster(nextRoster);
     /* PRESENCE DOES NOT OUTLIVE THE SEAT (2026-10-04). The roster is the one
@@ -7298,8 +7471,11 @@ export abstract class ServerTableEngineBase {
     }
     if (halted === this.dealingHaltLock && reason === this.dealingHaltReason && !haltedAtChanged)
       return;
-    // A new halt gets its own first leave sweep (see shouldSweepQueuedLeaves).
-    if (halted && !this.dealingHaltLock) this.queuedLeaveProbeDone = false;
+    const haltToggled = halted !== this.dealingHaltLock;
+    const reasonChanged = reason !== this.dealingHaltReason;
+    // Any halt transition (raised OR cleared) gets a fresh queued-leave sweep
+    // (see shouldSweepQueuedLeaves).
+    if (haltToggled) this.queuedLeaveProbeDone = false;
     this.dealingHaltLock = halted;
     this.dealingHaltReason = reason;
     console.log(
@@ -7308,6 +7484,9 @@ export abstract class ServerTableEngineBase {
           ? `raised (${reason ?? 'no reason given'}) - this hand finishes, no other starts`
           : 'cleared - the table may deal again')
     );
+    if ((haltToggled || reasonChanged) && this.tableInfo && this.hub) {
+      this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
+    }
   }
 
   /** Last time the empty-cluster-table check read the row. See below. */
@@ -7538,6 +7717,10 @@ export abstract class ServerTableEngineBase {
       if (!(await this.adoptMovedPresence())) return;
       if (!this.lifecycleCanMutate()) return;
       this.restoreSitOutsFromSeats();
+      if (this.arrivalSitOutIntents?.size) {
+        await this.applyArrivalSitOutIntents();
+        if (!this.lifecycleCanMutate()) return;
+      }
       for (const player of this.seatedPlayers) {
         this.disconnectEngine.registerPlayer(this.tableId, player.user_id);
         if (player.is_horse) this.disconnectEngine.heartbeat(this.tableId, player.user_id);
@@ -7563,6 +7746,8 @@ export abstract class ServerTableEngineBase {
     await this.recoverBustedHorsesWhileHalted();
     if (!this.lifecycleCanMutate()) return;
     await this.reportHorsesTheEngineHeartbeatKeepsHere();
+    if (!this.lifecycleCanMutate()) return;
+    await this.reportAbsentLightningPlayersWithoutSocket();
     if (!this.lifecycleCanMutate()) return;
     await this.standUpPlayersWhosePoolSessionEnded();
     if (!this.lifecycleCanMutate()) return;
@@ -7641,6 +7826,34 @@ export abstract class ServerTableEngineBase {
    * ServerTableEngineDealing overrides this; the base holds nothing.
    */
   protected async reportHorsesTheEngineHeartbeatKeepsHere(): Promise<void> {
+    /* ServerTableEngineDealing owns it; see its override. */
+  }
+
+  /**
+   * ═════════════════════════════════════════════════════════════════════════
+   *  AN ABSENT ANCHOR SEAT WITH NO ROOM SOCKET STILL TIMES OUT (2026-12-12)
+   * ═════════════════════════════════════════════════════════════════════════
+   *
+   * `LightningRegistry.disconnect()` only reports a disconnect when a
+   * Lightning room's last socket closes `1 -> 0` (and suppresses even that
+   * while an anchor socket is still up). A player who converted from MUST
+   * MOVE to Lightning without ever opening their room (solrac719 on
+   * 2026-12-12: 114.5 minutes unstamped until the next engine restart),
+   * bought in and closed before subscribing, closed their room before
+   * dropping their anchor socket, or hit a transient RPC error kept an open
+   * pool session with `disconnected_at IS NULL` until the next restart.
+   *
+   * Symmetric with `reportHorsesTheEngineHeartbeatKeepsHere`: once a player's
+   * anchor presence reads disconnected AND they hold neither a Lightning room
+   * socket nor any connected anchor seat in this Cluster, and their open pool
+   * session still has `disconnected_at IS NULL`, report `disconnected`
+   * through the SAME presence reporter a closing room socket uses. One rule
+   * for every player (CLAUDE.md 10.5), zero DB reads when players are active,
+   * never during conversion or freeze, and fail-closed on unreadable state.
+   *
+   * ServerTableEngineDealing overrides this; the base holds nothing.
+   */
+  protected async reportAbsentLightningPlayersWithoutSocket(): Promise<void> {
     /* ServerTableEngineDealing owns it; see its override. */
   }
 
@@ -7730,6 +7943,7 @@ export abstract class ServerTableEngineBase {
    * deferred seats earn a retry.
    */
   protected queuedLeaveProbeDone = false;
+  protected probedLeavePendingOccupancies: Set<string> = new Set();
 
   protected noteLightningDeferredLeave(userId: string, occupancyId: string): void {
     // Tolerates an engine built with `Object.create(ServerTableEngine.prototype)`,
@@ -7842,7 +8056,7 @@ export abstract class ServerTableEngineBase {
     const releaseSeatBoundary = await this.acquireSeatBoundary();
     try {
       if (!this.lifecycleCanMutate()) return;
-      this.queuedLeaveProbeDone = true;
+      let hadSeatFailure = false;
       const departed = await processLeavePending(
         this.tableId,
         this.tableInfo?.club_id || '',
@@ -7853,9 +8067,14 @@ export abstract class ServerTableEngineBase {
         },
         undefined,
         undefined,
-        (userId, occupancyId) => this.noteLightningDeferredLeave(userId, occupancyId)
+        (userId, occupancyId) => this.noteLightningDeferredLeave(userId, occupancyId),
+        undefined,
+        () => {
+          hadSeatFailure = true;
+        }
       );
       if (!this.lifecycleCanMutate()) return;
+      this.queuedLeaveProbeDone = !hadSeatFailure;
       this.releaseDepartedSeats(departed);
       if (departed.length > 0) {
         this.wakeClusterGame('seat_left');
@@ -8974,6 +9193,8 @@ export abstract class ServerTableEngineBase {
     return this.seatedPlayers.filter(
       (p) =>
         p.stack > 0 &&
+        (p.leave_pending !== true ||
+          (!this.isTournamentTable() && this.dealsInWhileSittingOut(p.user_id))) &&
         (!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
           this.dealsInWhileSittingOut(p.user_id)) &&
         !this.waitingForBB.has(p.user_id) &&
@@ -9103,6 +9324,27 @@ export abstract class ServerTableEngineBase {
     return this.seatedPlayers
       .filter((p) => (Number.isFinite(p.stack) && p.stack > 0) || inHand.has(p.user_id))
       .map((p) => p.user_id);
+  }
+
+  /**
+   * Read-only, synchronous RTA telemetry seat check for an authenticated browser
+   * caller: returns authoritative `{ clubId, duringTurn }` only when `userId`
+   * currently holds a non-Horse seat at this table, else `null`. Never does I/O.
+   */
+  rtaHumanSeatContext(userId: string): { clubId: string | null; duringTurn: boolean } | null {
+    const seat = this.seatedPlayers.find((p) => p.user_id === userId);
+    if (!seat || seat.is_horse === true) return null;
+    const hcState = this.handController?.getState();
+    const activeSeat = hcState && hcState.currentPlayerSeat >= 0 ? hcState.currentPlayerSeat : null;
+    return {
+      clubId: this.tableInfo?.club_id ?? null,
+      duringTurn: activeSeat !== null && activeSeat === seat.seat_number,
+    };
+  }
+
+  /** True when `userId` is currently seated as an in-process Horse on this table. */
+  isSeatedHorse(userId: string): boolean {
+    return this.seatedPlayers.some((p) => p.user_id === userId && p.is_horse === true);
   }
 
   /** Only an acknowledged Lightning halt may replace the physical public view. */
@@ -14200,12 +14442,20 @@ export abstract class ServerTableEngineBase {
         // Ask the database for this seat's session before a clock cashes out
         // a seat that may still owe hands; if it cannot answer, the system
         // exit proceeds as before, so no seat is ever held on a guess.
-        if (!nitEvict && !this.chipContinuity.row(userId)) {
+        if (
+          !nitEvict &&
+          (!this.chipContinuity.row(userId) ||
+            this.isLightningAnchorNow() ||
+            this.chipContinuity.leaveLock(userId, this.handCountStack(userId, seated.stack)).locked)
+        ) {
           await this.chipContinuity.evaluate([{ user_id: userId, active: false }]);
           if (!this.lifecycleCanMutate()) return;
         }
-        if (!nitEvict && this.chipContinuity.leaveLock(userId, seated.stack).locked) {
-          const hands = this.chipContinuity.leaveLock(userId, seated.stack).handsRemaining;
+        const evictLock = nitEvict
+          ? null
+          : this.chipContinuity.leaveLock(userId, this.handCountStack(userId, seated.stack));
+        if (evictLock?.locked) {
+          const hands = evictLock.handsRemaining;
           console.log(
             `[ServerTableEngine:${this.tableId}] not evicting ${userId} - ${hands} hands owed in profit; blinded off instead`
           );
@@ -14359,9 +14609,6 @@ export abstract class ServerTableEngineBase {
         );
       }
     }
-    // After the persisted state: a press made while the chair was arriving is
-    // newer than the row it was made against (ArrivalSitOutIntents).
-    if (this.arrivalSitOutIntents.size > 0) this.applyArrivalSitOutIntents();
   }
 
   /**

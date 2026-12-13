@@ -63,6 +63,7 @@ import { getClubLevel, getTierForLevel, MAX_CLUB_LEVEL } from '../../../utils/cl
 import type { ClubTier } from '../../../utils/clubLevels';
 import { chips, initials, ordinal, type TournamentTabProps } from './types';
 import type { TournamentEntry } from './types';
+import { getAvatarWithFallback, handleAvatarImageError } from '../../../utils/avatarGenerator';
 import '../../../styles/tournament-lobby-3d.css';
 import './UnionsTab.css';
 import { PlayerNoteMarker } from '../../common/PlayerNoteMarker';
@@ -229,27 +230,21 @@ function ClubLogo({ club }: { club: ClubRow | null }) {
 }
 
 function PlayerAvatar({ entry }: { entry: TournamentEntry }) {
-  const [broken, setBroken] = useState(false);
+  const avatarSrc = getAvatarWithFallback(
+    entry.avatar_url,
+    entry.user_id,
+    entry.username || '?',
+    36
+  );
 
-  useEffect(() => {
-    setBroken(false);
-  }, [entry.avatar_url]);
-
-  if (!entry.avatar_url || broken) {
-    return (
-      <span className="tl-avatar un-face" aria-hidden="true">
-        {initials(entry.username)}
-      </span>
-    );
-  }
   return (
     <img
       className="tl-avatar un-face"
-      src={entry.avatar_url}
+      src={avatarSrc}
       alt=""
       loading="lazy"
       decoding="async"
-      onError={() => setBroken(true)}
+      onError={handleAvatarImageError}
     />
   );
 }

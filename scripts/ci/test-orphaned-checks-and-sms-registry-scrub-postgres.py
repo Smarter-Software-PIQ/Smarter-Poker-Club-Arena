@@ -31,6 +31,9 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 MIGRATION = ROOT / "supabase/migrations/20261125163000_orphaned_checks_scope_and_sms_registry_scrub.sql"
+MIGRATION_20261211_VERSIONED = ROOT / "supabase/migrations/20261211150000_a_versioned_app_rpc_is_a_door_not_an_unrun_check.sql"
+MIGRATION_20261211_CADENCE = ROOT / "supabase/migrations/20261211175214_orphaned_checks_watch_never_races_its_daily_cadence.sql"
+MIGRATION_20261212_DOORS = ROOT / "supabase/migrations/20261212160015_interactive_doors_and_commander_rpcs_are_not_unrun_checks.sql"
 
 PREIMAGE_SQL = r"""
 CREATE ROLE anon NOLOGIN;
@@ -65,8 +68,18 @@ CREATE TABLE public.financial_alerts (
   id uuid PRIMARY KEY,
   source text NOT NULL,
   resolved boolean NOT NULL DEFAULT false,
-  resolved_at timestamptz
+  resolved_at timestamptz,
+  resolution text
 );
+
+CREATE TABLE public.ca_detector_registry (
+  source text PRIMARY KEY,
+  auto_resolve_hours integer NOT NULL DEFAULT 24,
+  note text,
+  updated_at timestamptz DEFAULT now()
+);
+INSERT INTO public.ca_detector_registry (source, auto_resolve_hours)
+VALUES ('fn_ca_orphaned_checks_watch', 24);
 
 CREATE OR REPLACE FUNCTION public.fn_ca_conservation_sweep()
 RETURNS void LANGUAGE sql AS $$ SELECT; $$;
@@ -364,7 +377,8 @@ def main() -> int:
     base = Path("/Volumes/SmarterWork/agent-work/extreme-capacity") if Path("/Volumes/SmarterWork/agent-work/extreme-capacity").is_dir() else Path(tempfile.gettempdir())
     work = Path(tempfile.mkdtemp(prefix="pg17-orph-sms-", dir=str(base)))
     pgdata = work / "data"
-    sock = Path(tempfile.mkdtemp(prefix="pgs-"))
+    sock_parent = base if len(str(base)) <= 60 else Path(tempfile.gettempdir())
+    sock = Path(tempfile.mkdtemp(prefix="pgs-", dir=str(sock_parent)))
     started = False
     try:
         subprocess.run(
@@ -474,7 +488,107 @@ def main() -> int:
         assert live_proof, "missing @live-proof comment"
         assert run_psql(str(sock), f"SELECT ({live_proof})::text;") == "true", "live-proof failed!"
 
-        print("OK: PG17 proof passed (red-before, green-after, triggers, RPC grants, live-proof).")
+        # ======================================================================
+        # Part C (2026-12-12, drift 5725b8a4): Interactive live-session doors
+        # and Club Commander RPCs are not unrun Club Arena sweep checks.
+        # Upgrade cleanly through 20261211150000 + 20261211175214 to exact live
+        # preimage b1b9c861edafb4fcede097c9f00738e7, verify RED-BEFORE on all 3
+        # real functions, apply 20261212160015, verify GREEN-AFTER, verify future
+        # unexempted commander_* and fn_caller_session_is_live doors stay excluded,
+        # and verify real unscheduled Club Arena checks stay detected.
+        # ======================================================================
+        run_psql_file(str(sock), MIGRATION_20261211_VERSIONED)
+        run_psql_file(str(sock), MIGRATION_20261211_CADENCE)
+        assert (
+            run_psql(str(sock), "SELECT md5(pg_get_functiondef('public.fn_ca_orphaned_checks()'::regprocedure));")
+            == "b1b9c861edafb4fcede097c9f00738e7"
+        ), "preimage before 20261212160015 did not match live production"
+
+        run_psql(str(sock), """
+          CREATE OR REPLACE FUNCTION public.fn_caller_session_is_live() RETURNS boolean LANGUAGE sql AS $$ SELECT true; $$;
+          CREATE OR REPLACE FUNCTION public.commander_floor_sandbox_audit(p_venue integer)
+          RETURNS jsonb LANGUAGE sql STABLE AS $$ SELECT jsonb_build_object('venue_id', p_venue); $$;
+          CREATE OR REPLACE FUNCTION public.fn_ca_integrity_review_queue(p_club_id uuid, p_kind text, p_days integer DEFAULT 7, p_max_hands integer DEFAULT 5000)
+          RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER AS $$
+          BEGIN
+            IF NOT public.fn_caller_session_is_live() THEN RAISE EXCEPTION 'SESSION_REVOKED' USING ERRCODE = '28000'; END IF;
+            RETURN '{}'::jsonb;
+          END $$;
+          REVOKE ALL ON FUNCTION public.fn_ca_integrity_review_queue(uuid, text, integer, integer) FROM PUBLIC, anon;
+          GRANT EXECUTE ON FUNCTION public.fn_ca_integrity_review_queue(uuid, text, integer, integer) TO authenticated, service_role;
+          CREATE OR REPLACE FUNCTION public.fn_ca_integrity_escalate_pair(p_club_id uuid, p_kind text, p_player_a uuid, p_player_b uuid, p_severity text DEFAULT 'medium', p_note text DEFAULT NULL)
+          RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER AS $$
+          BEGIN
+            IF NOT public.fn_caller_session_is_live() THEN RAISE EXCEPTION 'SESSION_REVOKED' USING ERRCODE = '28000'; END IF;
+            RETURN '{}'::jsonb;
+          END $$;
+          REVOKE ALL ON FUNCTION public.fn_ca_integrity_escalate_pair(uuid, text, uuid, uuid, text, text) FROM PUBLIC, anon;
+          GRANT EXECUTE ON FUNCTION public.fn_ca_integrity_escalate_pair(uuid, text, uuid, uuid, text, text) TO authenticated, service_role;
+          INSERT INTO public.ca_drift_incidents (id, source, status)
+          VALUES ('5725b8a4-1376-4f5c-8f1b-692c28bf294d', 'fn_ca_orphaned_checks_watch', 'open');
+          INSERT INTO public.financial_alerts (id, source, resolved)
+          VALUES ('5725b8a4-0000-4000-8000-000000000001', 'drift_incident:fn_ca_orphaned_checks_watch', false);
+        """)
+
+        # RED-BEFORE: all 3 doors are falsely reported as orphaned checks
+        red_before_20261212 = run_psql(
+            str(sock),
+            "SELECT string_agg(proname, ',' ORDER BY proname) FROM public.fn_ca_orphaned_checks();",
+        )
+        assert red_before_20261212 == "commander_floor_sandbox_audit,fn_ca_integrity_escalate_pair,fn_ca_integrity_review_queue", (
+            f"expected 3 false orphans before 20261212160015, got {red_before_20261212!r}"
+        )
+
+        # Apply 20261212160015 migration
+        run_psql_file(str(sock), MIGRATION_20261212_DOORS)
+
+        # GREEN-AFTER: 0 orphans, exact post-image MD5, watch closes drift + mirror
+        assert run_psql(str(sock), "SELECT count(*) FROM public.fn_ca_orphaned_checks();") == "0"
+        assert run_psql(str(sock), "SELECT public.fn_ca_orphaned_checks_watch();") == "0"
+        assert run_psql(str(sock), "SELECT status || '|' || closure_basis FROM public.ca_drift_incidents WHERE id = '5725b8a4-1376-4f5c-8f1b-692c28bf294d';") == "resolved|verified_remeasured"
+        assert run_psql(str(sock), "SELECT resolved::text || '|' || (length(coalesce(resolution,'')) > 0)::text FROM public.financial_alerts WHERE id = '5725b8a4-0000-4000-8000-000000000001';") == "true|true"
+
+        # Structural proof WITHOUT exemptions: brand-new commander_* and
+        # authenticated-executable fn_caller_session_is_live() doors never reopen
+        # false drift; BOTH real unscheduled Club Arena checks AND a service_role-only
+        # posture audit referencing fn_caller_session_is_live STILL trigger detection!
+        run_psql(str(sock), """
+          CREATE OR REPLACE FUNCTION public.commander_future_table_audit(p_venue integer)
+          RETURNS jsonb LANGUAGE sql AS $$ SELECT '{}'::jsonb; $$;
+          CREATE OR REPLACE FUNCTION public.fn_ca_future_session_integrity_door(p_club_id uuid)
+          RETURNS jsonb LANGUAGE plpgsql SECURITY DEFINER AS $$
+          BEGIN
+            IF NOT public.fn_caller_session_is_live() THEN RAISE EXCEPTION 'SESSION_REVOKED' USING ERRCODE = '28000'; END IF;
+            RETURN '{}'::jsonb;
+          END $$;
+          REVOKE ALL ON FUNCTION public.fn_ca_future_session_integrity_door(uuid) FROM PUBLIC, anon;
+          GRANT EXECUTE ON FUNCTION public.fn_ca_future_session_integrity_door(uuid) TO authenticated, service_role;
+          CREATE OR REPLACE FUNCTION public.fn_ca_session_gate_posture_audit()
+          RETURNS integer LANGUAGE sql SECURITY DEFINER AS $$
+            SELECT count(*)::int FROM pg_proc WHERE prosrc LIKE '%fn_caller_session_is_live()%';
+          $$;
+          REVOKE ALL ON FUNCTION public.fn_ca_session_gate_posture_audit() FROM PUBLIC, anon, authenticated;
+          GRANT EXECUTE ON FUNCTION public.fn_ca_session_gate_posture_audit() TO service_role;
+          CREATE OR REPLACE FUNCTION public.fn_ca_unscheduled_real_integrity_check()
+          RETURNS integer LANGUAGE sql AS $$ SELECT 0; $$;
+        """)
+        detected = run_psql(str(sock), "SELECT string_agg(proname, ',' ORDER BY proname) FROM public.fn_ca_orphaned_checks();")
+        assert detected == "fn_ca_session_gate_posture_audit,fn_ca_unscheduled_real_integrity_check", (
+            f"expected both real unscheduled checks (including service_role posture audit), got {detected!r}"
+        )
+        run_psql(str(sock), "DROP FUNCTION public.fn_ca_unscheduled_real_integrity_check(); DROP FUNCTION public.fn_ca_session_gate_posture_audit();")
+
+        # Verify 20261212160015 @live-proof evaluates true and grants stay service_role only
+        live_proof_1212 = None
+        for line in MIGRATION_20261212_DOORS.read_text().splitlines():
+            if line.startswith("-- @live-proof:"):
+                live_proof_1212 = line.split("-- @live-proof:", 1)[1].strip()
+                break
+        assert live_proof_1212, "missing @live-proof in 20261212160015"
+        assert run_psql(str(sock), f"SELECT ({live_proof_1212})::text;") == "true", "20261212160015 live-proof failed!"
+        assert run_psql(str(sock), "SELECT has_function_privilege('anon', 'public.fn_ca_orphaned_checks()', 'EXECUTE')::text || '|' || has_function_privilege('authenticated', 'public.fn_ca_orphaned_checks()', 'EXECUTE')::text || '|' || has_function_privilege('service_role', 'public.fn_ca_orphaned_checks()', 'EXECUTE')::text;") == "false|false|true"
+
+        print("OK: PG17 proof passed (2026-11-25 + 2026-12-12 red-before, green-after, structural doors/commander exclusions, watch auto-close, live-proofs).")
         return 0
     finally:
         if started:

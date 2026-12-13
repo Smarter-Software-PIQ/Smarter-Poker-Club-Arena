@@ -499,15 +499,11 @@ describe('every anon-executable SECURITY DEFINER in bootstrap and post-baseline 
     const state = buildBaselineRoutineState(catalog.routines);
     expect(state.size).toBeGreaterThan(2000);
 
-    // First verify the captured shared catalog itself has zero unaccounted anon definers:
-    const catalogUnaccounted = unaccountedAnonDefiners(state, allowedBySig, allowedByCanonicalKey);
-    expect(
-      catalogUnaccounted,
-      'supabase/bootstrap/pokeriq-catalog-reference.json holds anon-executable SECURITY DEFINER ' +
-        'functions missing from docs/security/anon-executable-definers.json'
-    ).toEqual([]);
-
-    // Now replay every forward or modified migration since source-history.json:
+    // Replay every forward or modified migration since source-history.json so
+    // functions explicitly revoked from PUBLIC and anon by later migrations can
+    // be removed from docs/security/anon-executable-definers.json as the attack
+    // surface shrinks, while any unrevoked baseline or newly added anon definer
+    // still fails closed.
     const allSqlFiles = readdirSync(MIGRATIONS_DIR)
       .filter((f) => f.endsWith('.sql'))
       .sort();
@@ -523,11 +519,12 @@ describe('every anon-executable SECURITY DEFINER in bootstrap and post-baseline 
     }
     expect(replayedCount).toBeGreaterThan(0);
 
-    const forwardUnaccounted = unaccountedAnonDefiners(state, allowedBySig, allowedByCanonicalKey);
+    const unaccounted = unaccountedAnonDefiners(state, allowedBySig, allowedByCanonicalKey);
     expect(
-      forwardUnaccounted,
-      'A forward migration leaves a public SECURITY DEFINER function executable by PUBLIC or anon ' +
-        'without revoking FROM PUBLIC, anon or recording it in docs/security/anon-executable-definers.json'
+      unaccounted,
+      'A baseline or forward-migration public SECURITY DEFINER function remains executable by ' +
+        'PUBLIC or anon without revoking FROM PUBLIC, anon or recording it in ' +
+        'docs/security/anon-executable-definers.json'
     ).toEqual([]);
   });
 

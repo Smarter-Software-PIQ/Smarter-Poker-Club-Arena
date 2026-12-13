@@ -89,7 +89,7 @@ const NON_DECISION_FILES = [
   /^lightning\/Lightning(?:HandHost|MatcherSim|PresenceReporter)\.ts$/,
   /^lightning\/LightningHorse\.ts$/,
   /^tournament\//,
-  /^services\/(?:HorseFleetManager|HorseSessionRotator|HorseTopUpStyle|horseEntryRefusalBackoff|HorseOnboarding|horseAliasStyles)\.ts$/,
+  /^services\/(?:HorseFleetManager|HorseLoneTable|HorseSessionRotator|HorseTopUpStyle|horseEntryRefusalBackoff|HorseOnboarding|horseAliasStyles)\.ts$/,
 ];
 /** B / C entries frozen inside decision files (everything not matched above). */
 const DECISION_FILE_B_C: Record<string, { B: number; C: number }> = {

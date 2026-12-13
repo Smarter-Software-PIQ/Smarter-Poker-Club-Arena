@@ -1,9 +1,15 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ScheduledTournamentService } from '../services/ScheduledTournamentService.js';
 import { supabase } from '../services/supabase.js';
 import { MTT_BLIND_PRESETS } from './mttStructurePolicy.js';
 
-afterEach(() => vi.restoreAllMocks());
+beforeEach(() => {
+  vi.useFakeTimers({ toFake: ['Date'], now: Date.UTC(2026, 11, 11, 18, 0, 0) });
+});
+afterEach(() => {
+  vi.useRealTimers();
+  vi.restoreAllMocks();
+});
 const schedule = { id: 'schedule-1', club_id: 'club-1', union_id: null, name: 'MTT' };
 const config = {
   type: 'mtt',

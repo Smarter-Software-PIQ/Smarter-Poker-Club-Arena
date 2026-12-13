@@ -5,8 +5,8 @@
 #   sp-db-primary  (OVHcloud Vint Hill, VA Bare-Metal) : 10.10.0.1/24
 #   sp-db-standby  (OVHcloud Vint Hill, VA Bare-Metal) : 10.10.0.2/24
 #   sp-db-witness  (Hetzner Cloud Ashburn, VA cpx11)   : 10.10.0.3/24
-#   ca-engine      (Hetzner Ashburn Production Engine) : 10.10.0.10/24
-#   ca-backup      (Hetzner Ashburn Isolated Backup)   : 10.10.0.11/24
+#   ca-engine      (Hetzner Ashburn CCX33 Production Engine) : 10.10.0.10/24
+#   ca-backup      (Hetzner Nuremberg CX53 Isolated Backup)  : 10.10.0.11/24
 #
 # Render with envsubst on each host into /etc/wireguard/wg0.conf (chmod 0600).
 # Omit the [Peer] block matching the local host during per-node rendering.
@@ -43,7 +43,7 @@ Endpoint = ${WG_WITNESS_PUBLIC_IP}:51820
 AllowedIPs = 10.10.0.3/32
 PersistentKeepalive = 25
 
-# Peer: ca-engine (Hetzner Ashburn Production Club Arena Engine)
+# Peer: ca-engine (Hetzner Ashburn CCX33 Production Club Arena Engine)
 [Peer]
 PublicKey = ${WG_CA_ENGINE_PUBLIC_KEY}
 PresharedKey = ${WG_MESH_PSK_CA_ENGINE}
@@ -51,7 +51,7 @@ Endpoint = ${WG_CA_ENGINE_PUBLIC_IP}:51820
 AllowedIPs = 10.10.0.10/32
 PersistentKeepalive = 25
 
-# Peer: ca-backup (Hetzner Ashburn Isolated Backup / Shadow Validation Host)
+# Peer: ca-backup (Hetzner Nuremberg CX53 Isolated Backup / Shadow Validation Host)
 [Peer]
 PublicKey = ${WG_CA_BACKUP_PUBLIC_KEY}
 PresharedKey = ${WG_MESH_PSK_CA_BACKUP}

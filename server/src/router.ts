@@ -40,7 +40,7 @@ import { handleRabbitHunt } from './handlers/rabbithunt.js';
 import { routePlayerHud } from './handlers/playerHud.js';
 import { handleHeartbeat } from './handlers/heartbeat.js';
 import { handleClientEvent } from './handlers/clientEvent.js';
-import { handleAway } from './handlers/away.js';
+import { handleAway, type AwayLightningRegistry } from './handlers/away.js';
 import { handleSeatArrival } from './handlers/seatArrival.js';
 import { handlePreaction } from './handlers/preaction.js';
 import { handleAddchips } from './handlers/addchips.js';
@@ -60,6 +60,7 @@ import { handleGetActions, handleGetState } from './handlers/state.js';
 import { handleVoiceIce } from './handlers/voice.js';
 import type { ChannelHub } from './hub/ChannelHub.js';
 import type { TableStateHubMemoryStats } from './transport/TableStateHub.js';
+import { noteRefusedCredential, requestAddress } from './security/decoyCredentials.js';
 
 // ─── Internal API key (set in Hetzner env, same secret used by World Hub) ─────
 
@@ -124,6 +125,7 @@ export interface RouterDeps {
   };
   engineWs: { connectionCount(): number };
   channelHub: ChannelHub;
+  lightningRegistry?: AwayLightningRegistry;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -181,7 +183,17 @@ function verifyInternalKey(req: IncomingMessage): boolean {
     .update(parts[1] ?? '')
     .digest();
   const expected = createHash('sha256').update(INTERNAL_API_KEY).digest();
-  return timingSafeEqual(offered, expected);
+  const ok = timingSafeEqual(offered, expected);
+  // A refused key may be a planted decoy: record it (one alert per source per
+  // hour, security/decoyCredentials.ts). The refusal itself is unchanged.
+  if (!ok) {
+    noteRefusedCredential(parts[1], {
+      route: req.url || 'unknown',
+      address: requestAddress(req),
+      userAgent: req.headers['user-agent'],
+    });
+  }
+  return ok;
 }
 
 /**
@@ -731,11 +743,19 @@ export function createRouter(
     // Authenticated, in-memory, 204. See handlers/clientEvent.ts.
     if (method === 'POST' && url === '/client-event') {
       const body = await readBody(req);
-      return handleClientEvent(req, res, body);
+      return handleClientEvent(req, res, body, {
+        resolveTableContext: (userId, tableId) =>
+          gameServer.getTableEngine(tableId)?.rtaHumanSeatContext?.(userId) ?? null,
+      });
     }
     // Dan 2026-08-23: pagehide/app-freeze beacon. Marks the player AWAY (blind
-    // cap armed) without removing them — see handlers/away.ts.
-    if (method === 'POST' && url === '/away') return handleAway(req, res, { gameServer });
+    // cap armed) without removing them — see handlers/away.ts. For a Lightning
+    // room (`pool_session_id`), routes absence into LightningPresenceReporter.
+    if (method === 'POST' && url === '/away')
+      return handleAway(req, res, {
+        gameServer,
+        lightningRegistry: deps.lightningRegistry ?? gameServer.lightningRooms,
+      });
     // Dan 2026-11-17: a chair is shown the moment it is taken - see handlers/seatArrival.ts.
     if (method === 'POST' && url === '/seat_arrival')
       return handleSeatArrival(req, res, { gameServer });

@@ -193,16 +193,16 @@ test('bootstrap and activation use one normalized actual machine-id identity', (
   }
 });
 
-// 2026-12-10: the publisher installs this file on the origin (the observed
-// 2026-10-27 bytes, sha256 cbf77db4..., plus the three security headers), so
+// 2026-12-12: the publisher installs this file on the origin (the observed
+// 2026-10-27 bytes, sha256 cbf77db4..., plus the eight security headers), so
 // these are the bytes the bootstrap finds and replaces.
 test('reviewed preimage binds the exact origin bytes the publisher installs', () => {
   const bytes = readFileSync(
     new URL('../../infra/ca-origin/private-record-gateway.caddy-preimage', import.meta.url)
   );
-  assert.equal(bytes.length, 5060);
+  assert.equal(bytes.length, 6289);
   assert.equal(
     createHash('sha256').update(bytes).digest('hex'),
-    '8e1db0be9ffd8c60f6a28b13b5ddc27efba3261855cc3818a5e987bfcc601e2c'
+    '4a55c5f155edb39f69a948a5a22644ded9250e119d01732894828221042c1b49'
   );
 });

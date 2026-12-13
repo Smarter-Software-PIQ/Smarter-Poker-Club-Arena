@@ -92,6 +92,7 @@ const move = () => ({
 });
 
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
   moveRpc.mockReset();
   resetTournamentMovePresence();
 });

@@ -9,7 +9,6 @@
  * the page, where `printing` can override them for the dossier.
  */
 import './StatsReadouts.css';
-import { lazy } from 'react';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import { CHIP_STATS, type StatsClubId, type StatsScope } from '../../services/statsScope';
 import { playerDisplayName } from '../../utils/playerDisplayName';
@@ -20,9 +19,11 @@ import { NOT_YET_MEASURED, ratioOrUnmeasured, aggressionFactorLabel } from './fo
 import { RANGES, type FullStats, type OverallStats, type HandEvidenceFilter } from './types';
 import type { StatsMetricAvailabilityContract } from '../../services/statsContract';
 
-const NemesisPanel = lazy(() => import('../../components/stats/NemesisPanel'));
-const BenchmarkPanel = lazy(() => import('../../components/stats/BenchmarkPanel'));
-const StatsShareCard = lazy(() => import('../../components/stats/StatsShareCard'));
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
+
+const NemesisPanel = lazyWithRetry(() => import('../../components/stats/NemesisPanel'));
+const BenchmarkPanel = lazyWithRetry(() => import('../../components/stats/BenchmarkPanel'));
+const StatsShareCard = lazyWithRetry(() => import('../../components/stats/StatsShareCard'));
 
 export interface OverviewTabProps {
   /** The asset the page reads: chips, or Diamonds in the Diamond Arena. */

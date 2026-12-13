@@ -622,4 +622,131 @@ exit 0
       rmSync(root, { recursive: true, force: true });
     }
   });
+
+  // 2026-12-11 run 48899117444 (Diamond playfield shard 3/3): all Ubuntu mirrors
+  // returned Hit, yet `npx playwright install chromium --with-deps` exited 100 on
+  // all 3 attempts because the pre-installed Microsoft repo returned 403 Forbidden.
+  it('disables unrelated pre-installed packages.microsoft.com sources idempotently without touching Ubuntu or PGDG', () => {
+    const root = mkdtempSync(join(tmpdir(), 'ca-apt-ms-'));
+    try {
+      mkdirSync(join(root, 'sources.list.d'));
+      const ubuntu = join(root, 'sources.list.d', 'ubuntu.sources');
+      const pgdg = join(root, 'sources.list.d', 'pgdg.list');
+      const msList = join(root, 'sources.list.d', 'microsoft-prod.list');
+      const msSources = join(root, 'sources.list.d', 'microsoft-prod.sources');
+      const ubuntuText =
+        'Types: deb\nURIs: https://archive.ubuntu.com/ubuntu\nSuites: noble\nComponents: main\n';
+      const pgdgText =
+        'deb [signed-by=/etc/apt/keyrings/pgdg.gpg] https://apt.postgresql.org/pub/repos/apt noble-pgdg main\n';
+      writeFileSync(ubuntu, ubuntuText);
+      writeFileSync(pgdg, pgdgText);
+      writeFileSync(
+        msList,
+        'deb [arch=amd64 signed-by=/usr/share/keyrings/microsoft-prod.gpg] https://packages.microsoft.com/ubuntu/24.04/prod noble main\n'
+      );
+      writeFileSync(
+        msSources,
+        'Types: deb\nURIs: https://packages.microsoft.com/ubuntu/24.04/prod\nSuites: noble\nComponents: main\nEnabled: yes\n'
+      );
+
+      const run = () =>
+        execFileSync('python3', ['scripts/ci/ubuntu-apt-mirror.py', '--root', root], {
+          encoding: 'utf8',
+        });
+      const first = run();
+      expect(first).toContain('disabled third-party sources:');
+      expect(first).toContain('microsoft-prod.list');
+      expect(first).toContain('microsoft-prod.sources');
+      expect(readFileSync(ubuntu, 'utf8')).toBe(ubuntuText);
+      expect(readFileSync(pgdg, 'utf8')).toBe(pgdgText);
+      expect(readFileSync(msList, 'utf8')).toMatch(
+        /^# ca-disabled: unrelated runner repo \(packages\.microsoft\.com\): deb \[arch=amd64/
+      );
+      expect(readFileSync(msSources, 'utf8')).toContain('Enabled: no');
+      expect(readFileSync(msSources, 'utf8')).not.toContain('Enabled: yes');
+
+      // Idempotent on second run.
+      const second = run();
+      expect(second).not.toContain('disabled third-party sources:');
+      expect(readFileSync(msList, 'utf8').match(/ca-disabled:/g)).toHaveLength(1);
+    } finally {
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  it('handles folded multiline URIs, indented continuation Enabled: no, uppercase HTTPS/:443, and fails closed on mixed Ubuntu+Microsoft stanzas', () => {
+    const run = (root: string) =>
+      execFileSync('python3', ['scripts/ci/ubuntu-apt-mirror.py', '--root', root], {
+        encoding: 'utf8',
+        stdio: 'pipe',
+      });
+
+    // 1. Folded multiline URIs:
+    const rootMultiline = mkdtempSync(join(tmpdir(), 'ca-apt-ms-multi-'));
+    try {
+      mkdirSync(join(rootMultiline, 'sources.list.d'));
+      const ms = join(rootMultiline, 'sources.list.d', 'ms-folded.sources');
+      writeFileSync(
+        ms,
+        'Types: deb\nURIs:\n  https://packages.microsoft.com/ubuntu/24.04/prod\nSuites: noble\nComponents: main\n'
+      );
+      run(rootMultiline);
+      expect(readFileSync(ms, 'utf8')).toContain('\nEnabled: no\n');
+    } finally {
+      rmSync(rootMultiline, { recursive: true, force: true });
+    }
+
+    // 2. Indented `  Enabled: no` continuation line inside another field must NOT trick the parser.
+    const rootIndented = mkdtempSync(join(tmpdir(), 'ca-apt-ms-indent-'));
+    try {
+      mkdirSync(join(rootIndented, 'sources.list.d'));
+      const ms = join(rootIndented, 'sources.list.d', 'ms-indented.sources');
+      writeFileSync(
+        ms,
+        [
+          'Types: deb',
+          'URIs: https://packages.microsoft.com/ubuntu/24.04/prod',
+          'Suites: noble',
+          'Components: main',
+          'Description: Microsoft repo',
+          '  Enabled: no',
+          '',
+        ].join('\n')
+      );
+      run(rootIndented);
+      const after = readFileSync(ms, 'utf8');
+      expect(after).toMatch(/^Enabled: no$/m);
+    } finally {
+      rmSync(rootIndented, { recursive: true, force: true });
+    }
+
+    // 3. Uppercase HTTPS://PACKAGES.MICROSOFT.COM:443/...
+    const rootUpper = mkdtempSync(join(tmpdir(), 'ca-apt-ms-upper-'));
+    try {
+      mkdirSync(join(rootUpper, 'sources.list.d'));
+      const ms = join(rootUpper, 'sources.list.d', 'ms-upper.sources');
+      writeFileSync(
+        ms,
+        'Types: deb\nURIs: HTTPS://PACKAGES.MICROSOFT.COM:443/ubuntu/24.04/prod\nSuites: noble\nComponents: main\n'
+      );
+      run(rootUpper);
+      expect(readFileSync(ms, 'utf8')).toMatch(/^Enabled: no$/m);
+    } finally {
+      rmSync(rootUpper, { recursive: true, force: true });
+    }
+
+    // 4. Mixed Ubuntu + Microsoft URI stanza must fail closed without disabling Ubuntu.
+    const rootMixed = mkdtempSync(join(tmpdir(), 'ca-apt-ms-mixed-'));
+    try {
+      mkdirSync(join(rootMixed, 'sources.list.d'));
+      const mixed = join(rootMixed, 'sources.list.d', 'mixed.sources');
+      const mixedText =
+        'Types: deb\nURIs: https://archive.ubuntu.com/ubuntu https://packages.microsoft.com/ubuntu/24.04/prod\nSuites: noble\nComponents: main\n';
+      writeFileSync(mixed, mixedText);
+      expect(() => run(rootMixed)).toThrow(/mixed-URI stanza/i);
+      expect(readFileSync(mixed, 'utf8')).not.toContain('Enabled: no');
+    } finally {
+      rmSync(rootMixed, { recursive: true, force: true });
+    }
+  });
 });

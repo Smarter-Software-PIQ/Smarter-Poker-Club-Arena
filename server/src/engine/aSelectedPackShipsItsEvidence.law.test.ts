@@ -55,7 +55,7 @@ interface CommittedSelection {
   readonly admit: () => HorseAuthorityAdmission;
 }
 
-const NOW = Date.now();
+const NOW = Date.UTC(2026, 11, 11, 18, 0, 0);
 const keysOf = <T extends object>(record: T) => Object.keys(record) as (keyof T & string)[];
 
 /** Every protected release selection on main, each admitted from the shipped copy alone. */

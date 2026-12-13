@@ -18,29 +18,34 @@ Retired local/custom pipelines remain unavailable under the shared owner policy.
 - `EngineBuildHeadroomLost`: host MemAvailable below 2304 MiB for thirty minutes,
   warning. It reports sustained pressure relative to the current on-host build
   gate; conditions can change before the next authorized attempt.
-- `EngineProcessMemoryHigh`: engine RSS above 12884901888 bytes (12 GiB) for
-  fifteen minutes, warning. Re-set 2026-11-05 to the owner ceiling (Dan,
-  2026-11-05 14:44 Chicago, `scripts/ci/verify-engine-release-bundle.mjs`):
-  the Phase 1 RSS ceiling is 12288 MB and RSS must level off. The measured
-  steady state on the current engine is 8.85-10.3 GB whole-process RSS, and
-  that figure already counts the eight horse decision workers, the equity
-  workers and the journal writers, which are worker_threads inside the one
-  engine process. The engine memory governor
-  (`server/src/observability/memoryGovernor.ts`) falls back to the same
-  12288 MB hard line (9830 MB soft), so the live alarm, the governor and the
-  release gate agree. The history below is the earlier 8 GiB line.
-  Re-measured 2026-10-19 after engine-01 was resized
-  at ~17:00 UTC 2026-10-17 from 30.6 GiB to 61.3 GiB with 16 cores. The equity
-  worker pool sizes from cores (`availableParallelism() - 2` in
-  `server/src/engine/equity/EquityWorkerPool.ts`), so it went from 6 to 14
-  workers and resident memory rose with it: over 52 hourly windows
-  (2026-10-17 18:00Z to 2026-10-19 22:00Z) the hourly RSS maximum was
-  4.85-6.82 GiB, typically 5.2-6.2 GiB, flat within each uptime, with about
-  52 GiB of the host still available. The previous 4 GiB line was set on
-  2026-10-02 for the 1.7-2.9 GiB band of the 16 GiB host and
-  fired continuously after the resize without any growth. 8 GiB sits 1.2 GiB
-  above the 52-hour peak. It is not a process cap, a build-fit calculation or
-  proof of a leak.
+- `EngineProcessMemoryHigh`: engine RSS above 25769803776 bytes (24 GiB /
+  24576 MiB) for fifteen minutes, warning. Sized 2026-12-13 for the current
+  `ccx33` production host (32 GB / 30.6 GiB usable RAM, 8 cores), leaving
+  roughly 6.6 GiB of headroom for the OS, monitoring stack, and the 2304 MiB
+  (2.3 GiB) on-host build gate while sitting well above the 8.85-10.3 GB
+  whole-process steady state. That RSS figure already counts the Horse
+  decision workers (4 shards on 8-core `ccx33`, see
+  `server/src/engine/horseDecision/lane.ts`), the equity workers (6 workers on
+  8 cores: `availableParallelism() - 2` in
+  `server/src/engine/equity/EquityWorkerPool.ts`), and the journal writers,
+  all of which are `worker_threads` inside the one engine process. The engine
+  memory governor (`server/src/observability/memoryGovernor.ts`) scales its
+  fallback ceiling dynamically from host/cgroup RAM
+  (`min(36864 MB, floor(effectiveTotalMb * 0.75))` hard, 80% of hard soft -
+  about 23.5-24.6 GB hard / 18.8-19.7 GB soft on 32 GB / 30.6 GiB `ccx33`,
+  clamped at 36864 MB on 64 GB hosts unless `MEMORY_LIMIT_MB` or explicit
+  ceiling env vars are set), and the release bundle verifier
+  (`scripts/ci/verify-engine-release-bundle.mjs`) enforces the matching
+  `RESOURCE_RSS_CEILING_MB = 24576` MB ceiling with a flat level-off slope.
+  Historical baselines (retained for context only):
+  - 2026-11-05 on the former 64 GB (61.3 GiB, 16-core `ccx43`) host: raised
+    from 12 GiB (12288 MB) to 36 GiB (36864 MB, 3x the 12 GB worst case).
+  - 2026-10-19 after resizing from 30.6 GiB (8 cores, 6 equity workers,
+    2.81-3.74 GiB RSS) to 61.3 GiB (16 cores, 14 equity workers): 52-hour
+    hourly RSS maximum was 4.85-6.82 GiB (typically 5.2-6.2 GiB) with about
+    52 GiB available; the 8 GiB line replaced the earlier 2026-10-02 4 GiB
+    line for the 16 GiB host (1.7-2.9 GiB band).
+    It is not a process cap, a build-fit calculation or proof of a leak.
 
 **Re-measure this threshold whenever the host is resized or
 `poker_equity_worker_pool_configured_workers` changes.** RSS scales with the
