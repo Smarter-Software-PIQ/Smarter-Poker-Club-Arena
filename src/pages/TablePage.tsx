@@ -31430,6 +31430,21 @@ function LiveTablePage({
               <div className="lightning-felt-notices" data-testid="lightning-felt-notices">
                 <LightningStartingNotice show />
               </div>
+            ) : !seatFirstBuyIn &&
+              !tableState.isTournament &&
+              tableState.heroSeat > 0 &&
+              !tableState.isHandInProgress &&
+              !heroIsSittingOut &&
+              occupiedSeatCount < 2 &&
+              engineWsStatus === 'connected' ? (
+              <div
+                className="cash-solo-waiting-notice"
+                data-testid="cash-solo-waiting-notice"
+                role="status"
+                aria-live="polite"
+              >
+                <p className="cash-solo-waiting-notice__text">Waiting For Players</p>
+              </div>
             ) : null}
 
             <div

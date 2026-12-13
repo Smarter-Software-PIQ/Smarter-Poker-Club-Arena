@@ -32,12 +32,18 @@
  * face-down cards stay outboard, compact, and clear of the table felt.
  */
 import { describe, expect, it } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
+import { relative, resolve } from 'node:path';
 import { DRAWABLE_SEAT_RINGS, seatCardSide } from '../src/lib/tableSeatGeometry';
+import { LANDSCAPE_SEAT_LAYOUTS } from '../src/lib/desktopLandscapeGeometry';
 import { hiddenFanReservations } from '../src/components/table/mobileAvatarReservations';
-import { FELT_WINDOW } from '../src/components/table/tableGeometry';
+import { FELT_WINDOW, LANDSCAPE_FELT_WINDOW } from '../src/components/table/tableGeometry';
 import { placeHiddenFans } from '../src/lib/protectedCardPlacement';
+import {
+  VILLAIN_CARD_AVATAR_RATIO,
+  VILLAIN_CARD_COMPACT_TILE_MIN_HEIGHT_PX,
+  VILLAIN_CARD_MIN_HEIGHT_PX,
+} from '../src/components/table/villainFanSpec';
 
 const ROOT = resolve(__dirname, '..');
 const read = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
@@ -120,14 +126,24 @@ function parseAllCssRules(file: string, rawCss: string): CssRule[] {
   return rules;
 }
 
-const TABLE_STYLESHEETS = [
-  'src/components/table/SeatSlot.css',
-  'src/pages/TablePage.css',
-  'src/components/replay/SharedTableStage.css',
-  'src/components/table/TableVisualHotfix.css',
-];
+function discoverAllSrcCssFiles(dir: string): string[] {
+  const out: string[] = [];
+  for (const entry of readdirSync(dir, { withFileTypes: true })) {
+    const full = resolve(dir, entry.name);
+    if (entry.isDirectory()) {
+      out.push(...discoverAllSrcCssFiles(full));
+    } else if (entry.isFile() && entry.name.endsWith('.css')) {
+      out.push(relative(ROOT, full).replace(/\\/g, '/'));
+    }
+  }
+  return out.sort();
+}
 
-const ALL_RULES: CssRule[] = TABLE_STYLESHEETS.flatMap((file) =>
+// Auto-discover EVERY stylesheet under src/ so no new CSS file can ever sneak in
+// an inboard villain-card flip or size inflation without being caught.
+const ALL_SRC_STYLESHEETS = discoverAllSrcCssFiles(resolve(ROOT, 'src'));
+
+const ALL_RULES: CssRule[] = ALL_SRC_STYLESHEETS.flatMap((file) =>
   parseAllCssRules(file, read(file))
 );
 
@@ -443,5 +459,175 @@ describe('LAW: villain face-down hole cards stay strictly outboard, compact, and
         `6-max phone lower-left ${cardCount}-card fan must stay inside 600px viewport`
       ).toBeGreaterThanOrEqual(0);
     }
+  });
+
+  it('proves geometrically across Widescreen 16:10 Landscape Oval (2..10-max) and Desktop Preferred Seat that villain cards stay outboard and clear of the felt', () => {
+    const tableW = 960;
+    const tableH = 600; // 16:10 widescreen oval
+    const avatarSize = 84;
+    const seatWidth = 120;
+    const plateHeight = 50;
+    const wrapOverlap = 6;
+    const seatHeight = avatarSize + plateHeight - wrapOverlap;
+    const feltLeft = (LANDSCAPE_FELT_WINDOW.left / 100) * tableW;
+    const feltRight = ((LANDSCAPE_FELT_WINDOW.left + LANDSCAPE_FELT_WINDOW.width) / 100) * tableW;
+    const feltTop = (LANDSCAPE_FELT_WINDOW.top / 100) * tableH;
+
+    for (const [ringSize, positions] of Object.entries(LANDSCAPE_SEAT_LAYOUTS)) {
+      for (let i = 1; i < positions.length; i++) {
+        const pos = positions[i];
+        const side = seatCardSide(pos.x, pos.y);
+        const seatCenterX = (pos.x / 100) * tableW;
+        const seatCenterY = (pos.y / 100) * tableH;
+        const seatLeft = seatCenterX - seatWidth / 2;
+        const seatTop = seatCenterY - seatHeight / 2;
+
+        if (pos.x < 50) expect(side, `landscape ${ringSize}-max seat ${i + 1}`).toBe('left');
+        else expect(side, `landscape ${ringSize}-max seat ${i + 1}`).toBe('right');
+
+        for (const cardCount of [2, 4, 5, 6] as const) {
+          const boxes = hiddenFanReservations({
+            seatLeft,
+            seatTop,
+            seatWidth,
+            avatarSize,
+            wrapOverlap,
+            scale: 1,
+            side,
+            inward: false,
+            count: cardCount,
+          });
+          const fanLeft = Math.min(...boxes.map((b) => b.left));
+          const fanRight = Math.max(...boxes.map((b) => b.left + b.width));
+          const fanBottom = Math.max(...boxes.map((b) => b.top + b.height));
+          const fanCenterX = (fanLeft + fanRight) / 2;
+
+          if (side === 'left') {
+            expect(
+              fanCenterX,
+              `landscape ${ringSize}-max seat ${i + 1} (${cardCount}-card)`
+            ).toBeLessThan(seatCenterX);
+            if (pos.x <= 10) {
+              expect(
+                fanLeft,
+                `landscape ${ringSize}-max left rail ${i + 1} must extend outboard of left rail`
+              ).toBeLessThan(feltLeft);
+            }
+          } else {
+            expect(
+              fanCenterX,
+              `landscape ${ringSize}-max seat ${i + 1} (${cardCount}-card)`
+            ).toBeGreaterThan(seatCenterX);
+            if (pos.x >= 90) {
+              expect(
+                fanRight,
+                `landscape ${ringSize}-max right rail ${i + 1} must extend outboard of right rail`
+              ).toBeGreaterThan(feltRight);
+            }
+          }
+          if (pos.y <= 10) {
+            expect(
+              fanBottom,
+              `landscape ${ringSize}-max top cap ${i + 1} must stay above landscape felt`
+            ).toBeLessThan(feltTop + 26);
+          }
+        }
+      }
+    }
+
+    // Desktop Preferred Seat: when Hero picks a side seat, an opponent occupies the
+    // bottom-center slot (x=50, y=88..92). Its closed fan stays right of center and
+    // clears the nameplate top edge cleanly.
+    const bottomSide = seatCardSide(50, 88);
+    expect(bottomSide).toBe('right');
+    const bottomCenterX = 0.5 * 480;
+    const bottomSeatTop = 0.88 * 793 - (76 + 46 - 6) / 2;
+    const plateTop = bottomSeatTop + 76 - 6;
+    for (const cardCount of [2, 4, 5, 6] as const) {
+      const boxes = hiddenFanReservations({
+        seatLeft: bottomCenterX - 57.5,
+        seatTop: bottomSeatTop,
+        seatWidth: 115,
+        avatarSize: 76,
+        wrapOverlap: 6,
+        scale: 1,
+        side: bottomSide,
+        inward: false,
+        count: cardCount,
+      });
+      const fanCenterX =
+        (Math.min(...boxes.map((b) => b.left)) + Math.max(...boxes.map((b) => b.left + b.width))) /
+        2;
+      const fanBottom = Math.max(...boxes.map((b) => b.top + b.height));
+      expect(fanCenterX).toBeGreaterThan(bottomCenterX);
+      expect(fanBottom).toBeLessThanOrEqual(plateTop);
+    }
+  });
+
+  it('enforces single-source-of-truth fan spec, replay parity, compact tile floor, high-contrast rim, and animation specificity fixes', () => {
+    const seatTsx = read('src/components/table/SeatSlot.tsx');
+    const mobileRes = read('src/components/table/mobileAvatarReservations.ts');
+    const seatCss = read('src/components/table/SeatSlot.css');
+    const replayCss = read('src/components/replay/SharedTableStage.css');
+    const cardImageCss = read('src/components/table/CardImage.css');
+    const tablePageTsx = read('src/pages/TablePage.tsx');
+
+    // Single source of truth for fan constants
+    expect(VILLAIN_CARD_AVATAR_RATIO).toBeCloseTo(0.346, 3);
+    expect(VILLAIN_CARD_MIN_HEIGHT_PX).toBe(17);
+    expect(VILLAIN_CARD_COMPACT_TILE_MIN_HEIGHT_PX).toBe(13);
+    expect(seatTsx).toContain("from './villainFanSpec'");
+    expect(mobileRes).toContain("from './villainFanSpec'");
+    expect(mobileRes).not.toMatch(/const FANS\s*:/);
+
+    // Hand replay stage re-declares --vh-overlap and --vh-fan-w for 4/5/6-card Omaha parity
+    expect(replayCss).toContain('--vh-overlap:');
+    expect(replayCss).toContain('--vh-fan-w:');
+
+    // Compact multi-table tile rule uses the 13px floor (not bloated >= 17px on tiny 36px tiles)
+    const compactTileRule = ALL_RULES.find(
+      (r) =>
+        r.file === 'src/components/table/SeatSlot.css' &&
+        r.selector.includes('.multi-table-grid__cell') &&
+        r.selector.includes('.seat__cards--opponent:not(.seat__cards--revealed)')
+    );
+    expect(compactTileRule, 'compact multi-table tile floor rule must exist').toBeTruthy();
+    expect(extractDecl(compactTileRule!.body, '--vh-card-h')[0]).toContain(
+      `max(${VILLAIN_CARD_COMPACT_TILE_MIN_HEIGHT_PX}px`
+    );
+
+    // High-contrast mode preserves 1px rim on compact tiled villain backs
+    expect(cardImageCss).toMatch(
+      /\[data-desktop-stage-compact='1'\]\[data-desktop-high-contrast='1'\][\s\S]*?\.seat__cards--opponent:not\(\.seat__cards--revealed\)[\s\S]*?border-width:\s*1px\s*!important/
+    );
+
+    // Crazy Pineapple opponent discard specificity fix (0-3-0 beats 0-2-0 .seat__cards--opponent .seat__card--back)
+    expect(seatCss).toContain('.seat__cards--opponent .seat__card--back.seat__card--discarding');
+
+    // PLO4/5/6 opponent deal stagger fix (2-card hero :nth-child(2) delay scoped away from opponents)
+    expect(seatCss).toContain(
+      '.seat__cards--dealing:not(.seat__cards--opponent) > .seat__card:nth-child(2)'
+    );
+
+    // Every full-res table card back has a matching compact 96x144 variant
+    const backsDir = resolve(ROOT, 'public/cards/backs/table');
+    const compactDir = resolve(ROOT, 'public/cards/backs/table/compact');
+    const fullBacks = readdirSync(backsDir).filter((f) => f.endsWith('.webp'));
+    expect(fullBacks.length).toBeGreaterThan(0);
+    for (const file of fullBacks) {
+      expect(
+        existsSync(resolve(compactDir, file)),
+        `compact villain card-back asset missing for public/cards/backs/table/${file}`
+      ).toBe(true);
+    }
+
+    // Quiet solo-cash waiting indicator wired on the felt with pointer-events: none
+    expect(tablePageTsx).toContain('data-testid="cash-solo-waiting-notice"');
+    expect(tablePageTsx).toContain('Waiting For Players');
+    const waitingRule = ALL_RULES.find(
+      (r) => r.file === 'src/pages/TablePage.css' && r.selector === '.cash-solo-waiting-notice'
+    );
+    expect(waitingRule, '.cash-solo-waiting-notice CSS rule must exist').toBeTruthy();
+    expect(extractDecl(waitingRule!.body, 'pointer-events')[0]).toBe('none');
   });
 });

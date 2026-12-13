@@ -200,6 +200,15 @@
 .table-page.shared-table-stage[data-seats] .seat__cards--opponent:not(.seat__cards--revealed) {
   --vh-card-h: max(17px, calc(var(--seat-avatar-size, 84px) * 0.346));
   --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
+  --vh-step-f: var(--vh-step-f-base, 0.3);
+  --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
+  --vh-overlap: calc(var(--vh-card-w) * (0.8 + max(0, var(--vh-n) - 2) * 0.2));
+  --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
+  --vh-outer-angle: calc((var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 1));
+  --vh-corner-drop: calc(
+    var(--vh-card-w) * 0.5 * sin(var(--vh-outer-angle)) + var(--vh-card-h) * 0.2 *
+      (1 - cos(var(--vh-outer-angle)))
+  );
 }
 /* Closed opponent fans in shared hand replays stay strictly outboard via the
    canonical `SeatSlot.css` `.seat--cards-left` / `.seat--cards-right` rules. */

@@ -671,3 +671,19 @@
   border: 2px solid rgba(255, 255, 255, 0.88) !important;
   box-shadow: 0 2px 8px rgba(0, 0, 0, 0.82) !important;
 }
+
+/* Keep tiny compact multi-table tiled opponent card backs (13-17px tall,
+   8.6-11.3px wide) crisp in high-contrast mode without thick 2px borders
+   consuming half of the card art, while full-size desktop tables keep the
+   2px high-contrast border intact. */
+.multi-table-grid__cell
+  .table-page[data-desktop-high-contrast='1']
+  .seat__cards--opponent:not(.seat__cards--revealed)
+  .card-image--back
+  .card-back,
+.table-page[data-desktop-stage-compact='1'][data-desktop-high-contrast='1']
+  .seat__cards--opponent:not(.seat__cards--revealed)
+  .card-image--back
+  .card-back {
+  border-width: 1px !important;
+}

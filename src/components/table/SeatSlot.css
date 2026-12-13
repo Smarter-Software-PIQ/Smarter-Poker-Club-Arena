@@ -3210,13 +3210,13 @@
    The fix is the same shape: match the ROW'S OWN CHILD and then the card inside
    it, plus the bare form so an unwrapped card keeps its delay. ANIMATION LAW
    (CLAUDE.md 10.6): the stagger is owed on every deal and now actually plays. */
-.seat__cards--dealing > *:nth-child(1) .seat__card,
-.seat__cards--dealing > .seat__card:nth-child(1) {
+.seat__cards--dealing:not(.seat__cards--opponent) > *:nth-child(1) .seat__card,
+.seat__cards--dealing:not(.seat__cards--opponent) > .seat__card:nth-child(1) {
   animation-delay: var(--deal-delay-1, 0ms);
 }
 
-.seat__cards--dealing > *:nth-child(2) .seat__card,
-.seat__cards--dealing > .seat__card:nth-child(2) {
+.seat__cards--dealing:not(.seat__cards--opponent) > *:nth-child(2) .seat__card,
+.seat__cards--dealing:not(.seat__cards--opponent) > .seat__card:nth-child(2) {
   animation-delay: var(--deal-delay-2, 100ms);
 }
 
@@ -3358,6 +3358,7 @@
    allows exactly one control over this and it is --animation-speed.
    ═══════════════════════════════════════════════════════════════════════════════ */
 
+.seat__cards--opponent .seat__card--back.seat__card--discarding,
 .seat__card--discarding {
   animation: cardDiscardOut calc(0.42s * var(--animation-speed, 1)) cubic-bezier(0.4, 0, 0.2, 1)
     forwards;
@@ -5965,8 +5966,8 @@
 
   .table-page .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
     box-shadow:
-      0 0 0 1.25px rgba(255, 255, 255, 0.72),
-      0 2px 5px rgba(0, 0, 0, 0.65);
+      0 0 0 1px rgba(255, 255, 255, 0.76),
+      0 2px 5px rgba(0, 0, 0, 0.68);
   }
 
   /* 9/10-max top-cap seats sit closely side-by-side along the top arc: keep
@@ -6018,8 +6019,8 @@
 
   .table-page .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
     box-shadow:
-      0 0 0 1.25px rgba(255, 255, 255, 0.72),
-      0 2px 5px rgba(0, 0, 0, 0.65);
+      0 0 0 1px rgba(255, 255, 255, 0.76),
+      0 2px 5px rgba(0, 0, 0, 0.68);
   }
 
   .table-page:where([data-seats='9'], [data-seats='10'])
@@ -6039,9 +6040,9 @@
 /* Narrow desktop split-screen (481..768px wide on a >= 1024px desktop monitor
    with mouse/trackpad) renders inside `.table-page--desktop-stage` at canonical
    desktop dimensions. Restore desktop seat proportions, hero cards, bust scale,
-   top-seat action badges, side-by-side wager assembly, and inboard opponent
-   card-back visibility strictly under `.table-page--desktop-stage` so phones,
-   iPads, and non-stage tablets remain 100% untouched. */
+   top-seat action badges, side-by-side wager assembly, and compact outboard
+   opponent card-back visibility strictly under `.table-page--desktop-stage` so
+   phones, iPads, and non-stage tablets remain 100% untouched. */
 @media (max-width: 768px) {
   /* Higher-specificity desktop-stage neutralization defeats 481..640px portrait
      phone rules (up to specificity 0,5,0) without affecting phones or iPads. */
@@ -6189,8 +6190,8 @@
 
   .table-page--desktop-stage .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
     box-shadow:
-      0 0 0 1.25px rgba(255, 255, 255, 0.72),
-      0 2px 5px rgba(0, 0, 0, 0.65);
+      0 0 0 1px rgba(255, 255, 255, 0.76),
+      0 2px 5px rgba(0, 0, 0, 0.68);
   }
 
   .table-page--desktop-stage:where([data-seats='9'], [data-seats='10'])
@@ -6205,6 +6206,29 @@
       0 0 0 1px rgba(255, 215, 0, 0.16),
       0 0 10px rgba(255, 215, 0, 0.18);
   }
+}
+
+/* Compact multi-table tiles (2x2 / 3x2) and compact desktop stages shrink
+   avatars below 50px; lower the villain card floor from 17px to 13px
+   (`VILLAIN_CARD_COMPACT_TILE_MIN_HEIGHT_PX` in villainFanSpec.ts) so small
+   tiled seats stay strictly proportional and never crowd neighboring seats. */
+.multi-table-grid__cell .table-page .seat__cards--opponent:not(.seat__cards--revealed),
+.table-page.table-page--desktop-stage[data-desktop-stage-compact='1']
+  .seat__cards--opponent:not(.seat__cards--revealed) {
+  --vh-card-h: max(13px, calc(var(--seat-avatar-size, 84px) * 0.346));
+  --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
+  --vh-step-f: var(--vh-step-f-base, 0.3);
+  --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
+  --vh-overlap: calc(var(--vh-card-w) * (0.8 + max(0, var(--vh-n) - 2) * 0.2));
+  --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
+  --vh-outer-angle: calc((var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 1));
+  --vh-corner-drop: calc(
+    var(--vh-card-w) * 0.5 * sin(var(--vh-outer-angle)) + var(--vh-card-h) * 0.2 *
+      (1 - cos(var(--vh-outer-angle)))
+  );
+  top: calc(
+    var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop)
+  );
 }
 
 /* Desktop mouse-only opponent quick-inspect tooltip (2026-12-11): shows full
