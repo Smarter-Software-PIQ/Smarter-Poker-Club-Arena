@@ -53,6 +53,7 @@
 .glp.glp--cash > .glp__head::before {
   position: absolute;
   inset: 0;
+  box-sizing: border-box;
   border: 12px solid transparent;
   border-image: url('/assets/club-buttons/lobby/table-command-header-rim-v1.webp') 12 stretch;
   pointer-events: none;
