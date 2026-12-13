@@ -22,6 +22,137 @@ export interface LobbySeat {
   stack: number | string | null;
   is_sitting_out: boolean | null;
   joined_game_at: string | null;
+  hr_blind_off?: boolean | null;
+  hr_hands_remaining?: number | null;
+  leave_pending?: boolean | null;
+}
+
+export type LobbySeatStatusTone = 'leaving' | 'blind-off' | 'sitting-out';
+
+export interface LobbySeatStatusBadge {
+  label: string;
+  tone: LobbySeatStatusTone;
+}
+
+/**
+ * Pure seat-status badge for occupied lobby chairs. Priority matches the
+ * engine's exit lifecycle: pending cashout/leave outranks active hit-and-run
+ * blind-off, which outranks an ordinary sit-out.
+ */
+export function lobbySeatStatusBadge(
+  seat: LobbySeat | null | undefined
+): LobbySeatStatusBadge | null {
+  if (!seat?.user_id) return null;
+  if (seat.leave_pending === true) {
+    return { label: 'Leaving', tone: 'leaving' };
+  }
+  if (seat.hr_blind_off === true) {
+    const raw = Number(seat.hr_hands_remaining ?? 0);
+    const hands = Number.isFinite(raw) && raw > 0 ? Math.floor(raw) : 0;
+    return {
+      label: hands > 0 ? `Blinding Off (${hands} Left)` : 'Blinding Off',
+      tone: 'blind-off',
+    };
+  }
+  if (seat.is_sitting_out === true) {
+    return { label: 'Sitting Out', tone: 'sitting-out' };
+  }
+  return null;
+}
+
+/** Exact server authorizeTableAdmin club/union/platform roles (server/src/handlers/admin.ts). */
+export const LOBBY_KICK_CLUB_ROLES = ['owner', 'co_owner', 'admin', 'super_agent'] as const;
+export const LOBBY_KICK_ACTIVE_MEMBER_STATUSES = ['active', 'approved'] as const;
+export const LOBBY_KICK_PLATFORM_STAFF_ROLES = ['admin', 'superadmin', 'god'] as const;
+
+/**
+ * Fail-closed client gate matching server authorizeTableAdmin so non-admins
+ * never see Kick controls inside MustMoveLobbyModal. The server still
+ * enforces authority on every POST /admin/kick call.
+ */
+export async function resolveLobbyKickAuthority(input: {
+  userId: string;
+  clubId?: string | null;
+  unionId?: string | null;
+  asset?: 'chips' | 'diamonds';
+}): Promise<boolean> {
+  const { userId, clubId, unionId: providedUnionId, asset = 'chips' } = input;
+  if (!userId || userId === 'guest') return false;
+  if (typeof supabase.from !== 'function') return false;
+  try {
+    if (asset === 'diamonds') {
+      const { data: profile, error } = await supabase
+        .from('profiles')
+        .select('role')
+        .eq('id', userId)
+        .maybeSingle();
+      if (error || !profile) return false;
+      return (LOBBY_KICK_PLATFORM_STAFF_ROLES as readonly string[]).includes(
+        String(profile.role ?? '').toLowerCase()
+      );
+    }
+
+    if (!clubId) return false;
+
+    const clubRes = providedUnionId
+      ? { data: { union_id: providedUnionId }, error: null }
+      : await supabase.from('clubs').select('union_id').eq('id', clubId).maybeSingle();
+    if (clubRes.error) return false;
+
+    const unionId = providedUnionId ?? clubRes.data?.union_id ?? null;
+    if (unionId) {
+      const [{ data: unionRow, error: unionErr }, { data: unionAdmin, error: uaErr }] =
+        await Promise.all([
+          supabase.from('unions').select('owner_id').eq('id', unionId).maybeSingle(),
+          supabase
+            .from('union_admins')
+            .select('user_id')
+            .eq('union_id', unionId)
+            .eq('user_id', userId)
+            .maybeSingle(),
+        ]);
+      if (!unionErr && unionRow?.owner_id === userId) return true;
+      if (!uaErr && Boolean(unionAdmin)) return true;
+
+      const { data: userAdminClubs, error: rolesErr } = await supabase
+        .from('club_members')
+        .select('club_id, role')
+        .eq('user_id', userId)
+        .in('status', [...LOBBY_KICK_ACTIVE_MEMBER_STATUSES])
+        .in('role', [...LOBBY_KICK_CLUB_ROLES]);
+      if (rolesErr || !userAdminClubs || userAdminClubs.length === 0) return false;
+      const adminClubIds = userAdminClubs
+        .filter((r: { club_id?: string | null; role?: string | null }) =>
+          (LOBBY_KICK_CLUB_ROLES as readonly string[]).includes(String(r.role ?? '').toLowerCase())
+        )
+        .map((r: { club_id?: string | null }) => r.club_id)
+        .filter((id): id is string => Boolean(id));
+      if (adminClubIds.length === 0) return false;
+
+      const { data: matchingUnionClub, error: ucErr } = await supabase
+        .from('union_clubs')
+        .select('club_id')
+        .eq('union_id', unionId)
+        .in('club_id', adminClubIds)
+        .limit(1)
+        .maybeSingle();
+      return !ucErr && Boolean(matchingUnionClub);
+    }
+
+    const { data: membership, error: memberErr } = await supabase
+      .from('club_members')
+      .select('role')
+      .eq('club_id', clubId)
+      .eq('user_id', userId)
+      .in('status', [...LOBBY_KICK_ACTIVE_MEMBER_STATUSES])
+      .maybeSingle();
+    if (memberErr || !membership) return false;
+    return (LOBBY_KICK_CLUB_ROLES as readonly string[]).includes(
+      String(membership.role ?? '').toLowerCase()
+    );
+  } catch {
+    return false;
+  }
 }
 
 export interface LobbyTable {
@@ -130,6 +261,8 @@ export interface LobbyMe {
 export interface CashGameLobby {
   game: {
     id: string;
+    club_id?: string | null;
+    union_id?: string | null;
     name: string;
     template_name: string | null;
     variant: string;
