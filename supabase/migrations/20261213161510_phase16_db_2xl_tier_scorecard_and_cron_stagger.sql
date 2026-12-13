@@ -285,7 +285,7 @@ BEGIN
     END IF;
   END IF;
 
-  v_is_2xl_or_smaller := (
+  v_is_2xl_or_smaller := coalesce(
     v_compute_id IN (
       'ci_2xlarge', 'ci_xlarge', 'ci_large', 'ci_medium', 'ci_small', 'ci_micro', 'ci_nano'
     )
@@ -299,7 +299,8 @@ BEGIN
       AND v_compute_memory_gb IS NULL
       AND v_mem_total_gb IS NULL
       AND v_max_conn <= 400
-    )
+    ),
+    false
   );
 
   IF v_mem_peak IS NOT NULL
