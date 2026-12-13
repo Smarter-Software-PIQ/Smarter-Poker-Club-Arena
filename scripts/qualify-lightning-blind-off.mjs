@@ -649,14 +649,112 @@ try {
   if (!wave1After.includes('LIGHTNING_WAVE1_POSTGRES_PASS after'))
     throw Error('Wave 1 after proof did not finish');
 
-  // Re-prove both 2-connection concurrency lock-order proofs (L1, L2) after 20261213053925.
+  // Re-prove all 2-connection concurrency lock-order proofs (L1, L2, L3) after 20261213053925.
   query('after', 'SELECT sim.wave1_reset();');
   await runLockOrderL1('WAVE1_L1', 'WAVE1_L1_REAPER_VS_SET_BLIND_OFF_NO_DEADLOCK_PASS');
   query('after', 'SELECT sim.wave1_reset();');
   await runLockOrderL2('WAVE1_L2', 'WAVE1_L2_REAPER_BATCH_PLAYER_ID_ORDER_NO_DEADLOCK_PASS');
 
+  // WAVE1_L3 (2-connection PostgreSQL 17 lock-order proof):
+  // fn_lightning_reap_expired_disconnects and fn_cash_session_set_blind_off must
+  // lock smarter_private.lightning_top_up_intents BEFORE cash_player_session so
+  // neither can AB/BA deadlock (40P01) against lightning_top_up_finish(..., NULL)
+  // -> atomic_table_addon -> fn_cash_session_add_baseline.
+  async function runLockOrderL3(label, connBSql, waitLike, passBanner) {
+    query(
+      'after',
+      `
+      SELECT sim.wave1_reset();
+      INSERT INTO smarter_private.lightning_top_up_intents(table_id, user_id, anchor_seat_id, pool_session_id, cluster_id, status)
+      SELECT sim.t(), sim.h(), ts.id, ps.id, sim.c(), 'pending'
+        FROM public.table_seats ts
+        JOIN public.lightning_pool_session ps ON ps.anchor_seat_id = ts.id AND ps.exited_at IS NULL
+       WHERE ts.table_id = sim.t() AND ts.user_id = sim.h();
+      UPDATE public.lightning_pool_session
+         SET disconnected_at = clock_timestamp() - interval '10 minutes'
+       WHERE player_id = sim.h() AND exited_at IS NULL;
+      `
+    );
+    const connA = spawn(path.join(pg, 'psql'), psql('after', ['-At']), { ...identity });
+    const linesA = createInterface({ input: connA.stdout });
+    let errA = '';
+    connA.stderr.on('data', (d) => {
+      errA += d;
+    });
+    const doneA = new Promise((resolve) => connA.on('close', resolve));
+    const connB = spawn(path.join(pg, 'psql'), psql('after', ['-At']), { ...identity });
+    let errB = '';
+    connB.stderr.on('data', (d) => {
+      errB += d;
+    });
+    const doneB = new Promise((resolve) => connB.on('close', resolve));
+    try {
+      connA.stdin.write(
+        "BEGIN;\nSELECT request_id FROM smarter_private.lightning_top_up_intents WHERE table_id = sim.t() AND user_id = sim.h() AND status = 'pending' FOR UPDATE;\n\\echo L3_INTENT_LOCKED\n"
+      );
+      let locked = false;
+      for await (const line of linesA) {
+        if (line === 'L3_INTENT_LOCKED') {
+          locked = true;
+          break;
+        }
+      }
+      if (!locked) throw Error(`${label} connA did not lock lightning_top_up_intents: ${errA}`);
+      connB.stdin.end(connBSql);
+      let waiting = false;
+      for (let i = 0; i < 40; i++) {
+        const w = query(
+          'after',
+          `SELECT count(*) FROM pg_stat_activity WHERE datname = 'after' AND wait_event_type = 'Lock' AND query LIKE '%${waitLike}%';`,
+          ['-At']
+        ).trim();
+        if (Number(w) > 0) {
+          waiting = true;
+          break;
+        }
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      if (!waiting)
+        throw Error(`${label} connB did not block waiting on lightning_top_up_intents: ${errB}`);
+      // If connB had already locked cash_player_session before calling lightning_top_up_finish,
+      // locking cash_player_session here (as atomic_table_addon -> fn_cash_session_add_baseline
+      // does) would immediately 40P01 deadlock!
+      connA.stdin.end(
+        "SET LOCAL lock_timeout = '3s';\nSELECT id FROM public.cash_player_session WHERE player_id = sim.h() AND closed_at IS NULL FOR UPDATE;\nCOMMIT;\n"
+      );
+      const [codeA, codeB] = await Promise.all([doneA, doneB]);
+      if (codeA !== 0 || codeB !== 0) {
+        throw Error(
+          `${label} intent vs cash_player_session lock-order failed: codeA=${codeA} errA=${errA} codeB=${codeB} errB=${errB}`
+        );
+      }
+      query(
+        'after',
+        `SELECT sim.ok((sim.state()->>'blind_off')::boolean AND NOT EXISTS (SELECT 1 FROM smarter_private.lightning_top_up_intents WHERE table_id = sim.t() AND user_id = sim.h() AND status = 'pending'), '${label} serialized cleanly without 40P01 deadlock');`
+      );
+      console.log(passBanner);
+    } finally {
+      if (!connA.stdin.writableEnded) connA.stdin.end('ROLLBACK;\n');
+      if (!connB.stdin.writableEnded) connB.stdin.end('ROLLBACK;\n');
+      await Promise.all([doneA, doneB]);
+    }
+  }
+
+  await runLockOrderL3(
+    'WAVE1_L3',
+    "BEGIN;\nSET LOCAL lock_timeout = '5s';\nSELECT public.fn_lightning_reap_expired_disconnects(sim.c(), clock_timestamp(), 200);\nCOMMIT;\n",
+    'fn_lightning_reap_expired_disconnects',
+    'WAVE1_L3_REAPER_VS_TOPUP_INTENT_NO_DEADLOCK_PASS'
+  );
+  await runLockOrderL3(
+    'WAVE1_L3B',
+    "BEGIN;\nSET LOCAL lock_timeout = '5s';\nSELECT set_config('test.engine','true',true);\nSELECT public.fn_cash_session_set_blind_off(sim.t(), sim.h(), true);\nCOMMIT;\n",
+    'fn_cash_session_set_blind_off',
+    'WAVE1_L3B_SET_BLIND_OFF_VS_TOPUP_INTENT_NO_DEADLOCK_PASS'
+  );
+
   console.log(
-    'LIGHTNING_WAVE1_QUALIFIED: all 10 functions, legality/form_hand/begin_dealing/pool_enter/waive/reaper/set_blind_off/evaluate/alerts/lobby and L1/L2 proved on PG 17'
+    'LIGHTNING_WAVE1_QUALIFIED: all 10 functions, legality/form_hand/begin_dealing/pool_enter/waive/reaper/set_blind_off/evaluate/alerts/lobby and L1/L2/L3 proved on PG 17'
   );
 } finally {
   if (started) run('pg_ctl', ['-D', path.join(dir, 'data'), '-m', 'immediate', '-w', 'stop']);

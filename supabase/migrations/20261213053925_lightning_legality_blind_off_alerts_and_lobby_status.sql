@@ -93,7 +93,7 @@
 --
 -- Single bounded atomic transaction (1s lock_timeout, 5s statement_timeout).
 -- Zero existing seat or money rows modified. Zero horse branches (Law 10.5).
--- @live-proof: (md5(pg_get_functiondef('public.fn_lightning_player_legality(uuid,timestamp with time zone,uuid[],jsonb)'::regprocedure)) = '840a4181ddadc3e12be82c5768f79780' AND md5(pg_get_functiondef('public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamp with time zone,text,uuid,jsonb)'::regprocedure)) = '1c9ad5a5905372a8807f7ce8d7ae8885' AND md5(pg_get_functiondef('public.fn_lightning_instance_begin_dealing(uuid,interval,timestamp with time zone)'::regprocedure)) = 'c8f783c6f1a0fd2cf63cdd87880dc0ff' AND md5(pg_get_functiondef('public.fn_lightning_pool_enter(uuid,timestamp with time zone)'::regprocedure)) = 'ce08ecdc5514e572819999d98823fc1d' AND md5(pg_get_functiondef('public.fn_lightning_blind_off_waive(uuid,uuid,uuid,text)'::regprocedure)) = '36ca8468c5ee55c623861f6e54f02365' AND md5(pg_get_functiondef('public.fn_lightning_reap_expired_disconnects(uuid,timestamp with time zone,integer)'::regprocedure)) = '630e2943f6811eae160a4ed2751848bf' AND md5(pg_get_functiondef('public.fn_cash_session_set_blind_off(uuid,uuid,boolean)'::regprocedure)) = '291155c96b6c0b2869c3c3febf7501c8' AND md5(pg_get_functiondef('public.fn_cash_session_evaluate(uuid,jsonb)'::regprocedure)) = '023d56f2f9c1d2839f303f5788fa00b0' AND md5(pg_get_functiondef('public.fn_lightning_alert_sweep(timestamp with time zone)'::regprocedure)) = '6fe6317ee7eb36526962eb1cee2066df' AND md5(pg_get_functiondef('public.fn_cash_game_lobby(uuid)'::regprocedure)) = 'a75d5fa328a88ca04c906075919962cb')
+-- @live-proof: (md5(pg_get_functiondef('public.fn_lightning_player_legality(uuid,timestamp with time zone,uuid[],jsonb)'::regprocedure)) = '840a4181ddadc3e12be82c5768f79780' AND md5(pg_get_functiondef('public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamp with time zone,text,uuid,jsonb)'::regprocedure)) = '1c9ad5a5905372a8807f7ce8d7ae8885' AND md5(pg_get_functiondef('public.fn_lightning_instance_begin_dealing(uuid,interval,timestamp with time zone)'::regprocedure)) = 'c8f783c6f1a0fd2cf63cdd87880dc0ff' AND md5(pg_get_functiondef('public.fn_lightning_pool_enter(uuid,timestamp with time zone)'::regprocedure)) = 'ce08ecdc5514e572819999d98823fc1d' AND md5(pg_get_functiondef('public.fn_lightning_blind_off_waive(uuid,uuid,uuid,text)'::regprocedure)) = '36ca8468c5ee55c623861f6e54f02365' AND md5(pg_get_functiondef('public.fn_lightning_reap_expired_disconnects(uuid,timestamp with time zone,integer)'::regprocedure)) = '9076ac41b24afb562ce4f17074f32331' AND md5(pg_get_functiondef('public.fn_cash_session_set_blind_off(uuid,uuid,boolean)'::regprocedure)) = '40e87bbe416879987558db61ae9bc22f' AND md5(pg_get_functiondef('public.fn_cash_session_evaluate(uuid,jsonb)'::regprocedure)) = 'c7739019f40ed86358ff4b4c60b7231e' AND md5(pg_get_functiondef('public.fn_lightning_alert_sweep(timestamp with time zone)'::regprocedure)) = 'cc9429ddf1ce4d9c79f5fca5ce3df039' AND md5(pg_get_functiondef('public.fn_cash_game_lobby(uuid)'::regprocedure)) = 'a75d5fa328a88ca04c906075919962cb')
 
 BEGIN;
 
@@ -783,6 +783,16 @@ BEGIN
            WHERE ps.id = s.id AND ps.exited_at IS NULL;
         END IF;
         IF v_disconnect_expired AND NOT public.fn_platform_frozen() THEN
+          -- Cancel any uncharged pending top-up intent BEFORE locking
+          -- cash_player_session so every multi-table path obeys the strict
+          -- canonical lock order:
+          --   lightning_pool_session -> lightning_top_up_intents -> cash_player_session
+          -- preventing AB/BA deadlock (40P01) against lightning_top_up_finish
+          -- -> atomic_table_addon -> fn_cash_session_add_baseline.
+          SELECT ts.table_id INTO v_seat FROM public.table_seats ts WHERE ts.id = s.anchor_seat_id;
+          IF v_seat.table_id IS NOT NULL THEN
+            PERFORM smarter_private.lightning_top_up_finish(v_seat.table_id, s.player_id, 'blind_off');
+          END IF;
           UPDATE public.cash_player_session cs
              SET hr_blind_off = true,
                  stay_last_tick_at = p_now
@@ -790,13 +800,6 @@ BEGIN
              AND cs.player_id = s.player_id
              AND cs.closed_at IS NULL
              AND NOT coalesce(cs.hr_blind_off, false);
-          -- Cancel any uncharged pending top-up intent without locking
-          -- table_seats or touching table_pending_addons, so an uncharged
-          -- add-on intent never stalls blind-off draining.
-          SELECT ts.table_id INTO v_seat FROM public.table_seats ts WHERE ts.id = s.anchor_seat_id;
-          IF v_seat.table_id IS NOT NULL THEN
-            PERFORM smarter_private.lightning_top_up_finish(v_seat.table_id, s.player_id, 'blind_off');
-          END IF;
           PERFORM public.fn_lightning_pool_slot_open(s.id, p_now);
         END IF;
         v_skipped := v_skipped || jsonb_build_object(
@@ -945,10 +948,12 @@ BEGIN
        FOR UPDATE OF ts
        LIMIT 1;
       v_is_lightning_seat := FOUND;
-      -- Acquire open lightning_pool_session lock BEFORE cash_player_session so
-      -- every multi-table path obeys one strict total lock order:
-      --   tables -> table_seats -> lightning_pool_session -> cash_player_session
-      -- preventing AB/BA deadlock (40P01) against fn_lightning_reap_expired_disconnects.
+      -- Acquire open lightning_pool_session and lightning_top_up_intents locks
+      -- BEFORE cash_player_session so every multi-table path obeys one strict
+      -- total lock order:
+      --   tables -> table_seats -> lightning_pool_session -> lightning_top_up_intents -> cash_player_session
+      -- preventing AB/BA deadlock (40P01) against fn_lightning_reap_expired_disconnects
+      -- and lightning_top_up_finish -> atomic_table_addon -> fn_cash_session_add_baseline.
       IF v_is_lightning_seat THEN
         PERFORM 1
           FROM public.lightning_pool_session ps
@@ -957,6 +962,16 @@ BEGIN
            AND ps.exited_at IS NULL
          ORDER BY ps.id
          FOR UPDATE;
+        IF EXISTS (
+          SELECT 1
+            FROM public.cash_player_session cs
+           WHERE cs.player_id = p_user_id
+             AND cs.scope_type = 'table'
+             AND cs.scope_id = p_table_id
+             AND cs.closed_at IS NULL
+        ) THEN
+          PERFORM smarter_private.lightning_top_up_finish(p_table_id, p_user_id, 'blind_off');
+        END IF;
       END IF;
     END IF;
   END IF;
@@ -985,9 +1000,6 @@ BEGIN
          SET is_sitting_out = false, status = 'active'
        WHERE id = v_seat.id AND left_at IS NULL AND coalesce(is_sitting_out, false) = true;
     END IF;
-    -- Cancel uncharged lightning_top_up_intents (never touches table_pending_addons
-    -- or chips) so an uncharged top-up intent never holds back a blind-off.
-    PERFORM smarter_private.lightning_top_up_finish(p_table_id, p_user_id, 'blind_off');
     UPDATE public.lightning_pool_session ps
        SET stop_requested_at = NULL, updated_at = v_now
      WHERE ps.cluster_id = v_seat.cluster_id AND ps.player_id = p_user_id
@@ -1056,6 +1068,7 @@ DECLARE
   v_hr_left integer; v_bw_left integer;
   v_restrictions_enforced boolean := false;
   v_waive_reason text;
+  v_tick_at timestamptz;
 BEGIN
   IF NOT public.fn_caller_is_engine() THEN
     RAISE EXCEPTION 'fn_cash_session_evaluate is engine-only';
@@ -1231,9 +1244,20 @@ BEGIN
       END IF;
     END IF;
 
+    -- Preserve stay_last_tick_at during blind-off when no new matching hand
+    -- settled so continuity polls (refreshAnchorContinuity) and non-dealt
+    -- Classic table hands cannot mask a stalled blind-off in alert sweeps.
+    v_tick_at := CASE
+      WHEN coalesce(v_s.hr_blind_off, false)
+           AND (v_hand IS NULL OR v_hand = v_s.hr_last_hand_ref
+                OR v_last IS NOT DISTINCT FROM v_s.hr_last_hand_ref)
+      THEN v_s.stay_last_tick_at
+      ELSE v_now
+    END;
+
     UPDATE public.cash_player_session
        SET stay_remaining_ms = v_rem,
-           stay_last_tick_at = v_now,
+           stay_last_tick_at = v_tick_at,
            stay_running      = v_running,
            hr_hands_required = v_req,
            hr_hands_played   = v_played,
@@ -1267,7 +1291,7 @@ BEGIN
     v_out := v_out || jsonb_build_object(
       'user_id', v_uid, 'baseline', v_s.baseline, 'stack', v_stack,
       'stay_remaining_ms', v_rem, 'stay_running', v_running,
-      'stay_last_tick_at', v_now, 'stay_clock_ms', v_s.stay_clock_ms,
+      'stay_last_tick_at', v_tick_at, 'stay_clock_ms', v_s.stay_clock_ms,
       'leave_locked', v_left > 0,
       'hands_required', v_req, 'hands_played', v_played, 'hands_remaining', v_left,
       'hit_run_hands_remaining', v_hr_left,
@@ -1653,10 +1677,11 @@ BEGIN
 
   -- B8. STALLED BLIND-OFF (observation-only, 20261213053925): open
   --     cash_player_session with hr_blind_off = true and hands owed > 0 whose
-  --     last progress timestamp (including blind-off entry stamp and open pool
-  --     session activity) is > 15 minutes old while its Lightning cluster
-  --     (current epoch) or Classic / Must Move physical table actively settled
-  --     hands in the last 15 minutes.
+  --     last progress timestamp (opened_at, hr_started_at, hr_big_win_at,
+  --     stay_last_tick_at blind-off entry/hand stamp, and last dealt hand) is
+  --     > 15 minutes old while its Lightning cluster (current epoch) or
+  --     Classic / Must Move physical table actively settled hands in the last
+  --     15 minutes.
   BEGIN
     FOR v_stalled IN
       SELECT cs.id AS session_id, cs.player_id, cs.table_id, tb.cluster_id,
@@ -1682,12 +1707,6 @@ BEGIN
                    coalesce(cs.hr_started_at, '-infinity'::timestamptz),
                    coalesce(cs.hr_big_win_at, '-infinity'::timestamptz),
                    coalesce(cs.stay_last_tick_at, '-infinity'::timestamptz),
-                   coalesce(
-                     (SELECT max(ps.updated_at)
-                        FROM public.lightning_pool_session ps
-                       WHERE ps.cash_player_session_id = cs.id
-                         AND ps.exited_at IS NULL),
-                     '-infinity'::timestamptz),
                    coalesce(
                      CASE WHEN pg_input_is_valid(cs.hr_last_hand_ref, 'uuid') THEN
                        coalesce(
@@ -1848,12 +1867,6 @@ BEGIN
                          coalesce(cs.hr_started_at, '-infinity'::timestamptz),
                          coalesce(cs.hr_big_win_at, '-infinity'::timestamptz),
                          coalesce(cs.stay_last_tick_at, '-infinity'::timestamptz),
-                         coalesce(
-                           (SELECT max(ps.updated_at)
-                              FROM public.lightning_pool_session ps
-                             WHERE ps.cash_player_session_id = cs.id
-                               AND ps.exited_at IS NULL),
-                           '-infinity'::timestamptz),
                          coalesce(
                            CASE WHEN pg_input_is_valid(cs.hr_last_hand_ref, 'uuid') THEN
                              coalesce(
@@ -2040,19 +2053,19 @@ BEGIN
     RAISE EXCEPTION 'Post-image differs for public.fn_lightning_blind_off_waive(uuid,uuid,uuid,text)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_reap_expired_disconnects(uuid,timestamp with time zone,integer)'::regprocedure))
-       IS DISTINCT FROM '630e2943f6811eae160a4ed2751848bf' THEN
+       IS DISTINCT FROM '9076ac41b24afb562ce4f17074f32331' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_lightning_reap_expired_disconnects(uuid,timestamp with time zone,integer)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_cash_session_set_blind_off(uuid,uuid,boolean)'::regprocedure))
-       IS DISTINCT FROM '291155c96b6c0b2869c3c3febf7501c8' THEN
+       IS DISTINCT FROM '40e87bbe416879987558db61ae9bc22f' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_cash_session_set_blind_off(uuid,uuid,boolean)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_cash_session_evaluate(uuid,jsonb)'::regprocedure))
-       IS DISTINCT FROM '023d56f2f9c1d2839f303f5788fa00b0' THEN
+       IS DISTINCT FROM 'c7739019f40ed86358ff4b4c60b7231e' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_cash_session_evaluate(uuid,jsonb)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_alert_sweep(timestamp with time zone)'::regprocedure))
-       IS DISTINCT FROM '6fe6317ee7eb36526962eb1cee2066df' THEN
+       IS DISTINCT FROM 'cc9429ddf1ce4d9c79f5fca5ce3df039' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_lightning_alert_sweep(timestamp with time zone)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_cash_game_lobby(uuid)'::regprocedure))

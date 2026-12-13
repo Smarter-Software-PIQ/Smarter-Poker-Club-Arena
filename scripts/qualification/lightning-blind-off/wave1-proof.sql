@@ -587,11 +587,14 @@ SELECT sim.ok(
     WHERE source = 'lightning_alerts' AND NOT resolved AND context ->> 'check' = 'stalled_blind_off') = 0,
   'W8c-fresh 20m-idle session that just confirmed blind-off is NOT flagged as stalled_blind_off');
 
--- Age hero's stay_last_tick_at + pool session updated_at past 15m so it is genuinely stalled.
+-- Age hero's stay_last_tick_at past 15m, then simulate BOTH a 30s continuity poll
+-- (fn_cash_session_evaluate without hand_id) AND pool_session.updated_at flapping
+-- on Lightning, plus a non-dealt fn_cash_session_evaluate poll on Classic,
+-- immediately BEFORE calling fn_lightning_alert_sweep. Neither may mask the stall!
 UPDATE public.cash_player_session
    SET stay_last_tick_at = now() - interval '20 minutes'
  WHERE player_id = sim.h() AND closed_at IS NULL;
-UPDATE public.lightning_pool_session SET updated_at = now() - interval '20 minutes'
+UPDATE public.lightning_pool_session SET updated_at = clock_timestamp()
  WHERE player_id = sim.h() AND exited_at IS NULL;
 -- Standalone Classic stalled blind-off (cluster_id IS NULL): hr_started_at = 20m ago, hand_history 2m ago.
 INSERT INTO public.tables(id, club_id, cluster_id)
@@ -605,6 +608,11 @@ INSERT INTO public.table_seats(table_id, user_id, seat_number, stack)
 VALUES ('30000000-0000-4000-8000-000000000083', '10000000-0000-4000-8000-000000000083', 1, 40);
 INSERT INTO public.hand_history(id, table_id, big_blind, created_at)
 VALUES ('90000000-0000-4000-8000-000000000083', '30000000-0000-4000-8000-000000000083', 2, now() - interval '2 minutes');
+-- Simulate 30s refreshAnchorContinuity() and non-dealt Classic evaluate polls right before sweep.
+SELECT public.fn_cash_session_evaluate(sim.t(),
+  jsonb_build_array(jsonb_build_object('user_id', sim.h(), 'active', false, 'stack', 40))) IS NOT NULL;
+SELECT public.fn_cash_session_evaluate('30000000-0000-4000-8000-000000000083',
+  jsonb_build_array(jsonb_build_object('user_id', '10000000-0000-4000-8000-000000000083', 'active', false, 'stack', 40))) IS NOT NULL;
 SELECT set_config('test.w8c', public.fn_lightning_alert_sweep(clock_timestamp())::text, false);
 SELECT sim.ok(CASE sim.mode()
   WHEN 'before' THEN NOT ((current_setting('test.w8c')::jsonb -> 'raised') ? 'stalled_blind_off')
@@ -612,7 +620,18 @@ SELECT sim.ok(CASE sim.mode()
     AND (SELECT count(*) FROM public.financial_alerts
           WHERE source = 'lightning_alerts' AND NOT resolved AND context ->> 'check' = 'stalled_blind_off') = 2
     AND (SELECT hr_hands_played = 3 FROM public.cash_player_session WHERE player_id = sim.h() AND closed_at IS NULL) END,
-  'W8c stalled_blind_off raises for both Lightning and standalone Classic without mutating sessions');
+  'W8c stalled_blind_off raises for both Lightning and standalone Classic despite continuity polls and pool_session flapping');
+-- Another no-op evaluate poll MUST NOT cause Section C to auto-resolve either open alert!
+SELECT public.fn_cash_session_evaluate(sim.t(),
+  jsonb_build_array(jsonb_build_object('user_id', sim.h(), 'active', false, 'stack', 40))) IS NOT NULL;
+SELECT public.fn_cash_session_evaluate('30000000-0000-4000-8000-000000000083',
+  jsonb_build_array(jsonb_build_object('user_id', '10000000-0000-4000-8000-000000000083', 'active', false, 'stack', 40))) IS NOT NULL;
+SELECT set_config('test.w8c_still_open', public.fn_lightning_alert_sweep(clock_timestamp())::text, false);
+SELECT sim.ok(sim.mode() = 'before' OR (
+  (current_setting('test.w8c_still_open')::jsonb -> 'resolved' ->> 'stalled_blind_off')::int = 0
+  AND (SELECT count(*) FROM public.financial_alerts
+        WHERE source = 'lightning_alerts' AND NOT resolved AND context ->> 'check' = 'stalled_blind_off') = 2),
+  'W8c no-op continuity polls do NOT falsely auto-resolve open stalled_blind_off alerts');
 -- Progress hero's last hand ref to the recent settled hand, complete Classic blind-off -> both auto-resolve!
 UPDATE public.cash_player_session SET hr_last_hand_ref = '90000000-0000-4000-8000-000000000082'
  WHERE player_id = sim.h() AND closed_at IS NULL;

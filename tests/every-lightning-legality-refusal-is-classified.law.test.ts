@@ -273,13 +273,25 @@ describe('Every Lightning legality refusal code is exhaustively classified and w
     expect(waiveCode).not.toContain('cs.hr_blind_off');
     expect(waiveCode).toMatch(/IF\s+v_cluster_id\s+IS\s+NOT\s+NULL\s+THEN/i);
 
-    // Uncharged top-up intents are cancelled on blind-off entry without bypassing TOP_UP_PENDING.
-    expect(setBlindOffCode).toContain(
+    // Uncharged top-up intents are cancelled BEFORE UPDATE public.cash_player_session
+    // in both doors to preserve strict canonical lock order:
+    //   tables -> table_seats -> lightning_pool_session -> lightning_top_up_intents -> cash_player_session
+    const setCancelIdx = setBlindOffCode.indexOf(
       "smarter_private.lightning_top_up_finish(p_table_id, p_user_id, 'blind_off')"
     );
-    expect(reaperCode).toContain(
+    const setUpdateIdx = setBlindOffCode.indexOf('UPDATE public.cash_player_session');
+    expect(setCancelIdx).toBeGreaterThan(-1);
+    expect(setCancelIdx).toBeLessThan(setUpdateIdx);
+
+    const reapCancelIdx = reaperCode.indexOf(
       "smarter_private.lightning_top_up_finish(v_seat.table_id, s.player_id, 'blind_off')"
     );
+    const reapUpdateIdx = reaperCode.indexOf('UPDATE public.cash_player_session');
+    expect(reapCancelIdx).toBeGreaterThan(-1);
+    expect(reapCancelIdx).toBeLessThan(reapUpdateIdx);
+
+    // fn_cash_session_evaluate preserves stay_last_tick_at during blind-off when no new hand settled.
+    expect(evaluateCode).toContain('stay_last_tick_at = v_tick_at');
   });
 });
 
@@ -313,10 +325,10 @@ describe('Wave 1 migration invariants (20261213053925): atomicity, observation-o
       'c8f783c6f1a0fd2cf63cdd87880dc0ff',
       'ce08ecdc5514e572819999d98823fc1d',
       '36ca8468c5ee55c623861f6e54f02365',
-      '630e2943f6811eae160a4ed2751848bf',
-      '291155c96b6c0b2869c3c3febf7501c8',
-      '023d56f2f9c1d2839f303f5788fa00b0',
-      '6fe6317ee7eb36526962eb1cee2066df',
+      '9076ac41b24afb562ce4f17074f32331',
+      '40e87bbe416879987558db61ae9bc22f',
+      'c7739019f40ed86358ff4b4c60b7231e',
+      'cc9429ddf1ce4d9c79f5fca5ce3df039',
       'a75d5fa328a88ca04c906075919962cb',
     ]) {
       expect(WAVE1_SQL, `missing post-image ${post}`).toContain(post);
@@ -348,6 +360,7 @@ describe('Wave 1 migration invariants (20261213053925): atomicity, observation-o
     for (const check of ['stranded_anchor_seat', 'stalled_blind_off', 'stuck_leave_pending']) {
       expect(code, `${sweep.file} missing alert check ${check}`).toContain(`'${check}'`);
     }
+    expect(code).not.toMatch(/max\s*\(\s*ps\.updated_at\s*\)/i);
     // Observation-only: zero writes to table_seats, cash_player_session, lightning_pool_session,
     // lightning_pool_slot, or cash_games (only financial_alerts, sweep state, and latency prune).
     expect(code).not.toMatch(
@@ -371,6 +384,8 @@ describe('Wave 1 migration invariants (20261213053925): atomicity, observation-o
     expect(harness).toContain('LIGHTNING_WAVE1_PREIMAGE_DRIFTED');
     expect(harness).toContain('WAVE1_L1_REAPER_VS_SET_BLIND_OFF_NO_DEADLOCK_PASS');
     expect(harness).toContain('WAVE1_L2_REAPER_BATCH_PLAYER_ID_ORDER_NO_DEADLOCK_PASS');
+    expect(harness).toContain('WAVE1_L3_REAPER_VS_TOPUP_INTENT_NO_DEADLOCK_PASS');
+    expect(harness).toContain('WAVE1_L3B_SET_BLIND_OFF_VS_TOPUP_INTENT_NO_DEADLOCK_PASS');
 
     const proof = read('scripts/qualification/lightning-blind-off/wave1-proof.sql');
     for (const id of ['W1', 'W2', 'W3', 'W4', 'W5', 'W6', 'W7', 'W8', 'W9']) {
