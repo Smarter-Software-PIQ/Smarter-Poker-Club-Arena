@@ -33,7 +33,12 @@ import {
   type MuxAccessRefusalCode,
 } from './EngineSocketMux';
 import type { Operation } from 'fast-json-patch';
-import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
+import {
+  NATIVE_PAUSE_EVENT,
+  NATIVE_RESUME_EVENT,
+  isNativeAppActive,
+  nextRoomVisibilitySeq,
+} from '../lib/nativeResume';
 import { withLightningDevice } from '../lightning/lightningDeviceReport';
 import { noteLightningUserEvent } from '../lightning/lightningDecisionQueue';
 const { applyPatch } = jsonPatch;
@@ -556,6 +561,7 @@ export class EngineStateClient {
   private onOnline: (() => void) | null = null;
   private onOffline: (() => void) | null = null;
   private onResume: ((event: Event) => void) | null = null;
+  private onNativePause: (() => void) | null = null;
 
   /** How often the watchdog samples. */
   private static readonly WATCHDOG_TICK_MS = 5_000;
@@ -652,9 +658,18 @@ export class EngineStateClient {
       };
       window.addEventListener('offline', this.onOffline);
     }
+    if (this.onNativePause === null && typeof window !== 'undefined') {
+      this.onNativePause = () => {
+        this.lastPageAwayAt = Date.now();
+        this.clearForegroundStateProbe();
+      };
+      window.addEventListener(NATIVE_PAUSE_EVENT, this.onNativePause);
+    }
     if (this.onResume === null && typeof window !== 'undefined') {
       this.onResume = (event) => {
-        if (this.intentionalClose || document.visibilityState !== 'visible') return;
+        const nativeResume = event.type === NATIVE_RESUME_EVENT && isNativeAppActive();
+        if (this.intentionalClose || (!nativeResume && document.visibilityState !== 'visible'))
+          return;
         // online already owns this bounded attempt. A delayed pageshow/visibility
         // event must not replace its CONNECTING facade while SUBSCRIBED is in flight.
         // The existing handshake deadline still tears down a genuinely stalled attempt.
@@ -662,8 +677,7 @@ export class EngineStateClient {
         if (this.status === 'connected') {
           // pageshow can be the only wake event after Home Screen/BFCache
           // restoration. A healthy link keeps its existing bounded resync.
-          if (event.type === 'pageshow' || event.type === NATIVE_RESUME_EVENT)
-            this.onVisibility?.();
+          if (event.type === 'pageshow' || nativeResume) this.handleForegroundWake(nativeResume);
           return;
         }
         // Browser wake does not necessarily produce an online event. Do not
@@ -730,6 +744,10 @@ export class EngineStateClient {
     if (this.onOffline !== null && typeof window !== 'undefined') {
       window.removeEventListener('offline', this.onOffline);
       this.onOffline = null;
+    }
+    if (this.onNativePause !== null && typeof window !== 'undefined') {
+      window.removeEventListener(NATIVE_PAUSE_EVENT, this.onNativePause);
+      this.onNativePause = null;
     }
     if (this.onResume !== null && typeof window !== 'undefined') {
       window.removeEventListener('pageshow', this.onResume);
@@ -1687,11 +1705,14 @@ export class EngineStateClient {
   }
 
   /** Wake recovery must fit inside the player's existing reconnect allowance. */
-  private beginForegroundStateProbe(): void {
+  private beginForegroundStateProbe(opts?: { allowHiddenNativeResume?: boolean }): void {
+    const allowHiddenNativeResume = opts?.allowHiddenNativeResume === true;
+    const isForeground = () =>
+      allowHiddenNativeResume ? isNativeAppActive() : document.visibilityState === 'visible';
     if (
       this.intentionalClose ||
       this.status !== 'connected' ||
-      document.visibilityState !== 'visible' ||
+      !isForeground() ||
       this.inAnnouncedRestart() ||
       this.foregroundProbeTimer !== null
     )
@@ -1707,7 +1728,7 @@ export class EngineStateClient {
         this.ws !== socket ||
         this.intentionalClose ||
         this.status !== 'connected' ||
-        document.visibilityState !== 'visible' ||
+        !isForeground() ||
         this.inAnnouncedRestart()
       )
         return;
@@ -1724,7 +1745,7 @@ export class EngineStateClient {
       this.retryCount = 0;
       this.scheduleReconnect();
     }, EngineStateClient.FOREGROUND_STATE_BUDGET_MS);
-    this.requestResync();
+    this.requestResync({ visibilitySeq: nextRoomVisibilitySeq(this.opts.tableId) });
   }
 
   /**
@@ -1809,11 +1830,21 @@ export class EngineStateClient {
     return this.accessRefusal;
   }
 
-  private requestResync(): void {
+  private requestResync(opts?: { visibilitySeq?: number }): void {
     // Repeated gaps and PINGs must not extend the first request's deadline.
     if (this.ws?.readyState === 1) this.pendingSnapshotSince ??= Date.now();
+    const visibilitySeq =
+      typeof opts?.visibilitySeq === 'number' &&
+      Number.isInteger(opts.visibilitySeq) &&
+      opts.visibilitySeq > 0
+        ? opts.visibilitySeq
+        : undefined;
     try {
-      this.ws?.send(JSON.stringify({ type: 'RESYNC' }));
+      this.ws?.send(
+        JSON.stringify(
+          visibilitySeq !== undefined ? { type: 'RESYNC', visibilitySeq } : { type: 'RESYNC' }
+        )
+      );
     } catch {
       /* onclose will reconnect */
     }
@@ -1902,35 +1933,44 @@ export class EngineStateClient {
     // pull a fresh snapshot immediately — the table may have moved on a lot.
     if (typeof document !== 'undefined' && this.onVisibility === null) {
       this.onVisibility = () => {
-        // Stamped both ways: hidden starts the away time, visible ends it.
-        this.lastPageAwayAt = Date.now();
-        if (document.visibilityState !== 'visible') return;
-        // A RETURN IS ONE STEP TO THE PRESENT (2026-12-10). The frames that
-        // queued while the page was away are brought current now, in the
-        // same task as the return, instead of at the next throttled timer.
-        if (this.inbox.length > 0) this.drainInbox();
-        // 2026-08-22: grant a BOUNDED grace on wake instead of a full clock
-        // reset. The unconditional `lastInboundAt = Date.now()` here was the
-        // hole that let a half-open socket survive forever under frequent tab
-        // switching. The link now has one soft interval to prove itself (the
-        // RESYNC below refreshes the clock for real when it is answered);
-        // unanswered resyncs escalate regardless.
-        this.lastInboundAt = Math.max(
-          this.lastInboundAt,
-          Date.now() - EngineStateClient.STALE_SOFT_MS
-        );
-        if (this.pendingSnapshotSince !== null) {
-          this.pendingSnapshotSince = Math.max(
-            this.pendingSnapshotSince,
-            Date.now() - EngineStateClient.STALE_SOFT_MS
-          );
-        }
-        if (this.status === 'connected') {
-          if (this.inAnnouncedRestart()) this.requestResync();
-          else this.beginForegroundStateProbe();
-        }
+        this.handleForegroundWake(false);
       };
       document.addEventListener('visibilitychange', this.onVisibility);
+    }
+  }
+
+  private handleForegroundWake(allowHiddenNativeResume: boolean): void {
+    // Stamped both ways: hidden starts the away time, visible ends it.
+    this.lastPageAwayAt = Date.now();
+    if (!allowHiddenNativeResume && document.visibilityState !== 'visible') {
+      // Clear any pre-hide in-flight probe so a rapid hide -> visible cycle
+      // always dispatches a fresh RESYNC with a newer visibilitySeq.
+      this.clearForegroundStateProbe();
+      return;
+    }
+    // A RETURN IS ONE STEP TO THE PRESENT (2026-12-10). The frames that
+    // queued while the page was away are brought current now, in the
+    // same task as the return, instead of at the next throttled timer.
+    if (this.inbox.length > 0) this.drainInbox();
+    // 2026-08-22: grant a BOUNDED grace on wake instead of a full clock
+    // reset. The unconditional `lastInboundAt = Date.now()` here was the
+    // hole that let a half-open socket survive forever under frequent tab
+    // switching. The link now has one soft interval to prove itself (the
+    // RESYNC below refreshes the clock for real when it is answered);
+    // unanswered resyncs escalate regardless.
+    this.lastInboundAt = Math.max(this.lastInboundAt, Date.now() - EngineStateClient.STALE_SOFT_MS);
+    if (this.pendingSnapshotSince !== null) {
+      this.pendingSnapshotSince = Math.max(
+        this.pendingSnapshotSince,
+        Date.now() - EngineStateClient.STALE_SOFT_MS
+      );
+    }
+    if (this.status === 'connected') {
+      if (this.inAnnouncedRestart()) {
+        this.requestResync({ visibilitySeq: nextRoomVisibilitySeq(this.opts.tableId) });
+      } else {
+        this.beginForegroundStateProbe({ allowHiddenNativeResume });
+      }
     }
   }
 
