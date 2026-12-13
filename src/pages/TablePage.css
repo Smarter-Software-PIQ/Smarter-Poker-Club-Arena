@@ -5950,14 +5950,15 @@ html.reduced-effects .table-page .seat__info,
 /* Opponent face-down hole cards stay at the canonical compact PokerBros rosette
    size (`SeatSlot.css` 0.346 × avatar, 17px floor; 13px on compact multi-table
    tiles) and strictly outboard of the seat — never inflated or pushed onto the
-   table. Keep only a razor-sharp 1px rim so compact backs retain full art. */
+   table. Keep only a clean dark contact shadow so `.card-back`'s crisp 1px
+   white playing-card edge never collides with a second outer white ring. */
 .table-page.table-page--desktop-ui .seat__cards--opponent:not(.seat__cards--revealed) .seat__card,
 .table-page.table-page--desktop-stage
   .seat__cards--opponent:not(.seat__cards--revealed)
   .seat__card {
   box-shadow:
-    0 0 0 1px rgba(255, 255, 255, 0.82),
-    0 2px 5px rgba(0, 0, 0, 0.72);
+    0 1px 3px rgba(0, 0, 0, 0.84),
+    0 0 0 0.5px rgba(0, 0, 0, 0.5);
 }
 
 /* Quiet on-felt waiting indicator for a solo human seated at an empty cash
