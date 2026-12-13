@@ -6186,6 +6186,7 @@ export abstract class ServerTableEngineBase {
             (p) =>
               p.user_id !== userId &&
               p.stack > 0 &&
+              p.leave_pending !== true &&
               !this.leaveHeldByClock.has(p.user_id) &&
               !this.disconnectEngine.isSittingOut(this.tableId, p.user_id)
           );

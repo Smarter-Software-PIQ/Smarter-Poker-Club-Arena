@@ -2726,8 +2726,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           : !this.pendingAddOnSweepNeeded && this.pendingAddOns.size === 0);
       let rawSweep: ReturnType<typeof processLeavePending> | null = null;
       let budgetedSweep: ReturnType<typeof processLeavePending> | null = null;
+      const haltedSweep = leaveSweepCanRace && Boolean(this.dealingHaltLock);
       if (leaveSweepCanRace) {
-        const haltedSweep = Boolean(this.dealingHaltLock);
         if (haltedSweep) this.queuedLeaveProbeDone = true;
         rawSweep = processLeavePending(
           this.tableId,
@@ -2791,6 +2791,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           );
         this.seatedPlayers = this.seatedPlayers.filter(stillSeated);
         if (roster.status === 'fulfilled') roster.value = roster.value.filter(stillSeated);
+      }
+      if (haltedSweep && (departure.status === 'rejected' || budget.status === 'rejected')) {
+        if (this.preparedLeavePending === budgetedSweep) this.preparedLeavePending = null;
+        this.queuedLeaveProbeDone = false;
       }
       if (roster.status === 'rejected') throw roster.reason;
       if (departure.status === 'rejected') throw departure.reason;

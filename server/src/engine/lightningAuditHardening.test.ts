@@ -28,6 +28,7 @@ const mocks = vi.hoisted(() => ({
   cashoutVoluntary: vi.fn(),
   cashoutForced: vi.fn(),
   processLeavePending: vi.fn(),
+  requestSeatDeparture: vi.fn(),
   frozen: { v: false },
   rpc: vi.fn(),
 }));
@@ -43,6 +44,7 @@ vi.mock('../services/supabase/seats.js', async (importOriginal) => ({
   ...(await importOriginal<Record<string, unknown>>()),
   atomicCashout: (...a: unknown[]) => mocks.cashoutForced(...a),
   processLeavePending: (...a: unknown[]) => mocks.processLeavePending(...a),
+  requestSeatDeparture: (...a: unknown[]) => mocks.requestSeatDeparture(...a),
 }));
 vi.mock('../services/supabase/client.js', () => ({
   supabase: {
@@ -177,6 +179,7 @@ beforeEach(() => {
   mocks.cashoutVoluntary.mockResolvedValue({ ok: true, stack: 120 });
   mocks.cashoutForced.mockResolvedValue({ ok: true, stack: 120 });
   mocks.processLeavePending.mockResolvedValue([]);
+  mocks.requestSeatDeparture.mockResolvedValue(undefined);
   mocks.rpc.mockResolvedValue({ data: null, error: null });
 });
 
@@ -565,5 +568,100 @@ describe('Engine #2 + Client H2 — dealing_halted_reason snapshots, halt transi
     await e.sweepQueuedLeaves();
     expect(e.queuedLeaveProbeDone).toBe(true);
     expect(e.shouldSweepQueuedLeaves()).toBe(false);
+  });
+
+  it('mid-hand forced admin kick on a blinded-off Classic Cash seat clears leaveHeldByClock and excludes it from next deal even if settlement cashout fails transiently', async () => {
+    const activeId = '33333333-0000-4000-8000-000000000033';
+    const activeOcc = 'ffffffff-0000-4000-8000-000000000033';
+    const e = makeCashEngine(HUMAN, false, { clusterId: CLUSTER });
+    e.seatedPlayers.push({
+      user_id: activeId,
+      username: 'active_player',
+      seat_number: 3,
+      occupancy_id: activeOcc,
+      stack: 100,
+      is_horse: true,
+      is_sitting_out: false,
+      leave_pending: false,
+    });
+    e.disconnectEngine.registerPlayer(TABLE, activeId);
+    e.chipContinuity.rows.set(
+      HUMAN,
+      makeRow(HUMAN, { hands_remaining: 7, leave_locked: true, blind_off: true })
+    );
+    e.leaveHeldByClock.set(HUMAN, OCC);
+    e.disconnectEngine.markClientSitOut(TABLE, HUMAN);
+    e.disconnectEngine.sitOut(TABLE, HUMAN, 'voluntary');
+    e.seatedPlayers[0].is_sitting_out = true;
+    // Before admin kick: blinded-off seat is dealable with active player.
+    expect(e.dealsInWhileSittingOut(HUMAN)).toBe(true);
+    expect(e.dealableCount()).toBe(2);
+
+    // Mid-hand forced admin kick while HUMAN is in live hand.
+    e.handController = {
+      getState: () => ({
+        players: [
+          { user_id: HUMAN, seat: 2, is_folded: false, is_all_in: false },
+          { user_id: activeId, seat: 3, is_folded: false, is_all_in: false },
+        ],
+      }),
+      performAction: vi.fn(() => true),
+    };
+    const res = await e.leaveTable(HUMAN, {
+      forced: true,
+      occupancyId: OCC,
+      seatNumber: 2,
+    });
+    expect(res).toMatchObject({ success: true, immediate: false });
+    expect(mocks.requestSeatDeparture).toHaveBeenCalledWith(HUMAN, TABLE, 2, OCC, 'forced');
+    expect(e.leaveHeldByClock.has(HUMAN)).toBe(false);
+    expect(e.seatedPlayers[0].leave_pending).toBe(true);
+    // Even if processLeavePending fails transiently and the seat remains in seatedPlayers,
+    // the admin-kicked seat is NOT blinded off and MUST NOT be dealt into Hand N+1.
+    e.handController = null;
+    expect(e.isBlindedOff(HUMAN)).toBe(false);
+    expect(e.dealsInWhileSittingOut(HUMAN)).toBe(false);
+    expect(e.dealableCount()).toBe(1);
+  });
+
+  it('releaseLeavesHeldByClock agrees with hasPlayingSeat when the only other seat is an ordinary un-sat-out leave_pending seat (no deal-vs-release deadlock)', async () => {
+    const leavingOtherId = '44444444-0000-4000-8000-000000000044';
+    const leavingOtherOcc = 'ffffffff-0000-4000-8000-000000000044';
+    const e = makeCashEngine(HUMAN, false, {
+      clusterId: null,
+      leavePending: true,
+      isSittingOut: true,
+    });
+    e.seatedPlayers.push({
+      user_id: leavingOtherId,
+      username: 'other_leaver',
+      seat_number: 4,
+      occupancy_id: leavingOtherOcc,
+      stack: 100,
+      is_horse: false,
+      is_sitting_out: false,
+      leave_pending: true,
+    });
+    e.disconnectEngine.registerPlayer(TABLE, leavingOtherId);
+    e.chipContinuity.rows.set(
+      HUMAN,
+      makeRow(HUMAN, { hands_remaining: 7, leave_locked: true, blind_off: true })
+    );
+    e.onLeaveRefusedAtSettlement(HUMAN, 0, OCC);
+    mocks.evaluate.mockResolvedValueOnce([
+      makeRow(HUMAN, { hands_remaining: 7, leave_locked: true, blind_off: true }),
+    ]);
+
+    expect(e.hasPlayingSeat()).toBe(false);
+    expect(e.dealsInWhileSittingOut(HUMAN)).toBe(false);
+    await e.releaseLeavesHeldByClock();
+    // Because nobodyElse agrees with hasPlayingSeat, the held leave releases cleanly instead of deadlocking.
+    expect(mocks.cashoutForced).toHaveBeenCalledWith(
+      HUMAN,
+      TABLE,
+      2,
+      expect.objectContaining({ occupancyId: OCC })
+    );
+    expect(e.leaveHeldByClock.has(HUMAN)).toBe(false);
   });
 });
