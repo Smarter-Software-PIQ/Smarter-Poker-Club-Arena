@@ -96,7 +96,10 @@ export function useHudStreamHidden(viewerId: string | null, watching: boolean): 
   useEffect(() => {
     if (!viewerId || !watching) return undefined;
     void checkHudStreamHidden(viewerId);
-    const timer = setInterval(() => void checkHudStreamHidden(viewerId), HUD_STREAM_RECHECK_MS);
+    const timer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void checkHudStreamHidden(viewerId);
+    }, HUD_STREAM_RECHECK_MS);
     const onVisible = () => {
       if (document.visibilityState === 'visible')
         void checkHudStreamHidden(viewerId, { force: true });

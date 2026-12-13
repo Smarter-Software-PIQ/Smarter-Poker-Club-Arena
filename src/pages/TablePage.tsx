@@ -934,7 +934,9 @@ import { formatPopupText } from '../utils/popupStyle';
 import {
   MYSTERY_BOUNTIES_LIVE_TEXT,
   MYSTERY_BOUNTY_PRIZES_SET_TEXT,
+  attachMysteryChestOpenedListener,
   claimMysteryLiveAnnouncement,
+  isMysteryBountyTableRow,
   mysteryChestsLiveFromRow,
   mysteryChestsOnlyFromRow,
   observeHead,
@@ -2159,6 +2161,8 @@ function LiveTablePage({
   const [mysteryChestsLive, setMysteryChestsLive] = useState(false);
   /* Chests only (Dan 2026-10-22): no head is advertised before the money. */
   const [mysteryChestsOnly, setMysteryChestsOnly] = useState(false);
+  /* Gate mystery-chest-${tableId} Realtime subscription to Mystery Bounty tables only. */
+  const [isMysteryBountyTable, setIsMysteryBountyTable] = useState(false);
   const mysteryLiveAnnouncedRef = useRef<Set<string>>(new Set());
   /** Events whose "Prizes Are Set" popup this table has already raised. */
   const mysteryPrizesSetAnnouncedRef = useRef<Set<string>>(new Set());
@@ -2469,6 +2473,7 @@ function LiveTablePage({
         });
         if (cancelled || error) return;
         const open = ((data as { open?: any[] } | null)?.open ?? []) as any[];
+        if (open.length > 0) setIsMysteryBountyTable(true);
         for (const a of open) {
           const awardKey = String(a?.award_id || '');
           if (!awardKey || chestSeenRef.current.has(awardKey)) continue;
@@ -2534,29 +2539,40 @@ function LiveTablePage({
   const restoreMysteryBountyStateRef = useRef(restoreMysteryBountyState);
   restoreMysteryBountyStateRef.current = restoreMysteryBountyState;
 
-  // Listen for that tap. Every client subscribes, including the winner's —
-  // runOpen() is idempotent, so the echo of their own broadcast is harmless.
+  // Reset Mystery Bounty table gate on tableId navigation before metadata loads.
   useEffect(() => {
-    if (!tableId) return;
-    const chan = masterBus.getOrCreateChannel(`mystery-chest-${tableId}`);
+    setIsMysteryBountyTable(false);
+  }, [tableId]);
+
+  // Listen for that tap. Every client at a Mystery Bounty table subscribes,
+  // including the winner's - runOpen() is idempotent, so the echo of their own
+  // broadcast is harmless. Cash tables, Spins, SNGs, and non-mystery MTTs skip
+  // opening this Realtime channel completely.
+  useEffect(() => {
+    if (!tableId || !isMysteryBountyTable) return;
+    const channelKey = `mystery-chest-${tableId}`;
+    const chan = masterBus.getOrCreateChannel(channelKey);
     chestChannelRef.current = chan;
-    chan.on('broadcast', { event: 'mystery_chest_opened' }, (msg: { payload?: unknown }) => {
-      /* PICK 1 OF 3: the tap carries the chest the revealer picked, and
-         whether the 5-second window ran out and drew it at random. Show it at
-         once; the offer (every chest's amount) is read by the effect below
-         until it lands. */
-      const p = (msg?.payload ?? {}) as { awardId?: unknown; slot?: unknown; auto?: unknown };
-      const awardId = typeof p.awardId === 'string' ? p.awardId : '';
-      // Only the chest it was sent for. An older sender with no award id opens
-      // only a chest that has none either (the legacy one-shot path).
-      markChestOpened(awardId || MYSTERY_CHEST_LEGACY_KEY);
-      if (!awardId) return;
-      const slot = Math.floor(Number(p.slot));
-      if (slot >= 1 && slot <= 3) {
-        setChestRemoteSlots((prev) => ({ ...prev, [awardId]: { slot, auto: p.auto === true } }));
+    const detachOpenedListener = attachMysteryChestOpenedListener(
+      chan,
+      (msg: { payload?: unknown }) => {
+        /* PICK 1 OF 3: the tap carries the chest the revealer picked, and
+           whether the 5-second window ran out and drew it at random. Show it at
+           once; the offer (every chest's amount) is read by the effect below
+           until it lands. */
+        const p = (msg?.payload ?? {}) as { awardId?: unknown; slot?: unknown; auto?: unknown };
+        const awardId = typeof p.awardId === 'string' ? p.awardId : '';
+        // Only the chest it was sent for. An older sender with no award id opens
+        // only a chest that has none either (the legacy one-shot path).
+        markChestOpened(awardId || MYSTERY_CHEST_LEGACY_KEY);
+        if (!awardId) return;
+        const slot = Math.floor(Number(p.slot));
+        if (slot >= 1 && slot <= 3) {
+          setChestRemoteSlots((prev) => ({ ...prev, [awardId]: { slot, auto: p.auto === true } }));
+        }
       }
-    });
-    if (chan.state !== 'joined') {
+    );
+    if (chan.state !== 'joined' && chan.state !== 'joining') {
       try {
         chan.subscribe();
       } catch (err) {
@@ -2564,17 +2580,18 @@ function LiveTablePage({
       }
     }
     return () => {
+      detachOpenedListener();
       chestChannelRef.current = null;
       // 2026-08-22: actually release the channel. Nulling the ref alone
       // leaked one subscribed Supabase channel per table mount (x6 in
       // MultiTablePage) for the life of the page.
       try {
-        masterBus.removeRegisteredChannel(`mystery-chest-${tableId}`, chan);
+        masterBus.removeRegisteredChannel(channelKey, chan);
       } catch {
         /* best effort */
       }
     };
-  }, [tableId]);
+  }, [tableId, isMysteryBountyTable]);
   /**
    * FIRST-PAINT IDENTITY (2026-08-28, flash sweep): these began at
    * 'Player' / '' and the real name and avatar arrived only after
@@ -17813,6 +17830,7 @@ function LiveTablePage({
           }
 
           if (isMounted) {
+            setIsMysteryBountyTable(isMysteryBountyTableRow(tournData));
             setMysteryChestsLive(mysteryChestsLiveFromRow(tournData));
             setMysteryChestsOnly(mysteryChestsOnlyFromRow(tournData));
           }
@@ -19248,6 +19266,7 @@ function LiveTablePage({
                 // Same table scoping as the reveal: this rides the tournament
                 // channel, so a knockout on table 3 must not open a chest here.
                 if (p.tableId && p.tableId !== tableId) return;
+                setIsMysteryBountyTable(true);
                 const awardKey = String(p.awardId || '');
                 if (!awardKey || chestSeenRef.current.has(awardKey)) return;
                 chestSeenRef.current.add(awardKey);
@@ -19270,6 +19289,7 @@ function LiveTablePage({
                    this, so the table learned the phase had changed from its
                    first chest. Every seat's badge turns to the mystery prize,
                    and the table is told once per event. */
+                setIsMysteryBountyTable(true);
                 setMysteryChestsLive(true);
                 const tid = tableStateRef.current.tournamentId || table.tournament_id;
                 if (claimMysteryLiveAnnouncement(mysteryLiveAnnouncedRef.current, tid)) {
@@ -19279,6 +19299,7 @@ function LiveTablePage({
                 /* THE PRIZES ARE SET (Dan 2026-11-13). Entry has closed and the
                    ladder is sealed from the finalized pool; tell the table once
                    per event, and let the tap open the lobby on Bounties. */
+                setIsMysteryBountyTable(true);
                 const tid = tableStateRef.current.tournamentId || table.tournament_id;
                 if (claimMysteryLiveAnnouncement(mysteryPrizesSetAnnouncedRef.current, tid)) {
                   toast.info(MYSTERY_BOUNTY_PRIZES_SET_TEXT, 6000, () => {
@@ -19339,6 +19360,7 @@ function LiveTablePage({
                   if (b.tableId && b.tableId !== tableId) {
                     return;
                   }
+                  setIsMysteryBountyTable(true);
                   // TWO-PHASE REVEAL. The amount now arrives in CENTS on
                   // `amountCents`; `amount` is the pre-2026-08-25 field and is
                   // kept as the fallback so an older engine build still shows a
@@ -19892,6 +19914,7 @@ function LiveTablePage({
         bountyMapPollTimer = null;
       }
       bountyMapRefreshRef.current = null;
+      setIsMysteryBountyTable(false);
       setMysteryChestsLive(false);
       setMysteryChestsOnly(false);
       addOnPresentationEpochRef.current += 1;
