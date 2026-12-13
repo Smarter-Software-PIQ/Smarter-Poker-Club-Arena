@@ -129,6 +129,15 @@ describe('the head in chips, against the independent hand calculation', () => {
     close(head(byAverage)!.chips, 80 / 9);
   });
 
+  it('a free-buy PKO with no prize pool yet: a chip is priced on the heads still in play alone', () => {
+    // 180 heads of 20.00 on 7,200 chips and a regular prize pool of 0: 50 cents a chip, half a head = 20 chips
+    const noPool = { ...PKO, prizePoolCents: 0 };
+    close(bountyHeadCentsPerChip(noPool)!, 50);
+    close(head(noPool)!.chips, 20);
+    // nothing at all left to win with chips: no price, no head
+    expect(head({ ...noPool, meanBountyCents: 0 })).toBeNull();
+  });
+
   it('a mystery bounty is the mean unopened chest while active, and nothing before or after', () => {
     expect(bountyHeadKind(MYSTERY('pending'))).toBeNull();
     expect(head(MYSTERY('pending'))).toBeNull();

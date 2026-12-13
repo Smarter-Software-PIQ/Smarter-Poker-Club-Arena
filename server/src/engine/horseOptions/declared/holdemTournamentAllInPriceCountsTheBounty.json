@@ -180,5 +180,27 @@
   ],
   "referenceDecisionSources": {
     "src/engine/HorseHoldemTournamentBountyHead.ts": "the default-off head of a covered all-in player in a tournament all-in price (2026-12-13, holdemTournamentAllInPriceCountsTheBounty): the cash a knockout pays now converted to chips at (regular prize pool + bounty money still in play) / chips in play, the rule that a chip-only chart fold changes only where min(chip EV, 0) + head EV > 0, and the first-in jam priced with the heads of the covered players behind; pure arithmetic, no clock, no random draw; off it is never called"
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "holdemPricedCall": [
+        1,
+        "holdemTournamentAllInPriceCountsTheBounty per-hand receipt: builds the call the priced verdict already decided, only to name it in the receipt; the decision returned is not taken from this call"
+      ],
+      "noteBountyHeadChange": [
+        3,
+        "holdemTournamentAllInPriceCountsTheBounty per-hand receipt: names a decision the head changed and the band of the head used (noteFire + noteDecisionRuleReceipt); it returns nothing and decides nothing"
+      ]
+    },
+    "outside": {
+      "return holdemBountyHeadChartCall(decision, player, gs, vi, opts, tele, phase6Ref);": [
+        1,
+        "holdemTournamentAllInPriceCountsTheBounty: the chart-fold head price is handed the telemetry flag only so it can note its receipts; its verdict never reads the flag"
+      ],
+      "tele: boolean,": [
+        1,
+        "holdemTournamentAllInPriceCountsTheBounty: the telemetry flag parameter of holdemBountyHeadChartCall, read only to gate receipts"
+      ]
+    }
   }
 }

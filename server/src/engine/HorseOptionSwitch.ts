@@ -1494,8 +1494,8 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
   ],
   holdemTournamentAllInPriceCountsTheBounty: [
     HOLDEM,
-    "Hold'em tournaments with a live bounty (PKO, flat knockout, active mystery), preflop: the call of an all-in at 25bb or less (or committed) and the first-in jam at 15bb or less, where the Horse covers the player at risk",
-    'the head a knockout pays now, in chips at (prize pool + bounties still in play) / chips in play, joins the price; a chip-only chart fold changes only where min(chip EV, 0) + head EV > 0; no random draw',
+    "Hold'em bounty tournaments, preflop: the call of an all-in at <= 25bb and the first-in jam at <= 15bb, where the Horse covers the player at risk",
+    'the head a knockout pays now joins the price in chips; a chip-only chart fold changes only where min(chip EV, 0) + head EV > 0; no random draw',
   ],
   holdemTournamentShortHandedBlindsReadTheOpener: [
     HOLDEM,
