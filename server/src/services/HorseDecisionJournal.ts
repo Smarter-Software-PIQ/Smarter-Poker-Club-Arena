@@ -1200,8 +1200,9 @@ export function relayHorseDecisionJournalHealth(report: unknown, source = 'defau
   if (health) relayed.set(source, { health, at: performance.now() });
 }
 /** The shards' reports as one /health section. Mode, failure and pause fields
- * are the least healthy shard's; the catalog figures describe the one shared
- * archive, so they are the freshest shard's; `queued` is the shards' sum. */
+ * are the least healthy shard's; per-shard ring/record figures are the freshest
+ * shard's; `catalogBytes` and `queued` are summed across all active reporting
+ * shards because each shard owns its own SQLite catalog (2026-09-28). */
 function combinedRelayedHealth(): HorseJournalHealth {
   const now = performance.now();
   const reports = [...relayed.values()].map(({ health, at }) => {
@@ -1225,11 +1226,17 @@ function combinedRelayedHealth(): HorseJournalHealth {
       freshest[key as keyof HorseJournalHealth],
     ])
   );
+  const catalogByteSamples = reports
+    .map((h) => h.catalogBytes)
+    .filter((v): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0);
+  const totalCatalogBytes =
+    catalogByteSamples.length > 0 ? catalogByteSamples.reduce((sum, n) => sum + n, 0) : null;
   const { capture: _capture, ...modeFields } = worst;
   void _capture;
   return withCapture({
     ...modeFields,
     ...stats,
+    catalogBytes: totalCatalogBytes,
     queued: reports.reduce((n, h) => n + h.queued, 0),
     reportAgeMs: Math.max(...reports.map((h) => h.reportAgeMs ?? 0)),
     publishers: { total: reports.length, byMode },

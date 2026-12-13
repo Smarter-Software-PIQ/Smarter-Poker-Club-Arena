@@ -211,4 +211,6 @@ check(sql(f"select diamonds from profiles where id='{race_user}'")==str(expected
 check(sql('select difference from fn_ca_diamond_register_vs_supply()')=='0.00', 'concurrent shop spend and cashout conserve registered supply')
 check(sql(discrepancy_count)=='0', 'concurrent shop spend and cashout reconcile')
 check(sql('select count(*) from ca_ledger_write_failures')=='0', 'production audit triggers complete without hidden failures')
+check(sql("select sum(net) = fn_ca_mint_supply('diamonds') from smarter_private.diamond_supply_parts") == 't',
+      'journal supply projection agrees after concurrent spends, releases and rollback')
 print(f'{passed} additional assertions passed', flush=True)

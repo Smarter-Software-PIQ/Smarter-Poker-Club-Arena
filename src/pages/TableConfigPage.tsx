@@ -735,7 +735,7 @@ export default function TableConfigPage({
     (async () => {
       try {
         const resolved = await resolveClubUUID(clubId);
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('tournaments')
           .select('id, name, tournament_type, status, start_time')
           .eq('club_id', resolved)
@@ -743,6 +743,7 @@ export default function TableConfigPage({
           .in('status', ['REGISTERING', 'ANNOUNCED'])
           .order('start_time', { ascending: true })
           .limit(50);
+        if (error) throw error;
         if (alive) {
           setSatelliteTargets(
             ((data as Array<{ id: string; name: string }> | null) || []).map((t) => ({

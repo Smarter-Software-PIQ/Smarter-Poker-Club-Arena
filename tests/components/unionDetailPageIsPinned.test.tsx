@@ -27,6 +27,12 @@ const fixture = vi.hoisted(() => ({
   schedules: [] as unknown[],
   report: null as unknown,
   admin: true as boolean | null,
+  tournamentQueries: [] as Array<{
+    statuses: string[] | null;
+    orderCol: string | null;
+    orderOpts: { ascending?: boolean; nullsFirst?: boolean } | null;
+    limit: number | null;
+  }>,
   getUnion: vi.fn(),
   getUnionClubs: vi.fn(),
   getUnionTables: vi.fn(),
@@ -90,13 +96,53 @@ vi.mock('../../src/components/club/CreateTournamentModal', () => ({ default: () 
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
 vi.mock('../../src/lib/supabase', () => {
   const query = () => {
+    const state: {
+      statuses: string[] | null;
+      orderCol: string | null;
+      orderOpts: { ascending?: boolean; nullsFirst?: boolean } | null;
+      limit: number | null;
+    } = { statuses: null, orderCol: null, orderOpts: null, limit: null };
     const q: any = {
       select: () => q,
       eq: () => q,
-      order: () => q,
-      limit: () => Promise.resolve({ data: [], error: null }),
-      then: (ok: (r: unknown) => unknown) =>
-        Promise.resolve({ data: fixture.tournaments, error: null }).then(ok),
+      in: (col: string, values: string[]) => {
+        if (col === 'status') state.statuses = values;
+        return q;
+      },
+      order: (col: string, opts?: { ascending?: boolean; nullsFirst?: boolean }) => {
+        state.orderCol = col;
+        state.orderOpts = opts ?? {};
+        return q;
+      },
+      limit: (n?: number) => {
+        if (typeof n === 'number') state.limit = n;
+        return n === 0 ? Promise.resolve({ data: [], error: null }) : q;
+      },
+      then: (ok: (r: unknown) => unknown) => {
+        fixture.tournamentQueries.push({ ...state });
+        let rows = fixture.tournaments as Array<{ status?: string; start_time?: string | null }>;
+        if (state.statuses) {
+          rows = rows.filter((t) => !t.status || state.statuses!.includes(t.status));
+        }
+        if (state.orderCol === 'start_time') {
+          const asc = state.orderOpts?.ascending !== false;
+          const nullsFirst =
+            state.orderOpts?.nullsFirst !== undefined ? state.orderOpts.nullsFirst : !asc;
+          rows = [...rows].sort((a, b) => {
+            const aNull = !a.start_time;
+            const bNull = !b.start_time;
+            if (aNull && bNull) return 0;
+            if (aNull) return nullsFirst ? -1 : 1;
+            if (bNull) return nullsFirst ? 1 : -1;
+            const diff = new Date(a.start_time!).getTime() - new Date(b.start_time!).getTime();
+            return asc ? diff : -diff;
+          });
+        }
+        if (typeof state.limit === 'number') {
+          rows = rows.slice(0, state.limit);
+        }
+        return Promise.resolve({ data: rows, error: null }).then(ok);
+      },
     };
     return q;
   };
@@ -338,6 +384,7 @@ beforeEach(() => {
   fixture.clubs = CLUBS;
   fixture.tables = TABLES;
   fixture.tournaments = TOURNAMENTS;
+  fixture.tournamentQueries = [];
   fixture.schedules = SCHEDULES;
   fixture.report = REPORT;
   fixture.admin = true;
@@ -1174,5 +1221,66 @@ describe('the Union Command page prints the same figures, words and controls', (
         "text": "Checking Union Management Access",
       }
     `);
+  });
+
+  it('queries active union tournaments with nullsFirst: false so >= 200 NULL-start_time closed SNG/Spin rows never evict live MTTs', async () => {
+    const historicalClosedNullRows = Array.from({ length: 220 }, (_, i) => ({
+      id: `closed-sng-${i}`,
+      name: `Closed Spin ${i}`,
+      status: 'COMPLETED',
+      buy_in_amount: 10,
+      buy_in_fee: 1,
+      current_players: 3,
+      max_players: 3,
+      start_time: null,
+      clubs: { name: 'Aces Club' },
+    }));
+    fixture.tournaments = [
+      ...historicalClosedNullRows,
+      {
+        id: 'live-mtt-1',
+        name: 'Prime Live MTT',
+        status: 'RUNNING',
+        buy_in_amount: 100,
+        buy_in_fee: 10,
+        current_players: 88,
+        max_players: 200,
+        start_time: '2026-12-13T18:00:00Z',
+        clubs: { name: 'Aces Club' },
+      },
+      {
+        id: 'reg-mtt-1',
+        name: 'Upcoming Registering MTT',
+        status: 'REGISTERING',
+        buy_in_amount: 50,
+        buy_in_fee: 5,
+        current_players: 19,
+        max_players: 100,
+        start_time: '2026-12-13T20:00:00Z',
+        clubs: { name: 'Aces Club' },
+      },
+    ];
+
+    mount();
+    await flush();
+
+    expect(fixture.tournamentQueries).toEqual([
+      {
+        statuses: ['REGISTERING', 'ANNOUNCED', 'RUNNING'],
+        orderCol: 'start_time',
+        orderOpts: { ascending: true, nullsFirst: false },
+        limit: 200,
+      },
+      {
+        statuses: ['COMPLETED', 'CANCELLED'],
+        orderCol: 'start_time',
+        orderOpts: { ascending: false, nullsFirst: false },
+        limit: 50,
+      },
+    ]);
+
+    await open('Tournaments');
+    expect(screen.getByText('Prime Live MTT')).toBeInTheDocument();
+    expect(screen.getByText('Upcoming Registering MTT')).toBeInTheDocument();
   });
 });

@@ -154,6 +154,7 @@ const TournamentClockForEvent: React.FC<TournamentClockProps> = ({
 
   const tickRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const refreshSequenceRef = useRef(0);
+  const lastBreakEndRefreshAtRef = useRef<number>(-Infinity);
   const deferredRefreshRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const refreshPendingRef = useRef(false); // guard against multiple 0-hit refreshes
   const [isFullscreen, setIsFullscreen] = useState(fullscreen);
@@ -506,7 +507,14 @@ const TournamentClockForEvent: React.FC<TournamentClockProps> = ({
           breakTimeRemaining: 0,
           breakEndsAtMs: null,
         }));
-        refreshState();
+        // tournamentEventBridge emits both TOURNAMENT_BREAK_END and BREAK_END
+        // synchronously for legacy listener compatibility. Coalesce the twin
+        // delivery so one break end triggers one refreshState() read, not two.
+        const now = Date.now();
+        if (now - lastBreakEndRefreshAtRef.current >= 250) {
+          lastBreakEndRefreshAtRef.current = now;
+          refreshState();
+        }
       }
     },
     [tournamentId, refreshState]

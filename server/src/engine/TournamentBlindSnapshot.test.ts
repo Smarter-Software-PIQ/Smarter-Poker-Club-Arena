@@ -1,4 +1,8 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
 import { createHash } from 'node:crypto';
 import { HandController } from './HandController.js';
 import { horseTournamentProvenanceMatchesSnapshot } from './HorseTournamentContextProvenance.js';

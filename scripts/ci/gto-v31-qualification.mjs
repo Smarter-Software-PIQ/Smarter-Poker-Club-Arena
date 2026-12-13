@@ -28,7 +28,9 @@ const HEX = /^[0-9a-f]{64}$/;
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
 const KINDS = ['paired_replay', 'league'];
 const FAMILIES = ['cash', 'spin', 'tourney_ev', 'tourney_icm'];
-export const WORKERS = 8;
+export const MAX_WORKERS = 8;
+export const WORKERS = MAX_WORKERS;
+export const validWorkerCount = (n) => Number.isSafeInteger(n) && n >= 1 && n <= MAX_WORKERS;
 /** The host operation's whole budget; the host script enforces the same nine minutes. */
 export const PROMOTION_BUDGET_MS = 9 * 60_000;
 const exact = (v, keys) => v && typeof v === 'object' && !Array.isArray(v) &&
@@ -273,6 +275,8 @@ export function hostTranscript(stdout, exitCode) {
 
 /** One worker-count/cell-count generic reload or status receipt from reloadPublic215Stores. */
 export function storeReceiptValid(v, p, operation, now = Date.now()) {
+  const expectedWorkers = p.workerCount ?? WORKERS;
+  if (!validWorkerCount(expectedWorkers)) return false;
   if (!exact(v, ['format', 'operation', 'observedAt', 'sourceSha', 'receipt']) ||
       v.format !== 'v31_explicit_store_control_receipt_v1' || v.operation !== operation || v.sourceSha !== p.servingSha)
     return false;
@@ -281,11 +285,11 @@ export function storeReceiptValid(v, p, operation, now = Date.now()) {
   const r = v.receipt;
   if (!exact(r, ['checksum', 'datasetId', 'expectedCells', 'requestId', 'state', 'workers']) || r.checksum !== p.checksum ||
       r.datasetId !== p.datasetId || r.requestId !== p.requestId || r.expectedCells !== p.cellCount ||
-      r.state !== 'complete' || !Array.isArray(r.workers) || r.workers.length !== WORKERS) return false;
+      r.state !== 'complete' || !Array.isArray(r.workers) || r.workers.length !== expectedWorkers) return false;
   const seen = new Set();
   for (const a of r.workers) {
     if (!exact(a, ['worker', 'type', 'operation', 'requestId', 'ok', 'count', 'dataset', 'error']) ||
-        !Number.isInteger(a.worker) || a.worker < 0 || a.worker >= WORKERS || seen.has(a.worker) ||
+        !Number.isInteger(a.worker) || a.worker < 0 || a.worker >= expectedWorkers || seen.has(a.worker) ||
         a.type !== 'V31_STORE_CONTROL_ACK' || a.operation !== operation || a.requestId !== p.requestId || a.ok !== true ||
         a.count !== p.cellCount || a.error !== null || !exact(a.dataset, ['id', 'checksum']) ||
         a.dataset.id !== p.datasetId || a.dataset.checksum !== p.checksum) return false;
@@ -294,15 +298,18 @@ export function storeReceiptValid(v, p, operation, now = Date.now()) {
   return true;
 }
 
-export function promotionRequest({ datasetId, checksum, engineSha, servingSha, requestId, cellCount, afterUtc,
+export function promotionRequest({ datasetId, checksum, engineSha, servingSha, requestId, cellCount, workerCount, afterUtc,
   closureDigest, boundBy }) {
   if (!UUID.test(datasetId ?? '') || !HEX.test(checksum ?? '') || !fullSha(engineSha) || !fullSha(servingSha) ||
       !UUID.test(requestId ?? '') || !Number.isSafeInteger(cellCount) || cellCount < 1 || cellCount > 10000 ||
+      (workerCount !== undefined && !validWorkerCount(workerCount)) ||
       typeof afterUtc !== 'string' || new Date(afterUtc).toISOString() !== afterUtc ||
       !HEX.test(closureDigest ?? '') || closureDigest === '0'.repeat(64) ||
       typeof boundBy !== 'string' || !/^[A-Za-z0-9:._/@-]{1,200}$/.test(boundBy))
     throw new Error('An exact promotion request is required');
-  return { datasetId, checksum, engineSha, servingSha, requestId, cellCount, afterUtc, closureDigest, boundBy };
+  return workerCount === undefined
+    ? { datasetId, checksum, engineSha, servingSha, requestId, cellCount, afterUtc, closureDigest, boundBy }
+    : { datasetId, checksum, engineSha, servingSha, requestId, cellCount, workerCount, afterUtc, closureDigest, boundBy };
 }
 
 /**
@@ -325,8 +332,10 @@ export function servingGateCommit(repo, sha) {
 }
 
 export function readinessRequest(p) {
+  const workerCount = p.workerCount ?? WORKERS;
+  if (!validWorkerCount(workerCount)) throw new Error('An exact promotion worker count is required');
   return { version: 1, sourceSha: p.servingSha, datasetId: p.datasetId, datasetChecksum: p.checksum,
-    cellCount: p.cellCount, workerCount: WORKERS, afterUtc: p.afterUtc };
+    cellCount: p.cellCount, workerCount, afterUtc: p.afterUtc };
 }
 
 const quote = (s) => "'" + String(s).replaceAll("'", "'\\''") + "'";
@@ -358,12 +367,21 @@ export function promotionVerdict(p, transcript, healthAfter, now = Date.now()) {
   const ready = transcript.stages.readiness?.at(-1);
   const live = healthAfter?.liveHorseDecision;
   const store = live?.solverStores;
-  if (!['promoted', 'already-promoted'].includes(promote?.result) || promote.engineCommit !== p.engineSha ||
+  const expectedWorkers = p.workerCount ?? WORKERS;
+  if (!validWorkerCount(expectedWorkers) ||
+      !['promoted', 'already-promoted'].includes(promote?.result) || promote.engineCommit !== p.engineSha ||
       !['bound', 'already-bound'].includes(bind?.result) || bind.servingCommit !== p.servingSha ||
       !storeReceiptValid(load, p, 'reload', now) || !storeReceiptValid(status, p, 'status', now) ||
       !readinessReceiptMatches(ready, readinessRequest(p)) ||
       healthAfter?.status !== 'ok' || healthAfter.releaseSha !== p.servingSha || live?.phase !== 'ready' ||
-      live.workerCount !== WORKERS || store?.postflopV31 !== p.cellCount ||
+      live.workerCount !== expectedWorkers ||
+      (Array.isArray(live.workers) &&
+        (live.workers.length !== expectedWorkers ||
+          new Set(live.workers.map((w) => w?.index)).size !== expectedWorkers ||
+          live.workers.some(
+            (w) => !Number.isInteger(w?.index) || w.index < 0 || w.index >= expectedWorkers || w.phase !== 'ready'
+          ))) ||
+      store?.postflopV31 !== p.cellCount ||
       store.postflopV31Dataset?.id !== p.datasetId || store.postflopV31Dataset?.checksum !== p.checksum)
     return { ...verdict, outcome: 'promoted-loaded-readiness-unproved', changed: true, rerun: true, serving: 'unknown' };
   return { ...verdict, promotion: promote.result };
@@ -659,7 +677,18 @@ async function runPromotion(selected, directory) {
     receipt.epoch = { epoch_id: plan.epoch.epoch_id, epoch_no: plan.epoch.epoch_no, engine_commit: plan.epoch.engine_commit };
     const servingBody = await health();
     const serving = servingIdentity(servingBody);
-    if (servingBody.liveHorseDecision?.workerCount !== WORKERS) throw new Error('The serving fleet is not eight ready workers');
+    const workerCount = servingBody.liveHorseDecision?.workerCount;
+    const workers = servingBody.liveHorseDecision?.workers;
+    if (
+      !validWorkerCount(workerCount) ||
+      (Array.isArray(workers) &&
+        (workers.length !== workerCount ||
+          new Set(workers.map((w) => w?.index)).size !== workerCount ||
+          workers.some(
+            (w) => !Number.isInteger(w?.index) || w.index < 0 || w.index >= workerCount || w.phase !== 'ready'
+          )))
+    )
+      throw new Error('The serving fleet does not report a valid ready worker count');
     protectedCommit(control, plan.epoch.engine_commit);
     protectedCommit(control, serving.releaseSha);
     // Contract v3: the strict re-check replaces whole-closure identity. The
@@ -680,7 +709,7 @@ async function runPromotion(selected, directory) {
     if (refusal) throw new Error(`Refused near a maintenance boundary (${refusal}); nothing changed`);
     const cellCount = Number(dataset.runtime_cells);
     const p = promotionRequest({ datasetId: selected.dataset, checksum: dataset.dataset_checksum,
-      engineSha: plan.epoch.engine_commit, servingSha: serving.releaseSha, requestId: randomUUID(), cellCount,
+      engineSha: plan.epoch.engine_commit, servingSha: serving.releaseSha, requestId: randomUUID(), cellCount, workerCount,
       afterUtc: new Date().toISOString(), closureDigest: compatibility.serving.digest,
       boundBy: provider().replace(/[^A-Za-z0-9:._/@-]/g, '-').slice(0, 200) });
     receipt.request = p;

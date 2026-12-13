@@ -7,7 +7,10 @@ import * as leadership from '../services/leadership.js';
 import * as financialAlerts from '../services/financialAlerts.js';
 
 vi.mock('../services/errorReporter.js', () => ({ reportError: vi.fn() }));
-beforeEach(() => vi.mocked(reportError).mockClear());
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+  vi.mocked(reportError).mockClear();
+});
 afterEach(() => vi.restoreAllMocks());
 const row = (id: string, started_at: string | null = '2026-09-14T10:00:00Z') => ({
   id,

@@ -239,6 +239,10 @@
 # promo-principal-product-expiry, sp-announcement-award-15m,
 # sp-relaunch-award-15m). Audited and pinned together with
 # tests/the-scheduled-work-roster-is-pinned.law.test.ts.
+# 2026-12-13: active count unchanged at 190. Phase 16 staggered two heavy hourly
+# audits out of the 06:50-06:55 CST collision window via cron.alter_job:
+# spin_unpaid_check (50 * * * * -> 27 * * * *) and
+# ca-conservation-sweep-hourly (52 * * * * -> 42 * * * *).
 agent-weekly-statements	15 11-18 * * 1
 bbj-rollup-catchup	45 * * * *
 bus-event-log-retention-daily	41 6 * * *
@@ -255,7 +259,7 @@ ca-cash-pot-conservation-hourly	34 */6 * * *
 ca-cash-seat-occupancy-history-prune-daily	40 5 * * *
 ca-chip-wallet-day-seal	30 * * * *
 ca-collusion-daily	20 4 * * *
-ca-conservation-sweep-hourly	52 * * * *
+ca-conservation-sweep-hourly	42 * * * *
 ca-crash-settle-abandoned-minute	* * * * *
 ca-cron-health-30m	7,37 * * * *
 ca-currency-meter-nightly	20 7 * * *
@@ -407,7 +411,7 @@ sp_resolve_settled_prize_alerts_15m	9,24,39 * * * *
 sp_upcoming_tournament_pushes	* * * * *
 spin_chip_conservation_hourly	49 * * * *
 spin_fairness_check_hourly	44 * * * *
-spin_unpaid_check	50 * * * *
+spin_unpaid_check	27 * * * *
 tournament_rake_settlement_check_hourly	19 * * * *
 tourney_money_conservation_deep_daily	25 3 * * *
 tourney_money_conservation_hourly	12 * * * *

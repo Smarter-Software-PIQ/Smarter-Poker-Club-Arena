@@ -431,6 +431,7 @@ describe('an existing decision survives its clock-only retention', () => {
 
 it('a timely fold cancels the real expiry clock before its pending bytes are acknowledged', async () => {
   vi.useFakeTimers({
+    now: Date.UTC(2026, 11, 11, 18, 0, 0),
     toFake: ['Date', 'setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
   });
   _resetActionIdempotencyForTests();

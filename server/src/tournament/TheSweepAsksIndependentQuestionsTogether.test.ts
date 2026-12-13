@@ -221,7 +221,7 @@ async function sweep(manager: any): Promise<number> {
 describe('the sweep asks independent questions together', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   });
   afterEach(() => vi.useRealTimers());
 
@@ -468,7 +468,7 @@ describe('the sweep asks independent questions together', () => {
 describe('the chip-cap inputs travel together', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   });
   afterEach(() => vi.useRealTimers());
 

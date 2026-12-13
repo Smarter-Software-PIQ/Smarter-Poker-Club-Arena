@@ -1,44 +1,628 @@
 /**
  * ═══════════════════════════════════════════════════════════════════════════
- *  THE DISCARDED-ERROR-READ RATCHET (2026-08-29, round 10)
+ *  THE DISCARDED-ERROR-READ RATCHET (2026-08-29, round 10; AST upgrade Wave Q)
  * ═══════════════════════════════════════════════════════════════════════════
  *
  * `const { data } = await supabase...` without the error bound is the single
  * most repeated bug shape in this codebase's history: PostgREST RESOLVES with
  * `{ error }` rather than throwing, so a failed query is indistinguishable
  * from an empty result and the code answers a question it could not answer.
- * Rounds 7, 8 and 9 of the 2026-08 sweep closed FIFTY-TWO of these across
- * the tournament and table surfaces - among them a path that could cancel a
- * healthy tournament off a timeout, a money-path fork decided by a guess,
- * and duplicate money-action gates that failed open.
  *
- * This test is the ratchet that stops the shape returning. It counts the
- * pattern per file across all of src/ and compares against the baseline
- * frozen below:
+ * Wave Q (2026-12-12) upgraded this ratchet from a single regex to a
+ * TypeScript Compiler API (`ts.createSourceFile`) AST guard that catches all
+ * 11 discarded-error shapes across all of `src/`:
+ *   1. Multiline destructure (`const {\n data \n} = await supabase...`)
+ *   2. Space-free destructure (`const {data} = await supabase...`)
+ *   3. Default initializer destructure (`const { data = [] } = await supabase...`)
+ *   4. Multi-property destructure without error (`const { data, count } = await supabase...`)
+ *   5. `let` / `var` bindings (`let { data } = await supabase...`)
+ *   6. `Promise.all([{ data }])` array destructuring
+ *   7. `.then(({ data }) => ...)` promise callback destructuring
+ *   8. Direct property access (`(await supabase...).data` / `.count`)
+ *   9. Unused error binding (`{ data, error: _err }` or unread `error`)
+ *  10. `await retryFetch(() => supabase...)` wrappers
+ *  11. Identifier binding (`const res = await supabase...`) without reading `res.error`
  *
- *   - a file OVER its baseline fails - bind the error and act on it
- *     (report at minimum; fail closed on money paths);
- *   - a file NOT IN the baseline with any occurrence fails - new code binds
- *     its errors from day one;
- *   - a file UNDER its baseline still passes, but tighten the number here
- *     in the same commit so the ratchet only ever turns one way.
- *
- * The audited surfaces (TournamentService, TableService, TablePage,
- * ClubHomePage) are pinned at ZERO and must stay there.
- *
- * The remaining baseline entries are inherited debt, not endorsement - 275
- * occurrences existed when this was frozen. Shrink them as files get
- * touched.
+ * Baseline across all of `src/` is pinned at ZERO.
  */
 
 import { describe, expect, it } from 'vitest';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
+import ts from 'typescript';
 
 const SRC_ROOT = join(__dirname, '..', '..', 'src');
 
-// Matches grep -E "const \{ (data|count)(: [A-Za-z_]+)? \} = await supabase"
-const PATTERN = /const \{ (?:data|count)(?:: [A-Za-z_]+)? \} = await supabase/g;
+export interface DiscardedErrorFinding {
+  line: number;
+  kind:
+    | 'object-destructure-no-error'
+    | 'unused-error-binding'
+    | 'direct-await-prop'
+    | 'identifier-without-error';
+  text: string;
+}
+
+const NON_RESULT_SUPABASE_ROOTS = new Set([
+  'channel',
+  'removeChannel',
+  'removeAllChannels',
+  'getChannels',
+  'realtime',
+]);
+const NON_RESULT_AUTH_METHODS = new Set([
+  'onAuthStateChange',
+  'startAutoRefresh',
+  'stopAutoRefresh',
+  'initialize',
+]);
+const NON_RESULT_STORAGE_METHODS = new Set(['getPublicUrl']);
+
+function unwrap(node: ts.Expression): ts.Expression;
+function unwrap(node: ts.Expression | undefined): ts.Expression | undefined;
+function unwrap(node: ts.Expression | undefined): ts.Expression | undefined {
+  let cur = node;
+  while (cur) {
+    if (
+      ts.isParenthesizedExpression(cur) ||
+      ts.isAsExpression(cur) ||
+      ts.isNonNullExpression(cur) ||
+      ts.isSatisfiesExpression(cur) ||
+      ts.isTypeAssertionExpression(cur)
+    ) {
+      cur = cur.expression;
+    } else {
+      break;
+    }
+  }
+  return cur;
+}
+
+function isIdentityArrow(fn: ts.Expression | undefined): boolean {
+  if (!fn || (!ts.isArrowFunction(fn) && !ts.isFunctionExpression(fn))) return false;
+  if (fn.parameters.length !== 1 || !ts.isIdentifier(fn.parameters[0].name)) return false;
+  const paramName = fn.parameters[0].name.text;
+  if (ts.isArrowFunction(fn) && !ts.isBlock(fn.body)) {
+    const body = unwrap(fn.body);
+    return ts.isIdentifier(body) && body.text === paramName;
+  }
+  if (
+    ts.isBlock(fn.body) &&
+    fn.body.statements.length === 1 &&
+    ts.isReturnStatement(fn.body.statements[0]) &&
+    fn.body.statements[0].expression
+  ) {
+    const ret = unwrap(fn.body.statements[0].expression);
+    return ts.isIdentifier(ret) && ret.text === paramName;
+  }
+  return false;
+}
+
+type ChainPart =
+  | { kind: 'call'; node: ts.CallExpression }
+  | { kind: 'prop'; name: string; node: ts.PropertyAccessExpression }
+  | { kind: 'id'; name: string; node: ts.Identifier };
+
+function getCallChain(expr: ts.Expression): ChainPart[] | null {
+  const parts: ChainPart[] = [];
+  let cur: ts.Expression = unwrap(expr);
+  while (cur) {
+    if (ts.isCallExpression(cur)) {
+      parts.unshift({ kind: 'call', node: cur });
+      cur = unwrap(cur.expression);
+    } else if (ts.isPropertyAccessExpression(cur)) {
+      parts.unshift({ kind: 'prop', name: cur.name.text, node: cur });
+      cur = unwrap(cur.expression);
+    } else if (ts.isIdentifier(cur)) {
+      parts.unshift({ kind: 'id', name: cur.text, node: cur });
+      break;
+    } else {
+      return null;
+    }
+  }
+  return parts;
+}
+
+function isSupabaseQueryExpr(expr: ts.Expression | undefined, queryVars: Set<string>): boolean {
+  const e = unwrap(expr);
+  if (!e) return false;
+  if (ts.isIdentifier(e) && queryVars.has(e.text)) return true;
+  if (ts.isConditionalExpression(e)) {
+    return (
+      isSupabaseQueryExpr(e.whenTrue, queryVars) || isSupabaseQueryExpr(e.whenFalse, queryVars)
+    );
+  }
+  if (
+    ts.isCallExpression(e) &&
+    ts.isIdentifier(unwrap(e.expression)) &&
+    (unwrap(e.expression) as ts.Identifier).text === 'retryFetch'
+  ) {
+    const arg0 = e.arguments[0] ? unwrap(e.arguments[0]) : undefined;
+    if (arg0 && (ts.isArrowFunction(arg0) || ts.isFunctionExpression(arg0))) {
+      if (!ts.isBlock(arg0.body)) return isSupabaseQueryExpr(arg0.body, queryVars);
+      let found = false;
+      const visit = (n: ts.Node): void => {
+        if (found) return;
+        if (
+          ts.isReturnStatement(n) &&
+          n.expression &&
+          isSupabaseQueryExpr(n.expression, queryVars)
+        ) {
+          found = true;
+          return;
+        }
+        ts.forEachChild(n, visit);
+      };
+      visit(arg0.body);
+      return found;
+    }
+  }
+
+  const chain = getCallChain(e);
+  if (!chain || chain.length < 2) return false;
+  for (let i = 0; i < chain.length; i++) {
+    const part = chain[i];
+    if (
+      part.kind === 'prop' &&
+      (part.name === 'then' || part.name === 'catch' || part.name === 'finally')
+    ) {
+      const next = chain[i + 1];
+      if (
+        part.name === 'then' &&
+        next?.kind === 'call' &&
+        isIdentityArrow(next.node.arguments[0])
+      ) {
+        continue;
+      }
+      return false;
+    }
+  }
+
+  const first = chain[0];
+  if (first.kind === 'id' && (first.name === 'ownProfile' || queryVars.has(first.name))) {
+    return true;
+  }
+  if (first.kind === 'id' && first.name === 'supabase') {
+    const second = chain[1];
+    if (!second || second.kind !== 'prop') return false;
+    if (NON_RESULT_SUPABASE_ROOTS.has(second.name)) return false;
+    if (second.name === 'auth') {
+      const third = chain[2];
+      if (!third || third.kind !== 'prop' || NON_RESULT_AUTH_METHODS.has(third.name)) return false;
+      return chain.some((p) => p.kind === 'call');
+    }
+    if (second.name === 'storage') {
+      if (chain.some((p) => p.kind === 'prop' && NON_RESULT_STORAGE_METHODS.has(p.name))) {
+        return false;
+      }
+      return chain.some((p) => p.kind === 'call');
+    }
+    if (
+      second.name === 'from' ||
+      second.name === 'rpc' ||
+      second.name === 'schema' ||
+      second.name === 'functions'
+    ) {
+      return chain.some((p) => p.kind === 'call');
+    }
+  }
+  return false;
+}
+
+function collectQueryVars(sf: ts.SourceFile): Set<string> {
+  const vars = new Set<string>();
+  for (let pass = 0; pass < 2; pass++) {
+    const visit = (node: ts.Node): void => {
+      if (ts.isVariableDeclaration(node) && ts.isIdentifier(node.name) && node.initializer) {
+        const init = unwrap(node.initializer);
+        if (!ts.isAwaitExpression(init) && isSupabaseQueryExpr(init, vars)) {
+          vars.add(node.name.text);
+        }
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(sf);
+  }
+  return vars;
+}
+
+function enclosingScope(node: ts.Node): ts.Node {
+  let cur = node.parent;
+  while (cur) {
+    if (
+      ts.isBlock(cur) ||
+      ts.isFunctionLike(cur) ||
+      ts.isSourceFile(cur) ||
+      ts.isCaseClause(cur) ||
+      ts.isDefaultClause(cur)
+    ) {
+      return cur;
+    }
+    cur = cur.parent;
+  }
+  return node.getSourceFile();
+}
+
+function isIdentifierUsedInScope(idNode: ts.Identifier, scope: ts.Node): boolean {
+  const name = idNode.text;
+  let used = false;
+  const visit = (n: ts.Node): void => {
+    if (used || n === idNode) return;
+    if (ts.isIdentifier(n) && n.text === name) {
+      const p = n.parent;
+      if (ts.isPropertyAccessExpression(p) && p.name === n) return;
+      if (ts.isPropertyAssignment(p) && p.name === n) return;
+      if (ts.isBindingElement(p) && p.propertyName === n) return;
+      if (ts.isPropertySignature(p) && p.name === n) return;
+      used = true;
+      return;
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(scope);
+  return used;
+}
+
+/**
+ * Recognizes batch error-check idioms on arrays of result objects, e.g.:
+ *   `[reports, leaks].find((r) => r.error)`
+ *   `const named = [['Revenue', rakeDataResult]] as const; for (const [, r] of named) { if (r.error) ... }`
+ */
+function isCheckedViaBatchCollection(idNode: ts.Identifier, scope: ts.Node): boolean {
+  const name = idNode.text;
+  const collectionNames = new Set<string>();
+  let checkedDirectly = false;
+
+  const callbackReadsError = (cb: ts.Expression | undefined): boolean => {
+    if (!cb || (!ts.isArrowFunction(cb) && !ts.isFunctionExpression(cb))) return false;
+    const param = cb.parameters[0]?.name;
+    if (!param) return false;
+    const paramNames = new Set<string>();
+    if (ts.isIdentifier(param)) paramNames.add(param.text);
+    else if (ts.isArrayBindingPattern(param)) {
+      for (const el of param.elements) {
+        if (ts.isBindingElement(el) && ts.isIdentifier(el.name)) paramNames.add(el.name.text);
+      }
+    }
+    let found = false;
+    const scan = (node: ts.Node): void => {
+      if (found) return;
+      if (
+        ts.isPropertyAccessExpression(node) &&
+        node.name.text === 'error' &&
+        ts.isIdentifier(unwrap(node.expression)) &&
+        paramNames.has((unwrap(node.expression) as ts.Identifier).text)
+      ) {
+        found = true;
+        return;
+      }
+      ts.forEachChild(node, scan);
+    };
+    scan(cb.body);
+    return found;
+  };
+
+  const inspectUse = (node: ts.Node): void => {
+    if (checkedDirectly || node === idNode) return;
+    if (ts.isIdentifier(node) && node.text === name) {
+      // Walk up through nested array literals / `as const` assertions
+      let container: ts.Node = node.parent;
+      let insideArray = false;
+      while (
+        container &&
+        (ts.isArrayLiteralExpression(container) ||
+          ts.isAsExpression(container) ||
+          ts.isParenthesizedExpression(container))
+      ) {
+        if (ts.isArrayLiteralExpression(container)) insideArray = true;
+        container = container.parent;
+      }
+      if (insideArray && container) {
+        // Inline `[a, b].find((r) => r.error)`
+        if (
+          ts.isPropertyAccessExpression(container) &&
+          ['find', 'some', 'filter', 'forEach', 'every'].includes(container.name.text) &&
+          ts.isCallExpression(container.parent) &&
+          callbackReadsError(container.parent.arguments[0])
+        ) {
+          checkedDirectly = true;
+          return;
+        }
+        // Assigned to a named array: `const named = [['Revenue', rakeDataResult]] as const;`
+        if (ts.isVariableDeclaration(container) && ts.isIdentifier(container.name)) {
+          collectionNames.add(container.name.text);
+        }
+      }
+    }
+    ts.forEachChild(node, inspectUse);
+  };
+  inspectUse(scope);
+  if (checkedDirectly) return true;
+  if (collectionNames.size === 0) return false;
+
+  // Check if any of the named arrays is iterated with a `.error` check
+  let checkedByLoop = false;
+  const inspectCollections = (node: ts.Node): void => {
+    if (checkedByLoop) return;
+    if (
+      ts.isForOfStatement(node) &&
+      ts.isIdentifier(unwrap(node.expression)) &&
+      collectionNames.has((unwrap(node.expression) as ts.Identifier).text)
+    ) {
+      const loopVars = new Set<string>();
+      const collectIds = (n: ts.Node): void => {
+        if (ts.isIdentifier(n)) loopVars.add(n.text);
+        ts.forEachChild(n, collectIds);
+      };
+      collectIds(node.initializer);
+      const scanBody = (n: ts.Node): void => {
+        if (checkedByLoop) return;
+        if (
+          ts.isPropertyAccessExpression(n) &&
+          n.name.text === 'error' &&
+          ts.isIdentifier(unwrap(n.expression)) &&
+          loopVars.has((unwrap(n.expression) as ts.Identifier).text)
+        ) {
+          checkedByLoop = true;
+          return;
+        }
+        ts.forEachChild(n, scanBody);
+      };
+      scanBody(node.statement);
+    } else if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(unwrap(node.expression)) &&
+      ['find', 'some', 'filter', 'forEach', 'every'].includes(
+        (unwrap(node.expression) as ts.PropertyAccessExpression).name.text
+      ) &&
+      ts.isIdentifier(
+        unwrap((unwrap(node.expression) as ts.PropertyAccessExpression).expression)
+      ) &&
+      collectionNames.has(
+        (
+          unwrap(
+            (unwrap(node.expression) as ts.PropertyAccessExpression).expression
+          ) as ts.Identifier
+        ).text
+      ) &&
+      callbackReadsError(node.arguments[0])
+    ) {
+      checkedByLoop = true;
+    }
+    ts.forEachChild(node, inspectCollections);
+  };
+  inspectCollections(scope);
+  return checkedByLoop;
+}
+
+function checkIdentifierVar(
+  idNode: ts.Identifier,
+  scope: ts.Node,
+  sf: ts.SourceFile,
+  findings: DiscardedErrorFinding[]
+): void {
+  const name = idNode.text;
+  let readsError = false;
+  let readsDataOrCount = false;
+  let forwardedWhole = false;
+
+  const visit = (n: ts.Node): void => {
+    if (n === idNode) return;
+    if (ts.isIdentifier(n) && n.text === name) {
+      const p = n.parent;
+      if (ts.isPropertyAccessExpression(p) && p.expression === n) {
+        if (p.name.text === 'error') readsError = true;
+        else if (p.name.text === 'data' || p.name.text === 'count') readsDataOrCount = true;
+        return;
+      }
+      if (ts.isElementAccessExpression(p) && p.expression === n) {
+        const arg = p.argumentExpression;
+        if (ts.isStringLiteral(arg) && arg.text === 'error') readsError = true;
+        else readsDataOrCount = true;
+        return;
+      }
+      if (
+        ts.isVariableDeclaration(p) &&
+        p.initializer &&
+        unwrap(p.initializer) === n &&
+        ts.isObjectBindingPattern(p.name)
+      ) {
+        for (const el of p.name.elements) {
+          const propName = el.propertyName
+            ? ts.isIdentifier(el.propertyName)
+              ? el.propertyName.text
+              : null
+            : ts.isIdentifier(el.name)
+              ? el.name.text
+              : null;
+          if (el.dotDotDotToken) readsError = true;
+          else if (
+            propName === 'error' &&
+            ts.isIdentifier(el.name) &&
+            isIdentifierUsedInScope(el.name, enclosingScope(p))
+          ) {
+            readsError = true;
+          } else if (propName === 'data' || propName === 'count') {
+            readsDataOrCount = true;
+          }
+        }
+        return;
+      }
+      if (ts.isPropertyAccessExpression(p) && p.name === n) return;
+      if (ts.isPropertyAssignment(p) && p.name === n) return;
+      if (ts.isBindingElement(p) && p.propertyName === n) return;
+      if (
+        ts.isReturnStatement(p) ||
+        ts.isSpreadAssignment(p) ||
+        ts.isCallExpression(p) ||
+        ts.isShorthandPropertyAssignment(p) ||
+        (ts.isPropertyAssignment(p) && p.initializer === n) ||
+        (ts.isArrowFunction(p) && p.body === n)
+      ) {
+        forwardedWhole = true;
+      }
+    }
+    ts.forEachChild(n, visit);
+  };
+  visit(scope);
+
+  if (!readsError && isCheckedViaBatchCollection(idNode, scope)) {
+    readsError = true;
+  }
+
+  if (!readsError && (readsDataOrCount || !forwardedWhole)) {
+    const lc = sf.getLineAndCharacterOfPosition(idNode.getStart(sf));
+    findings.push({
+      line: lc.line + 1,
+      kind: 'identifier-without-error',
+      text: name,
+    });
+  }
+}
+
+function checkBinding(
+  binding: ts.BindingName,
+  scope: ts.Node,
+  sf: ts.SourceFile,
+  findings: DiscardedErrorFinding[]
+): void {
+  if (ts.isObjectBindingPattern(binding)) {
+    let errorEl: ts.BindingElement | null = null;
+    let hasRest = false;
+    for (const el of binding.elements) {
+      if (el.dotDotDotToken) {
+        hasRest = true;
+        continue;
+      }
+      const propName = el.propertyName
+        ? ts.isIdentifier(el.propertyName) || ts.isStringLiteral(el.propertyName)
+          ? el.propertyName.text
+          : null
+        : ts.isIdentifier(el.name)
+          ? el.name.text
+          : null;
+      if (propName === 'error') errorEl = el;
+    }
+    if (!errorEl && !hasRest) {
+      const lc = sf.getLineAndCharacterOfPosition(binding.getStart(sf));
+      findings.push({
+        line: lc.line + 1,
+        kind: 'object-destructure-no-error',
+        text: binding.getText(sf).replace(/\s+/g, ' '),
+      });
+    } else if (errorEl && ts.isIdentifier(errorEl.name)) {
+      if (!isIdentifierUsedInScope(errorEl.name, scope)) {
+        const lc = sf.getLineAndCharacterOfPosition(errorEl.getStart(sf));
+        findings.push({
+          line: lc.line + 1,
+          kind: 'unused-error-binding',
+          text: errorEl.getText(sf),
+        });
+      }
+    }
+  } else if (ts.isIdentifier(binding)) {
+    checkIdentifierVar(binding, scope, sf, findings);
+  }
+}
+
+function isPromiseAllCall(expr: ts.Expression): ts.ArrayLiteralExpression | null {
+  if (!ts.isCallExpression(expr)) return null;
+  const callee = unwrap(expr.expression);
+  if (
+    ts.isPropertyAccessExpression(callee) &&
+    callee.name.text === 'all' &&
+    ts.isIdentifier(unwrap(callee.expression)) &&
+    (unwrap(callee.expression) as ts.Identifier).text === 'Promise'
+  ) {
+    const arg0 = expr.arguments[0] ? unwrap(expr.arguments[0]) : undefined;
+    if (arg0 && ts.isArrayLiteralExpression(arg0)) return arg0;
+  }
+  return null;
+}
+
+export function findDiscardedErrorReads(
+  sourceText: string,
+  fileName = 'fixture.tsx'
+): DiscardedErrorFinding[] {
+  const sf = ts.createSourceFile(fileName, sourceText, ts.ScriptTarget.Latest, true);
+  const queryVars = collectQueryVars(sf);
+  const findings: DiscardedErrorFinding[] = [];
+
+  const visit = (node: ts.Node): void => {
+    // 1. VariableDeclaration (`const` / `let` / `var`): direct await or Promise.all
+    if (ts.isVariableDeclaration(node) && node.initializer) {
+      const init = unwrap(node.initializer);
+      if (ts.isAwaitExpression(init)) {
+        const awaited = unwrap(init.expression);
+        if (isSupabaseQueryExpr(awaited, queryVars)) {
+          checkBinding(node.name, enclosingScope(node), sf, findings);
+        } else {
+          const allArr = isPromiseAllCall(awaited);
+          if (allArr && ts.isArrayBindingPattern(node.name)) {
+            allArr.elements.forEach((el, idx) => {
+              const bindEl = node.name.elements[idx];
+              if (bindEl && ts.isBindingElement(bindEl) && isSupabaseQueryExpr(el, queryVars)) {
+                checkBinding(bindEl.name, enclosingScope(node), sf, findings);
+              }
+            });
+          }
+        }
+      }
+    }
+
+    // 2. Direct property access: `(await supabase...).data` or `.count`
+    if (
+      ts.isPropertyAccessExpression(node) &&
+      (node.name.text === 'data' || node.name.text === 'count')
+    ) {
+      const target = unwrap(node.expression);
+      if (ts.isAwaitExpression(target) && isSupabaseQueryExpr(target.expression, queryVars)) {
+        const lc = sf.getLineAndCharacterOfPosition(node.getStart(sf));
+        findings.push({
+          line: lc.line + 1,
+          kind: 'direct-await-prop',
+          text: node.name.text,
+        });
+      }
+    }
+
+    // 3. `.then(cb)` on a Supabase query or `Promise.all([...])`
+    if (
+      ts.isCallExpression(node) &&
+      ts.isPropertyAccessExpression(unwrap(node.expression)) &&
+      (unwrap(node.expression) as ts.PropertyAccessExpression).name.text === 'then'
+    ) {
+      const receiver = unwrap((unwrap(node.expression) as ts.PropertyAccessExpression).expression);
+      const cb = node.arguments[0] ? unwrap(node.arguments[0]) : undefined;
+      if (
+        cb &&
+        (ts.isArrowFunction(cb) || ts.isFunctionExpression(cb)) &&
+        !isIdentityArrow(cb) &&
+        cb.parameters.length >= 1
+      ) {
+        const param = cb.parameters[0].name;
+        if (isSupabaseQueryExpr(receiver, queryVars)) {
+          checkBinding(param, cb, sf, findings);
+        } else {
+          const allArr = isPromiseAllCall(receiver);
+          if (allArr && ts.isArrayBindingPattern(param)) {
+            allArr.elements.forEach((el, idx) => {
+              const bindEl = param.elements[idx];
+              if (bindEl && ts.isBindingElement(bindEl) && isSupabaseQueryExpr(el, queryVars)) {
+                checkBinding(bindEl.name, cb, sf, findings);
+              }
+            });
+          }
+        }
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  };
+
+  visit(sf);
+  return findings;
+}
 
 const walk = (dir: string, out: string[] = []): string[] => {
   for (const name of readdirSync(dir)) {
@@ -49,246 +633,218 @@ const walk = (dir: string, out: string[] = []): string[] => {
   return out;
 };
 
-const countsByFile = (): Map<string, number> => {
-  const map = new Map<string, number>();
+const findingsByFile = (): Map<string, DiscardedErrorFinding[]> => {
+  const map = new Map<string, DiscardedErrorFinding[]>();
   for (const file of walk(SRC_ROOT)) {
-    const n = (readFileSync(file, 'utf8').match(PATTERN) || []).length;
-    if (n > 0) {
+    const hits = findDiscardedErrorReads(readFileSync(file, 'utf8'), file);
+    if (hits.length > 0) {
       const rel = 'src' + file.slice(SRC_ROOT.length).replace(/\\/g, '/');
-      map.set(rel, n);
+      map.set(rel, hits);
     }
   }
   return map;
 };
 
-/** Frozen 2026-08-30 (Community Command Center). 262 occurrences. Only ever shrink. */
-const BASELINE = new Map<string, number>([
-  // 13 -> 12: phase 3 of 7 removed distributeFromTreasury, distributeChips and
-  // transferToAgent, and rewired transferToPlayer onto fn_agent_wallet_send.
-  // 12 -> 11 on 2026-09-03: phase 3 removed clawbackDistribution and
-  // getRecentDistributions, a dead parallel implementation of agent undo whose
-  // reads went nowhere anyway.
-  ['src/services/AgentService.ts', 2],
-  // 10 -> 8: union route/account authorization now reports both canonical
-  // operator lookup failures instead of discarding them during a stale load.
-  // 7 -> 6: Round 2 bound and reported an additional discarded read error.
-  ['src/pages/UnionDashboardPage.tsx', 6],
-  // 11 -> 9: Table Management's owner/admin authority read now binds both
-  // the union-owner and appointed-admin query errors instead of converting an
-  // unreadable answer into a confident access denial.
-  ['src/services/UnionService.ts', 9],
-  ['src/pages/AdminDashboardPage.tsx', 6],
-  ['src/services/ClubsService.ts', 5],
-  ['src/services/PromotionService.ts', 1],
-  ['src/services/CreditService.ts', 4],
-  // 5 -> 4: the legacy optimistic table delete and its unchecked reload were
-  // removed when all operator closes moved behind fn_close_managed_game.
-  ['src/pages/ClubDetailPage.tsx', 2],
-  ['src/services/FriendSuggestionService.ts', 1],
-  ['src/services/CreditRequestService.ts', 1],
-  ['src/services/ChipFlowService.ts', 3],
-  /* 4 -> 2 on 2026-09-11: removing the promo-rain control took two discarded
-     reads with it (the owner probe and the rain handler's catch). The ratchet
-     asked for this in the same commit, which is the point of it. */
-  /* ZERO SINCE 2026-09-11 (was 2). Both were the reads that resolve which
-     pool this page is about, and both discarded errors turned "could not ask"
-     into "this club has no jackpot" - one on the render path, where the
-     "Could Not Load The Jackpot" screen the file already contained was
-     therefore unreachable, and one on the realtime path, where it built a
-     subscription filter a union club's rows never match. The entry stays at 0
-     rather than being deleted so a reintroduction is a diff on this line. */
-  ['src/pages/BadBeatJackpotPage.tsx', 0],
-  ['src/components/social/PlayerActivityFeed.tsx', 4],
-  ['src/components/agent/ChipTransferModal.tsx', 2],
-  ['src/services/VoiceSignalService.ts', 3],
-  // 3 -> 1 on 2026-09-20: submitDispute and withdrawDispute stopped doing raw
-  // table writes and now call fn_dispute_submit / fn_dispute_withdraw, which
-  // report a reason instead of an ignored error.
-  ['src/services/DisputeService.ts', 0],
-  // 1 -> 0 on 2026-10-01: the balance read goes through the owner door
-  // (ruling 25) and reports its error.
-  ['src/services/DiamondService.ts', 0],
-  // 3 -> 2 on 2026-09-01: executePayout is gone, and with it the discarded
-  // read it did on agent_commissions after calling execute_commission_payout.
-  ['src/services/CommissionService.ts', 1],
-  // TournamentResultsPage was cleared to 0 in round 10 (the deep-link work
-  // touched the file, so its three reads were fixed under the ratchet's own
-  // rule: shrink what you touch).
-  /* ZERO SINCE 2026-09-21 (was 3). All three turned "the read did not answer"
-     into a confident wrong answer, which is CLAUDE.md 10.86 rule 1 in one
-     file: the player's registration list became "registered for nothing", so
-     a board of live Register (buy-in) buttons was shown to a player already
-     in every event; union membership became "standalone"; and the union scope
-     read became "no union", quietly dropping every union game off the board.
-     The two union reads keep the outcome they always had (fail open on the
-     affordance, fail closed on scope) - what they no longer do is reach it by
-     accident. Kept at 0 rather than deleted so a reintroduction is a diff on
-     this line. */
-  ['src/pages/tournament/TournamentLobbyPage.tsx', 0],
-  /* ZERO SINCE 2026-09-30 (was 2). Both were on the diamond wallet's own page
-     and both were the shape this ratchet exists for: the `profiles.diamonds`
-     read and the `vip_points` read discarded their errors, so a failed read
-     became `profData?.diamonds || 0` and a player was shown a balance of 0 for
-     money that was still in their wallet. Both now bind the error, report it,
-     and carry a separate 'error' state that prints "Unavailable" - a real zero
-     and an unreadable figure are no longer the same pixels. Kept at 0 rather
-     than deleted so a reintroduction is a diff on this line. */
-  ['src/pages/VIPPage.tsx', 0],
-  ['src/pages/NotificationsPage.tsx', 0],
-  ['src/pages/ClubRulesPage.tsx', 0],
-  ['src/pages/CashierTradePage.tsx', 0],
-  ['src/pages/AntiCheatPage.tsx', 3],
-  // 2 -> 0 on 2026-10-09 (Cashier launch audit S-07): the mint pre-flight
-  // reads the club through fn_club_money_panel and binds every error; the
-  // membership-role read binds and reports its error and falls to denied.
-  ['src/components/wallet/ChipMintModal.tsx', 0],
-  // 3 -> 2 in phase 7: the sub-agent read that discarded its error is gone with
-  // the dropped column it was reading, and its replacement binds the error.
-  ['src/components/agent/AgentCommissionDashboard.tsx', 0],
-  ['src/utils/settlementLock.ts', 2],
-  // 1 -> 0 on 2026-12-11 (Wave N): realtime debounced notification count now
-  // binds and reports its error instead of zeroing the unread & OS badge.
-  ['src/stores/useHeaderDataStore.ts', 0],
-  // The bank-scoped mint now uses the permission RPC and binds its error.
-  ['src/services/WalletService.ts', 0],
-  // TournamentTimerService now binds and reports both observer read errors.
-  ['src/services/TournamentTimerService.ts', 0],
-  ['src/services/ThrowableService.ts', 0],
-  ['src/services/ReferralService.ts', 1],
-  ['src/services/NotificationService.ts', 2],
-  ['src/services/MembershipService.ts', 1],
-  ['src/services/LeaderboardService.ts', 2],
-  // 2 -> 0 in chip-std cash (2026-09-02, C2): both discarded reads lived in
-  // seatHorse, the browser-side seat creator that minted a stack; it is gone
-  // with its reads, and the server fleet is the one seat creator for horses.
-  ['src/services/FinancialExportService.ts', 0],
-  // BonusService.ts was deleted 2026-09-07 with the chip daily-bonus ladder.
-  /* 0 since 2026-09-05: the last unbound read here was the player_stats
-     lookup in updateUserStats, which is now `const { data, error }` and
-     reports. See the note in that function - it was also asking a per-club
-     table for a single row. */
-  ['src/services/AchievementTriggerService.ts', 0],
-  // 2 -> 0 on 2026-10-04: union discovery now binds both membership reads and
-  // exits its loading state with a visible fail-closed authority error.
-  ['src/pages/UnionGamesPage.tsx', 0],
-  ['src/pages/MultiTablePage.tsx', 1],
-  ['src/pages/FlashPoolPage.tsx', 0],
-  ['src/pages/CreditAdminPanel.tsx', 0],
-  ['src/pages/ClubAnnouncementsPage.tsx', 0],
-  ['src/components/tournament/TournamentStartingTicker.tsx', 0],
-  // 2 -> 1 on 2026-10-01: the profiles read binds its error (ruling 25 moved it).
-  ['src/components/social/OnlineFriendsPill.tsx', 1],
-  ['src/components/social/FriendListPanel.tsx', 1],
-  // 1 -> 0 on 2026-12-03: the library's names read moved to the paged read
-  // (services/notes/playerNotesLibrary), which binds and throws its error.
-  ['src/components/gameplay/PlayerNotesPanel.tsx', 0],
-  ['src/components/common/UnionSkinGuard.tsx', 2],
-  ['src/components/agent/PlayerInviteModal.tsx', 2],
-  // Visible promo observation now binds balance and profile read errors.
-  ['src/components/agent/AgentPromoPanel.tsx', 0],
-  ['src/components/agent/AgentAnalyticsDashboard.tsx', 1],
-  ['src/components/admin/ArenaLedger.tsx', 2],
-  ['src/utils/unionScope.ts', 1],
-  // 1 -> 0 on 2026-08-29. The discarded read was in filterByPreferences(),
-  // which ran a preference query to decide who to send nothing to — the whole
-  // send path has delivered nothing since OneSignal was retired. Query and
-  // path both gone; sendToUsers() now reports every dropped notification.
-  ['src/services/PushNotificationService.ts', 0],
-  ['src/services/ProfileService.ts', 1],
-  ['src/services/PermissionService.ts', 1],
-  ['src/services/HandHistoryService.ts', 1],
-  // 1 -> 0 on 2026-09-06. Daily Mission mutations now preserve and classify
-  // PostgREST failures so retryable deadlocks cannot disappear into `void`.
-  ['src/services/DailyChallengeService.ts', 0],
-  ['src/services/BlockService.ts', 1],
-  // 1 -> 0 on 2026-10-05. VIP access now binds and reports its PostgREST
-  // failure instead of treating an unreadable account as a non-VIP account.
-  ['src/services/AvatarService.ts', 0],
-  ['src/services/AdService.ts', 1],
-  ['src/services/AchievementService.ts', 1],
-  ['src/pages/admin/AnalyticsDashboard.tsx', 0],
-  ['src/pages/XMTTPage.tsx', 0],
-  // 1 -> 0 on 2026-10-03. Statement issuing now refuses and reports a session
-  // read failure instead of treating it as an ordinary signed-out response.
-  ['src/pages/UnionStatementsPage.tsx', 0],
-  ['src/pages/TournamentPage.tsx', 1],
-  ['src/pages/TableConfigPage.tsx', 1],
-  ['src/pages/SettingsPage.tsx', 1],
-  ['src/pages/PromotionsPage.tsx', 0],
-  ['src/pages/PromoVaultPage.tsx', 0],
-  ['src/pages/ProfilePage.tsx', 0],
-  ['src/pages/PlayerStatsPage.tsx', 0],
-  ['src/pages/MemberManagementPage.tsx', 0],
-  ['src/pages/MarketplacePage.tsx', 0],
-  ['src/pages/InvitePage.tsx', 1],
-  // 1 -> 0: Round 2 bound and reported the remaining discarded read error.
-  ['src/pages/CreateUnionPage.tsx', 0],
-  ['src/lib/authToken.ts', 1],
-  ['src/hooks/useTableChat.ts', 1],
-  // 1 -> 0: a failed club-price read stays unknown instead of implying inheritance.
-  ['src/hooks/useEffectiveRake.ts', 0],
-  ['src/components/waitlist/WaitlistManager.tsx', 1],
-  ['src/components/tournament/TournamentRankingCard.tsx', 1],
-  ['src/components/tournament/MysteryBountyCelebration.tsx', 1],
-  // 1 -> 0 on 2026-10-01: presence comes from the presence door, which throws.
-  ['src/components/social/PresenceIndicator.tsx', 0],
-  ['src/components/session/SessionSummaryHost.tsx', 1],
-  ['src/components/navigation/NotificationDropdown.tsx', 1],
-  ['src/components/navigation/HamburgerMenu.tsx', 1],
-  ['src/components/agent/AgentAssignmentPanel.tsx', 0],
-  ['src/components/admin/StatsExport.tsx', 1],
-  ['src/components/admin/PlayerSearch.tsx', 1],
-  ['src/components/admin/AuditLog.tsx', 1],
-]);
+/**
+ * Wave Q (2026-12-12): ALL 11 AST shapes are cleared to ZERO across all of src/.
+ * Every Supabase read in src/ must bind and handle its error from day one.
+ */
+const BASELINE = new Map<string, number>([]);
 
 /** The 2026-08 sweep left these at zero. They stay there. */
 const AUDITED_ZERO = [
-  // 2026-09-04, phase 4: the profiles read now throws on error.
   'src/components/admin/ClubMemberManagement.tsx',
-  // 2026-09-04, phase 6: the page makes ONE gated RPC call and binds its
-  // error; the reads that used to discard one (rake, rakeback, invoices) are
-  // gone with the browser aggregation they fed.
   'src/pages/ClubFinancialsPage.tsx',
-  // 2026-09-05, phase 7: the auto-settlement read no longer swallows its
-  // failure ("non-critical: default to false" drew the switch OFF for a club
-  // whose setting was ON), and the write asks for the row it changed.
   'src/pages/SettlementPage.tsx',
   'src/services/TournamentService.ts',
   'src/services/TableService.ts',
   'src/pages/TablePage.tsx',
   'src/pages/ClubHomePage.tsx',
-  // 2026-09-23, 1 -> 0: the satellite-target read binds its error, reports
-  // it, and says the targets could not load instead of "No Upcoming
-  // Tournaments". Moved out of the baseline so the file is held at zero.
   'src/components/club/CreateTournamentModal.tsx',
 ];
 
+describe('discarded-error-read AST guard fixtures (all 11 shapes)', () => {
+  it('1. catches multiline object destructure without error', () => {
+    const hits = findDiscardedErrorReads(`
+      async function f() {
+        const {
+          data,
+        } = await supabase.from('clubs').select('id');
+        return data;
+      }
+    `);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].kind).toBe('object-destructure-no-error');
+  });
+
+  it('2. catches space-free {data} destructure', () => {
+    const hits = findDiscardedErrorReads(`
+      async function f() {
+        const {data} = await supabase.from('clubs').select('id');
+        return data;
+      }
+    `);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].kind).toBe('object-destructure-no-error');
+  });
+
+  it('3. catches default-initializer { data = [] } destructure', () => {
+    const hits = findDiscardedErrorReads(`
+      async function f() {
+        const { data = [] } = await supabase.from('clubs').select('id');
+        return data;
+      }
+    `);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].kind).toBe('object-destructure-no-error');
+  });
+
+  it('4. catches multi-property { data, count } destructure without error', () => {
+    const hits = findDiscardedErrorReads(`
+      async function f() {
+        const { data, count } = await supabase.from('clubs').select('id', { count: 'exact' });
+        return { data, count };
+      }
+    `);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].kind).toBe('object-destructure-no-error');
+  });
+
+  it('5. catches let and var bindings without error', () => {
+    const hits = findDiscardedErrorReads(`
+      async function f() {
+        let { data: a } = await supabase.from('clubs').select('id');
+        var { data: b } = await supabase.from('unions').select('id');
+        return [a, b];
+      }
+    `);
+    expect(hits).toHaveLength(2);
+    expect(hits.every((h) => h.kind === 'object-destructure-no-error')).toBe(true);
+  });
+
+  it('6. catches Promise.all([{ data }]) array destructuring', () => {
+    const hits = findDiscardedErrorReads(`
+      async function f() {
+        const [{ data: a }, { data: b }] = await Promise.all([
+          supabase.from('clubs').select('id'),
+          supabase.from('unions').select('id'),
+        ]);
+        return [a, b];
+      }
+    `);
+    expect(hits).toHaveLength(2);
+    expect(hits.every((h) => h.kind === 'object-destructure-no-error')).toBe(true);
+  });
+
+  it('7. catches .then(({ data }) => ...) callback destructuring', () => {
+    const hits = findDiscardedErrorReads(`
+      function f() {
+        supabase.from('profiles').select('id').maybeSingle().then(({ data }) => {
+          console.log(data);
+        });
+      }
+    `);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].kind).toBe('object-destructure-no-error');
+  });
+
+  it('8. catches direct (await supabase...).data and .count access', () => {
+    const hits = findDiscardedErrorReads(`
+      async function f() {
+        const rows = (await supabase.from('clubs').select('id')).data;
+        const total = (await supabase.from('clubs').select('id', { count: 'exact', head: true })).count;
+        return { rows, total };
+      }
+    `);
+    expect(hits).toHaveLength(2);
+    expect(hits.every((h) => h.kind === 'direct-await-prop')).toBe(true);
+  });
+
+  it('9. catches unused error binding (error: _err or unread error)', () => {
+    const hits = findDiscardedErrorReads(`
+      async function f() {
+        const { data: a, error: _err } = await supabase.from('clubs').select('id');
+        const { data: b, error } = await supabase.from('unions').select('id');
+        return [a, b];
+      }
+    `);
+    expect(hits).toHaveLength(2);
+    expect(hits.every((h) => h.kind === 'unused-error-binding')).toBe(true);
+  });
+
+  it('10. catches await retryFetch(() => supabase...) discarding error', () => {
+    const hits = findDiscardedErrorReads(`
+      async function f() {
+        const { data } = await retryFetch(() =>
+          supabase.from('club_members').select('club_id').then((r) => r)
+        );
+        return data;
+      }
+    `);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].kind).toBe('object-destructure-no-error');
+  });
+
+  it('11. catches const res = await supabase... without reading res.error', () => {
+    const hits = findDiscardedErrorReads(`
+      async function f() {
+        const res = await supabase.from('clubs').select('id');
+        return res.data ?? [];
+      }
+    `);
+    expect(hits).toHaveLength(1);
+    expect(hits[0].kind).toBe('identifier-without-error');
+  });
+
+  it('accepts properly bound and checked errors across all styles', () => {
+    const hits = findDiscardedErrorReads(`
+      async function f() {
+        const { data: a, error: errA } = await supabase.from('clubs').select('id');
+        if (errA) throw errA;
+
+        const res = await supabase.from('unions').select('id');
+        if (res.error) throw res.error;
+
+        const { data: b, error: errB } = await retryFetch(() =>
+          supabase.from('club_members').select('club_id').then((r) => r)
+        );
+        if (errB) throw errB;
+
+        supabase.from('profiles').select('id').maybeSingle().then(({ data, error }) => {
+          if (error) return;
+          console.log(data);
+        });
+
+        const { data: pub } = supabase.storage.from('avatars').getPublicUrl('a.png');
+        return [a, res.data, b, pub];
+      }
+    `);
+    expect(hits).toEqual([]);
+  });
+});
+
 describe('discarded-error-read ratchet', () => {
-  const current = countsByFile();
+  const current = findingsByFile();
 
   it('the Club Data promise reader keeps its resolved Supabase error bound', () => {
     const clubData = readFileSync(join(SRC_ROOT, 'pages', 'club', 'ClubDataPage.tsx'), 'utf8');
-    const dataOnlyThen = /\.then\(\s*\(\{\s*data(?:\s*:\s*[A-Za-z_$][\w$]*)?\s*\}\)/g;
-
-    expect(
-      clubData.match(dataOnlyThen) ?? [],
-      'ClubDataPage may not turn a resolved Supabase failure into an empty club name'
-    ).toEqual([]);
+    expect(findDiscardedErrorReads(clubData, 'src/pages/club/ClubDataPage.tsx')).toEqual([]);
   });
 
   it('the audited surfaces stay at zero', () => {
     for (const file of AUDITED_ZERO) {
-      expect(current.get(file) ?? 0, `${file} regained a discarded-error read`).toBe(0);
+      expect(current.get(file) ?? [], `${file} regained a discarded-error read`).toEqual([]);
     }
   });
 
   it('no file exceeds its frozen baseline, and new files start clean', () => {
     const violations: string[] = [];
-    for (const [file, n] of current) {
+    for (const [file, hits] of current) {
       const allowed = BASELINE.get(file) ?? 0;
-      if (n > allowed) {
+      if (hits.length > allowed) {
+        const detail = hits.map((h) => `L${h.line}(${h.kind}: ${h.text})`).join(', ');
         violations.push(
-          `${file}: ${n} discarded-error read(s), baseline ${allowed}. ` +
+          `${file}: ${hits.length} discarded-error read(s) [${detail}], baseline ${allowed}. ` +
             `Bind the error (const { data, error } = ...) and act on it - ` +
             `report at minimum, fail closed on money paths.`
         );
@@ -298,11 +854,9 @@ describe('discarded-error-read ratchet', () => {
   });
 
   it('a shrunk file tightens its baseline in the same commit', () => {
-    // Advisory pin: when a file drops below its baseline, this fails so the
-    // number above gets lowered - the ratchet only ever turns one way.
     const stale: string[] = [];
     for (const [file, allowed] of BASELINE) {
-      const n = current.get(file) ?? 0;
+      const n = current.get(file)?.length ?? 0;
       if (n < allowed) {
         stale.push(`${file}: now ${n}, baseline says ${allowed} - lower the baseline entry.`);
       }

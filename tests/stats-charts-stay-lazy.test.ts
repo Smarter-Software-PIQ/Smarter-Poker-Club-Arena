@@ -83,7 +83,7 @@ describe('PlayerStatsPage does not import recharts', () => {
 describe('shared profiles stay off the owner overview download', () => {
   it('loads the separate shared profile only in its own Suspense boundary', () => {
     expect(PAGE_CODE).toContain(
-      "const SharedClubStatsView = lazy(() => import('./stats/SharedClubStatsView'))"
+      "const SharedClubStatsView = lazyWithRetry(() => import('./stats/SharedClubStatsView'))"
     );
     expect(PAGE_CODE).not.toMatch(/^import\s+SharedClubStatsView\s+from/m);
     expect(PAGE_CODE).toMatch(
@@ -94,10 +94,12 @@ describe('shared profiles stay off the owner overview download', () => {
 
 describe('every tab is its own lazy chunk', () => {
   it.each(TAB_NAMES.map((t) => [t]))(
-    '%s is loaded with lazy(() => import(...)) by the page',
+    '%s is loaded with lazyWithRetry(() => import(...)) by the page',
     (tab) => {
       expect(PAGE_CODE).toMatch(
-        new RegExp(`const ${tab}\\s*=\\s*lazy\\(\\(\\)\\s*=>\\s*import\\('./stats/${tab}'\\)`)
+        new RegExp(
+          `const ${tab}\\s*=\\s*lazyWithRetry\\(\\(\\)\\s*=>\\s*import\\('./stats/${tab}'\\)`
+        )
       );
       expect(PAGE_CODE).not.toMatch(new RegExp(`^import\\s+${tab}\\s+from`, 'm'));
     }
@@ -118,16 +120,16 @@ describe('every tab is its own lazy chunk', () => {
 
 describe('all three chart components are lazy, and wrapped in Suspense', () => {
   it.each([['StatsCharts'], ['EVLuckChart'], ['BankrollTracker']])(
-    '%s is loaded with lazy(() => import(...))',
+    '%s is loaded with lazyWithRetry(() => import(...))',
     (component) => {
       expect(CODE).toMatch(
-        new RegExp(`const ${component}\\s*=\\s*lazy\\(\\(\\)\\s*=>\\s*import\\(`)
+        new RegExp(`const ${component}\\s*=\\s*lazyWithRetry\\(\\s*\\(\\)\\s*=>\\s*import\\(`)
       );
     }
   );
 
-  it('imports lazy and Suspense from react', () => {
-    expect(CODE).toMatch(/import \{[^}]*\blazy\b[^}]*\} from 'react'/);
+  it('imports lazyWithRetry and Suspense', () => {
+    expect(CODE).toMatch(/import \{[^}]*\blazyWithRetry\b[^}]*\} from/);
     expect(CODE).toMatch(/import \{[^}]*\bSuspense\b[^}]*\} from 'react'/);
   });
 
@@ -152,9 +154,11 @@ describe('off-tab work stays off the Overview critical path', () => {
     'DownlineRakePanel',
   ];
 
-  it.each(OFF_TAB_COMPONENTS)('%s is loaded with lazy(() => import(...))', (component) => {
+  it.each(OFF_TAB_COMPONENTS)('%s is loaded with lazyWithRetry(() => import(...))', (component) => {
     expect(CODE).not.toMatch(new RegExp(`^import\\s+${component}\\s+from`, 'm'));
-    expect(CODE).toMatch(new RegExp(`const ${component}\\s*=\\s*lazy\\(\\(\\)\\s*=>\\s*import\\(`));
+    expect(CODE).toMatch(
+      new RegExp(`const ${component}\\s*=\\s*lazyWithRetry\\(\\s*\\(\\)\\s*=>\\s*import\\(`)
+    );
   });
 });
 
@@ -170,7 +174,7 @@ describe('the extracted chart component owns the recharts dependency', () => {
 
   it('keeps the optional polar renderer behind its own lazy boundary', () => {
     expect(CHARTS).toMatch(
-      /const StatsPositionPiePlot\s*=\s*lazy\(\(\)\s*=>\s*import\('\.\/StatsPositionPiePlot'\)\)/
+      /const StatsPositionPiePlot\s*=\s*lazyWithRetry\(\(\)\s*=>\s*import\('\.\/StatsPositionPiePlot'\)\)/
     );
     expect(PRINT_CODE).toContain("import('../components/stats/StatsPositionPiePlot')");
   });

@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   __resetVarietyHolds,
   clearVarietyHolds,
@@ -137,7 +137,13 @@ const nextStart = (floor: T[], cap: number, varietyFirst: boolean): T | null => 
 };
 
 describe("a plan game with no table starts before another game's extra table", () => {
-  beforeEach(() => __resetVarietyHolds());
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+    __resetVarietyHolds();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
 
   it('reproduces 2026-11-18: 17 counted tables against a cap of 16, Madness empty', () => {
     const floor = todaysFloor();
@@ -271,7 +277,13 @@ describe('nothing is held in a cycle that cannot make the owed start', () => {
   /* Review of 02de6de4e2f, finding 1: a paused or behind fleet republished its
      holds every cycle, so a full game's feeder-start move (which adds no Horse)
      waited for as long as the pause lasted, behind a start nobody was making. */
-  beforeEach(() => __resetVarietyHolds());
+  beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+    __resetVarietyHolds();
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+  });
   const bump = {
     reason: 'balance',
     swap_move_id: null,

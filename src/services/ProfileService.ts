@@ -240,11 +240,16 @@ class ProfileServiceClass {
       hands: 'total_hands_played',
     }[metric];
 
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('profiles')
       .select('id, username, display_name, avatar_url, level, tier, total_hands_played, created_at')
       .order(orderColumn, { ascending: false })
       .limit(limit);
+
+    if (error) {
+      reportError(error, 'ProfileService.getLeaderboard', { metric, limit });
+      throw error;
+    }
 
     return (data || []).map(this.mapProfile);
   }

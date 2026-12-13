@@ -96,9 +96,17 @@ const EXEMPT: Record<string, { files: string[]; why: string }> = {
     files: ['src/components/table/ShareHand.css'],
     why: "WhatsApp's own brand green on its share button",
   },
-  '#00ff9f': {
+  '#166a3f': {
     files: ['src/components/table/CardImage.css', 'src/pages/TablePage.css'],
-    why: 'the neon card-back skin the user picks from the gallery',
+    why: 'the royal (Forest Weave) card-back skin the user picks from the gallery',
+  },
+  '#082e1b': {
+    files: ['src/components/table/CardImage.css', 'src/pages/TablePage.css'],
+    why: 'the royal (Forest Weave) card-back skin dark stop',
+  },
+  '#359460': {
+    files: ['src/components/table/CardImage.css', 'src/pages/TablePage.css'],
+    why: 'the royal (Forest Weave) card-back skin border accent',
   },
   '#1d5b3a': {
     files: ['src/components/table/ThemeSettingsModal.css'],

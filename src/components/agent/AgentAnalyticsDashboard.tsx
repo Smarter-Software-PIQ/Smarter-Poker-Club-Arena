@@ -10,7 +10,7 @@
  * - Promo efficiency (net chips out vs promo spent)
  */
 
-import { useState, useEffect, useCallback, useMemo } from 'react';
+import { useState, useEffect, useCallback, useMemo, useRef } from 'react';
 import { useIsMounted } from '../../hooks/useIsMounted';
 import { supabase } from '../../lib/supabase';
 import { masterBus } from '../../core/MasterBus';
@@ -52,17 +52,27 @@ export default function AgentAnalyticsDashboard({ userId, clubId }: AgentAnalyti
      clawback history is wanted it comes back as a rendered panel over a table
      that exists. */
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const isMounted = useIsMounted();
+  const reqSeqRef = useRef(0);
 
   const loadData = useCallback(async () => {
-    if (!userId || !clubId) return;
+    if (!userId || !clubId) {
+      setData([]);
+      setLoadError(null);
+      setLoading(false);
+      return;
+    }
+    const seq = ++reqSeqRef.current;
+    const isCurrent = () => isMounted.current && seq === reqSeqRef.current;
     setLoading(true);
 
     try {
       const resolvedClub = await resolveClubUUID(clubId);
+      if (!isCurrent()) return;
 
       // Fetch all distributions
-      const { data: txns } = await supabase
+      const { data: txns, error: txnsError } = await supabase
         .from('chip_transactions')
         .select('amount, created_at, transaction_type, clawed_back, to_user_id')
         .eq('from_user_id', userId)
@@ -71,18 +81,30 @@ export default function AgentAnalyticsDashboard({ userId, clubId }: AgentAnalyti
         .order('created_at', { ascending: false })
         .limit(500);
 
-      if (isMounted.current) {
-        setData(txns || []);
-      }
+      if (!isCurrent()) return;
+      if (txnsError) throw txnsError;
+
+      setData(txns || []);
+      setLoadError(null);
     } catch (err) {
       reportError(err, 'AgentAnalyticsDashboard.Error');
+      if (isCurrent()) {
+        setLoadError('Could Not Refresh Agent Analytics');
+      }
     } finally {
-      if (isMounted.current) setLoading(false);
+      if (isCurrent()) setLoading(false);
     }
-  }, [userId, clubId]);
+  }, [userId, clubId, isMounted]);
 
   useEffect(() => {
-    loadData();
+    // Clear previous club/user metrics before loading the new scope.
+    reqSeqRef.current += 1;
+    setData([]);
+    setLoadError(null);
+    void loadData();
+    return () => {
+      reqSeqRef.current += 1;
+    };
   }, [loadData]);
 
   useEffect(() => {
@@ -179,6 +201,11 @@ export default function AgentAnalyticsDashboard({ userId, clubId }: AgentAnalyti
   return (
     <div className="aad-container arena-case arena-ops-case">
       <h3 className="aad-title arena-section-title">Agent Analytics</h3>
+      {loadError && (
+        <div className="aad-error" role="alert">
+          {loadError}
+        </div>
+      )}
 
       {/* KPI Cards */}
       <div className="aad-kpis">

@@ -7,7 +7,7 @@ afterEach(() => {
 
 describe('createAdaptiveRefreshLoop', () => {
   it('retries a failed boot load promptly and returns to the slow cadence after success', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const load = vi
       .fn()
       .mockResolvedValueOnce({ ok: false, count: 0 })
@@ -34,7 +34,7 @@ describe('createAdaptiveRefreshLoop', () => {
   });
 
   it('does not overlap a slow recovery attempt', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let finish: ((result: { ok: boolean }) => void) | undefined;
     const load = vi.fn(
       () =>
@@ -63,7 +63,7 @@ describe('createAdaptiveRefreshLoop', () => {
   });
 
   it('backs off repeated failures without waiting for the normal refresh period', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const load = vi
       .fn()
       .mockResolvedValueOnce({ ok: false })
@@ -91,7 +91,7 @@ describe('createAdaptiveRefreshLoop', () => {
   });
 
   it('deduplicates concurrent direct loads and retries rejected attempts', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const load = vi
       .fn()
       .mockRejectedValueOnce(new Error('PGRST002'))

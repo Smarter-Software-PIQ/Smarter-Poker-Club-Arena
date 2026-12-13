@@ -36,7 +36,11 @@
  * same 20 seconds. The last describe block below still asserts they agree.
  */
 
-import { describe, it, expect, vi, afterEach } from 'vitest';
+import { beforeEach, describe, it, expect, vi, afterEach } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
 import { ServerTableEngine } from './ServerTableEngine.js';
 import { TimeBankEngine } from './TimeBankEngine.js';
 import { PreciseActionTimer } from './PreciseActionTimer.js';

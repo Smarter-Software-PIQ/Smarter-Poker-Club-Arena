@@ -142,7 +142,9 @@ describe('the move is announced once, whichever transport hears it first', () =>
     expect(MTP).toMatch(
       /if \(!claimMoveAnnouncement\(announcedMovesRef\.current, fromId, destinationId\)\) return;/
     );
-    expect(MTP).toMatch(/toast\.info\(`You've Been Moved To \$\{name\}`, 6000\)/);
+    expect(MTP).toMatch(
+      /toast\.info\(`You've Been Moved To \$\{name\}`, \{ vital: true, duration: 6000 \}\)/
+    );
     // The socket path (the tab re-point) ...
     expect(MTP).toMatch(
       /if \(tabIsTournament\(before\)\) \{\s*announceTournamentMoveRef\.current\(tableId, updates\.movedToTableId\);\s*\}/

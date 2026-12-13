@@ -1,0 +1,9 @@
+{
+  "_owner": "sec/wave2-1211-decoy-ca",
+  "functions": [
+    "fn_security_decoy_fingerprints",
+    "fn_security_decoy_record_use",
+    "fn_security_decoy_register",
+    "fn_security_decoy_resolve_quiet"
+  ]
+}

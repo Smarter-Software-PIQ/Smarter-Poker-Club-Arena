@@ -363,7 +363,7 @@ export interface RevocationRealtimeClient {
   };
   removeChannel(channel: unknown): unknown;
   auth: {
-    getSession(): Promise<{ data: { session: RevocationSession } }>;
+    getSession(): Promise<{ data: { session: RevocationSession }; error?: AuthErrorLike | null }>;
     onAuthStateChange(cb: (event: string, session: RevocationSession) => void): {
       data: { subscription: { unsubscribe(): void } };
     };
@@ -449,7 +449,11 @@ export function installPlayerSessionRevocationEvents(
               if (disposed || stopChannel) return;
               void supabase.auth
                 .getSession()
-                .then(({ data }) => {
+                .then(({ data, error }) => {
+                  if (error) {
+                    console.warn('[sessionRevoked] getSession retry failed:', error);
+                    return;
+                  }
                   if (!disposed && !stopChannel) bind(data.session);
                 })
                 .catch(() => {

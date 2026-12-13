@@ -35,7 +35,7 @@ const sorted = <T>(rows: T[]) =>
   [...rows].sort((a, b) => JSON.stringify(a).localeCompare(JSON.stringify(b)));
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   vi.clearAllMocks();
   vi.stubGlobal(
     'fetch',

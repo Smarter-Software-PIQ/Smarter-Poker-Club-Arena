@@ -21,7 +21,7 @@ beforeEach(async () => {
   vi.stubEnv('SUPABASE_URL', 'https://supabase.invalid');
   vi.stubEnv('SUPABASE_SERVICE_ROLE_KEY', 'unit-test-placeholder-key');
   ({ requestSatelliteSettlementReceipt: request } = await import('./satelliteSettlementRpc.js'));
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
 });
 afterEach(() => {
   vi.useRealTimers();

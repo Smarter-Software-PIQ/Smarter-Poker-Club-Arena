@@ -29,6 +29,7 @@ import {
   type ActionFlightReservation,
 } from '../http/actionIdempotency.js';
 import { reportError } from '../services/errorReporter.js';
+import { rtaBehavioralMonitor } from '../security/realtimeIntegrityGuard.js';
 
 /** Structural shape of the game server this handler needs. */
 export interface ActionDeps {
@@ -53,6 +54,8 @@ export interface ActionEngine {
   awaitActionPersistence?(): Promise<void>;
   /** Monotonic per-table telemetry seq of the last internal action recorded on this engine. */
   getLastActionTimingSeq?(): number | null;
+  /** Optional synchronous non-Horse seat check for authoritative RTA telemetry context. */
+  rtaHumanSeatContext?(userId: string): { clubId: string | null; duringTurn: boolean } | null;
   handlePlayerAction(
     userId: string,
     action: string,
@@ -196,6 +199,27 @@ export async function handleAction(
         engine.recordActionPerformance(userId, action, actionProcessingMs, null, actionTimingSeq);
       } else {
         engine.recordActionPerformance(userId, action, actionProcessingMs);
+      }
+      // Non-blocking RTA decision timing observation (flag-only; never rejects actions).
+      const decisionMs =
+        typeof body.decisionMs === 'number' && Number.isFinite(body.decisionMs)
+          ? body.decisionMs
+          : null;
+      if (decisionMs !== null) {
+        const seatCtx = engine.rtaHumanSeatContext ? engine.rtaHumanSeatContext(userId) : undefined;
+        if (seatCtx !== null) {
+          try {
+            rtaBehavioralMonitor.recordDecisionTiming({
+              userId,
+              tableId,
+              clubId: seatCtx?.clubId ?? null,
+              action: String(action),
+              decisionMs,
+            });
+          } catch {
+            /* telemetry is strictly non-blocking */
+          }
+        }
       }
     }
 

@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { soundService } from '../../services/SoundService';
-import { getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { compactChips } from '../../utils/format';
 import './HeadsUpOverlay.css';
 
@@ -128,10 +128,7 @@ export const HeadsUpOverlay: React.FC<HeadsUpOverlayProps> = ({
                 className="hu-contender__portrait"
                 alt=""
                 src={getAvatarWithFallback(player.avatar, player.userId, player.username, 200)}
-                onError={(event) => {
-                  const fallback = getAvatarWithFallback(null, player.userId, player.username);
-                  if (event.currentTarget.src !== fallback) event.currentTarget.src = fallback;
-                }}
+                onError={handleAvatarImageError}
               />
               <div className="hu-contender__plate">
                 <strong>{player.username}</strong>

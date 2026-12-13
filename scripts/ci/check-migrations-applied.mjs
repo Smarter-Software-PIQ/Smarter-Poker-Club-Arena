@@ -408,8 +408,26 @@ export function declaredObjects(sql) {
  *
  * Strict parsing for a changed migration. The ordered lifecycle lookup below
  * decides whether a removal actually follows the declaration being checked. */
+/** Legacy schemas created by historical migrations before the scoped manifest
+ *  (`20260905172107_create_ops_incident_triage_views.sql` created `ops.*` views)
+ *  are never manifested and cannot accept new declarations, but retiring their
+ *  views via DROP VIEW [IF EXISTS] ops.<view> must be permitted so upgrades
+ *  (e.g. Postgres 17.12 dropping obsolete `ops.cron_health`) are not wedged. */
+const RETIRED_LEGACY_VIEW_SCHEMAS = new Set(["ops"]);
+
 export function droppedObjects(sql) {
   const clean = executableSql(sql);
+  const droppedViews = persistentMatches(
+    clean,
+    "drop\\s+(?:materialized\\s+)?view\\s+(?:if\\s+exists\\s+)?",
+  ).filter((m) => {
+    const parts = identifierParts(m[1]);
+    return !(parts.length === 2 && RETIRED_LEGACY_VIEW_SCHEMAS.has(parts[0]));
+  });
+  const droppedTables = persistentMatches(
+    clean,
+    "drop\\s+table\\s+(?:if\\s+exists\\s+)?",
+  );
   return {
     fns: new Set(
       persistentMatches(clean, "drop\\s+function\\s+(?:if\\s+exists\\s+)?").map(
@@ -417,10 +435,7 @@ export function droppedObjects(sql) {
       ),
     ),
     tables: new Set(
-      persistentMatches(
-        clean,
-        "drop\\s+(?:materialized\\s+)?(?:table|view)\\s+(?:if\\s+exists\\s+)?",
-      ).map((m) => manifestIdentity(m[1])),
+      [...droppedTables, ...droppedViews].map((m) => manifestIdentity(m[1])),
     ),
   };
 }

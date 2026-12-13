@@ -9,12 +9,12 @@
  * the page, where `printing` can override them for the dossier.
  */
 import './StatsReadouts.css';
-import { lazy } from 'react';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import type { FullStats, HandEvidenceFilter } from './types';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const PositionWinRates = lazy(() => import('../../components/stats/PositionWinRates'));
-const PositionalRadar = lazy(() => import('../../components/stats/PositionalRadar'));
+const PositionWinRates = lazyWithRetry(() => import('../../components/stats/PositionWinRates'));
+const PositionalRadar = lazyWithRetry(() => import('../../components/stats/PositionalRadar'));
 
 export interface PositionsTabProps {
   full: FullStats | null;

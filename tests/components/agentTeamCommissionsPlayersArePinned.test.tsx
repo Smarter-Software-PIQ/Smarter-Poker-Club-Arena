@@ -709,7 +709,7 @@ describe('Player Search keeps every figure, word, region and control', () => {
         "regions": [
           "h2||",
         ],
-        "text": "Player Search Username Id ⌕ K kingfish Active Joined: <date> Clubs: 2 Balance: 19,400.50 ◉ ⊘ N nightowl Banned Joined: <date> Clubs: 1 Balance: 0.00 ◉ Q quietone Suspended Joined: <date> Clubs: 1 Balance: 1,234,567.89 ◉ ⊘",
+        "text": "Player Search Username Id ⌕ kingfish Active Joined: <date> Clubs: 2 Balance: 19,400.50 ◉ ⊘ nightowl Banned Joined: <date> Clubs: 1 Balance: 0.00 ◉ quietone Suspended Joined: <date> Clubs: 1 Balance: 1,234,567.89 ◉ ⊘",
       }
     `);
   });
@@ -1124,12 +1124,18 @@ describe("the player record's Cash Out Requested panel", () => {
       <AgentCashoutPanel clubId={CLUB} playerId="member-1" eyebrow="Cash Out Requested" />
     );
     await screen.findByText('King Fish');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Approve Cashout' })).not.toBeDisabled()
+    );
     const before = pin(consoleView.container);
     cleanup();
     const arenaView = render(
       <AgentCashoutPanel clubId={CLUB} playerId="member-1" eyebrow="Cash Out Requested" arena />
     );
     await screen.findByText('King Fish');
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Approve Cashout' })).not.toBeDisabled()
+    );
     const after = pin(arenaView.container);
     expect(after.money).toEqual(before.money);
     expect(after.text).toEqual(before.text);

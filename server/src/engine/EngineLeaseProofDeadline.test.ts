@@ -34,7 +34,7 @@ afterEach(() => {
 
 describe('table-engine distributed lease proof deadline', () => {
   it('passive leave diagnostics do not expire an overdue proof or create authority', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let now = 0;
     _setEngineLeaseMonotonicNowForTests(() => now);
     const engine = new ServerTableEngine(TABLE, verifiedCash(20_000)) as any;
@@ -62,7 +62,7 @@ describe('table-engine distributed lease proof deadline', () => {
     engine.fenceForEngineLeaseLoss('test_cleanup', false);
   });
   it('refuses a late renewal before an overdue expiry timer has run', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let now = 0;
     _setEngineLeaseMonotonicNowForTests(() => now);
     const engine = new ServerTableEngine(TABLE, verifiedCash(20_000));
@@ -76,7 +76,7 @@ describe('table-engine distributed lease proof deadline', () => {
   });
 
   it('fail-stops a verified dealer before the 30-second database takeover boundary', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let now = 0;
     _setEngineLeaseMonotonicNowForTests(() => now);
     const engine = new ServerTableEngine(TABLE, verifiedCash(20_000));
@@ -92,7 +92,7 @@ describe('table-engine distributed lease proof deadline', () => {
   });
 
   it('re-arms only the same immutable scope and generation before expiry', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let now = 0;
     _setEngineLeaseMonotonicNowForTests(() => now);
     const engine = new ServerTableEngine(TABLE, verifiedCash(20_000));
@@ -121,7 +121,7 @@ describe('table-engine distributed lease proof deadline', () => {
   });
 
   it('fences a delayed continuation before its timer callback gets CPU', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let now = 0;
     _setEngineLeaseMonotonicNowForTests(() => now);
     const engine = new ServerTableEngine(TABLE, verifiedCash(20_000));
@@ -166,7 +166,7 @@ describe('table-engine distributed lease proof deadline', () => {
   });
 
   it('never shortens proof when concurrent heartbeat responses complete out of order', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let now = 0;
     _setEngineLeaseMonotonicNowForTests(() => now);
     const engine = new ServerTableEngine(TABLE, verifiedCash(20_000));
@@ -195,7 +195,7 @@ describe('table-engine distributed lease proof deadline', () => {
      these two cases pin that the engine still tells the modes apart. */
 
   it('a GENUINELY lost lease still refuses the hand commit', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let now = 0;
     _setEngineLeaseMonotonicNowForTests(() => now);
     const engine = new ServerTableEngine(TABLE, verifiedCash(20_000));
@@ -218,7 +218,7 @@ describe('table-engine distributed lease proof deadline', () => {
   });
 
   it('a renewal that lands inside the window keeps the hand commit authorised', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let now = 0;
     _setEngineLeaseMonotonicNowForTests(() => now);
     const engine = new ServerTableEngine(TABLE, verifiedCash(20_000));

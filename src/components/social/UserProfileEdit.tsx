@@ -20,7 +20,11 @@
 import React, { useState, useEffect, useId, useRef } from 'react';
 import { sanitizeInput } from '../../utils/sanitizeInput';
 import './UserProfileEdit.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import {
+  handleAvatarImageError,
+  getAvatarWithFallback,
+  getDefaultPokerAvatarUrl,
+} from '../../utils/avatarGenerator';
 import { ALIAS_MAX, ALIAS_MIN, BIO_MAX, aliasProblem } from '../../utils/aliasRules';
 
 export interface UserProfileData {
@@ -208,11 +212,17 @@ export function UserProfileEdit({
             <div className="current-avatar">
               <img
                 decoding="async"
-                src={formData.avatarUrl || generateDefaultAvatar()}
+                src={
+                  formData.avatarUrl
+                    ? getAvatarWithFallback(
+                        formData.avatarUrl,
+                        'profile',
+                        formData.displayName || 'Player'
+                      )
+                    : getDefaultPokerAvatarUrl()
+                }
                 alt=""
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                }}
+                onError={handleAvatarImageError}
               />
             </div>
             <p className="avatar-note">

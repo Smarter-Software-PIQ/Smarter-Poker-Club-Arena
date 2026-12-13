@@ -264,4 +264,83 @@ describe('SeatSlot desktop hover quick-inspect & right-click note shortcut', () 
     fireEvent.contextMenu(seat);
     expect(onQuickNote).toHaveBeenCalledTimes(1);
   });
+
+  it('clears the hover tooltip automatically when the opponent folds', () => {
+    const { container, rerender } = render(
+      <SeatSlot seatNumber={4} player={villain} position="CO" isActive={false} bigBlind={600} />
+    );
+    const plate = container.querySelector('.seat__info') as HTMLElement;
+    fireEvent.pointerEnter(plate, { pointerType: 'mouse' });
+    expect(container.querySelector('.seat__hover-inspect')).not.toBeNull();
+
+    // Opponent folds — nameplate becomes inert so onPointerLeave never fires;
+    // tooltip must still clear immediately.
+    rerender(
+      <SeatSlot
+        seatNumber={4}
+        player={{ ...villain, status: 'folded' }}
+        position="CO"
+        isActive={false}
+        bigBlind={600}
+      />
+    );
+    expect(container.querySelector('.seat__hover-inspect')).toBeNull();
+  });
+});
+
+describe('ActionPanel hardening (All-In focus guard & modal Escape isolation)', () => {
+  it('absorbs All-In arming during the 250ms turn-switch guard, and ignores Escape behind a modal', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-11T21:00:00.000Z'));
+    const onAction = vi.fn();
+    const baseProps = {
+      canFold: true,
+      canCheck: false,
+      canCall: true,
+      canRaise: false,
+      canAllIn: true,
+      callAmount: 10,
+      minRaise: 20,
+      maxRaise: 200,
+      pot: 30,
+      bigBlind: 10,
+      focusGuardEnabled: true,
+      onAction,
+    };
+
+    const { rerender, getByRole } = render(<ActionPanel {...baseProps} isMyTurn={false} />);
+    rerender(<ActionPanel {...baseProps} isMyTurn={true} />);
+
+    // First tap within 250ms must neither arm nor shove All-In
+    const allInBtn = getByRole('button', { name: /All In/i });
+    fireEvent.click(allInBtn);
+    expect(onAction).not.toHaveBeenCalled();
+    expect(allInBtn.textContent).not.toMatch(/Confirm/i);
+
+    // After 250ms elapses, first tap arms and second tap shoves
+    vi.advanceTimersByTime(TURN_FOCUS_GUARD_MS + 10);
+    fireEvent.click(getByRole('button', { name: /All In/i }));
+    expect(onAction).not.toHaveBeenCalled();
+    fireEvent.click(getByRole('button', { name: /All In|Confirm/i }));
+    expect(onAction).toHaveBeenCalledTimes(1);
+    expect(onAction.mock.calls[0][0]).toBe('allin');
+
+    // Escape while an aria-modal dialog is open must not dismiss the raise panel
+    cleanup();
+    const { container, getByRole: getByRole2 } = render(
+      <ActionPanel {...baseProps} canRaise={true} isMyTurn={true} focusGuardEnabled={false} />
+    );
+    fireEvent.click(getByRole2('button', { name: /Open (Raise|Bet) Panel/i }));
+    expect(container.querySelector('.raise-layout')).not.toBeNull();
+
+    const modal = document.createElement('div');
+    modal.setAttribute('aria-modal', 'true');
+    document.body.appendChild(modal);
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(container.querySelector('.raise-layout')).not.toBeNull();
+    modal.remove();
+
+    fireEvent.keyDown(document, { key: 'Escape' });
+    expect(container.querySelector('.raise-layout')).toBeNull();
+  });
 });

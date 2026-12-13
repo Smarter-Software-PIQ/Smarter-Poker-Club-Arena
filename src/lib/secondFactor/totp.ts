@@ -62,9 +62,17 @@ export interface Enrolment {
   factorId: string;
   qrCode: string;
   secret: string;
+  /** Safe `otpauth://` deep link returned by GoTrue, or '' when absent/unsafe. */
+  uri: string;
 }
 
 export type VerifyResult = { ok: true; accessToken: string } | { ok: false; message: string };
+
+/** Only allow `otpauth://` URIs for authenticator deep links; never arbitrary schemes. */
+export function safeOtpAuthUri(raw: unknown): string {
+  const s = String(raw || '').trim();
+  return /^otpauth:\/\/\S+$/i.test(s) ? s : '';
+}
 
 /** A PostgREST error body the guard produced. */
 export function isSecondFactorRefusalBody(body: unknown): boolean {
@@ -131,7 +139,40 @@ export async function startTotpEnrolment(
   if (error || !data?.id || !data.totp?.secret) {
     throw new Error(error?.message || 'Two-Factor Setup Could Not Start');
   }
-  return { factorId: data.id, qrCode: data.totp.qr_code || '', secret: data.totp.secret };
+  return {
+    factorId: data.id,
+    qrCode: data.totp.qr_code || '',
+    secret: data.totp.secret,
+    uri: safeOtpAuthUri(data.totp.uri),
+  };
+}
+
+/**
+ * Best-effort cleanup when a user cancels half-way through enrolment. Removing
+ * an unverified factor requires no aal2; errors are swallowed so Cancel never
+ * gets stuck.
+ */
+export async function discardUnverifiedTotpFactor(mfa: MfaApi, factorId: string): Promise<void> {
+  if (!factorId) return;
+  try {
+    await mfa.unenroll({ factorId });
+  } catch {
+    /* next enrolment attempt also cleans up unverified factors */
+  }
+}
+
+/**
+ * Remove the account's verified TOTP factor (requires an aal2 session in GoTrue).
+ * Returns true if a verified factor existed and was removed, false if none existed.
+ */
+export async function unenrollVerifiedTotpFactor(mfa: MfaApi): Promise<boolean> {
+  const factor = await findVerifiedTotpFactor(mfa);
+  if (!factor) return false;
+  const { error } = await mfa.unenroll({ factorId: factor.id });
+  if (error) {
+    throw new Error(error.message || 'Could Not Turn Off Two-Factor');
+  }
+  return true;
 }
 
 /**

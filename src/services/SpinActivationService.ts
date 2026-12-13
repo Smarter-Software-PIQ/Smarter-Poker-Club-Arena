@@ -113,7 +113,9 @@ async function call<T>(
   }
   const {
     data: { session },
+    error: sessionError,
   } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
   if (signal?.aborted) throw new DOMException('The Request Was Cancelled.', 'AbortError');
   const token = session?.access_token;
   if (!token) throw new Error('Not authenticated');

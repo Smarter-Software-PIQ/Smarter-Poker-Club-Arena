@@ -948,3 +948,52 @@ for (const count of [5, 6]) {
     expect(row.querySelector('.seat__card--winner')).toBe(slots[0]);
   });
 }
+
+describe('deep-audit villain card visibility & discard invariants', () => {
+  it('keeps face-down hole cards visible when a live opponent disconnects mid-hand', () => {
+    const { container } = render(
+      <SeatSlot
+        seatNumber={4}
+        holeCardCount={2}
+        handInPlay={true}
+        handNumber={77}
+        player={villain({ status: 'disconnected', showCards: false, holeCards: undefined })}
+        position="CO"
+        isActive={false}
+        lastAction={null}
+      />
+    );
+    expect(container.querySelectorAll('.seat__cards--opponent .seat__card--back')).toHaveLength(2);
+  });
+
+  it('holds pre-discard VILLAIN_FAN[3] rot/step tuning during Crazy Pineapple opponent discard flight', () => {
+    const { container, rerender } = render(
+      <SeatSlot
+        seatNumber={5}
+        holeCardCount={3}
+        handInPlay={true}
+        handNumber={88}
+        player={villain({ status: 'active', showCards: false, holeCards: undefined })}
+        position="MP"
+        isActive={false}
+        lastAction={null}
+      />
+    );
+    rerender(
+      <SeatSlot
+        seatNumber={5}
+        holeCardCount={2}
+        handInPlay={true}
+        handNumber={88}
+        player={villain({ status: 'active', showCards: false, holeCards: undefined })}
+        position="MP"
+        isActive={false}
+        lastAction="discard"
+      />
+    );
+    const fan = container.querySelector<HTMLElement>('.seat__cards--opponent')!;
+    expect(fan.style.getPropertyValue('--vh-n')).toBe('3');
+    expect(fan.style.getPropertyValue('--vh-rot-step')).toBe('10deg');
+    expect(fan.style.getPropertyValue('--vh-step-f-base')).toBe('0.18');
+  });
+});

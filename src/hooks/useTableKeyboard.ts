@@ -61,6 +61,7 @@
 import { useEffect, useRef } from 'react';
 import { readLightningPrefs } from '../lightning/lightningPrefs';
 import { lightningShortcut } from '../lightning/lightningShortcuts';
+import { wasRecentFullscreenExit } from '../lib/desktopTableFit';
 
 export interface UseTableKeyboardOptions {
   /**
@@ -89,16 +90,35 @@ export interface UseTableKeyboardOptions {
 
   // Toggle callbacks
   onToggleSound?: () => void;
+  /** Optional per-table mute toggle (M key in multi-table mode; Shift+M stays global sound). */
+  onToggleTableMute?: () => void;
   // FIX 199: onToggleHandStrength REMOVED — not allowed for live online gameplay
   onClosePanel?: () => void;
   /**
    * P4 2026-09-05: B fires the Rabbit Hunt tile's OWN reveal (the tile hands
    * TablePage its handler through a ref) - the same single-flight, the same
-   * charge, the same toasts as a tap. When no offer is up the tile has no
-   * handler registered and the key does nothing; the hook never decides
-   * whether a hunt is purchasable.
+   * charge, the same toasts as a tap. Returning `false` signals that no offer
+   * is active so desktop can fall back to toggling Chips/BB display.
    */
-  onRabbitHunt?: () => void;
+  onRabbitHunt?: () => boolean | void;
+  /** Optional check indicating whether a Rabbit Hunt offer is currently active. */
+  hasRabbitHuntOffer?: () => boolean;
+  /** Toggle stack display between Chips and BB (Shift+B, or bare B when no Rabbit Hunt offer is up). */
+  onToggleDisplayBB?: () => void;
+  /** Manual Time Bank activation on hero's turn (T hotkey when not custom-rebound). */
+  onActivateTimeBank?: () => void;
+  /** True while hero is live in the hand and PreActionBar is eligible (not hero's turn). */
+  canPreAct?: boolean;
+  /** Safe pre-action Check/Fold toggle (F/Q before hero's turn). Never fires live fold. */
+  onPreActionFold?: () => void;
+  /** Safe pre-action Check or Call-current toggle (C/W before hero's turn). NEVER arms callAny. */
+  onPreActionCallCheck?: () => void;
+  /** Disarm any armed pre-action when Escape is pressed on a clean table. */
+  onDisarmPreAction?: () => void;
+  /** Opt-in Spacebar Check/Fold preference on hero's turn (default false). */
+  spacebarCheckFold?: boolean;
+  /** Safe opt-in Spacebar handler (checks when free, folds when facing a bet). */
+  onSpacebarCheckFold?: () => void;
   /**
    * LIGHTNING PHASE 12: Shift+F folds (every fold in a Lightning room is a
    * Lightning fold). Passed only in a Lightning room whose platform offers
@@ -111,6 +131,20 @@ export interface UseTableKeyboardOptions {
    * UUID is available for the signed-in player.
    */
   onLogLastHand?: () => void;
+  /** Desktop `?` shortcut cheat-sheet toggle (optional). */
+  onToggleCheatSheet?: () => void;
+  /** Desktop `Alt+0` emergency display repair without reloading the table (optional). */
+  onFixDisplay?: () => void;
+  /** Optional custom desktop hotkey overrides (lowercase single characters). */
+  hotkeys?: Partial<{
+    fold: string;
+    call: string;
+    raise: string;
+    allIn: string;
+    cheatSheet: string;
+  }>;
+  /** Optional multi-table 250ms focus guard callback; when true, absorbs action hotkeys. */
+  shouldBlockAction?: () => boolean;
 }
 
 /**
@@ -166,11 +200,13 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
       // the player is not looking at.
       if (!opts.isActive) return;
 
-      // Skip if user is typing in an input/textarea/select/contenteditable
+      // Skip if user is typing in an input/textarea/select/contenteditable.
+      // Exclude <input type="range"> (bet slider) so desktop hotkeys (1-4, T,
+      // Shift+B, F/C/A, M) continue to work after dragging or nudging the rail.
       const isEditable = (el: HTMLElement | null): boolean =>
         Boolean(
           el &&
-          (el.tagName === 'INPUT' ||
+          ((el.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'range') ||
             el.tagName === 'TEXTAREA' ||
             el.tagName === 'SELECT' ||
             el.isContentEditable ||
@@ -186,15 +222,57 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
       if (typeof e.key !== 'string') return;
       const key = e.key.toLowerCase();
 
-      // ── Escape: always works ──
+      // ── Escape: always works (disarms armed pre-action when no modal/sizing panel is open) ──
+      // Ignore pre-action disarm when Escape was just consumed by the browser to
+      // exit Fullscreen (Firefox/Safari deliver Escape alongside fullscreenchange).
       if (key === 'escape') {
         e.preventDefault();
+        if (!opts.isModalOpen && !opts.isSizingOpen && !wasRecentFullscreenExit()) {
+          opts.onDisarmPreAction?.();
+        }
         opts.onClosePanel?.();
         return;
       }
 
-      // ── Open DOM modal check (blocks Shift+L and Lightning hotkeys behind ANY modal) ──
+      // ── Open DOM modal check (blocks Shift+L, Shift+B, Alt+0, and Lightning hotkeys behind ANY modal) ──
       const domModalOpen = Boolean(document.querySelector('[aria-modal="true"], dialog[open]'));
+
+      // ── Alt+0 (Option+0 on macOS): Fix Display & Reset View Without Reloading ──
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        (e.code === 'Digit0' || e.key === '0') &&
+        !e.repeat &&
+        !e.isComposing &&
+        !opts.isModalOpen &&
+        !domModalOpen &&
+        opts.onFixDisplay
+      ) {
+        e.preventDefault();
+        opts.onFixDisplay();
+        return;
+      }
+
+      // ── Shift+B: Toggle Stack Display Between Chips And BB ──
+      if (
+        key === 'b' &&
+        e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.repeat &&
+        !e.isComposing &&
+        !opts.isSpectator &&
+        !opts.isModalOpen &&
+        !domModalOpen &&
+        opts.onToggleDisplayBB
+      ) {
+        e.preventDefault();
+        opts.onToggleDisplayBB();
+        return;
+      }
 
       // ── Shift+L: Log Last Completed Hand to Personal Assistant ──
       if (
@@ -215,9 +293,44 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
         return;
       }
 
+      // ── Shift+M: Global Mute/Unmute All Sound (works even in Lightning rooms) ──
+      if (
+        key === 'm' &&
+        e.shiftKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.repeat &&
+        !e.isComposing &&
+        !opts.isSpectator &&
+        !opts.isModalOpen &&
+        !domModalOpen
+      ) {
+        e.preventDefault();
+        opts.onToggleSound?.();
+        return;
+      }
+
       // Any open ARIA or native modal dialog owns the keyboard across ALL tables
       // (not only Lightning).
       if (domModalOpen) return;
+
+      // ── Desktop '?' Shortcut Cheat-Sheet toggle (note '?' uses Shift+/ on US keyboards) ──
+      const cheatKey = (opts.hotkeys?.cheatSheet || '?').toLowerCase();
+      if (
+        opts.onToggleCheatSheet &&
+        key === cheatKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.altKey &&
+        !e.repeat &&
+        !e.isComposing &&
+        !opts.isModalOpen
+      ) {
+        e.preventDefault();
+        opts.onToggleCheatSheet();
+        return;
+      }
 
       // ── Lightning key: Shift+F, before the single-letter row ──
       const shortcut = lightningShortcut(e, readLightningPrefs().shortcutModifier);
@@ -254,16 +367,61 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
           case 'm':
             if (opts.isModalOpen) return;
             e.preventDefault();
-            opts.onToggleSound?.();
+            if (opts.onToggleTableMute) {
+              opts.onToggleTableMute();
+            } else {
+              opts.onToggleSound?.();
+            }
             return;
           // FIX 199: 'h' key for hand strength REMOVED — not allowed for live play
-          case 'b':
+          case 'b': {
             // Not while a modal owns the keyboard, and never with a modifier
-            // (Cmd/Ctrl+B belongs to the browser).
+            // (Cmd/Ctrl+B belongs to the browser). Rabbit Hunt always wins when
+            // an offer is active; otherwise toggle Chips/BB if wired.
             if (opts.isModalOpen || e.ctrlKey || e.metaKey || e.altKey) return;
             e.preventDefault();
-            opts.onRabbitHunt?.();
+            if (opts.hasRabbitHuntOffer) {
+              if (opts.hasRabbitHuntOffer()) {
+                opts.onRabbitHunt?.();
+              } else {
+                opts.onToggleDisplayBB?.();
+              }
+              return;
+            }
+            const rabbitHandled = opts.onRabbitHunt?.();
+            if (rabbitHandled === false || !opts.onRabbitHunt) {
+              opts.onToggleDisplayBB?.();
+            }
             return;
+          }
+        }
+      }
+
+      const foldKey = (opts.hotkeys?.fold || 'f').toLowerCase();
+      const callKey = (opts.hotkeys?.call || 'c').toLowerCase();
+      const raiseKey = (opts.hotkeys?.raise || 'r').toLowerCase();
+      const allInKey = (opts.hotkeys?.allIn || 'a').toLowerCase();
+      const customSet = new Set([foldKey, callKey, raiseKey, allInKey]);
+
+      const isFoldKey = key === foldKey || (key === 'q' && !customSet.has('q'));
+      const isCallKey = key === callKey || (key === 'w' && !customSet.has('w'));
+      const isRaiseKey = key === raiseKey || (key === 'e' && !customSet.has('e'));
+      const isAllInKey = key === allInKey;
+
+      // ── Safe Pre-Action keys: only when hero is live in hand and NOT on the clock ──
+      // F/Q toggles Check/Fold; C/W toggles Check or Call-Current (NEVER callAny).
+      if (!opts.isHeroTurn && opts.canPreAct && !opts.isSpectator && !opts.isModalOpen) {
+        if (isFoldKey && opts.onPreActionFold) {
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          opts.onPreActionFold();
+          return;
+        }
+        if (isCallKey && opts.onPreActionCallCheck) {
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          opts.onPreActionCallCheck();
+          return;
         }
       }
 
@@ -273,38 +431,73 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
       // TablePage's own duplicate listener until 2026-08-28; they live here now
       // so there is one place a key maps to an action.
       if (opts.isHeroTurn && !opts.isSpectator && !opts.isModalOpen) {
-        switch (key) {
-          case 'f':
-          case 'q':
-            e.preventDefault();
-            opts.onFold?.();
+        if (isFoldKey) {
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          opts.onFold?.();
+          return;
+        }
+        if (isCallKey) {
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          opts.onCallCheck?.();
+          return;
+        }
+        if (isRaiseKey) {
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          opts.onRaise?.();
+          return;
+        }
+        if (isAllInKey) {
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          opts.onAllIn?.();
+          return;
+        }
+        if (key === 't' && !customSet.has('t') && opts.onActivateTimeBank) {
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          opts.onActivateTimeBank();
+          return;
+        }
+        if (
+          opts.spacebarCheckFold === true &&
+          opts.onSpacebarCheckFold &&
+          !opts.isSizingOpen &&
+          !e.shiftKey &&
+          (key === ' ' || e.code === 'Space')
+        ) {
+          // Preserve native WCAG Space activation on focused interactive controls
+          // (including nested icon/span children inside buttons/switches/tabs/sliders).
+          const SPACE_INTERACTIVE_SELECTOR =
+            'button, a[href], summary, input, select, textarea, [role="button"], [role="link"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="combobox"], [role="slider"], [role="spinbutton"], [contenteditable="true"], [contenteditable=""]';
+          const isInteractiveSpaceTarget = (el: HTMLElement | null): boolean =>
+            Boolean(
+              el &&
+              (el.matches?.(SPACE_INTERACTIVE_SELECTOR) || el.closest?.(SPACE_INTERACTIVE_SELECTOR))
+            );
+          if (
+            isInteractiveSpaceTarget(target) ||
+            isInteractiveSpaceTarget(document.activeElement as HTMLElement | null)
+          ) {
             return;
-          case 'c':
-          case 'w':
-            e.preventDefault();
-            opts.onCallCheck?.();
-            return;
-          case 'r':
-          case 'e':
-            e.preventDefault();
-            opts.onRaise?.();
-            return;
-          case 'a':
-            e.preventDefault();
-            opts.onAllIn?.();
-            return;
-          case '1':
-          case '2':
-          case '3':
-          case '4':
-            // Sizing only. Un-open, the number row belongs to MultiTablePage's
-            // table switcher — see `isSizingOpen`. Falling through WITHOUT
-            // preventDefault is the point: the switch still gets the key.
-            if (!opts.isSizingOpen) return;
-            e.preventDefault();
-            // 0 = 1/3 pot, 1 = 1/2, 2 = 3/4, 3 = pot
-            opts.onBetPreset?.(Number(key) - 1);
-            return;
+          }
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          opts.onSpacebarCheckFold();
+          return;
+        }
+        if (key === '1' || key === '2' || key === '3' || key === '4') {
+          // Sizing only. Un-open, the number row belongs to MultiTablePage's
+          // table switcher — see `isSizingOpen`. Falling through WITHOUT
+          // preventDefault is the point: the switch still gets the key.
+          if (!opts.isSizingOpen) return;
+          e.preventDefault();
+          if (opts.shouldBlockAction?.()) return;
+          // 0 = 1/3 pot, 1 = 1/2, 2 = 3/4, 3 = pot
+          opts.onBetPreset?.(Number(key) - 1);
+          return;
         }
       }
     };

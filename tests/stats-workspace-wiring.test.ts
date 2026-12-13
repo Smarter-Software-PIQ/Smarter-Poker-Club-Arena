@@ -7,7 +7,9 @@ const read = (path: string) => readFileSync(resolve(process.cwd(), path), 'utf8'
 describe('Stats workspace wiring', () => {
   it('keeps the workspace owner-only, lazy and outside printed dossiers', () => {
     const page = read('src/pages/PlayerStatsPage.tsx');
-    expect(page).toContain("const WorkspaceTab = lazy(() => import('./stats/WorkspaceTab'))");
+    expect(page).toContain(
+      "const WorkspaceTab = lazyWithRetry(() => import('./stats/WorkspaceTab'))"
+    );
     expect(page).toContain("if (isOwnProfile && t === 'analysis') out.push('workspace')");
     expect(page).toContain("{category === 'workspace' && isOwnProfile && (");
     expect(page).not.toContain("showTab('workspace')");

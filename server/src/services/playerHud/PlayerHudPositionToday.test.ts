@@ -262,7 +262,7 @@ class FakeTable {
 describe('the store', () => {
   let now = 0;
   beforeEach(() => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     now = Date.UTC(2026, 11, 6, 18, 0); // noon in Chicago
   });
   afterEach(() => vi.useRealTimers());
