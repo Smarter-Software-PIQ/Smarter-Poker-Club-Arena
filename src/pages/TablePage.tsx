@@ -6459,10 +6459,6 @@ function LiveTablePage({
          invariant. Cleared only by taking a seat again: a first buy-in, a
          cash buy-in, or a tournament rebuy receipt. */
       leftSeatPendingRef.current = true;
-      setLightningAnchorFunded(false);
-      if (tableId && userId) {
-        setLightningAnchorFunding({ tableId, userId, funded: false });
-      }
       const heroId = String(userId ?? '');
       heroSeatRef.current = 0;
       // A confirmed exit retires the optimistic purchase as well as the roster.
@@ -6527,7 +6523,7 @@ function LiveTablePage({
         }
       }
     },
-    [tableId, userId]
+    [userId]
   );
 
   /**
@@ -30187,6 +30183,17 @@ function LiveTablePage({
     connected: engineWsStatus === 'connected',
     snapshot: lightningRoom ? (engineSnapshot as LightningSnapshotFields | null) : null,
   });
+
+  /* Clear cached Lightning anchor funding state whenever applySeatRemoved
+     latches hero's departure (heroSeat -> 0 with leftSeatPendingRef). */
+  useEffect(() => {
+    if (tableState.heroSeat === 0 && leftSeatPendingRef.current) {
+      setLightningAnchorFunded(false);
+      if (tableId && userId) {
+        setLightningAnchorFunding({ tableId, userId, funded: false });
+      }
+    }
+  }, [tableState.heroSeat, tableId, userId]);
 
   /* JOIN LIGHTNING: the buy-in landed at the anchor table the player joined
      through, so this tab follows their chair into the pool-session room. */
