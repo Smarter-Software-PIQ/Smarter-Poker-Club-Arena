@@ -10,6 +10,7 @@
 -- Keep the existing critical incident, runbook, budgets and investigation
 -- path. Never update a historical incident, notification or financial row.
 --
+-- @rehearsal-schema-only-exempt: Requires the seeded hand_gap_classification v1 selector and the financial and drift classifier rules. An empty schema has neither. The native PostgreSQL runbook suite verifies rollback, replay and routing.
 -- @live-proof: (SELECT (smarter_private.reliability_classify('financial-alerts-backfill','fn_ca_hand_gap_watch','critical',false,NULL::text)).incident_class = 'table_liveness' AND (smarter_private.reliability_classify('drift-incidents-updates',smarter_private.reliability_normalize_alertname('financial_alerts:fn_ca_hand_gap_watch'),'info',true)).incident_class = 'table_liveness' AND (smarter_private.reliability_classify('financial-alerts-backfill','fn_ca_ledger_replay','critical',false)).incident_class = 'money_integrity' AND EXISTS (SELECT 1 FROM smarter_private.reliability_runbooks WHERE key = 'hand_gap_classification' AND version = 1 AND eligibility->>'class' = 'table_liveness' AND eligibility->'alertnames' = '["fn_ca_hand_gap_watch"]'::jsonb))
 
 BEGIN;

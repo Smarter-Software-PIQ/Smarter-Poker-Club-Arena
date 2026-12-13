@@ -530,6 +530,20 @@ END $stub$;""")
             "incident_class, default_severity, escalate_immediately, is_incident, note) "
             r"VALUES (350, '%', 'fn\_ca\_hand\_gap\_watch', '%', 'unrelated_job', "
             "'money_integrity', 'critical', false, true, 'scoped fixture')")
+        # Schema-only restores do not contain these rows. A live install must
+        # fail closed if the selector disappeared or the owner changed it.
+        target = " WHERE key='hand_gap_classification' AND version=1"
+        original = sql("SELECT eligibility::text FROM smarter_private.reliability_runbooks" + target)
+        for change in ("DELETE FROM smarter_private.reliability_runbooks",
+                       "UPDATE smarter_private.reliability_runbooks SET eligibility = '{}'::jsonb"):
+            # Mutate only the disposable fixture in this transaction. Send the
+            # unmodified migration statements so either failure rolls back both.
+            script = HAND_DELAY.read_text().replace('BEGIN;', 'BEGIN;\n' + change + target + ';', 1)
+            r = psql([], script)
+            assert r.returncode != 0 and 'Unexpected hand gap runbook selector' in r.stderr, r.stderr
+            assert sql("SELECT eligibility::text FROM smarter_private.reliability_runbooks" + target) == original
+            assert classify('financial-alerts-backfill', name) == 'money_integrity'
+        ok('missing or changed hand gap selector rolls back the entire migration')
         for _ in range(2):
             r = psql(['-f', str(HAND_DELAY)])
             assert r.returncode == 0, r.stderr

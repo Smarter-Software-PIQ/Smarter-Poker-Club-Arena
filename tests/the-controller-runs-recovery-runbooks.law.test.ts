@@ -7,6 +7,7 @@
  */
 import { describe, it, expect } from 'vitest';
 import fs from 'fs';
+import { rehearsalSchemaOnlyExemptReason } from '../scripts/ci/window-queue-rehearsal.mjs';
 
 const dir = 'supabase/migrations';
 const file = fs
@@ -131,6 +132,10 @@ describe('the controller runs recovery runbooks', () => {
     expect(routing).toContain("severity_pattern = '%' AND job_pattern = '%'");
     expect(proof).toContain('20261202180430_reliability_route_login_bridge_probe.sql');
     expect(routing).toContain(`'critical', false, true`);
+    // An empty restore has no selector to update. The populated native suite
+    // must still reject missing or changed selectors and prove rollback.
+    expect(rehearsalSchemaOnlyExemptReason(routing)).toContain('hand_gap_classification v1');
+    expect(proof).toContain('missing or changed hand gap selector rolls back the entire migration');
     expect(routing).toMatch(/@live-proof: .*fn_ca_ledger_replay.*hand_gap_classification/);
     expect(proof).toContain("reliability_owner_hears('{gap}')");
     expect(proof).toContain("reliability_owner_hears('{money}')");
