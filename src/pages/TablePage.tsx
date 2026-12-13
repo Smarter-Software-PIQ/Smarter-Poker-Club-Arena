@@ -287,7 +287,13 @@ import {
   RABBIT_REVEAL_MIN_VISIBLE_MS,
   type RetainedRabbitBoard,
 } from '../components/table/retainedRabbitBoard';
-import { normalizeCardBack, type DeckStyle } from '../components/table/CardImage';
+import {
+  cardBackCompactImageUrl,
+  cardBackImageUrl,
+  normalizeCardBack,
+  type DeckStyle,
+} from '../components/table/CardImage';
+import { shouldShowCashSoloWaitingNotice } from '../components/table/cashSoloWaitingNotice';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import {
   ACADEMY_FIRST_TWENTY_CHANGED_EVENT,
@@ -759,7 +765,7 @@ import {
   nextRoomVisibilitySeq,
 } from '../lib/nativeResume';
 import { useUserThemeSettings } from '../hooks/useUserThemeSettings';
-import { useTableArt } from '../hooks/useTableArt';
+import { loadTableImage, useTableArt } from '../hooks/useTableArt';
 import { useDeckImages } from '../hooks/useDeckImages';
 import { useProtectedCardLayout } from '../hooks/useProtectedCardLayout';
 import PineappleDiscard from '../components/table/PineappleDiscard';
@@ -11634,6 +11640,18 @@ function LiveTablePage({
     () => normalizeCardBack(rewardLook.deck || v8Theme.cards_id || userSettings.cardBack),
     [rewardLook.deck, v8Theme.cards_id, userSettings.cardBack]
   );
+
+  // Preload & decode both the full-res and compact-v2 card-back prints (plus
+  // equipped flat reward-deck backs) so opponent fans never flash a blue floor
+  // on cold table entry or after switching decks in Table Studio.
+  useEffect(() => {
+    const urls = rewardLook.deckBackUrl
+      ? [rewardLook.deckBackUrl, rewardLook.deckCompactBackUrl].filter(Boolean)
+      : [cardBackImageUrl(activeCardBack), cardBackCompactImageUrl(activeCardBack)];
+    for (const url of urls) {
+      if (url) void loadTableImage(url).catch(() => undefined);
+    }
+  }, [activeCardBack, rewardLook.deckBackUrl, rewardLook.deckCompactBackUrl]);
 
   const shareAppearance = {
     faceDeck: v8Theme.faceDeckId,
@@ -31454,13 +31472,36 @@ function LiveTablePage({
               <div className="lightning-felt-notices" data-testid="lightning-felt-notices">
                 <LightningStartingNotice show />
               </div>
-            ) : !seatFirstBuyIn &&
-              !tableState.isTournament &&
-              tableState.heroSeat > 0 &&
-              !tableState.isHandInProgress &&
-              !heroIsSittingOut &&
-              occupiedSeatCount < 2 &&
-              engineWsStatus === 'connected' ? (
+            ) : shouldShowCashSoloWaitingNotice({
+                isActive,
+                seatFirstBuyIn: !!seatFirstBuyIn,
+                isTournament: tableState.isTournament,
+                hasLightningRoom: !!lightningRoom,
+                lightningStartingHere,
+                anchorLightningClusterId,
+                lightningHandoffJoining: lightningHandoff.joining,
+                lightningHandoffReady: !!lightningHandoff.readyPoolSessionId,
+                dealingHaltedReason: tableState.dealingHaltedReason,
+                heroSeat: tableState.heroSeat,
+                heroIsSittingOut,
+                heroDisplayStack,
+                heroSeatArrival: heroEntrySeat?.seatArrival,
+                isHandInProgress: tableState.isHandInProgress,
+                winnerBandActive,
+                communityCardCount: tableState.communityCards.length,
+                players: tableState.players,
+                engineWsStatus,
+                disconnectToastVisible: (() => {
+                  const entry = userId ? disconnectStates[userId] : undefined;
+                  const presenceLine =
+                    entry?.state === 'MISSING' || entry?.state === 'DISCONNECTED';
+                  const movedLine =
+                    !followingPlayer &&
+                    typeof arrivedByMoveAtMs === 'number' &&
+                    Date.now() - arrivedByMoveAtMs < 10_000;
+                  return presenceLine || movedLine;
+                })(),
+              }) ? (
               <div
                 className="cash-solo-waiting-notice"
                 data-testid="cash-solo-waiting-notice"
@@ -32227,6 +32268,7 @@ function LiveTablePage({
               }
               dealerSeatIndex={Math.max(0, tableState.dealerSeat - 1)}
               seatPositions={seatPositions}
+              cardBack={activeCardBack}
               onComplete={() => {
                 setDealAnimationKey(0);
                 endDealHold();
@@ -34920,7 +34962,9 @@ function LiveTablePage({
         // designed backdrop, so a 404 / decode failure / slow first paint can
         // no longer leave the page empty — see lib/tableTheme.
         ...({
-          '--reward-deck-image': rewardLook.deckImage,
+          '--reward-deck-image': rewardLook.deckBackImage || rewardLook.deckImage,
+          '--reward-deck-compact-image':
+            rewardLook.deckCompactBackImage || rewardLook.deckBackImage || rewardLook.deckImage,
           '--reward-dealer-image': rewardLook.dealerImage,
         } as React.CSSProperties),
         backgroundColor: DEFAULT_TABLE_BACKDROP_COLOR,
@@ -35273,6 +35317,7 @@ function LiveTablePage({
           onLoadOlder={loadOlderReviewHands}
           hasOlderHands={hasOlderHands}
           olderHandsLoading={olderHandsLoading}
+          cardBack={activeCardBack}
           viewerSeated={
             tableState.heroSeat > 0 ||
             heroSeatRef.current > 0 ||
@@ -35467,6 +35512,7 @@ function LiveTablePage({
         isHandInProgress={tableState.isHandInProgress}
         boardStage={tableState.boardStage}
         handNumber={tableState.handNumber}
+        activeCardBack={activeCardBack}
         v8Settings={v8Settings}
         userSettings={userSettings}
         isSoundEnabled={isSoundEnabled}

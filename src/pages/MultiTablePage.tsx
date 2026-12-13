@@ -664,7 +664,13 @@ const makeHubTab = (path: string): TableInstance => ({
 
 /** What the swipe handlers read from a touch event - the part React's synthetic
  *  TouchEvent and the DOM's own TouchEvent have in common. */
-type SwipeTouchEvent = { touches: ArrayLike<{ clientX: number; clientY: number }> };
+type SwipePoint = { identifier: number; clientX: number; clientY: number };
+type SwipeTouchEvent = { touches: ArrayLike<SwipePoint>; changedTouches: ArrayLike<SwipePoint> };
+
+function horizontalTravel(start: SwipePoint, point: SwipePoint) {
+  const dx = point.clientX - start.clientX;
+  return Math.abs(dx) > Math.abs(point.clientY - start.clientY) && Math.abs(dx) > 10 ? dx : 0;
+}
 
 /** How a lobby tab holding a page of its own hides its mounted game lobby. */
 const HELD_LOBBY_STYLE: CSSProperties = { visibility: 'hidden' };
@@ -1172,7 +1178,9 @@ export default function MultiTablePage() {
   activeIndexRef.current = activeIndex;
 
   // Swipe tracking refs
-  const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const touchStartRef = useRef<
+    (SwipePoint & { time: number; order: string[]; index: number }) | null
+  >(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const lastActiveTableIdRef = useRef<string | undefined>(undefined);
@@ -5019,6 +5027,7 @@ export default function MultiTablePage() {
     start: () => {},
     move: () => {},
     end: () => {},
+    cancel: () => {},
   });
   const hubKeysRef = useRef<((e: KeyboardEvent) => void) | null>(null);
 
@@ -5596,82 +5605,69 @@ export default function MultiTablePage() {
      share, because a hub frame's document delivers the NATIVE kind (see
      HubFrame): a swipe that starts on a World Hub page has to move the strip
      exactly as one that starts on the felt does. */
+  const cancelSwipe = useCallback(() => {
+    touchStartRef.current = null;
+    setSwipeOffset(0);
+  }, []);
+
   const handleTouchStart = useCallback(
     (e: SwipeTouchEvent) => {
-      if (tables.length <= 1) return;
-      const touch = e.touches[0];
+      cancelSwipe();
+      if (tables.length <= 1 || e.touches.length !== 1) return;
+      const { identifier, clientX, clientY } = e.touches[0];
       touchStartRef.current = {
-        x: touch.clientX,
-        y: touch.clientY,
+        identifier,
+        clientX,
+        clientY,
         time: Date.now(),
+        index: activeIndex,
+        order: tables.map((t) => t.id),
       };
     },
-    [tables.length]
+    [cancelSwipe, tables, activeIndex]
   );
 
   const handleTouchMove = useCallback(
     (e: SwipeTouchEvent) => {
-      if (!touchStartRef.current || tables.length <= 1) return;
-      const touch = e.touches[0];
-      const dx = touch.clientX - touchStartRef.current.x;
-      const dy = touch.clientY - touchStartRef.current.y;
-
-      // Only swipe horizontally if horizontal movement > vertical
-      if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 10) {
-        /**
-         * Dan 2026-08-21: "you should be able to keep swiping in one
-         * direction as well - when you get to the end it should just restart
-         * at the first table."
-         *
-         * The ends are no longer dead ends, so they no longer rubber-band at
-         * 60px. They DO travel less than a mid-strip drag: there is no
-         * neighbouring slot rendered past the end to slide in, so a full 40%
-         * pull would drag blank felt into view. The wrap happens on release.
-         */
-        // The ends are no longer special: the wrap target is rendered
-        // alongside them (see the slot renderer), so an edge drag has real
-        // content to pull in and gets the same travel as any other.
-        const travel = window.innerWidth * 0.4;
-        const clamped = Math.max(-travel, Math.min(travel, dx));
-        setSwipeOffset(clamped);
-      }
+      const start = touchStartRef.current;
+      if (!start) return;
+      if (e.touches.length !== 1 || e.touches[0].identifier !== start.identifier)
+        return cancelSwipe();
+      const dx = horizontalTravel(start, e.touches[0]);
+      const travel = window.innerWidth * 0.4;
+      setSwipeOffset(Math.max(-travel, Math.min(travel, dx)));
     },
-    [tables.length, activeIndex]
+    [cancelSwipe]
   );
 
-  const handleTouchEnd = useCallback(() => {
-    if (!touchStartRef.current || tables.length <= 1) {
-      touchStartRef.current = null;
-      return;
-    }
-
-    // Dan 2026-08-21: both directions WRAP - swiping past the last table
-    // restarts at the first, and past the first lands on the last, so a
-    // player can keep flicking one way and cycle their tables. The decision
-    // lives in a pure helper (src/utils/swipeTarget.ts) so the wrap is unit
-    // tested rather than only ever testable by thumb.
-    const newIndex = swipeTargetIndex({
-      activeIndex,
-      count: tables.length,
-      offset: swipeOffset,
-      elapsedMs: Date.now() - touchStartRef.current.time,
-    });
-
-    if (newIndex !== activeIndex) {
-      setIsTransitioning(true);
-      setActiveIndex(newIndex);
-      trackedTimeout(() => setIsTransitioning(false), 320);
-      // Same URL agreement as handleTabSelect: a swipe is a tab switch by
-      // thumb, and the address bar must follow the felt (Dan 2026-08-28).
-      const target = tables[newIndex];
-      if (target && isTableTab(target)) {
-        navigate(`/table/${target.id}${tableQuery(target)}`, { replace: true });
-      }
-    }
-
-    setSwipeOffset(0);
-    touchStartRef.current = null;
-  }, [swipeOffset, activeIndex, tables, trackedTimeout, navigate]);
+  // A drag preview is paint only. A quick flick can end before React renders
+  // a move, and a reversal can end somewhere other than the last painted point.
+  const handleTouchEnd = useCallback(
+    (e: SwipeTouchEvent) => {
+      const start = touchStartRef.current;
+      cancelSwipe();
+      const end = e.changedTouches[0];
+      if (
+        !start ||
+        !end ||
+        end.identifier !== start.identifier ||
+        e.touches.length ||
+        hidden ||
+        start.index !== activeIndex ||
+        start.order.length !== tables.length ||
+        tables.some((t, i) => t.id !== start.order[i])
+      )
+        return;
+      const newIndex = swipeTargetIndex({
+        activeIndex,
+        count: tables.length,
+        offset: horizontalTravel(start, end),
+        elapsedMs: Date.now() - start.time,
+      });
+      if (newIndex !== activeIndex) handleTabSelect(tables[newIndex].id);
+    },
+    [cancelSwipe, activeIndex, tables, hidden, handleTabSelect]
+  );
 
   /* Keep the hub frames' view of the swipe current (see hubSwipeRef). */
   useEffect(() => {
@@ -5679,8 +5675,9 @@ export default function MultiTablePage() {
       start: handleTouchStart,
       move: handleTouchMove,
       end: handleTouchEnd,
+      cancel: cancelSwipe,
     };
-  }, [handleTouchStart, handleTouchMove, handleTouchEnd]);
+  }, [handleTouchStart, handleTouchMove, handleTouchEnd, cancelSwipe]);
 
   // ─── Handle route-based table ID changes ─────────────────────────────
   // Dan 2026-08-19: the cash-game cards in the in-tab lobby are plain
@@ -7108,6 +7105,7 @@ export default function MultiTablePage() {
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
+            onTouchCancel={cancelSwipe}
           >
             {tables.map((table, idx) => {
               // FIX-214: When not swiping, only render the active slot.
@@ -7146,7 +7144,11 @@ export default function MultiTablePage() {
                       ? isWrapTarget
                         ? { transform: `translateX(${wrapShift}%)` }
                         : undefined
-                      : { display: 'none' }
+                      : isActivelySwiping
+                        ? // Keep the index-based transform aligned past slot two.
+                          // Removing distant flex items shifts the active table.
+                          { visibility: 'hidden' }
+                        : { display: 'none' }
                   }
                 >
                   <Suspense

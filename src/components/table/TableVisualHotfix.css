@@ -439,7 +439,7 @@
     var(--cb-image, none),
     var(--cb-gradient, var(--card-back-gradient, linear-gradient(135deg, #1e3a5f 0%, #0d2137 100%))) !important;
   background-color: #35598f !important;
-  background-size: contain, cover !important;
+  background-size: cover, cover !important;
   background-position: center center !important;
   background-repeat: no-repeat !important;
   border: 1px solid var(--cb-border, var(--card-accent, #7aa7dd)) !important;
@@ -475,13 +475,27 @@
 
 /* Villain face-down hole cards render full-bleed high-DPI compact prints
    inside one crisp white playing-card stock edge — zero double borders, zero
-   aspect-ratio letterboxing, and zero moire distortion across all 12 designs. */
+   aspect-ratio letterboxing, and zero moire distortion across all 12 designs
+   plus flat 2:3 daily/cosmetic reward decks. */
 .table-page:not([data-reward-deck='true'])
   .seat__cards--opponent:not(.seat__cards--revealed)
   .seat__card--back
   .card-image--back
   .card-back {
   --cb-image: var(--cb-compact-image, var(--cb-full-image));
+}
+
+.table-page[data-reward-deck='true'] .seat .card-image--back .card-back {
+  --cb-image: var(--reward-deck-image);
+  background-color: #0b1930 !important;
+}
+
+.table-page[data-reward-deck='true']
+  .seat__cards--opponent:not(.seat__cards--revealed)
+  .seat__card--back
+  .card-image--back
+  .card-back {
+  --cb-image: var(--reward-deck-compact-image, var(--reward-deck-image));
 }
 
 .table-page

@@ -886,6 +886,13 @@ interface DbHeadroomMetrics {
   connections_peak?: number | null;
   fs_avail_gb_min?: number | null;
   ready_for_2xl_compute?: boolean | null;
+  compute_id?: string | null;
+  compute_name?: string | null;
+  compute_memory_gb?: number | null;
+  iops_provisioned?: number | null;
+  rw_iops_peak?: number | null;
+  on_2xl_or_smaller?: boolean | null;
+  ready_for_xl_compute?: boolean | null;
 }
 
 interface DbHeadroomPayload {
@@ -894,6 +901,114 @@ interface DbHeadroomPayload {
   headroom?: DbHeadroomMetrics;
   top_dead_tuple_tables?: DbHeadroomTopTable[];
   unused_large_indexes?: DbHeadroomUnusedIndex[];
+}
+
+const SMALLER_OR_2XL_COMPUTE_IDS = new Set([
+  'ci_2xlarge',
+  'ci_xlarge',
+  'ci_large',
+  'ci_medium',
+  'ci_small',
+  'ci_micro',
+  'ci_nano',
+]);
+
+interface PlatformHeadroomStatus {
+  isOn2xlOrSmaller: boolean;
+  tierLabel: string;
+  badgeLabel: string;
+  badgeClass: string;
+  gateValue: string;
+  nextStepLabel: string | null;
+}
+
+function resolvePlatformHeadroomStatus(headroom: DbHeadroomMetrics): PlatformHeadroomStatus {
+  const computeId = typeof headroom.compute_id === 'string' ? headroom.compute_id.trim() : '';
+  const isOn2xlOrSmaller =
+    headroom.on_2xl_or_smaller === true ||
+    (headroom.on_2xl_or_smaller !== false &&
+      ((computeId !== '' && SMALLER_OR_2XL_COMPUTE_IDS.has(computeId)) ||
+        (computeId === '' &&
+          headroom.compute_memory_gb != null &&
+          headroom.compute_memory_gb <= 36) ||
+        (computeId === '' &&
+          headroom.compute_memory_gb == null &&
+          headroom.max_connections <= 400)));
+
+  const tierLabel =
+    (typeof headroom.compute_name === 'string' && headroom.compute_name.trim()) ||
+    (isOn2xlOrSmaller ? '2XL' : '4XL');
+
+  const connectionsHealthy = isOn2xlOrSmaller
+    ? headroom.total_connections <= Math.min(Math.floor(headroom.max_connections * 0.5), 190)
+    : headroom.ready_for_2xl_connections;
+
+  const preCutover2xlReady =
+    headroom.ready_for_2xl_connections && headroom.ready_for_2xl_compute === true;
+
+  const nextStepLabel =
+    isOn2xlOrSmaller && headroom.ready_for_xl_compute === true
+      ? 'XL Ready'
+      : isOn2xlOrSmaller && headroom.ready_for_xl_compute === false
+        ? 'Hold 2XL'
+        : null;
+
+  let badgeLabel: string;
+  let badgeClass: string;
+  let gateValue: string;
+
+  if (isOn2xlOrSmaller) {
+    gateValue =
+      headroom.ready_for_2xl_compute === true
+        ? '2XL Healthy'
+        : headroom.ready_for_2xl_compute === false
+          ? '2XL Pressure'
+          : 'Awaiting 24h Telemetry';
+
+    if (!connectionsHealthy) {
+      badgeLabel = 'Watch Connections';
+      badgeClass = 'admin-badge admin-badge-yellow';
+    } else if (headroom.ready_for_2xl_compute === true) {
+      badgeLabel = '2XL Healthy';
+      badgeClass = 'admin-badge admin-badge-green';
+    } else if (headroom.ready_for_2xl_compute === false) {
+      badgeLabel = '2XL Pressure';
+      badgeClass = 'admin-badge admin-badge-yellow';
+    } else {
+      badgeLabel = 'Awaiting 24h Telemetry';
+      badgeClass = 'admin-badge';
+    }
+  } else {
+    gateValue =
+      headroom.ready_for_2xl_compute === true
+        ? 'Ready For 2XL'
+        : headroom.ready_for_2xl_compute === false
+          ? 'Hold On 4XL'
+          : 'Awaiting 24h Telemetry';
+
+    if (preCutover2xlReady) {
+      badgeLabel = '2XL Ready';
+      badgeClass = 'admin-badge admin-badge-green';
+    } else if (!headroom.ready_for_2xl_connections) {
+      badgeLabel = 'Watch Connections';
+      badgeClass = 'admin-badge admin-badge-yellow';
+    } else if (headroom.ready_for_2xl_compute === false) {
+      badgeLabel = 'Hold On 4XL';
+      badgeClass = 'admin-badge admin-badge-yellow';
+    } else {
+      badgeLabel = 'Awaiting 24h Telemetry';
+      badgeClass = 'admin-badge';
+    }
+  }
+
+  return {
+    isOn2xlOrSmaller,
+    tierLabel,
+    badgeLabel,
+    badgeClass,
+    gateValue,
+    nextStepLabel,
+  };
 }
 
 function formatCompactBytes(bytes: number): string {
@@ -907,7 +1022,7 @@ function formatCompactBytes(bytes: number): string {
   return `${gb.toFixed(2)} GB`;
 }
 
-function PlatformHeadroomCard({ clubId }: { clubId: string }) {
+export function PlatformHeadroomCard({ clubId }: { clubId: string }) {
   const isMounted = useIsMounted();
   const [data, setData] = useState<DbHeadroomPayload | null>(null);
   const [refreshing, setRefreshing] = useState(false);
@@ -941,6 +1056,7 @@ function PlatformHeadroomCard({ clubId }: { clubId: string }) {
   if (!data?.ok || !data.headroom) return null;
 
   const { headroom } = data;
+  const status = resolvePlatformHeadroomStatus(headroom);
   const topTables = data.top_dead_tuple_tables ?? [];
   const unusedIndexes = data.unused_large_indexes ?? [];
 
@@ -949,19 +1065,7 @@ function PlatformHeadroomCard({ clubId }: { clubId: string }) {
       <h3 className="admin-card-title">
         <span>Platform Database Headroom</span>
         <span style={{ display: 'inline-flex', gap: '8px', alignItems: 'center' }}>
-          <span
-            className={
-              headroom.ready_for_2xl_connections && headroom.ready_for_2xl_compute === true
-                ? 'admin-badge admin-badge-green'
-                : 'admin-badge admin-badge-yellow'
-            }
-          >
-            {headroom.ready_for_2xl_connections && headroom.ready_for_2xl_compute === true
-              ? '2XL Ready'
-              : headroom.ready_for_2xl_connections
-                ? 'Hold On 4XL'
-                : 'Watch Connections'}
-          </span>
+          <span className={status.badgeClass}>{status.badgeLabel}</span>
           <button
             type="button"
             className="admin-btn admin-btn-ghost"
@@ -1025,15 +1129,11 @@ function PlatformHeadroomCard({ clubId }: { clubId: string }) {
         </div>
         <div className="admin-stat-card">
           <div className="admin-stat-label">2XL Compute Gate</div>
-          <div className="admin-stat-value">
-            {headroom.ready_for_2xl_compute === true
-              ? 'Ready For 2XL'
-              : headroom.ready_for_2xl_compute === false
-                ? 'Hold On 4XL'
-                : 'Awaiting 24h Telemetry'}
-          </div>
+          <div className="admin-stat-value">{status.gateValue}</div>
           <div className="admin-stat-detail">
-            {`Day: ${headroom.infra_day ?? 'N/A'} | Peak Mem: ${
+            {`Tier: ${status.tierLabel}${
+              status.nextStepLabel ? ` (${status.nextStepLabel})` : ''
+            } | Day: ${headroom.infra_day ?? 'N/A'} | Peak Mem: ${
               headroom.mem_used_peak_pct != null
                 ? `${Number(headroom.mem_used_peak_pct).toFixed(1)}%`
                 : 'N/A'

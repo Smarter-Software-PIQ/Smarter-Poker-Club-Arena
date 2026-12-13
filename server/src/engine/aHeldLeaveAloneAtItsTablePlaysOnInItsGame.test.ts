@@ -232,6 +232,9 @@ for (const [who, id, occ, seat] of [
       expect(playsOn).not.toHaveBeenCalled();
 
       const shared = makeEngine({ anchor: false });
+      for (const p of shared.seatedPlayers) {
+        if (p.user_id !== id) p.leave_pending = false;
+      }
       shared.onLeaveRefusedAtSettlement(id, 0, occ);
       shared.chipContinuity.rows.set(id, row(id));
       await shared.releaseLeavesHeldByClock();
