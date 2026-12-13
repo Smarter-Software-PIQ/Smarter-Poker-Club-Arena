@@ -47,7 +47,7 @@ One grade of engine commit 41ae64bfcfd. Lane record: `plo-lead16-01BNteGa/nocoin
 - G6 audited sets against the redraw control (control: the unchanged engine redrawn, fixed minus newly wrong A -30.8 SD 6.3, B -43.4 SD 6.2, D -34.2 SD 4.0, measured 2026-12-11): (a) HVH48-A 15 fixed / 34 newly wrong = -19 (bar >= -18.2; 1.9 SD better than a redraw): NOT MET by 0.8; HVH48-B 0 / 41 = -41 (bar >= -31.0; 0.4 SD): NOT MET; HVH48-D 7 / 27 = -20 (bar >= -26.2; 3.6 SD): met. (b) on nodes where the unchanged engine gives one action kind on all 15 seeds: A 2 fixed / 6 newly wrong (20 changed), B 0 / 6 (12), D 0 / 1 (5): NOT MET. **G6 NOT MET.** The raw repo audit rows are under "Replay" below, unchanged; the repo's audit law is not amended.
 - G7 scope: preflop 2,196 nodes, 0 differences on any seed; 2,274 changed postflop nodes, every one carries the option's own receipt: MET.
 - Reported: V38 decisions settled by EV 771, by the lower-variance rule 164. Changed modal actions: size only 1,248, check->bet 344, bet->check 58, call->raise 34, call->fold 23.
-- G0 flag-off (`scripts/ops/horse-flag-off-check.sh origin/main <PR head> --set full`): G0_LINE
+- G0 flag-off (`scripts/ops/horse-flag-off-check.sh origin/main <PR head> --set full`): on head 646281e347e (origin/main 5b0f9624dfd merged; the graded engine files unchanged since 41ae64bfcfd) against origin/main: 0 differences of 34,254 decisions: MET.
 
 **Verdict: Evidence NOT MET.** G6 fails (PLO set B is no better than a redraw, and where the engine does not flip the option makes 13 audited decisions newly wrong against 2 fixed); G5 cannot be judged on two days. G1, G2, G3, G4 and G7 are met. The option stays OFF.
 
