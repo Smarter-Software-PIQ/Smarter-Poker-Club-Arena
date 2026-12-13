@@ -197,11 +197,13 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
       // the player is not looking at.
       if (!opts.isActive) return;
 
-      // Skip if user is typing in an input/textarea/select/contenteditable
+      // Skip if user is typing in an input/textarea/select/contenteditable.
+      // Exclude <input type="range"> (bet slider) so desktop hotkeys (1-4, T,
+      // Shift+B, F/C/A, M) continue to work after dragging or nudging the rail.
       const isEditable = (el: HTMLElement | null): boolean =>
         Boolean(
           el &&
-          (el.tagName === 'INPUT' ||
+          ((el.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'range') ||
             el.tagName === 'TEXTAREA' ||
             el.tagName === 'SELECT' ||
             el.isContentEditable ||
@@ -439,19 +441,22 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
         if (
           opts.spacebarCheckFold === true &&
           opts.onSpacebarCheckFold &&
+          !opts.isSizingOpen &&
+          !e.shiftKey &&
           (key === ' ' || e.code === 'Space')
         ) {
-          // Preserve native WCAG Space activation on focused buttons, links, tabs, and switches.
-          const activeEl = (target || document.activeElement) as HTMLElement | null;
-          const activeTag = activeEl?.tagName?.toUpperCase() ?? '';
-          const activeRole = activeEl?.getAttribute?.('role') ?? '';
+          // Preserve native WCAG Space activation on focused interactive controls
+          // (including nested icon/span children inside buttons/switches/tabs/sliders).
+          const SPACE_INTERACTIVE_SELECTOR =
+            'button, a[href], summary, input, select, textarea, [role="button"], [role="link"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="combobox"], [role="slider"], [role="spinbutton"], [contenteditable="true"], [contenteditable=""]';
+          const isInteractiveSpaceTarget = (el: HTMLElement | null): boolean =>
+            Boolean(
+              el &&
+              (el.matches?.(SPACE_INTERACTIVE_SELECTOR) || el.closest?.(SPACE_INTERACTIVE_SELECTOR))
+            );
           if (
-            activeTag === 'BUTTON' ||
-            activeTag === 'A' ||
-            activeRole === 'button' ||
-            activeRole === 'switch' ||
-            activeRole === 'tab' ||
-            activeRole === 'menuitem'
+            isInteractiveSpaceTarget(target) ||
+            isInteractiveSpaceTarget(document.activeElement as HTMLElement | null)
           ) {
             return;
           }

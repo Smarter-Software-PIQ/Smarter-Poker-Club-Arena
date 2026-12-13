@@ -886,12 +886,17 @@ export function TableMenu({
                          would have shared a stagger origin. */
                       const actionIndex =
                         sections.slice(0, sIdx).reduce((n, s) => n + s.actions.length, 0) + i;
+                      const isToggleItem =
+                        action.keepOpen &&
+                        (action.checked !== undefined ||
+                          action.badge === 'On' ||
+                          action.badge === 'Off');
                       return (
                         <button
                           key={action.id}
-                          role={action.keepOpen ? 'menuitemcheckbox' : 'menuitem'}
+                          role={isToggleItem ? 'menuitemcheckbox' : 'menuitem'}
                           aria-checked={
-                            action.keepOpen ? (action.checked ?? action.badge === 'On') : undefined
+                            isToggleItem ? (action.checked ?? action.badge === 'On') : undefined
                           }
                           className={`table-menu__action ${action.danger ? 'table-menu__action--danger' : ''} ${action.disabled ? 'table-menu__action--disabled' : ''}`}
                           onClick={() => handleActionClick(action)}

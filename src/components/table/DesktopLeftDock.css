@@ -32,6 +32,20 @@
     top: calc(var(--sp-tabbar-h, 52px) + var(--sp-bbj-h, 48px) + 16px);
     max-height: calc(100dvh - var(--sp-tabbar-h, 52px) - var(--sp-bbj-h, 48px) - 32px);
   }
+
+  /* Inside .table-page--embedded (which uses contain: layout paint and already
+     begins below the MultiTablePage tab bar), fixed coordinates resolve against
+     the table slot itself — do not subtract --sp-tabbar-h a second time or the
+     bottom of the dock clips under the slot bottom edge. */
+  .table-page--embedded .desktop-left-dock {
+    top: 8px;
+    max-height: calc(100% - 16px);
+  }
+
+  .table-page--embedded .desktop-left-dock.desktop-left-dock--below-bbj {
+    top: calc(var(--sp-bbj-h, 48px) + 16px);
+    max-height: calc(100% - var(--sp-bbj-h, 48px) - 32px);
+  }
 }
 
 .desktop-left-dock__value--urgent {

@@ -8,6 +8,7 @@ import {
   type CSSProperties,
   type RefObject,
 } from 'react';
+import { shouldUseDesktopLandscape } from '../lib/desktopLandscapeGeometry';
 import {
   computeDesktopTableFit,
   DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W,
@@ -116,7 +117,8 @@ function readTileModeFor(el: HTMLDivElement | null): 'none' | 'legacy' | 'intera
 export function useDesktopTableFit(
   pageRootRef: RefObject<HTMLDivElement | null>,
   disabled = false,
-  isVisible = true
+  isVisible = true,
+  landscapeOvalPref = false
 ): UseDesktopTableFitResult {
   const mode = useSyncExternalStore<DesktopTableSizeMode>(
     subscribeDesktopTableSizeMode,
@@ -350,6 +352,12 @@ export function useDesktopTableFit(
         finePointer: viewport.finePointer,
         hoverCapable: viewport.hoverCapable,
         screenWidth: viewport.screenWidth,
+        landscapeOvalActive: shouldUseDesktopLandscape({
+          enabled: landscapeOvalPref,
+          viewportWidth: viewport.w,
+          viewportHeight: viewport.h,
+          isMultiTable: tileMode !== 'none',
+        }),
       }),
     [
       viewport.w,
@@ -362,6 +370,7 @@ export function useDesktopTableFit(
       mode,
       disabled,
       tileMode,
+      landscapeOvalPref,
     ]
   );
 

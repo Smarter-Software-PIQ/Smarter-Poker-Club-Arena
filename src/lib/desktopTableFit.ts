@@ -55,6 +55,10 @@ export const DESKTOP_SPLIT_SCREEN_MIN_VIEWPORT_W = 481;
 export const DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W = 1024;
 export const DESKTOP_ZOOM_HINT_SCALE_THRESHOLD = 0.78;
 export const DESKTOP_STAGE_MIN_SCALE = 0.35;
+/** Compact multi-table grid tiles (2x2 on 1280x720 / 1366x768) can be ~260–325px
+ *  tall; a 0.24 floor keeps canonical 1000px stage scaling exact without
+ *  overflowing or clipping the bottom ActionPanel inside `overflow: hidden`. */
+export const DESKTOP_TILE_MIN_SCALE = 0.24;
 
 export const DESKTOP_SIZE_MODE_ORDER: readonly DesktopTableSizeMode[] = [
   'auto',
@@ -205,6 +209,12 @@ export function computeDesktopTableFit(input: {
   /** Host monitor width (`window.screen.width`). Used exclusively alongside
    *  `finePointer` and `hoverCapable` to recognize narrow desktop split-screen. */
   screenWidth?: number;
+  /** True when the opt-in 16:10 Widescreen Landscape Oval is active on a
+   *  single-table widescreen monitor (>= 1100x600). Because the horizontal oval
+   *  natively fills >= 1100x600 at 1:1 without needing the 1000px portrait
+   *  stage, disabling portrait stage scaling prevents double-shrinking `vw`
+   *  widths and keeps unscaled side-wing margins aligned 1:1. */
+  landscapeOvalActive?: boolean;
 }): DesktopTableFitResult {
   const mode = isDesktopTableSizeMode(input.mode) ? input.mode : 'auto';
   const preset = DESKTOP_TABLE_SIZE_PRESETS[mode];
@@ -256,17 +266,29 @@ export function computeDesktopTableFit(input: {
     };
   }
 
+  if (input.landscapeOvalActive && !input.allowCompactSlot) {
+    return {
+      eligible: true,
+      active: false,
+      mode,
+      scale: 1,
+      stageWidthPx: sw,
+      stageHeightPx: sh,
+      stageClass: '',
+      canonicalHeightPx: preset.canonicalHeightPx,
+    };
+  }
+
   const effectiveMinStageW = isNarrowDesktopSplit
     ? Math.max(preset.minStageWidthPx, DESKTOP_STAGE_MIN_VIEWPORT_W)
     : preset.minStageWidthPx;
+  const minScale = input.allowCompactSlot ? DESKTOP_TILE_MIN_SCALE : DESKTOP_STAGE_MIN_SCALE;
   const rawScale = Math.min(
     preset.maxScale,
     sh / preset.canonicalHeightPx,
     sw / effectiveMinStageW
   );
-  const scale =
-    Math.round(Math.max(DESKTOP_STAGE_MIN_SCALE, Math.min(preset.maxScale, rawScale)) * 10000) /
-    10000;
+  const scale = Math.round(Math.max(minScale, Math.min(preset.maxScale, rawScale)) * 10000) / 10000;
 
   // On tall monitors in Auto/Regular where native 1:1 layout already has full
   // canonical height and width, keep native unscaled rendering (zero transform).
@@ -294,8 +316,12 @@ export function computeDesktopTableFit(input: {
     };
   }
 
-  const stageWidthPx = Math.max(effectiveMinStageW, Math.round(sw / scale));
-  const stageHeightPx = Math.max(preset.canonicalHeightPx, Math.round(sh / scale));
+  // Size the unscaled stage box to the exact slot divided by scale so
+  // `stageHeightPx * scale <= sh` and `stageWidthPx * scale <= sw` ALWAYS hold
+  // (preventing bottom ActionPanel/Hero clipping inside `overflow: hidden` 2x2
+  // grid tiles or ultra-short 360px windows when clamped at `minScale`).
+  const stageWidthPx = Math.max(1, Math.round(sw / scale));
+  const stageHeightPx = Math.max(1, Math.round(sh / scale));
 
   return {
     eligible: true,

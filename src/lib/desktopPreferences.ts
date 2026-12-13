@@ -98,11 +98,27 @@ const STORAGE_PREFIX = 'sp_desktop_prefs_v1';
 const TELEMETRY_SESSION_KEY = 'sp_desktop_viewport_telemetry_sent_v1';
 
 // Reserved keys that must never be bound as single-letter action hotkeys:
-// Escape closes overlays; digits 1-4 own presets/table switch; m/b own mute/rabbit hunt.
-const RESERVED_HOTKEYS = new Set(['escape', 'enter', 'tab', ' ', '1', '2', '3', '4', 'm', 'b']);
+// Escape closes overlays; digits 1-4 own presets/table switch; m/b own mute/rabbit hunt;
+// '.', ',', '=' own direct numeric bet typing while the raise panel is open.
+const RESERVED_HOTKEYS = new Set([
+  'escape',
+  'enter',
+  'tab',
+  ' ',
+  '1',
+  '2',
+  '3',
+  '4',
+  'm',
+  'b',
+  '.',
+  ',',
+  '=',
+]);
 
 function storageKeyFor(userId?: string | null): string {
-  const clean = typeof userId === 'string' && userId.trim().length > 0 ? userId.trim() : 'anon';
+  const clean = typeof userId === 'string' ? userId.trim() : '';
+  if (!clean || clean === 'guest') return `${STORAGE_PREFIX}:anon`;
   return `${STORAGE_PREFIX}:${clean}`;
 }
 
@@ -320,7 +336,7 @@ export function updateDesktopPreferences(
 export function resetAllDesktopPreferences(userId?: string | null): DesktopPreferences {
   resetDesktopTableSizeMode();
   resetDesktopZoomHintDismissed();
-  clearStoredPopoutGeometries();
+  clearStoredPopoutGeometries(userId);
   return setDesktopPreferences(DEFAULT_DESKTOP_PREFERENCES, userId);
 }
 

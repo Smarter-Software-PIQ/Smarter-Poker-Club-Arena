@@ -2989,19 +2989,41 @@ function LiveTablePage({
       : tableState.tableName,
   });
 
+  const desktopPrefUserId = userId && userId !== 'guest' ? userId : null;
+  const desktopPrefs = useSyncExternalStore(
+    subscribeDesktopPreferences,
+    () => getDesktopPreferences(desktopPrefUserId),
+    () => getDesktopPreferences(null)
+  );
+
   // Desktop canonical auto-fit stage: keeps short/scaled desktop screens
   // (1366x768, 1080p @ 125%–150% Windows scale, zoomed Chrome, half-screen
   // windows) at clean 9-max proportions with zero overlap. No-op on phones,
-  // tablets (<= 768px), phone landscape, tile view, and tall native monitors.
-  const desktopFit = useDesktopTableFit(pageRootRef, false, isVisible);
+  // tablets (<= 768px), phone landscape, tile view, opt-in landscape oval, and
+  // tall native monitors.
+  const rawDesktopFit = useDesktopTableFit(pageRootRef, false, isVisible);
+  const desktopFit = useMemo(() => {
+    const landscapeOvalActive = shouldUseDesktopLandscape({
+      enabled: desktopPrefs.landscapeMode,
+      viewportWidth: rawDesktopFit.viewportWidth,
+      viewportHeight: rawDesktopFit.viewportHeight,
+      isMultiTable: Boolean(isTiledGrid),
+    });
+    if (!landscapeOvalActive || !rawDesktopFit.fit.active) return rawDesktopFit;
+    return {
+      ...rawDesktopFit,
+      fit: {
+        ...rawDesktopFit.fit,
+        active: false,
+        scale: 1,
+        stageWidthPx: rawDesktopFit.slotWidth,
+        stageHeightPx: rawDesktopFit.slotHeight,
+      },
+      stageStyle: undefined,
+    };
+  }, [rawDesktopFit, desktopPrefs.landscapeMode, isTiledGrid]);
   const desktopFitRef = useRef(desktopFit);
   desktopFitRef.current = desktopFit;
-
-  const desktopPrefs = useSyncExternalStore(
-    subscribeDesktopPreferences,
-    () => getDesktopPreferences(userId),
-    () => getDesktopPreferences(null)
-  );
 
   useEffect(() => {
     if (!isActive || !desktopFit.fit.eligible) return;
@@ -7357,6 +7379,7 @@ function LiveTablePage({
       tableState.heroSeat,
       tableState.dealerSeat,
       desktopPrefs.landscapeMode,
+      desktopPrefs.preferredSeats,
       desktopFit.fit.active,
       desktopFit.fit.stageWidthPx,
       desktopFit.fit.stageHeightPx,
@@ -16664,14 +16687,25 @@ function LiveTablePage({
         break;
       }
       case 'OPEN_DESKTOP_SHORTCUTS':
-        setShowDesktopShortcutSheet(true);
+        if (isVisible) {
+          setShowDesktopShortcutSheet(true);
+        }
         break;
       case 'RESET_DESKTOP_LAYOUT':
-        resetAllDesktopPreferences(userId);
+        resetAllDesktopPreferences(desktopPrefUserId);
         toast?.success?.('Desktop Layout Reset To Auto');
         break;
     }
   });
+
+  // Never keep the Desktop Shortcuts modal mounted invisibly inside a hidden
+  // (`display: none`) tab or off-route table slot where its capture-phase
+  // focus trap and Escape listener would hijack keys on Lobby/Cashier pages.
+  useEffect(() => {
+    if (!isVisible && showDesktopShortcutSheet) {
+      setShowDesktopShortcutSheet(false);
+    }
+  }, [isVisible, showDesktopShortcutSheet]);
 
   useMasterBusSubscription('SETTINGS_CHANGED', (event: any) => {
     if (event.setting === 'useRealName') {
@@ -25091,14 +25125,22 @@ function LiveTablePage({
   });
   isDesktopLandscapeActiveRef.current = isDesktopLandscapeActive;
   const showDesktopLeftDock = shouldShowDesktopLeftDock({
-    open: desktopPrefs.leftDockOpen,
+    open: desktopPrefs.leftDockOpen && isVisible,
     viewportWidth: desktopFit.viewportWidth,
     viewportHeight: desktopFit.viewportHeight,
     isMultiTable: !!isTiledGrid,
   });
   const isRightWingDocked =
     !isTiledGrid && desktopFit.viewportWidth >= 1280 && desktopFit.viewportHeight >= 600;
+  const prevRightWingDockedRef = useRef(isRightWingDocked);
   isRightWingDockedRef.current = isRightWingDocked;
+  useEffect(() => {
+    if (prevRightWingDockedRef.current && !isRightWingDocked) {
+      setIsChatCollapsed(true);
+      setShowHandHistory(false);
+    }
+    prevRightWingDockedRef.current = isRightWingDocked;
+  }, [isRightWingDocked]);
   const isRightWingOpen =
     isRightWingDocked &&
     ((socialFeaturesAllowed && !isChatCollapsed && !isChatMuted) || showHandHistory);
@@ -25245,8 +25287,18 @@ function LiveTablePage({
       railBets: !desktopFit.fit.active && seatStageWidth <= 480 && scalerSize.h > scalerSize.w,
       portraitTags: isPortraitViewport,
       portraitTaper: tablePerspectiveTaper === 0 ? 0 : undefined,
+      landscape: isDesktopLandscapeActive,
+      heroAtBottomCenter: preferredVisualSlot === 0,
     };
-  }, [scalerSize.w, scalerSize.h, seatStageWidth, desktopFit.fit.active, tablePerspectiveTaper]);
+  }, [
+    scalerSize.w,
+    scalerSize.h,
+    seatStageWidth,
+    desktopFit.fit.active,
+    tablePerspectiveTaper,
+    isDesktopLandscapeActive,
+    preferredVisualSlot,
+  ]);
   /* The face of the hero's waiting chair between Lightning hands, worked out
      once rather than per seat (lightningStandInIdentity). Null at a Classic
      table, whose stand-in chair is untouched. */
@@ -25315,22 +25367,38 @@ function LiveTablePage({
     Math.abs(measuredScalerLeft.forScalerW - scalerSize.w) < 1
       ? measuredScalerLeft.left
       : undefined;
+  const seatCanvasSize = useMemo(
+    () => ({
+      ...scalerSize,
+      portraitTaper: tablePerspectiveTaper,
+      landscape: isDesktopLandscapeActive,
+      heroAtBottomCenter: preferredVisualSlot === 0,
+    }),
+    [scalerSize, tablePerspectiveTaper, isDesktopLandscapeActive, preferredVisualSlot]
+  );
   const seatPositions = useMemo(() => {
     const canvasLeft = canvasLeftPx;
+    const heroPosRef =
+      tableState.heroSeat > 0 ? seatRotationMap[tableState.heroSeat - 1]?.pos : undefined;
     return seatRotationMap.map(({ pos }) =>
       fitSeatToViewport(
         pos,
-        { ...scalerSize, portraitTaper: tablePerspectiveTaper },
+        seatCanvasSize,
         seatStageWidth,
-        seatPodPx(seatStageWidth, isHeroSeat(pos), scalerSize.w, {
-          seats: seatRotationMap.length,
-          canvasHeightPx: scalerSize.h,
-        }),
+        seatPodPx(
+          seatStageWidth,
+          heroPosRef ? pos === heroPosRef : isHeroSeat(pos),
+          seatCanvasSize.w,
+          {
+            seats: seatRotationMap.length,
+            canvasHeightPx: seatCanvasSize.h,
+          }
+        ),
         canvasLeft,
         seatRotationMap.length
       )
     );
-  }, [seatRotationMap, scalerSize, seatStageWidth, tablePerspectiveTaper, canvasLeftPx]);
+  }, [seatRotationMap, seatCanvasSize, seatStageWidth, tableState.heroSeat, canvasLeftPx]);
   // Published for the deferred chip flights; the ref is declared far above
   // (see seatPositionsRef) so the event handlers can read it.
   seatPositionsRef.current = seatPositions;
@@ -28075,13 +28143,26 @@ function LiveTablePage({
    * optimistic-then-revert shape the fold/check/call handlers in this file
    * already use.
    */
+  const timeBankInFlightRef = useRef(false);
   const handleActivateTimeBank = useCallback(async () => {
-    if (!tableId || !userId || (!timeBankUnlimited && (timeBanksRemaining ?? 0) <= 0)) {
+    if (
+      !tableId ||
+      !userId ||
+      userId === 'guest' ||
+      timeBankInFlightRef.current ||
+      (!timeBankUnlimited && (timeBanksRemaining ?? 0) <= 0)
+    ) {
       return;
     }
     const request = captureTimeBankRequest();
     if (!request.mayDispatch) return;
-    const result = await GameServerAPI.activateTimeBank(tableId, userId, request.decision);
+    timeBankInFlightRef.current = true;
+    let result: Awaited<ReturnType<typeof GameServerAPI.activateTimeBank>>;
+    try {
+      result = await GameServerAPI.activateTimeBank(tableId, userId, request.decision);
+    } finally {
+      timeBankInFlightRef.current = false;
+    }
     if (!request.isCurrent()) return;
     if (!result?.success) {
       /* The press crossed the turn (2026-10-24): the engine had already
@@ -28942,19 +29023,30 @@ function LiveTablePage({
   >(null);
   const heroSeatPlayerNow =
     tableState.heroSeat > 0 ? getPlayerAtSeat(tableState.heroSeat) : undefined;
+  const isHeroActionPanelTurn = heroPromptedToAct && heroDecisionReady && !dealInFlight;
   const canPreActRightNow =
     handStillTakingAction &&
     !lightningDealPending &&
+    !heroIsSittingOut &&
+    !(heroWaitingForButton && !heroSitsOutPerRow) &&
+    !(lightningRoom && !lightningHeroInRoster) &&
+    !(seatFirstBuyIn && tableState.heroSeat > 0) &&
+    tableState.players.some((p) => p?.isHero) &&
     tableState.heroSeat > 0 &&
     (tableState.currentPlayerSeat !== tableState.heroSeat || suppressPanelForPreAction) &&
     (heroFacesADecision || suppressPanelForPreAction) &&
     heroSeatPlayerNow?.status !== 'folded' &&
     heroSeatPlayerNow?.status !== 'away' &&
     heroSeatPlayerNow?.status !== 'all_in';
-  const canCheckPreActionNow =
-    lightningRoom && lightningHeroToCall(engineSnapshot, userId) !== null
-      ? lightningHeroToCall(engineSnapshot, userId)! <= 0
-      : (tableState.currentBet || 0) <= (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0);
+  const lightningToCallNow = lightningRoom ? lightningHeroToCall(engineSnapshot, userId) : null;
+  const preActionCallDueNow =
+    lightningToCallNow !== null
+      ? Math.max(0, lightningToCallNow)
+      : Math.max(
+          0,
+          (tableState.currentBet || 0) - (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0)
+        );
+  const canCheckPreActionNow = preActionCallDueNow <= 0;
   // Clear the PreActionBar bridge ref whenever pre-actions are unavailable so
   // a stale callback can never fire across a turn transition or teardown.
   useEffect(() => {
@@ -28966,7 +29058,7 @@ function LiveTablePage({
   // WCAG 2.1 AA polite screen-reader announcement on hero turn arrival (PR 4C)
   const [turnLiveAnnouncement, setTurnLiveAnnouncement] = useState('');
   const wasHeroTurnActiveRef = useRef(false);
-  const isHeroTurnActiveNow = Boolean(isHeroTurnContext && heroDecisionReady && isActive);
+  const isHeroTurnActiveNow = Boolean(isHeroActionPanelTurn && isActive);
   useEffect(() => {
     if (isHeroTurnActiveNow && !wasHeroTurnActiveRef.current) {
       const label = (tableState.tableName || 'Table').trim();
@@ -28997,13 +29089,11 @@ function LiveTablePage({
        computes as `idx === activeIndex && !hidden`; as a standalone route it
        defaults to true, which is correct — there is only one table. */
     isActive,
-    /* `isHeroTurnContext`, NOT a second hand-rolled copy of it. The copy that
-       used to be inlined here was `currentPlayerSeat === heroSeat &&
-       isHandInProgress` — missing the `> 0` guards, so between hands, when both
-       fields are 0, `0 === 0` made this true and the number keys armed a raise
-       on a table where hero had no hand. That is the identical false-trigger the
-       note on isHeroTurnContext documents. */
-    isHeroTurn: isHeroTurnContext && heroDecisionReady,
+    /* Matches ActionPanel's exact render gate (`heroPromptedToAct &&
+       heroDecisionReady && !dealInFlight`) so the 250ms `suppressPanelForPreAction`
+       auto-execution beat routes F/C/Esc to pre-actions rather than firing live
+       turn actions or spending a paid time bank on an auto-folding turn. */
+    isHeroTurn: isHeroActionPanelTurn,
     isSizingOpen: raisePanelOpen,
     isSpectator: !heroAtTable,
     isModalOpen:
@@ -29050,20 +29140,28 @@ function LiveTablePage({
     shouldBlockAction: () => isMultiTable && isTurnFocusGuardActive(focusGuardArmedAtRef.current),
     canPreAct: canPreActRightNow,
     onPreActionFold: () => {
+      // Lightning spec HOTKEYS: priced Lightning folds require Shift+F (never a
+      // bare single-letter F/Q off-turn, which must never trigger fast_fold).
+      if (lightningRoom && preAction !== 'fold' && !canCheckPreActionNow) return;
       handlePreActionChangeRef.current?.(preAction === 'fold' ? null : 'fold');
     },
     onPreActionCallCheck: () => {
       // Safe pre-action hotkey: Check or Call-current ONLY (NEVER arms callAny).
       const safeChoice = canCheckPreActionNow ? 'check' : 'call';
+      if (safeChoice === 'call' && !(preActionCallDueNow > 0)) return;
       handlePreActionChangeRef.current?.(preAction === safeChoice ? null : safeChoice);
     },
     onDisarmPreAction: () => {
       if (preAction !== null) {
-        handlePreActionChangeRef.current?.(null);
+        if (handlePreActionChangeRef.current) {
+          handlePreActionChangeRef.current(null);
+        } else {
+          setPreAction(null);
+        }
       }
     },
     onActivateTimeBank: () => {
-      if (!timeBankActive && !timeBankArmed) {
+      if (!handSettling && !timeBankActive && !timeBankArmed) {
         void handleActivateTimeBank();
       }
     },
@@ -31913,6 +32011,8 @@ function LiveTablePage({
             isVisible={dealerVisualIndex >= 0}
             playSounds={ambientSoundsAllowed}
             scalerSize={sharedScalerSize}
+            stageWidth={seatStageWidth}
+            heroVisualIndex={tableState.heroSeat > 0 ? tableState.heroSeat - 1 : undefined}
           />
 
           {/* Dan 2026-08-15 (item 4) — throwables land ON the villain.
@@ -32326,10 +32426,16 @@ function LiveTablePage({
             // Hero-ness comes from the ring POSITION, exactly as the
             // .seat-wrapper--hero tag below does, never from a seat index - an
             // index means a different chair on every ring.
-            const seatPod = seatPodPx(seatStageWidth, isHeroSeat(pos), scalerSize.w, {
-              seats: seatPositions.length,
-              canvasHeightPx: scalerSize.h,
-            });
+            const seatIsHeroOccupant = Boolean(player?.isHero);
+            const seatPod = seatPodPx(
+              seatStageWidth,
+              seatIsHeroOccupant || (preferredVisualSlot === 0 && isHeroSeat(pos)),
+              scalerSize.w,
+              {
+                seats: seatPositions.length,
+                canvasHeightPx: scalerSize.h,
+              }
+            );
             const dx = 50 - pos.x;
             const dy = 50 - pos.y;
             const markerSize = {
@@ -32342,6 +32448,8 @@ function LiveTablePage({
                 typeof window !== 'undefined' &&
                 window.innerHeight > window.innerWidth,
               portraitTaper: tablePerspectiveTaper,
+              landscape: isDesktopLandscapeActive,
+              heroAtBottomCenter: preferredVisualSlot === 0,
             };
             const betOffset = betChipOffsetPx(pos, markerSize, seatPod);
             const betOffsetX = betOffset.x;
@@ -32356,9 +32464,17 @@ function LiveTablePage({
                geometry rest point (SeatSlot.css `.seat--hero .seat__bet-chips`
                — the badge/chips swap), so their remaining flight to the pot is
                30px shorter. Without this term the collect animation overshoots
-               the pot pill by exactly that lift. */
+               the pot pill by exactly that lift. Only applies when Hero is
+               actually at the bottom-center slot (preferredVisualSlot === 0). */
             const collectDy =
-              collectOffset.y + (!markerSize.railBets && pos.y >= 100 && pos.x === 50 ? 30 : 0);
+              collectOffset.y +
+              (seatIsHeroOccupant &&
+              preferredVisualSlot === 0 &&
+              !markerSize.railBets &&
+              pos.y >= 100 &&
+              pos.x === 50
+                ? 30
+                : 0);
             const headSeenNow = Date.now();
             const seatBounty = seatBountyBadge({
               isBountyTournament: Boolean(tableState.isBountyTournament),
@@ -32917,7 +33033,7 @@ function LiveTablePage({
               face down (see squeezeHolding). */}
           <EquityBadgeLayer
             boardCardCounts={boardCardCountsFromKey(displayedEquities[0]?.boardKey ?? '')}
-            remeasureKey={`${tableState.boardStage}:${tableState.communityCards.length}:${tableState.communityCards2.length}:${tableState.communityCards3.length}:${tableState.handNumber ?? 0}`}
+            remeasureKey={`${tableState.boardStage}:${tableState.communityCards.length}:${tableState.communityCards2.length}:${tableState.communityCards3.length}:${tableState.handNumber ?? 0}:${preferredVisualSlot}:${isDesktopLandscapeActive ? 1 : 0}:${desktopFit.fit.scale}:${isVisible ? 1 : 0}`}
             badges={
               displayedEquities.length === 0
                 ? NO_EQUITY_BADGES
@@ -34005,6 +34121,7 @@ function LiveTablePage({
                             : {}),
                         }}
                         hotkeyLabels={desktopPrefs.hotkeys}
+                        isDesktopEligible={desktopFit.fit.eligible}
                         heroStack={heroStack}
                         maxPlayers={tableState.maxPlayers}
                         onRaiseModeChange={setRaisePanelOpen}
@@ -34271,11 +34388,9 @@ function LiveTablePage({
                           );
                     setPreAction(next);
                   }}
-                  currentBet={Math.max(
-                    0,
-                    (tableState.currentBet || 0) -
-                      (tableState.lastBetAmounts?.[tableState.heroSeat - 1] || 0)
-                  )}
+                  currentBet={preActionCallDueNow}
+                  displayInBB={effectiveShowStackInBB}
+                  displayBigBlind={seatBigBlind}
                 />
               )}
           </>
@@ -34933,7 +35048,8 @@ function LiveTablePage({
       )}
       <DesktopLeftDock
         isOpen={showDesktopLeftDock}
-        onClose={() => updateDesktopPreferences({ leftDockOpen: false }, userId)}
+        tableId={tableId}
+        onClose={() => updateDesktopPreferences({ leftDockOpen: false }, desktopPrefUserId)}
         tableName={tableState.tableName || ''}
         isTournament={!!tableState.isTournament}
         blindsLabel={tableState.blinds || ''}
@@ -34958,7 +35074,7 @@ function LiveTablePage({
       <DesktopShortcutSheet
         isOpen={showDesktopShortcutSheet}
         onClose={() => setShowDesktopShortcutSheet(false)}
-        userId={userId}
+        userId={desktopPrefUserId}
         onResetComplete={() => toast?.success?.('Desktop Layout Reset To Auto')}
       />
       {/* Performance Monitor — dev-only */}
