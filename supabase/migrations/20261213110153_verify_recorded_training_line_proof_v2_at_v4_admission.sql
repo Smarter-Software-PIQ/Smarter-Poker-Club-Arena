@@ -2,12 +2,12 @@
 -- Validate the actual seats, payments and frozen utility before the V3 field
 -- projection. The original complete V4 node remains the only checksum input.
 -- No registration, solve, question approval or active player state changes.
--- @live-proof: md5(pg_get_functiondef('public.fn_gto_v31_source_node_v4_valid(jsonb)'::regprocedure))='5964861919e87ef4fddfe5e67501d166' AND md5(pg_get_functiondef('public.fn_gto_v31_recorded_table_valid(jsonb)'::regprocedure))='f3b09f232513cccc298c206a3a11c5c2'
+-- @live-proof: md5(pg_get_functiondef('public.fn_gto_v31_source_node_v4_valid(jsonb)'::regprocedure))='5964861919e87ef4fddfe5e67501d166' AND md5(pg_get_functiondef('public.fn_gto_v31_recorded_table_valid(jsonb)'::regprocedure))='50e31c429abfc58554cb0fcf408912ba'
 BEGIN;
 SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '10s';
 
-CREATE OR REPLACE FUNCTION public.fn_gto_v31_recorded_table_valid(p_node jsonb)
+CREATE FUNCTION public.fn_gto_v31_recorded_table_valid(p_node jsonb)
 RETURNS boolean LANGUAGE plpgsql IMMUTABLE SET search_path = pg_catalog AS $fn$
 DECLARE
   proof jsonb:=p_node->'line_proof';
@@ -20,10 +20,10 @@ DECLARE
   family text:=ctx->>'game_family';
   objective text:=ctx->>'objective';
   utility text:=ctx->>'utility_context';
-  n integer:=(ctx->>'table_size')::integer;
-  bb numeric:=(proof->>'chips_per_bb')::numeric;
-  ante numeric:=CASE WHEN family='cash' THEN 0 ELSE bb END;
-  opened numeric:=(line->>'open_chips')::numeric;
+  n integer;
+  bb numeric;
+  ante numeric;
+  opened numeric;
   max_safe CONSTANT numeric:=9007199254740991;
   opener text:=line->>'opener'; caller text:=line->>'caller';
   oop text:=state#>>'{positions,0}'; ip text:=state#>>'{positions,1}';
@@ -35,6 +35,10 @@ DECLARE
   field_size integer; idx integer; amount jsonb; previous numeric;
   field_chips numeric:=0; pool numeric:=0; normalization numeric; rate numeric;
 BEGIN
+  n:=(ctx->>'table_size')::integer;
+  bb:=(proof->>'chips_per_bb')::numeric;
+  ante:=CASE WHEN family='cash' THEN 0 ELSE bb END;
+  opened:=(line->>'open_chips')::numeric;
   IF (p_node->>'schema'='smarter-poker.pio-policy.v4'
       AND proof->>'schema'='smarter-poker.pio-line-proof.v2'
       AND (SELECT count(*) FROM jsonb_object_keys(proof))=10

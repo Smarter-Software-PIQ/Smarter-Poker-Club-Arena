@@ -256,6 +256,17 @@ BEGIN
  cash:=jsonb_set(cash,'{node_checksum}',to_jsonb(public.fn_gto_v31_node_checksum(cash)));
  IF public.fn_gto_v31_source_node_valid(cash) IS NOT TRUE THEN RAISE EXCEPTION 'recorded cash rejected'; END IF;
  FOR candidate IN SELECT unnest(ARRAY[
+   jsonb_set(n,'{node_context,table_size}','"invalid"'),
+   jsonb_set(n,'{line_proof,chips_per_bb}','"invalid"'),
+   jsonb_set(n,'{line_proof,preflop_line,open_chips}','"invalid"')
+ ]) LOOP
+   invalid:=jsonb_set(candidate,'{node_checksum}',to_jsonb(public.fn_gto_v31_node_checksum(candidate)));
+   IF public.fn_gto_v31_recorded_table_valid(invalid) IS DISTINCT FROM false OR
+      public.fn_gto_v31_source_node_v4_valid(invalid) IS DISTINCT FROM false THEN
+     RAISE EXCEPTION 'malformed numeric declaration accepted';
+   END IF;
+ END LOOP;
+ FOR candidate IN SELECT unnest(ARRAY[
    n#-'{line_proof,table_start}', n#-'{line_proof,table_start,seats,1}',
    n#-'{line_proof,icm_source_snapshot}',
    jsonb_set(n,'{line_proof,preflop_line,opener}','"BB"'),
