@@ -168,10 +168,11 @@ describe('PR 3A — desktop preferences, hotkeys, wheel normalization, bet typin
       />
     );
 
-    // Custom hotkey labels + Pot Odds % + SPR readout
-    expect(container.querySelector('.action-btn--fold .action-btn__shortcut')?.textContent).toBe(
-      'Z'
-    );
+    // Custom hotkey labels (exposed via aria-keyshortcuts/title without cluttering
+    // button faces with boxed letters) + Pot Odds % + SPR readout
+    const foldBtn = container.querySelector('.action-btn--fold');
+    expect(foldBtn?.getAttribute('aria-keyshortcuts')).toBe('Z');
+    expect(foldBtn?.querySelector('.action-btn__shortcut')).toBeNull();
     expect(container.querySelector('.action-btn--call .action-btn__odds')?.textContent).toContain(
       '17%'
     );

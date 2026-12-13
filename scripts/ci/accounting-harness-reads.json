@@ -1073,6 +1073,7 @@
     "scripts/qualification/tournament-finish-storm-members.sql",
     "scripts/qualification/tournament-finish-storm/historical.mjs",
     "scripts/qualification/tournament-finish-storm/native.mjs",
+    "scripts/qualify-lightning-blind-off.mjs",
     "scripts/qualify-lightning-engine-e2e.mjs",
     "scripts/tournament-schedules/midway-live-snapshot.sql",
     "scripts/tournament-schedules/review-midway-weekly.py",

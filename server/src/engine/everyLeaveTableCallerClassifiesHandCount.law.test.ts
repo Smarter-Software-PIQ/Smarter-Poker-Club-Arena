@@ -147,16 +147,63 @@ function enclosingName(node: ts.Node, sf: ts.SourceFile): string {
   return '<top-level>';
 }
 
-function isLeaveTableCallee(expr: ts.Expression): boolean {
-  if (ts.isPropertyAccessExpression(expr) && expr.name.text === 'leaveTable') return true;
+function unwrapExpr(expr: ts.Expression): ts.Expression {
+  let cur: ts.Expression = expr;
+  while (
+    ts.isParenthesizedExpression(cur) ||
+    ts.isAsExpression(cur) ||
+    ts.isTypeAssertionExpression(cur) ||
+    ts.isNonNullExpression(cur) ||
+    (typeof ts.isSatisfiesExpression === 'function' && ts.isSatisfiesExpression(cur))
+  ) {
+    cur = cur.expression;
+  }
+  return cur;
+}
+
+function getPropOrElemName(expr: ts.Expression): string | null {
+  const u = unwrapExpr(expr);
+  if (ts.isPropertyAccessExpression(u)) return u.name.text;
   if (
-    ts.isElementAccessExpression(expr) &&
-    (ts.isStringLiteral(expr.argumentExpression) ||
-      ts.isNoSubstitutionTemplateLiteral(expr.argumentExpression)) &&
-    expr.argumentExpression.text === 'leaveTable'
+    ts.isElementAccessExpression(u) &&
+    (ts.isStringLiteral(u.argumentExpression) ||
+      ts.isNoSubstitutionTemplateLiteral(u.argumentExpression))
+  ) {
+    return u.argumentExpression.text;
+  }
+  return null;
+}
+
+function isLeaveTableMemberAccess(expr: ts.Expression): boolean {
+  return getPropOrElemName(expr) === 'leaveTable';
+}
+
+function isLeaveTableCallee(expr: ts.Expression): boolean {
+  const u = unwrapExpr(expr);
+  if (isLeaveTableMemberAccess(u)) return true;
+  // Catch indirect invocations: `engine.leaveTable.call(...)`, `.apply(...)`, `.bind(...)`
+  if (ts.isPropertyAccessExpression(u) || ts.isElementAccessExpression(u)) {
+    const fnMethod = getPropOrElemName(u);
+    if (
+      (fnMethod === 'call' || fnMethod === 'apply' || fnMethod === 'bind') &&
+      isLeaveTableMemberAccess(u.expression)
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function isDisallowedFalsyOrNullLiteral(expr: ts.Expression): boolean {
+  const u = unwrapExpr(expr);
+  if (
+    u.kind === ts.SyntaxKind.FalseKeyword ||
+    u.kind === ts.SyntaxKind.NullKeyword ||
+    ts.isVoidExpression(u)
   ) {
     return true;
   }
+  if (ts.isIdentifier(u) && u.text === 'undefined') return true;
   return false;
 }
 
@@ -184,18 +231,20 @@ function hasBooleanLiteralProp(
 ): boolean {
   const prop = getObjectProp(obj, propName, sf);
   if (!prop || !ts.isPropertyAssignment(prop)) return false;
+  const init = unwrapExpr(prop.initializer);
   return expected
-    ? prop.initializer.kind === ts.SyntaxKind.TrueKeyword
-    : prop.initializer.kind === ts.SyntaxKind.FalseKeyword;
+    ? init.kind === ts.SyntaxKind.TrueKeyword
+    : init.kind === ts.SyntaxKind.FalseKeyword;
 }
 
 function spreadsConfirmIfOwed(arg: ts.Expression, sf: ts.SourceFile): boolean {
   if (!ts.isSpreadElement(arg)) return false;
-  const inner = arg.expression;
-  if (!ts.isCallExpression(inner) || !ts.isPropertyAccessExpression(inner.expression)) return false;
+  const inner = unwrapExpr(arg.expression);
+  if (!ts.isCallExpression(inner)) return false;
+  const callee = unwrapExpr(inner.expression);
+  if (!ts.isPropertyAccessExpression(callee)) return false;
   return (
-    inner.expression.name.text === 'confirmIfOwed' &&
-    inner.expression.expression.getText(sf) === 'this'
+    callee.name.text === 'confirmIfOwed' && unwrapExpr(callee.expression).getText(sf) === 'this'
   );
 }
 
@@ -203,21 +252,33 @@ function hasConditionalConfirmHandCount(
   obj: ts.ObjectLiteralExpression,
   sf: ts.SourceFile
 ): boolean {
-  if (getObjectProp(obj, 'confirmHandCount', sf)) return true;
+  const direct = getObjectProp(obj, 'confirmHandCount', sf);
+  if (direct) {
+    if (ts.isPropertyAssignment(direct) && isDisallowedFalsyOrNullLiteral(direct.initializer)) {
+      return false;
+    }
+    return true;
+  }
   for (const prop of obj.properties) {
     if (!ts.isSpreadAssignment(prop)) continue;
-    let found = false;
+    let foundValid = false;
+    let foundDisallowed = false;
     const scan = (n: ts.Node): void => {
       if (
         (ts.isPropertyAssignment(n) || ts.isShorthandPropertyAssignment(n)) &&
         n.name.getText(sf).replace(/^['"]|['"]$/g, '') === 'confirmHandCount'
       ) {
-        found = true;
+        if (ts.isPropertyAssignment(n) && isDisallowedFalsyOrNullLiteral(n.initializer)) {
+          foundDisallowed = true;
+        } else {
+          foundValid = true;
+        }
       }
-      if (!found) ts.forEachChild(n, scan);
+      ts.forEachChild(n, scan);
     };
     scan(prop.expression);
-    if (found) return true;
+    if (foundDisallowed) return false;
+    if (foundValid) return true;
   }
   return false;
 }
@@ -230,36 +291,147 @@ interface DiscoveredCaller {
   sf: ts.SourceFile;
 }
 
-function discoverAllLeaveTableCallers(): DiscoveredCaller[] {
+function analyzeNonTestSource(
+  rel: string,
+  src: string
+): {
+  callers: DiscoveredCaller[];
+  escapedRefs: string[];
+} {
+  if (!src.includes('leaveTable')) return { callers: [], escapedRefs: [] };
+  const sf = ts.createSourceFile(rel, src, ts.ScriptTarget.Latest, true);
+  const callers: DiscoveredCaller[] = [];
+  const escapedRefs: string[] = [];
+  const countsByEnclosing = new Map<string, number>();
+  const lineOf = (n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
+
+  // Track which MemberAccess nodes are legitimately consumed as part of a CallExpression callee.
+  const callConsumedNodes = new Set<ts.Node>();
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isCallExpression(node) && isLeaveTableCallee(node.expression)) {
+      const u = unwrapExpr(node.expression);
+      callConsumedNodes.add(u);
+      if (ts.isPropertyAccessExpression(u) || ts.isElementAccessExpression(u)) {
+        const inner = unwrapExpr(u.expression);
+        if (isLeaveTableMemberAccess(inner)) callConsumedNodes.add(inner);
+      }
+      const enc = enclosingName(node, sf);
+      const idx = countsByEnclosing.get(enc) ?? 0;
+      countsByEnclosing.set(enc, idx + 1);
+      callers.push({
+        key: `${rel}::${enc}#${idx}`,
+        file: rel,
+        line: lineOf(node),
+        call: node,
+        sf,
+      });
+    }
+
+    // Ban destructuring extraction: `const { leaveTable } = engine` / `const { leaveTable: fn } = engine`
+    if (ts.isBindingElement(node)) {
+      const boundProp = node.propertyName
+        ? node.propertyName.getText(sf).replace(/^['"]|['"]$/g, '')
+        : ts.isIdentifier(node.name)
+          ? node.name.text
+          : null;
+      if (boundProp === 'leaveTable') {
+        escapedRefs.push(`${rel}:${lineOf(node)} destructures leaveTable outside a direct call`);
+      }
+    }
+
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+
+  // Second pass: catch any non-call `.leaveTable` / `['leaveTable']` property extraction
+  // (e.g. `const fn = engine.leaveTable; fn(uid)` or `passToHelper(engine.leaveTable)`).
+  const checkEscaped = (node: ts.Node): void => {
+    if (
+      (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) &&
+      isLeaveTableMemberAccess(node) &&
+      !callConsumedNodes.has(node)
+    ) {
+      escapedRefs.push(
+        `${rel}:${lineOf(node)} extracts leaveTable reference without invoking it directly`
+      );
+    }
+    ts.forEachChild(node, checkEscaped);
+  };
+  checkEscaped(sf);
+
+  return { callers, escapedRefs };
+}
+
+function discoverAllLeaveTableCallers(): {
+  callers: DiscoveredCaller[];
+  escapedRefs: string[];
+} {
   const files = walkTsFiles(
     SERVER_SRC,
-    (rel) => !rel.endsWith('.test.ts') && !rel.endsWith('.spec.ts')
+    (rel) =>
+      !rel.endsWith('.test.ts') &&
+      !rel.endsWith('.spec.ts') &&
+      !rel.endsWith('/_testHelpers.ts') &&
+      rel !== '_testHelpers.ts'
   ).sort();
-  const discovered: DiscoveredCaller[] = [];
+  const callers: DiscoveredCaller[] = [];
+  const escapedRefs: string[] = [];
   for (const rel of files) {
     const src = readFileSync(join(SERVER_SRC, rel), 'utf8');
-    if (!src.includes('leaveTable')) continue;
-    const sf = ts.createSourceFile(rel, src, ts.ScriptTarget.Latest, true);
-    const countsByEnclosing = new Map<string, number>();
-    const visit = (node: ts.Node): void => {
-      if (ts.isCallExpression(node) && isLeaveTableCallee(node.expression)) {
-        const enc = enclosingName(node, sf);
-        const idx = countsByEnclosing.get(enc) ?? 0;
-        countsByEnclosing.set(enc, idx + 1);
-        const line = sf.getLineAndCharacterOfPosition(node.getStart(sf)).line + 1;
-        discovered.push({
-          key: `${rel}::${enc}#${idx}`,
-          file: rel,
-          line,
-          call: node,
-          sf,
-        });
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(sf);
+    const res = analyzeNonTestSource(rel, src);
+    callers.push(...res.callers);
+    escapedRefs.push(...res.escapedRefs);
   }
-  return discovered;
+  return { callers, escapedRefs };
+}
+
+function checkConfirmIfOwedSource(
+  rel: string,
+  src: string
+): {
+  foundMethod: boolean;
+  returnsConfirmTrue: boolean;
+  returnsForcedTrue: boolean;
+} {
+  const sf = ts.createSourceFile(rel, src, ts.ScriptTarget.Latest, true);
+  let foundMethod = false;
+  let returnsConfirmTrue = false;
+  let returnsForcedTrue = false;
+
+  const visit = (node: ts.Node): void => {
+    if (ts.isMethodDeclaration(node) && node.name.getText(sf) === 'confirmIfOwed') {
+      foundMethod = true;
+      const scanReturnExpr = (inner: ts.Node): void => {
+        if (ts.isObjectLiteralExpression(inner)) {
+          if (hasBooleanLiteralProp(inner, 'confirmHandCount', true, sf)) {
+            returnsConfirmTrue = true;
+          }
+          if (hasBooleanLiteralProp(inner, 'forced', true, sf)) {
+            returnsForcedTrue = true;
+          }
+        }
+        ts.forEachChild(inner, scanReturnExpr);
+      };
+      const scanBody = (inner: ts.Node): void => {
+        if (ts.isReturnStatement(inner) && inner.expression) {
+          scanReturnExpr(inner.expression);
+        }
+        // Also ensure no `forced: true` anywhere in confirmIfOwed
+        if (
+          ts.isObjectLiteralExpression(inner) &&
+          hasBooleanLiteralProp(inner, 'forced', true, sf)
+        ) {
+          returnsForcedTrue = true;
+        }
+        ts.forEachChild(inner, scanBody);
+      };
+      if (node.body) scanBody(node.body);
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(sf);
+  return { foundMethod, returnsConfirmTrue, returnsForcedTrue };
 }
 
 const STUB_METHODS = new Set([
@@ -273,20 +445,76 @@ const STUB_METHODS = new Set([
   'mockImplementationOnce',
 ]);
 
-function findLeaveTableMocksInTestFile(rel: string): string[] {
-  const src = readFileSync(join(SERVER_SRC, rel), 'utf8');
+function isLeaveTableStringLiteral(expr: ts.Expression): boolean {
+  const u = unwrapExpr(expr);
+  return (
+    (ts.isStringLiteral(u) || ts.isNoSubstitutionTemplateLiteral(u)) && u.text === 'leaveTable'
+  );
+}
+
+function isSpyOnLeaveTableCall(expr: ts.Expression): boolean {
+  const u = unwrapExpr(expr);
+  if (!ts.isCallExpression(u)) return false;
+  const callee = unwrapExpr(u.expression);
+  if (getPropOrElemName(callee) !== 'spyOn') return false;
+  return u.arguments.length >= 2 && isLeaveTableStringLiteral(u.arguments[1]);
+}
+
+function objectLiteralHasLeaveTableProp(
+  obj: ts.ObjectLiteralExpression,
+  sf: ts.SourceFile
+): boolean {
+  return obj.properties.some((prop) => {
+    if (
+      ts.isPropertyAssignment(prop) ||
+      ts.isShorthandPropertyAssignment(prop) ||
+      ts.isMethodDeclaration(prop) ||
+      ts.isGetAccessorDeclaration(prop) ||
+      ts.isSetAccessorDeclaration(prop)
+    ) {
+      return prop.name.getText(sf).replace(/^['"]|['"]$/g, '') === 'leaveTable';
+    }
+    return false;
+  });
+}
+
+function findLeaveTableMocksInSource(rel: string, src: string): string[] {
   if (!src.includes('leaveTable')) return [];
   const sf = ts.createSourceFile(rel, src, ts.ScriptTarget.Latest, true);
   const violations: string[] = [];
+  const spyVars = new Set<string>();
 
   const lineOf = (n: ts.Node) => sf.getLineAndCharacterOfPosition(n.getStart(sf)).line + 1;
 
-  const visit = (node: ts.Node): void => {
-    // 1. Direct property assignment: `e.leaveTable = ...` or `e['leaveTable'] = ...`
+  // Pass 1: record any variable bound to `vi.spyOn(..., 'leaveTable')` / `jest.spyOn(..., 'leaveTable')`.
+  const collectSpyVars = (node: ts.Node): void => {
+    if (
+      ts.isVariableDeclaration(node) &&
+      ts.isIdentifier(node.name) &&
+      node.initializer &&
+      isSpyOnLeaveTableCall(node.initializer)
+    ) {
+      spyVars.add(node.name.text);
+    }
     if (
       ts.isBinaryExpression(node) &&
       node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
-      isLeaveTableCallee(node.left)
+      ts.isIdentifier(node.left) &&
+      isSpyOnLeaveTableCall(node.right)
+    ) {
+      spyVars.add(node.left.text);
+    }
+    ts.forEachChild(node, collectSpyVars);
+  };
+  collectSpyVars(sf);
+
+  // Pass 2: flag every stub/mock/override vector on leaveTable.
+  const visit = (node: ts.Node): void => {
+    // 1. Direct property assignment: `e.leaveTable = ...`, `(e as any).leaveTable = ...`, `e['leaveTable'] = ...`
+    if (
+      ts.isBinaryExpression(node) &&
+      node.operatorToken.kind === ts.SyntaxKind.EqualsToken &&
+      isLeaveTableMemberAccess(node.left)
     ) {
       violations.push(`${rel}:${lineOf(node)} assigns directly to leaveTable`);
     }
@@ -294,48 +522,116 @@ function findLeaveTableMocksInTestFile(rel: string): string[] {
     // 2. Object.defineProperty(target, 'leaveTable', ...)
     if (
       ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      node.expression.name.text === 'defineProperty' &&
+      getPropOrElemName(node.expression) === 'defineProperty' &&
       node.arguments.length >= 2 &&
-      (ts.isStringLiteral(node.arguments[1]) ||
-        ts.isNoSubstitutionTemplateLiteral(node.arguments[1])) &&
-      node.arguments[1].text === 'leaveTable'
+      isLeaveTableStringLiteral(node.arguments[1])
     ) {
       violations.push(`${rel}:${lineOf(node)} redefines leaveTable via Object.defineProperty`);
     }
 
-    // 3. `vi.spyOn(target, 'leaveTable').mockResolvedValue(...)` / `.mockImplementation(...)` etc.
+    // 2b. Object.defineProperties(target, { leaveTable: ... })
     if (
       ts.isCallExpression(node) &&
-      ts.isPropertyAccessExpression(node.expression) &&
-      STUB_METHODS.has(node.expression.name.text)
+      getPropOrElemName(node.expression) === 'defineProperties' &&
+      node.arguments.length >= 2
     ) {
-      let base: ts.Expression = node.expression.expression;
-      while (ts.isCallExpression(base) && ts.isPropertyAccessExpression(base.expression)) {
-        if (
-          base.expression.name.text === 'spyOn' &&
-          base.arguments.length >= 2 &&
-          (ts.isStringLiteral(base.arguments[1]) ||
-            ts.isNoSubstitutionTemplateLiteral(base.arguments[1])) &&
-          base.arguments[1].text === 'leaveTable'
-        ) {
-          violations.push(
-            `${rel}:${lineOf(node)} stubs leaveTable via spyOn(...).${node.expression.name.text}(...)`
-          );
-          break;
-        }
-        base = base.expression.expression;
+      const descArg = unwrapExpr(node.arguments[1]);
+      if (ts.isObjectLiteralExpression(descArg) && objectLiteralHasLeaveTableProp(descArg, sf)) {
+        violations.push(`${rel}:${lineOf(node)} redefines leaveTable via Object.defineProperties`);
       }
     }
 
-    // 4. Inline stub property on an engine double: `{ leaveTable: vi.fn(...) }`
+    // 2c. Object.assign(target, { leaveTable: ... })
     if (
-      ts.isPropertyAssignment(node) &&
-      node.name.getText(sf).replace(/^['"]|['"]$/g, '') === 'leaveTable'
+      ts.isCallExpression(node) &&
+      getPropOrElemName(node.expression) === 'assign' &&
+      node.arguments.length >= 2
     ) {
-      const initText = node.initializer.getText(sf);
-      if (/\bvi\.fn\b/.test(initText)) {
-        violations.push(`${rel}:${lineOf(node)} mocks leaveTable with vi.fn(...)`);
+      for (const arg of node.arguments.slice(1)) {
+        const u = unwrapExpr(arg);
+        if (ts.isObjectLiteralExpression(u) && objectLiteralHasLeaveTableProp(u, sf)) {
+          violations.push(`${rel}:${lineOf(node)} overwrites leaveTable via Object.assign`);
+          break;
+        }
+      }
+    }
+
+    // 2d. Reflect.set(target, 'leaveTable', ...)
+    if (
+      ts.isCallExpression(node) &&
+      getPropOrElemName(node.expression) === 'set' &&
+      ts.isPropertyAccessExpression(unwrapExpr(node.expression)) &&
+      unwrapExpr((unwrapExpr(node.expression) as ts.PropertyAccessExpression).expression).getText(
+        sf
+      ) === 'Reflect' &&
+      node.arguments.length >= 2 &&
+      isLeaveTableStringLiteral(node.arguments[1])
+    ) {
+      violations.push(`${rel}:${lineOf(node)} overwrites leaveTable via Reflect.set`);
+    }
+
+    // 3. Chained OR non-chained `vi.spyOn(target, 'leaveTable').mock*(...)`
+    if (ts.isCallExpression(node)) {
+      const methodName = getPropOrElemName(node.expression);
+      if (methodName && STUB_METHODS.has(methodName)) {
+        const callee = unwrapExpr(node.expression);
+        if (ts.isPropertyAccessExpression(callee) || ts.isElementAccessExpression(callee)) {
+          let base: ts.Expression = unwrapExpr(callee.expression);
+          if (ts.isIdentifier(base) && spyVars.has(base.text)) {
+            violations.push(
+              `${rel}:${lineOf(node)} stubs leaveTable via non-chained spy variable ${base.text}.${methodName}(...)`
+            );
+          } else {
+            while (ts.isCallExpression(base)) {
+              if (isSpyOnLeaveTableCall(base)) {
+                violations.push(
+                  `${rel}:${lineOf(node)} stubs leaveTable via spyOn(...).${methodName}(...)`
+                );
+                break;
+              }
+              const baseCallee = unwrapExpr(base.expression);
+              if (
+                ts.isPropertyAccessExpression(baseCallee) ||
+                ts.isElementAccessExpression(baseCallee)
+              ) {
+                base = unwrapExpr(baseCallee.expression);
+                if (ts.isIdentifier(base) && spyVars.has(base.text)) {
+                  violations.push(
+                    `${rel}:${lineOf(node)} stubs leaveTable via non-chained spy variable ${base.text}...${methodName}(...)`
+                  );
+                  break;
+                }
+              } else {
+                break;
+              }
+            }
+          }
+        }
+      }
+    }
+
+    // 4. Inline stub property or method shorthand on an engine double:
+    //    `{ leaveTable: vi.fn(...) }`, `{ leaveTable: () => ... }`,
+    //    `{ leaveTable: async function () {} }`, `{ leaveTable() { ... } }`, `{ leaveTable }`
+    if (ts.isObjectLiteralExpression(node)) {
+      for (const prop of node.properties) {
+        if (
+          ts.isPropertyAssignment(prop) &&
+          prop.name.getText(sf).replace(/^['"]|['"]$/g, '') === 'leaveTable'
+        ) {
+          violations.push(
+            `${rel}:${lineOf(prop)} stubs leaveTable in object literal (${prop.initializer.getText(sf).slice(0, 40)})`
+          );
+        } else if (ts.isShorthandPropertyAssignment(prop) && prop.name.text === 'leaveTable') {
+          violations.push(`${rel}:${lineOf(prop)} stubs leaveTable via shorthand object property`);
+        } else if (
+          (ts.isMethodDeclaration(prop) ||
+            ts.isGetAccessorDeclaration(prop) ||
+            ts.isSetAccessorDeclaration(prop)) &&
+          prop.name.getText(sf).replace(/^['"]|['"]$/g, '') === 'leaveTable'
+        ) {
+          violations.push(`${rel}:${lineOf(prop)} stubs leaveTable via object method shorthand`);
+        }
       }
     }
 
@@ -346,8 +642,17 @@ function findLeaveTableMocksInTestFile(rel: string): string[] {
   return violations;
 }
 
+function findLeaveTableMocksInTestFile(rel: string): string[] {
+  const src = readFileSync(join(SERVER_SRC, rel), 'utf8');
+  return findLeaveTableMocksInSource(rel, src);
+}
+
 describe('AST contract law: every .leaveTable( caller classifies its hand-count behavior', () => {
-  const discovered = discoverAllLeaveTableCallers();
+  const { callers: discovered, escapedRefs } = discoverAllLeaveTableCallers();
+
+  it('no non-test file extracts or destructures leaveTable outside a direct call expression', () => {
+    expect(escapedRefs).toEqual([]);
+  });
 
   it('the discovered call-site set matches the reviewed manifest with zero unclassified or stale entries', () => {
     const discoveredKeys = discovered.map((d) => d.key).sort();
@@ -360,7 +665,7 @@ describe('AST contract law: every .leaveTable( caller classifies its hand-count 
       const entry = REVIEWED_LEAVE_TABLE_CALLERS[d.key];
       expect(entry, `Missing manifest entry for ${d.key}`).toBeDefined();
       const args = d.call.arguments;
-      const optArg = args[1];
+      const optArg = args[1] ? unwrapExpr(args[1]) : undefined;
 
       if (entry.kind === 'forced') {
         expect(
@@ -381,7 +686,7 @@ describe('AST contract law: every .leaveTable( caller classifies its hand-count 
           optArg,
           `${d.key}:${d.line} (non-interactive-confirm) must pass confirmation options`
         ).toBeDefined();
-        if (ts.isObjectLiteralExpression(optArg)) {
+        if (optArg && ts.isObjectLiteralExpression(optArg)) {
           expect(
             hasBooleanLiteralProp(optArg, 'confirmHandCount', true, d.sf),
             `${d.key}:${d.line} (non-interactive-confirm) must pass confirmHandCount: true`
@@ -390,7 +695,7 @@ describe('AST contract law: every .leaveTable( caller classifies its hand-count 
             hasBooleanLiteralProp(optArg, 'forced', true, d.sf),
             `${d.key}:${d.line} (non-interactive-confirm) must NEVER pass forced: true`
           ).toBe(false);
-        } else {
+        } else if (optArg) {
           expect(
             spreadsConfirmIfOwed(optArg, d.sf),
             `${d.key}:${d.line} (non-interactive-confirm) must pass { confirmHandCount: true } or ...this.confirmIfOwed(...)`
@@ -404,7 +709,7 @@ describe('AST contract law: every .leaveTable( caller classifies its hand-count 
         const obj = optArg as ts.ObjectLiteralExpression;
         expect(
           hasConditionalConfirmHandCount(obj, d.sf),
-          `${d.key}:${d.line} (interactive) must wire confirmHandCount from client confirmation`
+          `${d.key}:${d.line} (interactive) must wire non-falsy confirmHandCount from client confirmation`
         ).toBe(true);
         expect(
           hasBooleanLiteralProp(obj, 'forced', true, d.sf),
@@ -419,46 +724,55 @@ describe('AST contract law: every .leaveTable( caller classifies its hand-count 
     }
   });
 
-  it('HorseSessionRotator.confirmIfOwed returns { confirmHandCount: true } when hands are owed', () => {
+  it('HorseSessionRotator.confirmIfOwed returns { confirmHandCount: true } inside a ReturnStatement and never forced: true', () => {
     const rel = 'services/HorseSessionRotator.ts';
     const src = readFileSync(join(SERVER_SRC, rel), 'utf8');
-    const sf = ts.createSourceFile(rel, src, ts.ScriptTarget.Latest, true);
-    let foundMethod = false;
-    let returnsConfirmTrue = false;
-    let returnsForcedTrue = false;
-
-    const visit = (node: ts.Node): void => {
-      if (ts.isMethodDeclaration(node) && node.name.getText(sf) === 'confirmIfOwed') {
-        foundMethod = true;
-        const scan = (inner: ts.Node): void => {
-          if (ts.isObjectLiteralExpression(inner)) {
-            if (hasBooleanLiteralProp(inner, 'confirmHandCount', true, sf))
-              returnsConfirmTrue = true;
-            if (hasBooleanLiteralProp(inner, 'forced', true, sf)) returnsForcedTrue = true;
-          }
-          ts.forEachChild(inner, scan);
-        };
-        if (node.body) scan(node.body);
-      }
-      ts.forEachChild(node, visit);
-    };
-    visit(sf);
-
-    expect(foundMethod).toBe(true);
-    expect(returnsConfirmTrue).toBe(true);
-    expect(returnsForcedTrue).toBe(false);
+    const result = checkConfirmIfOwedSource(rel, src);
+    expect(result.foundMethod).toBe(true);
+    expect(result.returnsConfirmTrue).toBe(true);
+    expect(result.returnsForcedTrue).toBe(false);
   });
 });
 
-describe('AST contract law: stand-up / eviction / blind-off law tests never mock leaveTable', () => {
+describe('AST contract law: stand-up / eviction / blind-off & engine tests never mock leaveTable', () => {
   const STANDUP_OR_EVICTION_TEST_RE =
     /^engine\/.*(?:poolsessionended|standup|sitout|blindoff|evict|owedleave|leaveowinghands|restoreblindoff).*\.test\.ts$/i;
+
+  // Narrow, explicit allowlist ONLY for legacy handler/service/rotator unit tests that pass
+  // minimal fake engine doubles to HTTP handlers or horse-rotation services (NEVER engine
+  // stand-up, eviction, sit-out, or blind-off tests!). Stale allowlist entries fail CI too,
+  // so this set can only shrink over time.
+  const LEGACY_FAKE_ENGINE_DOUBLE_ALLOWLIST = new Set<string>([
+    'engine/HorsePloEliteOverhaul.test.ts',
+    'handlers/aForgedRequestActsOnlyForItsToken.test.ts',
+    'handlers/adminActiveStaff.test.ts',
+    'handlers/adminDiamondStaff.test.ts',
+    'handlers/adminKickOccupancy.test.ts',
+    'handlers/handlers.test.ts',
+    'handlers/leaveOccupancy.test.ts',
+    'http/aForgedArenaRequestIsRefused.test.ts',
+    'services/HorseGameWaitlistYield.test.ts',
+    'services/HorseRegulars.test.ts',
+    'services/HorseSitOutChoice.test.ts',
+    'services/HorseTournamentCommitment.seated.test.ts',
+    'services/LightningBankTheWinDoor.test.ts',
+    'services/TheHighStakeHoldemTopUpIsForThreeArchetypes.test.ts',
+    'services/aPlayersOwnSitOutIsNotUndoneByAHorseController.test.ts',
+    'services/anExtraTableYieldsToAnOwedMain.law.test.ts',
+  ]);
 
   const targetTests = walkTsFiles(SERVER_SRC, (rel) =>
     STANDUP_OR_EVICTION_TEST_RE.test(rel)
   ).sort();
 
-  it('scans the critical Lightning stand-up, sit-out, and blind-off law test files', () => {
+  const allServerTests = walkTsFiles(
+    SERVER_SRC,
+    (rel) =>
+      rel.endsWith('.test.ts') &&
+      rel !== 'engine/everyLeaveTableCallerClassifiesHandCount.law.test.ts'
+  ).sort();
+
+  it('scans the critical Lightning stand-up, sit-out, and blind-off law test files (none allowlisted)', () => {
     expect(targetTests).toContain(
       'engine/aPlayerWhosePoolSessionEndedLeavesItsAnchorSeat.law.test.ts'
     );
@@ -468,13 +782,104 @@ describe('AST contract law: stand-up / eviction / blind-off law tests never mock
     expect(targetTests).toContain('engine/aSatOutLightningPlayerIsOnTheCashSitOutClock.test.ts');
     expect(targetTests).toContain('engine/aQueuedLightningLeaveOwingHandsReturnsToThePool.test.ts');
     expect(targetTests).toContain('engine/restoreBlindOffZeroOwed.test.ts');
+    for (const critical of targetTests) {
+      expect(LEGACY_FAKE_ENGINE_DOUBLE_ALLOWLIST.has(critical), critical).toBe(false);
+    }
   });
 
-  it('none of the stand-up / eviction / blind-off engine tests mock or stub leaveTable', () => {
+  it('zero non-allowlisted test files anywhere in server/src mock or stub leaveTable, and allowlist has zero stale entries', () => {
     const violations: string[] = [];
-    for (const rel of targetTests) {
-      violations.push(...findLeaveTableMocksInTestFile(rel));
+    const staleAllowlist: string[] = [];
+    for (const rel of allServerTests) {
+      const hits = findLeaveTableMocksInTestFile(rel);
+      if (LEGACY_FAKE_ENGINE_DOUBLE_ALLOWLIST.has(rel)) {
+        if (hits.length === 0) staleAllowlist.push(rel);
+      } else {
+        violations.push(...hits);
+      }
     }
     expect(violations).toEqual([]);
+    expect(staleAllowlist).toEqual([]);
+  });
+
+  it('self-tests: AST guards reject every caller-extraction, falsy-interactive, ReturnStatement, and test-mock bypass', () => {
+    // 1. Parenthesized callee, .call, .apply, .bind are discovered as callers.
+    const indirect = analyzeNonTestSource(
+      'synthetic/indirect.ts',
+      `
+      function f(e: any, uid: string) {
+        (e.leaveTable)(uid);
+        e.leaveTable.call(e, uid);
+        e.leaveTable.apply(e, [uid]);
+        e.leaveTable.bind(e)(uid);
+      }
+      `
+    );
+    expect(indirect.callers.length).toBeGreaterThanOrEqual(4);
+
+    // 2. Non-call property extraction & destructuring are rejected.
+    const extracted = analyzeNonTestSource(
+      'synthetic/extract.ts',
+      `
+      function g(e: any) {
+        const fn = e.leaveTable;
+        const { leaveTable } = e;
+        return [fn, leaveTable];
+      }
+      `
+    );
+    expect(extracted.escapedRefs.length).toBeGreaterThanOrEqual(2);
+
+    // 3. Interactive callers with literal false / undefined / null confirmHandCount fail.
+    for (const bad of [
+      '{ confirmHandCount: false }',
+      '{ confirmHandCount: undefined }',
+      '{ confirmHandCount: null }',
+      '{ ...(cond ? { confirmHandCount: false } : {}) }',
+    ]) {
+      const sf = ts.createSourceFile('bad.ts', `const o = ${bad};`, ts.ScriptTarget.Latest, true);
+      const decl = (sf.statements[0] as ts.VariableStatement).declarationList.declarations[0];
+      expect(
+        hasConditionalConfirmHandCount(decl.initializer as ts.ObjectLiteralExpression, sf),
+        bad
+      ).toBe(false);
+    }
+
+    // 4. confirmIfOwed with dead non-returned `{ confirmHandCount: true }` fails.
+    const fakeRotator = checkConfirmIfOwedSource(
+      'synthetic/rotator.ts',
+      `class R { confirmIfOwed() { const unused = { confirmHandCount: true }; return []; } }`
+    );
+    expect(fakeRotator.foundMethod).toBe(true);
+    expect(fakeRotator.returnsConfirmTrue).toBe(false);
+
+    // 5. All test-mock bypass vectors fail.
+    const mockBypassSnippets: ReadonlyArray<[string, string]> = [
+      ['non-chained spyOn', `const s = vi.spyOn(e, 'leaveTable'); s.mockResolvedValue({});`],
+      ['Object.assign', `Object.assign(e, { leaveTable: async () => ({ success: true }) });`],
+      [
+        'Object.defineProperties',
+        `Object.defineProperties(e, { leaveTable: { value: () => ({ success: true }) } });`,
+      ],
+      ['Reflect.set', `Reflect.set(e, 'leaveTable', () => ({ success: true }));`],
+      ['plain arrow double', `const fake = { leaveTable: () => ({ success: true }) };`],
+      [
+        'method shorthand double',
+        `const fake = { async leaveTable() { return { success: true }; } };`,
+      ],
+    ];
+    for (const [label, code] of mockBypassSnippets) {
+      expect(findLeaveTableMocksInSource('synthetic.test.ts', code).length, label).toBeGreaterThan(
+        0
+      );
+    }
+
+    // 6. Read-only spy (no mock* call) stays allowed.
+    expect(
+      findLeaveTableMocksInSource(
+        'synthetic.test.ts',
+        `const spy = vi.spyOn(e, 'leaveTable'); expect(spy).toHaveBeenCalledTimes(1);`
+      )
+    ).toEqual([]);
   });
 });

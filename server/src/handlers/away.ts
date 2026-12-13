@@ -25,8 +25,17 @@ import { authenticateRequest } from '../http/auth.js';
 import { readBody } from '../http/body.js';
 import { reportError } from '../services/errorReporter.js';
 
+export interface NotifyRoomAwayOptions {
+  requestReceivedAtMs?: number;
+  visibilitySeq?: number;
+}
+
 export interface AwayLightningRegistry {
-  notifyRoomAway(roomId: string, userId: string): boolean | Promise<boolean>;
+  notifyRoomAway(
+    roomId: string,
+    userId: string,
+    opts?: NotifyRoomAwayOptions
+  ): boolean | Promise<boolean>;
 }
 
 export interface AwayDeps {
@@ -42,6 +51,7 @@ export async function handleAway(
   res: ServerResponse,
   deps: AwayDeps
 ): Promise<void> {
+  const requestReceivedAtMs = Date.now();
   try {
     const auth = await authenticateRequest(req);
     if (!auth) {
@@ -53,6 +63,11 @@ export async function handleAway(
     if (!tableId || typeof tableId !== 'string') {
       return sendJSON(res, 400, { success: false, error: 'Missing tableId' });
     }
+    const rawSeq = (body as { visibilitySeq?: unknown }).visibilitySeq;
+    const visibilitySeq =
+      typeof rawSeq === 'number' && Number.isSafeInteger(rawSeq) && rawSeq >= 0
+        ? rawSeq
+        : undefined;
 
     const engine = deps.gameServer.getTableEngine(tableId);
     if (engine) {
@@ -61,7 +76,13 @@ export async function handleAway(
     }
 
     const lightningRegistry = deps.lightningRegistry ?? deps.gameServer.lightningRooms;
-    if (lightningRegistry && (await lightningRegistry.notifyRoomAway(tableId, auth.userId))) {
+    if (
+      lightningRegistry &&
+      (await lightningRegistry.notifyRoomAway(tableId, auth.userId, {
+        requestReceivedAtMs,
+        ...(visibilitySeq !== undefined ? { visibilitySeq } : {}),
+      }))
+    ) {
       return sendJSON(res, 200, { success: true, tracked: true, lightning: true });
     }
 

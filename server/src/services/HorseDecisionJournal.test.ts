@@ -1912,9 +1912,57 @@ describe('/health shows every decision shard, never only the one that answered l
     m.relayHorseDecisionJournalHealth(failed);
     const health = m.horseDecisionJournalHealth();
     expect(health.publishers).toEqual({ total: 1, byMode: { failed: 1 } });
+    expect(health.catalogBytes).toBe(40960);
     expect(health.capture).toMatch(
       /^not running: capture stopped at termination_unverified since .*; a fresh writer is started every minute until one captures;/
     );
+  });
+  it('sums catalogBytes across all active reporting shards rather than reporting only one shard', async () => {
+    vi.resetModules();
+    vi.stubEnv('HORSE_DECISION_JOURNAL_DIR', '/unused-fixture-horse-journal');
+    const m = await import('./HorseDecisionJournal.js');
+    // 4-shard ccx33 fleet: each shard owns its own SQLite catalog file.
+    m.relayHorseDecisionJournalHealth(
+      report('ready', { catalogBytes: 1_200_000_000, statsAgeMs: 400 }),
+      'shard-0'
+    );
+    m.relayHorseDecisionJournalHealth(
+      report('ready', { catalogBytes: 1_100_000_000, statsAgeMs: 300 }),
+      'shard-1'
+    );
+    m.relayHorseDecisionJournalHealth(
+      report('ready', { catalogBytes: 950_000_000, statsAgeMs: 200 }),
+      'shard-2'
+    );
+    m.relayHorseDecisionJournalHealth(
+      report('ready', { catalogBytes: 900_000_000, statsAgeMs: 100 }),
+      'shard-3'
+    );
+    expect(m.horseDecisionJournalHealth()).toMatchObject({
+      mode: 'ready',
+      catalogBytes: 4_150_000_000,
+      publishers: { total: 4, byMode: { ready: 4 } },
+    });
+
+    // If one shard has not yet reported catalogBytes (null), sum the remaining reporting shards.
+    m.relayHorseDecisionJournalHealth(
+      report('ready', { catalogBytes: null, statsAgeMs: 50 }),
+      'shard-3'
+    );
+    expect(m.horseDecisionJournalHealth().catalogBytes).toBe(3_250_000_000);
+
+    // If no shard has reported catalogBytes yet, report null rather than 0.
+    vi.resetModules();
+    const mNull = await import('./HorseDecisionJournal.js');
+    mNull.relayHorseDecisionJournalHealth(
+      report('ready', { catalogBytes: null, statsAgeMs: null }),
+      'shard-0'
+    );
+    mNull.relayHorseDecisionJournalHealth(
+      report('ready', { catalogBytes: null, statsAgeMs: null }),
+      'shard-1'
+    );
+    expect(mNull.horseDecisionJournalHealth().catalogBytes).toBeNull();
   });
 });
 

@@ -347,6 +347,39 @@ test('a successful host exit still needs eight valid receipts and the loaded hea
   assert.equal(hostTranscript('', null).outcome, 'host-outcome-unknown');
 });
 
+test('a 4-shard ccx33 host passes atomic promotion verdict and fails closed on mismatched worker counts', () => {
+  const p4 = { datasetId: DATASET, checksum: CHECKSUM, engineSha: ENGINE, servingSha: SERVING, requestId: REQUEST,
+    cellCount: 107, workerCount: 4, afterUtc: '2026-11-02T15:20:00.000Z', closureDigest: DIGEST, boundBy: BY };
+  const now = Date.parse('2026-11-02T15:24:00.000Z');
+  assert.equal(readinessRequest(p4).workerCount, 4);
+  const ack = (worker, operation) => ({ worker, type: 'V31_STORE_CONTROL_ACK', operation, requestId: REQUEST, ok: true,
+    count: 107, dataset: { id: DATASET, checksum: CHECKSUM }, error: null });
+  const store = (operation, workers = 4) => ({ format: 'v31_explicit_store_control_receipt_v1', operation,
+    observedAt: '2026-11-02T15:22:00.000Z', sourceSha: SERVING, receipt: { checksum: CHECKSUM, datasetId: DATASET,
+      expectedCells: 107, requestId: REQUEST, state: 'complete', workers: [...Array(workers).keys()].map((i) => ack(i, operation)) } });
+  const readyFor = (workers = 4) => ({ version: 1, scope: 'v31_loaded_before_natural_accepted_decisions', status: 'verified', sourceSha: SERVING,
+    observedAt: now - 1000, qualified: false, activationAllowed: false, policyApplicationProven: false,
+    workers: [...Array(workers).keys()].map((worker) => ({ worker, atMs: now - 2000, loadedCells: 107, datasetId: DATASET,
+      datasetChecksum: CHECKSUM, decisionSha256: 'd'.repeat(64), executionSha256: 'e'.repeat(64),
+      acceptedHandSha256: 'f'.repeat(64), actionOrdinal: 3 })) });
+  const health4 = { status: 'ok', releaseSha: SERVING, liveHorseDecision: { phase: 'ready', workerCount: 4,
+    workers: [0, 1, 2, 3].map((index) => ({ index, phase: 'ready' })),
+    solverStores: { postflopV31: 107, postflopV31Dataset: { id: DATASET, checksum: CHECKSUM } } } };
+  const transcript = (load = store('reload', 4), status = store('status', 4), ready = readyFor(4)) => ({
+    outcome: 'promoted-loaded-ready', changed: true, rerun: false, exitCode: 0,
+    stages: { promote: [{ result: 'promoted', engineCommit: ENGINE }], bind: [{ result: 'bound', servingCommit: SERVING }],
+      load: [load], status: [status], readiness: [ready] } });
+  assert.equal(promotionVerdict(p4, transcript(), health4, now).outcome, 'promoted-loaded-ready');
+  for (const [label, t, h] of [
+    ['only 3 of 4 reload workers', transcript(store('reload', 3)), health4],
+    ['only 3 of 4 readiness workers', transcript(store('reload', 4), store('status', 4), readyFor(3)), health4],
+    ['health reports 3 workers instead of 4', transcript(), { ...health4, liveHorseDecision: { ...health4.liveHorseDecision, workerCount: 3 } }],
+    ['health workers array only has 3 ready', transcript(), { ...health4, liveHorseDecision: { ...health4.liveHorseDecision, workers: [0, 1, 2].map((index) => ({ index, phase: 'ready' })) } }],
+  ]) {
+    assert.equal(promotionVerdict(p4, t, h, now).outcome, 'promoted-loaded-readiness-unproved', label);
+  }
+});
+
 function fakeDb({ state = 'candidate', epoch = { epoch_id: 'e1', epoch_no: 2, engine_commit: ENGINE, promoted_at: null,
   promoted_serving_commit: null }, promote = { data: CHECKSUM, error: null }, after } = {}) {
   const calls = [];

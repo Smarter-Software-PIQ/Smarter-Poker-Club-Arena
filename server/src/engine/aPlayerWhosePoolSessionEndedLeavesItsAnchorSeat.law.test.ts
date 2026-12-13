@@ -246,10 +246,7 @@ describe('a player whose Lightning pool session ended leaves their anchor seat',
   });
 
   it.each([
-    ['sitting out (a break the player took)', { is_sitting_out: true }],
     ['already leaving', { leave_pending: true }],
-    ['busted (the bust recovery owns it)', { stack: 0 }],
-    ['sitting out, a person', { is_sitting_out: true, is_horse: false, user_id: personId }],
     ['already leaving, a person', { leave_pending: true, is_horse: false, user_id: personId }],
   ])('a player %s is not asked', async (_label, overrides) => {
     const e = parkedAnchor(overrides);
@@ -260,6 +257,37 @@ describe('a player whose Lightning pool session ended leaves their anchor seat',
     expect(mocks.ended).not.toHaveBeenCalled();
     expect(e.leaveTable).not.toHaveBeenCalled();
   });
+
+  it.each([
+    ['sitting out horse with confirmed ended pool session', { is_sitting_out: true }, horseId],
+    [
+      'sitting out human with confirmed ended pool session',
+      { is_sitting_out: true, is_horse: false, user_id: personId },
+      personId,
+    ],
+    ['0-stack horse with confirmed ended pool session', { stack: 0 }, horseId],
+    [
+      '0-stack human with confirmed ended pool session',
+      { stack: 0, is_horse: false, user_id: personId },
+      personId,
+    ],
+  ])(
+    'a %s stands up cleanly via leaveTable (ordinary breaks keep an open pool session and are not returned by ended)',
+    async (_label, overrides, expectedUser) => {
+      const e = parkedAnchor(overrides);
+      mocks.ended.mockResolvedValue(new Map([[seatId, 'rg_limit']]));
+      await e.standUpPlayersWhosePoolSessionEnded();
+      expect(e.leaveTable).not.toHaveBeenCalled(); // first sighting only
+      clock += CHECK;
+      await e.standUpPlayersWhosePoolSessionEnded();
+      expect(e.leaveTable).toHaveBeenCalledTimes(1);
+      expect(e.leaveTable).toHaveBeenCalledWith(expectedUser, {
+        occupancyId: occupancy,
+        seatNumber: 3,
+        confirmHandCount: true,
+      });
+    }
+  );
 
   it('a transient leave refusal keeps the player seated and it asks again', async () => {
     const e = parkedAnchor();
@@ -443,5 +471,74 @@ describe('the read: which seats lost their pool session', () => {
     await expect(a.read(cluster, [occ])).rejects.toThrow(/lightning_pool_session read failed/);
     const b = await readWith({ game: lightning, open: [], closed: [closedHere], fail: 'closed' });
     await expect(b.read(cluster, [occ])).rejects.toThrow(/lightning_pool_session read failed/);
+  });
+
+  it.each(['lightning_off', 'lightning_drained', 'cluster_unfrozen', 'cluster_reverted'])(
+    'cluster-level mode exit (%s) in current or prior epoch NEVER returns the seat for stand-up',
+    async (exitReason) => {
+      const gameWithEpoch = {
+        cluster_mode: 'lightning',
+        lightning_enabled: true,
+        cluster_epoch: 5,
+      };
+      const { read } = await readWith({
+        game: gameWithEpoch,
+        open: [],
+        closed: [
+          { ...closedHere, exit_reason: exitReason, cluster_epoch: 4 },
+          { ...closedHere, exit_reason: exitReason, cluster_epoch: 5 },
+        ],
+      });
+      expect((await read(cluster, [occ])).size).toBe(0);
+    }
+  );
+
+  it('a closed session from a prior cluster_epoch NEVER stands up a seat in a later epoch', async () => {
+    const gameWithEpoch = { cluster_mode: 'lightning', lightning_enabled: true, cluster_epoch: 5 };
+    const { read } = await readWith({
+      game: gameWithEpoch,
+      open: [],
+      closed: [{ ...closedHere, exit_reason: 'disconnect_expired', cluster_epoch: 4 }],
+    });
+    expect((await read(cluster, [occ])).size).toBe(0);
+  });
+
+  it.each(['rg_limit', 'restricted', 'disconnect_expired', 'stop_playing'])(
+    'a current-epoch %s exit IS returned cleanly so sat-out and 0-stack seats stand up',
+    async (exitReason) => {
+      const gameWithEpoch = {
+        cluster_mode: 'lightning',
+        lightning_enabled: true,
+        cluster_epoch: 5,
+      };
+      const { read } = await readWith({
+        game: gameWithEpoch,
+        open: [],
+        closed: [
+          // Prior-epoch mode exit is ignored; current-epoch player exit wins.
+          { ...closedHere, exit_reason: 'lightning_off', cluster_epoch: 4 },
+          {
+            ...closedHere,
+            entered_at: '2026-10-24T14:37:00.000000+00:00',
+            exit_reason: exitReason,
+            cluster_epoch: 5,
+          },
+        ],
+      });
+      expect(await read(cluster, [occ])).toEqual(new Map([[seatId, exitReason]]));
+    }
+  );
+
+  it('lightningAnchor.ts selects cluster_epoch on both cash_games and lightning_pool_session', () => {
+    const anchorSrc = readFileSync(
+      join(process.cwd(), 'src', 'services', 'supabase', 'lightningAnchor.ts'),
+      'utf8'
+    );
+    const fnBody = anchorSrc.slice(
+      anchorSrc.indexOf('export async function lightningSeatsWhosePoolSessionEnded('),
+      anchorSrc.indexOf('export async function lightningStampedPoolSessions(')
+    );
+    expect(fnBody).toContain("'cluster_mode, lightning_enabled, cluster_epoch'");
+    expect(fnBody).toContain("'player_id, anchor_seat_id, entered_at, exit_reason, cluster_epoch'");
   });
 });

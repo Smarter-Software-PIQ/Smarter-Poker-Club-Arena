@@ -1894,12 +1894,10 @@
      backs lie on the character's shoulder. Below the status dot / position
      badge pair and every action pill, which must stay readable over it. */
   z-index: 4;
-  /* ONE shadow on the group — per-card shadows stack into mud at 6 cards.
-     `--sp-note-scene` is empty except on a seat that carries the post-it and
-     is dimmed by the acting-seat spotlight: there the seat's own filter is
-     moved onto its leaves (end of this file), and this leaf, which already
-     has a filter, takes it after its own. */
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)) var(--sp-note-scene,);
+  /* Keep container filter clean when no Post-It spotlight dimming is active so
+     browsers never rasterize rotated compact villain cards into a soft bitmap;
+     card-to-card separation lives crisply on `.seat__card` box-shadow below. */
+  filter: var(--sp-note-scene, none);
   pointer-events: none;
 }
 
@@ -1921,13 +1919,16 @@
   top: 0;
   width: var(--vh-card-w);
   height: var(--vh-card-h);
-  border-radius: calc(var(--vh-card-w) * 0.14);
+  border-radius: clamp(2px, calc(var(--vh-card-w) * 0.14), 3.5px);
   margin: 0;
   transform-origin: 50% 120%;
   transform: rotate(var(--vh-rot));
   z-index: calc(6 - var(--vh-i, 0));
-  /* The backs need an edge, or a dark card back on dark felt is a smudge. */
-  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22);
+  /* Crisp dark separation shadow behind each white-rimmed card back (no second
+     outer white ring competing with `.card-back`'s crisp 1px white edge). */
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.8),
+    0 0 0 0.5px rgba(0, 0, 0, 0.45);
 }
 
 /* ═══ SHOWDOWN REVEAL — FLAT, SEPARATED, AND NEVER BEHIND THE BANNER ═══════
@@ -2104,15 +2105,18 @@
   }
 }
 
-/* The acting player's highlight includes the fan — the hand must sit INSIDE
-   the glow, not next to it looking detached. Winner glow, same idea in gold. */
-.seat--active .seat__cards--opponent {
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 5px rgba(0, 229, 255, 0.4))
-    var(--sp-note-scene,);
+/* The acting player's highlight includes the fan — applied as crisp per-card
+   box-shadow rather than parent filter: drop-shadow(...) so rotated compact
+   card backs stay razor-sharp even on the active or winning seat. */
+.seat--active .seat__cards--opponent .seat__card {
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.8),
+    0 0 6px rgba(0, 229, 255, 0.55);
 }
-.seat--winner .seat__cards--opponent {
-  filter: drop-shadow(0 1px 2px rgba(0, 0, 0, 0.45)) drop-shadow(0 0 7px rgba(255, 215, 0, 0.45))
-    var(--sp-note-scene,);
+.seat--winner .seat__cards--opponent .seat__card {
+  box-shadow:
+    0 1px 3px rgba(0, 0, 0, 0.8),
+    0 0 8px rgba(255, 215, 0, 0.62);
 }
 
 /* When opponent cards are revealed at showdown, they pop out larger.
@@ -5955,7 +5959,7 @@
       var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop)
     );
     z-index: 6;
-    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.72)) var(--sp-note-scene,);
+    filter: var(--sp-note-scene, none);
   }
 
   /* Lift active in-hand opponent card backs above neighboring plate borders (z 3–6)
@@ -5966,8 +5970,8 @@
 
   .table-page .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
     box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 0.76),
-      0 2px 5px rgba(0, 0, 0, 0.68);
+      0 1px 3px rgba(0, 0, 0, 0.82),
+      0 0 0 0.5px rgba(0, 0, 0, 0.48);
   }
 
   /* 9/10-max top-cap seats sit closely side-by-side along the top arc: keep
@@ -6010,7 +6014,7 @@
       var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop)
     );
     z-index: 6;
-    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.72)) var(--sp-note-scene,);
+    filter: var(--sp-note-scene, none);
   }
 
   .table-page .seat--in-hand:not(.seat--folded) .seat__cards--opponent:not(.seat__cards--revealed) {
@@ -6019,8 +6023,8 @@
 
   .table-page .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
     box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 0.76),
-      0 2px 5px rgba(0, 0, 0, 0.68);
+      0 1px 3px rgba(0, 0, 0, 0.82),
+      0 0 0 0.5px rgba(0, 0, 0, 0.48);
   }
 
   .table-page:where([data-seats='9'], [data-seats='10'])
@@ -6179,7 +6183,7 @@
       var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop)
     );
     z-index: 6;
-    filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.72)) var(--sp-note-scene,);
+    filter: var(--sp-note-scene, none);
   }
 
   .table-page--desktop-stage
@@ -6190,8 +6194,8 @@
 
   .table-page--desktop-stage .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
     box-shadow:
-      0 0 0 1px rgba(255, 255, 255, 0.76),
-      0 2px 5px rgba(0, 0, 0, 0.68);
+      0 1px 3px rgba(0, 0, 0, 0.82),
+      0 0 0 0.5px rgba(0, 0, 0, 0.48);
   }
 
   .table-page--desktop-stage:where([data-seats='9'], [data-seats='10'])

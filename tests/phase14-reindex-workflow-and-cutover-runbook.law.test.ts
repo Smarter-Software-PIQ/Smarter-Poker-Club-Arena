@@ -30,7 +30,10 @@ import { cronLines } from './no-workflow-gains-a-new-timer.law.test';
 import {
   ALLOWLISTED_INDEXES,
   ALLOWLISTED_TABLES,
+  DROP_ORPHAN_BACKOFF_MS,
+  DROP_ORPHAN_MAX_ATTEMPTS,
   IDENT_RE,
+  INVALID_ORPHAN_SUFFIX_RE,
   buildDropInvalidOrphanSql,
   buildReindexConcurrentlySql,
   evaluateDiskHeadroom,
@@ -39,6 +42,7 @@ import {
   isInsideForbiddenWindow,
   isRecoverableReindexError,
   parseConfig,
+  retryOnLockTimeout,
   sanitizeDatabaseUrl,
 } from '../scripts/ci/reindex-concurrently-bloat-lib.mjs';
 
@@ -389,6 +393,7 @@ describe('Phase 14 reindex-concurrently-bloat-lib safety gates and validation', 
     ]) {
       const ev = evaluateTimeWindow(new Date(cstIso));
       expect(ev.forbidden, cstIso).toBe(true);
+      expect(ev.inChicagoMaintenanceWindow, cstIso).toBe(true);
       expect(ev.reasons.some((r) => r.includes('03:30-04:15'))).toBe(true);
     }
 
@@ -401,8 +406,14 @@ describe('Phase 14 reindex-concurrently-bloat-lib safety gates and validation', 
     ]) {
       const ev = evaluateTimeWindow(new Date(cdtIso));
       expect(ev.forbidden, cdtIso).toBe(true);
+      expect(ev.inChicagoMaintenanceWindow, cdtIso).toBe(true);
       expect(ev.reasons.some((r) => r.includes('03:30-04:15'))).toBe(true);
     }
+
+    // UTC break guard outside Chicago maintenance exposes exact flags separately
+    const breakOnly = evaluateTimeWindow(new Date('2026-12-12T12:55:00Z'));
+    expect(breakOnly.inUtcBreakGuard).toBe(true);
+    expect(breakOnly.inChicagoMaintenanceWindow).toBe(false);
   });
 
   it('enforces fresh (<24h) free disk headroom >= min_free_disk_factor * index_bytes', () => {
@@ -502,6 +513,67 @@ describe('Phase 14 reindex-concurrently-bloat-lib safety gates and validation', 
       expect(isRecoverableReindexError(nonRecoverable)).toBe(false);
     }
   });
+
+  it('matches both _ccnew and _ccold orphan suffixes and retries dropInvalidOrphan up to 3 attempts with 2s/4s backoff on 55P03 only', async () => {
+    expect(DROP_ORPHAN_MAX_ATTEMPTS).toBe(3);
+    expect(DROP_ORPHAN_BACKOFF_MS).toEqual([2000, 4000]);
+    for (const orphanName of [
+      'hand_history_pkey_ccnew',
+      'hand_history_pkey_ccnew1',
+      'hand_history_pkey_ccold',
+      'hand_history_pkey_ccold2',
+    ]) {
+      expect(INVALID_ORPHAN_SUFFIX_RE.test(orphanName), orphanName).toBe(true);
+    }
+    expect(INVALID_ORPHAN_SUFFIX_RE.test('hand_history_pkey')).toBe(false);
+
+    // Retries 55P03 twice with [2000, 4000] backoff and succeeds on attempt 3
+    const sleeps: number[] = [];
+    let attempts = 0;
+    const result = await retryOnLockTimeout(
+      async () => {
+        attempts += 1;
+        if (attempts < 3) {
+          throw Object.assign(new Error('lock timeout'), { code: '55P03' });
+        }
+        return 'dropped';
+      },
+      { sleepFn: async (ms: number) => void sleeps.push(ms) }
+    );
+    expect(result).toBe('dropped');
+    expect(attempts).toBe(3);
+    expect(sleeps).toEqual([2000, 4000]);
+
+    // Exhausts 3 attempts on persistent 55P03 and throws
+    const exhaustedSleeps: number[] = [];
+    let exhaustedAttempts = 0;
+    await expect(
+      retryOnLockTimeout(
+        async () => {
+          exhaustedAttempts += 1;
+          throw Object.assign(new Error('persistent lock timeout'), { code: '55P03' });
+        },
+        { sleepFn: async (ms: number) => void exhaustedSleeps.push(ms) }
+      )
+    ).rejects.toMatchObject({ code: '55P03' });
+    expect(exhaustedAttempts).toBe(3);
+    expect(exhaustedSleeps).toEqual([2000, 4000]);
+
+    // Non-55P03 errors fail immediately on attempt 1 with zero retries
+    const nonLockSleeps: number[] = [];
+    let nonLockAttempts = 0;
+    await expect(
+      retryOnLockTimeout(
+        async () => {
+          nonLockAttempts += 1;
+          throw Object.assign(new Error('disk full'), { code: '53100' });
+        },
+        { sleepFn: async (ms: number) => void nonLockSleeps.push(ms) }
+      )
+    ).rejects.toMatchObject({ code: '53100' });
+    expect(nonLockAttempts).toBe(1);
+    expect(nonLockSleeps).toEqual([]);
+  });
 });
 
 describe('Phase 14 reindex-concurrently-bloat runner script contract', () => {
@@ -572,12 +644,42 @@ describe('Phase 14 reindex-concurrently-bloat runner script contract', () => {
     expect(multiBatchGuardPos).toBeGreaterThan(verifyCleanPos);
     expect(skipLogPos).toBeGreaterThan(recoverablePos);
     expect(failExitPos).toBeGreaterThan(skipLogPos);
+    expect(catchBlock).toContain('INVALID_ORPHAN_SUFFIX_RE.test(o.indexName)');
+    expect(catchBlock).not.toContain('/_ccnew[0-9]*$/');
+    expect(catchBlock).toContain('_ccnew/_ccold');
     expect(catchBlock).toContain('cleanupSucceeded &&');
     expect(catchBlock).toContain('remainingOrphansCount === 0 &&');
     expect(catchBlock).toContain('orderedTargets.length > 1 &&');
     expect(catchBlock).toContain('isRecoverableReindexError(err)');
     // Also verify all-skipped batches still fail loudly with exit 1
     expect(scriptSrc).toContain('if (completed.length === 0 && skipped.length > 0)');
+  });
+
+  it('hardens dropInvalidOrphan retry, cleanup-invalid-only gates, Gate 5 indisvalid check, and early-break accounting', () => {
+    // 1. Bounded retry on 55P03 inside dropInvalidOrphan
+    expect(scriptSrc).toContain('retryOnLockTimeout(() => client.query(sql)');
+    expect(scriptSrc).toContain('maxAttempts: DROP_ORPHAN_MAX_ATTEMPTS');
+    expect(scriptSrc).toContain('backoffMs: DROP_ORPHAN_BACKOFF_MS');
+
+    // 2. cleanup-invalid-only enforces Chicago 03:30-04:15 maintenance window and idle-in-txn > 30s
+    const cleanupStart = scriptSrc.indexOf("if (config.mode === 'cleanup-invalid-only')");
+    const reindexStart = scriptSrc.indexOf("// mode === 'reindex-concurrently'");
+    expect(cleanupStart).toBeGreaterThan(-1);
+    expect(reindexStart).toBeGreaterThan(cleanupStart);
+    const cleanupBlock = scriptSrc.slice(cleanupStart, reindexStart);
+    expect(cleanupBlock).toContain('if (timeGate.inChicagoMaintenanceWindow)');
+    expect(cleanupBlock).toContain('if (idleTxn.count > 0)');
+    expect(cleanupBlock).toContain('[reindex] REFUSED (cleanup-invalid-only):');
+
+    // 3. Gate 5 verifies indisvalid = true live before REINDEX INDEX CONCURRENTLY
+    expect(scriptSrc).toContain('async function queryTargetIndexState(fqIndex)');
+    expect(scriptSrc).toContain('const targetState = await queryTargetIndexState(target.fqIndex);');
+    expect(scriptSrc).toContain('if (!targetState.indisvalid)');
+
+    // 4. All 5 early loop breaks record every remaining unprocessed target in skipped
+    expect(scriptSrc).toContain('const deferRemaining = (startIndex, reason) => {');
+    const deferCalls = scriptSrc.match(/deferRemaining\(i,\s*(?:stopReason|reason)\);/g) ?? [];
+    expect(deferCalls).toHaveLength(5);
   });
 });
 
@@ -636,9 +738,13 @@ describe('Phase 14 2XL and CCX33 cutover runbook contract', () => {
       '2,454 GB',
       '17.12',
       'ssh ca-engine',
+      'Completed live `2026-12-13`',
+      '180334729',
+      '360 GB',
     ]) {
       expect(runbook, `missing required runbook detail: ${required}`).toContain(required);
     }
-    expect(runbook).not.toMatch(/ssh\s+[^\n]*5\.161\.(252\.33|236\.0)/);
+    expect(runbook).not.toContain('320 GB');
+    expect(runbook).not.toMatch(/ssh\s+[^\n]*(?:5\.161\.(?:252\.33|236\.0)|49\.13\.232\.218)/);
   });
 });

@@ -31,6 +31,7 @@
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { classifyChangedPaths } from '../scripts/ci/classify-ci-changes.mjs';
 
 const root = join(__dirname, '..');
 const read = (p: string) => readFileSync(join(root, p), 'utf8');
@@ -103,14 +104,16 @@ describe('Fix 2: disconnect reaper and RG waiver never strand unconfirmed owed s
     }
   });
 
-  it('no later migration reverts fn_lightning_reap_expired_disconnects to confirmed-only or drops rg_limit waiver', () => {
+  it('no later migration reverts fn_lightning_reap_expired_disconnects to confirmed-only or drops rg_limit waiver (including DO patches)', () => {
+    const stripComments = (raw: string) =>
+      raw.replace(/--[^\n]*/g, '').replace(/\/\*[\s\S]*?\*\//g, '');
     const later = readdirSync(join(root, 'supabase/migrations'))
       .filter((f) => f.endsWith('.sql') && f.slice(0, 14) > MIGRATION_VERSION)
       .sort();
     for (const file of later) {
-      const body = read(`supabase/migrations/${file}`).replace(/--[^\n]*/g, '');
+      const body = stripComments(read(`supabase/migrations/${file}`));
       if (
-        /CREATE (OR REPLACE )?FUNCTION public\.fn_lightning_reap_expired_disconnects\s*\(/i.test(
+        /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.fn_lightning_reap_expired_disconnects\s*\(/i.test(
           body
         )
       ) {
@@ -120,11 +123,47 @@ describe('Fix 2: disconnect reaper and RG waiver never strand unconfirmed owed s
         expect(body, `${file} must check fn_lightning_hands_owed(..., false)`).toContain(
           'fn_lightning_hands_owed(s.id, false)'
         );
+      } else {
+        for (const m of body.matchAll(/DO\s+\$([a-zA-Z0-9_]*)\$([\s\S]*?)\$\1\$\s*;/gi)) {
+          const blk = m[2].replace(
+            /\bmd5\s*\(\s*(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(\s*[^)]*\)\s*\)/gi,
+            ''
+          );
+          if (
+            /'public\.fn_lightning_reap_expired_disconnects\s*\(/i.test(blk) &&
+            /\bpg_get_functiondef\b/i.test(blk) &&
+            /\bEXECUTE\b/i.test(blk)
+          ) {
+            throw new Error(
+              `${file} patches fn_lightning_reap_expired_disconnects via DO block; use CREATE OR REPLACE FUNCTION so this law can audit it`
+            );
+          }
+        }
       }
-      if (/CREATE (OR REPLACE )?FUNCTION public\.fn_lightning_blind_off_waive\s*\(/i.test(body)) {
+      if (
+        /CREATE\s+(?:OR\s+REPLACE\s+)?FUNCTION\s+public\.fn_lightning_blind_off_waive\s*\(/i.test(
+          body
+        )
+      ) {
         expect(body, `${file} dropped rg_limit waiver for unconfirmed sessions`).toContain(
           "p_reason = 'rg_limit'"
         );
+      } else {
+        for (const m of body.matchAll(/DO\s+\$([a-zA-Z0-9_]*)\$([\s\S]*?)\$\1\$\s*;/gi)) {
+          const blk = m[2].replace(
+            /\bmd5\s*\(\s*(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(\s*[^)]*\)\s*\)/gi,
+            ''
+          );
+          if (
+            /'public\.fn_lightning_blind_off_waive\s*\(/i.test(blk) &&
+            /\bpg_get_functiondef\b/i.test(blk) &&
+            /\bEXECUTE\b/i.test(blk)
+          ) {
+            throw new Error(
+              `${file} patches fn_lightning_blind_off_waive via DO block; use CREATE OR REPLACE FUNCTION so this law can audit it`
+            );
+          }
+        }
       }
     }
   });
@@ -214,6 +253,15 @@ describe('Fix 4: sat-out Lightning seats owing Hit-and-Run hands clear sit-out i
     for (const id of ['D1', 'D3', 'D4', 'D6']) {
       expect(proof).toContain(`${id} STRAND REPRODUCED`);
       expect(proof).toContain(`${id} COMPLETES`);
+    }
+    for (const p of [
+      'scripts/qualify-lightning-blind-off.mjs',
+      'scripts/qualify-lightning-engine-e2e.mjs',
+      'scripts/qualification/lightning-blind-off/disconnect-and-sitout-owed.sql',
+    ]) {
+      const flags = classifyChangedPaths([p]);
+      expect(flags.server, `${p} must admit server/accounting CI`).toBe(true);
+      expect(flags.tests, `${p} must admit tests CI`).toBe(true);
     }
   });
 });

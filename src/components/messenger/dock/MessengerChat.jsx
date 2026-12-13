@@ -640,7 +640,7 @@ export default function MessengerChat({
     };
     let liveListeners = typingBroadcastListeners.get(rawLive);
     if (!liveListeners) {
-      liveListeners = { typing: new Set(), readReceipt: new Set() };
+      liveListeners = { typing: new Set(), readReceipt: new Set(), ownedByDock: !liveWasJoined };
       typingBroadcastListeners.set(rawLive, liveListeners);
       const activeLiveListeners = liveListeners;
       rawLive
@@ -650,6 +650,8 @@ export default function MessengerChat({
         .on('broadcast', { event: 'read_receipt' }, (event) => {
           for (const listener of [...activeLiveListeners.readReceipt]) listener(event);
         });
+    } else if (!liveWasJoined) {
+      liveListeners.ownedByDock = true;
     }
     liveListeners.typing.add(onTyping);
     liveListeners.readReceipt.add(onReadReceipt);
@@ -697,7 +699,14 @@ export default function MessengerChat({
       services.supabase.removeChannel(realtime);
       liveListeners.typing.delete(onTyping);
       liveListeners.readReceipt.delete(onReadReceipt);
-      if (!liveWasJoined) services.supabase.removeChannel(live);
+      if (
+        liveListeners.typing.size === 0 &&
+        liveListeners.readReceipt.size === 0 &&
+        liveListeners.ownedByDock
+      ) {
+        liveListeners.ownedByDock = false;
+        services.supabase.removeChannel(live);
+      }
       channel.current = null;
       document.removeEventListener('visibilitychange', returned);
       window.removeEventListener('online', returned);

@@ -139,13 +139,28 @@ try {
     db,
     `
     ALTER TABLE public.tables ADD COLUMN IF NOT EXISTS current_players integer DEFAULT 0;
+    ALTER TABLE public.tables ADD COLUMN IF NOT EXISTS union_id uuid;
+    ALTER TABLE public.clubs ADD COLUMN IF NOT EXISTS asset text DEFAULT 'chips';
+    ALTER TABLE public.clubs ADD COLUMN IF NOT EXISTS is_platform boolean DEFAULT false;
+    ALTER TABLE public.clubs ADD COLUMN IF NOT EXISTS union_id uuid;
     ALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS status text DEFAULT 'active';
     ALTER TABLE public.table_seats ADD COLUMN IF NOT EXISTS club_id uuid;
     ALTER TABLE public.seat_departure_requests ADD PRIMARY KEY (occupancy_id);
     CREATE TABLE IF NOT EXISTS public.tournaments(id uuid PRIMARY KEY);
+    CREATE TABLE IF NOT EXISTS public.anti_cheat_events(
+      id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+      event_type text NOT NULL,
+      player_id uuid,
+      club_id uuid,
+      table_id uuid,
+      details jsonb,
+      triggered_by text,
+      created_at timestamptz NOT NULL DEFAULT now()
+    );
     CREATE TABLE IF NOT EXISTS public.club_members(
       user_id uuid,
       club_id uuid,
+      role text DEFAULT 'member',
       chip_balance numeric,
       updated_at timestamptz,
       status text DEFAULT 'active',
@@ -227,6 +242,8 @@ try {
       original(migrationPath('20260908220604'), 'fn_get_seat_cashout_receipt'),
     ].join('\n')
   );
+  query(db, migrationText('20260909040806'));
+  query(db, migrationText('20260909072021'));
 
   query(db, migrationText('20261114220925'));
   query(db, migrationText('20261114222043'));
@@ -241,6 +258,41 @@ try {
     'REVOKE ALL ON FUNCTION public.fn_lightning_blind_off_waive(uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated; GRANT EXECUTE ON FUNCTION public.fn_lightning_blind_off_waive(uuid, uuid, uuid, text) TO service_role;'
   );
   query(db, "SELECT set_config('test.engine', 'true', false);\n" + migrationText('20261212214541'));
+
+  // 2b. Apply Wave 1 (20261213053925) schema, exact pre-images, ACLs, and migration verbatim,
+  //     then verify every @live-proof post-image MD5 predicate before booting the Engine suite.
+  query(db, readBlindOff('wave1-schema.sql'));
+  query(db, 'SET check_function_bodies = off;\n' + readBlindOff('wave1-preimages.sql'));
+  query(
+    db,
+    `
+    REVOKE ALL ON FUNCTION public.fn_lightning_player_legality(uuid,timestamp with time zone,uuid[],jsonb) FROM PUBLIC, anon, authenticated;
+    GRANT EXECUTE ON FUNCTION public.fn_lightning_player_legality(uuid,timestamp with time zone,uuid[],jsonb) TO service_role;
+    REVOKE ALL ON FUNCTION public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamp with time zone,text,uuid,jsonb) FROM PUBLIC, anon, authenticated;
+    GRANT EXECUTE ON FUNCTION public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamp with time zone,text,uuid,jsonb) TO service_role;
+    REVOKE ALL ON FUNCTION public.fn_lightning_instance_begin_dealing(uuid,interval,timestamp with time zone) FROM PUBLIC, anon, authenticated;
+    GRANT EXECUTE ON FUNCTION public.fn_lightning_instance_begin_dealing(uuid,interval,timestamp with time zone) TO service_role;
+    REVOKE ALL ON FUNCTION public.fn_lightning_pool_enter(uuid,timestamp with time zone) FROM PUBLIC, anon, authenticated;
+    GRANT EXECUTE ON FUNCTION public.fn_lightning_pool_enter(uuid,timestamp with time zone) TO service_role;
+    REVOKE ALL ON FUNCTION public.fn_cash_session_evaluate(uuid,jsonb) FROM PUBLIC, anon, authenticated;
+    GRANT EXECUTE ON FUNCTION public.fn_cash_session_evaluate(uuid,jsonb) TO service_role;
+    REVOKE ALL ON FUNCTION public.fn_lightning_alert_sweep(timestamp with time zone) FROM PUBLIC, anon, authenticated;
+    GRANT EXECUTE ON FUNCTION public.fn_lightning_alert_sweep(timestamp with time zone) TO service_role;
+    REVOKE ALL ON FUNCTION public.fn_cash_game_lobby(uuid) FROM PUBLIC, anon;
+    GRANT EXECUTE ON FUNCTION public.fn_cash_game_lobby(uuid) TO authenticated, service_role;
+    `
+  );
+  const wave1Sql = migrationText('20261213053925');
+  query(db, "SELECT set_config('test.engine', 'true', false);\n" + wave1Sql);
+  const wave1LiveProofs = [...wave1Sql.matchAll(/^-- @live-proof: (.+)$/gm)];
+  if (wave1LiveProofs.length === 0) {
+    throw new Error('20261213053925 has no @live-proof predicates');
+  }
+  for (const [, predicate] of wave1LiveProofs) {
+    if (query(db, 'SELECT (' + predicate + ');', ['-At']).trim() !== 't') {
+      throw new Error('Installed 20261213053925 @live-proof predicate failed: ' + predicate);
+    }
+  }
 
   // 3. Execute real ServerTableEngine + LightningRegistry + LightningPresenceReporter vitest E2E suite.
   const vitestBin = path.join(root, 'server/node_modules/.bin/vitest');
