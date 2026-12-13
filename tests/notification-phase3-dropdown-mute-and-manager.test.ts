@@ -141,4 +141,115 @@ describe('Club Arena Phase 3: Muted Notifications manager & bell dropdown per-ty
     expect(migSrc).toMatch(/OR n\.type = 'diamond_spin_settlement'/);
     expect(migSrc).toMatch(/-- @live-proof:.*diamond_spin_settlement.*accounting_invoice_detail/);
   });
+
+  it('mega-hardening: locks 12 newly mapped aliases in 1:1 parity with World Hub and hardens isKeptOutOfTheBell', async () => {
+    const { resolveNotificationMuteTarget } = await import('../src/lib/notificationTypeMute');
+    const { isKeptOutOfTheBell } = await import('../src/lib/notificationFilters');
+
+    for (const [raw, key] of [
+      ['page_like', 'like'],
+      ['post_like', 'like'],
+      ['page_comment', 'comment'],
+      ['post_comment', 'comment'],
+      ['reply', 'comment'],
+      ['page_mention', 'mention'],
+      ['tag', 'mention'],
+      ['follow_request', 'new_follow'],
+      ['club_member_left', 'club_announcement'],
+      ['club_security', 'system'],
+      ['ticket_cancelled', 'bonus'],
+      ['diamond_spin_owner_credit', 'cashier'],
+    ] as Array<[string, string]>) {
+      expect(resolveNotificationMuteTarget({ type: raw })?.key).toBe(key);
+    }
+
+    expect(isKeptOutOfTheBell({ type: 'tournament_blinding_off', read: false })).toBe(true);
+    expect(isKeptOutOfTheBell({ type: 'club_announcement', read: false, is_read: true })).toBe(
+      true
+    );
+    expect(isKeptOutOfTheBell({ type: 'club_announcement', read: false, is_read: false })).toBe(
+      false
+    );
+  });
+
+  it('mega-hardening: NotificationsPage uses keepalive read persistence, bus sync, hash preservation, and avatar loop guard', () => {
+    const pageSrc = fs.readFileSync(path.join(ROOT, 'src/pages/NotificationsPage.tsx'), 'utf8');
+    expect(pageSrc).toMatch(/keepalive:\s*true/);
+    expect(pageSrc).toMatch(/readLocalSession/);
+    expect(pageSrc).toMatch(/masterBus\.subscribe\('NOTIFICATION_DISMISSED'/);
+    expect(pageSrc).toMatch(/masterBus\.subscribe\('NOTIFICATION_READ'/);
+    expect(pageSrc).toMatch(/url\.pathname \+ url\.search \+ url\.hash/);
+    expect(pageSrc).toMatch(/img\.getAttribute\('src'\) !== DEFAULT_AVATAR/);
+    expect(pageSrc).toMatch(/Mark As Read/);
+    expect(pageSrc).toMatch(/writeCache\(userId, optimisticRows\)/);
+  });
+
+  it('mega-hardening: useHeaderDataStore, MasterBus, NotificationService, NotificationDropdown, PushEnableBanner, and SettingsPage', () => {
+    const storeSrc = fs.readFileSync(path.join(ROOT, 'src/stores/useHeaderDataStore.ts'), 'utf8');
+    expect(storeSrc).toMatch(/\.from\('personal_notifications'\)/);
+    expect(storeSrc).toMatch(/\.not\('read', 'is', true\)[\s\S]*?\.not\('is_read', 'is', true\)/);
+    expect(storeSrc).toMatch(/notifMutationRevision/);
+    expect(storeSrc).toMatch(/refreshNotifBadgeOnFocus/);
+    expect(storeSrc).toMatch(/equippedFrame:\s*null,[\s\S]*?equippedAura:\s*null/);
+
+    const busSrc = fs.readFileSync(path.join(ROOT, 'src/core/MasterBus.ts'), 'utf8');
+    expect(busSrc).toMatch(
+      /'NOTIFICATION_READ',[\s\S]*?'NOTIFICATION_DISMISSED',[\s\S]*?'NOTIFICATION_PREFS_CHANGED'/
+    );
+
+    const svcSrc = fs.readFileSync(path.join(ROOT, 'src/services/NotificationService.ts'), 'utf8');
+    expect(svcSrc).toMatch(/if \(isKeptOutOfTheBell\(payload\.new\)\) return;/);
+    expect(svcSrc).toMatch(/if \(type === 'bonus'\) return '\/bonuses';/);
+    expect(svcSrc).toMatch(/\/tournaments\/\$\{metadata\.tournamentId\}/);
+    expect(svcSrc).not.toMatch(/if \(Notification\.permission === 'default'\)/);
+
+    const dropdownSrc = fs.readFileSync(
+      path.join(ROOT, 'src/components/navigation/NotificationDropdown.tsx'),
+      'utf8'
+    );
+    expect(dropdownSrc).toMatch(/\/api\/notifications\/feed\?limit=20&bust=1/);
+    expect(dropdownSrc).toMatch(/markingAllReadRef/);
+    expect(dropdownSrc).toMatch(/aria-label=\{unreadCount > 0/);
+
+    const bannerSrc = fs.readFileSync(
+      path.join(ROOT, 'src/components/notifications/PushEnableBanner.tsx'),
+      'utf8'
+    );
+    expect(bannerSrc).toMatch(/subscribed && granted \? null : 'ask'/);
+    expect(bannerSrc).toMatch(/document\.addEventListener\('visibilitychange', onVisible\)/);
+
+    const settingsSrc = fs.readFileSync(path.join(ROOT, 'src/pages/SettingsPage.tsx'), 'utf8');
+    expect(settingsSrc).toMatch(/fetchMutedNotificationTypes/);
+    expect(settingsSrc).toMatch(/setNotificationTypeEnabled/);
+    expect(settingsSrc).toMatch(/data-testid="settings-muted-push-types"/);
+
+    const friendListSrc = fs.readFileSync(
+      path.join(ROOT, 'src/components/social/FriendListPanel.tsx'),
+      'utf8'
+    );
+    expect(friendListSrc).not.toMatch(/from\('notifications'\)\.insert/);
+
+    const supabaseSrc = fs.readFileSync(path.join(ROOT, 'src/lib/supabase.ts'), 'utf8');
+    expect(supabaseSrc).toMatch(/export function markRealtimeSignedOut/);
+    expect(supabaseSrc).toMatch(/signedOutAccessToken/);
+    expect(supabaseSrc).toMatch(
+      /event === 'INITIAL_SESSION' \|\| event === 'SIGNED_IN' \|\| event === 'TOKEN_REFRESHED'/
+    );
+    expect(supabaseSrc).toMatch(/supabase\.realtime\.setAuth\(\)/);
+
+    const identitySrc = fs.readFileSync(path.join(ROOT, 'src/core/IdentityDNA.ts'), 'utf8');
+    expect(identitySrc).toMatch(/__markRealtimeSignedOut/);
+
+    // Security-review hardening assertions
+    const pageSrc = fs.readFileSync(path.join(ROOT, 'src/pages/NotificationsPage.tsx'), 'utf8');
+    expect(busSrc).toMatch(/fromBroadcast && isNotifEvent/);
+    expect(busSrc).toMatch(
+      /if \(!account\.userId \|\| !currentUserId \|\| account\.userId !== currentUserId\) return;/
+    );
+    expect(settingsSrc).toMatch(/setMutedPushTypes\(new Set\(\)\)/);
+    expect(settingsSrc).toMatch(/local && local\.userId === ownerId \? local\.accessToken : null/);
+    expect(pageSrc).toMatch(/if \(!path\.startsWith\('\/'\) \|\| path\.startsWith\('\/\/'\)\)/);
+    expect(dropdownSrc).toMatch(/if \(!path\.startsWith\('\/'\) \|\| path\.startsWith\('\/\/'\)\)/);
+    expect(dropdownSrc).toMatch(/!sessionError && sessionUserId === targetUserId/);
+  });
 });

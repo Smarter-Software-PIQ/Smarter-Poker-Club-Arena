@@ -71,6 +71,12 @@ import { IS_NATIVE_BUILD, isNativePlatform } from '../lib/appBase';
 import { getAnalyticsConsent, setAnalyticsConsent } from '../lib/consent';
 import { persistAccountSettings } from '../lib/persistAccountSettings';
 import {
+  fetchMutedNotificationTypes,
+  listMutedNotificationTargets,
+  setNotificationTypeEnabled,
+  type NotificationMuteTarget,
+} from '../lib/notificationTypeMute';
+import {
   readSettingsPageCache,
   removeSettingsPageCache,
   retireLegacyGlobalSettingsPageCache,
@@ -243,9 +249,39 @@ export default function SettingsPage() {
   useEffect(() => {
     hasChangesRef.current = false;
     setHasChanges(false);
+    setMutedPushTypes(new Set());
+    setUnmutingPushKey(null);
   }, [authUser?.id]);
   const [saving, setSaving] = useState(false);
   const [syncFailed, setSyncFailed] = useState(false);
+  const [mutedPushTypes, setMutedPushTypes] = useState<Set<string>>(() => new Set());
+  const [unmutingPushKey, setUnmutingPushKey] = useState<string | null>(null);
+  const handleUnmutePushType = async (target: NotificationMuteTarget) => {
+    const local = readLocalSession();
+    const ownerId = authUser?.id || local?.userId;
+    const token = local && ownerId && local.userId === ownerId ? local.accessToken : null;
+    if (!ownerId || !token || unmutingPushKey) return;
+    setUnmutingPushKey(target.key);
+    try {
+      await setNotificationTypeEnabled(target.key, true, token);
+      if ((authUser?.id || readLocalSession()?.userId) !== ownerId) return;
+      setMutedPushTypes((prev) => {
+        const next = new Set(prev);
+        next.delete(target.key);
+        return next;
+      });
+      masterBus.emit('NOTIFICATION_PREFS_CHANGED', {
+        userId: ownerId,
+        key: target.key,
+        enabled: true,
+      });
+      toast.success(`Turned On ${target.label} Notifications`);
+    } catch {
+      toast.error('Could Not Update Notification Preference');
+    } finally {
+      setUnmutingPushKey(null);
+    }
+  };
   const saveTailRef = useRef<Promise<void>>(Promise.resolve());
   const pendingSaveCountRef = useRef(0);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -524,8 +560,47 @@ export default function SettingsPage() {
       writeSettingsPageCache(ownerId, next as unknown as Record<string, unknown>);
       setSettings(next);
     });
+    // Also hydrate canonical per-type push mutes so Settings can re-enable
+    // anything muted from NotificationsPage / NotificationDropdown.
+    const localSession = readLocalSession();
+    const hydrateToken =
+      localSession && localSession.userId === ownerId ? localSession.accessToken : null;
+    if (hydrateToken) {
+      void fetchMutedNotificationTypes(hydrateToken)
+        .then((muted) => {
+          if (!mounted || (readLocalSession()?.userId && readLocalSession()?.userId !== ownerId))
+            return;
+          setMutedPushTypes(muted);
+          if (!hasChangesRef.current && !readTableSettingIntent(ownerId, 'account-form')) {
+            setSettings((prev) => ({
+              ...prev,
+              settlementAlerts: !muted.has('cashier') && prev.settlementAlerts,
+              achievementNotifications: !muted.has('achievement') && prev.achievementNotifications,
+              tournamentReminders: !muted.has('tournament_starting') && prev.tournamentReminders,
+              friendAlerts: !muted.has('friend_request') && prev.friendAlerts,
+              clubActivity: !muted.has('club_announcement') && prev.clubActivity,
+            }));
+          }
+        })
+        .catch(() => {
+          /* best-effort hydration */
+        });
+    }
+    const unsubMutePrefs =
+      typeof masterBus.subscribe === 'function'
+        ? masterBus.subscribe('NOTIFICATION_PREFS_CHANGED', (event) => {
+            if (event?.payload?.userId !== ownerId || !event?.payload?.key) return;
+            setMutedPushTypes((prev) => {
+              const next = new Set(prev);
+              if (event.payload.enabled) next.delete(event.payload.key);
+              else next.add(event.payload.key);
+              return next;
+            });
+          })
+        : () => {};
     return () => {
       mounted = false;
+      unsubMutePrefs();
     };
   }, [authUser?.id]);
 
@@ -1327,6 +1402,44 @@ export default function SettingsPage() {
             .upsert({ user_id: ownerId, ...notificationPatch }, { onConflict: 'user_id' });
           if (notifErr) throw notifErr;
         }
+        // Synchronize canonical push_type_prefs so Settlement Alerts, Achievements,
+        // and any previously muted categories genuinely take effect & can be re-enabled.
+        const pushTypeMap: Partial<Record<keyof UserSettings, string[]>> = {
+          settlementAlerts: ['cashier'],
+          achievementNotifications: ['achievement'],
+          tournamentReminders: ['tournament_starting', 'late_reg_closing'],
+          friendAlerts: ['friend_request', 'friend_accept', 'new_follow'],
+          clubActivity: ['club_announcement'],
+        };
+        const pushUpdates: Array<[string, boolean]> = [];
+        for (const key of keys) {
+          const mappedKeys = pushTypeMap[key];
+          if (!mappedKeys) continue;
+          const enabledVal = Boolean(settingsToPersist[key]);
+          for (const typeKey of mappedKeys) pushUpdates.push([typeKey, enabledVal]);
+        }
+        if (pushUpdates.length > 0) {
+          const local = readLocalSession();
+          const token = local && local.userId === ownerId ? local.accessToken : null;
+          if (token) {
+            const pushResults = await Promise.allSettled(
+              pushUpdates.map(async ([typeKey, enabledVal]) => {
+                await setNotificationTypeEnabled(typeKey, enabledVal, token);
+                if (readLocalSession()?.userId === ownerId) {
+                  masterBus.emit('NOTIFICATION_PREFS_CHANGED', {
+                    userId: ownerId,
+                    key: typeKey,
+                    enabled: enabledVal,
+                  });
+                }
+              })
+            );
+            const firstFailure = pushResults.find((r) => r.status === 'rejected');
+            if (firstFailure?.status === 'rejected') {
+              throw firstFailure.reason;
+            }
+          }
+        }
         confirmTableSettingIntent(ownerId, 'account-form', intentId);
       }
 
@@ -1686,6 +1799,39 @@ export default function SettingsPage() {
               label="Settlement Alerts"
             />
           </div>
+
+          {(() => {
+            const mutedTargets = listMutedNotificationTargets(mutedPushTypes);
+            if (mutedTargets.length === 0) return null;
+            return (
+              <div
+                className={`${styles.settingRow} arena-ledger-row`}
+                data-testid="settings-muted-push-types"
+              >
+                <div className={styles.settingInfo}>
+                  <span className={styles.settingLabel}>Muted Notification Types</span>
+                  <span className={styles.settingDesc}>
+                    Re-Enable Categories You Turned Off From Notifications
+                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                    {mutedTargets.map((target: NotificationMuteTarget) => (
+                      <button
+                        key={target.key}
+                        type="button"
+                        className={styles.actionButton}
+                        disabled={unmutingPushKey === target.key}
+                        onClick={() => void handleUnmutePushType(target)}
+                      >
+                        {unmutingPushKey === target.key
+                          ? `Turning On ${target.label}...`
+                          : `Turn On ${target.label}`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
 
           {/* Push. The description states what is true of THIS device, and the
             button is reachable in every state: an iPhone that has not been

@@ -150,6 +150,7 @@ describe('Wave O discarded-error-read hardening', () => {
     expect(emitMock).toHaveBeenCalledWith('NOTIFICATION_READ', {
       notifId: 'notif-1',
       allRead: false,
+      userId: 'user-1',
     });
     expect(emitMock).not.toHaveBeenCalledWith('NOTIFICATION_COUNT_CHANGED', expect.anything());
   });

@@ -97,10 +97,12 @@ describe('NotificationDropdown hardening', () => {
     mocks.updateCalls = [];
     mocks.masterBusEmit.mockReset();
     mocks.getSession.mockReset();
-    mocks.getSession.mockResolvedValue({
-      data: { session: { access_token: 'tok' } },
+    mocks.getSession.mockImplementation(async () => ({
+      data: {
+        session: mocks.user ? { access_token: 'tok', user: { id: mocks.user.id } } : null,
+      },
       error: null,
-    });
+    }));
   });
 
   afterEach(() => {
@@ -203,9 +205,11 @@ describe('NotificationDropdown hardening', () => {
   });
 
   it('does not corrupt unread badge or emit NOTIFICATION_READ when clicking an already-read item', async () => {
-    vi.stubGlobal(
-      'fetch',
-      vi.fn(async () => ({
+    const fetchMock = vi.fn(async (url: string) => {
+      if (String(url).includes('/api/notifications/mark-read')) {
+        return { ok: true, json: async () => ({ success: true }) };
+      }
+      return {
         ok: true,
         json: async () => ({
           success: true,
@@ -214,8 +218,9 @@ describe('NotificationDropdown hardening', () => {
             makeRow('read-1', 'Already Read Item', { read: true, is_read: true }),
           ],
         }),
-      }))
-    );
+      };
+    });
+    vi.stubGlobal('fetch', fetchMock);
 
     render(<NotificationDropdown />);
     expect(await screen.findByText('1')).toBeInTheDocument();
@@ -228,18 +233,63 @@ describe('NotificationDropdown hardening', () => {
     expect(mocks.masterBusEmit).not.toHaveBeenCalled();
     expect(screen.getByText('1')).toBeInTheDocument();
 
-    // Clicking the unread item marks it read scoped to user_id
+    // Clicking the unread item marks it read through the authenticated endpoint
     fireEvent.click(screen.getByRole('button'));
     fireEvent.click(await screen.findByText('Unread Item'));
-    await waitFor(() => expect(mocks.updateCalls).toHaveLength(1));
-    expect(mocks.updateCalls[0].filters).toEqual([
-      ['id', 'unread-1'],
-      ['user_id', 'user-a'],
-    ]);
-    expect(mocks.masterBusEmit).toHaveBeenCalledWith('NOTIFICATION_READ', {
-      notifId: 'unread-1',
-      allRead: false,
-    });
+    await waitFor(() =>
+      expect(mocks.masterBusEmit).toHaveBeenCalledWith('NOTIFICATION_READ', {
+        notifId: 'unread-1',
+        allRead: false,
+        userId: 'user-a',
+      })
+    );
+    expect(fetchMock).toHaveBeenCalledWith(
+      '/api/notifications/mark-read',
+      expect.objectContaining({
+        method: 'POST',
+        headers: expect.objectContaining({ Authorization: 'Bearer tok' }),
+      })
+    );
+  });
+
+  it('refuses protocol-relative and non-http/non-relative destinations on notification click', async () => {
+    const { leaveForHub } = await import('../../src/lib/openExternal');
+    const onNavigate = vi.fn();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: string) => {
+        if (String(url).includes('/api/notifications/mark-read')) {
+          return { ok: true, json: async () => ({ success: true }) };
+        }
+        return {
+          ok: true,
+          json: async () => ({
+            success: true,
+            notifications: [
+              makeRow('bad-proto', 'Protocol Relative', {
+                read: true,
+                is_read: true,
+                link: '//evil.example/phish',
+              }),
+              makeRow('bad-js', 'Javascript Scheme', {
+                read: true,
+                is_read: true,
+                link: 'javascript:alert(1)',
+              }),
+            ],
+          }),
+        };
+      })
+    );
+
+    render(<NotificationDropdown onNavigate={onNavigate} />);
+    fireEvent.click(screen.getByRole('button'));
+    fireEvent.click(await screen.findByText('Protocol Relative'));
+    fireEvent.click(screen.getByRole('button'));
+    fireEvent.click(await screen.findByText('Javascript Scheme'));
+
+    expect(onNavigate).not.toHaveBeenCalled();
+    expect(leaveForHub).not.toHaveBeenCalled();
   });
 
   it('selects read and is_read in fallback query, honours is_read, and closes on Escape', async () => {
