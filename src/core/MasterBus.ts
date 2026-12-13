@@ -1746,7 +1746,18 @@ class MasterBusCore {
       const privateProfile =
         account.source === 'profile-account' || account.source === 'appearance-signal';
       if (type !== 'PROFILE_UPDATED' || privateProfile) {
-        if (account.userId && account.userId !== useUserStore.getState().user?.id) return;
+        const currentUserId = useUserStore.getState().user?.id;
+        const isNotifEvent =
+          type === 'NOTIFICATION_READ' ||
+          type === 'NOTIFICATION_DISMISSED' ||
+          type === 'NOTIFICATION_PREFS_CHANGED';
+        if (fromBroadcast && isNotifEvent) {
+          // Cross-tab notification broadcasts must carry an explicit owner id
+          // matching this tab's signed-in account — fail closed if missing or mismatched.
+          if (!account.userId || !currentUserId || account.userId !== currentUserId) return;
+        } else if (account.userId && account.userId !== currentUserId) {
+          if (currentUserId || !isNotifEvent) return;
+        }
       }
     }
     const event: BusEvent<typeof payload> = {

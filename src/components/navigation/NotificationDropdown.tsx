@@ -12,6 +12,7 @@ import { masterBus } from '../../core/MasterBus';
 import { useMasterBusChannel } from '../../hooks/useMasterBusChannel';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { useAuthUser } from '../../hooks/useAuthUser';
+import { readLocalSession } from '../../lib/authUtils';
 import { formatRelativeShort as formatTime } from '@/lib/date';
 import styles from './NotificationDropdown.module.css';
 import { leaveForHub, openInBrowser } from '../../lib/openExternal';
@@ -313,7 +314,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
       }
       const sessionUserId = sessionData?.session?.user?.id;
       const token =
-        !sessionError && (!sessionUserId || sessionUserId === targetUserId)
+        !sessionError && sessionUserId === targetUserId
           ? sessionData?.session?.access_token
           : undefined;
       if (token) {
@@ -458,6 +459,9 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
   useMasterBusSubscription('NOTIFICATION_DISMISSED', (payload) => {
     const id = payload?.notificationId;
     if (!id) return;
+    if (payload?.userId && activeUserIdRef.current && payload.userId !== activeUserIdRef.current) {
+      return;
+    }
     const next = notificationsRef.current.filter((n) => n.id !== id);
     if (next.length === notificationsRef.current.length) return;
     notificationsRef.current = next;
@@ -474,6 +478,9 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
    * surfaces, so honour it here and the bell agrees with the page it was
    * opened from. */
   useMasterBusSubscription('NOTIFICATION_READ', (payload) => {
+    if (payload?.userId && activeUserIdRef.current && payload.userId !== activeUserIdRef.current) {
+      return;
+    }
     const current = notificationsRef.current;
     const next = payload?.allRead
       ? current.map((n) => (n.isRead ? n : { ...n, isRead: true }))
@@ -543,9 +550,22 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
         }
       }
       if (activeUserIdRef.current !== targetUserId) return;
+      const postLocal = readLocalSession({ allowExpired: true });
+      if (postLocal && postLocal.userId !== targetUserId) return;
+      if (!isMounted.current && !postLocal) {
+        const { data: postSessionData } = await supabase.auth.getSession().catch(() => ({
+          data: { session: null },
+        }));
+        if (postSessionData?.session?.user?.id !== targetUserId) return;
+      }
 
       // Always emit NOTIFICATION_READ after persistence even if navigation unmounted the dropdown.
-      masterBus.emit('NOTIFICATION_READ', { notifId: id, allRead: false });
+      masterBus.emit('NOTIFICATION_READ', {
+        notifId: id,
+        allRead: false,
+        userId: targetUserId,
+        ...(id.startsWith('poker-') ? { source: 'poker' as const } : {}),
+      });
       if (!isMounted.current) return;
 
       const next = notificationsRef.current.map((n) => (n.id === id ? { ...n, isRead: true } : n));
@@ -634,7 +654,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
       setNotifications(next);
       setUnreadCount(0);
       // BUG-07 FIX: Emit NOTIFICATION_READ so header badge zeros instantly
-      masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true });
+      masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true, userId: targetUserId });
     } catch (err) {
       reportError(err, 'NotificationDropdown.markAllAsRead');
       if (isMounted.current) setMuteError('Read Status Could Not Be Confirmed. Please Try Again.');
@@ -659,7 +679,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     }
 
     if (url) {
-      let path = url;
+      let path = String(url).trim();
       if (path.startsWith('http://') || path.startsWith('https://')) {
         try {
           const parsed = new URL(path);
@@ -675,6 +695,10 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
           return;
         }
       }
+      if (!path.startsWith('/') || path.startsWith('//')) {
+        setIsOpen(false);
+        return;
+      }
       // Club Arena paths route in-SPA; anything else is a real navigation
       // out of the SPA and onNavigate (react-router) cannot serve it.
       if (path.startsWith('/hub/club-arena')) {
@@ -688,10 +712,8 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
       ) {
         if (onNavigate) onNavigate(path);
         else leaveForHub(`/hub/club-arena${path}`);
-      } else if (path.startsWith('/')) {
+      } else {
         leaveForHub(path);
-      } else if (onNavigate) {
-        onNavigate(path);
       }
     }
     setIsOpen(false);

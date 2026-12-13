@@ -231,12 +231,25 @@ describe('Club Arena Phase 3: Muted Notifications manager & bell dropdown per-ty
 
     const supabaseSrc = fs.readFileSync(path.join(ROOT, 'src/lib/supabase.ts'), 'utf8');
     expect(supabaseSrc).toMatch(/export function markRealtimeSignedOut/);
+    expect(supabaseSrc).toMatch(/signedOutAccessToken/);
     expect(supabaseSrc).toMatch(
       /event === 'INITIAL_SESSION' \|\| event === 'SIGNED_IN' \|\| event === 'TOKEN_REFRESHED'/
     );
-    expect(supabaseSrc).toMatch(/void supabase\.realtime\.setAuth\(\)/);
+    expect(supabaseSrc).toMatch(/supabase\.realtime\.setAuth\(\)/);
 
     const identitySrc = fs.readFileSync(path.join(ROOT, 'src/core/IdentityDNA.ts'), 'utf8');
     expect(identitySrc).toMatch(/__markRealtimeSignedOut/);
+
+    // Security-review hardening assertions
+    const pageSrc = fs.readFileSync(path.join(ROOT, 'src/pages/NotificationsPage.tsx'), 'utf8');
+    expect(busSrc).toMatch(/fromBroadcast && isNotifEvent/);
+    expect(busSrc).toMatch(
+      /if \(!account\.userId \|\| !currentUserId \|\| account\.userId !== currentUserId\) return;/
+    );
+    expect(settingsSrc).toMatch(/setMutedPushTypes\(new Set\(\)\)/);
+    expect(settingsSrc).toMatch(/local && local\.userId === ownerId \? local\.accessToken : null/);
+    expect(pageSrc).toMatch(/if \(!path\.startsWith\('\/'\) \|\| path\.startsWith\('\/\/'\)\)/);
+    expect(dropdownSrc).toMatch(/if \(!path\.startsWith\('\/'\) \|\| path\.startsWith\('\/\/'\)\)/);
+    expect(dropdownSrc).toMatch(/!sessionError && sessionUserId === targetUserId/);
   });
 });

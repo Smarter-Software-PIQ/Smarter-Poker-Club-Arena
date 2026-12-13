@@ -213,6 +213,7 @@ export const supabase = createClient(supabaseUrl || '', supabaseAnonKey || '', {
 export const REQUEST_TOKEN_MARGIN_MS = 90_000;
 
 let explicitlySignedOut = false;
+let signedOutAccessToken: string | null = null;
 
 /**
  * Immediately strip any authenticated JWT from the Realtime WebSocket and tear
@@ -220,17 +221,18 @@ let explicitlySignedOut = false;
  * forced local clearUser() when a network signOut() fails.
  */
 export function markRealtimeSignedOut(): void {
+  signedOutAccessToken = readLocalSessionShared()?.accessToken ?? null;
   explicitlySignedOut = true;
   try {
     if (typeof supabase.realtime?.setAuth === 'function') {
-      void supabase.realtime.setAuth(null);
+      void Promise.resolve(supabase.realtime.setAuth(null)).catch(() => {});
     }
   } catch {
     /* best-effort realtime token clear */
   }
   try {
     if (typeof supabase.removeAllChannels === 'function') {
-      void supabase.removeAllChannels().catch(() => {});
+      void Promise.resolve(supabase.removeAllChannels()).catch(() => {});
     }
   } catch {
     /* best-effort channel teardown */
@@ -239,12 +241,25 @@ export function markRealtimeSignedOut(): void {
 
 export async function requestAccessToken(): Promise<string> {
   const stored = readLocalSessionShared();
-  if (stored?.expiresAt && stored.expiresAt - Date.now() > REQUEST_TOKEN_MARGIN_MS) {
-    explicitlySignedOut = false;
-    return stored.accessToken;
-  }
   if (explicitlySignedOut) {
-    return supabaseAnonKey ?? '';
+    // Refuse the signed-out account's lingering JWT (e.g., after a network-failed
+    // signOut() where localStorage still holds the prior 7-day token). Only a
+    // genuinely different valid token or an explicit SIGNED_IN / TOKEN_REFRESHED
+    // transition may leave signed-out mode.
+    const isFreshNewToken =
+      Boolean(stored?.accessToken) &&
+      stored!.accessToken !== signedOutAccessToken &&
+      Boolean(stored!.expiresAt) &&
+      stored!.expiresAt! - Date.now() > REQUEST_TOKEN_MARGIN_MS;
+    if (!isFreshNewToken) {
+      return supabaseAnonKey ?? '';
+    }
+    explicitlySignedOut = false;
+    signedOutAccessToken = null;
+    return stored!.accessToken;
+  }
+  if (stored?.expiresAt && stored.expiresAt - Date.now() > REQUEST_TOKEN_MARGIN_MS) {
+    return stored.accessToken;
   }
   const { data, error } = await supabase.auth.getSession();
   // Same fallback as supabase-js's own token getter: no session means the
@@ -448,14 +463,28 @@ if (typeof window !== 'undefined' && typeof supabase.auth?.onAuthStateChange ===
         (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') &&
         session?.access_token
       ) {
+        if (
+          explicitlySignedOut &&
+          signedOutAccessToken &&
+          session.access_token === signedOutAccessToken
+        ) {
+          return;
+        }
         explicitlySignedOut = false;
+        signedOutAccessToken = null;
         if (typeof supabase.realtime?.setAuth === 'function') {
-          void supabase.realtime.setAuth();
+          void Promise.resolve(supabase.realtime.setAuth()).catch(() => {});
         }
       }
     });
-    if (readLocalSessionShared()?.accessToken && typeof supabase.realtime?.setAuth === 'function') {
-      void supabase.realtime.setAuth();
+    const initialStored = readLocalSessionShared();
+    if (
+      initialStored?.accessToken &&
+      initialStored.expiresAt &&
+      initialStored.expiresAt - Date.now() > REQUEST_TOKEN_MARGIN_MS &&
+      typeof supabase.realtime?.setAuth === 'function'
+    ) {
+      void Promise.resolve(supabase.realtime.setAuth()).catch(() => {});
     }
   } catch {
     /* ignore in restricted environments */

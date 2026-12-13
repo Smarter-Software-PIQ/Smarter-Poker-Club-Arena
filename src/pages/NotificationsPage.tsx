@@ -864,19 +864,32 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         const results = await Promise.allSettled(writes);
         const failed = results.find((result) => result.status === 'rejected');
         if (failed?.status === 'rejected') throw failed.reason;
+        // Re-verify active account ownership after network settlement so a
+        // logout or account switch while in flight cannot resurrect cached PII
+        // or broadcast a stale read event to the next account.
+        const postLocal = readLocalSession({ allowExpired: true });
+        if (postLocal && postLocal.userId !== userId) return;
+        if (syncToken && (!postLocal || postLocal.userId !== userId)) return;
+        if (!syncToken && !owner.active && !postLocal) {
+          const { data: postSessionData } = await supabase.auth.getSession().catch(() => ({
+            data: { session: null },
+          }));
+          if (postSessionData?.session?.user?.id !== userId) return;
+        }
         // Persist confirmed read state into the account cache immediately so a
         // fast navigation away never paints stale unread dots on return.
         writeCache(userId, optimisticRows);
         if (id === null) {
-          masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true });
+          masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true, userId });
         } else if (isPokerSingle) {
           masterBus.emit('NOTIFICATION_READ', {
             notifId: id,
             allRead: false,
             source: 'poker',
+            userId,
           });
         } else {
-          masterBus.emit('NOTIFICATION_READ', { notifId: id, allRead: false });
+          masterBus.emit('NOTIFICATION_READ', { notifId: id, allRead: false, userId });
         }
       } catch (err) {
         if (owner.active && ownerRef.current === owner) {
@@ -975,6 +988,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           masterBus.emit('NOTIFICATION_READ', {
             notifId: id,
             allRead: false,
+            userId,
             ...(synthetic ? { source: 'poker' as const } : {}),
           });
         }
@@ -1027,20 +1041,24 @@ function NotificationFeed({ userId }: { userId: string | null }) {
         return;
       }
 
-      let path = raw;
+      let path = raw.trim();
       if (path.startsWith('http://') || path.startsWith('https://')) {
         try {
           const url = new URL(path);
           if (url.hostname === window.location.hostname || url.hostname === 'smarter.poker') {
             path = url.pathname + url.search + url.hash;
           } else {
-            openInBrowser(raw);
+            openInBrowser(path);
             return;
           }
         } catch {
           console.warn('[Notifications] Invalid URL:', raw);
           return;
         }
+      }
+      if (!path.startsWith('/') || path.startsWith('//')) {
+        console.warn('[Notifications] Refused unsafe destination:', raw);
+        return;
       }
 
       if (path.startsWith(CA_BASE)) {

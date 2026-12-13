@@ -371,7 +371,11 @@ class NotificationServiceClass {
     }
 
     // Emit NOTIFICATION_READ for instant header badge decrement
-    masterBus.emit('NOTIFICATION_READ', { notifId: notificationId, allRead: false });
+    masterBus.emit('NOTIFICATION_READ', {
+      notifId: notificationId,
+      allRead: false,
+      ...(notif?.user_id ? { userId: notif.user_id } : {}),
+    });
 
     // Re-count and emit for other consumers
     if (notif?.user_id) {
@@ -408,7 +412,7 @@ class NotificationServiceClass {
     }
 
     // Emit NOTIFICATION_READ with allRead: true for instant badge zero
-    masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true });
+    masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true, userId });
     masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count: 0 });
     return true;
   }

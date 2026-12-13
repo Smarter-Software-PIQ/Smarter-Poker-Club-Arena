@@ -249,18 +249,22 @@ export default function SettingsPage() {
   useEffect(() => {
     hasChangesRef.current = false;
     setHasChanges(false);
+    setMutedPushTypes(new Set());
+    setUnmutingPushKey(null);
   }, [authUser?.id]);
   const [saving, setSaving] = useState(false);
   const [syncFailed, setSyncFailed] = useState(false);
   const [mutedPushTypes, setMutedPushTypes] = useState<Set<string>>(() => new Set());
   const [unmutingPushKey, setUnmutingPushKey] = useState<string | null>(null);
   const handleUnmutePushType = async (target: NotificationMuteTarget) => {
-    const ownerId = authUser?.id || readLocalSession()?.userId;
-    const token = readLocalSession()?.accessToken;
+    const local = readLocalSession();
+    const ownerId = authUser?.id || local?.userId;
+    const token = local && ownerId && local.userId === ownerId ? local.accessToken : null;
     if (!ownerId || !token || unmutingPushKey) return;
     setUnmutingPushKey(target.key);
     try {
       await setNotificationTypeEnabled(target.key, true, token);
+      if ((authUser?.id || readLocalSession()?.userId) !== ownerId) return;
       setMutedPushTypes((prev) => {
         const next = new Set(prev);
         next.delete(target.key);
@@ -564,7 +568,8 @@ export default function SettingsPage() {
     if (hydrateToken) {
       void fetchMutedNotificationTypes(hydrateToken)
         .then((muted) => {
-          if (!mounted) return;
+          if (!mounted || (readLocalSession()?.userId && readLocalSession()?.userId !== ownerId))
+            return;
           setMutedPushTypes(muted);
           if (!hasChangesRef.current && !readTableSettingIntent(ownerId, 'account-form')) {
             setSettings((prev) => ({
@@ -1414,18 +1419,25 @@ export default function SettingsPage() {
           for (const typeKey of mappedKeys) pushUpdates.push([typeKey, enabledVal]);
         }
         if (pushUpdates.length > 0) {
-          const token = readLocalSession()?.accessToken;
+          const local = readLocalSession();
+          const token = local && local.userId === ownerId ? local.accessToken : null;
           if (token) {
-            await Promise.allSettled(
+            const pushResults = await Promise.allSettled(
               pushUpdates.map(async ([typeKey, enabledVal]) => {
                 await setNotificationTypeEnabled(typeKey, enabledVal, token);
-                masterBus.emit('NOTIFICATION_PREFS_CHANGED', {
-                  userId: ownerId,
-                  key: typeKey,
-                  enabled: enabledVal,
-                });
+                if (readLocalSession()?.userId === ownerId) {
+                  masterBus.emit('NOTIFICATION_PREFS_CHANGED', {
+                    userId: ownerId,
+                    key: typeKey,
+                    enabled: enabledVal,
+                  });
+                }
               })
             );
+            const firstFailure = pushResults.find((r) => r.status === 'rejected');
+            if (firstFailure?.status === 'rejected') {
+              throw firstFailure.reason;
+            }
           }
         }
         confirmTableSettingIntent(ownerId, 'account-form', intentId);
