@@ -22,6 +22,7 @@
 --   3. All other `_push = 'ledger_only'` rows remain hidden from authenticated reads.
 
 BEGIN;
+SET LOCAL lock_timeout = '5s';
 
 CREATE OR REPLACE FUNCTION public.fn_messenger_notification_visible_to(
   p_notification_id uuid,
