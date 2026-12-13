@@ -44,6 +44,11 @@ import {
   VILLAIN_CARD_COMPACT_TILE_MIN_HEIGHT_PX,
   VILLAIN_CARD_MIN_HEIGHT_PX,
 } from '../src/components/table/villainFanSpec';
+import { CARD_BACK_COMPACT_VERSION } from '../src/components/table/CardImage';
+import {
+  countReadyCashPlayers,
+  shouldShowCashSoloWaitingNotice,
+} from '../src/components/table/cashSoloWaitingNotice';
 
 const ROOT = resolve(__dirname, '..');
 const read = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
@@ -111,7 +116,9 @@ function parseAllCssRules(file: string, rawCss: string): CssRule[] {
       if (
         header.startsWith('@media') ||
         header.startsWith('@supports') ||
-        header.startsWith('@layer')
+        header.startsWith('@layer') ||
+        header.startsWith('@container') ||
+        header.startsWith('@scope')
       ) {
         walk(body, context ? `${context} > ${header}` : header);
       } else if (!header.startsWith('@')) {
@@ -266,16 +273,34 @@ describe('LAW: villain face-down hole cards stay strictly outboard, compact, and
 
       const cardHDecls = extractDecl(rule.body, '--vh-card-h');
       for (const val of cardHDecls) {
-        const floorMatch = val.match(/max\(\s*(\d+(?:\.\d+)?)px/);
+        const plainPx = val.match(/^\s*(\d+(?:\.\d+)?)px\s*$/);
+        if (plainPx && Number(plainPx[1]) > 29) {
+          violations.push(
+            `${rule.file} [${rule.context}] ${rule.selector} sets oversized literal --vh-card-h (${plainPx[1]}px > 29px): ${val}`
+          );
+        }
+        const floorMatch = val.match(/(?:max|clamp)\(\s*(\d+(?:\.\d+)?)px/);
         if (floorMatch && Number(floorMatch[1]) > 20) {
           violations.push(
             `${rule.file} [${rule.context}] ${rule.selector} inflates --vh-card-h floor to ${floorMatch[1]}px (> 20px): ${val}`
           );
         }
-        const multMatch = val.match(/\*\s*(\d+(?:\.\d+)?)/);
-        if (multMatch && Number(multMatch[1]) > 0.36) {
+        const multRight = val.match(/\*\s*(\d+(?:\.\d+)?)/);
+        const multLeft = val.match(/(\d+(?:\.\d+)?)\s*\*\s*var\(--seat-avatar/);
+        const mult = multLeft ? Number(multLeft[1]) : multRight ? Number(multRight[1]) : null;
+        if (mult !== null && mult > 0.36) {
           violations.push(
-            `${rule.file} [${rule.context}] ${rule.selector} inflates --vh-card-h multiplier to ${multMatch[1]} (> 0.36): ${val}`
+            `${rule.file} [${rule.context}] ${rule.selector} inflates --vh-card-h multiplier to ${mult} (> 0.36): ${val}`
+          );
+        }
+      }
+      // Also guard direct pixel height inflation on closed opponent cards
+      const directH = extractDecl(rule.body, 'height');
+      for (const val of directH) {
+        const px = val.match(/^\s*(\d+(?:\.\d+)?)px\s*$/);
+        if (px && Number(px[1]) > 29) {
+          violations.push(
+            `${rule.file} [${rule.context}] ${rule.selector} sets oversized direct height (${px[1]}px > 29px): ${val}`
           );
         }
       }
@@ -609,50 +634,42 @@ describe('LAW: villain face-down hole cards stay strictly outboard, compact, and
       '.seat__cards--dealing:not(.seat__cards--opponent) > .seat__card:nth-child(2)'
     );
 
-    // Every full-res table card back has a matching high-DPI 2:3 lossless compact
-    // variant (>= 160x240) so rotated villain backs stay razor-sharp with zero moire.
+    // Every full-res table card back (12 canonical/legacy + 4 flat 2:3 reward decks)
+    // has a matching versioned compact-v2 high-DPI 2:3 lossless VP8L variant (>= 160x240)
+    // so returning players bust 30-day HTTP/SW caches immediately and see zero moire.
     const backsDir = resolve(ROOT, 'public/cards/backs/table');
-    const compactDir = resolve(ROOT, 'public/cards/backs/table/compact');
+    const compactDir = resolve(ROOT, 'public/cards/backs/table', CARD_BACK_COMPACT_VERSION);
     const fullBacks = readdirSync(backsDir).filter((f) => f.endsWith('.webp'));
-    expect(fullBacks.length).toBeGreaterThan(0);
+    expect(fullBacks.length).toBeGreaterThanOrEqual(16);
     for (const file of fullBacks) {
       const compactPath = resolve(compactDir, file);
       expect(
         existsSync(compactPath),
-        `compact villain card-back asset missing for public/cards/backs/table/${file}`
+        `compact villain card-back asset missing for public/cards/backs/table/${CARD_BACK_COMPACT_VERSION}/${file}`
       ).toBe(true);
       const buf = readFileSync(compactPath);
       expect(buf.subarray(0, 4).toString('ascii'), `${file} RIFF header`).toBe('RIFF');
       expect(buf.subarray(8, 12).toString('ascii'), `${file} WEBP header`).toBe('WEBP');
       const chunkType = buf.subarray(12, 16).toString('ascii');
-      let width = 0;
-      let height = 0;
-      if (chunkType === 'VP8L') {
-        const b0 = buf[21];
-        const b1 = buf[22];
-        const b2 = buf[23];
-        const b3 = buf[24];
-        width = 1 + (((b1 & 0x3f) << 8) | b0);
-        height = 1 + (((b3 & 0x0f) << 10) | (b2 << 2) | ((b1 & 0xc0) >> 6));
-      } else if (chunkType === 'VP8X') {
-        width = 1 + (buf[24] | (buf[25] << 8) | (buf[26] << 16));
-        height = 1 + (buf[27] | (buf[28] << 8) | (buf[29] << 16));
-      } else if (chunkType === 'VP8 ') {
-        width = buf.readUInt16LE(26) & 0x3fff;
-        height = buf.readUInt16LE(28) & 0x3fff;
-      }
+      expect(chunkType, `${CARD_BACK_COMPACT_VERSION}/${file} must be lossless VP8L`).toBe('VP8L');
+      const b0 = buf[21];
+      const b1 = buf[22];
+      const b2 = buf[23];
+      const b3 = buf[24];
+      const width = 1 + (((b1 & 0x3f) << 8) | b0);
+      const height = 1 + (((b3 & 0x0f) << 10) | (b2 << 2) | ((b1 & 0xc0) >> 6));
       expect(
         width,
-        `compact/${file} width must be >= 160px for Retina crispness`
+        `${CARD_BACK_COMPACT_VERSION}/${file} width must be >= 160px for Retina crispness`
       ).toBeGreaterThanOrEqual(160);
       expect(
         height,
-        `compact/${file} height must be >= 240px for Retina crispness`
+        `${CARD_BACK_COMPACT_VERSION}/${file} height must be >= 240px for Retina crispness`
       ).toBeGreaterThanOrEqual(240);
-      expect(width / height, `compact/${file} must keep exact 2:3 aspect ratio`).toBeCloseTo(
-        2 / 3,
-        3
-      );
+      expect(
+        width / height,
+        `${CARD_BACK_COMPACT_VERSION}/${file} must keep exact 2:3 aspect ratio`
+      ).toBeCloseTo(2 / 3, 3);
     }
 
     // Crisp single-rim villain card-back rendering contract (no double white outer
@@ -692,6 +709,62 @@ describe('LAW: villain face-down hole cards stay strictly outboard, compact, and
       'Opponent card fan wrapper must not apply filter: drop-shadow(...) which raster-blurs rotated mini backs'
     ).toEqual([]);
 
+    // Active/winner opponent card glows use --vh-card-shadow and must not be
+    // clobbered by higher-specificity plain box-shadow overrides on desktop.
+    const clobberingDesktopShadows = ALL_RULES.filter(
+      (r) =>
+        isOpponentCardsSelector(r.selector) &&
+        !isRevealedSelector(r.selector) &&
+        isCardChildSelector(r.selector) &&
+        !r.selector.includes('.card-back') &&
+        !r.selector.includes('.seat--active') &&
+        !r.selector.includes('.seat--winner') &&
+        !r.selector.includes('data-desktop-high-contrast') &&
+        extractDecl(r.body, 'box-shadow').some((v) => !v.includes('--vh-card-shadow'))
+    );
+    expect(
+      clobberingDesktopShadows.map((r) => `${r.file} [${r.context}] ${r.selector}`),
+      'Desktop rules must not override --vh-card-shadow on opponent .seat__card'
+    ).toEqual([]);
+
+    // Deep-audit hardening locks (2026-12-13):
+    const hudSeatBoxTsx = read('src/components/hud/HudSeatBox.tsx');
+    expect(hudSeatBoxTsx).not.toMatch(
+      /\[\s*innerFirst\s*\?\s*rightX\s*:\s*leftX\s*,\s*besideTop\s*\]/
+    );
+    expect(seatTsx).toContain("player.status === 'disconnected'");
+    expect(seatTsx).toContain(
+      'const fanCount = Math.min(6, opponentCardCount + (discardFlight ? 1 : 0))'
+    );
+    expect(seatTsx).toContain('!!player.showCards && (player.holeCards?.length ?? 0) > 0');
+    expect(seatCss).toMatch(/\.seat__cards--showdown\s+\.seat__card\s*\{[^}]*perspective:\s*600px/);
+    expect(seatCss).toContain('.seat__cards--showdown .seat__card:nth-child(6)');
+    expect(seatCss).toContain('.seat__cards--folding > .seat__card:nth-child(6)');
+    expect(seatCss).toContain(
+      '.seat-wrapper--cap .seat .seat__cards--opponent.seat__cards--revealed'
+    );
+    expect(read('src/hooks/useProtectedCardLayout.ts')).toContain(
+      "row.closest('.seat-wrapper--top, .seat-wrapper--cap')"
+    );
+    expect(seatCss).toContain(
+      "[data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10']"
+    );
+    expect(replayCss).toContain(".table-page.shared-table-stage[data-seats='10']");
+    expect(replayCss).toMatch(/--vh-corner-drop:[\s\S]*?top:\s*calc\([\s\S]*?--vh-corner-drop/);
+    const tableCss = read('src/pages/TablePage.css');
+    expect(tableCss).toContain(
+      '.table-page.table-page--desktop-ui:not(.table-page--desktop-landscape)'
+    );
+    expect(tableCss).toContain('.seat-wrapper:not(.seat-wrapper--hero-custom-slot)');
+    const replayTsx = read('src/components/replay/SharedTableStage.tsx');
+    expect(replayTsx).toContain('data-cards-theme={normalizeCardBack(appearance?.cardBack)}');
+    expect(replayTsx).toContain('discardedSeatsByFrame');
+    expect(tablePageTsx).toContain('cardBackCompactImageUrl(activeCardBack)');
+    expect(tablePageTsx).toContain('shouldShowCashSoloWaitingNotice({');
+    expect(tableCss).toContain(
+      '.table-surface:has(.table-conn-banner, .disconnect-toast, .lightning-felt-notices)'
+    );
+
     // Quiet solo-cash waiting indicator wired on the felt with pointer-events: none
     expect(tablePageTsx).toContain('data-testid="cash-solo-waiting-notice"');
     expect(tablePageTsx).toContain('Waiting For Players');
@@ -700,5 +773,79 @@ describe('LAW: villain face-down hole cards stay strictly outboard, compact, and
     );
     expect(waitingRule, '.cash-solo-waiting-notice CSS rule must exist').toBeTruthy();
     expect(extractDecl(waitingRule!.body, 'pointer-events')[0]).toBe('none');
+
+    // Pure solo cash waiting notice predicate covers readiness, Lightning,
+    // DisconnectToast, multi-table isActive, and post-hand hold edge cases.
+    const baseWaiting = {
+      isActive: true,
+      seatFirstBuyIn: false,
+      isTournament: false,
+      hasLightningRoom: false,
+      lightningStartingHere: false,
+      anchorLightningClusterId: null,
+      lightningHandoffJoining: false,
+      lightningHandoffReady: false,
+      dealingHaltedReason: null,
+      heroSeat: 1,
+      heroIsSittingOut: false,
+      heroDisplayStack: 200,
+      heroSeatArrival: 'seated',
+      isHandInProgress: false,
+      winnerBandActive: false,
+      communityCardCount: 0,
+      players: [{ status: 'active', stack: 200, seatArrival: 'seated' }],
+      engineWsStatus: 'connected',
+      disconnectToastVisible: false,
+    };
+    expect(shouldShowCashSoloWaitingNotice(baseWaiting)).toBe(true);
+    expect(
+      countReadyCashPlayers([
+        { status: 'active', stack: 200, seatArrival: 'seated' },
+        { status: 'sitting_out', stack: 200, seatArrival: 'seated' },
+        { status: 'away', stack: 200, seatArrival: 'seated' },
+        { status: 'active', stack: 0, seatArrival: 'seated' },
+        { status: 'active', stack: 200, seatArrival: 'buying_in' },
+      ])
+    ).toBe(1);
+    expect(
+      shouldShowCashSoloWaitingNotice({
+        ...baseWaiting,
+        players: [
+          { status: 'active', stack: 200, seatArrival: 'seated' },
+          { status: 'sitting_out', stack: 200, seatArrival: 'seated' },
+        ],
+      })
+    ).toBe(true);
+    expect(
+      shouldShowCashSoloWaitingNotice({
+        ...baseWaiting,
+        players: [
+          { status: 'active', stack: 200, seatArrival: 'seated' },
+          { status: 'active', stack: 150, seatArrival: 'seated' },
+        ],
+      })
+    ).toBe(false);
+    expect(shouldShowCashSoloWaitingNotice({ ...baseWaiting, isActive: false })).toBe(false);
+    expect(
+      shouldShowCashSoloWaitingNotice({ ...baseWaiting, anchorLightningClusterId: 'cluster-1' })
+    ).toBe(false);
+    expect(shouldShowCashSoloWaitingNotice({ ...baseWaiting, lightningHandoffJoining: true })).toBe(
+      false
+    );
+    expect(shouldShowCashSoloWaitingNotice({ ...baseWaiting, lightningHandoffReady: true })).toBe(
+      false
+    );
+    expect(
+      shouldShowCashSoloWaitingNotice({ ...baseWaiting, dealingHaltedReason: 'lightning' })
+    ).toBe(false);
+    expect(shouldShowCashSoloWaitingNotice({ ...baseWaiting, disconnectToastVisible: true })).toBe(
+      false
+    );
+    expect(shouldShowCashSoloWaitingNotice({ ...baseWaiting, winnerBandActive: true })).toBe(false);
+    expect(shouldShowCashSoloWaitingNotice({ ...baseWaiting, communityCardCount: 5 })).toBe(false);
+    expect(shouldShowCashSoloWaitingNotice({ ...baseWaiting, heroDisplayStack: 0 })).toBe(false);
+    expect(shouldShowCashSoloWaitingNotice({ ...baseWaiting, heroSeatArrival: 'buying_in' })).toBe(
+      false
+    );
   });
 });

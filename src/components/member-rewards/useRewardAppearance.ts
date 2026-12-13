@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
 import { assetRoot, rewardsRpc, type Pilot } from './memberRewards';
+import { MEDIA_BASE } from '../../utils/mediaBase';
+import { CARD_BACK_COMPACT_VERSION } from '../table/CardImage';
 
 type Equipment = NonNullable<Pilot['equipped']>;
 const NONE: Equipment = [];
@@ -23,6 +25,15 @@ const cardArt: Record<string, string> = {
   'arena-blue': 'bluesteeldeck',
   'cosmetic-bluesteeldeck': 'bluesteeldeck',
 };
+/** Flat 2:3 table card-back prints matching the 3D shop icons above. */
+const flatCardBackArt: Record<string, string> = {
+  'arena-cobalt': 'reward-cobalt',
+  'arena-midnight': 'reward-midnight',
+  'cosmetic-midnightdeck': 'reward-midnight',
+  'arena-ice': 'reward-ice',
+  'arena-blue': 'reward-bluesteel',
+  'cosmetic-bluesteeldeck': 'reward-bluesteel',
+};
 const buttonArt: Record<string, string> = {
   'arena-royal': 'royalbutton',
   'arena-sapphire': 'sapphirebutton',
@@ -36,8 +47,16 @@ export function currentRewardAppearance(equipped: Equipment, time: number) {
     if (permanentSlots.has(row.catalogSlot) && !permanent) continue;
     if (permanent && renderIds[row.item]) permanentSlots.add(row.catalogSlot);
     if (renderIds[row.item]) out[row.catalogSlot] = renderIds[row.item];
-    if (row.catalogSlot === 'deck' && cardArt[row.item])
+    if (row.catalogSlot === 'deck' && cardArt[row.item]) {
       out.deckImage = 'url("' + assetRoot + cardArt[row.item] + '.webp")';
+      const flatId = flatCardBackArt[row.item];
+      if (flatId) {
+        out.deckBackUrl = `${MEDIA_BASE}cards/backs/table/${flatId}.webp`;
+        out.deckCompactBackUrl = `${MEDIA_BASE}cards/backs/table/${CARD_BACK_COMPACT_VERSION}/${flatId}.webp`;
+        out.deckBackImage = `url("${out.deckBackUrl}")`;
+        out.deckCompactBackImage = `url("${out.deckCompactBackUrl}")`;
+      }
+    }
     if (row.catalogSlot === 'dealer' && buttonArt[row.item])
       out.dealerImage = 'url("' + assetRoot + buttonArt[row.item] + '.webp")';
     if (row.catalogSlot === 'layout') out.layout = row.item;

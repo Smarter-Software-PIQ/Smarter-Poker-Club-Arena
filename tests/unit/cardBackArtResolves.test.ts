@@ -1,7 +1,13 @@
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { cardBackImageUrl, normalizeCardBack, CARD_BACK_IDS } from '@/components/table/CardImage';
+import {
+  CARD_BACK_COMPACT_VERSION,
+  cardBackCompactImageUrl,
+  cardBackImageUrl,
+  normalizeCardBack,
+  CARD_BACK_IDS,
+} from '@/components/table/CardImage';
 import { MEDIA_BASE } from '@/utils/mediaBase';
 
 /**
@@ -68,9 +74,14 @@ describe('card back artwork resolves under the Club Arena base', () => {
   });
 });
 
-it('ships a compact print for every selectable back design', () => {
-  const prints = import.meta.glob('../../public/cards/backs/table/compact/*.webp');
+it('ships a versioned compact-v2 print for every selectable back design', () => {
+  const printsV2 = import.meta.glob('../../public/cards/backs/table/compact-v2/*.webp');
+  const printsLegacy = import.meta.glob('../../public/cards/backs/table/compact/*.webp');
   for (const id of CARD_BACK_IDS) {
-    expect(prints).toHaveProperty(['../../public/cards/backs/table/compact/' + id + '.webp']);
+    expect(cardBackCompactImageUrl(id), `${id} compact URL`).toBe(
+      `${MEDIA_BASE}cards/backs/table/${CARD_BACK_COMPACT_VERSION}/${id}.webp`
+    );
+    expect(printsV2).toHaveProperty(['../../public/cards/backs/table/compact-v2/' + id + '.webp']);
+    expect(printsLegacy).toHaveProperty(['../../public/cards/backs/table/compact/' + id + '.webp']);
   }
 });

@@ -530,8 +530,9 @@ export function useProtectedCardLayout(
         page.querySelectorAll(
           (withMarkers ? '.seat__bet-chips, ' : '') +
             // .hud-box: the Smarter HUD seat box stands where its portrait stood (2026-12-07); a wager or a
-            // shown hand keeps clear of it as of the portrait.
-            '.community-area, .table-brand, .seat__avatar-img, .hud-box, .pot-area, .pot-display, .seat__info, .seat__strength, .seat__action, .seat__bounty, .seat__position-badge, .pot-display__pile, .action-panel, .bbj-widget, .bbj-mini-plate, .cch-column, .chat-collapsed'
+            // shown hand keeps clear of it as of the portrait. Also keep clear of neighbor notes, hand labels,
+            // and closed opponent fans so revealed rows never obscure them.
+            '.community-area, .table-brand, .seat__avatar-img, .hud-box, .pot-area, .pot-display, .seat__info, .seat__strength, .seat__action, .seat__bounty, .seat__position-badge, .seat__note-marker, .seat__hand-name, .seat__mucked-label, .seat__cards--opponent:not(.seat__cards--revealed), .pot-display__pile, .action-panel, .bbj-widget, .bbj-mini-plate, .cch-column, .chat-collapsed'
         )
       ).flatMap((element) => {
         // Transparent canvas is not a foreign character. Retain the same
@@ -721,7 +722,7 @@ export function useProtectedCardLayout(
           if (!inlineWidth) row.dataset.baseCardW = String(drawnW / scale);
           const base = parseFloat(row.dataset.baseStep ?? '') || 0.5;
           const fullW = (parseFloat(row.dataset.baseCardW ?? '') || drawnW / scale) * scale;
-          const anchor = row.closest('.seat-wrapper--top')
+          const anchor = row.closest('.seat-wrapper--top, .seat-wrapper--cap')
             ? 'centre'
             : seat.classList.contains('seat--cards-right')
               ? 'right'

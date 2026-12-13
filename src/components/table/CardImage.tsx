@@ -775,14 +775,26 @@ export function hasPurchasedCardBack(
  * U5.3 is that media may be served from an R2 bucket on another origin, and a
  * hardcoded `url()` cannot know that.
  */
+/**
+ * Versioned compact card-back directory. Bump when replacing compact artwork so
+ * 30-day HTTP `Cache-Control` (Caddyfile), Vercel CDN, and persistent SW
+ * `MEDIA_CACHE` immediately serve the updated crisp art on first paint.
+ */
+export const CARD_BACK_COMPACT_VERSION = 'compact-v2';
+
 export function cardBackImageUrl(style: string | undefined | null): string {
   return `${MEDIA_BASE}cards/backs/table/${normalizeCardBack(style)}.webp`;
+}
+
+/** High-DPI 160x240 compact card-back artwork URL for villain fans & mini cards. */
+export function cardBackCompactImageUrl(style: string | undefined | null): string {
+  return `${MEDIA_BASE}cards/backs/table/${CARD_BACK_COMPACT_VERSION}/${normalizeCardBack(style)}.webp`;
 }
 
 export function CardBack({ style, size = 'md', className = '' }: CardBackProps) {
   const sizeClass = SIZE_CLASSES[size];
   const backStyle = normalizeCardBack(style);
-  const compact = `${MEDIA_BASE}cards/backs/table/compact/${backStyle}.webp`;
+  const compact = cardBackCompactImageUrl(backStyle);
   const classes = ['card-image', 'card-image--back', sizeClass, className]
     .filter(Boolean)
     .join(' ');

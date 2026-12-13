@@ -1876,6 +1876,16 @@
      outboard of seat center and clear of the table felt. */
   --vh-overlap: calc(var(--vh-card-w) * (0.8 + max(0, var(--vh-n) - 2) * 0.2));
   --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
+  /* Rotation around 50% 120% lowers a fan's outer bottom corner by
+     half-width * sin(angle) + 0.2 * height * (1 - cos(angle)). Lift every
+     closed opponent fan universally across all ring sizes (2–10 max), portrait,
+     landscape, and shared replays so outer rotated corners never dip onto the
+     nameplate edge. */
+  --vh-outer-angle: calc((var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 1));
+  --vh-corner-drop: calc(
+    var(--vh-card-w) * 0.5 * sin(var(--vh-outer-angle)) + var(--vh-card-h) * 0.2 *
+      (1 - cos(var(--vh-outer-angle)))
+  );
   /* Mirrors the splay on left-hand clusters; flipped by `.seat--cards-left`. */
   --vh-dir: 1;
   position: absolute;
@@ -1888,7 +1898,9 @@
      and the pixel holds at every breakpoint — including the compact top-cap
      seats — with nothing to retune. translateY(-100%) anchors by the bottom,
      so the showdown reveal grows UPWARD from the same resting edge. */
-  top: calc(var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px);
+  top: calc(
+    var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop, 0px)
+  );
   transform: translateY(-100%);
   /* IN FRONT of the avatar (wrap is z 2, art z 3), like the reference — the
      backs lie on the character's shoulder. Below the status dot / position
@@ -1925,10 +1937,10 @@
   transform: rotate(var(--vh-rot));
   z-index: calc(6 - var(--vh-i, 0));
   /* Crisp dark separation shadow behind each white-rimmed card back (no second
-     outer white ring competing with `.card-back`'s crisp 1px white edge). */
-  box-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.8),
-    0 0 0 0.5px rgba(0, 0, 0, 0.45);
+     outer white ring competing with `.card-back`'s crisp 1px white edge).
+     Driven by `--vh-card-shadow` so `.seat--active` / `.seat--winner` glows
+     propagate cleanly on both mobile and desktop without specificity clashes. */
+  box-shadow: var(--vh-card-shadow, 0 1px 3px rgba(0, 0, 0, 0.82), 0 0 0 0.5px rgba(0, 0, 0, 0.48));
 }
 
 /* ═══ SHOWDOWN REVEAL — FLAT, SEPARATED, AND NEVER BEHIND THE BANNER ═══════
@@ -1983,6 +1995,7 @@
    Child count is no longer read at all here — there is nothing left to vary. */
 .seat__cards--opponent.seat__cards--revealed {
   --vh-reveal: 1.6;
+  --vh-corner-drop: 0px;
   /* ═══════════════════════════════════════════════════════════════════════
      A SHOWN HAND IS THE SAME SIZE AT EVERY SEAT (Dan 2026-09-05, binding)
      ═══════════════════════════════════════════════════════════════════════
@@ -2079,6 +2092,16 @@
   right: auto;
   transform: translate(-50%, -100%);
 }
+/* Tournament top-cap seats carry `.seat-wrapper--cap` without `--top`; apply
+   the exact same centred upward showdown anchor so tournament top caps never
+   fall through to side-anchored `.seat--cards-right` / `.seat--cards-left`. */
+.seat-wrapper--cap .seat .seat__cards--opponent.seat__cards--revealed {
+  top: calc(var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px);
+  bottom: auto;
+  left: 50%;
+  right: auto;
+  transform: translate(-50%, -100%);
+}
 
 /* The reveal GROWS instead of snapping: the size/position deltas between the
    resting cluster and the 1.6x reveal tween over 200ms, timed with the flip.
@@ -2106,17 +2129,14 @@
 }
 
 /* The acting player's highlight includes the fan — applied as crisp per-card
-   box-shadow rather than parent filter: drop-shadow(...) so rotated compact
-   card backs stay razor-sharp even on the active or winning seat. */
-.seat--active .seat__cards--opponent .seat__card {
-  box-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.8),
-    0 0 6px rgba(0, 229, 255, 0.55);
+   box-shadow via `--vh-card-shadow` rather than parent filter: drop-shadow(...)
+   so rotated compact card backs stay razor-sharp AND keep their cyan/gold glow
+   across every desktop & mobile viewport without specificity overrides. */
+.seat--active .seat__cards--opponent {
+  --vh-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.82), 0 0 6px rgba(0, 229, 255, 0.62);
 }
-.seat--winner .seat__cards--opponent .seat__card {
-  box-shadow:
-    0 1px 3px rgba(0, 0, 0, 0.8),
-    0 0 8px rgba(255, 215, 0, 0.62);
+.seat--winner .seat__cards--opponent {
+  --vh-card-shadow: 0 1px 3px rgba(0, 0, 0, 0.82), 0 0 8px rgba(255, 215, 0, 0.68);
 }
 
 /* When opponent cards are revealed at showdown, they pop out larger.
@@ -3288,6 +3308,30 @@
   --fold-spin: -20deg;
 }
 
+.seat__cards--folding > *:nth-child(3) .seat__card,
+.seat__cards--folding > .seat__card:nth-child(3) {
+  animation-delay: calc(95ms * var(--animation-speed, 1));
+  --fold-spin: 18deg;
+}
+
+.seat__cards--folding > *:nth-child(4) .seat__card,
+.seat__cards--folding > .seat__card:nth-child(4) {
+  animation-delay: calc(135ms * var(--animation-speed, 1));
+  --fold-spin: -18deg;
+}
+
+.seat__cards--folding > *:nth-child(5) .seat__card,
+.seat__cards--folding > .seat__card:nth-child(5) {
+  animation-delay: calc(175ms * var(--animation-speed, 1));
+  --fold-spin: 16deg;
+}
+
+.seat__cards--folding > *:nth-child(6) .seat__card,
+.seat__cards--folding > .seat__card:nth-child(6) {
+  animation-delay: calc(215ms * var(--animation-speed, 1));
+  --fold-spin: -16deg;
+}
+
 @keyframes cardFoldOut {
   0% {
     opacity: 1;
@@ -3618,14 +3662,34 @@
    SHOWDOWN CARD FLIP — 3D card reveal animation
    ═══════════════════════════════════════════════════════════════════════════════ */
 
+.seat__cards--showdown .seat__card {
+  /* perspective applies to children (.card-image), giving rotateY() real 3D depth. */
+  perspective: 600px;
+}
+
 .seat__cards--showdown .seat__card > .card-image {
   animation: cardShowdownFlip calc(0.35s * var(--animation-speed, 1)) ease-out forwards;
-  perspective: 600px;
 }
 
 .seat__cards--showdown .seat__card:nth-child(2) > .card-image {
   /* 2026-08-27: scaled — see the folding delay note above. */
   animation-delay: calc(120ms * var(--animation-speed, 1));
+}
+
+.seat__cards--showdown .seat__card:nth-child(3) > .card-image {
+  animation-delay: calc(190ms * var(--animation-speed, 1));
+}
+
+.seat__cards--showdown .seat__card:nth-child(4) > .card-image {
+  animation-delay: calc(260ms * var(--animation-speed, 1));
+}
+
+.seat__cards--showdown .seat__card:nth-child(5) > .card-image {
+  animation-delay: calc(330ms * var(--animation-speed, 1));
+}
+
+.seat__cards--showdown .seat__card:nth-child(6) > .card-image {
+  animation-delay: calc(400ms * var(--animation-speed, 1));
 }
 
 @keyframes cardShowdownFlip {
@@ -4624,6 +4688,10 @@
   left: calc(var(--vh-i, 0) * var(--vh-step));
   right: auto;
 }
+.seat-wrapper--cap .seat .seat__cards--revealed .seat__card {
+  left: calc(var(--vh-i, 0) * var(--vh-step));
+  right: auto;
+}
 
 /* ───────────────────────────────────────────────────────────────────────────
    TIME BANK USED — flashes while time bank is counting down
@@ -5013,7 +5081,7 @@
    portrait card-lane boundary must include them: the old 480px cutoff left
    full-size normalized bust art over the community cards. */
 @media (max-width: 768px) and (orientation: portrait) {
-  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'])
+  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'])
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat {
     --seat-avatar-full: clamp(
@@ -5023,18 +5091,18 @@
     );
     --seat-avatar-base: var(--seat-avatar-full);
   }
-  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'])
+  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'])
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat__info {
     min-height: 36px;
     padding: 2px 4px;
   }
-  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'])
+  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'])
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat__name {
     font-size: 0.6875rem;
   }
-  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'])
+  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'])
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat__stack {
     font-size: 0.8125rem;
@@ -5072,13 +5140,13 @@
     left: auto;
     right: calc(100% - 8px);
   }
-  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'])
+  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'])
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat {
     --seat-avatar-full: 32px;
     --seat-avatar-base: 32px;
   }
-  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'])
+  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'])
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat__info {
     min-height: 32px;
@@ -5968,12 +6036,6 @@
     z-index: 11;
   }
 
-  .table-page .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
-    box-shadow:
-      0 1px 3px rgba(0, 0, 0, 0.82),
-      0 0 0 0.5px rgba(0, 0, 0, 0.48);
-  }
-
   /* 9/10-max top-cap seats sit closely side-by-side along the top arc: keep
      their outboard closed fan splay tight so it never clips a neighbor. */
   .table-page:where([data-seats='9'], [data-seats='10'])
@@ -6021,12 +6083,6 @@
     z-index: 11;
   }
 
-  .table-page .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
-    box-shadow:
-      0 1px 3px rgba(0, 0, 0, 0.82),
-      0 0 0 0.5px rgba(0, 0, 0, 0.48);
-  }
-
   .table-page:where([data-seats='9'], [data-seats='10'])
     .seat-wrapper--cap
     .seat__cards--opponent:not(.seat__cards--revealed) {
@@ -6060,7 +6116,8 @@
   .table-page.table-page--desktop-stage:not(.table-page--tournament):where(
       [data-seats='7'],
       [data-seats='8'],
-      [data-seats='9']
+      [data-seats='9'],
+      [data-seats='10']
     )
     .seat-wrapper--top {
     --sp-bust-scale: 1.05;
@@ -6075,7 +6132,8 @@
   .table-page.table-page--desktop-stage:not(.table-page--tournament):where(
       [data-seats='7'],
       [data-seats='8'],
-      [data-seats='9']
+      [data-seats='9'],
+      [data-seats='10']
     )
     .seat-wrapper--top
     .seat {
@@ -6190,12 +6248,6 @@
     .seat--in-hand:not(.seat--folded)
     .seat__cards--opponent:not(.seat__cards--revealed) {
     z-index: 11;
-  }
-
-  .table-page--desktop-stage .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
-    box-shadow:
-      0 1px 3px rgba(0, 0, 0, 0.82),
-      0 0 0 0.5px rgba(0, 0, 0, 0.48);
   }
 
   .table-page--desktop-stage:where([data-seats='9'], [data-seats='10'])
