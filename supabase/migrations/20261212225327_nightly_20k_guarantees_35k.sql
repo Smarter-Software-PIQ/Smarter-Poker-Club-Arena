@@ -34,17 +34,18 @@
 --
 -- Changes in one bounded transaction:
 --   1. Create public.fn_ca_owner_nightly_35k_admitted(public.tournaments,
---      public.tournaments) admitting ONLY postgres, those exact two spawned
---      Nightly IDs on schedule 099ac5a4 under transaction-local
---      app.owner_nightly_35k=<id>, status unchanged in ANNOUNCED/REGISTERING/
---      RUNNING/LATE_REG/BREAK, prize_pool_finalized=false, name
---      'Nightly 20K (NLH)' -> 'Nightly 35K (NLH)', guaranteed_prize 20000 ->
---      35000, and every other column (except updated_at) identical. Raising a
---      guarantee before pool finalization only adds to what entrants can win.
---      Wire it into public.fn_guard_managed_game_lifecycle() and
---      public.trg_freeze_registered_tournament_settlement_contract() via exact
---      single-match anchors; grant EXECUTE to service_role to match the
---      SECURITY INVOKER lifecycle trigger (body still requires postgres).
+--      public.tournaments) admitting ONLY postgres (current_user, session_user,
+--      role), those exact two spawned Nightly IDs on schedule 099ac5a4 under
+--      transaction-local app.owner_nightly_35k=<id>, status unchanged in
+--      ANNOUNCED/REGISTERING/RUNNING/LATE_REG/BREAK, prize_pool_finalized=false,
+--      name 'Nightly 20K (NLH)' -> 'Nightly 35K (NLH)', guaranteed_prize
+--      20000 -> 35000, and every other column (except updated_at) identical.
+--      Delegate to it from public.fn_ca_owner_nightly_20k_admitted() (which is
+--      already called at the top of both fn_guard_managed_game_lifecycle() and
+--      trg_freeze_registered_tournament_settlement_contract()), preserving the
+--      original 73e12a88 clause and avoiding any DDL rewrite of those trigger
+--      functions. Grant EXECUTE to service_role to match the SECURITY INVOKER
+--      lifecycle trigger (body still requires postgres).
 --   2. Project public.fn_ca_midway_weekly_catalog() from its installed 145
 --      entries, upgrading 099ac5a4 to 'Nightly 35K (NLH)' / 35000 and the two
 --      inactive feeders to 'Nightly 35K Satellite 5' / 'Nightly 35K (NLH)'
@@ -67,6 +68,19 @@ BEGIN;
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '12s';
 
+DO $precheck$
+DECLARE
+  v_src text;
+BEGIN
+  v_src := pg_get_functiondef('public.fn_ca_owner_nightly_20k_admitted(public.tournaments,public.tournaments)'::regprocedure);
+  IF position('fn_ca_owner_nightly_35k_admitted' IN v_src) > 0 THEN
+    RAISE EXCEPTION 'Nightly 20K admission helper already carries Nightly 35K delegation';
+  END IF;
+  IF position('73e12a88-cb5c-444a-9e64-cbefb2d3d3b3' IN v_src) = 0 THEN
+    RAISE EXCEPTION 'Nightly 20K admission helper changed since qualification';
+  END IF;
+END $precheck$;
+
 CREATE OR REPLACE FUNCTION public.fn_ca_owner_nightly_35k_admitted(
   p_old public.tournaments,
   p_new public.tournaments
@@ -77,6 +91,8 @@ CREATE OR REPLACE FUNCTION public.fn_ca_owner_nightly_35k_admitted(
  SET search_path TO 'pg_catalog'
 AS $function$
   SELECT current_user = 'postgres'
+     AND session_user = 'postgres'
+     AND coalesce(current_setting('role', true), 'none') IN ('none', 'postgres')
      AND p_old.schedule_id = '099ac5a4-c866-4acb-917c-31337bf468b1'::uuid
      AND p_old.id IN (
        'f17a32d8-56ca-4852-9b22-309d0d7a705d'::uuid,
@@ -101,33 +117,37 @@ REVOKE ALL ON FUNCTION public.fn_ca_owner_nightly_35k_admitted(public.tournament
 GRANT EXECUTE ON FUNCTION public.fn_ca_owner_nightly_35k_admitted(public.tournaments, public.tournaments)
   TO service_role;
 
-DO $guards$
-DECLARE
-  v_src text;
-  v_anchor constant text := E'BEGIN\n  IF TG_TABLE_NAME=''tournaments'' AND TG_OP=''UPDATE'' THEN\n    IF public.fn_ca_owner_nightly_20k_admitted(OLD, NEW) THEN RETURN NEW; END IF;\n  END IF;';
-  v_replacement constant text := E'BEGIN\n  IF TG_TABLE_NAME=''tournaments'' AND TG_OP=''UPDATE'' THEN\n    IF current_user = ''postgres'' AND public.fn_ca_owner_nightly_35k_admitted(OLD, NEW) THEN RETURN NEW; END IF;\n    IF public.fn_ca_owner_nightly_20k_admitted(OLD, NEW) THEN RETURN NEW; END IF;\n  END IF;';
-BEGIN
-  v_src := pg_get_functiondef('public.fn_guard_managed_game_lifecycle()'::regprocedure);
-  IF position('fn_ca_owner_nightly_35k_admitted' IN v_src) > 0 THEN
-    RAISE EXCEPTION 'Lifecycle guard already carries Nightly 35K admission';
-  END IF;
-  IF (length(v_src) - length(replace(v_src, v_anchor, ''))) / length(v_anchor) <> 1 THEN
-    RAISE EXCEPTION 'Lifecycle guard changed since qualification';
-  END IF;
-  EXECUTE replace(v_src, v_anchor, v_replacement);
+CREATE OR REPLACE FUNCTION public.fn_ca_owner_nightly_20k_admitted(
+  p_old public.tournaments,
+  p_new public.tournaments
+)
+ RETURNS boolean
+ LANGUAGE sql
+ STABLE
+ SET search_path TO 'pg_catalog'
+AS $function$
+  SELECT (
+    current_user = 'postgres'
+    AND p_old.id = '73e12a88-cb5c-444a-9e64-cbefb2d3d3b3'::uuid
+    AND p_new.id = p_old.id
+    AND coalesce(current_setting('app.owner_nightly_20k', true), '') = p_old.id::text
+    AND upper(coalesce(p_old.status, '')) IN ('ANNOUNCED', 'REGISTERING')
+    AND upper(coalesce(p_new.status, '')) = upper(coalesce(p_old.status, ''))
+    AND p_old.started_at IS NULL AND p_new.started_at IS NULL
+    AND NOT coalesce(p_old.prize_pool_finalized, false)
+    AND NOT coalesce(p_new.prize_pool_finalized, false)
+    AND p_old.name = 'Nightly 10K (NLH)' AND p_new.name = 'Nightly 20K (NLH)'
+    AND p_old.guaranteed_prize = 10000 AND p_new.guaranteed_prize = 20000
+    AND (to_jsonb(p_new) - ARRAY['name', 'guaranteed_prize', 'updated_at'])
+      = (to_jsonb(p_old) - ARRAY['name', 'guaranteed_prize', 'updated_at'])
+  )
+  OR public.fn_ca_owner_nightly_35k_admitted(p_old, p_new)
+$function$;
 
-  v_src := pg_get_functiondef('public.trg_freeze_registered_tournament_settlement_contract()'::regprocedure);
-  IF position('fn_ca_owner_nightly_35k_admitted' IN v_src) > 0 THEN
-    RAISE EXCEPTION 'Settlement contract freeze already carries Nightly 35K admission';
-  END IF;
-  IF (length(v_src) - length(replace(v_src, v_anchor, ''))) / length(v_anchor) <> 1 THEN
-    RAISE EXCEPTION 'Settlement contract freeze changed since qualification';
-  END IF;
-  EXECUTE replace(v_src, v_anchor, v_replacement);
-END $guards$;
-
--- @probe-exempt: public.fn_guard_managed_game_lifecycle trigger function cannot be invoked directly outside a DML trigger and is verified on UPDATE public.tournaments in this migration and native PG17 proof
--- @probe-exempt: public.trg_freeze_registered_tournament_settlement_contract trigger function cannot be invoked directly outside a DML trigger and is verified on UPDATE public.tournaments in this migration and native PG17 proof
+REVOKE ALL ON FUNCTION public.fn_ca_owner_nightly_20k_admitted(public.tournaments, public.tournaments)
+  FROM PUBLIC, anon, authenticated, service_role;
+GRANT EXECUTE ON FUNCTION public.fn_ca_owner_nightly_20k_admitted(public.tournaments, public.tournaments)
+  TO service_role;
 
 DO $nightly$
 DECLARE
@@ -416,6 +436,17 @@ DO $probe$
 BEGIN
   IF public.fn_ca_owner_nightly_35k_admitted(NULL::public.tournaments, NULL::public.tournaments) IS TRUE THEN
     RAISE EXCEPTION 'probe_nightly_35k_admitted_null_accepted';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_ca_owner_nightly_20k_admitted
+DO $probe$
+BEGIN
+  IF public.fn_ca_owner_nightly_20k_admitted(NULL::public.tournaments, NULL::public.tournaments) IS TRUE THEN
+    RAISE EXCEPTION 'probe_nightly_20k_admitted_null_accepted';
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN

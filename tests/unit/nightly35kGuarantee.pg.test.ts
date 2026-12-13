@@ -388,7 +388,19 @@ describe.skipIf(!bin)('20261212225327_nightly_20k_guarantees_35k native PG17 pro
        STABLE
        SET search_path TO 'pg_catalog'
       AS $function$
-        SELECT false;
+        SELECT current_user = 'postgres'
+           AND p_old.id = '73e12a88-cb5c-444a-9e64-cbefb2d3d3b3'::uuid
+           AND p_new.id = p_old.id
+           AND coalesce(current_setting('app.owner_nightly_20k', true), '') = p_old.id::text
+           AND upper(coalesce(p_old.status, '')) IN ('ANNOUNCED', 'REGISTERING')
+           AND upper(coalesce(p_new.status, '')) = upper(coalesce(p_old.status, ''))
+           AND p_old.started_at IS NULL AND p_new.started_at IS NULL
+           AND NOT coalesce(p_old.prize_pool_finalized, false)
+           AND NOT coalesce(p_new.prize_pool_finalized, false)
+           AND p_old.name = 'Nightly 10K (NLH)' AND p_new.name = 'Nightly 20K (NLH)'
+           AND p_old.guaranteed_prize = 10000 AND p_new.guaranteed_prize = 20000
+           AND (to_jsonb(p_new) - ARRAY['name', 'guaranteed_prize', 'updated_at'])
+             = (to_jsonb(p_old) - ARRAY['name', 'guaranteed_prize', 'updated_at'])
       $function$;
       REVOKE ALL ON FUNCTION public.fn_ca_owner_nightly_20k_admitted(public.tournaments, public.tournaments) FROM PUBLIC, anon, authenticated;
       GRANT EXECUTE ON FUNCTION public.fn_ca_owner_nightly_20k_admitted(public.tournaments, public.tournaments) TO service_role;
@@ -640,6 +652,6 @@ END $function$;
     // 10. A second install is refused cleanly.
     const reinstall = psql(migSql);
     expect(reinstall.status).not.toBe(0);
-    expect(reinstall.out).toMatch(/already carries Nightly 35K admission/i);
+    expect(reinstall.out).toMatch(/already carries Nightly 35K delegation/i);
   }, 60_000);
 });
