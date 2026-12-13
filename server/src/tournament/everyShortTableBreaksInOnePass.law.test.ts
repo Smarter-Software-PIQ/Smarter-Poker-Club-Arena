@@ -460,6 +460,27 @@ describe('every short table breaks in one pass', () => {
   });
 });
 
+describe('a rebuy must not park the other players (f7bb1e7e)', () => {
+  it('keeps a 6/6/6 field dealing through a pending seventh chair and replans on the outcome', async () => {
+    const board = [table(0, 6), table(1, 6), table(2, 6)];
+    const m = manager(board);
+    m.resolvedTableBreakPolicy = 'fill';
+    board[0].reservedSeats = [7];
+    await m.checkTableBalance();
+    expect(m.requestTournamentBreakPark).not.toHaveBeenCalled();
+    // The buyer is seated elsewhere. The source is now one seat short of fitting.
+    board[0].reservedSeats = [];
+    board[1] = table(1, 7);
+    await m.checkTableBalance();
+    expect(m.requestTournamentBreakPark).not.toHaveBeenCalled();
+    // An elimination really frees the last chair.
+    board[1] = table(1, 6);
+    await m.checkTableBalance();
+    expect(m.requestTournamentBreakPark).toHaveBeenCalledTimes(1);
+    expect(m.requestTournamentBreakPark.mock.calls[0][0]).toBe(board[0].tableId);
+  });
+});
+
 describe('fresh breaks cannot stop play for a rebuy decision', () => {
   it.each(['prefetch', 'direct'])(
     'keeps the 37th registration through the %s read',
