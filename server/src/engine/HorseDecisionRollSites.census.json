@@ -3332,6 +3332,14 @@
       "why": "Horse fleet seating, session rotation, top-ups, entry back-off (out of hand)"
     },
     {
+      "file": "services/HorseLoneTable.ts",
+      "fn": "newTableHorseJoinTargetDelayMs",
+      "kind": "draw",
+      "text": "const jitter = fnv1a32(`${tableId}|new-table-join|${bucket}`) % NEW_TABLE_HUMAN_JOIN_JITTER_MS;",
+      "cls": "C",
+      "why": "Horse fleet new-table arrival delay jitter in [40s, 55s) (out of hand)"
+    },
+    {
       "file": "services/HorseSessionRotator.ts",
       "fn": "rotate",
       "kind": "draw",

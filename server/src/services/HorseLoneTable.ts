@@ -188,3 +188,115 @@ export function fillFirstRank(aSeated: number, bSeated: number): number {
   const b = Number.isFinite(bSeated) ? bSeated : 0;
   return b - a;
 }
+
+/**
+ * MINIMUM DELAY BEFORE A HORSE JOINS A NEW TABLE AFTER A HUMAN SITS DOWN
+ * (Dan 2026-12-13):
+ *   "INSIDE THE POKER ARENA, WHEN YOU SIT DOWN AT A NEW TABLE, A HORSE JOINS
+ *    WAY TO FAST, IT SHOULD TAKE A MINIMUM OF 40 SECONDS FOR A PLAYER TO JOIN."
+ *
+ * Why this exists:
+ *   1. PR #12831 (2026-12-06) wired event-driven lone-human rescue with a
+ *      300ms debounce (`LONE_HUMAN_RESCUE_DEBOUNCE_MS = 300`), seating a horse
+ *      0.3 seconds after a person sat down at a dormant/empty cash table.
+ *   2. Even without the 300ms rescue timer, the periodic 30-second fleet
+ *      seeding cycle (`seedTables`) and waitlist offer claimer
+ *      (`claimOfferedSeats`) never checked `table_seats.joined_at`, so a human
+ *      sitting 2 seconds before a cycle tick still got a horse in 2 seconds.
+ *
+ * One pure rule governs EVERY cash-table horse entry path (`rescueLoneHumanOnArrival`,
+ * `performLoneHumanRescue`, `seedTables`, and `claimOfferedSeats`):
+ *   - Whenever a table holds >= 1 human and 0 horses (a fresh/dormant table
+ *     awaiting its first horse), NO horse may join until at least
+ *     `NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS` (40,000 ms) — plus a deterministic
+ *     per-sitting jitter in `[0, NEW_TABLE_HUMAN_JOIN_JITTER_MS)` (0–15 s) so
+ *     arrivals read naturally instead of landing on a robotic 40.000s bell —
+ *     has elapsed since the earliest seated human's `joined_at`.
+ *   - Every path computes the exact same release instant from
+ *     `(tableId, earliestHumanJoinedAtMs)`, so neither the rescue timer nor
+ *     the periodic cycle nor a seat offer can race ahead of it.
+ */
+export const NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS = 40_000;
+export const NEW_TABLE_HUMAN_JOIN_JITTER_MS = 15_000;
+
+function fnv1a32(input: string): number {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < input.length; i++) {
+    h ^= input.charCodeAt(i);
+    h = Math.imul(h, 0x01000193);
+  }
+  return h >>> 0;
+}
+
+/**
+ * Deterministic target join delay in `[40_000, 55_000)` ms for a human sitting
+ * down at a new table. Strictly `>= NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS` always.
+ */
+export function newTableHorseJoinTargetDelayMs(tableId: string, anchorSeatedAtMs: number): number {
+  const bucket = Number.isFinite(anchorSeatedAtMs) ? Math.floor(anchorSeatedAtMs / 1000) : 0;
+  const jitter = fnv1a32(`${tableId}|new-table-join|${bucket}`) % NEW_TABLE_HUMAN_JOIN_JITTER_MS;
+  return NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS + jitter;
+}
+
+export interface NewTableHorseJoinCheck {
+  tableId: string;
+  seats: ReadonlyArray<{ user_id: string; joined_at?: string | null }>;
+  horseIdSet: ReadonlySet<string>;
+  nowMs: number;
+  /** In-memory first-seen fallback used ONLY if no seated human carries a valid `joined_at`. */
+  fallbackSeatedAtMs?: number | null;
+}
+
+/**
+ * Returns remaining milliseconds that horses MUST wait before joining `tableId`,
+ * or `0` when a horse is eligible to join now.
+ *
+ * - `0` when no humans are seated (empty or horse-only table).
+ * - `0` when at least one horse is already seated (table already has horses).
+ * - When humans >= 1 and horses === 0:
+ *     - Anchors on the earliest valid human `joined_at` (or `fallbackSeatedAtMs`).
+ *     - If neither is finite (unknown arrival time), fails closed with
+ *       `NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS` — never admits instantaneously.
+ *     - If clock skew makes `elapsed < 0`, bounds remaining wait to
+ *       `targetDelayMs` (40–55 s) so skew never strands a table.
+ */
+export function newTableHorseJoinRemainingMs(check: NewTableHorseJoinCheck): number {
+  let humanCount = 0;
+  let horseCount = 0;
+  let earliestHumanJoinedAtMs = Number.POSITIVE_INFINITY;
+
+  for (const seat of check.seats) {
+    const uid = String(seat.user_id ?? '');
+    if (!uid) continue;
+    if (check.horseIdSet.has(uid)) {
+      horseCount++;
+    } else {
+      humanCount++;
+      if (seat.joined_at) {
+        const parsed = Date.parse(String(seat.joined_at));
+        if (Number.isFinite(parsed) && parsed < earliestHumanJoinedAtMs) {
+          earliestHumanJoinedAtMs = parsed;
+        }
+      }
+    }
+  }
+
+  if (humanCount === 0 || horseCount > 0) return 0;
+
+  const anchorMs = Number.isFinite(earliestHumanJoinedAtMs)
+    ? earliestHumanJoinedAtMs
+    : typeof check.fallbackSeatedAtMs === 'number' && Number.isFinite(check.fallbackSeatedAtMs)
+      ? check.fallbackSeatedAtMs
+      : NaN;
+
+  if (!Number.isFinite(anchorMs)) {
+    return NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS;
+  }
+
+  const targetDelayMs = newTableHorseJoinTargetDelayMs(check.tableId, anchorMs);
+  const elapsedMs = check.nowMs - anchorMs;
+  if (!Number.isFinite(elapsedMs) || elapsedMs < 0) {
+    return targetDelayMs;
+  }
+  return elapsedMs >= targetDelayMs ? 0 : targetDelayMs - elapsedMs;
+}
