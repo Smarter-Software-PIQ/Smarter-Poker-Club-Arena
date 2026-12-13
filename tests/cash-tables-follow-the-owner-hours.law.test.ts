@@ -7,7 +7,9 @@
  *   - 2 from 03:00 to 13:59,
  *   - 2 to 4 from 14:00 to 17:59,
  *   - 5 to 6 from 18:00 to 21:59,
- * every day of the week. "Any table a human starts only adds to this count,
+ * Monday to Saturday (Sunday runs a quarter more since 2026-12-13, migration
+ * 20261213203759, pinned by tests/sunday-runs-a-quarter-more-cash-tables.law.test.ts;
+ * the arrays below are the weekday hours it is computed from). "Any table a human starts only adds to this count,
  * never removes or alters": a table with a human seated, called to a seat, or
  * inside its 30 to 60 minute departure dwell is added on top of the cap and
  * never takes a Horse-only table's slot, whoever started it.

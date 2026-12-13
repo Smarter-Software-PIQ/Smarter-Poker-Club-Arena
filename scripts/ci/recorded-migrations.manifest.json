@@ -2702,6 +2702,24 @@
       "refusedBy": [
         "tests/cash-caps-follow-human-play-round-three.law.test.ts: 18:00-21:59 rises from 4 to 6 on the owner's explicit order (law updated in the same change)"
       ],
+      "postImages": [
+        {
+          "function": "public.fn_cash_hourly_table_range(timestamp with time zone)",
+          "md5": "43390303d75c1058ac81f8bcd3bf49fe"
+        },
+        {
+          "function": "public.fn_cash_hourly_table_capacity_census()",
+          "md5": "b0710f6aaadd56a6d51e51bbe2360f32"
+        },
+        {
+          "function": "public.fn_cash_hourly_slot_plan()",
+          "md5": "e6a582c90596958220299d85e121ef62"
+        },
+        {
+          "function": "public.fn_cash_hourly_table_admissions()",
+          "md5": "babd41b82c053d2304ecc2a28874146a"
+        }
+      ],
       "liveVerdict": "Read 2026-12-10 10:50 Chicago: fn_cash_hourly_table_range gives 0-2:4, 3-13:2, 14-17:4, 18-21:6, 22-23:4 for 2026-12-11; current hour 10 reads target_min 1, table_cap 2; fn_cash_hourly_table_capacity_census returns no table with a human; every function stays service_role only."
     }
   ]
