@@ -1933,7 +1933,17 @@ export class EngineStateClient {
     // pull a fresh snapshot immediately — the table may have moved on a lot.
     if (typeof document !== 'undefined' && this.onVisibility === null) {
       this.onVisibility = () => {
-        this.handleForegroundWake(false);
+        // Stamped both ways: hidden starts the away time, visible ends it.
+        this.lastPageAwayAt = Date.now();
+        if (document.visibilityState !== 'visible') return;
+        // A RETURN IS ONE STEP TO THE PRESENT (2026-12-10). The frames that
+        // queued while the page was away are brought current now, in the
+        // same task as the return, instead of at the next throttled timer.
+        if (this.inbox.length > 0) this.drainInbox();
+        // Clear any pre-hide in-flight probe so a rapid hide -> visible cycle
+        // always dispatches a fresh RESYNC with a newer visibilitySeq.
+        this.clearForegroundStateProbe();
+        this.completeForegroundWake(false);
       };
       document.addEventListener('visibilitychange', this.onVisibility);
     }
@@ -1943,15 +1953,14 @@ export class EngineStateClient {
     // Stamped both ways: hidden starts the away time, visible ends it.
     this.lastPageAwayAt = Date.now();
     if (!allowHiddenNativeResume && document.visibilityState !== 'visible') {
-      // Clear any pre-hide in-flight probe so a rapid hide -> visible cycle
-      // always dispatches a fresh RESYNC with a newer visibilitySeq.
       this.clearForegroundStateProbe();
       return;
     }
-    // A RETURN IS ONE STEP TO THE PRESENT (2026-12-10). The frames that
-    // queued while the page was away are brought current now, in the
-    // same task as the return, instead of at the next throttled timer.
     if (this.inbox.length > 0) this.drainInbox();
+    this.completeForegroundWake(allowHiddenNativeResume);
+  }
+
+  private completeForegroundWake(allowHiddenNativeResume: boolean): void {
     // 2026-08-22: grant a BOUNDED grace on wake instead of a full clock
     // reset. The unconditional `lastInboundAt = Date.now()` here was the
     // hole that let a half-open socket survive forever under frequent tab
