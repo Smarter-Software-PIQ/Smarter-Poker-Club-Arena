@@ -603,6 +603,8 @@ try {
     GRANT EXECUTE ON FUNCTION public.fn_lightning_player_legality(uuid,timestamp with time zone,uuid[],jsonb) TO service_role;
     REVOKE ALL ON FUNCTION public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamp with time zone,text,uuid,jsonb) FROM PUBLIC, anon, authenticated;
     GRANT EXECUTE ON FUNCTION public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamp with time zone,text,uuid,jsonb) TO service_role;
+    REVOKE ALL ON FUNCTION public.fn_lightning_instance_begin_dealing(uuid,interval,timestamp with time zone) FROM PUBLIC, anon, authenticated;
+    GRANT EXECUTE ON FUNCTION public.fn_lightning_instance_begin_dealing(uuid,interval,timestamp with time zone) TO service_role;
     REVOKE ALL ON FUNCTION public.fn_lightning_pool_enter(uuid,timestamp with time zone) FROM PUBLIC, anon, authenticated;
     GRANT EXECUTE ON FUNCTION public.fn_lightning_pool_enter(uuid,timestamp with time zone) TO service_role;
     REVOKE ALL ON FUNCTION public.fn_cash_session_evaluate(uuid,jsonb) FROM PUBLIC, anon, authenticated;
@@ -654,7 +656,7 @@ try {
   await runLockOrderL2('WAVE1_L2', 'WAVE1_L2_REAPER_BATCH_PLAYER_ID_ORDER_NO_DEADLOCK_PASS');
 
   console.log(
-    'LIGHTNING_WAVE1_QUALIFIED: all 9 functions, legality/form_hand/pool_enter/waive/reaper/set_blind_off/evaluate/alerts/lobby and L1/L2 proved on PG 17'
+    'LIGHTNING_WAVE1_QUALIFIED: all 10 functions, legality/form_hand/begin_dealing/pool_enter/waive/reaper/set_blind_off/evaluate/alerts/lobby and L1/L2 proved on PG 17'
   );
 } finally {
   if (started) run('pg_ctl', ['-D', path.join(dir, 'data'), '-m', 'immediate', '-w', 'stop']);

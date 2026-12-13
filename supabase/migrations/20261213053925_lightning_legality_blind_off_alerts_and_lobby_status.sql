@@ -6,25 +6,29 @@
 -- WHAT THIS CHANGES, AND WHY (2026-12-13, Wave 1 SQL Core Fixes, Observation
 -- Alerts, Lobby Status Enrichment, and Classic Cash RG/Restricted Parity):
 --
---   1. fn_lightning_player_legality & fn_lightning_form_hand:
+--   1. fn_lightning_player_legality, fn_lightning_form_hand &
+--      fn_lightning_instance_begin_dealing:
 --      Exempt confirmed blind-offs (fn_lightning_hands_owed(ps.id, true) > 0)
---      across all five remaining non-compliance refusal arms in
+--      across the remaining non-compliance refusal arms in
 --      fn_lightning_player_legality so a blinded-off seat can always finish its
 --      Hit-and-Run / Big Win hand obligation:
 --        - SITTING_OUT (when NOT leave_pending; defense in depth against
 --          transient sit-out races, plus matching ANCHOR_LEFT /
 --          POOL_SESSION_NOT_ACTIVE arms)
---        - TOP_UP_PENDING (pending add-on must not trap a confirmed blind-off)
 --        - CASH_HOURLY_CAP_DRAIN (blind-off finishes so the draining table can
 --          empty)
 --        - LIGHTNING_JOINS_DISABLED (already-seated anchor re-entering to blind
 --          off must still deal)
 --        - MULTI_TABLE_LIMIT (disconnected player playing 2 other clusters must
 --          still complete blind-off on cluster #3)
---      And mirror the exact blind-off exemptions in fn_lightning_form_hand
---      (anchored substitution preserving ACL/owner/prosecdef) so the formation
---      barrier admits the exact confirmed blind-off candidates the matcher
---      plans (including DISCONNECTED, SITTING_OUT, TOP_UP_PENDING, and
+--      TOP_UP_PENDING remains strictly enforced in matcher and formation to
+--      protect unresolved table_pending_addons across hand boundaries (incident
+--      b1d02d32); instead, uncharged lightning_top_up_intents are cancelled via
+--      smarter_private.lightning_top_up_finish(..., 'blind_off') when blind-off
+--      starts. Both fn_lightning_form_hand and fn_lightning_instance_begin_dealing
+--      receive anchored parity patches (preserving ACL/owner/prosecdef) so the
+--      formation and deal barriers admit the exact confirmed blind-off
+--      candidates the matcher plans (DISCONNECTED, SITTING_OUT,
 --      MULTI_TABLE_LIMIT). RG_EXCLUDED and RESTRICTED remain strictly refused
 --      by the matcher as compliance gates and are handled by waiver below.
 --
@@ -89,7 +93,7 @@
 --
 -- Single bounded atomic transaction (1s lock_timeout, 5s statement_timeout).
 -- Zero existing seat or money rows modified. Zero horse branches (Law 10.5).
--- @live-proof: (md5(pg_get_functiondef('public.fn_lightning_player_legality(uuid,timestamp with time zone,uuid[],jsonb)'::regprocedure)) = 'b7e289416def5bc559e95157e5c03d60' AND md5(pg_get_functiondef('public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamp with time zone,text,uuid,jsonb)'::regprocedure)) = 'baa9f439dbc22a3b07027a87b59fc866' AND md5(pg_get_functiondef('public.fn_lightning_pool_enter(uuid,timestamp with time zone)'::regprocedure)) = 'c8c6f654686161799ebe106274fbec12' AND md5(pg_get_functiondef('public.fn_lightning_blind_off_waive(uuid,uuid,uuid,text)'::regprocedure)) = 'd3b24aa2e560e81a648dc5a3d0656771' AND md5(pg_get_functiondef('public.fn_lightning_reap_expired_disconnects(uuid,timestamp with time zone,integer)'::regprocedure)) = 'd38b6921e44895961406feff1c15a276' AND md5(pg_get_functiondef('public.fn_cash_session_set_blind_off(uuid,uuid,boolean)'::regprocedure)) = 'f63fe87ec4f8fff51ed13689ee6122af' AND md5(pg_get_functiondef('public.fn_cash_session_evaluate(uuid,jsonb)'::regprocedure)) = 'b1262f044750871550cc53052ec2e73a' AND md5(pg_get_functiondef('public.fn_lightning_alert_sweep(timestamp with time zone)'::regprocedure)) = 'eb29202d1dfc77e527705d5ad76859d6' AND md5(pg_get_functiondef('public.fn_cash_game_lobby(uuid)'::regprocedure)) = 'a75d5fa328a88ca04c906075919962cb')
+-- @live-proof: (md5(pg_get_functiondef('public.fn_lightning_player_legality(uuid,timestamp with time zone,uuid[],jsonb)'::regprocedure)) = '840a4181ddadc3e12be82c5768f79780' AND md5(pg_get_functiondef('public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamp with time zone,text,uuid,jsonb)'::regprocedure)) = '1c9ad5a5905372a8807f7ce8d7ae8885' AND md5(pg_get_functiondef('public.fn_lightning_instance_begin_dealing(uuid,interval,timestamp with time zone)'::regprocedure)) = 'c8f783c6f1a0fd2cf63cdd87880dc0ff' AND md5(pg_get_functiondef('public.fn_lightning_pool_enter(uuid,timestamp with time zone)'::regprocedure)) = 'ce08ecdc5514e572819999d98823fc1d' AND md5(pg_get_functiondef('public.fn_lightning_blind_off_waive(uuid,uuid,uuid,text)'::regprocedure)) = '36ca8468c5ee55c623861f6e54f02365' AND md5(pg_get_functiondef('public.fn_lightning_reap_expired_disconnects(uuid,timestamp with time zone,integer)'::regprocedure)) = '630e2943f6811eae160a4ed2751848bf' AND md5(pg_get_functiondef('public.fn_cash_session_set_blind_off(uuid,uuid,boolean)'::regprocedure)) = '291155c96b6c0b2869c3c3febf7501c8' AND md5(pg_get_functiondef('public.fn_cash_session_evaluate(uuid,jsonb)'::regprocedure)) = '023d56f2f9c1d2839f303f5788fa00b0' AND md5(pg_get_functiondef('public.fn_lightning_alert_sweep(timestamp with time zone)'::regprocedure)) = '6fe6317ee7eb36526962eb1cee2066df' AND md5(pg_get_functiondef('public.fn_cash_game_lobby(uuid)'::regprocedure)) = 'a75d5fa328a88ca04c906075919962cb')
 
 BEGIN;
 
@@ -105,6 +109,10 @@ BEGIN
   IF md5(pg_get_functiondef('public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamp with time zone,text,uuid,jsonb)'::regprocedure))
        IS DISTINCT FROM 'a43e5ca5a39f8dd452eee32b0c4b9c57' THEN
     RAISE EXCEPTION 'LIGHTNING_WAVE1_PREIMAGE_DRIFTED: fn_lightning_form_hand';
+  END IF;
+  IF md5(pg_get_functiondef('public.fn_lightning_instance_begin_dealing(uuid,interval,timestamp with time zone)'::regprocedure))
+       IS DISTINCT FROM '8a45171bf7d64797cef0f063535b52d7' THEN
+    RAISE EXCEPTION 'LIGHTNING_WAVE1_PREIMAGE_DRIFTED: fn_lightning_instance_begin_dealing';
   END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_pool_enter(uuid,timestamp with time zone)'::regprocedure))
        IS DISTINCT FROM '96e362dbbb5438ce3052af94a2e18fb5' THEN
@@ -136,11 +144,12 @@ BEGIN
   END IF;
 END $pre_images$;
 
--- 1. fn_lightning_player_legality: exempt confirmed blind-offs on all 5
---    remaining non-compliance refusal arms (SITTING_OUT, TOP_UP_PENDING,
---    CASH_HOURLY_CAP_DRAIN, LIGHTNING_JOINS_DISABLED, MULTI_TABLE_LIMIT) and
---    prevent ANCHOR_LEFT / POOL_SESSION_NOT_ACTIVE from overriding a transient
---    sit-out race while hr_blind_off is confirmed with hands owed.
+-- 1. fn_lightning_player_legality: exempt confirmed blind-offs on the 4
+--    remaining non-compliance refusal arms (SITTING_OUT, CASH_HOURLY_CAP_DRAIN,
+--    LIGHTNING_JOINS_DISABLED, MULTI_TABLE_LIMIT) and prevent ANCHOR_LEFT /
+--    POOL_SESSION_NOT_ACTIVE from overriding a transient sit-out race while
+--    hr_blind_off is confirmed with hands owed. TOP_UP_PENDING remains
+--    strictly enforced so unresolved table_pending_addons are never bypassed.
 CREATE OR REPLACE FUNCTION public.fn_lightning_player_legality(
   p_cluster_id uuid,
   p_now timestamp with time zone,
@@ -227,11 +236,13 @@ AS $function$
              OR f.table_deleted OR f.table_lifecycle = 'closed' THEN 'ANCHOR_LEFT'
         -- BLIND-OFF EXEMPTIONS (20261213053925): a confirmed blind-off owing
         -- hands (fn_lightning_hands_owed(..., true) > 0) stays dealable across
-        -- transient sit-out races (when not leave_pending) and pending add-ons.
+        -- transient sit-out races (when not leave_pending). TOP_UP_PENDING is
+        -- NOT bypassed here so unresolved table_pending_addons remain protected
+        -- across the hand boundary (uncharged lightning_top_up_intents are
+        -- cancelled on blind-off start via lightning_top_up_finish).
         WHEN (f.pool_state = 'sit_out' OR f.seat_sitting_out)
              AND (f.seat_leave_pending OR public.fn_lightning_hands_owed(f.pool_session_id, true) = 0) THEN 'SITTING_OUT'
-        WHEN smarter_private.lightning_top_up_pending(f.anchor_seat_id)
-             AND public.fn_lightning_hands_owed(f.pool_session_id, true) = 0 THEN 'TOP_UP_PENDING'
+        WHEN smarter_private.lightning_top_up_pending(f.anchor_seat_id) THEN 'TOP_UP_PENDING'
         WHEN coalesce(public.fn_lightning_pool_stack(f.pool_session_id), 0) <= 0 THEN 'NO_STACK'
         -- THE POPULATION'S PREDICATE HAS THE LAST WORD ON THE ANCHOR: anything
         -- it refuses that the arms above did not name is still refused, except
@@ -315,7 +326,8 @@ GRANT EXECUTE ON FUNCTION public.fn_lightning_player_legality(uuid, timestamp wi
 
 -- 1b. fn_lightning_form_hand: anchored parity patch so the formation barrier
 --     admits the exact confirmed blind-off candidates fn_lightning_player_legality
---     declared legal (disconnected, sit_out, pending top-up, multi-table limit).
+--     declared legal (disconnected, sit_out, multi-table limit) while keeping
+--     the top_up_pending barrier strictly intact.
 DO $patch_form_hand$
 DECLARE
   v_sig           constant regprocedure := 'public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamp with time zone,text,uuid,jsonb)'::regprocedure;
@@ -326,13 +338,6 @@ DECLARE
   v_acl_after     aclitem[];
   v_sec_after     boolean;
   v_owner_after   oid;
-  v_o1            constant text := $o1$  IF EXISTS (SELECT 1 FROM public.lightning_pool_session ps
-      WHERE ps.cluster_id=g.id AND ps.player_id=ANY(v_cand)
-        AND ps.exited_at IS NULL AND smarter_private.lightning_top_up_pending(ps.anchor_seat_id)) THEN$o1$;
-  v_n1            constant text := $n1$  IF EXISTS (SELECT 1 FROM public.lightning_pool_session ps
-      WHERE ps.cluster_id=g.id AND ps.player_id=ANY(v_cand)
-        AND ps.exited_at IS NULL AND smarter_private.lightning_top_up_pending(ps.anchor_seat_id)
-        AND public.fn_lightning_hands_owed(ps.id, true) = 0) THEN$n1$;
   v_o2            constant text := $o2$       AND ps.exited_at IS NULL AND ps.state = 'active'
        AND public.fn_lightning_pool_stack(ps.id) > 0
        -- THE SAME QUESTION THE POPULATION ASKS (2026-09-26): the anchor seat is
@@ -351,7 +356,7 @@ DECLARE
        -- at a live table of this Cluster, held by this player - and the cash
        -- session the pool session is subordinate to is still open.
        -- Confirmed blind-offs owing hands stay eligible across transient
-       -- sit-out or pending top-up races, matching fn_lightning_player_legality.
+       -- sit-out races, matching fn_lightning_player_legality.
        AND (public.fn_lightning_anchor_is_live_eligible(ps.anchor_seat_id, g.id, ps.player_id)
             OR (public.fn_lightning_hands_owed(ps.id, true) > 0
                 AND EXISTS (SELECT 1 FROM public.table_seats ts_bo
@@ -364,8 +369,7 @@ DECLARE
                                AND ts_bo.user_id = ps.player_id
                                AND coalesce(ts_bo.leave_pending, false) = false
                                AND coalesce(ts_bo.stack, 0) > 0)))
-       AND (NOT smarter_private.lightning_top_up_pending(ps.anchor_seat_id)
-            OR public.fn_lightning_hands_owed(ps.id, true) > 0)$n2$;
+       AND NOT smarter_private.lightning_top_up_pending(ps.anchor_seat_id)$n2$;
   v_o3            constant text := $o3$             coalesce((v_mtl ->> p.platform)::integer, 2) AS limit_n
         FROM (SELECT DISTINCT (x ->> 'player_id')::uuid AS pid,
                      CASE WHEN (p_player_platforms ->> (x ->> 'player_id')) IN ('desktop', 'tablet', 'mobile')
@@ -385,9 +389,6 @@ BEGIN
     INTO v_acl_before, v_sec_before, v_owner_before
     FROM pg_proc WHERE oid = v_sig;
 
-  IF (length(v_def) - length(replace(v_def, v_o1, ''))) / length(v_o1) <> 1 THEN
-    RAISE EXCEPTION 'LIGHTNING_FORM_HAND_ANCHOR_CHANGED 1';
-  END IF;
   IF (length(v_def) - length(replace(v_def, v_o2, ''))) / length(v_o2) <> 1 THEN
     RAISE EXCEPTION 'LIGHTNING_FORM_HAND_ANCHOR_CHANGED 2';
   END IF;
@@ -395,7 +396,6 @@ BEGIN
     RAISE EXCEPTION 'LIGHTNING_FORM_HAND_ANCHOR_CHANGED 3';
   END IF;
 
-  v_def := replace(v_def, v_o1, v_n1);
   v_def := replace(v_def, v_o2, v_n2);
   v_def := replace(v_def, v_o3, v_n3);
   EXECUTE v_def;
@@ -409,6 +409,54 @@ BEGIN
     RAISE EXCEPTION 'LIGHTNING_FORM_HAND_SECURITY_METADATA_CHANGED';
   END IF;
 END $patch_form_hand$;
+
+-- 1c. fn_lightning_instance_begin_dealing: anchored parity patch matching
+--     fn_lightning_form_hand so a sitting-out confirmed blind-off anchor is
+--     dealt rather than abandoned with participant_left_the_pool.
+DO $patch_begin_dealing$
+DECLARE
+  v_sig           constant regprocedure := 'public.fn_lightning_instance_begin_dealing(uuid,interval,timestamp with time zone)'::regprocedure;
+  v_def           text := pg_get_functiondef(v_sig);
+  v_acl_before    aclitem[];
+  v_sec_before    boolean;
+  v_owner_before  oid;
+  v_acl_after     aclitem[];
+  v_sec_after     boolean;
+  v_owner_after   oid;
+  v_old           constant text := $o_bd$            OR NOT public.fn_lightning_anchor_is_live_eligible(ps.anchor_seat_id, i.cluster_id, ps.player_id)$o_bd$;
+  v_new           constant text := $n_bd$            OR (NOT public.fn_lightning_anchor_is_live_eligible(ps.anchor_seat_id, i.cluster_id, ps.player_id)
+                AND NOT (public.fn_lightning_hands_owed(ps.id, true) > 0
+                         AND EXISTS (SELECT 1 FROM public.table_seats ts_bo
+                                       JOIN public.tables tb_bo ON tb_bo.id = ts_bo.table_id
+                                      WHERE ts_bo.id = ps.anchor_seat_id
+                                        AND tb_bo.cluster_id = i.cluster_id
+                                        AND coalesce(tb_bo.is_deleted, false) = false
+                                        AND coalesce(tb_bo.lifecycle, '') <> 'closed'
+                                        AND ts_bo.left_at IS NULL
+                                        AND ts_bo.user_id = ps.player_id
+                                        AND coalesce(ts_bo.leave_pending, false) = false
+                                        AND coalesce(ts_bo.stack, 0) > 0)))$n_bd$;
+BEGIN
+  SELECT proacl, prosecdef, proowner
+    INTO v_acl_before, v_sec_before, v_owner_before
+    FROM pg_proc WHERE oid = v_sig;
+
+  IF (length(v_def) - length(replace(v_def, v_old, ''))) / length(v_old) <> 1 THEN
+    RAISE EXCEPTION 'LIGHTNING_BEGIN_DEALING_ANCHOR_CHANGED';
+  END IF;
+
+  v_def := replace(v_def, v_old, v_new);
+  EXECUTE v_def;
+
+  SELECT proacl, prosecdef, proowner
+    INTO v_acl_after, v_sec_after, v_owner_after
+    FROM pg_proc WHERE oid = v_sig;
+  IF v_acl_after IS DISTINCT FROM v_acl_before
+     OR v_sec_after IS DISTINCT FROM v_sec_before
+     OR v_owner_after IS DISTINCT FROM v_owner_before THEN
+    RAISE EXCEPTION 'LIGHTNING_BEGIN_DEALING_SECURITY_METADATA_CHANGED';
+  END IF;
+END $patch_begin_dealing$;
 
 -- 2. fn_lightning_pool_enter: add RESTRICTED door parity and allow confirmed
 --    hr_blind_off anchors to re-enter even when lightning_joins_enabled = false.
@@ -486,9 +534,13 @@ BEGIN
   -- disable_joins closes the pool to newcomers; the door's refusal is its
   -- NULL, as for every other ineligible seat, and the player's seat and
   -- cash session are untouched. An already-seated anchor whose open cash
-  -- session is in confirmed blind-off (hr_blind_off = true) is still admitted
-  -- so its Hit-and-Run / Big Win obligation can finish instead of stranding.
-  IF NOT public.fn_lightning_joins_enabled(g.id) AND NOT v_blind_off THEN
+  -- session is in confirmed blind-off (hr_blind_off = true) AND still owes
+  -- hands is admitted so its Hit-and-Run / Big Win obligation can finish
+  -- instead of stranding, while a 0-owed blind-off never opens an un-dealable
+  -- pool session.
+  IF NOT public.fn_lightning_joins_enabled(g.id)
+     AND NOT (v_blind_off
+              AND coalesce((public.fn_cash_leave_check(s.user_id, s.table_id) ->> 'hands_remaining')::integer, 0) > 0) THEN
     RETURN NULL;
   END IF;
 
@@ -543,19 +595,26 @@ DECLARE
   w            record;
   v_cluster_id uuid;
   v_epoch      integer;
-  v_restricted boolean := false;
 BEGIN
   IF (public.fn_cash_leave_check(p_player_id, p_table_id) ->> 'hands_remaining')::integer
        IS NOT DISTINCT FROM 0 THEN
     RETURN false;
   END IF;
 
-  IF p_reason = 'restricted' THEN
-    v_restricted := coalesce((SELECT op.restrictions_enforced FROM public.ca_operator_policy op LIMIT 1), false)
-                    AND public.fn_ca_player_restricted(p_player_id, 'cash');
-    IF NOT v_restricted THEN
+  -- Strictly self-enforced compliance gate: only an actively RG-excluded or
+  -- actively cash-restricted (under enforced policy) player may be waived.
+  -- Any non-matching or unknown reason returns false without touching rows.
+  IF p_reason = 'rg_limit' THEN
+    IF (public.fn_rg_require_not_excluded(p_player_id) ->> 'ok')::boolean IS NOT DISTINCT FROM true THEN
       RETURN false;
     END IF;
+  ELSIF p_reason = 'restricted' THEN
+    IF NOT (coalesce((SELECT op.restrictions_enforced FROM public.ca_operator_policy op LIMIT 1), false)
+            AND public.fn_ca_player_restricted(p_player_id, 'cash')) THEN
+      RETURN false;
+    END IF;
+  ELSE
+    RETURN false;
   END IF;
 
   UPDATE public.cash_player_session cs
@@ -563,10 +622,6 @@ BEGIN
          hr_big_win_played = greatest(cs.hr_big_win_played, cs.hr_big_win_required)
    WHERE cs.player_id = p_player_id AND cs.scope_type = 'table' AND cs.scope_id = p_table_id
      AND cs.closed_at IS NULL
-     AND (cs.hr_blind_off
-          OR (p_reason = 'rg_limit'
-              AND (public.fn_rg_require_not_excluded(p_player_id) ->> 'ok')::boolean IS DISTINCT FROM true)
-          OR (p_reason = 'restricted' AND v_restricted))
      AND (NOT cs.hr_completed OR cs.hr_big_win_required > cs.hr_big_win_played)
   RETURNING cs.id, cs.hr_hands_required, cs.hr_hands_played, cs.hr_big_win_required INTO w;
   IF NOT FOUND THEN
@@ -729,11 +784,19 @@ BEGIN
         END IF;
         IF v_disconnect_expired AND NOT public.fn_platform_frozen() THEN
           UPDATE public.cash_player_session cs
-             SET hr_blind_off = true
+             SET hr_blind_off = true,
+                 stay_last_tick_at = p_now
            WHERE cs.id = s.cash_player_session_id
              AND cs.player_id = s.player_id
              AND cs.closed_at IS NULL
              AND NOT coalesce(cs.hr_blind_off, false);
+          -- Cancel any uncharged pending top-up intent without locking
+          -- table_seats or touching table_pending_addons, so an uncharged
+          -- add-on intent never stalls blind-off draining.
+          SELECT ts.table_id INTO v_seat FROM public.table_seats ts WHERE ts.id = s.anchor_seat_id;
+          IF v_seat.table_id IS NOT NULL THEN
+            PERFORM smarter_private.lightning_top_up_finish(v_seat.table_id, s.player_id, 'blind_off');
+          END IF;
           PERFORM public.fn_lightning_pool_slot_open(s.id, p_now);
         END IF;
         v_skipped := v_skipped || jsonb_build_object(
@@ -899,7 +962,8 @@ BEGIN
   END IF;
 
   UPDATE public.cash_player_session
-     SET hr_blind_off = coalesce(p_on, false)
+     SET hr_blind_off = coalesce(p_on, false),
+         stay_last_tick_at = CASE WHEN coalesce(p_on, false) THEN v_now ELSE stay_last_tick_at END
    WHERE player_id = p_user_id AND scope_type = 'table' AND scope_id = p_table_id
      AND closed_at IS NULL AND hr_blind_off IS DISTINCT FROM coalesce(p_on, false);
   GET DIAGNOSTICS v_n = ROW_COUNT;
@@ -921,6 +985,9 @@ BEGIN
          SET is_sitting_out = false, status = 'active'
        WHERE id = v_seat.id AND left_at IS NULL AND coalesce(is_sitting_out, false) = true;
     END IF;
+    -- Cancel uncharged lightning_top_up_intents (never touches table_pending_addons
+    -- or chips) so an uncharged top-up intent never holds back a blind-off.
+    PERFORM smarter_private.lightning_top_up_finish(p_table_id, p_user_id, 'blind_off');
     UPDATE public.lightning_pool_session ps
        SET stop_requested_at = NULL, updated_at = v_now
      WHERE ps.cluster_id = v_seat.cluster_id AND ps.player_id = p_user_id
@@ -1147,7 +1214,8 @@ BEGIN
     -- cannot be dealt further hands, so their owed hands are waived inside the
     -- already-held FOR UPDATE row lock and recorded on the cluster audit trail.
     v_waive_reason := NULL;
-    IF v_left > 0 AND coalesce(v_t.cluster_mode, '') IS DISTINCT FROM 'lightning' THEN
+    IF v_left > 0
+       AND coalesce(v_t.cluster_mode, '') NOT IN ('lightning', 'frozen', 'paused', 'pending_off', 'draining') THEN
       IF EXISTS (SELECT 1 FROM public.responsible_gaming_limits rgl WHERE rgl.user_id = v_uid)
          AND (public.fn_rg_require_not_excluded(v_uid) ->> 'ok')::boolean IS DISTINCT FROM true THEN
         v_waive_reason := 'rg_limit';
@@ -1319,7 +1387,7 @@ BEGIN
   -- B. EVERY CHECK OF EVERY CLUSTER OF THE LIGHTNING ESTATE, each in its own
   --    sub-block.
   FOR c IN
-    SELECT cg.id, cg.name, cg.club_id, cg.cluster_mode, cg.cluster_epoch
+    SELECT cg.id, cg.name, cg.club_id, cg.cluster_mode, cg.cluster_epoch, cg.lightning_enabled
       FROM public.cash_games cg
      WHERE cg.lightning_enabled IS TRUE OR cg.cluster_mode = ANY (c_modes)
      ORDER BY cg.id
@@ -1516,11 +1584,12 @@ BEGIN
                                                  'sqlstate', v_sqlstate, 'message', left(v_msg, 300));
     END;
 
-    -- B7. STRANDED ANCHOR SEAT (observation-only, 20261213053925): active seat
-    --     on a live lightning cluster table with no open pool session for > 5
-    --     minutes and not currently in a live Lightning hand.
+    -- B7. STRANDED ANCHOR SEAT (observation-only, 20261213053925): active,
+    --     funded, non-leaving seat on a live enabled lightning cluster table
+    --     with no open pool session for > 5 minutes (scoped to the current
+    --     occupant's stay) and not currently in a live Lightning hand.
     BEGIN
-      IF c.cluster_mode = 'lightning' THEN
+      IF c.cluster_mode = 'lightning' AND coalesce(c.lightning_enabled, false) = true THEN
         SELECT count(*)::integer,
                min(x.since_at),
                jsonb_agg(jsonb_build_object(
@@ -1532,13 +1601,27 @@ BEGIN
             SELECT ts.id AS seat_id, ts.table_id, ts.user_id,
                    coalesce(ts.is_sitting_out, false) AS is_sitting_out,
                    coalesce(ts.leave_pending, false) AS leave_pending,
-                   coalesce((SELECT max(ps.exited_at) FROM public.lightning_pool_session ps
-                              WHERE ps.anchor_seat_id = ts.id AND ps.exited_at IS NOT NULL),
-                            ts.joined_at) AS since_at,
-                   row_number() OVER (ORDER BY ts.joined_at, ts.id) AS rn
+                   st.since_at,
+                   row_number() OVER (ORDER BY st.since_at, ts.id) AS rn
               FROM public.tables tb
               JOIN public.table_seats ts
-                ON ts.table_id = tb.id AND ts.left_at IS NULL AND ts.user_id IS NOT NULL
+                ON ts.table_id = tb.id
+               AND ts.left_at IS NULL
+               AND ts.user_id IS NOT NULL
+               AND coalesce(ts.stack, 0) > 0
+               AND coalesce(ts.leave_pending, false) = false
+              JOIN LATERAL (
+                SELECT GREATEST(
+                         ts.joined_at,
+                         coalesce(
+                           (SELECT max(ps.exited_at)
+                              FROM public.lightning_pool_session ps
+                             WHERE ps.anchor_seat_id = ts.id
+                               AND ps.player_id = ts.user_id
+                               AND ps.entered_at >= ts.joined_at
+                               AND ps.exited_at IS NOT NULL),
+                           ts.joined_at)) AS since_at
+              ) st ON true
              WHERE tb.cluster_id = c.id
                AND coalesce(tb.is_deleted, false) = false
                AND coalesce(tb.lifecycle, '') <> 'closed'
@@ -1546,9 +1629,7 @@ BEGIN
                                 WHERE ps.cluster_id = c.id
                                   AND ps.player_id = ts.user_id
                                   AND ps.exited_at IS NULL)
-               AND coalesce((SELECT max(ps.exited_at) FROM public.lightning_pool_session ps
-                              WHERE ps.anchor_seat_id = ts.id AND ps.exited_at IS NOT NULL),
-                            ts.joined_at) <= v_now - interval '5 minutes'
+               AND st.since_at <= v_now - interval '5 minutes'
                AND public.fn_lightning_player_live_hand(ts.user_id, c.id) IS NULL
           ) x;
         IF v_n > 0 THEN
@@ -1572,30 +1653,15 @@ BEGIN
 
   -- B8. STALLED BLIND-OFF (observation-only, 20261213053925): open
   --     cash_player_session with hr_blind_off = true and hands owed > 0 whose
-  --     last progress timestamp is > 15 minutes old while its Lightning cluster
-  --     or Classic / Must Move physical table actively settled hands in the
-  --     last 15 minutes.
+  --     last progress timestamp (including blind-off entry stamp and open pool
+  --     session activity) is > 15 minutes old while its Lightning cluster
+  --     (current epoch) or Classic / Must Move physical table actively settled
+  --     hands in the last 15 minutes.
   BEGIN
     FOR v_stalled IN
       SELECT cs.id AS session_id, cs.player_id, cs.table_id, tb.cluster_id,
              cg.name AS cluster_name, cg.cluster_mode, tb.club_id,
-             greatest(
-               public.fn_cash_hit_run_hands_remaining(
-                 cs.hr_hands_required, cs.hr_hands_played, cs.hr_completed,
-                 cs.hr_engine_ack, ts.stack, cs.baseline),
-               public.fn_cash_big_win_hands_remaining(
-                 cs.hr_big_win_required, cs.hr_big_win_played,
-                 cs.hr_engine_ack, ts.stack)) AS hands_owed,
-             GREATEST(
-               cs.opened_at,
-               coalesce(cs.hr_started_at, '-infinity'::timestamptz),
-               coalesce(cs.hr_big_win_at, '-infinity'::timestamptz),
-               coalesce(
-                 CASE WHEN cs.hr_last_hand_ref ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
-                   coalesce(
-                     (SELECT lh.settled_at FROM public.lightning_hand lh WHERE lh.hand_id = cs.hr_last_hand_ref::uuid),
-                     (SELECT hh.created_at FROM public.hand_history hh WHERE hh.id = cs.hr_last_hand_ref::uuid))
-                 END, '-infinity'::timestamptz)) AS last_progress_at
+             prog.hands_owed, prog.last_progress_at
         FROM public.cash_player_session cs
         JOIN public.table_seats ts
           ON ts.table_id = cs.table_id AND ts.user_id = cs.player_id AND ts.left_at IS NULL
@@ -1603,28 +1669,40 @@ BEGIN
           ON tb.id = cs.table_id AND coalesce(tb.is_deleted, false) = false
          AND coalesce(tb.lifecycle, '') <> 'closed'
         LEFT JOIN public.cash_games cg ON cg.id = tb.cluster_id
+        JOIN LATERAL (
+          SELECT greatest(
+                   public.fn_cash_hit_run_hands_remaining(
+                     cs.hr_hands_required, cs.hr_hands_played, cs.hr_completed,
+                     cs.hr_engine_ack, ts.stack, cs.baseline),
+                   public.fn_cash_big_win_hands_remaining(
+                     cs.hr_big_win_required, cs.hr_big_win_played,
+                     cs.hr_engine_ack, ts.stack)) AS hands_owed,
+                 GREATEST(
+                   cs.opened_at,
+                   coalesce(cs.hr_started_at, '-infinity'::timestamptz),
+                   coalesce(cs.hr_big_win_at, '-infinity'::timestamptz),
+                   coalesce(cs.stay_last_tick_at, '-infinity'::timestamptz),
+                   coalesce(
+                     (SELECT max(ps.updated_at)
+                        FROM public.lightning_pool_session ps
+                       WHERE ps.cash_player_session_id = cs.id
+                         AND ps.exited_at IS NULL),
+                     '-infinity'::timestamptz),
+                   coalesce(
+                     CASE WHEN pg_input_is_valid(cs.hr_last_hand_ref, 'uuid') THEN
+                       coalesce(
+                         (SELECT lh.settled_at FROM public.lightning_hand lh WHERE lh.hand_id = cs.hr_last_hand_ref::uuid),
+                         (SELECT hh.created_at FROM public.hand_history hh WHERE hh.id = cs.hr_last_hand_ref::uuid))
+                     END, '-infinity'::timestamptz)) AS last_progress_at
+        ) prog ON true
        WHERE cs.closed_at IS NULL
          AND cs.hr_blind_off IS TRUE
-         AND greatest(
-               public.fn_cash_hit_run_hands_remaining(
-                 cs.hr_hands_required, cs.hr_hands_played, cs.hr_completed,
-                 cs.hr_engine_ack, ts.stack, cs.baseline),
-               public.fn_cash_big_win_hands_remaining(
-                 cs.hr_big_win_required, cs.hr_big_win_played,
-                 cs.hr_engine_ack, ts.stack)) > 0
-         AND GREATEST(
-               cs.opened_at,
-               coalesce(cs.hr_started_at, '-infinity'::timestamptz),
-               coalesce(cs.hr_big_win_at, '-infinity'::timestamptz),
-               coalesce(
-                 CASE WHEN cs.hr_last_hand_ref ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
-                   coalesce(
-                     (SELECT lh.settled_at FROM public.lightning_hand lh WHERE lh.hand_id = cs.hr_last_hand_ref::uuid),
-                     (SELECT hh.created_at FROM public.hand_history hh WHERE hh.id = cs.hr_last_hand_ref::uuid))
-                 END, '-infinity'::timestamptz)) <= v_now - interval '15 minutes'
+         AND prog.hands_owed > 0
+         AND prog.last_progress_at <= v_now - interval '15 minutes'
          AND CASE WHEN cg.cluster_mode = 'lightning' THEN
                EXISTS (SELECT 1 FROM public.lightning_hand lh
                         WHERE lh.cluster_id = cg.id
+                          AND lh.cluster_epoch = cg.cluster_epoch
                           AND lh.formed_at >= v_now - interval '15 minutes'
                           AND lh.settled_at IS NOT NULL)
              ELSE
@@ -1632,7 +1710,7 @@ BEGIN
                         WHERE hh.table_id = cs.table_id
                           AND hh.created_at >= v_now - interval '15 minutes')
              END
-       ORDER BY cs.opened_at, cs.id
+       ORDER BY prog.last_progress_at, cs.id
        LIMIT 100
     LOOP
       v_key := 'lightning_stalled_blind_off:' || v_stalled.session_id::text;
@@ -1719,54 +1797,84 @@ BEGIN
         v_resolve := NOT EXISTS (SELECT 1 FROM public.cash_cluster_conversion cc
                                   WHERE cc.id::text = a.context ->> 'conversion_id' AND cc.status = 'pending');
       ELSIF a.context ->> 'check' = 'stranded_anchor_seat' THEN
-        v_resolve := NOT EXISTS (
-          SELECT 1
-            FROM public.cash_games cg
-            JOIN public.tables tb ON tb.cluster_id = cg.id
-             AND coalesce(tb.is_deleted, false) = false AND coalesce(tb.lifecycle, '') <> 'closed'
-            JOIN public.table_seats ts ON ts.table_id = tb.id
-             AND ts.left_at IS NULL AND ts.user_id IS NOT NULL
-           WHERE cg.id::text = a.context ->> 'cluster_id'
-             AND cg.cluster_mode = 'lightning'
-             AND NOT EXISTS (SELECT 1 FROM public.lightning_pool_session ps
-                              WHERE ps.cluster_id = cg.id AND ps.player_id = ts.user_id AND ps.exited_at IS NULL)
-             AND coalesce((SELECT max(ps.exited_at) FROM public.lightning_pool_session ps
-                            WHERE ps.anchor_seat_id = ts.id AND ps.exited_at IS NOT NULL),
-                          ts.joined_at) <= v_now - interval '5 minutes'
-             AND public.fn_lightning_player_live_hand(ts.user_id, cg.id) IS NULL);
+        v_resolve := NOT (
+          pg_input_is_valid(a.context ->> 'cluster_id', 'uuid')
+          AND EXISTS (
+            SELECT 1
+              FROM public.cash_games cg
+              JOIN public.tables tb ON tb.cluster_id = cg.id
+               AND coalesce(tb.is_deleted, false) = false AND coalesce(tb.lifecycle, '') <> 'closed'
+              JOIN public.table_seats ts ON ts.table_id = tb.id
+               AND ts.left_at IS NULL AND ts.user_id IS NOT NULL
+               AND coalesce(ts.stack, 0) > 0
+               AND coalesce(ts.leave_pending, false) = false
+              JOIN LATERAL (
+                SELECT GREATEST(
+                         ts.joined_at,
+                         coalesce(
+                           (SELECT max(ps.exited_at)
+                              FROM public.lightning_pool_session ps
+                             WHERE ps.anchor_seat_id = ts.id
+                               AND ps.player_id = ts.user_id
+                               AND ps.entered_at >= ts.joined_at
+                               AND ps.exited_at IS NOT NULL),
+                           ts.joined_at)) AS since_at
+              ) st ON true
+             WHERE cg.id = (a.context ->> 'cluster_id')::uuid
+               AND cg.cluster_mode = 'lightning'
+               AND coalesce(cg.lightning_enabled, false) = true
+               AND NOT EXISTS (SELECT 1 FROM public.lightning_pool_session ps
+                                WHERE ps.cluster_id = cg.id AND ps.player_id = ts.user_id AND ps.exited_at IS NULL)
+               AND st.since_at <= v_now - interval '5 minutes'
+               AND public.fn_lightning_player_live_hand(ts.user_id, cg.id) IS NULL));
       ELSIF a.context ->> 'check' = 'stalled_blind_off' THEN
-        v_resolve := NOT EXISTS (
-          SELECT 1
-            FROM public.cash_player_session cs
-            JOIN public.table_seats ts
-              ON ts.table_id = cs.table_id AND ts.user_id = cs.player_id AND ts.left_at IS NULL
-           WHERE cs.id::text = a.context ->> 'cash_player_session_id'
-             AND cs.closed_at IS NULL
-             AND cs.hr_blind_off IS TRUE
-             AND greatest(
-                   public.fn_cash_hit_run_hands_remaining(
-                     cs.hr_hands_required, cs.hr_hands_played, cs.hr_completed,
-                     cs.hr_engine_ack, ts.stack, cs.baseline),
-                   public.fn_cash_big_win_hands_remaining(
-                     cs.hr_big_win_required, cs.hr_big_win_played,
-                     cs.hr_engine_ack, ts.stack)) > 0
-             AND GREATEST(
-                   cs.opened_at,
-                   coalesce(cs.hr_started_at, '-infinity'::timestamptz),
-                   coalesce(cs.hr_big_win_at, '-infinity'::timestamptz),
-                   coalesce(
-                     CASE WHEN cs.hr_last_hand_ref ~* '^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$' THEN
-                       coalesce(
-                         (SELECT lh.settled_at FROM public.lightning_hand lh WHERE lh.hand_id = cs.hr_last_hand_ref::uuid),
-                         (SELECT hh.created_at FROM public.hand_history hh WHERE hh.id = cs.hr_last_hand_ref::uuid))
-                     END, '-infinity'::timestamptz)) <= v_now - interval '15 minutes');
+        v_resolve := NOT (
+          pg_input_is_valid(a.context ->> 'cash_player_session_id', 'uuid')
+          AND EXISTS (
+            SELECT 1
+              FROM public.cash_player_session cs
+              JOIN public.table_seats ts
+                ON ts.table_id = cs.table_id AND ts.user_id = cs.player_id AND ts.left_at IS NULL
+              JOIN LATERAL (
+                SELECT greatest(
+                         public.fn_cash_hit_run_hands_remaining(
+                           cs.hr_hands_required, cs.hr_hands_played, cs.hr_completed,
+                           cs.hr_engine_ack, ts.stack, cs.baseline),
+                         public.fn_cash_big_win_hands_remaining(
+                           cs.hr_big_win_required, cs.hr_big_win_played,
+                           cs.hr_engine_ack, ts.stack)) AS hands_owed,
+                       GREATEST(
+                         cs.opened_at,
+                         coalesce(cs.hr_started_at, '-infinity'::timestamptz),
+                         coalesce(cs.hr_big_win_at, '-infinity'::timestamptz),
+                         coalesce(cs.stay_last_tick_at, '-infinity'::timestamptz),
+                         coalesce(
+                           (SELECT max(ps.updated_at)
+                              FROM public.lightning_pool_session ps
+                             WHERE ps.cash_player_session_id = cs.id
+                               AND ps.exited_at IS NULL),
+                           '-infinity'::timestamptz),
+                         coalesce(
+                           CASE WHEN pg_input_is_valid(cs.hr_last_hand_ref, 'uuid') THEN
+                             coalesce(
+                               (SELECT lh.settled_at FROM public.lightning_hand lh WHERE lh.hand_id = cs.hr_last_hand_ref::uuid),
+                               (SELECT hh.created_at FROM public.hand_history hh WHERE hh.id = cs.hr_last_hand_ref::uuid))
+                           END, '-infinity'::timestamptz)) AS last_progress_at
+              ) prog ON true
+             WHERE cs.id = (a.context ->> 'cash_player_session_id')::uuid
+               AND cs.closed_at IS NULL
+               AND cs.hr_blind_off IS TRUE
+               AND prog.hands_owed > 0
+               AND prog.last_progress_at <= v_now - interval '15 minutes'));
       ELSIF a.context ->> 'check' = 'stuck_leave_pending' THEN
-        v_resolve := NOT EXISTS (
-          SELECT 1
-            FROM public.table_seats ts
-           WHERE ts.occupancy_id::text = a.context ->> 'occupancy_id'
-             AND ts.left_at IS NULL
-             AND coalesce(ts.leave_pending, false) = true);
+        v_resolve := NOT (
+          pg_input_is_valid(a.context ->> 'occupancy_id', 'uuid')
+          AND EXISTS (
+            SELECT 1
+              FROM public.table_seats ts
+             WHERE ts.occupancy_id = (a.context ->> 'occupancy_id')::uuid
+               AND ts.left_at IS NULL
+               AND coalesce(ts.leave_pending, false) = true));
       ELSE
         -- HYSTERESIS (2026-10-31): a latency page resolves only when it is at
         -- least 15 minutes old and the leg is clear now, 5 and 10 minutes ago.
@@ -1912,35 +2020,39 @@ END $patch_lobby$;
 DO $post_images$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_lightning_player_legality(uuid,timestamp with time zone,uuid[],jsonb)'::regprocedure))
-       IS DISTINCT FROM 'b7e289416def5bc559e95157e5c03d60' THEN
+       IS DISTINCT FROM '840a4181ddadc3e12be82c5768f79780' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_lightning_player_legality(uuid,timestamp with time zone,uuid[],jsonb)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamp with time zone,text,uuid,jsonb)'::regprocedure))
-       IS DISTINCT FROM 'baa9f439dbc22a3b07027a87b59fc866' THEN
+       IS DISTINCT FROM '1c9ad5a5905372a8807f7ce8d7ae8885' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamp with time zone,text,uuid,jsonb)';
   END IF;
+  IF md5(pg_get_functiondef('public.fn_lightning_instance_begin_dealing(uuid,interval,timestamp with time zone)'::regprocedure))
+       IS DISTINCT FROM 'c8f783c6f1a0fd2cf63cdd87880dc0ff' THEN
+    RAISE EXCEPTION 'Post-image differs for public.fn_lightning_instance_begin_dealing(uuid,interval,timestamp with time zone)';
+  END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_pool_enter(uuid,timestamp with time zone)'::regprocedure))
-       IS DISTINCT FROM 'c8c6f654686161799ebe106274fbec12' THEN
+       IS DISTINCT FROM 'ce08ecdc5514e572819999d98823fc1d' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_lightning_pool_enter(uuid,timestamp with time zone)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_blind_off_waive(uuid,uuid,uuid,text)'::regprocedure))
-       IS DISTINCT FROM 'd3b24aa2e560e81a648dc5a3d0656771' THEN
+       IS DISTINCT FROM '36ca8468c5ee55c623861f6e54f02365' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_lightning_blind_off_waive(uuid,uuid,uuid,text)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_reap_expired_disconnects(uuid,timestamp with time zone,integer)'::regprocedure))
-       IS DISTINCT FROM 'd38b6921e44895961406feff1c15a276' THEN
+       IS DISTINCT FROM '630e2943f6811eae160a4ed2751848bf' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_lightning_reap_expired_disconnects(uuid,timestamp with time zone,integer)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_cash_session_set_blind_off(uuid,uuid,boolean)'::regprocedure))
-       IS DISTINCT FROM 'f63fe87ec4f8fff51ed13689ee6122af' THEN
+       IS DISTINCT FROM '291155c96b6c0b2869c3c3febf7501c8' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_cash_session_set_blind_off(uuid,uuid,boolean)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_cash_session_evaluate(uuid,jsonb)'::regprocedure))
-       IS DISTINCT FROM 'b1262f044750871550cc53052ec2e73a' THEN
+       IS DISTINCT FROM '023d56f2f9c1d2839f303f5788fa00b0' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_cash_session_evaluate(uuid,jsonb)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_lightning_alert_sweep(timestamp with time zone)'::regprocedure))
-       IS DISTINCT FROM 'eb29202d1dfc77e527705d5ad76859d6' THEN
+       IS DISTINCT FROM '6fe6317ee7eb36526962eb1cee2066df' THEN
     RAISE EXCEPTION 'Post-image differs for public.fn_lightning_alert_sweep(timestamp with time zone)';
   END IF;
   IF md5(pg_get_functiondef('public.fn_cash_game_lobby(uuid)'::regprocedure))
@@ -1964,6 +2076,15 @@ BEGIN
   PERFORM public.fn_lightning_form_hand(
     NULL, NULL, NULL, NULL, NULL, NULL, NULL, clock_timestamp(), NULL, NULL, NULL
   );
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_lightning_instance_begin_dealing
+DO $probe$
+BEGIN
+  PERFORM public.fn_lightning_instance_begin_dealing(gen_random_uuid());
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
@@ -2014,14 +2135,7 @@ EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
 
--- @probe-for: public.fn_lightning_alert_sweep
-DO $probe$
-BEGIN
-  PERFORM public.fn_lightning_alert_sweep(clock_timestamp() + interval '1 day');
-  RAISE EXCEPTION 'probe-unwind';
-EXCEPTION WHEN raise_exception THEN
-  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
-END $probe$;
+-- @probe-exempt: public.fn_lightning_alert_sweep cron sweep scans >12.8M cash_cluster_events rows when given 1970-01-01 and runs 24h integrity scans plus 5000-row latency deletes under live clock (exceeds 5s install budget); proved end-to-end on real PG 17 in scripts/qualify-lightning-blind-off.mjs (W8) and verified by post-image md5.
 
 -- @probe-for: public.fn_cash_game_lobby
 DO $probe$

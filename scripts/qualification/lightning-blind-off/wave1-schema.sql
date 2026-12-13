@@ -56,6 +56,7 @@ ALTER TABLE public.lightning_instance
   ADD COLUMN IF NOT EXISTS cluster_epoch integer DEFAULT 1,
   ADD COLUMN IF NOT EXISTS target_size smallint,
   ADD COLUMN IF NOT EXISTS max_size smallint,
+  ADD COLUMN IF NOT EXISTS started_at timestamptz,
   ADD COLUMN IF NOT EXISTS deadline_at timestamptz;
 
 ALTER TABLE public.lightning_reservation
@@ -84,6 +85,31 @@ CREATE TABLE IF NOT EXISTS public.ca_player_restrictions (
   scope text NOT NULL DEFAULT 'cash',
   reason_code text NOT NULL DEFAULT 'test_restricted',
   PRIMARY KEY (user_id, scope)
+);
+
+CREATE TABLE IF NOT EXISTS smarter_private.lightning_top_up_intents (
+  table_id uuid NOT NULL,
+  user_id uuid NOT NULL,
+  request_id uuid NOT NULL DEFAULT gen_random_uuid(),
+  anchor_seat_id uuid NOT NULL,
+  pool_session_id uuid,
+  cluster_id uuid,
+  status text NOT NULL DEFAULT 'pending',
+  requested numeric DEFAULT 20,
+  applied numeric DEFAULT 0,
+  reason text,
+  created_at timestamptz NOT NULL DEFAULT now(),
+  completed_at timestamptz,
+  PRIMARY KEY (table_id, user_id, request_id)
+);
+
+CREATE TABLE IF NOT EXISTS public.table_pending_addons (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  table_id uuid NOT NULL,
+  user_id uuid NOT NULL,
+  amount numeric NOT NULL DEFAULT 20,
+  resolved_at timestamptz,
+  created_at timestamptz NOT NULL DEFAULT now()
 );
 
 CREATE TABLE IF NOT EXISTS public.lightning_hand (
@@ -259,9 +285,59 @@ RETURNS sim_restriction LANGUAGE sql STABLE AS $$
   ))::sim_restriction
 $$;
 
-CREATE OR REPLACE FUNCTION smarter_private.lightning_top_up_pending(p_seat_id uuid)
-RETURNS boolean LANGUAGE sql STABLE AS $$
-  SELECT coalesce(nullif(current_setting('test.top_up_seat', true), '')::uuid = p_seat_id, false)
+-- Exact production lightning_top_up_pending semantics: checks BOTH uncharged
+-- lightning_top_up_intents (status = 'pending') AND already-charged
+-- table_pending_addons (resolved_at IS NULL).
+CREATE OR REPLACE FUNCTION smarter_private.lightning_top_up_pending(p_anchor uuid)
+RETURNS boolean LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'smarter_private', 'pg_temp' AS $$
+  SELECT EXISTS (
+    SELECT 1
+      FROM smarter_private.lightning_top_up_intents i
+     WHERE i.anchor_seat_id = p_anchor
+       AND i.status = 'pending'
+  )
+  OR EXISTS (
+    SELECT 1
+      FROM public.table_seats s
+      JOIN public.table_pending_addons a
+        ON a.table_id = s.table_id
+       AND a.user_id = s.user_id
+     WHERE s.id = p_anchor
+       AND s.left_at IS NULL
+       AND a.resolved_at IS NULL
+  );
+$$;
+
+-- Exact cancellation behavior of smarter_private.lightning_top_up_finish:
+-- when p_cancel IS NOT NULL, marks ONLY uncharged lightning_top_up_intents as
+-- refused without locking table_seats or touching table_pending_addons.
+CREATE OR REPLACE FUNCTION smarter_private.lightning_top_up_finish(
+  p_table uuid, p_user uuid, p_cancel text DEFAULT NULL::text
+)
+RETURNS void LANGUAGE plpgsql SECURITY DEFINER SET search_path TO 'public', 'smarter_private', 'pg_temp' AS $$
+BEGIN
+  IF p_cancel IS NOT NULL THEN
+    UPDATE smarter_private.lightning_top_up_intents
+       SET status = 'refused',
+           applied = 0,
+           reason = p_cancel,
+           completed_at = clock_timestamp()
+     WHERE table_id = p_table
+       AND user_id = p_user
+       AND status = 'pending';
+  END IF;
+END;
+$$;
+
+CREATE OR REPLACE FUNCTION public.fn_lightning_instance_abandon(
+  p_instance_id uuid, p_reason text, p_now timestamptz DEFAULT clock_timestamp()
+)
+RETURNS void LANGUAGE plpgsql SET search_path TO 'public', 'pg_temp' AS $$
+BEGIN
+  UPDATE public.lightning_instance SET state = 'abandoned' WHERE id = p_instance_id;
+  UPDATE public.lightning_reservation SET state = 'released', resolved_at = p_now
+   WHERE lightning_instance_id = p_instance_id AND state IN ('pending', 'committed');
+END;
 $$;
 
 -- Real Big Win remaining helper (exact production formula from 20261111174148).
@@ -429,6 +505,7 @@ BEGIN
   PERFORM set_config('test.uid', '', false);
   PERFORM set_config('test.engine', 'true', false);
   TRUNCATE public.ca_operator_policy, public.ca_player_restrictions,
+    smarter_private.lightning_top_up_intents, public.table_pending_addons,
     public.lightning_hand, public.lightning_blind_ledger,
     public.hand_history, public.hand_state_snapshots,
     public.financial_alerts, public.lightning_alert_sweep_state,

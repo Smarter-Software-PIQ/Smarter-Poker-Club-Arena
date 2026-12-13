@@ -1701,3 +1701,145 @@ BEGIN
     'as_of', clock_timestamp());
 END;
 $function$;
+
+-- public.fn_lightning_instance_begin_dealing(uuid,interval,timestamp with time zone)
+CREATE OR REPLACE FUNCTION public.fn_lightning_instance_begin_dealing(p_instance_id uuid, p_deal_window interval DEFAULT '00:10:00'::interval, p_now timestamp with time zone DEFAULT clock_timestamp())
+ RETURNS jsonb
+ LANGUAGE plpgsql
+ SET search_path TO 'public', 'pg_temp'
+AS $function$
+DECLARE
+  i          record;
+  g          record;
+  v_cluster  uuid;
+  v_why      text;
+  v_gone     text;
+  -- THE DEADLINE IS JUDGED BY THE DATABASE'S CLOCK (2026-09-26), never by the
+  -- caller's: an old p_now would make an expired formation look alive.
+  v_now      timestamptz := clock_timestamp();
+  h          record;
+  v_players  integer;
+  v_committed integer;
+  v_window   interval := GREATEST(coalesce(p_deal_window, interval '10 minutes'), interval '30 seconds');
+BEGIN
+  -- BARRIER STEP 13, AND ONLY ITS PRECONDITION. What is on the far side of
+  -- this door is steps 11 and 12 - the shuffle, using the engine's
+  -- authoritative RNG, and the deal - and neither of those is or should be in
+  -- this database.
+  IF public.fn_platform_frozen() THEN
+    RETURN jsonb_build_object('ok', false, 'dealing', false, 'reason', 'platform_frozen');
+  END IF;
+
+  -- THE CLUSTER ROW FIRST, FOR SHARE (2026-09-26), in the order formation
+  -- takes it, so that nothing can convert, freeze or disable the Cluster
+  -- between the checks below and the release into gameplay.
+  SELECT li.cluster_id INTO v_cluster FROM public.lightning_instance li WHERE li.id = p_instance_id;
+  SELECT cg.id, cg.cluster_mode, cg.lightning_enabled, cg.cluster_epoch
+    INTO g FROM public.cash_games cg WHERE cg.id = v_cluster FOR SHARE;
+
+  SELECT li.id, li.state, li.hand_id, li.cluster_id, li.cluster_epoch, li.deadline_at, li.created_at
+    INTO i FROM public.lightning_instance li WHERE li.id = p_instance_id FOR UPDATE;
+  IF NOT FOUND THEN
+    RETURN jsonb_build_object('ok', false, 'dealing', false, 'reason', 'not_found');
+  END IF;
+  IF i.state IS DISTINCT FROM 'reserved' THEN
+    RETURN jsonb_build_object('ok', false, 'dealing', false, 'reason', 'wrong_state', 'state', i.state);
+  END IF;
+  IF i.deadline_at <= v_now THEN
+    RETURN jsonb_build_object('ok', false, 'dealing', false, 'reason', 'past_deadline',
+                              'deadline_at', i.deadline_at);
+  END IF;
+
+  SELECT lh.hand_id, lh.participants_locked_at, lh.player_count
+    INTO h FROM public.lightning_hand lh WHERE lh.hand_id = i.hand_id;
+  IF NOT FOUND OR h.participants_locked_at IS NULL THEN
+    RETURN jsonb_build_object('ok', false, 'dealing', false, 'reason', 'participant_set_is_not_locked');
+  END IF;
+
+  SELECT count(*)::integer INTO v_players
+    FROM public.lightning_hand_player hp WHERE hp.hand_id = h.hand_id;
+  SELECT count(*)::integer INTO v_committed
+    FROM public.lightning_reservation r
+   WHERE r.lightning_instance_id = i.id AND r.state = 'committed';
+
+
+  IF h.player_count NOT BETWEEN 4 AND 6 OR v_players NOT BETWEEN 4 AND 6
+     OR v_committed NOT BETWEEN 4 AND 6 THEN
+    RETURN jsonb_build_object('ok',false,'dealing',false,'reason','FIVE_READY_PLAYERS_REQUIRED',
+      'players',v_players,'committed_reservations',v_committed);
+  END IF;
+  IF v_players IS DISTINCT FROM h.player_count
+     OR v_committed IS DISTINCT FROM h.player_count THEN
+    RETURN jsonb_build_object('ok', false, 'dealing', false, 'reason', 'participant_set_does_not_agree',
+                              'player_count', h.player_count, 'players', v_players,
+                              'committed_reservations', v_committed);
+  END IF;
+
+  -- EVERY COMMITTED RESERVATION SITS IN THE SEAT THE HAND GAVE IT. Counting
+  -- agreement is satisfied by two sets of the same size holding different
+  -- people, which is the substitution the whole barrier exists to prevent.
+  IF EXISTS (
+    SELECT 1 FROM public.lightning_reservation r
+     WHERE r.lightning_instance_id = i.id AND r.state = 'committed'
+       AND NOT EXISTS (SELECT 1 FROM public.lightning_hand_player hp
+                        WHERE hp.hand_id = h.hand_id AND hp.player_id = r.player_id
+                          AND hp.seat = r.seat_number)) THEN
+    RETURN jsonb_build_object('ok', false, 'dealing', false, 'reason', 'reservations_do_not_match_the_seats');
+  END IF;
+
+  -- THE WORLD OUTSIDE THE INSTANCE (2026-09-26). Everything above asks the
+  -- instance about itself. A hand is released into gameplay only while its
+  -- Cluster is still a Lightning pool at the epoch it was formed in, and while
+  -- every participant is still in that pool: an open pool session, an open
+  -- slot, an anchor seat that is live eligible, and an open cash session. If
+  -- not, the formation is void and is abandoned HERE, so its players are
+  -- handed back now rather than when the reaper finds it.
+  v_why := CASE
+    WHEN g.id IS NULL THEN 'cluster_not_found'
+    WHEN g.cluster_mode IS DISTINCT FROM 'lightning' THEN 'cluster_is_not_lightning'
+    WHEN coalesce(g.lightning_enabled, false) = false THEN 'lightning_disabled'
+    WHEN g.cluster_epoch IS DISTINCT FROM i.cluster_epoch
+      OR NOT EXISTS (SELECT 1 FROM public.cash_cluster_epoch e
+                      WHERE e.cluster_id = i.cluster_id AND e.epoch = i.cluster_epoch
+                        AND e.ended_at IS NULL) THEN 'epoch_is_not_current'
+    ELSE NULL END;
+  IF v_why IS NULL THEN
+    SELECT string_agg(hp.player_id::text, ',' ORDER BY hp.seat) INTO v_gone
+      FROM public.lightning_hand_player hp
+      JOIN public.lightning_pool_slot sl ON sl.id = hp.pool_slot_id
+      JOIN public.lightning_pool_session ps ON ps.id = sl.pool_session_id
+     WHERE hp.hand_id = h.hand_id
+       AND (sl.closed_at IS NOT NULL
+            OR ps.exited_at IS NOT NULL
+            OR NOT public.fn_lightning_anchor_is_live_eligible(ps.anchor_seat_id, i.cluster_id, ps.player_id)
+            OR NOT EXISTS (SELECT 1 FROM public.cash_player_session cps
+                            WHERE cps.id = ps.cash_player_session_id AND cps.closed_at IS NULL));
+    IF v_gone IS NOT NULL THEN
+      v_why := 'participant_left_the_pool';
+    END IF;
+  END IF;
+  IF v_why IS NOT NULL THEN
+    PERFORM public.fn_lightning_instance_abandon(
+      i.id, 'begin_dealing refused: ' || v_why || coalesce(' [' || v_gone || ']', ''), v_now);
+    RETURN jsonb_build_object('ok', false, 'dealing', false, 'abandoned', true, 'reason', v_why,
+                              'instance_id', i.id, 'hand_id', h.hand_id, 'players', v_gone,
+                              'cluster_mode', g.cluster_mode);
+  END IF;
+
+  UPDATE public.lightning_instance li
+     SET state = 'dealing', started_at = GREATEST(v_now, i.created_at),
+         deadline_at = GREATEST(v_now, i.created_at) + v_window
+   WHERE li.id = i.id;
+
+  INSERT INTO public.cash_cluster_events (game_id, kind, payload, cluster_epoch)
+  VALUES (i.cluster_id, 'instance_started', jsonb_build_object(
+    'cluster_id', i.cluster_id, 'cluster_epoch', i.cluster_epoch, 'instance_id', i.id,
+    'hand_id', h.hand_id, 'players', v_players,
+    'deadline_at', GREATEST(v_now, i.created_at) + v_window, 'at', v_now), i.cluster_epoch);
+
+  RETURN jsonb_build_object('ok', true, 'dealing', true, 'instance_id', i.id,
+                            'hand_id', h.hand_id, 'players', v_players,
+                            'cluster_id', i.cluster_id, 'cluster_epoch', i.cluster_epoch,
+                            'deadline_at', GREATEST(v_now, i.created_at) + v_window);
+END
+$function$;

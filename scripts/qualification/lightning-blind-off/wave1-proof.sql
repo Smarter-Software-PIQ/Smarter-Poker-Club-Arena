@@ -32,14 +32,21 @@ SELECT set_config('test.w1_form', (
     clock_timestamp(), 'wave1-test', gen_random_uuid(), NULL
   )::text
 ), false);
+SELECT set_config('test.w1_deal', CASE
+  WHEN (current_setting('test.w1_form')::jsonb ->> 'formed')::boolean THEN
+    public.fn_lightning_instance_begin_dealing(
+      (current_setting('test.w1_form')::jsonb ->> 'instance_id')::uuid
+    )::text
+  ELSE '{"ok":false,"dealing":false}' END, false);
 SELECT sim.ok(CASE sim.mode()
   WHEN 'before' THEN NOT (current_setting('test.w1_leg')::jsonb ->> 'legal')::boolean
     AND current_setting('test.w1_leg')::jsonb ->> 'reason' = 'SITTING_OUT'
     AND NOT (current_setting('test.w1_form')::jsonb ->> 'formed')::boolean
   ELSE (current_setting('test.w1_leg')::jsonb ->> 'legal')::boolean
     AND (current_setting('test.w1_form')::jsonb ->> 'formed')::boolean
-    AND (current_setting('test.w1_form')::jsonb ->> 'players')::int = 6 END,
-  'W1b confirmed blind-off transient sit-out legality + form_hand parity');
+    AND (current_setting('test.w1_form')::jsonb ->> 'players')::int = 6
+    AND (current_setting('test.w1_deal')::jsonb ->> 'dealing')::boolean END,
+  'W1b confirmed blind-off transient sit-out legality + form_hand + begin_dealing parity');
 -- Clear the formed test hand reservations, prove disconnected confirmed blind-off also forms hands,
 -- then restore sit-out and drain all 7 hands through sim.deal_many.
 DELETE FROM public.lightning_reservation; DELETE FROM public.lightning_hand_player; DELETE FROM public.lightning_hand; DELETE FROM public.lightning_instance;
@@ -79,15 +86,22 @@ SELECT sim.ok(
 SELECT CASE sim.mode() WHEN 'before' THEN 'W1 STRAND REPRODUCED' ELSE 'W1 COMPLETES' END;
 
 -- ===========================================================================
--- W2. TOP_UP_PENDING BLIND-OFF EXEMPTION + FORM_HAND PARITY
+-- W2. TOP_UP_PENDING: CANCEL UNCHARGED INTENTS ON BLIND-OFF, KEEP PENDING ADDONS HELD
 -- ===========================================================================
 SELECT sim.wave1_reset();
-SELECT set_config('test.top_up_seat', (SELECT id::text FROM public.table_seats WHERE table_id = sim.t() AND user_id = sim.h()), false);
+-- W2a: uncharged lightning_top_up_intents blocks non-blind-off as TOP_UP_PENDING,
+-- and is cancelled via smarter_private.lightning_top_up_finish(..., 'blind_off')
+-- when blind-off is confirmed through fn_cash_session_set_blind_off.
+INSERT INTO smarter_private.lightning_top_up_intents(table_id, user_id, anchor_seat_id, pool_session_id, cluster_id, status)
+SELECT sim.t(), sim.h(), ts.id, ps.id, sim.c(), 'pending'
+  FROM public.table_seats ts
+  JOIN public.lightning_pool_session ps ON ps.anchor_seat_id = ts.id AND ps.exited_at IS NULL
+ WHERE ts.table_id = sim.t() AND ts.user_id = sim.h();
 SELECT sim.ok(
   (SELECT NOT legal AND reason_code = 'TOP_UP_PENDING'
      FROM public.fn_lightning_player_legality(sim.c(), clock_timestamp(), ARRAY[]::uuid[], NULL)
     WHERE player_id = sim.h()),
-  'W2a non-blind-off pending top-up refused as TOP_UP_PENDING');
+  'W2a non-blind-off uncharged top-up intent refused as TOP_UP_PENDING');
 SELECT sim.ok(
   (public.fn_lightning_form_hand(
     sim.c(),
@@ -95,8 +109,8 @@ SELECT sim.ok(
     6::smallint, 6::smallint, NULL, interval '20 seconds', interval '45 seconds',
     clock_timestamp(), 'wave1-test', gen_random_uuid(), NULL
   ) ->> 'reason') = 'top_up_pending',
-  'W2a non-blind-off pending top-up refused by fn_lightning_form_hand');
-UPDATE public.cash_player_session SET hr_blind_off = true WHERE player_id = sim.h() AND closed_at IS NULL;
+  'W2a non-blind-off uncharged top-up intent refused by fn_lightning_form_hand');
+SELECT sim.confirm() IS NOT NULL;
 SELECT set_config('test.w2_leg', (
   SELECT jsonb_build_object('legal', legal, 'reason', reason_code)::text
     FROM public.fn_lightning_player_legality(sim.c(), clock_timestamp(), ARRAY[]::uuid[], NULL)
@@ -116,11 +130,49 @@ SELECT sim.ok(CASE sim.mode()
     AND current_setting('test.w2_form')::jsonb ->> 'reason' = 'top_up_pending'
   ELSE (current_setting('test.w2_leg')::jsonb ->> 'legal')::boolean
     AND (current_setting('test.w2_form')::jsonb ->> 'formed')::boolean
-    AND (current_setting('test.w2_form')::jsonb ->> 'players')::int = 6 END,
-  'W2b confirmed blind-off top-up pending legality + form_hand parity');
+    AND (current_setting('test.w2_form')::jsonb ->> 'players')::int = 6
+    AND EXISTS (SELECT 1 FROM smarter_private.lightning_top_up_intents
+                 WHERE table_id = sim.t() AND user_id = sim.h()
+                   AND status = 'refused' AND reason = 'blind_off') END,
+  'W2a confirm blind-off cancels uncharged top-up intent so seat deals cleanly');
 DELETE FROM public.lightning_reservation; DELETE FROM public.lightning_hand_player; DELETE FROM public.lightning_hand; DELETE FROM public.lightning_instance;
-SELECT sim.ok(sim.deal_many(12) = CASE sim.mode() WHEN 'before' THEN 0 ELSE 7 END, 'W2b top-up blind-off drains 7 hands');
-SELECT sim.ok(sim.release() = (sim.mode() = 'after'), 'W2b top-up blind-off releases');
+SELECT sim.ok(sim.deal_many(12) = CASE sim.mode() WHEN 'before' THEN 0 ELSE 7 END, 'W2a blind-off after intent cancel drains 7 hands');
+SELECT sim.ok(sim.release() = (sim.mode() = 'after'), 'W2a blind-off after intent cancel releases');
+
+-- W2b: expired disconnect reaper also cancels uncharged top-up intent on blind-off transition.
+SELECT sim.wave1_reset();
+INSERT INTO smarter_private.lightning_top_up_intents(table_id, user_id, anchor_seat_id, pool_session_id, cluster_id, status)
+SELECT sim.t(), sim.h(), ts.id, ps.id, sim.c(), 'pending'
+  FROM public.table_seats ts
+  JOIN public.lightning_pool_session ps ON ps.anchor_seat_id = ts.id AND ps.exited_at IS NULL
+ WHERE ts.table_id = sim.t() AND ts.user_id = sim.h();
+SELECT sim.disconnect('10 minutes');
+SELECT public.fn_lightning_reap_expired_disconnects(sim.c()) IS NOT NULL;
+SELECT sim.ok(CASE sim.mode()
+  WHEN 'before' THEN EXISTS (SELECT 1 FROM smarter_private.lightning_top_up_intents WHERE table_id = sim.t() AND user_id = sim.h() AND status = 'pending')
+  ELSE NOT EXISTS (SELECT 1 FROM smarter_private.lightning_top_up_intents WHERE table_id = sim.t() AND user_id = sim.h() AND status = 'pending')
+    AND (SELECT legal FROM public.fn_lightning_player_legality(sim.c(), clock_timestamp(), ARRAY[sim.h()], NULL) WHERE player_id = sim.h()) END,
+  'W2b disconnect reaper cancels uncharged top-up intent on blind-off transition');
+
+-- W2c: unresolved table_pending_addons (already charged) MUST STILL be held by
+-- TOP_UP_PENDING across BOTH legality and form_hand even when hr_blind_off = true
+-- (protects incident b1d02d32 post-commit add-on barrier).
+SELECT sim.wave1_reset();
+INSERT INTO public.table_pending_addons(table_id, user_id, amount, resolved_at)
+VALUES (sim.t(), sim.h(), 20, NULL);
+SELECT sim.confirm() IS NOT NULL;
+SELECT sim.ok(
+  (SELECT NOT legal AND reason_code = 'TOP_UP_PENDING'
+     FROM public.fn_lightning_player_legality(sim.c(), clock_timestamp(), ARRAY[]::uuid[], NULL)
+    WHERE player_id = sim.h())
+  AND (public.fn_lightning_form_hand(
+        sim.c(),
+        ARRAY(SELECT user_id FROM public.table_seats WHERE table_id = sim.t() ORDER BY seat_number),
+        6::smallint, 6::smallint, NULL, interval '20 seconds', interval '45 seconds',
+        clock_timestamp(), 'wave1-test', gen_random_uuid(), NULL
+      ) ->> 'reason') = 'top_up_pending'
+  AND EXISTS (SELECT 1 FROM public.table_pending_addons WHERE table_id = sim.t() AND user_id = sim.h() AND resolved_at IS NULL),
+  'W2c unresolved table_pending_addons remains strictly held by TOP_UP_PENDING even under blind-off');
 SELECT CASE sim.mode() WHEN 'before' THEN 'W2 STRAND REPRODUCED' ELSE 'W2 COMPLETES' END;
 
 -- ===========================================================================
@@ -188,6 +240,18 @@ SELECT sim.ok(sim.mode() = 'before' OR (
    WHERE player_id = sim.h()),
   'W4c once 0 hands owed, re-entered seat returns to LIGHTNING_JOINS_DISABLED');
 SELECT sim.ok(sim.release() = (sim.mode() = 'after'), 'W4c joins-disabled blind-off releases');
+-- W4d: hr_blind_off = true with 0 hands owed MUST NOT open an un-dealable pool session while joins disabled.
+SELECT sim.wave1_reset(25);
+SELECT set_config('test.joins_enabled', 'false', false);
+SELECT set_config('test.joins_disabled_at', (clock_timestamp() - interval '1 minute')::text, false);
+UPDATE public.lightning_pool_session SET exited_at = clock_timestamp() - interval '30 seconds', state = 'closed', exit_reason = 'stop_playing'
+ WHERE player_id = sim.h() AND exited_at IS NULL;
+UPDATE public.lightning_pool_slot SET closed_at = clock_timestamp() - interval '30 seconds', close_reason = 'pool_session_exited'
+ WHERE player_id = sim.h() AND closed_at IS NULL;
+UPDATE public.cash_player_session SET hr_blind_off = true WHERE player_id = sim.h() AND closed_at IS NULL;
+SELECT sim.ok(
+  public.fn_lightning_pool_enter((SELECT id FROM public.table_seats WHERE table_id = sim.t() AND user_id = sim.h()), clock_timestamp()) IS NULL,
+  'W4d hr_blind_off=true with 0 hands owed refused by fn_lightning_pool_enter when joins disabled');
 SELECT CASE sim.mode() WHEN 'before' THEN 'W4 STRAND REPRODUCED' ELSE 'W4 COMPLETES' END;
 
 -- ===========================================================================
@@ -252,13 +316,16 @@ SELECT CASE sim.mode() WHEN 'before' THEN 'W5 STRAND REPRODUCED' ELSE 'W5 COMPLE
 -- W6. RESTRICTED WAIVER PARITY ACROSS ALL LIGHTNING DOORS + NEGATIVE GUARDS
 -- ===========================================================================
 SELECT sim.wave1_reset();
--- W6a: negative guard — NOT restricted must NEVER waive under 'restricted' (even if hr_blind_off=true!).
+-- W6a: negative guards — non-excluded, non-restricted player with hr_blind_off = true
+-- MUST be refused by fn_lightning_blind_off_waive for 'rg_limit', 'restricted', AND unknown reasons!
 UPDATE public.cash_player_session SET hr_blind_off = true WHERE player_id = sim.h() AND closed_at IS NULL;
 SELECT sim.ok(
   sim.mode() = 'before' OR (
-    public.fn_lightning_blind_off_waive(sim.h(), sim.t(), sim.c(), 'restricted') IS FALSE
+    public.fn_lightning_blind_off_waive(sim.h(), sim.t(), sim.c(), 'rg_limit') IS FALSE
+    AND public.fn_lightning_blind_off_waive(sim.h(), sim.t(), sim.c(), 'restricted') IS FALSE
+    AND public.fn_lightning_blind_off_waive(sim.h(), sim.t(), sim.c(), 'bogus_reason') IS FALSE
     AND (sim.state() ->> 'leave_allowed')::boolean IS FALSE),
-  'W6a non-restricted player refused by fn_lightning_blind_off_waive(restricted)');
+  'W6a healthy player with hr_blind_off=true refused by fn_lightning_blind_off_waive for rg_limit, restricted, and bogus_reason');
 -- Negative guard when restricted BUT restrictions_enforced = false.
 INSERT INTO public.ca_player_restrictions(user_id, scope) VALUES (sim.h(), 'cash');
 UPDATE public.ca_operator_policy SET restrictions_enforced = false;
@@ -423,6 +490,12 @@ SELECT sim.ok(
   (public.fn_cash_session_evaluate(sim.t(),
     jsonb_build_array(jsonb_build_object('user_id', sim.h(), 'active', true, 'stack', 40))) -> 0 ->> 'leave_locked')::boolean IS TRUE,
   'W7d Lightning table evaluate does not bypass Lightning reaper waiver path');
+-- W7e: Forensic frozen cluster is NEVER auto-waived by fn_cash_session_evaluate.
+UPDATE public.cash_games SET cluster_mode = 'frozen' WHERE id = sim.c();
+SELECT sim.ok(
+  (public.fn_cash_session_evaluate(sim.t(),
+    jsonb_build_array(jsonb_build_object('user_id', sim.h(), 'active', true, 'stack', 40))) -> 0 ->> 'leave_locked')::boolean IS TRUE,
+  'W7e frozen cluster is never mutated by fn_cash_session_evaluate');
 SELECT CASE sim.mode() WHEN 'before' THEN 'W7 STRAND REPRODUCED' ELSE 'W7 COMPLETES' END;
 
 -- ===========================================================================
@@ -436,13 +509,32 @@ SELECT sim.ok(
   'W8a healthy cluster raises 0 observation alerts');
 
 -- W8b: stranded_anchor_seat (> 5m closed pool, no live hand) -> raises alert, zero mutations,
--- ignored while in live hand, auto-resolves once seat leaves.
+-- ignores seat-id reuse by a brand-new occupant, ignored while in live hand, auto-resolves once seat leaves.
+-- Negative check: brand-new occupant reusing a table_seats.id whose previous occupant exited 40m ago MUST NOT fire!
+UPDATE public.table_seats SET joined_at = now() - interval '1 minute' WHERE table_id = sim.t() AND user_id = sim.h();
 UPDATE public.lightning_pool_session
-   SET exited_at = clock_timestamp() - interval '7 minutes', state = 'closed', exit_reason = 'disconnect_expired'
+   SET exited_at = clock_timestamp() - interval '40 minutes',
+       entered_at = clock_timestamp() - interval '50 minutes',
+       player_id = '10000000-0000-4000-8000-000000000098',
+       state = 'closed', exit_reason = 'stop_playing'
  WHERE player_id = sim.h() AND exited_at IS NULL;
 UPDATE public.lightning_pool_slot
-   SET closed_at = clock_timestamp() - interval '7 minutes', close_reason = 'pool_session_exited'
+   SET closed_at = clock_timestamp() - interval '40 minutes', close_reason = 'pool_session_exited'
  WHERE player_id = sim.h() AND closed_at IS NULL;
+SELECT public.fn_lightning_alert_sweep(clock_timestamp()) IS NOT NULL;
+SELECT sim.ok(
+  (SELECT count(*) FROM public.financial_alerts
+    WHERE source = 'lightning_alerts' AND NOT resolved AND context ->> 'check' = 'stranded_anchor_seat') = 0,
+  'W8b-reuse brand-new occupant reusing anchor seat_id after prior occupant exited 40m ago is NOT flagged');
+
+-- Now test an actual stranded current occupant (> 7m closed pool for same player_id, entered_at >= joined_at).
+UPDATE public.table_seats SET joined_at = now() - interval '20 minutes' WHERE table_id = sim.t() AND user_id = sim.h();
+UPDATE public.lightning_pool_session
+   SET player_id = sim.h(),
+       entered_at = clock_timestamp() - interval '15 minutes',
+       exited_at = clock_timestamp() - interval '7 minutes',
+       state = 'closed', exit_reason = 'disconnect_expired'
+ WHERE anchor_seat_id = (SELECT id FROM public.table_seats WHERE table_id = sim.t() AND user_id = sim.h());
 -- While in a live Lightning hand, MUST NOT raise stranded_anchor_seat!
 INSERT INTO public.lightning_instance(id, cluster_id, hand_id, state)
 VALUES ('80000000-0000-4000-8000-000000000081', sim.c(), '90000000-0000-4000-8000-000000000081', 'dealing');
@@ -475,21 +567,39 @@ SELECT sim.ok(sim.mode() = 'before' OR (
   'W8b stranded_anchor_seat auto-resolves once cleared');
 
 -- W8c: stalled_blind_off (Lightning + Classic) -> raises when >15m stale + active cluster/table,
+-- suppressed when a 20m-idle session JUST confirmed hr_blind_off=true (stay_last_tick_at stamped),
 -- suppressed when recent hand progress exists, auto-resolves when cleared.
 SELECT sim.wave1_reset();
--- Lightning stalled blind-off: hr_started_at = 20m ago, cluster settled a hand 2m ago.
+-- Negative check: 20m-idle session that JUST turned hr_blind_off=true via fn_cash_session_set_blind_off MUST NOT fire!
 UPDATE public.cash_player_session
-   SET hr_blind_off = true, opened_at = now() - interval '30 minutes', hr_started_at = now() - interval '20 minutes'
+   SET opened_at = now() - interval '30 minutes',
+       hr_started_at = now() - interval '20 minutes',
+       stay_last_tick_at = now() - interval '20 minutes'
  WHERE player_id = sim.h() AND closed_at IS NULL;
+UPDATE public.lightning_pool_session SET updated_at = now() - interval '20 minutes'
+ WHERE player_id = sim.h() AND exited_at IS NULL;
 INSERT INTO public.lightning_hand(hand_id, cluster_id, cluster_epoch, formed_at, settled_at)
 VALUES ('90000000-0000-4000-8000-000000000082', sim.c(), 1, now() - interval '2 minutes', now() - interval '2 minutes');
+SELECT sim.confirm() IS NOT NULL;
+SELECT public.fn_lightning_alert_sweep(clock_timestamp()) IS NOT NULL;
+SELECT sim.ok(
+  (SELECT count(*) FROM public.financial_alerts
+    WHERE source = 'lightning_alerts' AND NOT resolved AND context ->> 'check' = 'stalled_blind_off') = 0,
+  'W8c-fresh 20m-idle session that just confirmed blind-off is NOT flagged as stalled_blind_off');
+
+-- Age hero's stay_last_tick_at + pool session updated_at past 15m so it is genuinely stalled.
+UPDATE public.cash_player_session
+   SET stay_last_tick_at = now() - interval '20 minutes'
+ WHERE player_id = sim.h() AND closed_at IS NULL;
+UPDATE public.lightning_pool_session SET updated_at = now() - interval '20 minutes'
+ WHERE player_id = sim.h() AND exited_at IS NULL;
 -- Standalone Classic stalled blind-off (cluster_id IS NULL): hr_started_at = 20m ago, hand_history 2m ago.
 INSERT INTO public.tables(id, club_id, cluster_id)
 VALUES ('30000000-0000-4000-8000-000000000083', 'c0000000-0000-4000-8000-000000000001', NULL);
 INSERT INTO public.cash_player_session(player_id, scope_type, scope_id, table_id, cluster_id, baseline,
-    opened_at, hr_engine_ack, hr_hands_required, hr_hands_played, hr_reference_stack, hr_started_at, hr_blind_off)
+    opened_at, stay_last_tick_at, hr_engine_ack, hr_hands_required, hr_hands_played, hr_reference_stack, hr_started_at, hr_blind_off)
 VALUES ('10000000-0000-4000-8000-000000000083', 'table', '30000000-0000-4000-8000-000000000083',
-    '30000000-0000-4000-8000-000000000083', NULL, 25, now() - interval '30 minutes',
+    '30000000-0000-4000-8000-000000000083', NULL, 25, now() - interval '30 minutes', now() - interval '20 minutes',
     true, 10, 3, 40, now() - interval '20 minutes', true);
 INSERT INTO public.table_seats(table_id, user_id, seat_number, stack)
 VALUES ('30000000-0000-4000-8000-000000000083', '10000000-0000-4000-8000-000000000083', 1, 40);
@@ -583,10 +693,10 @@ SELECT sim.ok(CASE sim.mode()
 SELECT CASE sim.mode() WHEN 'before' THEN 'W9 STRAND REPRODUCED' ELSE 'W9 COMPLETES' END;
 
 -- ===========================================================================
--- W10. EXACT ACLs AND SECURITY DEFINER POSTURE ON ALL 9 MODIFIED FUNCTIONS
+-- W10. EXACT ACLs AND SECURITY DEFINER POSTURE ON ALL 10 MODIFIED FUNCTIONS
 -- ===========================================================================
 SELECT sim.ok(sim.mode() = 'before' OR (
-  -- 8 internal functions: service_role ONLY
+  -- 9 internal functions: service_role ONLY
   has_function_privilege('service_role', 'public.fn_lightning_player_legality(uuid,timestamptz,uuid[],jsonb)', 'EXECUTE')
   AND NOT has_function_privilege('anon', 'public.fn_lightning_player_legality(uuid,timestamptz,uuid[],jsonb)', 'EXECUTE')
   AND NOT has_function_privilege('authenticated', 'public.fn_lightning_player_legality(uuid,timestamptz,uuid[],jsonb)', 'EXECUTE')
@@ -596,6 +706,11 @@ SELECT sim.ok(sim.mode() = 'before' OR (
   AND NOT has_function_privilege('anon', 'public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamptz,text,uuid,jsonb)', 'EXECUTE')
   AND NOT has_function_privilege('authenticated', 'public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamptz,text,uuid,jsonb)', 'EXECUTE')
   AND NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public.fn_lightning_form_hand(uuid,uuid[],smallint,smallint,uuid,interval,interval,timestamptz,text,uuid,jsonb)'::regprocedure)
+
+  AND has_function_privilege('service_role', 'public.fn_lightning_instance_begin_dealing(uuid,interval,timestamptz)', 'EXECUTE')
+  AND NOT has_function_privilege('anon', 'public.fn_lightning_instance_begin_dealing(uuid,interval,timestamptz)', 'EXECUTE')
+  AND NOT has_function_privilege('authenticated', 'public.fn_lightning_instance_begin_dealing(uuid,interval,timestamptz)', 'EXECUTE')
+  AND NOT (SELECT prosecdef FROM pg_proc WHERE oid = 'public.fn_lightning_instance_begin_dealing(uuid,interval,timestamptz)'::regprocedure)
 
   AND has_function_privilege('service_role', 'public.fn_lightning_pool_enter(uuid,timestamptz)', 'EXECUTE')
   AND NOT has_function_privilege('anon', 'public.fn_lightning_pool_enter(uuid,timestamptz)', 'EXECUTE')
@@ -632,6 +747,6 @@ SELECT sim.ok(sim.mode() = 'before' OR (
   AND has_function_privilege('service_role', 'public.fn_cash_game_lobby(uuid)', 'EXECUTE')
   AND NOT has_function_privilege('anon', 'public.fn_cash_game_lobby(uuid)', 'EXECUTE')
   AND (SELECT prosecdef FROM pg_proc WHERE oid = 'public.fn_cash_game_lobby(uuid)'::regprocedure)
-), 'W10 exact ACLs and SECURITY DEFINER posture preserved on all 9 functions');
+), 'W10 exact ACLs and SECURITY DEFINER posture preserved on all 10 functions');
 
 SELECT 'LIGHTNING_WAVE1_POSTGRES_PASS ' || sim.mode();

@@ -72,6 +72,7 @@ const TRANSIENT_OR_BOUNDED = new Set([
   'POOL_SESSION_NOT_ACTIVE',
   'CASHOUT_PENDING',
   'ANCHOR_LEFT',
+  'TOP_UP_PENDING',
   'NO_STACK',
   'ALREADY_RESERVED',
   'IN_HAND',
@@ -80,7 +81,6 @@ const TRANSIENT_OR_BOUNDED = new Set([
 
 const BLIND_OFF_EXEMPT = new Set([
   'SITTING_OUT',
-  'TOP_UP_PENDING',
   'DISCONNECTED',
   'CASH_HOURLY_CAP_DRAIN',
   'LIGHTNING_JOINS_DISABLED',
@@ -262,17 +262,29 @@ describe('Every Lightning legality refusal code is exhaustively classified and w
       );
     }
 
-    // fn_lightning_pool_enter allows confirmed hr_blind_off re-entry when joins are disabled.
+    // fn_lightning_pool_enter allows confirmed hr_blind_off re-entry when joins are disabled
+    // ONLY when hands_remaining > 0.
     expect(poolEnterCode).toMatch(/NOT\s+public\.fn_lightning_joins_enabled\s*\(/i);
     expect(poolEnterCode).toMatch(/hr_blind_off/i);
+    expect(poolEnterCode).toContain('fn_cash_leave_check');
 
-    // fn_lightning_blind_off_waive guards cash_cluster_events when cluster_id IS NULL.
+    // fn_lightning_blind_off_waive strictly self-enforces compliance reasons (no cs.hr_blind_off bypass)
+    // and guards cash_cluster_events when cluster_id IS NULL.
+    expect(waiveCode).not.toContain('cs.hr_blind_off');
     expect(waiveCode).toMatch(/IF\s+v_cluster_id\s+IS\s+NOT\s+NULL\s+THEN/i);
+
+    // Uncharged top-up intents are cancelled on blind-off entry without bypassing TOP_UP_PENDING.
+    expect(setBlindOffCode).toContain(
+      "smarter_private.lightning_top_up_finish(p_table_id, p_user_id, 'blind_off')"
+    );
+    expect(reaperCode).toContain(
+      "smarter_private.lightning_top_up_finish(v_seat.table_id, s.player_id, 'blind_off')"
+    );
   });
 });
 
 describe('Wave 1 migration invariants (20261213053925): atomicity, observation-only alerts, lobby, and PG 17 proof', () => {
-  it('is a single bounded atomic transaction with zero horse branches, all 9 pre/post MD5 pins, and inline probes', () => {
+  it('is a single bounded atomic transaction with zero horse branches, all 10 pre/post MD5 pins, and inline probes', () => {
     const clean = stripSqlComments(WAVE1_SQL);
     expect(clean.match(/^BEGIN;$/gm)?.length).toBe(1);
     expect(clean.match(/^COMMIT;$/gm)?.length).toBe(1);
@@ -283,6 +295,7 @@ describe('Wave 1 migration invariants (20261213053925): atomicity, observation-o
     for (const pre of [
       '198c1735d891e5cc4afb018a35552f5c',
       'a43e5ca5a39f8dd452eee32b0c4b9c57',
+      '8a45171bf7d64797cef0f063535b52d7',
       '96e362dbbb5438ce3052af94a2e18fb5',
       'f2093cab9c8d670f0235db6795b3d43c',
       '9a4f520e526e798228b67e504071107b',
@@ -295,14 +308,15 @@ describe('Wave 1 migration invariants (20261213053925): atomicity, observation-o
     }
 
     for (const post of [
-      'b7e289416def5bc559e95157e5c03d60',
-      'baa9f439dbc22a3b07027a87b59fc866',
-      'c8c6f654686161799ebe106274fbec12',
-      'd3b24aa2e560e81a648dc5a3d0656771',
-      'd38b6921e44895961406feff1c15a276',
-      'f63fe87ec4f8fff51ed13689ee6122af',
-      'b1262f044750871550cc53052ec2e73a',
-      'eb29202d1dfc77e527705d5ad76859d6',
+      '840a4181ddadc3e12be82c5768f79780',
+      '1c9ad5a5905372a8807f7ce8d7ae8885',
+      'c8f783c6f1a0fd2cf63cdd87880dc0ff',
+      'ce08ecdc5514e572819999d98823fc1d',
+      '36ca8468c5ee55c623861f6e54f02365',
+      '630e2943f6811eae160a4ed2751848bf',
+      '291155c96b6c0b2869c3c3febf7501c8',
+      '023d56f2f9c1d2839f303f5788fa00b0',
+      '6fe6317ee7eb36526962eb1cee2066df',
       'a75d5fa328a88ca04c906075919962cb',
     ]) {
       expect(WAVE1_SQL, `missing post-image ${post}`).toContain(post);
@@ -311,18 +325,21 @@ describe('Wave 1 migration invariants (20261213053925): atomicity, observation-o
     for (const fn of [
       'public.fn_lightning_player_legality',
       'public.fn_lightning_form_hand',
+      'public.fn_lightning_instance_begin_dealing',
       'public.fn_lightning_pool_enter',
       'public.fn_lightning_blind_off_waive',
       'public.fn_lightning_reap_expired_disconnects',
       'public.fn_cash_session_set_blind_off',
       'public.fn_cash_session_evaluate',
-      'public.fn_lightning_alert_sweep',
       'public.fn_cash_game_lobby',
     ]) {
       const idx = WAVE1_SQL.indexOf(`-- @probe-for: ${fn}`);
       expect(idx, `missing @probe-for for ${fn}`).toBeGreaterThan(-1);
       expect(idx).toBeLessThan(WAVE1_SQL.indexOf('COMMIT;'));
     }
+    const sweepExempt = WAVE1_SQL.indexOf('-- @probe-exempt: public.fn_lightning_alert_sweep');
+    expect(sweepExempt).toBeGreaterThan(-1);
+    expect(sweepExempt).toBeLessThan(WAVE1_SQL.indexOf('COMMIT;'));
   });
 
   it('fn_lightning_alert_sweep adds all 3 observation-only checks and never mutates seats, sessions, or clusters', () => {
@@ -361,7 +378,7 @@ describe('Wave 1 migration invariants (20261213053925): atomicity, observation-o
       expect(proof).toContain(`${id} COMPLETES`);
     }
     expect(proof).toContain(
-      'W10 exact ACLs and SECURITY DEFINER posture preserved on all 9 functions'
+      'W10 exact ACLs and SECURITY DEFINER posture preserved on all 10 functions'
     );
   });
 });
