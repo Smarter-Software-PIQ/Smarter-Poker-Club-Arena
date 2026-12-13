@@ -223,7 +223,7 @@ describe('a draining worker', () => {
   });
 
   it('a freed player does not wake a draining worker', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const { w, rpc } = worker();
     w.setDraining(true);
     w.start();
@@ -239,7 +239,10 @@ describe('a draining worker', () => {
 
 describe('the supervisor through LIGHTNING -> PENDING_OFF -> MUST_MOVE', () => {
   it('keeps the worker (draining) and every hand in the air, then stops it and closes the rooms at once', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+    });
     let mode: 'lightning' | 'pending_off' | 'must_move' = 'lightning';
     const rpc = formRpc();
     const hosting = hostingStub();
@@ -482,7 +485,10 @@ describe('Lightning belongs only to Action and Madness templates', () => {
   it.each(['classic', 'unknown', undefined, null])(
     'never starts a new worker for %s',
     async (template) => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+        now: Date.UTC(2026, 11, 11, 18, 0, 0),
+      });
       db.rows = [
         {
           id: A,
@@ -515,7 +521,10 @@ describe('Lightning belongs only to Action and Madness templates', () => {
   it.each(['action', 'madness'])(
     'keeps %s formation eligible, then drains its existing host if the template becomes Classic',
     async (template) => {
-      vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+      vi.useFakeTimers({
+        toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+        now: Date.UTC(2026, 11, 11, 18, 0, 0),
+      });
       db.rows = [
         {
           id: A,
@@ -600,7 +609,10 @@ describe('Lightning belongs only to six-seat games (owner, 2026-10-19)', () => {
     ['action', 8],
     ['madness', null],
   ])('never starts a new worker for %s at %s seats', async (template, handedness) => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+    });
     db.rows = [
       {
         id: A,
@@ -630,7 +642,10 @@ describe('Lightning belongs only to six-seat games (owner, 2026-10-19)', () => {
   });
 
   it('a six-seat game forms, and drains its existing host if its size stops being six', async () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'],
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+    });
     db.rows = [
       {
         id: A,

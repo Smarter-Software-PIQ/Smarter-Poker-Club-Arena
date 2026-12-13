@@ -395,10 +395,11 @@ export const MembershipService = {
     const userIds = data.map((m) => m.user_id);
     const profileMap: Record<string, NameableProfile & { avatar_url?: string }> = {};
     try {
-      const { data: profiles } = await supabase
+      const { data: profiles, error: profilesError } = await supabase
         .from('profiles')
         .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
         .in('id', userIds);
+      if (profilesError) throw profilesError;
       if (profiles) {
         for (const p of profiles) profileMap[p.id] = p;
       }

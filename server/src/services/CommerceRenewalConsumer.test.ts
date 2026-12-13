@@ -10,7 +10,7 @@ let consumer: Consumer;
 
 beforeEach(async () => {
   vi.resetModules();
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   mocked.rpc.mockReset();
   mocked.report.mockReset();
   mocked.frozen.mockReset();

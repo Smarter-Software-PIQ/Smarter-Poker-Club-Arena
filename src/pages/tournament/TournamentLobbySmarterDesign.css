@@ -482,6 +482,69 @@
 }
 .tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
   .details-content
+  .rk-nums
+  .rk-bb {
+  color: #c2dced;
+}
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
+  .rk-nums
+  .rk-bb--short,
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
+  .rk-hero__figure
+  .rk-bb--short {
+  color: #ffb4b4;
+}
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
+  .rk-nums
+  .rk-delta--up {
+  color: #74dfff;
+}
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
+  .rk-nums
+  .rk-delta--down {
+  color: #ffb4b4;
+}
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
+  .rk-rank
+  .rk-rank__move--up {
+  color: #74dfff;
+}
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
+  .rk-rank
+  .rk-rank__move--down {
+  color: #ffb4b4;
+}
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
+  .rk-follow-pin {
+  border: 4px solid transparent;
+  border-image: var(--arena-active) 13 / 6px stretch;
+  border-radius: 0;
+  background: linear-gradient(108deg, #13253a, #060e18 72%);
+  box-shadow: none;
+}
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
+  .rk-row--followed {
+  border-image-source: var(--arena-active);
+}
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
+  .rk-cutoff
+  span {
+  border-radius: 0;
+  border-color: #253e57;
+  background: #050d17;
+  color: #74dfff;
+}
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
   .tl-avatar {
   border: 1px solid #476079;
   background: #040d17;
@@ -499,6 +562,9 @@
 .tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
   .details-content
   .rk-filter,
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
+  .rk-ctrl-btn,
 .tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
   .details-content
   .rk-btn,
@@ -537,6 +603,9 @@
 .tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
   .details-content
   .rk-filter--on,
+.tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
+  .details-content
+  .rk-ctrl-btn--on,
 .tournament-details.arena-workspace.console-lobby.console-lobby.console-lobby
   .details-content
   .rk-btn--go {

@@ -9,7 +9,7 @@
 import { supabase } from '../lib/supabase';
 import { readPresence } from '../lib/ownProfile';
 import { masterBus } from '../core/MasterBus';
-import { generateDefaultAvatar } from '../utils/avatarGenerator';
+import { getAvatarWithFallback } from '../utils/avatarGenerator';
 import { reportError } from '../utils/errorReporter';
 import { publicOrigin } from '../lib/appBase';
 
@@ -111,7 +111,7 @@ class PlayerStatusServiceClass {
    */
   async getFriendsStatus(userId: string): Promise<PlayerStatus[]> {
     // Step 1: Get all friend IDs (bidirectional)
-    const [{ data: dir1 }, { data: dir2 }] = await Promise.all([
+    const [{ data: dir1, error: dir1Err }, { data: dir2, error: dir2Err }] = await Promise.all([
       supabase
         .from('friendships')
         .select('friend_id')
@@ -123,6 +123,8 @@ class PlayerStatusServiceClass {
         .eq('friend_id', userId)
         .eq('status', 'accepted'),
     ]);
+    if (dir1Err) reportError(dir1Err, 'PlayerStatusService.getFriendsStatus.dir1');
+    if (dir2Err) reportError(dir2Err, 'PlayerStatusService.getFriendsStatus.dir2');
 
     // Collect unique friend IDs
     const friendIds = new Set<string>();
@@ -183,7 +185,7 @@ class PlayerStatusServiceClass {
       type: 'profile_card',
       userId: profile.userId,
       username: profile.username,
-      avatarUrl: profile.avatarUrl || generateDefaultAvatar(),
+      avatarUrl: getAvatarWithFallback(profile.avatarUrl, profile.userId, profile.username),
       level: profile.level || 1,
       link: this.generateProfileLink(profile.userId),
     };

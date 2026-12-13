@@ -60,10 +60,18 @@ export const LIGHTNING_PRESENCE_RECONNECT_RETRY_MAX = 3;
 /** The retry backoff's random spread, so retries never line up exactly. */
 export const LIGHTNING_PRESENCE_RECONNECT_RETRY_JITTER_MS = 250;
 
-/** The registry's view of this reporter: the two transitions, nothing else. */
+/** Summary of players actually transitioned by one `fn_lightning_presence_report` call. */
+export interface LightningPresenceReportOutcome {
+  clusterId: string;
+  disconnectedPlayerIds: string[];
+  reconnectedPlayerIds: string[];
+}
+
+/** The registry's view of this reporter: the two transitions, plus optional outcome hook. */
 export interface LightningPresenceReport {
   disconnected(clusterId: string, playerId: string): void;
   reconnected(clusterId: string, playerId: string): void;
+  setOnReported?(listener: ((outcome: LightningPresenceReportOutcome) => void) | null): void;
 }
 
 export interface LightningPresenceReporterDeps {
@@ -73,6 +81,20 @@ export interface LightningPresenceReporterDeps {
   debounceMs?: number;
   /** Injected for tests; Math.random otherwise. */
   random?: () => number;
+  /** Notified when `fn_lightning_presence_report` confirms stamped/cleared players. */
+  onReported?: (outcome: LightningPresenceReportOutcome) => void;
+}
+
+function extractReportedPlayerIds(list: unknown): string[] {
+  if (!Array.isArray(list)) return [];
+  const out: string[] = [];
+  for (const item of list) {
+    if (item && typeof item === 'object') {
+      const pid = (item as { player_id?: unknown }).player_id;
+      if (isUuid(pid)) out.push(pid);
+    }
+  }
+  return out;
 }
 
 const defaultRpc: LightningRpcClient = (fn, args) =>
@@ -105,6 +127,7 @@ export class LightningPresenceReporter implements LightningPresenceReport {
   private readonly random: () => number;
   /** In-flight flushes, so a shutdown (or a test) can wait for them. */
   private readonly inFlight = new Set<Promise<void>>();
+  private onReported: ((outcome: LightningPresenceReportOutcome) => void) | null;
 
   constructor(deps: LightningPresenceReporterDeps = {}) {
     this.rpc = deps.rpc ?? defaultRpc;
@@ -112,6 +135,11 @@ export class LightningPresenceReporter implements LightningPresenceReport {
     this.now = deps.now ?? Date.now;
     this.debounceMs = deps.debounceMs ?? LIGHTNING_PRESENCE_REPORT_DEBOUNCE_MS;
     this.random = deps.random ?? Math.random;
+    this.onReported = deps.onReported ?? null;
+  }
+
+  setOnReported(listener: ((outcome: LightningPresenceReportOutcome) => void) | null): void {
+    this.onReported = listener;
   }
 
   disconnected(clusterId: string, playerId: string): void {
@@ -180,7 +208,7 @@ export class LightningPresenceReporter implements LightningPresenceReport {
     disconnected.sort();
     reconnected.sort();
     try {
-      const { error } = await this.rpc('fn_lightning_presence_report', {
+      const { data, error } = await this.rpc('fn_lightning_presence_report', {
         p_cluster_id: clusterId,
         p_disconnected: disconnected,
         p_reconnected: reconnected,
@@ -189,6 +217,22 @@ export class LightningPresenceReporter implements LightningPresenceReport {
       if (!error) {
         for (const playerId of batch.keys()) {
           this.reconnectRetries.delete(`${clusterId}:${playerId}`);
+        }
+        const payload = data && typeof data === 'object' ? (data as Record<string, unknown>) : null;
+        if (payload && payload.ok !== false && this.onReported) {
+          const disconnectedPlayerIds = extractReportedPlayerIds(payload.disconnected);
+          const reconnectedPlayerIds = extractReportedPlayerIds(payload.reconnected);
+          if (disconnectedPlayerIds.length > 0 || reconnectedPlayerIds.length > 0) {
+            try {
+              this.onReported({
+                clusterId,
+                disconnectedPlayerIds,
+                reconnectedPlayerIds,
+              });
+            } catch {
+              /* listener must never disrupt presence flushing */
+            }
+          }
         }
         return;
       }

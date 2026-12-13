@@ -52,6 +52,12 @@ export class SeatAliasBook {
     return this.aliasById.size;
   }
 
+  /** Drop cached serialized frame strings without losing seat aliases. */
+  clearCache(): void {
+    this.lastIn = null;
+    this.lastOut = '';
+  }
+
   /** Make sure this account has an alias. Anything that is not a UUID is ignored. */
   register(userId: unknown): void {
     if (typeof userId !== 'string' || !UUID_WHOLE.test(userId)) return;
@@ -59,6 +65,7 @@ export class SeatAliasBook {
     if (this.aliasById.has(id)) return;
     this.aliasById.set(id, randomUUID());
     this.lastIn = null;
+    this.lastOut = '';
   }
 
   /** The alias other viewers see for this account, or null when the table never knew it. */

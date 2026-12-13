@@ -5,9 +5,9 @@ from unittest.mock import patch
 from pathlib import Path
 spec=importlib.util.spec_from_file_location('boot_witness',Path(__file__).with_name('horse-public-bootstrap-witness.py'));m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
 class BootstrapWitness(unittest.TestCase):
- def logs(self):
+ def logs(self,count=8):
   lines=['PRIVATE-ACTOR CARD SECRET']
-  for i in range(8):
+  for i in range(count):
    lines.extend([f'2026-10-27T06:00:01.000Z [HorseDecisionWorker] shard {i} pooled public bootstrap loaded 24369 profiles at 1793080801000',f'2026-10-27T06:00:01.001Z [HorseDecisionWorker] shard {i} boot step pooled_public_profiles ok in 999ms (1000ms since worker services began)',f'2026-10-27T06:00:02.000Z [HorseDecisionWorker] shard {i} services ready 2000ms after they began'])
   return ('\n'.join(lines)+'\n').encode()
  def test_actual_closed_markers_and_no_private_output(self):
@@ -67,4 +67,30 @@ class BootstrapWitness(unittest.TestCase):
   raw=self.logs()+b'2026-10-27T06:00:03Z PRIVATE-IN-WINDOW\n'*20001
   self.assertLess(len(raw),m.MAX_BYTES)
   with self.assertRaisesRegex(ValueError,'log_line_bound'):m.parse_logs(raw,'2026-10-27T06:00:00Z')
+ def test_four_shard_ccx33_host_passes_and_mismatched_shard_counts_fail_closed(self):
+  ident=('a'*64+' sha256:'+'b'*64+' true '+'c'*40+' 2026-10-27T06:00:00Z').encode()
+  health4={'releaseSha':'c'*40,'running':True,'liveness':'ok','instanceId':'1-1234abcd','liveHorseDecision':{'phase':'ready','workerCount':4,'workers':[{'index':i,'phase':'ready'} for i in range(4)]}}
+  replies4=[ident,json.dumps(health4).encode(),b'c'*40,self.logs(4),ident,json.dumps(health4).encode()]
+  with patch.object(m,'bounded',side_effect=replies4):
+   out=m.remote('c'*40)
+  self.assertEqual(out['workersReadyAtObservation'],4)
+  self.assertEqual([row['shard'] for row in out['shards']],[0,1,2,3])
+  self.assertEqual(m.validate_receipt(out,'c'*40),out)
+  # Mismatched log shard count (3 shards logged when health reports workerCount=4) fails closed.
+  with patch.object(m,'bounded',side_effect=[ident,json.dumps(health4).encode(),b'c'*40,self.logs(3),ident,json.dumps(health4).encode()]):
+   with self.assertRaisesRegex(ValueError,'missing_shard'):m.remote('c'*40)
+  # Mismatched health workers array (workerCount=4 with only 3 ready workers) fails closed.
+  bad_health=json.loads(json.dumps(health4));bad_health['liveHorseDecision']['workers']=bad_health['liveHorseDecision']['workers'][:3]
+  with patch.object(m,'bounded',side_effect=[ident,json.dumps(bad_health).encode()]):
+   with self.assertRaisesRegex(ValueError,'workers_unavailable'):m.remote('c'*40)
+  # Out-of-bounds workerCount (0, 9, True) fails closed in health and receipt validation.
+  for bad_wc in [0,9,True]:
+   bh=json.loads(json.dumps(health4));bh['liveHorseDecision']['workerCount']=bad_wc
+   with patch.object(m,'bounded',side_effect=[ident,json.dumps(bh).encode()]):
+    with self.assertRaisesRegex(ValueError,'workers_unavailable'):m.remote('c'*40)
+   br=json.loads(json.dumps(out));br['workersReadyAtObservation']=bad_wc
+   with self.assertRaisesRegex(ValueError,'remote_receipt'):m.validate_receipt(br,'c'*40)
+  # Receipt with workersReadyAtObservation=4 and only 3 shard rows fails closed.
+  short_receipt=json.loads(json.dumps(out));short_receipt['shards']=short_receipt['shards'][:3]
+  with self.assertRaisesRegex(ValueError,'remote_receipt'):m.validate_receipt(short_receipt,'c'*40)
 if __name__=='__main__':unittest.main()

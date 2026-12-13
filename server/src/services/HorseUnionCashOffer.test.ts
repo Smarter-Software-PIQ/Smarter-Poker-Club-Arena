@@ -70,7 +70,19 @@ describe('the actual cash seat-offer handler obeys the relaunched union schedule
     vi.spyOn(fleet, 'sitsWithAutoTopUp').mockResolvedValue(false);
     const seat = vi.spyOn(fleet, 'seatHorse').mockResolvedValue(true);
     const seats =
-      human === null ? [] : [{ user_id: 'human', table_id: table.id, seat_number: 1, ...human }];
+      human === null
+        ? []
+        : [
+            {
+              user_id: 'human',
+              table_id: table.id,
+              seat_number: 1,
+              // Already seated past the 40–75s new-table join delay window so this
+              // schedule test exercises the overnight offer-claim gate itself.
+              joined_at: new Date(Date.now() - 120_000).toISOString(),
+              ...human,
+            },
+          ];
     const claimed = await fleet.claimOfferedSeats(
       [table],
       seats,

@@ -127,7 +127,7 @@ describe('player HUD entitlement: the engine-memory service', () => {
   });
 
   it('REVIEW M7: one membership read in flight per viewer however many requests arrive, given up after 2 s', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const signals: AbortSignal[] = [];
       const readMembership = vi.fn(

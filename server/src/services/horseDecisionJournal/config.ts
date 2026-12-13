@@ -218,15 +218,17 @@ export const HORSE_JOURNAL_DRAIN_MIN_FREE_BYTES = 1024 * 1024 * 1024;
      1. Live-writer micro-batch coalescing (HORSE_JOURNAL_BATCH_COALESCE_MS = 250ms,
         immediate flush at 16 records / 256 KiB / stop()) packs ~8-10x more records
         into each segment file so 72h fits in ~100K-150K segments per shard.
-     2. Soft per-shard segment target (500K for legacy shards 0-1, preserving shard 0's
-        237,613 Phase 6A/6B hold and full 8M record cap; 350K for shards 2+ -> 3.1M
-        max across 8 shards = 14.1% of 22M inodes) drains excess via the B1 non-dropping
-        ring drain (RING_RETIRE_LIMIT per append) with zero dropped capture.
+     2. Soft per-shard segment target (500K across all shards: legacy shards 0-1
+        preserve shard 0's 237,613 Phase 6A/6B hold and full 8M record cap, and
+        shards 2+ match 500K for 4-shard ccx33 symmetry -> 2.0M max across 4 shards
+        = 9.1% of 22M inodes, or 4.0M max across 8 shards = 18.2%) drains excess
+        via the B1 non-dropping ring drain (RING_RETIRE_LIMIT per append) with zero
+        dropped capture.
      3. Filesystem inode floor (HORSE_JOURNAL_RETENTION_DISK_FLOOR_INODE_PCT = 40% free,
         i.e. yield 72h byte override at >=60% host inode usage) protects host inodes
         alongside diskFloorBytes. */
 export const HORSE_JOURNAL_WRITER_TARGET_SEGMENTS = 500_000;
-export const HORSE_JOURNAL_WRITER_ADDITIONAL_TARGET_SEGMENTS = 350_000;
+export const HORSE_JOURNAL_WRITER_ADDITIONAL_TARGET_SEGMENTS = 500_000;
 export const HORSE_JOURNAL_RETENTION_DISK_FLOOR_INODE_PCT = 40;
 export const HORSE_JOURNAL_MAX_DISK_FLOOR_INODE_PCT = 95;
 export const HORSE_JOURNAL_BATCH_COALESCE_MS = 250;
@@ -508,7 +510,7 @@ export function runtimeHorseJournalArchiveOptions(
 
 /** The live writer's archive options: the allocation above plus the time
  * guarantee (default 72 h, 32 GiB disk floor, 40% free inode floor) and soft
- * per-shard segment inode target (500K legacy shards 0-1; 350K shards 2+). Only
+ * per-shard segment inode target (500K across all shards for 4-shard symmetry). Only
  * the engine's own writer (startHorseDecisionJournal / prespawnHorseDecisionJournalWriter)
  * opens with these; every reader, tool and test that builds
  * runtimeHorseJournalArchiveOptions keeps byte-bound retirement exactly as before. */

@@ -10,7 +10,8 @@
  * no HUD access. #SmarterDesign (.claude/skills/smarter-design/SKILL.md): one mast, chrome readouts, cases,
  * ledger rows and chrome keys; mobile first.
  */
-import { useCallback, useEffect, useMemo, useState, type FormEvent } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState, type FormEvent } from 'react';
+import { useIsMounted } from '../../hooks/useIsMounted';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import { ArenaReadings, ArenaState } from '../../components/ops/ArenaOps';
 import { useOptionalToast } from '../../components/common/Toast';
@@ -63,23 +64,28 @@ export default function HudStaffDeskPage() {
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState<string | null>(null);
   const [status, setStatus] = useState<{ text: string; error: boolean } | null>(null);
+  const mountedRef = useIsMounted();
+  const searchSeqRef = useRef(0);
+  const busyRef = useRef<string | null>(null);
 
   const loadOverview = useCallback(async () => {
     const answer = await fetchHudStaffOverview();
+    if (!mountedRef.current) return;
     setOverview(
       answer.ok
         ? { phase: 'ready', value: answer.value }
         : { phase: 'failed', message: answer.message }
     );
-  }, []);
+  }, [mountedRef]);
   const loadReports = useCallback(async () => {
     const answer = await fetchHudStaffReports(50);
+    if (!mountedRef.current) return;
     setReports(
       answer.ok
         ? { phase: 'ready', value: answer.value }
         : { phase: 'failed', message: answer.message }
     );
-  }, []);
+  }, [mountedRef]);
 
   useEffect(() => {
     void loadOverview();
@@ -103,51 +109,81 @@ export default function HudStaffDeskPage() {
 
   const onSearch = async (event: FormEvent) => {
     event.preventDefault();
+    const seq = ++searchSeqRef.current;
     const q = query.trim();
     if (q.length < HUD_FIND_MIN_CHARS) {
       setFound({ phase: 'failed', message: 'Type At Least Two Letters' });
       return;
     }
     setFound({ phase: 'loading' });
-    const answer = await findHudStaffPlayers(q);
-    setFound(
-      answer.ok
-        ? { phase: 'ready', value: answer.value }
-        : { phase: 'failed', message: answer.message }
-    );
+    try {
+      const answer = await findHudStaffPlayers(q);
+      if (!mountedRef.current || searchSeqRef.current !== seq) return;
+      setFound(
+        answer.ok
+          ? { phase: 'ready', value: answer.value }
+          : { phase: 'failed', message: answer.message }
+      );
+    } catch {
+      if (!mountedRef.current || searchSeqRef.current !== seq) return;
+      setFound({ phase: 'failed', message: 'Could Not Search Right Now' });
+    }
   };
 
   const changeBeta = async (player: { userId: string; username: string }, on: boolean) => {
-    if (busy) return;
-    setBusy(`beta:${player.userId}`);
-    const answer = await setHudStaffBeta(player.userId, on);
-    setBusy(null);
-    if (answer.ok) {
-      say(on ? `${player.username} Added To Beta` : `${player.username} Removed From Beta`, false);
-      await loadOverview();
-    } else {
-      say(`Not Changed. ${answer.message}`, true);
+    if (busyRef.current) return;
+    const key = `beta:${player.userId}`;
+    busyRef.current = key;
+    setBusy(key);
+    try {
+      const answer = await setHudStaffBeta(player.userId, on);
+      if (!mountedRef.current) return;
+      if (answer.ok) {
+        say(
+          on ? `${player.username} Added To Beta` : `${player.username} Removed From Beta`,
+          false
+        );
+        await loadOverview();
+      } else {
+        say(`Not Changed. ${answer.message}`, true);
+      }
+    } catch {
+      if (!mountedRef.current) return;
+      say('Not Changed. Try Again.', true);
+    } finally {
+      busyRef.current = null;
+      if (mountedRef.current) setBusy(null);
     }
   };
 
   const changeRevoked = async (player: { userId: string; username: string }, revoked: boolean) => {
-    if (busy) return;
+    if (busyRef.current) return;
     if (revoked && reason.trim().length < HUD_REVOKE_REASON_MIN_CHARS) {
       say('Write A Short Reason Before Removing The HUD', true);
       return;
     }
-    setBusy(`revoke:${player.userId}`);
-    const answer = await setHudStaffRevoked(player.userId, revoked, reason);
-    setBusy(null);
-    if (answer.ok) {
-      say(
-        revoked ? `HUD Removed For ${player.username}` : `HUD Restored For ${player.username}`,
-        false
-      );
-      if (revoked) setReason('');
-      await loadOverview();
-    } else {
-      say(`Not Changed. ${answer.message}`, true);
+    const key = `revoke:${player.userId}`;
+    busyRef.current = key;
+    setBusy(key);
+    try {
+      const answer = await setHudStaffRevoked(player.userId, revoked, reason);
+      if (!mountedRef.current) return;
+      if (answer.ok) {
+        say(
+          revoked ? `HUD Removed For ${player.username}` : `HUD Restored For ${player.username}`,
+          false
+        );
+        if (revoked) setReason('');
+        await loadOverview();
+      } else {
+        say(`Not Changed. ${answer.message}`, true);
+      }
+    } catch {
+      if (!mountedRef.current) return;
+      say('Not Changed. Try Again.', true);
+    } finally {
+      busyRef.current = null;
+      if (mountedRef.current) setBusy(null);
     }
   };
 

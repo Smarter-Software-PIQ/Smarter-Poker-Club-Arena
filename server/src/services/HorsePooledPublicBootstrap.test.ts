@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { PooledPublicProfiles } from '../engine/horseDecision/pooledPublicProfiles.js';
 import { freshExploitCounters } from '../engine/HorseOpponentExploit.js';
 const mock = vi.hoisted(() => ({
@@ -42,6 +42,7 @@ function table(rows: ReturnType<typeof row>[]) {
 }
 
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
   vi.clearAllMocks();
   const query = {
     select: mock.select,
@@ -55,6 +56,9 @@ beforeEach(() => {
   mock.order.mockReturnValue(query);
   mock.gt.mockReturnValue(query);
   mock.limit.mockReturnValue(query);
+});
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 it('reads only saved public columns with observed hands, by keyset, before the first decision', async () => {

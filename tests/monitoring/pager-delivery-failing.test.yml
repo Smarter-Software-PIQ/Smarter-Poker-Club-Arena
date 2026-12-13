@@ -1,0 +1,168 @@
+# PagerDeliveryFailing / CriticalEmailDeliveryFailing (2026-12-13, incident 0f8762c7).
+# Proves:
+#   1. A single transient webhook failure (exact Dec 13 10:31:54Z reproduction:
+#      1 serverError during Postgres 2XL upgrade restart, healed 25s later)
+#      NEVER fires PagerDeliveryFailing.
+#   2. A brief 1-minute burst of webhook failures that recovers promptly NEVER
+#      fires PagerDeliveryFailing.
+#   3. A sustained webhook outage (failures every 1m matching codex-inbox /
+#      pager-sms group_interval) FIRES PagerDeliveryFailing with the 15-minute
+#      failure count and resolves within ~4-5m after recovery (not 15m).
+#   4. Single transient email failures and brief 1m email bursts NEVER fire
+#      CriticalEmailDeliveryFailing, while a sustained email outage at
+#      email-critical's 5m group_interval FIRES and resolves after recovery.
+rule_files:
+  - ../../infra/monitoring/alert-rules.yml
+evaluation_interval: 30s
+tests:
+  - name: single transient webhook failure never fires PagerDeliveryFailing (Dec 13 0f8762c7 reproduction)
+    interval: 30s
+    input_series:
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager",integration="webhook",reason="serverError"}'
+        values: '0 0 1x40'
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager",integration="webhook",reason="clientError"}'
+        values: '0x42'
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager",integration="webhook",reason="other"}'
+        values: '0x42'
+    alert_rule_test:
+      - alertname: PagerDeliveryFailing
+        eval_time: 1m
+        exp_alerts: []
+      - alertname: PagerDeliveryFailing
+        eval_time: 5m
+        exp_alerts: []
+      - alertname: PagerDeliveryFailing
+        eval_time: 6m
+        exp_alerts: []
+      - alertname: PagerDeliveryFailing
+        eval_time: 10m
+        exp_alerts: []
+      - alertname: PagerDeliveryFailing
+        eval_time: 15m
+        exp_alerts: []
+
+  - name: brief 1-minute burst of webhook failures that recovers never fires PagerDeliveryFailing
+    interval: 30s
+    # 3 failures between 1m and 2m, then completely healthy.
+    # [4m] recency window drops to 0 at 6m (4m after last increment at 2m),
+    # strictly before `for: 5m` completes.
+    input_series:
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager",integration="webhook",reason="serverError"}'
+        values: '0 0 1 2 3x36'
+    alert_rule_test:
+      - alertname: PagerDeliveryFailing
+        eval_time: 2m
+        exp_alerts: []
+      - alertname: PagerDeliveryFailing
+        eval_time: 5m30s
+        exp_alerts: []
+      - alertname: PagerDeliveryFailing
+        eval_time: 6m30s
+        exp_alerts: []
+      - alertname: PagerDeliveryFailing
+        eval_time: 7m
+        exp_alerts: []
+      - alertname: PagerDeliveryFailing
+        eval_time: 10m
+        exp_alerts: []
+
+  - name: sustained webhook outage fires PagerDeliveryFailing and resolves promptly after recovery
+    interval: 30s
+    # 1 failure every 1m from 1m through 9m (9 failures total), then healthy.
+    # At 2m: increase[15m] >= 2 and increase[4m] > 0 -> pending starts at 2m.
+    # At 7m: pending for 5m -> FIRES with the 15-minute failure count (7).
+    # Last increment at 9m; by 14m increase[4m] == 0 -> RESOLVED (within 5m, not 15m).
+    input_series:
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager",integration="webhook",reason="serverError"}'
+        values: '0 0 1 1 2 2 3 3 4 4 5 5 6 6 7 7 8 8 9x24'
+    alert_rule_test:
+      - alertname: PagerDeliveryFailing
+        eval_time: 6m30s
+        exp_alerts: []
+      - alertname: PagerDeliveryFailing
+        eval_time: 7m
+        exp_alerts:
+          - exp_labels:
+              severity: critical
+              component: monitoring
+            exp_annotations:
+              summary: 'The operational inbox webhook has failed 7 delivery attempt(s) in fifteen minutes'
+              description: |
+                Alertmanager could not deliver to World Hub's
+                /api/internal/alertmanager-page, which since 2026-09-13 records
+                every alert in public.operational_alert_events and sends no SMS
+                (docs/runbooks/operational-alert-intake.md). A `serverError` is
+                almost always a 503 "Operational inbox unavailable": that table
+                lives in PokerIQ-Production, so the inbox is down whenever the
+                database is. Every serverError on 2026-10-03 (16:45, 19:20,
+                20:30-21:15) was a database outage. Check DatabaseNotAnswering
+                and GET /v1/projects/kuklfnapbkmacvwxktbh/health?services=db
+                first. While the database is down the critical emails are the
+                only channel that reaches a person, and they do not depend on
+                the database. A `clientError` is a 4xx: check FIRST for HTTP 402
+                (`x-vercel-error: DEPLOYMENT_DISABLED` / Vercel billing pause on
+                team `smarter-poker`, https://vercel.com/smarter-poker/~/settings/invoices
+                - 2026-12-02 incident e00ab6af), then 401/403 bearer secret drift
+                (/opt/smarter-poker-monitoring/cron_secret against World Hub
+                CRON_SECRET). A failure with NO HTTP status (reason `other`: DNS,
+                connect, TLS handshake, timeout) means the request never reached
+                Vercel: check WorldHubUnreachableFromMonitoring and
+                smarter_poker_web_probe_failure{kind=...} FIRST. On 2026-12-09
+                09:58-12:06 Chicago (incident 567fc8dd) the smarter.poker
+                registration had lapsed and the registrar parked the name, so
+                every POST died in the TLS handshake while Vercel and the database
+                were healthy; check https://rdap.namecheap.com/domain/smarter.poker
+                (expiration) and that NS is ns1/ns2.vercel-dns.com.
+                This alert goes to email for the same reason.
+              runbook: 'https://github.com/Smarter-Poker/Smarter-Poker-Club-Arena/blob/main/docs/changelog/2026-09-11-the-pager-is-watched.md'
+      - alertname: PagerDeliveryFailing
+        eval_time: 14m
+        exp_alerts: []
+
+  - name: single transient email failure and brief burst never fire CriticalEmailDeliveryFailing
+    interval: 30s
+    # 2 failures between 1m and 1m30s, then healthy. [6m] drops to 0 at 7m30s
+    # (6m after 1m30s), strictly before `for: 7m` completes at 8m30s.
+    input_series:
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager",integration="email",reason="other"}'
+        values: '0 0 1 2x30'
+    alert_rule_test:
+      - alertname: CriticalEmailDeliveryFailing
+        eval_time: 7m
+        exp_alerts: []
+      - alertname: CriticalEmailDeliveryFailing
+        eval_time: 8m30s
+        exp_alerts: []
+      - alertname: CriticalEmailDeliveryFailing
+        eval_time: 12m
+        exp_alerts: []
+
+  - name: sustained email outage at email-critical 5m group_interval fires CriticalEmailDeliveryFailing and resolves
+    interval: 30s
+    # Failures every 5m: at 1m (idx 2), 6m (idx 12), 11m (idx 22), 16m (idx 32), then healthy.
+    # Note: in promtool syntax `Vx9` emits 10 samples (= 5m at 30s interval).
+    # Pending begins at 6m (2 failures in 15m, active in 6m), stays true across 11m and 16m,
+    # fires at 13m (6m + 7m), and resolves by 23m (>6m after 16m).
+    input_series:
+      - series: 'alertmanager_notifications_failed_total{job="alertmanager",integration="email",reason="other"}'
+        values: '0 0 1x9 2x9 3x9 4x20'
+    alert_rule_test:
+      - alertname: CriticalEmailDeliveryFailing
+        eval_time: 12m30s
+        exp_alerts: []
+      - alertname: CriticalEmailDeliveryFailing
+        eval_time: 13m
+        exp_alerts:
+          - exp_labels:
+              severity: warning
+              component: monitoring
+            exp_annotations:
+              summary: 'Alertmanager has failed 3 email delivery attempt(s) in fifteen minutes'
+              description: |
+                The email leg is the fallback the pager alarm above is routed to, so
+                it is worth knowing separately when it breaks. If BOTH legs are
+                failing, the only remaining signal is MonitoringCanary going absent
+                from the dashboard.
+      - alertname: CriticalEmailDeliveryFailing
+        eval_time: 23m
+        exp_alerts: []

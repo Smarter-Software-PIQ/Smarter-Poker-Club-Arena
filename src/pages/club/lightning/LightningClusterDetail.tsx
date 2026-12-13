@@ -25,7 +25,7 @@
  * No card is ever shown (the doors redact; nothing here renders a card), and
  * horses read exactly like every other player (Law 10.5).
  */
-import { lazy, Suspense, useCallback, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useState, type ReactNode } from 'react';
 import ArenaWorkspaceHeader from '../../../components/lobby/ArenaWorkspaceHeader';
 import PageBar from '../../../components/help/PageBar';
 import { useToast } from '../../../components/common/Toast';
@@ -75,8 +75,9 @@ import LightningOperatorControls, {
 } from './LightningOperatorControls';
 import styles from '../ClubLightningOperationsPage.module.css';
 import { chipCents } from '../../../utils/cashierAmount';
+import { lazyWithRetry } from '../../../utils/lazyWithRetry';
 
-const LightningLatencyChart = lazy(() => import('./LightningLatencyChart'));
+const LightningLatencyChart = lazyWithRetry(() => import('./LightningLatencyChart'));
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 

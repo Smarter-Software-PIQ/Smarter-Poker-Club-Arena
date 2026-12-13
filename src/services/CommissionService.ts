@@ -196,10 +196,15 @@ export const CommissionService = {
       );
     }
 
-    const { data: subs } = await supabase
+    const { data: subs, error: subsError } = await supabase
       .from('sub_agents')
       .select('id, club_id, commission_pct, updated_at')
       .eq('parent_agent_id', agentId);
+
+    if (subsError) {
+      reportError(subsError, 'CommissionService.getRates.sub_agents', { agentId });
+      throw subsError;
+    }
 
     (subs || []).forEach((s) =>
       rates.push({

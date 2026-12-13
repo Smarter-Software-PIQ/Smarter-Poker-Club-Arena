@@ -51,18 +51,24 @@ SITE=ca-static.smarter.poker
 # Host configs this route may replace. Append the outgoing target's hash here
 # in the same reviewed change that edits the target.
 #   cbf77db4...  the bytes observed on the origin on 2026-10-27: the site
-#                without the three security headers.
+#                without security headers.
+#   8e1db0be...  the 2026-12-10 target (HSTS, nosniff, Referrer-Policy only),
+#                superseded on 2026-12-12 by the full 8-header policy.
 SUPERSEDED=(
   cbf77db44f27c7d3640362be6e8271218a85ec3ba808973b89930515f2931d79
+  8e1db0be9ffd8c60f6a28b13b5ddc27efba3261855cc3818a5e987bfcc601e2c
 )
 # Host configs the successor (infra/ca-origin/Caddyfile) may replace: earlier
 # reviewed versions of that same gateway Caddyfile. Append the outgoing
 # Caddyfile's hash here in the same reviewed change that edits it.
 #   e0193cd9...  infra/ca-origin/Caddyfile as of 81f95acbe2 (2026-11-05): the
-#                gateway config without the three security headers, observed
-#                on the origin by the publish of 3ff0fcc899 on 2026-12-10.
+#                gateway config without security headers, observed on the
+#                origin by the publish of 3ff0fcc899 on 2026-12-10.
+#   93b3a31f...  the 2026-12-10 gateway Caddyfile (HSTS, nosniff, Referrer-Policy
+#                only), superseded on 2026-12-12 by the full 8-header policy.
 SUPERSEDED_BY_SUCCESSOR=(
   e0193cd9856ad1cd925959343ff0309cb31ffc073c394b0406a3bd175c851d70
+  93b3a31fb5eae7a99c3ab4f2d1557d55e17b1b4159c7466cfe8b01529fbcca70
 )
 
 verdict() { echo "ORIGIN_CONFIG=$1"; }
@@ -195,7 +201,7 @@ for _ in 1 2 3 4 5; do
     "https://$SITE/build-info.json" 2>/dev/null | tr -d '\r')" \
     && grep -q ' 200' <<< "${HEADERS%%$'\n'*}"; then
     PROOF=present
-    for NAME in strict-transport-security x-content-type-options referrer-policy; do
+    for NAME in strict-transport-security x-content-type-options referrer-policy content-security-policy x-frame-options permissions-policy cross-origin-opener-policy cross-origin-resource-policy; do
       if ! grep -qi "^$NAME:" <<< "$HEADERS"; then PROOF=missing; fi
     done
     break

@@ -1,5 +1,5 @@
 import { emptyManagerWakeInbox } from './__fixtures__/emptyManagerWakeInbox.js';
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const fixture = vi.hoisted(() => ({
   from: vi.fn(),
@@ -409,10 +409,14 @@ function cohortManager(
 
 describe('new-format satellite completion at the actual full-ticket boundary', () => {
   beforeEach(() => {
+    vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
     fixture.rpc.mockReset();
     fixture.from.mockReset();
     fixture.reportError.mockClear();
     setMaintenanceFrozen(false);
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
   it('the actual pause-ready callback prioritizes a pending qualifier boundary and otherwise advances hand-for-hand', () => {
     const f = cohortManager();

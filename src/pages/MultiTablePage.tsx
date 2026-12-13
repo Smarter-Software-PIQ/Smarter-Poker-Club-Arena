@@ -33,6 +33,7 @@ import { arenaDisplayText } from '../lib/arenaDisplay/text';
  * Legacy URL: /table/:tableId still routes here with a single table
  */
 
+import { useNoticeBar } from '../components/common/useNoticeBar';
 import React, {
   useState,
   useCallback,
@@ -40,6 +41,7 @@ import React, {
   useEffect,
   useLayoutEffect,
   useMemo,
+  useSyncExternalStore,
   Suspense,
   type CSSProperties,
 } from 'react';
@@ -154,6 +156,29 @@ import {
 } from '../lightning/lightningSession';
 import { resolveLightningSeatRooms } from '../lightning/lightningSeatRecovery';
 import { anchorsShownByOpenRooms } from '../lightning/lightningAnchorTabs';
+import {
+  captureCurrentWindowGeometry,
+  computeDesktopGridLayout,
+  computeUrgentActionQueue,
+  cycleDesktopMultiTableLayoutMode,
+  DESKTOP_INTERACTIVE_GRID_MIN_H,
+  DESKTOP_INTERACTIVE_GRID_MIN_W,
+  handleMultiTableAltShortcut,
+  isInteractiveTabFocusTarget,
+  isPopoutTableWindow,
+  openTablePopoutWindow,
+  saveStoredPopoutGeometry,
+  shouldPlayTableAudioAlert,
+  sweepClosedPopoutWindows,
+} from '../lib/desktopMultiTable';
+import { hasSuspendedAudioContext, resumeTrackedAudioContexts } from '../lib/audioContexts';
+import { createDesktopPopoutRelay, type DesktopPopoutRelay } from '../lib/desktopPopoutRelay';
+import {
+  getDesktopPreferences,
+  resetAllDesktopPreferences,
+  subscribeDesktopPreferences,
+  updateDesktopPreferences,
+} from '../lib/desktopPreferences';
 
 // Lazy-load TablePage for code splitting
 const TablePage = lazyWithRetry(() => import('./TablePage'));
@@ -639,7 +664,13 @@ const makeHubTab = (path: string): TableInstance => ({
 
 /** What the swipe handlers read from a touch event - the part React's synthetic
  *  TouchEvent and the DOM's own TouchEvent have in common. */
-type SwipeTouchEvent = { touches: ArrayLike<{ clientX: number; clientY: number }> };
+type SwipePoint = { identifier: number; clientX: number; clientY: number };
+type SwipeTouchEvent = { touches: ArrayLike<SwipePoint>; changedTouches: ArrayLike<SwipePoint> };
+
+function horizontalTravel(start: SwipePoint, point: SwipePoint) {
+  const dx = point.clientX - start.clientX;
+  return Math.abs(dx) > Math.abs(point.clientY - start.clientY) && Math.abs(dx) > 10 ? dx : 0;
+}
 
 /** How a lobby tab holding a page of its own hides its mounted game lobby. */
 const HELD_LOBBY_STYLE: CSSProperties = { visibility: 'hidden' };
@@ -889,7 +920,7 @@ export default function MultiTablePage() {
    */
   const capNoticeAtRef = useRef<Record<string, number>>({});
   const notifyCapReached = useCallback(
-    (reason: 'add' | 'route' | 'seated', tableId?: string) => {
+    (reason: 'add' | 'route' | 'seated' | 'hub', tableId?: string) => {
       // Dan 2026-08-21: a tournament seat that cannot be opened is not a toast
       // - the player is about to be blinded off a game they paid for. Announce
       // the refusal so TournamentAutoSeat can raise the large popup.
@@ -905,8 +936,10 @@ export default function MultiTablePage() {
       const msg =
         reason === 'seated'
           ? `You are already playing ${MAX_TABLES} tables. Close one to open the table you were just seated at.`
-          : `You are playing the maximum of ${MAX_TABLES} tables. Close one first.`;
-      toast.warning(msg, 6000);
+          : reason === 'hub'
+            ? `Too many pages are open (${MAX_TABLES} max). Close a page first.`
+            : `You are playing the maximum of ${MAX_TABLES} tables. Close one first.`;
+      toast.warning(msg, 6000, undefined, `cap-${reason}-${now}`);
     },
     [toast]
   );
@@ -969,7 +1002,159 @@ export default function MultiTablePage() {
     false,
     'global'
   );
-  const isTileView = preferredTileView && tables.length > 1;
+  const [viewportDims, setViewportDims] = useState<{ w: number; h: number }>(() =>
+    typeof window === 'undefined'
+      ? { w: 1280, h: 800 }
+      : { w: window.innerWidth, h: window.innerHeight }
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const settleTimers = new Set<number>();
+    const clearSettleTimers = () => {
+      for (const id of settleTimers) window.clearTimeout(id);
+      settleTimers.clear();
+    };
+    const syncDims = () => {
+      setViewportDims((prev) =>
+        prev.w === window.innerWidth && prev.h === window.innerHeight
+          ? prev
+          : { w: window.innerWidth, h: window.innerHeight }
+      );
+    };
+    const syncDimsSettled = () => {
+      syncDims();
+      clearSettleTimers();
+      for (const delay of [120, 320]) {
+        const id = window.setTimeout(() => {
+          settleTimers.delete(id);
+          syncDims();
+        }, delay);
+        settleTimers.add(id);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncDimsSettled();
+    };
+    window.addEventListener('resize', syncDims);
+    window.addEventListener('pageshow', syncDimsSettled);
+    document.addEventListener('fullscreenchange', syncDimsSettled);
+    document.addEventListener('visibilitychange', onVisibility);
+    const fsMql = window.matchMedia?.('(display-mode: fullscreen)');
+    fsMql?.addEventListener?.('change', syncDimsSettled);
+    return () => {
+      clearSettleTimers();
+      window.removeEventListener('resize', syncDims);
+      window.removeEventListener('pageshow', syncDimsSettled);
+      document.removeEventListener('fullscreenchange', syncDimsSettled);
+      document.removeEventListener('visibilitychange', onVisibility);
+      fsMql?.removeEventListener?.('change', syncDimsSettled);
+    };
+  }, []);
+  const desktopPrefs = useSyncExternalStore(
+    subscribeDesktopPreferences,
+    () => getDesktopPreferences(user?.id),
+    () => getDesktopPreferences(null)
+  );
+  const desktopPrefsRef = useRef(desktopPrefs);
+  desktopPrefsRef.current = desktopPrefs;
+  const canDesktopInteractiveGrid =
+    tables.length > 1 &&
+    viewportDims.w >= DESKTOP_INTERACTIVE_GRID_MIN_W &&
+    viewportDims.h >= DESKTOP_INTERACTIVE_GRID_MIN_H;
+  const explicitDesktopGridMode =
+    desktopPrefs.multiTableLayoutMode === '1x2' ||
+    desktopPrefs.multiTableLayoutMode === '1x3' ||
+    desktopPrefs.multiTableLayoutMode === '2x2';
+  // Reconcile Tile View with explicit desktop layout preference:
+  // 'single' always forces single-table view; an explicit persisted grid mode
+  // ('1x2' | '1x3' | '2x2') automatically restores tile view on eligible desktops.
+  const isTileView =
+    tables.length > 1 &&
+    desktopPrefs.multiTableLayoutMode !== 'single' &&
+    (preferredTileView || (canDesktopInteractiveGrid && explicitDesktopGridMode));
+  const enterTileView = useCallback(() => {
+    if (tables.length <= 1) return;
+    setIsTileView(true);
+    if (desktopPrefsRef.current.multiTableLayoutMode === 'single') {
+      updateDesktopPreferences({ multiTableLayoutMode: 'auto' }, user?.id);
+    }
+  }, [tables.length, setIsTileView, user?.id]);
+  const exitTileView = useCallback(() => {
+    setIsTileView(false);
+    if (
+      desktopPrefsRef.current.multiTableLayoutMode === '1x2' ||
+      desktopPrefsRef.current.multiTableLayoutMode === '1x3' ||
+      desktopPrefsRef.current.multiTableLayoutMode === '2x2'
+    ) {
+      updateDesktopPreferences({ multiTableLayoutMode: 'single' }, user?.id);
+    }
+  }, [setIsTileView, user?.id]);
+  const desktopGridLayout = useMemo(
+    () =>
+      computeDesktopGridLayout({
+        viewportWidth: viewportDims.w,
+        viewportHeight: viewportDims.h,
+        tableCount: tables.length,
+        preferredMode: desktopPrefs.multiTableLayoutMode,
+      }),
+    [viewportDims.w, viewportDims.h, tables.length, desktopPrefs.multiTableLayoutMode]
+  );
+  const handleCycleDesktopLayoutMode = useCallback(() => {
+    const next = cycleDesktopMultiTableLayoutMode(
+      desktopPrefsRef.current.multiTableLayoutMode,
+      tables.length,
+      viewportDims.w
+    );
+    updateDesktopPreferences({ multiTableLayoutMode: next }, user?.id);
+    if (next === 'single') {
+      setIsTileView(false);
+    } else if (tables.length > 1) {
+      setIsTileView(true);
+    }
+  }, [tables.length, viewportDims.w, user?.id, setIsTileView]);
+  // 90ms hover dwell timer for optional actOnHoveredTable (prevents focus jitter
+  // when moving the mouse across side-by-side panes).
+  const hoverFocusTimerRef = useRef<number | null>(null);
+  // Tracks when a side-by-side pane was focused via direct mouse click so
+  // TablePage does not impose a 250ms click-guard on deliberate first clicks.
+  const [directClickFocusTableId, setDirectClickFocusTableId] = useState<string | null>(null);
+  // Stable per-table mute callback cache so React.memo(TablePage) skips 1Hz re-renders.
+  const tableMuteCbsRef = useRef<Map<string, () => void>>(new Map());
+  const handleQuickActionRef = useRef<
+    | ((
+        tabId: string,
+        action: 'sitout' | 'back' | 'leave' | 'leave-next-hand' | 'mute' | 'reload' | 'open-browser'
+      ) => Promise<void> | void)
+    | null
+  >(null);
+  const getTableMuteCb = useCallback((tableId: string): (() => void) => {
+    let cb = tableMuteCbsRef.current.get(tableId);
+    if (!cb) {
+      cb = () => {
+        void handleQuickActionRef.current?.(tableId, 'mute');
+      };
+      tableMuteCbsRef.current.set(tableId, cb);
+    }
+    return cb;
+  }, []);
+  // Pop-out popup-blocker fallback banner state (PR 3B): remembers the tableId
+  // whose pop-out window was blocked so the player gets a 1-click fallback to
+  // desktop side-by-side view or retry.
+  const [popoutBlockedTableId, setPopoutBlockedTableId] = useState<string | null>(null);
+  // Pop-out browser autoplay unlock banner state (Chrome/Edge/Safari/Firefox
+  // start newly opened pop-out windows with suspended AudioContexts until a
+  // user gesture inside that window resumes audio).
+  const [popoutAudioSuspended, setPopoutAudioSuspended] = useState(false);
+  // Shared BroadcastChannel pop-out relay & single notification leader ref.
+  const popoutRelayRef = useRef<DesktopPopoutRelay | null>(null);
+  const announcedPopoutTableIdRef = useRef<string | null>(null);
+  const poppedOutTableIdsRef = useRef<Set<string>>(new Set());
+  // Batch 3 per-table mute state + refs declared before alert/notification effects
+  // so no handler ever reads a ref before its declaration (no-tdz-in-table-route).
+  const [mutedIds, setMutedIds] = useState<string[]>([]);
+  const mutedIdsRef = useRef<string[]>(mutedIds);
+  mutedIdsRef.current = mutedIds;
+  const handleTabSelectRef = useRef<((tabId: string) => void) | null>(null);
   // Single-table mode: skip entrance animation entirely (prevents blank screen)
   const [tabEntranceComplete, setTabEntranceComplete] = useState(() => tables.length <= 1);
 
@@ -993,7 +1178,9 @@ export default function MultiTablePage() {
   activeIndexRef.current = activeIndex;
 
   // Swipe tracking refs
-  const touchStartRef = useRef<{ x: number; y: number; time: number } | null>(null);
+  const touchStartRef = useRef<
+    (SwipePoint & { time: number; order: string[]; index: number }) | null
+  >(null);
   const containerRef = useRef<HTMLDivElement>(null);
 
   const lastActiveTableIdRef = useRef<string | undefined>(undefined);
@@ -1134,7 +1321,6 @@ export default function MultiTablePage() {
   const [seatRebuildNotice, setSeatRebuildNotice] = useState<{
     request: number;
     isCurrent: () => boolean;
-    previousSeatedIds: string[];
     liveSeatIds: string[];
   } | null>(null);
   const deliveredSeatNoticeRef = useRef<typeof seatRebuildNotice>(null);
@@ -1176,16 +1362,8 @@ export default function MultiTablePage() {
     if (!seatRebuildNotice.isCurrent()) return;
     // Observe the committed result. State updaters remain pure under StrictMode.
     const committedIds = new Set(tables.map((tab) => tab.id));
-    const closed = seatRebuildNotice.previousSeatedIds.filter((id) => !committedIds.has(id)).length;
     const missing = seatRebuildNotice.liveSeatIds.filter((id) => !committedIds.has(id)).length;
-    if (closed > 0) {
-      toast.info(
-        closed === 1
-          ? 'Closed A Table You Are No Longer Seated At.'
-          : 'Closed ' + closed + ' Tables You Are No Longer Seated At.',
-        6000
-      );
-    }
+    // Prune departed seats quietly. Only a live seat the player cannot see needs attention.
     if (missing > 0) {
       toast.info(
         'You Have ' +
@@ -1197,7 +1375,7 @@ export default function MultiTablePage() {
           ' At A Time). Close A Table To Bring ' +
           (missing === 1 ? 'It' : 'Them') +
           ' In.',
-        7000
+        { vital: true, duration: 7000 }
       );
     }
   }, [seatRebuildNotice, tables, toast]);
@@ -1498,7 +1676,7 @@ export default function MultiTablePage() {
             }
           }, 250);
         }
-        setSeatRebuildNotice({ request, isCurrent, previousSeatedIds, liveSeatIds: ids });
+        setSeatRebuildNotice({ request, isCurrent, liveSeatIds: ids });
         /* Server truth has landed (round 3). The drill-in restore waits on this
          so a restored lobby tab is placed BESIDE the player's real seats
          rather than racing them for the last slot — and so it never wins that
@@ -1586,7 +1764,8 @@ export default function MultiTablePage() {
       if (!claimMoveAnnouncement(announcedMovesRef.current, fromId, destinationId)) return;
       const say = (name: string) => {
         // The destination-name read can finish after the user changes tabs.
-        if (isVisibleMove()) toast.info(`You've Been Moved To ${name}`, 6000);
+        if (isVisibleMove())
+          toast.info(`You've Been Moved To ${name}`, { vital: true, duration: 6000 });
       };
       if (knownName) {
         say(knownName);
@@ -1899,6 +2078,42 @@ export default function MultiTablePage() {
     }
   );
 
+  // Desktop Pop-Out Table Window (2026-12-11 / PR 3B popup-blocker fallback)
+  const handleOpenPopoutForTable = useCallback(
+    (tableId: string) => {
+      const senderId = popoutRelayRef.current?.windowId ?? 'main';
+      const result = openTablePopoutWindow(tableId, senderId, {
+        landscapeMode: desktopPrefsRef.current.landscapeMode,
+        userId: user?.id,
+      });
+      if (result.opened) {
+        if (!isPopoutTableWindow()) {
+          poppedOutTableIdsRef.current.add(tableId);
+          setMutedIds((prev) => (prev.includes(tableId) ? prev : [...prev, tableId]));
+        }
+        setPopoutBlockedTableId((prev) => (prev === tableId ? null : prev));
+        toast.info('Opened Table In A Separate Window', 2500);
+      } else {
+        setPopoutBlockedTableId(tableId);
+        toast.warning('Pop-Ups Blocked. Use Side-By-Side Or Allow Pop-Ups.', 4000);
+      }
+    },
+    [toast, user?.id]
+  );
+
+  useMasterBusSubscription(
+    'TABLE_MENU_ACTION',
+    (payload: { tableId?: string; action?: string }) => {
+      if (payload?.action === 'RESET_DESKTOP_LAYOUT') {
+        setIsTileView(false);
+        resetAllDesktopPreferences(user?.id);
+        return;
+      }
+      if (payload?.action !== 'POP_OUT_TABLE' || !payload.tableId) return;
+      handleOpenPopoutForTable(payload.tableId);
+    }
+  );
+
   useMasterBusSubscription(
     'TABLE_MENU_ACTION',
     (payload: { tableId?: string; action?: string }) => {
@@ -2039,7 +2254,7 @@ export default function MultiTablePage() {
       return;
     }
     if (prev.length >= MAX_TABLES) {
-      notifyCapReached('add');
+      notifyCapReached('hub');
       return;
     }
     const next = [
@@ -2088,7 +2303,7 @@ export default function MultiTablePage() {
       return;
     }
     if (prev.length >= MAX_TABLES) {
-      notifyCapReached('add');
+      notifyCapReached('hub');
       return;
     }
     const next = [...prev, makeHubTab(path)];
@@ -2352,7 +2567,6 @@ export default function MultiTablePage() {
    */
   const [realtimeDown, setRealtimeDown] = useState(false);
   useMasterBusSubscription('WS_DISCONNECTED', () => setRealtimeDown(true));
-  useMasterBusSubscription('WS_RECONNECTING', () => setRealtimeDown(true));
   useMasterBusSubscription('WS_CONNECTED', () => {
     setRealtimeDown(false);
     // Dan 2026-08-28 bug 1: a reconnect is exactly when this client's picture
@@ -2559,8 +2773,18 @@ export default function MultiTablePage() {
       if (left > 5 || left <= 0) continue;
       if (urgentAlertedRef.current.get(t.id) === deadline) continue;
       urgentAlertedRef.current.set(t.id, deadline);
-      if (soundService.isEnabled()) soundService.playTimerWarning();
-      haptic.strong();
+      if (
+        shouldPlayTableAudioAlert({
+          tableId: t.id,
+          mutedIds: mutedIdsRef.current,
+          soundEnabled: soundService.isEnabled(),
+        })
+      ) {
+        soundService.playTimerWarning();
+      }
+      if (!mutedIdsRef.current.includes(t.id)) {
+        haptic.strong();
+      }
     }
     const live = new Set(tables.map((t) => t.id));
     for (const id of urgentAlertedRef.current.keys()) {
@@ -2582,8 +2806,18 @@ export default function MultiTablePage() {
       // which left that one table's turn start completely silent. Hidden
       // means no tab is really "in front", so ping for all of them.
       if (t.isMyTurn && !was && (hidden || i !== activeIndex)) {
-        if (soundService.isEnabled()) soundService.playChatMessage();
-        haptic.light();
+        if (
+          shouldPlayTableAudioAlert({
+            tableId: t.id,
+            mutedIds: mutedIdsRef.current,
+            soundEnabled: soundService.isEnabled(),
+          })
+        ) {
+          soundService.playChatMessage();
+        }
+        if (!mutedIdsRef.current.includes(t.id)) {
+          haptic.light();
+        }
       }
       prevTurnMapRef.current.set(t.id, t.isMyTurn);
     }
@@ -2677,9 +2911,17 @@ export default function MultiTablePage() {
           originalIcon = iconLink?.href ?? originalIcon;
           badged = true;
         }
-        document.title = `YOUR TURN - ${arenaDisplayText(urgent.name)}`;
+        const secsLeft =
+          urgent.turnDeadlineMs !== undefined
+            ? Math.max(0, Math.ceil((urgent.turnDeadlineMs - serverNow()) / 1000))
+            : null;
+        document.title = `YOUR TURN - ${arenaDisplayText(urgent.name)}${
+          secsLeft !== null ? ` (${secsLeft}s)` : ''
+        }`;
         if (iconLink) iconLink.href = BADGE_ICON;
+        const isNotificationLeader = popoutRelayRef.current?.isLeader() ?? true;
         if (
+          isNotificationLeader &&
           desktopAlertsRef.current &&
           typeof Notification !== 'undefined' &&
           Notification.permission === 'granted' &&
@@ -2688,12 +2930,14 @@ export default function MultiTablePage() {
         ) {
           notifiedDeadlineRef.current.set(urgent.id, urgent.turnDeadlineMs);
           try {
+            const targetTableId = urgent.id;
             const n = new Notification('Your Turn', {
               body: arenaDisplayText(urgent.name),
               tag: `ca-turn-${urgent.id}`,
             });
             n.onclick = () => {
               window.focus();
+              handleTabSelectRef.current?.(targetTableId);
               n.close();
             };
           } catch {
@@ -2707,21 +2951,237 @@ export default function MultiTablePage() {
       }
     };
 
-    const iv = setInterval(apply, 1000);
-    document.addEventListener('visibilitychange', apply);
+    let iv: ReturnType<typeof setInterval> | null = null;
+    const syncTimer = () => {
+      apply();
+      const shouldPoll = document.visibilityState === 'hidden' && anyTurnLive;
+      if (shouldPoll && iv === null) {
+        iv = setInterval(apply, 1000);
+      } else if (!shouldPoll && iv !== null) {
+        clearInterval(iv);
+        iv = null;
+      }
+    };
+
+    syncTimer();
+    document.addEventListener('visibilitychange', syncTimer);
     return () => {
-      clearInterval(iv);
-      document.removeEventListener('visibilitychange', apply);
+      if (iv !== null) {
+        clearInterval(iv);
+        iv = null;
+      }
+      document.removeEventListener('visibilitychange', syncTimer);
       if (badged) {
         document.title = originalTitle;
         if (iconLink && originalIcon) iconLink.href = originalIcon;
       }
     };
+  }, [anyTurnLive]);
+
+  // ─── Batch 3: pop-out window relay & geometry sync ────────────────────
+  // Per-table mute state & refs live near the top of MultiTablePage so every
+  // alert/notification effect reads declared refs (no-tdz-in-table-route).
+  useEffect(() => {
+    const isPopout = isPopoutTableWindow();
+    const resolvePopoutTableId = (): string | null => {
+      const activeId = tablesRef.current[activeIndexRef.current]?.id;
+      if (
+        activeId &&
+        !activeId.startsWith(LOBBY_TAB_PREFIX) &&
+        !activeId.startsWith(HUB_TAB_PREFIX)
+      ) {
+        return activeId;
+      }
+      return announcedPopoutTableIdRef.current;
+    };
+    const persistPopoutGeometry = () => {
+      const currentId = resolvePopoutTableId();
+      if (!currentId) return;
+      const geom = captureCurrentWindowGeometry();
+      if (geom) saveStoredPopoutGeometry(currentId, geom, user?.id);
+    };
+
+    const relay = createDesktopPopoutRelay({
+      isPopout,
+      userId: user?.id,
+      onBeforeUnload: isPopout
+        ? (r) => {
+            persistPopoutGeometry();
+            const currentId = resolvePopoutTableId();
+            if (currentId) {
+              r.announceClosed(currentId);
+            }
+          }
+        : undefined,
+      onMessage: (msg) => {
+        if (msg.type === 'POPOUT_OPENED') {
+          if (!isPopout) {
+            poppedOutTableIdsRef.current.add(msg.tableId);
+            setMutedIds((prev) => (prev.includes(msg.tableId) ? prev : [...prev, msg.tableId]));
+          }
+        } else if (msg.type === 'POPOUT_CLOSED') {
+          if (!isPopout) {
+            poppedOutTableIdsRef.current.delete(msg.tableId);
+            setMutedIds((prev) => prev.filter((id) => id !== msg.tableId));
+          }
+        } else if (msg.type === 'POPOUT_MUTE_SYNC') {
+          // While a pop-out window owns this table, never let a pop-out unmute
+          // event re-enable main-window audio and create double turn chimes.
+          if (!isPopout && !msg.muted && poppedOutTableIdsRef.current.has(msg.tableId)) {
+            return;
+          }
+          setMutedIds((prev) => {
+            const has = prev.includes(msg.tableId);
+            if (msg.muted && !has) return [...prev, msg.tableId];
+            if (!msg.muted && has) return prev.filter((id) => id !== msg.tableId);
+            return prev;
+          });
+        } else if (msg.type === 'POPOUT_FOCUS') {
+          const hasTable = tablesRef.current.some((t) => t.id === msg.tableId);
+          if (!hasTable) return;
+          if (isPopout) {
+            if (tablesRef.current[activeIndexRef.current]?.id === msg.tableId) {
+              try {
+                window.focus();
+              } catch {
+                // Ignore browser focus restriction.
+              }
+            }
+          } else {
+            handleTabSelectRef.current?.(msg.tableId);
+            try {
+              window.focus();
+            } catch {
+              // Ignore browser focus restriction.
+            }
+          }
+        }
+      },
+    });
+    popoutRelayRef.current = relay;
+
+    if (!isPopout) {
+      // Safari / crashed pop-out reclaim: when a pop-out closes without firing
+      // beforeunload/pagehide, sweeping closed child handles on parent focus or
+      // visibility immediately restores audio on the main window.
+      const reclaimClosedPopouts = () => {
+        const closedIds = sweepClosedPopoutWindows();
+        if (closedIds.length === 0) return;
+        for (const closedId of closedIds) {
+          poppedOutTableIdsRef.current.delete(closedId);
+        }
+        setMutedIds((prev) => prev.filter((id) => !closedIds.includes(id)));
+      };
+      const onParentVisibility = () => {
+        if (document.visibilityState === 'visible') reclaimClosedPopouts();
+      };
+      window.addEventListener('focus', reclaimClosedPopouts);
+      document.addEventListener('visibilitychange', onParentVisibility);
+      return () => {
+        window.removeEventListener('focus', reclaimClosedPopouts);
+        document.removeEventListener('visibilitychange', onParentVisibility);
+        relay.destroy();
+        popoutRelayRef.current = null;
+      };
+    }
+
+    let resizeTimer: ReturnType<typeof setTimeout> | null = null;
+    const onResize = () => {
+      if (resizeTimer) clearTimeout(resizeTimer);
+      resizeTimer = setTimeout(() => {
+        resizeTimer = null;
+        persistPopoutGeometry();
+      }, 250);
+    };
+
+    const syncPopoutAudioBanner = () => {
+      setPopoutAudioSuspended(hasSuspendedAudioContext());
+    };
+    const unlockPopoutAudio = () => {
+      resumeTrackedAudioContexts();
+      setPopoutAudioSuspended(false);
+    };
+    const onPopoutVisibility = () => {
+      if (document.visibilityState === 'visible') syncPopoutAudioBanner();
+    };
+    const audioProbeTimer = window.setTimeout(syncPopoutAudioBanner, 350);
+    syncPopoutAudioBanner();
+
+    window.addEventListener('resize', onResize);
+    window.addEventListener('focus', syncPopoutAudioBanner);
+    document.addEventListener('visibilitychange', onPopoutVisibility);
+    window.addEventListener('pointerdown', unlockPopoutAudio, { capture: true });
+    window.addEventListener('keydown', unlockPopoutAudio, { capture: true });
+    return () => {
+      window.clearTimeout(audioProbeTimer);
+      if (resizeTimer) clearTimeout(resizeTimer);
+      window.removeEventListener('resize', onResize);
+      window.removeEventListener('focus', syncPopoutAudioBanner);
+      document.removeEventListener('visibilitychange', onPopoutVisibility);
+      window.removeEventListener('pointerdown', unlockPopoutAudio, { capture: true });
+      window.removeEventListener('keydown', unlockPopoutAudio, { capture: true });
+      relay.destroy();
+      popoutRelayRef.current = null;
+      announcedPopoutTableIdRef.current = null;
+    };
+  }, [user?.id]);
+
+  // Clear pending hover-dwell timer on unmount and on window blur (Alt+Tab /
+  // OS switch) so moving away from the browser can never trigger a delayed
+  // focus switch on return.
+  useEffect(() => {
+    const clearHoverFocus = () => {
+      if (hoverFocusTimerRef.current !== null) {
+        window.clearTimeout(hoverFocusTimerRef.current);
+        hoverFocusTimerRef.current = null;
+      }
+    };
+    window.addEventListener('blur', clearHoverFocus);
+    return () => {
+      window.removeEventListener('blur', clearHoverFocus);
+      clearHoverFocus();
+    };
   }, []);
 
-  // ─── Batch 3: per-table mute ──────────────────────────────────────────
-  // An audio decision only: the muted table stays fully live and visible.
-  const [mutedIds, setMutedIds] = useState<string[]>([]);
+  useEffect(() => {
+    if (popoutBlockedTableId && !tables.some((t) => t.id === popoutBlockedTableId)) {
+      setPopoutBlockedTableId(null);
+    }
+  }, [popoutBlockedTableId, tables]);
+
+  useEffect(() => {
+    const activeId = tables[activeIndex]?.id ?? null;
+    if (directClickFocusTableId && activeId !== directClickFocusTableId) {
+      setDirectClickFocusTableId(null);
+    }
+  }, [tables, activeIndex, directClickFocusTableId]);
+
+  // Announce pop-out table ownership once the pop-out window resolves its tableId
+  // so any open main window mutes duplicate alerts for this table while the pop-out stays unmuted.
+  const activePopoutTableId = tables[activeIndex]?.id ?? null;
+  useEffect(() => {
+    if (!isPopoutTableWindow()) return;
+    const relay = popoutRelayRef.current;
+    if (!relay) return;
+    const isRealTable =
+      Boolean(activePopoutTableId) &&
+      !activePopoutTableId!.startsWith(LOBBY_TAB_PREFIX) &&
+      !activePopoutTableId!.startsWith(HUB_TAB_PREFIX);
+    const prevId = announcedPopoutTableIdRef.current;
+    if (!isRealTable) {
+      if (prevId) {
+        relay.announceClosed(prevId);
+        announcedPopoutTableIdRef.current = null;
+      }
+      return;
+    }
+    if (prevId === activePopoutTableId) return;
+    if (prevId) {
+      relay.announceClosed(prevId);
+    }
+    announcedPopoutTableIdRef.current = activePopoutTableId;
+    relay.announceOpened(activePopoutTableId!);
+  }, [activePopoutTableId]);
 
   // ─── Batch 3: tab quick actions (long-press menu in the tab bar) ──────
   const handleQuickAction = useCallback(
@@ -2748,11 +3208,18 @@ export default function MultiTablePage() {
           if (t && isHubTab(t)) openInBrowser(t.hubUrl ?? '/hub');
           break;
         }
-        case 'mute':
+        case 'mute': {
+          const nextMuted = !mutedIdsRef.current.includes(tabId);
           setMutedIds((prev) =>
-            prev.includes(tabId) ? prev.filter((id) => id !== tabId) : [...prev, tabId]
+            nextMuted
+              ? prev.includes(tabId)
+                ? prev
+                : [...prev, tabId]
+              : prev.filter((id) => id !== tabId)
           );
+          popoutRelayRef.current?.syncMute(tabId, nextMuted);
           break;
+        }
         case 'leave-next-hand': {
           masterBus.emit('TABLE_MENU_ACTION', { tableId: tabId, action: 'LEAVE_TABLE_NEXT_HAND' });
           break;
@@ -2806,7 +3273,10 @@ export default function MultiTablePage() {
                five-minute clock that ends with the seat gone and the stack
                cashed out. The tab now carries the countdown, but the toast is
                what the player is looking at in the moment they tap. */
-            toast.info(sitOutStartedMessage(tablesRef.current, tabId), 3500);
+            toast.info(sitOutStartedMessage(tablesRef.current, tabId), {
+              vital: true,
+              duration: 3500,
+            });
           } else {
             toast.error(res?.error || 'Could Not Sit Out', 4000);
           }
@@ -2825,6 +3295,7 @@ export default function MultiTablePage() {
     },
     [toast, navigate]
   );
+  handleQuickActionRef.current = handleQuickAction;
 
   // ─── Batch 3: sit out everywhere / back everywhere ────────────────────
   // One tap instead of four trips through per-table menus. Direct engine
@@ -2858,7 +3329,7 @@ export default function MultiTablePage() {
               cashCount === 1 ? 'Seat Is' : 'Seats Are'
             } Held For Up To 5 Minutes.`
           : `Sitting Out At ${ok} ${ok === 1 ? 'Table' : 'Tables'}`,
-        4500
+        { vital: true, duration: 4500 }
       );
     }
     if (ok < live.length) toast.error('Some Tables Could Not Sit Out', 4000);
@@ -3159,6 +3630,36 @@ export default function MultiTablePage() {
     },
     [tables, activeIndex, trackedTimeout, navigate, hidden, location.pathname, location.search]
   );
+  handleTabSelectRef.current = handleTabSelect;
+
+  // ─── Desktop Action-First Urgent Queue (advisory & user-triggered only) ───
+  // Strictly respects the NO AUTO TABLE SWITCHING law: displays waiting tables
+  // ordered by shortest remaining clock so the player can jump with 1 click or
+  // Alt+U. Never switches activeIndex automatically.
+  const urgentActionQueue = useMemo(() => {
+    if (hidden || tables.length < 2 || viewportDims.w < DESKTOP_INTERACTIVE_GRID_MIN_W) {
+      return [];
+    }
+    return computeUrgentActionQueue(
+      tables.map((t) => {
+        const parsedDecision = parseTimed(t.decision);
+        return {
+          id: t.id,
+          name: arenaDisplayText(t.name),
+          gameCode: t.gameCode,
+          stakes: t.stakes,
+          isTable: isTableTab(t),
+          isMyTurn: t.isMyTurn,
+          turnDeadlineMs: t.turnDeadlineMs,
+          decisionDeadlineMs: parsedDecision ? parsedDecision.at : undefined,
+          decisionKind: parsedDecision?.kind,
+        };
+      }),
+      nowMs
+    );
+  }, [hidden, tables, viewportDims.w, nowMs]);
+  const urgentActionQueueRef = useRef(urgentActionQueue);
+  urgentActionQueueRef.current = urgentActionQueue;
 
   // ─── Batch 3: quick-join sheet on "+" ─────────────────────────────────
   // Two taps to a new seat: "+" now offers up to five joinable cash tables
@@ -3902,12 +4403,26 @@ export default function MultiTablePage() {
         hasSubscribedOnce = true;
       }
     });
-    const pollId = setInterval(refresh, QUICK_JOIN_SPIN_POLL_MS);
+    const pollId = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void refresh();
+    }, QUICK_JOIN_SPIN_POLL_MS);
+    const handleVisibilityChange = () => {
+      if (!cancelled && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void refresh();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
 
     return () => {
       cancelled = true;
       if (debounce) clearTimeout(debounce);
       clearInterval(pollId);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       void supabase.removeChannel(channel);
     };
   }, [quickJoin.open, spinSheetScope]);
@@ -4120,8 +4635,16 @@ export default function MultiTablePage() {
     let cancelled = false;
     (async () => {
       try {
-        const { data } = await supabase.from('tables').select('id, club_id').in('id', unresolved);
-        if (cancelled || !data) return;
+        const { data, error } = await supabase
+          .from('tables')
+          .select('id, club_id')
+          .in('id', unresolved);
+        if (cancelled) return;
+        if (error) {
+          reportError(error, 'MultiTablePage.club_lookup');
+          return;
+        }
+        if (!data) return;
         for (const row of data as { id: string; club_id: string | null }[]) {
           if (row.club_id) clubLookupCacheRef.current.set(row.id, row.club_id);
         }
@@ -4504,6 +5027,7 @@ export default function MultiTablePage() {
     start: () => {},
     move: () => {},
     end: () => {},
+    cancel: () => {},
   });
   const hubKeysRef = useRef<((e: KeyboardEvent) => void) | null>(null);
 
@@ -4854,6 +5378,7 @@ export default function MultiTablePage() {
        stops the mouse and not the keyboard. */
     if (quickJoin.open || showSessionAgg) return;
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.isComposing) return;
       // P1-5 FIX: never hijack keystrokes while the user is typing in an input,
       // textarea, select, or contenteditable (table chat, raise amount, modals),
       // and ignore shortcuts pressed with Ctrl/Meta/Alt. Shift stays allowed for
@@ -4864,10 +5389,23 @@ export default function MultiTablePage() {
         (target.tagName === 'INPUT' ||
           target.tagName === 'TEXTAREA' ||
           target.tagName === 'SELECT' ||
-          target.isContentEditable)
+          target.isContentEditable ||
+          Boolean(
+            target.closest?.(
+              'input, textarea, select, [contenteditable="true"], [role="textbox"], [role="combobox"], [role="searchbox"]'
+            )
+          ))
       ) {
         return;
       }
+      // An open modal dialog (Buy-In, Cashier, Settings, Hand Detail, 2FA, etc.)
+      // owns all keyboard traversal and shortcuts; never reorder or switch tables behind it.
+      const modalOpen = () =>
+        Boolean(
+          quickJoin.open ||
+          showSessionAgg ||
+          document.querySelector('[aria-modal="true"], dialog[open]')
+        );
       const lightningKey = lightningShortcut(e, readLightningPrefs().shortcutModifier);
       if (
         lightningKey === 'nextUrgent' ||
@@ -4876,7 +5414,7 @@ export default function MultiTablePage() {
       ) {
         if (
           tableBlocksLightningNavigation() ||
-          document.querySelector('[aria-modal="true"]') ||
+          modalOpen() ||
           !lightningCapabilities(detectLightningPlatform(readLightningPlatformSignals())).hotkeys
         )
           return;
@@ -4895,30 +5433,24 @@ export default function MultiTablePage() {
         }
         return;
       }
-      // Audit round 3 (a11y): Alt+Arrow moves the ACTIVE tab - the keyboard
-      // path to reorder, matching the quick menu's Move Left/Right.
+      // Desktop user-triggered urgent jump (Alt+U / macOS Option+U) and
+      // keyboard tab reorder (Alt+Shift+ArrowLeft / Alt+Shift+ArrowRight).
       if (
-        e.altKey &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
+        handleMultiTableAltShortcut(e, {
+          tables: tablesRef.current,
+          activeIndex: activeIndexRef.current,
+          urgentQueue: urgentActionQueueRef.current,
+          modalOpen: Boolean(document.querySelector('[aria-modal="true"]') || modalOpen()),
+          onSelectTable: handleTabSelect,
+          onReorder: handleReorder,
+        })
       ) {
-        e.preventDefault();
-        const cur = activeIndexRef.current;
-        const t = tablesRef.current[cur];
-        if (t) {
-          const to =
-            e.key === 'ArrowLeft'
-              ? Math.max(0, cur - 1)
-              : Math.min(tablesRef.current.length - 1, cur + 1);
-          handleReorder(t.id, to);
-        }
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
-      // An open modal dialog (Buy-In, Cashier, Settings, Hand Detail, etc.) owns
+      // An open modal dialog (Buy-In, Cashier, Settings, Hand Detail, Quick Join, Session) owns
       // Tab focus traversal and number keys; never switch tables behind it.
-      if (document.querySelector('[aria-modal="true"]')) return;
+      if (document.querySelector('[aria-modal="true"]') || modalOpen()) return;
       // Number keys 1..MAX_TABLES to switch tables. Derived from the constant
       // rather than a hardcoded '4' so the cap has exactly one definition.
       if (e.key >= '1' && e.key <= String(MAX_TABLES)) {
@@ -4926,26 +5458,59 @@ export default function MultiTablePage() {
         // and this press is not a request to change tables.
         if (tableSizingOwnsNumberRow()) return;
         const idx = parseInt(e.key) - 1;
-        if (idx < tables.length) {
-          setActiveIndex(idx);
+        const targetTab = tablesRef.current[idx];
+        if (targetTab) {
+          if (hoverFocusTimerRef.current !== null) {
+            window.clearTimeout(hoverFocusTimerRef.current);
+            hoverFocusTimerRef.current = null;
+          }
+          handleTabSelect(targetTab.id);
         }
         return;
       }
-      // Tab / Shift+Tab to cycle
+      // Tab / Shift+Tab to cycle open tables from an active poker felt surface,
+      // while preserving WCAG 2.1.2 (No Keyboard Trap) from document.body and
+      // native Tab traversal on single tables, lobby/hub tabs, and interactive controls.
       if (e.key === 'Tab') {
+        const list = tablesRef.current;
+        if (list.length <= 1) return;
+        const activeTab = list[activeIndexRef.current];
+        if (!activeTab || !isTableTab(activeTab)) return;
+        if (
+          e.target === document.body ||
+          e.target === document.documentElement ||
+          document.activeElement === document.body ||
+          document.activeElement === document.documentElement
+        ) {
+          return;
+        }
+        if (
+          isInteractiveTabFocusTarget(e.target) ||
+          isInteractiveTabFocusTarget(document.activeElement)
+        ) {
+          return;
+        }
         e.preventDefault();
-        setActiveIndex((prev) => {
-          if (e.shiftKey) {
-            return prev <= 0 ? tables.length - 1 : prev - 1;
-          }
-          return prev >= tables.length - 1 ? 0 : prev + 1;
-        });
+        if (hoverFocusTimerRef.current !== null) {
+          window.clearTimeout(hoverFocusTimerRef.current);
+          hoverFocusTimerRef.current = null;
+        }
+        const prev = activeIndexRef.current;
+        const nextIdx = e.shiftKey
+          ? prev <= 0
+            ? list.length - 1
+            : prev - 1
+          : prev >= list.length - 1
+            ? 0
+            : prev + 1;
+        const nextTab = list[nextIdx];
+        if (nextTab) handleTabSelect(nextTab.id);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    // A hub frame's document forwards Alt+Arrow here too (HubFrame 2), so the
-    // reorder shortcut works with focus inside Social. Tab and digits stay
-    // with the page: a browser tab does not steal them.
+    // A hub frame's document forwards Alt-modified shortcuts (Alt+Shift+Arrow
+    // reorder, Alt+U urgent jump) here too (HubFrame 2), so they work with focus
+    // inside Social. Tab and digits stay with the page: a browser tab does not steal them.
     hubKeysRef.current = handleKeyDown;
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
@@ -4953,87 +5518,156 @@ export default function MultiTablePage() {
     };
   }, [tables.length, hidden, handleReorder, handleTabSelect, quickJoin.open, showSessionAgg]);
 
+  // Opt-in desktop Mouse Side Buttons (Back = 3, Forward = 4) switch open tables
+  // cleanly without triggering browser Back/Forward navigation away from live tables.
+  useEffect(() => {
+    if (hidden || tables.length <= 1 || !desktopPrefs.mouseSideButtonSwitch) return;
+    const hasBlockingOverlay = () =>
+      Boolean(
+        quickJoin.open ||
+        showSessionAgg ||
+        document.querySelector('[aria-modal="true"], dialog[open]')
+      );
+    const onMouseSideDown = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      if (hasBlockingOverlay()) return;
+      e.preventDefault();
+      e.stopPropagation();
+      if (hoverFocusTimerRef.current !== null) {
+        window.clearTimeout(hoverFocusTimerRef.current);
+        hoverFocusTimerRef.current = null;
+      }
+      const list = tablesRef.current;
+      if (list.length <= 1) return;
+      const prev = activeIndexRef.current;
+      const nextIdx =
+        e.button === 3
+          ? prev <= 0
+            ? list.length - 1
+            : prev - 1
+          : prev >= list.length - 1
+            ? 0
+            : prev + 1;
+      const nextTab = list[nextIdx];
+      if (nextTab) handleTabSelect(nextTab.id);
+    };
+    const onMouseSideSuppress = (e: MouseEvent) => {
+      if (e.button !== 3 && e.button !== 4) return;
+      if (hasBlockingOverlay()) return;
+      e.preventDefault();
+      e.stopPropagation();
+    };
+    window.addEventListener('mousedown', onMouseSideDown, true);
+    window.addEventListener('mouseup', onMouseSideSuppress, true);
+    window.addEventListener('auxclick', onMouseSideSuppress, true);
+    return () => {
+      window.removeEventListener('mousedown', onMouseSideDown, true);
+      window.removeEventListener('mouseup', onMouseSideSuppress, true);
+      window.removeEventListener('auxclick', onMouseSideSuppress, true);
+    };
+  }, [
+    hidden,
+    tables.length,
+    desktopPrefs.mouseSideButtonSwitch,
+    quickJoin.open,
+    showSessionAgg,
+    handleTabSelect,
+  ]);
+
+  // WCAG 2.1 AA polite screen-reader announcement when a background table enters
+  // the advisory urgent action queue (never switches tables automatically).
+  const [urgentQueueAnnouncement, setUrgentQueueAnnouncement] = useState('');
+  const lastAnnouncedUrgentKeyRef = useRef('');
+  useEffect(() => {
+    const firstBg = urgentActionQueue.find((entry) => entry.tableId !== activeTableId);
+    if (!firstBg) {
+      lastAnnouncedUrgentKeyRef.current = '';
+      setUrgentQueueAnnouncement('');
+      return;
+    }
+    const key = `${firstBg.tableId}:${firstBg.critical ? 'crit' : 'norm'}`;
+    if (key !== lastAnnouncedUrgentKeyRef.current) {
+      lastAnnouncedUrgentKeyRef.current = key;
+      setUrgentQueueAnnouncement(`Action Needed At ${firstBg.label}, Press Alt+U To Focus`);
+    }
+  }, [urgentActionQueue, activeTableId]);
+
+  const urgentRankByTableId = useMemo(() => {
+    const map = new Map<string, number>();
+    urgentActionQueue.forEach((entry, index) => {
+      map.set(entry.tableId, index + 1);
+    });
+    return map;
+  }, [urgentActionQueue]);
+
   // ─── Swipe Gesture Handling ──────────────────────────────────────────
   /* Typed on the shape both React's synthetic TouchEvent and the native one
      share, because a hub frame's document delivers the NATIVE kind (see
      HubFrame): a swipe that starts on a World Hub page has to move the strip
      exactly as one that starts on the felt does. */
+  const cancelSwipe = useCallback(() => {
+    touchStartRef.current = null;
+    setSwipeOffset(0);
+  }, []);
+
   const handleTouchStart = useCallback(
     (e: SwipeTouchEvent) => {
-      if (tables.length <= 1) return;
-      const touch = e.touches[0];
+      cancelSwipe();
+      if (tables.length <= 1 || e.touches.length !== 1) return;
+      const { identifier, clientX, clientY } = e.touches[0];
       touchStartRef.current = {
-        x: touch.clientX,
-        y: touch.clientY,
+        identifier,
+        clientX,
+        clientY,
         time: Date.now(),
+        index: activeIndex,
+        order: tables.map((t) => t.id),
       };
     },
-    [tables.length]
+    [cancelSwipe, tables, activeIndex]
   );
 
   const handleTouchMove = useCallback(
     (e: SwipeTouchEvent) => {
-      if (!touchStartRef.current || tables.length <= 1) return;
-      const touch = e.touches[0];
-      const dx = touch.clientX - touchStartRef.current.x;
-      const dy = touch.clientY - touchStartRef.current.y;
-
-      // Only swipe horizontally if horizontal movement > vertical
-      if (Math.abs(dx) > Math.abs(dy) && Math.abs(dx) > 10) {
-        /**
-         * Dan 2026-08-21: "you should be able to keep swiping in one
-         * direction as well - when you get to the end it should just restart
-         * at the first table."
-         *
-         * The ends are no longer dead ends, so they no longer rubber-band at
-         * 60px. They DO travel less than a mid-strip drag: there is no
-         * neighbouring slot rendered past the end to slide in, so a full 40%
-         * pull would drag blank felt into view. The wrap happens on release.
-         */
-        // The ends are no longer special: the wrap target is rendered
-        // alongside them (see the slot renderer), so an edge drag has real
-        // content to pull in and gets the same travel as any other.
-        const travel = window.innerWidth * 0.4;
-        const clamped = Math.max(-travel, Math.min(travel, dx));
-        setSwipeOffset(clamped);
-      }
+      const start = touchStartRef.current;
+      if (!start) return;
+      if (e.touches.length !== 1 || e.touches[0].identifier !== start.identifier)
+        return cancelSwipe();
+      const dx = horizontalTravel(start, e.touches[0]);
+      const travel = window.innerWidth * 0.4;
+      setSwipeOffset(Math.max(-travel, Math.min(travel, dx)));
     },
-    [tables.length, activeIndex]
+    [cancelSwipe]
   );
 
-  const handleTouchEnd = useCallback(() => {
-    if (!touchStartRef.current || tables.length <= 1) {
-      touchStartRef.current = null;
-      return;
-    }
-
-    // Dan 2026-08-21: both directions WRAP - swiping past the last table
-    // restarts at the first, and past the first lands on the last, so a
-    // player can keep flicking one way and cycle their tables. The decision
-    // lives in a pure helper (src/utils/swipeTarget.ts) so the wrap is unit
-    // tested rather than only ever testable by thumb.
-    const newIndex = swipeTargetIndex({
-      activeIndex,
-      count: tables.length,
-      offset: swipeOffset,
-      elapsedMs: Date.now() - touchStartRef.current.time,
-    });
-
-    if (newIndex !== activeIndex) {
-      setIsTransitioning(true);
-      setActiveIndex(newIndex);
-      trackedTimeout(() => setIsTransitioning(false), 320);
-      // Same URL agreement as handleTabSelect: a swipe is a tab switch by
-      // thumb, and the address bar must follow the felt (Dan 2026-08-28).
-      const target = tables[newIndex];
-      if (target && isTableTab(target)) {
-        navigate(`/table/${target.id}${tableQuery(target)}`, { replace: true });
-      }
-    }
-
-    setSwipeOffset(0);
-    touchStartRef.current = null;
-  }, [swipeOffset, activeIndex, tables, trackedTimeout, navigate]);
+  // A drag preview is paint only. A quick flick can end before React renders
+  // a move, and a reversal can end somewhere other than the last painted point.
+  const handleTouchEnd = useCallback(
+    (e: SwipeTouchEvent) => {
+      const start = touchStartRef.current;
+      cancelSwipe();
+      const end = e.changedTouches[0];
+      if (
+        !start ||
+        !end ||
+        end.identifier !== start.identifier ||
+        e.touches.length ||
+        hidden ||
+        start.index !== activeIndex ||
+        start.order.length !== tables.length ||
+        tables.some((t, i) => t.id !== start.order[i])
+      )
+        return;
+      const newIndex = swipeTargetIndex({
+        activeIndex,
+        count: tables.length,
+        offset: horizontalTravel(start, end),
+        elapsedMs: Date.now() - start.time,
+      });
+      if (newIndex !== activeIndex) handleTabSelect(tables[newIndex].id);
+    },
+    [cancelSwipe, activeIndex, tables, hidden, handleTabSelect]
+  );
 
   /* Keep the hub frames' view of the swipe current (see hubSwipeRef). */
   useEffect(() => {
@@ -5041,8 +5675,9 @@ export default function MultiTablePage() {
       start: handleTouchStart,
       move: handleTouchMove,
       end: handleTouchEnd,
+      cancel: cancelSwipe,
     };
-  }, [handleTouchStart, handleTouchMove, handleTouchEnd]);
+  }, [handleTouchStart, handleTouchMove, handleTouchEnd, cancelSwipe]);
 
   // ─── Handle route-based table ID changes ─────────────────────────────
   // Dan 2026-08-19: the cash-game cards in the in-tab lobby are plain
@@ -5387,6 +6022,7 @@ export default function MultiTablePage() {
     return () => body.removeAttribute('data-ca-live-tables');
   }, [liveTableCount]);
 
+  const noticeBar = useNoticeBar(hidden, tables.length > 0);
   const pinnedBarVisible = hidden && tables.length >= 1;
   useEffect(() => {
     if (typeof document === 'undefined') return;
@@ -5566,7 +6202,10 @@ export default function MultiTablePage() {
        * work (a guard written against anchors that quietly stopped matching).
        */}
       {hidden && tables.length >= 1 && (
-        <div className="multi-table-page__tab-bar-wrapper multi-table-page__tab-bar-wrapper--pinned">
+        <div
+          ref={noticeBar}
+          className="multi-table-page__tab-bar-wrapper multi-table-page__tab-bar-wrapper--pinned"
+        >
           <TableTabBar
             tabs={tabInfos}
             activeTabId={activeTableId}
@@ -5583,6 +6222,8 @@ export default function MultiTablePage() {
             onBackAll={handleBackAll}
             profitTrackingEnabled={profitTracking}
             onToggleProfitTracking={toggleProfitTracking}
+            isOffRoute={true}
+            userId={user?.id}
           />
         </div>
       )}
@@ -5596,8 +6237,7 @@ export default function MultiTablePage() {
        * table would be two controls saying the same thing in one screen.
        *
        * Urgency is different in kind: it is a countdown the player is about to
-       * lose money to, it wants to be loud, and the dock sits at the BOTTOM,
-       * within thumb reach, while the strip is at the top. Keeping it for that
+       * lose money to, it wants to be loud, and it belongs just below the action strip. Keeping it for that
        * case only is why `dock.kind === 'urgent'` replaced `!== 'none'`.
        */}
       {hidden && dock.kind === 'urgent' && (
@@ -5616,6 +6256,7 @@ export default function MultiTablePage() {
             mid-hand, which is what the old >1 condition did. */}
         {tables.length >= 1 && (
           <div
+            ref={hidden ? undefined : noticeBar}
             className={`multi-table-page__tab-bar-wrapper${
               (activeClusterId || activeIsTournament) && !isTileView
                 ? ' multi-table-page__tab-bar-wrapper--with-lobby'
@@ -5648,8 +6289,14 @@ export default function MultiTablePage() {
               isTileView={isTileView}
               canToggleTileView={tables.length > 1}
               onToggleTileView={() => {
-                if (tables.length > 1) setIsTileView((prev) => !prev);
+                if (tables.length > 1) {
+                  if (isTileView) exitTileView();
+                  else enterTileView();
+                }
               }}
+              desktopLayoutMode={desktopPrefs.multiTableLayoutMode}
+              onCycleDesktopLayoutMode={handleCycleDesktopLayoutMode}
+              userId={user?.id}
             />
             {/* Batch 5: live multi-table P&L chip -> session breakdown */}
             {sessionAgg && sessionAgg.rows.some((r) => r.tracked) && (
@@ -5781,9 +6428,22 @@ export default function MultiTablePage() {
 
         {tables[activeIndex]?.followPlayer && (
           <div className="mtp-player-follow" role="status">
-            <span>Following {tables[activeIndex].followPlayer!.username}</span>
             <button
               type="button"
+              className="mtp-player-follow__target"
+              onClick={() =>
+                masterBus.emit('OPEN_TOURNAMENT_LOBBY', {
+                  tableId: tables[activeIndex].id,
+                  tab: 'ranking',
+                })
+              }
+              title="Open Ranking For Followed Player"
+            >
+              Following {tables[activeIndex].followPlayer!.username}
+            </button>
+            <button
+              type="button"
+              className="mtp-player-follow__stop"
               onClick={() =>
                 stopPlayerFollow(tables[activeIndex].id, tables[activeIndex].followPlayer!)
               }
@@ -5792,6 +6452,107 @@ export default function MultiTablePage() {
             </button>
           </div>
         )}
+        {/* Desktop Pop-Out Blocker Fallback Banner (PR 3B) */}
+        {popoutBlockedTableId && (
+          <div className="multi-table-page__popout-blocked" role="status">
+            <span className="multi-table-page__popout-blocked-copy">
+              {tables.length > 1 && !isTileView
+                ? 'Pop-Ups Are Blocked By Your Browser. Switch To Side-By-Side Or Allow Pop-Ups.'
+                : 'Pop-Ups Are Blocked By Your Browser. Allow Pop-Ups For This Site And Retry.'}
+            </span>
+            <div className="multi-table-page__popout-blocked-actions">
+              {tables.length > 1 && !isTileView && (
+                <button
+                  type="button"
+                  className="multi-table-page__popout-blocked-btn multi-table-page__popout-blocked-btn--primary"
+                  onClick={() => {
+                    enterTileView();
+                    setPopoutBlockedTableId(null);
+                  }}
+                >
+                  Switch To Side-By-Side
+                </button>
+              )}
+              <button
+                type="button"
+                className="multi-table-page__popout-blocked-btn"
+                onClick={() => handleOpenPopoutForTable(popoutBlockedTableId)}
+              >
+                Retry Pop Out
+              </button>
+              <button
+                type="button"
+                className="multi-table-page__popout-blocked-btn"
+                onClick={() => setPopoutBlockedTableId(null)}
+              >
+                Dismiss
+              </button>
+            </div>
+          </div>
+        )}
+        {/* Pop-Out Audio Unlock Banner: shown only inside popped-out windows when
+            the browser autoplay policy suspended WebAudio on open. */}
+        {isPopoutTableWindow() && popoutAudioSuspended && (
+          <div className="multi-table-page__audio-unlock-bar" role="status" aria-live="polite">
+            <span className="multi-table-page__audio-unlock-copy">
+              Table Sound Is Paused By Your Browser Until You Click This Window
+            </span>
+            <button
+              type="button"
+              className="multi-table-page__audio-unlock-btn"
+              onClick={() => {
+                resumeTrackedAudioContexts();
+                setPopoutAudioSuspended(false);
+              }}
+            >
+              Click To Enable Audio
+            </button>
+          </div>
+        )}
+        {/* Desktop Action-First Urgent Queue Strip (PR 3B — user-triggered only;
+            shown only when 2+ live poker tables are open and either a background
+            table or multiple tables need action so single-table play never reflows) */}
+        {tables.filter(isTableTab).length >= 2 &&
+          urgentActionQueue.length > 0 &&
+          (urgentActionQueue.length >= 2 ||
+            urgentActionQueue.some((entry) => entry.tableId !== activeTableId)) && (
+            <div
+              className="multi-table-page__urgent-strip"
+              role="region"
+              aria-label="Action Needed Queue"
+            >
+              <span className="multi-table-page__urgent-kicker">Action Queue (Alt+U)</span>
+              <div className="multi-table-page__urgent-list">
+                {urgentActionQueue.map((entry) => {
+                  const isFocused = entry.tableId === activeTableId;
+                  return (
+                    <button
+                      key={entry.tableId}
+                      type="button"
+                      className={`multi-table-page__urgent-pill${entry.critical ? ' multi-table-page__urgent-pill--critical' : ''}${isFocused ? ' multi-table-page__urgent-pill--active' : ''}`}
+                      onClick={() => handleTabSelect(entry.tableId)}
+                      title={`Focus ${entry.label}`}
+                    >
+                      <span className="multi-table-page__urgent-name">{entry.label}</span>
+                      {entry.secondsLeft !== null && (
+                        <span className="multi-table-page__urgent-clock">{entry.secondsLeft}s</span>
+                      )}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+          )}
+        {/* WCAG 2.1 AA polite urgent-queue announcer (PR 4C, strictly advisory) */}
+        <div
+          className="sr-only"
+          role="status"
+          aria-live="polite"
+          aria-atomic="true"
+          data-testid="multitable-urgent-announcer"
+        >
+          {urgentQueueAnnouncement}
+        </div>
         {/* Batch 5: aggregated session popover */}
         {showSessionAgg && sessionAgg && (
           <>
@@ -5806,7 +6567,12 @@ export default function MultiTablePage() {
                 between them. No actions, so the flat closing cap. The figures,
                 their signs and the up/down classes are unchanged - only the ink
                 moved onto the schema's own green and red. */}
-            <div className="multi-table-page__session-agg" role="dialog" aria-label="Session">
+            <div
+              className="multi-table-page__session-agg"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Session"
+            >
               <SpadeConsole
                 onClose={() => setShowSessionAgg(false)}
                 as="div"
@@ -5883,7 +6649,12 @@ export default function MultiTablePage() {
                 393px render, 2026-09-14). The text is its own span now, which
                 is the box the ellipsis can apply to, and the tag keeps its
                 width as its comment always said it should. */}
-            <div className="multi-table-page__quickjoin" role="dialog" aria-label="Quick Join">
+            <div
+              className="multi-table-page__quickjoin"
+              role="dialog"
+              aria-modal="true"
+              aria-label="Quick Join"
+            >
               {/* THE PILL SLOT IS PAINTED, SO IT IS NEVER LEFT EMPTY. The
                   master's header well carries a chrome capsule whether or not
                   anything is printed into it, and an empty one reads as a
@@ -5969,233 +6740,354 @@ export default function MultiTablePage() {
         {/* Tile View Grid or Swipe Container */}
         {isTileView && tables.length > 1 ? (
           <div
-            className="multi-table-grid"
+            className={`multi-table-grid${desktopGridLayout.layoutClass ? ` ${desktopGridLayout.layoutClass}` : ''}`}
             style={{
               opacity: tabEntranceComplete ? 1 : 0,
               transform: tabEntranceComplete ? 'translateY(0)' : 'translateY(12px)',
               transition: 'all 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275)',
             }}
           >
-            {tables.map((table, idx) => (
-              <div
-                key={table.id}
-                className={`multi-table-grid__cell ${idx === activeIndex ? 'multi-table-grid__cell--active' : ''}${lightningUrgency[table.id] ? ` lightning-urgent--${lightningUrgency[table.id]}` : ''}`}
-                onClick={() => {
-                  setActiveIndex(idx);
-                  setIsTileView(false);
-                }}
-                style={{
-                  boxShadow: idx === activeIndex ? '0 0 20px rgba(0, 212, 255, 0.3)' : 'none',
-                  transition: 'box-shadow 0.3s ease',
-                }}
-              >
-                {/* Variant A (Dan 2026-08-30): the stage is the table's OWN
-                    flex row — when the band below is up, the stage shrinks and
-                    the felt rescales into it, so the hero's cards (their normal
-                    size, on the felt) are never covered by action chrome. */}
-                <div className="multi-table-grid__stage">
-                  <Suspense fallback={<div className="multi-table-loading">Loading...</div>}>
-                    {isHubTab(table) ? (
-                      /* A hub page is not a felt to be scaled into a tile; the
-                         tile is a card that says where the tab is, and tapping
-                         it opens that tab full-size. The frame remounts on the
-                         way back at its last known page (`hubUrl`). */
-                      <div className="multi-table-page__hub-tile" aria-label={table.name}>
-                        <span className="multi-table-page__hub-tile-kicker">Hub</span>
-                        <span className="multi-table-page__hub-tile-title">{table.name}</span>
-                        <span className="multi-table-page__hub-tile-hint">Tap To Open</span>
+            {tables.map((table, idx) => {
+              const interactivePane = desktopGridLayout.interactive && isTableTab(table);
+              const isPaneMuted = mutedIds.includes(table.id);
+              const isIdlePane = interactivePane && idx !== activeIndex && !table.isMyTurn;
+              const urgentRank = urgentRankByTableId.get(table.id);
+              return (
+                <div
+                  key={table.id}
+                  className={`multi-table-grid__cell ${idx === activeIndex ? 'multi-table-grid__cell--active' : ''}${interactivePane ? ' multi-table-grid__cell--interactive' : ''}${table.isMyTurn ? ' multi-table-grid__cell--turn' : ''}${isIdlePane ? ' multi-table-grid__cell--idle-pane' : ''}${lightningUrgency[table.id] ? ` lightning-urgent--${lightningUrgency[table.id]}` : ''}`}
+                  onMouseDownCapture={
+                    interactivePane
+                      ? () => {
+                          if (hoverFocusTimerRef.current !== null) {
+                            window.clearTimeout(hoverFocusTimerRef.current);
+                            hoverFocusTimerRef.current = null;
+                          }
+                          if (idx !== activeIndex) {
+                            setDirectClickFocusTableId(table.id);
+                            setActiveIndex(idx);
+                          }
+                        }
+                      : undefined
+                  }
+                  onPointerEnter={
+                    interactivePane && desktopPrefs.actOnHoveredTable
+                      ? (e) => {
+                          if (e.pointerType === 'mouse' && idx !== activeIndex) {
+                            if (hoverFocusTimerRef.current !== null) {
+                              window.clearTimeout(hoverFocusTimerRef.current);
+                            }
+                            hoverFocusTimerRef.current = window.setTimeout(() => {
+                              hoverFocusTimerRef.current = null;
+                              setDirectClickFocusTableId(null);
+                              setActiveIndex(idx);
+                            }, 90);
+                          }
+                        }
+                      : undefined
+                  }
+                  onPointerLeave={
+                    interactivePane && desktopPrefs.actOnHoveredTable
+                      ? () => {
+                          if (hoverFocusTimerRef.current !== null) {
+                            window.clearTimeout(hoverFocusTimerRef.current);
+                            hoverFocusTimerRef.current = null;
+                          }
+                        }
+                      : undefined
+                  }
+                  onClick={
+                    interactivePane
+                      ? undefined
+                      : () => {
+                          setActiveIndex(idx);
+                          exitTileView();
+                        }
+                  }
+                  style={
+                    interactivePane
+                      ? undefined
+                      : {
+                          boxShadow:
+                            idx === activeIndex ? '0 0 20px rgba(0, 212, 255, 0.3)' : 'none',
+                          transition: 'box-shadow 0.3s ease',
+                        }
+                  }
+                >
+                  {interactivePane && (
+                    <div
+                      className="multi-table-grid__pane-bar"
+                      onClick={(e) => e.stopPropagation()}
+                      onDoubleClick={() => {
+                        setActiveIndex(idx);
+                        exitTileView();
+                      }}
+                    >
+                      <span className="multi-table-grid__pane-title">
+                        {urgentRank !== undefined && (
+                          <span
+                            className="multi-table-grid__pane-rank"
+                            aria-label={`Action Priority ${urgentRank}`}
+                            data-testid="pane-urgent-rank"
+                          >
+                            #{urgentRank}
+                          </span>
+                        )}
+                        {table.name || table.gameCode || 'Table'}
+                        {table.stakes ? ` · ${table.stakes}` : ''}
+                      </span>
+                      <div className="multi-table-grid__pane-actions">
+                        <button
+                          type="button"
+                          className={`multi-table-grid__pane-btn${isPaneMuted ? ' multi-table-grid__pane-btn--muted' : ''}`}
+                          aria-pressed={isPaneMuted}
+                          onClick={() => handleQuickAction(table.id, 'mute')}
+                          title={isPaneMuted ? 'Unmute This Table' : 'Mute This Table'}
+                        >
+                          {isPaneMuted ? 'Unmute' : 'Mute'}
+                        </button>
+                        {!isPopoutTableWindow() && (
+                          <button
+                            type="button"
+                            className="multi-table-grid__pane-btn"
+                            onClick={() => handleOpenPopoutForTable(table.id)}
+                            title="Open This Table In A Separate Window"
+                          >
+                            Pop Out
+                          </button>
+                        )}
+                        <button
+                          type="button"
+                          className="multi-table-grid__pane-btn"
+                          onClick={() => {
+                            setActiveIndex(idx);
+                            exitTileView();
+                          }}
+                          title="Expand This Table Full Width"
+                        >
+                          Focus
+                        </button>
                       </div>
-                    ) : isLobbyTab(table) ? (
-                      renderLobbyTab(table)
-                    ) : (
-                      <TableErrorBoundary
-                        componentName={`TablePage(tile ${table.id})`}
-                        fallback={tableCrashFallback(table.name)}
-                      >
-                        <TablePage
-                          key={table.id}
-                          embeddedTableId={table.id}
-                          followingPlayer={!!table.followPlayer}
-                          openBuyInOnArrival={table.buyInRequested}
-                          onTableInfoUpdate={getTableInfoCb(table.id)}
-                          isMultiTable={true}
-                          isActive={idx === activeIndex && !hidden}
-                          /* TILE VIEW: every tile is painted, so every tile is
-                             VISIBLE - only one of them is focused. See
-                             TablePage's isVisible note; without this the three
-                             unfocused tiles would animate nothing at all. */
-                          isVisible={!hidden}
-                          muted={mutedIds.includes(table.id)}
-                          arrivedByMoveAtMs={table.arrivedByMoveAt}
-                        />
-                      </TableErrorBoundary>
-                    )}
-                  </Suspense>
-                </div>
-                {/* Batch 4 strip, rebuilt as a RESERVED in-flow band (Variant A)
-                    instead of an overlay: presets + Raise + slider on top,
-                    Fold / Check / Call + clock underneath. Every amount is
-                    still server re-validated exactly as before. */}
-                {isTableTab(table) &&
-                  table.isMyTurn &&
-                  (() => {
-                    const pending = !!tilePending[table.id];
-                    const toCall = table.toCall ?? 0;
-                    const tileBounds = parseTileRaiseBounds(table.raiseBounds);
-                    const hasBounds = tileBounds !== null;
-                    const { minTo, maxTo, bb } = tileBounds ?? { minTo: 0, maxTo: 0, bb: 1 };
-                    const tileAllIn = tileAllInTo(table.allInTo, tileBounds);
-                    const draft = tileRaiseDraft[table.id];
-                    const sliderOpen = hasBounds && draft !== undefined;
-                    /* Dan 2026-11-19: "two actions for all in, never just one".
+                    </div>
+                  )}
+                  {/* Variant A (Dan 2026-08-30): the stage is the table's OWN
+                      flex row — when the band below is up, the stage shrinks and
+                      the felt rescales into it, so the hero's cards (their normal
+                      size, on the felt) are never covered by action chrome. */}
+                  <div className="multi-table-grid__stage">
+                    <Suspense fallback={<div className="multi-table-loading">Loading...</div>}>
+                      {isHubTab(table) ? (
+                        /* A hub page is not a felt to be scaled into a tile; the
+                           tile is a card that says where the tab is, and tapping
+                           it opens that tab full-size. The frame remounts on the
+                           way back at its last known page (`hubUrl`). */
+                        <div className="multi-table-page__hub-tile" aria-label={table.name}>
+                          <span className="multi-table-page__hub-tile-kicker">Hub</span>
+                          <span className="multi-table-page__hub-tile-title">{table.name}</span>
+                          <span className="multi-table-page__hub-tile-hint">Tap To Open</span>
+                        </div>
+                      ) : isLobbyTab(table) ? (
+                        renderLobbyTab(table)
+                      ) : (
+                        <TableErrorBoundary
+                          componentName={`TablePage(tile ${table.id})`}
+                          fallback={tableCrashFallback(table.name)}
+                        >
+                          <TablePage
+                            key={table.id}
+                            embeddedTableId={table.id}
+                            followingPlayer={!!table.followPlayer}
+                            followedPlayer={table.followPlayer}
+                            openBuyInOnArrival={table.buyInRequested}
+                            onTableInfoUpdate={getTableInfoCb(table.id)}
+                            isMultiTable={true}
+                            isTiledGrid={true}
+                            isActive={idx === activeIndex && !hidden}
+                            /* TILE VIEW: every tile is painted, so every tile is
+                               VISIBLE - only one of them is focused. See
+                               TablePage's isVisible note; without this the three
+                               unfocused tiles would animate nothing at all. */
+                            isVisible={!hidden}
+                            muted={mutedIds.includes(table.id)}
+                            onToggleTableMute={getTableMuteCb(table.id)}
+                            focusViaDirectClick={directClickFocusTableId === table.id}
+                            arrivedByMoveAtMs={table.arrivedByMoveAt}
+                          />
+                        </TableErrorBoundary>
+                      )}
+                    </Suspense>
+                  </div>
+                  {/* Batch 4 strip, rebuilt as a RESERVED in-flow band (Variant A)
+                      instead of an overlay: presets + Raise + slider on top,
+                      Fold / Check / Call + clock underneath. Every amount is
+                      still server re-validated exactly as before. On desktop
+                      interactive side-by-side panes, the live table's own
+                      ActionPanel is directly clickable inside the pane. */}
+                  {!interactivePane &&
+                    isTableTab(table) &&
+                    table.isMyTurn &&
+                    (() => {
+                      const pending = !!tilePending[table.id];
+                      const toCall = table.toCall ?? 0;
+                      const tileBounds = parseTileRaiseBounds(table.raiseBounds);
+                      const hasBounds = tileBounds !== null;
+                      const { minTo, maxTo, bb } = tileBounds ?? { minTo: 0, maxTo: 0, bb: 1 };
+                      const tileAllIn = tileAllInTo(table.allInTo, tileBounds);
+                      const draft = tileRaiseDraft[table.id];
+                      const sliderOpen = hasBounds && draft !== undefined;
+                      /* Dan 2026-11-19: "two actions for all in, never just one".
                        Nothing on the tile shoves on one tap. ALL IN, and a
                        ½ Pot / Pot preset that would put hero all in, open the
                        slider at that amount; the confirm button, now reading
                        "All In N", is the second action. */
-                    const draftIsAllIn =
-                      sliderOpen && tileAllIn !== null && (draft ?? 0) + 0.005 >= tileAllIn;
-                    const openTileAt = (amt: number) =>
-                      setTileRaiseDraft((p) => ({ ...p, [table.id]: Math.min(maxTo, amt) }));
-                    const unit = sliderUnitFor(!!table.isTournament, bb, bb / 2 || 0.01);
-                    const step = betSliderStep(minTo, maxTo, unit);
-                    const fmt = (n: number) =>
-                      Number.isInteger(n) ? n.toLocaleString('en-US') : n.toFixed(2);
-                    return (
-                      <div className="multi-table-grid__band" onClick={(e) => e.stopPropagation()}>
-                        {sliderOpen && (
-                          <div className="multi-table-grid__slider-row">
-                            <input
-                              type="range"
-                              className="multi-table-grid__slider"
-                              min={minTo}
-                              max={maxTo}
-                              step={step}
-                              value={draft}
-                              aria-label="Raise Amount"
-                              onChange={(e) =>
-                                setTileRaiseDraft((p) => ({
-                                  ...p,
-                                  [table.id]: Math.min(
-                                    maxTo,
-                                    Math.max(minTo, Number(e.target.value))
-                                  ),
-                                }))
-                              }
-                            />
-                            <span className="multi-table-grid__slider-amount">
-                              {fmt(draft ?? minTo)}
-                            </span>
-                            <button
-                              type="button"
-                              className={`multi-table-grid__raise multi-table-grid__raise--confirm${
-                                draftIsAllIn ? ' multi-table-grid__raise--allin' : ''
-                              }`}
-                              disabled={pending}
-                              onClick={() => handleTileAction(table.id, 'raise', draft)}
-                            >
-                              {draftIsAllIn ? 'All In' : 'Raise'} {fmt(draft ?? minTo)}
-                            </button>
-                          </div>
-                        )}
-                        <div className="multi-table-grid__raises">
-                          {(
-                            [
-                              ['½ Pot', 0.5],
-                              ['Pot', 1],
-                            ] as const
-                          ).map(([label, frac]) => {
-                            // Raise-TO, to the cent, inside the bounds the
-                            // engine reported (src/utils/tileRaiseSizing.ts
-                            // says why this is no longer computed here). No
-                            // legal raise means no button.
-                            const capped = tilePotRaiseTo(
-                              frac,
-                              { pot: table.pot ?? 0, toCall, currentBet: table.currentBet ?? 0 },
-                              tileBounds
-                            );
-                            if (capped === null) return null;
-                            return (
+                      const draftIsAllIn =
+                        sliderOpen && tileAllIn !== null && (draft ?? 0) + 0.005 >= tileAllIn;
+                      const openTileAt = (amt: number) =>
+                        setTileRaiseDraft((p) => ({ ...p, [table.id]: Math.min(maxTo, amt) }));
+                      const unit = sliderUnitFor(!!table.isTournament, bb, bb / 2 || 0.01);
+                      const step = betSliderStep(minTo, maxTo, unit);
+                      const fmt = (n: number) =>
+                        Number.isInteger(n) ? n.toLocaleString('en-US') : n.toFixed(2);
+                      return (
+                        <div
+                          className="multi-table-grid__band"
+                          onClick={(e) => e.stopPropagation()}
+                        >
+                          {sliderOpen && (
+                            <div className="multi-table-grid__slider-row">
+                              <input
+                                type="range"
+                                className="multi-table-grid__slider"
+                                min={minTo}
+                                max={maxTo}
+                                step={step}
+                                value={draft}
+                                aria-label="Raise Amount"
+                                onChange={(e) =>
+                                  setTileRaiseDraft((p) => ({
+                                    ...p,
+                                    [table.id]: Math.min(
+                                      maxTo,
+                                      Math.max(minTo, Number(e.target.value))
+                                    ),
+                                  }))
+                                }
+                              />
+                              <span className="multi-table-grid__slider-amount">
+                                {fmt(draft ?? minTo)}
+                              </span>
                               <button
-                                key={label}
                                 type="button"
-                                className="multi-table-grid__raise"
+                                className={`multi-table-grid__raise multi-table-grid__raise--confirm${
+                                  draftIsAllIn ? ' multi-table-grid__raise--allin' : ''
+                                }`}
+                                disabled={pending}
+                                onClick={() => handleTileAction(table.id, 'raise', draft)}
+                              >
+                                {draftIsAllIn ? 'All In' : 'Raise'} {fmt(draft ?? minTo)}
+                              </button>
+                            </div>
+                          )}
+                          <div className="multi-table-grid__raises">
+                            {(
+                              [
+                                ['½ Pot', 0.5],
+                                ['Pot', 1],
+                              ] as const
+                            ).map(([label, frac]) => {
+                              // Raise-TO, to the cent, inside the bounds the
+                              // engine reported (src/utils/tileRaiseSizing.ts
+                              // says why this is no longer computed here). No
+                              // legal raise means no button.
+                              const capped = tilePotRaiseTo(
+                                frac,
+                                { pot: table.pot ?? 0, toCall, currentBet: table.currentBet ?? 0 },
+                                tileBounds
+                              );
+                              if (capped === null) return null;
+                              return (
+                                <button
+                                  key={label}
+                                  type="button"
+                                  className="multi-table-grid__raise"
+                                  disabled={pending}
+                                  onClick={() =>
+                                    tileAllIn !== null && capped + 0.005 >= tileAllIn
+                                      ? openTileAt(capped)
+                                      : handleTileAction(table.id, 'raise', capped)
+                                  }
+                                >
+                                  {label}
+                                </button>
+                              );
+                            })}
+                            {hasBounds && (
+                              <button
+                                type="button"
+                                className={`multi-table-grid__raise${sliderOpen ? ' multi-table-grid__raise--open' : ''}`}
                                 disabled={pending}
                                 onClick={() =>
-                                  tileAllIn !== null && capped + 0.005 >= tileAllIn
-                                    ? openTileAt(capped)
-                                    : handleTileAction(table.id, 'raise', capped)
+                                  sliderOpen
+                                    ? closeTileRaise(table.id)
+                                    : setTileRaiseDraft((p) => ({ ...p, [table.id]: minTo }))
                                 }
                               >
-                                {label}
+                                Raise
                               </button>
-                            );
-                          })}
-                          {hasBounds && (
-                            <button
-                              type="button"
-                              className={`multi-table-grid__raise${sliderOpen ? ' multi-table-grid__raise--open' : ''}`}
-                              disabled={pending}
-                              onClick={() =>
-                                sliderOpen
-                                  ? closeTileRaise(table.id)
-                                  : setTileRaiseDraft((p) => ({ ...p, [table.id]: minTo }))
-                              }
-                            >
-                              Raise
-                            </button>
-                          )}
-                          {tileAllIn !== null && (
-                            <button
-                              type="button"
-                              className="multi-table-grid__raise multi-table-grid__raise--allin"
-                              disabled={pending}
-                              onClick={() => openTileAt(tileAllIn)}
-                            >
-                              All In
-                            </button>
-                          )}
-                        </div>
-                        <div className="multi-table-grid__actions">
-                          {toCall > 0 ? (
-                            <>
+                            )}
+                            {tileAllIn !== null && (
                               <button
                                 type="button"
-                                className="multi-table-grid__action multi-table-grid__action--fold"
+                                className="multi-table-grid__raise multi-table-grid__raise--allin"
                                 disabled={pending}
-                                onClick={() => handleTileAction(table.id, 'fold')}
+                                onClick={() => openTileAt(tileAllIn)}
                               >
-                                Fold
+                                All In
                               </button>
+                            )}
+                          </div>
+                          <div className="multi-table-grid__actions">
+                            {toCall > 0 ? (
+                              <>
+                                <button
+                                  type="button"
+                                  className="multi-table-grid__action multi-table-grid__action--fold"
+                                  disabled={pending}
+                                  onClick={() => handleTileAction(table.id, 'fold')}
+                                >
+                                  Fold
+                                </button>
+                                <button
+                                  type="button"
+                                  className="multi-table-grid__action multi-table-grid__action--call"
+                                  disabled={pending}
+                                  onClick={() => handleTileAction(table.id, 'call')}
+                                >
+                                  Call {toCall.toLocaleString('en-US')}
+                                </button>
+                              </>
+                            ) : (
                               <button
                                 type="button"
-                                className="multi-table-grid__action multi-table-grid__action--call"
+                                className="multi-table-grid__action multi-table-grid__action--check"
                                 disabled={pending}
-                                onClick={() => handleTileAction(table.id, 'call')}
+                                onClick={() => handleTileAction(table.id, 'check')}
                               >
-                                Call {toCall.toLocaleString('en-US')}
+                                Check
                               </button>
-                            </>
-                          ) : (
-                            <button
-                              type="button"
-                              className="multi-table-grid__action multi-table-grid__action--check"
-                              disabled={pending}
-                              onClick={() => handleTileAction(table.id, 'check')}
-                            >
-                              Check
-                            </button>
-                          )}
-                          {secondsLeft(table) !== undefined && (
-                            <span className="multi-table-grid__action-clock">
-                              {secondsLeft(table)}s
-                            </span>
-                          )}
+                            )}
+                            {secondsLeft(table) !== undefined && (
+                              <span className="multi-table-grid__action-clock">
+                                {secondsLeft(table)}s
+                              </span>
+                            )}
+                          </div>
                         </div>
-                      </div>
-                    );
-                  })()}
-              </div>
-            ))}
+                      );
+                    })()}
+                </div>
+              );
+            })}
           </div>
         ) : (
           <div
@@ -6213,6 +7105,7 @@ export default function MultiTablePage() {
             onTouchStart={handleTouchStart}
             onTouchMove={handleTouchMove}
             onTouchEnd={handleTouchEnd}
+            onTouchCancel={cancelSwipe}
           >
             {tables.map((table, idx) => {
               // FIX-214: When not swiping, only render the active slot.
@@ -6251,7 +7144,11 @@ export default function MultiTablePage() {
                       ? isWrapTarget
                         ? { transform: `translateX(${wrapShift}%)` }
                         : undefined
-                      : { display: 'none' }
+                      : isActivelySwiping
+                        ? // Keep the index-based transform aligned past slot two.
+                          // Removing distant flex items shifts the active table.
+                          { visibility: 'hidden' }
+                        : { display: 'none' }
                   }
                 >
                   <Suspense
@@ -6299,6 +7196,7 @@ export default function MultiTablePage() {
                           key={table.id}
                           embeddedTableId={table.id}
                           followingPlayer={!!table.followPlayer}
+                          followedPlayer={table.followPlayer}
                           openBuyInOnArrival={table.buyInRequested}
                           onTableInfoUpdate={getTableInfoCb(table.id)}
                           muted={mutedIds.includes(table.id)}
@@ -6307,12 +7205,14 @@ export default function MultiTablePage() {
                           // player into the cashier (isMultiTable true when hidden
                           // so single-table mode is muted too).
                           isMultiTable={tables.length > 1 || hidden}
+                          isTiledGrid={false}
                           isActive={idx === activeIndex && !hidden}
                           /* SINGLE VIEW: an inactive slot carries
                              `display: none` on its wrapper above, so it is
                              genuinely off screen and instant is the right
                              answer (spec 47). */
                           isVisible={shouldRender && !hidden}
+                          onToggleTableMute={getTableMuteCb(table.id)}
                           arrivedByMoveAtMs={table.arrivedByMoveAt}
                         />
                       </TableErrorBoundary>

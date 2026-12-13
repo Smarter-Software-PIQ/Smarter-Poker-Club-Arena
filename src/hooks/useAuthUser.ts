@@ -28,7 +28,9 @@ export function useAuthUser() {
       try {
         const {
           data: { session },
+          error: sessionError,
         } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
         if (cancelled) return;
 
         if (session) {

@@ -19,6 +19,8 @@ export default function LightningEndedNotice({
   onViewGame,
   session = null,
   eyebrow = LIGHTNING_ENDED_EYEBROW,
+  title = 'Session Results',
+  pill = 'Ended',
   text = LIGHTNING_ENDED_TEXT,
 }: {
   onViewGame: () => void;
@@ -34,14 +36,16 @@ export default function LightningEndedNotice({
    * every existing caller.
    */
   eyebrow?: string;
+  title?: string;
+  pill?: string;
   text?: string;
 }) {
   return (
     <div className="lightning-ended" data-testid="lightning-ended" role="alert">
       <SpadeConsole
         eyebrow={eyebrow}
-        title="Session Results"
-        pill="Ended"
+        title={title}
+        pill={pill}
         crest="flat"
         className="lightning-ended__console postplay-panel"
       >

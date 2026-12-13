@@ -17,7 +17,15 @@
  * is source-text, because "is this called from the loop that actually runs" is
  * a fact about a call site, not about a function.
  */
-import { describe, it, expect, vi } from 'vitest';
+import { afterEach, beforeEach, describe, it, expect, vi } from 'vitest';
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 import { readFileSync } from 'fs';
 import { resolve } from 'path';
 import { DisconnectEngine } from './DisconnectEngine.js';

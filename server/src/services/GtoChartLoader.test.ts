@@ -120,7 +120,7 @@ describe('GTO chart corpus refresh guard', () => {
   });
 
   it('arms one idempotent periodic timer per store and cancels all of them at shutdown', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     startGtoChartLoader();
     startGtoPostflopLoader();
     startGtoPostflopV31Loader();

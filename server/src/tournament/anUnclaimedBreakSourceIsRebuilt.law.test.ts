@@ -314,7 +314,7 @@ async function armUnclaimedBreak(w: any, engine: any): Promise<string> {
 
 for (const [reason, kill] of KILLS) {
   it(`a source killed by ${reason} before its park was claimed is rebuilt movement-only and the break begins`, async () => {
-    vi.useFakeTimers(FAKE as any);
+    vi.useFakeTimers({ ...FAKE, now: Date.UTC(2026, 11, 11, 18, 0, 0) } as any);
     const engine = tournamentEngine();
     const w = world(engine);
     const owner = await armUnclaimedBreak(w, engine);
@@ -356,7 +356,7 @@ for (const [reason, kill] of KILLS) {
 }
 
 it('a killed source whose park WAS claimed keeps its quarantine and is not replaced', async () => {
-  vi.useFakeTimers(FAKE as any);
+  vi.useFakeTimers({ ...FAKE, now: Date.UTC(2026, 11, 11, 18, 0, 0) } as any);
   const engine = tournamentEngine();
   const w = world(engine);
   w.manager.wireEliminationWake(engine);

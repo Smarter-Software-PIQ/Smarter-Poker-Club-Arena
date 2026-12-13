@@ -47,6 +47,7 @@ import json
 import os
 import shlex
 import shutil
+import signal
 import subprocess
 import sys
 import tempfile
@@ -54,6 +55,7 @@ import threading
 import urllib.error
 import urllib.parse
 import urllib.request
+import uuid
 from pathlib import Path
 from typing import Callable, Iterable
 
@@ -62,6 +64,64 @@ MANIFEST_FORMAT = 1
 DEFAULT_BATCH_BYTES = 512 * 1024 * 1024
 DEFAULT_FLOOR_BYTES = 40 * 1024 ** 3  # the Backup host's certification refuses under 12 GiB
 HTTP_TIMEOUT_S = 120
+
+_ACTIVE_PROCS_LOCK = threading.Lock()
+_ACTIVE_PROCS: set[subprocess.Popen] = set()
+
+
+def _stop_proc(proc: subprocess.Popen) -> None:
+    if proc.poll() is not None:
+        return
+    try:
+        proc.terminate()
+    except OSError:
+        return
+    try:
+        proc.wait(timeout=3)
+    except subprocess.TimeoutExpired:
+        try:
+            proc.kill()
+        except OSError:
+            pass
+        try:
+            proc.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            pass
+
+
+def _terminate_active_procs() -> None:
+    with _ACTIVE_PROCS_LOCK:
+        procs = list(_ACTIVE_PROCS)
+    for proc in procs:
+        _stop_proc(proc)
+
+
+def _handle_sigterm(_signum, _frame) -> None:
+    _terminate_active_procs()
+    raise SystemExit(143)
+
+
+def _run_managed(cmd: list[str], *, input_bytes: bytes | None = None, timeout: int | None = None,
+                 env: dict | None = None) -> tuple[int, bytes, bytes]:
+    proc = subprocess.Popen(
+        cmd,
+        stdin=subprocess.PIPE if input_bytes is not None else None,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        env=env,
+    )
+    with _ACTIVE_PROCS_LOCK:
+        _ACTIVE_PROCS.add(proc)
+    try:
+        stdout, stderr = proc.communicate(input=input_bytes, timeout=timeout)
+        return proc.returncode, stdout, stderr
+    except BaseException:
+        _stop_proc(proc)
+        raise
+    finally:
+        with _ACTIVE_PROCS_LOCK:
+            _ACTIVE_PROCS.discard(proc)
+        _stop_proc(proc)
 
 # The SELECT the workflow runs (psql -At) to produce the listing, one JSON
 # object per line. Kept here so the test and the workflow read one text.
@@ -176,10 +236,10 @@ class SshTarget:
         self.ssh_base = ['ssh', *self.ssh_opts, f'root@{host}']
 
     def run(self, remote: str, data: bytes | None = None) -> bytes:
-        res = subprocess.run([*self.ssh_base, remote], input=data, capture_output=True, timeout=600)
-        if res.returncode != 0:
-            raise RuntimeError(f'backup host refused ({res.returncode}): {res.stderr.decode(errors="replace")[-400:]}')
-        return res.stdout
+        rc, stdout, stderr = _run_managed([*self.ssh_base, remote], input_bytes=data, timeout=600)
+        if rc != 0:
+            raise RuntimeError(f'backup host refused ({rc}): {stderr.decode(errors="replace")[-400:]}')
+        return stdout
 
     def read_index(self) -> dict:
         q = shlex.quote(self.root)
@@ -195,9 +255,12 @@ class SshTarget:
 
     def ship(self, stage: Path) -> None:
         rsh = ' '.join(shlex.quote(a) for a in ['ssh', *self.ssh_opts])
-        res = subprocess.run(['rsync', '-a', '--ignore-existing', '--chmod=D700,F600', '--rsync-path=ionice -c3 nice -n 19 rsync', '-e', rsh, f'{stage}/', f'root@{self.host}:{self.root}/'], capture_output=True, timeout=3600)  # -i key, BatchMode=yes, IdentitiesOnly=yes, ConnectTimeout=15 via rsh
-        if res.returncode != 0:
-            raise RuntimeError(f'rsync to the backup host failed ({res.returncode}): {res.stderr.decode(errors="replace")[-400:]}')
+        rc, _stdout, stderr = _run_managed(
+            ['rsync', '-a', '--ignore-existing', '--chmod=D700,F600', '--rsync-path=ionice -c3 nice -n 19 rsync', '-e', rsh, f'{stage}/', f'root@{self.host}:{self.root}/'],
+            timeout=3600,
+        )  # -i key, BatchMode=yes, IdentitiesOnly=yes, ConnectTimeout=15 via rsh
+        if rc != 0:
+            raise RuntimeError(f'rsync to the backup host failed ({rc}): {stderr.decode(errors="replace")[-400:]}')
 
     def write_text(self, rel: str, text: str) -> None:
         dst = shlex.quote(f'{self.root}/{rel}')
@@ -291,6 +354,8 @@ def encrypt_stream(chunks: Iterable[bytes], out_path: Path, recipient_file: str,
              '--recipient-file', recipient_file, '--encrypt', '--output', str(out_path)],
             stdin=subprocess.PIPE, stderr=errf, env=gpg_env(gnupghome),
         )
+        with _ACTIVE_PROCS_LOCK:
+            _ACTIVE_PROCS.add(proc)
         digest = hashlib.sha256()
         total = 0
         try:
@@ -299,12 +364,16 @@ def encrypt_stream(chunks: Iterable[bytes], out_path: Path, recipient_file: str,
                 total += len(chunk)
                 proc.stdin.write(chunk)
             proc.stdin.close()
+            rc = proc.wait()
         except BaseException:
-            proc.kill()
-            proc.wait()
+            _stop_proc(proc)
             out_path.unlink(missing_ok=True)
             raise
-        if proc.wait() != 0:
+        finally:
+            with _ACTIVE_PROCS_LOCK:
+                _ACTIVE_PROCS.discard(proc)
+            _stop_proc(proc)
+        if rc != 0:
             out_path.unlink(missing_ok=True)
             errf.seek(0)
             raise RuntimeError(f'gpg encrypt failed: {errf.read().decode(errors="replace")[-300:]}')
@@ -315,10 +384,10 @@ def decrypt_bytes(path: Path, gnupghome: str | None, passphrase_file: str | None
     cmd = ['gpg', '--batch', '--quiet', '--decrypt']
     if passphrase_file:
         cmd[1:1] = ['--pinentry-mode', 'loopback', '--passphrase-file', passphrase_file]
-    res = subprocess.run([*cmd, str(path)], capture_output=True, env=gpg_env(gnupghome))
-    if res.returncode != 0:
-        raise RuntimeError(f'gpg could not decrypt {path.name}: {res.stderr.decode(errors="replace")[-300:]}')
-    return res.stdout
+    rc, stdout, stderr = _run_managed([*cmd, str(path)], env=gpg_env(gnupghome))
+    if rc != 0:
+        raise RuntimeError(f'gpg could not decrypt {path.name}: {stderr.decode(errors="replace")[-300:]}')
+    return stdout
 
 
 def encrypt_bytes(data: bytes, out_path: Path, recipient_file: str, gnupghome: str) -> None:
@@ -348,53 +417,78 @@ def run_backup(*, listing: list[dict], buckets: list[dict], target, api: Storage
     work = Path(tempfile.mkdtemp(prefix='storage-backup-'))
     gnupghome = str(work / 'gnupg')
     os.makedirs(gnupghome, mode=0o700)
-    stage = work / 'stage'
-    stage.mkdir()
+    inflight = work / 'inflight'
+    inflight.mkdir()
+    ready_stage = work / 'stage'
+    ready_stage.mkdir()
+    ready_batch: list[tuple[str, dict]] = []
     fetched: dict[str, dict] = {}
     vanished: list[str] = []
     failed: list[str] = []
     lock = threading.Lock()
-    copied_bytes = 0
+    ready_bytes = 0
+    batch_seq = 0
 
     def fetch(obj: dict):
+        nonlocal ready_bytes
         rel = blob_relpath(obj['id'], obj['version'])
+        tmp_path = inflight / f"{obj['id']}-{obj['version']}-{uuid.uuid4().hex}.gpg"
         try:
             with api.open_object(obj['bucket'], obj['name']) as resp:
-                size, sha = encrypt_stream(_chunks(resp), stage / rel, recipient_file, gnupghome)
+                size, sha = encrypt_stream(_chunks(resp), tmp_path, recipient_file, gnupghome)
         except urllib.error.HTTPError as e:
+            tmp_path.unlink(missing_ok=True)
             # Deleted between the listing and the fetch: the next run's listing
             # no longer carries it. Anything else is a failure.
             if e.code in (400, 404):
                 return obj, None, 'vanished'
             return obj, None, f'http {e.code}'
         except Exception as e:  # noqa: BLE001 - recorded by id, the run turns red
+            tmp_path.unlink(missing_ok=True)
             return obj, None, type(e).__name__
         if obj.get('size') is not None and int(obj['size']) != size:
-            (stage / rel).unlink(missing_ok=True)
+            tmp_path.unlink(missing_ok=True)
             return obj, None, f'size {size} != listed {obj["size"]}'
-        return obj, {'sha256': sha, 'bytes': size, 'enc_bytes': (stage / rel).stat().st_size}, None
+        meta = {'sha256': sha, 'bytes': size, 'enc_bytes': tmp_path.stat().st_size, 'version': obj['version']}
+        with lock:
+            dst = ready_stage / rel
+            dst.parent.mkdir(parents=True, exist_ok=True)
+            os.replace(tmp_path, dst)
+            ready_batch.append((obj['id'], meta))
+            ready_bytes += size
+        return obj, meta, None
 
     def flush():
-        nonlocal copied_bytes
-        if not any(p.is_file() for p in stage.rglob('*')):
-            return
-        free = target.free_bytes()
-        pending = sum(p.stat().st_size for p in stage.rglob('*') if p.is_file())
-        if free - pending < floor_bytes:
-            raise RuntimeError(f'target would fall under its {floor_bytes} byte floor ({free} free, {pending} pending); refusing')
-        target.ship(stage)
+        nonlocal ready_batch, ready_bytes, batch_seq
         with lock:
-            for oid, meta in list(fetched.items()):
-                if meta.get('_shipped'):
-                    continue
+            if not ready_batch:
+                return
+            batch_seq += 1
+            flushing_dir = work / f'flushing-{batch_seq}'
+            os.replace(ready_stage, flushing_dir)
+            flushing_batch = ready_batch
+            ready_batch = []
+            ready_bytes = 0
+            ready_stage.mkdir()
+        try:
+            free = target.free_bytes()
+            pending = sum(p.stat().st_size for p in flushing_dir.rglob('*') if p.is_file())
+            if free - pending < floor_bytes:
+                raise RuntimeError(
+                    f'target would fall under its {floor_bytes} byte floor ({free} free, {pending} pending); refusing'
+                )
+            target.ship(flushing_dir)
+            for oid, meta in flushing_batch:
                 entry = index['objects'].setdefault(oid, {'versions': {}})
-                entry['versions'][meta['version']] = {'bytes': meta['bytes'], 'enc_bytes': meta['enc_bytes']}
-                meta['_shipped'] = True
+                entry['versions'][meta['version']] = {
+                    'bytes': meta['bytes'],
+                    'enc_bytes': meta['enc_bytes'],
+                    'sha256': meta['sha256'],
+                }
             index['updated_at'] = utc_stamp()
             target.write_text('index.json', json.dumps(index, sort_keys=True))
-        shutil.rmtree(stage)
-        stage.mkdir()
-        copied_bytes = 0
+        finally:
+            shutil.rmtree(flushing_dir, ignore_errors=True)
 
     try:
         with concurrent.futures.ThreadPoolExecutor(max_workers=max(1, workers)) as pool:
@@ -407,16 +501,23 @@ def run_backup(*, listing: list[dict], buckets: list[dict], target, api: Storage
                     failed.append(obj['id'])
                     log(f'FAILED object {obj["id"]}: {problem}')
                 else:
+                    fetched[obj['id']] = meta
                     with lock:
-                        fetched[obj['id']] = {**meta, 'version': obj['version']}
-                    copied_bytes += meta['bytes']
-                    if copied_bytes >= batch_bytes:
+                        should_flush = ready_bytes >= batch_bytes
+                    if should_flush:
                         flush()
         flush()
 
+        def _manifest_sha(obj: dict) -> str | None:
+            if obj['id'] in fetched and fetched[obj['id']].get('sha256'):
+                return fetched[obj['id']]['sha256']
+            ver_meta = index['objects'].get(obj['id'], {}).get('versions', {}).get(object_version(obj), {})
+            return ver_meta.get('sha256')
+
         # The manifest names every object the listing holds at this moment, with
-        # the version the target now has. sha256 is carried for objects copied
-        # in this run; older ones keep theirs in the manifest that copied them.
+        # the version the target now has. sha256 is persisted into index.json on
+        # every flush() and carried into the manifest for both newly copied and
+        # previously indexed objects so interrupted/resumed runs never lose digests.
         manifest = {
             'format': MANIFEST_FORMAT,
             'taken_at': utc_stamp(),
@@ -425,7 +526,7 @@ def run_backup(*, listing: list[dict], buckets: list[dict], target, api: Storage
                 {
                     'id': o['id'], 'bucket': o['bucket'], 'name': o['name'], 'version': object_version(o),
                     'size': o.get('size'), 'mimetype': o.get('mimetype'), 'cache_control': o.get('cache_control'),
-                    **({'sha256': fetched[o['id']]['sha256']} if o['id'] in fetched else {}),
+                    **({'sha256': sha} if (sha := _manifest_sha(o)) else {}),
                 }
                 for o in listing
                 if (not only_buckets or o['bucket'] in only_buckets)
@@ -467,12 +568,25 @@ def load_manifests(source: Path, gnupghome: str | None, passphrase_file: str | N
             if o.get('sha256'):
                 sha_by_version[(o['id'], o['version'])] = o['sha256']
         chosen = m
+    # Also recover digests persisted in index.json (e.g. from flushed batches
+    # of a prior run) without overriding a manifest-recorded digest.
+    index_path = source / 'index.json'
+    if index_path.is_file():
+        try:
+            idx = json.loads(index_path.read_text(encoding='utf-8'))
+            for oid, entry in idx.get('objects', {}).items():
+                for ver, meta in (entry.get('versions') or {}).items():
+                    if isinstance(meta, dict) and meta.get('sha256'):
+                        sha_by_version.setdefault((oid, ver), meta['sha256'])
+        except Exception:  # noqa: BLE001
+            pass
     return chosen, sha_by_version
 
 
 def run_restore(*, source: Path, api: StorageApi, gnupghome: str | None, passphrase_file: str | None,
                 manifest: str = 'latest', buckets: set[str] | None = None, prefix: str | None = None,
                 overwrite: bool = False, create_buckets: bool = False, apply: bool = False,
+                allow_legacy_missing_sha256: bool = False,
                 log: Callable[[str], None] = print) -> dict:
     m, shas = load_manifests(source, gnupghome, passphrase_file, manifest)
     selected = [
@@ -498,6 +612,13 @@ def run_restore(*, source: Path, api: StorageApi, gnupghome: str | None, passphr
             continue
         data = decrypt_bytes(blob, gnupghome, passphrase_file)
         want = shas.get((o['id'], o['version']))
+        if not want and not allow_legacy_missing_sha256:
+            counts['refused'] += 1
+            log(
+                f'REFUSED object {o["id"]}: missing sha256 digest in manifest/index '
+                '(pass --allow-legacy-missing-sha256 to permit legacy size-only check)'
+            )
+            continue
         if (want and hashlib.sha256(data).hexdigest() != want) or (o.get('size') is not None and len(data) != int(o['size'])):
             counts['refused'] += 1
             log(f'REFUSED object {o["id"]}: bytes do not match the manifest')
@@ -514,6 +635,8 @@ def run_restore(*, source: Path, api: StorageApi, gnupghome: str | None, passphr
 
 
 def main(argv: list[str] | None = None) -> int:
+    if threading.current_thread() is threading.main_thread():
+        signal.signal(signal.SIGTERM, _handle_sigterm)
     ap = argparse.ArgumentParser(description=__doc__.split('\n')[0])
     sub = ap.add_subparsers(dest='cmd', required=True)
     sub.add_parser('listing-sql', help='print the storage.objects listing SELECT')
@@ -543,6 +666,11 @@ def main(argv: list[str] | None = None) -> int:
     r.add_argument('--create-buckets', action='store_true')
     r.add_argument('--passphrase-file')
     r.add_argument('--apply', action='store_true', help='write to Storage; without it nothing is written')
+    r.add_argument(
+        '--allow-legacy-missing-sha256',
+        action='store_true',
+        help='permit size-only restore for legacy manifests lacking a sha256 digest (fail-closed by default)',
+    )
 
     a = ap.parse_args(argv)
     if a.cmd == 'listing-sql':
@@ -582,6 +710,7 @@ def main(argv: list[str] | None = None) -> int:
         source=a.source, api=api, gnupghome=os.environ.get('GNUPGHOME'), passphrase_file=a.passphrase_file,
         manifest=a.manifest, buckets=set(a.bucket) or None, prefix=a.prefix, overwrite=a.overwrite,
         create_buckets=a.create_buckets, apply=a.apply,
+        allow_legacy_missing_sha256=a.allow_legacy_missing_sha256,
     )
     print(json.dumps(counts, sort_keys=True))
     return 1 if counts['refused'] or counts['missing_blob'] else 0

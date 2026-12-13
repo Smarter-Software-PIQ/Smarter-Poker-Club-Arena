@@ -1,7 +1,8 @@
-import { lazy, Suspense, useState } from 'react';
+import { Suspense, useState } from 'react';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const DiamondWalletModal = lazy(() => import('../wallet/DiamondWalletModal'));
-const DiamondTopUpModal = lazy(() =>
+const DiamondWalletModal = lazyWithRetry(() => import('../wallet/DiamondWalletModal'));
+const DiamondTopUpModal = lazyWithRetry(() =>
   import('../vip/DiamondTopUpModal').then((module) => ({ default: module.DiamondTopUpModal }))
 );
 

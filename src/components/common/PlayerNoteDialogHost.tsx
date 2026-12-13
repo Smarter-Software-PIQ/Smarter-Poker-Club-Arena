@@ -11,13 +11,14 @@
  * author, so there is nobody whose note could open.
  */
 
-import { lazy, Suspense, useEffect, useRef } from 'react';
+import { Suspense, useEffect, useRef } from 'react';
 import { usePlayerNoteDialogStore } from '../../stores/usePlayerNoteDialogStore';
 import { useUserStore } from '../../stores/useUserStore';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
 // Loaded the first time a note is opened, so the app's first load carries no
 // editor.
-const PlayerNotesDialog = lazy(() =>
+const PlayerNotesDialog = lazyWithRetry(() =>
   import('../gameplay/PlayerNotesDialog').then((module) => ({ default: module.PlayerNotesDialog }))
 );
 

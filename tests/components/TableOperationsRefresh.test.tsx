@@ -1,15 +1,25 @@
-import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
+import { act, cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import TableOperationsPanel from '../../src/components/club/TableOperationsPanel';
 const api = vi.hoisted(() => ({
   getClubTables: vi.fn(),
   getSeatedPlayers: vi.fn(),
   getTableStats: vi.fn(),
+  pauseTable: vi.fn(),
+  resumeTable: vi.fn(),
+  kickPlayer: vi.fn(),
+  closeTable: vi.fn(),
 }));
+const toastMock = vi.hoisted(() => ({
+  error: vi.fn(),
+  success: vi.fn(),
+  info: vi.fn(),
+}));
+const reportErrorMock = vi.hoisted(() => vi.fn());
 vi.mock('../../src/services/TableService', () => ({ tableService: api }));
 vi.mock('../../src/lib/supabase', () => ({ supabase: {} }));
-vi.mock('../../src/components/common/Toast', () => ({ useToast: () => ({ error: vi.fn() }) }));
-vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
+vi.mock('../../src/components/common/Toast', () => ({ useToast: () => toastMock }));
+vi.mock('../../src/utils/errorReporter', () => ({ reportError: reportErrorMock }));
 const table = (name = 'First Table') => ({
   id: 'table-a',
   name,
@@ -28,6 +38,10 @@ beforeEach(() => {
   api.getClubTables.mockResolvedValue([table()]);
   api.getSeatedPlayers.mockResolvedValue([]);
   api.getTableStats.mockResolvedValue({ totalHands: 0, totalRake: 0 });
+  api.pauseTable.mockResolvedValue(true);
+  api.resumeTable.mockResolvedValue(true);
+  api.kickPlayer.mockResolvedValue({ deferred: false });
+  api.closeTable.mockResolvedValue(true);
 });
 afterEach(() => {
   cleanup();
@@ -88,4 +102,115 @@ it('discards a reply from the previous club', async () => {
   });
   expect(screen.getByText('First Table')).toBeInTheDocument();
   expect(screen.queryByText('Old Club Table')).not.toBeInTheDocument();
+});
+
+it('renders Kick/Close confirm modal as an accessible dialog with Escape/busy lock and prevents double submit', async () => {
+  api.getSeatedPlayers.mockResolvedValue([
+    {
+      user_id: 'player-1',
+      seat_number: 1,
+      stack: 500,
+      joined_at: '2026-12-01T00:00:00Z',
+      profiles: { display_name: 'Alice', username: 'alice', avatar_url: null, is_horse: false },
+    },
+  ]);
+
+  await act(async () => {
+    render(<TableOperationsPanel clubId="club-a" />);
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByText('First Table'));
+    await vi.advanceTimersByTimeAsync(100);
+  });
+
+  // Open Kick dialog and verify ARIA attributes + Escape dismissal when idle
+  fireEvent.click(screen.getByRole('button', { name: 'Kick' }));
+  const kickDialog = screen.getByRole('dialog');
+  expect(kickDialog).toHaveAttribute('aria-modal', 'true');
+  expect(kickDialog).toHaveAttribute('aria-labelledby');
+  expect(document.getElementById(kickDialog.getAttribute('aria-labelledby')!)).toHaveTextContent(
+    'Kick Player'
+  );
+
+  fireEvent.keyDown(window, { key: 'Escape' });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+
+  // Open Close Table dialog and test synchronous busy lock + disabled Escape/Cancel/backdrop in flight
+  let resolveClose!: (v: boolean) => void;
+  api.closeTable.mockImplementationOnce(
+    () =>
+      new Promise<boolean>((resolve) => {
+        resolveClose = resolve;
+      })
+  );
+
+  fireEvent.click(screen.getByRole('button', { name: /Close Table/i }));
+  const closeDialog = screen.getByRole('dialog');
+  expect(closeDialog).toHaveAttribute('aria-modal', 'true');
+  const confirmCloseBtn = within(closeDialog).getByRole('button', { name: 'Close Table' });
+
+  // Double-click synchronously before React re-renders
+  fireEvent.click(confirmCloseBtn);
+  fireEvent.click(confirmCloseBtn);
+  expect(api.closeTable).toHaveBeenCalledTimes(1);
+
+  // While in flight: Escape and backdrop click do not dismiss, and Cancel/Confirm are disabled
+  fireEvent.keyDown(window, { key: 'Escape' });
+  fireEvent.click(closeDialog.parentElement!);
+  expect(screen.getByRole('dialog')).toBeInTheDocument();
+  expect(within(closeDialog).getByRole('button', { name: 'Cancel' })).toBeDisabled();
+  expect(within(closeDialog).getByRole('button', { name: 'Closing...' })).toBeDisabled();
+
+  await act(async () => {
+    resolveClose(true);
+  });
+  expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+});
+
+it('catches and reports pauseTable and getTableStats rejections and discards stale club stats', async () => {
+  api.pauseTable.mockRejectedValueOnce(new Error('engine unreachable'));
+  api.getTableStats.mockRejectedValueOnce(new Error('stats timeout'));
+
+  await act(async () => {
+    render(<TableOperationsPanel clubId="club-a" />);
+  });
+  await act(async () => {
+    fireEvent.click(screen.getByText('First Table'));
+  });
+  expect(reportErrorMock).toHaveBeenCalledWith(
+    expect.any(Error),
+    'TableOperationsPanel.loadTableStats',
+    { clubId: 'club-a', tableId: 'table-a' }
+  );
+  expect(toastMock.error).toHaveBeenCalledWith('stats timeout');
+
+  await act(async () => {
+    fireEvent.click(screen.getByRole('button', { name: 'Pause' }));
+  });
+  expect(reportErrorMock).toHaveBeenCalledWith(
+    expect.any(Error),
+    'TableOperationsPanel.Failed_to_toggle_table_pause',
+    { tableId: 'table-a', currentStatus: 'running' }
+  );
+  expect(toastMock.error).toHaveBeenCalledWith('engine unreachable');
+
+  // Verify stale getTableStats reply from club-a is discarded after switching to club-b
+  let finishStaleStats!: (stats: { totalHands: number; totalRake: number }) => void;
+  api.getTableStats.mockImplementationOnce(
+    () =>
+      new Promise((resolve) => {
+        finishStaleStats = resolve;
+      })
+  );
+  const view = render(<TableOperationsPanel clubId="club-old" />);
+  await act(async () => {});
+  const oldTables = screen.getAllByText('First Table');
+  fireEvent.click(oldTables[oldTables.length - 1]);
+  await act(async () => {
+    view.rerender(<TableOperationsPanel clubId="club-new" />);
+  });
+  await act(async () => {
+    finishStaleStats({ totalHands: 99999, totalRake: 88888 });
+  });
+  expect(screen.queryByText('99999')).not.toBeInTheDocument();
 });

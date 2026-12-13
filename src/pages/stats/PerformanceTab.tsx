@@ -9,7 +9,7 @@
  * the page, where `printing` can override them for the dossier.
  */
 import './StatsReadouts.css';
-import { Suspense, lazy } from 'react';
+import { Suspense } from 'react';
 import PanelBoundary from '../../components/stats/PanelBoundary';
 import { CHIP_STATS, type StatsClubId, type StatsScope } from '../../services/statsScope';
 import { StatRow } from './StatRow';
@@ -20,9 +20,12 @@ import { formatRateEvidence, formatSampleEvidence } from './binomialConfidence';
 import type { CashOpportunityStats } from '../../services/StatsFactsService';
 import type { CashEvidenceMetric } from '../../components/stats/CashIntelligencePanel';
 import { compactChips } from '../../utils/format';
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 
-const EVLuckChart = lazy(() => import('../../components/stats/EVLuckChart'));
-const CashIntelligencePanel = lazy(() => import('../../components/stats/CashIntelligencePanel'));
+const EVLuckChart = lazyWithRetry(() => import('../../components/stats/EVLuckChart'));
+const CashIntelligencePanel = lazyWithRetry(
+  () => import('../../components/stats/CashIntelligencePanel')
+);
 
 export interface PerformanceTabProps {
   /** The asset the page reads: chips, or Diamonds in the Diamond Arena. */

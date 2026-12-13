@@ -22,6 +22,7 @@ import { supabase } from '../services/supabase.js';
 
 export interface AdminDeps {
   gameServer: {
+    ensureCashTableEngine?(tableId: string): Promise<boolean>;
     getTableEngine(tableId: string):
       | {
           adminPause(reason?: string): unknown;
@@ -391,7 +392,11 @@ export async function handleAdminKick(
           target_user_id: targetUserId,
         });
     }
-    const engine = deps.gameServer.getTableEngine(tableId);
+    let engine = deps.gameServer.getTableEngine(tableId);
+    if (!engine && !authz.tournamentId && deps.gameServer.ensureCashTableEngine) {
+      await deps.gameServer.ensureCashTableEngine(tableId);
+      engine = deps.gameServer.getTableEngine(tableId);
+    }
     if (!engine) {
       return sendJSON(res, 404, { success: false, error: 'Table engine not found' });
     }

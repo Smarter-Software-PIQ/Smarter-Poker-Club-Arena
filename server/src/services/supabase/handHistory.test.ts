@@ -424,7 +424,7 @@ describe('confirmed original hand lane rollback', () => {
   });
 
   it('exhausts exactly two bounded waits without rebuilding or projecting the original', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const input = obligationsParams();
       atomicRpcResults = [rollback(input), rollback(input), rollback(input)];
@@ -468,7 +468,7 @@ describe('confirmed original hand lane rollback', () => {
   });
 
   it('reasserts the original lease before retrying a confirmed lane rollback', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const input = obligationsParams();
       atomicRpcResults = [rollback(input)];
@@ -755,7 +755,7 @@ describe('logHandHistory - worker-owned completed-hand observation', () => {
   });
 
   it('keeps identities stable through lost-receipt retry and does not observe a pending hand', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const input = identityParams();
       atomicRpcResults = [
@@ -1042,7 +1042,7 @@ describe('logHandHistory - accepted-hand transaction', () => {
   });
 
   it('replays one byte-identical obligations-aware request after a lost response', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const input = obligationsParams();
       atomicRpcResults = [
@@ -1187,7 +1187,7 @@ describe('logHandHistory - accepted-hand transaction', () => {
   });
 
   it('holds an immutable purchase payload while a lost response is retried', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const input = obligationsParams();
       atomicRpcResults = [
@@ -2182,7 +2182,7 @@ describe('a ledger-invariant refusal of a hand', () => {
   ])(
     'through %s is refused once, by name, and never replayed or swallowed',
     async (_door, make) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       try {
         atomicRpcResults = Array.from({ length: HAND_COMMIT_RETRY_DELAYS_MS.length + 1 }, () => ({
           data: null,
@@ -2216,7 +2216,7 @@ describe('a ledger-invariant refusal of a hand', () => {
   );
 
   it('a lost response is still replayed (the refusal rule is not a blanket no-retry)', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       atomicRpcResults = [
         { data: null, error: { message: 'response body timed out after commit' } },
@@ -2331,7 +2331,7 @@ describe('a lapsed cash proof retains its finished hand before refusing', () => 
   });
 
   it('asks again after an unanswered retention, within the commit budget', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       retentionReplies = [
         new Error('supabase_timeout'),
@@ -2352,7 +2352,7 @@ describe('a lapsed cash proof retains its finished hand before refusing', () => 
   });
 
   it('says so when every retention attempt went unanswered', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       retentionReplies = Array.from(
         { length: HAND_COMMIT_RETRY_DELAYS_MS.length + 1 },
@@ -2373,7 +2373,7 @@ describe('a lapsed cash proof retains its finished hand before refusing', () => 
   });
 
   it('does not retain twice when the proof lapses after a live retention', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const input = obligationsParams(GLOBAL_HAND + 705);
       let live = true;
@@ -2718,7 +2718,7 @@ describe('logHandHistory - a hand logged without its public memory domain is cou
   });
 
   it('an identical-request retry inside the commit counts the hand once', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const logged = loggedNow(cashShowdownSupported);
       const missing = missingNow();

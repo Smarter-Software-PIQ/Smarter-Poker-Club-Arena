@@ -128,31 +128,11 @@ describe('every Daily Challenges entry keeps the club and the shell paints the p
     expect(withClubContext('/challenges', null)).toBe('/challenges');
   });
 
-  it('the challenge completion toast is a door to Daily Challenges in the current club', () => {
-    const listener = read('src/components/notifications/ChallengeToastListener.tsx');
-
-    expect(listener).toContain("import { useLocation, useNavigate } from 'react-router-dom';");
-    // The club a club page carries in its path, else the ?club= a
-    // club-scoped global page carries.
-    expect(listener).toContain(
-      'clubIdFromPath(location.pathname) ?? readClubContextParam(location.search)'
-    );
-    // Owner update 2026-10-20: every attention alert is a door on an explicit tap,
-    // including at a live table. Draft protection still owns leaving a page.
-    expect(listener).not.toContain('AT_LIVE_TABLE');
-    expect(listener).toContain('openDailyChallengesRef.current = () => {');
-    expect(listener).toContain('if (!mayLeaveCurrentPage()) return;');
-    expect(listener).toMatch(
-      /toastRef\.current\.success\(\s*`Challenge Complete: \$\{completion\.name\}\.\$\{rewardCopy\}`,\s*undefined,\s*openDailyChallenges\s*\)/
-    );
-    expect(listener).not.toContain(
-      'toastRef.current.success(`Challenge Complete: ${completion.name}.${rewardCopy}`);'
-    );
-
-    // Router hooks need a router: App.tsx mounts the listener, and main.tsx
-    // renders App inside BrowserRouter.
-    expect(read('src/App.tsx')).toContain('<ChallengeToastListener />');
-    expect(read('src/main.tsx')).toMatch(/<BrowserRouter[^>]*>\s*<App \/>\s*<\/BrowserRouter>/);
+  it('keeps challenge rewards available without announcing them over play', () => {
+    const app = read('src/App.tsx');
+    expect(app).not.toContain('<ChallengeToastListener');
+    expect(app).not.toContain('<MilestoneToast');
+    expect(app).toContain('path="challenges/:cycle?"');
   });
 
   it('the route shell paints the live schema accent the page resolves, not hard-coded colours', () => {

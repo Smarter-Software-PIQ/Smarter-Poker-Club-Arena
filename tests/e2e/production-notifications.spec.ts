@@ -216,8 +216,8 @@ test('published notifications retain pending signals and confirm durable actions
   await standDownIfReplaced(testInfo, 'notification proof', selected, served);
 });
 
-/** Exact published popup and durable receipts, only in the owning private club. */
-test('published club news appears once per new message across fresh browser contexts', async ({
+/** Exact published club lobby message proof: never opens a Club Message popup (Dan 2026-12-12). */
+test('published club entry never opens a club message popup for new or updated messages', async ({
   page,
   browser,
 }, testInfo) => {
@@ -326,6 +326,14 @@ test('published club news appears once per new message across fresh browser cont
     });
     invitationOwners.push({ document, owner });
   };
+  const claimRequests: string[] = [];
+  const watchClaimRequests = (document: typeof page) => {
+    document.on('request', (request) => {
+      if (request.url().includes('/rest/v1/rpc/fn_claim_club_entry_news')) {
+        claimRequests.push(request.url());
+      }
+    });
+  };
   const save = async (message: string) => {
     const { data, error } = await client.rpc('fn_set_club_lobby_message', {
       p_club_id: clubId,
@@ -334,62 +342,32 @@ test('published club news appears once per new message across fresh browser cont
     if (error || data?.ok !== true)
       throw new Error('The isolated club message write was not confirmed.');
   };
-  const open = async (document: typeof page) => {
-    const response = document.waitForResponse(
-      (candidate) => {
-        if (
-          candidate.request().method() !== 'POST' ||
-          !candidate.url().includes('/rest/v1/rpc/fn_claim_club_entry_news')
-        )
-          return false;
-        return candidate.request().postDataJSON()?.p_club_id === clubId;
-      },
-      { timeout: 30_000 }
-    );
-    const [claim] = await Promise.all([
-      response,
-      document.goto(`clubs/${clubId}`, { waitUntil: 'domcontentloaded', timeout: 30_000 }),
-    ]);
-    expect(claim.ok()).toBe(true);
-    const result = await claim.json();
-    expect(result.ok).toBe(true);
-    return result as {
-      should_show: boolean;
-      message: string;
-      announcements: Array<{ id: string; content: string }>;
-    };
-  };
   const popup = (document: typeof page) =>
     document.getByRole('dialog', { name: `Club Message From ${club.name}`, exact: true });
-  const silent = async (document: typeof page) => {
-    const result = await open(document);
-    expect(result.should_show).toBe(false);
-    expect(result.announcements).toEqual([]);
+  const openAndVerifySilent = async (document: typeof page, expectedMessage: string) => {
+    await document.goto(`clubs/${clubId}`, { waitUntil: 'domcontentloaded', timeout: 30_000 });
+    await expect(document.locator('.club-home')).toBeVisible({ timeout: 30_000 });
+    await expect(document.locator('.lobby-club-message__text')).toHaveText(expectedMessage, {
+      timeout: 30_000,
+    });
     await expect(popup(document)).toHaveCount(0);
+    expect(claimRequests).toEqual([]);
   };
   try {
     // Register restoration before sending a write with a possibly unknown response.
+    watchClaimRequests(page);
     await ownInvitation(page);
     wroteMessage = true;
     await save(first);
-    const initial = await open(page);
-    expect(initial.should_show).toBe(true);
-    expect(initial.message).toBe(first);
-    await expect(popup(page).getByText(first, { exact: true })).toBeVisible();
-    await expect(popup(page).getByRole('button', { name: /do not show again/i })).toHaveCount(0);
+    await openAndVerifySilent(page, first);
     await page.setViewportSize({ width: 393, height: 852 });
     await page.screenshot({
-      path: testInfo.outputPath('club-news-once-mobile.png'),
+      path: testInfo.outputPath('club-news-no-popup-mobile.png'),
       fullPage: true,
     });
-    await popup(page).getByRole('button', { name: 'Enter Lobby', exact: true }).click();
-    await expect(popup(page)).toBeHidden();
-    await silent(page);
 
     // A fresh context on this fixture's existing browser keeps its browser ID,
-    // authentication and welcome acceptance, but no news or enrollment state.
-    // The app must enroll normally again; a random ID would open the legitimate
-    // same-or-new-device choice instead of testing server-owned news receipts.
+    // authentication and welcome acceptance, but no prior lobby state.
     const coldDeviceKeys = new Set([
       'smarter-poker-auth',
       'club_arena_welcome_accepted',
@@ -409,20 +387,14 @@ test('published club news appears once per new message across fresh browser cont
       },
     });
     const second = await secondContext.newPage();
+    watchClaimRequests(second);
     await ownInvitation(second);
-    await silent(second);
+    await openAndVerifySilent(second, first);
     await verifyFixtureEnrollment(second, device);
-    await save(first); // saving identical copy must not reopen the popup
-    await silent(second);
-    await save(changed);
-    const updated = await open(second);
-    expect(updated.should_show).toBe(true);
-    expect(updated.message).toBe(changed);
-    await expect(popup(second).getByText(changed, { exact: true })).toBeVisible();
-    await popup(second).getByRole('button', { name: 'Close', exact: true }).click();
-    await expect(popup(second)).toBeHidden();
-    await silent(page);
 
+    // Updating the club message or creating/editing announcements must never
+    // open a Club Message popup; the updated text appears inline under the wallet.
+    await save(changed);
     await insertServiceRows(environment, 'club_announcements', {
       id: newsId,
       club_id: clubId,
@@ -432,30 +404,21 @@ test('published club news appears once per new message across fresh browser cont
       is_pinned: false,
       is_active: true,
     });
-    const announcement = await open(page);
-    expect(announcement.should_show).toBe(false);
-    expect(announcement.announcements.map((post) => post.id)).toContain(newsId);
-    await expect(popup(page).getByText(postBody, { exact: true })).toBeVisible();
-    await popup(page).getByRole('button', { name: 'Enter Lobby', exact: true }).click();
-    await silent(second);
+    await openAndVerifySilent(second, changed);
     await updateServiceRows(environment, 'club_announcements', announcementQuery, {
       content: editedBody,
     });
-    const edited = await open(second);
-    expect(edited.announcements.find((post) => post.id === newsId)?.content).toBe(editedBody);
-    await expect(popup(second).getByText(editedBody, { exact: true })).toBeVisible();
-    await popup(second).getByRole('button', { name: 'Close', exact: true }).click();
-    await silent(page);
+    await openAndVerifySilent(page, changed);
     served = await servedRelease(page);
     if (served === clientSha)
-      await testInfo.attach('club-news-once-live-proof', {
+      await testInfo.attach('club-news-no-popup-live-proof', {
         body: JSON.stringify({
           clientSha,
-          onceAcrossColdContexts: true,
-          unchangedSaveSilent: true,
-          changedMessageShownOnce: true,
-          newAndEditedAnnouncementShownOnce: true,
-          noOptOut: true,
+          noPopupOnInitialEntry: true,
+          noPopupAcrossColdContext: true,
+          noPopupOnUpdatedMessageOrAnnouncement: true,
+          inlineLobbyMessageVisible: true,
+          zeroClaimRpcCalls: true,
         }),
         contentType: 'application/json',
       });

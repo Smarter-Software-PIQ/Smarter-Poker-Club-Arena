@@ -1,0 +1,267 @@
+import { act, cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const mocks = vi.hoisted(() => ({
+  user: { id: 'user-a' } as { id: string } | null,
+  getSession: vi.fn(),
+  selectCalls: [] as Array<{ cols: string; userId: unknown }>,
+  fallbackRows: [] as any[],
+  updateCalls: [] as Array<{ payload: unknown; filters: Array<[string, unknown]> }>,
+  masterBusEmit: vi.fn(),
+}));
+
+vi.mock('../../src/hooks/useAuthUser', () => ({
+  useAuthUser: () => ({ user: mocks.user }),
+}));
+
+vi.mock('../../src/hooks/useMasterBusChannel', () => ({
+  useMasterBusChannel: vi.fn(),
+}));
+
+vi.mock('../../src/hooks/useMasterBusSubscription', () => ({
+  useMasterBusSubscription: vi.fn(),
+}));
+
+vi.mock('../../src/core/MasterBus', () => ({
+  masterBus: {
+    emit: mocks.masterBusEmit,
+  },
+}));
+
+vi.mock('../../src/lib/openExternal', () => ({
+  leaveForHub: vi.fn(),
+}));
+
+vi.mock('../../src/lib/supabase', () => ({
+  supabase: {
+    auth: {
+      getSession: mocks.getSession,
+    },
+    from: vi.fn(() => ({
+      select: vi.fn((cols: string) => {
+        const entry = { cols, userId: undefined as unknown };
+        mocks.selectCalls.push(entry);
+        const chain: Record<string, any> = {};
+        chain.eq = vi.fn((_col: string, val: unknown) => {
+          entry.userId = val;
+          return chain;
+        });
+        chain.or = vi.fn(() => chain);
+        chain.order = vi.fn(() => chain);
+        chain.limit = vi.fn(async () => ({ data: mocks.fallbackRows, error: null }));
+        return chain;
+      }),
+      update: vi.fn((payload: unknown) => {
+        const record = { payload, filters: [] as Array<[string, unknown]> };
+        mocks.updateCalls.push(record);
+        const chain: Record<string, any> = {
+          eq(col: string, val: unknown) {
+            record.filters.push([col, val]);
+            return chain;
+          },
+          or(expr: string) {
+            record.filters.push(['or', expr]);
+            return chain;
+          },
+          then(resolve: (v: unknown) => unknown, reject?: (e: unknown) => unknown) {
+            return Promise.resolve({ error: null }).then(resolve, reject);
+          },
+        };
+        return chain;
+      }),
+    })),
+  },
+}));
+
+import NotificationDropdown from '../../src/components/navigation/NotificationDropdown';
+
+function makeRow(id: string, title: string, overrides: Record<string, unknown> = {}) {
+  return {
+    id,
+    type: 'club',
+    title,
+    message: `${title} body`,
+    read: false,
+    is_read: false,
+    created_at: new Date().toISOString(),
+    link: null,
+    ...overrides,
+  };
+}
+
+describe('NotificationDropdown hardening', () => {
+  beforeEach(() => {
+    mocks.user = { id: 'user-a' };
+    mocks.selectCalls = [];
+    mocks.fallbackRows = [];
+    mocks.updateCalls = [];
+    mocks.masterBusEmit.mockReset();
+    mocks.getSession.mockReset();
+    mocks.getSession.mockResolvedValue({
+      data: { session: { access_token: 'tok' } },
+      error: null,
+    });
+  });
+
+  afterEach(() => {
+    cleanup();
+    vi.unstubAllGlobals();
+    vi.restoreAllMocks();
+  });
+
+  it('prevents a stale account fetch from overwriting the newly signed-in account and resets on logout', async () => {
+    let resolveUserA!: (res: unknown) => void;
+    let resolveUserB!: (res: unknown) => void;
+    const fetchMock = vi
+      .fn()
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveUserA = resolve;
+          })
+      )
+      .mockImplementationOnce(
+        () =>
+          new Promise((resolve) => {
+            resolveUserB = resolve;
+          })
+      );
+    vi.stubGlobal('fetch', fetchMock);
+
+    const { rerender } = render(<NotificationDropdown />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
+
+    // Switch to user B before user A's response returns
+    mocks.user = { id: 'user-b' };
+    rerender(<NotificationDropdown />);
+    await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(2));
+
+    // User B resolves first
+    await act(async () => {
+      resolveUserB({
+        ok: true,
+        json: async () => ({
+          success: true,
+          notifications: [makeRow('b-1', 'User B Alert')],
+        }),
+      });
+    });
+
+    // Open dropdown to verify user B's row
+    fireEvent.click(screen.getByRole('button'));
+    expect(await screen.findByText('User B Alert')).toBeInTheDocument();
+
+    // Now user A's stale response arrives — must be ignored
+    await act(async () => {
+      resolveUserA({
+        ok: true,
+        json: async () => ({
+          success: true,
+          notifications: [makeRow('a-1', 'User A Secret'), makeRow('a-2', 'User A Secret 2')],
+        }),
+      });
+    });
+
+    expect(screen.getByText('User B Alert')).toBeInTheDocument();
+    expect(screen.queryByText('User A Secret')).not.toBeInTheDocument();
+
+    // Sign out -> resets list, badge, and closes dropdown
+    mocks.user = null;
+    rerender(<NotificationDropdown />);
+    expect(screen.queryByText('Notifications')).not.toBeInTheDocument();
+  });
+
+  it('does not schedule stagger timers if unmounted while loading', async () => {
+    let resolveFetch!: (res: unknown) => void;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(
+        () =>
+          new Promise((resolve) => {
+            resolveFetch = resolve;
+          })
+      )
+    );
+
+    const { unmount } = render(<NotificationDropdown />);
+    await waitFor(() => expect(resolveFetch).toBeTypeOf('function'));
+
+    const timeoutSpy = vi.spyOn(globalThis, 'setTimeout');
+    unmount();
+
+    await act(async () => {
+      resolveFetch({
+        ok: true,
+        json: async () => ({
+          success: true,
+          notifications: [makeRow('n1', 'Late Alert 1'), makeRow('n2', 'Late Alert 2')],
+        }),
+      });
+    });
+
+    expect(timeoutSpy).not.toHaveBeenCalled();
+  });
+
+  it('does not corrupt unread badge or emit NOTIFICATION_READ when clicking an already-read item', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({
+        ok: true,
+        json: async () => ({
+          success: true,
+          notifications: [
+            makeRow('unread-1', 'Unread Item', { read: false, is_read: false }),
+            makeRow('read-1', 'Already Read Item', { read: true, is_read: true }),
+          ],
+        }),
+      }))
+    );
+
+    render(<NotificationDropdown />);
+    expect(await screen.findByText('1')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button'));
+    fireEvent.click(await screen.findByText('Already Read Item'));
+
+    await new Promise((r) => setTimeout(r, 0));
+    expect(mocks.updateCalls).toHaveLength(0);
+    expect(mocks.masterBusEmit).not.toHaveBeenCalled();
+    expect(screen.getByText('1')).toBeInTheDocument();
+
+    // Clicking the unread item marks it read scoped to user_id
+    fireEvent.click(screen.getByRole('button'));
+    fireEvent.click(await screen.findByText('Unread Item'));
+    await waitFor(() => expect(mocks.updateCalls).toHaveLength(1));
+    expect(mocks.updateCalls[0].filters).toEqual([
+      ['id', 'unread-1'],
+      ['user_id', 'user-a'],
+    ]);
+    expect(mocks.masterBusEmit).toHaveBeenCalledWith('NOTIFICATION_READ', {
+      notifId: 'unread-1',
+      allRead: false,
+    });
+  });
+
+  it('selects read and is_read in fallback query, honours is_read, and closes on Escape', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () => ({ ok: false }))
+    );
+    mocks.fallbackRows = [
+      makeRow('fb-read', 'Read Via IsRead Column', { read: false, is_read: true }),
+      makeRow('fb-unread', 'Still Unread', { read: false, is_read: false }),
+    ];
+
+    render(<NotificationDropdown />);
+    // Only 1 unread because fb-read has is_read: true
+    expect(await screen.findByText('1')).toBeInTheDocument();
+    expect(mocks.selectCalls[0].cols).toContain('is_read');
+    expect(mocks.selectCalls[0].userId).toBe('user-a');
+
+    // Open dropdown, verify Escape closes it
+    fireEvent.click(screen.getByRole('button'));
+    expect(await screen.findByText('Notifications')).toBeInTheDocument();
+    fireEvent.keyDown(document, { key: 'Escape' });
+    await waitFor(() => expect(screen.queryByText('Notifications')).not.toBeInTheDocument());
+  });
+});

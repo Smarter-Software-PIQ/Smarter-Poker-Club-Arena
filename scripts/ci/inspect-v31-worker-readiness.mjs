@@ -35,7 +35,9 @@ export function validateRequest(p, now = Date.now()) {
     !sha.test(p.sourceSha) ||
     !uuid.test(p.datasetId) ||
     !hash.test(p.datasetChecksum) ||
-    p.workerCount !== LIMITS.workers ||
+    !Number.isSafeInteger(p.workerCount) ||
+    p.workerCount < 1 ||
+    p.workerCount > LIMITS.workers ||
     !Number.isSafeInteger(p.cellCount) ||
     p.cellCount < 1 ||
     p.cellCount > 10000 ||
@@ -52,15 +54,37 @@ export function validateRequest(p, now = Date.now()) {
 export function healthMatches(h, p) {
   const live = h?.liveHorseDecision,
     store = live?.solverStores;
-  return (
-    h?.status === 'ok' &&
-    h.releaseSha === p.sourceSha &&
-    live?.phase === 'ready' &&
-    live.workerCount === p.workerCount &&
-    store?.postflopV31 === p.cellCount &&
-    store.postflopV31Dataset?.id === p.datasetId &&
-    store.postflopV31Dataset?.checksum === p.datasetChecksum
-  );
+  if (
+    !(
+      h?.status === 'ok' &&
+      h.releaseSha === p.sourceSha &&
+      live?.phase === 'ready' &&
+      live.workerCount === p.workerCount &&
+      store?.postflopV31 === p.cellCount &&
+      store.postflopV31Dataset?.id === p.datasetId &&
+      store.postflopV31Dataset?.checksum === p.datasetChecksum
+    )
+  )
+    return false;
+  if (live.workers !== undefined) {
+    if (!Array.isArray(live.workers) || live.workers.length !== p.workerCount) return false;
+    const seen = new Set();
+    for (const w of live.workers) {
+      if (
+        !w ||
+        typeof w !== 'object' ||
+        !Number.isSafeInteger(w.index) ||
+        w.index < 0 ||
+        w.index >= p.workerCount ||
+        seen.has(w.index) ||
+        w.phase !== 'ready'
+      )
+        return false;
+      seen.add(w.index);
+    }
+    if (seen.size !== p.workerCount) return false;
+  }
+  return true;
 }
 /** LIMIT is applied before deduplication: never scan until a desired answer appears. */
 export function candidateHandKeys(db) {

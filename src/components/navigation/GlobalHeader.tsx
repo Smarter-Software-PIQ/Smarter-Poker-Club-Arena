@@ -132,7 +132,13 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
   } = useHeaderDataStore();
   // The portrait is at most 57 CSS px in the 96px desktop band and 44px
   // on mobile. A 64px bound preserves retina detail without a full-size JPEG.
-  const portraitSource = avatarUrl || DEFAULT_AVATAR;
+  // Relative /avatars/* table paths live on the World Hub origin, so prefix
+  // them here to keep ca-static.smarter.poker and native builds working without
+  // pulling another import into the entry chunk.
+  const rawPortraitSource = avatarUrl || DEFAULT_AVATAR;
+  const portraitSource = rawPortraitSource.startsWith('/avatars/')
+    ? `https://smarter.poker${rawPortraitSource}`
+    : rawPortraitSource;
   const portraitImage = /\.jpe?g(?:\?|$)/i.test(portraitSource)
     ? sizedStorageUrl(portraitSource, 64)
     : portraitSource;

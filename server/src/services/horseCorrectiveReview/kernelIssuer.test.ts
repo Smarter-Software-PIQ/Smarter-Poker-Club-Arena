@@ -1,6 +1,6 @@
 /** Isolated issuer protocol tests use explicit test-double source owners and an
  * in-memory test key. They are never source/holdout/rollback qualification. */
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateKeyPairSync } from 'node:crypto';
 import { evidenceDigest } from './authority.js';
 import { journalHash } from '../horseDecisionJournal/record.js';
@@ -153,7 +153,11 @@ const request = () => ({
   scratchRoot: '/explicit-private-scratch',
   producerRequestsDigest: control.population!.requestsDigest,
 });
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
   control.pin = null;
   control.predeclaration = null;
   control.population = null;

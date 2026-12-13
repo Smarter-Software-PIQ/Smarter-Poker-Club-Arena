@@ -31,3 +31,27 @@ export function announceNativeResume(): void {
   if (typeof window === 'undefined') return;
   window.dispatchEvent(new Event(NATIVE_RESUME_EVENT));
 }
+
+const MAX_TRACKED_VISIBILITY_ROOMS = 256;
+const roomVisibilitySeq = new Map<string, number>();
+
+/**
+ * Monotonic per-room sequence counter shared by POST /away beacons and
+ * foreground WS RESYNC frames so the engine ignores a delayed /away from an
+ * earlier hide after a newer foreground RESYNC has already arrived.
+ */
+export function nextRoomVisibilitySeq(roomId: string): number {
+  if (!roomId) return 0;
+  const next = (roomVisibilitySeq.get(roomId) ?? 0) + 1;
+  roomVisibilitySeq.set(roomId, next);
+  if (roomVisibilitySeq.size > MAX_TRACKED_VISIBILITY_ROOMS) {
+    const oldest = roomVisibilitySeq.keys().next().value;
+    if (oldest !== undefined && oldest !== roomId) roomVisibilitySeq.delete(oldest);
+  }
+  return next;
+}
+
+/** Tests only: clear per-room visibility sequence state. */
+export function resetRoomVisibilitySeqForTests(): void {
+  roomVisibilitySeq.clear();
+}

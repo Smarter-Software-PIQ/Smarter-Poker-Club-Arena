@@ -55,7 +55,7 @@ PORT = '55472'
 # refuses a runner that is on disk and not here, and
 # check-diamond-runners-listed.mjs refuses the same statically.
 RUNNERS = [
-    ('run-poker-diamond-custody.py', '69 additional assertions passed'),
+    ('run-poker-diamond-custody.py', '70 additional assertions passed'),
     ('run-diamond-wallet-transfer.py', '37 Phase 4 assertions passed'),
     ('run-diamond-transfer-door-and-dr16.py',
      '34 isolated transfer door and DR16 checks passed; this is not a production certification.'),

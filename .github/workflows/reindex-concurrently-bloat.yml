@@ -1,0 +1,73 @@
+# Owner-dispatched, zero-lock B-tree index bloat reclaim.
+#
+# Rebuilds allowlisted bloated B-tree indexes using REINDEX INDEX CONCURRENTLY
+# over the same DATABASE_URL credential boundary as horse-adaptive-retention-drain.
+# DISPATCH ONLY: no schedule, no push trigger, no automatic retry.
+# Enforces break/maintenance time guards, platform freeze and backup-export
+# checks, idle-in-transaction checks, 2x+ free-disk headroom, and invalid
+# _ccnew/_ccold orphan detection and cleanup before every index rebuild.
+name: Reindex Concurrently Bloat Reclaim
+
+on:
+  workflow_dispatch:
+    inputs:
+      mode:
+        description: 'Execution mode (measure-only, reindex-concurrently, or cleanup-invalid-only)'
+        required: false
+        default: 'measure-only'
+        type: choice
+        options:
+          - measure-only
+          - reindex-concurrently
+          - cleanup-invalid-only
+      indexes:
+        description: 'Comma-separated allowlisted schema.index_name list, or batch-safe for reindex-concurrently (empty = all allowlisted in measure-only)'
+        required: false
+        default: ''
+        type: string
+      max_minutes:
+        description: 'Stop starting new index rebuilds after this many minutes (1-180)'
+        required: false
+        default: '45'
+        type: string
+      min_free_disk_factor:
+        description: 'Minimum free disk headroom multiple of target index size (2-5)'
+        required: false
+        default: '2'
+        type: string
+
+concurrency:
+  group: reindex-concurrently-bloat
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+jobs:
+  reindex:
+    if: (github.actor != 'github-actions[bot]' && github.triggering_actor != 'github-actions[bot]') && !(github.run_attempt != '1' && github.triggering_actor == 'github-actions[bot]')
+    name: Reindex concurrently bloat reclaim
+    runs-on: ubuntu-latest
+    environment: ci-main
+    timeout-minutes: 200
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          persist-credentials: false
+
+      - name: Use the production Node major
+        uses: actions/setup-node@249970729cb0ef3589644e2896645e5dc5ba9c38 # v6.5.0
+        with:
+          node-version: 22
+
+      - name: Install the Postgres client library
+        run: npm i pg@8 --no-save --no-audit --no-fund
+
+      - name: Run reindex concurrently bloat reclaim
+        env:
+          DATABASE_URL: ${{ secrets.DATABASE_URL }}
+          MODE: ${{ inputs.mode }}
+          INDEXES: ${{ inputs.indexes }}
+          MAX_MINUTES: ${{ inputs.max_minutes }}
+          MIN_FREE_DISK_FACTOR: ${{ inputs.min_free_disk_factor }}
+        run: node scripts/ci/reindex-concurrently-bloat.mjs

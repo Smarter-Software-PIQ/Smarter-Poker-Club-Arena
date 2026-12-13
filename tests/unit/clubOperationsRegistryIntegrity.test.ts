@@ -233,7 +233,7 @@ describe('the rail keeps its reading out of first paint', () => {
   const BODY = readFileSync('src/components/navigation/ClubOperationsRailBody.tsx', 'utf8');
 
   it('loads the reading half lazily rather than importing it', () => {
-    expect(SHELL).toContain("lazy(() => import('./ClubOperationsRailBody'))");
+    expect(SHELL).toContain("lazyWithRetry(() => import('./ClubOperationsRailBody'))");
     expect(SHELL).toContain('<Suspense fallback={null}>');
   });
 

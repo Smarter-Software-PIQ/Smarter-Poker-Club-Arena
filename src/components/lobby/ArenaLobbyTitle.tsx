@@ -1,6 +1,7 @@
 import { tournamentClockSpeed } from '../../utils/tournamentFilters';
 import { titleCase } from '../../utils/titleCase';
-import nightlyBadge from './console-art/nightly-20k.webp';
+import nightlyBadge from './console-art/nightly-35k.webp';
+import nightly20kBadge from './console-art/nightly-20k.webp';
 import './ArenaLobbyConsole.css';
 import './MttConsole.css';
 import './MttSurfaces.css';
@@ -132,10 +133,25 @@ export function ArenaLobbyTitle({
   kind?: string;
 }) {
   const art = lobbyArtwork(format ?? {}, kind);
-  if (name.trim().toLowerCase() === 'nightly 20k' && art !== 'satellite') {
+  const normalizedName = name.trim().toLowerCase();
+  if (
+    (normalizedName === 'nightly 35k' || normalizedName === 'nightly 35k (nlh)') &&
+    art !== 'satellite'
+  ) {
     return (
       <span className="arena-format-plaque arena-nightly-badge" data-format={art}>
-        <img src={nightlyBadge} alt="Nightly 20K" />
+        <img src={nightlyBadge} alt="Nightly 35K Guarantee" />
+        <TitleGuarantee amount={format?.guaranteed_prize} />
+      </span>
+    );
+  }
+  if (
+    (normalizedName === 'nightly 20k' || normalizedName === 'nightly 20k (nlh)') &&
+    art !== 'satellite'
+  ) {
+    return (
+      <span className="arena-format-plaque arena-nightly-badge" data-format={art}>
+        <img src={nightly20kBadge} alt="Nightly 20K" />
         <TitleGuarantee amount={format?.guaranteed_prize} />
       </span>
     );

@@ -286,7 +286,7 @@ describe('Horse League actual-terminal join bookkeeping (unit model)', () => {
   });
 
   it('preserves the 5-second KILL fallback and still waits for actual exit', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const adapter = new LowPriorityComputeProcess(child as unknown as ChildProcess);
     const joined = adapter.terminate();
     expect(adapter.terminate()).toBe(joined);
@@ -306,7 +306,7 @@ describe('Horse League actual-terminal join bookkeeping (unit model)', () => {
   });
 
   it('retains an unknown outcome when sending either signal throws', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     child.kill.mockImplementation(() => {
       throw new Error('signal refused');
     });

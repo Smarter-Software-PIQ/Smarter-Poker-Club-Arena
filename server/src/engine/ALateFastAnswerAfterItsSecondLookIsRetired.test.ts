@@ -202,7 +202,7 @@ async function playOneTurn(scenario: Scenario) {
 describe('a late FAST answer after its second look is retired', () => {
   beforeEach(() => {
     vi.clearAllMocks();
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   });
   afterEach(() => {
     vi.useRealTimers();

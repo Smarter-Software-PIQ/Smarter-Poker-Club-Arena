@@ -4,6 +4,9 @@ const read = (path: string) => readFileSync(path, 'utf8');
 const sql = read(
   'supabase/migrations/20261116154719_promo_tickets_require_cashable_wallets_and_keep_entry_source.sql'
 );
+const reenableSql = read(
+  'supabase/migrations/20261212182041_enable_promo_wallet_tickets_with_play_through_at_redemption.sql'
+);
 const workflow = read('.github/workflows/promo-play-through.yml');
 const page = read('src/pages/CashierTradePage.tsx');
 
@@ -26,12 +29,23 @@ describe('Tickets use cashable player or agent chips; promo enters tournaments d
       'actual deferred production guard refuses the original missing H callback'
     );
   });
-  it('refuses new promo purchases before debits and retains only the original replay path', () => {
+  it('preserves historical Nov 16 guard migration and enforces Promo Play Through on re-enabled promo tickets (2026-12-12)', () => {
     expect(sql).toContain('promo_ticket_purchase_forbidden');
     expect(sql).toContain('b6ff2586a9f6b58cd334e25367b40756');
     expect(sql).not.toContain('CREATE FUNCTION public.fn_ca_promo_ticket_principal');
     expect(sql).not.toContain('ca_promo_ticket_entry_bridges');
-    expect(page).toContain('Historical Promo Ticket Recovery');
+    // 2026-12-12 owner direction: owner, co_owner, super_agent, agent, sub_agent may send
+    // tickets from their promo wallet, and redemption/entry attaches a promo_ticket_redeem grant.
+    expect(reenableSql).toContain(
+      "v_role not in ('owner', 'co_owner', 'super_agent', 'agent', 'sub_agent')"
+    );
+    expect(reenableSql).toContain("'promo_ticket_redeem'");
+    expect(reenableSql).toContain('public.fn_ca_promo_play_through_record_grant(');
+    expect(reenableSql).toContain(
+      'REVOKE ALL ON FUNCTION public.fn_cashier_promo_ticket_send(uuid, uuid, numeric, text)'
+    );
+    expect(page).toContain('canSendPromoTicket(myRole)');
+    expect(page).toContain('value="promo_wallet"');
     expect(page).toContain('value="agent_wallet"');
     expect(page).toContain('(Cashable Chips Only)');
   });

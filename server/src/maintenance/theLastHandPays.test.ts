@@ -46,9 +46,10 @@ describe('the last-hand terminal settlement window', () => {
   });
 
   it('cannot be opened while the platform is not frozen', () => {
-    setLastHandSettlementWindow(Date.now() + 60_000);
+    const now = 3_000_000;
+    setLastHandSettlementWindow(now + 60_000);
     setMaintenanceFrozen(true);
-    expect(isTerminalSettlementFrozen()).toBe(true);
+    expect(isTerminalSettlementFrozen(now)).toBe(true);
   });
 
   it('is opened by the announcement with a reserve before :55 and closed by the countdown', () => {
