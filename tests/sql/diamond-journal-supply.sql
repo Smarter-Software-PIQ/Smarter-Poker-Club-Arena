@@ -31,6 +31,17 @@ BEGIN
      OR fn_ca_register_diamond_journal_row(tx) IS DISTINCT FROM false THEN
     RAISE EXCEPTION 'journal stamp or retry mismatch';
   END IF;
+  BEGIN
+    INSERT INTO diamond_transactions(user_id,transaction_type,amount,balance_after,reference_id)
+      VALUES (player,'deduction',-4,1,'debit'), (player,'training_reward',0,1,'zero');
+    IF (SELECT count(*) FROM ca_mint_ledger WHERE diamond_tx_id IS NOT NULL) <> 2
+      OR (SELECT supply_after FROM ca_mint_ledger WHERE diamond_tx_id IS NOT NULL AND action='burn')
+         IS DISTINCT FROM 45.5 THEN
+      RAISE EXCEPTION 'debit or zero amount mismatch';
+    END IF;
+    RAISE EXCEPTION USING ERRCODE='P1001';
+  EXCEPTION WHEN SQLSTATE 'P1001' THEN NULL;
+  END;
   INSERT INTO ca_mint_ledger(action,asset,amount,op_id) VALUES ('mint','diamonds',400,'start')
     ON CONFLICT DO NOTHING;
   BEGIN

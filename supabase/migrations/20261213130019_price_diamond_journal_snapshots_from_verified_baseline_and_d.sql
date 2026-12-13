@@ -100,4 +100,25 @@ BEGIN
   ON CONFLICT (op_id) DO NOTHING;
   RETURN true;
 END $function$;
+-- Probe the writer's missing-input refusal and the new read against this
+-- transaction's opening receipt without issuing or replaying any movement.
+-- @probe-for: public.fn_ca_register_diamond_journal_row
+DO $probe$
+DECLARE
+  observed numeric;
+BEGIN
+  IF public.fn_ca_register_diamond_journal_row(NULL::uuid) IS DISTINCT FROM false THEN
+    RAISE EXCEPTION 'journal accepted a missing transaction';
+  END IF;
+  SELECT sum(net) INTO observed FROM smarter_private.diamond_supply_parts
+    HAVING bool_or(writer_pid = 0);
+  IF observed IS NULL OR (SELECT net FROM smarter_private.diamond_supply_parts WHERE writer_pid = 0)
+       IS DISTINCT FROM (SELECT opening_net FROM pg_temp.diamond_supply_opening) THEN
+    RAISE EXCEPTION 'missing or inconsistent supply baseline';
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END
+$probe$;
 COMMIT;
