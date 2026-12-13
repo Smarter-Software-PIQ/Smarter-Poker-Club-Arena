@@ -33,7 +33,12 @@ import {
   type MuxAccessRefusalCode,
 } from './EngineSocketMux';
 import type { Operation } from 'fast-json-patch';
-import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
+import {
+  NATIVE_PAUSE_EVENT,
+  NATIVE_RESUME_EVENT,
+  isNativeAppActive,
+  nextRoomVisibilitySeq,
+} from '../lib/nativeResume';
 import { withLightningDevice } from '../lightning/lightningDeviceReport';
 import { noteLightningUserEvent } from '../lightning/lightningDecisionQueue';
 const { applyPatch } = jsonPatch;
@@ -68,6 +73,8 @@ async function tokenForConnection(
 export type EngineSnapshot = Record<string, unknown> & {
   /** Public virtual hand projected onto a physical Lightning anchor. */
   lightning_observer?: boolean;
+  /** Table halt reason when projected by the engine (e.g. 'lightning'). */
+  dealing_halted_reason?: string | null;
 };
 
 export interface ServerSnapshotMessage {
@@ -490,6 +497,12 @@ export class EngineStateClient {
    * before against any engine that has not shipped this yet.
    */
   private restartWindowUntil = 0;
+  /**
+   * True after an explicit 4429 CLOSE_RATE_LIMITED verdict until a connection
+   * opens cleanly; prevents an announced restart window from clamping reconnect
+   * delay down to flat RESTART_POLL_MS and hammering the server past hard-drop.
+   */
+  private rateLimitedBackoff = false;
   private reconnectTimer: number | null = null;
   private intentionalClose = false;
 
@@ -548,6 +561,7 @@ export class EngineStateClient {
   private onOnline: (() => void) | null = null;
   private onOffline: (() => void) | null = null;
   private onResume: ((event: Event) => void) | null = null;
+  private onNativePause: (() => void) | null = null;
 
   /** How often the watchdog samples. */
   private static readonly WATCHDOG_TICK_MS = 5_000;
@@ -583,6 +597,7 @@ export class EngineStateClient {
     if (this.ws !== null && this.ws.readyState <= 1 /* OPEN or CONNECTING */) return;
     this.intentionalClose = false;
     this.retryCount = 0;
+    this.rateLimitedBackoff = false;
     // Dan 2026-08-21 (never-die failsafe): the instant the browser reports
     // the network is back, skip whatever backoff is pending and reconnect NOW.
     if (this.onOnline === null && typeof window !== 'undefined') {
@@ -643,9 +658,18 @@ export class EngineStateClient {
       };
       window.addEventListener('offline', this.onOffline);
     }
+    if (this.onNativePause === null && typeof window !== 'undefined') {
+      this.onNativePause = () => {
+        this.lastPageAwayAt = Date.now();
+        this.clearForegroundStateProbe();
+      };
+      window.addEventListener(NATIVE_PAUSE_EVENT, this.onNativePause);
+    }
     if (this.onResume === null && typeof window !== 'undefined') {
       this.onResume = (event) => {
-        if (this.intentionalClose || document.visibilityState !== 'visible') return;
+        const nativeResume = event.type === NATIVE_RESUME_EVENT && isNativeAppActive();
+        if (this.intentionalClose || (!nativeResume && document.visibilityState !== 'visible'))
+          return;
         // online already owns this bounded attempt. A delayed pageshow/visibility
         // event must not replace its CONNECTING facade while SUBSCRIBED is in flight.
         // The existing handshake deadline still tears down a genuinely stalled attempt.
@@ -653,8 +677,7 @@ export class EngineStateClient {
         if (this.status === 'connected') {
           // pageshow can be the only wake event after Home Screen/BFCache
           // restoration. A healthy link keeps its existing bounded resync.
-          if (event.type === 'pageshow' || event.type === NATIVE_RESUME_EVENT)
-            this.onVisibility?.();
+          if (event.type === 'pageshow' || nativeResume) this.handleForegroundWake(nativeResume);
           return;
         }
         // Browser wake does not necessarily produce an online event. Do not
@@ -708,6 +731,7 @@ export class EngineStateClient {
     this.connectionGeneration++;
     this.armTokenRenewal(null);
     this.intentionalClose = true;
+    this.rateLimitedBackoff = false;
     this.tokenWait?.abort();
     this.tokenWait = null;
     // Review fix 2026-08-25: no queued frame may fire onSnapshot/onEvent
@@ -720,6 +744,10 @@ export class EngineStateClient {
     if (this.onOffline !== null && typeof window !== 'undefined') {
       window.removeEventListener('offline', this.onOffline);
       this.onOffline = null;
+    }
+    if (this.onNativePause !== null && typeof window !== 'undefined') {
+      window.removeEventListener(NATIVE_PAUSE_EVENT, this.onNativePause);
+      this.onNativePause = null;
     }
     if (this.onResume !== null && typeof window !== 'undefined') {
       window.removeEventListener('pageshow', this.onResume);
@@ -898,6 +926,7 @@ export class EngineStateClient {
       // frames must not precede (or dedupe against) this connection's.
       this.resetInbox();
       this.retryCount = 0;
+      this.rateLimitedBackoff = false;
       this.handshakeFailures = 0;
       this.unansweredResyncs = 0;
       this.setStatus('connected');
@@ -1048,6 +1077,7 @@ export class EngineStateClient {
       // rejoining the thundering herd at the fast end of the ladder.
       if (e.code === CLOSE_RATE_LIMITED) {
         this.retryCount = Math.max(this.retryCount, 4);
+        this.rateLimitedBackoff = true;
         // Capacity has an explicit verdict. It is not a failed auth handshake.
         this.scheduleReconnect();
         return;
@@ -1675,11 +1705,14 @@ export class EngineStateClient {
   }
 
   /** Wake recovery must fit inside the player's existing reconnect allowance. */
-  private beginForegroundStateProbe(): void {
+  private beginForegroundStateProbe(opts?: { allowHiddenNativeResume?: boolean }): void {
+    const allowHiddenNativeResume = opts?.allowHiddenNativeResume === true;
+    const isForeground = () =>
+      allowHiddenNativeResume ? isNativeAppActive() : document.visibilityState === 'visible';
     if (
       this.intentionalClose ||
       this.status !== 'connected' ||
-      document.visibilityState !== 'visible' ||
+      !isForeground() ||
       this.inAnnouncedRestart() ||
       this.foregroundProbeTimer !== null
     )
@@ -1695,7 +1728,7 @@ export class EngineStateClient {
         this.ws !== socket ||
         this.intentionalClose ||
         this.status !== 'connected' ||
-        document.visibilityState !== 'visible' ||
+        !isForeground() ||
         this.inAnnouncedRestart()
       )
         return;
@@ -1712,7 +1745,7 @@ export class EngineStateClient {
       this.retryCount = 0;
       this.scheduleReconnect();
     }, EngineStateClient.FOREGROUND_STATE_BUDGET_MS);
-    this.requestResync();
+    this.requestResync({ visibilitySeq: nextRoomVisibilitySeq(this.opts.tableId) });
   }
 
   /**
@@ -1797,11 +1830,21 @@ export class EngineStateClient {
     return this.accessRefusal;
   }
 
-  private requestResync(): void {
+  private requestResync(opts?: { visibilitySeq?: number }): void {
     // Repeated gaps and PINGs must not extend the first request's deadline.
     if (this.ws?.readyState === 1) this.pendingSnapshotSince ??= Date.now();
+    const visibilitySeq =
+      typeof opts?.visibilitySeq === 'number' &&
+      Number.isInteger(opts.visibilitySeq) &&
+      opts.visibilitySeq > 0
+        ? opts.visibilitySeq
+        : undefined;
     try {
-      this.ws?.send(JSON.stringify({ type: 'RESYNC' }));
+      this.ws?.send(
+        JSON.stringify(
+          visibilitySeq !== undefined ? { type: 'RESYNC', visibilitySeq } : { type: 'RESYNC' }
+        )
+      );
     } catch {
       /* onclose will reconnect */
     }
@@ -1897,28 +1940,46 @@ export class EngineStateClient {
         // queued while the page was away are brought current now, in the
         // same task as the return, instead of at the next throttled timer.
         if (this.inbox.length > 0) this.drainInbox();
-        // 2026-08-22: grant a BOUNDED grace on wake instead of a full clock
-        // reset. The unconditional `lastInboundAt = Date.now()` here was the
-        // hole that let a half-open socket survive forever under frequent tab
-        // switching. The link now has one soft interval to prove itself (the
-        // RESYNC below refreshes the clock for real when it is answered);
-        // unanswered resyncs escalate regardless.
-        this.lastInboundAt = Math.max(
-          this.lastInboundAt,
-          Date.now() - EngineStateClient.STALE_SOFT_MS
-        );
-        if (this.pendingSnapshotSince !== null) {
-          this.pendingSnapshotSince = Math.max(
-            this.pendingSnapshotSince,
-            Date.now() - EngineStateClient.STALE_SOFT_MS
-          );
-        }
-        if (this.status === 'connected') {
-          if (this.inAnnouncedRestart()) this.requestResync();
-          else this.beginForegroundStateProbe();
-        }
+        // Clear any pre-hide in-flight probe so a rapid hide -> visible cycle
+        // always dispatches a fresh RESYNC with a newer visibilitySeq.
+        this.clearForegroundStateProbe();
+        this.completeForegroundWake(false);
       };
       document.addEventListener('visibilitychange', this.onVisibility);
+    }
+  }
+
+  private handleForegroundWake(allowHiddenNativeResume: boolean): void {
+    // Stamped both ways: hidden starts the away time, visible ends it.
+    this.lastPageAwayAt = Date.now();
+    if (!allowHiddenNativeResume && document.visibilityState !== 'visible') {
+      this.clearForegroundStateProbe();
+      return;
+    }
+    if (this.inbox.length > 0) this.drainInbox();
+    this.completeForegroundWake(allowHiddenNativeResume);
+  }
+
+  private completeForegroundWake(allowHiddenNativeResume: boolean): void {
+    // 2026-08-22: grant a BOUNDED grace on wake instead of a full clock
+    // reset. The unconditional `lastInboundAt = Date.now()` here was the
+    // hole that let a half-open socket survive forever under frequent tab
+    // switching. The link now has one soft interval to prove itself (the
+    // RESYNC below refreshes the clock for real when it is answered);
+    // unanswered resyncs escalate regardless.
+    this.lastInboundAt = Math.max(this.lastInboundAt, Date.now() - EngineStateClient.STALE_SOFT_MS);
+    if (this.pendingSnapshotSince !== null) {
+      this.pendingSnapshotSince = Math.max(
+        this.pendingSnapshotSince,
+        Date.now() - EngineStateClient.STALE_SOFT_MS
+      );
+    }
+    if (this.status === 'connected') {
+      if (this.inAnnouncedRestart()) {
+        this.requestResync({ visibilitySeq: nextRoomVisibilitySeq(this.opts.tableId) });
+      } else {
+        this.beginForegroundStateProbe({ allowHiddenNativeResume });
+      }
     }
   }
 
@@ -2052,12 +2113,22 @@ export class EngineStateClient {
     } else {
       this.setStatus('reconnecting');
     }
-    const base = waitingOutARestart
+    let base = waitingOutARestart
       ? RESTART_POLL_MS
       : Math.min(
           this.opts.initialDelay * Math.pow(2, Math.min(this.retryCount, 10) - 1),
           this.opts.maxDelay
         );
+    // An explicit 4429 CLOSE_RATE_LIMITED must ALWAYS back off exponentially
+    // past RESTART_POLL_MS even during an announced restart window until a
+    // connection opens cleanly, so venue/CGNAT clients do not exceed hard-drop.
+    if (this.rateLimitedBackoff) {
+      const rateLimitedBase = Math.min(
+        this.opts.initialDelay * Math.pow(2, Math.min(this.retryCount, 10) - 1),
+        this.opts.maxDelay
+      );
+      base = Math.max(base, rateLimitedBase);
+    }
     const jitter = Math.random() * base * 0.3;
     this.reconnectTimer = window.setTimeout(() => {
       this.reconnectTimer = null;

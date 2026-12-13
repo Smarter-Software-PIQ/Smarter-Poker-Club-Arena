@@ -259,12 +259,13 @@ function EventMysteryBountyCelebration({ tournamentId }: { tournamentId: string 
 
     (async () => {
       try {
-        const { data: row } = await supabase
+        const { data: row, error } = await supabase
           .from('tournaments')
           .select(`is_mystery_bounty, ${TOURNAMENT_ARENA_EMBED}`)
           .eq('id', tournamentId)
           .maybeSingle();
         if (!active) return;
+        if (error) throw error;
 
         isMysteryEventRef.current = !!row?.is_mystery_bounty;
         unitCentsRef.current = tournamentRowUnitCents(row as TournamentArenaEmbed | null);

@@ -2767,6 +2767,68 @@ it('finds a member from the owner Claim Back dialog and reports exactly what was
   );
 });
 
+it('warns instead of showing a green success toast when an owner claim collects 0, keeps the modal open, and expands pending claims', async () => {
+  state.myRole = 'owner';
+  state.roster = [{ ...player(0, 25.58, 'Donkey'), role: 'super_agent' }];
+  const original = vi.mocked(supabase.rpc).getMockImplementation()!;
+  vi.mocked(supabase.rpc).mockImplementation((name, args) => {
+    if (name === 'fn_owner_wallet_claim_back') {
+      state.rpcCalls.push({ name, args: args as Record<string, unknown> });
+      return Promise.resolve({
+        data: {
+          success: true,
+          collected_amount: 0,
+          outstanding_amount: 25.58,
+          pending_reason: 'earlier_claim_queued',
+          earlier_open_claims: 1,
+          earlier_open_outstanding: 12.79,
+        },
+        error: null,
+      }) as never;
+    }
+    if (name === 'fn_owner_wallet_claims') {
+      return Promise.resolve({
+        data: [
+          {
+            op_id: '26372465-baf5-44a1-bb86-198e7835d4e0',
+            holder_id: PLAYER_IDS[0],
+            source: 'player_wallet',
+            destination: 'agent_wallet',
+            requested_amount: 12.79,
+            collected_amount: 0,
+            outstanding_amount: 12.79,
+            opened_at: '2026-12-12T00:52:18Z',
+            status: 'queued',
+            pending_reason: 'promo_restricted',
+            promo_restricted_amount: 12.79,
+          },
+        ],
+        error: null,
+      }) as never;
+    }
+    return original(name, args);
+  });
+  mountCashier();
+  await synchronized();
+  fireEvent.click(await screen.findByRole('checkbox', { name: /Donkey/ }));
+  launchCashierAction('Claim Back');
+  const dialog = await screen.findByRole('dialog', { name: 'Claim Back', exact: true });
+  await within(dialog).findByRole('button', { name: 'Claim All 25.58' });
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Claim All 25.58' }));
+  fireEvent.click(within(dialog).getByRole('button', { name: 'Claim Back', exact: true }));
+  await waitFor(() =>
+    expect(toastMocks.warning).toHaveBeenCalledWith(
+      'No Chips Collected Now (1 Earlier Pending Claim, 12.79 Remaining Ahead On This Wallet). 25.58 Queued For My Agent Wallet From Future Available Chips.'
+    )
+  );
+  expect(toastMocks.success).not.toHaveBeenCalled();
+  // Modal stays open and pending claims auto-expand with the promo-lock note.
+  expect(screen.getByRole('dialog', { name: 'Claim Back', exact: true })).toBeInTheDocument();
+  expect(
+    await within(dialog).findByText('Waiting On Promo-Locked Chips (12.79 Promo-Locked In Wallet).')
+  ).toBeInTheDocument();
+});
+
 it.each(
   ['super_agent', 'agent', 'sub_agent'].flatMap((role) =>
     ['agent_wallet', 'player_wallet'].map((source) => [role, source])
@@ -2872,20 +2934,64 @@ describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
     });
   }
 
-  it('offers only cashable player and agent funding for a new ticket', async () => {
-    state.promoRemaining = 15;
-    const dialog = await openTicket('agent');
+  it.each(['owner', 'co_owner', 'super_agent', 'agent', 'sub_agent'])(
+    'offers promo wallet ticket funding for %s alongside cashable player and agent wallets',
+    async (role) => {
+      state.promoRemaining = 15;
+      const dialog = await openTicket(role);
+      const source = within(dialog).getByRole('combobox', { name: 'Send Ticket From' });
+      expect(source).toHaveValue('player_wallet');
+      expect(
+        within(source)
+          .getAllByRole('option')
+          .map((option) => (option as HTMLOptionElement).value)
+      ).toEqual(['player_wallet', 'agent_wallet', 'promo_wallet']);
+      expect(
+        within(source).getByRole('option', { name: /From Your Promo Wallet:/ })
+      ).not.toBeDisabled();
+    }
+  );
+
+  it('does not offer promo wallet ticket funding to admin (who holds no personal promo wallet)', async () => {
+    const dialog = await openTicket('admin');
     const source = within(dialog).getByRole('combobox', { name: 'Send Ticket From' });
-    expect(source).toHaveValue('player_wallet');
     expect(
       within(source)
         .getAllByRole('option')
         .map((option) => (option as HTMLOptionElement).value)
     ).toEqual(['player_wallet', 'agent_wallet']);
     expect(within(source).queryByRole('option', { name: /Promo/ })).toBeNull();
-    expect(namesCalled('fn_cashier_promo_allowance')).toHaveLength(0);
-    expect(within(dialog).queryByTitle('Promo Allowance Remaining')).toBeNull();
-    expect(namesCalled('fn_cashier_promo_ticket_batch')).toHaveLength(0);
+  });
+
+  it('sends a promo-wallet ticket through fn_cashier_promo_ticket_batch with sender play-through terms', async () => {
+    state.promoRemaining = 25;
+    const dialog = await openTicket('owner');
+    fireEvent.change(within(dialog).getByRole('combobox', { name: 'Send Ticket From' }), {
+      target: { value: 'promo_wallet' },
+    });
+    expect(dialog).toHaveTextContent(
+      'Four Times The Original Grant Unlocks The Remaining Original Promo Chips.'
+    );
+    await chooseTournament(dialog);
+    fireEvent.click(within(dialog).getByRole('button', { name: transferSubmitName }));
+    await waitFor(() => expect(namesCalled('fn_cashier_promo_ticket_batch')).toHaveLength(1));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    const args = namesCalled('fn_cashier_promo_ticket_batch')[0].args as {
+      p_club_id: string;
+      p_batch_id: string;
+      p_items: Array<{ user_id: string; amount: number; idempotency_key: string }>;
+    };
+    expect(args.p_club_id).toBe(CLUB_A);
+    expect(args.p_items).toHaveLength(1);
+    expect(args.p_items[0]).toEqual(
+      expect.objectContaining({ user_id: PLAYER_IDS[0], amount: 10 })
+    );
+    expect(args.p_items[0].idempotency_key).toBe(
+      `ticket:${CLUB_A}:${args.p_batch_id}:${PLAYER_IDS[0]}:10`
+    );
+    expect(namesCalled('fn_cashier_batch_transfer')).toHaveLength(0);
+    expect(namesCalled('fn_cashier_agent_ticket_batch')).toHaveLength(0);
+    expect(toastMocks.error).not.toHaveBeenCalled();
   });
 
   it('sends an agent-funded ticket through its explicit compatible source RPC only', async () => {
@@ -2970,9 +3076,10 @@ describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
       player_number: `P-${index + 1}`,
     }));
 
-  it('keeps promo-funded ticket creation unavailable for a multi-player batch', async () => {
+  it('loads promo allowance and displays shortfalls for a multi-player promo ticket batch', async () => {
     state.roster = eightPlayers();
     state.promoRemaining = 4;
+    state.promoRemainingBy = { [PLAYER_IDS[0]]: 50 };
     state.myRole = 'agent';
     mountCashier();
     await synchronized();
@@ -2980,10 +3087,14 @@ describe('Send Ticket uses cashable Player or Agent Wallet chips', () => {
     launchCashierAction('Send Ticket', dialog);
     dialog = await screen.findByRole('dialog', { name: 'Send Ticket' });
     const source = await within(dialog).findByRole('combobox', { name: 'Send Ticket From' });
-    expect(within(source).queryByRole('option', { name: /Promo/ })).toBeNull();
-    expect(within(dialog).queryByTitle('Promo Allowance Remaining')).toBeNull();
-    expect(namesCalled('fn_cashier_promo_allowance')).toHaveLength(0);
-    expect(namesCalled('fn_cashier_promo_ticket_batch')).toHaveLength(0);
+    fireEvent.change(source, { target: { value: 'promo_wallet' } });
+    const remaining = await within(dialog).findByTitle('Promo Allowance Remaining');
+    expect(remaining).toHaveTextContent(
+      'Lowest Remaining Allowance Among The Selected Players: 4 Of 50 Promo Chips.'
+    );
+    const below = await within(dialog).findByTitle('Promo Allowance Below This Send');
+    expect(below).toHaveTextContent('Player 2 (4 Remaining)');
+    expect(below).toHaveTextContent('And 2 More.');
   });
 
   it('caps the named players at five and counts the rest in Send Out', async () => {

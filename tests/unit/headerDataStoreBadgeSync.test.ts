@@ -115,8 +115,8 @@ describe('useHeaderDataStore badge & error resilience', () => {
   });
 
   it('retains cached notificationCount and OS badge when initial notifications read returns an error', async () => {
-    localStorage.setItem('ca-notif-count', '5');
-    localStorage.setItem('ca-msg-count', '2');
+    localStorage.setItem(`ca-notif-count:${USER}`, '5');
+    localStorage.setItem(`ca-msg-count:${USER}`, '2');
     state.profileResponses = [{ data: null, error: null }];
     state.notifResponses = [
       { count: null, error: { code: '57014', message: 'statement timeout' } },
@@ -132,15 +132,15 @@ describe('useHeaderDataStore badge & error resilience', () => {
     });
 
     expect(useHeaderDataStore.getState().notificationCount).toBe(5);
-    expect(localStorage.getItem('ca-notif-count')).toBe('5');
+    expect(localStorage.getItem(`ca-notif-count:${USER}`)).toBe('5');
     expect(setAppBadge).toHaveBeenCalledWith(7);
     expect(clearAppBadge).not.toHaveBeenCalled();
   });
 
   it('syncs OS badge, emits bus events, and retains count on error during the 2s retry', async () => {
     vi.useFakeTimers();
-    localStorage.setItem('ca-notif-count', '4');
-    localStorage.setItem('ca-msg-count', '1');
+    localStorage.setItem(`ca-notif-count:${USER}`, '4');
+    localStorage.setItem(`ca-msg-count:${USER}`, '1');
     // First attempt throws to trigger the 2s retry
     state.profileResponses = [new Error('transient'), { data: null, error: null }];
     state.notifResponses = [
@@ -161,7 +161,7 @@ describe('useHeaderDataStore badge & error resilience', () => {
     useHeaderDataStore.getState().teardown();
     vi.clearAllMocks();
     state.emitted = [];
-    localStorage.setItem('ca-notif-count', '6');
+    localStorage.setItem(`ca-notif-count:${USER}`, '6');
     const store2 = await freshStore();
     state.profileResponses = [new Error('transient'), { data: null, error: null }];
     state.notifResponses = [
@@ -173,6 +173,39 @@ describe('useHeaderDataStore badge & error resilience', () => {
 
     expect(store2.getState().notificationCount).toBe(6);
     expect(setAppBadge).toHaveBeenCalledWith(6);
+  });
+
+  it('zeroes badge counts when switching from user A to user B whose read fails', async () => {
+    const USER_B = '99999999-0e56-43ef-931c-ddaab82af765';
+    state.profileResponses = [
+      { data: null, error: null },
+      { data: null, error: null },
+    ];
+    state.notifResponses = [
+      { count: 5, error: null },
+      { count: null, error: { code: '57014', message: 'timeout for user B' } },
+    ];
+
+    const useHeaderDataStore = await freshStore();
+    useHeaderDataStore.getState().loadOnce(USER);
+    await vi.waitFor(() => {
+      expect(useHeaderDataStore.getState().notificationCount).toBe(5);
+    });
+    expect(localStorage.getItem(`ca-notif-count:${USER}`)).toBe('5');
+
+    // Switch directly to user B whose notification count read errors
+    useHeaderDataStore.getState().loadOnce(USER_B);
+    expect(useHeaderDataStore.getState().notificationCount).toBe(0);
+
+    await vi.waitFor(() => {
+      expect(
+        state.reported.some(([, ctx]) => ctx === 'useHeaderDataStore.notification_count_fetch')
+      ).toBe(true);
+    });
+
+    // User B must NEVER inherit user A's badge count (5)
+    expect(useHeaderDataStore.getState().notificationCount).toBe(0);
+    expect(localStorage.getItem(`ca-notif-count:${USER_B}`)).toBe('0');
   });
 
   it('ignores realtime notification count errors instead of zeroing the badge', async () => {

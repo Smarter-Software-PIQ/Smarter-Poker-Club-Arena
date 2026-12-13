@@ -188,7 +188,7 @@ describe('Rabbit Hunt human decision safety', () => {
 
     release({ success: true, cards: [{ rank: 'A', suit: 'c' }], diamondsSpent: 5 });
     await waitFor(() => expect(queryByRole('button')).toBeNull());
-    expect(toast.info).toHaveBeenCalledWith('5 Diamonds Charged');
+    expect(toast.info).toHaveBeenCalledWith('5 Diamonds Charged', { vital: true });
   });
 
   it('keeps a refused offer usable for a deliberate retry', async () => {

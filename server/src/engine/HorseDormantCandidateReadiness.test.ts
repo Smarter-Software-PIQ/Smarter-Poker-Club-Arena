@@ -123,7 +123,7 @@ describe('HorseDormantCandidateReadiness — Item 25 all 7 dormant candidates qu
   it.each(SEVEN_DORMANT_CANDIDATE_SPECS)(
     'proves $target ($flag on $variant $seats-dealt $stackBB BB) passes featureLiveDomainRefusals and admits with exact real disk source hashes',
     (spec) => {
-      const now = Date.now();
+      const now = Date.UTC(2026, 11, 11, 18, 0, 0);
       const pricing = publishedCashPricing({
         tournament: false,
         variant: spec.variant,

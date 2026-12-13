@@ -230,7 +230,7 @@ describe('pineapple discard round', () => {
    * If this ever goes red on the first expect, the beat has become a stall.
    */
   it('a discard round where everyone acts advances once the settle beat elapses', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const { hc, st } = toDiscardRound();
       for (const s of [
@@ -266,7 +266,7 @@ describe('pineapple discard round', () => {
    * that is already over.
    */
   it('a hand that ends inside the settle window does not advance afterwards', () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const { hc, st } = toDiscardRound();
       for (const s of [

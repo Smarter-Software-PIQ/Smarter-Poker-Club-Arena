@@ -175,6 +175,8 @@ async function ownClubInUnion(userId: string, unionId: string): Promise<string |
     supabase.from('clubs').select('id').in('id', mine).eq('union_id', unionId),
     supabase.from('union_clubs').select('club_id').eq('union_id', unionId).in('club_id', mine),
   ]);
+  if (byColumn.error) reportError(byColumn.error, 'useSenderInviteCode.unionClubsByColumn');
+  if (byLink.error) reportError(byLink.error, 'useSenderInviteCode.unionClubsByLink');
   const inUnion = new Set<string>();
   for (const r of (byColumn.data || []) as { id?: string | null }[]) if (r.id) inUnion.add(r.id);
   for (const r of (byLink.data || []) as { club_id?: string | null }[])

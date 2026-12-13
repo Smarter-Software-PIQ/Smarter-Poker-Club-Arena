@@ -12,7 +12,8 @@ import {
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
-import { useState, useEffect, useId, useRef, type RefObject } from 'react';
+import { Suspense, useState, useEffect, useId, useRef, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { supabase, getAuthUser } from '../lib/supabase';
 import { ownProfile } from '../lib/ownProfile';
@@ -20,6 +21,7 @@ import { identityDNA } from '../core/IdentityDNA';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { readLocalSession } from '../lib/authUtils';
+import { copyToClipboard } from '../lib/copyToClipboard';
 /**
  * Push, 2026-08-27. This page used to call
  * `notificationService.requestPermission()`, which does nothing but await
@@ -74,6 +76,20 @@ import {
   retireLegacyGlobalSettingsPageCache,
   writeSettingsPageCache,
 } from '../lib/settingsPageCache';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+import {
+  normalizeCode,
+  qrImageSrc,
+  safeOtpAuthUri,
+  unenrollVerifiedTotpFactor,
+  type MfaApi,
+} from '../lib/secondFactor/totp';
+
+const SecondFactorDialog = lazyWithRetry(() =>
+  import('../components/security/SecondFactorDialog').then((m) => ({
+    default: m.SecondFactorDialog,
+  }))
+);
 
 /**
  * The system share sheet (src/lib/native/share.ts). App build only, and a
@@ -284,9 +300,12 @@ export default function SettingsPage() {
 
   // 2FA States
   const [show2FAModal, setShow2FAModal] = useState(false);
+  const [disable2FAStepUp, setDisable2FAStepUp] = useState(false);
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
   const [totpSecret, setTotpSecret] = useState<string>('');
   const [totpQRCode, setTotpQRCode] = useState<string>('');
+  const [totpUri, setTotpUri] = useState<string>('');
+  const [totpCopied, setTotpCopied] = useState(false);
   const [verificationCode, setVerificationCode] = useState('');
   const [factorId, setFactorId] = useState<string>('');
 
@@ -324,6 +343,8 @@ export default function SettingsPage() {
     setShow2FAModal(false);
     setTotpSecret('');
     setTotpQRCode('');
+    setTotpUri('');
+    setTotpCopied(false);
     setVerificationCode('');
     const pending = pending2FAFactorRef.current;
     if (!pending) return;
@@ -402,7 +423,11 @@ export default function SettingsPage() {
     if (authUser?.id) {
       supabase.auth
         .getSession()
-        .then(({ data: { session } }) => {
+        .then(({ data: { session }, error: sessionError }) => {
+          if (sessionError) {
+            console.warn('[SettingsPage] Failed to fetch user session:', sessionError);
+            return;
+          }
           if (isMounted && session?.user?.email) setUserEmail(session.user.email);
         })
         .catch((e) => console.warn('[SettingsPage] Failed to fetch user session:', e));
@@ -748,6 +773,7 @@ export default function SettingsPage() {
            server success signs the player out; a refusal is shown verbatim
            and the account stays exactly as it was. */
         const sessionRes = await supabase.auth.getSession();
+        if (sessionRes.error) throw sessionRes.error;
         const token = sessionRes.data?.session?.access_token;
         if (!token) throw new Error('Sign in again before closing your account.');
         const res = await fetch('/api/auth/delete-account', {
@@ -790,7 +816,14 @@ export default function SettingsPage() {
       setActionLoading(true);
       try {
         const { error } = await supabase.auth.mfa.unenroll({ factorId });
-        if (error) throw error;
+        if (error) {
+          if (/aal2/i.test(String(error.message || ''))) {
+            setConfirmAction(null);
+            setDisable2FAStepUp(true);
+            return;
+          }
+          throw error;
+        }
         setTwoFactorEnabled(false);
         setFactorId('');
         toast.success('Two-factor authentication disabled.');
@@ -871,6 +904,8 @@ export default function SettingsPage() {
       pending2FAFactorRef.current = data.id;
       setTotpSecret(data.totp.secret);
       setTotpQRCode(data.totp.qr_code);
+      setTotpUri(safeOtpAuthUri((data.totp as { uri?: string }).uri));
+      setTotpCopied(false);
       setFactorId(data.id);
       setVerificationCode('');
       setShow2FAModal(true);
@@ -904,12 +939,41 @@ export default function SettingsPage() {
       setVerificationCode('');
       setTotpSecret('');
       setTotpQRCode('');
+      setTotpUri('');
+      setTotpCopied(false);
       toast.success('Two-factor authentication enabled!');
     } catch (err) {
       reportError(err, 'SettingsPage.Failed_to_verify_2FA');
       toast.error('Invalid verification code. Please try again.');
     }
     setActionLoading(false);
+  };
+
+  const handleCopy2FASecret = async () => {
+    const copied = await copyToClipboard(totpSecret);
+    if (copied) {
+      setTotpCopied(true);
+      toast.success('Key copied to clipboard.');
+    } else {
+      toast.error('Copy unavailable. Select the key above.');
+    }
+  };
+
+  const handleDisable2FAStepUpDone = async (token: string | null) => {
+    setDisable2FAStepUp(false);
+    if (!token) return;
+    setActionLoading(true);
+    try {
+      await unenrollVerifiedTotpFactor(supabase.auth.mfa as unknown as MfaApi);
+      setTwoFactorEnabled(false);
+      setFactorId('');
+      toast.success('Two-factor authentication disabled.');
+    } catch (err) {
+      reportError(err, 'SettingsPage.Failed_to_disable_2FA');
+      toast.error('Failed to disable 2FA. Please try again.');
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   const handleDisable2FA = () => {
@@ -930,8 +994,11 @@ export default function SettingsPage() {
     pending2FAFactorRef.current = '';
     setTotpSecret('');
     setTotpQRCode('');
+    setTotpUri('');
+    setTotpCopied(false);
     setVerificationCode('');
     setShow2FAModal(false);
+    setDisable2FAStepUp(false);
     setShowEmailModal(false);
     setShowPasswordModal(false);
     setNewEmail('');
@@ -949,8 +1016,12 @@ export default function SettingsPage() {
         } = await getAuthUser();
         if (!active || !user || user.id !== expectedId) return;
 
-        const { data: factors } = await supabase.auth.mfa.listFactors();
+        const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
         if (!active) return;
+        if (factorsError) {
+          reportError(factorsError, 'SettingsPage.Failed_to_check_2FA_status');
+          return;
+        }
         const totpFactor = factors?.totp?.find((f) => f.status === 'verified');
         setTwoFactorEnabled(!!totpFactor);
         setFactorId(totpFactor ? totpFactor.id : '');
@@ -971,6 +1042,7 @@ export default function SettingsPage() {
     showEmailModal ||
     showPasswordModal ||
     show2FAModal ||
+    disable2FAStepUp ||
     showThemeSettings
   );
   useEffect(() => (hasActiveSettingsWork ? holdUnsavedWork() : undefined), [hasActiveSettingsWork]);
@@ -1964,7 +2036,7 @@ export default function SettingsPage() {
             {totpQRCode && (
               <div style={{ textAlign: 'center', margin: '1rem 0' }}>
                 <img
-                  src={totpQRCode}
+                  src={qrImageSrc(totpQRCode)}
                   alt="2FA QR Code"
                   style={{ maxWidth: '200px', borderRadius: '8px' }}
                 />
@@ -1985,15 +2057,35 @@ export default function SettingsPage() {
               </code>
             </p>
 
+            <div className={styles.modalActions} style={{ marginBottom: '0.75rem' }}>
+              <button
+                type="button"
+                className={styles.cancelBtn}
+                onClick={() => void handleCopy2FASecret()}
+              >
+                {totpCopied ? 'Copied' : 'Copy Key'}
+              </button>
+              {totpUri && (
+                <a className={styles.cancelBtn} href={totpUri} style={{ textDecoration: 'none' }}>
+                  Open Authenticator App
+                </a>
+              )}
+            </div>
+
             <input
               aria-label="Six-Digit Authenticator Code"
               type="text"
               placeholder="Enter 6-Digit Code"
               value={verificationCode}
-              onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              onChange={(e) => setVerificationCode(normalizeCode(e.target.value))}
               className={styles.input}
-              style={{ textAlign: 'center', fontSize: '1.5rem', letterSpacing: '0.5rem' }}
-              maxLength={6}
+              style={{
+                textAlign: 'center',
+                fontSize: '1.5rem',
+                letterSpacing: '0.5rem',
+                textIndent: '0.5rem',
+              }}
+              maxLength={12}
               inputMode="numeric"
               autoComplete="one-time-code"
               autoFocus
@@ -2014,6 +2106,20 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+
+      {/* Step-up dialog when disabling a verified 2FA factor from an aal1 session */}
+      {disable2FAStepUp &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <Suspense fallback={null}>
+            <SecondFactorDialog
+              mfa={supabase.auth.mfa as unknown as MfaApi}
+              purpose="step-up"
+              onDone={(token) => void handleDisable2FAStepUpDone(token)}
+            />
+          </Suspense>,
+          document.body
+        )}
 
       {/* Confirm Modal */}
       <ThemeSettingsModal

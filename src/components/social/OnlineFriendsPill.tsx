@@ -10,7 +10,7 @@ import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { supabase } from '../../lib/supabase';
 import { readPresence } from '../../lib/ownProfile';
 import './OnlineFriendsPill.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 import { sanitizePostgrestFilterValue } from '../../utils/postgrestFilter';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../../utils/playerDisplayName';
@@ -63,7 +63,7 @@ export default function OnlineFriendsPill({ userId, onFriendClick }: OnlineFrien
   const loadOnlineFriends = async () => {
     try {
       // First get friend IDs
-      const { data: friendships } = await supabase
+      const { data: friendships, error: friendshipsError } = await supabase
         .from('friendships')
         .select('friend_id, user_id')
         .or(
@@ -72,6 +72,7 @@ export default function OnlineFriendsPill({ userId, onFriendClick }: OnlineFrien
         .eq('status', 'accepted')
         .limit(20);
 
+      if (friendshipsError) throw friendshipsError;
       if (!friendships || friendships.length === 0) return;
 
       const friendIds = friendships.map((f) => (f.user_id === userId ? f.friend_id : f.user_id));
@@ -117,20 +118,14 @@ export default function OnlineFriendsPill({ userId, onFriendClick }: OnlineFrien
             onClick={() => onFriendClick?.(friend.id)}
             title={friend.displayName}
           >
-            {friend.avatarUrl ? (
-              <img
-                loading="lazy"
-                decoding="async"
-                src={friend.avatarUrl}
-                alt={friend.displayName}
-                className="ofp-avatar-img"
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                }}
-              />
-            ) : (
-              <span className="ofp-avatar-text">{friend.displayName.charAt(0).toUpperCase()}</span>
-            )}
+            <img
+              loading="lazy"
+              decoding="async"
+              src={getAvatarWithFallback(friend.avatarUrl, friend.id, friend.displayName, 36)}
+              alt={friend.displayName}
+              className="ofp-avatar-img"
+              onError={handleAvatarImageError}
+            />
             <span className="ofp-online-dot" />
           </button>
         ))}

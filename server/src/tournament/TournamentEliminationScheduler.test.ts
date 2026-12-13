@@ -94,7 +94,7 @@ describe('TournamentEliminationScheduler', () => {
   });
 
   it('coalesces repeated post-sync hand-complete wakes without blocking settlement', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const scheduler = new TournamentEliminationScheduler({
       maxConcurrent: 1,
       eventWakeDelayMs: 0,
@@ -122,7 +122,7 @@ describe('TournamentEliminationScheduler', () => {
   });
 
   it('coalesces narrow delayed feature wakes on the one process timer', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const scheduler = new TournamentEliminationScheduler({
       maxConcurrent: 1,
       sweepWarnMs: 0,
@@ -146,7 +146,7 @@ describe('TournamentEliminationScheduler', () => {
   });
 
   it('dispatches overdue wakes by deadline, not manager registration order', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let clock = 0;
     const order: string[] = [];
     const scheduler = new TournamentEliminationScheduler({
@@ -178,7 +178,7 @@ describe('TournamentEliminationScheduler', () => {
   });
 
   it('never demotes an urgent wake when an earlier routine wake already exists', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const scheduler = new TournamentEliminationScheduler({
       maxConcurrent: 1,
       sweepWarnMs: 0,
@@ -218,7 +218,7 @@ describe('TournamentEliminationScheduler', () => {
     // again and that old reference was valid once more: A ran twice before B
     // and C, which had been waiting all along (X, A, A, B, C). A coalesced
     // rerun belongs at the tail.
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const scheduler = new TournamentEliminationScheduler({
       maxConcurrent: 1,
       sweepWarnMs: 0,
@@ -265,7 +265,7 @@ describe('TournamentEliminationScheduler', () => {
   });
 
   it('admits a delayed unresolved bust ahead of a loaded routine causal backlog', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const scheduler = new TournamentEliminationScheduler({
       maxConcurrent: 1,
       sweepWarnMs: 0,
@@ -313,7 +313,7 @@ describe('TournamentEliminationScheduler', () => {
    * that has waited longest, one that arrived after it.
    */
   it('an urgent wake keeps the routine place a waiting tournament already holds', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const scheduler = new TournamentEliminationScheduler({
       maxConcurrent: 1,
       sweepWarnMs: 0,
@@ -372,7 +372,7 @@ describe('TournamentEliminationScheduler', () => {
   });
 
   it('a place given up by an earlier pass never serves a later one ahead of its peers', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const scheduler = new TournamentEliminationScheduler({
       maxConcurrent: 1,
       sweepWarnMs: 0,
@@ -446,7 +446,7 @@ describe('TournamentEliminationScheduler', () => {
        804 decided events never reached their finish stage. A stalled promise
        still keeps its slot and its tournament stays excluded, but the cap is
        raised by one for each stalled promise, never by more than the cap. */
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const scheduler = new TournamentEliminationScheduler({
       maxConcurrent: 2,
       sweepWarnMs: 100,
@@ -498,7 +498,7 @@ describe('TournamentEliminationScheduler', () => {
   });
 
   it('never dispatches the same tournament twice while its stalled promise is live', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const scheduler = new TournamentEliminationScheduler({
       maxConcurrent: 1,
       sweepWarnMs: 100,
@@ -533,7 +533,7 @@ describe('TournamentEliminationScheduler', () => {
   });
 
   it('never overlaps replacement generations for the same tournament', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const scheduler = new TournamentEliminationScheduler({
       maxConcurrent: 2,
       sweepWarnMs: 100,
@@ -612,7 +612,7 @@ describe('exact diagnostic scheduler ownership', () => {
   }
 
   it('binds the exact returned promise and preserves old ownership across abort, warning and replacement', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const scheduler = new TournamentEliminationScheduler({
       maxConcurrent: 1,
       startTimers: false,

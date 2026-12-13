@@ -211,6 +211,22 @@
   }
 }
 
+/* Desktop proportional speech bubble scale (2026-12-13) */
+@media (min-width: 769px) {
+  .table-page .chat-bubble {
+    max-width: min(var(--chat-bubble-max-width, 240px), var(--chat-bubble-available, 100vw));
+    padding: 8px 12px;
+  }
+
+  .table-page .chat-bubble__sender {
+    font-size: 0.72rem;
+  }
+
+  .table-page .chat-bubble__text {
+    font-size: 0.95rem;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .chat-bubble {
     animation: none;

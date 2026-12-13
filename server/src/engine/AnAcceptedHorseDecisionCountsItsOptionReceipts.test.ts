@@ -156,7 +156,7 @@ const TRIM = { option: 'cashDefenceTrimColdCalls', before: 'call', after: 'fold'
 const PRICED = { option: 'holdemTournamentAllInCallIsPriced', before: 'call', after: 'fold' };
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   vi.clearAllMocks();
   db.tables.length = 0;
   _resetHorseErrorLogForTests();

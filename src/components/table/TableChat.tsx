@@ -11,8 +11,9 @@
  */
 
 import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import { subscribeMediaQuery } from '../../lib/desktopTableFit';
 import './TableChat.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { useButtonImage } from '../../hooks/useButtonImage';
 import QuickChatPresets from './QuickChatPresets';
 /**
@@ -105,6 +106,10 @@ export interface TableChatProps {
   isMuted?: boolean;
   onUnmute?: () => void;
   unreadCount?: number;
+  /** Suppresses widescreen right-wing docking (e.g. inside tiled multi-table grid panes). */
+  disableDesktopDock?: boolean;
+  /** Optional 1-click right-wing switcher to Hand History when docked on desktop. */
+  onSwitchToHands?: () => void;
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -164,19 +169,18 @@ function MessageRow({ message, isOwnMessage, isNew = false }: MessageRowProps) {
     >
       {!isOwnMessage && (
         <div className="chat-message__avatar">
-          {message.playerAvatar ? (
-            <img
-              loading="lazy"
-              decoding="async"
-              src={message.playerAvatar}
-              alt="Player Avatar"
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = generateDefaultAvatar();
-              }}
-            />
-          ) : (
-            <span>{message.playerName?.[0]?.toUpperCase() || '?'}</span>
-          )}
+          <img
+            loading="lazy"
+            decoding="async"
+            src={getAvatarWithFallback(
+              message.playerAvatar,
+              message.playerId || message.playerName || 'player',
+              message.playerName || '?',
+              32
+            )}
+            alt="Player Avatar"
+            onError={handleAvatarImageError}
+          />
         </div>
       )}
       <div className="chat-message__bubble">
@@ -209,10 +213,12 @@ export function TableChat({
   onToggleCollapse,
   maxMessages = 100,
   isDisabled = false,
-  placeholder = 'Type a message...',
+  placeholder = 'Type A Message...',
   isMuted = false,
   onUnmute,
   unreadCount = 0,
+  disableDesktopDock = false,
+  onSwitchToHands,
 }: TableChatProps) {
   const [inputValue, setInputValue] = useState('');
   const [newMessageIds, setNewMessageIds] = useState<Set<string>>(new Set());
@@ -339,11 +345,66 @@ export function TableChat({
     if (sendText(inputValue)) setInputValue('');
   }, [inputValue, sendText]);
 
+  // Widescreen desktop (>=1280px x >=600px, matching TableChat.css) docks chat
+  // in a non-blocking right wing unless suppressed inside tiled multi-table
+  // panes: outside clicks on the live felt must not dismiss it, aria-modal is
+  // omitted so table hotkeys stay live, and Escape inside the input blurs back.
+  const [viewportDocked, setViewportDocked] = useState(
+    () => typeof window !== 'undefined' && window.innerWidth >= 1280 && window.innerHeight >= 600
+  );
+  useEffect(() => {
+    if (typeof window === 'undefined') return;
+    const settleTimers = new Set<number>();
+    const clearSettleTimers = () => {
+      for (const id of settleTimers) window.clearTimeout(id);
+      settleTimers.clear();
+    };
+    const syncDock = () =>
+      setViewportDocked(window.innerWidth >= 1280 && window.innerHeight >= 600);
+    const syncDockSettled = () => {
+      syncDock();
+      clearSettleTimers();
+      for (const delay of [120, 320]) {
+        const id = window.setTimeout(() => {
+          settleTimers.delete(id);
+          syncDock();
+        }, delay);
+        settleTimers.add(id);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncDockSettled();
+    };
+    window.addEventListener('resize', syncDock);
+    window.addEventListener('pageshow', syncDockSettled);
+    document.addEventListener('fullscreenchange', syncDockSettled);
+    document.addEventListener('webkitfullscreenchange', syncDockSettled);
+    document.addEventListener('visibilitychange', onVisibility);
+    const unsubFsMql = subscribeMediaQuery(
+      window.matchMedia?.('(display-mode: fullscreen)'),
+      syncDockSettled
+    );
+    return () => {
+      clearSettleTimers();
+      window.removeEventListener('resize', syncDock);
+      window.removeEventListener('pageshow', syncDockSettled);
+      document.removeEventListener('fullscreenchange', syncDockSettled);
+      document.removeEventListener('webkitfullscreenchange', syncDockSettled);
+      document.removeEventListener('visibilitychange', onVisibility);
+      unsubFsMql();
+    };
+  }, []);
+  const isDockedDesktop = !disableDesktopDock && viewportDocked;
+
   // Handle key press
   const handleKeyPress = (e: React.KeyboardEvent) => {
     if (e.key === 'Enter' && !e.shiftKey) {
       e.preventDefault();
       handleSend();
+    } else if (e.key === 'Escape') {
+      e.preventDefault();
+      e.stopPropagation();
+      (e.currentTarget as HTMLElement).blur?.();
     }
   };
 
@@ -431,7 +492,7 @@ export function TableChat({
   }, [dragY, handleClose]);
 
   useEffect(() => {
-    if (!isOpen) return;
+    if (!isOpen || isDockedDesktop) return;
     const handleClickOutside = (e: MouseEvent) => {
       if (panelRef.current && !panelRef.current.contains(e.target as Node)) {
         handleClose();
@@ -439,16 +500,26 @@ export function TableChat({
     };
     document.addEventListener('mousedown', handleClickOutside);
     return () => document.removeEventListener('mousedown', handleClickOutside);
-  }, [isOpen, handleClose]);
+  }, [isOpen, isDockedDesktop, handleClose]);
 
   useEffect(() => {
     if (!isOpen) return;
     const handleEscape = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') handleClose();
+      if (e.key !== 'Escape') return;
+      const active = document.activeElement as HTMLElement | null;
+      if (active && panelRef.current?.contains(active) && active.tagName === 'INPUT') {
+        // Inside chat input: blur returns focus to the live table without closing docked chat.
+        e.preventDefault();
+        active.blur();
+        return;
+      }
+      if (!isDockedDesktop) {
+        handleClose();
+      }
     };
     document.addEventListener('keydown', handleEscape);
     return () => document.removeEventListener('keydown', handleEscape);
-  }, [isOpen, handleClose]);
+  }, [isOpen, isDockedDesktop, handleClose]);
 
   // When muted, clicking unmutes if an unmute handler is provided rather than
   // toggling isCollapsed on a sheet that stays locked behind !isMuted.
@@ -510,13 +581,17 @@ export function TableChat({
           allowed above the action panel (see TableChat.css, THE Z-INDEX
           DECISION). `mousedown`, not `click`, to match the document listener
           below and the rest of the table's dismissal convention. */}
-      <div className="table-chat-backdrop" onMouseDown={handleClose} aria-hidden="true" />
+      <div
+        className={`table-chat-backdrop${disableDesktopDock ? ' table-chat-backdrop--undocked' : ''}`}
+        onMouseDown={isDockedDesktop ? undefined : handleClose}
+        aria-hidden="true"
+      />
 
       <div
-        className="table-chat"
+        className={`table-chat${disableDesktopDock ? ' table-chat--undocked' : ''}`}
         ref={panelRef}
         role="dialog"
-        aria-modal="true"
+        aria-modal={isDockedDesktop ? undefined : 'true'}
         aria-label="Table Chat"
         style={sheetStyle}
       >
@@ -543,6 +618,16 @@ export function TableChat({
             <VoiceControls tableId={tableId} userId={myPlayerId ?? ''} />
           </div>
           <span className="table-chat__title">Table Chat</span>
+          {isDockedDesktop && onSwitchToHands && (
+            <button
+              type="button"
+              className="table-chat__wing-switch"
+              onClick={onSwitchToHands}
+              aria-label="Switch To Hand History"
+            >
+              Hands
+            </button>
+          )}
           {/* The "▾" that used to live here read as MINIMIZE, and Dan's report is
               that there was no way to turn chat off. Same callback, but now it
               says what it does and is a 32px target instead of a 22px chevron.

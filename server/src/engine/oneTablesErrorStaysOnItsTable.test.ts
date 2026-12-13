@@ -76,7 +76,10 @@ afterEach(() => {
 
 describe("a throw in one table's timer", () => {
   it('restarts only that table; every other table keeps running', () => {
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval'] });
+    vi.useFakeTimers({
+      toFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'Date'],
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+    });
     errorSpy();
     const a = liveEngine(TABLE_A);
     const b = liveEngine(TABLE_B);

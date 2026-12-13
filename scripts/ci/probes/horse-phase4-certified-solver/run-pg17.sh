@@ -195,6 +195,9 @@ PUBLIC215_PSQL=("$PG_BIN/psql" -X -v ON_ERROR_STOP=1 -d "$PUBLIC215_DB")
  -f "$HERE/public215-install-constraints-after.sql"
 "${PUBLIC215_PSQL[@]}" -f "$ROOT/supabase/migrations/20261031215525_v31_model_validation_serializes_the_same_forest_once.sql" \
  -f "$ROOT/supabase/migrations/20261031231748_public215_sealing_uses_bounded_input_bound_preparation.sql"
+# The V4 projection changed after the optimized Public215 validator.
+"${PUBLIC215_PSQL[@]}" -f "$ROOT/supabase/migrations/20261213110153_verify_recorded_training_line_proof_v2_at_v4_admission.sql" \
+ -f "$HERE/v4-recorded-source.sql"
 node "$HERE/public215-declared-proofs.mjs" | "${PUBLIC215_PSQL[@]}"
 for fixture in public215-model.sql public215-physics.sql public215-metadata.sql public215-selection.sql public215-wtl-parity.sql public215-audit-cost.sql public215-admission.sql; do
  "${PUBLIC215_PSQL[@]}" -c "SET statement_timeout='240s';SET lock_timeout='1s';" -f "$HERE/$fixture"

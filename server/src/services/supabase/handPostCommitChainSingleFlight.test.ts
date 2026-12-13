@@ -59,7 +59,8 @@ function fakeTable(count: number) {
     );
   mocks.rpc.mockImplementation(async (_fn: string, { p_hand_id: id }: { p_hand_id: string }) => {
     db.rpcs++;
-    if (done.has(id)) return { data: { ok: true, already_completed: true, hand_id: id }, error: null };
+    if (done.has(id))
+      return { data: { ok: true, already_completed: true, hand_id: id }, error: null };
     const n = number(id);
     const oldest = oldestOpen(n);
     if (oldest)
@@ -142,12 +143,11 @@ describe('one chain helper per table per process', () => {
     expect(order).toEqual([...order].sort((a, b) => a - b));
     // The walker's own hand and every hand the walk reached are done; the
     // rest answer predecessor_pending (retryable), never an error.
-    for (const a of answers)
-      expect(a.ok === true || isQueuedPostCommitReason(a.reason)).toBe(true);
+    for (const a of answers) expect(a.ok === true || isQueuedPostCommitReason(a.reason)).toBe(true);
     expect(postCommitChainHelpersInFlight()).toBe(0);
   });
 
-  it("a joiner does not wait on a walk that is not bound to end within its own budget", async () => {
+  it('a joiner does not wait on a walk that is not bound to end within its own budget', async () => {
     const { db } = fakeTable(4);
     db.hand1Delay = 200;
     let joinedAt = 0;
@@ -156,9 +156,9 @@ describe('one chain helper per table per process', () => {
       // The worker's walk: no budget, so not bound to end at any time.
       processHandPostCommitObligations(hand(3)),
       new Promise((r) => setTimeout(r, 5)).then(async () => {
-        joinedAt = Date.now();
+        joinedAt = performance.now();
         const out = await processHandPostCommitObligations(hand(4), { waitAtMostMs: 20 });
-        joinerDoneAt = Date.now();
+        joinerDoneAt = performance.now();
         return out;
       }),
     ]);
@@ -204,10 +204,18 @@ describe('one chain helper per table per process', () => {
   it('reads a contract-1 answer by its queued_reason (no walk for a busy table)', async () => {
     fakeTable(1);
     mocks.rpc.mockImplementation(async () => ({
-      data: { ok: false, reason: 'predecessor_pending', queued_reason: 'table_busy', retryable: true },
+      data: {
+        ok: false,
+        reason: 'predecessor_pending',
+        queued_reason: 'table_busy',
+        retryable: true,
+      },
       error: null,
     }));
-    expect(await processHandPostCommitObligations(hand(1))).toMatchObject({ ok: false, reason: 'table_busy' });
+    expect(await processHandPostCommitObligations(hand(1))).toMatchObject({
+      ok: false,
+      reason: 'table_busy',
+    });
     expect(mocks.from).not.toHaveBeenCalled();
   });
 
@@ -240,7 +248,9 @@ describe('one chain helper per table per process', () => {
       });
       return query;
     });
-    const results = await Promise.allSettled([3, 4].map((n) => processHandPostCommitObligations(hand(n))));
+    const results = await Promise.allSettled(
+      [3, 4].map((n) => processHandPostCommitObligations(hand(n)))
+    );
     expect(results.filter((r) => r.status === 'rejected')).toHaveLength(1);
     const joined = results.find((r) => r.status === 'fulfilled') as PromiseFulfilledResult<any>;
     expect(joined.value).toMatchObject({ ok: false, reason: 'predecessor_pending' });

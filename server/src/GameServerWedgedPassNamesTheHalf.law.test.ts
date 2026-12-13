@@ -42,7 +42,7 @@ afterEach(() => {
 async function abandonReason(
   outstanding: { cash: boolean; tournament: boolean } | null
 ): Promise<string> {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   const errs: string[] = [];
   vi.spyOn(console, 'error').mockImplementation((...a: unknown[]) => {
     errs.push(a.map((x) => (x instanceof Error ? x.message : String(x))).join(' '));

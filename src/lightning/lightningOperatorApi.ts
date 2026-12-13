@@ -805,6 +805,9 @@ const ALERT_CHECK_TITLES: Record<string, string> = {
   reaper_failure: 'Reaper Failures',
   integrity_spike: 'Integrity Spike',
   latency_regression: 'Latency Regression',
+  stranded_anchor_seat: 'Stranded Anchor Seat',
+  stalled_blind_off: 'Stalled Blind Off',
+  stuck_leave_pending: 'Stuck Leave Pending',
 };
 
 /**

@@ -1,4 +1,4 @@
-import { beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const fixture = vi.hoisted(() => ({
   rpc: vi.fn(),
   abort: vi.fn(),
@@ -23,6 +23,7 @@ const context: HorseObserverReadContext = {
   dealtCount: 2,
 };
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
   fixture.rpc.mockReset();
   fixture.from.mockReset().mockReturnValue({ select: fixture.select });
   fixture.select.mockReset().mockReturnValue({ in: fixture.inIds });
@@ -39,6 +40,9 @@ beforeEach(() => {
     },
     error: null,
   };
+});
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 it('uses only the pinned individual public reader and original context, with a finite read deadline', async () => {
   expect(await readHorseOwnPublicHistory(context)).toEqual(fixture.response.data.window);

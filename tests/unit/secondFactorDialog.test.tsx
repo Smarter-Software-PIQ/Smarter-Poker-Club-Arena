@@ -174,6 +174,78 @@ describe('SecondFactorDialog', () => {
     fireEvent.keyDown(document, { key: 'Tab', shiftKey: true });
     expect(document.activeElement).toBe(last);
   });
+
+  it('offers Copy Key, safe otpauth:// app link, paste-friendly spaced code input, and discards unverified factor on Cancel', async () => {
+    const writeText = vi.fn(async () => {});
+    const origClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', {
+      configurable: true,
+      value: { writeText },
+    });
+    try {
+      const mfa = fakeMfa({ verified: false });
+      const onDone = vi.fn();
+      render(<SecondFactorDialog mfa={mfa} purpose="enrol" onDone={onDone} />);
+
+      await screen.findByAltText('Two-Factor Setup QR Code');
+      const link = screen.getByRole('link', { name: 'Open Authenticator App' });
+      expect(link.getAttribute('href')).toBe('otpauth://x');
+
+      // Copy Key copies the ungrouped secret and shows Copied feedback
+      fireEvent.click(screen.getByRole('button', { name: 'Copy Key' }));
+      await waitFor(() => expect(writeText).toHaveBeenCalledWith('ABCDEFGHIJKLMNOP'));
+      expect(await screen.findByRole('button', { name: 'Copied' })).toBeInTheDocument();
+
+      // Pasting a formatted 6-digit code ("123 456") is not truncated at 6 chars before normalization
+      const input = screen.getByLabelText('6 Digit Code') as HTMLInputElement;
+      expect(input.maxLength).toBeGreaterThan(6);
+      fireEvent.change(input, { target: { value: '123 456' } });
+      expect(input.value).toBe('123456');
+
+      // Cancelling cleans up the unverified newly enrolled factor
+      fireEvent.click(screen.getAllByRole('button', { name: 'Cancel' })[0]);
+      expect(onDone).toHaveBeenCalledWith(null);
+      await waitFor(() => expect(mfa.unenroll).toHaveBeenCalledWith({ factorId: 'f-new' }));
+    } finally {
+      if (origClipboard) {
+        Object.defineProperty(navigator, 'clipboard', origClipboard);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).clipboard;
+      }
+    }
+  });
+
+  it('omits Open Authenticator App link for unsafe non-otpauth URIs and handles missing clipboard', async () => {
+    const origClipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard');
+    Object.defineProperty(navigator, 'clipboard', { configurable: true, value: undefined });
+    try {
+      const mfa = fakeMfa({ verified: false });
+      mfa.enroll.mockResolvedValueOnce({
+        data: {
+          id: 'f-unsafe',
+          totp: {
+            qr_code: '<svg/>',
+            secret: 'ABCDEFGHIJKLMNOP',
+            uri: 'javascript:alert(1)',
+          },
+        },
+        error: null,
+      });
+      render(<SecondFactorDialog mfa={mfa} purpose="enrol" onDone={vi.fn()} />);
+      await screen.findByLabelText('Manual Key');
+      expect(screen.queryByRole('link', { name: 'Open Authenticator App' })).toBeNull();
+      fireEvent.click(screen.getByRole('button', { name: 'Copy Key' }));
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'Copy Unavailable. Select Key Above.'
+      );
+    } finally {
+      if (origClipboard) {
+        Object.defineProperty(navigator, 'clipboard', origClipboard);
+      } else {
+        delete (navigator as unknown as Record<string, unknown>).clipboard;
+      }
+    }
+  });
 });
 
 describe('SecondFactorSettings', () => {
@@ -205,5 +277,95 @@ describe('SecondFactorSettings', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Turn On Two-Factor' }));
     expect(await screen.findByText('On')).toBeTruthy();
     expect(screen.getByText('Two-Factor Is On For Your Account')).toBeTruthy();
+  });
+
+  it('supports self-service Turn Off (with step-up when aal1) and hides Turn Off when required by club rule', async () => {
+    let on = true;
+    const readStatus = vi.fn(async () => ({
+      signed_in: true,
+      staff: true,
+      has_verified_factor: on,
+      aal: 'aal1' as const,
+      required: false,
+    }));
+    const mfa = fakeMfa({ verified: true });
+    mfa.unenroll.mockImplementationOnce(async () => {
+      on = false;
+      return { data: {}, error: null };
+    });
+    const view = render(<SecondFactorSettings readStatus={readStatus} mfa={mfa} />);
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Turn Off Two-Factor' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Turn Off' }));
+    await screen.findByText('Confirm It Is You');
+    typeCode('123456');
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm And Continue' }));
+
+    expect(await screen.findByText('Two-Factor Is Off For Your Account')).toBeInTheDocument();
+    expect(mfa.unenroll).toHaveBeenCalledWith({ factorId: 'f-verified' });
+    view.unmount();
+
+    // When club rule requires 2FA, Turn Off is hidden while Switch Authenticator App stays available
+    const reqView = render(
+      <SecondFactorSettings
+        readStatus={async () => ({
+          signed_in: true,
+          staff: true,
+          has_verified_factor: true,
+          aal: 'aal2',
+          required: true,
+        })}
+        mfa={fakeMfa({ verified: true })}
+      />
+    );
+    expect(await screen.findByRole('button', { name: 'Switch Authenticator App' })).toBeVisible();
+    expect(screen.queryByRole('button', { name: 'Turn Off Two-Factor' })).toBeNull();
+    expect(
+      screen.getByText('Two-Factor Is Required By Your Club Rule And Cannot Be Turned Off Here.')
+    ).toBeInTheDocument();
+    reqView.unmount();
+  });
+
+  it('supports Switch Authenticator App (aal2 -> unenroll -> enrol new) and resets to loading on Retry', async () => {
+    let verified = true;
+    const mfa = fakeMfa({ verified: true });
+    mfa.listFactors.mockImplementation(async () => ({
+      data: {
+        all: verified ? [{ id: 'f-old', factor_type: 'totp', status: 'verified' }] : [],
+      },
+      error: null,
+    }));
+    mfa.unenroll.mockImplementation(async () => {
+      verified = false;
+      return { data: {}, error: null };
+    });
+    let failFirst = true;
+    const readStatus = vi.fn(async () => {
+      if (failFirst) {
+        failFirst = false;
+        throw new Error('offline');
+      }
+      return {
+        signed_in: true,
+        staff: true,
+        has_verified_factor: true,
+        aal: 'aal2' as const,
+        required: false,
+      };
+    });
+
+    render(<SecondFactorSettings readStatus={readStatus} mfa={mfa} />);
+    fireEvent.click(await screen.findByRole('button', { name: 'Try Again' }));
+    fireEvent.click(await screen.findByRole('button', { name: 'Switch Authenticator App' }));
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Switch' }));
+
+    // Unenrolls old factor and opens fresh enrolment QR immediately (already aal2)
+    await screen.findByAltText('Two-Factor Setup QR Code');
+    expect(mfa.unenroll).toHaveBeenCalledWith({ factorId: 'f-old' });
+    verified = true;
+    typeCode('123456');
+    const dialog = screen.getByRole('dialog');
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Turn On Two-Factor' }));
+    expect(await screen.findByText('Authenticator App Updated')).toBeInTheDocument();
   });
 });

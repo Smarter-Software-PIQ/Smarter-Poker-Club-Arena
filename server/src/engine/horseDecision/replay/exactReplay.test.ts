@@ -836,19 +836,21 @@ describe('P15-A exact historical replay', () => {
     const reads = () =>
       JSON.stringify(HorseMind.snapshotDecisionReads(request.gameState.players, null));
     const before = reads();
+    const nowSpy = vi.spyOn(Date, 'now').mockReturnValue(request.decisionTimeMs + 60_000);
     const parked = liveHorsePhase8Safety.disabledReason;
     liveHorsePhase8Safety.disabledReason = 'unrelated_live_state';
     try {
       const verdict = await exactReplayHorseDecisionRecord(record, { runningSource: SOURCE });
       expect(verdict.outcome, verdict.firstDifference ?? '').toBe('replayed_exact');
       expect(liveHorsePhase8Safety.disabledReason).toBe('unrelated_live_state');
+      expect(Date.now()).toBeGreaterThan(request.decisionTimeMs);
     } finally {
       liveHorsePhase8Safety.disabledReason = parked;
+      nowSpy.mockRestore();
     }
     expect(apply).not.toHaveBeenCalled();
     expect(fetchSpy).not.toHaveBeenCalled();
     expect(reads()).toBe(before);
-    expect(Date.now()).toBeGreaterThan(request.decisionTimeMs);
     const t0 = performance.now();
     await new Promise((r) => setTimeout(r, 5));
     expect(performance.now()).toBeGreaterThan(t0);

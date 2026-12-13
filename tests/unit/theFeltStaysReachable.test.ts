@@ -40,19 +40,12 @@ describe('WaitlistBanner cannot cover the action row', () => {
   const src = read('components/common/WaitlistBanner.tsx');
   const code = readCode('components/common/WaitlistBanner.tsx');
 
-  it('clears the action bar using the same height and safe-area the bar reserves', () => {
-    expect(src).toContain("bottom: 'calc(52px + env(safe-area-inset-bottom, 0px) + 12px)'");
-    expect(code).not.toMatch(/bottom:\s*80\b/);
-  });
-
-  it('drops out of the 9999 arms race and sits on the token scale', () => {
+  it('shares the bounded top stack and suppresses routine queue cards during play', () => {
+    expect(src).toContain('<TopNotice>');
+    expect(code).not.toMatch(/bottom:\s*['"0-9]/);
+    expect(src).toMatch(/playing\s*\?\s*\[\]/);
+    expect(src).toContain("maxWidth: 'min(100%, 420px)'");
     expect(code).not.toContain('zIndex: 9999');
-    // Above overlays (200), below the modal backdrop (400) and toasts (600).
-    expect(src).toMatch(/zIndex:\s*300/);
-  });
-
-  it('caps its own width so it cannot overflow a 375px viewport', () => {
-    expect(src).toContain("maxWidth: 'min(90vw, 420px)'");
   });
 
   it('gives the dismiss control a name and a 44px hit area', () => {

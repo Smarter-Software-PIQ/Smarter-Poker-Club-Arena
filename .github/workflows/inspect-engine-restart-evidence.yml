@@ -72,8 +72,8 @@ jobs:
         env:
           SSH_KEY: ${{ secrets.HETZNER_SSH_PRIVATE_KEY }}
           # These public host pins must match the existing Backup workflow.
-          STANDBY_HOST: 5.161.236.0
-          STANDBY_HOST_KEY: '5.161.236.0 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIIRbg+oBuQofVZ4KWwVB9IK0vPU26+DjidHmQQ3Dprom'
+          STANDBY_HOST: 49.13.232.218
+          STANDBY_HOST_KEY: '49.13.232.218 ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIADwK1hOHZuD/E7vHt8xAyruwBv5E/nbwdIhHOCVaYvq'
         run: |
           set -euo pipefail
           [[ "$EXPECTED_ENGINE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo '::error::Expected SHA refused'; exit 1; }

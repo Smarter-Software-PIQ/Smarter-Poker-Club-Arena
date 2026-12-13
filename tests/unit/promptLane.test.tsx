@@ -28,13 +28,20 @@ function Gate({ id, holding }: { id: PromptGate; holding: boolean }) {
   return null;
 }
 
-function Scene(props: { gate?: boolean; bonus?: boolean; consent?: boolean; push?: boolean }) {
+function Scene(props: {
+  gate?: boolean;
+  bonus?: boolean;
+  consent?: boolean;
+  push?: boolean;
+  staff2fa?: boolean;
+}) {
   return (
     <>
       <Gate id="age" holding={!!props.gate} />
       <Ask id="daily-bonus" ready={!!props.bonus} />
       <Ask id="analytics-consent" ready={!!props.consent} />
       <Ask id="push" ready={!!props.push} />
+      <Ask id="staff-2fa" ready={!!props.staff2fa} />
     </>
   );
 }
@@ -49,31 +56,35 @@ describe('the prompt lane', () => {
   });
 
   it('shows nothing soft while a gate holds, and nothing is clear', () => {
-    render(<Scene gate consent push />);
+    render(<Scene gate consent push staff2fa />);
     expect(onScreen()).toEqual([]);
     expect(seen['push'].clear).toBe(false);
     expect(seen['analytics-consent'].clear).toBe(false);
+    expect(seen['staff-2fa'].clear).toBe(false);
   });
 
   it('when the gate lets go, exactly one ask shows - the first in order', () => {
-    const view = render(<Scene gate bonus consent push />);
-    view.rerender(<Scene bonus consent push />);
+    const view = render(<Scene gate bonus consent push staff2fa />);
+    view.rerender(<Scene bonus consent push staff2fa />);
     expect(onScreen()).toEqual(['daily-bonus']);
     // Everyone else is told the lane is not clear, so their delays do not run.
     expect(seen['analytics-consent'].clear).toBe(false);
     expect(seen['push'].clear).toBe(false);
+    expect(seen['staff-2fa'].clear).toBe(false);
   });
 
   it('turns pass in order as each ask is answered', () => {
-    const view = render(<Scene bonus consent push />);
+    const view = render(<Scene bonus consent push staff2fa />);
     expect(onScreen()).toEqual(['daily-bonus']);
-    view.rerender(<Scene consent push />);
+    view.rerender(<Scene consent push staff2fa />);
     expect(onScreen()).toEqual(['analytics-consent']);
-    view.rerender(<Scene push />);
+    view.rerender(<Scene push staff2fa />);
     expect(onScreen()).toEqual(['push']);
+    view.rerender(<Scene staff2fa />);
+    expect(onScreen()).toEqual(['staff-2fa']);
     view.rerender(<Scene />);
     expect(onScreen()).toEqual([]);
-    expect(seen['push'].clear).toBe(true);
+    expect(seen['staff-2fa'].clear).toBe(true);
   });
 
   it('the ask on screen keeps its turn: an earlier-ordered ask arriving later waits', () => {

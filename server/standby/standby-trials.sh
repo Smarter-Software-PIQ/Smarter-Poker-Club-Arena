@@ -19,6 +19,9 @@
 #   trial regression-replay <sha>    the day's incidents replayed against the
 #                                    candidate's source and the copy (below);
 #                                    also run by every certification.
+#   trial lightning-invariants [sha] read-only check for stranded Lightning
+#                                    anchor seats (>5m) and stalled blind-off
+#                                    sessions (>15m); also run by certify.
 
 engine_key() { docker exec "$CONTAINER" printenv INTERNAL_API_KEY; }
 fault_token() { docker exec "$CONTAINER" printenv FAULT_INJECTION_TOKEN; }
@@ -1255,6 +1258,642 @@ print(",".join(r["check"] for r in rows if r["verdict"] not in ("pass", "not_arm
   trial_verdict regression-replay "$v" ",\"sha\":\"$sha\",\"seconds\":$(( $(date +%s) - t0 )),\"clock\":\"$clock\",\"checks\":$checks,\"reasons\":\"${reasons#,}\""
 }
 
+# ---------------------------------------------------------------------------
+# check_lightning_eviction_invariants (2026-12-13, solrac719 hardening):
+# Read-only, bounded (10s) fail-closed invariant check run on the Backup copy
+# right after swap/soak certification. Verifies:
+#   1. 0 stranded Lightning anchor seats: active funded non-sitting-out,
+#      non-leave_pending seat on an active Lightning cluster anchor with no
+#      open pool session for > 5 minutes (clamped to current epoch started_at
+#      and any closed pool session exited_at, so never-entered seats are caught
+#      too) and not currently in a live Lightning hand or pending/committed
+#      reservation;
+#   2. 0 stalled hr_blind_off = true sessions: open cash_player_session marked
+#      hr_blind_off = true and hr_engine_ack = true on an active Lightning
+#      cluster that still owes hands (Hit-and-Run or Big Win) and is not in a
+#      live hand or reservation. Structurally broken blind-offs (sitting out,
+#      missing open pool session, or missing open pool slot) ALWAYS fail
+#      immediately even on a fresh Backup soak with 0 lightning_hand rows;
+#      structurally healthy candidates are gated on the current cluster_epoch
+#      actively dealing (bounded indexed probes on lightning_hand.formed_at)
+#      plus > 15 minutes since GREATEST(opened_at, hr_started_at, hr_big_win_at,
+#      stay_last_tick_at) and undergo a single bounded read-only confirmation
+#      pass after LIGHTNING_INVARIANT_RECHECK_SECONDS (default 8, 0 to skip in
+#      fast unit tests) so a freshly-entered blind-off making progress never
+#      false-positives;
+#   3. 0 stuck leave_pending cash seats: open cash seat with leave_pending = true
+#      for > 5 minutes (COALESCE(sdr.created_at, ts.joined_at)), not in a live
+#      Lightning hand/reservation, and with no incomplete hand_state_snapshots.
+# Prints one JSON summary on stdout. Returns:
+#   0 on pass or not_armed (Lightning tables absent on copy)
+#   1 on fail (any stranded anchor, confirmed stalled blind-off, or stuck leave_pending)
+#   2 on unreadable (psql error or malformed JSON — fail-closed)
+# ---------------------------------------------------------------------------
+_query_lightning_eviction_invariants() {
+  psql_db -XqAt <<'SQL_LIGHTNING_INVARIANTS'
+\set QUIET on
+BEGIN;
+SET TRANSACTION READ ONLY;
+SET LOCAL statement_timeout = '10s';
+SET LOCAL lock_timeout = '2s';
+DO $inv$
+DECLARE
+  v_out json;
+  v_res_union text;
+  v_slot_broken_expr text;
+  v_epoch_join text;
+  v_epoch_started_expr text;
+  v_sdr_join text;
+  v_sdr_created_expr text;
+  v_sdr_voluntary_expr text;
+  v_sdr_after_hr_expr text;
+  v_sdr_after_bw_expr text;
+  v_hss_filter text;
+BEGIN
+  IF to_regclass('public.cash_games') IS NULL
+     OR to_regclass('public.tables') IS NULL
+     OR to_regclass('public.table_seats') IS NULL
+     OR to_regclass('public.cash_player_session') IS NULL
+     OR to_regclass('public.lightning_pool_session') IS NULL
+     OR to_regclass('public.lightning_instance') IS NULL
+     OR to_regclass('public.lightning_hand') IS NULL
+     OR to_regclass('public.lightning_hand_player') IS NULL THEN
+    v_out := json_build_object(
+      'status', 'not_armed',
+      'strandedAnchorSeats', 0,
+      'stalledBlindOffSessions', 0,
+      'stuckLeavePendingSeats', 0,
+      'strandedSamples', '[]'::json,
+      'stalledSamples', '[]'::json,
+      'stuckLeavePendingSamples', '[]'::json
+    );
+  ELSE
+    v_res_union := CASE
+      WHEN to_regclass('public.lightning_reservation') IS NOT NULL THEN $r$
+        UNION
+        SELECT lr.cluster_id, lr.player_id
+        FROM public.lightning_reservation lr
+        LEFT JOIN public.lightning_instance li ON li.id = lr.lightning_instance_id
+        WHERE lr.state IN ('pending', 'committed')
+          AND (
+            (lr.state = 'committed' AND li.state IN ('forming', 'reserved', 'dealing', 'settling'))
+            OR (
+              lr.state = 'pending'
+              AND (lr.lightning_instance_id IS NULL OR li.state IN ('forming', 'reserved', 'dealing', 'settling'))
+              AND COALESCE((to_jsonb(lr)->>'expires_at')::timestamptz, clock_timestamp() + interval '1 minute') > clock_timestamp()
+            )
+          )
+      $r$
+      ELSE ''
+    END;
+
+    v_slot_broken_expr := CASE
+      WHEN to_regclass('public.lightning_pool_slot') IS NOT NULL THEN $s$
+        OR NOT EXISTS (
+          SELECT 1
+          FROM public.lightning_pool_slot sl
+          WHERE sl.cluster_id = t.cluster_id
+            AND sl.player_id = cs.player_id
+            AND sl.closed_at IS NULL
+        )
+      $s$
+      ELSE ''
+    END;
+
+    IF to_regclass('public.cash_cluster_epoch') IS NOT NULL THEN
+      v_epoch_join := $e$
+        LEFT JOIN public.cash_cluster_epoch ce
+          ON ce.cluster_id = alc.cluster_id
+         AND ce.epoch = alc.cluster_epoch
+         AND ce.ended_at IS NULL
+      $e$;
+      v_epoch_started_expr := $es$COALESCE((to_jsonb(ce)->>'started_at')::timestamptz, ts.joined_at)$es$;
+    ELSE
+      v_epoch_join := '';
+      v_epoch_started_expr := 'ts.joined_at';
+    END IF;
+
+    IF to_regclass('public.seat_departure_requests') IS NOT NULL THEN
+      v_sdr_join := $d$
+        LEFT JOIN public.seat_departure_requests sdr
+          ON sdr.occupancy_id = (to_jsonb(ts)->>'occupancy_id')::uuid
+      $d$;
+      v_sdr_created_expr := $ds$COALESCE((to_jsonb(sdr)->>'created_at')::timestamptz, ts.joined_at)$ds$;
+      v_sdr_voluntary_expr := $sv$COALESCE((to_jsonb(sdr)->>'leave_mode') = 'voluntary', false)$sv$;
+      v_sdr_after_hr_expr := $sh$(cs.hr_started_at IS NULL OR (to_jsonb(sdr)->>'created_at')::timestamptz > cs.hr_started_at)$sh$;
+      v_sdr_after_bw_expr := $sb$((to_jsonb(cs)->>'hr_big_win_at')::timestamptz IS NULL OR (to_jsonb(sdr)->>'created_at')::timestamptz > (to_jsonb(cs)->>'hr_big_win_at')::timestamptz)$sb$;
+    ELSE
+      v_sdr_join := '';
+      v_sdr_created_expr := 'ts.joined_at';
+      v_sdr_voluntary_expr := 'false';
+      v_sdr_after_hr_expr := 'false';
+      v_sdr_after_bw_expr := 'false';
+    END IF;
+
+    v_hss_filter := CASE
+      WHEN to_regclass('public.hand_state_snapshots') IS NOT NULL THEN $h$
+        AND NOT EXISTS (
+          SELECT 1
+          FROM public.hand_state_snapshots hss
+          WHERE hss.table_id = ts.table_id
+            AND hss.is_complete IS FALSE
+        )
+      $h$
+      ELSE ''
+    END;
+
+    EXECUTE format($q$
+      WITH active_lightning_clusters AS (
+        SELECT
+          cg.id AS cluster_id,
+          COALESCE((to_jsonb(cg)->>'cluster_epoch')::integer, 1) AS cluster_epoch
+        FROM public.cash_games cg
+        WHERE cg.cluster_mode = 'lightning'
+          AND cg.lightning_enabled IS TRUE
+      ),
+      live_lightning_players AS (
+        SELECT li.cluster_id, lhp.player_id
+        FROM public.lightning_instance li
+        JOIN public.lightning_hand_player lhp ON lhp.hand_id = li.hand_id
+        WHERE li.state IN ('forming', 'reserved', 'dealing', 'settling')
+        %s
+      ),
+      dealing_clusters AS (
+        SELECT alc.cluster_id, alc.cluster_epoch
+        FROM active_lightning_clusters alc
+        WHERE EXISTS (
+          SELECT 1
+          FROM public.lightning_hand lh
+          WHERE lh.cluster_id = alc.cluster_id
+            AND COALESCE((to_jsonb(lh)->>'cluster_epoch')::integer, alc.cluster_epoch) = alc.cluster_epoch
+            AND lh.formed_at >= clock_timestamp() - interval '30 minutes'
+            AND lh.settled_at > clock_timestamp() - interval '5 minutes'
+        )
+        AND EXISTS (
+          SELECT 1
+          FROM public.lightning_hand lh
+          WHERE lh.cluster_id = alc.cluster_id
+            AND COALESCE((to_jsonb(lh)->>'cluster_epoch')::integer, alc.cluster_epoch) = alc.cluster_epoch
+            AND lh.formed_at >= clock_timestamp() - interval '24 hours'
+            AND lh.formed_at <= clock_timestamp() - interval '15 minutes'
+            AND lh.settled_at <= clock_timestamp() - interval '15 minutes'
+        )
+      ),
+      stranded AS (
+        SELECT
+          t.cluster_id,
+          ts.table_id,
+          ts.id AS seat_id,
+          ts.user_id,
+          ts.seat_number,
+          ts.stack,
+          GREATEST(
+            ts.joined_at,
+            %s,
+            COALESCE(latest_closed.exited_at, ts.joined_at)
+          ) AS stranded_since,
+          latest_closed.exited_at,
+          COALESCE(latest_closed.exit_reason, 'never_entered') AS exit_reason
+        FROM public.table_seats ts
+        JOIN public.tables t ON t.id = ts.table_id
+        JOIN active_lightning_clusters alc ON alc.cluster_id = t.cluster_id
+        %s
+        LEFT JOIN LATERAL (
+          SELECT ps.exited_at, ps.exit_reason
+          FROM public.lightning_pool_session ps
+          WHERE ps.cluster_id = t.cluster_id
+            AND ps.player_id = ts.user_id
+            AND ps.anchor_seat_id = ts.id
+            AND ps.entered_at >= ts.joined_at
+            AND ps.exited_at IS NOT NULL
+          ORDER BY ps.exited_at DESC
+          LIMIT 1
+        ) latest_closed ON true
+        WHERE ts.left_at IS NULL
+          AND COALESCE(ts.stack, 0) > 0
+          AND COALESCE(ts.is_sitting_out, false) IS FALSE
+          AND COALESCE((to_jsonb(ts)->>'leave_pending')::boolean, false) IS FALSE
+          AND t.status IS DISTINCT FROM 'closed'
+          AND COALESCE((to_jsonb(t)->>'lifecycle'), '') <> 'closed'
+          AND t.is_deleted IS NOT TRUE
+          AND GREATEST(
+            ts.joined_at,
+            %s,
+            COALESCE(latest_closed.exited_at, ts.joined_at)
+          ) < clock_timestamp() - interval '5 minutes'
+          AND NOT EXISTS (
+            SELECT 1
+            FROM public.lightning_pool_session open_ps
+            WHERE open_ps.cluster_id = t.cluster_id
+              AND open_ps.player_id = ts.user_id
+              AND open_ps.exited_at IS NULL
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM live_lightning_players llp
+            WHERE llp.cluster_id = t.cluster_id
+              AND llp.player_id = ts.user_id
+          )
+        ORDER BY stranded_since ASC
+      ),
+      stalled AS (
+        SELECT
+          t.cluster_id,
+          cs.table_id,
+          cs.id AS session_id,
+          cs.player_id,
+          GREATEST(
+            CASE
+              WHEN COALESCE(cs.hr_completed, false) IS FALSE
+               AND ts.stack > COALESCE(cs.baseline, 0)
+              THEN GREATEST(COALESCE(cs.hr_hands_required, 0) - COALESCE(cs.hr_hands_played, 0), 0)
+              ELSE 0
+            END,
+            GREATEST(
+              COALESCE((to_jsonb(cs)->>'hr_big_win_required')::integer, 0)
+              - COALESCE((to_jsonb(cs)->>'hr_big_win_played')::integer, 0),
+              0
+            )
+          ) AS hands_owed,
+          COALESCE(cs.hr_hands_played, 0)::integer AS hr_hands_played,
+          COALESCE((to_jsonb(cs)->>'hr_big_win_played')::integer, 0)::integer AS hr_big_win_played,
+          (
+            COALESCE(ts.is_sitting_out, false) IS TRUE
+            OR NOT EXISTS (
+              SELECT 1
+              FROM public.lightning_pool_session open_ps
+              WHERE open_ps.cluster_id = t.cluster_id
+                AND open_ps.player_id = cs.player_id
+                AND open_ps.exited_at IS NULL
+            )
+            %s
+          ) AS structurally_broken
+        FROM public.cash_player_session cs
+        JOIN public.table_seats ts
+          ON ts.table_id = cs.table_id
+         AND ts.user_id = cs.player_id
+         AND ts.left_at IS NULL
+        JOIN public.tables t ON t.id = cs.table_id
+        JOIN active_lightning_clusters alc ON alc.cluster_id = t.cluster_id
+        WHERE cs.closed_at IS NULL
+          AND cs.hr_blind_off IS TRUE
+          AND COALESCE((to_jsonb(cs)->>'hr_engine_ack')::boolean, false) IS TRUE
+          AND COALESCE(ts.stack, 0) > 0
+          AND t.status IS DISTINCT FROM 'closed'
+          AND COALESCE((to_jsonb(t)->>'lifecycle'), '') <> 'closed'
+          AND t.is_deleted IS NOT TRUE
+          AND GREATEST(
+            CASE
+              WHEN COALESCE(cs.hr_completed, false) IS FALSE
+               AND ts.stack > COALESCE(cs.baseline, 0)
+              THEN GREATEST(COALESCE(cs.hr_hands_required, 0) - COALESCE(cs.hr_hands_played, 0), 0)
+              ELSE 0
+            END,
+            GREATEST(
+              COALESCE((to_jsonb(cs)->>'hr_big_win_required')::integer, 0)
+              - COALESCE((to_jsonb(cs)->>'hr_big_win_played')::integer, 0),
+              0
+            )
+          ) > 0
+          AND (
+            COALESCE(ts.is_sitting_out, false) IS TRUE
+            OR NOT EXISTS (
+              SELECT 1
+              FROM public.lightning_pool_session open_ps
+              WHERE open_ps.cluster_id = t.cluster_id
+                AND open_ps.player_id = cs.player_id
+                AND open_ps.exited_at IS NULL
+            )
+            %s
+            OR (
+              EXISTS (
+                SELECT 1
+                FROM dealing_clusters dc
+                WHERE dc.cluster_id = alc.cluster_id
+                  AND dc.cluster_epoch = alc.cluster_epoch
+              )
+              AND GREATEST(
+                cs.opened_at,
+                COALESCE(cs.hr_started_at, '-infinity'::timestamptz),
+                COALESCE((to_jsonb(cs)->>'hr_big_win_at')::timestamptz, '-infinity'::timestamptz),
+                COALESCE((to_jsonb(cs)->>'stay_last_tick_at')::timestamptz, '-infinity'::timestamptz)
+              ) < clock_timestamp() - interval '15 minutes'
+            )
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM public.lightning_hand lh
+            JOIN public.lightning_hand_player lhp
+              ON lhp.hand_id = lh.hand_id
+             AND lhp.player_id = cs.player_id
+            WHERE lh.cluster_id = t.cluster_id
+              AND lh.formed_at >= clock_timestamp() - interval '30 minutes'
+              AND lh.settled_at >= clock_timestamp() - interval '15 minutes'
+          )
+          AND NOT EXISTS (
+            SELECT 1
+            FROM live_lightning_players llp
+            WHERE llp.cluster_id = t.cluster_id
+              AND llp.player_id = cs.player_id
+          )
+        ORDER BY structurally_broken DESC, COALESCE(cs.hr_started_at, cs.opened_at) ASC
+      ),
+      stuck_leave_pending AS (
+        SELECT
+          t.cluster_id,
+          ts.table_id,
+          ts.id AS seat_id,
+          (to_jsonb(ts)->>'occupancy_id') AS occupancy_id,
+          ts.user_id,
+          ts.seat_number,
+          %s AS pending_since
+        FROM public.table_seats ts
+        JOIN public.tables t ON t.id = ts.table_id
+        LEFT JOIN public.cash_games cg ON cg.id = t.cluster_id
+        %s
+        WHERE ts.left_at IS NULL
+          AND COALESCE((to_jsonb(ts)->>'leave_pending')::boolean, false) IS TRUE
+          AND (to_jsonb(t)->>'tournament_id') IS NULL
+          AND t.status IS DISTINCT FROM 'closed'
+          AND COALESCE((to_jsonb(t)->>'lifecycle'), '') <> 'closed'
+          AND t.is_deleted IS NOT TRUE
+          AND %s < clock_timestamp() - interval '5 minutes'
+          AND (
+            t.cluster_id IS NULL
+            OR NOT EXISTS (
+              SELECT 1
+              FROM live_lightning_players llp
+              WHERE llp.cluster_id = t.cluster_id
+                AND llp.player_id = ts.user_id
+            )
+          )
+          %s
+          AND NOT (
+            (cg.cluster_mode IS DISTINCT FROM 'lightning' OR COALESCE(cg.lightning_enabled, false) IS FALSE)
+            AND %s
+            AND EXISTS (
+              SELECT 1
+              FROM public.cash_player_session cs
+              WHERE cs.table_id = ts.table_id
+                AND cs.player_id = ts.user_id
+                AND cs.closed_at IS NULL
+                AND COALESCE((to_jsonb(cs)->>'scope_type'), 'table') = 'table'
+                AND cs.hr_blind_off IS TRUE
+                AND COALESCE((to_jsonb(cs)->>'hr_engine_ack')::boolean, false) IS TRUE
+                AND (
+                  (
+                    COALESCE(cs.hr_completed, false) IS FALSE
+                    AND COALESCE(ts.stack, 0) > COALESCE(cs.baseline, 0)
+                    AND COALESCE(cs.hr_hands_required, 0) > COALESCE(cs.hr_hands_played, 0)
+                    AND %s
+                  )
+                  OR (
+                    COALESCE(ts.stack, 0) > 0
+                    AND COALESCE((to_jsonb(cs)->>'hr_big_win_required')::integer, 0)
+                      > COALESCE((to_jsonb(cs)->>'hr_big_win_played')::integer, 0)
+                    AND %s
+                  )
+                )
+                AND GREATEST(
+                  cs.opened_at,
+                  COALESCE(cs.hr_started_at, '-infinity'::timestamptz),
+                  COALESCE((to_jsonb(cs)->>'hr_big_win_at')::timestamptz, '-infinity'::timestamptz),
+                  COALESCE((to_jsonb(cs)->>'stay_last_tick_at')::timestamptz, '-infinity'::timestamptz)
+                ) > clock_timestamp() - interval '10 minutes'
+            )
+          )
+        ORDER BY pending_since ASC
+      )
+      SELECT json_build_object(
+        'status', CASE
+          WHEN (SELECT count(*) FROM stranded) = 0
+           AND (SELECT count(*) FROM stalled) = 0
+           AND (SELECT count(*) FROM stuck_leave_pending) = 0
+          THEN 'pass' ELSE 'fail' END,
+        'strandedAnchorSeats', (SELECT count(*)::int FROM stranded),
+        'stalledBlindOffSessions', (SELECT count(*)::int FROM stalled),
+        'stuckLeavePendingSeats', (SELECT count(*)::int FROM stuck_leave_pending),
+        'strandedSamples', COALESCE((SELECT json_agg(row_to_json(s)) FROM (SELECT * FROM stranded LIMIT 10) s), '[]'::json),
+        'stalledSamples', COALESCE((SELECT json_agg(row_to_json(b)) FROM (SELECT * FROM stalled LIMIT 50) b), '[]'::json),
+        'stuckLeavePendingSamples', COALESCE((SELECT json_agg(row_to_json(l)) FROM (SELECT * FROM stuck_leave_pending LIMIT 10) l), '[]'::json)
+      )
+    $q$,
+      v_res_union,
+      v_epoch_started_expr,
+      v_epoch_join,
+      v_epoch_started_expr,
+      v_slot_broken_expr,
+      v_slot_broken_expr,
+      v_sdr_created_expr,
+      v_sdr_join,
+      v_sdr_created_expr,
+      v_hss_filter,
+      v_sdr_voluntary_expr,
+      v_sdr_after_hr_expr,
+      v_sdr_after_bw_expr
+    ) INTO v_out;
+  END IF;
+  PERFORM set_config('standby.lightning_invariants', v_out::text, true);
+END
+$inv$;
+SELECT current_setting('standby.lightning_invariants');
+ROLLBACK;
+SQL_LIGHTNING_INVARIANTS
+}
+
+check_lightning_eviction_invariants() {
+  local raw1='' raw2='' sql_rc=0 recheck_sec="${LIGHTNING_INVARIANT_RECHECK_SECONDS:-8}" needs_recheck='0'
+  raw1=$(_query_lightning_eviction_invariants) || sql_rc=$?
+  if [ "$sql_rc" -ne 0 ] || [ -z "$raw1" ]; then
+    printf '{"status":"unreadable","strandedAnchorSeats":null,"stalledBlindOffSessions":null,"stuckLeavePendingSeats":null,"strandedSamples":[],"stalledSamples":[],"stuckLeavePendingSamples":[]}\n'
+    echo "standby-trials: FAIL lightning eviction invariants unreadable (psql rc=$sql_rc)" >&2
+    return 2
+  fi
+  if [[ "$recheck_sec" =~ ^[0-9]+$ ]] && [ "$recheck_sec" -gt 0 ]; then
+    needs_recheck=$(python3 - "$raw1" <<'PY_NEEDS_RECHECK'
+import json, sys
+raw = (sys.argv[1] or '').strip()
+lines = [line.strip() for line in raw.splitlines() if line.strip()]
+candidate = lines[-1] if lines else ''
+try:
+    obj = json.loads(candidate)
+except ValueError:
+    print('0')
+    sys.exit(0)
+if not isinstance(obj, dict) or obj.get('status') == 'not_armed':
+    print('0')
+    sys.exit(0)
+stalled = obj.get('stalledBlindOffSessions')
+samples = obj.get('stalledSamples')
+if type(stalled) is int and stalled > 0 and isinstance(samples, list):
+    broken_count = sum(1 for row in samples if isinstance(row, dict) and row.get('structurally_broken') is True)
+    if stalled > broken_count:
+        print('1')
+        sys.exit(0)
+print('0')
+PY_NEEDS_RECHECK
+    ) || needs_recheck='0'
+  fi
+  if [ "$needs_recheck" = '1' ]; then
+    sleep "$recheck_sec"
+    sql_rc=0
+    raw2=$(_query_lightning_eviction_invariants) || sql_rc=$?
+    if [ "$sql_rc" -ne 0 ] || [ -z "$raw2" ]; then
+      printf '{"status":"unreadable","strandedAnchorSeats":null,"stalledBlindOffSessions":null,"stuckLeavePendingSeats":null,"strandedSamples":[],"stalledSamples":[],"stuckLeavePendingSamples":[]}\n'
+      echo "standby-trials: FAIL lightning eviction invariants recheck unreadable (psql rc=$sql_rc)" >&2
+      return 2
+    fi
+  fi
+  python3 - "$raw1" "$raw2" "$needs_recheck" <<'PY_LIGHTNING_INV'
+import json, sys
+
+def parse_snapshot(raw_text):
+    raw = (raw_text or '').strip()
+    lines = [line.strip() for line in raw.splitlines() if line.strip()]
+    candidate = lines[-1] if lines else ''
+    try:
+        obj = json.loads(candidate)
+    except ValueError:
+        return None, f"malformed JSON: {candidate[:200]}"
+    if not isinstance(obj, dict):
+        return None, "non-object JSON"
+    status = obj.get('status')
+    stranded = obj.get('strandedAnchorSeats')
+    stalled = obj.get('stalledBlindOffSessions')
+    stuck_leave = obj.get('stuckLeavePendingSeats')
+    stranded_samples = obj.get('strandedSamples')
+    stalled_samples = obj.get('stalledSamples')
+    stuck_leave_samples = obj.get('stuckLeavePendingSamples')
+    if (
+        status not in ('pass', 'fail', 'not_armed')
+        or type(stranded) is not int or stranded < 0
+        or type(stalled) is not int or stalled < 0
+        or type(stuck_leave) is not int or stuck_leave < 0
+        or not isinstance(stranded_samples, list)
+        or not isinstance(stalled_samples, list)
+        or not isinstance(stuck_leave_samples, list)
+    ):
+        return None, "schema violation"
+    return {
+        'status': status,
+        'strandedAnchorSeats': stranded,
+        'stalledBlindOffSessions': stalled,
+        'stuckLeavePendingSeats': stuck_leave,
+        'strandedSamples': stranded_samples,
+        'stalledSamples': stalled_samples,
+        'stuckLeavePendingSamples': stuck_leave_samples,
+    }, None
+
+def fail_unreadable(reason):
+    print(json.dumps({
+        'status': 'unreadable',
+        'strandedAnchorSeats': None,
+        'stalledBlindOffSessions': None,
+        'stuckLeavePendingSeats': None,
+        'strandedSamples': [],
+        'stalledSamples': [],
+        'stuckLeavePendingSamples': [],
+    }))
+    print(f"standby-trials: FAIL lightning eviction invariants {reason}", file=sys.stderr)
+    sys.exit(2)
+
+snap1, err1 = parse_snapshot(sys.argv[1])
+if err1:
+    fail_unreadable(err1)
+
+did_recheck = sys.argv[3] == '1'
+if did_recheck:
+    snap2, err2 = parse_snapshot(sys.argv[2])
+    if err2:
+        fail_unreadable(f"recheck {err2}")
+    if snap2['status'] == 'not_armed':
+        fail_unreadable("recheck became not_armed")
+
+    p1_by_session = {}
+    for row in snap1['stalledSamples']:
+        if isinstance(row, dict) and isinstance(row.get('session_id'), str):
+            p1_by_session[row['session_id']] = row
+
+    confirmed_stalled_samples = []
+    for row in snap2['stalledSamples']:
+        if not isinstance(row, dict):
+            confirmed_stalled_samples.append(row)
+            continue
+        if row.get('structurally_broken') is True:
+            confirmed_stalled_samples.append(row)
+            continue
+        sid = row.get('session_id')
+        if not isinstance(sid, str):
+            # Missing session_id: fail closed.
+            confirmed_stalled_samples.append(row)
+            continue
+        prev = p1_by_session.get(sid)
+        if prev is None:
+            # Newly appeared after pass 1 — not stalled across confirmation window.
+            continue
+        p1_hr = prev.get('hr_hands_played')
+        p2_hr = row.get('hr_hands_played')
+        p1_bw = prev.get('hr_big_win_played')
+        p2_bw = row.get('hr_big_win_played')
+        if (
+            type(p1_hr) is int and type(p2_hr) is int and p2_hr > p1_hr
+        ) or (
+            type(p1_bw) is int and type(p2_bw) is int and p2_bw > p1_bw
+        ):
+            # Progress confirmed during recheck window -> not stalled.
+            continue
+        confirmed_stalled_samples.append(row)
+
+    overflow = max(0, snap2['stalledBlindOffSessions'] - len(snap2['stalledSamples']))
+    stranded = snap2['strandedAnchorSeats']
+    stalled = len(confirmed_stalled_samples) + overflow
+    stuck_leave = snap2['stuckLeavePendingSeats']
+    stranded_samples = snap2['strandedSamples']
+    stalled_samples = confirmed_stalled_samples
+    stuck_leave_samples = snap2['stuckLeavePendingSamples']
+    raw_status = snap2['status']
+else:
+    stranded = snap1['strandedAnchorSeats']
+    stalled = snap1['stalledBlindOffSessions']
+    stuck_leave = snap1['stuckLeavePendingSeats']
+    stranded_samples = snap1['strandedSamples']
+    stalled_samples = snap1['stalledSamples']
+    stuck_leave_samples = snap1['stuckLeavePendingSamples']
+    raw_status = snap1['status']
+
+effective_status = (
+    'not_armed'
+    if raw_status == 'not_armed'
+    else ('pass' if stranded == 0 and stalled == 0 and stuck_leave == 0 else 'fail')
+)
+out = {
+    'status': effective_status,
+    'strandedAnchorSeats': stranded,
+    'stalledBlindOffSessions': stalled,
+    'stuckLeavePendingSeats': stuck_leave,
+    'strandedSamples': stranded_samples[:10],
+    'stalledSamples': stalled_samples[:10],
+    'stuckLeavePendingSamples': stuck_leave_samples[:10],
+}
+print(json.dumps(out))
+if effective_status == 'fail':
+    print(
+        f"standby-trials: FAIL lightning eviction invariants: strandedAnchorSeats={stranded}, stalledBlindOffSessions={stalled}, stuckLeavePendingSeats={stuck_leave}",
+        file=sys.stderr,
+    )
+    sys.exit(1)
+sys.exit(0)
+PY_LIGHTNING_INV
+}
+
+trial_lightning_invariants() {
+  local sha="${1:-}" out rc=0 v=pass
+  if [ -n "$sha" ]; then valid_sha "$sha"; fi
+  out=$(check_lightning_eviction_invariants) || rc=$?
+  [ "$rc" -eq 0 ] || v=fail
+  trial_verdict lightning-invariants "$v" "${sha:+,\"sha\":\"$sha\"},\"check\":$out"
+}
+
 cmd_trial() {
   local name="${1:?trial name}"; shift
   assert_isolated
@@ -1263,6 +1902,7 @@ cmd_trial() {
     break)      trial_break "${1:?sha}" ;;
     table-kill) trial_table_kill "${1:?sha}" "${2:-3}" ;;
     regression-replay) trial_regression_replay "${1:?sha}" ;;
+    lightning-invariants) trial_lightning_invariants "${1:-}" ;;
     all)        local rc=0
                 trial_swap "${1:?from}" "${2:?to}" || rc=1
                 trial_table_kill "$2" 3 || rc=1

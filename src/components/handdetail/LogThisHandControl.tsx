@@ -11,6 +11,7 @@ import type React from 'react';
 import { useCallback, useEffect, useRef } from 'react';
 import { IS_NATIVE_BUILD, isNativePlatform } from '../../lib/appBase';
 import { openInBrowser } from '../../lib/openExternal';
+import { masterBus } from '../../core/MasterBus';
 import { useLogHandToAssistant } from '../../hooks/useLogHandToAssistant';
 import { isCanonicalUuid } from '../../services/SavedHandsService';
 import './LogThisHandControl.css';
@@ -194,12 +195,20 @@ export default function LogThisHandControl({
   const handleOpenReview = useCallback(
     (event: React.MouseEvent<HTMLAnchorElement>) => {
       if (!reviewUrl) return;
+      event.preventDefault();
       if (IS_NATIVE_BUILD && isNativePlatform()) {
-        event.preventDefault();
         openInBrowser(reviewUrl);
+        return;
       }
+      // Open inside the in-app "+" tab strip (MultiTablePage OPEN_HUB_TAB) rather
+      // than spawning a new browser tab. When 4 pages are already open,
+      // MultiTablePage refuses a 5th slot and surfaces the page-cap notification.
+      masterBus.emit('OPEN_HUB_TAB', {
+        path: reviewUrl,
+        requestedBy: accountId ?? undefined,
+      });
     },
-    [reviewUrl]
+    [reviewUrl, accountId]
   );
 
   // Only render for completed hands with a canonical UUID and an authenticated player.
@@ -253,8 +262,6 @@ export default function LogThisHandControl({
               <a
                 className="lth__link lth__link--hud"
                 href={reviewUrl}
-                target="_blank"
-                rel="noopener noreferrer"
                 title="Open In Assistant"
                 tabIndex={hidden ? -1 : undefined}
                 onClick={handleOpenReview}
@@ -309,13 +316,7 @@ export default function LogThisHandControl({
             {status === 'already_saved' ? 'Already Saved' : 'Hand Saved'}
           </span>
           {reviewUrl && (
-            <a
-              className="lth__link"
-              href={reviewUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={handleOpenReview}
-            >
+            <a className="lth__link" href={reviewUrl} onClick={handleOpenReview}>
               Open In Assistant
             </a>
           )}

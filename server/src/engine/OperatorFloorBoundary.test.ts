@@ -92,13 +92,13 @@ describe('the original dealer owns its durable operator floor hold', () => {
       reason: 'Closing cash tables',
     };
     e.handController = {};
-    e.leaveTable = vi.fn();
+    const leaveSpy = vi.spyOn(e, 'leaveTable');
     await e.closeOperatorCashAtBoundary();
-    expect(e.leaveTable).not.toHaveBeenCalled();
+    expect(leaveSpy).not.toHaveBeenCalled();
     e.handController = null;
     e.tableInfo = { tournament_id: tableId };
     await e.closeOperatorCashAtBoundary();
-    expect(e.leaveTable).not.toHaveBeenCalled();
+    expect(leaveSpy).not.toHaveBeenCalled();
     e.preciseTimer.dispose();
   });
 });

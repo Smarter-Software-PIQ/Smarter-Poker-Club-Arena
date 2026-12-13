@@ -20,6 +20,7 @@ import './CardImage.css';
 import { reportError } from '../../utils/errorReporter';
 import { cardWords, FACE_DOWN_WORDS } from '../../utils/cardWords';
 import { normalizeFaceDeckId, type FaceDeckId } from '../../lib/faceDeck';
+import { DESKTOP_DISPLAY_REPAIR_EVENT, subscribeMediaQuery } from '../../lib/desktopTableFit';
 import { useTableFaceDeck } from './faceDeckContext';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -287,16 +288,68 @@ export function CardImage({
   useLayoutEffect(() => {
     const canvas = artworkRef.current;
     if (!canvas) return;
-    const paint = () => {
-      if (loading === 'eager' && imagePath !== null) drawDecodedCardImage(imagePath, canvas);
-    };
-    paint();
-    // Table switches and responsive layouts change the actual card resolution.
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(paint);
-    observer?.observe(canvas.parentElement ?? canvas);
-    return () => {
-      observer?.disconnect();
+    if (loading !== 'eager' || imagePath === null) {
       delete canvas.dataset.cardArtworkReady;
+      delete canvas.dataset.cardArtworkUrl;
+      if (canvas.width !== 0) canvas.width = 0;
+      if (canvas.height !== 0) canvas.height = 0;
+      return;
+    }
+    let rafId = 0;
+    let pendingForceRedraw = false;
+    const paint = (forceRedraw = false) => {
+      drawDecodedCardImage(imagePath, canvas, forceRedraw);
+    };
+    const schedulePaint = (forceRedraw = false) => {
+      if (forceRedraw) pendingForceRedraw = true;
+      if (rafId !== 0) return;
+      rafId = window.requestAnimationFrame(() => {
+        rafId = 0;
+        const force = pendingForceRedraw;
+        pendingForceRedraw = false;
+        paint(force);
+      });
+    };
+    const onResizePaint = () => schedulePaint(false);
+    const onForceRepaint = () => schedulePaint(true);
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') schedulePaint(true);
+    };
+    paint(false);
+    // Table switches and responsive layouts change the actual card resolution.
+    const observer =
+      typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onResizePaint);
+    observer?.observe(canvas.parentElement ?? canvas);
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('pageshow', onForceRepaint);
+    window.addEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, onForceRepaint);
+    // Multi-monitor DPI drag: re-paint eager card canvas at the new monitor's DPR.
+    let unsubDpr: (() => void) | null = null;
+    let disposed = false;
+    const armDpr = () => {
+      if (disposed || typeof window === 'undefined' || !window.matchMedia) return;
+      const dpr = window.devicePixelRatio || 1;
+      unsubDpr = subscribeMediaQuery(window.matchMedia(`(resolution: ${dpr}dppx)`), () => {
+        unsubDpr?.();
+        unsubDpr = null;
+        schedulePaint(true);
+        armDpr();
+      });
+    };
+    armDpr();
+    return () => {
+      disposed = true;
+      unsubDpr?.();
+      if (rafId !== 0) {
+        window.cancelAnimationFrame(rafId);
+        rafId = 0;
+      }
+      observer?.disconnect();
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('pageshow', onForceRepaint);
+      window.removeEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, onForceRepaint);
+      delete canvas.dataset.cardArtworkReady;
+      delete canvas.dataset.cardArtworkUrl;
       canvas.width = 0;
       canvas.height = 0;
     };
@@ -393,7 +446,8 @@ export function CardImage({
 
     return (
       <div
-        className={`${classes} card-image--colorblind`}
+        className={`${classes} card-image--colorblind notranslate`}
+        translate="no"
         data-face-deck={explicitFaceDeckId}
         data-deck-style="colorblind"
         data-suit={suitName}
@@ -427,7 +481,7 @@ export function CardImage({
   }
 
   return (
-    <div className={classes} data-face-deck={explicitFaceDeckId}>
+    <div className={`${classes} notranslate`} translate="no" data-face-deck={explicitFaceDeckId}>
       <img
         loading={loading}
         decoding={loading === 'eager' ? 'sync' : 'async'}
@@ -721,14 +775,26 @@ export function hasPurchasedCardBack(
  * U5.3 is that media may be served from an R2 bucket on another origin, and a
  * hardcoded `url()` cannot know that.
  */
+/**
+ * Versioned compact card-back directory. Bump when replacing compact artwork so
+ * 30-day HTTP `Cache-Control` (Caddyfile), Vercel CDN, and persistent SW
+ * `MEDIA_CACHE` immediately serve the updated crisp art on first paint.
+ */
+export const CARD_BACK_COMPACT_VERSION = 'compact-v2';
+
 export function cardBackImageUrl(style: string | undefined | null): string {
   return `${MEDIA_BASE}cards/backs/table/${normalizeCardBack(style)}.webp`;
+}
+
+/** High-DPI 160x240 compact card-back artwork URL for villain fans & mini cards. */
+export function cardBackCompactImageUrl(style: string | undefined | null): string {
+  return `${MEDIA_BASE}cards/backs/table/${CARD_BACK_COMPACT_VERSION}/${normalizeCardBack(style)}.webp`;
 }
 
 export function CardBack({ style, size = 'md', className = '' }: CardBackProps) {
   const sizeClass = SIZE_CLASSES[size];
   const backStyle = normalizeCardBack(style);
-  const compact = `${MEDIA_BASE}cards/backs/table/compact/${backStyle}.webp`;
+  const compact = cardBackCompactImageUrl(backStyle);
   const classes = ['card-image', 'card-image--back', sizeClass, className]
     .filter(Boolean)
     .join(' ');
@@ -740,7 +806,12 @@ export function CardBack({ style, size = 'md', className = '' }: CardBackProps) 
      is what an <img alt> would have been, and this draws its face with a CSS
      background rather than an <img>. */
   return (
-    <div className={classes} role="img" aria-label={FACE_DOWN_WORDS}>
+    <div
+      className={`${classes} notranslate`}
+      translate="no"
+      role="img"
+      aria-label={FACE_DOWN_WORDS}
+    >
       <div
         className={`card-back card-back--${backStyle}`}
         style={

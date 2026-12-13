@@ -140,6 +140,7 @@ function addTables(game: any, m: any, prefix: number, n: number): FakeEngine[] {
 }
 
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
   firstReads.length = 0;
   transport.rpc.mockReset();
   transport.report.mockReset();

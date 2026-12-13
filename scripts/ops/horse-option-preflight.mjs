@@ -264,6 +264,15 @@ async function main() {
         const errs = (r.out.match(/error TS\d+/g) ?? []).length;
         results.push({ id: 'tsc', title: 'server type-check (tsc --noEmit; the hook runs it for any server change)', status: r.status === 0 ? P.PASS : P.FAIL, detail: r.status === 0 ? `0 errors in ${r.secs}s` : `${errs} error(s): ${tail(r.out.split('\n').filter((l) => /error TS/.test(l)).slice(0, 3).join('\n'), 3)}`, remedy: r.status === 0 ? '' : 'Fix the type errors (a merge keeps both sides of an import or export: keep one).', files: [] });
       }
+      // The scripts type-check (hosted CI "TypeScript Check (server scripts)"): tsconfig.scripts.json compiles
+      // server/scripts and only the src files they import, so a declared option's HorseDecideOpts augmentation
+      // (horseOptions/declared/<option>.opts.ts, imported by nothing) is missing there unless the config includes it
+      // (#13224 went red on TS2339 after a clean preflight).
+      if (a.tsc && existsSync(serverBin('tsc')) && existsSync(join(root, 'server', 'tsconfig.scripts.json'))) {
+        const r = run(serverBin('tsc'), ['-p', 'tsconfig.scripts.json', '--noEmit'], join(root, 'server'), 'tsc-scripts');
+        const errs = (r.out.match(/error TS\d+/g) ?? []).length;
+        results.push({ id: 'tsc-scripts', title: 'server scripts type-check (tsc -p tsconfig.scripts.json; hosted CI runs it)', status: r.status === 0 ? P.PASS : P.FAIL, detail: r.status === 0 ? `0 errors in ${r.secs}s` : `${errs} error(s): ${tail(r.out.split('\n').filter((l) => /error TS/.test(l)).slice(0, 3).join('\n'), 3)}`, remedy: r.status === 0 ? '' : 'Fix the type errors; a declared option field missing here means server/tsconfig.scripts.json does not include src/engine/horseOptions/declared/*.opts.ts.', files: [] });
+      }
     } else results.push({ id: 'acted-check', title: 'generator checks and server compiler', status: P.NOT_RUN, detail: 'server/node_modules/.bin/tsx is missing', remedy: '(cd server && npm ci --ignore-scripts --no-audit --no-fund)', files: [] });
 
     const reasons = (m) => {

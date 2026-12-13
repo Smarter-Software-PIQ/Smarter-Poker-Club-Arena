@@ -107,7 +107,7 @@ async function incident(engine: any, onRelease: () => void, gateReleased: () => 
 
 describe('a retained original under an unclaimed move is released by the last pause', () => {
   it('opens the gate when the tournament break ends, without the safety timeout', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const engine = dealer(true);
     let released = false;
@@ -128,7 +128,7 @@ describe('a retained original under an unclaimed move is released by the last pa
   });
 
   it('still defers to a move owner on a table that is between hands', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const engine = dealer(false);
     let released = false;
@@ -149,7 +149,7 @@ describe('a retained original under an unclaimed move is released by the last pa
   });
 
   it('still defers to a CLAIMED move owner on a retained original', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     vi.spyOn(console, 'log').mockImplementation(() => {});
     const engine = dealer(true);
     let released = false;

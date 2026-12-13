@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest';
 import {
   memberClaimRpc,
   ownerClaimAmount,
+  ownerClaimExactInput,
+  ownerClaimPendingNote,
   ownerClaimReceipt,
   ownerClaimQueuePreview,
 } from '../../src/services/ownerWalletClaim';
@@ -55,5 +57,118 @@ describe('Owner wallet claim receipts', () => {
     for (const role of ['agent', 'admin', 'co_owner', 'super_agent', 'player'])
       expect(memberClaimRpc(role)).toBe('fn_club_wallet_claim_back');
     expect(memberClaimRpc('owner')).toBe('fn_owner_wallet_claim_back');
+  });
+
+  it('never reports "Collected 0" when a claim is queued only, and explains the pending reason', () => {
+    const promo = ownerClaimReceipt(
+      {
+        collected_amount: 0,
+        outstanding_amount: 12.79,
+        pending_reason: 'promo_restricted',
+        promo_restricted_amount: 12.79,
+      },
+      12.79,
+      'My Agent Wallet'
+    );
+    expect(promo.queuedOnly).toBe(true);
+    expect(promo.collected).toBe(0);
+    expect(promo.message).not.toContain('Collected 0');
+    expect(promo.message).toBe(
+      'No Available Chips Collected Now (12.79 Promo-Locked In Wallet). 12.79 Queued For My Agent Wallet From Future Available Chips.'
+    );
+
+    const ahead = ownerClaimReceipt(
+      {
+        collected_amount: 0,
+        outstanding_amount: 25.58,
+        pending_reason: 'earlier_claim_queued',
+        earlier_open_claims: 1,
+        earlier_open_outstanding: 12.79,
+      },
+      25.58,
+      'My Agent Wallet'
+    );
+    expect(ahead.queuedOnly).toBe(true);
+    expect(ahead.message).toBe(
+      'No Chips Collected Now (1 Earlier Pending Claim, 12.79 Remaining Ahead On This Wallet). 25.58 Queued For My Agent Wallet From Future Available Chips.'
+    );
+
+    const frozen = ownerClaimReceipt(
+      { collected_amount: 0, outstanding_amount: 25.58, pending_reason: 'platform_frozen' },
+      25.58,
+      'My Agent Wallet'
+    );
+    expect(frozen.queuedOnly).toBe(true);
+    expect(frozen.message).toBe(
+      'No Chips Collected During Maintenance. 25.58 Queued For My Agent Wallet Once Play Resumes.'
+    );
+
+    const fallback = ownerClaimReceipt(
+      { collected_amount: 0, outstanding_amount: 25.58 },
+      25.58,
+      'My Agent Wallet'
+    );
+    expect(fallback.queuedOnly).toBe(true);
+    expect(fallback.message).toBe(
+      'No Available Chips Collected Now. 25.58 Queued For My Agent Wallet From Future Available Chips.'
+    );
+
+    const partialPromo = ownerClaimReceipt(
+      {
+        collected_amount: 92.9,
+        outstanding_amount: 207.1,
+        pending_reason: 'promo_restricted',
+        promo_restricted_amount: 5,
+      },
+      300,
+      'My Agent Wallet'
+    );
+    expect(partialPromo.queuedOnly).toBe(false);
+    expect(partialPromo.message).toBe(
+      'Collected 92.90 Into My Agent Wallet. 207.10 Remains Due From Future Available Chips (5 Promo-Locked In Wallet).'
+    );
+  });
+
+  it('formats pending notes for OwnerWalletClaims rows including last_error and queue reasons', () => {
+    expect(
+      ownerClaimPendingNote({
+        last_error: 'SESSION_REVOKED: signed out',
+        pending_reason: 'promo_restricted',
+      })
+    ).toBe('Needs Review: SESSION_REVOKED: signed out');
+    expect(
+      ownerClaimPendingNote({ pending_reason: 'promo_restricted', promo_restricted_amount: 12.79 })
+    ).toBe('Waiting On Promo-Locked Chips (12.79 Promo-Locked In Wallet).');
+    expect(
+      ownerClaimPendingNote({
+        pending_reason: 'earlier_claim_queued',
+        earlier_open_claims: 2,
+        earlier_open_outstanding: 38.37,
+      })
+    ).toBe('Waiting Behind 2 Earlier Pending Claims (38.37 Remaining) On This Wallet.');
+    expect(ownerClaimPendingNote({ pending_reason: 'platform_frozen' })).toBe(
+      'Waiting For Maintenance Break To End.'
+    );
+    expect(ownerClaimPendingNote({ pending_reason: 'insufficient_balance' })).toBe(
+      'Waiting For Chips To Enter This Wallet (For Example, When Seated Table Chips Return).'
+    );
+  });
+
+  it('handles earlier_claim_queued without a count and formats Claim All exact cents without float noise', () => {
+    const aheadNoCount = ownerClaimReceipt(
+      { collected_amount: 0, outstanding_amount: 25.58, pending_reason: 'earlier_claim_queued' },
+      25.58,
+      'My Agent Wallet'
+    );
+    expect(aheadNoCount.queuedOnly).toBe(true);
+    expect(aheadNoCount.message).toBe(
+      'No Chips Collected Now (An Earlier Pending Claim Is Ahead On This Wallet). 25.58 Queued For My Agent Wallet From Future Available Chips.'
+    );
+
+    expect(ownerClaimExactInput(25.580000000000002)).toBe('25.58');
+    expect(ownerClaimExactInput(0.1 + 0.2)).toBe('0.30');
+    expect(ownerClaimExactInput(100)).toBe('100');
+    expect(ownerClaimExactInput(0)).toBe('0');
+    expect(ownerClaimExactInput(Number.NaN)).toBe('0');
   });
 });

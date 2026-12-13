@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 vi.mock('../services/supabase.js', () => ({ supabase: {} }));
 vi.mock('../services/PlayerSessionAccess.js', () => ({ playerSessionVerdict: vi.fn() }));
 vi.mock('../services/errorReporter.js', () => ({ reportError: vi.fn() }));
@@ -7,6 +7,12 @@ import { playerSessionVerdict } from '../services/PlayerSessionAccess.js';
 import { TableStateHub } from './TableStateHub.js';
 import { EngineWebSocketServer } from './EngineWebSocketServer.js';
 import { ChannelWebSocketServer } from './ChannelWebSocketServer.js';
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 describe('initial single-table private admission', () => {
   function admission() {
     const server = Object.create(EngineWebSocketServer.prototype);
@@ -106,6 +112,9 @@ describe.each([EngineWebSocketServer, ChannelWebSocketServer])(
       );
       await server.revokePlayerSessions('target');
       expect(sockets[0].close).toHaveBeenCalledWith(4401, 'auth:session_not_found');
+      if (Server === EngineWebSocketServer) {
+        expect(server.connections.get(sockets[0]).sessionRevoked).toBe(true);
+      }
       for (const socket of sockets.slice(1)) expect(socket.close).not.toHaveBeenCalled();
     });
   }
@@ -250,6 +259,42 @@ describe.each([false, true])('explicit RESYNC private grant (mux=%s)', (isMux) =
       expect(ws.close).toHaveBeenCalledTimes(verdict === 'revoked' ? 1 : 0);
     }
   );
+  it.each(['revoked', 'unknown', 'alive'] as const)(
+    'RESYNC forwards visibilitySeq to onRoomResumed on alive and unknown verdicts, never on revoked (%s)',
+    async (verdict) => {
+      vi.mocked(playerSessionVerdict).mockResolvedValue(verdict);
+      const server = Object.create(EngineWebSocketServer.prototype),
+        ws = { readyState: 1, close: vi.fn() };
+      const subscriber = {},
+        conn = {
+          ws,
+          userId: 'target',
+          token: 'old',
+          tableId: 'table',
+          isMux,
+          subs: new Map([['table', subscriber]]),
+          inboundWindowStart: Date.now(),
+          inboundCount: 0,
+        };
+      (ws as any).__sub = subscriber;
+      server.connections = new Map([[ws, conn]]);
+      server.hub = { resync: vi.fn() };
+      server.resyncPlayer = vi.fn();
+      server.notifyAlive = vi.fn();
+      server.onRoomResumed = vi.fn();
+      server.onMessage(
+        conn,
+        Buffer.from(JSON.stringify({ type: 'RESYNC', tableId: 'table', visibilitySeq: 7 }))
+      );
+      await new Promise((resolve) => setImmediate(resolve));
+      expect(server.resyncPlayer).toHaveBeenCalledTimes(verdict === 'alive' ? 1 : 0);
+      if (verdict === 'revoked') {
+        expect(server.onRoomResumed).not.toHaveBeenCalled();
+      } else {
+        expect(server.onRoomResumed).toHaveBeenCalledWith('table', 'target', 7);
+      }
+    }
+  );
   it('answers public state before a slow session read, then private state only when Alive', async () => {
     let finish!: (value: 'alive' | 'unknown') => void;
     vi.mocked(playerSessionVerdict).mockImplementation(
@@ -311,6 +356,7 @@ describe('an idempotent mux SUBSCRIBE answers before the session read', () => {
     server.connections = new Map([[ws, conn]]);
     server.hub = { resync: vi.fn() };
     server.resyncPlayer = vi.fn();
+    server.onRoomResumed = vi.fn();
     server.sendControl = vi.fn(() => true);
     return {
       server,
@@ -334,6 +380,7 @@ describe('an idempotent mux SUBSCRIBE answers before the session read', () => {
       finish(verdict);
       await pending;
       expect(server.resyncPlayer).toHaveBeenCalledTimes(verdict === 'alive' ? 1 : 0);
+      expect(server.onRoomResumed).toHaveBeenCalledTimes(verdict === 'revoked' ? 0 : 1);
       if (verdict === 'revoked')
         expect(ws.close).toHaveBeenCalledWith(4401, 'auth:session_not_found');
       else expect(ws.close).not.toHaveBeenCalled();

@@ -3,7 +3,7 @@
    minimum retention and the disk keeps its floor; old segments are retired
    for bytes exactly as before; a disk at the floor breaks the guarantee by
    name; hard quotas never yield. */
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { lstatSync, mkdtempSync, readdirSync, rmSync, utimesSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -20,6 +20,9 @@ import {
 const H = 3_600_000;
 const folders: string[] = [];
 const stores: HorseDecisionJournalStore[] = [];
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
 afterEach(() => {
   vi.restoreAllMocks();
   for (const s of stores.splice(0))
@@ -102,6 +105,28 @@ const age = (segments: string, ageMs: number) => {
   const t = (Date.now() - ageMs) / 1000;
   for (const f of readdirSync(segments)) utimesSync(join(segments, f), t, t);
 };
+/** Append a record and align any newly created segment file's mtime to pinned `Date.now()`. */
+const appendFresh = (
+  store: HorseDecisionJournalStore,
+  segments: string,
+  record: HorseJournalRecord
+) => {
+  let before: Set<string>;
+  try {
+    before = new Set(readdirSync(segments));
+  } catch {
+    before = new Set();
+  }
+  store.append(record);
+  const t = Date.now() / 1000;
+  try {
+    for (const f of readdirSync(segments)) {
+      if (!before.has(f)) utimesSync(join(segments, f), t, t);
+    }
+  } catch {
+    /* segments dir absent */
+  }
+};
 
 describe('the verdict', () => {
   const base = { minRetentionMs: 30 * H, freeBytes: 100, incomingBytes: 10, diskFloorBytes: 50 };
@@ -168,8 +193,8 @@ describe('the ring with a time guarantee', () => {
   });
 
   it('keeps every segment younger than the guarantee past the byte allocation', () => {
-    const { s } = open({ minRetentionMs: 30 * H, diskFloorBytes: 1 });
-    for (let i = 1; i <= 8; i++) s.append(rec(i));
+    const { s, segments } = open({ minRetentionMs: 30 * H, diskFloorBytes: 1 });
+    for (let i = 1; i <= 8; i++) appendFresh(s, segments, rec(i));
     const a = s.storageStats().archive!;
     expect(a.segments).toBe(8);
     expect(a.retiredSegments).toBe(0);
@@ -179,23 +204,28 @@ describe('the ring with a time guarantee', () => {
 
   it('retires segments older than the guarantee for bytes, oldest first, and keeps the young', () => {
     const { s: first, segments, reopen } = open({ minRetentionMs: 30 * H, diskFloorBytes: 1 });
-    for (let i = 1; i <= 6; i++) first.append(rec(i));
+    for (let i = 1; i <= 6; i++) appendFresh(first, segments, rec(i));
     age(segments, 31 * H);
     const s = reopen();
-    for (let i = 7; i <= 9; i++) s.append(rec(i));
+    for (let i = 7; i <= 9; i++) appendFresh(s, segments, rec(i));
     const a = s.storageStats().archive!;
     // The three young segments stay; old ones went until the bytes fit or only young remained.
     expect(a.segments).toBeGreaterThanOrEqual(3);
     expect(a.retiredSegments).toBeGreaterThanOrEqual(3);
     const left = readdirSync(segments).map((f) => lstatSync(join(segments, f)));
-    expect(left.filter((st) => Date.now() - st.mtimeMs < H).length).toBe(3);
+    expect(
+      left.filter((st) => 0 <= Date.now() - st.mtimeMs && Date.now() - st.mtimeMs < H).length
+    ).toBe(3);
     for (const st of left) expect(st.nlink).toBe(1);
   });
 
   it('a disk at the floor retires young segments and names the breach', () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => undefined);
-    const { s } = open({ minRetentionMs: 30 * H, diskFloorBytes: Number.MAX_SAFE_INTEGER });
-    for (let i = 1; i <= 8; i++) s.append(rec(i));
+    const { s, segments } = open({
+      minRetentionMs: 30 * H,
+      diskFloorBytes: Number.MAX_SAFE_INTEGER,
+    });
+    for (let i = 1; i <= 8; i++) appendFresh(s, segments, rec(i));
     const a = s.storageStats().archive!;
     expect(a.segments).toBeLessThanOrEqual(4);
     expect(a.retentionBreaches).toBeGreaterThan(0);
@@ -205,8 +235,8 @@ describe('the ring with a time guarantee', () => {
   });
 
   it('a hard quota (segments) never yields to the guarantee', () => {
-    const { s } = open({ minRetentionMs: 30 * H, diskFloorBytes: 1, maxSegments: 5 });
-    for (let i = 1; i <= 8; i++) s.append(rec(i));
+    const { s, segments } = open({ minRetentionMs: 30 * H, diskFloorBytes: 1, maxSegments: 5 });
+    for (let i = 1; i <= 8; i++) appendFresh(s, segments, rec(i));
     expect(s.storageStats().archive!.segments).toBeLessThanOrEqual(5);
   });
 });

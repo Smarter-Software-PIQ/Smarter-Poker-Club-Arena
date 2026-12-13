@@ -5,13 +5,21 @@ import {
   v31ControlAckValid,
   v31ControlIdentity,
 } from '../engine/horseDecision/v31ReloadControl.js';
+export const MAX_V31_RELOAD_WORKERS = 8;
+
+function validWorkerCount(value: number): boolean {
+  return Number.isSafeInteger(value) && value >= 1 && value <= MAX_V31_RELOAD_WORKERS;
+}
+
 export function validateReloadReceipt(
   value: unknown,
   id: { requestId: string; datasetId: string; checksum: string },
-  operation: 'reload' | 'status'
+  operation: 'reload' | 'status',
+  expectedWorkers = MAX_V31_RELOAD_WORKERS
 ) {
   const r = value as any;
   if (
+    !validWorkerCount(expectedWorkers) ||
     !r ||
     typeof r !== 'object' ||
     Object.keys(r).sort().join(',') !==
@@ -24,7 +32,7 @@ export function validateReloadReceipt(
     r.expectedCells < 1 ||
     r.expectedCells > 10000 ||
     !Array.isArray(r.workers) ||
-    r.workers.length !== 8
+    r.workers.length !== expectedWorkers
   )
     throw Error('V31_RELOAD_INCOMPLETE');
   const seen = new Set<number>();
@@ -34,7 +42,7 @@ export function validateReloadReceipt(
     if (
       !Number.isInteger(worker) ||
       worker < 0 ||
-      worker > 7 ||
+      worker >= expectedWorkers ||
       seen.has(worker) ||
       !v31ControlAckValid(body) ||
       body.operation !== operation ||
@@ -54,16 +62,18 @@ export function validateReloadReceipt(
  * `clear` proves every worker EMPTY after the activation revoked this engine's
  * serving binding: it sends one ordinary reload of the still-active dataset,
  * which each worker's serving gate turns into the empty store, and accepts only
- * eight distinct worker acknowledgments that each hold zero cells and no
+ * `expectedWorkers` distinct worker acknowledgments that each hold zero cells and no
  * dataset after running that load (a worker still busy with an older load is
  * not proof, and is refused so the caller clears again).
  */
 export function validateClearReceipt(
   value: unknown,
-  id: { requestId: string; datasetId: string; checksum: string }
+  id: { requestId: string; datasetId: string; checksum: string },
+  expectedWorkers = MAX_V31_RELOAD_WORKERS
 ) {
   const r = value as any;
   if (
+    !validWorkerCount(expectedWorkers) ||
     !r ||
     typeof r !== 'object' ||
     Object.keys(r).sort().join(',') !==
@@ -72,7 +82,7 @@ export function validateClearReceipt(
     r.datasetId !== id.datasetId ||
     r.checksum !== id.checksum ||
     !Array.isArray(r.workers) ||
-    r.workers.length !== 8
+    r.workers.length !== expectedWorkers
   )
     throw Error('V31_CLEAR_INCOMPLETE');
   const seen = new Set<number>();
@@ -82,7 +92,7 @@ export function validateClearReceipt(
     if (
       !Number.isInteger(worker) ||
       worker < 0 ||
-      worker > 7 ||
+      worker >= expectedWorkers ||
       seen.has(worker) ||
       !v31ControlAckValid(body) ||
       body.operation !== 'reload' ||
@@ -95,7 +105,22 @@ export function validateClearReceipt(
       throw Error('V31_CLEAR_ACK');
     seen.add(worker);
   }
-  return { requestId: r.requestId, datasetId: r.datasetId, checksum: r.checksum, emptyWorkers: 8 };
+  return {
+    requestId: r.requestId,
+    datasetId: r.datasetId,
+    checksum: r.checksum,
+    emptyWorkers: expectedWorkers,
+  };
+}
+async function readLiveWorkerCount(port: string): Promise<number> {
+  const response = await fetch(`http://127.0.0.1:${port}/health`, {
+    signal: AbortSignal.timeout(10_000),
+  });
+  const body = (await response.json()) as { liveHorseDecision?: { workerCount?: unknown } } | null;
+  const workerCount = body?.liveHorseDecision?.workerCount;
+  if (typeof workerCount !== 'number' || !validWorkerCount(workerCount))
+    throw Error('V31_RELOAD_WORKER_COUNT_UNAVAILABLE');
+  return workerCount;
 }
 /** The host kills this process by PID on timeout; it also exits on its own first. */
 const PROCESS_DEADLINE_MS = 160_000;
@@ -113,11 +138,12 @@ async function main() {
   const port = process.env.PORT ?? '8080';
   if (!/^[0-9]{1,5}$/.test(port) || Number(port) > 65535 || Number(port) < 1)
     throw Error('V31_RELOAD_PORT');
+  const expectedWorkers = await readLiveWorkerCount(port);
   const url = new URL(`http://127.0.0.1:${port}/internal/gto-v31/reload`);
   if (operation === 'status') for (const [k, v] of Object.entries(id)) url.searchParams.set(k, v);
   const post = operation !== 'status';
   // A timeout is UNKNOWN, never an instruction to repeat POST. Use status with
-  // the SAME retained identity for a fresh eight-worker read.
+  // the SAME retained identity for a fresh active-worker read.
   const response = await fetch(url, {
     method: post ? 'POST' : 'GET',
     headers: { authorization: 'Bearer ' + key, 'content-type': 'application/json' },
@@ -125,6 +151,8 @@ async function main() {
     signal: AbortSignal.timeout(150000),
   });
   const value = await response.json();
+  if ((await readLiveWorkerCount(port)) !== expectedWorkers)
+    throw Error('V31_RELOAD_WORKER_COUNT_CHANGED');
   if (operation === 'clear') {
     // An emptied worker reports a partial reload (409); nothing else is accepted.
     if (response.status !== 409 && response.status !== 200)
@@ -135,13 +163,18 @@ async function main() {
         operation,
         observedAt: new Date().toISOString(),
         sourceSha: process.env.GIT_COMMIT_SHA,
-        receipt: validateClearReceipt(value, id),
+        receipt: validateClearReceipt(value, id, expectedWorkers),
       }) + '\n'
     );
     return;
   }
   if (!response.ok) throw Error('V31_RELOAD_HTTP_' + response.status);
-  const receipt = validateReloadReceipt(value, id, operation as 'reload' | 'status');
+  const receipt = validateReloadReceipt(
+    value,
+    id,
+    operation as 'reload' | 'status',
+    expectedWorkers
+  );
   process.stdout.write(
     JSON.stringify({
       format: 'v31_explicit_store_control_receipt_v1',

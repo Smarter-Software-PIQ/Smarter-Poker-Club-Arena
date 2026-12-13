@@ -93,6 +93,8 @@ import {
   topUpAllowance,
 } from './HorseBankroll.js';
 import { bankrollEvent } from './HorseBankrollTelemetry.js';
+import { selectNonFullCashGames, type RunningCashGameForQuota } from './CashGameNonFullQuota.js';
+import { withinHumanDepartureDwellFor } from './HorseUnionCashPlan.js';
 import { LONE_TABLE_MINUTES, loneStandVerdict } from './HorseLoneTable.js';
 import { buildDisabledGameIds, horsesLeaveSwitchedOffGame } from './HorseDisabledGames.js';
 import {
@@ -1833,6 +1835,33 @@ export class HorseSessionRotator {
         (tableSeats[0] as any)?.tables?.cluster_id === PLO_LIGHTNING_GAME &&
         tableSeats.some((seat) => departedThisCycle.has(`${seat.table_id}:${seat.user_id}`))
     );
+    // 20% NON-FULL RUNNING CASH GAMES QUOTA (Dan 2026-12-13): if fewer than 20%
+    // of running non-Lightning cash games currently have an open seat, release
+    // one horse gracefully at the hand boundary from each deficit game.
+    const runningCashByGame = new Map<string, RunningCashGameForQuota['tables'][number][]>();
+    for (const [tid, tSeats] of byTable) {
+      const tRow = (tSeats[0] as any)?.tables;
+      if (!tRow || tRow.tournament_id || tRow.is_spins || isRetiringTable(tRow)) continue;
+      if (LIGHTNING_HORSE_SEEDED.has(String(tRow.cluster_id ?? ''))) continue;
+      const gKey = tRow.cluster_id ? String(tRow.cluster_id) : String(tid);
+      const list = runningCashByGame.get(gKey) ?? [];
+      list.push({
+        tableId: String(tid),
+        maxPlayers: Number(tRow.max_players) || tSeats.length,
+        seated: tSeats.length,
+        humans: tSeats.filter((x) => !horseIds.has(x.user_id)).length,
+        inHumanDwell: withinHumanDepartureDwellFor(tRow, Date.now()),
+      });
+      runningCashByGame.set(gKey, list);
+    }
+    const nonFullQuota = selectNonFullCashGames(
+      [...runningCashByGame.entries()].map(([gameKey, gameTables]) => ({
+        gameKey,
+        tables: gameTables,
+      })),
+      Date.now()
+    );
+    const releasedNonFullGames = new Set<string>();
     let breakTaken = false;
     for (const [tableId, tableSeats] of byTable) {
       if (!this.lifecycleIsCurrent(generation)) return;
@@ -1879,7 +1908,16 @@ export class HorseSessionRotator {
       const tableRow = (tableSeats[0] as any)?.tables;
       const maxPlayers = Number(tableRow?.max_players) || tableSeats.length;
       const openSeats = Math.max(0, maxPlayers - tableSeats.length);
+      const tableGameKey = tableRow?.cluster_id ? String(tableRow.cluster_id) : String(tableId);
+      const nonFullDeficitHere =
+        openSeats === 0 &&
+        maxPlayers >= 3 &&
+        tableSeats.length >= (humanPresent ? 5 : 4) &&
+        !withinHumanDepartureDwellFor(tableRow, Date.now()) &&
+        nonFullQuota.releaseGameKeys.has(tableGameKey) &&
+        !releasedNonFullGames.has(tableGameKey);
       const releaseWanted = Math.max(0, (humansWaiting.get(tableId) ?? 0) - openSeats);
+      if (nonFullDeficitHere) releasedNonFullGames.add(tableGameKey);
       /* A table that just had a shift change is not thinned again this cycle
          by a DISCRETIONARY departure (a table change or a session ending). A
          person waiting for a seat, and the stop-loss money decision, still
@@ -1923,7 +1961,7 @@ export class HorseSessionRotator {
           !this.isLeaveHeld(tableId, x.user_id)
       );
       const order =
-        releaseWanted > 0
+        releaseWanted > 0 || nonFullDeficitHere
           ? [...askable].sort((a, b) => {
               const sa = a.is_sitting_out === true ? 0 : 1;
               const sb = b.is_sitting_out === true ? 0 : 1;
@@ -1939,6 +1977,13 @@ export class HorseSessionRotator {
         // math. The seat this frees is offered to the head of the queue by
         // fn_offer_open_seat, exactly as it would be for any other departure.
         if (releaseWanted > 0) {
+          best = { seat, p: Number.POSITIVE_INFINITY };
+          break;
+        }
+        // Floor-wide 20% non-full cash games quota (Dan 2026-12-13): gracefully
+        // open one seat at the hand boundary on a deficit game when <20% of
+        // running non-Lightning cash games have an open chair.
+        if (nonFullDeficitHere) {
           best = { seat, p: Number.POSITIVE_INFINITY };
           break;
         }

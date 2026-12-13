@@ -1035,13 +1035,17 @@ function HomePageInner() {
            prints the split under the total. */
         const activeSplitMap = new Map<string, { cash: number; events: number }>();
         try {
-          const { data: batchCounts } = await activeCountsPromise;
-          for (const r of batchCounts || []) {
-            activeCountMap.set(r.club_id, Number(r.active_count) || 0);
-            activeSplitMap.set(r.club_id, {
-              cash: Number((r as any).cash_count) || 0,
-              events: Number((r as any).event_count) || 0,
-            });
+          const { data: batchCounts, error: batchCountsErr } = await activeCountsPromise;
+          if (batchCountsErr) {
+            reportError(batchCountsErr, 'HomePage.batchActiveCounts');
+          } else {
+            for (const r of batchCounts || []) {
+              activeCountMap.set(r.club_id, Number(r.active_count) || 0);
+              activeSplitMap.set(r.club_id, {
+                cash: Number((r as any).cash_count) || 0,
+                events: Number((r as any).event_count) || 0,
+              });
+            }
           }
         } catch (e) {
           reportError(e, 'HomePage.batchActiveCounts');
@@ -1056,9 +1060,13 @@ function HomePageInner() {
            column silently wrongs three stats at once. */
         const memberCountMap = new Map<string, number>();
         try {
-          const { data: batchCounts } = await memberCountsPromise;
-          for (const r of batchCounts || [])
-            memberCountMap.set(r.club_id, Number(r.member_count) || 0);
+          const { data: batchCounts, error: memberCountsErr } = await memberCountsPromise;
+          if (memberCountsErr) {
+            reportError(memberCountsErr, 'HomePage.batchRealtimeMemberCounts');
+          } else {
+            for (const r of batchCounts || [])
+              memberCountMap.set(r.club_id, Number(r.member_count) || 0);
+          }
         } catch (e) {
           reportError(e, 'HomePage.batchRealtimeMemberCounts');
         }
@@ -1199,6 +1207,8 @@ function HomePageInner() {
             const floorPlayers = new Map<string, number>();
             for (const r of (floorPlayersResult.data as any[]) || [])
               floorPlayers.set(String(r.union_id), Number(r.active_count) || 0);
+            if (floorNamesResult.error)
+              reportError(floorNamesResult.error, 'HomePage.memberClubUnionFloorNames');
             const floorName = new Map<string, string>();
             for (const r of (floorNamesResult.data as any[]) || [])
               if (r?.name) floorName.set(String(r.id), String(r.name));
@@ -1262,6 +1272,12 @@ function HomePageInner() {
                 p_union_ids: realUnionIds,
               }),
             ]);
+            if (unionRowsResult.error)
+              reportError(unionRowsResult.error, 'HomePage.unionStatsOverlay.unions');
+            if (unionMembersResult.error)
+              reportError(unionMembersResult.error, 'HomePage.unionStatsOverlay.members');
+            if (unionActiveResult.error)
+              reportError(unionActiveResult.error, 'HomePage.unionStatsOverlay.active');
             const unionRows = unionRowsResult.data;
 
             if (unionRows && isMounted) {

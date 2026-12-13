@@ -410,7 +410,7 @@ describe('the accepted-hand projection worker', () => {
   });
 
   it('retries a transiently failed durable row without requiring another insert', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       outboxReplies.push(
         { data: [{ hand_id: 'h-301', hand_number: 301 }], error: null },
@@ -434,7 +434,7 @@ describe('the accepted-hand projection worker', () => {
   });
 
   it('retries a dependency-deferred row without requiring a later-row wake', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       outboxReplies.push(
         { data: [{ hand_id: 'h-401', hand_number: 401 }], error: null },
@@ -457,14 +457,22 @@ describe('the accepted-hand projection worker', () => {
 
   for (const queued of ['table_busy', 'obligation_lock_busy'])
     it(`defers a contract-1 answer (predecessor_pending, queued_reason ${queued}) exactly as before`, async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       try {
         outboxReplies.push({ data: [{ hand_id: 'h-403', hand_number: 403 }], error: null });
         projectionReplies.push({
-          data: { ok: false, reason: 'predecessor_pending', queued_reason: queued, retryable: true },
+          data: {
+            ok: false,
+            reason: 'predecessor_pending',
+            queued_reason: queued,
+            retryable: true,
+          },
           error: null,
         });
-        await expect(worker.wakeHandProjection()).resolves.toMatchObject({ deferred: 1, failed: 0 });
+        await expect(worker.wakeHandProjection()).resolves.toMatchObject({
+          deferred: 1,
+          failed: 0,
+        });
         expect(failureReceiptCalls).toEqual([]);
         expect(mockReportError).not.toHaveBeenCalled();
       } finally {
@@ -474,7 +482,7 @@ describe('the accepted-hand projection worker', () => {
 
   for (const reason of ['table_busy', 'obligation_lock_busy'])
     it(`defers the envelope's queued answer ${reason} instead of failing it (20261118073646)`, async () => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       try {
         outboxReplies.push(
           { data: [{ hand_id: 'h-402', hand_number: 402 }], error: null },
@@ -506,7 +514,7 @@ describe('the accepted-hand projection worker', () => {
     });
 
   it('cancels the exact retry generation and joins active work on stop', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       outboxReplies.push({
         data: [{ hand_id: 'h-501', hand_number: 501 }],
@@ -612,7 +620,7 @@ describe('the accepted-hand projection worker', () => {
        pass returns its summary, and the lane clears on its own. */
     expect(worker.HAND_PROJECTION_DRAIN_DEADLINE_MS).toBeGreaterThanOrEqual(10_000);
 
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       // A read nobody will ever answer.
       outboxReplies.push(new Promise<OutboxReply>(() => {}));
@@ -664,7 +672,7 @@ describe('the accepted-hand projection worker', () => {
        the outbox row is untouched, and if the transaction committed anyway the
        next pass reads not_pending and counts it already_completed. Nothing is
        reported - this is the bound, not a refusal. */
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       outboxReplies.push({
         data: [
@@ -763,7 +771,7 @@ describe('the accepted-hand projection worker', () => {
   it('start() twice arms one poll interval; stop() then start() arms a fresh one', async () => {
     await worker.stopHandProjectionWorker();
     channels.length = 0;
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       worker.startHandProjectionWorker();
       worker.startHandProjectionWorker();
@@ -849,7 +857,7 @@ describe('the accepted-hand projection worker', () => {
 
   it('polls every 5 s only while no drain is running', async () => {
     await worker.stopHandProjectionWorker();
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       worker.startHandProjectionWorker();
       await vi.advanceTimersByTimeAsync(0);
@@ -890,7 +898,7 @@ describe('the accepted-hand projection worker', () => {
 
   it('the poll never resets an armed causal retry backoff', async () => {
     await worker.stopHandProjectionWorker();
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       worker.startHandProjectionWorker();
       await vi.advanceTimersByTimeAsync(0);
@@ -938,7 +946,7 @@ describe('the accepted-hand projection worker', () => {
 
   it('stop() clears the poll so a stopped worker never reads the outbox again', async () => {
     await worker.stopHandProjectionWorker();
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       worker.startHandProjectionWorker();
       await vi.advanceTimersByTimeAsync(0);
@@ -1227,7 +1235,7 @@ describe('bounded fair sweeps over unchanged blocked prefixes', () => {
   it.each([1000, 1205])(
     'passes %i blocked rows, then recovers original work in order',
     async (count) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       try {
         const pending = Array.from({ length: count }, (_, i) => ({
           hand_id: `blocked-${i + 1}`,
@@ -1311,7 +1319,7 @@ describe('fair sweep boundaries', () => {
   it.each([false, true])(
     'bounds a sweep despite new arrivals=%s and retries the original blocker',
     async (arrivals) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       try {
         const pending = Array.from({ length: 1000 }, (_, i) => ({
           hand_id: `a-${i + 1}`,
@@ -1376,7 +1384,7 @@ describe('fair sweep boundaries', () => {
     }
   );
   it('reports a failed frontier read and resumes from durable claims on the causal retry', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const pending = Array.from({ length: 1001 }, (_, i) => ({
         hand_id: `p-${i + 1}`,
@@ -1444,7 +1452,7 @@ describe('fair sweep boundaries', () => {
     it.each(invalid.map((data, index) => ({ data, index })))(
       'rejects invalid response $index and retries',
       async ({ data }) => {
-        vi.useFakeTimers();
+        vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
         try {
           const pending = Array.from({ length: surface === 'frontier' ? 1001 : 1 }, (_, i) => ({
             hand_id: `strict-${i + 1}`,
@@ -1532,7 +1540,7 @@ describe('fair sweep boundaries', () => {
     expect(rpcCalls).toHaveLength(0);
   });
   it.each(['page', 'frontier'])('accepts a verified empty %s array', async (surface) => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const pending = Array.from({ length: surface === 'frontier' ? 1000 : 0 }, (_, i) => ({
         hand_id: `empty-${i + 1}`,
@@ -1563,7 +1571,7 @@ describe('fair sweep boundaries', () => {
     'keeps physical lanes owned and revisits unstarted partial-page chains with %s lanes',
     async (lanes) => {
       vi.stubEnv('HAND_PROJECTION_DRAIN_CONCURRENCY', String(lanes));
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       try {
         let blocked = true;
         const pending = Array.from({ length: 1205 }, (_, i) => ({

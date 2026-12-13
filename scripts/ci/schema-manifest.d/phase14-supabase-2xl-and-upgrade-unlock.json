@@ -1,0 +1,5 @@
+{
+  "_owner": "perf/phase14-supabase-2xl-and-upgrade-unlock",
+  "_comment": "Migration 20261212204344_phase14_supabase_2xl_iops_cron_and_upgrade_unlock.sql drops public.v_system_health_cron and ops.cron_health (both superseded by fn_ca_cron_health(), blocking Supabase Postgres 17.12 upgrade and disk-shrink eligibility). This tombstone removes public.v_system_health_cron from the schema manifest overlay until the nightly refresh absorbs it after apply.",
+  "removedTables": ["v_system_health_cron"]
+}

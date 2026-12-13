@@ -18,6 +18,7 @@ import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { masterBus } from '../../core/MasterBus';
 import { triggerHaptic } from '../../services/HapticService';
 import { resolveAvatarDisplay } from '../../utils/avatarUtils';
+import { handleAvatarImageError } from '../../utils/avatarGenerator';
 import { checkSettlementLock } from '../../utils/settlementLock';
 import { reportError } from '../../utils/errorReporter';
 import { platformFrozenMessage } from '../../utils/platformFrozen';
@@ -729,6 +730,7 @@ export default function AgentPromoPanel({
                       alt=""
                       loading="lazy"
                       style={{ width: 28, height: 28, borderRadius: '50%', objectFit: 'cover' }}
+                      onError={handleAvatarImageError}
                     />
                     <div style={{ flex: 1, minWidth: 0 }}>
                       <div

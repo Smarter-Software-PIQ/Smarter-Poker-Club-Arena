@@ -5,19 +5,53 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
+/* The visible tab wrapper publishes its actual height, including the notch
+   when it owns it. The header and tournament ticker publish their own heights. */
+body {
+  --ca-notice-top: max(
+    16px,
+    calc(env(safe-area-inset-top, 0px) + 8px),
+    calc(
+      var(--ca-global-header-height, 0px) + var(--mtt-ticker-h, 0px) +
+        var(--ca-notice-bar-height, 0px) + 8px
+    )
+  );
+}
+
 .toast-container {
   position: fixed;
-  bottom: 24px;
-  right: 24px;
+  top: var(--ca-notice-top);
+  right: max(16px, env(safe-area-inset-right, 0px));
   z-index: 10000;
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  align-items: flex-end;
+  gap: 8px;
   pointer-events: none;
-  max-width: 400px;
+  max-width: min(400px, calc(100vw - 32px));
+  /* Even at large text sizes, only the top of the viewport can receive taps. */
+  max-height: min(
+    30dvh,
+    max(56px, calc(55dvh - var(--ca-notice-top))),
+    max(0px, calc(100dvh - var(--ca-notice-top) - 88px))
+  );
+  overflow: hidden auto;
+  overscroll-behavior: contain;
+  overflow-anchor: none;
+}
+
+.toast-container:empty {
+  display: none;
+}
+
+.toast-container > * {
+  flex: none;
+  max-width: 100%;
+  box-sizing: border-box;
 }
 
 .toast {
+  align-self: stretch;
   display: flex;
   align-items: center;
   gap: 12px;
@@ -191,6 +225,8 @@
 
 /* Message */
 .toast__message {
+  min-width: 0;
+  overflow-wrap: anywhere;
   flex: 1;
   line-height: 1.4;
 }
@@ -229,8 +265,7 @@
 @media (max-width: 480px) {
   .toast-container {
     left: 16px;
-    right: 16px;
-    bottom: 16px;
+    right: max(16px, env(safe-area-inset-right, 0px));
     max-width: none;
   }
 
@@ -276,19 +311,6 @@ body[data-toast-theme='daily-missions-casino'] .toast {
 body[data-toast-theme='daily-missions-casino'] .toast__message {
   min-width: 0;
   overflow-wrap: anywhere;
-}
-
-body[data-toast-theme='daily-missions-casino'] .toast-container {
-  bottom: max(24px, calc(var(--bottom-nav-clearance, 0px) + 12px));
-  max-height: calc(
-    100dvh - max(16px, env(safe-area-inset-top)) -
-      max(24px, calc(var(--bottom-nav-clearance, 0px) + 12px))
-  );
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  pointer-events: auto;
-  scrollbar-gutter: stable;
 }
 
 body[data-toast-theme='daily-missions-casino'] .toast > * {
@@ -502,32 +524,6 @@ body.marketplace-color-scope .toast__close svg {
   body.marketplace-color-scope .toast__close {
     width: 94px;
   }
-}
-
-/* Live Messenger windows keep transient notifications above the composer. */
-.toast-container,
-body[data-toast-theme='daily-missions-casino'] .toast-container {
-  --toast-bottom-clearance: max(
-    24px,
-    calc(var(--bottom-nav-clearance, 0px) + 12px),
-    var(--sp-messenger-toast-clearance, 0px)
-  );
-  bottom: var(--toast-bottom-clearance);
-  /* Messenger room is an additional cap, not permission to cross the top
-     edge when the footer raises the final bottom position. */
-  max-height: min(
-    var(--sp-messenger-toast-room, 100dvh),
-    calc(100dvh - max(16px, env(safe-area-inset-top)) - var(--toast-bottom-clearance))
-  );
-  overflow-y: auto;
-  overscroll-behavior: contain;
-}
-
-body:has(.table-page[data-lightning-hud='true']) .toast-container {
-  /* The toast component measures the messenger's actual viewport bottom. */
-  top: calc(env(safe-area-inset-top, 0px) + 120px);
-  bottom: auto;
-  max-height: 30dvh;
 }
 
 .toast__action {

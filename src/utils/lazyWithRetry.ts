@@ -137,13 +137,19 @@ const BUILD_INFO_URL: string = (() => {
  */
 export type LiveBuild = 'this' | 'other' | 'unknown';
 
+export interface ServedBuildInfo {
+  sha: string;
+  builtAt: number | null;
+}
+
 /**
- * The SHA production serves (build-info.json `ca_sha`), or null when that
- * cannot be read (offline, refused, timed out, malformed, cancelled). This is
- * the ONE reader of the served build: readLiveBuild below and the New Version
- * Available banner both use it.
+ * The build production serves (`build-info.json` `ca_sha` and optional
+ * `built_at` epoch ms), or null when that cannot be read (offline, refused,
+ * timed out, malformed, cancelled). This is the ONE reader of the served build:
+ * `readServedBuildId`, `readLiveBuild`, and the New Version Available banner
+ * all use it.
  */
-export async function readServedBuildId(): Promise<string | null> {
+export async function readServedBuildInfo(): Promise<ServedBuildInfo | null> {
   if (typeof fetch !== 'function') return null;
   const controller = typeof AbortController === 'function' ? new AbortController() : undefined;
   let timer: ReturnType<typeof setTimeout> | undefined;
@@ -153,16 +159,23 @@ export async function readServedBuildId(): Promise<string | null> {
       resolve(null);
     }, LIVE_BUILD_READ_TIMEOUT_MS);
   });
-  const read = (async (): Promise<string | null> => {
+  const read = (async (): Promise<ServedBuildInfo | null> => {
     try {
       const response = await fetch(BUILD_INFO_URL, {
         cache: 'no-store',
         signal: controller?.signal,
       });
       if (!response.ok) return null;
-      const info = (await response.json()) as { ca_sha?: unknown } | null;
+      const info = (await response.json()) as { ca_sha?: unknown; built_at?: unknown } | null;
       if (typeof info?.ca_sha !== 'string' || info.ca_sha.trim() === '') return null;
-      return info.ca_sha.trim();
+      const parsedBuiltAt =
+        typeof info.built_at === 'string' && info.built_at.trim() !== ''
+          ? Date.parse(info.built_at)
+          : NaN;
+      return {
+        sha: info.ca_sha.trim(),
+        builtAt: Number.isFinite(parsedBuiltAt) && parsedBuiltAt >= 0 ? parsedBuiltAt : null,
+      };
     } catch {
       return null;
     }
@@ -172,6 +185,15 @@ export async function readServedBuildId(): Promise<string | null> {
   } finally {
     clearTimeout(timer);
   }
+}
+
+/**
+ * The SHA production serves (build-info.json `ca_sha`), or null when that
+ * cannot be read. Delegates to `readServedBuildInfo` so there is one fetcher.
+ */
+export async function readServedBuildId(): Promise<string | null> {
+  const info = await readServedBuildInfo();
+  return info?.sha ?? null;
 }
 
 export async function readLiveBuild(): Promise<LiveBuild> {

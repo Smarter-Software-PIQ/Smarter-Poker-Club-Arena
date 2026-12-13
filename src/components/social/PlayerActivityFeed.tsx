@@ -4,7 +4,7 @@
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
-import { useState, useEffect, useCallback } from 'react';
+import { useState, useEffect, useCallback, useRef } from 'react';
 import { useIsMounted } from '../../hooks/useIsMounted';
 import { supabase } from '../../lib/supabase';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
@@ -38,16 +38,28 @@ function relativeTime(iso: string): string {
 export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) {
   const [items, setItems] = useState<ActivityItem[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
   const isMounted = useIsMounted();
+  const reqSeqRef = useRef(0);
 
   const loadActivity = useCallback(async () => {
-    if (!userId) return;
+    if (!userId) {
+      setItems([]);
+      setLoadError(null);
+      setLoading(false);
+      return;
+    }
+    const seq = ++reqSeqRef.current;
+    const isCurrent = () => isMounted.current && seq === reqSeqRef.current;
     setLoading(true);
     try {
-      const feed: ActivityItem[] = [];
+      const achItems: ActivityItem[] = [];
+      const chalItems: ActivityItem[] = [];
+      const spinItems: ActivityItem[] = [];
+      const rewardItems: ActivityItem[] = [];
 
       // Fetch recent achievements
-      const { data: achievements } = await supabase
+      const { data: achievements, error: achError } = await supabase
         .from('training_user_achievements')
         .select('id, achievement_id, unlocked_at')
         .eq('user_id', userId)
@@ -55,9 +67,11 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
         .order('unlocked_at', { ascending: false })
         .limit(5);
 
-      if (achievements) {
+      if (achError) {
+        reportError(achError, 'PlayerActivityFeed.achievements_load_error');
+      } else if (achievements) {
         for (const a of achievements) {
-          feed.push({
+          achItems.push({
             id: `ach-${a.id}`,
             icon: '★',
             label: 'Achievement Unlocked',
@@ -70,7 +84,7 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
       }
 
       // Fetch recent daily challenge claims
-      const { data: challenges } = await supabase
+      const { data: challenges, error: chalError } = await supabase
         .from('user_daily_challenges')
         .select('id, challenge_id, claimed, assigned_date')
         .eq('user_id', userId)
@@ -78,9 +92,11 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
         .order('assigned_date', { ascending: false })
         .limit(5);
 
-      if (challenges) {
+      if (chalError) {
+        reportError(chalError, 'PlayerActivityFeed.challenges_load_error');
+      } else if (challenges) {
         for (const c of challenges) {
-          feed.push({
+          chalItems.push({
             id: `chal-${c.id}`,
             icon: '◎',
             label: 'Mission Completed',
@@ -93,14 +109,16 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
       }
 
       // Fetch recent wheel spins
-      const { data: spins } = await supabase
+      const { data: spins, error: spinsError } = await supabase
         .from('user_lucky_wheel_spins')
         .select('user_id, total_spins, last_spin_date')
         .eq('user_id', userId)
         .limit(1);
 
-      if (spins && spins.length > 0 && spins[0].last_spin_date) {
-        feed.push({
+      if (spinsError) {
+        reportError(spinsError, 'PlayerActivityFeed.spins_load_error');
+      } else if (spins && spins.length > 0 && spins[0].last_spin_date) {
+        spinItems.push({
           id: `spin-${spins[0].user_id}`,
           icon: '▦',
           label: 'Lucky Wheel Spin',
@@ -110,14 +128,16 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
       }
 
       // Fetch recent daily reward claims
-      const { data: rewards } = await supabase
+      const { data: rewards, error: rewardsError } = await supabase
         .from('user_daily_rewards')
         .select('id, last_claim_date, current_streak')
         .eq('user_id', userId)
         .limit(1);
 
-      if (rewards && rewards.length > 0 && rewards[0].last_claim_date) {
-        feed.push({
+      if (rewardsError) {
+        reportError(rewardsError, 'PlayerActivityFeed.rewards_load_error');
+      } else if (rewards && rewards.length > 0 && rewards[0].last_claim_date) {
+        rewardItems.push({
           id: `reward-${rewards[0].id}`,
           icon: '▲',
           label: 'Daily Login Reward',
@@ -126,20 +146,53 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
         });
       }
 
-      // Sort all by time descending
-      feed.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+      if (!isCurrent()) return;
 
-      if (isMounted.current) setItems(feed.slice(0, 10));
+      if (achError && chalError && spinsError && rewardsError) {
+        setLoadError('Could Not Refresh Recent Activity');
+        return;
+      }
+      setLoadError(
+        achError || chalError || spinsError || rewardsError
+          ? 'Some Activity Could Not Be Refreshed'
+          : null
+      );
+
+      if (isCurrent()) {
+        setItems((prev) => {
+          const merged = [
+            ...(achError ? prev.filter((i) => i.id.startsWith('ach-')) : achItems),
+            ...(chalError ? prev.filter((i) => i.id.startsWith('chal-')) : chalItems),
+            ...(spinsError ? prev.filter((i) => i.id.startsWith('spin-')) : spinItems),
+            ...(rewardsError ? prev.filter((i) => i.id.startsWith('reward-')) : rewardItems),
+          ];
+          merged.sort((a, b) => new Date(b.time).getTime() - new Date(a.time).getTime());
+          return merged.slice(0, 10);
+        });
+      }
     } catch (err) {
       reportError(err, 'PlayerActivityFeed.load_error');
+      if (isCurrent()) {
+        setLoadError('Could Not Refresh Recent Activity');
+      }
+    } finally {
+      if (isCurrent()) setLoading(false);
     }
-    if (isMounted.current) setLoading(false);
-  }, [userId]);
+  }, [userId, isMounted]);
 
-  // Load on mount and when userId changes
+  // Load on mount and when userId changes — clear previous user's items immediately
   useEffect(() => {
-    if (!userId) return;
-    loadActivity();
+    reqSeqRef.current += 1;
+    setItems([]);
+    setLoadError(null);
+    if (!userId) {
+      setLoading(false);
+      return;
+    }
+    void loadActivity();
+    return () => {
+      reqSeqRef.current += 1;
+    };
   }, [userId, loadActivity]);
 
   // Auto-refresh when gamification events fire
@@ -167,7 +220,13 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
     return (
       <div className="paf-container">
         <h3 className="paf-title">Recent Activity</h3>
-        <p className="paf-empty">No Recent Activity Yet. Start Playing!</p>
+        {loadError ? (
+          <p className="paf-error" role="alert">
+            {loadError}
+          </p>
+        ) : (
+          <p className="paf-empty">No Recent Activity Yet. Start Playing!</p>
+        )}
       </div>
     );
   }
@@ -175,6 +234,11 @@ export default function PlayerActivityFeed({ userId }: PlayerActivityFeedProps) 
   return (
     <div className="paf-container">
       <h3 className="paf-title">Recent Activity</h3>
+      {loadError && (
+        <p className="paf-error" role="alert">
+          {loadError}
+        </p>
+      )}
       <div className="paf-list">
         {items.map((item, i) => (
           <div key={item.id} className="paf-item" style={{ animationDelay: `${i * 60}ms` }}>

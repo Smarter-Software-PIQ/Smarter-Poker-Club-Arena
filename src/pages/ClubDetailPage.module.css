@@ -655,12 +655,9 @@
   border-radius: 50%;
   background: linear-gradient(135deg, #2a3a4a 0%, #1a2535 100%);
   border: 2px solid #3a4a5a;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.875rem;
-  font-weight: 600;
-  color: #00d4ff;
+  object-fit: cover;
+  overflow: hidden;
+  flex-shrink: 0;
 }
 
 .memberName {
@@ -844,12 +841,9 @@
   border-radius: 50%;
   background: linear-gradient(135deg, #2a3a4a 0%, #1a2535 100%);
   border: 1px solid #3a4a5a;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 0.75rem;
-  font-weight: 600;
-  color: #00d4ff;
+  object-fit: cover;
+  overflow: hidden;
+  flex-shrink: 0;
 }
 
 .balanceCell {
@@ -1029,12 +1023,8 @@
   border-radius: 50%;
   background: linear-gradient(135deg, #8b5cf6 0%, #6d28d9 100%);
   border: 2px solid #8b5cf6;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  font-size: 1.25rem;
-  font-weight: 700;
-  color: #fff;
+  object-fit: cover;
+  overflow: hidden;
   flex-shrink: 0;
   box-shadow: 0 0 10px rgba(139, 92, 246, 0.4);
 }

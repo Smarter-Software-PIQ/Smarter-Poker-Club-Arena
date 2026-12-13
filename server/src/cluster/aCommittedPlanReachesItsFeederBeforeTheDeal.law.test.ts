@@ -134,7 +134,7 @@ describe('a committed plan reaches its game the moment the planner returns', () 
   });
 
   it('a wake signals its game when its tick planned, and not when it did not', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let result: unknown = planned;
     const controller = build(async (fn) =>
       fn === 'fn_cash_cluster_tick_uncapped'
@@ -152,7 +152,7 @@ describe('a committed plan reaches its game the moment the planner returns', () 
     await controller.stop();
   });
   it('a wake still signals moves_planned when a periodic pass refreshes rowByGame mid-wake', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let releaseWake!: (value: { data: unknown; error: unknown }) => void;
     const wakeReply = new Promise<{ data: unknown; error: unknown }>((r) => {
       releaseWake = r;
@@ -177,7 +177,7 @@ describe('a committed plan reaches its game the moment the planner returns', () 
   });
 
   it('a wake fenced by stop() mid-RPC signals nothing even with moves_planned > 0', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let releaseWake!: (value: { data: unknown; error: unknown }) => void;
     const wakeReply = new Promise<{ data: unknown; error: unknown }>((r) => {
       releaseWake = r;
@@ -210,7 +210,7 @@ describe('a vacancy reaches the planner without the 500 ms burst hold (2026-10-2
   const answer = async () => ({ data: planned, error: null });
 
   it('an ordinary wake still holds for the debounce', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const { controller, ticks } = counting(answer);
     controller.start();
     controller.wake('g');
@@ -222,7 +222,7 @@ describe('a vacancy reaches the planner without the 500 ms burst hold (2026-10-2
   });
 
   it('a vacancy wake plans at once', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const { controller, ticks } = counting(answer);
     controller.start();
     controller.wake('g', { now: true });
@@ -233,7 +233,7 @@ describe('a vacancy reaches the planner without the 500 ms burst hold (2026-10-2
   });
 
   it('a vacancy replaces a held wake: one planner call, not two, and no hold', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const { controller, ticks } = counting(answer);
     controller.start();
     controller.wake('g');
@@ -247,7 +247,7 @@ describe('a vacancy reaches the planner without the 500 ms burst hold (2026-10-2
   });
 
   it('a vacancy during an in-flight tick never overlaps it and keeps its urgency', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     let release!: () => void;
     let first = true;
     const { controller, ticks } = counting(async () => {

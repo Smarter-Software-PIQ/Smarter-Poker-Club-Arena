@@ -63,6 +63,28 @@ import './AgentCashoutArena.css';
 
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 
+const DEFAULT_CASHOUT_AVATAR = 'https://smarter.poker/avatars/table/free_ninja@2x.webp';
+
+function resolveCashoutAvatar(url?: string | null): string {
+  const trimmed = typeof url === 'string' ? url.trim() : '';
+  if (!trimmed) return DEFAULT_CASHOUT_AVATAR;
+  if (/^data:image\/svg\+xml\b/i.test(trimmed)) {
+    let decoded = trimmed;
+    try {
+      decoded = decodeURIComponent(trimmed);
+    } catch {
+      // keep raw
+    }
+    if (
+      (/<linearGradient\b/i.test(decoded) && /letter-spacing=["']1["']/i.test(decoded)) ||
+      /<text\b[^>]*>\s*[A-Za-z0-9?]{0,3}\s*<\/text>/i.test(decoded)
+    ) {
+      return DEFAULT_CASHOUT_AVATAR;
+    }
+  }
+  return trimmed.startsWith('/avatars/') ? `https://smarter.poker${trimmed}` : trimmed;
+}
+
 /**
  * The amount about to move prints exactly: whole when it is whole, to two
  * places when it is not. A bare `toLocaleString()` printed 18,400.50 as
@@ -609,18 +631,14 @@ function AgentCashoutContent({
               }}
             >
               <div className="acp-row">
-                {/* A player without a picture gets no invented one; the name
-                    beside it is the identification (launch audit R-09). */}
                 <span className="acp-face" aria-hidden="true">
-                  {cashout.playerAvatar && (
-                    <img
-                      loading="lazy"
-                      decoding="async"
-                      src={cashout.playerAvatar}
-                      alt=""
-                      className="acp-face-img"
-                    />
-                  )}
+                  <img
+                    loading="lazy"
+                    decoding="async"
+                    src={resolveCashoutAvatar(cashout.playerAvatar)}
+                    alt=""
+                    className="acp-face-img"
+                  />
                 </span>
                 <span className="acp-who">
                   <span className={`acp-name${painted('sc-ink--silver')}`}>

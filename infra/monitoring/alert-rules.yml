@@ -2900,15 +2900,30 @@ groups:
   #
   # Baseline on engine-01 when this was written: 14 webhook notifications
   # delivered, `reason="serverError"` 0, `reason="clientError"` 1 (a single 4xx
-  # from before the bearer was in place). So the threshold is "any failure in
-  # fifteen minutes", which is quiet today and cannot be quiet if the pager
-  # stops working.
+  # from before the bearer was in place).
+  #
+  # SUSTAINED FAILURE REQUIRED (2026-12-13, incident 0f8762c7):
+  # Previously `increase(...[15m]) > 0` with `for: 5m` was mathematically
+  # defeated by any single transient failure (e.g., 1 HTTP 503 during a brief
+  # Postgres restart that Alertmanager's own retry healed 25 seconds later):
+  # because `[15m] > 5m`, one isolated failure kept the expression true for
+  # 15 straight minutes, paging the owner 5 minutes AFTER recovery and staying
+  # stuck firing for 10 more minutes. Requiring `>= 2` in `[15m]` AND an active
+  # failure inside a recent window strictly shorter than `for:` (`[4m] < 5m`
+  # for webhook, whose routes flush every `1m`; `[6m] < 7m` for email, whose
+  # `email-critical` route flushes every `5m`) guarantees that transient blips
+  # stay quiet while sustained delivery loss still fires reliably and resolves
+  # promptly after recovery. Pinned by
+  # tests/pager-delivery-requires-sustained-failure.law.test.ts and
+  # tests/monitoring/pager-delivery-failing.test.yml.
   - name: pager-health
     interval: 30s
     rules:
       - alert: PagerDeliveryFailing
         expr: |
-          sum(increase(alertmanager_notifications_failed_total{integration="webhook"}[15m])) > 0
+          sum(increase(alertmanager_notifications_failed_total{integration="webhook"}[15m])) >= 2
+          and
+          sum(increase(alertmanager_notifications_failed_total{integration="webhook"}[4m])) > 0
         for: 5m
         labels:
           severity: critical
@@ -2946,8 +2961,10 @@ groups:
 
       - alert: CriticalEmailDeliveryFailing
         expr: |
-          sum(increase(alertmanager_notifications_failed_total{integration="email"}[15m])) > 0
-        for: 5m
+          sum(increase(alertmanager_notifications_failed_total{integration="email"}[15m])) >= 2
+          and
+          sum(increase(alertmanager_notifications_failed_total{integration="email"}[6m])) > 0
+        for: 7m
         labels:
           severity: warning
           component: monitoring
@@ -3093,37 +3110,35 @@ groups:
       # 8 GiB line that replaced it did the same once the eight horse decision
       # workers' bounded observer memory was in the process.
       #
-      # RE-SET 2026-11-05 to the owner ceiling. Dan (2026-11-05 14:44 Chicago,
-      # scripts/ci/verify-engine-release-bundle.mjs): the Phase 1 RSS ceiling
-      # is 12288 MB and RSS must level off. The measured steady state on the
-      # current engine is 8.85-10.3 GB whole-process RSS. That figure already
-      # includes the eight horse decision workers, the equity workers and the
-      # journal writers: they are worker_threads inside the one engine
-      # process, so poker_engine_process_rss_bytes counts them and the
-      # ceiling is per process, not per isolate. 12 GiB sits about 1.7 GiB
-      # above the measured band, so a firing means growth again, and it is
-      # the same line the engine's memory governor falls back to
-      # (server/src/observability/memoryGovernor.ts), so the live alarm and
-      # the release gate agree. Re-measure whenever the host, the horse
-      # decision worker count or poker_equity_worker_pool_configured_workers
-      # changes.
+      # RE-SET 2026-12-13 for ccx33 (32 GB / 30.6 GiB usable RAM, 8 cores).
+      # The previous 36 GiB (38654705664 B) line exceeded ccx33 physical RAM
+      # and could never fire before an OOM kill. 24 GiB (25769803776 B /
+      # 24576 MiB) leaves ~6.6 GiB headroom on 30.6 GiB ccx33 for OS,
+      # monitoring and the 2.3 GiB on-host build gate while sitting well
+      # above the 8.85-10.3 GB whole-process steady state (horse decision
+      # workers, equity workers and journal writers are worker_threads inside
+      # this one process and are already counted in poker_engine_process_rss_bytes).
+      # Aligned with server/src/observability/memoryGovernor.ts host-RAM-scaled
+      # fallback and scripts/ci/verify-engine-release-bundle.mjs (24576 MB).
+      # Re-measure whenever the host, the horse decision worker count or
+      # poker_equity_worker_pool_configured_workers changes.
       - alert: EngineProcessMemoryHigh
         expr: |
-          poker_engine_process_rss_bytes > 38654705664
+          poker_engine_process_rss_bytes > 25769803776
         for: 15m
         labels:
           severity: warning
           component: engine
         annotations:
-          summary: 'Engine process RSS {{ $value | humanize1024 }}B - above the 36 GiB owner ceiling (36864 MB, 3x the 2026-11-05 worst case)'
+          summary: 'Engine process RSS {{ $value | humanize1024 }}B - above the 24 GiB ccx33 ceiling (24576 MiB on 30.6 GiB host)'
           description: |
-            Engine process RSS has exceeded 36 GiB for fifteen minutes - three
-            times the 12 GB worst case measured on 71087373 on 2026-11-05, the
-            headroom the owner ordered that day ("2-3x more memory than it will
-            ever need"), and well above the 8.85-10.3 GB whole-process steady
-            state (the horse decision workers, equity workers and journal
-            writers are worker_threads inside this process and are already
-            counted in that figure).
+            Engine process RSS has exceeded 24 GiB for fifteen minutes - above
+            the ccx33 ceiling leaving ~6.6 GiB headroom on the 30.6 GiB host
+            for OS, monitoring and the 2.3 GiB on-host build gate, and well
+            above the 8.85-10.3 GB whole-process steady state (the horse
+            decision workers, equity workers and journal writers are
+            worker_threads inside this process and are already counted in that
+            figure).
             Compare whole-process RSS, main-isolate V8 usage, worker activity,
             external memory and threads. poker_engine_native_main_arena_bytes
             is current [heap] virtual extent, not RSS or allocation ownership.

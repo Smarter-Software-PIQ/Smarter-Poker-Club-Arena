@@ -25,11 +25,8 @@ import {
   topChairRailViewport,
   topChairRest,
 } from '../components/table/topChairRail';
-import {
-  placeProtectedCardRow,
-  placeHiddenFans,
-  type CardBox,
-} from '../lib/protectedCardPlacement';
+import { placeProtectedCardRow, type CardBox } from '../lib/protectedCardPlacement';
+import { DESKTOP_DISPLAY_REPAIR_EVENT, subscribeMediaQuery } from '../lib/desktopTableFit';
 import {
   assignProtectedWagers,
   capWagerSlot,
@@ -108,12 +105,18 @@ export function useProtectedCardLayout(
         else row.style.removeProperty(name);
       }
     };
+    const isDesktopStage = () => page.classList.contains('table-page--desktop-stage');
     const refreshGeometry = () => {
       const box = scaler.getBoundingClientRect();
       const geometry = [
         Math.round(box.width),
         Math.round(box.height),
         Math.round(page.getBoundingClientRect().width),
+        Math.round(tableRenderScale(scaler) * 1000),
+        isDesktopStage() ? 'stage' : 'native',
+        page.classList.contains('table-page--desktop-landscape')
+          ? 'landscape-oval'
+          : 'portrait-oval',
         // Orientation, not the raw viewport height: a phone browser's toolbar
         // showing or hiding changes innerHeight without moving the felt. When
         // it does resize the table, the scaler box above changes and resets.
@@ -154,22 +157,27 @@ export function useProtectedCardLayout(
     // chairs carry no `--top` tag, and before 2026-11-22 they were left on the
     // felt by CSS alone.
     const topPods = () =>
-      Array.from(
-        scaler.querySelectorAll<HTMLElement>(
-          topChairRailViewport(window.innerWidth, window.innerHeight) ||
-            (page.getAttribute('data-seats') === '6' && page.getBoundingClientRect().width > 480) ||
-            (page.getAttribute('data-seats') === '9' &&
-              matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)')
-                .matches)
-            ? '.seat-wrapper--cap, .seat-wrapper--top'
-            : '.seat-wrapper--top'
-        )
-      );
+      isDesktopStage() && page.getAttribute('data-seats') !== '6'
+        ? Array.from(scaler.querySelectorAll<HTMLElement>('.seat-wrapper--top'))
+        : Array.from(
+            scaler.querySelectorAll<HTMLElement>(
+              topChairRailViewport(window.innerWidth, window.innerHeight) ||
+                (page.getAttribute('data-seats') === '6' &&
+                  (isDesktopStage() || page.getBoundingClientRect().width > 480)) ||
+                (page.getAttribute('data-seats') === '9' &&
+                  matchMedia(
+                    '(min-width: 481px) and (max-width: 640px) and (orientation: portrait)'
+                  ).matches)
+                ? '.seat-wrapper--cap, .seat-wrapper--top'
+                : '.seat-wrapper--top'
+            )
+          );
     const wagers = () => Array.from(scaler.querySelectorAll<HTMLElement>('.seat__bet-chips'));
     // A new hand mounts its blind nodes before portraits decode and before
     // deal animations release the joint allocator. Give them a valid initial
     // rest point in that very commit, using their actual amount width.
     const fixedNinePhone = () =>
+      !isDesktopStage() &&
       page.getAttribute('data-seats') === '9' &&
       matchMedia('(min-width: 481px) and (max-width: 640px) and (orientation: portrait)').matches;
     const classicGreenSkin = () =>
@@ -486,6 +494,7 @@ export function useProtectedCardLayout(
     const placeRows = (withMarkers: boolean) => {
       // Decode the fixed outline before committing any new showdown slot.
       if (
+        !isDesktopStage() &&
         window.innerWidth > 480 &&
         window.innerWidth <= 768 &&
         window.innerHeight > window.innerWidth &&
@@ -521,8 +530,9 @@ export function useProtectedCardLayout(
         page.querySelectorAll(
           (withMarkers ? '.seat__bet-chips, ' : '') +
             // .hud-box: the Smarter HUD seat box stands where its portrait stood (2026-12-07); a wager or a
-            // shown hand keeps clear of it as of the portrait.
-            '.community-area, .table-brand, .seat__avatar-img, .hud-box, .pot-area, .pot-display, .seat__info, .seat__strength, .seat__action, .seat__bounty, .seat__position-badge, .pot-display__pile, .action-panel, .bbj-widget, .bbj-mini-plate, .cch-column, .chat-collapsed'
+            // shown hand keeps clear of it as of the portrait. Also keep clear of neighbor notes, hand labels,
+            // and closed opponent fans so revealed rows never obscure them.
+            '.community-area, .table-brand, .seat__avatar-img, .hud-box, .pot-area, .pot-display, .seat__info, .seat__strength, .seat__action, .seat__bounty, .seat__position-badge, .seat__note-marker, .seat__hand-name, .seat__mucked-label, .seat__cards--opponent:not(.seat__cards--revealed), .pot-display__pile, .action-panel, .bbj-widget, .bbj-mini-plate, .cch-column, .chat-collapsed'
         )
       ).flatMap((element) => {
         // Transparent canvas is not a foreign character. Retain the same
@@ -595,7 +605,9 @@ export function useProtectedCardLayout(
         // their entire horizontal band would push a centred hand to a neighbour.
         const mobileTop =
           pageBounds.top +
-          (row.closest('.seat-wrapper--cap') && window.innerWidth <= 768 ? 8 * scale : 0);
+          (row.closest('.seat-wrapper--cap') && !isDesktopStage() && window.innerWidth <= 768
+            ? 8 * scale
+            : 0);
         const bounds = {
           left: pageBounds.left,
           top: mobileTop,
@@ -710,7 +722,7 @@ export function useProtectedCardLayout(
           if (!inlineWidth) row.dataset.baseCardW = String(drawnW / scale);
           const base = parseFloat(row.dataset.baseStep ?? '') || 0.5;
           const fullW = (parseFloat(row.dataset.baseCardW ?? '') || drawnW / scale) * scale;
-          const anchor = row.closest('.seat-wrapper--top')
+          const anchor = row.closest('.seat-wrapper--top, .seat-wrapper--cap')
             ? 'centre'
             : seat.classList.contains('seat--cards-right')
               ? 'right'
@@ -884,17 +896,24 @@ export function useProtectedCardLayout(
         });
       const scale = tableRenderScale(scaler);
       const pageBox = page.getBoundingClientRect();
-      // Phone reference layout (481–640px portrait) and desktop (>= 769px wide,
-      // > 500px tall) both place closed opponent fans inboard onto the felt and
-      // keep them clear of neighbors, bounties, and the board via placeHiddenFans.
-      // Compact <=480px compatibility layouts keep their established outboard fans.
-      const desktopInwardFans = window.innerWidth >= 769 && window.innerHeight > 500;
-      const inwardFans =
-        desktopInwardFans ||
-        (window.innerWidth > 480 &&
-          window.innerWidth <= 640 &&
-          window.innerHeight > window.innerWidth &&
-          (page.getAttribute('data-seats') === '6' || page.getAttribute('data-seats') === '9'));
+      const desktopStage = isDesktopStage();
+      // Closed opponent fans ALWAYS stay on their canonical outboard PokerBros
+      // shoulder (left on left-side seats, right on right-side & top-center
+      // seats) and never drift inboard onto the table felt. Clear any stale
+      // fan-clear offsets. Keep `phoneRefSixNine` solely for 481–640px portrait
+      // 6/9-max action captions and felt-wager clearance.
+      const phoneRefSixNine =
+        !desktopStage &&
+        window.innerWidth > 480 &&
+        window.innerWidth <= 640 &&
+        window.innerHeight > window.innerWidth &&
+        (page.getAttribute('data-seats') === '6' || page.getAttribute('data-seats') === '9');
+      scaler
+        .querySelectorAll<HTMLElement>('.seat__cards--opponent:not(.seat__cards--revealed)')
+        .forEach((fan) => {
+          fan.style.removeProperty('--sp-fan-clear-x');
+          fan.style.removeProperty('--sp-fan-clear-y');
+        });
       // Dan 2026-11-22: every top chair stands on its rail (topChairRail.ts).
       const railRule = topChairRailViewport(window.innerWidth, window.innerHeight);
       const railRest = topChairRest(
@@ -904,17 +923,18 @@ export function useProtectedCardLayout(
       );
       // The six-max phone top chair's caption rides above its crown, so it is
       // the one whose caption can be dropped clear of the tab bar.
-      const railTopSeat = sixSeatPhoneRail(
-        page.getAttribute('data-seats'),
-        window.innerWidth,
-        window.innerHeight
-      );
-      const markerCards = inwardFans
-        ? '.seat__cards .seat__card'
-        : '.seat--hero .seat__cards .seat__card,.seat__cards--revealed .seat__card';
+      const railTopSeat =
+        !desktopStage &&
+        sixSeatPhoneRail(page.getAttribute('data-seats'), window.innerWidth, window.innerHeight);
+      const markerCards = '.seat--hero .seat__cards .seat__card,.seat__cards--revealed .seat__card';
       // Production uses the desktop-width viewport on phones. Preserve the
       // legacy <=480px fallback for browsers that ignore that viewport.
-      const sixMax = page.getAttribute('data-seats') === '6' && pageBox.width > 480;
+      // Opt-in 16:10 landscape oval places seat 3 on the horizontal rail — do
+      // not yank it upward toward the portrait top-cap bar.
+      const sixMax =
+        !page.classList.contains('table-page--desktop-landscape') &&
+        page.getAttribute('data-seats') === '6' &&
+        (desktopStage || pageBox.width > 480);
       for (const pod of scaler.querySelectorAll('.seat-wrapper--cap, .seat-wrapper--top')) {
         const seat = pod.querySelector<HTMLElement>('.seat');
         // The portrait top seat raises its plate and fan together. Other
@@ -925,7 +945,7 @@ export function useProtectedCardLayout(
       topPods().forEach((pod) => {
         if (sixMax) {
           const avatar = pod.querySelector<HTMLImageElement>('.seat__avatar-img');
-          const pose = `${avatar ? avatarRestPose(avatar) : ''}:${window.innerWidth <= 768}`;
+          const pose = `${avatar ? avatarRestPose(avatar) : ''}:${!desktopStage && window.innerWidth <= 768}`;
           // Folded/resting posture is a layout input. Gesture frames are not.
           if (settled.current.podPoses.get(pod) !== pose) settled.current.pods.delete(pod);
           settled.current.podPoses.set(pod, pose);
@@ -966,8 +986,8 @@ export function useProtectedCardLayout(
         parseFloat(getComputedStyle(page).getPropertyValue('--sp-bbj-plate-h')) || 0;
       const chromeBottom = chrome.length
         ? Math.max(...chrome.map((box) => box.bottom))
-        : pageBox.top + plateHeight;
-      if (sixMax || pageBox.width <= 768) {
+        : pageBox.top + plateHeight * scale;
+      if (sixMax || (!desktopStage && pageBox.width <= 768)) {
         // Each top pod's own placement, computed exactly as before. A second
         // pass below levels chairs that share one rail line.
         const placed: {
@@ -1014,7 +1034,7 @@ export function useProtectedCardLayout(
             const shiftFor = (top: number) => {
               const clearance =
                 largeHand && window.innerHeight > window.innerWidth
-                  ? Math.max(8, cardHeight + 9 - (plateTop - top))
+                  ? Math.max(8, cardHeight + 9 - (plateTop - top) / scale)
                   : 8;
               // Dan 2026-10-26: the six-max top-centre villain rises to the
               // tab/action bar, with only the crown clipped. Corner jackpot
@@ -1028,7 +1048,7 @@ export function useProtectedCardLayout(
               // Lower the pod as one unit instead of forcing the cards sideways
               // into a neighbour when the compact crown anchor clips that lane.
               const target =
-                window.innerWidth <= 768
+                !desktopStage && window.innerWidth <= 768
                   ? Math.max(
                       naturalTarget,
                       Math.max(pageBox.top, chromeBottom) +
@@ -1070,7 +1090,7 @@ export function useProtectedCardLayout(
           // station, so they sit level. topChairRail.ts.
           const station = parseFloat(railLine(entry.pod));
           const plate = entry.pod.querySelector('.seat__info')?.getBoundingClientRect();
-          if (railRule && plate && stationIsOnTheTopRail(station)) {
+          if (!desktopStage && railRule && plate && stationIsOnTheTopRail(station)) {
             const ring = scaler.getBoundingClientRect();
             entry.shift = topChairRailShift({
               ringTop: ring.top,
@@ -1313,6 +1333,7 @@ export function useProtectedCardLayout(
         }
       };
       const phoneMarkers =
+        !desktopStage &&
         window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
         window.innerHeight > window.innerWidth;
       if (phoneMarkers) {
@@ -1331,7 +1352,7 @@ export function useProtectedCardLayout(
         // it tables can fill the whole lane between its plate and the tab bar.
         // Its caption then takes the nine-seat rail's answer: beside the shown
         // cards, never through them and never behind the bar.
-        if (inwardFans && (page.getAttribute('data-seats') === '9' || railTopSeat)) {
+        if (phoneRefSixNine && (page.getAttribute('data-seats') === '9' || railTopSeat)) {
           const header = page
             .closest('.multi-table-page')
             ?.querySelector('.multi-table-page__tab-bar-wrapper');
@@ -1388,7 +1409,6 @@ export function useProtectedCardLayout(
             }
           }
         }
-        if (inwardFans) placeHiddenFans(scaler, page, pageBox, scale);
         const canvas = scaler.getBoundingClientRect();
         // The painted chassis is tapered on a portrait phone only (TablePage.css,
         // 480px); a wider portrait felt is drawn flat, and the marker grid must
@@ -1397,8 +1417,18 @@ export function useProtectedCardLayout(
           page.getAttribute('data-hero') === 'false' || window.innerWidth > 480 ? 0 : undefined;
         const size = { w: canvas.width, h: canvas.height, portraitTaper };
         const inset = (chipRadiusWidthPct(size) * canvas.width) / 100 + 3;
-        const radius = (FELT_WINDOW.width * canvas.width) / 200 - inset;
-        const cx = ((FELT_WINDOW.left + FELT_WINDOW.width / 2) * canvas.width) / 100;
+        const isLandscapeStadium =
+          page.classList.contains('table-page--desktop-landscape') && canvas.width > canvas.height;
+        const radius = isLandscapeStadium
+          ? Math.max(24, (0.77 * canvas.height) / 2 - 14 - inset)
+          : (FELT_WINDOW.width * canvas.width) / 200 - inset;
+        const cx = isLandscapeStadium
+          ? canvas.width * 0.5
+          : ((FELT_WINDOW.left + FELT_WINDOW.width / 2) * canvas.width) / 100;
+        const cy = canvas.height * 0.495;
+        const landscapeOuterR = Math.max(24, (0.77 * canvas.height) / 2 - 14);
+        const leftCapX = Math.min(cx, 0.08 * canvas.width + 14 + landscapeOuterR);
+        const rightCapX = Math.max(cx, 0.92 * canvas.width - 14 - landscapeOuterR);
         const upper =
           (FELT_WINDOW.top * canvas.height) / 100 + (FELT_WINDOW.width * canvas.width) / 200;
         const lower =
@@ -1426,16 +1456,29 @@ export function useProtectedCardLayout(
           for (const extra of [0, 10, 20, 28, 36, 44, 52, 64, 76, 88, 100]) {
             depth = extra;
             const band = radius - extra;
-            for (let angle = 0; angle < 360; angle += 2) {
-              const radians = (angle * Math.PI) / 180;
-              add(
-                cx + Math.cos(radians) * band,
-                (Math.sin(radians) < 0 ? upper : lower) + Math.sin(radians) * band
-              );
-            }
-            for (let y = upper; y <= lower; y += 3) {
-              add(cx - band, y);
-              add(cx + band, y);
+            if (band <= 0) continue;
+            if (isLandscapeStadium) {
+              for (let angle = 0; angle < 360; angle += 2) {
+                const radians = (angle * Math.PI) / 180;
+                const cos = Math.cos(radians);
+                add((cos < 0 ? leftCapX : rightCapX) + cos * band, cy + Math.sin(radians) * band);
+              }
+              for (let x = leftCapX; x <= rightCapX; x += 4) {
+                add(x, cy - band);
+                add(x, cy + band);
+              }
+            } else {
+              for (let angle = 0; angle < 360; angle += 2) {
+                const radians = (angle * Math.PI) / 180;
+                add(
+                  cx + Math.cos(radians) * band,
+                  (Math.sin(radians) < 0 ? upper : lower) + Math.sin(radians) * band
+                );
+              }
+              for (let y = upper; y <= lower; y += 3) {
+                add(cx - band, y);
+                add(cx + band, y);
+              }
             }
           }
           cachedPoints = pts;
@@ -1449,7 +1492,7 @@ export function useProtectedCardLayout(
            the stack on the rail. Candidates now walk further in, and one is
            only eligible when the WHOLE wager box is on the painted felt with
            daylight to spare (see `wagerOnFelt`). */
-        const ninePhoneFelt = inwardFans && page.getAttribute('data-seats') === '9';
+        const ninePhoneFelt = phoneRefSixNine && page.getAttribute('data-seats') === '9';
         const board = ninePhoneFelt
           ? scaler.querySelector('.community-area')?.getBoundingClientRect()
           : undefined;
@@ -1474,6 +1517,10 @@ export function useProtectedCardLayout(
             );
             const px = (flat.x * canvas.width) / 100;
             const py = (flat.y * canvas.height) / 100;
+            if (isLandscapeStadium) {
+              const spineX = Math.min(Math.max(px, leftCapX), rightCapX);
+              return Math.hypot(px - spineX, py - cy) <= radius + inset - margin;
+            }
             const spineY = Math.min(Math.max(py, upper), lower);
             return Math.hypot(px - cx, py - spineY) <= radius + inset - margin;
           });
@@ -3049,7 +3096,19 @@ export function useProtectedCardLayout(
       }
       promoteWagers();
     };
+    const isHiddenByDisplayNone = () => {
+      let node: Element | null = scaler;
+      while (node) {
+        if (getComputedStyle(node).display === 'none') return true;
+        node = node.parentElement;
+      }
+      return false;
+    };
     const place = (...args: Parameters<typeof placeBase>) => {
+      // Never measure or mutate cached layout state while a multi-table tab is
+      // hidden (`display: none` reports a 0x0 rect, which would otherwise poison
+      // settled caches and opponent shifts until a full reload).
+      if (isHiddenByDisplayNone()) return;
       const keepPaint = mobilePaint.current.key === mobilePaintKey(scaler, page as HTMLElement);
       const restorePaint = retainMobilePaint(scaler);
       resetMobileAvatarPaint(scaler, true);
@@ -3064,6 +3123,7 @@ export function useProtectedCardLayout(
          desktop all-in pass returned early and the puck stayed on the note.
          Idempotent: each run starts again from the inherited rest point. */
       if (
+        isDesktopStage() ||
         !(
           window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
           window.innerHeight > window.innerWidth
@@ -3195,18 +3255,41 @@ export function useProtectedCardLayout(
       attributeFilter: ['class'],
     });
     document.fonts?.addEventListener('loadingdone', schedule);
+    document.addEventListener('fullscreenchange', schedule);
+    document.addEventListener('webkitfullscreenchange', schedule);
+    window.addEventListener('resize', schedule);
+    window.addEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, schedule);
+    // Multi-monitor DPI drag: re-run protected card/seat placement when window moves
+    // between displays with different devicePixelRatio (even if CSS dimensions match).
+    let unsubDpr: (() => void) | null = null;
+    const armDpr = () => {
+      if (!active || typeof window === 'undefined' || !window.matchMedia) return;
+      const dpr = window.devicePixelRatio || 1;
+      unsubDpr = subscribeMediaQuery(window.matchMedia(`(resolution: ${dpr}dppx)`), () => {
+        unsubDpr?.();
+        unsubDpr = null;
+        schedule();
+        armDpr();
+      });
+    };
+    armDpr();
     scaler.addEventListener('animationend', onMotionEnd);
     scaler.addEventListener('transitionend', onMotionEnd);
     scaler.addEventListener('load', schedule, true);
     scaler.addEventListener('error', schedule, true);
     return () => {
       active = false;
+      unsubDpr?.();
       placeRef.current = null;
       artwork.stop();
       page
         .querySelector<HTMLElement>('.hud-bl-row')
         ?.style.removeProperty('--sp-hero-hand-tool-shift');
       document.fonts?.removeEventListener('loadingdone', schedule);
+      document.removeEventListener('fullscreenchange', schedule);
+      document.removeEventListener('webkitfullscreenchange', schedule);
+      window.removeEventListener('resize', schedule);
+      window.removeEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, schedule);
       resetWagers();
       observer.disconnect();
       mutations.disconnect();

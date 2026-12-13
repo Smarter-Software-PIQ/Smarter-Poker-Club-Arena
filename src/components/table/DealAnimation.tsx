@@ -64,6 +64,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState, memo 
 import { soundService } from '../../services/SoundService';
 import { reportError } from '../../utils/errorReporter';
 import { getAnimationSpeed } from '../../utils/animationSpeed';
+import { cardBackCompactImageUrl } from './CardImage';
 import './DealAnimation.css';
 
 // =================================================================================
@@ -113,6 +114,8 @@ export interface DealAnimationProps {
    * not play deal sounds (#175); TablePage passes its ambientSoundsAllowed.
    */
   playSounds?: boolean;
+  /** Active card back design id so flying cards match the table's compact back art. */
+  cardBack?: string;
 }
 
 interface FlyingCard {
@@ -296,6 +299,7 @@ function DealAnimationComponent({
   seatPositions,
   onComplete,
   playSounds = true,
+  cardBack,
 }: DealAnimationProps) {
   const handNumberRef = useRef(handNumber);
   handNumberRef.current = handNumber;
@@ -510,7 +514,7 @@ function DealAnimationComponent({
       });
   }, [frame, onPaint]);
 
-  return frame ? <DealFlight frame={frame} /> : null;
+  return frame ? <DealFlight frame={frame} cardBack={cardBack} /> : null;
 }
 
 export function DealFlight({
@@ -518,22 +522,29 @@ export function DealFlight({
   rate = 1,
   startOffset = 0,
   paused = false,
+  cardBack,
 }: {
   frame: DealFrame;
   rate?: number;
   startOffset?: number;
   paused?: boolean;
+  cardBack?: string;
 }) {
   if (!frame || frame.cards.length === 0) return null;
+
+  const flightStyle: React.CSSProperties = {
+    '--da-flight-duration': `${frame.flightMs / rate}ms`,
+    ...(cardBack ? { '--da-card-image': `url('${cardBackCompactImageUrl(cardBack)}')` } : {}),
+  } as React.CSSProperties;
 
   return (
     <div
       key={frame.id}
-      className="deal-animation"
+      className={`deal-animation${cardBack ? ' deal-animation--textured' : ''}`}
       aria-hidden="true"
       /* JS is the single source of truth for flight duration -- see
          flightDurationMs(). Inline var out-specifies the CSS breakpoints. */
-      style={{ '--da-flight-duration': `${frame.flightMs / rate}ms` } as React.CSSProperties}
+      style={flightStyle}
     >
       {frame.cards.map((card) => (
         <div
