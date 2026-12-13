@@ -6,6 +6,70 @@ import { buildSync } from 'esbuild';
 import { readFileSync, existsSync } from 'node:fs';
 import { resolve, dirname } from 'node:path';
 
+interface CachedObserverFixture {
+  fixtureJs: string;
+  baseCss: string;
+}
+
+let cachedObserverFixture: CachedObserverFixture | null = null;
+let cachedInterFaceCss: string | null = null;
+
+function getObserverFixture(root: string): CachedObserverFixture {
+  if (cachedObserverFixture) return cachedObserverFixture;
+  const built = buildSync({
+    entryPoints: ['tests/e2e/support/portraitRailFixture.tsx'],
+    jsx: 'automatic',
+    outfile: 'observer-fixture.js',
+    bundle: true,
+    write: false,
+    metafile: true,
+    format: 'iife',
+    platform: 'browser',
+    loader: {
+      '.css': 'empty',
+      '.png': 'dataurl',
+      '.webp': 'dataurl',
+      '.svg': 'dataurl',
+      '.jpg': 'dataurl',
+    },
+    define: {
+      'import.meta.env': JSON.stringify({
+        VITE_SUPABASE_URL: 'https://dummy.supabase.co',
+        VITE_SUPABASE_ANON_KEY: 'local-fixture',
+        DEV: true,
+      }),
+      'process.env.NODE_ENV': '"test"',
+    },
+  });
+  const readStyle = (file: string): string =>
+    readFileSync(resolve(root, file), 'utf8').replace(
+      /^\s*@import\s+(?:url\()?['"]([^'"]+)['"]\)?\s*;/gm,
+      (_, imported: string) => readStyle(resolve(dirname(file), imported))
+    );
+  const sheets = [
+    ...new Set([
+      'src/styles/club-engine.css',
+      'src/styles/animations.css',
+      'src/styles/metallic-popups.css',
+      'src/styles/reducedMotion.css',
+      'src/pages/MultiTablePage.css',
+      'src/components/table/TableTabBar.css',
+      'src/pages/TablePage.css',
+      'src/components/table/ActionPanel.css',
+      'src/components/tournament/TournamentHUD.css',
+      'src/components/table/TournamentLateRegCallToAction.css',
+      ...Object.keys(built.metafile!.inputs).filter((file) => file.endsWith('.css')),
+      'src/components/table/TableChat.css',
+      'src/components/table/TableVisualHotfix.css',
+    ]),
+  ];
+  cachedObserverFixture = {
+    fixtureJs: built.outputFiles.find((file) => file.path.endsWith('.js'))!.text,
+    baseCss: sheets.map(readStyle).join('\n'),
+  };
+  return cachedObserverFixture;
+}
+
 /** Real seat components, decoded mixed artwork and production CSS. No player
  * is labelled Hero and no account, seating or gameplay operation is involved.
  * `family` picks the artwork-allocation cases or the top-chair rail cases;
@@ -48,72 +112,31 @@ export function registerObserverAvatarSizingCases(
             screen: { width: 320, height: 568 },
           });
         const root = process.cwd();
-        const built = buildSync({
-          entryPoints: ['tests/e2e/support/portraitRailFixture.tsx'],
-          jsx: 'automatic',
-          outfile: 'observer-fixture.js',
-          bundle: true,
-          write: false,
-          metafile: true,
-          format: 'iife',
-          platform: 'browser',
-          loader: {
-            '.css': 'empty',
-            '.png': 'dataurl',
-            '.webp': 'dataurl',
-            '.svg': 'dataurl',
-            '.jpg': 'dataurl',
-          },
-          define: {
-            'import.meta.env': JSON.stringify({
-              VITE_SUPABASE_URL: 'https://dummy.supabase.co',
-              VITE_SUPABASE_ANON_KEY: 'local-fixture',
-              DEV: true,
-            }),
-            'process.env.NODE_ENV': '"test"',
-          },
-        });
-        const readStyle = (file: string): string =>
-          readFileSync(resolve(root, file), 'utf8').replace(
-            /^\s*@import\s+(?:url\()?['"]([^'"]+)['"]\)?\s*;/gm,
-            (_, imported: string) => readStyle(resolve(dirname(file), imported))
+        const { fixtureJs, baseCss } = getObserverFixture(root);
+        let interFaceCss = cachedInterFaceCss;
+        if (!interFaceCss) {
+          const fontSheet = await page.request.get(
+            'https://ca-static.smarter.poker/fonts/fonts.css'
           );
-        const sheets = [
-          ...new Set([
-            'src/styles/club-engine.css',
-            'src/styles/animations.css',
-            'src/styles/metallic-popups.css',
-            'src/styles/reducedMotion.css',
-            'src/pages/MultiTablePage.css',
-            'src/components/table/TableTabBar.css',
-            'src/pages/TablePage.css',
-            'src/components/table/ActionPanel.css',
-            'src/components/tournament/TournamentHUD.css',
-            'src/components/table/TournamentLateRegCallToAction.css',
-            ...Object.keys(built.metafile!.inputs).filter((file) => file.endsWith('.css')),
-            'src/components/table/TableChat.css',
-            'src/components/table/TableVisualHotfix.css',
-          ]),
-        ];
-        const fontSheet = await page.request.get('https://ca-static.smarter.poker/fonts/fonts.css');
-        expect(fontSheet.ok()).toBe(true);
-        const inter = [...(await fontSheet.text()).matchAll(/@font-face\s*\{[^}]+\}/g)]
-          .map((m) => m[0])
-          .find((face) => face.includes("font-family: 'Inter'") && face.includes('U+0000-00FF'))!;
-        const fontPath = /url\(([^)]+)\)/.exec(inter)![1];
-        const fontResponse = await page.request.get(
-          new URL(fontPath.replace('/hub/club-arena/', '/'), 'https://ca-static.smarter.poker').href
-        );
-        expect(fontResponse.ok()).toBe(true);
-        const css =
-          inter
+          expect(fontSheet.ok()).toBe(true);
+          const inter = [...(await fontSheet.text()).matchAll(/@font-face\s*\{[^}]+\}/g)]
+            .map((m) => m[0])
+            .find((face) => face.includes("font-family: 'Inter'") && face.includes('U+0000-00FF'))!;
+          const fontPath = /url\(([^)]+)\)/.exec(inter)![1];
+          const fontResponse = await page.request.get(
+            new URL(fontPath.replace('/hub/club-arena/', '/'), 'https://ca-static.smarter.poker')
+              .href
+          );
+          expect(fontResponse.ok()).toBe(true);
+          interFaceCss = inter
             .replace(/font-weight:\s*\d+;/, 'font-weight: 100 900;')
             .replace(
               fontPath,
               `data:font/woff2;base64,${(await fontResponse.body()).toString('base64')}`
-            ) +
-          '\n' +
-          sheets.map(readStyle).join('\n');
+            );
+          cachedInterFaceCss = interFaceCss;
+        }
+        const css = interFaceCss + '\n' + baseCss;
         await page.route('**/avatars/table/**', (route) =>
           route.fulfill({
             body: readFileSync(
@@ -160,26 +183,18 @@ export function registerObserverAvatarSizingCases(
         );
         await page.goto('http://observer.fixture/');
         if (topRail) {
-          await checkTopChairsOnTheRail(
-            page,
-            built.outputFiles.find((file) => file.path.endsWith('.js'))!.text,
-            topRail
-          );
+          await checkTopChairsOnTheRail(page, fixtureJs, topRail);
           await page.screenshot({ path: testInfo.outputPath('top-chair-rail.png') });
           return;
         }
         if (mobileArtwork) {
-          await checkFixedMobileArtwork(
-            page,
-            built.outputFiles.find((file) => file.path.endsWith('.js'))!.text,
-            mobileArtwork
-          );
+          await checkFixedMobileArtwork(page, fixtureJs, mobileArtwork);
           await page.screenshot({ path: testInfo.outputPath('fixed-mobile-artwork.png') });
           if (shortPhone) await page.context().close();
           return;
         }
         await page.addScriptTag({
-          content: built.outputFiles.find((file) => file.path.endsWith('.js'))!.text,
+          content: fixtureJs,
         });
         const count = emptyBottom ? 8 : 9;
         await expect(page.locator('.seat__avatar-img')).toHaveCount(count);
