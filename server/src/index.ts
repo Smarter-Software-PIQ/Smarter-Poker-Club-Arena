@@ -227,7 +227,13 @@ const httpServer = createEngineHttpServer(
   // answers 500 on any error (router.ts, "ONE REQUEST CANNOT RESTART THE
   // ENGINE"), so http.createServer ignoring its promise drops nothing.
   // eslint-disable-next-line @typescript-eslint/no-misused-promises
-  createRouter({ gameServer, tableStateHub, engineWs, channelHub })
+  createRouter({
+    gameServer,
+    tableStateHub,
+    engineWs,
+    channelHub,
+    lightningRegistry: gameServer.lightningRooms,
+  })
 );
 const internalLivenessServer =
   INTERNAL_LIVENESS_PORT > 0 ? createInternalLivenessServer(() => gameServer.getLiveness()) : null;

@@ -333,3 +333,5 @@ done
   -d postgres -c "SELECT proname, md5(pg_get_functiondef(oid)) FROM pg_proc WHERE proname IN ('atomic_seat_cashout_locked','atomic_credit_wallet_and_log','player_leave_table') ORDER BY proname"
 cd "$repo/server"
 npx vitest run src/engine/CashoutDeparturePostgres.test.ts
+cd "$repo"
+PG_BIN="$PGBIN" node "$repo/scripts/qualify-lightning-engine-e2e.mjs"

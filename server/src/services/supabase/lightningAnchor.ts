@@ -377,11 +377,12 @@ export async function lightningStampedPoolSessions(
  */
 export async function lightningUnstampedPoolSessions(
   clusterId: string,
-  playerIds: string[]
+  playerIds?: string[]
 ): Promise<Map<string, string>> {
   const out = new Map<string, string>();
-  const players = [...new Set(playerIds.filter(isUuid))];
-  if (!isUuid(clusterId) || players.length === 0) return out;
+  if (!isUuid(clusterId)) return out;
+  const players = playerIds !== undefined ? [...new Set(playerIds.filter(isUuid))] : null;
+  if (players !== null && players.length === 0) return out;
   const { data: game, error: gameError } = await supabase
     .from('cash_games')
     .select('cluster_mode, lightning_enabled')
@@ -390,13 +391,14 @@ export async function lightningUnstampedPoolSessions(
   if (gameError) throw new Error(`cash_games read failed: ${gameError.message}`);
   const g = game as { cluster_mode?: unknown; lightning_enabled?: unknown } | null;
   if (!g || g.cluster_mode !== 'lightning' || g.lightning_enabled !== true) return out;
-  const { data, error } = await supabase
+  let query = supabase
     .from('lightning_pool_session')
     .select('id, player_id')
-    .eq('cluster_id', clusterId)
-    .in('player_id', players)
-    .is('exited_at', null)
-    .is('disconnected_at', null);
+    .eq('cluster_id', clusterId);
+  if (players !== null) {
+    query = query.in('player_id', players);
+  }
+  const { data, error } = await query.is('exited_at', null).is('disconnected_at', null);
   if (error) throw new Error(`lightning_pool_session read failed: ${error.message}`);
   for (const r of (data ?? []) as Array<{ id?: unknown; player_id?: unknown }>) {
     if (isUuid(r.id) && isUuid(r.player_id)) out.set(r.player_id, r.id);
