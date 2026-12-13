@@ -21,6 +21,8 @@
 --   2. `accounting_invoice_detail` ("Transfer Recorded") stays hidden from the bell & push
 --   3. All other `_push = 'ledger_only'` rows remain hidden from authenticated reads.
 
+BEGIN;
+
 CREATE OR REPLACE FUNCTION public.fn_messenger_notification_visible_to(
   p_notification_id uuid,
   p_user_id uuid
@@ -57,3 +59,16 @@ $function$;
 
 REVOKE ALL ON FUNCTION public.fn_messenger_notification_visible_to(uuid, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_messenger_notification_visible_to(uuid, uuid) TO authenticated, service_role;
+
+-- @probe-for: public.fn_messenger_notification_visible_to
+DO $probe$
+DECLARE
+  v_ok boolean;
+BEGIN
+  SELECT public.fn_messenger_notification_visible_to(gen_random_uuid(), gen_random_uuid()) INTO v_ok;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+COMMIT;
