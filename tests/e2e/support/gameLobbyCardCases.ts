@@ -99,6 +99,7 @@ export function registerGameLobbyCardCases() {
           await expect(page.getByRole('heading', { name: 'Seating & Waitlist' })).toBeVisible();
           await expect(page.getByRole('button', { name: 'Invite To Game' })).toBeVisible();
           const facts = page.locator('.glp__command-facts');
+          await expect(facts.locator('..')).toHaveCSS('border-image-source', /session-frame\.webp/);
           const game = await facts.getByRole('heading', { name: 'Game Information' }).boundingBox();
           const activity = await facts
             .getByRole('heading', { name: 'Table Activity' })

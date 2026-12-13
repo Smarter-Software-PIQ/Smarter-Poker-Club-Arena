@@ -23,7 +23,7 @@
   display: grid;
   grid-template-columns: auto minmax(0, 1fr) auto;
   flex: 0 0 auto;
-  width: min(100%, 540px);
+  width: min(calc(100% - clamp(32px, 6.6vw, 60px)), 540px);
   min-height: 108px;
   margin: 0 auto 4px;
   padding: 12px;
@@ -133,13 +133,15 @@
   container-type: inline-size;
 }
 
-.glp--cash :is(.glp__section, .glp__invite-bar) {
+.glp.glp--cash .glp__scroll > :is(.glp__section, .glp__invite-bar) {
   position: relative;
   width: min(100%, 540px);
   margin: 0 auto;
   padding: 10px 12px;
   border: 3px solid #7b9bb6;
   border-image: url('/assets/results/session-frame.webp') 25 27 stretch;
+  border-radius: 0;
+  box-shadow: none;
   background: linear-gradient(135deg, #18293a, #0b1724 65%, #102438);
 }
 
@@ -149,6 +151,11 @@
   align-items: center;
   justify-content: space-between;
   gap: 8px 12px;
+}
+
+.glp--cash .glp__invite-bar .share-link-fallback {
+  flex: 1 0 100%;
+  min-width: 0;
 }
 
 .glp--cash .glp__seating-copy {
@@ -471,6 +478,10 @@
 }
 
 @media (max-width: 390px) {
+  .glp.glp--cash > .glp__head {
+    width: 91%;
+  }
+
   .glp--cash .glp__scroll {
     padding-inline: 4.5%;
   }
