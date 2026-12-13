@@ -35795,11 +35795,9 @@ export class HorseLogic {
             ? 'horse_postflop_priced_never_rolled_value_bet'
             : 'horse_postflop_priced_never_rolled_value_check'
         );
-        noteFire(
-          v.source === 'measured_continuing_range'
-            ? 'horse_postflop_priced_never_rolled_source_measured_continuing_range'
-            : 'horse_postflop_priced_never_rolled_source_fallback_half_equity'
-        );
+        if (v.cell !== null)
+          noteFire('horse_postflop_priced_never_rolled_source_measured_continuing_range');
+        else noteFire('horse_postflop_priced_never_rolled_source_fallback_half_equity');
       }
       return v.bet;
     };
@@ -35817,12 +35815,9 @@ export class HorseLogic {
         bet,
         eq: equity,
       });
-      if (tele15)
-        noteFire(
-          tie === 'ev'
-            ? 'horse_postflop_priced_never_rolled_v38_ev'
-            : 'horse_postflop_priced_never_rolled_v38_lower_variance'
-        );
+      const tieByEv = tie !== 'lower_variance';
+      if (tele15 && tieByEv) noteFire('horse_postflop_priced_never_rolled_v38_ev');
+      if (tele15 && !tieByEv) noteFire('horse_postflop_priced_never_rolled_v38_lower_variance');
     };
     const pnrTie = pnr && !detCoreEv ? { pricedTie: { equitySe: pnrEquitySe } } : {};
     const planBarrel = (equityNow: number): void => {
@@ -39148,9 +39143,12 @@ export class HorseLogic {
           (leadValueSpot && equity >= 0.7 + mw);
         const leadPriced = leadRollReached ? valueRollPriced('lead') : null;
         if (leadPriced) return leadPriced;
-        const donkLead = pnr
-          ? leadRollReached && pnrValueBets('v1', (sizeBase + 0.2) * pot)
-          : (vulnerable && wetness >= 0.5 && fastRandom() < 0.2) ||
+        // horsePostflopIsPricedNeverRolled: the lead is priced against the check (never the rolls below).
+        const pnrLead = pnr ? leadRollReached && pnrValueBets('v1', (sizeBase + 0.2) * pot) : null;
+        if (pnrLead === false) return { action: 'check', thinkTime: 0 };
+        if (pnrLead === null) {
+          const donkLead =
+            (vulnerable && wetness >= 0.5 && fastRandom() < 0.2) ||
             (equity >= multiwayValueBar(0.8, oppCount) + mw &&
               wetness >= 0.55 &&
               fastRandom() < 0.3) ||
@@ -39158,8 +39156,9 @@ export class HorseLogic {
               ((equity >= multiwayValueBar(0.8, oppCount) + mw &&
                 fastRandom() < RIVER_LEAD_VALUE_PASS.monster) ||
                 (equity >= 0.7 + mw && fastRandom() < RIVER_LEAD_VALUE_PASS.strong)));
-        if (leadValueSpot && donkLead && tele15) noteFire('river_lead_value_pass');
-        if (!donkLead) return { action: 'check', thinkTime: 0 };
+          if (leadValueSpot && donkLead && tele15) noteFire('river_lead_value_pass');
+          if (!donkLead) return { action: 'check', thinkTime: 0 };
+        }
       }
       if (
         v86 &&
@@ -39259,18 +39258,28 @@ export class HorseLogic {
         } else if (v2Priced) {
           return v2Priced;
         } else if (
+          // horsePostflopIsPricedNeverRolled: the slowplay is the check when the bet does not beat it (no roll).
+          pnr &&
           !isRiver &&
           wetness < 0.5 &&
           !scare.any &&
           !vulnerable &&
           !turnSetPound &&
-          (pnr
-            ? oppCount <= 2 &&
-              !pnrValueBets(
-                'v2',
-                (geomFrac > 0 ? Math.max(sizeBase + 0.2, geomFrac) : sizeBase + 0.4) * pot
-              )
-            : fastRandom() < params.slowplayFreq) &&
+          oppCount <= 2 &&
+          !pnrValueBets(
+            'v2',
+            (geomFrac > 0 ? Math.max(sizeBase + 0.2, geomFrac) : sizeBase + 0.4) * pot
+          )
+        ) {
+          return { action: 'check', thinkTime: 0 };
+        } else if (
+          !pnr &&
+          !isRiver &&
+          wetness < 0.5 &&
+          !scare.any &&
+          !vulnerable &&
+          !turnSetPound &&
+          fastRandom() < params.slowplayFreq &&
           oppCount <= 2
         ) {
           return { action: 'check', thinkTime: 0 };
@@ -39407,13 +39416,14 @@ export class HorseLogic {
         }
         const v4Priced = dangered ? valueRollPriced('v4') : null;
         if (v4Priced) return v4Priced;
-        if (
-          dangered &&
-          (pnr
-            ? !pnrValueBets('v4', (sizeBase + 0.2) * pot)
-            : fastRandom() < (stationValue ? 0.3 : 0.55))
-        ) {
+        // horsePostflopIsPricedNeverRolled: the dangered check is the check when the bet does not beat it (no roll).
+        if (pnr && dangered && !pnrValueBets('v4', (sizeBase + 0.2) * pot)) {
           return { action: 'check', thinkTime: 0 };
+        }
+        if (!pnr) {
+          if (dangered && fastRandom() < (stationValue ? 0.3 : 0.55)) {
+            return { action: 'check', thinkTime: 0 };
+          }
         }
         // V15: a dominated flush MULTIWAY checks most of the time — the
         // hands that continue against a bet on a three-flush board are
@@ -39583,26 +39593,29 @@ export class HorseLogic {
         }
         const v7Priced = valueRollPriced('v7');
         if (v7Priced) return v7Priced;
-        // holdemFlopFirstBetIsPriced: the thin value roll is priced in scope (the deterministic vulnerable bet stays).
-        if (!vulnerable) {
-          const pricedThin = flopFirstBetPriced('thin', false);
-          if (pricedThin) return pricedThin;
-        }
-        if (
-          vulnerable ||
-          (pnr
-            ? pnrValueBets('v7', (sizeBase + 0.06) * ploDamp * exploitValueSize * pot)
-            : fastRandom() < thinFreq)
-        ) {
-          const rawThinFrac =
-            (sizeBase + (detCoreEv || pnr ? 0.06 : fastRandom() * 0.12)) *
-            ploDamp *
-            exploitValueSize;
+        const thinBetOf = (rawThinFrac: number): HorseDecision => {
           const thinFrac =
             useHiLo && cat <= 1 && !!hiLoSplit && hiLoSplit.hi < 0.22
               ? Math.min(0.45, rawThinFrac)
               : rawThinFrac;
           return this.betSize(planHandKey, pot, thinFrac, player, gs, vi, params, useSizing);
+        };
+        // holdemFlopFirstBetIsPriced: the thin value roll is priced in scope (the deterministic vulnerable bet stays).
+        if (!vulnerable) {
+          const pricedThin = flopFirstBetPriced('thin', false);
+          if (pricedThin) return pricedThin;
+        }
+        if (!pnr) {
+          if (vulnerable || fastRandom() < thinFreq) {
+            const rawThinFrac =
+              (sizeBase + (detCoreEv ? 0.06 : fastRandom() * 0.12)) * ploDamp * exploitValueSize;
+            return thinBetOf(rawThinFrac);
+          }
+        }
+        // horsePostflopIsPricedNeverRolled: the thin value bet is priced against the check, at the band's midpoint.
+        if (pnr) {
+          const pnrThinFrac = (sizeBase + 0.06) * ploDamp * exploitValueSize;
+          if (vulnerable || pnrValueBets('v7', pnrThinFrac * pot)) return thinBetOf(pnrThinFrac);
         }
         if (v86SmallPotNearNut) {
           if (tele15) noteFire('v86_small_pot_near_nut_raise');
@@ -43491,9 +43504,13 @@ export class HorseLogic {
         }
         // V18 EXPLOIT SIZING: on the river, a station (valueThinMod > 1)
         // pays a bigger raise; a nit calls only what a smaller one asks.
-        let sizeF = v86NearNutValueRaise
-          ? 0.85 + (detCoreEv ? 0.125 : v86Hash01(v86SeedKey, 8640) * 0.25)
-          : 0.7 + (detCoreEv || pnr ? 0.2 : fastRandom() * 0.4);
+        // horsePostflopIsPricedNeverRolled: the value raise's size is the band's midpoint (0.9), never a draw.
+        let sizeF =
+          pnr && !v86NearNutValueRaise
+            ? 0.9
+            : v86NearNutValueRaise
+              ? 0.85 + (detCoreEv ? 0.125 : v86Hash01(v86SeedKey, 8640) * 0.25)
+              : 0.7 + (detCoreEv ? 0.2 : fastRandom() * 0.4);
         if ((opts.v18ExploitSize ?? true) !== false && isRiver) {
           sizeF *= 1 + (exploit.valueThinMod - 1) * 0.5;
           if (tele15 && Math.abs(exploit.valueThinMod - 1) > 0.03) {
