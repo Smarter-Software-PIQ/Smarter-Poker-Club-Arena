@@ -3844,11 +3844,28 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     if (
       player.is_horse &&
       !this.isOwnClientControlling(player.user_id) &&
+      !this.isBlindedOff(player.user_id) &&
       this.disconnectEngine.isSittingOut?.(this.tableId, player.user_id) &&
       !this.disconnectEngine.isClientSitOut?.(this.tableId, player.user_id)
     ) {
       this.disconnectEngine.sitBack?.(this.tableId, player.user_id);
       enginePlayer.is_sitting_out = false;
+    }
+    // A blinded-off cash seat on a physical table is always auto-checked/folded
+    // as sitting-out, even if a lightning -> must_move reversion dealt its
+    // first physical hand before restoreBlindOffFromSessions() flipped its FSM.
+    if (
+      !this.isTournamentTable() &&
+      !this.isLightningAnchorNow() &&
+      this.isBlindedOff(player.user_id)
+    ) {
+      if (!this.disconnectEngine.isClientSitOut?.(this.tableId, player.user_id)) {
+        this.disconnectEngine.markClientSitOut?.(this.tableId, player.user_id);
+      }
+      if (!this.disconnectEngine.isSittingOut?.(this.tableId, player.user_id)) {
+        this.disconnectEngine.sitOut?.(this.tableId, player.user_id, 'voluntary');
+      }
+      enginePlayer.is_sitting_out = true;
     }
     // A DISCONNECT CAN LENGTHEN A TURN, NEVER SHORTEN IT (2026-12-06). The
     // engine acts for a missing seat no sooner than the ordinary clock and its

@@ -42,6 +42,9 @@ jobs:
       - name: Standby qualification unit tests (FM1 dockerignore + fail-fast guards)
         run: python3 -B -m unittest -v server/standby/test_qualify_tournament_freeze_fixes.py
 
+      - name: Standby Lightning eviction invariants unit tests
+        run: python3 -B -m unittest -v server/standby/test_lightning_eviction_invariants.py
+
       - name: Standby shell syntax check
         run: bash -n server/standby/standby-engine.sh server/standby/standby-trials.sh
 
