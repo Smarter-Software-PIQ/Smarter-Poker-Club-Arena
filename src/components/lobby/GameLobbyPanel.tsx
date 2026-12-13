@@ -71,7 +71,7 @@ import {
 } from '../tournament/details/useSatelliteAwardPlan';
 import { staffTickLine, tickIsStale } from './cashGameTick';
 import { lobbyDayStart } from './lobbyDay';
-import { titleCase } from '../../utils/titleCase';
+import { titleCase, titleCaseName } from '../../utils/titleCase';
 import { tournamentStartsWhenFull } from '../../utils/tournamentPresentation';
 import './GameLobbyPanel.css';
 import PlayerAvatar from '../avatars/PlayerAvatar';
@@ -214,16 +214,72 @@ const titleCaseRule = (r: RuleMedallion): RuleMedallion => ({
   tip: titleCase(r.tip),
 });
 
-/** One rule under its label - the label lit blue on a console, plain on the
- *  approved cash sheet, which paints its own ink. */
-function RuleLine({ r, lit }: { r: RuleMedallion; lit?: boolean }) {
+const CASH_LOBBY_ICONS = {
+  close: <path d="m6 6 12 12M18 6 6 18" />,
+  seat: (
+    <path d="M6 3c-1 0-2 1-2 2l1 9a3 3 0 0 0 3 3h11a1 1 0 0 0 1-1v-2a2 2 0 0 0-2-2h-7L9 5a3 3 0 0 0-3-2ZM7 17l-1 4m12-4 1 4" />
+  ),
+  activity: <path d="M3 12h4l2-5 4 10 2-5h6" />,
+  metrics: <path d="M4 20h16M6 16v-4m4 4V9m4 7v-4m4 4V5" />,
+  book: <path d="M12 6c-3-2-6-2-9-1v13c3-1 6-1 9 1 3-2 6-2 9-1V5c-3-1-6-1-9 1Zm0 0v13" />,
+  people: (
+    <path d="M12 8a3 3 0 1 1-6 0 3 3 0 0 1 6 0ZM3 20v-2a5 5 0 0 1 5-5h2a5 5 0 0 1 5 5v2m2-14a3 3 0 0 1 0 6m1 2a4 4 0 0 1 3 4v2" />
+  ),
+  move: <path d="M3 8h17m-4-4 4 4-4 4M21 16H4m4-4-4 4 4 4" />,
+  cards: (
+    <path d="M6 5h6a2 2 0 0 1 2 2v11a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2V7a2 2 0 0 1 2-2Zm8 1 4-2 4 12-5 2m-8-8v5m-2-2h4" />
+  ),
+  clock: <path d="M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM12 7v5l3 2" />,
+  gauge: <path d="M4 16a8 8 0 1 1 16 0M12 14l4-4M4 19h16" />,
+  back: <path d="m10 6-6 6 6 6M4 12h16" />,
+};
+
+type CashLobbyIconName = keyof typeof CASH_LOBBY_ICONS;
+const CASH_RULE_ICONS: Partial<Record<RuleMedallion['key'], CashLobbyIconName>> = {
+  must_move: 'move',
+  rit: 'cards',
+  time_bank: 'clock',
+  nit_game: 'gauge',
+};
+
+function CashLobbyIcon({ name }: { name: CashLobbyIconName }) {
   return (
-    <li>
+    <svg
+      aria-hidden="true"
+      className="glp__command-icon"
+      viewBox="0 0 24 24"
+      fill="none"
+      stroke="currentColor"
+      strokeWidth="1.65"
+      strokeLinecap="round"
+      strokeLinejoin="round"
+    >
+      {CASH_LOBBY_ICONS[name]}
+    </svg>
+  );
+}
+
+/** The cash sheet gives live rule text its own icon and title weight. */
+function RuleLine({ r, lit, cash }: { r: RuleMedallion; lit?: boolean; cash?: boolean }) {
+  const text = (
+    <>
       <b className={lit ? 'sc-label sc-ink--blue' : undefined}>
-        {r.label}
-        {r.detail ? ` ${r.detail}` : ''}
+        {cash ? titleCase(r.label.toLowerCase()) : r.label}
+        {r.detail ? ` ${cash ? titleCaseName(r.detail) : r.detail}` : ''}
       </b>
       <span>{r.tip}</span>
+    </>
+  );
+  return (
+    <li>
+      {cash ? (
+        <>
+          <CashLobbyIcon name={CASH_RULE_ICONS[r.key] ?? 'book'} />
+          <div>{text}</div>
+        </>
+      ) : (
+        text
+      )}
     </li>
   );
 }
@@ -656,7 +712,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
         kind: 'primary' as const,
         run: () => onJoinTable(entry.id),
         note: game
-          ? 'The Game Seats You At The Right Table, Or Holds Your Place'
+          ? 'We’ll Seat You At The Right Table Or Hold Your Place.'
           : 'Pick Your Seat And Buy In At The Table',
       };
     }
@@ -1055,7 +1111,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
             aria-label="Close Game Lobby"
             onClick={onClose}
           >
-            &#10005;
+            {isCash ? <CashLobbyIcon name="close" /> : '\u2715'}
           </button>
         </header>
 
@@ -1083,8 +1139,13 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
             <div className="glp__invite-bar">
               {isCash && (
                 <div className="glp__seating-copy">
-                  <h3>{isLightning ? 'Seating' : 'Seating & Waitlist'}</h3>
-                  {cta.note && <p role="status">{cta.note}</p>}
+                  <span className="glp__seating-icon">
+                    <CashLobbyIcon name="seat" />
+                  </span>
+                  <div>
+                    <h3>{isLightning ? 'Seating' : 'Seating & Waitlist'}</h3>
+                    {cta.note && <p role="status">{cta.note}</p>}
+                  </div>
                 </div>
               )}
               {entry.status !== 'completed' && entry.status !== 'closed' && (
@@ -1121,7 +1182,10 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
               <section className="glp__section">
                 <div className="glp__command-facts">
                   <div>
-                    <h3 className="glp__h">Game Information</h3>
+                    <h3 className="glp__h">
+                      <CashLobbyIcon name="metrics" />
+                      Game Information
+                    </h3>
                     <dl className="glp__grid">
                       <div>
                         <dt>Game</dt>
@@ -1177,7 +1241,10 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
                     </dl>
                   </div>
                   <div>
-                    <h3 className="glp__h">Table Activity</h3>
+                    <h3 className="glp__h">
+                      <CashLobbyIcon name="activity" />
+                      Table Activity
+                    </h3>
                     <dl className="glp__grid">
                       {entry.game ? (
                         <>
@@ -1230,6 +1297,7 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
                     data-testid="glp-staff-tick"
                     title="The Cluster Controller's Last Pass"
                   >
+                    <CashLobbyIcon name="activity" />
                     {staffTickLine(tick.last_tick_at, tick.last_tick_actions, tick.readAt, {
                       lightning: isLightning,
                     })}
@@ -1239,7 +1307,10 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
 
               {seatMap && entry.capacity > 0 && (
                 <section className="glp__section">
-                  <h3 className="glp__h">Seat Map</h3>
+                  <h3 className="glp__h">
+                    <CashLobbyIcon name="seat" />
+                    Seat Map
+                  </h3>
                   <div className="glp__seatmap" data-orbit={entry.capacity <= 10 || undefined}>
                     {Array.from({ length: entry.capacity }).map((_, i) => {
                       const n = i + 1;
@@ -1298,10 +1369,13 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
 
               {entry.rules.length > 0 && (
                 <section className="glp__section">
-                  <h3 className="glp__h">Rules</h3>
+                  <h3 className="glp__h">
+                    <CashLobbyIcon name="book" />
+                    Rules
+                  </h3>
                   <ul className="glp__rules">
                     {entry.rules.map((r) => (
-                      <RuleLine key={r.key} r={titleCaseRule(r)} />
+                      <RuleLine key={r.key} r={titleCaseRule(r)} cash />
                     ))}
                   </ul>
                 </section>
@@ -1310,7 +1384,10 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
               {!isLightning && queue && queue.rows.length > 0 && (
                 <section className="glp__section">
                   <div className="glp__section-head">
-                    <h3 className="glp__h">Waiting List</h3>
+                    <h3 className="glp__h">
+                      <CashLobbyIcon name="people" />
+                      Waiting List
+                    </h3>
                     <span className="glp__activity-status">{queue.count} Waiting</span>
                   </div>
                   {/* Dan 2026-08-26: real names, real times. Every non-hero row
@@ -1764,10 +1841,12 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
              */}
             {isEmbedded ? (
               <button type="button" className="glp__backlink" onClick={onClose}>
+                {isCash && <CashLobbyIcon name="back" />}
                 Back To All Games
               </button>
             ) : (
               <Link className="glp__backlink" to={`/clubs/${clubId}`} onClick={onClose}>
+                {isCash && <CashLobbyIcon name="back" />}
                 Back To All Games
               </Link>
             )}
