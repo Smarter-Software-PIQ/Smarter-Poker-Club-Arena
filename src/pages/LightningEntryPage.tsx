@@ -55,6 +55,7 @@ import {
   type LightningClusterMeta,
   type LightningEntryDecision,
 } from '../lightning/lightningSession';
+import { markLightningRoomEntering } from '../lightning/useLightningAnchorHandoff';
 import { LIGHTNING_NEXT_HAND_NOTICE_MS } from '../lightning/lightningHand';
 import { clusterModeDisplay, isLightningMode } from '../lightning/lightningLobby';
 import {
@@ -190,6 +191,7 @@ export default function LightningEntryPage() {
                 : null,
           });
           registerLightningPoolSession({ poolSessionId: decision.poolSessionId, clusterId, meta });
+          markLightningRoomEntering(decision.poolSessionId);
           navigate(lightningRoomPath(decision.poolSessionId, meta), { replace: true });
           return;
         }
@@ -250,6 +252,7 @@ export default function LightningEntryPage() {
         const meta = phase.kind === 'entry' ? phase.meta : null;
         markLightningJoinRejoined(existing.poolSessionId);
         registerLightningPoolSession({ poolSessionId: existing.poolSessionId, clusterId, meta });
+        markLightningRoomEntering(existing.poolSessionId);
         navigate(lightningRoomPath(existing.poolSessionId, meta));
         return;
       }
@@ -331,6 +334,7 @@ export default function LightningEntryPage() {
       }
       if (result.poolSessionId) {
         registerLightningPoolSession({ poolSessionId: result.poolSessionId, clusterId, meta });
+        markLightningRoomEntering(result.poolSessionId);
         navigate(lightningRoomPath(result.poolSessionId, meta));
       } else {
         /* The pool session lands a moment after the seat; the table carries

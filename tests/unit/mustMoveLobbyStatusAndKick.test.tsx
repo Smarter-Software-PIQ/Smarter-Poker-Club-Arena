@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -33,6 +35,11 @@ import {
   type LobbySeat,
 } from '../../src/services/cashGameLobby';
 import { formatPopupText } from '../../src/utils/popupStyle';
+import { parseLightningClusterMeta } from '../../src/lightning/lightningSession';
+import { alertTitle } from '../../src/lightning/lightningOperatorApi';
+
+const ROOT = resolve(__dirname, '../..');
+const readRepo = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
 
 const GAME = 'g-wave3-1';
 const CLUB = '11111111-1111-4111-8111-111111111111';
@@ -328,6 +335,82 @@ describe('resolveLobbyKickAuthority', () => {
       resolveLobbyKickAuthority({ userId: ADMIN_USER, clubId: CLUB, asset: 'diamonds' })
     ).resolves.toBe(false);
   });
+
+  it('authorizes union hub club (is_union: true, union_id: null) for union owner, union_admins, and member-club admins', async () => {
+    // Union owner when club is the union hub (union_id is null, is_union is true)
+    mocks.from.mockImplementation((table: string) => {
+      if (table === 'clubs')
+        return mockQueryChain({ data: { union_id: null, is_union: true }, error: null });
+      if (table === 'unions')
+        return mockQueryChain({ data: { owner_id: ADMIN_USER }, error: null });
+      return mockQueryChain({ data: null, error: null });
+    });
+    await expect(resolveLobbyKickAuthority({ userId: ADMIN_USER, clubId: CLUB })).resolves.toBe(
+      true
+    );
+
+    // Union admin on union hub club
+    mocks.from.mockImplementation((table: string) => {
+      if (table === 'clubs')
+        return mockQueryChain({ data: { union_id: null, is_union: true }, error: null });
+      if (table === 'unions') return mockQueryChain({ data: { owner_id: 'other' }, error: null });
+      if (table === 'union_admins')
+        return mockQueryChain({ data: { user_id: ADMIN_USER }, error: null });
+      return mockQueryChain({ data: null, error: null });
+    });
+    await expect(resolveLobbyKickAuthority({ userId: ADMIN_USER, clubId: CLUB })).resolves.toBe(
+      true
+    );
+
+    // Member-club admin on union hub club
+    mocks.from.mockImplementation((table: string) => {
+      if (table === 'clubs')
+        return mockQueryChain({ data: { union_id: null, is_union: true }, error: null });
+      if (table === 'unions') return mockQueryChain({ data: { owner_id: 'other' }, error: null });
+      if (table === 'union_admins') return mockQueryChain({ data: null, error: null });
+      if (table === 'club_members')
+        return mockQueryChain({
+          data: [{ club_id: 'member-club-2', role: 'admin' }],
+          error: null,
+        });
+      if (table === 'union_clubs')
+        return mockQueryChain({ data: { club_id: 'member-club-2' }, error: null });
+      return mockQueryChain({ data: null, error: null });
+    });
+    await expect(resolveLobbyKickAuthority({ userId: ADMIN_USER, clubId: CLUB })).resolves.toBe(
+      true
+    );
+  });
+
+  it('honors explicit unionId: null (non-union table inside a union member club) without promoting to union scope', async () => {
+    const queriedTables: string[] = [];
+    mocks.from.mockImplementation((table: string) => {
+      queriedTables.push(table);
+      // Even though the club belongs to a union, the table itself has union_id: null.
+      if (table === 'clubs')
+        return mockQueryChain({ data: { union_id: UNION, is_union: false }, error: null });
+      if (table === 'unions')
+        return mockQueryChain({ data: { owner_id: ADMIN_USER }, error: null });
+      // Caller is NOT an admin of CLUB itself (only of another club in the union).
+      if (table === 'club_members') return mockQueryChain({ data: null, error: null });
+      return mockQueryChain({ data: null, error: null });
+    });
+
+    await expect(
+      resolveLobbyKickAuthority({ userId: ADMIN_USER, clubId: CLUB, unionId: null })
+    ).resolves.toBe(false);
+    // Must not consult clubs or unions when table/cluster unionId is explicitly null.
+    expect(queriedTables).toEqual(['club_members']);
+
+    // A direct club admin of CLUB IS still authorized on that private table.
+    mocks.from.mockImplementation((table: string) => {
+      if (table === 'club_members') return mockQueryChain({ data: { role: 'owner' }, error: null });
+      return mockQueryChain({ data: null, error: null });
+    });
+    await expect(
+      resolveLobbyKickAuthority({ userId: ADMIN_USER, clubId: CLUB, unionId: null })
+    ).resolves.toBe(true);
+  });
 });
 
 describe('MustMoveLobbyModal seat badges and admin 2-click kick', () => {
@@ -563,5 +646,174 @@ describe('MustMoveLobbyModal seat badges and admin 2-click kick', () => {
       expect(copy).toBe(formatPopupText(copy));
       expect(copy).not.toMatch(/—|_|PGRST|[0-9a-f]{8}-/i);
     }
+  });
+
+  it('excludes admin self-kick and forwards seat occupancyId when present', async () => {
+    const occA = 'aaaaaaaa-1111-4111-8111-111111111111';
+    const occAdmin = 'bbbbbbbb-2222-4222-8222-222222222222';
+    mocks.rpc.mockResolvedValue({
+      data: makeLobby({
+        clubId: CLUB,
+        unionId: null,
+        seats: [
+          makeSeat({
+            seat_number: 1,
+            user_id: ADMIN_USER,
+            occupancy_id: occAdmin,
+            alias: 'AdminHero',
+            stack: 300,
+          }),
+          makeSeat({
+            seat_number: 2,
+            user_id: TARGET_A,
+            occupancy_id: occA,
+            alias: 'Alpha',
+            stack: 150,
+          }),
+        ],
+      }),
+      error: null,
+    });
+    mocks.kickPlayer.mockResolvedValue({ deferred: false });
+
+    render(
+      <MustMoveLobbyModal
+        isOpen
+        gameId={GAME}
+        currentTableId={MAIN1}
+        canKickPlayers
+        onClose={vi.fn()}
+      />
+    );
+
+    const kickAlpha = await screen.findByRole('button', { name: 'Kick Alpha' });
+    // Self-kick button is never rendered for the viewer's own seat.
+    expect(screen.queryByRole('button', { name: 'Kick AdminHero' })).toBeNull();
+    expect(screen.getAllByRole('button', { name: /^Kick / })).toHaveLength(1);
+
+    fireEvent.click(kickAlpha);
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm Kick Alpha' }));
+
+    await waitFor(() =>
+      expect(mocks.kickPlayer).toHaveBeenCalledWith(
+        MAIN1,
+        TARGET_A,
+        'Removed from game lobby by admin',
+        { seatNumber: 2, occupancyId: occA }
+      )
+    );
+  });
+
+  it('waits to resolve kick authority while explicit asset prop is undefined (Diamond Lightning race)', async () => {
+    mocks.rpc.mockResolvedValue({ data: makeLobby({ clubId: CLUB, unionId: null }), error: null });
+    mocks.from.mockImplementation((table: string) => {
+      if (table === 'club_members') return mockQueryChain({ data: { role: 'owner' }, error: null });
+      if (table === 'profiles') return mockQueryChain({ data: { role: 'player' }, error: null });
+      return mockQueryChain({ data: null, error: null });
+    });
+
+    const { rerender } = render(
+      <MustMoveLobbyModal
+        isOpen
+        gameId={GAME}
+        asset={undefined}
+        clubId={CLUB}
+        unionId={null}
+        currentTableId={MAIN1}
+        onClose={vi.fn()}
+      />
+    );
+
+    await screen.findByText('Alpha');
+    expect(mocks.from).not.toHaveBeenCalled();
+    expect(screen.queryByRole('button', { name: /Kick/i })).toBeNull();
+
+    // Once useLightningFundingArena resolves to diamonds, platform staff check runs (not club_members).
+    rerender(
+      <MustMoveLobbyModal
+        isOpen
+        gameId={GAME}
+        asset="diamonds"
+        clubId={CLUB}
+        unionId={null}
+        currentTableId={MAIN1}
+        onClose={vi.fn()}
+      />
+    );
+    await waitFor(() => expect(mocks.from).toHaveBeenCalledWith('profiles'));
+    expect(mocks.from).not.toHaveBeenCalledWith('club_members');
+    expect(screen.queryByRole('button', { name: /Kick/i })).toBeNull();
+  });
+
+  it('renders inline Lightning conversion banner inside MustMoveLobbyModal when ready', async () => {
+    mocks.rpc.mockResolvedValue({ data: makeLobby({ clubId: CLUB }), error: null });
+    const onViewLightningGame = vi.fn();
+
+    render(
+      <MustMoveLobbyModal
+        isOpen
+        gameId={GAME}
+        currentTableId={MAIN1}
+        canKickPlayers={false}
+        readyLightningSessionId="99999999-9999-4999-8999-999999999999"
+        onViewLightningGame={onViewLightningGame}
+        onClose={vi.fn()}
+      />
+    );
+
+    const banner = await screen.findByTestId('mml-lightning-ready');
+    expect(banner).toHaveTextContent('Your Game Is Now Lightning. Your Seat Is Ready.');
+    const viewBtn = screen.getByRole('button', { name: 'View Game' });
+    fireEvent.click(viewBtn);
+    expect(onViewLightningGame).toHaveBeenCalledTimes(1);
+  });
+
+  it('enforces 44px touch targets on .mml-seat-kick-btn and 1-column mobile seat layout', () => {
+    const css = readRepo('src/components/table/MustMoveLobbyModal.css');
+    expect(css).toMatch(/\.mml-seat-kick-btn\s*\{[^}]*min-height:\s*44px;[^}]*min-width:\s*44px;/);
+    expect(css).toMatch(
+      /\.mml-panel\.mml-panel \.mml-seat-kick-btn\s*\{[^}]*min-height:\s*44px;[^}]*min-width:\s*44px;/
+    );
+    expect(css).toMatch(
+      /@media \(max-width:\s*640px\)\s*\{[\s\S]*?\.mml-seats\.mml-seats--with-actions[\s\S]*?grid-template-columns:\s*1fr;/
+    );
+  });
+
+  it('propagates unionId in parseLightningClusterMeta and maps new operator alert titles', () => {
+    const unionMeta = parseLightningClusterMeta({
+      id: '11111111-1111-4111-8111-111111111111',
+      club_id: CLUB,
+      union_id: UNION,
+      name: 'Union Lightning',
+      sb: 1,
+      bb: 2,
+      handedness: 6,
+      cluster_mode: 'lightning',
+    });
+    expect(unionMeta?.unionId).toBe(UNION);
+
+    const clubMeta = parseLightningClusterMeta({
+      id: '11111111-1111-4111-8111-111111111111',
+      club_id: CLUB,
+      union_id: null,
+      name: 'Club Lightning',
+      sb: 1,
+      bb: 2,
+      handedness: 6,
+      cluster_mode: 'lightning',
+    });
+    expect(clubMeta?.unionId).toBeNull();
+
+    const makeAlert = (check: string) => ({
+      id: 'a-1',
+      severity: 'high',
+      source: 'lightning_alert_sweep',
+      check,
+      message: null,
+      createdAt: null,
+    });
+    expect(alertTitle(makeAlert('stranded_anchor_seat'))).toBe('Stranded Anchor Seat');
+    expect(alertTitle(makeAlert('stalled_blind_off'))).toBe('Stalled Blind Off');
+    expect(alertTitle(makeAlert('stuck_leave_pending'))).toBe('Stuck Leave Pending');
   });
 });

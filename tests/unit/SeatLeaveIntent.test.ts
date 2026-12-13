@@ -147,14 +147,25 @@ describe('captured bulk removal identity', () => {
     expect(mocks.read).not.toHaveBeenCalled();
     expect(mocks.kick).toHaveBeenCalledWith(table, user, 2, occupancy, 'house decision');
   });
-  it('refuses a replacement while an earlier removal remains unconfirmed', async () => {
+  it('isolates each captured occupancy so an earlier unconfirmed kick never blocks or spoofs a replacement seat', async () => {
     mocks.kick.mockResolvedValueOnce({ success: false, error: 'response lost' });
-    await kickSeatWithIntent(table, user, 'first', target);
+    expect((await kickSeatWithIntent(table, user, 'first', target)).success).toBe(false);
+    mocks.kick.mockResolvedValueOnce({
+      ...response(),
+      occupancyId: replacement,
+      seatNumber: 4,
+      cashout: {
+        ...receipt(),
+        occupancy_id: replacement,
+        seat_number: 4,
+        idempotency_key: 'cashout:occupancy:' + replacement,
+      },
+    });
     expect(
       (await kickSeatWithIntent(table, user, 'next', { seatNumber: 4, occupancyId: replacement }))
         .success
-    ).toBe(false);
-    expect(mocks.kick).toHaveBeenCalledTimes(1);
+    ).toBe(true);
+    expect(mocks.kick).toHaveBeenLastCalledWith(table, user, 4, replacement, 'next');
     expect((await kickSeatWithIntent(table, user, 'retry', target)).success).toBe(true);
     expect(mocks.kick).toHaveBeenLastCalledWith(table, user, 2, occupancy, 'first');
   });
@@ -165,7 +176,7 @@ describe('captured bulk removal identity', () => {
     ).toBe(false);
     expect(mocks.kick).not.toHaveBeenCalled();
   });
-  it('does not count an unrelated running request as this selected removal', async () => {
+  it('rejects a concurrent duplicate removal for the same captured occupancy', async () => {
     let finish!: (value: ReturnType<typeof response>) => void;
     mocks.kick.mockImplementationOnce(
       () =>
@@ -175,10 +186,7 @@ describe('captured bulk removal identity', () => {
     );
     const first = kickSeatWithIntent(table, user, 'reason', target);
     await vi.waitFor(() => expect(mocks.kick).toHaveBeenCalledTimes(1));
-    expect(
-      (await kickSeatWithIntent(table, user, 'reason', { seatNumber: 4, occupancyId: replacement }))
-        .success
-    ).toBe(false);
+    expect((await kickSeatWithIntent(table, user, 'reason', target)).success).toBe(false);
     finish(response());
     expect((await first).success).toBe(true);
   });
