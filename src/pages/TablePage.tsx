@@ -20124,19 +20124,8 @@ function LiveTablePage({
     // Subscribe to room messages
     const unsubscribe = roomService.onMessage(tableId, (msg: RoomMessage) => {
       switch (msg.type) {
-        case 'PLAYER_JOINED':
-          // ANIMATION/SOUND AUDIT 2026-08-19: these cases were empty — a
-          // player joining or leaving the table produced zero audio feedback
-          // on the room-message path. (The seat-INSERT path at handleSeatInsert
-          // covers DB inserts but skips the hero and misses this bus.)
-          // REVIEW FIX 2026-08-19: gated for background multi-table tabs (#175).
-          if (soundService.isEnabled() && ambientSoundsAllowedRef.current)
-            soundService.playSeatTaken();
-          break;
-        case 'PLAYER_LEFT':
-          if (soundService.isEnabled() && ambientSoundsAllowedRef.current)
-            soundService.playPlayerLeft();
-          break;
+        // Room presence replays every viewer on subscribe, including us.
+        // Only engine seat transitions carry a seat sound.
         case 'PLAYER_ACTION': {
           // DISABLED: Engine WS now handles PLAYER_ACTION (line ~3805).
           // Keeping this case empty to prevent the old Supabase Realtime path
@@ -24748,19 +24737,27 @@ function LiveTablePage({
         masterBus.emit('TOURNAMENT_LEVEL_UP', evt.data as any);
         break;
       }
-      case 'SEAT_TAKEN': {
-        /* The `masterBus.emit('SEAT_TAKEN', …)` that was here is gone
-           (2026-08-29). Repo-wide, `'SEAT_TAKEN'` appeared in exactly three
-           places: this emit, the event-name union and the payload type. NOTHING
-           subscribed — the identical shape condemned one case below for
-           `SEAT_LEFT`, whose emit was removed the same day while this one was
-           left. A no-op that reads as a fan-out makes the next reader believe
-           other surfaces are being kept in step when they are not. The bus type
-           stays: it costs nothing and is the right home if a subscriber ever
-           appears. */
-        break;
-      }
+      case 'SEAT_TAKEN':
       case 'SEAT_LEFT': {
+        // Viewers joining, tracking and reconnecting are not seat changes.
+        // Keep genuine seat cues for seated players, never for our own entry.
+        const current = tableStateRef.current;
+        const viewer = current.players[current.heroSeat - 1];
+        if (
+          userId &&
+          viewer?.isHero &&
+          viewer.id === userId &&
+          !viewer.seatArrival &&
+          !evt.data.replayed &&
+          evt.data.user_id &&
+          evt.data.user_id !== userId &&
+          ambientSoundsAllowedRef.current &&
+          soundService.isEnabled()
+        ) {
+          if (evt.type === 'SEAT_TAKEN') soundService.playSeatTaken();
+          else soundService.playPlayerLeft();
+        }
+        if (evt.type === 'SEAT_TAKEN') break;
         /* The `masterBus.emit('SEAT_LEFT', …)` that used to be here is gone
            (2026-08-29). Repo-wide, `'SEAT_LEFT'` appeared in exactly three
            places: that emit, the event-name union, and the payload type. NOTHING
@@ -29109,7 +29106,26 @@ function LiveTablePage({
     tableState.heroSeat > 0 ? getPlayerAtSeat(tableState.heroSeat) : undefined;
   const isHeroActionPanelReady = !suppressPanelForPreAction && !dealInFlight;
   const isHeroActionPanelTurn = isHeroTurnContext && heroDecisionReady && isHeroActionPanelReady;
+  // A roster seat can precede the deal, or survive into the next hand.
+  // Require the private delivery (live or recovered) for the displayed hand.
+  const hasCurrentPreActionCards = Boolean(
+    userId &&
+    heroSeatPlayerNow?.id === userId &&
+    heroSeatPlayerNow.isHero &&
+    heroSeatPlayerNow.status === 'active' &&
+    !heroSeatPlayerNow.seatArrival &&
+    !heroSeatPlayerNow.waitingForButton &&
+    !dealInFlight &&
+    !isSeatDealing &&
+    heroCardsHandRef.current > 0 &&
+    heroCardsHandRef.current === tableState.handNumber &&
+    (!engineSnapshot?.hand_number ||
+      Number(engineSnapshot.hand_number) === tableState.handNumber) &&
+    heroHoleCards.length >= 2 &&
+    heroHoleCards.length === heroSeatPlayerNow.holeCards?.length
+  );
   const canPreActRightNow =
+    hasCurrentPreActionCards &&
     handStillTakingAction &&
     !lightningDealPending &&
     !heroIsSittingOut &&
@@ -30681,6 +30697,7 @@ function LiveTablePage({
            every executed pre-action (2026-09-08 sweep). */
         suppressPanelForPreAction) &&
       (heroFacesADecision || suppressPanelForPreAction) &&
+      hasCurrentPreActionCards &&
       heroIsActionable
     ) {
       return 'waiting';
@@ -30695,6 +30712,7 @@ function LiveTablePage({
     dealInFlight,
     suppressPanelForPreAction,
     heroFacesADecision,
+    hasCurrentPreActionCards,
     getPlayerAtSeat,
   ]);
 
@@ -34459,6 +34477,7 @@ function LiveTablePage({
                  a BOUNDED bridge for the one silence that has no event. */}
             {handStillTakingAction &&
               !lightningDealPending &&
+              hasCurrentPreActionCards &&
               tableState.heroSeat > 0 &&
               /* ...or it IS the hero's seat and the engine is taking the
                  turn with the armed pre-action (2026-09-08 sweep): the bar

@@ -290,24 +290,11 @@
    Backward-compat for a class no component can emit is not a safety net; it is
    a trap for the next person who greps. */
 
-/* ═══════════════════════════════════════════════════════════════
-   FOLD — Red tint
-   ═══════════════════════════════════════════════════════════════ */
-
-/* Queue indication changes the outline and glyph, preserving the selected finish. */
-.pre-action-bar .pre-action-btn {
-  background:
-    var(--action-control-overlay, linear-gradient(transparent, transparent)),
-    var(--action-paint-call);
-  border: var(--action-control-border);
-  border-radius: var(--action-control-radius);
-  box-shadow: var(--action-control-inset);
-  color: white;
-}
-.pre-action-bar .pre-action-btn.fold {
-  background:
-    var(--action-control-overlay, linear-gradient(transparent, transparent)),
-    var(--action-paint-fold);
+/* The action controller paints both rows. Only the toggle is specific
+   to a queued choice. Keep the check inside the clipped steel corners. */
+.pre-action-bar .pre-action-btn__label {
+  max-width: 100%;
+  overflow-wrap: anywhere;
 }
 .pre-action-bar .pre-action-btn.active {
   outline: 2px solid white;

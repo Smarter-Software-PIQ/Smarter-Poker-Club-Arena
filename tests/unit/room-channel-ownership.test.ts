@@ -60,3 +60,24 @@ it('registering the same channel twice installs one listener set', () => {
   roomService.registerChannel(table, c as unknown as RealtimeChannel);
   expect(c.on).toHaveBeenCalledTimes(4);
 });
+
+it('never treats viewer presence replay or refresh as audible seat events', async () => {
+  const { readFileSync } = await import('node:fs');
+  const page = readFileSync('src/pages/TablePage.tsx', 'utf8');
+  const room = page.slice(
+    page.indexOf('const unsubscribe = roomService.onMessage'),
+    page.indexOf("case 'CHAT':", page.indexOf('const unsubscribe = roomService.onMessage'))
+  );
+  expect(room).toContain('roomService.onMessage');
+  expect(room).not.toMatch(/playSeatTaken|playPlayerLeft/);
+  const seats = page.slice(
+    page.indexOf("case 'SEAT_TAKEN':"),
+    page.indexOf('const reason = d?.reason;', page.indexOf("case 'SEAT_LEFT':"))
+  );
+  expect(seats).toContain('!evt.data.replayed');
+  expect(seats).toContain('viewer.id === userId');
+  expect(seats).toContain('evt.data.user_id !== userId');
+  expect(seats).toContain('ambientSoundsAllowedRef.current');
+  expect(seats).toContain('soundService.playSeatTaken()');
+  expect(seats).toContain('soundService.playPlayerLeft()');
+});

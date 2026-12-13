@@ -165,6 +165,7 @@
      a 1.25rem word would overflow it. These are type sizes only: the bottom
      reserve is derived from --sp-action-btn-h alone, so nothing here can make
      the bar breathe. */
+  .pre-action-bar .pre-action-btn__label,
   .action-panel .action-btn__label {
     font-size: 1.25rem;
   }
@@ -846,6 +847,7 @@
    375px phone, ~0.94rem on a 768px tablet, 1.125rem on a desktop. The floor is
    the phone value the <=640px block used to state; the ceiling is the desktop
    value this rule used to state. Nothing between them was reachable before. */
+.pre-action-bar .pre-action-btn__label,
 .action-panel .action-btn__label {
   font-size: clamp(0.875rem, calc(0.66rem + 0.58vw), 1.125rem);
   font-weight: 800;
@@ -1777,6 +1779,7 @@
     border-radius: 10px;
   }
 
+  .pre-action-bar .pre-action-btn__label,
   .action-panel .action-btn__label {
     letter-spacing: 0.6px;
   }
@@ -2146,6 +2149,7 @@
     --sp-bar-inset: max(12px, env(safe-area-inset-bottom, 0px), var(--sp-phone-safe-bottom, 0px));
   }
 
+  .pre-action-bar .pre-action-btn__label,
   .action-panel .action-btn__label {
     font-size: 1.625rem;
   }
