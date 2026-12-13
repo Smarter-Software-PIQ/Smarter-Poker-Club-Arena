@@ -482,6 +482,7 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
     if (markingReadIdsRef.current.has(id)) return;
     markingReadIdsRef.current.add(id);
 
+    setMuteError(null);
     try {
       const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
       if (sessionError) reportError(sessionError, 'NotificationDropdown.mark_read_session');
@@ -490,27 +491,44 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
           ? sessionData.session.access_token
           : undefined;
       if (id.startsWith('poker-')) {
-        if (!token) return;
+        if (!token) {
+          if (isMounted.current) setMuteError('Could Not Verify Sign In To Mark Read.');
+          return;
+        }
         const res = await fetch('/api/poker/notifications', {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ notification_id: id.slice('poker-'.length) }),
         });
-        if (!res.ok) return;
+        const receipt = (await res.json().catch(() => null)) as { success?: boolean } | null;
+        if (!res.ok || receipt?.success !== true) {
+          if (isMounted.current)
+            setMuteError('Could Not Mark Notification Read. Please Try Again.');
+          return;
+        }
       } else if (token) {
         const res = await fetch('/api/notifications/mark-read', {
           method: 'POST',
           headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
           body: JSON.stringify({ notificationId: id }),
         });
-        if (!res.ok) return;
+        const receipt = (await res.json().catch(() => null)) as { success?: boolean } | null;
+        if (!res.ok || receipt?.success !== true) {
+          if (isMounted.current)
+            setMuteError('Could Not Mark Notification Read. Please Try Again.');
+          return;
+        }
       } else {
         const { error } = await supabase
           .from('notifications')
           .update({ read: true, is_read: true })
           .eq('id', id)
           .eq('user_id', targetUserId);
-        if (error) return;
+        if (error) {
+          if (isMounted.current)
+            setMuteError('Could Not Mark Notification Read. Please Try Again.');
+          return;
+        }
       }
       if (!isMounted.current || activeUserIdRef.current !== targetUserId) return;
 
@@ -520,6 +538,9 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
       setUnreadCount(next.filter((n) => !n.isRead).length);
       // BUG-07 FIX: Emit NOTIFICATION_READ so header badge decrements instantly
       masterBus.emit('NOTIFICATION_READ', { notifId: id, allRead: false });
+    } catch (err) {
+      reportError(err, 'NotificationDropdown.markAsRead');
+      if (isMounted.current) setMuteError('Could Not Mark Notification Read. Please Try Again.');
     } finally {
       markingReadIdsRef.current.delete(id);
     }
@@ -528,44 +549,67 @@ export default function NotificationDropdown({ onNavigate }: NotificationDropdow
   const markAllAsRead = async () => {
     const targetUserId = activeUserIdRef.current;
     if (!targetUserId) return;
+    setMuteError(null);
 
-    const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
-    if (sessionError) reportError(sessionError, 'NotificationDropdown.mark_all_session');
-    const token =
-      !sessionError && sessionData?.session?.user?.id === targetUserId
-        ? sessionData.session.access_token
-        : undefined;
+    try {
+      const { data: sessionData, error: sessionError } = await supabase.auth.getSession();
+      if (sessionError) reportError(sessionError, 'NotificationDropdown.mark_all_session');
+      const token =
+        !sessionError && sessionData?.session?.user?.id === targetUserId
+          ? sessionData.session.access_token
+          : undefined;
 
-    if (token) {
-      const [socialRes, pokerRes] = await Promise.all([
-        fetch('/api/notifications/mark-read', {
-          method: 'POST',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({}),
-        }),
-        fetch('/api/poker/notifications', {
-          method: 'PUT',
-          headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-          body: JSON.stringify({ mark_all: true }),
-        }),
-      ]);
-      if (!socialRes.ok || !pokerRes.ok) return;
-    } else {
-      const { error } = await supabase
-        .from('notifications')
-        .update({ read: true, is_read: true })
-        .eq('user_id', targetUserId)
-        .or('read.eq.false,read.is.null,is_read.eq.false,is_read.is.null');
-      if (error) return;
+      if (token) {
+        const [socialRes, pokerRes] = await Promise.all([
+          fetch('/api/notifications/mark-read', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({}),
+          }),
+          fetch('/api/poker/notifications', {
+            method: 'PUT',
+            headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+            body: JSON.stringify({ mark_all: true }),
+          }),
+        ]);
+        const [socialReceipt, pokerReceipt] = (await Promise.all([
+          socialRes.json().catch(() => null),
+          pokerRes.json().catch(() => null),
+        ])) as [{ success?: boolean } | null, { success?: boolean } | null];
+        if (
+          !socialRes.ok ||
+          socialReceipt?.success !== true ||
+          !pokerRes.ok ||
+          pokerReceipt?.success !== true
+        ) {
+          if (isMounted.current)
+            setMuteError('Read Status Could Not Be Confirmed. Please Try Again.');
+          return;
+        }
+      } else {
+        const { error } = await supabase
+          .from('notifications')
+          .update({ read: true, is_read: true })
+          .eq('user_id', targetUserId)
+          .or('read.eq.false,read.is.null,is_read.eq.false,is_read.is.null');
+        if (error) {
+          if (isMounted.current)
+            setMuteError('Read Status Could Not Be Confirmed. Please Try Again.');
+          return;
+        }
+      }
+      if (!isMounted.current || activeUserIdRef.current !== targetUserId) return;
+
+      const next = notificationsRef.current.map((n) => (n.isRead ? n : { ...n, isRead: true }));
+      notificationsRef.current = next;
+      setNotifications(next);
+      setUnreadCount(0);
+      // BUG-07 FIX: Emit NOTIFICATION_READ so header badge zeros instantly
+      masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true });
+    } catch (err) {
+      reportError(err, 'NotificationDropdown.markAllAsRead');
+      if (isMounted.current) setMuteError('Read Status Could Not Be Confirmed. Please Try Again.');
     }
-    if (!isMounted.current || activeUserIdRef.current !== targetUserId) return;
-
-    const next = notificationsRef.current.map((n) => (n.isRead ? n : { ...n, isRead: true }));
-    notificationsRef.current = next;
-    setNotifications(next);
-    setUnreadCount(0);
-    // BUG-07 FIX: Emit NOTIFICATION_READ so header badge zeros instantly
-    masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true });
   };
 
   const handleNotificationClick = (notification: Notification) => {
