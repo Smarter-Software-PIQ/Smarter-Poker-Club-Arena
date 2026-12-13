@@ -6171,7 +6171,7 @@
   .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat {
     --seat-avatar-full: clamp(50px, calc(var(--table-w, 360px) * 0.158), 124px);
     --seat-avatar-base: var(--seat-avatar-full);
-    --seat-plate-min-width: clamp(66px, calc(var(--table-w, 360px) * 0.235), 112px);
+    --seat-plate-min-width: clamp(82px, calc(var(--table-w, 480px) * 0.24), 128px);
   }
 
   .table-page.table-page--desktop-stage:not(.table-page--tournament):where(
@@ -6187,19 +6187,19 @@
   .table-page.table-page--desktop-stage .seat-wrapper .seat__info,
   .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__info {
     min-height: 54px;
-    padding: 8px 6px;
+    padding: 4px 7px;
   }
 
   .table-page.table-page--desktop-stage .seat-wrapper .seat__name,
   .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__name {
-    font-size: min(1.28rem, calc(1.04rem * var(--sp-dt-scale, 1)));
-    line-height: 1.14;
+    font-size: min(1.52rem, calc(1.14rem * var(--sp-dt-scale, 1)));
+    line-height: 1.12;
   }
 
   .table-page.table-page--desktop-stage .seat-wrapper .seat__stack,
   .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__stack {
-    font-size: min(1.44rem, calc(1.18rem * var(--sp-dt-scale, 1)));
-    line-height: 1.14;
+    font-size: min(1.72rem, calc(1.28rem * var(--sp-dt-scale, 1)));
+    line-height: 1.12;
     font-weight: 800;
   }
 
@@ -6268,9 +6268,9 @@
   }
 
   .table-page--desktop-stage .seat__cards--opponent:not(.seat__cards--revealed) {
-    --vh-card-h: max(26px, calc(var(--seat-avatar-size, 84px) * 0.42));
+    --vh-card-h: max(38px, calc(var(--seat-avatar-size, 84px) * 0.56));
     --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
-    --vh-step-f: var(--vh-step-f-base, 0.38);
+    --vh-step-f: var(--vh-step-f-base, 0.4);
     --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
     --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
     --vh-rot-scale: 0.45;
@@ -6287,6 +6287,21 @@
     translate: var(--sp-fan-clear-x, 0px) var(--sp-fan-clear-y, 0px);
     z-index: 6;
     filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.72)) var(--sp-note-scene,);
+  }
+
+  .table-page--desktop-stage[data-desktop-stage-compact='1']
+    .seat__cards--opponent:not(.seat__cards--revealed) {
+    --vh-card-h: max(46px, calc(var(--seat-avatar-size, 84px) * 0.66));
+    --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
+    --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
+    --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
+    --vh-corner-drop: calc(
+      var(--vh-card-w) * 0.5 * sin(var(--vh-outer-angle)) + var(--vh-card-h) * 0.2 *
+        (1 - cos(var(--vh-outer-angle)))
+    );
+    top: calc(
+      var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop)
+    );
   }
 
   .table-page--desktop-stage

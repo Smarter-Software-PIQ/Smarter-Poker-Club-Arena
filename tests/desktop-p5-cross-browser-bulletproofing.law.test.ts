@@ -187,6 +187,7 @@ describe('universal cross-browser desktop bulletproofing law', () => {
 
     expect(prefs).toContain("export type DesktopFontScale = 'standard' | 'large' | 'xlarge'");
     expect(prefs).toContain('export function cycleDesktopFontScale');
+    expect(tablePage).toContain('table-page--desktop-ui');
     expect(tablePage).toContain('data-desktop-stage-compact=');
     expect(tablePage).toContain('data-desktop-font-scale=');
     expect(tabBar).toContain("id: 'desktop-text-size'");
@@ -196,17 +197,24 @@ describe('universal cross-browser desktop bulletproofing law', () => {
     expect(tableCss).toContain("data-desktop-stage-compact='1'");
     expect(tableCss).toContain("data-desktop-font-scale='large'");
     expect(tableCss).toContain("data-desktop-font-scale='xlarge'");
+    expect(tableCss).toContain('.table-page.table-page--desktop-ui .seat');
+    expect(tableCss).toContain('--sp-card2-w: clamp(74px');
+    expect(tableCss).toContain('--vh-card-h: max(38px');
+    expect(tableCss).toContain('.table-page.table-page--desktop-ui .table-scaler');
+    expect(tableCss).toContain('--cp-chip-size: clamp(20px');
+    expect(tableCss).toContain('--dealer-btn-size: clamp(38px');
     expect(tableCss).toContain('.table-page.table-page .cp--compact .cp-amount');
     expect(tableCss).toContain('.table-page .pot-display__amount');
     expect(tableCss).toContain('.table-page .pre-action-btn');
     expect(tableCss).toContain('.table-page .tournament-dock__value');
-    expect(tableCss).toContain('--cp-chip-size: clamp(16px');
-    expect(tableCss).toContain('--dealer-btn-size: clamp(32px');
-    expect(tableCss).toContain('max-width: min(740px, calc(100% - 140px))');
-    expect(tableCss).toContain('width: min(calc(100% - 44px), 640px)');
+    expect(tableCss).toContain('max-width: min(780px, calc(100% - 140px))');
+    expect(tableCss).toContain('width: min(calc(100% - 44px), 700px)');
     expect(tableCss).toContain('pointer-events: none;');
-    expect(seatCss).toContain('calc(1.04rem * var(--sp-dt-scale, 1))');
-    expect(seatCss).toContain('calc(1.18rem * var(--sp-dt-scale, 1))');
+    expect(seatCss).toContain('calc(1.14rem * var(--sp-dt-scale, 1))');
+    expect(seatCss).toContain('calc(1.28rem * var(--sp-dt-scale, 1))');
+    expect(read('src/components/tournament/TournamentHUD.css')).toContain(
+      '.table-page--tournament.table-page--desktop-ui'
+    );
 
     expect(read('src/components/table/ChipAnimation.module.css')).toContain(
       'clamp(42px, 3.4vw, 56px)'
