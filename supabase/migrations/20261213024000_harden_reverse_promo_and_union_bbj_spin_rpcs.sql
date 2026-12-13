@@ -940,8 +940,15 @@ BEGIN
   SELECT p_union_id
    WHERE NOT EXISTS (SELECT 1 FROM public.union_wallets w WHERE w.union_id = p_union_id);
 
-  EXECUTE format('SELECT %I FROM public.union_wallets WHERE union_id = $1 FOR UPDATE', p_from_wallet)
-    INTO v_from USING p_union_id;
+  SELECT CASE p_from_wallet
+           WHEN 'promo_wallet' THEN promo_wallet
+           WHEN 'rake_wallet'  THEN rake_wallet
+           ELSE chip_balance
+         END
+    INTO v_from
+    FROM public.union_wallets
+   WHERE union_id = p_union_id
+   FOR UPDATE;
   IF COALESCE(v_from,0) < p_amount THEN
     RETURN jsonb_build_object('ok', false, 'reason', 'insufficient_union_funds',
       'wallet', p_from_wallet, 'available', COALESCE(v_from,0), 'requested', p_amount);
@@ -959,10 +966,16 @@ BEGIN
   v_saved := public.fn_ca_ledger_declaration_save(ARRAY['union_wallets']);
   PERFORM set_config('app.ledger_autoskip_union_wallets', '1', true);
 
-  EXECUTE format(
-    'UPDATE public.union_wallets SET %I = %I - $1, updated_at = now()
-      WHERE union_id = $2 RETURNING %I', p_from_wallet, p_from_wallet, p_from_wallet)
-    INTO v_after USING p_amount, p_union_id;
+  IF p_from_wallet = 'promo_wallet' THEN
+    UPDATE public.union_wallets SET promo_wallet = promo_wallet - p_amount, updated_at = now()
+     WHERE union_id = p_union_id RETURNING promo_wallet INTO v_after;
+  ELSIF p_from_wallet = 'rake_wallet' THEN
+    UPDATE public.union_wallets SET rake_wallet = rake_wallet - p_amount, updated_at = now()
+     WHERE union_id = p_union_id RETURNING rake_wallet INTO v_after;
+  ELSE
+    UPDATE public.union_wallets SET chip_balance = chip_balance - p_amount, updated_at = now()
+     WHERE union_id = p_union_id RETURNING chip_balance INTO v_after;
+  END IF;
   INSERT INTO public.union_wallet_transactions
     (union_id, wallet, direction, amount, balance_after, tx_type, notes)
   VALUES (p_union_id, p_from_wallet, 'debit', p_amount, v_after,
@@ -1229,6 +1242,7 @@ DECLARE
   v_actual_md5 text;
   v_secdef boolean;
   v_cfg text[];
+  v_acl_text text;
   v_oid oid;
 BEGIN
   FOR v_row IN
@@ -1246,14 +1260,14 @@ BEGIN
       ('public.fn_union_promo_send(uuid,numeric,text,uuid,uuid,uuid,text)',
        '7f1ae71239382a56e53b57ec863b661d', true, 'search_path=public, extensions, pg_temp', false),
       ('public.fn_spin_reserve_wallet_fund(uuid,numeric,text,text)',
-       '59f66f168ecb09664b9c2d991676d5f3', true, 'search_path=public, pg_temp', false),
+       'a8bf3e91487cb17ba9e333af3171b02b', true, 'search_path=public, pg_temp', false),
       ('public.fn_spin_reserve_wallet_fund_op(uuid,numeric,text,text,uuid,uuid)',
        '7521058d2644f0f63eb778becbebb661', true, 'search_path=public, pg_temp', false)
     ) AS t(sig, expected_md5, expected_secdef, expected_sp, allow_authenticated)
   LOOP
     v_oid := v_row.sig::regprocedure;
-    SELECT md5(pg_get_functiondef(v_oid)), prosecdef, proconfig
-      INTO v_actual_md5, v_secdef, v_cfg
+    SELECT md5(pg_get_functiondef(v_oid)), prosecdef, proconfig, COALESCE(proacl::text, '')
+      INTO v_actual_md5, v_secdef, v_cfg, v_acl_text
       FROM pg_proc WHERE oid = v_oid;
 
     IF v_actual_md5 IS DISTINCT FROM v_row.expected_md5 THEN
@@ -1265,17 +1279,20 @@ BEGIN
     IF NOT COALESCE(v_cfg @> ARRAY[v_row.expected_sp, 'lock_timeout=5s'], false) THEN
       RAISE EXCEPTION 'PROCONFIG_MISMATCH %: got %', v_row.sig, v_cfg;
     END IF;
-    IF has_function_privilege('anon', v_oid, 'EXECUTE') THEN
-      RAISE EXCEPTION 'ACL_LEAK %: anon has EXECUTE', v_row.sig;
+    IF v_acl_text = '' OR v_acl_text LIKE '{=X/%' OR v_acl_text LIKE '%,=X/%' THEN
+      RAISE EXCEPTION 'ACL_LEAK %: PUBLIC has invoke privilege (%)', v_row.sig, v_acl_text;
     END IF;
-    IF NOT has_function_privilege('service_role', v_oid, 'EXECUTE') THEN
-      RAISE EXCEPTION 'ACL_MISSING %: service_role lacks EXECUTE', v_row.sig;
+    IF v_acl_text LIKE '%anon=X/%' THEN
+      RAISE EXCEPTION 'ACL_LEAK %: anon has invoke privilege (%)', v_row.sig, v_acl_text;
     END IF;
-    IF v_row.allow_authenticated AND NOT has_function_privilege('authenticated', v_oid, 'EXECUTE') THEN
-      RAISE EXCEPTION 'ACL_MISSING %: authenticated lacks EXECUTE', v_row.sig;
+    IF v_acl_text NOT LIKE '%service_role=X/%' THEN
+      RAISE EXCEPTION 'ACL_MISSING %: service_role lacks invoke privilege (%)', v_row.sig, v_acl_text;
     END IF;
-    IF NOT v_row.allow_authenticated AND has_function_privilege('authenticated', v_oid, 'EXECUTE') THEN
-      RAISE EXCEPTION 'ACL_LEAK %: authenticated has EXECUTE', v_row.sig;
+    IF v_row.allow_authenticated AND v_acl_text NOT LIKE '%authenticated=X/%' THEN
+      RAISE EXCEPTION 'ACL_MISSING %: authenticated lacks invoke privilege (%)', v_row.sig, v_acl_text;
+    END IF;
+    IF NOT v_row.allow_authenticated AND v_acl_text LIKE '%authenticated=X/%' THEN
+      RAISE EXCEPTION 'ACL_LEAK %: authenticated has invoke privilege (%)', v_row.sig, v_acl_text;
     END IF;
   END LOOP;
 END;
