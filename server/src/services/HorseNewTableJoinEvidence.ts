@@ -29,6 +29,7 @@ const counts: Record<HorseNewTableJoinEvent, number> = {
 };
 
 let earlyViolations = 0;
+let clockSkewSamples = 0;
 let minObservedFirstHorseDelayMs: number | null = null;
 let maxObservedFirstHorseDelayMs: number | null = null;
 
@@ -51,6 +52,10 @@ export function recordNewTableHorseSeated(
     Number.isFinite(observedElapsedMs)
   ) {
     const rounded = Math.round(observedElapsedMs);
+    if (rounded < 0) {
+      clockSkewSamples = Math.min(Number.MAX_SAFE_INTEGER, clockSkewSamples + 1);
+      return;
+    }
     if (minObservedFirstHorseDelayMs === null || rounded < minObservedFirstHorseDelayMs) {
       minObservedFirstHorseDelayMs = rounded;
     }
@@ -69,6 +74,7 @@ export function resetHorseNewTableJoinEvidenceForTest(): void {
   counts.seated_first_horse = 0;
   counts.seated_staggered = 0;
   earlyViolations = 0;
+  clockSkewSamples = 0;
   minObservedFirstHorseDelayMs = null;
   maxObservedFirstHorseDelayMs = null;
 }
@@ -82,6 +88,7 @@ export function horseNewTableJoinEvidence() {
     rampWindowMs: NEW_TABLE_RAMP_WINDOW_MS,
     counts: Object.freeze({ ...counts }),
     earlyViolations,
+    clockSkewSamples,
     minObservedFirstHorseDelayMs,
     maxObservedFirstHorseDelayMs,
   });
