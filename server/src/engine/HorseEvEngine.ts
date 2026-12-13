@@ -214,6 +214,14 @@ export interface EvSpot {
    */
   deterministicEv?: boolean;
   /**
+   * horsePostflopIsPricedNeverRolled (default off; HorsePostflopIsPricedNeverRolled.ts): the standard error of the
+   * converged equity. Present (and deterministicEv not set): no indifference draw. The best action is picked when its EV
+   * gap over each other action exceeds PRICED_TIE_SE standard errors of that gap (the equity's SE times the gap's slope
+   * in equity, measured by pricing the spot again at equity + SE); otherwise the action that puts the fewest chips at
+   * risk among those it cannot be told from (fold / check, then call, then the smaller wager). Absent: unchanged.
+   */
+  pricedTie?: { equitySe: number };
+  /**
    * omahaSeatRelativeAggressionIsPriced (W1-C2): optional bet-branch-only realization override
    * (applied strictly to called/raised bet continuation, never to checkEV). Absent: equals `realization`.
    */
@@ -301,7 +309,13 @@ export interface EvVerdict {
   candidates: EvAction[];
   /** Present and true only when deterministicEv === true bypassed a multi-candidate mix pool. */
   deterministicMixResolved?: boolean;
+  /** EvSpot.pricedTie only: 'ev' = the best by more than PRICED_TIE_SE SE of every gap; 'lower_variance' = the tie
+   * rule picked the lowest-risk action among those within it. */
+  pricedTie?: 'ev' | 'lower_variance';
 }
+
+/** horsePostflopIsPricedNeverRolled: the gap a pick needs over another action, in standard errors of that gap. */
+export const PRICED_TIE_SE = 2;
 
 /** Share of the folded part of a range that hero was beating anyway. */
 const FOLDED_HANDS_HERO_BEAT = 0.85;
@@ -721,6 +735,11 @@ export function evaluateSpot(spot: EvSpot): EvVerdict {
     }
   }
 
+  // horsePostflopIsPricedNeverRolled: no draw; the best when it is told apart from every other action by its EV gap,
+  // else the lowest-risk action it cannot be told from.
+  if (spot.pricedTie !== undefined && spot.deterministicEv !== true)
+    return pricedTieVerdict(spot, candidates, best, c);
+
   // Mixed strategy at indifference: every candidate within the window is
   // weighted by how close it sits to the best. The best keeps at least the
   // largest share; a candidate at exactly the same EV shares evenly.
@@ -764,6 +783,47 @@ export function evaluateSpot(spot: EvSpot): EvVerdict {
   return { pick, best, candidates };
 }
 
+/** EvSpot.pricedTie (horsePostflopIsPricedNeverRolled): see the field. Pure; draws nothing. */
+function pricedTieVerdict(
+  spot: EvSpot,
+  candidates: EvAction[],
+  best: EvAction,
+  toCall: number
+): EvVerdict {
+  const raw = spot.pricedTie?.equitySe;
+  const se = typeof raw === 'number' && Number.isFinite(raw) ? clamp(raw, 0, 0.5) : 0;
+  if (!(se > 0) || candidates.length < 2) return { pick: best, best, candidates, pricedTie: 'ev' };
+  const eq0 = clamp(spot.equity, 0, 1);
+  const h = eq0 + se <= 1 ? se : -se;
+  const shifted = evaluateSpot({
+    ...spot,
+    equity: eq0 + h,
+    pricedTie: undefined,
+    deterministicEv: true,
+    indifference: undefined,
+    rand: () => 0.5,
+  });
+  const keyOf = (a: EvAction): string => `${a.kind}|${'amount' in a ? a.amount : ''}`;
+  const evAt = new Map(shifted.candidates.map((a) => [keyOf(a), a.ev] as const));
+  const slope = (a: EvAction): number => {
+    const v = evAt.get(keyOf(a));
+    return v === undefined || !Number.isFinite(v) ? 0 : (v - a.ev) / h;
+  };
+  const sBest = slope(best);
+  const pool = candidates.filter(
+    (a) => a === best || best.ev - a.ev <= PRICED_TIE_SE * Math.abs(sBest - slope(a)) * se
+  );
+  if (pool.length === 1) return { pick: best, best, candidates, pricedTie: 'ev' };
+  const risk = (a: EvAction): number =>
+    a.kind === 'fold' || a.kind === 'check'
+      ? 0
+      : a.kind === 'call'
+        ? toCall
+        : toCall + ('amount' in a ? a.amount : 0);
+  pool.sort((x, y) => risk(x) - risk(y) || y.ev - x.ev);
+  return { pick: pool[0], best, candidates, pricedTie: 'lower_variance' };
+}
+
 /**
  * The river fold/call line, from the same arithmetic: on the river r = 1,
  * so the call is right exactly when equity against the betting range clears
@@ -783,8 +843,20 @@ export function riverCallVerdict(args: {
   indifference?: HorseEvIndifferenceContext;
   /** horseCoreEvIsDeterministic (default off): strict deterministic evCall >= 0, zero args.rand() draw. */
   deterministicEv?: boolean;
+  /**
+   * horsePostflopIsPricedNeverRolled (default off): the converged equity's SE. Present (deterministicEv not set): no
+   * draw; the call when the equity clears the price by more than PRICED_TIE_SE SE, the fold (the lower-variance answer)
+   * when it is within that of it, the fold below it.
+   */
+  pricedTie?: { equitySe: number };
   rand: () => number;
-}): { call: boolean; required: number; evCall: number; deterministicBandResolved?: boolean } {
+}): {
+  call: boolean;
+  required: number;
+  evCall: number;
+  deterministicBandResolved?: boolean;
+  pricedTie?: 'ev' | 'lower_variance';
+} {
   const c = Math.max(0, Math.min(args.toCall, args.stack));
   const exact = Number.isFinite(args.callDeductionFraction);
   const rake = exact ? clamp(args.callDeductionFraction!, 0, 1) : clamp(args.rakeMarg ?? 0, 0, 0.5);
@@ -806,6 +878,13 @@ export function riverCallVerdict(args: {
   // Indifference band: within 1.5 equity points of the required number the
   // solver mixes; so does this.
   const gap = args.equity - required;
+  if (args.pricedTie !== undefined && args.deterministicEv !== true) {
+    const raw = args.pricedTie.equitySe;
+    const se = typeof raw === 'number' && Number.isFinite(raw) ? clamp(raw, 0, 0.5) : 0;
+    if (Math.abs(gap) > PRICED_TIE_SE * se && gap !== 0)
+      return { call: gap > 0, required, evCall, pricedTie: 'ev' };
+    return { call: false, required, evCall, pricedTie: 'lower_variance' };
+  }
   if (args.deterministicEv === true) {
     return {
       call: evCall >= 0,
