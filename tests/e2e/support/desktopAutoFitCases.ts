@@ -1713,4 +1713,348 @@ export function registerDesktopAutoFitCases(
       expect(mobileSizes.chipW).toBeLessThan(nativeDesktop.chipW);
     });
   });
+
+  test.describe('villain hole cards outboard, compact, animation & multi-mode live-DOM contract', () => {
+    const SCENARIOS = [
+      {
+        label: '2-max Heads-Up NLH desktop 1280x800',
+        seats: 2,
+        cards: 2,
+        width: 1280,
+        height: 800,
+        landscape: false,
+        narrowStage: false,
+        preferredHeroIdx: 0,
+      },
+      {
+        label: '6-max PLO6 desktop 1280x800',
+        seats: 6,
+        cards: 6,
+        width: 1280,
+        height: 800,
+        landscape: false,
+        narrowStage: false,
+        preferredHeroIdx: 0,
+      },
+      {
+        label: '8-max PLO4 desktop 1280x800',
+        seats: 8,
+        cards: 4,
+        width: 1280,
+        height: 800,
+        landscape: false,
+        narrowStage: false,
+        preferredHeroIdx: 0,
+      },
+      {
+        label: '9-max NLH Widescreen 16:10 Landscape 1440x900',
+        seats: 9,
+        cards: 2,
+        width: 1440,
+        height: 900,
+        landscape: true,
+        narrowStage: false,
+        preferredHeroIdx: 0,
+      },
+      {
+        label: '10-max PLO4 Widescreen 16:10 Landscape 1680x960',
+        seats: 10,
+        cards: 4,
+        width: 1680,
+        height: 960,
+        landscape: true,
+        narrowStage: false,
+        preferredHeroIdx: 0,
+      },
+      {
+        label: '9-max Crazy Pineapple Desktop Preferred Seat (opponent at bottom-center)',
+        seats: 9,
+        cards: 3,
+        width: 1280,
+        height: 800,
+        landscape: false,
+        narrowStage: false,
+        preferredHeroIdx: 3,
+      },
+      {
+        label: '6-max PLO6 Narrow Desktop Split-Screen 720x900',
+        seats: 6,
+        cards: 6,
+        width: 720,
+        height: 900,
+        landscape: false,
+        narrowStage: true,
+        preferredHeroIdx: 0,
+      },
+    ] as const;
+
+    for (const sc of SCENARIOS) {
+      test(`${sc.label}: real rendered DOM keeps villain cards strictly outboard, compact, and clear of plates`, async ({
+        page,
+      }, testInfo) => {
+        await page.setViewportSize({ width: sc.width, height: sc.height });
+        const pageClasses = [
+          'table-page',
+          'table-page--desktop-ui',
+          sc.landscape ? 'table-page--desktop-landscape' : '',
+          sc.narrowStage ? 'table-page--desktop-stage' : '',
+        ]
+          .filter(Boolean)
+          .join(' ');
+
+        await page.setContent(`<!doctype html><html><head>
+          <meta name="viewport" content="width=device-width, initial-scale=1">
+          <style>
+            * { box-sizing: border-box; animation: none !important; transition: none !important; }
+            html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #0b0e14; }
+            ${phase2Css}
+          </style>
+        </head><body>
+          <div class="${pageClasses}" data-hero="true" data-seats="${sc.seats}">
+            <div class="table-page__stage">
+              <div class="table-container">
+                <div class="table-scaler" style="${
+                  sc.landscape
+                    ? 'width:960px;height:600px;position:relative;margin:auto;'
+                    : 'width:480px;height:793px;position:relative;margin:auto;'
+                }">
+                  <div class="table-surface" style="position:absolute;inset:0;"></div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </body></html>`);
+
+        await page.addScriptTag({ content: bundle });
+
+        const report = await page.evaluate(
+          ({ seats, cards, landscape, preferredHeroIdx }) => {
+            const Lab = (window as unknown as { DesktopFitLab: any }).DesktopFitLab;
+            const scaler = document.querySelector<HTMLElement>('.table-scaler')!;
+            const unscaledW = scaler.clientWidth;
+            scaler.style.setProperty('--table-w', `${unscaledW}px`);
+            const ring = landscape ? Lab.landscapeSeatLayoutFor(seats) : Lab.seatLayoutFor(seats);
+
+            for (let i = 0; i < seats; i++) {
+              const pos = ring[i];
+              const isHero = i === preferredHeroIdx;
+              const isCustomHero = isHero && preferredHeroIdx !== 0;
+              const side = Lab.seatCardSide(pos.x, pos.y);
+              const wrapper = document.createElement('div');
+              wrapper.className = `seat-wrapper${isHero ? ' seat-wrapper--hero' : ''}${
+                isCustomHero ? ' seat-wrapper--hero-custom-slot' : ''
+              }${pos.y <= 15 ? ' seat-wrapper--cap seat-wrapper--top' : ''}`;
+              wrapper.style.left = `${pos.x}%`;
+              wrapper.style.top = `${pos.y}%`;
+              const cardsHtml = isHero
+                ? `<div class="seat__cards seat__cards--hero">${Array.from(
+                    { length: cards },
+                    () => '<div class="seat__card seat__card--face"></div>'
+                  ).join('')}</div>`
+                : `<div class="seat__cards seat__cards--opponent" style="--vh-n:${cards}">${Array.from(
+                    { length: cards },
+                    (_, idx) =>
+                      `<div class="seat__card seat__card--back" style="--vh-i:${idx}"><div class="card-image card-image--back"><div class="card-back"></div></div></div>`
+                  ).join('')}</div>`;
+              wrapper.innerHTML = `
+                <div class="seat${isHero ? ' seat--hero' : ''} seat--in-hand seat--cards-${side}" data-seat-idx="${i}">
+                  ${cardsHtml}
+                  <div class="seat__avatar-wrap"><div class="seat__avatar"></div></div>
+                  <div class="seat__info">
+                    <span class="seat__name">Seat_${i + 1}</span>
+                    <span class="seat__stack">1,250</span>
+                  </div>
+                </div>
+              `;
+              scaler.append(wrapper);
+            }
+
+            void scaler.offsetHeight;
+
+            const scalerRect = scaler.getBoundingClientRect();
+            const feltRect = landscape
+              ? {
+                  left: scalerRect.left + scalerRect.width * 0.08,
+                  right: scalerRect.left + scalerRect.width * 0.92,
+                  top: scalerRect.top + scalerRect.height * 0.11,
+                }
+              : {
+                  left: scalerRect.left + scalerRect.width * 0.134,
+                  right: scalerRect.left + scalerRect.width * 0.866,
+                  top: scalerRect.top + scalerRect.height * 0.089,
+                };
+
+            return Array.from(scaler.querySelectorAll<HTMLElement>('.seat:not(.seat--hero)')).map(
+              (seat) => {
+                const idx = Number(seat.dataset.seatIdx);
+                const pos = ring[idx];
+                const side = seat.classList.contains('seat--cards-left') ? 'left' : 'right';
+                const plate = seat
+                  .querySelector<HTMLElement>('.seat__info')!
+                  .getBoundingClientRect();
+                const avatar = seat
+                  .querySelector<HTMLElement>('.seat__avatar-wrap')!
+                  .getBoundingClientRect();
+                const cardEls = Array.from(
+                  seat.querySelectorAll<HTMLElement>('.seat__cards--opponent .seat__card')
+                );
+                const cardRects = cardEls.map((el) => el.getBoundingClientRect());
+                const fanLeft = Math.min(...cardRects.map((r) => r.left));
+                const fanRight = Math.max(...cardRects.map((r) => r.right));
+                const fanBottom = Math.max(...cardRects.map((r) => r.bottom));
+                const fanCenterX = (fanLeft + fanRight) / 2;
+                const seatCenterX = (plate.left + plate.right) / 2;
+                const cardH = parseFloat(getComputedStyle(cardEls[0]).height);
+                const avatarH = parseFloat(
+                  getComputedStyle(seat.querySelector<HTMLElement>('.seat__avatar-wrap')!).height
+                );
+                const overlapsPlate = cardRects.some(
+                  (r) =>
+                    r.left + 1 < plate.right &&
+                    plate.left + 1 < r.right &&
+                    r.top + 1 < plate.bottom &&
+                    plate.top + 1 < r.bottom
+                );
+                const touchesSideFelt =
+                  !landscape && pos.x <= 12
+                    ? fanRight > feltRect.left + 1
+                    : !landscape && pos.x >= 88
+                      ? fanLeft < feltRect.right - 1
+                      : false;
+                return {
+                  idx,
+                  pos,
+                  side,
+                  cardCount: cardEls.length,
+                  cardH,
+                  avatarH,
+                  ratio: avatarH > 0 ? cardH / avatarH : 0,
+                  isOutboard: side === 'left' ? fanCenterX < seatCenterX : fanCenterX > seatCenterX,
+                  overlapsPlate,
+                  touchesSideFelt,
+                  fanBottom,
+                  avatarBottom: avatar.bottom,
+                };
+              }
+            );
+          },
+          {
+            seats: sc.seats,
+            cards: sc.cards,
+            landscape: sc.landscape,
+            preferredHeroIdx: sc.preferredHeroIdx,
+          }
+        );
+
+        expect(report.length).toBe(sc.seats - 1);
+        for (const v of report) {
+          expect(v.cardCount).toBe(sc.cards);
+          expect(
+            v.isOutboard,
+            `${sc.label} seat ${v.idx} (${v.side}) must render outboard of seat center`
+          ).toBe(true);
+          expect(
+            v.overlapsPlate,
+            `${sc.label} seat ${v.idx} villain cards must never overlap nameplate`
+          ).toBe(false);
+          expect(
+            v.touchesSideFelt,
+            `${sc.label} seat ${v.idx} side-rail villain cards must never touch felt`
+          ).toBe(false);
+          expect(
+            v.cardH,
+            `${sc.label} seat ${v.idx} must stay compact (<= max(20, 0.36 * avatar))`
+          ).toBeLessThanOrEqual(Math.max(20, v.avatarH * 0.365));
+          expect(v.cardH).toBeGreaterThanOrEqual(16.5);
+        }
+
+        // Capture a visual artifact on the 6-max PLO6 desktop showcase for review
+        if (sc.seats === 6 && sc.cards === 6 && !sc.narrowStage) {
+          const shot = await page.screenshot({ type: 'png' });
+          await testInfo.attach('villain-cards-6max-plo6-outboard.png', {
+            body: shot,
+            contentType: 'image/png',
+          });
+        }
+      });
+    }
+
+    test('compact 2x2 multi-table tile (13px floor), high-contrast 1px rim, Pineapple discard specificity, PLO4 stagger & solo waiting notice', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.setContent(`<!doctype html><html><head>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+          * { box-sizing: border-box; }
+          html, body { margin: 0; padding: 0; background: #0b0e14; }
+          ${phase2Css}
+        </style>
+      </head><body>
+        <div class="multi-table-grid multi-table-grid--cols-2-row-2">
+          <div class="multi-table-grid__cell">
+            <div id="tile-page" class="table-page table-page--desktop-stage" data-desktop-stage-compact="1" data-desktop-high-contrast="1" data-seats="6">
+              <div class="table-scaler" style="--table-w:320px;position:relative;width:320px;height:520px;">
+                <div class="seat seat--in-hand seat--cards-right" style="--seat-avatar-size:36px;">
+                  <div id="tile-fan" class="seat__cards seat__cards--opponent" style="--vh-n:2;">
+                    <div id="tile-card" class="seat__card seat__card--back" style="--vh-i:0;">
+                      <div class="card-image card-image--back"><div id="hc-back" class="card-back"></div></div>
+                    </div>
+                  </div>
+                </div>
+                <div id="pineapple-fan" class="seat__cards seat__cards--opponent" style="--vh-n:3;">
+                  <div id="pineapple-discard" class="seat__card seat__card--back seat__card--discarding" style="--vh-i:2;"></div>
+                </div>
+                <div id="plo-fan" class="seat__cards seat__cards--opponent seat__cards--dealing" style="--vh-n:4;">
+                  <div class="seat__card seat__card--back" style="--vh-i:0;"></div>
+                  <div class="seat__card seat__card--back" style="--vh-i:1;"></div>
+                  <div class="seat__card seat__card--back" style="--vh-i:2;"></div>
+                  <div class="seat__card seat__card--back" style="--vh-i:3;"></div>
+                </div>
+                <div id="solo-notice" class="cash-solo-waiting-notice" role="status">
+                  <p class="cash-solo-waiting-notice__text">Waiting For Players</p>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </body></html>`);
+
+      const metrics = await page.evaluate(() => {
+        const tileCardH = parseFloat(
+          getComputedStyle(document.getElementById('tile-card')!).height
+        );
+        const hcBorderW = parseFloat(
+          getComputedStyle(document.getElementById('hc-back')!).borderTopWidth
+        );
+        const discardStyle = getComputedStyle(document.getElementById('pineapple-discard')!);
+        const ploDelays = Array.from(
+          document.querySelectorAll<HTMLElement>('#plo-fan .seat__card')
+        ).map((el) => parseFloat(getComputedStyle(el).animationDelay));
+        const noticeStyle = getComputedStyle(document.getElementById('solo-notice')!);
+        return {
+          tileCardH,
+          hcBorderW,
+          discardAnim: discardStyle.animationName,
+          ploDelays,
+          noticePointerEvents: noticeStyle.pointerEvents,
+        };
+      });
+
+      // 36px tiled avatar * 0.346 = 12.45px -> clamped to 13px compact floor (not bloated to 17px!)
+      expect(metrics.tileCardH).toBeGreaterThanOrEqual(12.5);
+      expect(metrics.tileCardH).toBeLessThanOrEqual(14);
+      // High-contrast mode uses crisp 1px rim on compact villain backs
+      expect(metrics.hcBorderW).toBeCloseTo(1, 1);
+      // Crazy Pineapple opponent discard plays cardDiscardOut (NOT opponentCardDeal!)
+      expect(metrics.discardAnim).toBe('cardDiscardOut');
+      // PLO4 opponent deal stagger is strictly monotonic (0s, 0.03s, 0.06s, 0.09s) — card 2 is NOT 0.1s!
+      expect(metrics.ploDelays[0]).toBeCloseTo(0, 3);
+      expect(metrics.ploDelays[1]).toBeCloseTo(0.03, 3);
+      expect(metrics.ploDelays[2]).toBeCloseTo(0.06, 3);
+      expect(metrics.ploDelays[3]).toBeCloseTo(0.09, 3);
+      // Solo cash waiting notice is strictly click-through
+      expect(metrics.noticePointerEvents).toBe('none');
+    });
+  });
 }

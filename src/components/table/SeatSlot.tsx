@@ -80,6 +80,7 @@ const PEEL_SUIT_GLYPH: Record<string, string> = {
 import { cardSlideTelemetry } from '../../services/CardSlideTelemetry';
 import { computePeel, flatPeel, liftAtProgress, type PeelFrame } from './cardPeel';
 import { seatCardSide, type CardSide } from '../../lib/tableSeatGeometry';
+import { VILLAIN_FAN } from './villainFanSpec';
 import './avatarChoreography.css';
 import {
   formatPrizeAtUnit,
@@ -776,38 +777,16 @@ function getActionLabel(
 // ═══════════════════════════════════════════════════════════════════════════════
 
 /**
- * THE VILLAIN CLUSTER TUNING — Dan 2026-08-26, corrected same day against the
- * PokerBros close-ups: "THE FANNING WAS ONLY EVER SUPPOSED TO BE DONE FOR THE
- * HERO'S SEAT." A villain's face-down hand is a SMALL rotational cluster —
- * card size fixed at ~0.52 x avatar in CSS — and these two numbers are the
- * ONLY thing that changes with card count:
- *
- *   step  horizontal slide per card, as a fraction of card width. A pair
- *         sits side-by-side (0.42); bigger hands nest their bottoms tighter
- *         because the ROTATION is what separates them.
- *   rot   degrees of splay per card, pivoting about a point below the card's
- *         bottom edge, symmetric around the cluster centre. 7deg keeps a
- *         hold'em pair nearly parallel like the reference; 12deg gives 4-6
- *         cards the full rosette.
+ * THE VILLAIN CLUSTER TUNING — Dan 2026-08-26 (hardened outboard 2026-12-13):
+ * A villain's face-down hand is a compact rotational cluster on the seat's
+ * outboard shoulder (`--vh-card-h: max(17px, calc(var(--seat-avatar-size) * 0.346))`
+ * in SeatSlot.css; tuning constants live in `./villainFanSpec.ts` and are shared
+ * with `mobileAvatarReservations.ts` as a single source of truth).
  *
  * Applied as CSS custom properties on the cluster container (never as inline
  * pixel values), so the geometry stays inspectable in devtools and the
  * responsive system retunes it through --seat-avatar-size alone.
- *
- * 3 is not a live variant; it falls between 2 and 4 so a malformed count
- * clamped into the sane band still renders sensibly.
  */
-const VILLAIN_FAN: Record<number, { step: number; rot: number }> = {
-  /* Dan 2026-08-26 round 3: "more tightly compacted together, not so spread
-     out" — the slide per card came down across the board; the rotation is
-     what separates the backs, exactly like the reference crops. */
-  1: { step: 0.3, rot: 0 },
-  2: { step: 0.3, rot: 7 },
-  3: { step: 0.18, rot: 10 },
-  4: { step: 0.14, rot: 12 },
-  5: { step: 0.13, rot: 12 },
-  6: { step: 0.12, rot: 12 },
-};
 
 /**
  * One card in a seat's row.
@@ -1215,9 +1194,9 @@ export const SeatSlot = memo(
 
     /**
      * WHICH SIDE THIS SEAT'S CARDS HANG OFF — see `seatCardSide` in
-     * lib/tableSeatGeometry.ts for the rule itself (outboard at the top cap,
-     * inboard everywhere else) and for why it is derived from position rather
-     * than from a seat index.
+     * lib/tableSeatGeometry.ts for the rule itself (strictly outboard on every
+     * seat: left on left-side seats, right on right-side and top-center seats)
+     * and for why it is derived from position rather than from a seat index.
      *
      * Measured rather than passed as a prop: adding one would mean editing
      * TablePage, which several other workstreams are in at once, and the seat
@@ -3175,10 +3154,10 @@ export const SeatSlot = memo(
     return (
       <div
         ref={seatRef}
-        /* `seat--cards-left` / `seat--cards-right` is the side derived above —
-           outboard at the top cap, inboard everywhere else, see `seatCardSide`.
-           It rides on the seat rather than on the card row so the CSS can key
-           both the hero row and the opponent row off one class. */
+        /* `seat--cards-left` / `seat--cards-right` is the outboard side derived
+           above via `seatCardSide` (left on left-side seats, right on right-side
+           and center seats). It rides on the seat rather than on the card row
+           so CSS keys both opponent and hero rules off one class. */
         className={`${containerClasses} seat--cards-${cardSide}${foldIdentityHidden ? ' seat--fold-hidden' : ''}`}
         onClick={() => {
           if (!foldIdentityHidden) callbacksRef.current.onAction?.();
