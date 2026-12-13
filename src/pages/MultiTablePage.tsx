@@ -914,7 +914,7 @@ export default function MultiTablePage() {
    */
   const capNoticeAtRef = useRef<Record<string, number>>({});
   const notifyCapReached = useCallback(
-    (reason: 'add' | 'route' | 'seated', tableId?: string) => {
+    (reason: 'add' | 'route' | 'seated' | 'hub', tableId?: string) => {
       // Dan 2026-08-21: a tournament seat that cannot be opened is not a toast
       // - the player is about to be blinded off a game they paid for. Announce
       // the refusal so TournamentAutoSeat can raise the large popup.
@@ -930,8 +930,10 @@ export default function MultiTablePage() {
       const msg =
         reason === 'seated'
           ? `You are already playing ${MAX_TABLES} tables. Close one to open the table you were just seated at.`
-          : `You are playing the maximum of ${MAX_TABLES} tables. Close one first.`;
-      toast.warning(msg, 6000);
+          : reason === 'hub'
+            ? `Too many pages are open (${MAX_TABLES} max). Close a page first.`
+            : `You are playing the maximum of ${MAX_TABLES} tables. Close one first.`;
+      toast.warning(msg, 6000, undefined, `cap-${reason}-${now}`);
     },
     [toast]
   );
@@ -2244,7 +2246,7 @@ export default function MultiTablePage() {
       return;
     }
     if (prev.length >= MAX_TABLES) {
-      notifyCapReached('add');
+      notifyCapReached('hub');
       return;
     }
     const next = [
@@ -2293,7 +2295,7 @@ export default function MultiTablePage() {
       return;
     }
     if (prev.length >= MAX_TABLES) {
-      notifyCapReached('add');
+      notifyCapReached('hub');
       return;
     }
     const next = [...prev, makeHubTab(path)];

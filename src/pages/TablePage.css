@@ -6132,10 +6132,13 @@ html.reduced-effects .table-page .seat__info,
   }
 
   /* Expand desktop bottom control bars beyond the 500px mobile ceiling while
-     preserving bottom-left HUD and bottom-right chat clearance. */
+     preserving bottom-left HUD and bottom-right chat clearance. Painted Action
+     Controller sizing (.action-panel[data-controller-color]) owns its exact
+     chassis.webp aspect ratio and hit-box geometry in ActionController.css and
+     must never be stretched or overridden here. */
   .table-page .action-panel .action-row,
   .table-page .pre-action-bar .pre-action-buttons,
-  .table-page .action-panel .raise-layout {
+  .table-page .action-panel:not([data-controller-color]) .raise-layout {
     max-width: min(780px, calc(100% - 140px));
     gap: 14px;
   }
@@ -6166,28 +6169,28 @@ html.reduced-effects .table-page .seat__info,
     font-weight: 800;
   }
 
-  .table-page .action-panel .raise-preset {
+  .table-page .action-panel:not([data-controller-color]) .raise-preset {
     min-height: 52px;
     font-size: min(1.55rem, calc(1.08rem * var(--sp-dt-scale, 1)));
     font-weight: 800;
   }
 
-  .table-page .action-panel .raise-adjust {
+  .table-page .action-panel:not([data-controller-color]) .raise-adjust {
     width: 52px;
     height: 52px;
     font-size: 1.5rem;
   }
 
-  .table-page .action-panel .raise-value {
+  .table-page .action-panel:not([data-controller-color]) .raise-value {
     min-width: 164px;
   }
 
-  .table-page .action-panel .raise-value__amount,
-  .table-page .action-panel .raise-value__input {
+  .table-page .action-panel:not([data-controller-color]) .raise-value__amount,
+  .table-page .action-panel:not([data-controller-color]) .raise-value__input {
     font-size: min(2.25rem, calc(1.56rem * var(--sp-dt-scale, 1)));
   }
 
-  .table-page .action-panel .raise-confirm {
+  .table-page .action-panel:not([data-controller-color]) .raise-confirm {
     min-height: 56px;
     font-size: min(1.75rem, calc(1.24rem * var(--sp-dt-scale, 1)));
   }
@@ -6284,7 +6287,7 @@ html.reduced-effects .table-page .seat__info,
 
   .table-page.table-page--desktop-stage .action-panel .action-row,
   .table-page.table-page--desktop-stage .pre-action-bar .pre-action-buttons,
-  .table-page.table-page--desktop-stage .action-panel .raise-layout {
+  .table-page.table-page--desktop-stage .action-panel:not([data-controller-color]) .raise-layout {
     max-width: min(780px, calc(100% - 140px));
     gap: 14px;
   }
@@ -6306,14 +6309,18 @@ html.reduced-effects .table-page .seat__info,
     font-weight: 800;
   }
 
-  .table-page.table-page--desktop-stage .action-panel .raise-preset {
+  .table-page.table-page--desktop-stage .action-panel:not([data-controller-color]) .raise-preset {
     min-height: 52px;
     font-size: min(1.55rem, calc(1.08rem * var(--sp-dt-scale, 1)));
     font-weight: 800;
   }
 
-  .table-page.table-page--desktop-stage .action-panel .raise-value__amount,
-  .table-page.table-page--desktop-stage .action-panel .raise-value__input {
+  .table-page.table-page--desktop-stage
+    .action-panel:not([data-controller-color])
+    .raise-value__amount,
+  .table-page.table-page--desktop-stage
+    .action-panel:not([data-controller-color])
+    .raise-value__input {
     font-size: min(2.25rem, calc(1.56rem * var(--sp-dt-scale, 1)));
   }
 
