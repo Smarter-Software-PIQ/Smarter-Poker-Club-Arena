@@ -28,6 +28,7 @@ const swipe = createRef<HubFrameSwipeHandlers>() as React.RefObject<HubFrameSwip
   start: vi.fn(),
   move: vi.fn(),
   end: vi.fn(),
+  cancel: vi.fn(),
 };
 
 function mount(overrides: Partial<React.ComponentProps<typeof HubFrame>> = {}) {
@@ -203,9 +204,12 @@ describe('input inside the frame reaches the strip', () => {
     const doc = docOf(iframe);
     const TE = (doc.defaultView as unknown as { TouchEvent?: typeof Event })?.TouchEvent ?? Event;
     doc.dispatchEvent(new TE('touchstart', { bubbles: true }));
-    doc.dispatchEvent(new TE('touchend', { bubbles: true }));
+    const release = new TE('touchend', { bubbles: true });
+    doc.dispatchEvent(release);
+    doc.dispatchEvent(new TE('touchcancel', { bubbles: true }));
     expect(swipe.current.start).toHaveBeenCalled();
-    expect(swipe.current.end).toHaveBeenCalled();
+    expect(swipe.current.end).toHaveBeenCalledExactlyOnceWith(release);
+    expect(swipe.current.cancel).toHaveBeenCalledOnce();
   });
 });
 

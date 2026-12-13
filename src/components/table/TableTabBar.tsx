@@ -404,6 +404,11 @@ export function TableTabBar({
   const [quickMenu, setQuickMenu] = useState<{ tabId: string; left: number; top: number } | null>(
     null
   );
+  // A swipe or shortcut may change focus without a pill click. Never leave
+  // the previous game's seat actions covering the new game.
+  useEffect(() => {
+    setQuickMenu(null);
+  }, [activeTabId, isOffRoute]);
   const [dragState, setDragState] = useState<{ id: string; dx: number } | null>(null);
   const gestureRef = useRef<{
     id: string;
@@ -628,14 +633,14 @@ export function TableTabBar({
         gestureRef.current = null;
         return;
       }
-      if (tabId === activeTabId && anchor) {
+      if (!isOffRoute && tabId === activeTabId && anchor) {
         if (quickMenu?.tabId === tabId) setQuickMenu(null);
         else openQuickMenu(tabId, anchor.getBoundingClientRect());
         return;
       }
       onTabSelect(tabId);
     },
-    [onTabSelect, activeTabId, quickMenu, openQuickMenu]
+    [onTabSelect, activeTabId, quickMenu, openQuickMenu, isOffRoute]
   );
 
   /** A LOBBY tab is a placeholder, not a seat — no engine, no chips. A HUB

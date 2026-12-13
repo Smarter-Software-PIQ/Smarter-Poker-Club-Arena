@@ -77,7 +77,8 @@ import { openInBrowser } from '../../lib/openExternal';
 export interface HubFrameSwipeHandlers {
   start: (e: TouchEvent) => void;
   move: (e: TouchEvent) => void;
-  end: () => void;
+  end: (e: TouchEvent) => void;
+  cancel: () => void;
 }
 
 export interface HubFrameProps {
@@ -204,7 +205,8 @@ export function HubFrame({
 
       const onStart = (e: TouchEvent) => swipe.current?.start(e);
       const onMove = (e: TouchEvent) => swipe.current?.move(e);
-      const onEnd = () => swipe.current?.end();
+      const onEnd = (e: TouchEvent) => swipe.current?.end(e);
+      const onCancel = () => swipe.current?.cancel();
       /* Only the strip's MODIFIED shortcuts (Alt+Shift+Arrow reorder, Alt+U)
          cross the frame boundary. Tab and the digits are ordinary keys inside a
          web page - Tab moves focus, digits answer a Trivia question - and a real
@@ -241,14 +243,14 @@ export function HubFrame({
       doc.addEventListener('touchstart', onStart, { passive: true });
       doc.addEventListener('touchmove', onMove, { passive: true });
       doc.addEventListener('touchend', onEnd, { passive: true });
-      doc.addEventListener('touchcancel', onEnd, { passive: true });
+      doc.addEventListener('touchcancel', onCancel, { passive: true });
       doc.addEventListener('keydown', onKey);
       doc.addEventListener('click', onClick, true);
       detachDoc = () => {
         doc!.removeEventListener('touchstart', onStart);
         doc!.removeEventListener('touchmove', onMove);
         doc!.removeEventListener('touchend', onEnd);
-        doc!.removeEventListener('touchcancel', onEnd);
+        doc!.removeEventListener('touchcancel', onCancel);
         doc!.removeEventListener('keydown', onKey);
         doc!.removeEventListener('click', onClick, true);
       };

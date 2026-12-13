@@ -1043,3 +1043,79 @@ describe('cash View reuses mounted game tabs', () => {
     expect(state.reportAtUnmount.has('A')).toBe(false);
   });
 });
+
+describe('live table swipes', () => {
+  const finger = (clientX: number, clientY = 100) => ({ identifier: 7, clientX, clientY });
+  async function openSeats() {
+    await seatA();
+    await settle(await reconnect(), ['A', 'B']);
+    return ['A', 'B'].map((id) => screen.getByTestId('felt-' + id));
+  }
+  it('commits both directions from release even without a rendered move, preserving both sessions', async () => {
+    const [a, b] = await openSeats();
+    for (const [from, to, dx, id] of [
+      [a, b, -110, 'B'],
+      [b, a, 110, 'A'],
+      [a, b, 110, 'B'],
+      [b, a, -110, 'A'],
+    ] as const) {
+      fireEvent.touchStart(from, { touches: [finger(180)] });
+      fireEvent.touchEnd(from, { touches: [], changedTouches: [finger(180 + dx)] });
+      expect(screen.getByTestId('location').textContent).toBe('/table/' + id);
+      expect(screen.getByTestId('tabs').getAttribute('data-active')).toBe(id);
+      expect(to.closest('.multi-table-page__table-slot--active')).toBeTruthy();
+      expect(screen.getByTestId('felt-A')).toBe(a);
+      expect(screen.getByTestId('felt-B')).toBe(b);
+      expect(state.reportAtUnmount.size).toBe(0);
+    }
+  });
+  it('discards cancelled, reversed, vertical and multi-finger drags without leaking a switch into a tap', async () => {
+    const [a] = await openSeats();
+    const strip = a.closest<HTMLElement>('.multi-table-page__container')!;
+    for (const outcome of ['cancel', 'reverse', 'vertical', 'pinch']) {
+      fireEvent.touchStart(a, { touches: [finger(180)] });
+      fireEvent.touchMove(a, { touches: [finger(60)] });
+      if (outcome === 'cancel') fireEvent.touchCancel(a);
+      else {
+        if (outcome === 'pinch')
+          fireEvent.touchStart(a, { touches: [finger(60), { ...finger(240), identifier: 8 }] });
+        fireEvent.touchEnd(a, {
+          touches: [],
+          changedTouches: [
+            outcome === 'reverse'
+              ? finger(180)
+              : outcome === 'vertical'
+                ? finger(60, 300)
+                : finger(60),
+          ],
+        });
+      }
+      expect(strip.style.transform).toBe('none');
+      fireEvent.touchStart(a, { touches: [finger(100)] });
+      fireEvent.touchEnd(a, { touches: [], changedTouches: [finger(100)] });
+      expect(screen.getByTestId('location').textContent).toBe('/table/A');
+    }
+  });
+  it('retains strip geometry at the fourth seat and ignores an interrupted switch', async () => {
+    await openSeats();
+    await settle(await reconnect(), ['A', 'B', 'C', 'D']);
+    fireEvent.click(screen.getByTestId('tab-D'));
+    const d = screen.getByTestId('felt-D');
+    const slot = (id: string) =>
+      screen.getByTestId('felt-' + id).closest<HTMLElement>('.multi-table-page__table-slot')!;
+    fireEvent.touchStart(d, { touches: [finger(150)] });
+    fireEvent.touchMove(d, { touches: [finger(50)] });
+    expect(slot('B').style.display).not.toBe('none');
+    expect(slot('B').style.visibility).toBe('hidden');
+    expect(slot('A').style.transform).toBe('translateX(400%)');
+    fireEvent.touchEnd(d, { touches: [], changedTouches: [finger(50)] });
+    expect(screen.getByTestId('location').textContent).toBe('/table/A');
+    const a = screen.getByTestId('felt-A');
+    fireEvent.touchStart(a, { touches: [finger(150)] });
+    fireEvent.touchMove(a, { touches: [finger(50)] });
+    fireEvent.click(screen.getByTestId('tab-C'));
+    fireEvent.touchEnd(a, { touches: [], changedTouches: [finger(50)] });
+    expect(screen.getByTestId('location').textContent).toBe('/table/C');
+    expect(state.reportAtUnmount.size).toBe(0);
+  });
+});
