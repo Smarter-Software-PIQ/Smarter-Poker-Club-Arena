@@ -599,9 +599,11 @@
   line-height: 1;
 }
 
-@container playing-card (max-width: 48px) {
+@container playing-card (max-width: 40px) {
   .card-image--back .card-back {
     --cb-image: var(--cb-compact-image, var(--cb-full-image));
+    background-size: cover, cover;
+    border-color: rgba(255, 255, 255, 0.95);
   }
 }
 

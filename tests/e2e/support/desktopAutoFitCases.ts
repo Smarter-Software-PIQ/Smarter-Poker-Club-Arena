@@ -2032,12 +2032,31 @@ export function registerDesktopAutoFitCases(
           document.querySelectorAll<HTMLElement>('#plo-fan .seat__card')
         ).map((el) => parseFloat(getComputedStyle(el).animationDelay));
         const noticeStyle = getComputedStyle(document.getElementById('solo-notice')!);
+        // Also verify crisp normal-mode villain back rendering (non-high-contrast)
+        const normalPage = document.createElement('div');
+        normalPage.className = 'table-page table-page--desktop-ui';
+        normalPage.innerHTML =
+          '<div class="seat seat--in-hand seat--cards-right" style="--seat-avatar-size:68px;">' +
+          '<div id="crisp-fan" class="seat__cards seat__cards--opponent" style="--vh-n:2;">' +
+          '<div id="crisp-card" class="seat__card seat__card--back" style="--vh-i:0;">' +
+          '<div class="card-image card-image--back card-image--sm"><div id="crisp-back" class="card-back card-back--classic_red"></div></div>' +
+          '</div></div></div>';
+        document.body.appendChild(normalPage);
+        const crispFanStyle = getComputedStyle(document.getElementById('crisp-fan')!);
+        const crispCardStyle = getComputedStyle(document.getElementById('crisp-card')!);
+        const crispBackStyle = getComputedStyle(document.getElementById('crisp-back')!);
         return {
           tileCardH,
           hcBorderW,
           discardAnim: discardStyle.animationName,
           ploDelays,
           noticePointerEvents: noticeStyle.pointerEvents,
+          crispFanFilter: crispFanStyle.filter,
+          crispCardBg: crispCardStyle.backgroundColor,
+          crispCardShadow: crispCardStyle.boxShadow,
+          crispBackSize: crispBackStyle.backgroundSize,
+          crispBackBorderW: parseFloat(crispBackStyle.borderTopWidth),
+          crispBackBorderColor: crispBackStyle.borderTopColor,
         };
       });
 
@@ -2046,6 +2065,15 @@ export function registerDesktopAutoFitCases(
       expect(metrics.tileCardH).toBeLessThanOrEqual(14);
       // High-contrast mode uses crisp 1px rim on compact villain backs
       expect(metrics.hcBorderW).toBeCloseTo(1, 1);
+      // Normal villain backs render full-bleed cover with one crisp white 1px stock rim,
+      // transparent outer wrapper, dark separation shadow (no double white ring), and zero parent drop-shadow blur
+      expect(metrics.crispFanFilter).toBe('none');
+      expect(metrics.crispCardBg).toBe('rgba(0, 0, 0, 0)');
+      expect(metrics.crispCardShadow).not.toContain('255, 255, 255');
+      expect(metrics.crispBackSize).toContain('cover');
+      expect(metrics.crispBackSize).not.toContain('contain');
+      expect(metrics.crispBackBorderW).toBeCloseTo(1, 1);
+      expect(metrics.crispBackBorderColor).toMatch(/rgba?\(255,\s*255,\s*255/);
       // Crazy Pineapple opponent discard plays cardDiscardOut (NOT opponentCardDeal!)
       expect(metrics.discardAnim).toBe('cardDiscardOut');
       // PLO4 opponent deal stagger is strictly monotonic (0s, 0.03s, 0.06s, 0.09s) — card 2 is NOT 0.1s!
