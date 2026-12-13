@@ -687,7 +687,13 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
             select: () => ({
               eq: () => ({
                 is: async () => ({
-                  data: [{ user_id: 'human-1', seat_number: 1 }],
+                  data: [
+                    {
+                      user_id: 'human-1',
+                      seat_number: 1,
+                      joined_at: insideShift.toISOString(),
+                    },
+                  ],
                   error: null,
                 }),
               }),
@@ -699,12 +705,20 @@ describe('Phase 2 Stream 3: Club Arena engine hardening', () => {
 
       onLoneHumanSeated((id) => fleet.rescueLoneHumanOnArrival(id));
 
-      // Burst of two signals coalesces into one debounced targeted rescue.
+      // Minimum delay floor must be at least 40 seconds (Dan 2026-12-13).
+      expect(HorseFleetManager.LONE_HUMAN_RESCUE_DEBOUNCE_MS).toBeGreaterThanOrEqual(40_000);
+
+      // Burst of two signals coalesces into one delayed targeted rescue.
       noteLoneHumanSeated('cash-rescue-1');
       noteLoneHumanSeated('cash-rescue-1');
       expect(seatHorseSpy).not.toHaveBeenCalled();
 
-      await vi.advanceTimersByTimeAsync(HorseFleetManager.LONE_HUMAN_RESCUE_DEBOUNCE_MS + 10);
+      // Never seats before the 40-second minimum floor.
+      await vi.advanceTimersByTimeAsync(39_999);
+      expect(seatHorseSpy).not.toHaveBeenCalled();
+
+      // Seats once the deterministic 40–55s window elapses and wakes the table.
+      await vi.advanceTimersByTimeAsync(20_000);
 
       expect(seatHorseSpy).toHaveBeenCalledTimes(1);
       expect(seatHorseSpy.mock.calls[0][0]).toBe('cash-rescue-1');
