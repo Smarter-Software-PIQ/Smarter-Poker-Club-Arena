@@ -94,7 +94,7 @@ vi.mock('../../src/lib/supabase', () => {
       select: () => q,
       eq: () => q,
       order: () => q,
-      limit: () => Promise.resolve({ data: [], error: null }),
+      limit: (n?: number) => (n === 0 ? Promise.resolve({ data: [], error: null }) : q),
       then: (ok: (r: unknown) => unknown) =>
         Promise.resolve({ data: fixture.tournaments, error: null }).then(ok),
     };
