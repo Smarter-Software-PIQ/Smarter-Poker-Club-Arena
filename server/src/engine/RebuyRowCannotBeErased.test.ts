@@ -28,8 +28,32 @@
 import { beforeEach, describe, it, expect, vi, afterEach } from 'vitest';
 
 beforeEach(() => {
-  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0), shouldAdvanceTime: true });
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
 });
+
+async function runWithFakeTimers<T>(work: Promise<T>, stepMs = 10, maxSteps = 500): Promise<T> {
+  let settled = false;
+  let value!: T;
+  let error: unknown;
+  let rejected = false;
+  work.then(
+    (v) => {
+      settled = true;
+      value = v;
+    },
+    (e) => {
+      settled = true;
+      rejected = true;
+      error = e;
+    }
+  );
+  for (let i = 0; i < maxSteps && !settled; i++) {
+    await vi.advanceTimersByTimeAsync(stepMs);
+  }
+  if (!settled) throw new Error('fake-timer work did not settle');
+  if (rejected) throw error;
+  return value;
+}
 
 const loadSeatedPlayers = vi.fn();
 const atomicCashout = vi.fn();
@@ -109,7 +133,7 @@ describe('the rebuy pause sees a ledger row as an answer', () => {
     );
 
     const t0 = Date.now();
-    await engine.waitForRebuyDecisions(['hero'], 4000);
+    await runWithFakeTimers(engine.waitForRebuyDecisions(['hero'], 4000));
     const elapsed = Date.now() - t0;
 
     expect(elapsed).toBeLessThan(1500);
@@ -124,7 +148,7 @@ describe('the rebuy pause sees a ledger row as an answer', () => {
     );
 
     const t0 = Date.now();
-    await engine.waitForRebuyDecisions(['hero'], 600);
+    await runWithFakeTimers(engine.waitForRebuyDecisions(['hero'], 600));
     const elapsed = Date.now() - t0;
 
     expect(elapsed).toBeGreaterThanOrEqual(550);
@@ -159,7 +183,7 @@ describe('the busted-seat stand-up keeps a seat with money in flight', () => {
       fromStub({ table_pending_addons: [{ user_id: 'hero' }] }) as never
     );
 
-    await engine.standUpBustedCashPlayers();
+    await runWithFakeTimers(engine.standUpBustedCashPlayers());
 
     expect(atomicCashout).not.toHaveBeenCalled();
     expect(markSeatAsLeft).not.toHaveBeenCalled();
@@ -171,7 +195,7 @@ describe('the busted-seat stand-up keeps a seat with money in flight', () => {
     vi.spyOn(supabase, 'from').mockImplementation(fromStub({ table_pending_addons: [] }) as never);
     atomicCashout.mockResolvedValue(undefined);
 
-    await engine.standUpBustedCashPlayers();
+    await runWithFakeTimers(engine.standUpBustedCashPlayers());
 
     expect(atomicCashout).toHaveBeenCalledWith('hero', TABLE, 1, {
       occupancyId,
@@ -189,7 +213,7 @@ describe('the busted-seat stand-up keeps a seat with money in flight', () => {
       return builder;
     }) as never);
 
-    await engine.standUpBustedCashPlayers();
+    await runWithFakeTimers(engine.standUpBustedCashPlayers());
 
     expect(atomicCashout).not.toHaveBeenCalled();
   });
@@ -207,9 +231,9 @@ describe('a sweep request cannot be erased by a sweep already in flight', () => 
     );
 
     const sweep = engine.processPendingAddOns([]);
-    await new Promise((r) => setTimeout(r, 10));
+    await vi.advanceTimersByTimeAsync(10);
     engine.requestPendingAddOnSweep(); // the pause found the new row
-    await sweep;
+    await runWithFakeTimers(sweep);
 
     // Before the generation counter this was false: the row would have waited
     // for the next engine start while the seat was stood up.
@@ -221,7 +245,7 @@ describe('a sweep request cannot be erased by a sweep already in flight', () => 
     engine.pendingAddOnSweepNeeded = true;
     engine.pendingAddOns = new Map();
     vi.spyOn(supabase, 'from').mockImplementation(fromStub({ table_pending_addons: [] }) as never);
-    await engine.processPendingAddOns([]);
+    await runWithFakeTimers(engine.processPendingAddOns([]));
     expect(engine.pendingAddOnSweepNeeded).toBe(false);
   });
 });
@@ -268,12 +292,12 @@ describe('the rebuy is on the felt for the first hand after it', () => {
     }) as never);
 
     // 1. End of hand N: the bust pause. The row is what ends it.
-    await engine.waitForRebuyDecisions(['hero'], 4000);
+    await runWithFakeTimers(engine.waitForRebuyDecisions(['hero'], 4000));
     expect(engine.pendingAddOnSweepNeeded).toBe(true);
 
     // 2. Top of the loop for hand N+1: the idle-tick sweep (it runs before the
     //    active-player filter - see PendingAddOnIdleSweep.test.ts).
-    await engine.processPendingAddOns(engine.seatedPlayers);
+    await runWithFakeTimers(engine.processPendingAddOns(engine.seatedPlayers));
 
     expect(resolved).toEqual(['row-rebuy']);
     // The chips are in ENGINE MEMORY, so the next accepted-hand transaction

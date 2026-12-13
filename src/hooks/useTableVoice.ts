@@ -88,6 +88,7 @@ export interface UseTableVoiceResult {
   setTalkMode: (mode: VoiceTalkMode) => void;
   join: () => Promise<boolean>;
   leave: () => void;
+  retry: () => Promise<boolean>;
   setMuted: (muted: boolean) => void;
   startTalking: () => void;
   stopTalking: () => void;
@@ -153,6 +154,12 @@ export function useTableVoice(options: UseTableVoiceOptions = {}): UseTableVoice
     sessionRef.current?.leave();
   }, []);
 
+  const retry = useCallback(async () => {
+    const session = sessionRef.current;
+    if (!session) return false;
+    return session.checkEligibility(true);
+  }, []);
+
   const setMuted = useCallback((muted: boolean) => {
     sessionRef.current?.setMuted(muted);
   }, []);
@@ -179,6 +186,7 @@ export function useTableVoice(options: UseTableVoiceOptions = {}): UseTableVoice
     setTalkMode,
     join,
     leave,
+    retry,
     setMuted,
     startTalking,
     stopTalking,

@@ -217,9 +217,10 @@ def parse_iso_epoch(value: object) -> int | None:
 
 def fetch_run_jobs_total_count(repo: str, run_id: str) -> int | None:
     """Read jobs.total_count for a workflow run via gh api; None when unreadable (fail-closed)."""
-    if not repo or not str(run_id).strip():
+    run_id_str = str(run_id).strip()
+    if not repo or not run_id_str.isdigit():
         return None
-    endpoint = f"repos/{repo}/actions/runs/{run_id}/jobs"
+    endpoint = f"repos/{repo}/actions/runs/{run_id_str}/jobs"
     helper = Path("scripts/release/gh-retry.sh")
     if helper.is_file() and os.access(helper, os.X_OK):
         cmd = [str(helper), "--", "gh", "api", endpoint, "--jq", ".total_count"]
@@ -247,10 +248,13 @@ def filter_active_backup_runs(
 ) -> list[dict]:
     """Return active Backup runs while ignoring confirmed ghost-queued orphans (incident 87465f61).
 
-    Fail-closed: a run is skipped ONLY when ALL three hold:
-      1. status == "queued"
-      2. created_at parses as a timezone-aware ISO timestamp strictly older than
-         ghost_min_age_seconds (600s) relative to `now`
+    Fail-closed: a run is skipped ONLY when ALL hold:
+      1. status == "queued" and run_id is all ASCII digits
+      2. max(created_at, run_started_at, updated_at) parses cleanly and is
+         strictly older than ghost_min_age_seconds (600s) relative to `now`;
+         for re-runs (run_attempt != 1), at least one of run_started_at or
+         updated_at MUST be present and strictly older than 600s (created_at
+         is Attempt 1's immutable timestamp in GitHub's REST API)
       3. jobs_total_count(run_id) returns literal integer 0 (unreadable/None stays active)
     """
     now_epoch = int(time.time()) if now is None else int(now)
@@ -263,15 +267,32 @@ def filter_active_backup_runs(
             continue
         if status == "queued" and jobs_total_count is not None:
             run_id = run.get("id")
+            run_id_str = str(run_id).strip() if run_id is not None else ""
             created_at = run.get("created_at")
+            run_started_at = run.get("run_started_at")
+            updated_at = run.get("updated_at")
             created_epoch = parse_iso_epoch(created_at)
+            started_epoch = parse_iso_epoch(run_started_at) if run_started_at is not None else None
+            updated_epoch = parse_iso_epoch(updated_at) if updated_at is not None else None
+            # Fail-closed if an optional timestamp is present but unparseable.
+            bad_optional = (
+                (run_started_at is not None and started_epoch is None)
+                or (updated_at is not None and updated_epoch is None)
+            )
+            run_attempt = run.get("run_attempt", 1)
+            attempt_epochs = [e for e in (started_epoch, updated_epoch) if e is not None]
+            if run_attempt != 1 and not attempt_epochs:
+                # Re-run without run_started_at/updated_at: cannot prove attempt age.
+                bad_optional = True
+            epochs = [e for e in (created_epoch, started_epoch, updated_epoch) if e is not None]
+            latest_epoch = max(epochs) if epochs and created_epoch is not None else None
             if (
-                run_id is not None
-                and str(run_id).strip() != ""
-                and created_epoch is not None
-                and (now_epoch - created_epoch) > ghost_min_age_seconds
+                run_id_str.isdigit()
+                and not bad_optional
+                and latest_epoch is not None
+                and (now_epoch - latest_epoch) > ghost_min_age_seconds
             ):
-                count = jobs_total_count(str(run_id))
+                count = jobs_total_count(run_id_str)
                 if count == 0:
                     if log is not None:
                         log(

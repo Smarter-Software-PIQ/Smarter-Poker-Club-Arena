@@ -9,7 +9,10 @@ import {
   startLightningPoolVpipDoor,
   stopLightningPoolVpipDoor,
 } from './services/LightningPoolVpipDoor.js';
-import { subscribePlayerSessionRevocations } from './services/PlayerSessionAccess.js';
+import {
+  subscribePlayerSessionRevocations,
+  subscribePlayerAccessRevocations,
+} from './services/PlayerSessionAccess.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * SMARTER POKER GAME SERVER — 24/7 Server-Side Game Engine (bootstrap only)
@@ -205,6 +208,8 @@ const engineWs = new EngineWebSocketServer({
   onRenderAck: (tableId, userId, handId, resumed) => {
     gameServer.lightningRooms.renderAck(tableId, userId, handId, resumed);
   },
+  isHorseUser: (userId, tableId) =>
+    Boolean(tableId && gameServer.getTableEngine(tableId)?.isSeatedHorse(userId)),
 });
 
 // Lightning Phase 6 remediation: an ended pool session's room has its sockets closed.
@@ -265,6 +270,12 @@ const unsubscribePlayerRevocations = subscribePlayerSessionRevocations(
     ]).catch((error) => reportError(error, 'PlayerSessions.recovered_delivery_unknown'));
   }
 );
+const unsubscribePlayerAccessRevocations = subscribePlayerAccessRevocations({
+  onClubAccessRevoked: (userId, clubId) => {
+    engineWs.recheckUserTableAccess(userId);
+    channelWs.revokeClubAccess(userId, clubId);
+  },
+});
 
 let shuttingDown = false;
 let leaderServicesActive = false;
@@ -684,6 +695,7 @@ async function performShutdown(): Promise<void> {
   const localStops = [
     beginShutdownStep('connection flood sweep', () => stopConnectionFloodSweep()),
     beginShutdownStep('Player Session Revocations', () => unsubscribePlayerRevocations()),
+    beginShutdownStep('Player Access Revocations', () => unsubscribePlayerAccessRevocations()),
     beginShutdownStep('HTTP server', closeHttpServer),
     beginShutdownStep('internal liveness server', closeInternalLivenessServer),
     beginShutdownStep('table WebSocket server', () => engineWs.close()),

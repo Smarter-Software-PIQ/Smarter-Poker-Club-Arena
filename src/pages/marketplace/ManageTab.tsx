@@ -193,7 +193,9 @@ export default function ManageTab({
     try {
       const {
         data: { session },
+        error: sessionError,
       } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
       const token = session?.access_token;
       if (!token || session?.user?.id !== expectedUserId) {
         throw new Error('The Signed-In Player Changed Before This Request Started.');

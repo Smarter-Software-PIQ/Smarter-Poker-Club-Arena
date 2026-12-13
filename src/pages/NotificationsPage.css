@@ -309,7 +309,7 @@
 .arena-workspace .ca-notif__row {
   position: relative;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) 44px;
+  grid-template-columns: minmax(0, 1fr) 44px 44px;
   align-items: center;
   gap: 4px;
   max-height: 800px;
@@ -338,6 +338,9 @@
   color: inherit;
   font: inherit;
   text-align: left;
+  -webkit-touch-callout: none;
+  -webkit-user-select: none;
+  user-select: none;
 }
 
 .arena-workspace .ca-notif__tap:disabled {
@@ -536,8 +539,8 @@
 
 .arena-workspace .ca-notif__options {
   flex: 0 0 auto;
-  width: 34px;
-  height: 34px;
+  width: 44px;
+  height: 44px;
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -598,7 +601,7 @@
   display: flex;
   align-items: flex-end;
   justify-content: center;
-  padding: 12px;
+  padding: 12px 12px calc(12px + env(safe-area-inset-bottom, 0px));
 }
 
 .arena-workspace .ca-notif__sheet {

@@ -1260,6 +1260,48 @@ esac
         expect(freshQueued.status, freshQueued.stderr).toBe(0);
         expect(freshQueued.output).toContain('rescue=false');
 
+        // Re-run (run_attempt: 2) of a 2h-old run started/updated 10s ago with 0 jobs stays active -> rescue=false
+        const twoHoursAgo = new Date(Date.now() - 2 * 3600 * 1000).toISOString();
+        const tenSecondsAgo = new Date(Date.now() - 10 * 1000).toISOString();
+        const rerunFreshQueued = await makeRunner({
+          cutoff: cutoffPlenty,
+          readiness: 'AT_RISK',
+          activeBackup: 0,
+          backupRuns: [
+            {
+              id: 47899596930,
+              status: 'queued',
+              run_attempt: 2,
+              created_at: twoHoursAgo,
+              run_started_at: tenSecondsAgo,
+              updated_at: tenSecondsAgo,
+            },
+          ],
+          jobsCount: '0',
+          priorRescue: false,
+        });
+        expect(rerunFreshQueued.status, rerunFreshQueued.stderr).toBe(0);
+        expect(rerunFreshQueued.output).toContain('rescue=false');
+
+        // Re-run (run_attempt: 2) missing run_started_at/updated_at fails closed -> stays active (rescue=false)
+        const rerunMissingStart = await makeRunner({
+          cutoff: cutoffPlenty,
+          readiness: 'AT_RISK',
+          activeBackup: 0,
+          backupRuns: [
+            {
+              id: 47899596931,
+              status: 'queued',
+              run_attempt: 2,
+              created_at: twoHoursAgo,
+            },
+          ],
+          jobsCount: '0',
+          priorRescue: false,
+        });
+        expect(rerunMissingStart.status, rerunMissingStart.stderr).toBe(0);
+        expect(rerunMissingStart.output).toContain('rescue=false');
+
         // Prior rescue already dispatched for this cycle -> deduplicated (rescue=false)
         const dedup = await makeRunner({
           cutoff: cutoffPlenty,

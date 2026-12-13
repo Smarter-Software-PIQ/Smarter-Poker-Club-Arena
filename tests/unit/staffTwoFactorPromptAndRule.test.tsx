@@ -424,6 +424,12 @@ describe('ClubStaffTwoFactorRule', () => {
     expect(refusalText({ code: 'P0428', message: 'SECOND_FACTOR_REQUIRED: x' })).toBe(
       'Confirm Your Authenticator Code To Change This Rule.'
     );
+    expect(refusalText({ code: '28000', message: 'auth invalid' })).toBe(
+      'Your Session Has Ended. Sign In Again To Change This Rule.'
+    );
+    expect(refusalText({ message: 'SESSION_REVOKED: token invalidated' })).toBe(
+      'Your Session Has Ended. Sign In Again To Change This Rule.'
+    );
     const a = api(
       { total: 1, enrolled: 1, enforce: false },
       { message: 'STAFF_NOT_ALL_ENROLLED: 0 Of 1 Staff' }

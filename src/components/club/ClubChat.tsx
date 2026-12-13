@@ -93,7 +93,12 @@ export default function ClubChat({ clubId, userId, userName }: ClubChatProps) {
     try {
       const {
         data: { session },
+        error: sessionError,
       } = await supabase.auth.getSession();
+      if (sessionError) {
+        reportError(sessionError, 'ClubChat.loadMessages.getSession');
+        return;
+      }
       if (!session || !isMounted.current || activeClubIdRef.current !== requestClubId) return;
 
       const { data, error } = await supabase

@@ -369,6 +369,11 @@ export default function TournamentPage() {
           .eq('user_id', currentUser.id)
           .maybeSingle();
 
+        if (error) {
+          reportError(error, 'TournamentPage.checkOwnership');
+          if (isMounted) setIsOwner(false);
+          return;
+        }
         if (!isMounted) return;
         setIsOwner(isClubStaff(data?.role));
       } catch (e) {

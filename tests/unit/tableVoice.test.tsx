@@ -150,6 +150,7 @@ const db = {
   tournamentId: null as string | null,
   seat: { seat_number: 3 } as { seat_number: number } | null,
   silenced: false,
+  tableError: null as unknown,
 };
 
 const rpcMock = vi.fn(async () => ({ data: db.silenced, error: null as unknown }));
@@ -159,8 +160,10 @@ function makeBuilder(table: string) {
   const chain = () => builder;
   for (const m of ['select', 'eq', 'is', 'neq', 'order', 'limit', 'in']) builder[m] = vi.fn(chain);
   builder.maybeSingle = vi.fn(async () => {
-    if (table === 'tables')
+    if (table === 'tables') {
+      if (db.tableError) return { data: null, error: db.tableError };
       return { data: { id: 't1', tournament_id: db.tournamentId }, error: null };
+    }
     if (table === 'table_seats') return { data: db.seat, error: null };
     return { data: null, error: null };
   });
@@ -565,6 +568,54 @@ describe('voice honours the authority text chat already answers to', () => {
     expect(await session.checkEligibility()).toBe(false);
     expect(session.getState().error?.code).toBe('silenced');
     session.destroy();
+  });
+
+  it('does not cache signalling-failed, keeps a joined session alive on transient read error, and renders Retry in VoiceControls', async () => {
+    // 1. First table read errors -> checkEligibility returns false with 'signalling-failed',
+    //    and does NOT cache eligibilityChecked=true.
+    db.tableError = { message: 'transient postgrest timeout', code: '57014' };
+    const session = new TableVoiceSession('table-retry', 'user-retry');
+    expect(await session.checkEligibility()).toBe(false);
+    expect(session.getState().error?.code).toBe('signalling-failed');
+
+    // 2. Database recovers -> second checkEligibility() (even without force=true) returns true!
+    db.tableError = null;
+    expect(await session.checkEligibility()).toBe(true);
+    expect(session.getState().isAvailable).toBe(true);
+
+    // 3. Join the voice room, then simulate a transient table read error during silence watch.
+    expect(await session.join()).toBe(true);
+    expect(session.getState().isJoined).toBe(true);
+    const leaveSpy = vi.spyOn(session, 'leave');
+
+    vi.useFakeTimers();
+    try {
+      db.tableError = { message: 'transient silence-watch blip', code: '57014' };
+      (session as any).stopSilenceWatch();
+      (session as any).startSilenceWatch();
+      await vi.advanceTimersByTimeAsync(16_000);
+      expect(leaveSpy).not.toHaveBeenCalled();
+      expect(session.getState().isJoined).toBe(true);
+    } finally {
+      vi.useRealTimers();
+      db.tableError = null;
+      session.destroy();
+    }
+
+    // 4. VoiceControls renders a working Retry button when error.code === 'signalling-failed'
+    db.tableError = { message: 'initial blip', code: '57014' };
+    const { findByRole, queryByRole } = render(
+      <VoiceControls tableId="table-controls-retry" userId="user-controls-retry" />
+    );
+    const retryBtn = await findByRole('button', { name: 'Retry' });
+    db.tableError = null;
+    await act(async () => {
+      retryBtn.click();
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(queryByRole('button', { name: 'Retry' })).toBeNull();
+    expect(await findByRole('button', { name: 'Join Table Voice' })).toBeTruthy();
   });
 });
 

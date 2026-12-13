@@ -21,6 +21,7 @@ import { WeeklyPauseClock } from './WeeklyPauseClock.js';
 
 import { PreciseActionTimer } from './PreciseActionTimer.js';
 import { reportError } from '../services/errorReporter.js';
+import { tournamentLevelFor } from '../tournament/tournamentLevelRegistry.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -87,30 +88,88 @@ export interface PlayerTimeBank {
 }
 
 /**
+ * TTL after which a tournament's spent level-bank ledger is pruned if the
+ * tournament is no longer present in `tournamentLevelRegistry` (e.g. after a
+ * rolling handoff or unacknowledged stop). Active tournaments in the registry
+ * are never pruned.
+ */
+export const SPENT_LEVEL_BANKS_STALE_TTL_MS = 2 * 60 * 60 * 1000;
+const SPENT_LEVEL_BANKS_PRUNE_INTERVAL_MS = 5 * 60 * 1000;
+
+interface SpentTournamentLevelBanks {
+  players: Map<string, number>;
+  lastTouchedAt: number;
+}
+
+/**
  * The free level bank is per PLAYER per LEVEL of one tournament, not per table:
  * a player moved to another table, or re-seated after a bust and re-entry,
- * must not collect a second one on the same level. Keyed `scope:player`, where
- * scope is the tournament id; the value is the last level whose bank was spent.
+ * must not collect a second one on the same level. Nested by `tournamentId`
+ * -> `playerId` -> last level whose bank was spent so per-tournament cleanup
+ * is O(1) `delete(tournamentId)`.
  * Process-local: an engine restart (the 3-hourly cutover) forgets it, which can
  * at most hand back the current level's bank once. It can never carry one
  * across levels.
  */
-const spentLevelBanks = new Map<string, number>();
+const spentLevelBanks = new Map<string, SpentTournamentLevelBanks>();
+let lastSpentLevelBankPruneAt = 0;
+
+function recordSpentLevelBank(
+  tournamentId: string,
+  playerId: string,
+  level: number,
+  now = Date.now()
+): void {
+  if (!tournamentId) return;
+  if (
+    spentLevelBanks.size > 0 &&
+    now - lastSpentLevelBankPruneAt >= SPENT_LEVEL_BANKS_PRUNE_INTERVAL_MS
+  ) {
+    pruneStaleSpentLevelBanks(now);
+  }
+  let entry = spentLevelBanks.get(tournamentId);
+  if (!entry) {
+    entry = { players: new Map<string, number>(), lastTouchedAt: now };
+    spentLevelBanks.set(tournamentId, entry);
+  } else {
+    entry.lastTouchedAt = now;
+  }
+  entry.players.set(playerId, level);
+}
 
 /**
- * Drop all cross-table spent level-bank entries for a tournament once it
- * reaches a terminal state (COMPLETED / CANCELLED).
+ * Prune spent level-bank entries for tournaments absent from
+ * `tournamentLevelRegistry` for longer than `SPENT_LEVEL_BANKS_STALE_TTL_MS`.
+ * Active tournaments present in the registry are refreshed and never pruned.
+ * Returns the number of tournament buckets removed.
+ */
+export function pruneStaleSpentLevelBanks(now = Date.now()): number {
+  lastSpentLevelBankPruneAt = now;
+  let removedTournaments = 0;
+  for (const [tournamentId, entry] of spentLevelBanks) {
+    if (tournamentLevelFor(tournamentId) !== null) {
+      entry.lastTouchedAt = now;
+      continue;
+    }
+    if (now - entry.lastTouchedAt > SPENT_LEVEL_BANKS_STALE_TTL_MS) {
+      spentLevelBanks.delete(tournamentId);
+      removedTournaments++;
+    }
+  }
+  return removedTournaments;
+}
+
+/**
+ * Drop all cross-table spent level-bank entries for a tournament in O(1) once
+ * it reaches a terminal state (COMPLETED / CANCELLED) or commits a multi-day
+ * BAGGED stage end (Day 2 always resumes at the next blind level).
  */
 export function forgetTournamentSpentLevelBanks(tournamentId: string): number {
   if (!tournamentId) return 0;
-  const prefix = `${tournamentId}:`;
-  let removed = 0;
-  for (const key of spentLevelBanks.keys()) {
-    if (key.startsWith(prefix)) {
-      spentLevelBanks.delete(key);
-      removed++;
-    }
-  }
+  const entry = spentLevelBanks.get(tournamentId);
+  if (!entry) return 0;
+  const removed = entry.players.size;
+  spentLevelBanks.delete(tournamentId);
   return removed;
 }
 
@@ -541,7 +600,7 @@ export class TimeBankEngine {
     if (fromLevelBank) {
       bank.levelBank!.available = false;
       if (bank.levelBankScope)
-        spentLevelBanks.set(`${bank.levelBankScope}:${playerId}`, bank.levelBank!.level);
+        recordSpentLevelBank(bank.levelBankScope, playerId, bank.levelBank!.level);
     } else {
       bank.usesRemaining--;
     }
@@ -737,12 +796,16 @@ export class TimeBankEngine {
    */
   applyLevelBank(tableId: string, scope: string, level: number, playerIds: Iterable<string>): void {
     if (!Number.isSafeInteger(level) || level < 0 || !scope) return;
+    const tournamentSpent = spentLevelBanks.get(scope);
+    if (tournamentSpent) {
+      tournamentSpent.lastTouchedAt = Date.now();
+    }
     for (const playerId of playerIds) {
       const bank = this.playerBanks.get(`${tableId}:${playerId}`);
       if (!bank || bank.levelBank?.level === level) continue;
       bank.levelBank = {
         level,
-        available: spentLevelBanks.get(`${scope}:${playerId}`) !== level,
+        available: tournamentSpent?.players.get(playerId) !== level,
       };
       bank.levelBankScope = scope;
     }
@@ -759,6 +822,7 @@ export class TimeBankEngine {
   /** Tests only: the cross-table ledger is process state. */
   static resetLevelBankLedgerForTests(): void {
     spentLevelBanks.clear();
+    lastSpentLevelBankPruneAt = 0;
   }
 
   /**

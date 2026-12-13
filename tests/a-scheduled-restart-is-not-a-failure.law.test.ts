@@ -33,10 +33,15 @@
  *   6. An engine that does not send the field leaves the ladder exactly as it
  *      was. The frame is additive.
  */
-import { describe, it, expect } from 'vitest';
+import { describe, it, expect, vi, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { RESTART_POLL_MS, RESTART_WINDOW_GRACE_MS } from '../src/services/EngineStateClient';
+import {
+  CLOSE_RATE_LIMITED,
+  EngineStateClient,
+  RESTART_POLL_MS,
+  RESTART_WINDOW_GRACE_MS,
+} from '../src/services/EngineStateClient';
 import { sliceMethod, sliceEnclosingBlock, blankNonCode } from './helpers/sourceWindow';
 
 const ROOT = join(__dirname, '..');
@@ -225,5 +230,109 @@ describe('LAW 7 - a player who joins after the announcement is covered too', () 
       code.indexOf('useMaintenanceBreak(tableId)'),
       'the break must be read before the socket that consumes it'
     ).toBeLessThan(code.indexOf('useEngineTableState('));
+  });
+});
+
+describe('LAW 8 - 4429 CLOSE_RATE_LIMITED always backs off past RESTART_POLL_MS even during an announced restart', () => {
+  const originalWebSocket = globalThis.WebSocket;
+
+  afterEach(() => {
+    localStorage.removeItem('ca_ws_mux');
+    vi.useRealTimers();
+    vi.restoreAllMocks();
+    (globalThis as unknown as { WebSocket: unknown }).WebSocket = originalWebSocket;
+  });
+
+  it('backs off exponentially past RESTART_POLL_MS on 4429 during announced restart and resets once a socket opens cleanly', async () => {
+    localStorage.setItem('ca_ws_mux', '0');
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-12-12T10:00:00.000Z'));
+    vi.spyOn(Math, 'random').mockReturnValue(0);
+
+    const sockets: FakeSocket[] = [];
+    class FakeSocket {
+      static readonly CONNECTING = 0;
+      static readonly OPEN = 1;
+      static readonly CLOSING = 2;
+      static readonly CLOSED = 3;
+      readyState = FakeSocket.CONNECTING;
+      onopen: (() => void) | null = null;
+      onclose: ((ev: { code: number; reason: string }) => void) | null = null;
+      onmessage: ((ev: { data: string }) => void) | null = null;
+      onerror: (() => void) | null = null;
+      constructor(
+        public url: string,
+        public protocols?: string | string[]
+      ) {
+        sockets.push(this);
+      }
+      send() {}
+      close() {
+        this.readyState = FakeSocket.CLOSED;
+      }
+    }
+    (globalThis as unknown as { WebSocket: unknown }).WebSocket = FakeSocket;
+
+    const scheduledDelays: number[] = [];
+    const realSetTimeout = window.setTimeout.bind(window);
+    vi.spyOn(window, 'setTimeout').mockImplementation(((
+      fn: TimerHandler,
+      delay?: number,
+      ...args: unknown[]
+    ) => {
+      if (typeof delay === 'number') scheduledDelays.push(delay);
+      return realSetTimeout(fn, delay, ...args);
+    }) as typeof window.setTimeout);
+
+    const statuses: string[] = [];
+    const client = new EngineStateClient({
+      baseUrl: 'https://engine.smarter.poker',
+      tableId: 'tbl-rate-limit-restart',
+      getToken: async () => 'jwt-test-token',
+      onSnapshot: () => {},
+      onStatus: (s) => statuses.push(s),
+    });
+
+    // Latch an active announced restart window (2 minutes ahead).
+    client.noteScheduledRestart(Date.now() + 120_000);
+    await client.connect();
+    expect(sockets).toHaveLength(1);
+
+    // 1. Server refuses with 4429 CLOSE_RATE_LIMITED during the announced restart.
+    scheduledDelays.length = 0;
+    sockets[0].readyState = FakeSocket.CLOSED;
+    sockets[0].onclose?.({ code: CLOSE_RATE_LIMITED, reason: 'rate_limited' });
+
+    // Must NOT clamp to RESTART_POLL_MS (5_000): retryCount jumped to 4 -> 5 -> 16_000ms.
+    expect(scheduledDelays).toHaveLength(1);
+    expect(scheduledDelays[0]).toBeGreaterThan(RESTART_POLL_MS);
+    expect(scheduledDelays[0]).toBe(16_000);
+    // Still inside the announced restart window, so status stays 'reconnecting' (never 'failed').
+    expect(statuses[statuses.length - 1]).toBe('reconnecting');
+
+    // 2. Advance 16s to open socket #2, receive a second 4429 -> escalates to 30_000ms maxDelay.
+    await vi.advanceTimersByTimeAsync(16_000);
+    expect(sockets).toHaveLength(2);
+    scheduledDelays.length = 0;
+    sockets[1].readyState = FakeSocket.CLOSED;
+    sockets[1].onclose?.({ code: CLOSE_RATE_LIMITED, reason: 'rate_limited' });
+    expect(scheduledDelays).toHaveLength(1);
+    expect(scheduledDelays[0]).toBe(30_000);
+
+    // 3. Advance 30s to open socket #3, which opens cleanly -> resets rateLimitedBackoff.
+    await vi.advanceTimersByTimeAsync(30_000);
+    expect(sockets).toHaveLength(3);
+    sockets[2].readyState = FakeSocket.OPEN;
+    sockets[2].onopen?.();
+    expect(statuses[statuses.length - 1]).toBe('connected');
+
+    // 4. A subsequent normal 1006 drop inside the same announced restart returns to RESTART_POLL_MS.
+    scheduledDelays.length = 0;
+    sockets[2].readyState = FakeSocket.CLOSED;
+    sockets[2].onclose?.({ code: 1006, reason: '' });
+    expect(scheduledDelays).toHaveLength(1);
+    expect(scheduledDelays[0]).toBe(RESTART_POLL_MS);
+
+    client.disconnect();
   });
 });

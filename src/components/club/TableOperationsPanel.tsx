@@ -335,7 +335,7 @@ export default function TableOperationsPanel({ clubId }: Props) {
   const openNoteFor = useNoteMarkerOpener();
   const clubIdRef = useRef(clubId);
   clubIdRef.current = clubId;
-  const actionInFlightRef = useRef(false);
+  const busyTableIdsRef = useRef<Set<string>>(new Set());
   const confirmTitleId = useId();
   const [tables, setTables] = useState<TableInfo[]>([]);
   const [expandedTable, setExpandedTable] = useState<string | null>(null);
@@ -344,7 +344,7 @@ export default function TableOperationsPanel({ clubId }: Props) {
   const [seatLoadFailed, setSeatLoadFailed] = useState<Record<string, boolean>>({});
   const [tableStats, setTableStats] = useState<Record<string, TableStats>>({});
   const [loading, setLoading] = useState(true);
-  const [actionLoading, setActionLoading] = useState<string | null>(null);
+  const [busyTableIds, setBusyTableIds] = useState<Set<string>>(() => new Set());
   const [confirmAction, setConfirmAction] = useState<{
     type: 'kick' | 'pause' | 'close';
     tableId: string;
@@ -358,13 +358,17 @@ export default function TableOperationsPanel({ clubId }: Props) {
   useEffect(() => {
     if (!confirmAction) return;
     const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !actionInFlightRef.current && actionLoading === null) {
+      if (
+        e.key === 'Escape' &&
+        !busyTableIdsRef.current.has(confirmAction.tableId) &&
+        !busyTableIds.has(confirmAction.tableId)
+      ) {
         setConfirmAction(null);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [confirmAction, actionLoading]);
+  }, [confirmAction, busyTableIds]);
 
   // These high-write tables are deliberately absent from the WAL publication.
   // Read only while this operator view is visible; never repair server state.
@@ -468,10 +472,31 @@ export default function TableOperationsPanel({ clubId }: Props) {
   };
 
   // ─── Actions ───────────────────────────────────────────────────────────────
+  const acquireTableLock = (tableId: string): boolean => {
+    if (busyTableIdsRef.current.has(tableId)) return false;
+    busyTableIdsRef.current.add(tableId);
+    setBusyTableIds((prev) => {
+      const next = new Set(prev);
+      next.add(tableId);
+      return next;
+    });
+    return true;
+  };
+
+  const releaseTableLock = (tableId: string): void => {
+    busyTableIdsRef.current.delete(tableId);
+    if (isMounted.current) {
+      setBusyTableIds((prev) => {
+        if (!prev.has(tableId)) return prev;
+        const next = new Set(prev);
+        next.delete(tableId);
+        return next;
+      });
+    }
+  };
+
   const handlePauseResume = async (tableId: string, currentStatus: string) => {
-    if (actionInFlightRef.current) return;
-    actionInFlightRef.current = true;
-    setActionLoading(tableId);
+    if (!acquireTableLock(tableId)) return;
     try {
       const succeeded =
         currentStatus === 'paused'
@@ -494,29 +519,23 @@ export default function TableOperationsPanel({ clubId }: Props) {
         );
       }
     } finally {
-      actionInFlightRef.current = false;
-      if (isMounted.current) setActionLoading(null);
+      releaseTableLock(tableId);
     }
   };
 
   const handleKickPlayer = async () => {
-    if (
-      actionInFlightRef.current ||
-      !confirmAction ||
-      confirmAction.type !== 'kick' ||
-      !confirmAction.userId
-    ) {
+    if (!confirmAction || confirmAction.type !== 'kick' || !confirmAction.userId) {
       return;
     }
-    actionInFlightRef.current = true;
-    setActionLoading(confirmAction.tableId);
+    const targetTableId = confirmAction.tableId;
+    if (!acquireTableLock(targetTableId)) return;
     try {
       // AUDIT M17: this used to discard kickPlayer's boolean return entirely, so
       // a refund that failed produced no error anywhere — the admin saw the
       // dialog close and assumed it worked. kickPlayer now throws, and the
       // failure is shown rather than only reported to error reporting.
       const removal = await tableService.kickPlayer(
-        confirmAction.tableId,
+        targetTableId,
         confirmAction.userId,
         'Removed by admin'
       );
@@ -533,20 +552,19 @@ export default function TableOperationsPanel({ clubId }: Props) {
         toast.error(err instanceof Error ? err.message : 'Could not kick the player');
       }
     } finally {
-      actionInFlightRef.current = false;
+      releaseTableLock(targetTableId);
       if (isMounted.current) {
         setConfirmAction(null);
-        setActionLoading(null);
       }
     }
   };
 
   const handleCloseTable = async () => {
-    if (actionInFlightRef.current || !confirmAction || confirmAction.type !== 'close') return;
-    actionInFlightRef.current = true;
-    setActionLoading(confirmAction.tableId);
+    if (!confirmAction || confirmAction.type !== 'close') return;
+    const targetTableId = confirmAction.tableId;
+    if (!acquireTableLock(targetTableId)) return;
     try {
-      await tableService.closeTable(confirmAction.tableId);
+      await tableService.closeTable(targetTableId);
       if (isMounted.current) toast.success('Table Closed');
       await loadTables();
     } catch (err) {
@@ -555,10 +573,9 @@ export default function TableOperationsPanel({ clubId }: Props) {
         toast.error(err instanceof Error ? err.message : 'Could not close the table');
       }
     } finally {
-      actionInFlightRef.current = false;
+      releaseTableLock(targetTableId);
       if (isMounted.current) {
         setConfirmAction(null);
-        setActionLoading(null);
       }
     }
   };
@@ -609,7 +626,7 @@ export default function TableOperationsPanel({ clubId }: Props) {
         const isExpanded = expandedTable === table.id;
         const players = seatedPlayers[table.id] || [];
         const stats = tableStats[table.id];
-        const isLoading = actionLoading === table.id;
+        const isLoading = busyTableIds.has(table.id);
 
         return (
           <div
@@ -775,7 +792,10 @@ export default function TableOperationsPanel({ clubId }: Props) {
         <div
           style={styles.confirmOverlay}
           onClick={() => {
-            if (!actionInFlightRef.current && actionLoading === null) {
+            if (
+              !busyTableIdsRef.current.has(confirmAction.tableId) &&
+              !busyTableIds.has(confirmAction.tableId)
+            ) {
               setConfirmAction(null);
             }
           }}
@@ -801,9 +821,12 @@ export default function TableOperationsPanel({ clubId }: Props) {
                   <button
                     type="button"
                     style={styles.cancelBtn}
-                    disabled={actionLoading !== null}
+                    disabled={busyTableIds.has(confirmAction.tableId)}
                     onClick={() => {
-                      if (!actionInFlightRef.current && actionLoading === null) {
+                      if (
+                        !busyTableIdsRef.current.has(confirmAction.tableId) &&
+                        !busyTableIds.has(confirmAction.tableId)
+                      ) {
                         setConfirmAction(null);
                       }
                     }}
@@ -813,10 +836,10 @@ export default function TableOperationsPanel({ clubId }: Props) {
                   <button
                     type="button"
                     style={styles.dangerBtn}
-                    disabled={actionLoading !== null}
+                    disabled={busyTableIds.has(confirmAction.tableId)}
                     onClick={handleKickPlayer}
                   >
-                    {actionLoading !== null ? 'Removing...' : 'Kick Player'}
+                    {busyTableIds.has(confirmAction.tableId) ? 'Removing...' : 'Kick Player'}
                   </button>
                 </div>
               </>
@@ -833,9 +856,12 @@ export default function TableOperationsPanel({ clubId }: Props) {
                   <button
                     type="button"
                     style={styles.cancelBtn}
-                    disabled={actionLoading !== null}
+                    disabled={busyTableIds.has(confirmAction.tableId)}
                     onClick={() => {
-                      if (!actionInFlightRef.current && actionLoading === null) {
+                      if (
+                        !busyTableIdsRef.current.has(confirmAction.tableId) &&
+                        !busyTableIds.has(confirmAction.tableId)
+                      ) {
                         setConfirmAction(null);
                       }
                     }}
@@ -845,10 +871,10 @@ export default function TableOperationsPanel({ clubId }: Props) {
                   <button
                     type="button"
                     style={styles.dangerBtn}
-                    disabled={actionLoading !== null}
+                    disabled={busyTableIds.has(confirmAction.tableId)}
                     onClick={handleCloseTable}
                   >
-                    {actionLoading !== null ? 'Closing...' : 'Close Table'}
+                    {busyTableIds.has(confirmAction.tableId) ? 'Closing...' : 'Close Table'}
                   </button>
                 </div>
               </>

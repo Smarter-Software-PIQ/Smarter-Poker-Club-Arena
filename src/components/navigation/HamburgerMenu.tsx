@@ -1152,7 +1152,11 @@ export default function HamburgerMenu({ isOpen, onClose }: HamburgerMenuProps) {
         .select(PLAYER_NAME_COLUMNS)
         .eq('id', user.id)
         .maybeSingle()
-        .then(({ data }) => {
+        .then(({ data, error }) => {
+          if (error) {
+            reportError(error, 'HamburgerMenu.refreshDisplayName');
+            return;
+          }
           if (data) {
             /* The preference changed, but the arena name did not depend on it
                and still does not. Re-read so the header reflects any other

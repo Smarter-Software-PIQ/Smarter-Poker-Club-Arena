@@ -161,6 +161,7 @@ import {
   computeDesktopGridLayout,
   computeUrgentActionQueue,
   DESKTOP_INTERACTIVE_GRID_MIN_W,
+  handleMultiTableAltShortcut,
   isPopoutTableWindow,
   openTablePopoutWindow,
   saveStoredPopoutGeometry,
@@ -991,15 +992,46 @@ export default function MultiTablePage() {
   );
   useEffect(() => {
     if (typeof window === 'undefined') return;
-    const onResize = () => {
+    const settleTimers = new Set<number>();
+    const clearSettleTimers = () => {
+      for (const id of settleTimers) window.clearTimeout(id);
+      settleTimers.clear();
+    };
+    const syncDims = () => {
       setViewportDims((prev) =>
         prev.w === window.innerWidth && prev.h === window.innerHeight
           ? prev
           : { w: window.innerWidth, h: window.innerHeight }
       );
     };
-    window.addEventListener('resize', onResize);
-    return () => window.removeEventListener('resize', onResize);
+    const syncDimsSettled = () => {
+      syncDims();
+      clearSettleTimers();
+      for (const delay of [120, 320]) {
+        const id = window.setTimeout(() => {
+          settleTimers.delete(id);
+          syncDims();
+        }, delay);
+        settleTimers.add(id);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncDimsSettled();
+    };
+    window.addEventListener('resize', syncDims);
+    window.addEventListener('pageshow', syncDimsSettled);
+    document.addEventListener('fullscreenchange', syncDimsSettled);
+    document.addEventListener('visibilitychange', onVisibility);
+    const fsMql = window.matchMedia?.('(display-mode: fullscreen)');
+    fsMql?.addEventListener?.('change', syncDimsSettled);
+    return () => {
+      clearSettleTimers();
+      window.removeEventListener('resize', syncDims);
+      window.removeEventListener('pageshow', syncDimsSettled);
+      document.removeEventListener('fullscreenchange', syncDimsSettled);
+      document.removeEventListener('visibilitychange', onVisibility);
+      fsMql?.removeEventListener?.('change', syncDimsSettled);
+    };
   }, []);
   const desktopGridLayout = useMemo(
     () =>
@@ -1048,6 +1080,7 @@ export default function MultiTablePage() {
   const [popoutBlockedTableId, setPopoutBlockedTableId] = useState<string | null>(null);
   // Shared BroadcastChannel pop-out relay & single notification leader ref.
   const popoutRelayRef = useRef<DesktopPopoutRelay | null>(null);
+  const announcedPopoutTableIdRef = useRef<string | null>(null);
   // Batch 3 per-table mute state + refs declared before alert/notification effects
   // so no handler ever reads a ref before its declaration (no-tdz-in-table-route).
   const [mutedIds, setMutedIds] = useState<string[]>([]);
@@ -1983,6 +2016,9 @@ export default function MultiTablePage() {
         landscapeMode: desktopPrefsRef.current.landscapeMode,
       });
       if (result.opened) {
+        if (!isPopoutTableWindow()) {
+          setMutedIds((prev) => (prev.includes(tableId) ? prev : [...prev, tableId]));
+        }
         setPopoutBlockedTableId((prev) => (prev === tableId ? null : prev));
         toast.info('Opened Table In A Separate Window', 2500);
       } else {
@@ -2870,8 +2906,26 @@ export default function MultiTablePage() {
   // alert/notification effect reads declared refs (no-tdz-in-table-route).
   useEffect(() => {
     const isPopout = isPopoutTableWindow();
+    const persistPopoutGeometry = () => {
+      const currentId =
+        tablesRef.current[activeIndexRef.current]?.id ?? announcedPopoutTableIdRef.current;
+      if (!currentId) return;
+      const geom = captureCurrentWindowGeometry();
+      if (geom) saveStoredPopoutGeometry(currentId, geom);
+    };
+
     const relay = createDesktopPopoutRelay({
       isPopout,
+      onBeforeUnload: isPopout
+        ? (r) => {
+            persistPopoutGeometry();
+            const currentId =
+              tablesRef.current[activeIndexRef.current]?.id ?? announcedPopoutTableIdRef.current;
+            if (currentId) {
+              r.announceClosed(currentId);
+            }
+          }
+        : undefined,
       onMessage: (msg) => {
         if (msg.type === 'POPOUT_OPENED') {
           if (!isPopout) {
@@ -2919,13 +2973,6 @@ export default function MultiTablePage() {
       };
     }
 
-    const persistPopoutGeometry = () => {
-      const currentId = tablesRef.current[activeIndexRef.current]?.id;
-      if (!currentId) return;
-      const geom = captureCurrentWindowGeometry();
-      if (geom) saveStoredPopoutGeometry(currentId, geom);
-    };
-
     let resizeTimer: ReturnType<typeof setTimeout> | null = null;
     const onResize = () => {
       if (resizeTimer) clearTimeout(resizeTimer);
@@ -2935,28 +2982,13 @@ export default function MultiTablePage() {
       }, 250);
     };
 
-    let closedSent = false;
-    const onUnload = () => {
-      if (closedSent) return;
-      persistPopoutGeometry();
-      const currentId = tablesRef.current[activeIndexRef.current]?.id;
-      if (currentId) {
-        closedSent = true;
-        relay.announceClosed(currentId);
-      }
-    };
-
     window.addEventListener('resize', onResize);
-    window.addEventListener('beforeunload', onUnload);
-    window.addEventListener('pagehide', onUnload);
     return () => {
       if (resizeTimer) clearTimeout(resizeTimer);
       window.removeEventListener('resize', onResize);
-      window.removeEventListener('beforeunload', onUnload);
-      window.removeEventListener('pagehide', onUnload);
-      onUnload();
       relay.destroy();
       popoutRelayRef.current = null;
+      announcedPopoutTableIdRef.current = null;
     };
   }, []);
 
@@ -2977,6 +3009,24 @@ export default function MultiTablePage() {
       setDirectClickFocusTableId(null);
     }
   }, [tables, activeIndex, directClickFocusTableId]);
+
+  // Announce pop-out table ownership once the pop-out window resolves its tableId
+  // so any open main window mutes duplicate alerts for this table while the pop-out stays unmuted.
+  const activePopoutTableId = tables[activeIndex]?.id ?? null;
+  useEffect(() => {
+    if (!isPopoutTableWindow()) return;
+    const relay = popoutRelayRef.current;
+    if (!relay || !activePopoutTableId) return;
+    if (
+      activePopoutTableId.startsWith(LOBBY_TAB_PREFIX) ||
+      activePopoutTableId.startsWith(HUB_TAB_PREFIX)
+    ) {
+      return;
+    }
+    if (announcedPopoutTableIdRef.current === activePopoutTableId) return;
+    announcedPopoutTableIdRef.current = activePopoutTableId;
+    relay.announceOpened(activePopoutTableId);
+  }, [activePopoutTableId]);
 
   // ─── Batch 3: tab quick actions (long-press menu in the tab bar) ──────
   const handleQuickAction = useCallback(
@@ -5221,43 +5271,18 @@ export default function MultiTablePage() {
         }
         return;
       }
-      // Desktop user-triggered urgent jump (Alt+U): focuses the most urgent
-      // waiting table ONLY when the player presses Alt+U (never automatic).
+      // Desktop user-triggered urgent jump (Alt+U / macOS Option+U) and
+      // keyboard tab reorder (Alt+Shift+ArrowLeft / Alt+Shift+ArrowRight).
       if (
-        e.altKey &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        (e.key === 'u' || e.key === 'U') &&
-        !document.querySelector('[aria-modal="true"]')
+        handleMultiTableAltShortcut(e, {
+          tables: tablesRef.current,
+          activeIndex: activeIndexRef.current,
+          urgentQueue: urgentActionQueueRef.current,
+          modalOpen: modalOpen(),
+          onSelectTable: handleTabSelect,
+          onReorder: handleReorder,
+        })
       ) {
-        const queue = urgentActionQueueRef.current;
-        if (queue.length > 0) {
-          e.preventDefault();
-          const activeId = tablesRef.current[activeIndexRef.current]?.id;
-          const nextEntry = queue.find((entry) => entry.tableId !== activeId) ?? queue[0];
-          handleTabSelect(nextEntry.tableId);
-        }
-        return;
-      }
-      // Audit round 3 (a11y): Alt+Arrow moves the ACTIVE tab - the keyboard
-      // path to reorder, matching the quick menu's Move Left/Right.
-      if (
-        e.altKey &&
-        !e.ctrlKey &&
-        !e.metaKey &&
-        (e.key === 'ArrowLeft' || e.key === 'ArrowRight')
-      ) {
-        if (modalOpen()) return;
-        e.preventDefault();
-        const cur = activeIndexRef.current;
-        const t = tablesRef.current[cur];
-        if (t) {
-          const to =
-            e.key === 'ArrowLeft'
-              ? Math.max(0, cur - 1)
-              : Math.min(tablesRef.current.length - 1, cur + 1);
-          handleReorder(t.id, to);
-        }
         return;
       }
       if (e.ctrlKey || e.metaKey || e.altKey) return;
@@ -5288,9 +5313,9 @@ export default function MultiTablePage() {
       }
     };
     window.addEventListener('keydown', handleKeyDown);
-    // A hub frame's document forwards Alt+Arrow here too (HubFrame 2), so the
-    // reorder shortcut works with focus inside Social. Tab and digits stay
-    // with the page: a browser tab does not steal them.
+    // A hub frame's document forwards Alt-modified shortcuts (Alt+Shift+Arrow
+    // reorder, Alt+U urgent jump) here too (HubFrame 2), so they work with focus
+    // inside Social. Tab and digits stay with the page: a browser tab does not steal them.
     hubKeysRef.current = handleKeyDown;
     return () => {
       window.removeEventListener('keydown', handleKeyDown);
