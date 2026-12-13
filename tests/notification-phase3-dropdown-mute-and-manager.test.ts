@@ -121,4 +121,24 @@ describe('Club Arena Phase 3: Muted Notifications manager & bell dropdown per-ty
       /socialReceipt\?\.success !== true[\s\S]*?pokerReceipt\?\.success !== true[\s\S]*?setMuteError\('Read Status Could Not Be Confirmed\. Please Try Again\.'\)/
     );
   });
+
+  it('hardens NotificationsPage delete against silent 0-row refusals and keeps diamond_spin_settlement visible under authenticated RLS', () => {
+    const pageSrc = fs.readFileSync(path.join(ROOT, 'src/pages/NotificationsPage.tsx'), 'utf8');
+    expect(pageSrc).toMatch(/typeof payload\.deleted === 'number' && payload\.deleted === 0/);
+    expect(pageSrc).toMatch(/throw new Error\('Notification Dismissal Refused'\)/);
+
+    const migSrc = fs.readFileSync(
+      path.join(
+        ROOT,
+        'supabase/migrations/20261213101800_diamond_spin_settlement_visible_to_authenticated_rls.sql'
+      ),
+      'utf8'
+    );
+    expect(migSrc).toMatch(
+      /CREATE OR REPLACE FUNCTION public\.fn_messenger_notification_visible_to/
+    );
+    expect(migSrc).toMatch(/n\.type IS DISTINCT FROM 'accounting_invoice_detail'/);
+    expect(migSrc).toMatch(/OR n\.type = 'diamond_spin_settlement'/);
+    expect(migSrc).toMatch(/-- @live-proof:.*diamond_spin_settlement.*accounting_invoice_detail/);
+  });
 });

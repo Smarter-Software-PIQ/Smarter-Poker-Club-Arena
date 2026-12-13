@@ -242,11 +242,17 @@ import { liveHorseDecisionWorkerStatus } from '../engine/horseDecision/lane.js';
 import {
   DEALABLE_MINIMUM,
   NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS,
+  earliestHumanSeatAnchorMs,
   fillFirstRank,
   newTableHorseJoinRemainingMs,
+  newTableSubsequentHorseRemainingMs,
   refusesLoneSeat,
   seatsToDealable,
 } from './HorseLoneTable.js';
+import {
+  recordNewTableHorseSeated,
+  recordNewTableJoinWithheld,
+} from './HorseNewTableJoinEvidence.js';
 import {
   cashRosterAllows,
   isPloVariant,
@@ -1491,13 +1497,21 @@ export class HorseFleetManager {
     if (!humanNeedsRescue || currentCount >= minDealable) return 0;
 
     const nowMs = Date.now();
+    const typedSeats = seats as Array<{ user_id: string; joined_at?: string | null }>;
+    const rescueHadHorses = typedSeats.some((s) => ctx.horseIdSet.has(String(s.user_id)));
+    const rescueHumanAnchorMs = earliestHumanSeatAnchorMs(
+      typedSeats,
+      ctx.horseIdSet,
+      this.loneHumanFirstSeenAt.get(String(table.id)) ?? null
+    );
     const joinDelayRemainingMs = this.newTableJoinDelayRemaining(
       String(table.id),
-      seats as Array<{ user_id: string; joined_at?: string | null }>,
+      typedSeats,
       ctx.horseIdSet,
       nowMs
     );
     if (joinDelayRemainingMs > 0) {
+      recordNewTableJoinWithheld('first_horse');
       this.scheduleLoneHumanRescueTimer(String(table.id), joinDelayRemainingMs + 25, generation);
       return 0;
     }
@@ -1568,6 +1582,12 @@ export class HorseFleetManager {
       );
       if (!ok) continue;
 
+      if (!rescueHadHorses && seated === 0) {
+        recordNewTableHorseSeated(
+          'first_horse',
+          rescueHumanAnchorMs !== null ? Date.now() - rescueHumanAnchorMs : null
+        );
+      }
       seated++;
       seatedHere.add(horseId);
       used.add(seatNumber);
@@ -4307,19 +4327,41 @@ export class HorseFleetManager {
           /* MINIMUM 40-SECOND DELAY AT A NEW HUMAN TABLE (Dan 2026-12-13).
              Even when the periodic 30s seeding cycle fires right after a real
              player sits down at an empty/dormant table (humans >= 1, horses = 0),
-             no horse may join before the mandatory 40–55s delay has elapsed. */
+             no horse may join before the mandatory 40–75s delay has elapsed. */
+          const newTableNowMs = Date.now();
           if (
             !queueOnly &&
             this.newTableJoinDelayRemaining(
               String(table.id),
               tableOccupiedSeats,
               horseIdSet,
-              Date.now()
+              newTableNowMs
             ) > 0
           ) {
+            recordNewTableJoinWithheld('first_horse');
             beat.withheldTables++;
             if (firstTableWithheld === null) firstTableWithheld = 'new_table_human_join_delay';
             if (diag) diag.withheld = 'new_table_human_join_delay';
+            continue;
+          }
+          /* STAGGERED SUBSEQUENT HORSES DURING OPENING RAMP (2026-12-13).
+             Once Horse #1 lands on a newly human-opened table, Horses #2, #3, ...
+             trickle in 1 at a time with a 25–45s gap during the first 5 minutes
+             so a single 30s seeding cycle never bursts 3–6 horses onto the felt. */
+          const newTableRamp = !queueOnly
+            ? newTableSubsequentHorseRemainingMs({
+                tableId: String(table.id),
+                seats: tableOccupiedSeats,
+                horseIdSet,
+                nowMs: newTableNowMs,
+                fallbackSeatedAtMs: this.loneHumanFirstSeenAt.get(String(table.id)) ?? null,
+              })
+            : { inRamp: false, remainingMs: 0 };
+          if (newTableRamp.remainingMs > 0) {
+            recordNewTableJoinWithheld('stagger');
+            beat.withheldTables++;
+            if (firstTableWithheld === null) firstTableWithheld = 'new_table_horse_stagger_delay';
+            if (diag) diag.withheld = 'new_table_horse_stagger_delay';
             continue;
           }
           const policy = policyFor(table.club_id);
@@ -4556,6 +4598,15 @@ export class HorseFleetManager {
             seatsNeeded,
             seatsAllowed,
           });
+          // During a newly human-opened table's 5-minute opening ramp (or when
+          // seating Horse #1 alongside a human), add at most 1 horse per cycle
+          // so subsequent horses arrive one by one organically.
+          if (
+            (newTableRamp.inRamp || (humansAtTable > 0 && seatedHorseCount === 0)) &&
+            seatsNeeded > 1
+          ) {
+            seatsNeeded = 1;
+          }
           /* The fleet-wide cap, spent down as the floor fills. Last, so it
              cannot be undone by anything above it. */
           seatsNeeded = queueOnly ? 0 : Math.min(seatsNeeded, seatBudget);
@@ -5452,9 +5503,26 @@ export class HorseFleetManager {
           };
 
           const seatedIdsHere = new Set<string>();
+          const seedHumanAnchorMs =
+            humansAtTable > 0 && seatedHorseCount === 0
+              ? earliestHumanSeatAnchorMs(
+                  tableOccupiedSeats,
+                  horseIdSet,
+                  this.loneHumanFirstSeenAt.get(String(table.id)) ?? null
+                )
+              : null;
           for (const { horse, seatNumber, verdict } of cleared) {
-            if (await seatOne(horse, seatNumber, verdict)) seatedIdsHere.add(horse.id);
-            else seatPicker.release(seatNumber);
+            if (await seatOne(horse, seatNumber, verdict)) {
+              if (humansAtTable > 0 && seatedHorseCount === 0 && seatedIdsHere.size === 0) {
+                recordNewTableHorseSeated(
+                  'first_horse',
+                  seedHumanAnchorMs !== null ? Date.now() - seedHumanAnchorMs : null
+                );
+              } else if (newTableRamp.inRamp) {
+                recordNewTableHorseSeated('staggered');
+              }
+              seatedIdsHere.add(horse.id);
+            } else seatPicker.release(seatNumber);
           }
 
           /* ── NO LONE HORSE, JUDGED ON THE OUTCOME (2026-09-06) ─────────────
@@ -6724,15 +6792,28 @@ export class HorseFleetManager {
 
         // Minimum 40-second delay at a new human table (Dan 2026-12-13):
         // even a pending waitlist seat offer waits for the full delay window.
+        const offerTableSeats = seatsByTable.get(table.id) ?? [];
+        const offerHadHumans = offerTableSeats.some((s) => !horseIdSet.has(String(s.user_id)));
+        const offerHadHorses = offerTableSeats.some((s) => horseIdSet.has(String(s.user_id)));
+        const offerHumanAnchorMs =
+          offerHadHumans && !offerHadHorses
+            ? earliestHumanSeatAnchorMs(
+                offerTableSeats,
+                horseIdSet,
+                this.loneHumanFirstSeenAt.get(String(table.id)) ?? null
+              )
+            : null;
         if (
           this.newTableJoinDelayRemaining(
             String(table.id),
-            seatsByTable.get(table.id) ?? [],
+            offerTableSeats,
             horseIdSet,
             Date.now()
           ) > 0
-        )
+        ) {
+          recordNewTableJoinWithheld('first_horse');
           continue;
+        }
 
         const expiresAt = offer.hold_expires_at
           ? Date.parse(offer.hold_expires_at)
@@ -6785,6 +6866,12 @@ export class HorseFleetManager {
           { autoTopUp: await this.sitsWithAutoTopUp(offer.user_id, table) }
         );
         if (!ok) continue;
+        if (offerHadHumans && !offerHadHorses) {
+          recordNewTableHorseSeated(
+            'first_horse',
+            offerHumanAnchorMs !== null ? Date.now() - offerHumanAnchorMs : null
+          );
+        }
         this.notifyCashTableWoken(String(table.id));
 
         used.add(seatNumber);

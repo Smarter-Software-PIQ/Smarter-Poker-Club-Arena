@@ -864,7 +864,15 @@ function NotificationFeed({ userId }: { userId: string | null }) {
             },
             body: JSON.stringify({ id }),
           });
-          if (!res.ok || !(await res.json())?.success) {
+          const payload = (await res.json().catch(() => null)) as {
+            success?: boolean;
+            deleted?: number;
+          } | null;
+          if (
+            !res.ok ||
+            !payload?.success ||
+            (typeof payload.deleted === 'number' && payload.deleted === 0)
+          ) {
             throw new Error('Notification Dismissal Refused');
           }
         }

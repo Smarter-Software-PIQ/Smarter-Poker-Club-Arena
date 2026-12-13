@@ -1132,16 +1132,26 @@ export async function sendHeartbeat(
  * `pagehide` handlers must be synchronous, and an `await` there means the
  * request is never dispatched at all.
  */
-export function sendAwayBeacon(tableId: string, accessToken: string | null): void {
+export function sendAwayBeacon(
+  tableId: string,
+  accessToken: string | null,
+  opts?: { visibilitySeq?: number }
+): void {
   if (!tableId || !accessToken) return;
   try {
+    const visibilitySeq =
+      typeof opts?.visibilitySeq === 'number' &&
+      Number.isInteger(opts.visibilitySeq) &&
+      opts.visibilitySeq > 0
+        ? opts.visibilitySeq
+        : undefined;
     void fetch(`${GAME_SERVER_URL}/away`, {
       method: 'POST',
       headers: {
         'Content-Type': 'application/json',
         Authorization: `Bearer ${accessToken}`,
       },
-      body: JSON.stringify({ tableId }),
+      body: JSON.stringify(visibilitySeq !== undefined ? { tableId, visibilitySeq } : { tableId }),
       keepalive: true,
     }).catch(() => {
       /* the page is going away; there is nobody left to tell */
@@ -1673,8 +1683,21 @@ export async function notifyServerKickOccupancy(
       headers,
       body: JSON.stringify({ tableId, userId, seatNumber, occupancyId, reason }),
     });
-    const body: unknown = await response.json();
-    if (!response.ok && body && typeof body === 'object') return { ...body, success: false };
+    const body: unknown = await response.json().catch(() => null);
+    if (!response.ok) {
+      const base =
+        body && typeof body === 'object' && !Array.isArray(body)
+          ? (body as Record<string, unknown>)
+          : {};
+      return {
+        ...base,
+        success: false,
+        httpStatus: response.status,
+        ...(typeof base.error === 'string' && base.error
+          ? {}
+          : { error: `Server error (${response.status})` }),
+      };
+    }
     return body;
   } catch (error) {
     return {

@@ -752,7 +752,12 @@ import SpectatorBadge from '../components/table/SpectatorBadge';
 // import HandStrengthIndicator from '../components/table/HandStrengthIndicator';
 import { horseBugReporter } from '../services/HorseBugReporter';
 import { useUserTableSettings } from '../hooks/useUserTableSettings';
-import { NATIVE_PAUSE_EVENT, NATIVE_RESUME_EVENT, isNativeAppActive } from '../lib/nativeResume';
+import {
+  NATIVE_PAUSE_EVENT,
+  NATIVE_RESUME_EVENT,
+  isNativeAppActive,
+  nextRoomVisibilitySeq,
+} from '../lib/nativeResume';
 import { useUserThemeSettings } from '../hooks/useUserThemeSettings';
 import { useTableArt } from '../hooks/useTableArt';
 import { useDeckImages } from '../hooks/useDeckImages';
@@ -5038,7 +5043,8 @@ function LiveTablePage({
       } catch {
         accessToken = null;
       }
-      sendAwayBeacon(tableId, accessToken);
+      const visibilitySeq = nextRoomVisibilitySeq(tableId);
+      sendAwayBeacon(tableId, accessToken, { visibilitySeq });
     };
     const onVisibility = () => {
       if (document.visibilityState === 'hidden') onPageHide();
@@ -7558,6 +7564,10 @@ function LiveTablePage({
      the moment the club resolves, not on whatever render happens next. */
   const [lobbyClubId, setLobbyClubId] = useState<string | null>(null);
   const [actualClubIdLoaded, setActualClubIdLoaded] = useState(false); // Tracks when club_id is available
+  const [tableUnionScope, setTableUnionScope] = useState<{
+    tableId: string;
+    unionId: string | null;
+  } | null>(null);
   const [actionTimeSeconds, setActionTimeSeconds] = useState(15);
   useEffect(() => {
     actionTimeSecondsRef.current = actionTimeSeconds;
@@ -14119,6 +14129,8 @@ function LiveTablePage({
     // Another window requested the financial leave. This window
     // only presents its result; it must never cash the seat out again.
     leaveNextHand.cancelQueuedLeave();
+    setLightningAnchorFunded(false);
+    setLightningAnchorFunding({ tableId, userId, funded: false });
     masterBus.emit('SESSION_ENDED', { tableId, userId });
     if (lightningRoom) {
       openLightningSessionSummary({
@@ -17421,6 +17433,7 @@ function LiveTablePage({
         // Store actual club_id for persistence and rake
         actualClubIdRef.current = table.club_id || '';
         setActualClubIdLoaded(true); // Signal observer chat permission check
+        setTableUnionScope({ tableId: table.id, unionId: table.union_id ?? null });
         // UNION LAW: separately work out where LEAVING lands. On a union game
         // table.club_id is the union's hub club, which no player, agent or
         // super agent may ever be shown. See lobbyClubIdRef.
@@ -30171,6 +30184,17 @@ function LiveTablePage({
     snapshot: lightningRoom ? (engineSnapshot as LightningSnapshotFields | null) : null,
   });
 
+  /* Clear cached Lightning anchor funding state whenever applySeatRemoved
+     latches hero's departure (heroSeat -> 0 with leftSeatPendingRef). */
+  useEffect(() => {
+    if (tableState.heroSeat === 0 && leftSeatPendingRef.current) {
+      setLightningAnchorFunded(false);
+      if (tableId && userId) {
+        setLightningAnchorFunding({ tableId, userId, funded: false });
+      }
+    }
+  }, [tableState.heroSeat, tableId, userId]);
+
   /* JOIN LIGHTNING: the buy-in landed at the anchor table the player joined
      through, so this tab follows their chair into the pool-session room. */
   const lightningHandoff = useLightningAnchorHandoff({
@@ -31429,6 +31453,21 @@ function LiveTablePage({
             ) : lightningStartingHere ? (
               <div className="lightning-felt-notices" data-testid="lightning-felt-notices">
                 <LightningStartingNotice show />
+              </div>
+            ) : !seatFirstBuyIn &&
+              !tableState.isTournament &&
+              tableState.heroSeat > 0 &&
+              !tableState.isHandInProgress &&
+              !heroIsSittingOut &&
+              occupiedSeatCount < 2 &&
+              engineWsStatus === 'connected' ? (
+              <div
+                className="cash-solo-waiting-notice"
+                data-testid="cash-solo-waiting-notice"
+                role="status"
+                aria-live="polite"
+              >
+                <p className="cash-solo-waiting-notice__text">Waiting For Players</p>
               </div>
             ) : null}
 
@@ -34053,6 +34092,8 @@ function LiveTablePage({
             {lightningHandoff.readyPoolSessionId && !lightningRoom && !lightningHandoff.joining ? (
               <LightningEndedNotice
                 eyebrow="Lightning Games"
+                title="Lightning Live"
+                pill="Ready"
                 text="Your Game Is Now Lightning. Your Seat Is Ready."
                 onViewGame={lightningHandoff.viewReady}
               />
@@ -36327,8 +36368,22 @@ function LiveTablePage({
         gameId={lightningRoomClusterId ?? tableState.clusterId}
         lightning={Boolean(lightningRoomClusterId)}
         seatChangeEnabled={seatChangeEnabled}
-        asset={tableState.arenaAsset === 'diamonds' ? 'diamonds' : 'chips'}
+        asset={tableState.arenaAsset}
         clubId={lightningClubId ?? (actualClubIdLoaded ? actualClubIdRef.current || null : null)}
+        unionId={
+          lightningRoom
+            ? lightningRoom.meta?.unionId
+            : tableId && tableUnionScope?.tableId === tableId
+              ? tableUnionScope.unionId
+              : undefined
+        }
+        readyLightningSessionId={
+          !lightningRoom && !lightningHandoff.joining ? lightningHandoff.readyPoolSessionId : null
+        }
+        onViewLightningGame={() => {
+          setShowMustMoveLobby(false);
+          lightningHandoff.viewReady();
+        }}
         currentTableId={tableId}
         onClose={() => setShowMustMoveLobby(false)}
         onGoToTable={(dest) => {

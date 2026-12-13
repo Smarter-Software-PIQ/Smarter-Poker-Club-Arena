@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
-import { act, cleanup, renderHook } from '@testing-library/react';
+import { act, cleanup, render, renderHook, screen } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const CLUSTER = '11111111-1111-4111-8111-111111111111';
@@ -41,11 +41,15 @@ import {
   LIGHTNING_HANDOFF_AWAY_GUARD_MS,
   LIGHTNING_RECONCILE_THROTTLE_MS,
   isLightningHandoffNavigating,
+  lightningHandoffDelay,
   markLightningHandoffNavigating,
+  markLightningRoomEntering,
   resetLightningHandoffNavigationForTests,
   shouldSuppressTableAwayBeacon,
   useLightningAnchorHandoff,
 } from '../../src/lightning/useLightningAnchorHandoff';
+import { announceNativePause, announceNativeResume } from '../../src/lib/nativeResume';
+import LightningEndedNotice from '../../src/components/table/LightningEndedNotice';
 import {
   resetLightningRegistryForTests,
   setLightningEntryIntent,
@@ -400,5 +404,256 @@ describe('away-beacon guard during anchor -> Lightning room handoff', () => {
     expect(tablePage).toContain(
       'clubId={lightningClubId ?? (actualClubIdLoaded ? actualClubIdRef.current || null : null)}'
     );
+    expect(tablePage).toContain('title="Lightning Live"');
+    expect(tablePage).toContain('pill="Ready"');
+    expect(tablePage).toContain('readyLightningSessionId={');
+    expect(tablePage).toContain('setLightningAnchorFunding({ tableId, userId, funded: false });');
+  });
+});
+
+describe('useLightningAnchorHandoff audit hardening (H3/H4/M1/M3/M4/M5)', () => {
+  it('retries with bounded backoff on NOT_YET and transient error while anchorHaltedForLightning is true, pausing when hidden and stopping when found or unmounted', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    rpc
+      .mockResolvedValueOnce({ data: NOT_YET, error: null }) // mount read
+      .mockRejectedValueOnce(new Error('transient network')) // retry 1 fails
+      .mockResolvedValueOnce({ data: NOT_YET, error: null }) // retry 2 pre-commit race
+      .mockResolvedValueOnce({ data: READY, error: null }); // retry 3 discovers room
+
+    const { result, unmount } = renderHook(() =>
+      useLightningAnchorHandoff({
+        tableId: ANCHOR,
+        clusterId: CLUSTER,
+        userId: USER,
+        isPoolSession: false,
+        heroBoughtIn: true,
+        anchorHaltedForLightning: true,
+        follow: vi.fn(),
+      })
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(sessionReads()).toBe(1);
+    expect(result.current.readyPoolSessionId).toBeNull();
+
+    // Retry 1 after lightningHandoffDelay(1) throws transient error -> keeps backing off.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(lightningHandoffDelay(1));
+    });
+    expect(sessionReads()).toBe(2);
+    expect(result.current.readyPoolSessionId).toBeNull();
+
+    // Tab hides -> backoff timer is cancelled and no reads fire while hidden.
+    visibility.mockReturnValue('hidden');
+    act(() => {
+      document.dispatchEvent(new Event('visibilitychange'));
+    });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(30_000);
+    });
+    expect(sessionReads()).toBe(2);
+
+    // Tab returns visible -> reconciles (retry 2 returns NOT_YET) and resumes backoff.
+    visibility.mockReturnValue('visible');
+    await act(async () => {
+      document.dispatchEvent(new Event('visibilitychange'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(sessionReads()).toBe(3);
+
+    // Next backoff retry discovers READY and stops all timers.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(lightningHandoffDelay(3));
+    });
+    expect(sessionReads()).toBe(4);
+    expect(result.current.readyPoolSessionId).toBe(POOL);
+    expect(vi.getTimerCount()).toBe(0);
+
+    // Unmount leaves zero timers.
+    unmount();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('reconciles on pageshow (BFCache) and NATIVE_RESUME_EVENT even when visibilityState is hidden', async () => {
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const { result } = renderHook(() =>
+      useLightningAnchorHandoff({
+        tableId: ANCHOR,
+        clusterId: CLUSTER,
+        userId: USER,
+        isPoolSession: false,
+        heroBoughtIn: true,
+        follow: vi.fn(),
+      })
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(sessionReads()).toBe(1);
+
+    // iOS Safari BFCache restore via pageshow
+    await act(async () => {
+      window.dispatchEvent(new Event('pageshow'));
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(sessionReads()).toBe(2);
+    expect(result.current.readyPoolSessionId).toBeNull();
+
+    // Advance past throttle window, go hidden + native pause, then native resume while still hidden.
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(LIGHTNING_RECONCILE_THROTTLE_MS + 100);
+    });
+    announceNativePause();
+    visibility.mockReturnValue('hidden');
+    rpc.mockResolvedValueOnce({ data: READY, error: null });
+
+    await act(async () => {
+      announceNativeResume();
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(sessionReads()).toBe(3);
+    expect(result.current.readyPoolSessionId).toBe(POOL);
+  });
+
+  it('clears stale readyPoolSessionId when anchorHaltedForLightning flips true -> false after reversion', async () => {
+    rpc.mockResolvedValueOnce({ data: READY, error: null });
+    const follow = vi.fn();
+    const { result, rerender } = renderHook(
+      ({ halted }) =>
+        useLightningAnchorHandoff({
+          tableId: ANCHOR,
+          clusterId: CLUSTER,
+          userId: USER,
+          isPoolSession: false,
+          heroBoughtIn: true,
+          anchorHaltedForLightning: halted,
+          follow,
+        }),
+      { initialProps: { halted: true } }
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.readyPoolSessionId).toBe(POOL);
+
+    // Cluster reverts to Must Move: halt clears -> re-reads session and resets readyPoolSessionId.
+    rpc.mockResolvedValueOnce({
+      data: { pool_session_id: null, state: 'closed', cluster_mode: 'must_move' },
+      error: null,
+    });
+    rerender({ halted: false });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.readyPoolSessionId).toBeNull();
+    expect(vi.getTimerCount()).toBe(0);
+  });
+
+  it('guards viewReady() against duplicate taps so follow() runs at most once', async () => {
+    rpc.mockResolvedValueOnce({ data: READY, error: null });
+    const follow = vi.fn();
+    const { result } = renderHook(() =>
+      useLightningAnchorHandoff({
+        tableId: ANCHOR,
+        clusterId: CLUSTER,
+        userId: USER,
+        isPoolSession: false,
+        heroBoughtIn: true,
+        follow,
+      })
+    );
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0);
+    });
+    expect(result.current.readyPoolSessionId).toBe(POOL);
+
+    act(() => {
+      result.current.viewReady();
+      result.current.viewReady();
+    });
+    expect(follow).toHaveBeenCalledTimes(1);
+    expect(follow).toHaveBeenCalledWith(POOL);
+  });
+
+  it('suppresses pre-connect pagehide /away beacon after markLightningRoomEntering within guard window', () => {
+    const now = 1_700_000_000_000;
+    markLightningRoomEntering(POOL, now);
+
+    // Pre-connect pagehide on the entering Lightning room is suppressed.
+    expect(
+      shouldSuppressTableAwayBeacon({
+        tableId: POOL,
+        eventType: 'pagehide',
+        isLightningRoom: true,
+        seatAcquiredAtMs: null,
+        engineWsConnected: false,
+        now: now + 1_000,
+      })
+    ).toBe(true);
+
+    // Different room, already-connected room, visibilitychange, or expired window are NOT suppressed.
+    expect(
+      shouldSuppressTableAwayBeacon({
+        tableId: OTHER_TABLE,
+        eventType: 'pagehide',
+        isLightningRoom: true,
+        seatAcquiredAtMs: null,
+        engineWsConnected: false,
+        now: now + 1_000,
+      })
+    ).toBe(false);
+    expect(
+      shouldSuppressTableAwayBeacon({
+        tableId: POOL,
+        eventType: 'pagehide',
+        isLightningRoom: true,
+        seatAcquiredAtMs: null,
+        engineWsConnected: true,
+        now: now + 1_000,
+      })
+    ).toBe(false);
+    expect(
+      shouldSuppressTableAwayBeacon({
+        tableId: POOL,
+        eventType: 'visibilitychange',
+        isLightningRoom: true,
+        seatAcquiredAtMs: null,
+        engineWsConnected: false,
+        now: now + 1_000,
+      })
+    ).toBe(false);
+    expect(
+      shouldSuppressTableAwayBeacon({
+        tableId: POOL,
+        eventType: 'pagehide',
+        isLightningRoom: true,
+        seatAcquiredAtMs: null,
+        engineWsConnected: false,
+        now: now + LIGHTNING_HANDOFF_AWAY_GUARD_MS + 1,
+      })
+    ).toBe(false);
+
+    // LightningEntryPage calls markLightningRoomEntering before all 3 lightningRoomPath navigations.
+    const entryPage = read('src/pages/LightningEntryPage.tsx');
+    expect(entryPage.match(/markLightningRoomEntering\(/g)).toHaveLength(3);
+  });
+
+  it('LightningEndedNotice accepts Lightning Live / Ready props while preserving Session Results / Ended defaults', () => {
+    const { rerender } = render(
+      <LightningEndedNotice
+        eyebrow="Lightning Games"
+        title="Lightning Live"
+        pill="Ready"
+        text="Your Game Is Now Lightning. Your Seat Is Ready."
+        onViewGame={vi.fn()}
+      />
+    );
+    expect(screen.getByText('Lightning Live')).toBeInTheDocument();
+    expect(screen.getByText('Ready')).toBeInTheDocument();
+
+    rerender(<LightningEndedNotice onViewGame={vi.fn()} />);
+    expect(screen.getByText('Session Results')).toBeInTheDocument();
+    expect(screen.getByText('Ended')).toBeInTheDocument();
   });
 });

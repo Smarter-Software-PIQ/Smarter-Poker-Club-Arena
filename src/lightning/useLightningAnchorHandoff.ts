@@ -25,6 +25,7 @@
  */
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { masterBus } from '../core/MasterBus';
+import { NATIVE_RESUME_EVENT, isNativeAppActive } from '../lib/nativeResume';
 import { reportError } from '../utils/errorReporter';
 import {
   clearLightningEntryIntent,
@@ -48,6 +49,7 @@ export const LIGHTNING_RECONCILE_THROTTLE_MS = 2_000;
 export const LIGHTNING_HANDOFF_AWAY_GUARD_MS = 5_000;
 
 let activeHandoffNavigation: { fromTableId: string; at: number } | null = null;
+let activeRoomEntering: { poolSessionId: string; at: number } | null = null;
 
 /** Mark that this tab is leaving an anchor table for its Lightning room. */
 export function markLightningHandoffNavigating(
@@ -56,6 +58,15 @@ export function markLightningHandoffNavigating(
 ): void {
   if (!anchorTableId) return;
   activeHandoffNavigation = { fromTableId: anchorTableId, at: now };
+}
+
+/** Mark that this tab is entering a Lightning pool-session room (e.g. from LightningEntryPage). */
+export function markLightningRoomEntering(
+  poolSessionId: string | undefined,
+  now = Date.now()
+): void {
+  if (!poolSessionId) return;
+  activeRoomEntering = { poolSessionId, at: now };
 }
 
 /** True while this tab is actively handing off from the given anchor into Lightning. */
@@ -71,13 +82,14 @@ export function isLightningHandoffNavigating(
 /** Test-only reset for anchor-to-Lightning handoff navigation state. */
 export function resetLightningHandoffNavigationForTests(): void {
   activeHandoffNavigation = null;
+  activeRoomEntering = null;
 }
 
 /**
  * Pure guard for TablePage's pagehide/visibility /away beacon:
  * - Leaving an anchor table for its own Lightning room is not walking away.
  * - A spurious iOS Safari pagehide on the newly-entered Lightning room before
- *   its WS connects during the handoff window is suppressed.
+ *   its WS connects during the handoff or entry window is suppressed.
  * - Once connected (or past the handoff window), Lightning pool rooms DO send
  *   POST /away so the engine immediately stamps absence on mobile backgrounding.
  * - Preserves the 5 s fresh-join iOS Safari pagehide guard before WS connect.
@@ -92,12 +104,18 @@ export function shouldSuppressTableAwayBeacon(input: {
 }): boolean {
   const now = input.now ?? Date.now();
   if (isLightningHandoffNavigating(input.tableId, now)) return true;
+  const enteringThisRoom =
+    activeRoomEntering !== null &&
+    input.tableId !== undefined &&
+    activeRoomEntering.poolSessionId === input.tableId &&
+    now - activeRoomEntering.at < LIGHTNING_HANDOFF_AWAY_GUARD_MS;
   if (
     input.isLightningRoom &&
     input.eventType === 'pagehide' &&
     !input.engineWsConnected &&
-    activeHandoffNavigation !== null &&
-    now - activeHandoffNavigation.at < LIGHTNING_HANDOFF_AWAY_GUARD_MS
+    ((activeHandoffNavigation !== null &&
+      now - activeHandoffNavigation.at < LIGHTNING_HANDOFF_AWAY_GUARD_MS) ||
+      enteringThisRoom)
   ) {
     return true;
   }
@@ -175,7 +193,16 @@ export function useLightningAnchorHandoff(input: {
   identityRef.current = identity;
   const [readySession, setReadySession] = useState<{ identity: string; id: string } | null>(null);
   const readyPoolSessionId = readySession?.identity === identity ? readySession.id : null;
-  const haltReconcileRef = useRef<(() => void) | null>(null);
+  const haltedRef = useRef(input.anchorHaltedForLightning === true);
+  haltedRef.current = input.anchorHaltedForLightning === true;
+  const haltControlRef = useRef<{
+    onHaltStart: () => void;
+    onHaltEnd: () => void;
+  } | null>(null);
+  const navigatedSessionRef = useRef<string | null>(null);
+  useEffect(() => {
+    navigatedSessionRef.current = null;
+  }, [identity]);
   /* Bumped by cancel(): the effect below re-runs, finds no intent, and stops. */
   const [cancelled, setCancelled] = useState(0);
   const cancel = useCallback(() => {
@@ -198,30 +225,31 @@ export function useLightningAnchorHandoff(input: {
   // ProfileAccountSync already holds and relays as LIGHTNING_ROOM_OPENED. The
   // hook reads fn_lightning_my_session on mount, when that event names this
   // Cluster (or, with no Cluster, when the carrier rejoined after a possible
-  // miss), and when a hidden tab with an unread signal becomes visible. No
-  // timer, no channel of its own, and it writes nothing.
+  // miss), on foreground resume (visibilitychange, focus, online, pageshow,
+  // native resume), and with bounded backoff ONLY while the anchor table is
+  // actively halted for Lightning until the room is discovered or the halt ends.
   useEffect(() => {
     setReadySession(null);
     const clusterId = input.clusterId;
     if (!tableId || !clusterId || !input.userId || isPoolSession || !conversionFunded) return;
     let stopped = false;
     let readVersion = 0;
-    /** Reads the session; true when the room is ready (the reads can stop). */
-    const read = async (): Promise<boolean> => {
+    /** Reads the session: 'ready' stops retries, 'none' clears stale ready, 'error' keeps prior state, 'stale' is ignored. */
+    const read = async (): Promise<'ready' | 'none' | 'error' | 'stale'> => {
       const version = ++readVersion;
       try {
         const session = await fetchMyLightningSession(clusterId);
-        if (stopped || version !== readVersion || identityRef.current !== identity) return false;
+        if (stopped || version !== readVersion || identityRef.current !== identity) return 'stale';
         const ready =
           hasLightningRoom(session) && session.anchorTableId === tableId && session.poolSessionId
             ? { identity, id: session.poolSessionId }
             : null;
         setReadySession(ready);
-        return ready !== null;
+        return ready !== null ? 'ready' : 'none';
       } catch (err) {
-        if (!stopped)
-          reportError(err, 'lightning.conversion_session_read_failed', { clusterId, tableId });
-        return false;
+        if (stopped || version !== readVersion || identityRef.current !== identity) return 'stale';
+        reportError(err, 'lightning.conversion_session_read_failed', { clusterId, tableId });
+        return 'error';
       }
     };
     const userId = input.userId;
@@ -230,30 +258,61 @@ export function useLightningAnchorHandoff(input: {
     let unread = false;
     let inFlightCount = 0;
     let lastLifecycleReconcileAt = -Infinity;
+    let haltRetryTimer: ReturnType<typeof setTimeout> | null = null;
+    let haltRetryAttempt = 0;
     const isHidden = () => typeof document !== 'undefined' && document.visibilityState === 'hidden';
+    const clearHaltRetry = () => {
+      if (haltRetryTimer !== null) {
+        clearTimeout(haltRetryTimer);
+        haltRetryTimer = null;
+      }
+    };
+    const scheduleHaltRetry = () => {
+      if (stopped || found || !haltedRef.current || isHidden() || haltRetryTimer !== null) return;
+      haltRetryAttempt += 1;
+      const delay = lightningHandoffDelay(haltRetryAttempt);
+      haltRetryTimer = setTimeout(() => {
+        haltRetryTimer = null;
+        if (stopped || found || !haltedRef.current || isHidden()) return;
+        startRead();
+      }, delay);
+    };
     const startRead = () => {
+      clearHaltRetry();
       inFlightCount += 1;
       void read()
-        .then((ready) => {
-          if (ready) found = true;
+        .then((outcome) => {
+          if (stopped || outcome === 'stale') return;
+          if (outcome === 'ready') {
+            found = true;
+            haltRetryAttempt = 0;
+            clearHaltRetry();
+          } else if (outcome === 'none') {
+            found = false;
+            navigatedSessionRef.current = null;
+            if (haltedRef.current) scheduleHaltRetry();
+          } else if (!found && haltedRef.current) {
+            scheduleHaltRetry();
+          }
         })
         .finally(() => {
           inFlightCount = Math.max(0, inFlightCount - 1);
         });
     };
-    const readNow = () => {
+    const readNow = (allowHiddenNativeResume = false) => {
       if (stopped || found) return;
-      if (isHidden()) {
+      if (!allowHiddenNativeResume && isHidden()) {
         unread = true;
         return;
       }
       unread = false;
       startRead();
     };
-    const reconcileLifecycle = () => {
-      if (stopped || found || isHidden()) return;
+    const reconcileLifecycle = (allowHiddenNativeResume = false) => {
+      if (stopped || found) return;
+      if (!allowHiddenNativeResume && isHidden()) return;
       if (unread) {
-        readNow();
+        readNow(allowHiddenNativeResume);
         return;
       }
       const now = Date.now();
@@ -263,31 +322,73 @@ export function useLightningAnchorHandoff(input: {
       lastLifecycleReconcileAt = now;
       startRead();
     };
-    haltReconcileRef.current = readNow;
+    haltControlRef.current = {
+      onHaltStart: () => {
+        haltRetryAttempt = 0;
+        clearHaltRetry();
+        readNow(false);
+      },
+      onHaltEnd: () => {
+        haltRetryAttempt = 0;
+        clearHaltRetry();
+        if (stopped) return;
+        if (isHidden()) {
+          // Defer reconciliation until visible; allow it to run even if previously found.
+          found = false;
+          unread = true;
+          return;
+        }
+        startRead();
+      },
+    };
     const stopSignal = masterBus.subscribe(LIGHTNING_ROOM_OPENED_EVENT, (event) => {
       const { userId: owner, clusterId: signalled } = event.payload;
       if (owner !== userId) return;
       if (signalled !== undefined && signalled !== clusterId) return;
-      readNow();
+      readNow(false);
     });
     const onVisible = () => {
-      if (!isHidden()) reconcileLifecycle();
+      if (isHidden()) {
+        clearHaltRetry();
+        return;
+      }
+      reconcileLifecycle(false);
+      if (
+        !stopped &&
+        !found &&
+        haltedRef.current &&
+        inFlightCount === 0 &&
+        haltRetryTimer === null
+      ) {
+        scheduleHaltRetry();
+      }
+    };
+    const onLifecycle = () => reconcileLifecycle(false);
+    const onPageShow = () => reconcileLifecycle(false);
+    const onNativeResume = () => {
+      if (!isNativeAppActive()) return;
+      reconcileLifecycle(true);
     };
     if (typeof document !== 'undefined') document.addEventListener('visibilitychange', onVisible);
     if (typeof window !== 'undefined') {
-      window.addEventListener('focus', reconcileLifecycle);
-      window.addEventListener('online', reconcileLifecycle);
+      window.addEventListener('focus', onLifecycle);
+      window.addEventListener('online', onLifecycle);
+      window.addEventListener('pageshow', onPageShow);
+      window.addEventListener(NATIVE_RESUME_EVENT, onNativeResume);
     }
     startRead();
     return () => {
       stopped = true;
-      haltReconcileRef.current = null;
+      clearHaltRetry();
+      haltControlRef.current = null;
       stopSignal();
       if (typeof document !== 'undefined')
         document.removeEventListener('visibilitychange', onVisible);
       if (typeof window !== 'undefined') {
-        window.removeEventListener('focus', reconcileLifecycle);
-        window.removeEventListener('online', reconcileLifecycle);
+        window.removeEventListener('focus', onLifecycle);
+        window.removeEventListener('online', onLifecycle);
+        window.removeEventListener('pageshow', onPageShow);
+        window.removeEventListener(NATIVE_RESUME_EVENT, onNativeResume);
       }
     };
   }, [tableId, input.clusterId, input.userId, isPoolSession, conversionFunded, identity]);
@@ -300,19 +401,27 @@ export function useLightningAnchorHandoff(input: {
     const halted = input.anchorHaltedForLightning === true;
     const prev = prevHaltScopeRef.current;
     prevHaltScopeRef.current = { identity, halted };
-    if (prev.identity === identity && halted && !prev.halted) {
-      haltReconcileRef.current?.();
+    if (prev.identity === identity) {
+      if (halted && !prev.halted) {
+        haltControlRef.current?.onHaltStart();
+      } else if (!halted && prev.halted) {
+        haltControlRef.current?.onHaltEnd();
+      }
     }
   }, [input.anchorHaltedForLightning, identity]);
 
   const viewReady = useCallback(() => {
     if (!readyPoolSessionId || !input.clusterId || identityRef.current !== identity) return;
+    const navKey = `${identity}:${readyPoolSessionId}`;
+    if (navigatedSessionRef.current === navKey) return;
+    navigatedSessionRef.current = navKey;
     registerLightningPoolSession({
       poolSessionId: readyPoolSessionId,
       clusterId: input.clusterId,
       meta: null,
     });
     markLightningHandoffNavigating(tableId);
+    markLightningRoomEntering(readyPoolSessionId);
     followRef.current(readyPoolSessionId);
   }, [readyPoolSessionId, input.clusterId, identity, tableId]);
 
@@ -355,6 +464,7 @@ export function useLightningAnchorHandoff(input: {
           registerLightningPoolSession({ poolSessionId, clusterId, meta });
           finish();
           markLightningHandoffNavigating(tableId);
+          markLightningRoomEntering(poolSessionId);
           followRef.current(poolSessionId);
           return;
         }

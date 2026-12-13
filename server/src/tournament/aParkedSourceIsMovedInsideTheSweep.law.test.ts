@@ -18,6 +18,8 @@
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { supabase } from '../services/supabase.js';
+import { emptyManagerWakeInbox } from './__fixtures__/emptyManagerWakeInbox.js';
 import { TournamentManager } from './TournamentManager.js';
 import { TournamentManagerEliminations } from './TournamentManagerEliminations.js';
 import { TournamentSweepWorkCursor } from './TournamentSweepWorkCursor.js';
@@ -189,6 +191,12 @@ describe('a parked source is moved inside the sweep that holds the manager', () 
 
 describe('the sweep serves parked sources before every stage ahead of balance', () => {
   it('calls the hook at the top of the final-deal and add-on stages, before checkTableBalance', async () => {
+    // Admission reads the wake inbox before stage 3. Keep this proof
+    // independent of network latency and the five-second sweep budget.
+    const read = vi.spyOn(supabase, 'from').mockImplementation((name: string) => {
+      if (name !== 'tournament_manager_wakes') throw new Error('Unexpected sweep read: ' + name);
+      return emptyManagerWakeInbox();
+    });
     const order: string[] = [];
     const manager = Object.create(TournamentManagerEliminations.prototype) as any;
     Object.assign(manager, {
@@ -215,6 +223,7 @@ describe('the sweep serves parked sources before every stage ahead of balance', 
     });
     manager.eliminationSweepCursor.advanceTo(3);
     await manager.runEliminationSweep(new AbortController().signal);
+    expect(read.mock.calls).toEqual([['tournament_manager_wakes']]);
     expect(order.slice(0, 4)).toEqual(['serve', 'finalDeal', 'serve', 'balance']);
   });
 

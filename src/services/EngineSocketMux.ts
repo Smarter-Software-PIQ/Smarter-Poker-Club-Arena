@@ -35,7 +35,7 @@
  * / RESYNC / watchdog logic runs unchanged on top.
  */
 import { lightningDeviceFor } from '../lightning/lightningDeviceReport';
-import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
+import { NATIVE_RESUME_EVENT, isNativeAppActive } from '../lib/nativeResume';
 
 /**
  * 2026-08-24: raised 5s -> 60s. With the mux now default-ON this socket IS the
@@ -461,8 +461,10 @@ class EngineSocketMuxImpl {
   private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
   private stateProbeResumeAt = 0;
   private readonly onOffline = () => this.closeOfflineTransport();
-  private readonly onWake = () => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  private readonly onWake = (event?: Event) => {
+    const nativeResume = event?.type === NATIVE_RESUME_EVENT && isNativeAppActive();
+    if (!nativeResume && typeof document !== 'undefined' && document.visibilityState === 'hidden')
+      return;
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     // Grant a bounded grace only while at least one facade is actively probing
     // or subscribed; an idle lingering socket with no facades stays strict so
@@ -730,8 +732,20 @@ class EngineSocketMuxImpl {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     let out = data;
     try {
-      const msg = JSON.parse(data) as { type?: string };
-      if (msg?.type === 'RESYNC') out = JSON.stringify({ type: 'RESYNC', tableId });
+      const msg = JSON.parse(data) as { type?: string; visibilitySeq?: unknown };
+      if (msg?.type === 'RESYNC') {
+        const visibilitySeq =
+          typeof msg.visibilitySeq === 'number' &&
+          Number.isInteger(msg.visibilitySeq) &&
+          msg.visibilitySeq > 0
+            ? msg.visibilitySeq
+            : undefined;
+        out = JSON.stringify(
+          visibilitySeq !== undefined
+            ? { type: 'RESYNC', tableId, visibilitySeq }
+            : { type: 'RESYNC', tableId }
+        );
+      }
       // The physical socket already answered this PING (see onmessage); a
       // facade's PONG is a duplicate.
       if (msg?.type === 'PONG') return;

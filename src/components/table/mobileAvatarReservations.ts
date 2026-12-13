@@ -1,18 +1,15 @@
 import { derivePositions } from '../../utils/pokerPositions';
 import { dealerButtonPositionClearOfSeat } from './DealerButton';
 import { chipRadiusWidthPct, FELT_WINDOW, seatPodPx, type Pos, type Size } from './tableGeometry';
+import {
+  VILLAIN_CARD_ASPECT_W_OVER_H,
+  VILLAIN_CARD_AVATAR_RATIO,
+  VILLAIN_CARD_MIN_HEIGHT_PX,
+  VILLAIN_FAN,
+  villainFanOverlapFactor,
+} from './villainFanSpec';
 
 export type ReservationBox = { left: number; top: number; width: number; height: number };
-
-// Mirrors SeatSlot.tsx VILLAIN_FAN; CSS rotates each back about 50% 120%.
-const FANS = [
-  [0.3, 0],
-  [0.3, 7],
-  [0.18, 10],
-  [0.14, 12],
-  [0.13, 12],
-  [0.12, 12],
-];
 
 /** Reserve labels reachable on this fixed ring, including a dead button. */
 export function mobilePositionLabels(seatCount: number, occupiedCount = seatCount): string[] {
@@ -56,16 +53,16 @@ export function hiddenFanReservations(input: {
 }): ReservationBox[] {
   const { avatarSize: a, wrapOverlap, scale, count } = input;
   if (!Number.isInteger(count) || count < 1 || count > 6 || !(scale > 0)) return [];
-  const [step, degrees] = FANS[count - 1];
+  const { step, rot: degrees } = VILLAIN_FAN[count] ?? VILLAIN_FAN[2];
   const n = count + Number(Boolean(input.discard));
-  const h = Math.max(17, a * 0.346),
-    w = (h * 2) / 3;
+  const h = Math.max(VILLAIN_CARD_MIN_HEIGHT_PX, a * VILLAIN_CARD_AVATAR_RATIO),
+    w = h * VILLAIN_CARD_ASPECT_W_OVER_H;
   const cx = input.seatWidth / 2;
   const outerAngle = ((n - 1) * degrees * Math.PI) / 360;
   const cornerDrop = (w / 2) * Math.sin(outerAngle) + 0.2 * h * (1 - Math.cos(outerAngle));
   const top = a - wrapOverlap - 1 - h - cornerDrop;
   const opensRight = input.inward ? input.side === 'left' : input.side === 'right';
-  const overlapW = (0.8 + Math.max(0, n - 2) * 0.2) * w;
+  const overlapW = villainFanOverlapFactor(n) * w;
   const shoulder = input.inward ? a / 2 + 4 : a / 2 - overlapW;
   return Array.from({ length: n }, (_, i) => {
     const left = opensRight ? cx + shoulder + i * step * w : cx - shoulder - w - i * step * w;

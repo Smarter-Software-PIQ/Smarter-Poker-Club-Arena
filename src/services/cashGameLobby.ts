@@ -18,6 +18,7 @@ import { masterBus } from '../core/MasterBus';
 export interface LobbySeat {
   seat_number: number;
   user_id: string | null;
+  occupancy_id?: string | null;
   alias: string | null;
   stack: number | string | null;
   is_sitting_out: boolean | null;
@@ -92,14 +93,22 @@ export async function resolveLobbyKickAuthority(input: {
       );
     }
 
-    if (!clubId) return false;
+    if (!clubId && !providedUnionId) return false;
 
-    const clubRes = providedUnionId
-      ? { data: { union_id: providedUnionId }, error: null }
-      : await supabase.from('clubs').select('union_id').eq('id', clubId).maybeSingle();
-    if (clubRes.error) return false;
-
-    const unionId = providedUnionId ?? clubRes.data?.union_id ?? null;
+    let unionId: string | null;
+    if (providedUnionId !== undefined) {
+      // Honor explicit table/cluster union scope exactly: null means club-only
+      // (matching server authorizeTableAdmin), never promote via clubs.union_id.
+      unionId = providedUnionId;
+    } else {
+      const clubRes = await supabase
+        .from('clubs')
+        .select('union_id, is_union')
+        .eq('id', clubId!)
+        .maybeSingle();
+      if (clubRes.error) return false;
+      unionId = clubRes.data?.union_id ?? (clubRes.data?.is_union === true ? clubId! : null);
+    }
     if (unionId) {
       const [{ data: unionRow, error: unionErr }, { data: unionAdmin, error: uaErr }] =
         await Promise.all([
@@ -139,6 +148,7 @@ export async function resolveLobbyKickAuthority(input: {
       return !ucErr && Boolean(matchingUnionClub);
     }
 
+    if (!clubId) return false;
     const { data: membership, error: memberErr } = await supabase
       .from('club_members')
       .select('role')
@@ -303,6 +313,7 @@ export interface CashGameLobby {
     players?: LobbyWaitEntry[];
   };
   seat_changes_requested: number;
+  lightning?: { cluster_mode?: string | null } | null;
   me: LobbyMe | null;
   as_of: string;
 }
