@@ -1,0 +1,3 @@
+# server/src/engine/horseDecision/theEveryHandBootRecordIsLoadedPerGameByTheWorker.law.test.ts
+
+Through the production worker runtime with the page read stubbed: with omahaBettorRecordCoversRaisesAndEveryHand off nothing is read or loaded; the first decision that names it on starts one load per game (PLO4, PLO5) over the boot read's own window, newest first in keyset pages, each game committed on its own with only the window's hands; a hung or failed read of one game leaves the other game's layer committed and every decision answered; a decision before any commit answers on the recent store. A page row becomes the hand the boot read would build (the same hand key).

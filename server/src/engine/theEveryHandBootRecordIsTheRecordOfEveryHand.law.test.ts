@@ -110,7 +110,7 @@ describe('LAW: the every-hand boot record is the record of every hand, for every
       const before = { a: cellsOf(A, game), b: cellsOf(B, game) };
       // what a person's read is measured against: the population counts of a read (its window statement aside)
       const pop = (): string => {
-        const r = { ...(omahaBetReadOf('nobody', game, 'river', 0.66) as object) } as Record<
+        const r = { ...(omahaBetReadOf('nobody', game, 'river', 0.66, false) as object) } as Record<
           string,
           unknown
         >;
