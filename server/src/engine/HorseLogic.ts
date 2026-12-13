@@ -47352,14 +47352,12 @@ export class HorseLogic {
           if (tele) noteFire('holdem_river_raise_ties_unpriced_seen');
           return decision;
         }
-        if (tele)
-          noteFire(
-            shares.source === 'own'
-              ? 'holdem_river_raise_ties_source_own_seen'
-              : shares.source === 'people'
-                ? 'holdem_river_raise_ties_source_people_seen'
-                : 'holdem_river_raise_ties_source_equilibrium_seen'
-          );
+        if (tele) {
+          if (shares.source === 'own') noteFire('holdem_river_raise_ties_source_own_seen');
+          else if (shares.source === 'people')
+            noteFire('holdem_river_raise_ties_source_people_seen');
+          else noteFire('holdem_river_raise_ties_source_equilibrium_seen');
+        }
         const verdict = holdemRiverRaiseVerdict(price, soFar, holdemRiverEffectiveNuts(sd));
         if (verdict === 'stands') {
           if (tele) noteFire('holdem_river_raise_ties_stands_seen');
@@ -47369,14 +47367,20 @@ export class HorseLogic {
           const folded: HorseDecision = { ...decision, action: 'fold' };
           delete folded.amount;
           if (tele) {
-            const key =
-              shares.source === 'own'
-                ? 'holdem_river_raise_ties_fold_on_own'
-                : shares.source === 'people'
-                  ? 'holdem_river_raise_ties_fold_on_people'
-                  : 'holdem_river_raise_ties_fold_on_equilibrium';
-            noteFire(key);
-            noteDecisionRuleReceipt(key, decision, folded);
+            if (shares.source === 'own') {
+              noteFire('holdem_river_raise_ties_fold_on_own');
+              noteDecisionRuleReceipt('holdem_river_raise_ties_fold_on_own', decision, folded);
+            } else if (shares.source === 'people') {
+              noteFire('holdem_river_raise_ties_fold_on_people');
+              noteDecisionRuleReceipt('holdem_river_raise_ties_fold_on_people', decision, folded);
+            } else {
+              noteFire('holdem_river_raise_ties_fold_on_equilibrium');
+              noteDecisionRuleReceipt(
+                'holdem_river_raise_ties_fold_on_equilibrium',
+                decision,
+                folded
+              );
+            }
           }
           return folded;
         }
@@ -47386,14 +47390,20 @@ export class HorseLogic {
           return decision;
         }
         if (tele) {
-          const key =
-            shares.source === 'own'
-              ? 'holdem_river_raise_ties_call_on_own'
-              : shares.source === 'people'
-                ? 'holdem_river_raise_ties_call_on_people'
-                : 'holdem_river_raise_ties_call_on_equilibrium';
-          noteFire(key);
-          noteDecisionRuleReceipt(key, decision, called);
+          if (shares.source === 'own') {
+            noteFire('holdem_river_raise_ties_call_on_own');
+            noteDecisionRuleReceipt('holdem_river_raise_ties_call_on_own', decision, called);
+          } else if (shares.source === 'people') {
+            noteFire('holdem_river_raise_ties_call_on_people');
+            noteDecisionRuleReceipt('holdem_river_raise_ties_call_on_people', decision, called);
+          } else {
+            noteFire('holdem_river_raise_ties_call_on_equilibrium');
+            noteDecisionRuleReceipt(
+              'holdem_river_raise_ties_call_on_equilibrium',
+              decision,
+              called
+            );
+          }
         }
         return called;
       }

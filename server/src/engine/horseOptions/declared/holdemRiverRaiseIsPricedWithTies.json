@@ -117,6 +117,7 @@
     }
   ],
   "referenceDecisionSources": {
-    "src/engine/HorseHoldemRiverRaiseWithTies.ts": "the default-off river raise price with ties (lead-20 nlh-riverraise, 2026-12-13, holdemRiverRaiseIsPricedWithTies): the Horse's exact win, tie and loss shares against a river raise by region on his own shown raises, people's measured raises or equilibrium, and the gain of a river bet by a hand that can only chop; pure arithmetic, no clock, no random draw; off it is never called"
+    "src/engine/HorseHoldemRiverRaiseWithTies.ts": "the default-off river raise price with ties (lead-20 nlh-riverraise, 2026-12-13, holdemRiverRaiseIsPricedWithTies): the Horse's exact win, tie and loss shares against a river raise by region on his own shown raises, people's measured raises or equilibrium, and the gain of a river bet by a hand that can only chop; pure arithmetic, no clock, no random draw; off it is never called",
+    "src/engine/HorseHoldemRiverRaisePeopleTables.json": "the fitted table the default-off river raise price reads (server/scripts/holdem-river-raise-people-fit/fit.py, holdemRiverRaiseIsPricedWithTies): people's shown river raises in NLH cash 2026-10-15 to 2026-11-20, each player counted once, a cell under four players or with one player over 30% of its raises refused; shown cards only"
   }
 }

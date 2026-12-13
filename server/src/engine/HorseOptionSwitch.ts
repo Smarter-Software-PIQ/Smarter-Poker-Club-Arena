@@ -1695,7 +1695,7 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
   holdemRiverRaiseIsPricedWithTies: [
     HOLDEM,
     'NLH cash (table and Lightning), one board, the river, one live opponent: facing a raise, or betting a hand that can only chop',
-    "the call by exact win, tie and loss shares on his own shown raises, people's measured raises (each player once) or equilibrium, two-way past the error; a chop-only bet only when his fold past his tying holdings pays for it",
+    'the call by exact win, tie and loss shares (own shown raises, people measured once each, or equilibrium), two-way; a chop-only bet only when his fold pays',
   ],
   holdemCashAdaptationParityIsPriced: [
     HOLDEM,
