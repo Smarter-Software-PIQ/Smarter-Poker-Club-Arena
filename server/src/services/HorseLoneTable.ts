@@ -217,7 +217,20 @@ export function fillFirstRank(aSeated: number, bSeated: number): number {
  *     the periodic cycle nor a seat offer can race ahead of it.
  */
 export const NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS = 40_000;
-export const NEW_TABLE_HUMAN_JOIN_JITTER_MS = 15_000;
+/**
+ * Natural organic spread above the 40-second floor (`[40 s, 75 s)`).
+ * Right-skewed via `u^1.35` so median arrival sits near ~51 s while avoiding a
+ * narrow robotic 15-second arrival band across multi-table sessions.
+ */
+export const NEW_TABLE_HUMAN_JOIN_JITTER_MS = 35_000;
+/**
+ * After Horse #1 arrives at a newly human-opened table, Horses #2, #3, ...
+ * trickle in one at a time during the first 5 minutes instead of bursting in
+ * on a single seeding cycle.
+ */
+export const NEW_TABLE_RAMP_WINDOW_MS = 300_000;
+export const NEW_TABLE_SUBSEQUENT_HORSE_MIN_GAP_MS = 25_000;
+export const NEW_TABLE_SUBSEQUENT_HORSE_JITTER_MS = 20_000;
 
 function fnv1a32(input: string): number {
   let h = 0x811c9dc5;
@@ -229,13 +242,32 @@ function fnv1a32(input: string): number {
 }
 
 /**
- * Deterministic target join delay in `[40_000, 55_000)` ms for a human sitting
+ * Deterministic target join delay in `[40_000, 75_000)` ms for a human sitting
  * down at a new table. Strictly `>= NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS` always.
  */
 export function newTableHorseJoinTargetDelayMs(tableId: string, anchorSeatedAtMs: number): number {
   const bucket = Number.isFinite(anchorSeatedAtMs) ? Math.floor(anchorSeatedAtMs / 1000) : 0;
-  const jitter = fnv1a32(`${tableId}|new-table-join|${bucket}`) % NEW_TABLE_HUMAN_JOIN_JITTER_MS;
+  const u = (fnv1a32(`${tableId}|new-table-join|${bucket}`) % 10_000) / 10_000;
+  const jitter = Math.floor(Math.pow(u, 1.35) * NEW_TABLE_HUMAN_JOIN_JITTER_MS);
   return NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS + jitter;
+}
+
+/**
+ * Deterministic stagger gap in `[25_000, 45_000)` ms between subsequent horses
+ * arriving during a newly human-opened table's initial ramp window.
+ */
+export function newTableSubsequentHorseGapTargetMs(
+  tableId: string,
+  horseCount: number,
+  latestHorseJoinedAtMs: number
+): number {
+  const bucket = Number.isFinite(latestHorseJoinedAtMs)
+    ? Math.floor(latestHorseJoinedAtMs / 1000)
+    : 0;
+  const staggerJitter =
+    fnv1a32(`${tableId}|new-table-stagger|${horseCount}|${bucket}`) %
+    NEW_TABLE_SUBSEQUENT_HORSE_JITTER_MS;
+  return NEW_TABLE_SUBSEQUENT_HORSE_MIN_GAP_MS + staggerJitter;
 }
 
 export interface NewTableHorseJoinCheck {
@@ -245,6 +277,27 @@ export interface NewTableHorseJoinCheck {
   nowMs: number;
   /** In-memory first-seen fallback used ONLY if no seated human carries a valid `joined_at`. */
   fallbackSeatedAtMs?: number | null;
+}
+
+/** Returns earliest valid human `joined_at` ms (or finite fallback), else `null`. */
+export function earliestHumanSeatAnchorMs(
+  seats: ReadonlyArray<{ user_id: string; joined_at?: string | null }>,
+  horseIdSet: ReadonlySet<string>,
+  fallbackSeatedAtMs?: number | null
+): number | null {
+  let earliest = Number.POSITIVE_INFINITY;
+  for (const seat of seats) {
+    const uid = String(seat.user_id ?? '');
+    if (!uid || horseIdSet.has(uid)) continue;
+    if (seat.joined_at) {
+      const parsed = Date.parse(String(seat.joined_at));
+      if (Number.isFinite(parsed) && parsed < earliest) earliest = parsed;
+    }
+  }
+  if (Number.isFinite(earliest)) return earliest;
+  return typeof fallbackSeatedAtMs === 'number' && Number.isFinite(fallbackSeatedAtMs)
+    ? fallbackSeatedAtMs
+    : null;
 }
 
 /**
@@ -258,7 +311,7 @@ export interface NewTableHorseJoinCheck {
  *     - If neither is finite (unknown arrival time), fails closed with
  *       `NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS` — never admits instantaneously.
  *     - If clock skew makes `elapsed < 0`, bounds remaining wait to
- *       `targetDelayMs` (40–55 s) so skew never strands a table.
+ *       `targetDelayMs` (40–75 s) so skew never strands a table.
  */
 export function newTableHorseJoinRemainingMs(check: NewTableHorseJoinCheck): number {
   let humanCount = 0;
@@ -299,4 +352,84 @@ export function newTableHorseJoinRemainingMs(check: NewTableHorseJoinCheck): num
     return targetDelayMs;
   }
   return elapsedMs >= targetDelayMs ? 0 : targetDelayMs - elapsedMs;
+}
+
+export interface NewTableSubsequentHorsePace {
+  /** True while the table is in its 5-minute post-human opening ramp (`humans >= 1 && horses >= 1`). */
+  inRamp: boolean;
+  /** Remaining ms before the next horse may join during the opening ramp (0 when eligible). */
+  remainingMs: number;
+}
+
+/**
+ * Stagger pacing for Horses #2, #3, ... joining a newly human-opened cash table.
+ * Prevents a burst of 3–6 horses all landing in a single 30 s seeding cycle right
+ * after Horse #1 arrives, even when DB hourly table pacing is disabled or absent.
+ */
+export function newTableSubsequentHorseRemainingMs(
+  check: NewTableHorseJoinCheck
+): NewTableSubsequentHorsePace {
+  let humanCount = 0;
+  let horseCount = 0;
+  let earliestHumanJoinedAtMs = Number.POSITIVE_INFINITY;
+  let latestHorseJoinedAtMs = Number.NEGATIVE_INFINITY;
+
+  for (const seat of check.seats) {
+    const uid = String(seat.user_id ?? '');
+    if (!uid) continue;
+    if (check.horseIdSet.has(uid)) {
+      horseCount++;
+      if (seat.joined_at) {
+        const parsed = Date.parse(String(seat.joined_at));
+        if (Number.isFinite(parsed) && parsed > latestHorseJoinedAtMs) {
+          latestHorseJoinedAtMs = parsed;
+        }
+      }
+    } else {
+      humanCount++;
+      if (seat.joined_at) {
+        const parsed = Date.parse(String(seat.joined_at));
+        if (Number.isFinite(parsed) && parsed < earliestHumanJoinedAtMs) {
+          earliestHumanJoinedAtMs = parsed;
+        }
+      }
+    }
+  }
+
+  if (humanCount === 0 || horseCount === 0) {
+    return { inRamp: false, remainingMs: 0 };
+  }
+
+  const humanAnchorMs = Number.isFinite(earliestHumanJoinedAtMs)
+    ? earliestHumanJoinedAtMs
+    : typeof check.fallbackSeatedAtMs === 'number' && Number.isFinite(check.fallbackSeatedAtMs)
+      ? check.fallbackSeatedAtMs
+      : NaN;
+
+  if (!Number.isFinite(humanAnchorMs)) {
+    return { inRamp: false, remainingMs: 0 };
+  }
+
+  const sinceFirstHumanMs = check.nowMs - humanAnchorMs;
+  if (sinceFirstHumanMs < 0 || sinceFirstHumanMs >= NEW_TABLE_RAMP_WINDOW_MS) {
+    return { inRamp: false, remainingMs: 0 };
+  }
+
+  if (!Number.isFinite(latestHorseJoinedAtMs)) {
+    return { inRamp: true, remainingMs: 0 };
+  }
+
+  const targetGapMs = newTableSubsequentHorseGapTargetMs(
+    check.tableId,
+    horseCount,
+    latestHorseJoinedAtMs
+  );
+  const sinceLastHorseMs = check.nowMs - latestHorseJoinedAtMs;
+  if (!Number.isFinite(sinceLastHorseMs) || sinceLastHorseMs < 0) {
+    return { inRamp: true, remainingMs: targetGapMs };
+  }
+  return {
+    inRamp: true,
+    remainingMs: sinceLastHorseMs >= targetGapMs ? 0 : targetGapMs - sinceLastHorseMs,
+  };
 }

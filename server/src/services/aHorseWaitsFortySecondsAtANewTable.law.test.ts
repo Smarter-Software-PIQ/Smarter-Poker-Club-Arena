@@ -30,8 +30,8 @@
  *      `rescueLoneHumanOnArrival` under pinned fake timers.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { readdirSync, readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 
 const { mockSupabaseFrom, mockSupabaseRpc } = vi.hoisted(() => ({
   mockSupabaseFrom: vi.fn(),
@@ -51,14 +51,25 @@ vi.mock('./supabase/client.js', () => {
 });
 
 import {
+  DEALABLE_MINIMUM,
   NEW_TABLE_HUMAN_JOIN_JITTER_MS,
   NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS,
+  NEW_TABLE_RAMP_WINDOW_MS,
+  NEW_TABLE_SUBSEQUENT_HORSE_JITTER_MS,
+  NEW_TABLE_SUBSEQUENT_HORSE_MIN_GAP_MS,
   newTableHorseJoinRemainingMs,
   newTableHorseJoinTargetDelayMs,
+  newTableSubsequentHorseGapTargetMs,
+  newTableSubsequentHorseRemainingMs,
 } from './HorseLoneTable.js';
+import {
+  horseNewTableJoinEvidence,
+  resetHorseNewTableJoinEvidenceForTest,
+} from './HorseNewTableJoinEvidence.js';
 import { HorseFleetManager } from './HorseFleetManager.js';
 import { EMPTY_REJOIN_CONSTRAINTS } from './HorseRejoinConstraints.js';
 import { availableNow } from './HorseRegulars.js';
+import { horseSeatPicker } from './HorseSeatChoice.js';
 
 const REPO_ROOT = resolve(__dirname, '../../..');
 const FLEET_SRC = readFileSync(
@@ -76,9 +87,10 @@ describe('LAW: a horse waits at least 40 seconds before joining a new human tabl
     expect(HorseFleetManager.LONE_HUMAN_RESCUE_DEBOUNCE_MS).toBeGreaterThanOrEqual(40_000);
   });
 
-  it('produces deterministic per-table delays strictly in [40s, 55s) with natural spread (no robotic bell)', () => {
+  it('produces deterministic per-table delays strictly in [40s, 75s) with organic right-skewed spread', () => {
     const delays = new Set<number>();
-    for (let i = 0; i < 60; i++) {
+    const sample: number[] = [];
+    for (let i = 0; i < 80; i++) {
       const tableId = `table-${i}`;
       const d1 = newTableHorseJoinTargetDelayMs(tableId, T0);
       const d2 = newTableHorseJoinTargetDelayMs(tableId, T0);
@@ -86,8 +98,14 @@ describe('LAW: a horse waits at least 40 seconds before joining a new human tabl
       expect(d1).toBeGreaterThanOrEqual(NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS);
       expect(d1).toBeLessThan(NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS + NEW_TABLE_HUMAN_JOIN_JITTER_MS);
       delays.add(d1);
+      sample.push(d1);
     }
-    expect(delays.size).toBeGreaterThan(20);
+    expect(delays.size).toBeGreaterThan(25);
+    expect(NEW_TABLE_HUMAN_JOIN_JITTER_MS).toBeGreaterThanOrEqual(30_000);
+    // Right-skewed organic spread: median stays crisp (< 60s) while tail reaches > 60s.
+    sample.sort((a, b) => a - b);
+    expect(sample[Math.floor(sample.length / 2)]).toBeLessThan(60_000);
+    expect(sample[sample.length - 1]).toBeGreaterThan(60_000);
   });
 
   it('holds every new human-only table for at least 40 seconds and releases cleanly at its exact target', () => {
@@ -365,10 +383,15 @@ describe('LAW: a horse waits at least 40 seconds before joining a new human tabl
       await vi.advanceTimersByTimeAsync(29_999);
       expect(seatHorseSpy).not.toHaveBeenCalled();
 
-      // Advance past the 40–55s window: follow-up timer fires and seats exactly 1 horse
-      await vi.advanceTimersByTimeAsync(16_000);
+      // Advance past the full deterministic [40s, 75s) window: follow-up timer fires and seats 1 horse
+      resetHorseNewTableJoinEvidenceForTest();
+      await vi.advanceTimersByTimeAsync(NEW_TABLE_HUMAN_JOIN_JITTER_MS + 1_000);
       expect(seatHorseSpy).toHaveBeenCalledTimes(1);
       expect(woken).toEqual(['new-table-40s']);
+      const ev = horseNewTableJoinEvidence();
+      expect(ev.counts.seated_first_horse).toBe(1);
+      expect(ev.earlyViolations).toBe(0);
+      expect(ev.minObservedFirstHorseDelayMs).toBeGreaterThanOrEqual(40_000);
     });
 
     it('enforces the >=40s delay via in-memory fallback even if a seat row has null joined_at', async () => {
@@ -380,8 +403,161 @@ describe('LAW: a horse waits at least 40 seconds before joining a new human tabl
       await vi.advanceTimersByTimeAsync(39_999);
       expect(seatHorseSpy).not.toHaveBeenCalled();
 
-      await vi.advanceTimersByTimeAsync(16_000);
+      await vi.advanceTimersByTimeAsync(NEW_TABLE_HUMAN_JOIN_JITTER_MS + 1_000);
       expect(seatHorseSpy).toHaveBeenCalledTimes(1);
     });
+  });
+
+  it('staggers Horses #2, #3, ... during a newly human-opened table ramp (1 per cycle, 25–45s gap)', () => {
+    const tableId = 'ramp-cash-table';
+    const firstHumanAt = T0;
+    const horse1At = T0 + 48_000;
+    const targetGap = newTableSubsequentHorseGapTargetMs(tableId, 1, horse1At);
+    expect(targetGap).toBeGreaterThanOrEqual(NEW_TABLE_SUBSEQUENT_HORSE_MIN_GAP_MS);
+    expect(targetGap).toBeLessThan(
+      NEW_TABLE_SUBSEQUENT_HORSE_MIN_GAP_MS + NEW_TABLE_SUBSEQUENT_HORSE_JITTER_MS
+    );
+
+    const seats = [
+      { user_id: 'human-1', joined_at: new Date(firstHumanAt).toISOString() },
+      { user_id: 'horse-1', joined_at: new Date(horse1At).toISOString() },
+    ];
+
+    // Immediately after Horse #1 sits, Horse #2 is withheld for targetGap
+    const justAfter = newTableSubsequentHorseRemainingMs({
+      tableId,
+      seats,
+      horseIdSet: HORSES,
+      nowMs: horse1At + 5_000,
+    });
+    expect(justAfter.inRamp).toBe(true);
+    expect(justAfter.remainingMs).toBe(targetGap - 5_000);
+
+    // Exactly at targetGap, Horse #2 is admitted (still inRamp so seedTables caps to 1)
+    const atRelease = newTableSubsequentHorseRemainingMs({
+      tableId,
+      seats,
+      horseIdSet: HORSES,
+      nowMs: horse1At + targetGap,
+    });
+    expect(atRelease.inRamp).toBe(true);
+    expect(atRelease.remainingMs).toBe(0);
+
+    // After the 5-minute opening ramp expires, normal seeding resumes unthrottled
+    const afterRamp = newTableSubsequentHorseRemainingMs({
+      tableId,
+      seats,
+      horseIdSet: HORSES,
+      nowMs: firstHumanAt + NEW_TABLE_RAMP_WINDOW_MS + 1,
+    });
+    expect(afterRamp.inRamp).toBe(false);
+    expect(afterRamp.remainingMs).toBe(0);
+
+    // Source wiring: seedTables checks newTableSubsequentHorseRemainingMs and caps to 1 during ramp
+    expect(FLEET_SRC).toContain('newTableSubsequentHorseRemainingMs(');
+    expect(FLEET_SRC).toContain("'new_table_horse_stagger_delay'");
+    expect(FLEET_SRC).toContain(
+      'if ((newTableRamp.inRamp || (humansAtTable > 0 && seatedHorseCount === 0)) && seatsNeeded > 1)'
+    );
+  });
+
+  it('allows 2–3 humans launching an overflow Table 2 from a waitlist to deal immediately while still holding horses >= 40s', () => {
+    const overflowTableId = 'overflow-table-2';
+    const overflowSeats = [
+      { user_id: 'human-1', joined_at: new Date(T0).toISOString() },
+      { user_id: 'human-2', joined_at: new Date(T0 + 1_200).toISOString() },
+      { user_id: 'human-3', joined_at: new Date(T0 + 2_500).toISOString() },
+    ];
+    // Humans are immediately dealable (>= DEALABLE_MINIMUM) with zero wait for horses
+    expect(overflowSeats.length).toBeGreaterThanOrEqual(DEALABLE_MINIMUM);
+
+    // Horses still obey the full >=40s floor anchored on the earliest human
+    const target = newTableHorseJoinTargetDelayMs(overflowTableId, T0);
+    expect(
+      newTableHorseJoinRemainingMs({
+        tableId: overflowTableId,
+        seats: overflowSeats,
+        horseIdSet: HORSES,
+        nowMs: T0 + 39_999,
+      })
+    ).toBeGreaterThan(0);
+    expect(
+      newTableHorseJoinRemainingMs({
+        tableId: overflowTableId,
+        seats: overflowSeats,
+        horseIdSet: HORSES,
+        nowMs: T0 + target,
+      })
+    ).toBe(0);
+  });
+
+  it('scans all non-test server/src/** so no alternate cash horse buy-in door can bypass HorseFleetManager', () => {
+    const serverSrc = resolve(REPO_ROOT, 'server/src');
+    const files: string[] = [];
+    const walk = (dir: string) => {
+      for (const entry of readdirSync(dir, { withFileTypes: true })) {
+        const full = join(dir, entry.name);
+        if (entry.isDirectory()) walk(full);
+        else if (
+          entry.name.endsWith('.ts') &&
+          !entry.name.endsWith('.test.ts') &&
+          !entry.name.endsWith('.test-support.ts')
+        ) {
+          files.push(full);
+        }
+      }
+    };
+    walk(serverSrc);
+
+    const directTableSeatWrites: string[] = [];
+    const buyinCallers: string[] = [];
+    for (const file of files) {
+      const rel = file.slice(serverSrc.length + 1);
+      const src = readFileSync(file, 'utf8');
+      if (/\.from\(\s*['"]table_seats['"]\s*\)\s*\.(?:insert|upsert)\s*\(/.test(src)) {
+        directTableSeatWrites.push(rel);
+      }
+      if (/\.rpc\(\s*['"]atomic_table_buyin['"]/.test(src)) {
+        buyinCallers.push(rel);
+      }
+    }
+
+    expect(directTableSeatWrites, 'No server file may insert/upsert table_seats directly').toEqual(
+      []
+    );
+    expect(buyinCallers, 'Cash horse buy-ins must route only through HorseFleetManager').toEqual([
+      'services/HorseFleetManager.ts',
+    ]);
+  });
+
+  it('verifies natural opposite/spread seat selection via horseSeatPicker and DB default joined_at', () => {
+    // 1. All 3 seating paths in HorseFleetManager select seats via horseSeatPicker
+    const pickerCalls = FLEET_SRC.match(/horseSeatPicker\s*\(/g) ?? [];
+    expect(pickerCalls.length).toBeGreaterThanOrEqual(3);
+
+    // 2. Across 60 horses joining a lone human at seat 1 on 9-max, opposite/far seats outnumber adjacent
+    let farSeats = 0;
+    let adjSeats = 0;
+    for (let i = 0; i < 60; i++) {
+      const pick = horseSeatPicker({
+        tableId: `spread-table-${i}`,
+        moment: 1000 + i,
+        maxSeats: 9,
+        occupied: new Set([1]),
+        buttonSeat: null,
+      }).take(`horse-${i}`);
+      expect(pick).not.toBeNull();
+      const dist = Math.min(Math.abs(pick! - 1), 9 - Math.abs(pick! - 1));
+      if (dist >= 3) farSeats++;
+      else if (dist === 1) adjSeats++;
+    }
+    expect(farSeats).toBeGreaterThan(adjSeats);
+
+    // 3. Base schema populates table_seats.joined_at automatically via DEFAULT NOW()
+    const baseSchema = readFileSync(
+      resolve(REPO_ROOT, 'supabase/migrations/001_club_arena_schema.sql'),
+      'utf8'
+    );
+    expect(baseSchema).toMatch(/joined_at\s+TIMESTAMPTZ\s+DEFAULT\s+NOW\(\)/i);
   });
 });
