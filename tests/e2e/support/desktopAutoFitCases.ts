@@ -1561,37 +1561,56 @@ export function registerDesktopAutoFitCases(
       expect(crossBrowser.cleanAnomalyCount).toBe(0);
       expect(crossBrowser.clippedAnomalies).toContain('action_panel_clipped_bottom');
 
-      // Verify Desktop Typography & Legibility Upgrade on desktop, compact stage, xlarge pref,
-      // and confirm mobile phones (390x844 without .table-page--desktop-stage) remain untouched.
+      // Verify Desktop Hole Cards, Chips, Dealer Button, Typography & Dock Upgrade on desktop,
+      // compact stage, and xlarge pref — while confirming mobile phones (390x844 without
+      // .table-page--desktop-ui / .table-page--desktop-stage) remain untouched.
       await page.setContent(`<!doctype html><html><head><style>
         * { box-sizing: border-box; animation: none !important; transition: none !important; }
         html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; }
         ${phase2Css}
       </style></head><body>
-        <div id="tp" class="table-page table-page--embedded">
-          <div class="pot-display">
-            <div class="pot-display__main">
-              <span class="pot-display__label">POT</span>
-              <span id="pot-amt" class="pot-display__amount">500</span>
-            </div>
-          </div>
-          <div class="seat seat--in-hand">
-            <div class="seat__wager-group">
-              <div class="seat__bet-chips">
-                <div class="chip-physics cp--compact"><span id="bet-amt" class="cp-amount">4,888</span></div>
+        <div id="tp" class="table-page table-page--embedded table-page--tournament table-page--desktop-ui">
+          <div id="scaler" class="table-scaler" style="--table-w:480px;width:480px;height:790px;position:relative;">
+            <div class="pot-display">
+              <div class="pot-display__main">
+                <span class="pot-display__label">POT</span>
+                <span id="pot-amt" class="pot-display__amount">500</span>
               </div>
             </div>
-            <div id="pos-badge" class="seat__position-badge">MP</div>
-            <div class="seat__info">
-              <span id="seat-name" class="seat__name">nitt</span>
-              <span id="seat-stack" class="seat__stack">17,938</span>
+            <div class="seat seat--hero seat--in-hand">
+              <div class="seat__cards seat__cards--hero">
+                <div id="hero-card" class="seat__card seat__card--face"></div>
+                <div class="seat__card seat__card--face"></div>
+              </div>
+              <div class="seat__avatar-wrap"><div class="seat__avatar"></div></div>
+              <div class="seat__info"><span class="seat__name">hero</span><span class="seat__stack">4,880</span></div>
+            </div>
+            <div class="seat seat--in-hand">
+              <div class="seat__cards seat__cards--opponent" style="--vh-n:2;">
+                <div id="opp-card" class="seat__card seat__card--back" style="--vh-i:0;"></div>
+                <div class="seat__card seat__card--back" style="--vh-i:1;"></div>
+              </div>
+              <div class="seat__wager-group">
+                <div class="seat__bet-chips">
+                  <div class="chip-physics cp--compact">
+                    <div class="cp-stacks"><div class="cp-stack"><div id="chip-disc" class="cp-chip"></div></div></div>
+                    <span id="bet-amt" class="cp-amount">4,888</span>
+                  </div>
+                </div>
+              </div>
+              <div id="dealer-btn" class="dealer-button">D</div>
+              <div id="pos-badge" class="seat__position-badge">MP</div>
+              <div class="seat__info">
+                <span id="seat-name" class="seat__name">nitt</span>
+                <span id="seat-stack" class="seat__stack">17,938</span>
+              </div>
             </div>
           </div>
           <div class="pre-action-bar">
             <button id="pa-btn" class="pre-action-btn">Call 4,888</button>
           </div>
           <div class="tournament-dock">
-            <div class="tournament-dock__row">
+            <div id="td-row" class="tournament-dock__row">
               <div class="tournament-dock__seg">
                 <span id="td-lbl" class="tournament-dock__label">Level</span>
                 <span id="td-val" class="tournament-dock__value">2</span>
@@ -1603,6 +1622,10 @@ export function registerDesktopAutoFitCases(
 
       const readSizes = () =>
         page.evaluate(() => ({
+          heroCardW: document.getElementById('hero-card')!.getBoundingClientRect().width,
+          oppCardH: document.getElementById('opp-card')!.getBoundingClientRect().height,
+          chipW: document.getElementById('chip-disc')!.getBoundingClientRect().width,
+          dealerW: document.getElementById('dealer-btn')!.getBoundingClientRect().width,
           bet: parseFloat(getComputedStyle(document.getElementById('bet-amt')!).fontSize),
           pot: parseFloat(getComputedStyle(document.getElementById('pot-amt')!).fontSize),
           name: parseFloat(getComputedStyle(document.getElementById('seat-name')!).fontSize),
@@ -1612,18 +1635,24 @@ export function registerDesktopAutoFitCases(
           preAction: parseFloat(getComputedStyle(document.getElementById('pa-btn')!).fontSize),
           tdLabel: parseFloat(getComputedStyle(document.getElementById('td-lbl')!).fontSize),
           tdVal: parseFloat(getComputedStyle(document.getElementById('td-val')!).fontSize),
+          tdRowH: document.getElementById('td-row')!.getBoundingClientRect().height,
         }));
 
       const nativeDesktop = await readSizes();
-      expect(nativeDesktop.bet).toBeGreaterThanOrEqual(15);
-      expect(nativeDesktop.pot).toBeGreaterThanOrEqual(19);
-      expect(nativeDesktop.name).toBeGreaterThanOrEqual(16);
-      expect(nativeDesktop.stack).toBeGreaterThanOrEqual(18.5);
-      expect(nativeDesktop.pos).toBeGreaterThanOrEqual(10);
+      expect(nativeDesktop.heroCardW).toBeGreaterThanOrEqual(88);
+      expect(nativeDesktop.oppCardH).toBeGreaterThanOrEqual(38);
+      expect(nativeDesktop.chipW).toBeGreaterThanOrEqual(21);
+      expect(nativeDesktop.dealerW).toBeGreaterThanOrEqual(40);
+      expect(nativeDesktop.bet).toBeGreaterThanOrEqual(19);
+      expect(nativeDesktop.pot).toBeGreaterThanOrEqual(23);
+      expect(nativeDesktop.name).toBeGreaterThanOrEqual(18);
+      expect(nativeDesktop.stack).toBeGreaterThanOrEqual(20);
+      expect(nativeDesktop.pos).toBeGreaterThanOrEqual(11.5);
       expect(nativeDesktop.posPointerEvents).toBe('none');
-      expect(nativeDesktop.preAction).toBeGreaterThanOrEqual(18);
-      expect(nativeDesktop.tdLabel).toBeGreaterThanOrEqual(11.5);
-      expect(nativeDesktop.tdVal).toBeGreaterThanOrEqual(20);
+      expect(nativeDesktop.preAction).toBeGreaterThanOrEqual(21);
+      expect(nativeDesktop.tdLabel).toBeGreaterThanOrEqual(12.5);
+      expect(nativeDesktop.tdVal).toBeGreaterThanOrEqual(22.5);
+      expect(nativeDesktop.tdRowH).toBeGreaterThanOrEqual(56);
 
       // Compact scaled desktop stage ("the rake"'s constrained laptop/split-screen) compensates upward
       await page.evaluate(() => {
@@ -1632,6 +1661,9 @@ export function registerDesktopAutoFitCases(
         tp.setAttribute('data-desktop-stage-compact', '1');
       });
       const compactStage = await readSizes();
+      expect(compactStage.heroCardW).toBeGreaterThan(nativeDesktop.heroCardW);
+      expect(compactStage.oppCardH).toBeGreaterThan(nativeDesktop.oppCardH);
+      expect(compactStage.chipW).toBeGreaterThan(nativeDesktop.chipW);
       expect(compactStage.bet).toBeGreaterThan(nativeDesktop.bet);
       expect(compactStage.pot).toBeGreaterThan(nativeDesktop.pot);
       expect(compactStage.preAction).toBeGreaterThan(nativeDesktop.preAction);
@@ -1641,20 +1673,23 @@ export function registerDesktopAutoFitCases(
         document.getElementById('tp')!.setAttribute('data-desktop-font-scale', 'xlarge');
       });
       const xlargeStage = await readSizes();
+      expect(xlargeStage.heroCardW).toBeGreaterThanOrEqual(compactStage.heroCardW);
       expect(xlargeStage.bet).toBeGreaterThanOrEqual(compactStage.bet);
-      expect(xlargeStage.bet).toBeLessThanOrEqual(22);
+      expect(xlargeStage.bet).toBeLessThanOrEqual(32.5);
 
-      // Phone viewport (390x844, no desktop stage) stays untouched at TableVisualHotfix mobile size (0.8rem = 12.8px)
+      // Phone viewport (390x844, no desktop classes) stays untouched at TableVisualHotfix mobile size
       await page.setViewportSize({ width: 390, height: 844 });
       await page.evaluate(() => {
         const tp = document.getElementById('tp')!;
-        tp.classList.remove('table-page--desktop-stage');
+        tp.classList.remove('table-page--desktop-ui', 'table-page--desktop-stage');
         tp.removeAttribute('data-desktop-stage-compact');
         tp.removeAttribute('data-desktop-font-scale');
       });
       const mobileSizes = await readSizes();
       expect(mobileSizes.bet).toBeLessThanOrEqual(13);
       expect(mobileSizes.bet).toBeLessThan(nativeDesktop.bet);
+      expect(mobileSizes.heroCardW).toBeLessThan(nativeDesktop.heroCardW);
+      expect(mobileSizes.chipW).toBeLessThan(nativeDesktop.chipW);
     });
   });
 }

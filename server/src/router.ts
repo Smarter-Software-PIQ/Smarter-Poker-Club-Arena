@@ -40,7 +40,7 @@ import { handleRabbitHunt } from './handlers/rabbithunt.js';
 import { routePlayerHud } from './handlers/playerHud.js';
 import { handleHeartbeat } from './handlers/heartbeat.js';
 import { handleClientEvent } from './handlers/clientEvent.js';
-import { handleAway } from './handlers/away.js';
+import { handleAway, type AwayLightningRegistry } from './handlers/away.js';
 import { handleSeatArrival } from './handlers/seatArrival.js';
 import { handlePreaction } from './handlers/preaction.js';
 import { handleAddchips } from './handlers/addchips.js';
@@ -125,6 +125,7 @@ export interface RouterDeps {
   };
   engineWs: { connectionCount(): number };
   channelHub: ChannelHub;
+  lightningRegistry?: AwayLightningRegistry;
 }
 
 // ─── Helpers ──────────────────────────────────────────────────────────────────
@@ -748,8 +749,13 @@ export function createRouter(
       });
     }
     // Dan 2026-08-23: pagehide/app-freeze beacon. Marks the player AWAY (blind
-    // cap armed) without removing them — see handlers/away.ts.
-    if (method === 'POST' && url === '/away') return handleAway(req, res, { gameServer });
+    // cap armed) without removing them — see handlers/away.ts. For a Lightning
+    // room (`pool_session_id`), routes absence into LightningPresenceReporter.
+    if (method === 'POST' && url === '/away')
+      return handleAway(req, res, {
+        gameServer,
+        lightningRegistry: deps.lightningRegistry ?? gameServer.lightningRooms,
+      });
     // Dan 2026-11-17: a chair is shown the moment it is taken - see handlers/seatArrival.ts.
     if (method === 'POST' && url === '/seat_arrival')
       return handleSeatArrival(req, res, { gameServer });

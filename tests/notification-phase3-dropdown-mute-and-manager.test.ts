@@ -108,4 +108,17 @@ describe('Club Arena Phase 3: Muted Notifications manager & bell dropdown per-ty
       /UNREAD_DM_COUNT_CHANGED[\s\S]*?syncAppBadge\(get\(\)\.notificationCount \+ event\.payload\.count\)/
     );
   });
+
+  it('hardens NotificationDropdown markAsRead and markAllAsRead against silent failures', () => {
+    const dropdownSrc = fs.readFileSync(
+      path.join(ROOT, 'src/components/navigation/NotificationDropdown.tsx'),
+      'utf8'
+    );
+    expect(dropdownSrc).toMatch(
+      /receipt\?\.success !== true[\s\S]*?setMuteError\('Could Not Mark Notification Read\. Please Try Again\.'\)/
+    );
+    expect(dropdownSrc).toMatch(
+      /socialReceipt\?\.success !== true[\s\S]*?pokerReceipt\?\.success !== true[\s\S]*?setMuteError\('Read Status Could Not Be Confirmed\. Please Try Again\.'\)/
+    );
+  });
 });

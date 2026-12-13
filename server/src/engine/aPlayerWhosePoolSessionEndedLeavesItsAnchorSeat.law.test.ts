@@ -74,6 +74,7 @@ let clock = 1_800_000_000_000;
 beforeEach(() => {
   clock = 1_800_000_000_000;
   vi.spyOn(Date, 'now').mockImplementation(() => clock);
+  mocks.cashoutVoluntary.mockResolvedValue({ ok: true, stack: 38.74 });
 });
 afterEach(() => {
   deadlineScheduler.cancelAll(table);
@@ -89,7 +90,14 @@ const personId = '1a2b3c4d-0000-4000-8000-0000000000c1';
 
 function parkedAnchor(overrides: Record<string, unknown> = {}) {
   const e = new ServerTableEngine(table) as any;
-  e.tableInfo = { club_id: 'club', big_blind: 0.5, cluster_id: cluster };
+  e.tableInfo = {
+    id: table,
+    club_id: 'club',
+    small_blind: 0.25,
+    big_blind: 0.5,
+    game_type: 'cash',
+    cluster_id: cluster,
+  };
   e.seatedPlayers = [
     {
       user_id: horseId,
@@ -105,7 +113,10 @@ function parkedAnchor(overrides: Record<string, unknown> = {}) {
   ];
   e.isTournamentTable = () => false;
   e.lifecycleCanMutate = () => true;
-  e.leaveTable = vi.fn(async () => ({ success: true, immediate: true }));
+  e.hub = { emitEvent: vi.fn(), publish: vi.fn() };
+  e.broadcastCurrentState = vi.fn(async () => undefined);
+  // Real leaveTable runs end-to-end; spy observes calls without stubbing.
+  vi.spyOn(e, 'leaveTable');
   return e;
 }
 
@@ -252,11 +263,7 @@ describe('a player whose Lightning pool session ended leaves their anchor seat',
 
   it('a transient leave refusal keeps the player seated and it asks again', async () => {
     const e = parkedAnchor();
-    e.leaveTable = vi.fn(async () => ({
-      success: false,
-      immediate: false,
-      error: 'Could Not Leave The Table Right Now.',
-    }));
+    mocks.cashoutVoluntary.mockResolvedValue({ ok: false, code: 'ERROR' });
     mocks.ended.mockResolvedValue(new Map([[seatId, 'disconnect_expired']]));
     await e.standUpPlayersWhosePoolSessionEnded();
     clock += CHECK;
@@ -264,6 +271,7 @@ describe('a player whose Lightning pool session ended leaves their anchor seat',
     clock += CHECK;
     await e.standUpPlayersWhosePoolSessionEnded();
     expect(e.leaveTable).toHaveBeenCalledTimes(2);
+    expect(e.seatedPlayers).toHaveLength(1);
   });
 
   it.each([

@@ -60,6 +60,16 @@
   --sp-tdock-now: var(--sp-tdock-line-h);
 }
 
+/* Desktop tournament dock gives enlarged desktop labels & values full vertical
+   breathing room (58px data row) so bottom text never clips, while keeping the
+   single --sp-tdock-reserve and --sp-action-reserve declarations above as the
+   sole source of truth (feltReserveIsStatic + the-tournament-box-is-under-the-action-bar). */
+.table-page--tournament.table-page--desktop-ui,
+.table-page--tournament.table-page--desktop-stage {
+  --sp-tdock-line-h: 38px;
+  --sp-tdock-row-h: 58px;
+}
+
 /* ─── THE BARS STAND ON THE DOCK ────────────────────────────────────────────
    Keep the inset or minimum gap between the controls and the visible dock.
    The dock itself ends at the viewport edge. The bottom rows restate their

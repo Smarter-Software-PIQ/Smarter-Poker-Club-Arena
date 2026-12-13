@@ -756,6 +756,22 @@ try {
   console.log(
     'LIGHTNING_WAVE1_QUALIFIED: all 10 functions, legality/form_hand/begin_dealing/pool_enter/waive/reaper/set_blind_off/evaluate/alerts/lobby and L1/L2/L3 proved on PG 17'
   );
+
+  // When server dependencies are installed (local checkout / full CI shards),
+  // also execute the real ServerTableEngine + LightningRegistry <-> PG17 E2E proof.
+  if (fs.existsSync(path.join(root, 'server/node_modules/.bin/vitest'))) {
+    const e2e = spawnSync(
+      process.execPath,
+      [path.join(root, 'scripts/qualify-lightning-engine-e2e.mjs')],
+      {
+        stdio: 'inherit',
+        env: { ...process.env, PG_BIN: pg, TMPDIR: base },
+      }
+    );
+    if (e2e.status !== 0) {
+      throw Error(`qualify-lightning-engine-e2e.mjs failed with exit ${e2e.status}`);
+    }
+  }
 } finally {
   if (started) run('pg_ctl', ['-D', path.join(dir, 'data'), '-m', 'immediate', '-w', 'stop']);
   fs.rmSync(dir, { recursive: true, force: true });
