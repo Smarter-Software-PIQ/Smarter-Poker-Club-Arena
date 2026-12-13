@@ -53,6 +53,7 @@ import { fmt, formatWalletChips } from '../../utils/format';
 import { unionApi } from '../../services/UnionApiService';
 import { classifyCashierRpcFailure } from '../../services/CashierResilience';
 import { isPlatformFrozenError, PLATFORM_FROZEN_MESSAGE } from '../../utils/platformFrozen';
+import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import {
   acknowledgeDurableUnionWalletOperation,
   reserveDurableUnionWalletOperation,
@@ -979,6 +980,19 @@ export function UnionWalletModal({
         reportError(callbackError, 'UnionWalletModal.on_sent_failed');
       }
     } catch (err: any) {
+      if (err?.duplicate === true) {
+        await acknowledge();
+        if (isCurrentSend()) {
+          setAmount('');
+          succeed('This Money Move Was Already Processed. The Wallet Is Refreshing.');
+          try {
+            onSent?.();
+          } catch (callbackError) {
+            reportError(callbackError, 'UnionWalletModal.on_sent_failed');
+          }
+        }
+        return;
+      }
       if (err?.definitive === true) await acknowledge();
       reportError(err, 'UnionWalletModal.action_failed');
       if (isCurrentSend()) {
@@ -987,7 +1001,7 @@ export function UnionWalletModal({
           // Maintenance break refusal is definitive (2026-10-16).
           text: isPlatformFrozenError(err)
             ? PLATFORM_FROZEN_MESSAGE
-            : err.message || 'The Action Was Refused.',
+            : safeErrorMessage(err, 'The Action Was Refused.'),
         });
       }
     } finally {
