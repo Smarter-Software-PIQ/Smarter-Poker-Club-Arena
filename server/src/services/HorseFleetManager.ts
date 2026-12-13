@@ -241,14 +241,21 @@ import {
 import { liveHorseDecisionWorkerStatus } from '../engine/horseDecision/lane.js';
 import {
   DEALABLE_MINIMUM,
+  MAX_HORSES_PER_HUMAN_TABLE_PER_CYCLE,
   NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS,
   earliestHumanSeatAnchorMs,
   fillFirstRank,
+  horseSitDownBuyInDelayMs,
   newTableHorseJoinRemainingMs,
   newTableSubsequentHorseRemainingMs,
   refusesLoneSeat,
   seatsToDealable,
 } from './HorseLoneTable.js';
+import {
+  nonFullSeatCap,
+  selectNonFullCashGames,
+  type RunningCashGameForQuota,
+} from './CashGameNonFullQuota.js';
 import {
   recordNewTableHorseSeated,
   recordNewTableJoinWithheld,
@@ -741,15 +748,46 @@ export class HorseFleetManager {
    */
   private readonly buttonSeatOf: (tableId: string) => number | null;
   private readonly wakeCashTableOption: ((tableId: string) => void) | null;
+  private readonly seatArrivalOf:
+    | ((
+        tableId: string,
+        userId: string,
+        request: { state: 'hold' | 'release' | 'seated'; seatNumber?: number }
+      ) => Promise<{ ok: true; expires_at_ms?: number } | { ok: false; reason: string }> | null)
+    | null;
+  /**
+   * Active horse "Sitting Down / Buying In..." transitions keyed by tableId.
+   * At most one horse may be sitting down and buying in at a human table at a
+   * time (Dan 2026-12-13): never snap-join two horses simultaneously, and hold
+   * the chair visually as "Buying In" for 4-9 seconds before chips commit.
+   */
+  private readonly pendingHorseBuyIns = new Map<
+    string,
+    { horseId: string; seatNumber: number; timer: ReturnType<typeof setTimeout> }
+  >();
+  /** Per-cycle table IDs claimed by `claimOfferedSeats` so `seedAllTables` never adds a 2nd horse in the same cycle. */
+  private cycleClaimedTableIds = new Set<string>();
+  /** Per-cycle games designated to stay non-full (20% cash non-full quota). */
+  private cycleNonFullGames: ReadonlySet<string> = new Set();
 
   constructor(
     opts: {
       buttonSeatOf?: (tableId: string) => number | null;
       wakeCashTable?: (tableId: string) => void;
+      seatArrivalOf?: (
+        tableId: string,
+        userId: string,
+        request: { state: 'hold' | 'release' | 'seated'; seatNumber?: number }
+      ) => Promise<{ ok: true; expires_at_ms?: number } | { ok: false; reason: string }> | null;
     } = {}
   ) {
     this.buttonSeatOf = opts.buttonSeatOf ?? (() => null);
     this.wakeCashTableOption = opts.wakeCashTable ?? null;
+    this.seatArrivalOf = opts.seatArrivalOf ?? null;
+  }
+
+  private hasPendingHorseBuyIn(tableId: string): boolean {
+    return this.pendingHorseBuyIns.has(tableId);
   }
 
   private notifyCashTableWoken(tableId: string): void {
@@ -1089,6 +1127,13 @@ export class HorseFleetManager {
     onLoneHumanSeated(null);
     for (const timer of this.loneHumanRescueTimers.values()) clearTimeout(timer);
     this.loneHumanRescueTimers.clear();
+    for (const [tableId, pending] of this.pendingHorseBuyIns.entries()) {
+      clearTimeout(pending.timer);
+      void Promise.resolve(
+        this.seatArrivalOf?.(tableId, pending.horseId, { state: 'release' })
+      ).catch(() => {});
+    }
+    this.pendingHorseBuyIns.clear();
     this.loneHumanFirstSeenAt.clear();
     this.lastPublishedFleetRows.clear();
     this.lastFullFleetSyncAtMs = 0;
@@ -1516,6 +1561,8 @@ export class HorseFleetManager {
       return 0;
     }
 
+    if (this.hasPendingHorseBuyIn(String(table.id))) return 0;
+
     const used = new Set<number>(
       seats
         .map((s: { seat_number: number }) => Number(s.seat_number))
@@ -1523,7 +1570,11 @@ export class HorseFleetManager {
     );
     const seatedHere = new Set<string>(seats.map((s: { user_id: string }) => String(s.user_id)));
     const maxSeats = Number(table.max_players) || 9;
+    // Never snap-join two horses onto a human table at once (Dan 2026-12-13):
+    // rescue seats at most ONE horse per pass; subsequent horses trickle in
+    // organically through the staggered opening ramp.
     const seatsNeeded = Math.min(
+      MAX_HORSES_PER_HUMAN_TABLE_PER_CYCLE,
       Math.max(1, minDealable - currentCount),
       Math.max(0, maxSeats - used.size)
     );
@@ -1567,6 +1618,16 @@ export class HorseFleetManager {
       const seatNumber = picker.take(horseId) ?? -1;
       if (seatNumber < 0) break;
 
+      const stagedRescue = this.shouldStageHorseBuyIn(true);
+      const finalizeRescueCommit = () => {
+        if (!rescueHadHorses && seated === 0) {
+          recordNewTableHorseSeated(
+            'first_horse',
+            rescueHumanAnchorMs !== null ? Date.now() - rescueHumanAnchorMs : null
+          );
+        }
+        this.notifyCashTableWoken(String(table.id));
+      };
       const ok = await this.seatHorse(
         String(table.id),
         horseId,
@@ -1578,20 +1639,19 @@ export class HorseFleetManager {
         {
           diamond: arenaTable,
           autoTopUp: await this.sitsWithAutoTopUp(horseId, table),
+          humanPresent: true,
+          ...(stagedRescue ? { onCommitted: finalizeRescueCommit } : {}),
         }
       );
       if (!ok) continue;
 
-      if (!rescueHadHorses && seated === 0) {
-        recordNewTableHorseSeated(
-          'first_horse',
-          rescueHumanAnchorMs !== null ? Date.now() - rescueHumanAnchorMs : null
-        );
+      if (!stagedRescue) {
+        finalizeRescueCommit();
       }
+
       seated++;
       seatedHere.add(horseId);
       used.add(seatNumber);
-      this.notifyCashTableWoken(String(table.id));
     }
     return seated;
   }
@@ -3872,6 +3932,37 @@ export class HorseFleetManager {
          cap would refuse (fn_cash_hourly_call_admissible). Skipping a paced
          table here let the sixty-second hold lapse, and a lapsed call takes
          the name off the list. The door still re-checks every seat. */
+      /* 20% NON-FULL RUNNING CASH GAMES QUOTA (Dan 2026-12-13): compute the
+         floor-wide set of running non-Lightning cash games that must keep an
+         open seat (and zero horse waitlist) this 3-hour bucket so the lobby
+         never reads as 100% maxed-out games with waitlists. */
+      const nonFullGamesByKey = new Map<string, RunningCashGameForQuota['tables'][number][]>();
+      for (const t of tables) {
+        if (!t || t.is_spins) continue;
+        if (t.lifecycle === 'closed' || t.lifecycle === 'breaking') continue;
+        if (t.cluster_id && cashPlanLightningGames?.has(String(t.cluster_id))) continue;
+        const gameKey = t.cluster_id ? String(t.cluster_id) : String(t.id);
+        const tSeats = seatsByTable.get(t.id) ?? [];
+        const list = nonFullGamesByKey.get(gameKey) ?? [];
+        list.push({
+          tableId: String(t.id),
+          maxPlayers: Number(t.max_players) || 0,
+          seated: tSeats.length,
+          humans: tSeats.filter((s) => !horseIdSet.has(String(s.user_id))).length,
+          inHumanDwell: withinHumanDepartureDwellFor(t, Date.now()),
+        });
+        nonFullGamesByKey.set(gameKey, list);
+      }
+      const nonFullQuota = selectNonFullCashGames(
+        [...nonFullGamesByKey.entries()].map(([gameKey, gameTables]) => ({
+          gameKey,
+          tables: gameTables,
+        })),
+        Date.now()
+      );
+      this.cycleClaimedTableIds = new Set<string>();
+      this.cycleNonFullGames = nonFullQuota.designatedGameKeys;
+
       const claimed = cycleWithheld
         ? 0
         : await this.claimOfferedSeats(
@@ -4324,6 +4415,20 @@ export class HorseFleetManager {
             if (diag) diag.withheld = 'retained_hand_held';
             continue;
           }
+          /* A horse is already sitting down / buying in at this table, or a
+             waitlist offer already started seating a horse alongside a human
+             earlier in this same cycle — never snap-join a second horse. */
+          if (
+            !queueOnly &&
+            (this.hasPendingHorseBuyIn(String(table.id)) ||
+              (humansAtTable > 0 && this.cycleClaimedTableIds.has(String(table.id))))
+          ) {
+            recordNewTableJoinWithheld('stagger');
+            beat.withheldTables++;
+            if (firstTableWithheld === null) firstTableWithheld = 'new_table_horse_stagger_delay';
+            if (diag) diag.withheld = 'new_table_horse_stagger_delay';
+            continue;
+          }
           /* MINIMUM 40-SECOND DELAY AT A NEW HUMAN TABLE (Dan 2026-12-13).
              Even when the periodic 30s seeding cycle fires right after a real
              player sits down at an empty/dormant table (humans >= 1, horses = 0),
@@ -4467,9 +4572,14 @@ export class HorseFleetManager {
              max and three people on game lists waited up to nineteen hours.
              The shape decides now; see occupancyTargetFor. */
           // Activity floor (see fleetBoost above). A full table is already at
-          // max and cannot be lifted; this only ever helps a sparse one.
+          // max and cannot be lifted; a short/sporadic table may be lifted to
+          // help keep action moving, but NEVER all the way to max_players (Dan
+          // 2026-12-13: fleetBoost previously converted every short table into
+          // 100% full + waitlist on every cycle).
           if (fleetBoost) {
-            seatTarget = Math.min(table.max_players, seatTarget + 1);
+            const boostCap =
+              fill === 'full' ? table.max_players : Math.max(2, table.max_players - 1);
+            seatTarget = Math.min(boostCap, seatTarget + 1);
           }
           /* THE POLICY SCALES THE TARGET, IT DOES NOT REPLACE IT. A bias of
              1.0 - the default, and what an absent policy row returns - leaves
@@ -4553,6 +4663,16 @@ export class HorseFleetManager {
           if (antiStallBridge) {
             seatTarget = Math.min(table.max_players, Math.max(seatTarget, currentCount + 1));
           }
+          const tableGameKey = table.cluster_id ? String(table.cluster_id) : String(table.id);
+          const gameDesignatedNonFull =
+            nonFullQuota.designatedGameKeys.has(tableGameKey) &&
+            !(table.cluster_id && cashPlanLightningGames?.has(String(table.cluster_id)));
+          if (gameDesignatedNonFull && !(humanAtTable && currentCount < 4)) {
+            seatTarget = Math.min(
+              seatTarget,
+              nonFullSeatCap(table.max_players, String(table.id), Date.now())
+            );
+          }
           const seatsAllowed = capBySeatedCount(seatTarget, currentCount, policy.maxPerTable);
           if (seatsAllowed <= 0) {
             if (!table.cluster_id) continue;
@@ -4598,14 +4718,17 @@ export class HorseFleetManager {
             seatsNeeded,
             seatsAllowed,
           });
-          // During a newly human-opened table's 5-minute opening ramp (or when
-          // seating Horse #1 alongside a human), add at most 1 horse per cycle
-          // so subsequent horses arrive one by one organically.
           if (
             (newTableRamp.inRamp || (humansAtTable > 0 && seatedHorseCount === 0)) &&
             seatsNeeded > 1
           ) {
             seatsNeeded = 1;
+          }
+          // NEVER snap-join two horses onto a table with a human seated (Dan
+          // 2026-12-13): whenever any human is at the table (opening ramp or
+          // steady state), add at most 1 horse per cycle so arrivals feel real.
+          if (humansAtTable > 0 && seatsNeeded > MAX_HORSES_PER_HUMAN_TABLE_PER_CYCLE) {
+            seatsNeeded = MAX_HORSES_PER_HUMAN_TABLE_PER_CYCLE;
           }
           /* The fleet-wide cap, spent down as the floor fills. Last, so it
              cannot be undone by anything above it. */
@@ -5411,6 +5534,17 @@ export class HorseFleetManager {
                allowed to commit more - the exact thing the cap exists to stop. */
             const wasIdle = (horseTables.get(horse.id)?.size ?? 0) === 0;
 
+            const stagedSeed = this.shouldStageHorseBuyIn(humansAtTable > 0);
+            const finalizeSeedCommit = async () => {
+              this.notifyCashTableWoken(String(table.id));
+              if (stagedSeed && currentCount + 1 >= 2) {
+                await supabase
+                  .from('tables')
+                  .update({ status: 'running' })
+                  .eq('id', table.id)
+                  .eq('status', 'waiting');
+              }
+            };
             const success = await this.seatHorse(
               table.id,
               horse.id,
@@ -5441,10 +5575,14 @@ export class HorseFleetManager {
               {
                 diamond: arenaTable,
                 autoTopUp: await this.sitsWithAutoTopUp(horse.id, table),
+                humanPresent: humansAtTable > 0,
+                ...(stagedSeed ? { onCommitted: finalizeSeedCommit } : {}),
               }
             );
             if (!success) return false;
-            this.notifyCashTableWoken(String(table.id));
+            if (!stagedSeed) {
+              this.notifyCashTableWoken(String(table.id));
+            }
             if (hourly.startsGame) {
               hourlyAutonomousStarted = true;
               varietyStartedHere = true;
@@ -5584,6 +5722,7 @@ export class HorseFleetManager {
              excluded; a horse seated this cycle is never its own waiter. */
           if (
             seated > 0 &&
+            !gameDesignatedNonFull &&
             gameOwesALine({ canCarryLine, openInGame: openChairsLeft.get(lastChairKey) ?? 0 })
           ) {
             horseQueueAsks.push({
@@ -5616,7 +5755,7 @@ export class HorseFleetManager {
                an operator closed by status alone between the door re-read
                and this write must not be reopened by a seeding pass
                (2026-09-09; it used to be `.neq('status', 'running')`). */
-            if (currentCount + seated >= 2) {
+            if (!this.shouldStageHorseBuyIn(humansAtTable > 0) && currentCount + seated >= 2) {
               await supabase
                 .from('tables')
                 .update({ status: 'running' })
@@ -5710,10 +5849,15 @@ export class HorseFleetManager {
         };
       }
       /* THE GAME LINES (Dan 2026-11-06). After seating, so a horse seated
-         this cycle is never also put in line for the same game. */
+         this cycle is never also put in line for the same game. Designated
+         non-full cash games (20% quota, Dan 2026-12-13) do not build horse
+         waitlists. */
       if (readIsCurrent()) {
+        const filteredQueueAsks = horseQueueAsks.filter(
+          (ask) => !nonFullQuota.designatedGameKeys.has(ask.gameId)
+        );
         await this.syncHorseGameQueues(
-          horseQueueAsks,
+          filteredQueueAsks,
           tables,
           seatsByTable,
           humansWaitingByTable,
@@ -6716,6 +6860,7 @@ export class HorseFleetManager {
       const dutyToday = chicagoCounterDay(dutyNowMs);
       const dutyOk = (id: string) =>
         onDuty(id, dutyBook?.states.get(id), dutyNowMs, dutyWeekday, dutyToday);
+      const claimedOnTable = new Set<string>();
       for (const offer of mine as any[]) {
         if (shouldContinue?.() === false) break;
         // The cap counts a claimed seat like any other: a fleet at its ceiling
@@ -6790,11 +6935,22 @@ export class HorseFleetManager {
         )
           continue;
 
-        // Minimum 40-second delay at a new human table (Dan 2026-12-13):
-        // even a pending waitlist seat offer waits for the full delay window.
+        // Minimum 40-second delay AND strict one-at-a-time stagger at human
+        // tables (Dan 2026-12-13): even when 2 horses hold simultaneous
+        // waitlist seat offers for a newly opened table, NEVER snap-join both
+        // horses at once, and respect both the 40s first-horse delay and the
+        // 25-45s subsequent-horse stagger gap.
         const offerTableSeats = seatsByTable.get(table.id) ?? [];
         const offerHadHumans = offerTableSeats.some((s) => !horseIdSet.has(String(s.user_id)));
         const offerHadHorses = offerTableSeats.some((s) => horseIdSet.has(String(s.user_id)));
+        if (this.hasPendingHorseBuyIn(String(table.id))) {
+          recordNewTableJoinWithheld('stagger');
+          continue;
+        }
+        if ((offerHadHumans || offerTableSeats.length === 0) && claimedOnTable.has(table.id)) {
+          recordNewTableJoinWithheld('stagger');
+          continue;
+        }
         const offerHumanAnchorMs =
           offerHadHumans && !offerHadHorses
             ? earliestHumanSeatAnchorMs(
@@ -6803,15 +6959,41 @@ export class HorseFleetManager {
                 this.loneHumanFirstSeenAt.get(String(table.id)) ?? null
               )
             : null;
+        const offerNowMs = Date.now();
         if (
           this.newTableJoinDelayRemaining(
             String(table.id),
             offerTableSeats,
             horseIdSet,
-            Date.now()
+            offerNowMs
           ) > 0
         ) {
           recordNewTableJoinWithheld('first_horse');
+          continue;
+        }
+        if (
+          newTableSubsequentHorseRemainingMs({
+            tableId: String(table.id),
+            seats: offerTableSeats,
+            horseIdSet,
+            nowMs: offerNowMs,
+            fallbackSeatedAtMs: this.loneHumanFirstSeenAt.get(String(table.id)) ?? null,
+          }).remainingMs > 0
+        ) {
+          recordNewTableJoinWithheld('stagger');
+          continue;
+        }
+
+        // Preserve the 20% non-full running cash games quota: do not let a
+        // waitlist claim fill a designated non-full game to 100% max_players.
+        const offerGameKey = table.cluster_id ? String(table.cluster_id) : String(table.id);
+        const offerMaxSeats = Number(table.max_players) || 9;
+        if (
+          this.cycleNonFullGames.has(offerGameKey) &&
+          !(offerHadHumans && offerTableSeats.length < 4) &&
+          offerTableSeats.length + 1 >= offerMaxSeats &&
+          offerMaxSeats >= 3
+        ) {
           continue;
         }
 
@@ -6855,6 +7037,26 @@ export class HorseFleetManager {
         );
         if (buyIn <= 0) continue;
 
+        const stagedOffer = this.shouldStageHorseBuyIn(offerHadHumans);
+        const markOfferSeated = async () => {
+          if (offerHadHumans && !offerHadHorses) {
+            recordNewTableHorseSeated(
+              'first_horse',
+              offerHumanAnchorMs !== null ? Date.now() - offerHumanAnchorMs : null
+            );
+          }
+          // The seat is taken; the row must say so, or pruneHorseWaitlist reads
+          // it as a horse still standing in the queue and clears it every cycle.
+          const { error: updErr } = await supabase
+            .from('table_waitlist')
+            .update({ status: 'seated' })
+            .eq('id', offer.id);
+          if (updErr) {
+            reportError(new Error(updErr.message), 'HorseFleet.claimOfferedSeats_mark_seated');
+          }
+          this.notifyCashTableWoken(String(table.id));
+        };
+
         const ok = await this.seatHorse(
           table.id,
           offer.user_id,
@@ -6863,31 +7065,33 @@ export class HorseFleetManager {
           table.name,
           seatClub ?? null,
           undefined,
-          { autoTopUp: await this.sitsWithAutoTopUp(offer.user_id, table) }
+          {
+            autoTopUp: await this.sitsWithAutoTopUp(offer.user_id, table),
+            humanPresent: offerHadHumans,
+            ...(stagedOffer ? { onCommitted: markOfferSeated } : {}),
+          }
         );
         if (!ok) continue;
-        if (offerHadHumans && !offerHadHorses) {
-          recordNewTableHorseSeated(
-            'first_horse',
-            offerHumanAnchorMs !== null ? Date.now() - offerHumanAnchorMs : null
-          );
+
+        if (!stagedOffer) {
+          await markOfferSeated();
         }
-        this.notifyCashTableWoken(String(table.id));
+
+        claimedOnTable.add(table.id);
+        this.cycleClaimedTableIds.add(String(table.id));
+        const updatedSeats = seatsByTable.get(table.id) ?? [];
+        updatedSeats.push({
+          user_id: String(offer.user_id),
+          table_id: String(table.id),
+          seat_number: seatNumber,
+          joined_at: new Date().toISOString(),
+        });
+        seatsByTable.set(table.id, updatedSeats);
 
         used.add(seatNumber);
         taken.set(table.id, used);
         claimed++;
         seatGate?.seatsOnHost.set(offerHost, (seatGate.seatsOnHost.get(offerHost) ?? 0) + 1);
-
-        // The seat is taken; the row must say so, or pruneHorseWaitlist reads
-        // it as a horse still standing in the queue and clears it every cycle.
-        const { error: updErr } = await supabase
-          .from('table_waitlist')
-          .update({ status: 'seated' })
-          .eq('id', offer.id);
-        if (updErr) {
-          reportError(new Error(updErr.message), 'HorseFleet.claimOfferedSeats_mark_seated');
-        }
       }
     } catch (err) {
       reportError(err, 'HorseFleet.claimOfferedSeats');
@@ -6995,6 +7199,10 @@ export class HorseFleetManager {
     return applyRejoinFloor(buyIn, rejoinFloor, maxB);
   }
 
+  private shouldStageHorseBuyIn(humanPresent?: boolean): boolean {
+    return Boolean(humanPresent && this.seatArrivalOf);
+  }
+
   private async seatHorse(
     tableId: string,
     horseId: string,
@@ -7016,7 +7224,12 @@ export class HorseFleetManager {
     /* THE SEAT'S AUTO TOP UP FLAG (Dan 2026-10-24). 30% of PLO5 horses sit
        with Auto Top Up on and 70% add on by hand (HorseTopUpStyle); the flag
        is written by the same buy-in door a human's switch is. */
-    opts?: { diamond?: boolean; autoTopUp?: boolean }
+    opts?: {
+      diamond?: boolean;
+      autoTopUp?: boolean;
+      humanPresent?: boolean;
+      onCommitted?: () => void | Promise<void>;
+    }
   ): Promise<boolean> {
     // THE FREEZE IS TOTAL (Dan 2026-09-03): a cycle that began before :53 stops at
     // the first seat after it (a cycle has run for 47 minutes before).
@@ -7024,107 +7237,161 @@ export class HorseFleetManager {
       onRefusal?.('frozen');
       return false;
     }
-    try {
-      // ROUND 34 FIX: Direct UPDATE on public.wallets is rejected by the
-      // Phase 4.1.6a wallet guard ("Direct balance mutation on public.wallets
-      // is forbidden"). All balance changes must flow through whitelisted
-      // SECURITY DEFINER RPCs that log to chip_ledger. The
-      // atomic_table_buyin RPC handles every step atomically — balance
-      // check, debit, seat insert, audit log, and tables.current_players
-      // bump — and is whitelisted, so a single call replaces the manual
-      // 4-step sequence below.
-      // p_club_id is the wallet the engine gated and sized this seat on
-      // (resolveSeatClub). fn_seat_club_for_user honours it when the horse
-      // really is a member there, so the database debits the roll the engine
-      // reasoned about instead of hashing its own pick. Null when the
-      // membership map did not load: then the database decides alone.
-      let { error: rpcErr } = await seedingSupabase.rpc('atomic_table_buyin', {
-        p_user_id: horseId,
-        p_table_id: tableId,
-        p_seat_number: seatNumber,
-        p_amount: buyIn,
-        p_auto_rebuy: opts?.autoTopUp === true,
-        p_club_id: clubId,
-        ...(opts?.diamond ? { p_idempotency_key: randomUUID() } : {}),
-      });
 
-      // CHIP CONTINUITY / HORSES ARE PLAYERS (CLAUDE.md 10.5). A horse that
-      // left this game in this club with chips inside the last two hours
-      // meets the same rejoin floor a human does: the database says what the
-      // minimum is right now, and the horse - like a human reading the
-      // higher number on the buy-in slider - pays it if its roll covers it.
-      // One retry, at exactly the floor; a second refusal is final.
-      const floorMatch = /BUYIN_BELOW_FLOOR:.*?([0-9]+(?:\.[0-9]+)?)\s*$/.exec(
-        rpcErr?.message || ''
-      );
-      if (rpcErr && floorMatch) {
-        const required = Number(floorMatch[1]);
-        if (Number.isFinite(required) && required > buyIn) {
-          ({ error: rpcErr } = await seedingSupabase.rpc('atomic_table_buyin', {
-            p_user_id: horseId,
-            p_table_id: tableId,
-            p_seat_number: seatNumber,
-            p_amount: opts?.diamond ? Math.ceil(required) : required,
-            p_auto_rebuy: opts?.autoTopUp === true,
-            p_club_id: clubId,
-            ...(opts?.diamond ? { p_idempotency_key: randomUUID() } : {}),
-          }));
-        }
-      }
-
-      if (rpcErr) {
-        // 'Insufficient balance' / 'already seated' are silent expected
-        // failures during the seeding race; only report other errors.
-        // 2026-08-19: TABLE_CAP_REACHED joins the list — the per-user 4-table
-        // cap now lives inside atomic_table_buyin itself (the in-memory
-        // MAX_TABLES_PER_HORSE filter above is advisory and raceable across
-        // processes; the RPC is the authoritative guard), so a cap rejection
-        // during a seeding race is expected, not an error.
-        const msg = rpcErr.message || '';
-        if (
-          !msg.includes('Insufficient balance') &&
-          !msg.includes('Player already seated') &&
-          !msg.includes('duplicate key') &&
-          !msg.includes('TABLE_CAP_REACHED') &&
-          // The RPC's cap rejection actually reads "FOUR TABLE LIMIT: user …"
-          // (constraint 23514) — the TABLE_CAP_REACHED literal above never
-          // matched it, so every expected cap rejection during seeding was
-          // reported as an error: 57 reports in one 10-minute window on
-          // 2026-08-31. The in-memory MAX_TABLES_PER_HORSE filter only counts
-          // cash seats this process knows about, while the RPC also counts
-          // tournament bookings, so cap rejections here are ordinary.
-          !msg.includes('FOUR TABLE LIMIT') &&
-          // A rejoin floor the roll could not meet is the horse declining a
-          // higher minimum, not a defect.
-          !msg.includes('BUYIN_BELOW_FLOOR') &&
-          !msg.includes('Insufficient club chips') &&
-          /* The arena door's own words for the same three ordinary races:
-             the arena closed under the cycle, the roll moved, the chair was
-             taken. A fractional or mismatched purchase is NOT here - that is
-             a defect in this file and is reported. */
-          !msg.includes('diamond_cash_not_open') &&
-          !msg.includes('insufficient_settled_diamonds') &&
-          !msg.includes('Diamond seat or player is already seated') &&
-          !msg.includes('SEAT_RESERVED') &&
-          !msg.includes('LIGHTNING_ADMISSION_')
-        ) {
-          reportError(rpcErr, 'HorseFleet.atomic_table_buyin_failed_for_horse');
-        }
-        onRefusal?.(classifyBuyInRefusal(msg));
+    const executeBuyIn = async (): Promise<boolean> => {
+      if (isMaintenanceFrozen()) {
+        onRefusal?.('frozen');
         return false;
       }
+      try {
+        // ROUND 34 FIX: Direct UPDATE on public.wallets is rejected by the
+        // Phase 4.1.6a wallet guard ("Direct balance mutation on public.wallets
+        // is forbidden"). All balance changes must flow through whitelisted
+        // SECURITY DEFINER RPCs that log to chip_ledger. The
+        // atomic_table_buyin RPC handles every step atomically — balance
+        // check, debit, seat insert, audit log, and tables.current_players
+        // bump — and is whitelisted, so a single call replaces the manual
+        // 4-step sequence below.
+        // p_club_id is the wallet the engine gated and sized this seat on
+        // (resolveSeatClub). fn_seat_club_for_user honours it when the horse
+        // really is a member there, so the database debits the roll the engine
+        // reasoned about instead of hashing its own pick. Null when the
+        // membership map did not load: then the database decides alone.
+        let { error: rpcErr } = await seedingSupabase.rpc('atomic_table_buyin', {
+          p_user_id: horseId,
+          p_table_id: tableId,
+          p_seat_number: seatNumber,
+          p_amount: buyIn,
+          p_auto_rebuy: opts?.autoTopUp === true,
+          p_club_id: clubId,
+          ...(opts?.diamond ? { p_idempotency_key: randomUUID() } : {}),
+        });
 
-      // Log a tableName-aware description on top of the RPC's generic
-      // "Cash game buy-in at table" string so audit reconciliation can
-      // match human-readable table names.
-      void tableName; // RPC writes its own description; this comment is the trail
+        // CHIP CONTINUITY / HORSES ARE PLAYERS (CLAUDE.md 10.5). A horse that
+        // left this game in this club with chips inside the last two hours
+        // meets the same rejoin floor a human does: the database says what the
+        // minimum is right now, and the horse - like a human reading the
+        // higher number on the buy-in slider - pays it if its roll covers it.
+        // One retry, at exactly the floor; a second refusal is final.
+        const floorMatch = /BUYIN_BELOW_FLOOR:.*?([0-9]+(?:\.[0-9]+)?)\s*$/.exec(
+          rpcErr?.message || ''
+        );
+        if (rpcErr && floorMatch) {
+          const required = Number(floorMatch[1]);
+          if (Number.isFinite(required) && required > buyIn) {
+            ({ error: rpcErr } = await seedingSupabase.rpc('atomic_table_buyin', {
+              p_user_id: horseId,
+              p_table_id: tableId,
+              p_seat_number: seatNumber,
+              p_amount: opts?.diamond ? Math.ceil(required) : required,
+              p_auto_rebuy: opts?.autoTopUp === true,
+              p_club_id: clubId,
+              ...(opts?.diamond ? { p_idempotency_key: randomUUID() } : {}),
+            }));
+          }
+        }
 
+        if (rpcErr) {
+          // 'Insufficient balance' / 'already seated' are silent expected
+          // failures during the seeding race; only report other errors.
+          // 2026-08-19: TABLE_CAP_REACHED joins the list — the per-user 4-table
+          // cap now lives inside atomic_table_buyin itself (the in-memory
+          // MAX_TABLES_PER_HORSE filter above is advisory and raceable across
+          // processes; the RPC is the authoritative guard), so a cap rejection
+          // during a seeding race is expected, not an error.
+          const msg = rpcErr.message || '';
+          if (
+            !msg.includes('Insufficient balance') &&
+            !msg.includes('Player already seated') &&
+            !msg.includes('duplicate key') &&
+            !msg.includes('TABLE_CAP_REACHED') &&
+            // The RPC's cap rejection actually reads "FOUR TABLE LIMIT: user …"
+            // (constraint 23514) — the TABLE_CAP_REACHED literal above never
+            // matched it, so every expected cap rejection during seeding was
+            // reported as an error: 57 reports in one 10-minute window on
+            // 2026-08-31. The in-memory MAX_TABLES_PER_HORSE filter only counts
+            // cash seats this process knows about, while the RPC also counts
+            // tournament bookings, so cap rejections here are ordinary.
+            !msg.includes('FOUR TABLE LIMIT') &&
+            // A rejoin floor the roll could not meet is the horse declining a
+            // higher minimum, not a defect.
+            !msg.includes('BUYIN_BELOW_FLOOR') &&
+            !msg.includes('Insufficient club chips') &&
+            /* The arena door's own words for the same three ordinary races:
+               the arena closed under the cycle, the roll moved, the chair was
+               taken. A fractional or mismatched purchase is NOT here - that is
+               a defect in this file and is reported. */
+            !msg.includes('diamond_cash_not_open') &&
+            !msg.includes('insufficient_settled_diamonds') &&
+            !msg.includes('Diamond seat or player is already seated') &&
+            !msg.includes('SEAT_RESERVED') &&
+            !msg.includes('LIGHTNING_ADMISSION_')
+          ) {
+            reportError(rpcErr, 'HorseFleet.atomic_table_buyin_failed_for_horse');
+          }
+          onRefusal?.(classifyBuyInRefusal(msg));
+          return false;
+        }
+
+        // Log a tableName-aware description on top of the RPC's generic
+        // "Cash game buy-in at table" string so audit reconciliation can
+        // match human-readable table names.
+        void tableName; // RPC writes its own description; this comment is the trail
+
+        return true;
+      } catch (err: any) {
+        reportError(err, 'HorseFleet.seatHorse_error');
+        onRefusal?.(classifyBuyInRefusal(err?.message));
+        return false;
+      }
+    };
+
+    // REALISTIC SIT-DOWN + BUY-IN PAUSE (Dan 2026-12-13):
+    // When a human is seated at this cash table and the table engine is wired,
+    // NEVER snap-seat a horse instantaneously with chips already in front of
+    // them. First show the horse's avatar sitting down as "Buying In" via
+    // SeatArrivalDisplay (`hold`), pause 4-9 seconds like a real player picking
+    // their buy-in, then commit `atomic_table_buyin` and transition to `seated`
+    // (or `release` if refused/cancelled/frozen).
+    if (this.shouldStageHorseBuyIn(opts?.humanPresent)) {
+      if (this.pendingHorseBuyIns.has(tableId)) return false;
+      const hold = await Promise.resolve(
+        this.seatArrivalOf!(tableId, horseId, { state: 'hold', seatNumber })
+      ).catch(() => null);
+      if (hold && !hold.ok) return false;
+
+      const generation = this.lifecycleGeneration;
+      const delayMs = horseSitDownBuyInDelayMs(tableId, horseId, Date.now());
+      const timer = setTimeout(() => {
+        this.pendingHorseBuyIns.delete(tableId);
+        void this.trackLifecycleJob(
+          (async () => {
+            if (this.lifecycleGeneration !== generation || isMaintenanceFrozen()) {
+              await Promise.resolve(
+                this.seatArrivalOf?.(tableId, horseId, { state: 'release' })
+              ).catch(() => {});
+              return;
+            }
+            const ok = await executeBuyIn();
+            if (ok) {
+              await Promise.resolve(
+                this.seatArrivalOf?.(tableId, horseId, { state: 'seated' })
+              ).catch(() => {});
+              await Promise.resolve(opts?.onCommitted?.()).catch(() => {});
+            } else {
+              await Promise.resolve(
+                this.seatArrivalOf?.(tableId, horseId, { state: 'release' })
+              ).catch(() => {});
+            }
+          })()
+        );
+      }, delayMs);
+      (timer as { unref?: () => void }).unref?.();
+      this.pendingHorseBuyIns.set(tableId, { horseId, seatNumber, timer });
       return true;
-    } catch (err: any) {
-      reportError(err, 'HorseFleet.seatHorse_error');
-      onRefusal?.(classifyBuyInRefusal(err?.message));
-      return false;
     }
+
+    return executeBuyIn();
   }
 
   // ─────────────────────────────────────────────────────────────────────
