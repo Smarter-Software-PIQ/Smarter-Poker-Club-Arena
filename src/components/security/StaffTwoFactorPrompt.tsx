@@ -42,8 +42,10 @@ import {
 export interface StaffTwoFactorPromptDeps {
   /** The signed-in account id, or null. */
   readUserId?: () => Promise<string | null>;
-  /** { prompt_enrollment } from fn_ca_my_second_factor_status. */
-  readStatus?: () => Promise<{ prompt_enrollment?: boolean }>;
+  /** { prompt_enrollment, prompt_declined } from fn_ca_my_second_factor_status. */
+  readStatus?: () => Promise<{ prompt_enrollment?: boolean; prompt_declined?: boolean }>;
+  /** Persists the account-level permanent opt-out across devices/browsers. */
+  declinePrompt?: () => Promise<void>;
   store?: KeyStore | null;
   now?: () => Date;
   mfa?: MfaApi;
@@ -60,10 +62,18 @@ async function defaultUserId(): Promise<string | null> {
   return data?.session?.user?.id || null;
 }
 
-async function defaultStatus(): Promise<{ prompt_enrollment?: boolean }> {
+async function defaultStatus(): Promise<{
+  prompt_enrollment?: boolean;
+  prompt_declined?: boolean;
+}> {
   const { data, error } = await supabase.rpc('fn_ca_my_second_factor_status');
   if (error) throw error;
-  return (data || {}) as { prompt_enrollment?: boolean };
+  return (data || {}) as { prompt_enrollment?: boolean; prompt_declined?: boolean };
+}
+
+async function defaultDeclinePrompt(): Promise<void> {
+  const { error } = await supabase.rpc('fn_ca_decline_staff_second_factor_prompt');
+  if (error) throw error;
 }
 
 function defaultSubscribeSignOut(onSignOut: () => void): () => void {
@@ -88,6 +98,7 @@ function defaultSubscribeSignOut(onSignOut: () => void): () => void {
 export function StaffTwoFactorPromptView({
   readUserId = defaultUserId,
   readStatus = defaultStatus,
+  declinePrompt = defaultDeclinePrompt,
   store = safeLocalStore(),
   now = () => new Date(),
   mfa,
@@ -117,8 +128,13 @@ export function StaffTwoFactorPromptView({
         const day = promptDay(now());
         if (declinedUsersRef.current.has(userId) || shouldSkipPrompt(store, userId, day)) return;
         const status = await readStatus();
+        if (cancelled) return;
+        if (status?.prompt_declined === true) {
+          declinedUsersRef.current.add(userId);
+          markPromptDeclined(store, userId);
+          return;
+        }
         if (
-          cancelled ||
           status?.prompt_enrollment !== true ||
           declinedUsersRef.current.has(userId) ||
           promptDeclined(store, userId) ||
@@ -182,7 +198,11 @@ export function StaffTwoFactorPromptView({
       markPromptDeclined(store, activeUserId);
     }
     setVisible(false);
-  }, [store]);
+    // Persist cross-device opt-out in the background; local opt-out is already saved.
+    void Promise.resolve()
+      .then(() => declinePrompt())
+      .catch(() => {});
+  }, [declinePrompt, store]);
 
   const turnOn = useCallback(() => {
     setVisible(false);

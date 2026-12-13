@@ -115,6 +115,14 @@ export interface Size {
    *  side chair's action tag rides above its crown and a top-cap chair's below
    *  its plate (SeatSlot.css), so a bet walks clear of the tag as well. */
   portraitTags?: boolean;
+  /** True when the opt-in 16:10 Widescreen Landscape Oval is active
+   *  (`.table-page--desktop-landscape`), switching felt/board/pot constants
+   *  to match TablePage.css's horizontal stadium (`left: 8%, top: 11%, w: 84%, h: 77%`). */
+  landscape?: boolean;
+  /** When explicitly provided (e.g. Desktop Preferred Seat rotation), indicates
+   *  whether the bottom-center geometric slot actually holds the Hero so only
+   *  bottom-center Hero receives `HERO_CHIP_LIFT_WIDTH_PCT`. */
+  heroAtBottomCenter?: boolean;
 }
 
 /** Owner October 20: the far rail is 80% of the near rail. This one
@@ -228,6 +236,20 @@ export const FELT_WINDOW = {
   width: 73.2,
   height: 80.3,
 } as const;
+
+/** Opt-in 16:10 Widescreen Landscape Oval felt window (TablePage.css `.table-page--desktop-landscape .table-surface`). */
+export const LANDSCAPE_FELT_WINDOW = {
+  left: 8,
+  top: 11,
+  width: 84,
+  height: 77,
+} as const;
+
+export const LANDSCAPE_POT_ANCHOR_PCT: Pos = { x: 50, y: 28 };
+
+function feltWindowFor(size?: Size) {
+  return size?.landscape ? LANDSCAPE_FELT_WINDOW : FELT_WINDOW;
+}
 
 /**
  * The scaler's own shape, width over height.
@@ -1103,14 +1125,15 @@ export function overlapsBoard(
   size: Size = NOMINAL_SCALER,
   markerRadiusWidthPct = buttonRadiusWidthPct(size)
 ): boolean {
-  const BOARD_FELT_FRACTION = 0.95;
-  const BOARD_GAP_PX = 2;
-  const BOARD_TOP_FELT_PCT = 42.5;
-  const centreX = FELT_WINDOW.left + FELT_WINDOW.width / 2;
-  const centreY = FELT_WINDOW.top + (BOARD_TOP_FELT_PCT / 100) * FELT_WINDOW.height;
-  const halfW = (BOARD_FELT_FRACTION * FELT_WINDOW.width) / 2;
+  const win = feltWindowFor(size);
+  const BOARD_FELT_FRACTION = size.landscape ? 0.54 : 0.95;
+  const BOARD_GAP_PX = size.landscape ? 6 : 2;
+  const BOARD_TOP_FELT_PCT = size.landscape ? 47 : 42.5;
+  const centreX = win.left + win.width / 2;
+  const centreY = win.top + (BOARD_TOP_FELT_PCT / 100) * win.height;
+  const halfW = (BOARD_FELT_FRACTION * win.width) / 2;
   const gapPct = (BOARD_GAP_PX / size.w) * 100;
-  const cardW = (BOARD_FELT_FRACTION * FELT_WINDOW.width - 4 * gapPct) / 5;
+  const cardW = (BOARD_FELT_FRACTION * win.width - 4 * gapPct) / 5;
   const halfH = (cardW * (92 / 64) * (size.w / size.h)) / 2;
   const puckHalf = markerRadiusWidthPct;
   return (
@@ -1154,21 +1177,23 @@ export function overlapsTopSeatBox(cand: Pos, seat: Pos, size: Size = NOMINAL_SC
    in 40 halvings. There is no ambiguity to trade away. */
 
 /** Centre of the felt window, in scaler percentages. */
-export function feltCenter(): Pos {
+export function feltCenter(size?: Size): Pos {
+  const win = feltWindowFor(size);
   return {
-    x: FELT_WINDOW.left + FELT_WINDOW.width / 2,
-    y: FELT_WINDOW.top + FELT_WINDOW.height / 2,
+    x: win.left + win.width / 2,
+    y: win.top + win.height / 2,
   };
 }
 
 /** The felt window in pixels, inset on every side by a marker's own radius. */
 function feltBoxPx(size: Size, marginWidthPct: number) {
+  const win = feltWindowFor(size);
   const inset = (marginWidthPct / 100) * size.w;
-  const w = Math.max(1, (FELT_WINDOW.width / 100) * size.w - 2 * inset);
-  const h = Math.max(1, (FELT_WINDOW.height / 100) * size.h - 2 * inset);
+  const w = Math.max(1, (win.width / 100) * size.w - 2 * inset);
+  const h = Math.max(1, (win.height / 100) * size.h - 2 * inset);
   return {
-    left: (FELT_WINDOW.left / 100) * size.w + inset,
-    top: (FELT_WINDOW.top / 100) * size.h + inset,
+    left: (win.left / 100) * size.w + inset,
+    top: (win.top / 100) * size.h + inset,
     w,
     h,
     // What `border-radius: 9999px` resolves to. Insetting the box by `inset`
@@ -1228,7 +1253,7 @@ export function feltEdgeClearanceWidthPct(p: Pos, size: Size = NOMINAL_SCALER): 
  */
 function feltExitScale(p: Pos, size: Size, marginWidthPct: number): number {
   const box = feltBoxPx(size, marginWidthPct);
-  const c = feltCenter();
+  const c = feltCenter(size);
   const cx = (c.x / 100) * size.w;
   const cy = (c.y / 100) * size.h;
   const dx = (p.x / 100) * size.w - cx;
@@ -1629,7 +1654,7 @@ export function chipRestPosition(seat: Pos, size: Size = NOMINAL_SCALER, pod?: S
      player's tag. The hero's tag already sits behind its bet. */
   if (size.portraitTags && pod && !isHeroSeat(seat))
     pod = { w: pod.w, h: pod.h + 2 * PHONE_SEAT_TAG_PX };
-  const c = feltCenter();
+  const c = feltCenter(size);
   const s = sq(seat, size);
   const t = sq(c, size);
   const dx = t.x - s.x;
@@ -1650,7 +1675,11 @@ export function chipRestPosition(seat: Pos, size: Size = NOMINAL_SCALER, pod?: S
      bet OFF the boundary it was pinned to. Re-clamped so a small table or a
      future ring cannot push it past the far edge, though at every size that
      ships this lands well inside. */
-  if (isHeroSeat(seat)) {
+  const shouldLiftHero =
+    size.heroAtBottomCenter !== undefined
+      ? size.heroAtBottomCenter && isHeroSeat(seat)
+      : isHeroSeat(seat);
+  if (shouldLiftHero) {
     const lifted = unsq(
       {
         x: sq(onFelt, size).x + (dx / len) * HERO_CHIP_LIFT_WIDTH_PCT,
@@ -2009,7 +2038,7 @@ export function betChipOffsetPx(seat: Pos, size: Size, pod: Size | undefined = u
  * note on that constant for the month it was the wrong one.
  */
 export function chipCollectOffsetPx(seat: Pos, size: Size, pod: Size | undefined = undefined): Pos {
-  const c = POT_ANCHOR_PCT;
+  const c = size.landscape ? LANDSCAPE_POT_ANCHOR_PCT : POT_ANCHOR_PCT;
   const dxPx = ((c.x - seat.x) * size.w) / 100;
   const dyPx = ((c.y - seat.y) * size.h) / 100;
   const rest = betChipOffsetPx(seat, size, pod);

@@ -28,7 +28,15 @@ const STATIC_PREFIX = 'https://fonts.gstatic.com/s/';
 export function fontFileName(url, bytes) {
   if (url.startsWith(STATIC_PREFIX) && !url.includes('?')) {
     const name = url.slice(STATIC_PREFIX.length).split('/').join('-');
-    if (/^[A-Za-z0-9._-]+$/.test(name)) return name;
+    if (
+      name !== '.' &&
+      name !== '..' &&
+      !name.startsWith('.') &&
+      name !== 'fonts.css' &&
+      /^[A-Za-z0-9][A-Za-z0-9._-]*\.woff2$/.test(name)
+    ) {
+      return name;
+    }
   }
   const hasher = createHash('sha256').update(url);
   if (bytes !== undefined) {

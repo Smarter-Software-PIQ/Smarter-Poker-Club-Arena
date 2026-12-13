@@ -10,21 +10,22 @@
 -- Keep the existing critical incident, runbook, budgets and investigation
 -- path. Never update a historical incident, notification or financial row.
 --
--- @live-proof: (SELECT (smarter_private.reliability_classify('financial-alerts-backfill','fn_ca_hand_gap_watch','critical',false)).incident_class = 'table_liveness' AND (smarter_private.reliability_classify('drift-incidents-updates',smarter_private.reliability_normalize_alertname('financial_alerts:fn_ca_hand_gap_watch'),'info',true)).incident_class = 'table_liveness' AND (smarter_private.reliability_classify('financial-alerts-backfill','fn_ca_ledger_replay','critical',false)).incident_class = 'money_integrity' AND EXISTS (SELECT 1 FROM smarter_private.reliability_runbooks WHERE key = 'hand_gap_classification' AND version = 1 AND eligibility->>'class' = 'table_liveness' AND eligibility->'alertnames' = '["fn_ca_hand_gap_watch"]'::jsonb))
+-- @live-proof: (SELECT (smarter_private.reliability_classify('financial-alerts-backfill','fn_ca_hand_gap_watch','critical',false,NULL::text)).incident_class = 'table_liveness' AND (smarter_private.reliability_classify('drift-incidents-updates',smarter_private.reliability_normalize_alertname('financial_alerts:fn_ca_hand_gap_watch'),'info',true)).incident_class = 'table_liveness' AND (smarter_private.reliability_classify('financial-alerts-backfill','fn_ca_ledger_replay','critical',false)).incident_class = 'money_integrity' AND EXISTS (SELECT 1 FROM smarter_private.reliability_runbooks WHERE key = 'hand_gap_classification' AND version = 1 AND eligibility->>'class' = 'table_liveness' AND eligibility->'alertnames' = '["fn_ca_hand_gap_watch"]'::jsonb))
 
 BEGIN;
 SET LOCAL lock_timeout = '1s';
 SET LOCAL statement_timeout = '8s';
 
+-- Match the full catalog key. A narrower job rule does not cover all feeds.
 INSERT INTO smarter_private.reliability_alert_classes
-  (priority, source_pattern, alertname_pattern, severity_pattern, incident_class,
+  (priority, source_pattern, alertname_pattern, severity_pattern, job_pattern, incident_class,
    default_severity, escalate_immediately, is_incident, note)
-SELECT 100, '%', 'fn\_ca\_hand\_gap\_watch', '%', 'table_liveness',
+SELECT 100, '%', 'fn\_ca\_hand\_gap\_watch', '%', '%', 'table_liveness',
        'critical', false, true, 'Excess delay between hands. Inspect the hand_gap_classification runbook.'
  WHERE NOT EXISTS (
    SELECT 1 FROM smarter_private.reliability_alert_classes
     WHERE source_pattern = '%' AND alertname_pattern = 'fn\_ca\_hand\_gap\_watch'
-      AND severity_pattern = '%');
+      AND severity_pattern = '%' AND job_pattern = '%');
 
 -- Runbook selection matches both class and name. Move its exact existing
 -- selector in this transaction. A different selector requires fresh review.
@@ -38,6 +39,8 @@ DECLARE
   feed text;
   cleared boolean;
   rule smarter_private.reliability_alert_classes;
+  detector text := smarter_private.reliability_normalize_alertname('drift_incident:financial_alerts:fn_ca_hand_gap_watch');
+  level_name text;
 BEGIN
   IF NOT EXISTS (
     SELECT 1 FROM smarter_private.reliability_runbooks
@@ -50,11 +53,12 @@ BEGIN
                               'drift-incidents-backfill','drift-incidents-updates']
   LOOP
     FOREACH cleared IN ARRAY ARRAY[false,true] LOOP
-      rule := smarter_private.reliability_classify(feed,
-        smarter_private.reliability_normalize_alertname('drift_incident:financial_alerts:fn_ca_hand_gap_watch'),
-        CASE WHEN cleared THEN 'info' ELSE 'critical' END, cleared);
+      level_name := CASE WHEN cleared THEN 'info' ELSE 'critical' END;
+      rule := smarter_private.reliability_classify(feed, detector, level_name, cleared);
       IF rule.incident_class IS DISTINCT FROM 'table_liveness' OR rule.is_incident IS NOT TRUE
-         OR rule.default_severity IS DISTINCT FROM 'critical' THEN
+         OR rule.default_severity IS DISTINCT FROM 'critical'
+         OR (smarter_private.reliability_classify(feed, detector, level_name, cleared, NULL::text)).id IS DISTINCT FROM rule.id
+         OR (smarter_private.reliability_classify(feed, detector, level_name, cleared, detector)).id IS DISTINCT FROM rule.id THEN
         RAISE EXCEPTION 'Hand delay classification failed for %, resolved %', feed, cleared;
       END IF;
     END LOOP;

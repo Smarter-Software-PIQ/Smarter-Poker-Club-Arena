@@ -213,6 +213,8 @@ interface ActionPanelProps {
   hotkeyLabels?: Partial<{ fold: string; call: string; raise: string; allIn: string }>;
   /** Hero's remaining stack for desktop SPR readout when showPotOdds is enabled. */
   heroStack?: number;
+  /** Desktop table-fit eligibility (true on >= 769px desktop and 481..768px split-screen). */
+  isDesktopEligible?: boolean;
 }
 
 export const WHEEL_STEP_THRESHOLD_PX = 24;
@@ -345,7 +347,10 @@ export function betSliderStep(minRaise: number, maxRaise: number, smallestChip: 
  * Comma is accepted and normalised to a point (EU keypads emit it). At most
  * two decimals, because the engine's chips are whole cents.
  */
-export function sanitizeAmountDraft(raw: string): string {
+export function sanitizeAmountDraft(raw: string, allowDecimal = true): string {
+  if (!allowDecimal) {
+    return raw.replace(/[^0-9]/g, '');
+  }
   const stripped = raw.replace(/[^0-9.,]/g, '').replace(/,/g, '.');
   const firstDot = stripped.indexOf('.');
   if (firstDot === -1) return stripped;
@@ -618,6 +623,7 @@ export default function ActionPanel({
   focusGuardArmedAtMs = null,
   hotkeyLabels,
   heroStack,
+  isDesktopEligible,
 }: ActionPanelProps) {
   // Multi-table turn-switch anti-misclick guard (2026-12-11): arm only on
   // post-mount turn arrival or table focus transitions so single-table play
@@ -714,8 +720,15 @@ export default function ActionPanel({
    * and a typed 13.37 that commits 13 is the same defect on the keypad.
    */
   const clampAmount = useCallback(
-    (n: number) => cleanChips(Math.min(Math.max(n, minRaise), maxRaise)),
-    [cleanChips, minRaise, maxRaise]
+    (n: number) => {
+      const bounded = Math.min(Math.max(n, minRaise), maxRaise);
+      if (unit >= 1) {
+        const snapped = Math.round(bounded / unit) * unit;
+        return cleanChips(Math.min(Math.max(snapped, minRaise), maxRaise));
+      }
+      return cleanChips(bounded);
+    },
+    [cleanChips, minRaise, maxRaise, unit]
   );
 
   /**
@@ -931,6 +944,16 @@ export default function ActionPanel({
   }, [amountTyping]);
   const [amountDraft, setAmountDraft] = useState<string>('');
   const amountInputRef = useRef<HTMLInputElement | null>(null);
+  const clearAmountTyping = useCallback(() => {
+    amountTypingRef.current = false;
+    setAmountTyping(false);
+    setAmountDraft('');
+  }, []);
+  useEffect(() => {
+    if (!isRaiseMode || !isMyTurn) {
+      clearAmountTyping();
+    }
+  }, [isRaiseMode, isMyTurn, clearAmountTyping]);
   const [windowWidth, setWindowWidth] = useState(
     typeof window !== 'undefined' ? window.innerWidth : 1024
   );
@@ -977,7 +1000,10 @@ export default function ActionPanel({
     const el = railEl;
     if (!el || typeof ResizeObserver === 'undefined') return;
     const measure = () => {
-      const h = Math.round(el.getBoundingClientRect().height);
+      // clientHeight/offsetHeight stay in unscaled layout px inside a CSS
+      // transform: scale(...) desktop stage (avoiding scale^2 track collapse);
+      // fallback to getBoundingClientRect().height in JSDOM/zero-layout tests.
+      const h = Math.round(el.clientHeight || el.offsetHeight || el.getBoundingClientRect().height);
       if (h > 0) setRailLength(h);
     };
     measure();
@@ -1041,6 +1067,7 @@ export default function ActionPanel({
         ? minRaise
         : Math.min(Math.max(intendedAmount, minRaise), maxRaise);
     haptic.light();
+    clearAmountTyping();
     setIsRaiseMode(true);
     setRaiseAmount(clampAmount(target));
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -1072,7 +1099,7 @@ export default function ActionPanel({
     return () => window.removeEventListener('resize', handleResize);
   }, []);
 
-  const isDesktop = windowWidth >= 1024;
+  const isDesktop = isDesktopEligible ?? windowWidth >= 1024;
 
   // Preset sizing lives in `computeRaisePresets` above - a pure function so the
   // rules Dan set (multiples of the bet being faced; whole numbers; never past
@@ -1259,6 +1286,7 @@ export default function ActionPanel({
     }
     haptic.light();
     disarmAllIn();
+    clearAmountTyping();
     const top = cleanChips(maxRaise);
     setRaiseAmount(top);
     lastSnapRef.current = top;
@@ -1284,6 +1312,7 @@ export default function ActionPanel({
     if (!canAllIn) return;
     // First press: open the sizing panel with the slider all the way up.
     disarmAllIn();
+    clearAmountTyping();
     setIsRaiseMode(true);
     const top = cleanChips(maxRaise);
     setRaiseAmount(top);
@@ -1304,9 +1333,10 @@ export default function ActionPanel({
   const adjustRaise = useCallback(
     (delta: number) => {
       haptic.light();
+      clearAmountTyping();
       setRaiseAmount((prev) => snapToSliderGrid(prev + delta));
     },
-    [snapToSliderGrid]
+    [snapToSliderGrid, clearAmountTyping]
   );
 
   // Desktop mouse-wheel bet sizing on the expanded raise panel (2026-12-11):
@@ -1345,9 +1375,15 @@ export default function ActionPanel({
   // the 4 bet presets in useTableKeyboard). Enter confirms a non-all-in raise.
   useEffect(() => {
     if (!isRaiseMode || !isMyTurn || !isActive) return;
+    const ENTER_INTERACTIVE_SELECTOR =
+      'button, a[href], summary, [role="button"], [role="link"], [role="switch"], [role="tab"], [role="menuitem"]';
+    const isInteractiveEnterTarget = (el: HTMLElement | null): boolean =>
+      Boolean(
+        el && (el.matches?.(ENTER_INTERACTIVE_SELECTOR) || el.closest?.(ENTER_INTERACTIVE_SELECTOR))
+      );
     const onDirectKey = (e: KeyboardEvent) => {
-      if (amountTypingRef.current) return;
-      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+      if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing || e.repeat) return;
+      if (document.querySelector('[aria-modal="true"], dialog[open]')) return;
       const target = e.target as HTMLElement | null;
       if (
         target &&
@@ -1358,14 +1394,33 @@ export default function ActionPanel({
       ) {
         return;
       }
+      const allowDecimal = unit < 1;
+      const isDecimalChar = e.key === '.' || e.key === ',';
       const isNumpadDigit =
-        typeof e.code === 'string' && e.code.startsWith('Numpad') && /^[0-9.]$/.test(e.key);
-      const isDirectDigit = !e.shiftKey && /^[05-9.]$/.test(e.key);
+        typeof e.code === 'string' &&
+        e.code.startsWith('Numpad') &&
+        /^[0-9.,]$/.test(e.key) &&
+        (allowDecimal || !isDecimalChar);
+      const isDirectDigit =
+        !e.shiftKey && /^[05-9.,]$/.test(e.key) && (allowDecimal || !isDecimalChar);
+      if (amountTypingRef.current) {
+        // Fast typists can hit a second digit before the rAF focuses the input;
+        // append it synchronously so no keystroke is ever dropped.
+        if (document.activeElement !== amountInputRef.current && (isNumpadDigit || isDirectDigit)) {
+          e.preventDefault();
+          e.stopPropagation();
+          setAmountDraft((prev) => sanitizeAmountDraft(prev + e.key, allowDecimal));
+        }
+        return;
+      }
       if (isNumpadDigit || isDirectDigit || e.key === '=') {
         e.preventDefault();
         e.stopPropagation();
         const seed =
-          e.key === '=' ? String(Math.round(raiseAmount * 100) / 100) : sanitizeAmountDraft(e.key);
+          e.key === '='
+            ? String(Math.round(raiseAmount * 100) / 100)
+            : sanitizeAmountDraft(e.key, allowDecimal);
+        amountTypingRef.current = true;
         setAmountDraft(seed);
         setAmountTyping(true);
         requestAnimationFrame(() => {
@@ -1382,8 +1437,15 @@ export default function ActionPanel({
         return;
       }
       // Enter confirms a standard (non-all-in) raise while sizing panel is open;
-      // shoves still require explicit click or second 'A' press (two-action law).
+      // shoves still require explicit click or second 'A' press (two-action law),
+      // and focused buttons/links/tabs keep their native WCAG Enter activation.
       if (e.key === 'Enter' && raiseAmount < allInThreshold) {
+        if (
+          isInteractiveEnterTarget(target) ||
+          isInteractiveEnterTarget(document.activeElement as HTMLElement | null)
+        ) {
+          return;
+        }
         e.preventDefault();
         e.stopPropagation();
         handleConfirmRaise();
@@ -1391,23 +1453,25 @@ export default function ActionPanel({
     };
     document.addEventListener('keydown', onDirectKey);
     return () => document.removeEventListener('keydown', onDirectKey);
-  }, [isRaiseMode, isMyTurn, isActive, raiseAmount, allInThreshold, handleConfirmRaise]);
+  }, [isRaiseMode, isMyTurn, isActive, raiseAmount, allInThreshold, unit, handleConfirmRaise]);
 
   const setPreset = useCallback(
     (value: number) => {
       haptic.medium();
+      clearAmountTyping();
       // Clamp only. A preset value is already exact by construction (2.5X of
       // the bet faced, or a pot fraction already snapped to the chip grid in
       // computeRaisePresets); re-snapping it here to the chip unit is what made
       // an exact 2.5X of 15 commit 40 instead of 37.50 on a 5/10 table.
       setRaiseAmount(clampAmount(value));
     },
-    [clampAmount]
+    [clampAmount, clearAmountTyping]
   );
 
   // Phase 2 T1-03: tap-the-amount → numeric keyboard.
   const beginEditAmount = useCallback(() => {
     haptic.light();
+    amountTypingRef.current = true;
     setAmountDraft(String(Math.round(raiseAmount * 100) / 100));
     setAmountTyping(true);
     // Focus on next paint so the inputMode="numeric" keyboard pops on iOS/Android.
@@ -1415,9 +1479,10 @@ export default function ActionPanel({
       amountInputRef.current?.focus();
       amountInputRef.current?.select();
     });
-  }, [raiseAmount, cleanChips]);
+  }, [raiseAmount]);
 
   const commitAmountEdit = useCallback(() => {
+    amountTypingRef.current = false;
     setAmountTyping(false);
     if (!amountDraft) return; // empty input — keep prior amount
     // The draft is already filtered to digits and one separator by
@@ -1440,14 +1505,14 @@ export default function ActionPanel({
   }, [amountDraft, clampAmount]);
 
   const cancelAmountEdit = useCallback(() => {
-    setAmountTyping(false);
-    setAmountDraft('');
-  }, []);
+    clearAmountTyping();
+  }, [clearAmountTyping]);
 
   // Slider change with snap-to-preset haptic feedback
   const lastSliderHapticTimeRef = useRef<number>(0);
   const handleSliderChange = useCallback(
     (e: React.ChangeEvent<HTMLInputElement>) => {
+      clearAmountTyping();
       const raw = Number(e.target.value);
       // Top of the grid means "all the way" — see sliderGridMax above.
       // Below that, `raw` is already on the grid when the drag produced it;
@@ -1488,7 +1553,7 @@ export default function ActionPanel({
     // maxRaise / sliderGridMax / snapToSliderGrid are all read above; they were
     // missing here once and only stayed correct by accident, because `presets`
     // happens to change whenever they do.
-    [bigBlind, presets, maxRaise, sliderGridMax, snapToSliderGrid]
+    [bigBlind, presets, maxRaise, sliderGridMax, snapToSliderGrid, clearAmountTyping]
   );
 
   const sliderProgress =
@@ -1627,14 +1692,16 @@ export default function ActionPanel({
                   /* Filter as they type. A raw text field accepts "12e5",
                        and Number("12e5") is 1,200,000 - a silent shove on a
                        control the player thinks is a bet box. */
-                  onChange={(e) => setAmountDraft(sanitizeAmountDraft(e.target.value))}
+                  onChange={(e) => setAmountDraft(sanitizeAmountDraft(e.target.value, unit < 1))}
                   onBlur={commitAmountEdit}
                   onKeyDown={(e) => {
                     if (e.key === 'Enter') {
                       e.preventDefault();
+                      e.stopPropagation();
                       commitAmountEdit();
                     } else if (e.key === 'Escape') {
                       e.preventDefault();
+                      e.stopPropagation();
                       cancelAmountEdit();
                     }
                   }}
@@ -1653,6 +1720,62 @@ export default function ActionPanel({
                   <ControllerLabel text={formatChips(raiseAmount)} />
                 </button>
               )}
+              {/* Live Pot-% + BB preview and Min/Max clamp feedback while typing exact bet (PR 4C) */}
+              {amountTyping &&
+                (() => {
+                  const parsed = amountDraft ? Number(amountDraft) : NaN;
+                  if (!Number.isFinite(parsed) || parsed <= 0) return null;
+                  const clamped = clampAmount(parsed);
+                  const potBase = pot + callAmount;
+                  const potPct =
+                    potBase > 0
+                      ? Math.round((Math.max(0, clamped - currentBet) / potBase) * 100)
+                      : null;
+                  const effectiveBB = displayBigBlind ?? bigBlind;
+                  const bbVal = effectiveBB > 0 ? clamped / effectiveBB : 0;
+                  const bbFormatted =
+                    bbVal >= 0.005
+                      ? bbVal >= 1000
+                        ? bbVal.toLocaleString('en-US', { maximumFractionDigits: 1 })
+                        : bbVal >= 10
+                          ? bbVal.toFixed(1).replace(/\.0$/, '')
+                          : bbVal.toFixed(2).replace(/\.?0+$/, '')
+                      : '';
+                  const bbText = bbFormatted ? `${bbFormatted} BB` : '';
+                  const metricParts = [
+                    potPct !== null ? `${potPct}% Pot` : null,
+                    bbText || null,
+                  ].filter(Boolean);
+                  const clampKind = parsed < minRaise ? 'min' : parsed > maxRaise ? 'max' : null;
+                  if (metricParts.length === 0 && !clampKind) return null;
+                  return (
+                    <div
+                      className="raise-value__live-preview"
+                      aria-live="polite"
+                      data-testid="raise-typing-preview"
+                    >
+                      {metricParts.length > 0 && (
+                        <span className="raise-value__live-metrics">{metricParts.join(' · ')}</span>
+                      )}
+                      {clampKind === 'min' && (
+                        <span
+                          className="raise-value__clamp-badge raise-value__clamp-badge--min"
+                          data-testid="raise-clamp-badge"
+                        >
+                          Min {formatChips(minRaise)}
+                        </span>
+                      )}
+                      {clampKind === 'max' && (
+                        <span
+                          className="raise-value__clamp-badge raise-value__clamp-badge--max"
+                          data-testid="raise-clamp-badge"
+                        >
+                          Max {formatChips(maxRaise)}
+                        </span>
+                      )}
+                    </div>
+                  );
+                })()}
               {/* Big blinds only when the player asked for them — chips are
                   the default everywhere (Dan 2026-08-25). */}
               {!amountTyping && asBB(raiseAmount) && (

@@ -918,10 +918,41 @@ const HandHistoryPanel = memo(function HandHistoryPanel({
   );
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const settleTimers = new Set<number>();
+    const clearSettleTimers = () => {
+      for (const id of settleTimers) window.clearTimeout(id);
+      settleTimers.clear();
+    };
     const syncDock = () =>
       setViewportDocked(window.innerWidth >= 1280 && window.innerHeight >= 600);
+    const syncDockSettled = () => {
+      syncDock();
+      clearSettleTimers();
+      for (const delay of [120, 320]) {
+        const id = window.setTimeout(() => {
+          settleTimers.delete(id);
+          syncDock();
+        }, delay);
+        settleTimers.add(id);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncDockSettled();
+    };
     window.addEventListener('resize', syncDock);
-    return () => window.removeEventListener('resize', syncDock);
+    window.addEventListener('pageshow', syncDockSettled);
+    document.addEventListener('fullscreenchange', syncDockSettled);
+    document.addEventListener('visibilitychange', onVisibility);
+    const fsMql = window.matchMedia?.('(display-mode: fullscreen)');
+    fsMql?.addEventListener?.('change', syncDockSettled);
+    return () => {
+      clearSettleTimers();
+      window.removeEventListener('resize', syncDock);
+      window.removeEventListener('pageshow', syncDockSettled);
+      document.removeEventListener('fullscreenchange', syncDockSettled);
+      document.removeEventListener('visibilitychange', onVisibility);
+      fsMql?.removeEventListener?.('change', syncDockSettled);
+    };
   }, []);
   const isDockedDesktop = !disableDesktopDock && viewportDocked;
   const isDockedDesktopRef = useRef(isDockedDesktop);

@@ -283,6 +283,209 @@ try {
   if (!sitout.includes('LIGHTNING_SITOUT_BLINDOFF_RETURN_POSTGRES_PASS'))
     throw Error('Sit-out proof incomplete');
   console.log(sitout);
+
+  // 2026-12-12 (solrac719): bring fn_lightning_blind_off_waive up to the
+  // installed production pre-image (20261111174148 big-win columns + body),
+  // prove all 3 SQL strands + non-idempotent room departure BEFORE 20261212214541,
+  // apply 20261212214541 verbatim (including its pre-image guard, post-image
+  // assertions, and all four inline @probe-for subtransaction probes), verify
+  // duplicate install refusal + @live-proof MD5s, and prove every scenario
+  // completes AFTER.
+  query(
+    'after',
+    'ALTER TABLE cash_player_session ADD COLUMN IF NOT EXISTS hr_big_win_required integer NOT NULL DEFAULT 0, ADD COLUMN IF NOT EXISTS hr_big_win_played integer NOT NULL DEFAULT 0;'
+  );
+  const bigWinMigration = migrations.find((name) => name.startsWith('20261111174148'));
+  if (!bigWinMigration) throw Error('Migration 20261111174148 absent');
+  query('after', original(`supabase/migrations/${bigWinMigration}`, 'fn_lightning_blind_off_waive'));
+  query(
+    'after',
+    'REVOKE ALL ON FUNCTION public.fn_lightning_blind_off_waive(uuid, uuid, uuid, text) FROM PUBLIC, anon, authenticated; GRANT EXECUTE ON FUNCTION public.fn_lightning_blind_off_waive(uuid, uuid, uuid, text) TO service_role;'
+  );
+
+  const evictionBefore = query('after', read('disconnect-and-sitout-owed.sql'), [
+    '-v',
+    'mode=before',
+  ]);
+  console.log(evictionBefore);
+  for (const s of ['D1', 'D3', 'D4', 'D6'])
+    if (!evictionBefore.includes(`${s} STRAND REPRODUCED`))
+      throw Error(`${s} did not reproduce before 20261212214541`);
+  if (!evictionBefore.includes('LIGHTNING_DISCONNECT_SITOUT_OWED_POSTGRES_PASS before'))
+    throw Error('Disconnect/sit-out before proof did not finish');
+
+  const evictionHardeningSql = migrationText('20261212214541');
+  // Production migration runs as postgres with NULL auth.role() (engine authority);
+  // the fixture stubs fn_caller_is_engine() via test.engine.
+  query('after', "SELECT set_config('test.engine','true',false);\n" + evictionHardeningSql);
+  // Installing twice must be refused by its own pre-image MD5 guard.
+  const evictionAgain = spawnSync(path.join(pg, 'psql'), psql('after'), {
+    input: "SELECT set_config('test.engine','true',false);\n" + evictionHardeningSql,
+    encoding: 'utf8',
+    ...identity,
+  });
+  if (evictionAgain.status === 0 || !/LIGHTNING_EVICTION_PREIMAGE_DRIFTED/.test(evictionAgain.stderr))
+    throw Error('20261212214541 did not refuse a changed installed image');
+  for (const [, predicate] of evictionHardeningSql.matchAll(/^-- @live-proof: (.+)$/gm)) {
+    if (query('after', 'SELECT (' + predicate + ');', ['-At']).trim() !== 't')
+      throw Error('Installed 20261212214541 @live-proof predicate failed: ' + predicate);
+  }
+
+  const evictionAfter = query('after', read('disconnect-and-sitout-owed.sql'), [
+    '-v',
+    'mode=after',
+  ]);
+  console.log(evictionAfter);
+  for (const s of ['D1', 'D3', 'D4', 'D6'])
+    if (!evictionAfter.includes(`${s} COMPLETES`))
+      throw Error(`${s} did not complete after 20261212214541`);
+  if (!evictionAfter.includes('LIGHTNING_DISCONNECT_SITOUT_OWED_POSTGRES_PASS after'))
+    throw Error('Disconnect/sit-out after proof did not finish');
+
+  // L1 (2-connection PostgreSQL 17 lock-order proof): fn_cash_session_set_blind_off
+  // must lock lightning_pool_session BEFORE cash_player_session so it never
+  // deadlocks (40P01) against fn_lightning_reap_expired_disconnects.
+  // Connection A holds lightning_pool_session FOR UPDATE (the reaper cursor lock);
+  // Connection B runs fn_cash_session_set_blind_off(..., true) and must block on
+  // lightning_pool_session BEFORE acquiring cash_player_session so Connection A's
+  // UPDATE cash_player_session succeeds immediately with zero deadlock.
+  {
+    query('after', 'SELECT sim.reset();');
+    const connA = spawn(path.join(pg, 'psql'), psql('after', ['-At']), { ...identity });
+    const linesA = createInterface({ input: connA.stdout });
+    let errA = '';
+    connA.stderr.on('data', (d) => { errA += d; });
+    const doneA = new Promise((resolve) => connA.on('close', resolve));
+    const connB = spawn(path.join(pg, 'psql'), psql('after', ['-At']), { ...identity });
+    let errB = '';
+    connB.stderr.on('data', (d) => { errB += d; });
+    const doneB = new Promise((resolve) => connB.on('close', resolve));
+    try {
+      connA.stdin.write(
+        "BEGIN;\nSELECT id FROM public.lightning_pool_session WHERE player_id = sim.h() AND exited_at IS NULL FOR UPDATE;\n\\echo L1_PS_LOCKED\n"
+      );
+      let locked = false;
+      for await (const line of linesA) {
+        if (line === 'L1_PS_LOCKED') { locked = true; break; }
+      }
+      if (!locked) throw Error('L1 connA did not lock lightning_pool_session: ' + errA);
+      connB.stdin.end(
+        "BEGIN;\nSET LOCAL lock_timeout = '5s';\nSELECT set_config('test.engine','true',true);\nSELECT public.fn_cash_session_set_blind_off(sim.t(), sim.h(), true);\nCOMMIT;\n"
+      );
+      // Wait until connB is actually waiting on connA's lock.
+      let waiting = false;
+      for (let i = 0; i < 40; i++) {
+        const w = query(
+          'after',
+          "SELECT count(*) FROM pg_stat_activity WHERE datname = 'after' AND wait_event_type = 'Lock' AND query LIKE '%fn_cash_session_set_blind_off%';",
+          ['-At']
+        ).trim();
+        if (Number(w) > 0) { waiting = true; break; }
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      if (!waiting) throw Error('L1 connB did not block waiting for lightning_pool_session lock: ' + errB);
+      // If connB had already locked cash_player_session, this UPDATE would 40P01 deadlock!
+      connA.stdin.end(
+        "SET LOCAL lock_timeout = '3s';\nUPDATE public.cash_player_session SET hr_blind_off = true WHERE player_id = sim.h() AND closed_at IS NULL;\nCOMMIT;\n"
+      );
+      const [codeA, codeB] = await Promise.all([doneA, doneB]);
+      if (codeA !== 0 || codeB !== 0) {
+        throw Error(`L1 reaper vs set_blind_off lock-order failed: codeA=${codeA} errA=${errA} codeB=${codeB} errB=${errB}`);
+      }
+      query('after', "SELECT sim.ok((sim.state()->>'blind_off')::boolean AND (sim.state()->>'pool_open')::boolean, 'L1 reaper + set_blind_off serialized cleanly');");
+      console.log('L1_REAPER_VS_SET_BLIND_OFF_NO_DEADLOCK_PASS');
+    } finally {
+      if (!connA.stdin.writableEnded) connA.stdin.end('ROLLBACK;\n');
+      if (!connB.stdin.writableEnded) connB.stdin.end('ROLLBACK;\n');
+      await Promise.all([doneA, doneB]);
+    }
+  }
+
+  // L2 (2-connection PostgreSQL 17 multi-row batch lock-order proof):
+  // fn_lightning_reap_expired_disconnects must sort its locked batch by
+  // (player_id, id) so multi-row cash_player_session updates follow the same
+  // ascending player_id order as fn_cash_session_evaluate (20261123024428).
+  // Seed P_high with an EARLIER disconnected_at than P_low (P_low < P_high).
+  // Connection A holds cash_player_session(P_low) FOR UPDATE; Connection B runs
+  // fn_lightning_reap_expired_disconnects and blocks on P_low BEFORE locking
+  // P_high, so Connection A locks P_high immediately with zero deadlock (40P01).
+  {
+    const pLow = '10000000-0000-4000-8000-000000000001'; // sim.h()
+    const pHigh = '10000000-0000-4000-8000-000000000099';
+    query(
+      'after',
+      `
+      SELECT sim.reset();
+      INSERT INTO public.table_seats(table_id, user_id, seat_number, stack)
+      VALUES (sim.t(), '${pHigh}', 5, 40);
+      INSERT INTO public.cash_player_session(player_id, scope_type, scope_id, table_id, cluster_id, baseline,
+        hr_engine_ack, hr_hands_required, hr_hands_played, hr_reference_stack, hr_started_at)
+      VALUES ('${pHigh}', 'table', sim.t(), sim.t(), sim.c(), 25, true, 10, 3, 40, now() - interval '10 minutes');
+      INSERT INTO public.lightning_pool_session(cluster_id, cluster_epoch, player_id, anchor_seat_id, cash_player_session_id, disconnected_at)
+      SELECT sim.c(), 1, '${pHigh}', ts.id, cs.id, clock_timestamp() - interval '15 minutes'
+        FROM public.table_seats ts
+        JOIN public.cash_player_session cs ON cs.player_id = ts.user_id AND cs.closed_at IS NULL
+       WHERE ts.user_id = '${pHigh}';
+      INSERT INTO public.lightning_pool_slot(cluster_id, pool_session_id, player_id)
+      SELECT sim.c(), ps.id, '${pHigh}' FROM public.lightning_pool_session ps WHERE ps.player_id = '${pHigh}' AND ps.exited_at IS NULL;
+      UPDATE public.lightning_pool_session
+         SET disconnected_at = clock_timestamp() - interval '10 minutes'
+       WHERE player_id = '${pLow}' AND exited_at IS NULL;
+      `
+    );
+    const connA = spawn(path.join(pg, 'psql'), psql('after', ['-At']), { ...identity });
+    const linesA = createInterface({ input: connA.stdout });
+    let errA = '';
+    connA.stderr.on('data', (d) => { errA += d; });
+    const doneA = new Promise((resolve) => connA.on('close', resolve));
+    const connB = spawn(path.join(pg, 'psql'), psql('after', ['-At']), { ...identity });
+    let errB = '';
+    connB.stderr.on('data', (d) => { errB += d; });
+    const doneB = new Promise((resolve) => connB.on('close', resolve));
+    try {
+      connA.stdin.write(
+        `BEGIN;\nSELECT id FROM public.cash_player_session WHERE player_id = '${pLow}' AND closed_at IS NULL FOR UPDATE;\n\\echo L2_LOW_LOCKED\n`
+      );
+      let locked = false;
+      for await (const line of linesA) {
+        if (line === 'L2_LOW_LOCKED') { locked = true; break; }
+      }
+      if (!locked) throw Error('L2 connA did not lock P_low cash_player_session: ' + errA);
+      connB.stdin.end(
+        "BEGIN;\nSET LOCAL lock_timeout = '5s';\nSELECT public.fn_lightning_reap_expired_disconnects(sim.c(), clock_timestamp(), 200);\nCOMMIT;\n"
+      );
+      let waiting = false;
+      for (let i = 0; i < 40; i++) {
+        const w = query(
+          'after',
+          "SELECT count(*) FROM pg_stat_activity WHERE datname = 'after' AND wait_event_type = 'Lock' AND query LIKE '%fn_lightning_reap_expired_disconnects%';",
+          ['-At']
+        ).trim();
+        if (Number(w) > 0) { waiting = true; break; }
+        await new Promise((r) => setTimeout(r, 50));
+      }
+      if (!waiting) throw Error('L2 connB did not block on P_low cash_player_session: ' + errB);
+      // If connB had processed P_high first (earlier disconnected_at), locking P_high here would 40P01 deadlock!
+      connA.stdin.end(
+        `SET LOCAL lock_timeout = '3s';\nSELECT id FROM public.cash_player_session WHERE player_id = '${pHigh}' AND closed_at IS NULL FOR UPDATE;\nCOMMIT;\n`
+      );
+      const [codeA, codeB] = await Promise.all([doneA, doneB]);
+      if (codeA !== 0 || codeB !== 0) {
+        throw Error(`L2 reaper multi-row player_id lock-order failed: codeA=${codeA} errA=${errA} codeB=${codeB} errB=${errB}`);
+      }
+      query(
+        'after',
+        `SELECT sim.ok((SELECT count(*) FROM public.cash_player_session WHERE player_id IN ('${pLow}','${pHigh}') AND closed_at IS NULL AND hr_blind_off) = 2, 'L2 both players transitioned to blind-off without deadlock');`
+      );
+      console.log('L2_REAPER_BATCH_PLAYER_ID_ORDER_NO_DEADLOCK_PASS');
+    } finally {
+      if (!connA.stdin.writableEnded) connA.stdin.end('ROLLBACK;\n');
+      if (!connB.stdin.writableEnded) connB.stdin.end('ROLLBACK;\n');
+      await Promise.all([doneA, doneB]);
+    }
+  }
+
+  console.log('LIGHTNING_DISCONNECT_SITOUT_OWED_QUALIFIED: strands reproduced before, completion and lock-order proved after');
 } finally {
   if (started) run('pg_ctl', ['-D', path.join(dir, 'data'), '-m', 'immediate', '-w', 'stop']);
   fs.rmSync(dir, { recursive: true, force: true });

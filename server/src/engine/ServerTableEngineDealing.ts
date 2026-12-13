@@ -117,8 +117,13 @@ import {
   lightningSeatsSittingOut,
   lightningSeatsWhosePoolSessionEnded,
   lightningStampedPoolSessions,
+  lightningUnstampedPoolSessions,
 } from '../services/supabase/lightningAnchor.js';
-import { reportLightningEngineInputDeviceLive } from '../lightning/LightningEngineInputDevice.js';
+import {
+  isLightningPlayerConnectedAnywhere,
+  reportLightningAnchorPlayerAbsent,
+  reportLightningEngineInputDeviceLive,
+} from '../lightning/LightningEngineInputDevice.js';
 import { nextHandGap } from './nextHandGapRecorder.js';
 import {
   cashDealGap,
@@ -7079,6 +7084,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
   static readonly ENGINE_PRESENCE_CHECK_MS = 15_000;
   /** When the parked pass last asked (0 = never). */
   protected enginePresenceCheckedAt = 0;
+  /** When the parked pass last checked absent anchor seats for unstamped pool sessions. */
+  protected anchorAbsenceCheckedAt = 0;
 
   /**
    * The parked anchor's answer for a horse it drives whose pool session was
@@ -7143,6 +7150,87 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         console.log(
           `[ServerTableEngine:${this.tableId}] ${horse.username}'s Lightning reconnect ` +
             `reported: this engine is its input device and its heartbeat is live`
+        );
+      }
+    }
+  }
+
+  /**
+   * The parked anchor's answer for a seated player who has neither an anchor
+   * socket nor a Lightning room socket anywhere in this process, yet holds an
+   * open pool session whose `disconnected_at` is still NULL (2026-12-12).
+   *
+   * One rule for every player (CLAUDE.md 10.5): no horse check anywhere here.
+   * Zero DB reads when players are connected in their room or at their anchor
+   * (filtered synchronously via `presenceFromFsm` and
+   * `isLightningPlayerConnectedAnywhere`). Never during a conversion
+   * (`lightningObserverCluster() === clusterId`), never during freeze, never
+   * for a sat-out, leaving, busted or blinded-off seat, and nothing at all
+   * when the pool cannot be read or the absence port is unwired (fail-closed).
+   */
+  protected override async reportAbsentLightningPlayersWithoutSocket(): Promise<void> {
+    if (this.isTournamentTable() || isMaintenanceFrozen()) return;
+    const clusterId = this.tableInfo?.cluster_id ? String(this.tableInfo.cluster_id) : '';
+    if (!clusterId || this.lightningObserverCluster() !== clusterId) return;
+    const now = Date.now();
+    if (
+      now - (this.anchorAbsenceCheckedAt || 0) <
+      ServerTableEngineDealing.ENGINE_PRESENCE_CHECK_MS
+    )
+      return;
+    this.anchorAbsenceCheckedAt = now;
+
+    const isAbsentCandidate = (p: SeatedPlayer): boolean => {
+      if (
+        Number(p.stack) <= 0 ||
+        p.is_sitting_out === true ||
+        p.leave_pending === true ||
+        this.leaveHeldByClock.has(p.user_id) ||
+        this.isBlindedOff(p.user_id)
+      )
+        return false;
+      const fsm = this.disconnectEngine.getFsmState(this.tableId, p.user_id);
+      if (fsm?.state === 'SAT_OUT') return false;
+      const anchorPresence = presenceFromFsm(
+        fsm?.state ?? null,
+        this.disconnectEngine.isConnected(this.tableId, p.user_id)
+      );
+      if (anchorPresence !== 'disconnected') return false;
+      return !isLightningPlayerConnectedAnywhere(clusterId, p.user_id);
+    };
+
+    const absent = this.seatedPlayers.filter(isAbsentCandidate);
+    if (absent.length === 0) return;
+
+    let unstamped: Map<string, string>;
+    try {
+      unstamped = await this.withStepBudget(
+        'lightning_anchor_absence_read',
+        ServerTableEngineBase.DEAL_STEP_BUDGET_MS,
+        lightningUnstampedPoolSessions(
+          clusterId,
+          absent.map((p) => p.user_id)
+        )
+      );
+    } catch (err) {
+      // Could not tell: nobody is reported absent on a guess; next ask reads again.
+      reportError(err, 'ServerTableEngine.' + this.tableId + '.lightning_anchor_absence_read');
+      return;
+    }
+    if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
+    if (this.lightningObserverCluster() !== clusterId) return;
+
+    for (const candidate of absent) {
+      if (!unstamped.has(candidate.user_id)) continue;
+      // Re-read live seat, FSM, blind-off and cross-process connectivity after the await.
+      const current = this.seatedPlayers.find(
+        (p) => p.user_id === candidate.user_id && p.occupancy_id === candidate.occupancy_id
+      );
+      if (!current || !isAbsentCandidate(current)) continue;
+      if (reportLightningAnchorPlayerAbsent(clusterId, current.user_id)) {
+        console.log(
+          `[ServerTableEngine:${this.tableId}] ${current.username}'s Lightning disconnect ` +
+            `reported: absent at anchor with no live Lightning room socket`
         );
       }
     }
@@ -7226,14 +7314,24 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const result = await this.leaveTable(player.user_id, {
         occupancyId: occupancy,
         seatNumber: player.seat_number,
+        // Non-interactive anchor exit: there is no live prompt in front of an
+        // ended pool session. If Hit-and-Run hands are still owed in profit,
+        // confirm directly into blind-off so the pool completes the obligation
+        // and releaseLeavesHeldByClock cashes the seat out (2026-12-12).
+        confirmHandCount: true,
       });
       if (!this.lifecycleCanMutate()) return;
       if (result.success) {
         this.poolEndedSince.delete(occupancy);
+        const blindedOff = 'held' in result && result.held === true;
         console.log(
-          `[ServerTableEngine:${this.tableId}] ${player.username} left seat ${player.seat_number}: ` +
-            `their Lightning pool session ended (${ended.get(player.seat_id!)}) and the seat had ` +
-            `nothing left to play`
+          blindedOff
+            ? `[ServerTableEngine:${this.tableId}] ${player.username} on seat ${player.seat_number} ` +
+                `entered Lightning blind-off after their pool session ended (${ended.get(player.seat_id!)}) ` +
+                `with Hit-and-Run hands still owed`
+            : `[ServerTableEngine:${this.tableId}] ${player.username} left seat ${player.seat_number}: ` +
+                `their Lightning pool session ended (${ended.get(player.seat_id!)}) and the seat had ` +
+                `nothing left to play`
         );
       }
     }

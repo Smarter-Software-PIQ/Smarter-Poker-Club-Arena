@@ -755,6 +755,99 @@ class SeedCapacityEarlyWarning(unittest.TestCase):
         self.assertEqual(filtered_warnings[0]['cap'], seed.ROW_CAP * 4)
         self.assertAlmostEqual(filtered_warnings[0]['ratio'], 0.8, places=3)
 
+    def test_oversized_child_csv_raises_before_loading_csv_rows_and_cleans_stale_files(self):
+        source = Path(__file__).resolve().parents[2] / 'server/standby/seed-extract.py'
+        spec = importlib.util.spec_from_file_location('seed_oversized_child', source)
+        seed = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(seed)
+        horse = '00000000-0000-0000-0000-000000000002'
+        cluster = '00000000-0000-0000-0000-000000000003'
+        sizes = {
+            'profiles': (10, 64),
+            'clubs': (10, 64),
+            'cash_games': (10, 64),
+            'tables': (10, 64),
+            'ca_promo_play_through_grants': (10, 64),
+            'ca_promo_principal_custody': (10, 64),
+        }
+        with sqlite3.connect(':memory:', check_same_thread=False) as db, tempfile.TemporaryDirectory() as folder:
+            db.executescript("""
+                attach ':memory:' as public;
+                attach ':memory:' as auth;
+                create table public.profiles(id text, is_horse boolean);
+                create table public.clubs(id text, name text);
+                create table public.cash_games(id text);
+                create table public.tables(id text, cluster_id text, tournament_id text, status text);
+                create table public.ca_promo_play_through_grants(id text, user_id text, remaining text);
+                create table public.ca_promo_principal_custody(grant_id text, amount text);
+                create table auth.users(id text, aud text, role text, created_at text);
+            """)
+            db.execute('insert into public.profiles values(?,?)', (horse, True))
+            db.execute("insert into public.clubs values('club-1','Test Club')")
+            db.execute('insert into public.cash_games values(?)', (cluster,))
+            db.execute("insert into public.tables values('tbl-1',?,null,'running')", (cluster,))
+            db.execute('insert into public.ca_promo_play_through_grants values(?,?,?)', ('g-1', horse, '10'))
+            db.execute('insert into public.ca_promo_principal_custody values(?,?)', ('g-1', '10'))
+            db.execute("insert into auth.users values(?,'authenticated','authenticated','2026-12-06')", (horse,))
+
+            def query(sql):
+                if 'pg_total_relation_size' in sql:
+                    return [['public', table, str(est), str(nbytes)] for table, (est, nbytes) in sizes.items()]
+                if 'confkey' in sql:
+                    return [['public', 'ca_promo_principal_custody', 'grant_id',
+                             'public', 'ca_promo_play_through_grants', 'id']]
+                if 'from pg_constraint' in sql:
+                    return [['public', 'ca_promo_play_through_grants', 'user_id']]
+                if 'information_schema.columns' in sql:
+                    return []
+                return [[str(value) for value in row] for row in db.execute(sql)]
+
+            def export(sql, path):
+                cursor = db.execute(sql)
+                with open(path, 'w', newline='') as output:
+                    writer = csv.writer(output)
+                    writer.writerow([column[0] for column in cursor.description])
+                    writer.writerows(cursor.fetchall())
+
+            def export_together(exports):
+                for sql, path in exports:
+                    if path.endswith('ca_promo_principal_custody.csv'):
+                        with open(path, 'w', newline='') as output:
+                            output.write('grant_id,amount\n')
+                            output.write('g-1,' + ('9' * 2048) + '\n')
+                    else:
+                        export(sql, path)
+
+            orig_csv_rows = seed.csv_rows
+            child_csv_parsed = []
+
+            def spy_csv_rows(path):
+                if path.endswith('ca_promo_principal_custody.csv'):
+                    child_csv_parsed.append(path)
+                return orig_csv_rows(path)
+
+            with patch.object(seed, 'OUT', folder), \
+                 patch.object(seed, 'BYTE_CAP', 256), \
+                 patch.object(seed, 'q', side_effect=query), \
+                 patch.object(seed, 'copy_out', side_effect=export), \
+                 patch.object(seed, 'copy_out_together', side_effect=export_together), \
+                 patch.object(seed, 'csv_rows', side_effect=spy_csv_rows):
+                with self.assertRaises(seed.SeedEligibilityError) as raised:
+                    seed.main()
+            self.assertIn('filtered seed byte budget', str(raised.exception))
+            self.assertEqual(child_csv_parsed, [], 'oversized child CSV must never be parsed by csv_rows()')
+            self.assertFalse(Path(folder, 'public.ca_promo_play_through_grants.csv').exists())
+            self.assertFalse(Path(folder, 'public.ca_promo_principal_custody.csv').exists())
+
+    def test_quote_ident_doubles_embedded_quotes(self):
+        source = Path(__file__).resolve().parents[2] / 'server/standby/seed-extract.py'
+        spec = importlib.util.spec_from_file_location('seed_quote_ident', source)
+        seed = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(seed)
+        self.assertEqual(seed.quote_ident('profiles'), '"profiles"')
+        self.assertEqual(seed.quote_ident('weird"col'), '"weird""col"')
+        self.assertEqual(seed.quote_ident('a""b'), '"a""""b"')
+
 
 if __name__ == '__main__':
     unittest.main()

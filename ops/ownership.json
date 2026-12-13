@@ -186,9 +186,24 @@
         "supabase/migrations/20261211152000_commander_venue_membership_rewards.sql",
         "supabase/migrations/20261211190000_commander_rewards_session_cap_and_expired_play.sql",
         "supabase/migrations/20261212012023_commander_members_user_id_and_horse_links.sql",
-        "supabase/migrations/20261212021935_commander_members_user_id_index.sql"
+        "supabase/migrations/20261212021935_commander_members_user_id_index.sql",
+        "supabase/migrations/20261212053229_commander_comp_totals_rpc.sql",
+        "supabase/migrations/20261212225922_commander_comp_rpcs_hardening.sql",
+        "supabase/migrations/20261213014445_commander_comp_log_indexes.sql",
+        "supabase/migrations/20261213014636_commander_promo_comp_atomic_rpcs.sql"
       ],
-      "functions": ["commander_member_play_rewards", "commander_record_reward_seat"]
+      "functions": [
+        "commander_member_play_rewards",
+        "commander_record_reward_seat",
+        "fn_commander_comp_totals",
+        "issue_manual_comp",
+        "redeem_comps",
+        "commander_txn_award_comp",
+        "commander_adjust_member_balances",
+        "fn_commander_comp_liability_aging",
+        "fn_commander_jackpot_ledger_mutate",
+        "fn_commander_promo_payout_atomic"
+      ]
     },
     {
       "lane": "migration-install",

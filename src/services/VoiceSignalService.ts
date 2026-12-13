@@ -791,11 +791,14 @@ export class TableVoiceSession {
 
     if (this.destroyed) return false;
 
-    this.eligibilityChecked = true;
+    const isTransientFailure = failure?.code === 'signalling-failed';
+    // Never cache transient table/seat read failures; let the next check retry.
+    this.eligibilityChecked = !isTransientFailure;
     this.eligible = !failure;
     this.setState({
-      seat: ownSeat,
-      isAvailable: this.eligible,
+      seat: isTransientFailure && this.state.isJoined ? this.state.seat : ownSeat,
+      isAvailable:
+        isTransientFailure && this.state.isJoined ? this.state.isAvailable : this.eligible,
       error: failure,
       status: this.state.isJoined ? this.state.status : 'idle',
     });
@@ -1535,7 +1538,9 @@ export class TableVoiceSession {
       void (async () => {
         if (!this.state.isJoined) return;
         const ok = await this.checkEligibility(true);
-        if (!ok && this.state.isJoined) {
+        // Transient read errors ('signalling-failed') must not kick a joined
+        // player out of an active voice session; only definite refusals do.
+        if (!ok && this.state.isJoined && this.state.error?.code !== 'signalling-failed') {
           this.setMuted(true);
           this.leave();
         }

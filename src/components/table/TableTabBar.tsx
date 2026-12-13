@@ -27,9 +27,10 @@ import {
   canInstallDesktopPwa,
   computeDesktopTableFit,
   cycleDesktopTableSizeMode,
-  DESKTOP_STAGE_MIN_VIEWPORT_W,
+  DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W,
   DESKTOP_TABLE_SIZE_PRESETS,
   getDesktopTableSizeMode,
+  isDesktopViewportEligible,
   isDocumentFullscreen,
   promptDesktopPwaInstall,
   resetDesktopTableSizeMode,
@@ -39,7 +40,15 @@ import {
   toggleDocumentFullscreen,
   type DesktopTableSizeMode,
 } from '../../lib/desktopTableFit';
-import { clearStoredPopoutGeometries, isPopoutTableWindow } from '../../lib/desktopMultiTable';
+import {
+  clearStoredPopoutGeometries,
+  DESKTOP_INTERACTIVE_GRID_MIN_H,
+  DESKTOP_INTERACTIVE_GRID_MIN_W,
+  DESKTOP_LAYOUT_MODE_LABELS,
+  isPopoutTableWindow,
+  type DesktopMultiTableLayoutMode,
+} from '../../lib/desktopMultiTable';
+import { resetAllDesktopPreferences } from '../../lib/desktopPreferences';
 import { masterBus } from '../../core/MasterBus';
 import { usePlayerNoteDialogStore } from '../../stores/usePlayerNoteDialogStore';
 import { HUB_SOCIAL_FEED_PATH } from '../../utils/hubTab';
@@ -264,6 +273,13 @@ export interface TableTabBarProps {
   isTileView?: boolean;
   canToggleTileView?: boolean;
   onToggleTileView?: () => void;
+  /** PR 4C: Explicit desktop multi-table layout switcher inside the View hamburger menu. */
+  desktopLayoutMode?: DesktopMultiTableLayoutMode;
+  onCycleDesktopLayoutMode?: () => void;
+  /** True when the pinned tab bar is rendered off the /table/* route (suppresses table-only menu actions). */
+  isOffRoute?: boolean;
+  /** Account ID for account-scoped desktop layout reset on lobby/off-route tabs. */
+  userId?: string | null;
   /**
    * Supabase realtime link is down or reconnecting. Multi-tabling players
    * cannot otherwise tell that their tables have stopped receiving updates —
@@ -295,6 +311,10 @@ export function TableTabBar({
   isTileView = false,
   canToggleTileView = false,
   onToggleTileView,
+  desktopLayoutMode = 'auto',
+  onCycleDesktopLayoutMode,
+  isOffRoute = false,
+  userId = null,
 }: TableTabBarProps) {
   const emptySlots = maxTables - tabs.length;
   const [visibleItems, setVisibleItems] = useState<Set<number>>(new Set());
@@ -386,8 +406,19 @@ export function TableTabBar({
     longPressTimer: ReturnType<typeof setTimeout> | null;
   } | null>(null);
   const tabsRowRef = useRef<HTMLDivElement>(null);
+  const menuOpenerRef = useRef<HTMLElement | null>(null);
+
+  const restoreMenuFocus = useCallback(() => {
+    const prev = menuOpenerRef.current;
+    menuOpenerRef.current = null;
+    if (prev && prev.isConnected && typeof prev.focus === 'function') {
+      prev.focus();
+    }
+  }, []);
 
   const openQuickMenu = useCallback((tabId: string, anchor: DOMRect) => {
+    menuOpenerRef.current = document.activeElement as HTMLElement | null;
+    setAddMenu(null);
     const MENU_W = 200;
     const left = Math.max(8, Math.min(anchor.left, window.innerWidth - MENU_W - 8));
     setQuickMenu({ tabId, left, top: anchor.bottom + 6 });
@@ -403,10 +434,39 @@ export function TableTabBar({
   });
   const hasAddMenu = !!(onOpenLobby || onOpenHub);
   const openAddMenu = useCallback((anchor: DOMRect) => {
+    menuOpenerRef.current = document.activeElement as HTMLElement | null;
+    setQuickMenu(null);
     const MENU_W = 200;
     const left = Math.max(8, Math.min(anchor.left, window.innerWidth - MENU_W - 8));
     setAddMenu({ left, top: anchor.bottom + 6 });
   }, []);
+  const closeAddMenu = useCallback(
+    (restore = false) => {
+      setAddMenu(null);
+      if (restore) restoreMenuFocus();
+    },
+    [restoreMenuFocus]
+  );
+  const closeQuickMenu = useCallback(
+    (restore = false) => {
+      setQuickMenu(null);
+      if (restore) restoreMenuFocus();
+    },
+    [restoreMenuFocus]
+  );
+  useEffect(() => {
+    if (!addMenu && !quickMenu) return;
+    const onEsc = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape') return;
+      e.preventDefault();
+      e.stopPropagation();
+      setAddMenu(null);
+      setQuickMenu(null);
+      restoreMenuFocus();
+    };
+    window.addEventListener('keydown', onEsc, true);
+    return () => window.removeEventListener('keydown', onEsc, true);
+  }, [addMenu, quickMenu, restoreMenuFocus]);
   const handleAddPointerDown = useCallback(
     (e: React.PointerEvent) => {
       if (!hasAddMenu || e.button !== 0) return;
@@ -599,27 +659,93 @@ export function TableTabBar({
     canInstallDesktopPwa,
     () => false
   );
-  const [desktopViewport, setDesktopViewport] = useState(() => ({
-    w: typeof window !== 'undefined' ? window.innerWidth : 0,
-    h: typeof window !== 'undefined' ? window.innerHeight : 0,
-  }));
-  const isDesktopViewport = desktopViewport.w >= DESKTOP_STAGE_MIN_VIEWPORT_W;
+  const readDesktopViewport = () => {
+    if (typeof window === 'undefined') {
+      return { w: 0, h: 0, finePointer: false, hoverCapable: false, screenWidth: 0 };
+    }
+    const finePrimary = window.matchMedia?.('(pointer: fine)').matches === true;
+    const anyFine = window.matchMedia?.('(any-pointer: fine)').matches === true;
+    const hoverCapable =
+      window.matchMedia?.('(hover: hover)').matches === true ||
+      window.matchMedia?.('(any-hover: hover)').matches === true;
+    const screenWidth = typeof screen !== 'undefined' ? screen.width || 0 : 0;
+    const finePointer =
+      finePrimary || (anyFine && hoverCapable && screenWidth >= DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W);
+    return {
+      w: window.innerWidth,
+      h: window.innerHeight,
+      finePointer,
+      hoverCapable,
+      screenWidth,
+    };
+  };
+  const [desktopViewport, setDesktopViewport] = useState(readDesktopViewport);
+  const isDesktopViewport = isDesktopViewportEligible({
+    viewportWidth: desktopViewport.w,
+    viewportHeight: desktopViewport.h,
+    finePointer: desktopViewport.finePointer,
+    hoverCapable: desktopViewport.hoverCapable,
+    screenWidth: desktopViewport.screenWidth,
+  });
   const [isFullscreen, setIsFullscreen] = useState(isDocumentFullscreen);
   useEffect(() => {
     if (typeof window === 'undefined') return;
+    const settleTimers = new Set<number>();
+    const clearSettleTimers = () => {
+      for (const id of settleTimers) window.clearTimeout(id);
+      settleTimers.clear();
+    };
     const syncDesktop = () => {
-      setDesktopViewport({ w: window.innerWidth, h: window.innerHeight });
+      const next = readDesktopViewport();
+      setDesktopViewport((prev) =>
+        prev.w === next.w &&
+        prev.h === next.h &&
+        prev.finePointer === next.finePointer &&
+        prev.hoverCapable === next.hoverCapable &&
+        prev.screenWidth === next.screenWidth
+          ? prev
+          : next
+      );
       setIsFullscreen(isDocumentFullscreen());
     };
-    const syncFs = () => setIsFullscreen(isDocumentFullscreen());
+    const syncDesktopSettled = () => {
+      syncDesktop();
+      clearSettleTimers();
+      for (const delay of [120, 320]) {
+        const id = window.setTimeout(() => {
+          settleTimers.delete(id);
+          syncDesktop();
+        }, delay);
+        settleTimers.add(id);
+      }
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'visible') syncDesktopSettled();
+    };
     window.addEventListener('resize', syncDesktop);
-    document.addEventListener('fullscreenchange', syncFs);
+    window.addEventListener('pageshow', syncDesktopSettled);
+    window.visualViewport?.addEventListener?.('resize', syncDesktop);
+    document.addEventListener('fullscreenchange', syncDesktopSettled);
+    document.addEventListener('visibilitychange', onVisibility);
     const fsMql = window.matchMedia?.('(display-mode: fullscreen)');
-    fsMql?.addEventListener?.('change', syncFs);
+    const pointerMql = window.matchMedia?.('(pointer: fine)');
+    const hoverMql = window.matchMedia?.('(hover: hover)');
+    const anyPointerMql = window.matchMedia?.('(any-pointer: fine)');
+    fsMql?.addEventListener?.('change', syncDesktopSettled);
+    pointerMql?.addEventListener?.('change', syncDesktop);
+    hoverMql?.addEventListener?.('change', syncDesktop);
+    anyPointerMql?.addEventListener?.('change', syncDesktop);
     return () => {
+      clearSettleTimers();
       window.removeEventListener('resize', syncDesktop);
-      document.removeEventListener('fullscreenchange', syncFs);
-      fsMql?.removeEventListener?.('change', syncFs);
+      window.removeEventListener('pageshow', syncDesktopSettled);
+      window.visualViewport?.removeEventListener?.('resize', syncDesktop);
+      document.removeEventListener('fullscreenchange', syncDesktopSettled);
+      document.removeEventListener('visibilitychange', onVisibility);
+      fsMql?.removeEventListener?.('change', syncDesktopSettled);
+      pointerMql?.removeEventListener?.('change', syncDesktop);
+      hoverMql?.removeEventListener?.('change', syncDesktop);
+      anyPointerMql?.removeEventListener?.('change', syncDesktop);
     };
   }, []);
   const handleMenuToggle = useCallback(() => setIsMenuOpen((prev) => !prev), []);
@@ -666,40 +792,64 @@ export function TableTabBar({
         onClick: onToggleTileView,
       });
     }
-    if (isDesktopViewport) {
-      const liveFit = computeDesktopTableFit({
-        viewportWidth: desktopViewport.w,
-        viewportHeight: desktopViewport.h,
-        slotWidth: desktopViewport.w,
-        slotHeight: Math.max(1, desktopViewport.h - 49),
-        mode: desktopSizeMode,
-      });
-      const liveScalePct = Math.round(liveFit.scale * 100);
-      const sizeBadge =
-        desktopSizeMode === 'auto' && liveFit.active
-          ? `Auto (${liveScalePct}%)`
-          : DESKTOP_TABLE_SIZE_PRESETS[desktopSizeMode].badge;
+    const canUseInteractiveDesktopGrid =
+      desktopViewport.w >= DESKTOP_INTERACTIVE_GRID_MIN_W &&
+      desktopViewport.h >= DESKTOP_INTERACTIVE_GRID_MIN_H;
+    if (
+      isDesktopViewport &&
+      !isOffRoute &&
+      onCycleDesktopLayoutMode &&
+      canUseInteractiveDesktopGrid
+    ) {
       actions.push({
-        id: 'desktop-table-size',
-        label: 'Table Size',
-        icon: <SettingsIcon />,
-        badge: sizeBadge,
+        id: 'desktop-grid-layout',
+        label: 'Grid Layout',
+        icon: <TileViewIcon />,
+        disabled: !canToggleTileView,
+        badge: DESKTOP_LAYOUT_MODE_LABELS[desktopLayoutMode],
         keepOpen: true,
-        onClick: () => {
-          cycleDesktopTableSizeMode();
-        },
+        onClick: onCycleDesktopLayoutMode,
       });
-      if (desktopSizeMode !== 'auto') {
+    }
+    if (isDesktopViewport) {
+      if (!isOffRoute) {
+        const liveFit = computeDesktopTableFit({
+          viewportWidth: desktopViewport.w,
+          viewportHeight: desktopViewport.h,
+          slotWidth: desktopViewport.w,
+          slotHeight: Math.max(1, desktopViewport.h - 78),
+          mode: desktopSizeMode,
+          finePointer: desktopViewport.finePointer,
+          hoverCapable: desktopViewport.hoverCapable,
+          screenWidth: desktopViewport.screenWidth,
+        });
+        const liveScalePct = Math.round(liveFit.scale * 100);
+        const sizeBadge =
+          desktopSizeMode === 'auto' && liveFit.active
+            ? `Auto (${liveScalePct}%)`
+            : DESKTOP_TABLE_SIZE_PRESETS[desktopSizeMode].badge;
         actions.push({
-          id: 'desktop-table-size-reset',
-          label: 'Reset Table Size',
+          id: 'desktop-table-size',
+          label: 'Table Size',
           icon: <SettingsIcon />,
-          badge: 'Auto',
+          badge: sizeBadge,
           keepOpen: true,
           onClick: () => {
-            resetDesktopTableSizeMode();
+            cycleDesktopTableSizeMode();
           },
         });
+        if (desktopSizeMode !== 'auto') {
+          actions.push({
+            id: 'desktop-table-size-reset',
+            label: 'Reset Table Size',
+            icon: <SettingsIcon />,
+            badge: 'Auto',
+            keepOpen: true,
+            onClick: () => {
+              resetDesktopTableSizeMode();
+            },
+          });
+        }
       }
       actions.push({
         id: 'desktop-fullscreen',
@@ -711,7 +861,7 @@ export function TableTabBar({
           void toggleDocumentFullscreen();
         },
       });
-      if (!activeIsLobby) {
+      if (!activeIsLobby && !isOffRoute) {
         actions.push({
           id: 'desktop-shortcuts',
           label: 'Desktop Shortcuts',
@@ -725,7 +875,7 @@ export function TableTabBar({
           },
         });
       }
-      if (!activeIsLobby && !isPopoutTableWindow()) {
+      if (!activeIsLobby && !isOffRoute && !isPopoutTableWindow()) {
         actions.push({
           id: 'desktop-popout-table',
           label: 'Pop Out Table',
@@ -744,10 +894,11 @@ export function TableTabBar({
         icon: <SettingsIcon />,
         keepOpen: true,
         onClick: () => {
-          if (activeIsLobby) {
+          if (activeIsLobby || isOffRoute) {
             resetDesktopTableSizeMode();
             resetDesktopZoomHintDismissed();
-            clearStoredPopoutGeometries();
+            clearStoredPopoutGeometries(userId);
+            resetAllDesktopPreferences(userId);
           } else {
             masterBus.emit('TABLE_MENU_ACTION', {
               tableId: activeTabId,
@@ -772,9 +923,16 @@ export function TableTabBar({
     isTileView,
     canToggleTileView,
     onToggleTileView,
+    desktopLayoutMode,
+    onCycleDesktopLayoutMode,
     isDesktopViewport,
+    isOffRoute,
+    userId,
     desktopViewport.w,
     desktopViewport.h,
+    desktopViewport.finePointer,
+    desktopViewport.hoverCapable,
+    desktopViewport.screenWidth,
     desktopSizeMode,
     isFullscreen,
     pwaInstallable,
@@ -1345,7 +1503,7 @@ export function TableTabBar({
       {/* Batch 3: long-press / right-click quick menu */}
       {addMenu && (
         <>
-          <div className="table-tab-bar__qmenu-backdrop" onClick={() => setAddMenu(null)} />
+          <div className="table-tab-bar__qmenu-backdrop" onClick={() => closeAddMenu(true)} />
           <div
             className="table-tab-bar__qmenu"
             style={{ left: addMenu.left, top: addMenu.top }}
@@ -1406,7 +1564,7 @@ export function TableTabBar({
           );
           return (
             <>
-              <div className="table-tab-bar__qmenu-backdrop" onClick={() => setQuickMenu(null)} />
+              <div className="table-tab-bar__qmenu-backdrop" onClick={() => closeQuickMenu(true)} />
               <div
                 className="table-tab-bar__qmenu"
                 style={{ left: quickMenu.left, top: quickMenu.top }}

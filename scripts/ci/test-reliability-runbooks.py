@@ -44,6 +44,7 @@ STAGE_B = ROOT / 'supabase/migrations/20261110000020_reliability_controller_stag
 MIGRATION = ROOT / 'supabase/migrations/20261119234324_the_controller_runs_recovery_runbooks.sql'
 # Installed after it: a cron proof's fix evidence is a migration that redefines the function,
 # and CutoverReadinessAtRisk is classified as release and diagnosed by cutover_diagnosis.
+JOB_ROUTES = ROOT / 'supabase/migrations/20261202180430_reliability_route_login_bridge_probe.sql'
 HAND_DELAY = ROOT / 'supabase/migrations/20261212215714_hand_delays_are_table_liveness_incidents.sql'
 MONEY_POLICY = ROOT / 'supabase/migrations/20261210073140_the_owner_hears_only_money.sql'
 FOLLOW_UPS = [
@@ -500,16 +501,35 @@ END $stub$;""")
                       "'{\"kind\": \"tournament\", \"shape\": \"fold\", \"window_end\": \"2026-11-19T22:25:00Z\"}') RETURNING id")
         # Incident f7bb1e7e. Replay the old fallback and the actual owner predicate
         # on this isolated controller. No delivery function or message is needed.
+        # Replay the maintained catalog and both classifier functions. The rest
+        # of this migration rewrites unrelated escalation and handoff routines.
+        routes, section, _ = JOB_ROUTES.read_text().partition('-- 4. Escalation runbook/')
+        assert section and routes.count('CREATE OR REPLACE FUNCTION smarter_private.reliability_classify(') == 2
+        sql(routes + '\nCOMMIT;')
+
         def classify(source, name, resolved=False):
             severity = 'info' if resolved else 'critical'
-            return sql(f"SELECT (smarter_private.reliability_classify('{source}', "
-                       f"smarter_private.reliability_normalize_alertname('{name}'), '{severity}', "
-                       f"{str(resolved).lower()})).incident_class")
+            args = (f"'{source}', smarter_private.reliability_normalize_alertname('{name}'), "
+                    f"'{severity}', {str(resolved).lower()}")
+            # Production intake uses the job-aware overload. Test missing and
+            # supplied jobs as well as legacy clients, in a single database read.
+            rows = sql("SELECT " + " || ',' || ".join(
+                f"(smarter_private.reliability_classify({args}{job})).incident_class"
+                for job in ('', ', NULL::text', ", 'fn_ca_hand_gap_watch'")))
+            classes = rows.split(',')
+            assert len(classes) == 3 and len(set(classes)) == 1, (source, name, rows)
+            return classes[0]
 
         name = 'fn_ca_hand_gap_watch'
         assert classify('financial-alerts-backfill', name) == 'money_integrity'
         policy = MONEY_POLICY.read_text().split('CREATE OR REPLACE FUNCTION smarter_private.reliability_owner_hears(', 1)[1]
         sql('CREATE OR REPLACE FUNCTION smarter_private.reliability_owner_hears(' + policy.split('$function$;', 1)[0] + '$function$;')
+        # A pre-existing narrower job match cannot prevent the global rule.
+        sql(r"INSERT INTO smarter_private.reliability_alert_classes "
+            "(priority, source_pattern, alertname_pattern, severity_pattern, job_pattern, "
+            "incident_class, default_severity, escalate_immediately, is_incident, note) "
+            r"VALUES (350, '%', 'fn\_ca\_hand\_gap\_watch', '%', 'unrelated_job', "
+            "'money_integrity', 'critical', false, true, 'scoped fixture')")
         for _ in range(2):
             r = psql(['-f', str(HAND_DELAY)])
             assert r.returncode == 0, r.stderr

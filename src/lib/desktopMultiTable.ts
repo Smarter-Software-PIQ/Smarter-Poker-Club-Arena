@@ -29,6 +29,9 @@ export const DESKTOP_THREE_COL_MIN_W = 1500;
 export const TURN_FOCUS_GUARD_MS = 250;
 
 export const TABLE_POPOUT_CHANNEL_NAME = 'sp_club_arena_table_windows_v1';
+export const TABLE_POPOUT_STORAGE_RELAY_KEY = 'sp_club_arena_table_windows_relay_v1';
+const POPOUT_STORAGE_RELAY_MAX_AGE_MS = 15_000;
+const POPOUT_GEOMETRY_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 export const TABLE_POPOUT_WINDOW_WIDTH = 620;
 export const TABLE_POPOUT_WINDOW_HEIGHT = 980;
 export const POPOUT_GEOMETRY_STORAGE_KEY = 'sp_desktop_popout_geometry_v1';
@@ -40,6 +43,7 @@ export interface StoredPopoutGeometry {
   readonly top: number;
   readonly width: number;
   readonly height: number;
+  readonly updatedAt?: number;
 }
 
 export interface ScreenVirtualBounds {
@@ -49,23 +53,49 @@ export interface ScreenVirtualBounds {
   readonly availHeight: number;
 }
 
-export function clearStoredPopoutGeometries(): void {
+function popoutGeometryStorageKey(userId?: string | null): string {
+  const clean = typeof userId === 'string' ? userId.trim() : '';
+  if (!clean || clean === 'guest') return POPOUT_GEOMETRY_STORAGE_KEY;
+  return `${POPOUT_GEOMETRY_STORAGE_KEY}:${clean}`;
+}
+
+function isPlainRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null && !Array.isArray(value);
+}
+
+export function clearStoredPopoutGeometries(userId?: string | null): void {
   if (typeof window === 'undefined') return;
   try {
-    window.localStorage.removeItem(POPOUT_GEOMETRY_STORAGE_KEY);
+    const scopedKey = popoutGeometryStorageKey(userId);
+    window.localStorage.removeItem(scopedKey);
+    if (scopedKey !== POPOUT_GEOMETRY_STORAGE_KEY) {
+      window.localStorage.removeItem(POPOUT_GEOMETRY_STORAGE_KEY);
+    }
   } catch {
     // Ignore storage failures.
   }
 }
 
-export function readStoredPopoutGeometry(slotKey: string): StoredPopoutGeometry | null {
+export function readStoredPopoutGeometry(
+  slotKey: string,
+  userId?: string | null
+): StoredPopoutGeometry | null {
   if (typeof window === 'undefined' || !slotKey) return null;
   try {
-    const raw = window.localStorage.getItem(POPOUT_GEOMETRY_STORAGE_KEY);
+    const scopedKey = popoutGeometryStorageKey(userId);
+    const raw = window.localStorage.getItem(scopedKey);
     if (!raw) return null;
-    const map = JSON.parse(raw) as Record<string, unknown>;
-    const entry = map?.[slotKey] as Record<string, unknown> | undefined;
-    if (!entry || typeof entry !== 'object') return null;
+    const parsed: unknown = JSON.parse(raw);
+    if (!isPlainRecord(parsed)) return null;
+    const entry = parsed[slotKey];
+    if (!isPlainRecord(entry)) return null;
+    if (
+      typeof entry.updatedAt === 'number' &&
+      Number.isFinite(entry.updatedAt) &&
+      Date.now() - entry.updatedAt > POPOUT_GEOMETRY_TTL_MS
+    ) {
+      return null;
+    }
     const left = Number(entry.left);
     const top = Number(entry.top);
     const width = Number(entry.width);
@@ -91,7 +121,11 @@ export function readStoredPopoutGeometry(slotKey: string): StoredPopoutGeometry 
   }
 }
 
-export function saveStoredPopoutGeometry(slotKey: string, geom: StoredPopoutGeometry): void {
+export function saveStoredPopoutGeometry(
+  slotKey: string,
+  geom: StoredPopoutGeometry,
+  userId?: string | null
+): void {
   if (typeof window === 'undefined' || !slotKey) return;
   if (
     !Number.isFinite(geom.left) ||
@@ -104,13 +138,38 @@ export function saveStoredPopoutGeometry(slotKey: string, geom: StoredPopoutGeom
     return;
   }
   try {
-    const raw = window.localStorage.getItem(POPOUT_GEOMETRY_STORAGE_KEY);
-    const map: Record<string, StoredPopoutGeometry> = raw ? JSON.parse(raw) : {};
+    const storageKey = popoutGeometryStorageKey(userId);
+    const raw = window.localStorage.getItem(storageKey);
+    let map: Record<string, StoredPopoutGeometry> = {};
+    if (raw) {
+      try {
+        const parsed: unknown = JSON.parse(raw);
+        if (isPlainRecord(parsed)) {
+          map = parsed as Record<string, StoredPopoutGeometry>;
+        }
+      } catch {
+        map = {};
+      }
+    }
+    const now = Date.now();
+    // Prune expired entries older than 30 days before writing.
+    for (const key of Object.keys(map)) {
+      const rec = map[key];
+      if (
+        !isPlainRecord(rec) ||
+        (typeof rec.updatedAt === 'number' &&
+          Number.isFinite(rec.updatedAt) &&
+          now - rec.updatedAt > POPOUT_GEOMETRY_TTL_MS)
+      ) {
+        delete map[key];
+      }
+    }
     map[slotKey] = {
       left: Math.round(geom.left),
       top: Math.round(geom.top),
       width: Math.round(geom.width),
       height: Math.round(geom.height),
+      updatedAt: now,
     };
     // Cap stored keys to prevent unbounded localStorage growth.
     const keys = Object.keys(map);
@@ -119,7 +178,7 @@ export function saveStoredPopoutGeometry(slotKey: string, geom: StoredPopoutGeom
         delete map[oldKey];
       }
     }
-    window.localStorage.setItem(POPOUT_GEOMETRY_STORAGE_KEY, JSON.stringify(map));
+    window.localStorage.setItem(storageKey, JSON.stringify(map));
   } catch {
     // Ignore storage quota / private-mode failures.
   }
@@ -183,6 +242,16 @@ export function captureCurrentWindowGeometry(): StoredPopoutGeometry | null {
   return { left, top, width, height };
 }
 
+export type DesktopMultiTableLayoutMode = 'auto' | 'single' | '1x2' | '1x3' | '2x2';
+
+export const DESKTOP_LAYOUT_MODE_LABELS: Readonly<Record<DesktopMultiTableLayoutMode, string>> = {
+  auto: 'Auto',
+  single: 'Single',
+  '1x2': '1x2',
+  '1x3': '1x3',
+  '2x2': '2x2',
+};
+
 export interface DesktopGridLayout {
   readonly interactive: boolean;
   readonly columns: number;
@@ -194,10 +263,21 @@ export function computeDesktopGridLayout(input: {
   viewportWidth: number;
   viewportHeight: number;
   tableCount: number;
+  preferredMode?: DesktopMultiTableLayoutMode;
 }): DesktopGridLayout {
   const vw = Number.isFinite(input.viewportWidth) ? input.viewportWidth : 0;
   const vh = Number.isFinite(input.viewportHeight) ? input.viewportHeight : 0;
   const count = Math.max(0, Math.floor(input.tableCount || 0));
+  const preferred = input.preferredMode ?? 'auto';
+
+  if (preferred === 'single') {
+    return {
+      interactive: false,
+      columns: 1,
+      rows: 1,
+      layoutClass: '',
+    };
+  }
 
   if (count < 2 || vw < DESKTOP_INTERACTIVE_GRID_MIN_W || vh < DESKTOP_INTERACTIVE_GRID_MIN_H) {
     return {
@@ -206,6 +286,71 @@ export function computeDesktopGridLayout(input: {
       rows: 2,
       layoutClass: '',
     };
+  }
+
+  if (preferred === '1x2') {
+    // 2 columns: single row for 2 tables, balanced 2 rows for 3–4 tables so
+    // extra tables never spill into an undersized implicit grid row.
+    return count > 2
+      ? {
+          interactive: true,
+          columns: 2,
+          rows: 2,
+          layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-2',
+        }
+      : {
+          interactive: true,
+          columns: 2,
+          rows: 1,
+          layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-1',
+        };
+  }
+
+  if (preferred === '1x3') {
+    if (count >= 3 && vw >= DESKTOP_THREE_COL_MIN_W) {
+      return count >= 4
+        ? {
+            interactive: true,
+            columns: 3,
+            rows: 2,
+            layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-3-row-2',
+          }
+        : {
+            interactive: true,
+            columns: 3,
+            rows: 1,
+            layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-3-row-1',
+          };
+    }
+    return count === 2
+      ? {
+          interactive: true,
+          columns: 2,
+          rows: 1,
+          layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-1',
+        }
+      : {
+          interactive: true,
+          columns: 2,
+          rows: 2,
+          layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-2',
+        };
+  }
+
+  if (preferred === '2x2') {
+    return count === 2
+      ? {
+          interactive: true,
+          columns: 2,
+          rows: 1,
+          layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-1',
+        }
+      : {
+          interactive: true,
+          columns: 2,
+          rows: 2,
+          layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-2',
+        };
   }
 
   if (count === 2) {
@@ -232,6 +377,64 @@ export function computeDesktopGridLayout(input: {
     rows: 2,
     layoutClass: 'multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-2',
   };
+}
+
+/**
+ * Cycles explicit desktop multi-table layout modes for the current monitor width
+ * and open table count (omitting 1x3 on narrow screens < 1500px so every offered
+ * option produces a distinct, crisp layout).
+ */
+export function cycleDesktopMultiTableLayoutMode(
+  current: DesktopMultiTableLayoutMode,
+  tableCount: number,
+  viewportWidth: number
+): DesktopMultiTableLayoutMode {
+  const modes: DesktopMultiTableLayoutMode[] = ['auto', 'single', '1x2'];
+  if (tableCount >= 3 && viewportWidth >= DESKTOP_THREE_COL_MIN_W) {
+    modes.push('1x3');
+  }
+  if (tableCount >= 3) {
+    modes.push('2x2');
+  }
+  const idx = modes.indexOf(current);
+  return modes[(idx + 1) % modes.length];
+}
+
+/**
+ * WCAG 2.1 AA safe Tab focus detection for MultiTablePage: returns true when
+ * keyboard focus is currently on or inside an interactive control/panel so
+ * native Tab / Shift+Tab focus traversal works instead of hijacking Tab to
+ * switch tables. Pressing Tab from the felt/body still cycles open tables.
+ */
+export function isInteractiveTabFocusTarget(target: EventTarget | null): boolean {
+  if (!target || typeof (target as HTMLElement).tagName !== 'string') return false;
+  const el = target as HTMLElement;
+  const tag = el.tagName.toUpperCase();
+  if (tag === 'BODY' || tag === 'HTML') return false;
+  if (
+    el.isContentEditable ||
+    tag === 'BUTTON' ||
+    tag === 'A' ||
+    tag === 'INPUT' ||
+    tag === 'SELECT' ||
+    tag === 'TEXTAREA' ||
+    tag === 'SUMMARY' ||
+    tag === 'DETAILS' ||
+    tag === 'IFRAME' ||
+    tag === 'AUDIO' ||
+    tag === 'VIDEO'
+  ) {
+    return true;
+  }
+  const rawTabIdx = el.getAttribute?.('tabindex')?.trim();
+  if (rawTabIdx && Number.isFinite(Number(rawTabIdx)) && Number(rawTabIdx) >= 0) {
+    return true;
+  }
+  return Boolean(
+    el.closest?.(
+      '.action-panel, .pre-action-bar, .tournament-dock, .table-hud, .table-menu__dropdown, .desktop-left-dock, .desktop-fit-hint, .table-chat, .hh-panel, .table-tab-bar, .multi-table-grid__pane-bar, .multi-table-page__urgent-strip, .multi-table-page__popout-blocked, .multi-table-page__quickjoin, .multi-table-page__session-agg, .multi-table-page__take-seat, .multi-table-page__lobby-tab, [role="button"], [role="link"], [role="checkbox"], [role="radio"], [role="switch"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="combobox"], [role="listbox"], [role="slider"], [role="spinbutton"], [role="textbox"], [role="searchbox"], [role="treeitem"], [role="menu"], [role="tablist"], [role="toolbar"], [role="dialog"], [role="alertdialog"], [contenteditable="true"], [contenteditable=""]'
+    )
+  );
 }
 
 /**
@@ -289,11 +492,12 @@ export function computeUrgentActionQueue(
       c.decisionDeadlineMs > nowMs;
     if (!c.isMyTurn && !hasLiveDecision) continue;
 
-    const deadlineMs = hasLiveDecision
-      ? c.decisionDeadlineMs!
-      : typeof c.turnDeadlineMs === 'number' && Number.isFinite(c.turnDeadlineMs)
+    const turnDeadline =
+      c.isMyTurn && typeof c.turnDeadlineMs === 'number' && Number.isFinite(c.turnDeadlineMs)
         ? c.turnDeadlineMs
         : Number.POSITIVE_INFINITY;
+    const decisionDeadline = hasLiveDecision ? c.decisionDeadlineMs! : Number.POSITIVE_INFINITY;
+    const deadlineMs = Math.min(turnDeadline, decisionDeadline);
 
     const secondsLeft = Number.isFinite(deadlineMs)
       ? Math.max(0, Math.ceil((deadlineMs - nowMs) / 1000))
@@ -333,12 +537,45 @@ export function shouldPlayTableAudioAlert(input: {
 }
 
 export type TablePopoutMessage =
-  | { type: 'POPOUT_OPENED'; tableId: string; senderId: string }
-  | { type: 'POPOUT_CLOSED'; tableId: string; senderId: string }
-  | { type: 'POPOUT_FOCUS'; tableId: string; senderId: string }
-  | { type: 'POPOUT_MUTE_SYNC'; tableId: string; muted: boolean; senderId: string }
-  | { type: 'LEADER_ANNOUNCE'; tableId: string; senderId: string; sentAt: number; priority: number }
-  | { type: 'LEADER_RESIGN'; tableId: string; senderId: string };
+  | { type: 'POPOUT_OPENED'; tableId: string; senderId: string; userId?: string }
+  | { type: 'POPOUT_CLOSED'; tableId: string; senderId: string; userId?: string }
+  | { type: 'POPOUT_FOCUS'; tableId: string; senderId: string; userId?: string }
+  | { type: 'POPOUT_MUTE_SYNC'; tableId: string; muted: boolean; senderId: string; userId?: string }
+  | {
+      type: 'LEADER_ANNOUNCE';
+      tableId: string;
+      senderId: string;
+      sentAt: number;
+      priority: number;
+      userId?: string;
+    }
+  | { type: 'LEADER_RESIGN'; tableId: string; senderId: string; userId?: string };
+
+export function isValidPopoutMessage(data: unknown): data is TablePopoutMessage {
+  if (!isPlainRecord(data)) return false;
+  const { type, tableId, senderId, userId } = data;
+  if (typeof type !== 'string' || typeof tableId !== 'string' || tableId.length === 0) return false;
+  if (typeof senderId !== 'string' || senderId.length === 0) return false;
+  if (userId !== undefined && typeof userId !== 'string') return false;
+  switch (type) {
+    case 'POPOUT_OPENED':
+    case 'POPOUT_CLOSED':
+    case 'POPOUT_FOCUS':
+    case 'LEADER_RESIGN':
+      return true;
+    case 'POPOUT_MUTE_SYNC':
+      return typeof data.muted === 'boolean';
+    case 'LEADER_ANNOUNCE':
+      return (
+        typeof data.sentAt === 'number' &&
+        Number.isFinite(data.sentAt) &&
+        typeof data.priority === 'number' &&
+        Number.isFinite(data.priority)
+      );
+    default:
+      return false;
+  }
+}
 
 export function isPopoutTableWindow(): boolean {
   if (typeof window === 'undefined') return false;
@@ -386,11 +623,33 @@ function getSharedPopoutPostChannel(): BroadcastChannel | null {
   }
 }
 
+function postViaStorageFallback(msg: TablePopoutMessage): void {
+  if (typeof window === 'undefined') return;
+  try {
+    const envelope = JSON.stringify({
+      msg,
+      ts: Date.now(),
+      nonce: Math.random().toString(36).slice(2, 8),
+    });
+    window.localStorage.setItem(TABLE_POPOUT_STORAGE_RELAY_KEY, envelope);
+    window.localStorage.removeItem(TABLE_POPOUT_STORAGE_RELAY_KEY);
+  } catch {
+    // Ignore storage quota or private-mode restrictions.
+  }
+}
+
 export function postTablePopoutMessage(msg: TablePopoutMessage): void {
-  if (typeof BroadcastChannel === 'undefined') return;
+  if (!isValidPopoutMessage(msg)) return;
+  if (typeof BroadcastChannel === 'undefined') {
+    postViaStorageFallback(msg);
+    return;
+  }
   try {
     const ch = getSharedPopoutPostChannel();
-    if (!ch) return;
+    if (!ch) {
+      postViaStorageFallback(msg);
+      return;
+    }
     ch.postMessage(msg);
   } catch {
     // Reset cached channel on error (e.g. closed/invalidated context) and retry once.
@@ -403,9 +662,13 @@ export function postTablePopoutMessage(msg: TablePopoutMessage): void {
     sharedPopoutPostChannelCtor = null;
     try {
       const fresh = getSharedPopoutPostChannel();
-      fresh?.postMessage(msg);
+      if (fresh) {
+        fresh.postMessage(msg);
+      } else {
+        postViaStorageFallback(msg);
+      }
     } catch {
-      // Ignore restricted/private BroadcastChannel contexts.
+      postViaStorageFallback(msg);
     }
   }
 }
@@ -413,32 +676,52 @@ export function postTablePopoutMessage(msg: TablePopoutMessage): void {
 export function subscribeTablePopoutChannel(
   onMessage: (msg: TablePopoutMessage) => void
 ): () => void {
-  if (typeof BroadcastChannel === 'undefined') return () => {};
-  try {
-    const ch = new BroadcastChannel(TABLE_POPOUT_CHANNEL_NAME);
-    const handler = (event: MessageEvent<TablePopoutMessage>) => {
-      if (
-        event.data &&
-        typeof event.data.type === 'string' &&
-        typeof event.data.tableId === 'string'
-      ) {
-        onMessage(event.data);
-      }
-    };
-    ch.addEventListener('message', handler);
-    return () => {
-      ch.removeEventListener('message', handler);
-      ch.close();
-    };
-  } catch {
-    return () => {};
+  const safeDispatch = (raw: unknown) => {
+    if (!isValidPopoutMessage(raw)) return;
+    try {
+      onMessage(raw);
+    } catch {
+      // Never let one subscriber error tear down cross-window coordination.
+    }
+  };
+
+  if (typeof BroadcastChannel !== 'undefined') {
+    try {
+      const ch = new BroadcastChannel(TABLE_POPOUT_CHANNEL_NAME);
+      const handler = (event: MessageEvent<unknown>) => safeDispatch(event.data);
+      ch.addEventListener('message', handler);
+      return () => {
+        ch.removeEventListener('message', handler);
+        ch.close();
+      };
+    } catch {
+      // Fall through to localStorage storage-event fallback below.
+    }
   }
+
+  if (typeof window === 'undefined') return () => {};
+  const onStorage = (event: StorageEvent) => {
+    if (event.key !== TABLE_POPOUT_STORAGE_RELAY_KEY || !event.newValue) return;
+    try {
+      const envelope: unknown = JSON.parse(event.newValue);
+      if (!isPlainRecord(envelope)) return;
+      const ts = Number(envelope.ts);
+      if (Number.isFinite(ts) && Math.abs(Date.now() - ts) > POPOUT_STORAGE_RELAY_MAX_AGE_MS) {
+        return;
+      }
+      safeDispatch(envelope.msg);
+    } catch {
+      // Ignore corrupt storage relay entries.
+    }
+  };
+  window.addEventListener('storage', onStorage);
+  return () => window.removeEventListener('storage', onStorage);
 }
 
 export function openTablePopoutWindow(
   tableId: string,
   senderId = 'main',
-  options?: { landscapeMode?: boolean }
+  options?: { landscapeMode?: boolean; userId?: string | null }
 ): { opened: boolean; url: string; geometry: StoredPopoutGeometry } {
   const url = buildPopoutTableUrl(tableId);
   const availH = typeof screen !== 'undefined' && screen.availHeight ? screen.availHeight : 1080;
@@ -470,7 +753,9 @@ export function openTablePopoutWindow(
     height: defaultH,
   };
 
-  const saved = readStoredPopoutGeometry(tableId);
+  const saved = options?.userId
+    ? readStoredPopoutGeometry(tableId, options.userId)
+    : readStoredPopoutGeometry(tableId);
   const geometry = saved
     ? clampPopoutGeometry(saved, { availLeft, availTop, availWidth: availW, availHeight: availH })
     : defaultGeom;
@@ -479,14 +764,86 @@ export function openTablePopoutWindow(
 
   const features = `popup=yes,width=${geometry.width},height=${geometry.height},left=${geometry.left},top=${geometry.top},resizable=yes,scrollbars=no`;
   const win = openNamedWindow(url, `sp-table-${tableId}`, features);
-  if (win) {
+  if (win && !win.closed) {
     try {
       win.focus();
     } catch {
       // Ignore focus restriction.
     }
-    postTablePopoutMessage({ type: 'POPOUT_OPENED', tableId, senderId });
+    const cleanUid =
+      typeof options?.userId === 'string' &&
+      options.userId.trim().length > 0 &&
+      options.userId.trim() !== 'guest'
+        ? options.userId.trim()
+        : undefined;
+    postTablePopoutMessage({
+      type: 'POPOUT_OPENED',
+      tableId,
+      senderId,
+      ...(cleanUid ? { userId: cleanUid } : {}),
+    });
     return { opened: true, url, geometry };
   }
   return { opened: false, url, geometry };
+}
+
+export interface MultiTableAltShortcutContext {
+  readonly tables: readonly { readonly id: string }[];
+  readonly activeIndex: number;
+  readonly urgentQueue: readonly { readonly tableId: string }[];
+  readonly modalOpen: boolean;
+  readonly onSelectTable: (tableId: string) => void;
+  readonly onReorder: (tableId: string, toIndex: number) => void;
+}
+
+/**
+ * Handles desktop Alt-modified multi-table shortcuts:
+ * - `Alt+U` (matched by `e.code === 'KeyU'` as well as `e.key` so macOS
+ *   `Option+U`, which produces `e.key === 'Dead'`, triggers urgent jump).
+ * - `Alt+Shift+ArrowLeft` / `Alt+Shift+ArrowRight` reorders the active tab
+ *   when more than one tab is open (plain `Alt+ArrowLeft/Right` is never
+ *   intercepted so Windows/Linux browser Back/Forward remains intact).
+ *
+ * Returns `true` when the keydown event was matched as a multi-table shortcut.
+ */
+export function handleMultiTableAltShortcut(
+  e: Pick<
+    KeyboardEvent,
+    'altKey' | 'shiftKey' | 'ctrlKey' | 'metaKey' | 'key' | 'code' | 'preventDefault'
+  >,
+  ctx: MultiTableAltShortcutContext
+): boolean {
+  if (!e.altKey || e.ctrlKey || e.metaKey) return false;
+
+  // Desktop user-triggered urgent jump (Alt+U / macOS Option+U): focuses the
+  // most urgent waiting table ONLY when the player presses Alt+U.
+  if (e.code === 'KeyU' || e.key === 'u' || e.key === 'U') {
+    if (ctx.modalOpen) return true;
+    if (ctx.urgentQueue.length > 0) {
+      e.preventDefault();
+      const activeId = ctx.tables[ctx.activeIndex]?.id;
+      const nextEntry =
+        ctx.urgentQueue.find((entry) => entry.tableId !== activeId) ?? ctx.urgentQueue[0];
+      ctx.onSelectTable(nextEntry.tableId);
+    }
+    return true;
+  }
+
+  // Keyboard tab reorder (Alt+Shift+ArrowLeft / Alt+Shift+ArrowRight):
+  // requires >1 open tab so single-table/lobby views never swallow navigation.
+  if (e.shiftKey && (e.key === 'ArrowLeft' || e.key === 'ArrowRight')) {
+    if (ctx.modalOpen || ctx.tables.length <= 1) return false;
+    e.preventDefault();
+    const active = ctx.tables[ctx.activeIndex];
+    if (active) {
+      const to =
+        e.key === 'ArrowLeft'
+          ? Math.max(0, ctx.activeIndex - 1)
+          : Math.min(ctx.tables.length - 1, ctx.activeIndex + 1);
+      ctx.onReorder(active.id, to);
+    }
+    return true;
+  }
+
+  return false;
 }

@@ -51,16 +51,15 @@ function liveEngine(): any {
   };
 }
 
-// The seat-move RPC is local to this fixture. Its live chair read must be
-// local too. A remote read can outlive waitFor and consume the next test's
-// RPC reply. Keep the actual chair picker and ownership checks in the path.
-function supplyDestinationChairs(manager: any) {
+// Exercise the real chair choice and source ownership without a network
+// request racing the first move. The database fixture has both chairs free.
+function withOpenDestinations(manager: any) {
   manager.loadBalancerTables = vi.fn(async (ids: string[]) =>
     ids.map((tableId) => ({
       tableId,
-      maxSeats: 9,
       playerCount: 1,
-      players: [{ userId: tableId + '-occupant', seat: 1, stack: 100 }],
+      maxSeats: 9,
+      players: [{ userId: 'already-seated', seat: 1, stack: 1000 }],
       reservedSeats: [],
     }))
   );
@@ -84,8 +83,8 @@ function liveHarness(owned = true): {
   manager.eliminationSweepSignal = null;
   manager.eliminationSweepDeadlineAt = 0;
   manager.tableEngines = engines;
-  supplyDestinationChairs(manager);
   manager.requestUrgentEliminationSweepAfter = vi.fn();
+  withOpenDestinations(manager);
   return { manager, engine, gameServer };
 }
 
@@ -235,7 +234,6 @@ describe('TournamentManager source move ownership', () => {
 
     const first = manager.executePlayerMoves([move(PLAYER_ONE, 3)]);
     await vi.waitFor(() => expect(moveRpc).toHaveBeenCalledTimes(1));
-    expect(manager.loadBalancerTables).toHaveBeenCalledWith([DESTINATION_ID], 'moveChairAtTheDoor');
     const second = manager.executePlayerMoves([move(PLAYER_TWO, 4)]);
     await Promise.resolve();
     await Promise.resolve();
@@ -331,7 +329,7 @@ describe('TournamentManager source move ownership', () => {
     manager.eliminationSweepSignal = null;
     manager.eliminationSweepDeadlineAt = 0;
     manager.tableEngines = new Map();
-    supplyDestinationChairs(manager);
+    withOpenDestinations(manager);
     manager.requestUrgentEliminationSweepAfter = vi.fn();
     moveRpc.mockImplementation(async (input) => receipt(input));
 

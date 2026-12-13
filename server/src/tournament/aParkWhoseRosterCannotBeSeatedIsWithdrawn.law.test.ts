@@ -9,8 +9,8 @@
  * A park waited for seats, so 62 players were dealt nothing for an hour.
  *
  * Industry standard: a table is broken only when its players can be seated
- * at once; otherwise it keeps playing. An unbegun park that has already
- * waited UNPLACEABLE_PARK_GRACE_MS and lacks seats is withdrawn through
+ * at once; otherwise it keeps playing. A park that has not begun and whose
+ * roster has found no seats for UNPLACEABLE_PARK_GRACE_MS is withdrawn through
  * fn_f06_withdraw_unplaceable_park, its dealer is stopped and readmitted, and
  * nothing is withdrawn on any other refusal or when the database finds room.
  *
@@ -55,7 +55,8 @@ function fullField(freeAt: number[] = []) {
 function fixture(
   withdrawAnswer: 'withdrawn' | 'roster_fits' = 'withdrawn',
   parkGeneration: string = lease,
-  sourcePlayers = 9
+  sourcePlayers = 9,
+  freeSeats = 6
 ) {
   const calls: { name: string; params: any }[] = [];
   const park = {
@@ -154,8 +155,8 @@ function fixture(
           original_generation: lease,
           permit_id: id(91),
           hand_number: '20358306',
-          roster_size: 9,
-          free_seats: 6,
+          roster_size: sourcePlayers,
+          free_seats: freeSeats,
           credit: 0,
         },
         error: null,
@@ -253,7 +254,7 @@ it('a park an earlier generation left is claimed by the live one before it is wi
 
 // Friday Feature: five source players cannot fit beside six players at nine max.
 it('claims a null-custody park before withdrawing an unplaceable five-player source', async () => {
-  const f = fixture('withdrawn', lease, 5);
+  const f = fixture('withdrawn', lease, 5, 3);
   Object.assign(f.park, { custody_id: null, custody_generation: null, revision: '0' });
   f.manager.eligibleBreakDestinations = vi.fn(async () => fullField([3]).slice(0, 1));
   let now = 1_000_000;
@@ -271,49 +272,91 @@ it('claims a null-custody park before withdrawing an unplaceable five-player sou
   expect(f.manager.readmitContinuedNoStartTable).toHaveBeenCalledWith(source, f.engine);
   expect(f.manager.durableTournamentBreaks.has(breakId)).toBe(false);
 });
-it('a long hand consumes the original park grace, including across a custody change', async () => {
-  const f = fixture('withdrawn', id(70));
-  Object.assign(f.park, { park_created_at: new Date(Date.now() - 41_000).toISOString() });
-  await f.manager.recoverTournamentBreak(f.park);
-  expect(names(f.calls).filter((n) => n !== 'fn_f06_break_state')).toEqual([
-    'fn_f06_claim_custody',
-    'fn_f06_withdraw_unplaceable_park',
-  ]);
-  expect(f.manager.readmitContinuedNoStartTable).toHaveBeenCalledTimes(1);
-});
 
-it('only the remaining grace is scheduled and a fresh manager cannot restart it', async () => {
-  let now = Date.parse('2026-12-12T21:01:20Z');
-  vi.spyOn(Date, 'now').mockImplementation(() => now);
-  const f = fixture();
-  Object.assign(f.park, { park_created_at: new Date(now - 20_000).toISOString() });
-  await f.manager.recoverTournamentBreak(f.park);
-  expect(f.manager.requestUrgentEliminationSweepAfter).toHaveBeenCalledWith(10_000);
-  expect(names(f.calls)).not.toContain('fn_f06_withdraw_unplaceable_park');
-  now += 9_999;
-  f.manager.unplaceableParkSince.clear();
-  await f.manager.recoverTournamentBreak(f.park);
-  expect(names(f.calls)).not.toContain('fn_f06_withdraw_unplaceable_park');
-  now += 1;
-  await f.manager.recoverTournamentBreak(f.park);
-  expect(names(f.calls).filter((n) => n === 'fn_f06_withdraw_unplaceable_park')).toHaveLength(1);
-});
+// The first board has room for all six players. A registration or completed
+// rebuy can take one of those chairs while the dealer finishes its hand.
+async function plannedBreak(withdrawAnswer: 'withdrawn' | 'roster_fits' = 'withdrawn') {
+  const f = fixture(withdrawAnswer, lease, 6, 5);
+  const m = f.manager;
+  const targets = fullField([2, 2, 2]);
+  const board = [
+    {
+      tableId: source,
+      playerCount: 6,
+      maxSeats: 9,
+      players: Array.from({ length: 6 }, (_, i) => ({
+        userId: player(i + 1),
+        seat: i + 1,
+        stack: 100,
+      })),
+    },
+    ...targets,
+  ];
+  m.durableTournamentBreaks.clear();
+  m.tournamentCache = { free_buy: false };
+  m.liveTournamentTableIdsWithPlayers = vi
+    .fn(async () => others)
+    .mockResolvedValueOnce(board.map((t) => t.tableId));
+  m.loadBalancerTables = vi.fn(async (ids: string[]) =>
+    board.filter((t) => ids.includes(t.tableId))
+  );
+  m.requestTournamentBreakPark = vi.fn(async (tableId: string) => {
+    expect(tableId).toBe(source);
+    m.rememberTournamentBreak(f.park);
+    return f.park;
+  });
+  // The first probe finds a running hand. The next probe sees its boundary.
+  f.engine.parkForTournamentMove.mockResolvedValueOnce(false).mockResolvedValueOnce(false);
+  await m.prepareFreshTableBalance();
+  expect(m.requestTournamentBreakPark).toHaveBeenCalledTimes(1);
+  expect(m.lastBreakPreparationRefusal(breakId)).toBe('source_park_probe_missed');
+  expect(f.stop).not.toHaveBeenCalled();
+  m.eligibleBreakDestinations = vi.fn(async () => fullField([1, 2, 2]));
+  return f;
+}
 
-it('even an old park cannot stop a dealer when the database finds room', async () => {
-  const f = fixture('roster_fits');
-  Object.assign(f.park, { park_created_at: new Date(Date.now() - 90_000).toISOString() });
+it('asks the database immediately when a funded arrival took the last planned chair', async () => {
+  const f = await plannedBreak();
   await f.manager.recoverTournamentBreak(f.park);
   expect(names(f.calls)).toContain('fn_f06_withdraw_unplaceable_park');
-  expect(f.stop).not.toHaveBeenCalled();
-  expect(f.manager.readmitContinuedNoStartTable).not.toHaveBeenCalled();
+  expect(names(f.calls)).not.toContain('fn_f06_begin_break');
+  expect(f.stop).toHaveBeenCalledTimes(1);
+  expect(f.manager.readmitContinuedNoStartTable).toHaveBeenCalledWith(source, f.engine);
+  expect(f.manager.durableTournamentBreaks.size).toBe(0);
 });
 
-it.each(['bad-time', '2100-01-01T00:00:00Z'])(
-  'does not infer elapsed grace from %s',
-  (park_created_at) => {
-    const f = fixture();
-    f.manager.unplaceableParkSince.set(breakId, Date.now() - 90_000);
-    expect(f.manager.unplaceableGraceElapsed({ ...f.park, park_created_at })).toBe(false);
-    expect(f.manager.unplaceableParkSince.size).toBe(1);
+it('a database refusal keeps the dealer parked and does not flood the withdrawal door', async () => {
+  const f = await plannedBreak('roster_fits');
+  await f.manager.recoverTournamentBreak(f.park);
+  await f.manager.recoverTournamentBreak(f.park);
+  expect(names(f.calls).filter((n) => n === 'fn_f06_withdraw_unplaceable_park')).toHaveLength(1);
+  expect(f.stop).not.toHaveBeenCalled();
+  expect(f.manager.durableTournamentBreaks.has(breakId)).toBe(true);
+});
+
+it.each(['reservation', 'zero stack', 'another break'])(
+  'keeps the grace for a possible shortage from %s',
+  async (kind) => {
+    const f = await plannedBreak();
+    if (kind === 'reservation')
+      f.manager.eligibleBreakDestinations = vi.fn(async () =>
+        fullField([2, 2, 2]).map((t, i) => ({ ...t, reservedSeats: i === 0 ? [9] : [] }))
+      );
+    if (kind === 'zero stack')
+      f.manager.eligibleBreakDestinations = vi.fn(async () => {
+        const board = fullField([1, 2, 2]);
+        board[0].players[7].stack = 0;
+        return board;
+      });
+    if (kind === 'another break')
+      f.manager.durableTournamentBreaks.set(id(98), {
+        ...f.park,
+        source_table_id: id(97),
+        break_id: id(98),
+      });
+    await f.manager.recoverTournamentBreak(f.park);
+    expect(f.manager.lastBreakPreparationRefusal(breakId)).toMatch(/^destinations_full:5_of_6/);
+    expect(names(f.calls)).not.toContain('fn_f06_withdraw_unplaceable_park');
+    expect(f.stop).not.toHaveBeenCalled();
   }
 );

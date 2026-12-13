@@ -93,6 +93,10 @@ export function privateCardLane(
   const avatar = seat.querySelector<HTMLElement>('.seat__avatar-wrap');
   if (!avatar) return { boxes: [], maxSixShift: 0 };
   const rect = seat.getBoundingClientRect();
+  const stageEl = page.classList.contains('table-page--desktop-stage')
+    ? page.querySelector<HTMLElement>('.table-page__stage')
+    : null;
+  const effectiveViewportW = stageEl && stageEl.offsetWidth > 0 ? stageEl.offsetWidth : innerWidth;
   return heroPrivateReservations({
     counts:
       Number(page.dataset.holeCardCount) === 3 ? [2, 3] : [Number(page.dataset.holeCardCount)],
@@ -103,7 +107,7 @@ export function privateCardLane(
     avatarSize: avatar.offsetWidth,
     plateMinWidth: cssLength(seat, '--seat-plate-min-width', rect.width / ratio),
     tableWidth: scaler.offsetWidth,
-    viewportWidth: innerWidth,
+    viewportWidth: effectiveViewportW,
     heroClear: cssLength(seat, '--sp-hero-clear', 60),
     barInset: cssLength(seat, '--sp-bar-inset', 0),
     boardCardWidth: cssLength(scaler, '--sp-board-card-w', scaler.offsetWidth * 0.088),

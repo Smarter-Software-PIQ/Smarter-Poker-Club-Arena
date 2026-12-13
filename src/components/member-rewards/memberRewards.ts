@@ -110,7 +110,9 @@ export async function rewardsRpc(
 ): Promise<RewardProgram> {
   const {
     data: { session },
+    error: sessionError,
   } = await supabase.auth.getSession();
+  if (sessionError) throw sessionError;
   if (!session || session.user.id !== member) throw new Error('Sign In Again To See Your Rewards');
   const query = supabase.rpc('sp_daily_rewards_v1', { p_lane: lane, p_action: action, ...args });
   const { data, error } = await query.setHeader('Authorization', 'Bearer ' + session.access_token);

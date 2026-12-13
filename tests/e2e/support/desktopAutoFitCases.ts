@@ -45,17 +45,26 @@ export function registerDesktopAutoFitCases(
     'utf8'
   );
   const cardImageCss = readFileSync(resolve(root, 'src/components/table/CardImage.css'), 'utf8');
+  const hotfixCss = readFileSync(
+    resolve(root, 'src/components/table/TableVisualHotfix.css'),
+    'utf8'
+  );
+  const reducedMotionCss = readFileSync(resolve(root, 'src/styles/reducedMotion.css'), 'utf8');
+  const actionPanelCss = readFileSync(
+    resolve(root, 'src/components/table/ActionPanel.css'),
+    'utf8'
+  );
   const fullCss = `${css}\n${tournamentCss}`;
-  const phase2Css = `${fullCss}\n${multiTableCss}\n${tableChatCss}\n${handHistoryCss}\n${leftDockCss}\n${cardImageCss}`;
+  const phase2Css = `${fullCss}\n${multiTableCss}\n${tableChatCss}\n${handHistoryCss}\n${leftDockCss}\n${cardImageCss}\n${actionPanelCss}\n${hotfixCss}\n${reducedMotionCss}`;
 
   const bundle = buildSync({
     stdin: {
       contents: `
-        export { computeDesktopTableFit } from './src/lib/desktopTableFit';
+        export { computeDesktopTableFit, isDesktopViewportEligible } from './src/lib/desktopTableFit';
         export { computeDesktopGridLayout } from './src/lib/desktopMultiTable';
         export { landscapeSeatLayoutFor } from './src/lib/desktopLandscapeGeometry';
         export { seatLayoutFor, rotateSeatsForHero, seatCardSide } from './src/lib/tableSeatGeometry';
-        export { fitSeatToViewport, seatPodPx } from './src/components/table/tableGeometry';
+        export { fitSeatToViewport, seatPodPx, scalerLayoutLeftPx } from './src/components/table/tableGeometry';
       `,
       resolveDir: root,
       loader: 'ts',
@@ -762,6 +771,674 @@ export function registerDesktopAutoFitCases(
       expect(state.stripBottom).toBeLessThanOrEqual(state.gridTop + 1);
       expect(state.activePlay).toBe('running');
       expect(state.idlePlay).toBe('paused');
+    });
+
+    test('Phase 4 multi-DPI short fine-pointer laptops (910x420, 853x390) stay on Auto-Fit and ultrawide (2560x1080) fills stage height via 100cqh', async ({
+      page,
+    }) => {
+      for (const vp of [
+        { label: '1366x768 @150%', width: 910, height: 420 },
+        { label: '1280x720 @150%', width: 853, height: 390 },
+      ]) {
+        await page.setViewportSize({ width: vp.width, height: vp.height });
+        await page.setContent(`<!doctype html><html><head><style>
+          * { box-sizing: border-box; animation: none !important; transition: none !important; }
+          html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+          ${phase2Css}
+        </style></head><body>
+          <div class="table-page table-page--embedded table-page--desktop-stage" data-hero="true" data-seats="9">
+            <div class="table-page__stage table-page__stage--active">
+              <div class="table-container"><div class="table-scaler"></div></div>
+            </div>
+          </div>
+          <script>${bundle}</script>
+        </body></html>`);
+
+        const res = await page.evaluate(
+          ({ width, height }) => {
+            const Lab = (window as unknown as { DesktopFitLab: any }).DesktopFitLab;
+            return Lab.computeDesktopTableFit({
+              viewportWidth: width,
+              viewportHeight: height,
+              slotWidth: width,
+              slotHeight: height - 49,
+              mode: 'auto',
+              finePointer: true,
+            });
+          },
+          { width: vp.width, height: vp.height }
+        );
+        expect(res.eligible, `${vp.label} eligible on fine-pointer desktop`).toBe(true);
+        expect(res.active, `${vp.label} auto-fit active`).toBe(true);
+        expect(res.scale, `${vp.label} scales down cleanly`).toBeLessThan(1);
+        expect(res.scale, `${vp.label} stays above legible floor`).toBeGreaterThan(0.32);
+      }
+
+      // Ultrawide 2560x1080: pure-CSS 100cqh stage fill eliminates dead vertical gap
+      await page.setViewportSize({ width: 2560, height: 1080 });
+      await page.setContent(`<!doctype html><html><head><style>
+        * { box-sizing: border-box; animation: none !important; transition: none !important; }
+        html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+        ${phase2Css}
+      </style></head><body>
+        <div class="table-page table-page--embedded table-page--desktop-stage" data-hero="true" data-seats="9" style="width:100vw;height:1031px;">
+          <div class="table-page__stage table-page__stage--active" style="width:1600px;height:1000px;">
+            <div class="table-container"><div class="table-scaler"></div></div>
+          </div>
+        </div>
+      </body></html>`);
+
+      const uw = await page.evaluate(() => {
+        const stage = document.querySelector<HTMLElement>('.table-page__stage')!;
+        const container = document.querySelector<HTMLElement>('.table-container')!;
+        const scaler = document.querySelector<HTMLElement>('.table-scaler')!;
+        return {
+          containerType: getComputedStyle(stage).containerType,
+          containerH: container.getBoundingClientRect().height,
+          scalerH: scaler.getBoundingClientRect().height,
+        };
+      });
+      expect(uw.containerType).toBe('size');
+      expect(uw.containerH).toBeGreaterThanOrEqual(820);
+      expect(uw.scalerH).toBeGreaterThanOrEqual(700);
+    });
+
+    test('Phase 4 live TableVisualHotfix cascade keeps landscape green felt, crisp high-contrast card backs, dual-wing BBJ clearance, and 10-max top-cap card clearance', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 1680, height: 960 });
+      await page.setContent(`<!doctype html><html><head><style>
+        * { box-sizing: border-box; animation: none !important; transition: none !important; }
+        html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+        ${phase2Css}
+      </style></head><body>
+        <div class="table-page table-page--desktop-landscape" data-hero="true" data-seats="10" data-desktop-high-contrast="1" data-desktop-left-dock="1" data-desktop-right-wing="1" style="--sp-tabbar-h: 52px; --sp-bbj-h: 48px;">
+          <div class="table-container" style="display:flex;align-items:center;justify-content:center;width:100vw;height:100vh;">
+            <div class="table-scaler" style="position:relative;">
+              <img class="table-art" alt="" />
+              <div class="table-surface"></div>
+              <div class="seat-wrapper seat-wrapper--cap seat-wrapper--top" style="position:absolute;left:50%;top:14%;transform:translate(-50%,-50%);">
+                <div class="seat seat--in-hand seat--cards-right" data-seat-num="5">
+                  <div class="seat__cards seat__cards--opponent" style="--vh-n:2">
+                    <div class="seat__card seat__card--back" style="--vh-i:0">
+                      <div class="card-image card-image--xs card-image--back"><div class="card-back card-back--classic_red"></div></div>
+                    </div>
+                  </div>
+                  <div class="seat__avatar-wrap"><div class="seat__avatar"></div></div>
+                  <div class="seat__info"><span class="seat__name">TopCap10</span><span class="seat__stack">25,000</span></div>
+                </div>
+              </div>
+            </div>
+          </div>
+          <aside class="desktop-left-dock desktop-left-dock--below-bbj"><div class="desktop-left-dock__body">Dock</div></aside>
+          <div class="hh-panel">Hand History</div>
+        </div>
+      </body></html>`);
+
+      const check = await page.evaluate(() => {
+        const surfaceStyle = getComputedStyle(document.querySelector('.table-surface')!);
+        const cardBackStyle = getComputedStyle(
+          document.querySelector('.card-image--back .card-back')!
+        );
+        const scaler = document.querySelector('.table-scaler')!.getBoundingClientRect();
+        const leftDock = document.querySelector('.desktop-left-dock')!.getBoundingClientRect();
+        const rightWing = document.querySelector('.hh-panel')!.getBoundingClientRect();
+        const closedCards = document.querySelector('.seat__cards--opponent')!;
+        return {
+          surfaceBgImage: surfaceStyle.backgroundImage,
+          cardBackBorderW: parseFloat(cardBackStyle.borderTopWidth),
+          leftDockTop: leftDock.top,
+          leftDockRight: leftDock.right,
+          scalerLeft: scaler.left,
+          scalerRight: scaler.right,
+          rightWingLeft: rightWing.left,
+          closedCardsZ: Number(getComputedStyle(closedCards).zIndex),
+        };
+      });
+
+      expect(check.surfaceBgImage).toContain('radial-gradient');
+      expect(check.cardBackBorderW).toBeGreaterThanOrEqual(2);
+      expect(check.leftDockTop).toBeGreaterThanOrEqual(112); // below tabbar (52) + bbj (48) + gap
+      expect(check.leftDockRight).toBeLessThanOrEqual(check.scalerLeft + 2);
+      expect(check.rightWingLeft).toBeGreaterThanOrEqual(check.scalerRight - 2);
+      expect(check.closedCardsZ).toBeGreaterThanOrEqual(11);
+    });
+
+    test('Phase 4 reduced-motion preserves [data-motion="keep"] turn clocks and keyboard focus shows high-contrast focus ring + seat quick-inspect', async ({
+      page,
+    }) => {
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.setContent(`<!doctype html><html><head><style>
+        html, body { margin: 0; padding: 16px; background: #000; }
+        @keyframes spinDeco { from { opacity: 0.4; } to { opacity: 1; } }
+        @keyframes turnClock { from { transform: scaleX(1); } to { transform: scaleX(0); } }
+        .deco-anim { animation: spinDeco 2s linear infinite; }
+        .clock-anim { animation: turnClock 15s linear 1; }
+        ${phase2Css}
+      </style></head><body>
+        <div class="deco-anim" id="deco"></div>
+        <div class="clock-anim" data-motion="keep" id="clock"></div>
+        <div class="action-panel">
+          <button type="button" class="action-btn" id="act-btn"><span class="action-btn__label">Call</span></button>
+        </div>
+        <div class="seat" style="position:relative;margin-top:60px;">
+          <div class="seat__avatar-wrap">
+            <div class="seat__avatar" id="seat-avatar-btn" role="button" tabindex="0"></div>
+          </div>
+          <div class="seat__info" id="plate">
+            <div class="seat__hover-inspect" id="tip" role="tooltip"><span class="seat__hover-inspect-name">Villain</span></div>
+            <span class="seat__name">Villain</span>
+          </div>
+        </div>
+      </body></html>`);
+
+      // Keyboard Tab moves focus onto Call button, then opponent seat avatar button
+      await page.keyboard.press('Tab');
+      const btnOutline = await page.evaluate(() => {
+        const el = document.getElementById('act-btn')!;
+        const s = getComputedStyle(el);
+        return {
+          focused: document.activeElement === el,
+          outlineStyle: s.outlineStyle,
+          outlineWidth: parseFloat(s.outlineWidth),
+        };
+      });
+      expect(btnOutline.focused).toBe(true);
+      expect(btnOutline.outlineStyle).toBe('solid');
+      expect(btnOutline.outlineWidth).toBeGreaterThanOrEqual(2);
+
+      await page.keyboard.press('Tab');
+      const a11yState = await page.evaluate(() => {
+        const decoDur = parseFloat(
+          getComputedStyle(document.getElementById('deco')!).animationDuration
+        );
+        const clockDur = parseFloat(
+          getComputedStyle(document.getElementById('clock')!).animationDuration
+        );
+        const avatarBtn = document.getElementById('seat-avatar-btn')!;
+        const tipDisplay = getComputedStyle(document.getElementById('tip')!).display;
+        const avatarOutline = parseFloat(getComputedStyle(avatarBtn).outlineWidth);
+        return {
+          decoDur,
+          clockDur,
+          avatarFocused: document.activeElement === avatarBtn,
+          tipDisplay,
+          avatarOutline,
+        };
+      });
+      expect(a11yState.decoDur).toBeLessThanOrEqual(0.05);
+      expect(a11yState.clockDur).toBeGreaterThanOrEqual(10);
+      expect(a11yState.avatarFocused).toBe(true);
+      expect(a11yState.tipDisplay).toBe('flex');
+      expect(a11yState.avatarOutline).toBeGreaterThanOrEqual(2);
+    });
+
+    test('PR 4D fullscreen -> narrow Windows split-screen -> return to prior pages recovers exact zero-overlap geometry without affecting iPad/phones', async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width: 900, height: 700 });
+      await page.setContent(`<!doctype html><html><head>
+        <meta name="viewport" content="width=device-width, initial-scale=1">
+        <style>
+          * { box-sizing: border-box; animation: none !important; transition: none !important; }
+          html, body { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
+          .mtp-slot-sim { position: fixed; top: 49px; left: 0; right: 0; bottom: 0; overflow: hidden; }
+          ${fullCss}
+        </style>
+      </head><body>
+        <div class="mtp-slot-sim" id="slot-sim">
+          <div class="table-page table-page--embedded table-page--tournament" data-hero="true" data-seats="9">
+            <div class="table-room-blur"></div>
+            <div class="table-page__stage">
+              <div class="table-container">
+                <div class="table-scaler">
+                  <div class="community-area" style="position:absolute;left:50%;top:42.5%;transform:translate(-50%,-50%);display:flex;gap:4px;width:72%;height:12%;">
+                    <div class="community-card" style="flex:1;background:#fff;border-radius:4px;"></div>
+                    <div class="community-card" style="flex:1;background:#fff;border-radius:4px;"></div>
+                    <div class="community-card" style="flex:1;background:#fff;border-radius:4px;"></div>
+                    <div class="community-card" style="flex:1;background:#fff;border-radius:4px;"></div>
+                    <div class="community-card" style="flex:1;background:#fff;border-radius:4px;"></div>
+                  </div>
+                </div>
+              </div>
+              <div class="action-panel-wrapper">
+                <div class="action-panel">
+                  <div class="action-row">
+                    <button class="action-btn"><span class="action-btn__label">Fold</span></button>
+                    <button class="action-btn"><span class="action-btn__label">Call</span></button>
+                    <button class="action-btn"><span class="action-btn__label">Raise</span></button>
+                  </div>
+                </div>
+              </div>
+              <div class="tournament-dock" style="height:var(--sp-tdock-now, 80px);"><div class="tournament-dock__strip">Level 10</div></div>
+            </div>
+          </div>
+        </div>
+      </body></html>`);
+      await page.addScriptTag({ content: bundle });
+
+      const measureStep = async (step: {
+        width: number;
+        height: number;
+        screenWidth: number;
+        finePointer: boolean;
+        hoverCapable: boolean;
+        simulateHiddenReturn?: boolean;
+      }) => {
+        await page.setViewportSize({ width: step.width, height: step.height });
+        return page.evaluate((s) => {
+          const Lab = (window as unknown as { DesktopFitLab: any }).DesktopFitLab;
+          const slotEl = document.getElementById('slot-sim')!;
+          const pageEl = document.querySelector<HTMLElement>('.table-page')!;
+          const stageEl = document.querySelector<HTMLElement>('.table-page__stage')!;
+          const scaler = document.querySelector<HTMLElement>('.table-scaler')!;
+
+          if (s.simulateHiddenReturn) {
+            slotEl.style.display = 'none';
+            void slotEl.offsetHeight;
+            slotEl.style.display = '';
+            void slotEl.offsetHeight;
+          }
+
+          const slotW = pageEl.clientWidth;
+          const slotH = pageEl.clientHeight;
+          const fit = Lab.computeDesktopTableFit({
+            viewportWidth: s.width,
+            viewportHeight: s.height,
+            slotWidth: slotW,
+            slotHeight: slotH,
+            mode: 'auto',
+            finePointer: s.finePointer,
+            hoverCapable: s.hoverCapable,
+            screenWidth: s.screenWidth,
+          });
+
+          pageEl.classList.remove(
+            'table-page--desktop-stage',
+            'table-page--desktop-compact',
+            'table-page--desktop-large',
+            'table-page--desktop-max'
+          );
+          stageEl.classList.remove('table-page__stage--active');
+          stageEl.style.width = '';
+          stageEl.style.height = '';
+          stageEl.style.transform = '';
+          stageEl.style.transformOrigin = '';
+
+          if (fit.active) {
+            for (const cls of fit.stageClass.split(' ').filter(Boolean)) {
+              pageEl.classList.add(cls);
+            }
+            stageEl.classList.add('table-page__stage--active');
+            stageEl.style.width = `${fit.stageWidthPx}px`;
+            stageEl.style.height = `${fit.stageHeightPx}px`;
+            stageEl.style.transform = `scale(${fit.scale})`;
+            stageEl.style.transformOrigin = 'top left';
+          }
+
+          void scaler.offsetHeight;
+          const unscaledW = scaler.clientWidth;
+          const unscaledH = scaler.clientHeight;
+          scaler.style.setProperty('--table-w', `${unscaledW}px`);
+          scaler.style.setProperty('--table-h', `${unscaledH}px`);
+          const layoutLeft = Lab.scalerLayoutLeftPx(scaler);
+          const stageW = fit.active ? fit.stageWidthPx : s.width;
+          const rotated = Lab.rotateSeatsForHero(Lab.seatLayoutFor(9), 1);
+
+          scaler.querySelectorAll('.seat-wrapper').forEach((n) => n.remove());
+          const rightSeatPairs: Array<{ rawX: number; fittedX: number }> = [];
+          for (let i = 0; i < 9; i++) {
+            const seatNum = i + 1;
+            const hero = seatNum === 1;
+            const rawPos = rotated[i].pos;
+            const pos = Lab.fitSeatToViewport(
+              rawPos,
+              { w: unscaledW, h: unscaledH },
+              stageW,
+              Lab.seatPodPx(stageW, hero, unscaledW, { seats: 9, canvasHeightPx: unscaledH }),
+              layoutLeft,
+              9
+            );
+            if (rawPos.x > 85) rightSeatPairs.push({ rawX: rawPos.x, fittedX: pos.x });
+            const wrapper = document.createElement('div');
+            wrapper.className = `seat-wrapper${hero ? ' seat-wrapper--hero' : ''}${
+              pos.y < 20 ? ' seat-wrapper--cap seat-wrapper--top' : ''
+            }`;
+            wrapper.style.left = `${pos.x}%`;
+            wrapper.style.top = `${pos.y}%`;
+            const side = Lab.seatCardSide(pos.x, pos.y);
+            wrapper.innerHTML = `
+              <div class="seat${hero ? ' seat--hero' : ''} seat--in-hand seat--cards-${side}" data-seat-num="${seatNum}">
+                ${
+                  hero
+                    ? '<div class="seat__cards seat__cards--hero"><div class="seat__card seat__card--face"></div><div class="seat__card seat__card--face"></div></div>'
+                    : '<div class="seat__cards seat__cards--opponent" style="--vh-n:2"><div class="seat__card seat__card--back" style="--vh-i:0"></div><div class="seat__card seat__card--back" style="--vh-i:1"></div></div>'
+                }
+                <div class="seat__avatar-wrap"><div class="seat__avatar"></div></div>
+                <div class="seat__info"><span class="seat__name">P${seatNum}</span><span class="seat__stack">12,600</span></div>
+              </div>
+            `;
+            scaler.append(wrapper);
+          }
+
+          void scaler.offsetHeight;
+          const boardRect = scaler.querySelector('.community-area')!.getBoundingClientRect();
+          const plates = Array.from(scaler.querySelectorAll<HTMLElement>('.seat__info')).map((el) =>
+            el.getBoundingClientRect()
+          );
+          let boardOverlaps = 0;
+          for (const p of plates) {
+            if (
+              p.left < boardRect.right - 2 &&
+              p.right > boardRect.left + 2 &&
+              p.top < boardRect.bottom - 2 &&
+              p.bottom > boardRect.top + 2
+            ) {
+              boardOverlaps += 1;
+            }
+          }
+          const oppBacks = Array.from(
+            scaler.querySelectorAll<HTMLElement>('.seat__cards--opponent .seat__card--back')
+          ).map((c) => c.getBoundingClientRect());
+          const minCardBackH = oppBacks.length ? Math.min(...oppBacks.map((r) => r.height)) : 0;
+          const heroPlate = scaler
+            .querySelector('.seat--hero .seat__info')!
+            .getBoundingClientRect();
+          const actionBar = document.querySelector('.action-panel')!.getBoundingClientRect();
+
+          return {
+            fitActive: fit.active,
+            fitEligible: fit.eligible,
+            stageWidthPx: fit.stageWidthPx,
+            unscaledW,
+            unscaledH,
+            layoutLeft,
+            rightSeatPairs,
+            boardOverlaps,
+            minCardBackH,
+            heroPlateBottom: heroPlate.bottom,
+            actionTop: actionBar.top,
+          };
+        }, step);
+      };
+
+      // 1. Initial split-screen (900x700)
+      const split900Initial = await measureStep({
+        width: 900,
+        height: 700,
+        screenWidth: 1920,
+        finePointer: true,
+        hoverCapable: true,
+      });
+      expect(split900Initial.fitActive).toBe(true);
+      expect(split900Initial.boardOverlaps).toBe(0);
+      expect(split900Initial.rightSeatPairs.length).toBeGreaterThan(0);
+      expect(split900Initial.rightSeatPairs.every((p) => Math.abs(p.fittedX - p.rawX) < 0.5)).toBe(
+        true
+      );
+      expect(split900Initial.minCardBackH).toBeGreaterThanOrEqual(12);
+
+      // 2. Maximized desktop (1280x700)
+      const max1280Initial = await measureStep({
+        width: 1280,
+        height: 700,
+        screenWidth: 1920,
+        finePointer: true,
+        hoverCapable: true,
+      });
+      expect(max1280Initial.fitActive).toBe(true);
+      expect(max1280Initial.boardOverlaps).toBe(0);
+      expect(max1280Initial.rightSeatPairs.every((p) => Math.abs(p.fittedX - p.rawX) < 0.5)).toBe(
+        true
+      );
+
+      // 3. Fullscreen (1920x1080)
+      const fullscreen = await measureStep({
+        width: 1920,
+        height: 1080,
+        screenWidth: 1920,
+        finePointer: true,
+        hoverCapable: true,
+      });
+      expect(fullscreen.fitActive).toBe(false);
+      expect(fullscreen.boardOverlaps).toBe(0);
+
+      // 4. Exit fullscreen into narrow Windows half-screen split-screen sizes
+      for (const narrow of [
+        { width: 768, height: 714, screenWidth: 1536 },
+        { width: 683, height: 618, screenWidth: 1366 },
+        { width: 640, height: 570, screenWidth: 1280 },
+        { width: 683, height: 980, screenWidth: 1920 },
+      ]) {
+        const res = await measureStep({
+          ...narrow,
+          finePointer: true,
+          hoverCapable: true,
+        });
+        expect(res.fitActive, `${narrow.width}x${narrow.height} fitActive`).toBe(true);
+        expect(
+          res.stageWidthPx,
+          `${narrow.width}x${narrow.height} stageWidthPx`
+        ).toBeGreaterThanOrEqual(769);
+        expect(
+          res.unscaledW,
+          `${narrow.width}x${narrow.height} unscaled scaler width`
+        ).toBeGreaterThanOrEqual(400);
+        expect(res.boardOverlaps, `${narrow.width}x${narrow.height} boardOverlaps`).toBe(0);
+        expect(
+          res.rightSeatPairs.every((p) => Math.abs(p.fittedX - p.rawX) < 0.5),
+          `${narrow.width}x${narrow.height} right seats stay on rail`
+        ).toBe(true);
+        expect(
+          res.minCardBackH,
+          `${narrow.width}x${narrow.height} opponent card backs`
+        ).toBeGreaterThanOrEqual(11);
+        expect(
+          res.heroPlateBottom,
+          `${narrow.width}x${narrow.height} hero plate above action bar`
+        ).toBeLessThanOrEqual(res.actionTop + 2);
+      }
+
+      // 5. Return to previously working views (including hidden display:none tab return)
+      const split900Return = await measureStep({
+        width: 900,
+        height: 700,
+        screenWidth: 1920,
+        finePointer: true,
+        hoverCapable: true,
+        simulateHiddenReturn: true,
+      });
+      expect(split900Return.unscaledW).toBe(split900Initial.unscaledW);
+      expect(split900Return.unscaledH).toBe(split900Initial.unscaledH);
+      expect(split900Return.layoutLeft).toBe(split900Initial.layoutLeft);
+      expect(split900Return.boardOverlaps).toBe(0);
+      expect(split900Return.rightSeatPairs.every((p) => Math.abs(p.fittedX - p.rawX) < 0.5)).toBe(
+        true
+      );
+
+      const max1280Return = await measureStep({
+        width: 1280,
+        height: 700,
+        screenWidth: 1920,
+        finePointer: true,
+        hoverCapable: true,
+        simulateHiddenReturn: true,
+      });
+      expect(max1280Return.unscaledW).toBe(max1280Initial.unscaledW);
+      expect(max1280Return.layoutLeft).toBe(max1280Initial.layoutLeft);
+      expect(max1280Return.boardOverlaps).toBe(0);
+      expect(max1280Return.rightSeatPairs.every((p) => Math.abs(p.fittedX - p.rawX) < 0.5)).toBe(
+        true
+      );
+
+      // 6. Negative discrimination: real iPad portrait (768x1024, coarse pointer, screenWidth 768) is UNTOUCHED
+      const ipad = await measureStep({
+        width: 768,
+        height: 1024,
+        screenWidth: 768,
+        finePointer: false,
+        hoverCapable: false,
+      });
+      expect(ipad.fitEligible).toBe(false);
+      expect(ipad.fitActive).toBe(false);
+    });
+
+    test('Deep Hardening E2E: Preferred Seat inboard cards, 2x2 non-clipped ActionPanel + 1x3 4-table row height, undocked chat bounds, embedded dock top, narrow 600x900 desktop stage, and reduced-motion child suppression', async ({
+      page,
+    }) => {
+      // 1. Preferred Seat inboard hero cards on right-side (.seat--cards-right) & left-side (.seat--cards-left)
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.setContent(`<!doctype html><html><head><style>
+        * { box-sizing: border-box; animation: none !important; transition: none !important; }
+        html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; }
+        ${css}
+      </style></head><body>
+        <div class="table-page table-page--desktop-stage" data-seats="9">
+          <div id="right-wrap" class="seat-wrapper seat-wrapper--hero-custom-slot" style="position:absolute;left:900px;top:300px;width:90px;height:120px;">
+            <div class="seat seat--hero seat--cards-right" style="position:relative;width:90px;height:120px;">
+              <div id="right-cards" class="seat__cards seat__cards--hero" data-card-count="6" style="width:80px;height:60px;"></div>
+            </div>
+          </div>
+          <div id="left-wrap" class="seat-wrapper seat-wrapper--hero-custom-slot" style="position:absolute;left:200px;top:300px;width:90px;height:120px;">
+            <div class="seat seat--hero seat--cards-left" style="position:relative;width:90px;height:120px;">
+              <div id="left-cards" class="seat__cards seat__cards--hero" data-card-count="2" style="width:80px;height:60px;"></div>
+            </div>
+          </div>
+        </div>
+      </body></html>`);
+
+      const prefSeat = await page.evaluate(() => {
+        const rightWrap = document.getElementById('right-wrap')!.getBoundingClientRect();
+        const rightCards = document.getElementById('right-cards')!.getBoundingClientRect();
+        const leftWrap = document.getElementById('left-wrap')!.getBoundingClientRect();
+        const leftCards = document.getElementById('left-cards')!.getBoundingClientRect();
+        return {
+          rightCardsInboard: rightCards.right <= rightWrap.left + 1,
+          leftCardsInboard: leftCards.left >= leftWrap.right - 1,
+        };
+      });
+      expect(
+        prefSeat.rightCardsInboard,
+        'right-side Preferred Seat hero cards sit inboard (left of avatar)'
+      ).toBe(true);
+      expect(
+        prefSeat.leftCardsInboard,
+        'left-side Preferred Seat hero cards sit inboard (right of avatar)'
+      ).toBe(true);
+
+      // 2. 2x2 grid at 1280x720: zero clipped ActionPanel + undocked TableChat close header inside cell; 1x3 4-table Table 4 non-zero height
+      await page.setViewportSize({ width: 1280, height: 720 });
+      await page.setContent(`<!doctype html><html><head><style>
+        * { box-sizing: border-box; animation: none !important; transition: none !important; }
+        html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+        ${phase2Css}
+      </style></head><body>
+        <div class="multi-table-page" style="display:flex;flex-direction:column;width:100vw;height:100vh;">
+          <div style="height:78px;flex:0 0 78px;"></div>
+          <div id="grid" class="multi-table-grid multi-table-grid--desktop-interactive multi-table-grid--cols-2-row-2" style="flex:1;min-height:0;">
+            <div id="cell0" class="multi-table-grid__cell multi-table-grid__cell--interactive">
+              <div class="multi-table-grid__pane-bar" style="height:28px;">Pane 1</div>
+              <div id="stage0" class="multi-table-grid__stage">
+                <div class="table-page table-page--embedded table-page--desktop-stage" style="width:100%;height:100%;position:relative;overflow:hidden;">
+                  <div id="chat0" class="table-chat table-chat--undocked" style="display:flex;flex-direction:column;">
+                    <div id="chat0-hdr" class="table-chat__header" style="height:44px;">Chat</div>
+                  </div>
+                </div>
+              </div>
+            </div>
+            <div class="multi-table-grid__cell multi-table-grid__cell--interactive"></div>
+            <div class="multi-table-grid__cell multi-table-grid__cell--interactive"></div>
+            <div id="cell3" class="multi-table-grid__cell multi-table-grid__cell--interactive"></div>
+          </div>
+        </div>
+        <script>${bundle}</script>
+      </body></html>`);
+
+      const gridCheck = await page.evaluate(() => {
+        const Lab = (window as unknown as { DesktopFitLab: any }).DesktopFitLab;
+        const stage0 = document.getElementById('stage0')!.getBoundingClientRect();
+        const chat0 = document.getElementById('chat0')!.getBoundingClientRect();
+        const chat0Hdr = document.getElementById('chat0-hdr')!.getBoundingClientRect();
+        const fit2x2 = Lab.computeDesktopTableFit({
+          viewportWidth: 1280,
+          viewportHeight: 720,
+          slotWidth: stage0.width,
+          slotHeight: stage0.height,
+          mode: 'auto',
+          allowCompactSlot: true,
+        });
+        const grid = document.getElementById('grid')!;
+        grid.className =
+          'multi-table-grid multi-table-grid--desktop-interactive multi-table-grid--cols-3-row-2';
+        const cell3Rect = document.getElementById('cell3')!.getBoundingClientRect();
+        return {
+          stageH: stage0.height,
+          scaledStageH: fit2x2.stageHeightPx * fit2x2.scale,
+          chatHeaderInsideCell: chat0Hdr.top >= stage0.top - 1 && chat0.bottom <= stage0.bottom + 1,
+          table4HeightIn3x2: cell3Rect.height,
+        };
+      });
+      expect(gridCheck.scaledStageH).toBeLessThanOrEqual(gridCheck.stageH + 1);
+      expect(
+        gridCheck.chatHeaderInsideCell,
+        'undocked TableChat header stays inside 2x2 cell'
+      ).toBe(true);
+      expect(
+        gridCheck.table4HeightIn3x2,
+        '4th table in 1x3 mode gets balanced 2nd row height'
+      ).toBeGreaterThanOrEqual(200);
+
+      // 3. Embedded DesktopLeftDock does not double-subtract --sp-tabbar-h at 1440x760
+      await page.setViewportSize({ width: 1440, height: 760 });
+      await page.setContent(`<!doctype html><html><head><style>
+        * { box-sizing: border-box; animation: none !important; transition: none !important; }
+        html, body { margin: 0; padding: 0; width: 100%; height: 100%; background: #000; overflow: hidden; }
+        :root { --sp-tabbar-h: 78px; }
+        ${phase2Css}
+      </style></head><body>
+        <div style="height:78px;"></div>
+        <div id="slot" class="table-page table-page--embedded" style="position:relative;width:100vw;height:calc(100vh - 78px);contain:layout paint;">
+          <aside id="dock" class="desktop-left-dock" style="height:660px;"></aside>
+        </div>
+      </body></html>`);
+
+      const dockRect = await page.evaluate(() => {
+        const slot = document.getElementById('slot')!.getBoundingClientRect();
+        const dock = document.getElementById('dock')!.getBoundingClientRect();
+        return {
+          offsetFromSlotTop: dock.top - slot.top,
+          dockBottom: dock.bottom,
+          slotBottom: slot.bottom,
+        };
+      });
+      expect(dockRect.offsetFromSlotTop).toBeLessThanOrEqual(16);
+      expect(dockRect.dockBottom).toBeLessThanOrEqual(dockRect.slotBottom + 1);
+
+      // 4. Reduced-motion suppresses decorative .seat__tb-active while keeping ActionTimerRing running
+      await page.emulateMedia({ reducedMotion: 'reduce' });
+      await page.setViewportSize({ width: 1280, height: 800 });
+      await page.setContent(`<!doctype html><html><head><style>
+        @keyframes tbFlash { from { opacity: 0.5; } to { opacity: 1; } }
+        @keyframes ringCountdown { from { stroke-dashoffset: 0; } to { stroke-dashoffset: 100; } }
+        .seat__tb-active { animation: tbFlash 1s infinite; }
+        .timer-ring { animation: ringCountdown 15s linear forwards; }
+        ${phase2Css}
+      </style></head><body>
+        <div class="table-page">
+          <div class="seat__info" data-motion="keep">
+            <span id="tb" class="seat__tb-active">TB</span>
+            <svg><circle id="ring" class="timer-ring" /></svg>
+          </div>
+        </div>
+      </body></html>`);
+
+      const motionCheck = await page.evaluate(() => ({
+        tbAnim: getComputedStyle(document.getElementById('tb')!).animationName,
+        ringAnim: getComputedStyle(document.getElementById('ring')!).animationName,
+      }));
+      expect(motionCheck.tbAnim).toBe('none');
+      expect(motionCheck.ringAnim).toBe('ringCountdown');
     });
   });
 }

@@ -868,6 +868,9 @@ export default function ClubDetailPage() {
         setIsInUnion(Boolean(ucRow));
       }
 
+      if (tablesRes.error) {
+        reportError(tablesRes.error, 'ClubDetailPage.tables');
+      }
       const tableData = tablesRes.data;
       if (tableData) {
         const mappedTablesResult: ClubTable[] = tableData

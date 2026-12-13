@@ -128,6 +128,8 @@ describe('the controller runs recovery runbooks', () => {
     const routing = fs.readFileSync(`${dir}/${route}`, 'utf8');
     expect(routing).toContain(String.raw`'fn\_ca\_hand\_gap\_watch'`);
     expect(routing).toContain(`'table_liveness'`);
+    expect(routing).toContain("severity_pattern = '%' AND job_pattern = '%'");
+    expect(proof).toContain('20261202180430_reliability_route_login_bridge_probe.sql');
     expect(routing).toContain(`'critical', false, true`);
     expect(routing).toMatch(/@live-proof: .*fn_ca_ledger_replay.*hand_gap_classification/);
     expect(proof).toContain("reliability_owner_hears('{gap}')");

@@ -21,8 +21,8 @@ shared the source error and also counted reserved destinations as free.
 
 The planner now rejects sources with a held chair under both policies and
 subtracts held seats from both capacity checks. The manager discards fresh
-proposals invalidated by another bust, including during its asynchronous
-table read. An unknown previous request retains its original identity.
+proposals invalidated by a new bust at the source, including during its
+asynchronous table read. A different table can still make progress. An unknown previous request retains its original identity.
 The existing rebuy, re-entry and elimination paths supply the next decision.
 Payment, movement custody and the detector budgets are unchanged.
 
@@ -38,14 +38,19 @@ and a five-second window on either side of resolution.
 
 All seven other requests preceded the end of a hand on the source table.
 A valid proposal can lose its destination seats while that hand finishes.
-Both discovery and recovery of a stopped dealer started the full 30 seconds
-again when they observed a shortage. The database already supplies the
-original park time. Both paths now use the remaining time on that same
-30-second clock, including across a manager change. Older responses without
-a timestamp keep first-refusal timing. Invalid or future timestamps cannot
-authorize an exit. Elapsed time only allows the existing database check.
-It still requires exact custody, no manifest and insufficient capacity.
-When the database finds room the dealer is never stopped for withdrawal.
+The old manager began its 30-second wait
+when it first observed that shortage, even after a long hand.
+
+The integrated engine fix in #13308 handles a proven loss of funded capacity
+more precisely than changing the clock for every park. For a single plan
+that fit in the current manager, the manager asks the database once for
+immediate withdrawal if the players cannot fit even after all temporary
+reservations clear. A refusal leaves the dealer parked. Temporary shortages,
+adopted operations, overlapping breaks and stopped-dealer recovery retain
+their full grace. Withdrawal still requires exact custody, no manifest and
+a database finding of insufficient capacity. This revision keeps that engine
+implementation and adds regression cases for successive held seats and
+replanning after the rebuy resolves.
 
 ## Why the money summary included a delay
 
@@ -63,7 +68,7 @@ The manager tests cover registration-only chairs, accepted and cleared offers,
 stale reads and lost replies. Simulations retain the room's seating policies.
 A sweep test now supplies its empty wake inbox explicitly so network latency
 cannot consume its work budget. The PostgreSQL proof exercises fresh and
-resolved signals, both mirrored feeds, exact underscore matching, replay,
+resolved signals, both mirrored feeds, both classifier signatures, exact underscore matching, replay,
 the owner predicate and the diagnostic runbook. It keeps real ledger and
 post-commit alerts in the money class.
 

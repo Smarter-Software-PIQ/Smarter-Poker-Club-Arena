@@ -35,7 +35,7 @@ export async function resolveClubUnionId(clubUuid: string): Promise<string | nul
     .maybeSingle();
   if (error) {
     reportError(error, 'unionScope.resolveClubUnionId');
-    return null;
+    throw error;
   }
   const unionId = (data?.union_id as string | null) ?? null;
   unionCache.set(clubUuid, unionId);

@@ -24,7 +24,7 @@ import { pathToFileURL } from 'node:url';
 const DEFAULT_REPO = 'Smarter-Software-PIQ/Smarter-Poker-Club-Arena';
 const HEALTH_URL = 'https://engine.smarter.poker/health';
 const ENGINE_HOST = '5.161.252.33';
-const BACKUP_HOST = '5.161.236.0';
+const BACKUP_HOST = '49.13.232.218';
 const WORKTREE_CEILING = 150;
 const CLOCK_SKEW_WARN_MS = 100;
 

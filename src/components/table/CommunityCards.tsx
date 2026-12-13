@@ -790,7 +790,10 @@ function CommunityCardsComponent({
       !row.animate
     )
       return;
-    const distance = previous.left - left;
+    const rect = dealtCard?.getBoundingClientRect();
+    const scaleX =
+      rect && dealtCard && dealtCard.offsetWidth > 0 ? rect.width / dealtCard.offsetWidth : 1;
+    const distance = (previous.left - left) / (scaleX > 0 ? scaleX : 1);
     if (Math.abs(distance) < 0.5) return;
     const motion = row.animate(
       [{ transform: `translateX(${distance}px)` }, { transform: 'translateX(0)' }],

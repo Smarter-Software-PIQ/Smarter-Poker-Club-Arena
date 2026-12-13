@@ -7,7 +7,31 @@ import {
   type ClaimSource,
 } from '../../services/ownerWalletClaim';
 import { exactChipFigure } from '../../utils/cashierAmount';
+import { platformFrozenMessage } from '../../utils/platformFrozen';
+import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import { CLAIM_DESTINATION_LABELS, type ClaimDestination } from './claimReturnWallets';
+
+const RELEASE_FALLBACK_ERROR = 'The Release Could Not Be Verified. Refresh To Check The Claim.';
+
+function releaseFailureMessage(err: unknown, serverRefusal?: string | null): string {
+  const frozen = platformFrozenMessage(err);
+  if (frozen) return frozen;
+  const code = (err as { code?: string } | null)?.code;
+  const rawMessage =
+    typeof (err as { message?: unknown } | null)?.message === 'string'
+      ? (err as { message: string }).message
+      : '';
+  if (code === '28000' || /\bSESSION_REVOKED\b/i.test(rawMessage)) {
+    return 'Your Session Has Signed Out. Sign In Again To Release This Claim.';
+  }
+  if (code === 'P0428' || /\bSECOND_FACTOR_REQUIRED\b/i.test(rawMessage)) {
+    return 'Confirm Your Authenticator Code To Release This Claim.';
+  }
+  if (typeof serverRefusal === 'string' && serverRefusal.trim()) {
+    return safeErrorMessage(serverRefusal.trim(), RELEASE_FALLBACK_ERROR);
+  }
+  return RELEASE_FALLBACK_ERROR;
+}
 
 function isPositiveClaimAmount(
   text: string | undefined,
@@ -155,17 +179,21 @@ export default function OwnerWalletClaims({
     inFlight.current = true;
     setCancelling(claim.op_id);
     setError('');
+    let serverRefusal: string | null = null;
     try {
       const { data, error: problem } = await supabase.rpc('fn_cancel_owner_wallet_claim', {
         p_op_id: claim.op_id,
       });
+      if (!problem && data && data.success === false && typeof data.error === 'string') {
+        serverRefusal = data.error;
+      }
       if (problem || !data?.success)
-        throw problem ?? new Error('The Release Could Not Be Verified');
+        throw problem ?? new Error(serverRefusal || 'The Release Could Not Be Verified');
       if (mounted.current && scopeRef.current === activeScope) setRevision((value) => value + 1);
     } catch (err) {
       reportError(err, 'OwnerWalletClaims.release');
       if (mounted.current && scopeRef.current === activeScope)
-        setError('The Release Could Not Be Verified. Refresh To Check The Claim.');
+        setError(releaseFailureMessage(err, serverRefusal));
     } finally {
       inFlight.current = false;
       if (mounted.current && scopeRef.current === activeScope) setCancelling('');

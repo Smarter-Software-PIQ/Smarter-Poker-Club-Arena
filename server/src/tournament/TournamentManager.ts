@@ -37,6 +37,7 @@ import {
 import { supabase } from '../services/supabase.js';
 import {
   chooseOpenSeat,
+  freeBreakSeats,
   type BalancerTable,
   type CalculateMovesOptions,
   type MoveInstruction,
@@ -872,7 +873,11 @@ export class TournamentManager extends TournamentManagerEliminations {
   }
 
   private rememberTournamentBreak(state: TournamentTableBreakState): void {
-    if (state.state !== 'park_requested') this.breakPreparationRefusals.delete(state.break_id);
+    if (state.state !== 'park_requested') {
+      this.breakPreparationRefusals.delete(state.break_id);
+      this.plannedBreakFits.delete(state.break_id);
+      this.unplaceableParkSince.delete(state.break_id);
+    }
     if (state.state === 'acknowledged') {
       for (const [requestId, breakId] of this.unsentBreakAttemptIds)
         if (breakId === state.break_id) this.unsentBreakAttemptIds.delete(requestId);
@@ -1226,22 +1231,24 @@ export class TournamentManager extends TournamentManagerEliminations {
   /** The durable park request precedes the physical drain; never invert them. */
   protected async requestTournamentBreakPark(
     sourceId: string,
-    plannedEpoch?: number
+    plannedAtEpoch?: number
   ): Promise<TournamentTableBreakState | null> {
     const rpc = this.tableBreakRpc();
     let pending = this.pendingTournamentParkRequests.get(sourceId);
     if (!pending) {
       const table = await rpc.tableState(sourceId);
       if (!this.eliminationMutationAllowed() || !table.ok) return null;
-      // A settlement can invalidate the board while the lifecycle read is in
-      // flight. Reject only a new proposal before assigning a durable identity.
-      // Recovery and replays must still reconcile their original requests.
-      if (plannedEpoch !== undefined && this.balanceBoardEpoch !== plannedEpoch) {
+      if (table.excluded) {
+        // Discovery owns an already existing operation, including restart.
         this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
         return null;
       }
-      if (table.excluded) {
-        // Discovery owns an already existing operation, including restart.
+      // Only a new consolidation may be discarded. Never abandon an unknown
+      // park UUID or a stopped dealer's permit recovery. A bust can land
+      // during either the board reads or tableState. Invalidate just its
+      // source so a busy tournament still makes progress at other tables.
+      const bust = this.lastObservedBust.get(sourceId);
+      if (plannedAtEpoch !== undefined && bust && bust.epoch > plannedAtEpoch) {
         this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
         return null;
       }
@@ -1266,7 +1273,8 @@ export class TournamentManager extends TournamentManagerEliminations {
   }
 
   protected async prepareParkedTournamentBreak(
-    state: TournamentTableBreakState
+    state: TournamentTableBreakState,
+    capacity?: { fundedShortfall: boolean }
   ): Promise<TournamentTableBreakState | null> {
     if (!state.ok || state.state !== 'park_requested' || state.terminal_handoff_required)
       return state;
@@ -1376,6 +1384,17 @@ export class TournamentManager extends TournamentManagerEliminations {
         stack: Number(row.stack),
       })),
     };
+    // Take this count before breakTable simulates arrivals in place. Even if
+    // every pending bust clears, a funded late entry or rebuy can have taken
+    // the last chair while the source finished its hand. Count every held or
+    // unfunded seat as potentially free here. The database decides withdrawal.
+    if (capacity && this.plannedBreakFits.has(state.break_id) && others.length > 0) {
+      const possibleSeats = others.reduce((sum, table) => {
+        const funded = table.players.filter((p) => Number.isFinite(p.stack) && p.stack > 0).length;
+        return sum + Math.max(0, table.maxSeats - funded);
+      }, 0);
+      capacity.fundedShortfall = possibleSeats < rows.length;
+    }
     const moves = this.tableBalancer.breakTable(source, others);
     if (moves.length !== rows.length) {
       this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
@@ -1906,6 +1925,8 @@ export class TournamentManager extends TournamentManagerEliminations {
     )
       throw new Error('F06 continued source has a pending move');
     this.pendingNoStartContinuations.delete(state.break_id);
+    this.plannedBreakFits.delete(state.break_id);
+    this.unplaceableParkSince.delete(state.break_id);
     this.durableTournamentBreaks.delete(state.break_id);
     this.resolvedTournamentBreakProposals.delete(state.break_id);
     this.tournamentBreakArrivalWakes.delete(state.break_id);
@@ -2209,7 +2230,8 @@ export class TournamentManager extends TournamentManagerEliminations {
                 let exit: NoStartExit | null = null;
                 for (const candidate of exits) {
                   // A bust being recorded may free the chairs this roster needs.
-                  if (candidate === 'withdraw' && !this.unplaceableGraceElapsed(owned)) continue;
+                  if (candidate === 'withdraw' && !this.unplaceableGraceElapsed(owned.break_id))
+                    continue;
                   this.pendingNoStartContinuations.set(owned.break_id, {
                     state: owned,
                     engine,
@@ -2572,11 +2594,12 @@ export class TournamentManager extends TournamentManagerEliminations {
       return;
     }
     if (current.state === 'park_requested') {
-      const begun = await this.prepareParkedTournamentBreak(current);
+      const capacity = { fundedShortfall: false };
+      const begun = await this.prepareParkedTournamentBreak(current, capacity);
       if (!begun) {
         // A roster the field cannot seat is not a reason to stop its table:
         // the park is withdrawn and the table deals until there is room.
-        if (await this.withdrawUnplaceablePark(current)) return;
+        if (await this.withdrawUnplaceablePark(current, capacity.fundedShortfall)) return;
         // No destination could be proven. On the last open table that is not a
         // transient capacity shortage that a later sweep will clear - it is the
         // terminal case, and the no-start continuation is its only exit.
@@ -2671,8 +2694,9 @@ export class TournamentManager extends TournamentManagerEliminations {
    * around them played. Industry standard is that a table is broken only
    * when its players can be seated at once; otherwise it keeps playing.
    *
-   * So when a park has not begun, has already waited UNPLACEABLE_PARK_GRACE_MS
-   * and still lacks seats, ask fn_f06_withdraw_unplaceable_park to withdraw it. The
+   * So a park that has not begun, and whose roster has found no seats for
+   * UNPLACEABLE_PARK_GRACE_MS (long enough for a bust being recorded to free
+   * its chair), is withdrawn through fn_f06_withdraw_unplaceable_park. The
    * database proves the park never began and that the other tables really
    * have fewer free seats than the roster, writes the receipt, and moves
    * nothing. The dealer is then stopped and readmitted exactly as after a
@@ -2681,37 +2705,26 @@ export class TournamentManager extends TournamentManagerEliminations {
    */
   static UNPLACEABLE_PARK_GRACE_MS = 30_000;
 
+  // Only a break that actually fit in this manager's own plan can lose
+  // that fit. Adopted operations and stopped-dealer recovery keep the grace.
+  private readonly plannedBreakFits = new Set<string>();
   private readonly unplaceableParkSince = new Map<string, number>();
 
-  /**
-   * Grace belongs to the durable park. A hand can be in progress when the
-   * request is recorded. Starting another 30 seconds at its boundary (or on
-   * adoption) freezes an already unplaceable table for a second full wait.
-   * Age allows only the existing database check under exact custody.
-   */
-  private unplaceableGraceElapsed(state: TournamentTableBreakState): boolean {
+  /** True once this park has found no seats for UNPLACEABLE_PARK_GRACE_MS. */
+  private unplaceableGraceElapsed(breakId: string): boolean {
     const now = Date.now();
-    let since: number;
-    if (state.park_created_at !== undefined) {
-      since = Date.parse(state.park_created_at);
-      // Never use a local observation in place of a malformed durable clock.
-      if (!Number.isFinite(since) || since > now) {
-        this.requestUrgentEliminationSweepAfter(TournamentManagerBase.BALANCE_REDRIVE_MS);
-        return false;
-      }
-      this.unplaceableParkSince.delete(state.break_id);
-    } else {
-      // Older RPCs supply no creation time. Keep first-refusal semantics.
-      since = this.unplaceableParkSince.get(state.break_id) ?? now;
-      this.unplaceableParkSince.set(state.break_id, since);
-    }
-    const remaining = TournamentManager.UNPLACEABLE_PARK_GRACE_MS - (now - since);
-    if (remaining <= 0) return true;
-    this.requestUrgentEliminationSweepAfter(remaining);
+    const since = this.unplaceableParkSince.get(breakId);
+    if (since === undefined) this.unplaceableParkSince.set(breakId, now);
+    if (since !== undefined && now - since >= TournamentManager.UNPLACEABLE_PARK_GRACE_MS)
+      return true;
+    this.requestUrgentEliminationSweepAfter(TournamentManager.UNPLACEABLE_PARK_GRACE_MS);
     return false;
   }
 
-  protected async withdrawUnplaceablePark(state: TournamentTableBreakState): Promise<boolean> {
+  protected async withdrawUnplaceablePark(
+    state: TournamentTableBreakState,
+    fundedShortfall = false
+  ): Promise<boolean> {
     const refusal = this.lastBreakPreparationRefusal(state.break_id);
     if (
       !state.ok ||
@@ -2723,7 +2736,24 @@ export class TournamentManager extends TournamentManagerEliminations {
       this.unplaceableParkSince.delete(state.break_id);
       return false;
     }
-    if (!this.unplaceableGraceElapsed(state)) return false;
+    const now = Date.now();
+    const since = this.unplaceableParkSince.get(state.break_id);
+    if (since === undefined) this.unplaceableParkSince.set(state.break_id, now);
+    // Ask once immediately for a proven loss of physical capacity in an
+    // isolated plan. A database refusal leaves the dealer parked and the
+    // normal grace in force. Never infer success from the local board.
+    const lostFit =
+      fundedShortfall &&
+      this.durableTournamentBreaks.size === 1 &&
+      this.durableTournamentBreaks.has(state.break_id) &&
+      this.plannedBreakFits.delete(state.break_id);
+    if (
+      !lostFit &&
+      (since === undefined || now - since < TournamentManager.UNPLACEABLE_PARK_GRACE_MS)
+    ) {
+      this.requestUrgentEliminationSweepAfter(TournamentManager.UNPLACEABLE_PARK_GRACE_MS);
+      return false;
+    }
     // A break that has begun elsewhere may be about to take or free seats the
     // database counts differently from this board; decide after it settles.
     for (const other of this.durableTournamentBreaks.values())
@@ -4490,10 +4520,7 @@ export class TournamentManager extends TournamentManagerEliminations {
     // A roster chair with no live seat (an unrecorded bust) is refused by the
     // move door, so it is not a free seat for a waiting park either.
     const freeSeats = (tables: BalancerTable[]) =>
-      tables.reduce(
-        (sum, t) => sum + Math.max(0, t.maxSeats - t.playerCount - (t.reservedSeats?.length ?? 0)),
-        0
-      );
+      tables.reduce((sum, t) => sum + freeBreakSeats(t), 0);
     let plannedBoard = balancerTables.map(copyTable);
     const breakSources: string[] = [];
     for (;;) {
@@ -4541,7 +4568,6 @@ export class TournamentManager extends TournamentManagerEliminations {
       const requestedBreaks: TournamentTableBreakState[] = [];
       for (const tableId of breakSources) {
         if (requestedBreaks.length > 0 && this.eliminationWorkBudgetExpired()) break;
-        if (this.balanceBoardEpoch !== initialBoardEpoch) break;
         const requested = await this.requestTournamentBreakPark(tableId, initialBoardEpoch);
         if (!this.eliminationMutationAllowed()) return;
         if (!requested?.ok) {
@@ -4552,6 +4578,8 @@ export class TournamentManager extends TournamentManagerEliminations {
           }
           continue;
         }
+        if (requested.state === 'park_requested' && requested.members.length === 0)
+          this.plannedBreakFits.add(requested.break_id);
         requestedBreaks.push(requested);
         // The durable park precedes the fence. Fence now, so every source
         // stops at its own next boundary instead of waiting for its turn; the
@@ -5072,8 +5100,8 @@ export class TournamentManager extends TournamentManagerEliminations {
   private preparingBoundaryPlan: { epoch: number; promise: Promise<void> } | null = null;
   /** Fenced sources that settled a hand and have not parked yet (they are in their hold). */
   private readonly boundaryPlanAwaitingPark = new Set<string>();
-  /** The zero-stack set last seen per table, so one bust reported twice counts once. */
-  private readonly lastObservedBustKey = new Map<string, string>();
+  /** Deduplicate reports of one hand, never two consecutive busts after a rebuy. */
+  private readonly lastObservedBust = new Map<string, { key: string; epoch: number }>();
   private seatMoveBatchesInFlight = 0;
   private boundaryPlanReprepareHandle: ReturnType<typeof setImmediate> | null = null;
 
@@ -5105,16 +5133,17 @@ export class TournamentManager extends TournamentManagerEliminations {
     engine: ServerTableEngine,
     finalStacks: { user_id: string; stack: number }[]
   ): void {
-    const bustKey = finalStacks
+    const busted = finalStacks
       .filter((player) => player.user_id && Number(player.stack) <= 0)
       .map((player) => player.user_id)
       .sort()
       .join(',');
+    const bustKey = busted && `${engine.getHandCount?.()}:${busted}`;
     let epochBumped = false;
-    if (bustKey === '') this.lastObservedBustKey.delete(tableId);
-    else if (this.lastObservedBustKey.get(tableId) !== bustKey) {
-      this.lastObservedBustKey.set(tableId, bustKey);
+    if (bustKey === '') this.lastObservedBust.delete(tableId);
+    else if (this.lastObservedBust.get(tableId)?.key !== bustKey) {
       this.balanceBoardEpoch++;
+      this.lastObservedBust.set(tableId, { key: bustKey, epoch: this.balanceBoardEpoch });
       epochBumped = true;
     }
     if (!this.gapBalanceFencedSources.has(tableId) || this.tableEngines.get(tableId) !== engine) {

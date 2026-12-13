@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { scheduleAtExactEpochMs } from './deadlineFloorTimer.js';
+import { MAX_TIMER_DELAY_MS, scheduleAtExactEpochMs } from './deadlineFloorTimer.js';
 import {
   MaintenanceBreak,
   type MaintenanceBreakStore,
@@ -117,6 +117,58 @@ describe('scheduleAtExactEpochMs (deadline-floor timer helper)', () => {
     expect(currentHandle).toBeNull();
     expect(armed).toHaveLength(1);
     expect(fired).toBe(false);
+  });
+
+  it('clamps delays > 24.85 days (2_147_483_647ms) and rounds fractional remaining up via Math.ceil so Node timers never overflow to 1ms', () => {
+    const THIRTY_DAYS_MS = 30 * 24 * 60 * 60 * 1_000;
+    const startMs = 1_800_000_000_000;
+    let nowMs = startMs;
+    const target = startMs + THIRTY_DAYS_MS;
+    const armed: Array<{ fn: () => void; ms: number; handle: number }> = [];
+    let currentHandle: number | null = null;
+    let firedAt: number | null = null;
+    let nextId = 1;
+
+    scheduleAtExactEpochMs(
+      target,
+      () => nowMs,
+      (fn, ms) => {
+        const handle = nextId++;
+        armed.push({ fn, ms, handle });
+        return handle;
+      },
+      (handle) => {
+        currentHandle = handle;
+      },
+      () => {
+        firedAt = nowMs;
+      }
+    );
+
+    expect(armed).toHaveLength(1);
+    expect(armed[0].ms).toBe(MAX_TIMER_DELAY_MS);
+    expect(armed[0].ms).toBeLessThanOrEqual(2_147_483_647);
+    expect(firedAt).toBeNull();
+
+    // Advance by 1 day (still > 24.85 days remaining): re-arm must ALSO stay clamped.
+    nowMs = startMs + 24 * 60 * 60 * 1_000;
+    armed[0].fn();
+    expect(armed).toHaveLength(2);
+    expect(armed[1].ms).toBe(MAX_TIMER_DELAY_MS);
+    expect(firedAt).toBeNull();
+
+    // Advance to 0.4ms before target: Math.ceil rounds fractional remaining up to 1ms.
+    nowMs = target - 0.4;
+    armed[1].fn();
+    expect(armed).toHaveLength(3);
+    expect(armed[2].ms).toBe(1);
+    expect(firedAt).toBeNull();
+
+    // Reach target: fires cleanly and clears handle.
+    nowMs = target;
+    armed[2].fn();
+    expect(currentHandle).toBeNull();
+    expect(firedAt).toBe(target);
   });
 });
 

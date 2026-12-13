@@ -809,7 +809,10 @@ class AgentServiceClass {
           : referralCode
       );
     }
-    const { data: agentProfile } = await agentProfileQuery.maybeSingle();
+    const { data: agentProfile, error: agentProfileErr } = await agentProfileQuery.maybeSingle();
+    if (agentProfileErr) {
+      reportError(agentProfileErr, 'AgentService.assignToAgent.agentProfile');
+    }
     if (agentProfile) {
       agentName = agentProfile.username;
     }

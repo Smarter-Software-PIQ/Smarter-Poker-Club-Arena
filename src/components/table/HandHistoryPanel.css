@@ -572,6 +572,13 @@
   outline-offset: -1cqw;
 }
 
+/* Undocked Hand History inside tiled multi-table grid cells stays bounded to
+   the tile's own box so it never clips outside the pane. */
+.hh-panel.hh-panel--undocked {
+  max-width: 100%;
+  max-height: 100%;
+}
+
 /* Widescreen desktop side-wing docking (2026-12-11): keep the right-hand
    drawer non-blocking beside the centered felt so players can review previous
    hands while continuing to act on the live table. Suppressed via --undocked
@@ -590,6 +597,12 @@
     bottom: 8px;
     width: min(360px, calc((100vw - 600px) / 2 - 12px));
     min-width: 300px;
+  }
+
+  /* Inside .table-page--embedded (which already begins below the MultiTablePage
+     tab bar), fixed coordinates resolve against the table slot itself. */
+  .table-page--embedded .hh-panel:not(.hh-panel--undocked) {
+    top: 8px;
   }
 }
 
