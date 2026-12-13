@@ -61,6 +61,7 @@
 import { useEffect, useRef } from 'react';
 import { readLightningPrefs } from '../lightning/lightningPrefs';
 import { lightningShortcut } from '../lightning/lightningShortcuts';
+import { wasRecentFullscreenExit } from '../lib/desktopTableFit';
 
 export interface UseTableKeyboardOptions {
   /**
@@ -132,6 +133,8 @@ export interface UseTableKeyboardOptions {
   onLogLastHand?: () => void;
   /** Desktop `?` shortcut cheat-sheet toggle (optional). */
   onToggleCheatSheet?: () => void;
+  /** Desktop `Alt+0` emergency display repair without reloading the table (optional). */
+  onFixDisplay?: () => void;
   /** Optional custom desktop hotkey overrides (lowercase single characters). */
   hotkeys?: Partial<{
     fold: string;
@@ -197,11 +200,13 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
       // the player is not looking at.
       if (!opts.isActive) return;
 
-      // Skip if user is typing in an input/textarea/select/contenteditable
+      // Skip if user is typing in an input/textarea/select/contenteditable.
+      // Exclude <input type="range"> (bet slider) so desktop hotkeys (1-4, T,
+      // Shift+B, F/C/A, M) continue to work after dragging or nudging the rail.
       const isEditable = (el: HTMLElement | null): boolean =>
         Boolean(
           el &&
-          (el.tagName === 'INPUT' ||
+          ((el.tagName === 'INPUT' && (el as HTMLInputElement).type !== 'range') ||
             el.tagName === 'TEXTAREA' ||
             el.tagName === 'SELECT' ||
             el.isContentEditable ||
@@ -218,17 +223,37 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
       const key = e.key.toLowerCase();
 
       // ── Escape: always works (disarms armed pre-action when no modal/sizing panel is open) ──
+      // Ignore pre-action disarm when Escape was just consumed by the browser to
+      // exit Fullscreen (Firefox/Safari deliver Escape alongside fullscreenchange).
       if (key === 'escape') {
         e.preventDefault();
-        if (!opts.isModalOpen && !opts.isSizingOpen) {
+        if (!opts.isModalOpen && !opts.isSizingOpen && !wasRecentFullscreenExit()) {
           opts.onDisarmPreAction?.();
         }
         opts.onClosePanel?.();
         return;
       }
 
-      // ── Open DOM modal check (blocks Shift+L, Shift+B, and Lightning hotkeys behind ANY modal) ──
+      // ── Open DOM modal check (blocks Shift+L, Shift+B, Alt+0, and Lightning hotkeys behind ANY modal) ──
       const domModalOpen = Boolean(document.querySelector('[aria-modal="true"], dialog[open]'));
+
+      // ── Alt+0 (Option+0 on macOS): Fix Display & Reset View Without Reloading ──
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        (e.code === 'Digit0' || e.key === '0') &&
+        !e.repeat &&
+        !e.isComposing &&
+        !opts.isModalOpen &&
+        !domModalOpen &&
+        opts.onFixDisplay
+      ) {
+        e.preventDefault();
+        opts.onFixDisplay();
+        return;
+      }
 
       // ── Shift+B: Toggle Stack Display Between Chips And BB ──
       if (
@@ -439,19 +464,22 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
         if (
           opts.spacebarCheckFold === true &&
           opts.onSpacebarCheckFold &&
+          !opts.isSizingOpen &&
+          !e.shiftKey &&
           (key === ' ' || e.code === 'Space')
         ) {
-          // Preserve native WCAG Space activation on focused buttons, links, tabs, and switches.
-          const activeEl = (target || document.activeElement) as HTMLElement | null;
-          const activeTag = activeEl?.tagName?.toUpperCase() ?? '';
-          const activeRole = activeEl?.getAttribute?.('role') ?? '';
+          // Preserve native WCAG Space activation on focused interactive controls
+          // (including nested icon/span children inside buttons/switches/tabs/sliders).
+          const SPACE_INTERACTIVE_SELECTOR =
+            'button, a[href], summary, input, select, textarea, [role="button"], [role="link"], [role="switch"], [role="checkbox"], [role="radio"], [role="tab"], [role="menuitem"], [role="menuitemcheckbox"], [role="menuitemradio"], [role="option"], [role="combobox"], [role="slider"], [role="spinbutton"], [contenteditable="true"], [contenteditable=""]';
+          const isInteractiveSpaceTarget = (el: HTMLElement | null): boolean =>
+            Boolean(
+              el &&
+              (el.matches?.(SPACE_INTERACTIVE_SELECTOR) || el.closest?.(SPACE_INTERACTIVE_SELECTOR))
+            );
           if (
-            activeTag === 'BUTTON' ||
-            activeTag === 'A' ||
-            activeRole === 'button' ||
-            activeRole === 'switch' ||
-            activeRole === 'tab' ||
-            activeRole === 'menuitem'
+            isInteractiveSpaceTarget(target) ||
+            isInteractiveSpaceTarget(document.activeElement as HTMLElement | null)
           ) {
             return;
           }

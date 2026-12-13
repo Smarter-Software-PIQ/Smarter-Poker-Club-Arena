@@ -76,7 +76,7 @@ import {
 } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
-import { getAvatarWithFallback, generateAvatarSvg } from '../../utils/avatarGenerator';
+import { getAvatarWithFallback, handleAvatarImageError } from '../../utils/avatarGenerator';
 import { useClubGameHost } from '../../hooks/useClubGameHost';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { resolveClubUUID, isUUID } from '../../utils/clubIdResolver';
@@ -4770,10 +4770,7 @@ export default function ClubDataPage({
                           )}
                           alt=""
                           loading="lazy"
-                          onError={(e) => {
-                            e.currentTarget.onerror = null;
-                            e.currentTarget.src = generateAvatarSvg(pl.user_id, pl.username || '?');
-                          }}
+                          onError={handleAvatarImageError}
                         />
                       </div>
 

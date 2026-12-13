@@ -5754,6 +5754,8 @@ export class GameServer {
           this.lightningRooms.isPlayerConnectedAnywhere(clusterId, playerId),
         reportAbsent: (clusterId, playerId) =>
           this.lightningRooms.engineAnchorPlayerAbsent(clusterId, playerId),
+        unstampedPoolSessions: (clusterId, playerIds) =>
+          this.lightningRooms.unstampedPoolSessions(clusterId, playerIds),
       });
 
       // Step 3: Start tournament recurring service (creates MTTs, SNGs, Spins)

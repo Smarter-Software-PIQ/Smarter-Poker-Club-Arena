@@ -42,7 +42,7 @@ import { useRecipientWalletBalances, walletOptionLabel } from '../hooks/useRecip
 import '../components/ops/ArenaOps.css';
 import './SuperAgentDashboard.css';
 import { reportError } from '../utils/errorReporter';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../utils/avatarGenerator';
 import { platformFrozenMessage } from '../utils/platformFrozen';
 import AgentBackOffice from '../components/agent/AgentBackOffice';
 
@@ -762,9 +762,7 @@ function SuperAgentDashboardForScope({ userId, clubId }: { userId: string; clubI
                       )}
                       alt=""
                       loading="lazy"
-                      onError={(e) => {
-                        (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
-                      }}
+                      onError={handleAvatarImageError}
                     />
                     {(livePresence.get(player.userId) ?? player.isOnline) && (
                       <span className="super-agent-online" />

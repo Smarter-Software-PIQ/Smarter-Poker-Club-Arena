@@ -50,7 +50,7 @@ import { useDebounce } from '../hooks/useDebounce';
 import { supabase } from '../lib/supabase';
 import { PlayerSearchService, type PlayerSearchResult } from '../services/PlayerSearchService';
 import {
-  generateAvatarSvg,
+  handleAvatarImageError,
   getAvatarWithFallback,
   sizedStorageUrl,
 } from '../utils/avatarGenerator';
@@ -1121,11 +1121,7 @@ export default function SearchPage() {
                                 alt=""
                                 loading="lazy"
                                 decoding="async"
-                                onError={(event) => {
-                                  const image = event.currentTarget;
-                                  image.onerror = null;
-                                  image.src = generateAvatarSvg(player.id, name, 112);
-                                }}
+                                onError={handleAvatarImageError}
                               />
                               <i
                                 className={styles.presence}

@@ -39,7 +39,7 @@ import { useSpinsWallet } from '../hooks/useSpinsWallet';
 import TransactionLedgerView from '../components/common/TransactionLedgerView';
 import { getUnionLevel } from '../utils/clubLevels';
 import { reportError } from '../utils/errorReporter';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../utils/avatarGenerator';
 import UnionOpsPanel from '../components/union/UnionOpsPanel';
 import UnionClubGovernance from '../components/union/UnionClubGovernance';
 
@@ -2202,6 +2202,18 @@ export default function UnionDashboardPage() {
                             loadDashboard(unionId);
                           }
                         } catch (err: any) {
+                          if (err?.duplicate === true) {
+                            await acknowledge();
+                            if (mountedRef.current) {
+                              setSuccess(
+                                'This Spin Reserve Funding Was Already Processed. Refreshing Union Balances.'
+                              );
+                              setSpinReserveForm((f) => ({ ...f, amount: '' }));
+                              loadDashboard(unionId);
+                            }
+                            masterBus.emit('BALANCE_UPDATED', { source: 'spin_reserve_fund' });
+                            return;
+                          }
                           if (err?.definitive === true) await acknowledge();
                           if (mountedRef.current) {
                             setError(safeErrorMessage(err, 'Spin Reserve Funding Failed'));
@@ -2300,6 +2312,18 @@ export default function UnionDashboardPage() {
                             loadDashboard(unionId);
                           }
                         } catch (err: any) {
+                          if (err?.duplicate === true) {
+                            await acknowledge();
+                            if (mountedRef.current) {
+                              setSuccess(
+                                'This BBJ Funding Was Already Processed. Refreshing Union Balances.'
+                              );
+                              setBbjFundAmount('');
+                              loadDashboard(unionId);
+                            }
+                            masterBus.emit('BALANCE_UPDATED', { source: 'bbj_fund' });
+                            return;
+                          }
                           if (err?.definitive === true) await acknowledge();
                           if (mountedRef.current) {
                             setError(safeErrorMessage(err, 'BBJ Funding Failed'));
@@ -2720,6 +2744,18 @@ export default function UnionDashboardPage() {
                             loadDashboard(unionId);
                           }
                         } catch (err: any) {
+                          if (err?.duplicate === true) {
+                            await acknowledge();
+                            if (mountedRef.current) {
+                              setSuccess(
+                                'This Transfer Was Already Processed. Refreshing Union Balances.'
+                              );
+                              setTransferForm({ clubId: '', amount: '', notes: '' });
+                              loadDashboard(unionId);
+                            }
+                            masterBus.emit('BALANCE_UPDATED', { source: 'union_transfer' });
+                            return;
+                          }
                           if (err?.definitive === true) await acknowledge();
                           if (mountedRef.current) {
                             setError(safeErrorMessage(err));
@@ -3488,9 +3524,7 @@ export default function UnionDashboardPage() {
                               alt=""
                               loading="lazy"
                               style={{ width: 28, height: 28, borderRadius: '50%' }}
-                              onError={(e) => {
-                                (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
-                              }}
+                              onError={handleAvatarImageError}
                             />
                             {admin.profile
                               ? playerDisplayName(admin.profile)

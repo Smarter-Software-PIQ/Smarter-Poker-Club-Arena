@@ -12,7 +12,7 @@
 import React, { useState, useEffect, useMemo, useRef } from 'react';
 import { haptic } from '../../services/SoundService';
 import './LeaderboardPanel.css';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { SpadeConsole } from '../console/SpadeConsole';
 import { compactChips } from '../../utils/format';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
@@ -123,9 +123,7 @@ function PlayerRow({ player, index = 0 }: PlayerRowProps) {
             decoding="async"
             src={getAvatarWithFallback(player.avatar, player.playerId, player.playerName, 40)}
             alt=""
-            onError={(e) => {
-              (e.target as HTMLImageElement).src = generateDefaultAvatar();
-            }}
+            onError={handleAvatarImageError}
           />
         </div>
         <div className="leaderboard-row__info">

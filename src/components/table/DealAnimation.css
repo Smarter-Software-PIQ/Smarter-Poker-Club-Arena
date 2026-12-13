@@ -45,6 +45,14 @@
   --da-card-diamond: rgba(255, 215, 0, 0.08);
 }
 
+/* Desktop proportional dealt-card flight dimensions (2026-12-13) */
+@media (min-width: 769px) {
+  .table-page {
+    --da-card-width: clamp(38px, 3.2vw, 54px);
+    --da-card-height: calc(var(--da-card-width) * 1.4);
+  }
+}
+
 /* =================================================================================
    OVERLAY CONTAINER
    ================================================================================= */

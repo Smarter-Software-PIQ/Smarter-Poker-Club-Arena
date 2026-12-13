@@ -55,7 +55,7 @@ import { supabase } from '../../lib/supabase';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { sessionStatsService, type SessionStats } from '../../services/SessionStatsService';
 import { reportError } from '../../utils/errorReporter';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { SpadeConsole } from '../console/SpadeConsole';
 import './ClubProfileModal.css';
 
@@ -262,9 +262,7 @@ export function ClubProfileModal({
               src={getAvatarWithFallback(avatarUrl, userId, username || 'Player', 56)}
               alt=""
               className="cpc__avatar"
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
-              }}
+              onError={handleAvatarImageError}
             />
             <div className="cpc__who-lines">
               <span className="cpc__name sc-ink--silver">{username}</span>

@@ -415,9 +415,10 @@ function PotDisplayComponent({
 
   return (
     <div
-      className={`pot-display${isPotUpdated ? ' pot-display--updated' : ''}${
+      className={`pot-display notranslate${isPotUpdated ? ' pot-display--updated' : ''}${
         collectTo ? ' pot-display--collect' : ''
       }`}
+      translate="no"
       style={
         collectTo
           ? ({

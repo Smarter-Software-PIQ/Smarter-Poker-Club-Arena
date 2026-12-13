@@ -8,16 +8,22 @@ import {
   type CSSProperties,
   type RefObject,
 } from 'react';
+import { shouldUseDesktopLandscape } from '../lib/desktopLandscapeGeometry';
 import {
   computeDesktopTableFit,
+  DESKTOP_DISPLAY_REPAIR_EVENT,
   DESKTOP_SPLIT_SCREEN_MIN_SCREEN_W,
   dismissDesktopZoomHint,
   evaluateDesktopZoomHint,
   getDesktopTableSizeMode,
   isDesktopZoomHintDismissed,
   isDocumentFullscreen,
+  isFullscreenSupported,
+  markFullscreenExitNow,
   subscribeDesktopTableSizeMode,
   subscribeDesktopZoomHintDismissed,
+  subscribeMediaQuery,
+  triggerDesktopDisplayRepair,
   type DesktopTableFitResult,
   type DesktopTableSizeMode,
   type DesktopZoomHintState,
@@ -33,6 +39,8 @@ export interface UseDesktopTableFitResult {
   readonly viewportWidth: number;
   readonly viewportHeight: number;
   readonly isFullscreen: boolean;
+  readonly fullscreenSupported: boolean;
+  readonly repairDisplay: () => void;
 }
 
 interface ViewportSnapshot {
@@ -116,7 +124,8 @@ function readTileModeFor(el: HTMLDivElement | null): 'none' | 'legacy' | 'intera
 export function useDesktopTableFit(
   pageRootRef: RefObject<HTMLDivElement | null>,
   disabled = false,
-  isVisible = true
+  isVisible = true,
+  landscapeOvalPref = false
 ): UseDesktopTableFitResult {
   const mode = useSyncExternalStore<DesktopTableSizeMode>(
     subscribeDesktopTableSizeMode,
@@ -136,7 +145,10 @@ export function useDesktopTableFit(
   });
   const [tileMode, setTileMode] = useState<'none' | 'legacy' | 'interactive'>('none');
   const [isFullscreen, setIsFullscreen] = useState(isDocumentFullscreen);
+  const [fullscreenSupported, setFullscreenSupported] = useState(isFullscreenSupported);
   const hasMeasuredElementRef = useRef(false);
+  const lastFocusMetricsRef = useRef<ViewportSnapshot>(viewport);
+  const wasFullscreenRef = useRef(isFullscreen);
 
   useEffect(() => {
     if (typeof window === 'undefined') return;
@@ -151,8 +163,15 @@ export function useDesktopTableFit(
     const syncViewportAndElement = () => {
       rafId = null;
       const next = readViewport();
+      lastFocusMetricsRef.current = next;
       setViewport((prev) => (sameViewport(prev, next) ? prev : next));
-      setIsFullscreen(isDocumentFullscreen());
+      const nowFs = isDocumentFullscreen();
+      if (wasFullscreenRef.current && !nowFs) {
+        markFullscreenExitNow();
+      }
+      wasFullscreenRef.current = nowFs;
+      setIsFullscreen(nowFs);
+      setFullscreenSupported(isFullscreenSupported());
       const el = pageRootRef.current;
       if (el) {
         const nextTileMode = readTileModeFor(el);
@@ -189,44 +208,76 @@ export function useDesktopTableFit(
     };
 
     const onResize = () => scheduleSettledSync([160]);
-    const onFullscreen = () => scheduleSettledSync([120, 320]);
+    const onFullscreen = () => {
+      const nowFs = isDocumentFullscreen();
+      if (wasFullscreenRef.current && !nowFs) {
+        markFullscreenExitNow();
+      }
+      wasFullscreenRef.current = nowFs;
+      scheduleSettledSync([120, 320]);
+    };
     const onVisibilityChange = () => {
       if (document.visibilityState === 'visible') {
         scheduleSettledSync([120, 320]);
       }
     };
     const onPageShow = () => scheduleSettledSync([120, 320]);
+    // USB-C / HDMI dock hot-plug & OS sleep/wake recovery: only trigger a
+    // bounded settle pass when display metrics actually shifted since last read.
+    const onWindowFocus = () => {
+      const current = readViewport();
+      if (!sameViewport(lastFocusMetricsRef.current, current)) {
+        scheduleSettledSync([120, 320]);
+      }
+    };
+    const onDisplayRepair = () => scheduleSettledSync([60, 180]);
 
     window.addEventListener('resize', onResize);
     window.addEventListener('pageshow', onPageShow);
+    window.addEventListener('focus', onWindowFocus);
+    window.addEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, onDisplayRepair);
     document.addEventListener('fullscreenchange', onFullscreen);
+    document.addEventListener('webkitfullscreenchange', onFullscreen);
     document.addEventListener('visibilitychange', onVisibilityChange);
     const vv = window.visualViewport;
     vv?.addEventListener('resize', scheduleSync);
+    vv?.addEventListener('scroll', scheduleSync);
+    const screenOrientation = typeof screen !== 'undefined' ? screen.orientation : undefined;
+    screenOrientation?.addEventListener?.('change', onFullscreen);
 
-    // Sync browser F11 fullscreen transitions via display-mode media query.
-    const fsMql = window.matchMedia?.('(display-mode: fullscreen)');
-    fsMql?.addEventListener?.('change', onFullscreen);
+    // Sync browser F11 fullscreen and live hybrid input (Surface/iPad Magic Keyboard)
+    // media queries with legacy Safari < 14 addListener fallback.
+    const unsubFsMql = subscribeMediaQuery(
+      window.matchMedia?.('(display-mode: fullscreen)'),
+      onFullscreen
+    );
+    const unsubPointerMql = subscribeMediaQuery(
+      window.matchMedia?.('(pointer: fine)'),
+      scheduleSync
+    );
+    const unsubAnyPointerMql = subscribeMediaQuery(
+      window.matchMedia?.('(any-pointer: fine)'),
+      scheduleSync
+    );
+    const unsubHoverMql = subscribeMediaQuery(window.matchMedia?.('(hover: hover)'), scheduleSync);
+    const unsubAnyHoverMql = subscribeMediaQuery(
+      window.matchMedia?.('(any-hover: hover)'),
+      scheduleSync
+    );
 
     // Multi-monitor DPI change listener: re-arms whenever window.devicePixelRatio
     // shifts (e.g. dragging Chrome between a 150% laptop screen and 100% monitor).
-    let dprMql: MediaQueryList | null = null;
-    let activeDprHandler: (() => void) | null = null;
+    let unsubDprMql: (() => void) | null = null;
     let disposed = false;
     const armDprWatch = () => {
       if (disposed || !window.matchMedia) return;
       const dpr = window.devicePixelRatio || 1;
-      dprMql = window.matchMedia(`(resolution: ${dpr}dppx)`);
-      const onDprChange = () => {
-        if (dprMql && activeDprHandler) {
-          dprMql.removeEventListener?.('change', activeDprHandler);
-        }
-        activeDprHandler = null;
+      unsubDprMql = subscribeMediaQuery(window.matchMedia(`(resolution: ${dpr}dppx)`), () => {
+        unsubDprMql?.();
+        unsubDprMql = null;
         scheduleSettledSync([120, 320]);
         armDprWatch();
-      };
-      activeDprHandler = onDprChange;
-      dprMql.addEventListener?.('change', onDprChange);
+      });
     };
     armDprWatch();
 
@@ -234,15 +285,22 @@ export function useDesktopTableFit(
       disposed = true;
       clearSettleTimers();
       if (rafId !== null) window.cancelAnimationFrame(rafId);
-      if (dprMql && activeDprHandler) {
-        dprMql.removeEventListener?.('change', activeDprHandler);
-      }
+      unsubDprMql?.();
+      unsubFsMql();
+      unsubPointerMql();
+      unsubAnyPointerMql();
+      unsubHoverMql();
+      unsubAnyHoverMql();
       window.removeEventListener('resize', onResize);
       window.removeEventListener('pageshow', onPageShow);
+      window.removeEventListener('focus', onWindowFocus);
+      window.removeEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, onDisplayRepair);
       document.removeEventListener('fullscreenchange', onFullscreen);
+      document.removeEventListener('webkitfullscreenchange', onFullscreen);
       document.removeEventListener('visibilitychange', onVisibilityChange);
       vv?.removeEventListener('resize', scheduleSync);
-      fsMql?.removeEventListener?.('change', onFullscreen);
+      vv?.removeEventListener('scroll', scheduleSync);
+      screenOrientation?.removeEventListener?.('change', onFullscreen);
     };
   }, [pageRootRef]);
 
@@ -350,10 +408,18 @@ export function useDesktopTableFit(
         finePointer: viewport.finePointer,
         hoverCapable: viewport.hoverCapable,
         screenWidth: viewport.screenWidth,
+        devicePixelRatio: viewport.dpr,
+        landscapeOvalActive: shouldUseDesktopLandscape({
+          enabled: landscapeOvalPref,
+          viewportWidth: viewport.w,
+          viewportHeight: viewport.h,
+          isMultiTable: tileMode !== 'none',
+        }),
       }),
     [
       viewport.w,
       viewport.h,
+      viewport.dpr,
       viewport.finePointer,
       viewport.hoverCapable,
       viewport.screenWidth,
@@ -362,6 +428,7 @@ export function useDesktopTableFit(
       mode,
       disabled,
       tileMode,
+      landscapeOvalPref,
     ]
   );
 
@@ -410,5 +477,7 @@ export function useDesktopTableFit(
     viewportWidth: viewport.w,
     viewportHeight: viewport.h,
     isFullscreen,
+    fullscreenSupported,
+    repairDisplay: triggerDesktopDisplayRepair,
   };
 }

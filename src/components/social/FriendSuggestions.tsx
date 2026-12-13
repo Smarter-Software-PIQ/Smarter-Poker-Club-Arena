@@ -20,7 +20,7 @@ import { masterBus } from '../../core/MasterBus';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import styles from './FriendSuggestions.module.css';
 import {
-  generateDefaultAvatar,
+  handleAvatarImageError,
   getAvatarWithFallback,
   getDefaultPokerAvatarUrl,
 } from '../../utils/avatarGenerator';
@@ -174,9 +174,7 @@ export default function FriendSuggestions({ arena }: { arena?: boolean } = {}) {
                   }
                   alt={suggestion.username}
                   className={styles.avatar}
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                  }}
+                  onError={handleAvatarImageError}
                 />
               </Link>
               <Link to={`/profile/${suggestion.userId}`} className={styles.name}>

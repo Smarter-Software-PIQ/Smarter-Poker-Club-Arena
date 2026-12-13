@@ -1,7 +1,7 @@
 import { memo } from 'react';
 import './LiveNowStrip.css';
 import type { LiveSeat } from '../../lib/clubLiveSeats';
-import { generateAvatarSvg, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { withStakes } from '../../utils/tableEyebrow';
 import { titleCase } from '../../utils/titleCase';
 
@@ -75,11 +75,7 @@ const LiveNowStrip = memo(function LiveNowStrip({
                     src={getAvatarWithFallback(seat.avatar_url, seat.user_id, name, 48)}
                     alt=""
                     loading="lazy"
-                    onError={(event) => {
-                      const image = event.currentTarget;
-                      image.onerror = null;
-                      image.src = generateAvatarSvg(seat.user_id, name);
-                    }}
+                    onError={handleAvatarImageError}
                   />
                 </span>
                 <span className="members-live-now__text">

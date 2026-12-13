@@ -45,6 +45,7 @@ import { safeErrorMessage } from '../utils/safeErrorMessage';
 import { fetchAllRows } from '../utils/fetchAllRows';
 import { gameManagementService } from '../services/GameManagementService';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../utils/playerDisplayName';
+import { getAvatarWithFallback, handleAvatarImageError } from '../utils/avatarGenerator';
 import { operatingAccessRefusal } from '../services/CommerceDeskService';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -79,6 +80,7 @@ interface ClubSettings {
 interface ClubMember {
   id: string;
   username: string;
+  avatarUrl?: string;
   role: ClubRole;
   chipBalance: number;
   status: 'active' | 'pending' | 'suspended';
@@ -374,7 +376,7 @@ export default function ClubDetailPage() {
   const [members, setMembers] = useState<ClubMember[]>([]);
   const [filteredMembers, setFilteredMembers] = useState<ClubMember[]>([]);
   const [pendingMembers, setPendingMembers] = useState<
-    { userId: string; username: string; role: string; joinedAt: string }[]
+    { userId: string; username: string; avatarUrl?: string; role: string; joinedAt: string }[]
   >([]);
   // Bumped after an approve/deny to re-fetch the pending-members list.
   const [pendingRefresh, setPendingRefresh] = useState(0);
@@ -552,12 +554,30 @@ export default function ClubDetailPage() {
           });
           if (error) throw error;
           if (!isMounted) return;
+          const pendingRows = data || [];
+          const pendingIds = pendingRows.map((m: any) => m.user_id).filter(Boolean);
+          const pendingAvatarMap: Record<string, string | null> = {};
+          if (pendingIds.length > 0) {
+            const { data: pendingProfiles, error: pendingProfilesError } = await supabase
+              .from('profiles')
+              .select('id, avatar_url:arena_avatar_url')
+              .in('id', pendingIds);
+            if (pendingProfilesError) {
+              reportError(pendingProfilesError, 'ClubDetailPage.pending_member_profiles_fetch');
+            } else {
+              for (const p of pendingProfiles || []) {
+                pendingAvatarMap[p.id] = p.avatar_url ?? null;
+              }
+            }
+          }
+          if (!isMounted) return;
           setPendingMembers(
-            (data || []).map((m: any) => ({
+            pendingRows.map((m: any) => ({
               userId: m.user_id,
               /* fn_list_pending_members resolves the arena name server-side
                  now, so display_name here is already the alias. */
               username: m.display_name || m.username || 'Unknown',
+              avatarUrl: pendingAvatarMap[m.user_id] ?? undefined,
               role: m.role || 'member',
               joinedAt: m.created_at,
             }))
@@ -788,7 +808,7 @@ export default function ClubDetailPage() {
         if (mUserIds.length > 0) {
           const { data: mProfiles, error: mProfilesError } = await supabase
             .from('profiles')
-            .select(`id, ${PLAYER_NAME_COLUMNS}`)
+            .select(`id, avatar_url:arena_avatar_url, ${PLAYER_NAME_COLUMNS}`)
             .in('id', mUserIds);
           if (mProfilesError) {
             reportError(mProfilesError, 'ClubDetailPage.member_profiles_fetch');
@@ -799,6 +819,7 @@ export default function ClubDetailPage() {
         const mappedMembersResult: ClubMember[] = memberData.map((m: any) => ({
           id: m.user_id,
           username: playerDisplayName(memberProfileMap[m.user_id]),
+          avatarUrl: memberProfileMap[m.user_id]?.avatar_url ?? undefined,
           role: m.role || 'member',
           chipBalance: m.chip_balance || 0,
           status: m.status || 'active',
@@ -1333,7 +1354,14 @@ export default function ClubDetailPage() {
               <div className={styles.memberList}>
                 {members.slice(0, 5).map((member) => (
                   <div key={member.id} className={styles.memberRow}>
-                    <div className={styles.memberAvatar}>{member.username.charAt(0)}</div>
+                    <img
+                      className={styles.memberAvatar}
+                      src={getAvatarWithFallback(member.avatarUrl, member.id, member.username, 32)}
+                      alt={member.username}
+                      loading="lazy"
+                      decoding="async"
+                      onError={handleAvatarImageError}
+                    />
                     <span className={styles.memberName}>{member.username}</span>
                     <RoleBadge role={member.role} />
                   </div>
@@ -1567,7 +1595,14 @@ export default function ClubDetailPage() {
                     }}
                   >
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}>
-                      <div className={styles.memberAvatarSmall}>{pm.username.charAt(0)}</div>
+                      <img
+                        className={styles.memberAvatarSmall}
+                        src={getAvatarWithFallback(pm.avatarUrl, pm.userId, pm.username, 28)}
+                        alt={pm.username}
+                        loading="lazy"
+                        decoding="async"
+                        onError={handleAvatarImageError}
+                      />
                       <span>{pm.username}</span>
                     </div>
                     <div style={{ display: 'flex', gap: 6 }}>
@@ -1645,9 +1680,19 @@ export default function ClubDetailPage() {
                         >
                           <td>
                             <div className={styles.memberCell}>
-                              <div className={styles.memberAvatarSmall}>
-                                {member.username.charAt(0)}
-                              </div>
+                              <img
+                                className={styles.memberAvatarSmall}
+                                src={getAvatarWithFallback(
+                                  member.avatarUrl,
+                                  member.id,
+                                  member.username,
+                                  28
+                                )}
+                                alt={member.username}
+                                loading="lazy"
+                                decoding="async"
+                                onError={handleAvatarImageError}
+                              />
                               {member.username}
                             </div>
                           </td>
@@ -1764,7 +1809,19 @@ export default function ClubDetailPage() {
                     className={styles.agentCard}
                     style={{ animation: `animationsSlideInUp 0.5s ease-out ${idx * 0.06}s both` }}
                   >
-                    <div className={styles.agentAvatar}>{agent.displayName?.charAt(0) || '?'}</div>
+                    <img
+                      className={styles.agentAvatar}
+                      src={getAvatarWithFallback(
+                        agent.avatarUrl,
+                        agent.userId || agent.id,
+                        agent.displayName || 'Agent',
+                        48
+                      )}
+                      alt={agent.displayName || 'Agent'}
+                      loading="lazy"
+                      decoding="async"
+                      onError={handleAvatarImageError}
+                    />
                     <div className={styles.agentInfo}>
                       <span className={styles.agentName}>{agent.displayName || 'Unknown'}</span>
                       <span className={styles.agentRole}>{agent.role}</span>

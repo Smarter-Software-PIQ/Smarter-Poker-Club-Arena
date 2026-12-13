@@ -198,51 +198,11 @@
   --sp-hero-card-step: calc(var(--vh-card-w) * 0.45);
 }
 .table-page.shared-table-stage[data-seats] .seat__cards--opponent:not(.seat__cards--revealed) {
-  --vh-card-h: max(24px, calc(var(--seat-avatar-size, 84px) * 0.48));
-  --vh-card-w: calc(var(--vh-card-h) * 64 / 92);
+  --vh-card-h: max(17px, calc(var(--seat-avatar-size, 84px) * 0.346));
+  --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
 }
-.table-page.shared-table-stage[data-seats='6']
-  .seat--cards-left
-  .seat__cards--opponent:not(.seat__cards--revealed),
-.table-page.shared-table-stage[data-seats='9']
-  .seat--cards-left
-  .seat__cards--opponent:not(.seat__cards--revealed) {
-  right: auto;
-  left: calc(50% + var(--seat-avatar-size, 84px) / 2 + 4px);
-  --vh-dir: 1;
-}
-.table-page.shared-table-stage[data-seats='6']
-  .seat--cards-right
-  .seat__cards--opponent:not(.seat__cards--revealed),
-.table-page.shared-table-stage[data-seats='9']
-  .seat--cards-right
-  .seat__cards--opponent:not(.seat__cards--revealed) {
-  left: auto;
-  right: calc(50% + var(--seat-avatar-size, 84px) / 2 + 4px);
-  --vh-dir: -1;
-}
-.table-page.shared-table-stage[data-seats='6']
-  .seat--cards-left
-  .seat__cards--opponent:not(.seat__cards--revealed)
-  .seat__card,
-.table-page.shared-table-stage[data-seats='9']
-  .seat--cards-left
-  .seat__cards--opponent:not(.seat__cards--revealed)
-  .seat__card {
-  left: calc(var(--vh-i, 0) * var(--vh-step));
-  right: auto;
-}
-.table-page.shared-table-stage[data-seats='6']
-  .seat--cards-right
-  .seat__cards--opponent:not(.seat__cards--revealed)
-  .seat__card,
-.table-page.shared-table-stage[data-seats='9']
-  .seat--cards-right
-  .seat__cards--opponent:not(.seat__cards--revealed)
-  .seat__card {
-  right: calc(var(--vh-i, 0) * var(--vh-step));
-  left: auto;
-}
+/* Closed opponent fans in shared hand replays stay strictly outboard via the
+   canonical `SeatSlot.css` `.seat--cards-left` / `.seat--cards-right` rules. */
 
 /* 4. Pot pill & street bet amounts: sized off --table-w so narrow phone
       @media (max-width: 480px) / (max-width: 380px) rules never crush or

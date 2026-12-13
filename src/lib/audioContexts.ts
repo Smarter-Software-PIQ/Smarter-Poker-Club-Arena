@@ -41,6 +41,20 @@ export function resumeTrackedAudioContexts(): number {
   return asked;
 }
 
+/** Returns true when at least one tracked live AudioContext is currently suspended or interrupted. */
+export function hasSuspendedAudioContext(): boolean {
+  for (const ctx of tracked) {
+    if (ctx.state === 'closed') {
+      tracked.delete(ctx);
+      continue;
+    }
+    if ((ctx.state as string) !== 'running') {
+      return true;
+    }
+  }
+  return false;
+}
+
 /** Test seam. */
 export function __trackedAudioContextCount(): number {
   return tracked.size;

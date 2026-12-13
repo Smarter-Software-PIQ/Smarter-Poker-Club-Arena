@@ -21,7 +21,7 @@
 
 import { useMemo } from 'react';
 import type { TournamentTabProps, TournamentEntry } from './types';
-import { generateAvatarSvg, getAvatarWithFallback } from '../../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../../utils/avatarGenerator';
 import SatelliteSeatBadge from './SatelliteSeatBadge';
 import BuyInMarks from './BuyInMarks';
 import { PlayerNoteMarker } from '../../common/PlayerNoteMarker';
@@ -255,11 +255,7 @@ export default function EntriesTab({
                 src={avatarUrl}
                 alt=""
                 loading="lazy"
-                onError={(event) => {
-                  const image = event.currentTarget;
-                  image.onerror = null;
-                  image.src = generateAvatarSvg(entry.user_id, entry.username || '?');
-                }}
+                onError={handleAvatarImageError}
               />
 
               <span className="et-identity">

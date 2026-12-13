@@ -17,6 +17,7 @@ import {
   DESKTOP_STAGE_MIN_VIEWPORT_W,
   resetDesktopTableSizeMode,
   resetDesktopZoomHintDismissed,
+  type DesktopLayoutHealthReport,
   type DesktopTableFitResult,
   type DesktopZoomHintState,
 } from './desktopTableFit';
@@ -38,6 +39,14 @@ export interface DesktopPreferredSeats {
   /** Visual slot index (0 = Auto bottom-center, 1..8 = custom visual chair on 9-Max). */
   readonly 9: number;
 }
+
+export type DesktopFontScale = 'standard' | 'large' | 'xlarge';
+
+export const DESKTOP_FONT_SCALE_LABELS: Readonly<Record<DesktopFontScale, string>> = {
+  standard: 'Standard',
+  large: 'Large',
+  xlarge: 'Extra Large',
+};
 
 export interface DesktopPreferences {
   readonly hotkeys: DesktopHotkeys;
@@ -63,6 +72,8 @@ export interface DesktopPreferences {
   readonly multiTableLayoutMode: DesktopMultiTableLayoutMode;
   /** Preferred visual chair slot for desktop auto-rotation (0 = Auto bottom-center). */
   readonly preferredSeats: DesktopPreferredSeats;
+  /** Desktop table typography scale ('standard' already applies crisp enlarged desktop sizing). */
+  readonly desktopFontScale: DesktopFontScale;
 }
 
 export const DEFAULT_DESKTOP_HOTKEYS: DesktopHotkeys = {
@@ -92,17 +103,34 @@ export const DEFAULT_DESKTOP_PREFERENCES: DesktopPreferences = {
   mouseSideButtonSwitch: false,
   multiTableLayoutMode: 'auto',
   preferredSeats: DEFAULT_DESKTOP_PREFERRED_SEATS,
+  desktopFontScale: 'standard',
 };
 
 const STORAGE_PREFIX = 'sp_desktop_prefs_v1';
 const TELEMETRY_SESSION_KEY = 'sp_desktop_viewport_telemetry_sent_v1';
 
 // Reserved keys that must never be bound as single-letter action hotkeys:
-// Escape closes overlays; digits 1-4 own presets/table switch; m/b own mute/rabbit hunt.
-const RESERVED_HOTKEYS = new Set(['escape', 'enter', 'tab', ' ', '1', '2', '3', '4', 'm', 'b']);
+// Escape closes overlays; digits 1-4 own presets/table switch; m/b own mute/rabbit hunt;
+// '.', ',', '=' own direct numeric bet typing while the raise panel is open.
+const RESERVED_HOTKEYS = new Set([
+  'escape',
+  'enter',
+  'tab',
+  ' ',
+  '1',
+  '2',
+  '3',
+  '4',
+  'm',
+  'b',
+  '.',
+  ',',
+  '=',
+]);
 
 function storageKeyFor(userId?: string | null): string {
-  const clean = typeof userId === 'string' && userId.trim().length > 0 ? userId.trim() : 'anon';
+  const clean = typeof userId === 'string' ? userId.trim() : '';
+  if (!clean || clean === 'guest') return `${STORAGE_PREFIX}:anon`;
   return `${STORAGE_PREFIX}:${clean}`;
 }
 
@@ -173,6 +201,17 @@ export function sanitizeMultiTableLayoutMode(raw: unknown): DesktopMultiTableLay
   return 'auto';
 }
 
+export function sanitizeDesktopFontScale(raw: unknown): DesktopFontScale {
+  if (raw === 'standard' || raw === 'large' || raw === 'xlarge') return raw;
+  return 'standard';
+}
+
+export function cycleDesktopFontScale(current: DesktopFontScale): DesktopFontScale {
+  if (current === 'standard') return 'large';
+  if (current === 'large') return 'xlarge';
+  return 'standard';
+}
+
 export function sanitizePreferredSeats(raw: unknown): DesktopPreferredSeats {
   if (!raw || typeof raw !== 'object') return DEFAULT_DESKTOP_PREFERRED_SEATS;
   const rec = raw as Record<string, unknown>;
@@ -204,6 +243,7 @@ export function normalizeDesktopPreferences(raw: unknown): DesktopPreferences {
     mouseSideButtonSwitch: rec.mouseSideButtonSwitch === true,
     multiTableLayoutMode: sanitizeMultiTableLayoutMode(rec.multiTableLayoutMode),
     preferredSeats: sanitizePreferredSeats(rec.preferredSeats),
+    desktopFontScale: sanitizeDesktopFontScale(rec.desktopFontScale),
   };
 }
 
@@ -320,7 +360,7 @@ export function updateDesktopPreferences(
 export function resetAllDesktopPreferences(userId?: string | null): DesktopPreferences {
   resetDesktopTableSizeMode();
   resetDesktopZoomHintDismissed();
-  clearStoredPopoutGeometries();
+  clearStoredPopoutGeometries(userId);
   return setDesktopPreferences(DEFAULT_DESKTOP_PREFERENCES, userId);
 }
 
@@ -489,4 +529,42 @@ export function recordDesktopViewportTelemetryOnce(input: {
     // Ignore CustomEvent failures in constrained environments.
   }
   return payload;
+}
+
+const ANOMALY_TELEMETRY_SESSION_KEY = 'sp_desktop_layout_anomaly_sent_v1';
+
+/**
+ * Emits a sampled, zero-PII desktop layout-health anomaly event at most once
+ * per browser session when a settled desktop table detects clipped action controls
+ * or occluded/collapsed in-hand opponent cards.
+ */
+export function recordDesktopLayoutAnomalyOnce(
+  report: DesktopLayoutHealthReport
+): DesktopLayoutHealthReport | null {
+  if (typeof window === 'undefined' || report.anomalyCount <= 0) return null;
+  try {
+    if (window.sessionStorage.getItem(ANOMALY_TELEMETRY_SESSION_KEY) === '1') return null;
+    window.sessionStorage.setItem(ANOMALY_TELEMETRY_SESSION_KEY, '1');
+  } catch {
+    // Proceed in memory if sessionStorage is unavailable.
+  }
+  try {
+    analytics.capture('desktop_layout_health_anomaly', {
+      anomalies: report.anomalies.join(','),
+      anomalyCount: report.anomalyCount,
+      viewport: report.viewport,
+      dpr: report.dpr,
+      scale: report.scale,
+      isFullscreen: report.isFullscreen,
+      mode: report.mode,
+    });
+  } catch {
+    // Never fail table rendering on analytics.
+  }
+  try {
+    window.dispatchEvent(new CustomEvent('sp:desktop-layout-anomaly', { detail: report }));
+  } catch {
+    // Ignore CustomEvent failures in constrained environments.
+  }
+  return report;
 }

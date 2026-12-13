@@ -7,7 +7,7 @@ import { useAuthUser } from '../../hooks/useAuthUser';
    page section; standings on their own print in the thin chrome case. */
 import { ClubPageSection as SpadeConsole } from '../club/ClubPageSection';
 import { compactChips } from '../../utils/format';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 import styles from './LeaderboardCard.module.css';
 
@@ -122,10 +122,7 @@ function LeaderboardCardInner({
               40
             )}
             alt=""
-            onError={(event) => {
-              event.currentTarget.onerror = null;
-              event.currentTarget.src = generateDefaultAvatar();
-            }}
+            onError={handleAvatarImageError}
           />
         </div>
         <span className={styles.name}>

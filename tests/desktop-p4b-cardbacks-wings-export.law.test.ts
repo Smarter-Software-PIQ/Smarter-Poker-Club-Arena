@@ -53,7 +53,7 @@ describe('LAW: Phase 4B desktop card-back closure, zero-overlap wings, PT4 expor
       /\.table-page \.seat--in-hand:not\(\.seat--folded\) \.seat__cards--opponent:not\(\.seat__cards--revealed\)\s*\{\s*z-index:\s*11;\s*\}/
     );
     expect(seatCss).toContain(".table-page:where([data-seats='9'], [data-seats='10'])");
-    expect(layoutTs).toContain('desktopFineShortInwardFans');
+    expect(layoutTs).not.toContain('desktopFineShortInwardFans');
     expect(placementTs).toContain('.seat__note-marker');
     expect(placementTs).toContain('.hud-box');
     expect(placementTs).toContain('.seat__bet-chips');

@@ -48,7 +48,7 @@ import PlayerBlockModal from '../components/social/PlayerBlockModal';
 import styles from './PublicProfilePage.module.css';
 import PageSkeleton from '../components/common/PageSkeleton';
 import {
-  generateDefaultAvatar,
+  handleAvatarImageError,
   getAvatarWithFallback,
   getDefaultPokerAvatarUrl,
 } from '../utils/avatarGenerator';
@@ -691,9 +691,7 @@ export default function PublicProfilePage() {
                   alt=""
                   className={styles.mutualAvatar}
                   loading="lazy"
-                  onError={(e) => {
-                    (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                  }}
+                  onError={handleAvatarImageError}
                 />
                 <span>{friend.arenaName}</span>
               </button>

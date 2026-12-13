@@ -241,7 +241,9 @@ import {
 import { liveHorseDecisionWorkerStatus } from '../engine/horseDecision/lane.js';
 import {
   DEALABLE_MINIMUM,
+  NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS,
   fillFirstRank,
+  newTableHorseJoinRemainingMs,
   refusesLoneSeat,
   seatsToDealable,
 } from './HorseLoneTable.js';
@@ -849,12 +851,15 @@ export class HorseFleetManager {
   /** That cycle's tag book, for the duty rule on the line (HorseWorkSchedule). */
   private lineDutyBook: TagBook | null = null;
   /**
-   * Event-driven lone-human rescue (Phase 2 instant-start latency): cached
-   * cycle snapshot + per-table debounce timers so a lone human sitting at a
-   * dormant cash table gets an eligible horse seated immediately instead of
-   * waiting up to 30s for the next seeding cycle.
+   * Event-driven lone-human rescue for dormant cash tables (Dan 2026-12-13):
+   * MUST wait at least 40 seconds (`NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS`) after
+   * a human sits down at a new/dormant table before seating the first horse.
+   * `performLoneHumanRescue`, `seedTables`, and `claimOfferedSeats` all check
+   * the same authoritative `newTableHorseJoinRemainingMs(...)` gate against
+   * `table_seats.joined_at`, with `loneHumanFirstSeenAt` as a bounded fallback
+   * only if a seat row omits `joined_at`.
    */
-  static readonly LONE_HUMAN_RESCUE_DEBOUNCE_MS = 300;
+  static readonly LONE_HUMAN_RESCUE_DEBOUNCE_MS = NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS;
   private loneHumanRescueContext: {
     horseIds: string[];
     horseIdSet: Set<string>;
@@ -867,6 +872,7 @@ export class HorseFleetManager {
   } | null = null;
   private readonly loneHumanRescueTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly loneHumanRescueInFlight = new Set<string>();
+  private readonly loneHumanFirstSeenAt = new Map<string, number>();
   /**
    * Non-financial telemetry delta-gating (Phase 2): cache last-published
    * serialized FleetStateRow per horse_id and send only changed rows in
@@ -1077,6 +1083,7 @@ export class HorseFleetManager {
     onLoneHumanSeated(null);
     for (const timer of this.loneHumanRescueTimers.values()) clearTimeout(timer);
     this.loneHumanRescueTimers.clear();
+    this.loneHumanFirstSeenAt.clear();
     this.lastPublishedFleetRows.clear();
     this.lastFullFleetSyncAtMs = 0;
     this.fleetRowSyncNeeded = true;
@@ -1341,16 +1348,69 @@ export class HorseFleetManager {
   }
 
   /**
-   * Event-driven lone-human rescue: fired when a human sits at a cash table
-   * below minPlayersToDeal(). Debounced per table so rapid seat-arrival bursts
-   * coalesce into one targeted single-table rescue.
+   * Authoritative new-table human join delay check shared by EVERY cash-table
+   * horse entry point (`performLoneHumanRescue`, `seedTables`, `claimOfferedSeats`).
+   * Uses DB `table_seats.joined_at` when present and keeps a bounded in-memory
+   * first-seen fallback only when a human seat has no readable `joined_at`.
    */
-  rescueLoneHumanOnArrival(tableId: string): void {
-    if (!tableId || !this.isRunning || isMaintenanceFrozen()) return;
-    if (this.loneHumanRescueInFlight.has(tableId)) return;
+  private newTableJoinDelayRemaining(
+    tableId: string,
+    seats: ReadonlyArray<{ user_id: string; joined_at?: string | null }>,
+    horseIdSet: ReadonlySet<string>,
+    nowMs: number
+  ): number {
+    let hasHuman = false;
+    let hasHorse = false;
+    let hasReadableJoinedAt = false;
+    for (const s of seats) {
+      const uid = String(s.user_id ?? '');
+      if (!uid) continue;
+      if (horseIdSet.has(uid)) {
+        hasHorse = true;
+      } else {
+        hasHuman = true;
+        if (s.joined_at && Number.isFinite(Date.parse(String(s.joined_at)))) {
+          hasReadableJoinedAt = true;
+        }
+      }
+    }
+    if (!hasHuman || hasHorse) {
+      this.loneHumanFirstSeenAt.delete(tableId);
+      return 0;
+    }
+    let fallbackSeatedAtMs = this.loneHumanFirstSeenAt.get(tableId);
+    if (!hasReadableJoinedAt && fallbackSeatedAtMs === undefined) {
+      fallbackSeatedAtMs = nowMs;
+      this.loneHumanFirstSeenAt.set(tableId, fallbackSeatedAtMs);
+    }
+    const remainingMs = newTableHorseJoinRemainingMs({
+      tableId,
+      seats,
+      horseIdSet,
+      nowMs,
+      fallbackSeatedAtMs,
+    });
+    if (remainingMs <= 0) {
+      this.loneHumanFirstSeenAt.delete(tableId);
+    }
+    return remainingMs;
+  }
+
+  private scheduleLoneHumanRescueTimer(
+    tableId: string,
+    delayMs: number,
+    generation = this.lifecycleGeneration
+  ): void {
+    if (
+      !tableId ||
+      !this.isRunning ||
+      !this.lifecycleIsCurrent(generation) ||
+      isMaintenanceFrozen()
+    )
+      return;
     const existing = this.loneHumanRescueTimers.get(tableId);
     if (existing) clearTimeout(existing);
-    const generation = this.lifecycleGeneration;
+    const boundedDelayMs = Math.max(25, Math.ceil(delayMs));
     const timer = setTimeout(() => {
       this.loneHumanRescueTimers.delete(tableId);
       if (!this.lifecycleIsCurrent(generation) || isMaintenanceFrozen()) return;
@@ -1359,16 +1419,38 @@ export class HorseFleetManager {
       void this.trackLifecycleJob(this.performLoneHumanRescue(tableId, generation))
         .catch((err) => reportError(err, 'HorseFleet.loneHumanRescue'))
         .finally(() => this.loneHumanRescueInFlight.delete(tableId));
-    }, HorseFleetManager.LONE_HUMAN_RESCUE_DEBOUNCE_MS);
+    }, boundedDelayMs);
     timer.unref?.();
     this.loneHumanRescueTimers.set(tableId, timer);
+  }
+
+  /**
+   * Event-driven lone-human rescue: fired when a human sits at a cash table
+   * below minPlayersToDeal(). Coalesces rapid seat-arrival bursts and enforces
+   * the mandatory >= 40-second minimum delay (`LONE_HUMAN_RESCUE_DEBOUNCE_MS`)
+   * before evaluating `performLoneHumanRescue`.
+   */
+  rescueLoneHumanOnArrival(tableId: string): void {
+    if (!tableId || !this.isRunning || isMaintenanceFrozen()) return;
+    if (this.loneHumanRescueInFlight.has(tableId)) return;
+    if (!this.loneHumanFirstSeenAt.has(tableId)) {
+      this.loneHumanFirstSeenAt.set(tableId, Date.now());
+    }
+    // Coalesce bursts without pushing an already-armed >=40s timer out again.
+    if (this.loneHumanRescueTimers.has(tableId)) return;
+    this.scheduleLoneHumanRescueTimer(
+      tableId,
+      Math.max(NEW_TABLE_HUMAN_MIN_JOIN_DELAY_MS, HorseFleetManager.LONE_HUMAN_RESCUE_DEBOUNCE_MS),
+      this.lifecycleGeneration
+    );
   }
 
   /**
    * Targeted single-table rescue for a lone human seated at a dormant cash
    * table. Reuses the existing `humanNeedsRescue` threshold, duty schedule,
    * club membership, rejoin floor/bar, bankroll, and `seatHorse` path, then
-   * calls `wakeCashTable(tableId)` immediately after seating a horse.
+   * calls `wakeCashTable(tableId)` immediately after seating a horse — ONLY
+   * after the mandatory >= 40-second new-table human join delay has elapsed.
    */
   async performLoneHumanRescue(
     tableId: string,
@@ -1395,7 +1477,7 @@ export class HorseFleetManager {
 
     const { data: seats, error: seatsErr } = await supabase
       .from('table_seats')
-      .select('user_id, seat_number')
+      .select('user_id, seat_number, joined_at')
       .eq('table_id', tableId)
       .is('left_at', null);
     if (seatsErr || !Array.isArray(seats) || !this.lifecycleIsCurrent(generation)) return 0;
@@ -1407,6 +1489,18 @@ export class HorseFleetManager {
     const humanNeedsRescue = humanAtTable && currentCount < 4;
     const minDealable = Math.max(2, Number(table.auto_start_players) || 2);
     if (!humanNeedsRescue || currentCount >= minDealable) return 0;
+
+    const nowMs = Date.now();
+    const joinDelayRemainingMs = this.newTableJoinDelayRemaining(
+      String(table.id),
+      seats as Array<{ user_id: string; joined_at?: string | null }>,
+      ctx.horseIdSet,
+      nowMs
+    );
+    if (joinDelayRemainingMs > 0) {
+      this.scheduleLoneHumanRescueTimer(String(table.id), joinDelayRemainingMs + 25, generation);
+      return 0;
+    }
 
     const used = new Set<number>(
       seats
@@ -1422,7 +1516,6 @@ export class HorseFleetManager {
     if (seatsNeeded <= 0) return 0;
 
     const arenaTable = ctx.diamondTableIds.has(String(table.id));
-    const nowMs = Date.now();
     const weekday = chicagoNow().weekday;
     const today = chicagoCounterDay(nowMs);
     const dutyBook = this.lineDutyBook;
@@ -4211,6 +4304,24 @@ export class HorseFleetManager {
             if (diag) diag.withheld = 'retained_hand_held';
             continue;
           }
+          /* MINIMUM 40-SECOND DELAY AT A NEW HUMAN TABLE (Dan 2026-12-13).
+             Even when the periodic 30s seeding cycle fires right after a real
+             player sits down at an empty/dormant table (humans >= 1, horses = 0),
+             no horse may join before the mandatory 40–55s delay has elapsed. */
+          if (
+            !queueOnly &&
+            this.newTableJoinDelayRemaining(
+              String(table.id),
+              tableOccupiedSeats,
+              horseIdSet,
+              Date.now()
+            ) > 0
+          ) {
+            beat.withheldTables++;
+            if (firstTableWithheld === null) firstTableWithheld = 'new_table_human_join_delay';
+            if (diag) diag.withheld = 'new_table_human_join_delay';
+            continue;
+          }
           const policy = policyFor(table.club_id);
           const tableWithheld = (queueOnly ? queuePolicyWithheldReason : withheldReason)(policy, {
             nowUTCHour: hourUTC,
@@ -6412,6 +6523,7 @@ export class HorseFleetManager {
       user_id: string;
       table_id: string;
       seat_number: number;
+      joined_at?: string | null;
       is_sitting_out?: boolean | null;
       leave_pending?: boolean | null;
     }>,
@@ -6607,6 +6719,18 @@ export class HorseFleetManager {
             false,
             ploDemand
           )
+        )
+          continue;
+
+        // Minimum 40-second delay at a new human table (Dan 2026-12-13):
+        // even a pending waitlist seat offer waits for the full delay window.
+        if (
+          this.newTableJoinDelayRemaining(
+            String(table.id),
+            seatsByTable.get(table.id) ?? [],
+            horseIdSet,
+            Date.now()
+          ) > 0
         )
           continue;
 

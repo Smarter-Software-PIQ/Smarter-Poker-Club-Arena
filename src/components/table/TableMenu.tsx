@@ -39,7 +39,7 @@ import { AvatarGallery } from '../customization/AvatarGallery';
 import { useHeaderDataStore } from '../../stores/useHeaderDataStore';
 import {
   DEFAULT_POKER_AVATAR_URL,
-  generateDefaultAvatar,
+  handleAvatarImageError,
   getAvatarWithFallback,
 } from '../../utils/avatarGenerator';
 import { useButtonImage } from '../../hooks/useButtonImage';
@@ -617,9 +617,7 @@ export function TableMenu({
               src={resolvedArenaAvatarUrl}
               alt="Avatar"
               style={{ width: 18, height: 18, borderRadius: '50%', objectFit: 'contain' }}
-              onError={(e) => {
-                (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
-              }}
+              onError={handleAvatarImageError}
             />
           ),
           onClick: () => setShowAvatarGallery(true),
@@ -886,12 +884,17 @@ export function TableMenu({
                          would have shared a stagger origin. */
                       const actionIndex =
                         sections.slice(0, sIdx).reduce((n, s) => n + s.actions.length, 0) + i;
+                      const isToggleItem =
+                        action.keepOpen &&
+                        (action.checked !== undefined ||
+                          action.badge === 'On' ||
+                          action.badge === 'Off');
                       return (
                         <button
                           key={action.id}
-                          role={action.keepOpen ? 'menuitemcheckbox' : 'menuitem'}
+                          role={isToggleItem ? 'menuitemcheckbox' : 'menuitem'}
                           aria-checked={
-                            action.keepOpen ? (action.checked ?? action.badge === 'On') : undefined
+                            isToggleItem ? (action.checked ?? action.badge === 'On') : undefined
                           }
                           className={`table-menu__action ${action.danger ? 'table-menu__action--danger' : ''} ${action.disabled ? 'table-menu__action--disabled' : ''}`}
                           onClick={() => handleActionClick(action)}

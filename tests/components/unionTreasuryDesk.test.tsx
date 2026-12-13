@@ -1,6 +1,9 @@
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react';
+import { unionWalletIntentRpc } from '../helpers/unionWalletIntentRpc';
 
+const UNION_ID = '20000000-0000-4000-8000-000000000001';
+const durableIntents = unionWalletIntentRpc();
 const api = vi.hoisted(() => ({
   rakeDetail: vi.fn(),
   bbjDetail: vi.fn(),
@@ -8,6 +11,19 @@ const api = vi.hoisted(() => ({
 }));
 vi.mock('../../src/services/UnionApiService', () => ({ default: api }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
+vi.mock('../../src/hooks/useAuthUser', () => ({
+  useAuthUser: () => ({
+    user: { id: '10000000-0000-4000-8000-000000000001' },
+    isHydrating: false,
+  }),
+}));
+vi.mock('../../src/lib/supabase', () => ({
+  supabase: {
+    rpc: vi.fn((name: string, args: Record<string, unknown>) =>
+      durableIntents.call(name, args, () => Promise.resolve({ data: null, error: null }))
+    ),
+  },
+}));
 
 import UnionTreasuryDetailModal from '../../src/components/union/UnionTreasuryDetailModal';
 
@@ -54,6 +70,7 @@ const bbj = {
 };
 
 beforeEach(() => {
+  durableIntents.clear();
   api.rakeDetail.mockReset().mockResolvedValue(rake);
   api.bbjDetail.mockReset().mockResolvedValue(bbj);
   api.bbjBackupTransfer.mockReset().mockResolvedValue({ message: 'Moved 100 To Main' });
@@ -62,7 +79,7 @@ beforeEach(() => {
 describe('the union treasury opens on the Cashier desk (sweep 2026-10-17)', () => {
   it('portals a WalletDesk to the page body and prints the rake as desk rows', async () => {
     const { container } = render(
-      <UnionTreasuryDetailModal isOpen onClose={() => {}} unionId="u" mode="rake" />
+      <UnionTreasuryDetailModal isOpen onClose={() => {}} unionId={UNION_ID} mode="rake" />
     );
     const desk = await screen.findByRole('dialog', { name: 'Rake Treasury' });
     expect(desk.className).toContain('wdesk');
@@ -75,7 +92,7 @@ describe('the union treasury opens on the Cashier desk (sweep 2026-10-17)', () =
   });
 
   it('moves backup through the dock and refuses more than backup holds', async () => {
-    render(<UnionTreasuryDetailModal isOpen onClose={() => {}} unionId="u" mode="backup" />);
+    render(<UnionTreasuryDetailModal isOpen onClose={() => {}} unionId={UNION_ID} mode="backup" />);
     const desk = await screen.findByRole('dialog', { name: 'Backup Jackpot' });
     await within(desk).findByText('Move Money Out Of Backup');
     fireEvent.change(within(desk).getByLabelText('Amount To Move'), {
@@ -87,7 +104,15 @@ describe('the union treasury opens on the Cashier desk (sweep 2026-10-17)', () =
     fireEvent.click(within(desk).getByRole('button', { name: 'To Promo Fund' }));
     fireEvent.change(within(desk).getByLabelText('Amount To Move'), { target: { value: '100' } });
     fireEvent.click(within(desk).getByRole('button', { name: 'Move Funds' }));
-    await waitFor(() => expect(api.bbjBackupTransfer).toHaveBeenCalledWith('u', 100, 'promo'));
+    await waitFor(() =>
+      expect(api.bbjBackupTransfer).toHaveBeenCalledWith(
+        UNION_ID,
+        100,
+        'promo',
+        undefined,
+        expect.stringMatching(/^[0-9a-f-]{36}$/i)
+      )
+    );
   });
 
   it('prevents concurrent backup transfers on synchronous double-click and unlocks in finally', async () => {
@@ -99,7 +124,7 @@ describe('the union treasury opens on the Cashier desk (sweep 2026-10-17)', () =
         })
     );
     const onClose = vi.fn();
-    render(<UnionTreasuryDetailModal isOpen onClose={onClose} unionId="u" mode="backup" />);
+    render(<UnionTreasuryDetailModal isOpen onClose={onClose} unionId={UNION_ID} mode="backup" />);
     const desk = await screen.findByRole('dialog', { name: 'Backup Jackpot' });
     await within(desk).findByText('Move Money Out Of Backup');
     fireEvent.change(within(desk).getByLabelText('Amount To Move'), { target: { value: '250' } });
@@ -108,7 +133,7 @@ describe('the union treasury opens on the Cashier desk (sweep 2026-10-17)', () =
     // Fire two synchronous clicks before React re-renders disabled state.
     fireEvent.click(moveBtn);
     fireEvent.click(moveBtn);
-    expect(api.bbjBackupTransfer).toHaveBeenCalledTimes(1);
+    await waitFor(() => expect(api.bbjBackupTransfer).toHaveBeenCalledTimes(1));
 
     // Escape must not close the desk while the transfer is in flight.
     fireEvent.keyDown(window, { key: 'Escape' });

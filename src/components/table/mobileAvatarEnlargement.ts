@@ -421,6 +421,7 @@ export function mobileFrameCardReservation(
   state?: MobilePaintState
 ): PaintBox {
   if (
+    page.classList.contains('table-page--desktop-stage') ||
     !['6', '9'].includes(page.dataset.seats ?? '') ||
     page.dataset.killEnabled !== 'false' ||
     ![2, 3, 4, 5, 6].includes(Number(page.dataset.holeCardCount)) ||
@@ -622,7 +623,7 @@ function stableObstacles(scaler: HTMLElement, page: HTMLElement) {
             wrapOverlap: parseFloat(style.getPropertyValue('--sp-wrap-overlap')) || 6,
             scale: ratio,
             side,
-            inward: crownCaption,
+            inward: false,
             count,
             discard,
           }))

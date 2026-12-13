@@ -109,6 +109,19 @@ describe('Club Arena Phase 3: Muted Notifications manager & bell dropdown per-ty
     );
   });
 
+  it('hardens NotificationDropdown markAsRead and markAllAsRead against silent failures', () => {
+    const dropdownSrc = fs.readFileSync(
+      path.join(ROOT, 'src/components/navigation/NotificationDropdown.tsx'),
+      'utf8'
+    );
+    expect(dropdownSrc).toMatch(
+      /receipt\?\.success !== true[\s\S]*?setMuteError\('Could Not Mark Notification Read\. Please Try Again\.'\)/
+    );
+    expect(dropdownSrc).toMatch(
+      /socialReceipt\?\.success !== true[\s\S]*?pokerReceipt\?\.success !== true[\s\S]*?setMuteError\('Read Status Could Not Be Confirmed\. Please Try Again\.'\)/
+    );
+  });
+
   it('hardens NotificationsPage delete against silent 0-row refusals and keeps diamond_spin_settlement visible under authenticated RLS', () => {
     const pageSrc = fs.readFileSync(path.join(ROOT, 'src/pages/NotificationsPage.tsx'), 'utf8');
     expect(pageSrc).toMatch(/typeof payload\.deleted === 'number' && payload\.deleted === 0/);
@@ -117,7 +130,7 @@ describe('Club Arena Phase 3: Muted Notifications manager & bell dropdown per-ty
     const migSrc = fs.readFileSync(
       path.join(
         ROOT,
-        'supabase/migrations/20261213023000_diamond_spin_settlement_visible_to_authenticated_rls.sql'
+        'supabase/migrations/20261213101800_diamond_spin_settlement_visible_to_authenticated_rls.sql'
       ),
       'utf8'
     );

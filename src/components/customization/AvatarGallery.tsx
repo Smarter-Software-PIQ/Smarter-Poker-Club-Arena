@@ -41,7 +41,7 @@ import { avatarService, type Avatar } from '../../services/AvatarService';
 import { masterBus } from '../../core/MasterBus';
 import { haptic } from '../../services/SoundService';
 import './AvatarGallery.css';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 import { AvatarCustomizer } from './AvatarCustomizer';
 import AvatarCosmetics from '../avatars/AvatarCosmetics';
@@ -654,9 +654,7 @@ export function AvatarGallery({
               src={getAvatarWithFallback(currentAvatarUrl, userId, 'Current')}
               alt="Current Avatar"
               className="ag-preview__img ag-preview__img--current"
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = generateDefaultAvatar();
-              }}
+              onError={handleAvatarImageError}
             />
             {/* The equipped frame/aura is drawn on BOTH previews, not just the
                 pending one: a player changing only their frame leaves the two
@@ -674,9 +672,7 @@ export function AvatarGallery({
               src={getAvatarWithFallback(selectedAvatar, userId, 'Selected')}
               alt="Selected Avatar"
               className="ag-preview__img ag-preview__img--selected"
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = generateDefaultAvatar();
-              }}
+              onError={handleAvatarImageError}
             />
             <AvatarCosmetics frame={equippedFrame} aura={equippedAura} />
             <span className="ag-preview__label">{unchanged ? 'Unchanged' : 'New'}</span>
@@ -1021,9 +1017,7 @@ export function AvatarGallery({
                       )}
                       alt={avatar.name}
                       className="ag-item__img"
-                      onError={(e) => {
-                        (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                      }}
+                      onError={handleAvatarImageError}
                     />
                     {isLocked && <div className="ag-item__lock">Premium</div>}
                     {isUnlockedByPurchase && <div className="ag-item__owned">Owned</div>}

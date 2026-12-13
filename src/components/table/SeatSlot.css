@@ -425,10 +425,12 @@
   translate: calc(-1 * var(--sp-opponent-x, 0px)) calc(-1 * var(--sp-opponent-y, 0px));
 }
 @media (min-width: 769px), (orientation: landscape) {
-  .table-page .seat:not(.seat--hero) .seat__wager-group:has(.seat__allin-puck) {
+  .table-page .seat:not(.seat--hero) .seat__wager-group:has(.seat__allin-puck),
+  .table-page .seat:not(.seat--hero) .seat__wager-group--allin {
     translate: calc(-1 * var(--sp-opponent-x, 0px)) calc(-1 * var(--sp-opponent-y, 0px));
   }
-  .table-page .seat:not(.seat--hero) .seat__wager-group:has(.seat__allin-puck) > .seat__bet-chips {
+  .table-page .seat:not(.seat--hero) .seat__wager-group:has(.seat__allin-puck) > .seat__bet-chips,
+  .table-page .seat:not(.seat--hero) .seat__wager-group--allin > .seat__bet-chips {
     translate: none;
   }
 }
@@ -680,22 +682,9 @@
   left: var(--sp-note-dot-left, auto);
   right: var(--sp-note-dot-right, 2px);
 }
-/* Between 481 and 640px in portrait the six-max and full-ring fans swap
-   shoulders (the block near the end of this file), so the marker does too. */
-@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
-  .table-page:where([data-seats='6'], [data-seats='9']) .seat--cards-left {
-    --sp-note-left: -2px;
-    --sp-note-right: auto;
-    --sp-note-dot-left: auto;
-    --sp-note-dot-right: 2px;
-  }
-  .table-page:where([data-seats='6'], [data-seats='9']) .seat--cards-right {
-    --sp-note-left: auto;
-    --sp-note-right: -2px;
-    --sp-note-dot-left: 2px;
-    --sp-note-dot-right: auto;
-  }
-}
+/* Closed opponent fans remain strictly outboard at every viewport (left on
+   `.seat--cards-left`, right on `.seat--cards-right`), so the Post-It marker
+   stays on the opposite (inboard) shoulder everywhere with zero media swap. */
 
 /* TAP THE POST-IT (2026-12-03). The seat's post-it carries a real button
    when the table gives it somewhere to go (SeatSlot `onNoteOpen`). It is laid
@@ -1458,6 +1447,26 @@
   );
 }
 
+/* Preferred Seat Auto-Rotation (PR 4C/hardening): when Hero sits on a non-bottom
+   custom visual slot, never apply the bottom-center -30px vertical chip lift
+   (which pushes chips UP onto Hero's avatar/top rail on upper seats). */
+.seat-wrapper--hero-custom-slot .seat--hero .seat__bet-chips,
+.seat-wrapper--hero-custom-slot .seat--hero .seat__wager-group:has(.seat__allin-puck),
+.seat-wrapper--hero-custom-slot .seat--hero .seat__wager-group--allin {
+  transform: translate(
+    calc(-50% + var(--bet-offset-x, 0px)),
+    calc(-50% + var(--bet-offset-y, 0px))
+  );
+}
+
+/* When Hero sits on a top-cap preferred seat, anchor Hero's action pill below
+   the plate so it never clips off the top edge behind the tab bar / BBJ. */
+.seat-wrapper--hero-custom-slot.seat-wrapper--cap .seat--hero .seat__action,
+.seat-wrapper--hero-custom-slot.seat-wrapper--top .seat--hero .seat__action {
+  top: calc(100% + 4px);
+  bottom: auto;
+}
+
 /* Dan 2026-08-15, verbatim: "HERO SHOULD NEVER BE FADED UNTIL THEY FOLD, EVEN
    WHEN ACTION ISN'T ON THEM. They should never be faded while they have a
    live hand." seat--in-hand is present exactly while status is active/all_in
@@ -1860,9 +1869,12 @@
   --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
   /* How far the cluster's inner card reaches ONTO the avatar. Dan 2026-08-26
      round 3: "opponents' hole cards should be overlapping the avatar faces
-     like in the shared reference." The cluster sits IN FRONT of the art,
-     roughly straddling the avatar's edge: 0.8 of a card width inside it. */
-  --vh-overlap: calc(var(--vh-card-w) * 0.8);
+     like in the shared reference." Two-card Hold'em sits 0.8 card widths into
+     the outer shoulder; wider 4/5/6-card Omaha fans tuck an additional 0.2 card
+     widths per extra card so their rotated outer card stays inside narrow phone
+     viewports (e.g. 6-max PLO4/PLO6 lower rail seats) while remaining strictly
+     outboard of seat center and clear of the table felt. */
+  --vh-overlap: calc(var(--vh-card-w) * (0.8 + max(0, var(--vh-n) - 2) * 0.2));
   --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
   /* Mirrors the splay on left-hand clusters; flipped by `.seat--cards-left`. */
   --vh-dir: 1;
@@ -3032,7 +3044,8 @@
 /* Puck and chips side by side, so the wager slot grows across the felt rather
    than up it: a side player's slot has far more width than height between the
    board, the masthead and the rail. */
-.seat__bet-chips:has(.seat__allin-puck) {
+.seat__bet-chips:has(.seat__allin-puck),
+.seat__bet-chips[data-wager-kind='all-in'] {
   flex-direction: row;
   gap: 3px;
 }
@@ -5438,37 +5451,9 @@
   .table-page[data-seats='6'][data-hero='false'] .seat-wrapper {
     --sp-bust-scale: 2.3;
   }
-  .table-page:where([data-seats='6'], [data-seats='9'])
-    .seat--cards-left
-    .seat__cards--opponent:not(.seat__cards--revealed) {
-    right: auto;
-    left: calc(50% + var(--seat-avatar-size, 84px) / 2 + 4px);
-    --vh-dir: 1;
-  }
-  .table-page:where([data-seats='6'], [data-seats='9'])
-    .seat--cards-right
-    .seat__cards--opponent:not(.seat__cards--revealed) {
-    left: auto;
-    right: calc(50% + var(--seat-avatar-size, 84px) / 2 + 4px);
-    --vh-dir: -1;
-  }
-}
-
-@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
-  .table-page:where([data-seats='6'], [data-seats='9'])
-    .seat--cards-left
-    .seat__cards--opponent:not(.seat__cards--revealed)
-    .seat__card {
-    left: calc(var(--vh-i, 0) * var(--vh-step));
-    right: auto;
-  }
-  .table-page:where([data-seats='6'], [data-seats='9'])
-    .seat--cards-right
-    .seat__cards--opponent:not(.seat__cards--revealed)
-    .seat__card {
-    right: calc(var(--vh-i, 0) * var(--vh-step));
-    left: auto;
-  }
+  /* Closed opponent fans stay strictly outboard via the canonical base rules
+     (`.seat--cards-left` left of seat, `.seat--cards-right` right of seat) so
+     cards never cross onto the table rail or felt on 481-640px portrait tables. */
 }
 
 @media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
@@ -5933,15 +5918,17 @@
 
 /* ═══════════════════════════════════════════════════════════════════════════
    DESKTOP OPPONENT CARD-BACK VISIBILITY, IN-HAND CLARITY & BOUNTY LAYERING
-   (2026-12-11)
+   (2026-12-11; outboard PokerBros contract restored 2026-12-13)
    ═══════════════════════════════════════════════════════════════════════════
    1. Revealed showdown cards (z-index: 14) must ALWAYS paint above the seat's
       bounty pill (which defaulted to z-index: 31 and covered revealed hands
       like +11.04 over 7-9 at showdown).
-   2. On desktop (>= 769px wide, > 500px tall), resting opponent face-down
-      card backs move inboard onto the felt edge clear of avatars, nameplates,
-      and bounty pills, size up to a clear readable floor (26px min height),
-      and carry a bright contrast rim + `placeHiddenFans` collision avoidance.
+   2. On desktop (>= 769px wide and short fine-pointer laptops), resting
+      opponent face-down card backs strictly preserve the canonical PokerBros
+      outboard placement (left on `.seat--cards-left`, right on
+      `.seat--cards-right`, never touching the table) and compact rosette
+      proportion (`max(17px, var(--seat-avatar-size) * 0.346)`), with crisp
+      contrast rim, corner-drop clearance above the plate, and active z-index.
    3. Live in-hand opponent plates carry a clearer gold border so active hands
       read unmistakably against folded seats at a glance. */
 .table-page .seat:has(> .seat__cards--revealed) > .seat__bounty {
@@ -5950,14 +5937,14 @@
 
 @media (min-width: 769px) and (min-height: 501px) {
   .table-page .seat__cards--opponent:not(.seat__cards--revealed) {
-    --vh-card-h: max(26px, calc(var(--seat-avatar-size, 84px) * 0.42));
+    --vh-card-h: max(17px, calc(var(--seat-avatar-size, 84px) * 0.346));
     --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
-    --vh-step-f: var(--vh-step-f-base, 0.38);
+    --vh-step-f: var(--vh-step-f-base, 0.3);
     --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
+    --vh-overlap: calc(var(--vh-card-w) * (0.8 + max(0, var(--vh-n) - 2) * 0.2));
     --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
-    --vh-rot-scale: 0.45;
     --vh-outer-angle: calc(
-      (var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 0.45)
+      (var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 1)
     );
     --vh-corner-drop: calc(
       var(--vh-card-w) * 0.5 * sin(var(--vh-outer-angle)) + var(--vh-card-h) * 0.2 *
@@ -5966,7 +5953,6 @@
     top: calc(
       var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop)
     );
-    translate: var(--sp-fan-clear-x, 0px) var(--sp-fan-clear-y, 0px);
     z-index: 6;
     filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.72)) var(--sp-note-scene,);
   }
@@ -5983,48 +5969,12 @@
       0 2px 5px rgba(0, 0, 0, 0.65);
   }
 
-  /* Inboard closed-fan placement on desktop: right of left-rail seats and left
-     of right-rail seats, starting 10px clear of the avatar edge so the Post-It
-     marker stays on its approved inboard shoulder without overlap even on
-     6-card closed hands (and placeHiddenFans explicitly dodges .seat__note-marker). */
-  .table-page .seat--cards-left .seat__cards--opponent:not(.seat__cards--revealed) {
-    right: auto;
-    left: calc(50% + var(--seat-avatar-size, 84px) / 2 + 10px);
-    --vh-dir: 1;
-  }
-
-  .table-page .seat--cards-left .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
-    left: calc(var(--vh-i, 0) * var(--vh-step));
-    right: auto;
-  }
-
-  .table-page .seat--cards-right .seat__cards--opponent:not(.seat__cards--revealed) {
-    left: auto;
-    right: calc(50% + var(--seat-avatar-size, 84px) / 2 + 10px);
-    --vh-dir: -1;
-  }
-
-  .table-page .seat--cards-right .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
-    right: calc(var(--vh-i, 0) * var(--vh-step));
-    left: auto;
-  }
-
-  /* 9/10-max top-cap seats sit closely side-by-side along the top arc: keep their
-     inboard closed fans tighter to their own avatar so they clear neighboring caps. */
+  /* 9/10-max top-cap seats sit closely side-by-side along the top arc: keep
+     their outboard closed fan splay tight so it never clips a neighbor. */
   .table-page:where([data-seats='9'], [data-seats='10'])
     .seat-wrapper--cap
-    .seat--cards-left
     .seat__cards--opponent:not(.seat__cards--revealed) {
-    left: calc(50% + var(--seat-avatar-size, 84px) / 2 + 4px);
-    --vh-rot-scale: 0.35;
-  }
-
-  .table-page:where([data-seats='9'], [data-seats='10'])
-    .seat-wrapper--cap
-    .seat--cards-right
-    .seat__cards--opponent:not(.seat__cards--revealed) {
-    right: calc(50% + var(--seat-avatar-size, 84px) / 2 + 4px);
-    --vh-rot-scale: 0.35;
+    --vh-rot-scale: 0.7;
   }
 
   /* Clearer active-in-hand cue on desktop nameplates so live hands stand out
@@ -6038,19 +5988,18 @@
 }
 
 /* Short fine-pointer desktop viewports (1366x768 @ 150%, 1280x720 @ 125–150%,
-   where innerHeight drops to 360–500px): apply the exact same desktop inboard
-   card-back visibility, Post-It mirroring, and top-cap clearance while keeping
-   landscape touch phones strictly untouched. */
+   where innerHeight drops to 360–500px): apply the exact same compact outboard
+   PokerBros card-back treatment while keeping landscape touch phones untouched. */
 @media (min-width: 769px) and (min-height: 360px) and (max-height: 500px) and (pointer: fine) {
   .table-page .seat__cards--opponent:not(.seat__cards--revealed) {
-    --vh-card-h: max(26px, calc(var(--seat-avatar-size, 84px) * 0.42));
+    --vh-card-h: max(17px, calc(var(--seat-avatar-size, 84px) * 0.346));
     --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
-    --vh-step-f: var(--vh-step-f-base, 0.38);
+    --vh-step-f: var(--vh-step-f-base, 0.3);
     --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
+    --vh-overlap: calc(var(--vh-card-w) * (0.8 + max(0, var(--vh-n) - 2) * 0.2));
     --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
-    --vh-rot-scale: 0.45;
     --vh-outer-angle: calc(
-      (var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 0.45)
+      (var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 1)
     );
     --vh-corner-drop: calc(
       var(--vh-card-w) * 0.5 * sin(var(--vh-outer-angle)) + var(--vh-card-h) * 0.2 *
@@ -6059,7 +6008,6 @@
     top: calc(
       var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop)
     );
-    translate: var(--sp-fan-clear-x, 0px) var(--sp-fan-clear-y, 0px);
     z-index: 6;
     filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.72)) var(--sp-note-scene,);
   }
@@ -6074,42 +6022,10 @@
       0 2px 5px rgba(0, 0, 0, 0.65);
   }
 
-  .table-page .seat--cards-left .seat__cards--opponent:not(.seat__cards--revealed) {
-    right: auto;
-    left: calc(50% + var(--seat-avatar-size, 84px) / 2 + 10px);
-    --vh-dir: 1;
-  }
-
-  .table-page .seat--cards-left .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
-    left: calc(var(--vh-i, 0) * var(--vh-step));
-    right: auto;
-  }
-
-  .table-page .seat--cards-right .seat__cards--opponent:not(.seat__cards--revealed) {
-    left: auto;
-    right: calc(50% + var(--seat-avatar-size, 84px) / 2 + 10px);
-    --vh-dir: -1;
-  }
-
-  .table-page .seat--cards-right .seat__cards--opponent:not(.seat__cards--revealed) .seat__card {
-    right: calc(var(--vh-i, 0) * var(--vh-step));
-    left: auto;
-  }
-
   .table-page:where([data-seats='9'], [data-seats='10'])
     .seat-wrapper--cap
-    .seat--cards-left
     .seat__cards--opponent:not(.seat__cards--revealed) {
-    left: calc(50% + var(--seat-avatar-size, 84px) / 2 + 4px);
-    --vh-rot-scale: 0.35;
-  }
-
-  .table-page:where([data-seats='9'], [data-seats='10'])
-    .seat-wrapper--cap
-    .seat--cards-right
-    .seat__cards--opponent:not(.seat__cards--revealed) {
-    right: calc(50% + var(--seat-avatar-size, 84px) / 2 + 4px);
-    --vh-rot-scale: 0.35;
+    --vh-rot-scale: 0.7;
   }
 
   .table-page .seat--in-hand:not(.seat--folded):not(.seat--active) .seat__info {
@@ -6127,11 +6043,16 @@
    card-back visibility strictly under `.table-page--desktop-stage` so phones,
    iPads, and non-stage tablets remain 100% untouched. */
 @media (max-width: 768px) {
-  .table-page--desktop-stage .seat-wrapper {
+  /* Higher-specificity desktop-stage neutralization defeats 481..640px portrait
+     phone rules (up to specificity 0,5,0) without affecting phones or iPads. */
+  .table-page.table-page--desktop-stage .seat-wrapper,
+  .table-page.table-page--desktop-stage[data-seats] .seat-wrapper,
+  .table-page.table-page--desktop-stage[data-seats='6'][data-hero='false'] .seat-wrapper,
+  .table-page.table-page--desktop-stage[data-seats='9'] .seat-wrapper {
     --sp-bust-scale: 1.45;
   }
 
-  .table-page--desktop-stage:not(.table-page--tournament):where(
+  .table-page.table-page--desktop-stage:not(.table-page--tournament):where(
       [data-seats='7'],
       [data-seats='8'],
       [data-seats='9']
@@ -6140,13 +6061,13 @@
     --sp-bust-scale: 1.05;
   }
 
-  .table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat {
+  .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat {
     --seat-avatar-full: clamp(50px, calc(var(--table-w, 360px) * 0.158), 124px);
     --seat-avatar-base: var(--seat-avatar-full);
-    --seat-plate-min-width: clamp(66px, calc(var(--table-w, 360px) * 0.235), 112px);
+    --seat-plate-min-width: clamp(82px, calc(var(--table-w, 480px) * 0.24), 128px);
   }
 
-  .table-page--desktop-stage:not(.table-page--tournament):where(
+  .table-page.table-page--desktop-stage:not(.table-page--tournament):where(
       [data-seats='7'],
       [data-seats='8'],
       [data-seats='9']
@@ -6156,38 +6077,57 @@
     --seat-avatar-base: min(var(--seat-avatar-full), 76px);
   }
 
-  .table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__info {
+  .table-page.table-page--desktop-stage .seat-wrapper .seat__info,
+  .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__info {
     min-height: 54px;
-    padding: 8px 6px;
+    padding: 4px 7px;
   }
 
-  .table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__name {
-    font-size: 0.875rem;
+  .table-page.table-page--desktop-stage .seat-wrapper .seat__name,
+  .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__name {
+    font-size: min(1.52rem, calc(1.14rem * var(--sp-dt-scale, 1)));
+    line-height: 1.12;
   }
 
-  .table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__stack {
-    font-size: 1rem;
+  .table-page.table-page--desktop-stage .seat-wrapper .seat__stack,
+  .table-page.table-page--desktop-stage .seat-wrapper:not(.seat-wrapper--hero) .seat__stack {
+    font-size: min(1.72rem, calc(1.28rem * var(--sp-dt-scale, 1)));
+    line-height: 1.12;
+    font-weight: 800;
   }
 
-  .table-page--desktop-stage .seat.seat--hero {
+  .table-page.table-page--desktop-stage .seat.seat--hero,
+  .table-page.table-page--desktop-stage.table-page--tournament[data-seats='9']
+    .seat-wrapper--hero
+    .seat:not(.seat--empty) {
     --seat-avatar-hero-ratio: 1.3333;
   }
 
-  .table-page--desktop-stage .seat__cards--hero.seat__cards--revealed:has(> :nth-child(4)),
-  .table-page--desktop-stage .seat__cards--hero.seat__cards--revealed:has(> :nth-child(5)),
-  .table-page--desktop-stage .seat__cards--hero.seat__cards--revealed:has(> :nth-child(6)) {
+  .table-page.table-page--desktop-stage
+    .seat__cards--hero.seat__cards--revealed:has(> :nth-child(4)),
+  .table-page.table-page--desktop-stage
+    .seat__cards--hero.seat__cards--revealed:has(> :nth-child(5)),
+  .table-page.table-page--desktop-stage
+    .seat__cards--hero.seat__cards--revealed:has(> :nth-child(6)) {
     --sp-hero-card-w: var(--sp-cardrev-w, 44px);
   }
 
-  .table-page--desktop-stage .seat > .seat__action,
-  .table-page--desktop-stage .seat-wrapper--top .seat__action,
-  .table-page--desktop-stage .seat-wrapper--cap .seat__action {
+  .table-page.table-page--desktop-stage .seat > .seat__action,
+  .table-page.table-page--desktop-stage .seat-wrapper--top .seat__action,
+  .table-page.table-page--desktop-stage .seat-wrapper--cap .seat__action,
+  .table-page.table-page--desktop-stage[data-seats='6'] .seat-wrapper--cap .seat > .seat__action,
+  .table-page.table-page--desktop-stage[data-seats='9'] .seat-wrapper--cap .seat > .seat__action {
     top: -26px;
     bottom: auto;
     left: 50%;
   }
 
-  .table-page--desktop-stage .seat__wager-group:has(.seat__allin-puck) {
+  .table-page.table-page--desktop-stage .seat-wrapper--cap {
+    --sp-six-cap-overlap: 3px;
+  }
+
+  .table-page.table-page--desktop-stage .seat__wager-group:has(.seat__allin-puck),
+  .table-page.table-page--desktop-stage .seat__wager-group--allin {
     position: absolute;
     left: 50%;
     top: 50%;
@@ -6195,33 +6135,40 @@
       calc(-50% + var(--bet-offset-x, 0px)),
       calc(-50% + var(--bet-offset-y, 0px))
     );
+    translate: calc(var(--sp-opponent-x, 0px) * -1) calc(var(--sp-opponent-y, 0px) * -1);
     display: flex;
     align-items: center;
     gap: 3px;
     z-index: 5;
   }
 
-  .table-page--desktop-stage .seat--hero .seat__wager-group:has(.seat__allin-puck) {
+  .table-page.table-page--desktop-stage
+    .seat-wrapper--hero:not(.seat-wrapper--hero-custom-slot)
+    .seat--hero
+    .seat__wager-group:has(.seat__allin-puck) {
     transform: translate(
       calc(-50% + var(--bet-offset-x, 0px)),
       calc(-50% + var(--bet-offset-y, 0px) - 30px)
     );
   }
 
-  .table-page--desktop-stage .seat__wager-group:has(.seat__allin-puck) > .seat__bet-chips {
+  .table-page.table-page--desktop-stage
+    .seat__wager-group:has(.seat__allin-puck)
+    > .seat__bet-chips {
     position: static;
     transform: none;
+    translate: none;
   }
 
   .table-page--desktop-stage .seat__cards--opponent:not(.seat__cards--revealed) {
-    --vh-card-h: max(26px, calc(var(--seat-avatar-size, 84px) * 0.42));
+    --vh-card-h: max(17px, calc(var(--seat-avatar-size, 84px) * 0.346));
     --vh-card-w: calc(var(--vh-card-h) * 2 / 3);
-    --vh-step-f: var(--vh-step-f-base, 0.38);
+    --vh-step-f: var(--vh-step-f-base, 0.3);
     --vh-step: calc(var(--vh-card-w) * var(--vh-step-f));
+    --vh-overlap: calc(var(--vh-card-w) * (0.8 + max(0, var(--vh-n) - 2) * 0.2));
     --vh-fan-w: calc(var(--vh-card-w) + (var(--vh-n) - 1) * var(--vh-step));
-    --vh-rot-scale: 0.45;
     --vh-outer-angle: calc(
-      (var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 0.45)
+      (var(--vh-n) - 1) / 2 * var(--vh-rot-step, 7deg) * var(--vh-rot-scale, 1)
     );
     --vh-corner-drop: calc(
       var(--vh-card-w) * 0.5 * sin(var(--vh-outer-angle)) + var(--vh-card-h) * 0.2 *
@@ -6230,7 +6177,6 @@
     top: calc(
       var(--seat-avatar-size, 84px) - var(--sp-wrap-overlap, 6px) - 1px - var(--vh-corner-drop)
     );
-    translate: var(--sp-fan-clear-x, 0px) var(--sp-fan-clear-y, 0px);
     z-index: 6;
     filter: drop-shadow(0 2px 5px rgba(0, 0, 0, 0.72)) var(--sp-note-scene,);
   }
@@ -6247,48 +6193,10 @@
       0 2px 5px rgba(0, 0, 0, 0.65);
   }
 
-  .table-page--desktop-stage .seat--cards-left .seat__cards--opponent:not(.seat__cards--revealed) {
-    right: auto;
-    left: calc(50% + var(--seat-avatar-size, 84px) / 2 + 10px);
-    --vh-dir: 1;
-  }
-
-  .table-page--desktop-stage
-    .seat--cards-left
-    .seat__cards--opponent:not(.seat__cards--revealed)
-    .seat__card {
-    left: calc(var(--vh-i, 0) * var(--vh-step));
-    right: auto;
-  }
-
-  .table-page--desktop-stage .seat--cards-right .seat__cards--opponent:not(.seat__cards--revealed) {
-    left: auto;
-    right: calc(50% + var(--seat-avatar-size, 84px) / 2 + 10px);
-    --vh-dir: -1;
-  }
-
-  .table-page--desktop-stage
-    .seat--cards-right
-    .seat__cards--opponent:not(.seat__cards--revealed)
-    .seat__card {
-    right: calc(var(--vh-i, 0) * var(--vh-step));
-    left: auto;
-  }
-
   .table-page--desktop-stage:where([data-seats='9'], [data-seats='10'])
     .seat-wrapper--cap
-    .seat--cards-left
     .seat__cards--opponent:not(.seat__cards--revealed) {
-    left: calc(50% + var(--seat-avatar-size, 84px) / 2 + 4px);
-    --vh-rot-scale: 0.35;
-  }
-
-  .table-page--desktop-stage:where([data-seats='9'], [data-seats='10'])
-    .seat-wrapper--cap
-    .seat--cards-right
-    .seat__cards--opponent:not(.seat__cards--revealed) {
-    right: calc(50% + var(--seat-avatar-size, 84px) / 2 + 4px);
-    --vh-rot-scale: 0.35;
+    --vh-rot-scale: 0.7;
   }
 
   .table-page--desktop-stage .seat--in-hand:not(.seat--folded):not(.seat--active) .seat__info {
@@ -6328,37 +6236,11 @@
     white-space: nowrap;
     text-align: center;
   }
-
-  .seat__hover-inspect-name {
-    max-width: 200px;
-    white-space: normal;
-    overflow-wrap: anywhere;
-    font-size: 12px;
-    font-weight: 800;
-    color: #f4f7fb;
-  }
-
-  .seat__hover-inspect-stack {
-    font-size: 11px;
-    font-weight: 700;
-    color: #4dc660;
-    font-variant-numeric: tabular-nums;
-  }
-
-  .seat__hover-inspect-bounty {
-    font-size: 10.5px;
-    font-weight: 700;
-    color: #74dfff;
-  }
-
-  .seat__hover-inspect-note {
-    font-size: 10px;
-    font-weight: 600;
-    color: #9aa5b3;
-  }
 }
 
-/* 2-in-1 touchscreen Windows laptops with attached mouse/trackpad. */
+/* 2-in-1 touchscreen Windows laptops (Surface/XPS/Yoga): mirror tooltip
+   container when primary pointer reports coarse touch but a fine mouse/trackpad
+   is attached. */
 @media (any-hover: hover) and (any-pointer: fine) {
   .seat__hover-inspect {
     position: absolute;
@@ -6381,6 +6263,34 @@
     white-space: nowrap;
     text-align: center;
   }
+}
+
+.seat__hover-inspect-name {
+  max-width: 200px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 12px;
+  font-weight: 800;
+  color: #f4f7fb;
+}
+
+.seat__hover-inspect-stack {
+  font-size: 11px;
+  font-weight: 700;
+  color: #4dc660;
+  font-variant-numeric: tabular-nums;
+}
+
+.seat__hover-inspect-bounty {
+  font-size: 10.5px;
+  font-weight: 700;
+  color: #74dfff;
+}
+
+.seat__hover-inspect-note {
+  font-size: 10px;
+  font-weight: 600;
+  color: #9aa5b3;
 }
 
 /* PR 4C: WCAG 2.1 AA keyboard focus parity for opponent seat quick-inspect
@@ -6414,16 +6324,30 @@
   text-align: center;
 }
 
-/* PR 4C: Desktop Preferred Seat Auto-Rotation — when hero selects a custom chair
-   on the right side of the oval, keep hero's hole cards inboard to the left of
-   the avatar so they never clip off the right rail (including inside narrow
-   481..768px Windows split-screen `.table-page--desktop-stage`). */
+/* PR 4C + Hardening: Desktop Preferred Seat Auto-Rotation.
+   `seatCardSide(x, y)` stamps `.seat--cards-right` on RIGHT-side seats (x >= 50)
+   and `.seat--cards-left` on LEFT-side seats (x < 50). Default `.seat__cards--hero`
+   uses `left: calc(100% + 8px)` (to the right of the avatar), which is already
+   INBOARD for left-side chairs and OUTBOARD for right-side chairs — so right-side
+   chairs MUST flip to `left: auto; right: calc(100% + 8px)` to stay inboard.
+   Also center cards vertically beside the custom-slot pod and disable the bottom-
+   center PLO6 leftward fan shift so Hero never clips off the left rail. */
 @media (min-width: 769px) {
   .seat-wrapper--hero-custom-slot {
     --hero-lift: 0px;
   }
 
-  .seat-wrapper--hero-custom-slot .seat--hero.seat--cards-left > .seat__cards--hero {
+  .seat-wrapper--hero-custom-slot .seat.seat--hero:has(> .seat__cards--hero[data-card-count='6']) {
+    --sp-hero-fan-shift: 0px;
+  }
+
+  .seat-wrapper--hero-custom-slot .seat--hero > .seat__cards--hero {
+    top: 0;
+    bottom: 0;
+    align-items: center;
+  }
+
+  .seat-wrapper--hero-custom-slot .seat--hero.seat--cards-right > .seat__cards--hero {
     left: auto;
     right: calc(100% + 8px);
   }
@@ -6436,9 +6360,55 @@
 
   .table-page--desktop-stage
     .seat-wrapper--hero-custom-slot
-    .seat--hero.seat--cards-left
+    .seat.seat--hero:has(> .seat__cards--hero[data-card-count='6']) {
+    --sp-hero-fan-shift: 0px;
+  }
+
+  .table-page--desktop-stage .seat-wrapper--hero-custom-slot .seat--hero > .seat__cards--hero {
+    top: 0;
+    bottom: 0;
+    align-items: center;
+  }
+
+  .table-page--desktop-stage
+    .seat-wrapper--hero-custom-slot
+    .seat--hero.seat--cards-right
     > .seat__cards--hero {
     left: auto;
     right: calc(100% + 8px);
   }
+}
+
+/* Reduced-motion hardening: `.seat__info` carries `data-motion="keep"` so its
+   turn-countdown `ActionTimerRing` remains animated (a duration-carrying clock).
+   Explicitly suppress the 5 decorative child animations inside `.seat__info`
+   (including the 1Hz `.seat__tb-active` flash) under `prefers-reduced-motion: reduce`. */
+@media (prefers-reduced-motion: reduce) {
+  .seat__info[data-motion='keep'] .seat__tb-active,
+  .seat__info[data-motion='keep'] .seat__stack--critical,
+  .seat--winner .seat__info[data-motion='keep'] .seat__stack,
+  .seat__info[data-motion='keep'] .seat__stack--up,
+  .seat__info[data-motion='keep'] .seat__stack--down {
+    animation: none !important;
+  }
+
+  .seat__info[data-motion='keep'] .seat__stack-delta {
+    animation-duration: 1ms !important;
+    animation-iteration-count: 1 !important;
+  }
+}
+
+/* Browser Minimum Font Size & fast-click hygiene on desktop seat plates/badges:
+   never overflow plate boundaries or highlight/drag chrome on rapid clicks. */
+.seat,
+.seat__info,
+.seat__cards {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-user-drag: none;
+}
+
+.seat__name,
+.seat__stack {
+  min-width: 0;
 }

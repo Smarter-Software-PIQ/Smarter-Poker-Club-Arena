@@ -21,7 +21,7 @@ import React, { useState, useEffect, useId, useRef } from 'react';
 import { sanitizeInput } from '../../utils/sanitizeInput';
 import './UserProfileEdit.css';
 import {
-  generateDefaultAvatar,
+  handleAvatarImageError,
   getAvatarWithFallback,
   getDefaultPokerAvatarUrl,
 } from '../../utils/avatarGenerator';
@@ -222,9 +222,7 @@ export function UserProfileEdit({
                     : getDefaultPokerAvatarUrl()
                 }
                 alt=""
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                }}
+                onError={handleAvatarImageError}
               />
             </div>
             <p className="avatar-note">

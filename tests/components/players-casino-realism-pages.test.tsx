@@ -426,7 +426,7 @@ describe('Players detail surfaces', () => {
     expect(portrait).toHaveAttribute('src', url);
     expect(identity.querySelectorAll('img')).toHaveLength(1);
     fireEvent.error(portrait);
-    expect(portrait.getAttribute('src')).toMatch(/^data:image\/svg\+xml/);
+    expect(portrait.getAttribute('src')).toContain('free_ninja@2x.webp');
     expect(within(identity).getByRole('heading', { name: 'River Shark' })).toBeVisible();
   });
 

@@ -25,11 +25,8 @@ import {
   topChairRailViewport,
   topChairRest,
 } from '../components/table/topChairRail';
-import {
-  placeProtectedCardRow,
-  placeHiddenFans,
-  type CardBox,
-} from '../lib/protectedCardPlacement';
+import { placeProtectedCardRow, type CardBox } from '../lib/protectedCardPlacement';
+import { DESKTOP_DISPLAY_REPAIR_EVENT, subscribeMediaQuery } from '../lib/desktopTableFit';
 import {
   assignProtectedWagers,
   capWagerSlot,
@@ -899,33 +896,23 @@ export function useProtectedCardLayout(
       const scale = tableRenderScale(scaler);
       const pageBox = page.getBoundingClientRect();
       const desktopStage = isDesktopStage();
-      // Phone reference layout (481–640px portrait) and desktop (>= 769px wide
-      // or active `.table-page--desktop-stage` split-screen) both place closed
-      // opponent fans inboard onto the felt and keep them clear of neighbors,
-      // bounties, and the board via placeHiddenFans.
-      // Compact <=480px compatibility layouts keep their established outboard fans.
-      const desktopInwardFans = window.innerWidth >= 769 && window.innerHeight > 500;
-      const desktopFineShortInwardFans =
-        window.innerWidth >= 769 &&
-        window.innerHeight >= 360 &&
-        typeof window.matchMedia === 'function' &&
-        window.matchMedia('(pointer: fine)').matches;
-      const inwardFans =
-        desktopStage ||
-        desktopInwardFans ||
-        desktopFineShortInwardFans ||
-        (window.innerWidth > 480 &&
-          window.innerWidth <= 640 &&
-          window.innerHeight > window.innerWidth &&
-          (page.getAttribute('data-seats') === '6' || page.getAttribute('data-seats') === '9'));
-      if (!inwardFans) {
-        scaler
-          .querySelectorAll<HTMLElement>('.seat__cards--opponent:not(.seat__cards--revealed)')
-          .forEach((fan) => {
-            fan.style.removeProperty('--sp-fan-clear-x');
-            fan.style.removeProperty('--sp-fan-clear-y');
-          });
-      }
+      // Closed opponent fans ALWAYS stay on their canonical outboard PokerBros
+      // shoulder (left on left-side seats, right on right-side & top-center
+      // seats) and never drift inboard onto the table felt. Clear any stale
+      // fan-clear offsets. Keep `phoneRefSixNine` solely for 481–640px portrait
+      // 6/9-max action captions and felt-wager clearance.
+      const phoneRefSixNine =
+        !desktopStage &&
+        window.innerWidth > 480 &&
+        window.innerWidth <= 640 &&
+        window.innerHeight > window.innerWidth &&
+        (page.getAttribute('data-seats') === '6' || page.getAttribute('data-seats') === '9');
+      scaler
+        .querySelectorAll<HTMLElement>('.seat__cards--opponent:not(.seat__cards--revealed)')
+        .forEach((fan) => {
+          fan.style.removeProperty('--sp-fan-clear-x');
+          fan.style.removeProperty('--sp-fan-clear-y');
+        });
       // Dan 2026-11-22: every top chair stands on its rail (topChairRail.ts).
       const railRule = topChairRailViewport(window.innerWidth, window.innerHeight);
       const railRest = topChairRest(
@@ -938,13 +925,15 @@ export function useProtectedCardLayout(
       const railTopSeat =
         !desktopStage &&
         sixSeatPhoneRail(page.getAttribute('data-seats'), window.innerWidth, window.innerHeight);
-      const markerCards = inwardFans
-        ? '.seat__cards .seat__card'
-        : '.seat--hero .seat__cards .seat__card,.seat__cards--revealed .seat__card';
+      const markerCards = '.seat--hero .seat__cards .seat__card,.seat__cards--revealed .seat__card';
       // Production uses the desktop-width viewport on phones. Preserve the
       // legacy <=480px fallback for browsers that ignore that viewport.
+      // Opt-in 16:10 landscape oval places seat 3 on the horizontal rail — do
+      // not yank it upward toward the portrait top-cap bar.
       const sixMax =
-        page.getAttribute('data-seats') === '6' && (desktopStage || pageBox.width > 480);
+        !page.classList.contains('table-page--desktop-landscape') &&
+        page.getAttribute('data-seats') === '6' &&
+        (desktopStage || pageBox.width > 480);
       for (const pod of scaler.querySelectorAll('.seat-wrapper--cap, .seat-wrapper--top')) {
         const seat = pod.querySelector<HTMLElement>('.seat');
         // The portrait top seat raises its plate and fan together. Other
@@ -996,7 +985,7 @@ export function useProtectedCardLayout(
         parseFloat(getComputedStyle(page).getPropertyValue('--sp-bbj-plate-h')) || 0;
       const chromeBottom = chrome.length
         ? Math.max(...chrome.map((box) => box.bottom))
-        : pageBox.top + plateHeight;
+        : pageBox.top + plateHeight * scale;
       if (sixMax || (!desktopStage && pageBox.width <= 768)) {
         // Each top pod's own placement, computed exactly as before. A second
         // pass below levels chairs that share one rail line.
@@ -1044,7 +1033,7 @@ export function useProtectedCardLayout(
             const shiftFor = (top: number) => {
               const clearance =
                 largeHand && window.innerHeight > window.innerWidth
-                  ? Math.max(8, cardHeight + 9 - (plateTop - top))
+                  ? Math.max(8, cardHeight + 9 - (plateTop - top) / scale)
                   : 8;
               // Dan 2026-10-26: the six-max top-centre villain rises to the
               // tab/action bar, with only the crown clipped. Corner jackpot
@@ -1362,7 +1351,7 @@ export function useProtectedCardLayout(
         // it tables can fill the whole lane between its plate and the tab bar.
         // Its caption then takes the nine-seat rail's answer: beside the shown
         // cards, never through them and never behind the bar.
-        if (inwardFans && (page.getAttribute('data-seats') === '9' || railTopSeat)) {
+        if (phoneRefSixNine && (page.getAttribute('data-seats') === '9' || railTopSeat)) {
           const header = page
             .closest('.multi-table-page')
             ?.querySelector('.multi-table-page__tab-bar-wrapper');
@@ -1419,7 +1408,6 @@ export function useProtectedCardLayout(
             }
           }
         }
-        if (inwardFans) placeHiddenFans(scaler, page, pageBox, scale);
         const canvas = scaler.getBoundingClientRect();
         // The painted chassis is tapered on a portrait phone only (TablePage.css,
         // 480px); a wider portrait felt is drawn flat, and the marker grid must
@@ -1503,7 +1491,7 @@ export function useProtectedCardLayout(
            the stack on the rail. Candidates now walk further in, and one is
            only eligible when the WHOLE wager box is on the painted felt with
            daylight to spare (see `wagerOnFelt`). */
-        const ninePhoneFelt = inwardFans && page.getAttribute('data-seats') === '9';
+        const ninePhoneFelt = phoneRefSixNine && page.getAttribute('data-seats') === '9';
         const board = ninePhoneFelt
           ? scaler.querySelector('.community-area')?.getBoundingClientRect()
           : undefined;
@@ -3080,13 +3068,6 @@ export function useProtectedCardLayout(
       }
       if (!phoneMarkers) placeRows(true);
       if (!phoneMarkers) clearWagersOfNoteMarkers();
-      if (
-        !phoneMarkers &&
-        inwardFans &&
-        scaler.querySelector('.seat__cards--opponent:not(.seat__cards--revealed)')
-      ) {
-        placeHiddenFans(scaler, page, pageBox, scale);
-      }
       // Once the original finite allocation is complete, later actions place
       // their own cards/chips around the chairs instead of moving a player.
       artwork.lock();
@@ -3274,13 +3255,30 @@ export function useProtectedCardLayout(
     });
     document.fonts?.addEventListener('loadingdone', schedule);
     document.addEventListener('fullscreenchange', schedule);
+    document.addEventListener('webkitfullscreenchange', schedule);
     window.addEventListener('resize', schedule);
+    window.addEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, schedule);
+    // Multi-monitor DPI drag: re-run protected card/seat placement when window moves
+    // between displays with different devicePixelRatio (even if CSS dimensions match).
+    let unsubDpr: (() => void) | null = null;
+    const armDpr = () => {
+      if (!active || typeof window === 'undefined' || !window.matchMedia) return;
+      const dpr = window.devicePixelRatio || 1;
+      unsubDpr = subscribeMediaQuery(window.matchMedia(`(resolution: ${dpr}dppx)`), () => {
+        unsubDpr?.();
+        unsubDpr = null;
+        schedule();
+        armDpr();
+      });
+    };
+    armDpr();
     scaler.addEventListener('animationend', onMotionEnd);
     scaler.addEventListener('transitionend', onMotionEnd);
     scaler.addEventListener('load', schedule, true);
     scaler.addEventListener('error', schedule, true);
     return () => {
       active = false;
+      unsubDpr?.();
       placeRef.current = null;
       artwork.stop();
       page
@@ -3288,7 +3286,9 @@ export function useProtectedCardLayout(
         ?.style.removeProperty('--sp-hero-hand-tool-shift');
       document.fonts?.removeEventListener('loadingdone', schedule);
       document.removeEventListener('fullscreenchange', schedule);
+      document.removeEventListener('webkitfullscreenchange', schedule);
       window.removeEventListener('resize', schedule);
+      window.removeEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, schedule);
       resetWagers();
       observer.disconnect();
       mutations.disconnect();

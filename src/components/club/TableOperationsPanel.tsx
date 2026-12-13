@@ -17,7 +17,7 @@ import { useIsMounted } from '../../hooks/useIsMounted';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
 import { useVisibleRead } from '../../hooks/useVisibleRead';
 import { tableService } from '../../services/TableService';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 import { useToast } from '../common/Toast';
 import { playerDisplayName } from '../../utils/playerDisplayName';
@@ -744,9 +744,7 @@ export default function TableOperationsPanel({ clubId }: Props) {
                               )}
                               alt=""
                               style={{ width: '100%', height: '100%', borderRadius: '50%' }}
-                              onError={(e) => {
-                                (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                              }}
+                              onError={handleAvatarImageError}
                             />
                           </div>
                           <div>

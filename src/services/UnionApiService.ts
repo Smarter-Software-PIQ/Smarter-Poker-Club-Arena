@@ -61,16 +61,25 @@ async function callUnionApi<T = Record<string, unknown>>(
       data.error || `Union API request failed (HTTP ${response.status})`
     ) as Error & {
       definitive?: boolean;
+      duplicate?: boolean;
       status?: number;
+      reason?: string;
     };
     error.status = response.status;
-    /* Only terminal validation/auth/not-found responses retire a money key.
-       408/409/425/429 are deliberately ambiguous: a proxy timeout or an
-       idempotency "already in progress" conflict can arrive while the first
-       command is still committing. Retrying either with a fresh key can move
-       funds twice. Transport exceptions and 5xx are ambiguous for the same
-       reason. */
-    error.definitive = [400, 401, 403, 404, 405, 422].includes(response.status);
+    if (typeof data.error === 'string') {
+      error.reason = data.error;
+    }
+    /* A confirmed DB duplicate (409 + duplicate: true, or legacy 409 "already
+       processed") proves the prior attempt already committed. Distinguish it
+       from idempotency.js's in-flight 409 ("currently processing"), which MUST
+       retain the retry key until the server settles. */
+    error.duplicate =
+      data.duplicate === true ||
+      (response.status === 409 && /already processed/i.test(String(data.error || '')));
+    /* Only terminal validation/auth/not-found/confirmed-duplicate responses
+       retire a money key. In-flight 409, 408/425/429, transport exceptions,
+       and 5xx remain ambiguous so a retry reuses the same op id. */
+    error.definitive = error.duplicate || [400, 401, 403, 404, 405, 422].includes(response.status);
     throw error;
   }
   return data;
@@ -186,8 +195,12 @@ export const unionApi = {
       { idempotencyKey }
     );
   },
-  moveRakeToChips(unionId: string, amount: number, notes?: string) {
-    return callUnionApi('union-wallet', { action: 'move_rake_to_chips', unionId, amount, notes });
+  moveRakeToChips(unionId: string, amount: number, notes?: string, idempotencyKey?: string) {
+    return callUnionApi(
+      'union-wallet',
+      { action: 'move_rake_to_chips', unionId, amount, notes },
+      { idempotencyKey }
+    );
   },
   processBbjPayout(params: {
     unionId: string;
@@ -295,15 +308,20 @@ export const unionApi = {
     unionId: string,
     amount: number,
     destination: 'main' | 'promo',
-    notes?: string
+    notes?: string,
+    idempotencyKey?: string
   ) {
-    return callUnionApi('union-wallet', {
-      action: 'bbj_backup_transfer',
-      unionId,
-      amount,
-      destination,
-      notes,
-    });
+    return callUnionApi(
+      'union-wallet',
+      {
+        action: 'bbj_backup_transfer',
+        unionId,
+        amount,
+        destination,
+        notes,
+      },
+      { idempotencyKey }
+    );
   },
 
   /**

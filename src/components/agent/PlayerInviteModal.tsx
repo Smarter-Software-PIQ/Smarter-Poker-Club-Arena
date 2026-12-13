@@ -36,7 +36,7 @@ import { sanitizePostgrestFilterValue } from '../../utils/postgrestFilter';
 import { AgentService } from '../../services/AgentService';
 import styles from './PlayerInviteModal.module.css';
 import { reportError } from '../../utils/errorReporter';
-import { generateDefaultAvatar, getAvatarWithFallback } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../../utils/playerDisplayName';
 import { publicOrigin } from '../../lib/appBase';
 import { getMyInviteLink } from '../../services/ClubInviteService';
@@ -442,9 +442,7 @@ export default function PlayerInviteModal({
                           )}
                           alt=""
                           className={styles.playerFaceImg}
-                          onError={(e) => {
-                            (e.currentTarget as HTMLImageElement).src = generateDefaultAvatar();
-                          }}
+                          onError={handleAvatarImageError}
                         />
                       </span>
                       <span className={styles.playerInfo}>

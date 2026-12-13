@@ -65,7 +65,8 @@ export function hiddenFanReservations(input: {
   const cornerDrop = (w / 2) * Math.sin(outerAngle) + 0.2 * h * (1 - Math.cos(outerAngle));
   const top = a - wrapOverlap - 1 - h - cornerDrop;
   const opensRight = input.inward ? input.side === 'left' : input.side === 'right';
-  const shoulder = input.inward ? a / 2 + 4 : a / 2 - 0.8 * w;
+  const overlapW = (0.8 + Math.max(0, n - 2) * 0.2) * w;
+  const shoulder = input.inward ? a / 2 + 4 : a / 2 - overlapW;
   return Array.from({ length: n }, (_, i) => {
     const left = opensRight ? cx + shoulder + i * step * w : cx - shoulder - w - i * step * w;
     const angle = ((i - (n - 1) / 2) * degrees * (opensRight ? 1 : -1) * Math.PI) / 180;

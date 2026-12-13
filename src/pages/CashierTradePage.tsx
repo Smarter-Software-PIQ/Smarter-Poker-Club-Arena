@@ -26,6 +26,7 @@ import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import {
   SEND_SOURCE_LABELS,
   SEND_DESTINATION_LABELS,
+  canSendPromoTicket,
   recipientSendWallets,
   type SendSource,
   type SendDestination,
@@ -197,7 +198,7 @@ import {
   cashierAmountInputValue,
 } from '../utils/cashierAmount';
 import { titleCase } from '../utils/titleCase';
-import { generateAvatarSvg, getAvatarWithFallback } from '../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../utils/avatarGenerator';
 import { readCashierBalances } from '../services/cashierBalanceRead';
 import {
   buildTournamentTicketItem,
@@ -421,11 +422,7 @@ function CashierPlayerCard({
         className={styles.playerCardAvatar}
         src={getAvatarWithFallback(row.avatarUrl, row.userId, row.name || '?', 44)}
         alt=""
-        onError={(event) => {
-          const image = event.currentTarget;
-          image.onerror = null;
-          image.src = generateAvatarSvg(row.userId, row.name || '?');
-        }}
+        onError={handleAvatarImageError}
       />
       <span className={styles.playerCardPlate}>
         <span className={styles.playerCardIdentity}>
@@ -947,8 +944,8 @@ function CashierTradeWorkspace() {
   transferRecoveryRef.current = transferRecovery;
   const [amount, setAmount] = useState('');
   const [sendSource, setSendSource] = useState<SendSource>('agent_wallet');
-  // New tickets use cashable player/agent chips. Promo remains a type only
-  // for exact recovery of a historical submitted intent, never a new choice.
+  // Tickets can be funded from player_wallet, agent_wallet, or (for owner,
+  // co_owner, super_agent, agent, sub_agent) promo_wallet with Play Through.
   const [ticketSource, setTicketSource] = useState<
     'player_wallet' | 'agent_wallet' | 'promo_wallet'
   >('player_wallet');
@@ -3173,12 +3170,17 @@ function CashierTradeWorkspace() {
       : [];
 
   const selfSelected = picked.some((target) => target.userId === user?.id);
-  // A promo wallet never funds its own holder, and a value above the read
-  // allowance is not left selected behind a disabled option.
+  // A promo wallet never funds its own holder, only authorized roles may send
+  // promo tickets, and a value above the read allowance is not left selected
+  // behind a disabled option.
   useEffect(() => {
-    if (selfSelected && ticketSource === 'promo_wallet' && !transferRecovery)
+    if (
+      (selfSelected || !canSendPromoTicket(myRole) || Boolean(ticketTournament)) &&
+      ticketSource === 'promo_wallet' &&
+      !transferRecovery
+    )
       setTicketSource('player_wallet');
-  }, [selfSelected, ticketSource, transferRecovery]);
+  }, [selfSelected, myRole, ticketTournament, ticketSource, transferRecovery]);
   useEffect(() => {
     if (
       amountModal === 'ticket' &&
@@ -3395,6 +3397,10 @@ function CashierTradeWorkspace() {
       return;
     }
     if (kind === 'ticket' && ticketSource === 'promo_wallet') {
+      if (!canSendPromoTicket(myRole)) {
+        toast?.error?.('Only Owners, Co-Owners, And Agents May Send Promo Tickets');
+        return;
+      }
       const overLimit = promoAllowance
         ? targets.find(
             (target) =>
@@ -3647,8 +3653,9 @@ function CashierTradeWorkspace() {
                       }),
                 }
           );
-          /* Only an unresolved historical promo intent uses this old door.
-             Exact receipt replay remains supported; new purchases refuse. */
+          /* Promo-funded cashier tickets enter through fn_cashier_promo_ticket_batch
+             (owner, co_owner, super_agent, agent, sub_agent). Exact receipt replay
+             is preserved on retries, and redemption attaches Promo Play Through. */
           const promoTicket =
             kind === 'ticket' && !boundTournamentId && uncertainRecovery.source === 'promo_wallet';
           let data: unknown;
@@ -4756,7 +4763,13 @@ function CashierTradeWorkspace() {
     );
     if (batchReceipt.kind === 'send') setSendSource(batchReceipt.source ?? 'agent_wallet');
     else {
-      setTicketSource(batchReceipt.source === 'agent_wallet' ? 'agent_wallet' : 'player_wallet');
+      setTicketSource(
+        batchReceipt.source === 'promo_wallet' && canSendPromoTicket(myRole)
+          ? 'promo_wallet'
+          : batchReceipt.source === 'agent_wallet'
+            ? 'agent_wallet'
+            : 'player_wallet'
+      );
       setTicketTournamentId('');
     }
     setTransferFailures([]);
@@ -5877,11 +5890,7 @@ function CashierTradeWorkspace() {
                             src={getAvatarWithFallback(r.avatarUrl, r.userId, r.name || '?', 44)}
                             alt=""
                             className={styles.avatar}
-                            onError={(event) => {
-                              const image = event.currentTarget;
-                              image.onerror = null;
-                              image.src = generateAvatarSvg(r.userId, r.name || '?');
-                            }}
+                            onError={handleAvatarImageError}
                           />
                           <span className={`${styles.rowSub} ${styles.simpleId}`}>
                             {r.playerNumber ? `ID: ${r.playerNumber}` : 'ID Unavailable'}
@@ -7395,6 +7404,12 @@ function CashierTradeWorkspace() {
                           hiddenSelectionIds.length > 0 ||
                           cashierAuthorityBlocked ||
                           (amountModal === 'send' && selectedSourceBalance === null) ||
+                          (amountModal === 'ticket' &&
+                            ticketSource === 'promo_wallet' &&
+                            promoBalances.own === null) ||
+                          (amountModal === 'ticket' &&
+                            ticketSource === 'agent_wallet' &&
+                            agentWallet === null) ||
                           (amountModal === 'ticket' && !ticketTournament && !ticketValue) ||
                           !canHoldAgentWallet(myRole),
                         onClick: () => void runTransfers(amountModal),
@@ -7482,10 +7497,13 @@ function CashierTradeWorkspace() {
                               value={ticketSource}
                               disabled={busy || Boolean(transferRecovery)}
                               onChange={(event) => {
+                                const next = event.target.value;
                                 setTicketSource(
-                                  event.target.value === 'agent_wallet'
-                                    ? 'agent_wallet'
-                                    : 'player_wallet'
+                                  next === 'promo_wallet' && canSendPromoTicket(myRole)
+                                    ? 'promo_wallet'
+                                    : next === 'agent_wallet'
+                                      ? 'agent_wallet'
+                                      : 'player_wallet'
                                 );
                                 setTransferFailures([]);
                               }}
@@ -7501,12 +7519,21 @@ function CashierTradeWorkspace() {
                                   : formatWalletChips(agentWallet)}{' '}
                                 (Cashable Chips Only)
                               </option>
-                              {transferRecovery?.kind === 'ticket' &&
+                              {canSendPromoTicket(myRole) && !selfSelected && !ticketTournament ? (
+                                <option value="promo_wallet">
+                                  From {SEND_SOURCE_LABELS.promo_wallet}:{' '}
+                                  {promoBalances.own === null
+                                    ? 'Unavailable'
+                                    : formatWalletChips(promoBalances.own)}
+                                </option>
+                              ) : (
+                                transferRecovery?.kind === 'ticket' &&
                                 transferRecovery.source === 'promo_wallet' && (
                                   <option value="promo_wallet" disabled>
-                                    Historical Promo Ticket Recovery
+                                    From {SEND_SOURCE_LABELS.promo_wallet}
                                   </option>
-                                )}
+                                )
+                              )}
                             </select>
                           )}
                         </CashierWalletRow>
@@ -7514,10 +7541,13 @@ function CashierTradeWorkspace() {
                     </>
                   );
                 })()}
-                {amountModal === 'send' &&
+                {((amountModal === 'send' &&
                   (sendSource === 'promo_wallet' ||
                     sendSource === 'club_promo_wallet' ||
-                    promoAnyDestinationSelected) && <p>{PROMO_PLAY_THROUGH_SENDER_TERMS}</p>}
+                    promoAnyDestinationSelected)) ||
+                  (amountModal === 'ticket' && ticketSource === 'promo_wallet')) && (
+                  <p>{PROMO_PLAY_THROUGH_SENDER_TERMS}</p>
+                )}
                 {promoCappedSelected && isAgentRole(myRole) && (
                   <>
                     <p>
@@ -7685,11 +7715,7 @@ function CashierTradeWorkspace() {
                               className={styles.modalTargetAvatar}
                               src={getAvatarWithFallback(r.avatarUrl, r.userId, r.name || '?', 44)}
                               alt=""
-                              onError={(event) => {
-                                const image = event.currentTarget;
-                                image.onerror = null;
-                                image.src = generateAvatarSvg(r.userId, r.name || '?');
-                              }}
+                              onError={handleAvatarImageError}
                             />
                             <span className={styles.modalTargetName}>
                               {r.name}
@@ -7721,7 +7747,11 @@ function CashierTradeWorkspace() {
                                   !canHoldAgentWallet(myRole)
                                 ? (selectionActionReason ??
                                   'This Account Cannot Submit This Transfer')
-                                : amountModal === 'send' && selectedSourceBalance === null
+                                : (amountModal === 'send' && selectedSourceBalance === null) ||
+                                    (amountModal === 'ticket' &&
+                                      ((ticketSource === 'promo_wallet' &&
+                                        promoBalances.own === null) ||
+                                        (ticketSource === 'agent_wallet' && agentWallet === null)))
                                   ? 'Selected Wallet Could Not Be Verified'
                                   : batchPlan.total >
                                       (amountModal === 'send'
@@ -8116,11 +8146,7 @@ function CashierTradeWorkspace() {
                                   44
                                 )}
                                 alt=""
-                                onError={(event) => {
-                                  const image = event.currentTarget;
-                                  image.onerror = null;
-                                  image.src = generateAvatarSvg(row.to_user_id, row.to_name || '?');
-                                }}
+                                onError={handleAvatarImageError}
                               />
                               <div className={styles.rowInfo}>
                                 <span className={styles.rowName}>{row.to_name}</span>
