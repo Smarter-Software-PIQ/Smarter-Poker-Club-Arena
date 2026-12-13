@@ -1417,8 +1417,9 @@ export class HorseDecisionWorkerRuntime {
    * rather than decision options: fixedLimitBetsAreNeverProbes, read by HorseMind.observe wherever it
    * counts, inside a decision or not, and (2026-11-21) styleShiftReleaseIsNoiseAware, read by the exploit learner
    * and the gear-shift gate. The read is the decision's own holder on the same clock (it re-reads only
-   * when the poll window has passed), so an off row reaches the counts at the next job, and no row, an unreadable,
-   * invalid or stale read put back the source default, never the last value.
+   * when the poll window has passed), so an off row reaches the counts at the next job, and no row or an invalid
+   * read put back the source default, never the last value. An unreadable or stale read keeps the last good value
+   * exactly as it does for a decision option (2026-12-13, HorseStyleSwitch.ts SWITCH_HOLD_LAST_GOOD_MS).
    */
   private applyProcessSwitches(): void {
     const states = this.optionSwitch.refresh(performance.now());
