@@ -16,7 +16,7 @@
 --   when ALL hold:
 --     1. Non-Lightning table (cg.cluster_mode IS DISTINCT FROM 'lightning' OR NOT lightning_enabled).
 --     2. Voluntary departure request (coalesce(sdr.leave_mode = 'voluntary', false)).
---     3. Leave is legally held by fn_cash_leave_check (allowed IS FALSE — covers
+--     3. Leave is legally held by fn_cash_leave_check (allowed IS FALSE - covers
 --        Hit-and-Run, Big-Win, hr_engine_ack, stack > baseline, and asked-before
 --        exemptions in one authoritative source of truth).
 --     4. Open table-scoped cash_player_session has hr_blind_off IS TRUE and
