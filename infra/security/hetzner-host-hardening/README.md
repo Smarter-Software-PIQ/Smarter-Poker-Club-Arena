@@ -1,8 +1,10 @@
 # Hetzner Host Hardening Baseline (`ca-engine` and `ca-backup`)
 
 Audited read-only on 2026-12-12 via fail-closed `ssh ca-engine` (`5.161.252.33`,
-hostname `club-arena-engine`) and `ssh ca-backup` (`5.161.236.0`, hostname
-`engine-standby`).
+hostname `club-arena-engine`, resized to `ccx33` server `180334729` on 2026-12-13)
+and `ssh ca-backup` (now Nuremberg `cx53` `club-arena-engine-standby-cx53` at
+`49.13.232.218`, replacing the retired Ashburn `ccx33` `engine-standby` host
+`5.161.236.0` audited below).
 
 ## Live Audit Findings (2026-12-12)
 
@@ -30,7 +32,7 @@ hostname `club-arena-engine`) and `ssh ca-backup` (`5.161.236.0`, hostname
   `allow (outgoing)`, `deny (routed)` (`iptables OUTPUT ACCEPT`), with no
   explicit outbound egress allowlist profile.
 
-### 2. `ca-backup` (`5.161.236.0` / `engine-standby`)
+### 2. `ca-backup` (`49.13.232.218` / `club-arena-engine-standby-cx53`; baseline audited on retired `5.161.236.0`)
 
 - **UFW is inactive** and **`fail2ban.service` is not running** (unlike
   `ca-engine`, which runs both active UFW and `fail2ban.service`).
