@@ -18,9 +18,11 @@
  * realisation of the opener's call (same data file: realised chips over equity, by position and stack-to-pot after
  * the call); the all in at his MEASURED fold to the opener's all-in 4-bet (he calls with the top of his range). In the
  * prize zone every loss is weighted by the engine's exact pairwise bubble factor against the re-raiser (the host's
- * pairwiseFactor: HorseLogic.opponentPayJumpFactor). The option-off answer is replaced only where the best action beats
- * it by OPENER_RERAISE_MARGIN_BB; a non-all-in 4-bet is never made and never replaced; the all in is offered only at
- * OPENER_RERAISE_JAM_MAX_BB effective or less. Two-way: a call becomes a fold where the price says fold.
+ * pairwiseFactor: HorseLogic.opponentPayJumpFactor). The answer is the best of the three, a function of the state
+ * alone (the option-off answer at this point can differ from seed to seed, so keeping it within a margin would carry
+ * that draw into the priced answer); a non-all-in 4-bet is never made and an option-off non-all-in 4-bet is never
+ * replaced; the all in is offered only at OPENER_RERAISE_JAM_MAX_BB effective or less. Two-way: a call becomes a fold
+ * where the price says fold. The priced answer stands: no later blanket rule, the Phase 7 arbiter or Phase 8 changes it.
  *
  * Pure arithmetic: no clock, no random draw, no identity (nothing reads whether the re-raiser is a person or a Horse;
  * he is told apart only by his own record), no unshown card.
@@ -53,8 +55,6 @@ import {
 } from './HorseHoldemTournamentOpenerReraise.data.js';
 
 export const OPENER_RERAISE_OPTION = 'holdemTournamentOpenerFacingReraiseIsPriced' as const;
-/** The option-off answer is replaced only by an action at least this many big blinds better. */
-export const OPENER_RERAISE_MARGIN_BB = 0.1;
 /** The all in is offered only at this effective depth (big blinds) or less. */
 export const OPENER_RERAISE_JAM_MAX_BB = 40;
 
@@ -190,14 +190,15 @@ export function openerReraiseEvs(s: OpenerReraiseSpot): OpenerReraiseEvs {
   return { fold: 0, call, all_in: allIn };
 }
 
-/** The best priced action, and whether it replaces the option-off one (by the margin). */
+/** The best priced action (ties: fold before call before all in) and whether it replaces the option-off one. */
 export function openerReraiseChoice(
   evs: OpenerReraiseEvs,
   off: OpenerReraiseAction
 ): { best: OpenerReraiseAction; replace: boolean; gain: number } {
   const offEv = off === 'all_in' ? evs.all_in : evs[off];
-  let best: OpenerReraiseAction = off;
-  let bestEv = offEv ?? -Infinity;
+  if (offEv === null || !Number.isFinite(offEv)) return { best: off, replace: false, gain: 0 };
+  let best: OpenerReraiseAction = 'fold';
+  let bestEv = -Infinity;
   for (const a of ['fold', 'call', 'all_in'] as const) {
     const v = a === 'all_in' ? evs.all_in : evs[a];
     if (v === null || !Number.isFinite(v)) continue;
@@ -206,10 +207,8 @@ export function openerReraiseChoice(
       bestEv = v;
     }
   }
-  if (offEv === null || !Number.isFinite(offEv) || best === off)
-    return { best: off, replace: false, gain: 0 };
-  const gain = bestEv - offEv;
-  return { best, replace: gain >= OPENER_RERAISE_MARGIN_BB, gain };
+  if (best === off) return { best: off, replace: false, gain: 0 };
+  return { best, replace: true, gain: bestEv - offEv };
 }
 
 // ── The wiring ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -256,15 +255,24 @@ function shapeOf(d: HorseDecision, allInTo: number): OpenerReraiseAction | 'rais
   return 'other';
 }
 
-/** True when `d` is this decision's priced answer (the blanket rules after the reference stand aside). */
+/** True when `d` is this decision's priced answer, changed or kept (the blanket rules after the reference stand aside). */
 export function openerReraiseOwns(d: HorseDecision): boolean {
-  if (!pending || !pending.changed) return false;
+  if (!pending) return false;
   return shapeOf(d, pending.allInTo) === pending.shape;
+}
+
+/** The per-hand rule receipt of a priced answer. */
+export function openerReraiseRuleReceipt(shape: OpenerReraiseAction): string {
+  return shape === 'fold'
+    ? 'holdem_tournament_opener_reraise_fold'
+    : shape === 'call'
+      ? 'holdem_tournament_opener_reraise_call'
+      : 'holdem_tournament_opener_reraise_all_in';
 }
 
 /** True when `after` changes the priced answer `before` (the Phase 7 arbiter, Phase 8): the change is refused. */
 export function openerReraiseReversal(before: HorseDecision, after: HorseDecision): boolean {
-  if (!pending || !pending.changed) return false;
+  if (!pending) return false;
   if (shapeOf(before, pending.allInTo) !== pending.shape) return false;
   return (
     shapeOf(after, pending.allInTo) !== pending.shape ||

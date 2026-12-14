@@ -8,7 +8,7 @@
  * facing-3-bet bars are a fixed share of the opener's own range, not a price against the re-raiser. Here the opener's
  * fold, call and all in are priced on its own cards against the re-raiser's MEASURED range, the call at the MEASURED
  * realisation, the all in at his MEASURED fold to an all-in 4-bet, prize-zone losses weighted by the pairwise bubble
- * factor; the option-off answer is replaced only by 0.10bb.
+ * factor; the answer is the best of the three, a function of the state alone.
  *
  * B1 (lane bars, reraise20/BARS.md): the EVs equal an independent calculation (reraise20/job/indep.py, which imports no
  * engine code) and the class-range equities the price reads equal an independent 169 x 169 table within 0.02.
@@ -27,7 +27,6 @@ import { HOLDEM_CLASSES } from './HorseHoldemTournamentAllInCall.js';
 import { equityVsRange } from './HorseHoldemTournamentRaiseDefence.js';
 import {
   OPENER_RERAISE_JAM_MAX_BB,
-  OPENER_RERAISE_MARGIN_BB,
   openerReraiseChoice,
   openerReraiseEvs,
   openerReraiseFoldToJam,
@@ -399,22 +398,22 @@ describe('the opener facing a re-raise is priced (holdemTournamentOpenerFacingRe
       equityVsRange(cardsOf('7c2d'), r!.range)!
     );
   });
-  it('replaces the option-off answer only by the margin, two-way', () => {
-    const m = OPENER_RERAISE_MARGIN_BB;
-    expect(openerReraiseChoice({ fold: 0, call: m - 0.01, all_in: null }, 'fold').replace).toBe(
-      false
-    );
-    expect(openerReraiseChoice({ fold: 0, call: m, all_in: null }, 'fold')).toEqual({
+  it('answers with the best priced action whatever the option-off answer was, two-way', () => {
+    expect(openerReraiseChoice({ fold: 0, call: 0.01, all_in: null }, 'fold')).toEqual({
       best: 'call',
       replace: true,
-      gain: m,
+      gain: 0.01,
     });
+    expect(openerReraiseChoice({ fold: 0, call: 0.01, all_in: null }, 'call').replace).toBe(false);
     expect(openerReraiseChoice({ fold: 0, call: -0.5, all_in: null }, 'call')).toEqual({
       best: 'fold',
       replace: true,
       gain: 0.5,
     });
-    expect(openerReraiseChoice({ fold: 0, call: 1, all_in: 1.05 }, 'call').replace).toBe(false);
+    expect(openerReraiseChoice({ fold: 0, call: 1, all_in: 1.05 }, 'call').best).toBe('all_in');
+    expect(openerReraiseChoice({ fold: 0, call: 1, all_in: 1.05 }, 'fold').best).toBe('all_in');
+    // an equal price keeps the order fold, call, all in
+    expect(openerReraiseChoice({ fold: 0, call: 0, all_in: 0 }, 'all_in').best).toBe('fold');
   });
   it('ships dark, with its receipts and its cost law', () => {
     expect(OPTION_SWITCH_RELEASE_DEFAULT_OFF).toContain(OPT);
@@ -444,7 +443,7 @@ describe('the opener facing a re-raise is priced (holdemTournamentOpenerFacingRe
         if (on.action !== off.action || on.amount !== off.amount) {
           changed++;
           expect(['fold', 'call', 'all_in']).toContain(on.shape);
-          expect(on.pend?.changed).toBe(true);
+          expect(on.pend).not.toBeNull();
           if (on.shape === 'all_in' && to > 0)
             expect(depth).toBeLessThanOrEqual(OPENER_RERAISE_JAM_MAX_BB);
         }

@@ -16,14 +16,15 @@ Node (`HorseHoldemTournamentOpenerReraise.holdemOpenerReraiseReference`, called 
 - The call of a non-all-in re-raise is taken at the measured realisation of the opener's call (realised chips from the decision onward plus the call, over equity against the cell range times the pot after the call; by postflop position and stack-to-pot after the call; a cell needs 100 calls and a bootstrap SE of 0.15 or less).
 - The all in (offered only at 40 big blinds effective or less, the owner's 4-bet shove line) is priced at the re-raiser's measured fold to the opener's all-in 4-bet for his depth and seat group; when he calls, he holds the top of his range.
 - In the prize zone every loss is weighted by the exact pairwise Malmuth-Harville bubble factor against the re-raiser (`opponentPayJumpFactor`, the engine's existing ICM).
-- The option-off answer is replaced only by the best of the three, and only where it is at least 0.10 big blinds better. Two-way: a call can become a fold. A non-all-in 4-bet is never made and an option-off non-all-in 4-bet is never replaced. The Phase 7 arbiter, Phase 8 and the hold'em premium rules may not change a replaced answer.
+- The answer is the best of the three, a function of the state alone. Two-way: a call can become a fold. A non-all-in 4-bet is never made and an option-off non-all-in 4-bet is never replaced. The Phase 7 arbiter, Phase 8 and the hold'em premium rules may not change the priced answer (changed or kept); where one of them would have, the per-hand receipt names it.
+- Built first with a 0.10 big blind margin over the option-off answer; the development replay (Dec 13 12:00-2:00 PM Chicago, before the grade window) showed the option-off answer at this node differs between seeds on 58 of 1,085 nodes, so a margin carried that draw into the priced answer (2 nodes gave different answers on different seeds with the option on). The margin was removed before the grade; the bars are unchanged.
 - No random draw, no clock, no identity: nothing reads whether the re-raiser is a person or a Horse.
 
 Receipts: `holdem_tournament_opener_reraise_priced_seen`, `_kept_seen`, `_kept_raise_seen`, `_unpriced_seen`, `_prize_zone_seen`, `_reversal_refused_seen`, and the per-hand rule receipts `holdem_tournament_opener_reraise_fold` / `_call` / `_all_in`.
 
 ## Prior anchor
 
-- Baseline: with no record the re-raiser is the measured population of his cell (each player once); the option-off decision stands unless the price beats it by 0.10 big blinds.
+- Baseline: with no record the re-raiser is the measured population of his cell (each player once); the answer is the best priced action against that cell.
 - Population weight: the cell's own measurement is pulled toward its parent with the weight of 20 players; a refused cell is its parent.
 - Own record: his re-raise share over the population's (HorseOpponentExploit posterior) stretches his range only past two standard errors at 10 or more opportunities, bounded 0.5-3 (`rejamOwnScale`, the measured re-jam option's rule).
 - No unshown card: the fit reads the re-raiser's hand class from `ca_hand_facts` (stored because he put chips in) and the opener's class for the realisation; the engine reads only the deciding Horse's own cards and the fitted shares.

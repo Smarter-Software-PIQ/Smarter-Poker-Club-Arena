@@ -3,7 +3,7 @@
   "name": "holdemTournamentOpenerFacingReraiseIsPriced",
   "releaseDefault": "off",
   "ledger": {
-    "note": "2026-12-13 lead-20 worker reraise20 (lane audit nlh7-trn-pre, Dec 6-13 person hands: the opener folded 54.2%, 333 of 614, to a re-raise that was not all in; 216 of those folds proven wrong on the Horse's own cards, 475 bb). Default off (read === true). Node: Hold'em tournaments, preflop, not All-In-Or-Fold, the Horse made the first raise and faces exactly one re-raise (all in or not), everybody else folded. Fold, call and all in priced on the Horse's own cards against the re-raiser's MEASURED re-raise range (HorseHoldemTournamentOpenerReraise.data.ts: all in or not, effective depth, seat group; each player once; a cell needs 10 players and no player over 30% of its hands), stretched by his own record where it clears 2 SE (rejamOwnScale); the call of a non-all-in re-raise at the MEASURED realisation of the opener's call (position x stack-to-pot); the all in at his MEASURED fold to an all-in 4-bet; prize-zone losses weighted by the exact pairwise bubble factor against him (opponentPayJumpFactor). The option-off answer is replaced only by 0.10bb or more; a non-all-in 4-bet is never made or replaced; all in only at 40bb effective or less; two-way (a call can become a fold). No random draw, no identity. Cash and every other game untouched. Off: identical in every state of the other options.",
+    "note": "2026-12-13 lead-20 worker reraise20 (lane audit nlh7-trn-pre, Dec 6-13 person hands: the opener folded 54.2%, 333 of 614, to a re-raise that was not all in; 216 of those folds proven wrong on the Horse's own cards, 475 bb). Default off (read === true). Node: Hold'em tournaments, preflop, not All-In-Or-Fold, the Horse made the first raise and faces exactly one re-raise (all in or not), everybody else folded. Fold, call and all in priced on the Horse's own cards against the re-raiser's MEASURED re-raise range (HorseHoldemTournamentOpenerReraise.data.ts: all in or not, effective depth, seat group; each player once; a cell needs 10 players and no player over 30% of its hands), stretched by his own record where it clears 2 SE (rejamOwnScale); the call of a non-all-in re-raise at the MEASURED realisation of the opener's call (position x stack-to-pot); the all in at his MEASURED fold to an all-in 4-bet; prize-zone losses weighted by the exact pairwise bubble factor against him (opponentPayJumpFactor). The answer is the best of the three (a function of the state alone) and stands against later blanket rules, the Phase 7 arbiter and Phase 8; a non-all-in 4-bet is never made and an option-off one never replaced; all in only at 40bb effective or less; two-way (a call can become a fold). No random draw, no identity. Cash and every other game untouched. Off: identical in every state of the other options.",
     "since": "Hold'em Strategy",
     "receipts": [
       {
@@ -15,7 +15,7 @@
       {
         "key": "holdem_tournament_opener_reraise_kept_seen",
         "consumer": "HorseHoldemTournamentOpenerReraise.holdemOpenerReraiseReference (holdemTournamentOpenerFacingReraiseIsPriced)",
-        "note": "the priced node kept the option-off decision (no action beat it by 0.10bb); occurrence counter, named *_seen",
+        "note": "the priced node kept the option-off decision (it is already the best priced action); occurrence counter, named *_seen",
         "since": "Hold'em Strategy"
       },
       {
@@ -45,19 +45,19 @@
       {
         "key": "holdem_tournament_opener_reraise_fold",
         "consumer": "HorseHoldemTournamentOpenerReraise.holdemOpenerReraiseReference (holdemTournamentOpenerFacingReraiseIsPriced)",
-        "note": "the opener-facing-a-re-raise price replaced the decision with a fold (0.10bb or more better)",
+        "note": "the opener-facing-a-re-raise price replaced the decision with a fold (the best priced action; also where it kept the reference's answer and a later rule would have changed it)",
         "since": "Hold'em Strategy"
       },
       {
         "key": "holdem_tournament_opener_reraise_call",
         "consumer": "HorseHoldemTournamentOpenerReraise.holdemOpenerReraiseReference (holdemTournamentOpenerFacingReraiseIsPriced)",
-        "note": "the opener-facing-a-re-raise price replaced the decision with a call (0.10bb or more better)",
+        "note": "the opener-facing-a-re-raise price replaced the decision with a call (the best priced action; also where it kept the reference's answer and a later rule would have changed it)",
         "since": "Hold'em Strategy"
       },
       {
         "key": "holdem_tournament_opener_reraise_all_in",
         "consumer": "HorseHoldemTournamentOpenerReraise.holdemOpenerReraiseReference (holdemTournamentOpenerFacingReraiseIsPriced)",
-        "note": "the opener-facing-a-re-raise price replaced the decision with an all in (0.10bb or more better)",
+        "note": "the opener-facing-a-re-raise price replaced the decision with an all in (the best priced action; also where it kept the reference's answer and a later rule would have changed it)",
         "since": "Hold'em Strategy"
       }
     ]
@@ -163,14 +163,42 @@
     }
   ],
   "referenceDecisionSources": {
-    "src/engine/HorseHoldemTournamentOpenerReraise.ts": "the default-off opener-facing-a-re-raise price (2026-12-13, holdemTournamentOpenerFacingReraiseIsPriced): fold, call and all in on the Horse's own cards against the re-raiser's measured range, measured realisation and measured fold to an all-in 4-bet, the pairwise bubble factor in the prize zone; replaces the option-off answer only by 0.10bb; pure arithmetic, no clock, no random draw; off it is never called",
+    "src/engine/HorseHoldemTournamentOpenerReraise.ts": "the default-off opener-facing-a-re-raise price (2026-12-13, holdemTournamentOpenerFacingReraiseIsPriced): fold, call and all in on the Horse's own cards against the re-raiser's measured range, measured realisation and measured fold to an all-in 4-bet, the pairwise bubble factor in the prize zone; answers with the best of the three; pure arithmetic, no clock, no random draw; off it is never called",
     "src/engine/HorseHoldemTournamentOpenerReraise.data.ts": "the generated measured re-raise ranges, fold to an all-in 4-bet and call realisation (server/scripts/holdem-tournament-opener-reraise-fit/fit.py: each player once, a dominated cell refused) the default-off opener-facing-a-re-raise price reads"
   },
   "secondLookIsNotLive": {
     "calls": {
       "openerReraiseOfLastDecision": [
+        2,
+        "holdemTournamentOpenerFacingReraiseIsPriced per-hand receipt only: the priced verdict (a read-only getter) read where the Phase 7 arbiter or Phase 8 was refused, to name the receipt; the decision is already set and is not touched"
+      ],
+      "openerReraiseRuleReceipt": [
+        4,
+        "holdemTournamentOpenerFacingReraiseIsPriced per-hand receipt only: the receipt name of the priced shape (a pure string function)"
+      ],
+      "holdemPremiumAggression": [
         1,
-        "holdemTournamentOpenerFacingReraiseIsPriced per-hand receipt: the priced verdict of the decision just made (a read-only getter), read only to name the receipt; the decision is already set and is not touched"
+        "holdemTournamentOpenerFacingReraiseIsPriced per-hand receipt only: where the priced answer was kept and stands, the premium rule is run once more on the same input (openerReraisePremiumProbe set, so it returns at once on a second entry) only to see whether it would have changed it; its answer is never used"
+      ]
+    },
+    "assigns": {
+      "null": [
+        1,
+        "holdemTournamentOpenerFacingReraiseIsPriced per-hand receipt only: the probe's answer starts null"
+      ],
+      "openerReraisePremiumProbe": [
+        2,
+        "holdemTournamentOpenerFacingReraiseIsPriced per-hand receipt only: the probe flag set and cleared around the one probe run of the premium rule"
+      ],
+      "would": [
+        2,
+        "holdemTournamentOpenerFacingReraiseIsPriced per-hand receipt only: the probe's answer, compared with the decision only to name the receipt"
+      ]
+    },
+    "outside": {
+      "decision = holdemOpenerReraiseReference(decision, player, gs, opts, tele, {": [
+        1,
+        "the option's reference step: tele is handed in only for its _seen counters (noteFire); the decision it returns does not depend on tele"
       ]
     }
   }

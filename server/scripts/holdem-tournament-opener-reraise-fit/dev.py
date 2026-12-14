@@ -39,7 +39,7 @@ for n in N:
     if ends and off == 'all_in': off = 'call'
     if off not in ev: c['off_not_priced'] += 1; continue
     best = max(ev, key=lambda a: ev[a])
-    ch = best != off and ev[best] - ev[off] >= 0.1
+    ch = best != off and ev[best] - ev[off] > 1e-12
     c['priced'] += 1; c[f"{'jam3' if n['jam3'] else 'raise3'} {off}->{best if ch else off}"] += 1
     if ch: c['changed'] += 1; byd[(d, f'{off}->{best}')] += 1
 print(dict(c)); print(sorted(byd.items()))
@@ -67,7 +67,7 @@ for n in N:
     if ends and off == 'all_in': off = 'call'
     if off not in ev: continue
     best = max(ev, key=lambda a: ev[a])
-    if not (best != off and ev[best] - ev[off] >= 0.1): continue
+    if not (best != off and ev[best] - ev[off] > 1e-12): continue
     er = EQ[CI[oc], CI[xc]]; realised = n['o_net'] + n['committed']
     def val(a):
         if a == 'fold': return 0.0
