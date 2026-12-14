@@ -220,6 +220,23 @@ function cellKeyOf(
   });
 }
 
+/** The key of a bettor's first-raise cell of a street (omahaBettorRecordCoversRaisesAndEveryHand): the price's raise
+ *  band (a raise has no size band in the learner or in people's cells), every line, shown raises only. */
+function raiseKeyOf(game: string, street: OmahaBetReadStreet): RecordKey {
+  return recordKeyOf({
+    store: 'omahaBetRead',
+    game: game as 'plo4' | 'plo5',
+    street,
+    line: 'any',
+    bands: 'price',
+    band: 'raise',
+    pot: 'any',
+    field: 'any',
+    counts: 'shown',
+    value: 'beats80',
+  });
+}
+
 /** The clocks in use: the exported constants; omahaBetReadFitDecay changes them for an offline fit only. */
 const decay = { person: OMAHA_BET_READ_DECAY, pop: OMAHA_BET_READ_POP_DECAY };
 /** OFFLINE FIT SEAM (no production caller): the clocks a fit or replay compares; called before any hand is learned. */
@@ -660,6 +677,169 @@ export function omahaBetReadDropLifetime(): void {
   lifetimeGames.clear();
   activeLong = null;
   betReadEpoch++;
+}
+
+/**
+ * THE EVERY-HAND BOOT RECORD (omahaBettorRecordCoversRaisesAndEveryHand, default OFF, read === true; PLO lead-20 worker
+ * plo-horsebettor 2026-12-13; docs/horse-option-authority.d/omahaBettorRecordCoversRaisesAndEveryHand.md).
+ *
+ * WHY. This store is memory only. A live worker learns EVERY hand it completes, but at each boot it is rebuilt only from
+ * the hands of the last 72 h that a person was dealt into (HorseExploitHydrator). A bettor who mostly plays hands with
+ * no person in them therefore loses his record at every boot (about every 80 minutes on 2026-12-13): measured on the
+ * heads-up turn and river bets a Horse had to answer since Dec 10, such a bettor's cell held a shown bet in 23% of the
+ * spots (n 224) and would hold one in 70% with every hand of the window. The price then reads people's cell for him
+ * whatever he has shown (docs/horse-root-causes.d/the-bettor-record-forgot-most-of-a-bettor-at-every-boot.md).
+ *
+ * WHAT. A layer on the recent store: the hands of the SAME 72 h before the boot that the boot read did not load, one
+ * game at a time (omahaBetReadEveryHandBuilder(game)), learned by this learner's own increments at weight 1. A read
+ * inside omahaBetReadWithEveryHand sums, cell by cell, the recent store and the layer (rowGet), so the bettor's record
+ * is the record of every hand of the window: the same rule for every bettor, whoever he is; nothing here reads who a
+ * player is. The layer never holds a population row (people's cells are exactly the recent store's) and never a hand
+ * the recent store holds. A game whose layer is not committed reads the recent store, as before, and the caller says
+ * so. It needs OMAHA_BET_READ_DECAY = OMAHA_BET_READ_POP_DECAY = 1 (counts that add). Off: nothing here is built or read.
+ */
+export const OMAHA_BET_READ_EVERY_HAND_GAMES = ['plo4', 'plo5'] as const;
+export type OmahaBetReadEveryHandGame = (typeof OMAHA_BET_READ_EVERY_HAND_GAMES)[number];
+/** The most hands one game's every-hand layer learns (the boot read's own cap, EXPLOIT_HYDRATION_MAX_HANDS; a law pins
+ *  the two). The loader reads newest first, so a window above the cap keeps its newest hands. */
+export const OMAHA_BET_READ_EVERY_HAND_MAX_HANDS = 12000;
+let everyHandLayer: LongLayer | null = null;
+const everyHandGames = new Set<string>();
+
+/**
+ * An every-hand layer builder of ONE game for the INSTALLED store: add() public hands of that game created inside
+ * (sinceMs, throughMs] (the boot read's own window; other games, other times, hands the recent store holds and hands
+ * past the cap are skipped), then commit() merges them into the layer and marks the game ready. Null when the clock is
+ * not 1 or the game is not one of the two.
+ */
+export function omahaBetReadEveryHandBuilder(
+  game: OmahaBetReadEveryHandGame,
+  window: { sinceMs: number; throughMs: number; nowMs: number }
+): {
+  add(hands: readonly OmahaBetReadHand[]): number;
+  commit(): OpponentRecordWindow | null;
+} | null {
+  if (decay.person !== 1 || decay.pop !== 1) return null;
+  if (!(OMAHA_BET_READ_EVERY_HAND_GAMES as readonly string[]).includes(game)) return null;
+  const baseRows = rows;
+  const baseSeen = handsSeen;
+  const staged: StoreState = {
+    rows: new Map(),
+    fastRows: new Map(),
+    mePerson: new Set(),
+    handsSeen: new Set(),
+  };
+  let hands = 0;
+  return {
+    add(list) {
+      let added = 0;
+      withInstalled(staged, () => {
+        for (const h of list) {
+          if (hands + added >= OMAHA_BET_READ_EVERY_HAND_MAX_HANDS) break;
+          if (!h || !h.handKey || !Array.isArray(h.actions)) continue;
+          if (String(h.variant ?? '').toLowerCase() !== game || h.mode !== 'cash') continue;
+          if (h.bombPot === true || (h.boardCount ?? 1) !== 1) continue;
+          const atMs = omahaBetReadHandTimeMs(h);
+          if (!(atMs > window.sinceMs && atMs <= window.throughMs)) continue;
+          if (baseSeen.has(h.handKey) || handsSeen.has(h.handKey)) continue;
+          let incs: OmahaBetReadIncrement[];
+          try {
+            incs = omahaBetReadIncrementsOf(h);
+          } catch {
+            continue;
+          }
+          handsSeen.add(h.handKey);
+          omahaBetReadApply(incs, game, omahaBetReadSpeedOf(h.speed), 1);
+          added++;
+        }
+      });
+      hands += added;
+      return added;
+    },
+    commit() {
+      // the production store was replaced while building (a reset): the layer belongs to no store
+      if (rows !== baseRows) return null;
+      if (!everyHandLayer || everyHandLayer.baseRows !== baseRows) {
+        everyHandLayer = {
+          baseRows,
+          long: { rows: new Map(), fastRows: new Map(), mePerson: new Set(), handsSeen: new Set() },
+          window: Object.freeze({
+            recentHours: OPPONENT_RECORD_RECENT_HOURS,
+            longDays: 0,
+            halfLifeDays: 0,
+            throughMs: window.throughMs,
+            loadedAtMs: window.nowMs,
+            hands: 0,
+          }),
+        };
+        everyHandGames.clear();
+      }
+      const L = everyHandLayer;
+      // every key names its game (`${user}|${game}[|speed]`): one game's merge never meets another's. A population
+      // row (`*|...`) is never merged and no player joins the population here: people's cells stay the recent store's
+      for (const [k, r] of staged.rows) if (!k.startsWith('*|')) L.long.rows.set(k, r);
+      for (const k of staged.handsSeen) L.long.handsSeen.add(k);
+      everyHandGames.add(game);
+      L.window = Object.freeze({
+        recentHours: OPPONENT_RECORD_RECENT_HOURS,
+        longDays: 0,
+        halfLifeDays: 0,
+        throughMs: Math.max(L.window.throughMs, window.throughMs),
+        loadedAtMs: window.nowMs,
+        hands: L.window.hands + hands,
+      });
+      betReadEpoch++;
+      return L.window;
+    },
+  };
+}
+
+/** Whether a game's every-hand layer is committed for the installed store. */
+export function omahaBetReadEveryHandReady(game: string | null | undefined): boolean {
+  return (
+    !!game &&
+    everyHandLayer !== null &&
+    everyHandLayer.baseRows === rows &&
+    everyHandGames.has(String(game).toLowerCase())
+  );
+}
+
+/** The every-hand layer's window (its hands and the boot instant it reaches), or null when none is committed. */
+export function omahaBetReadEveryHandWindow(): OpponentRecordWindow | null {
+  return everyHandLayer?.window ?? null;
+}
+
+/**
+ * Runs `fn` with every read adding the every-hand layer when `on` and `game`'s layer is committed for the installed
+ * store (and no other layer is active); otherwise exactly `fn()`. Learning inside is unchanged (the recent store learns).
+ */
+export function omahaBetReadWithEveryHand<T>(
+  on: boolean,
+  game: string | null | undefined,
+  fn: () => T
+): T {
+  if (!on || !omahaBetReadEveryHandReady(game) || activeLong) return fn();
+  activeLong = everyHandLayer;
+  try {
+    return fn();
+  } finally {
+    activeLong = null;
+  }
+}
+
+/** TEST AND REPLAY SEAM: drop the every-hand layer (a replay rebuilds it at each engine boot). */
+export function omahaBetReadDropEveryHand(): void {
+  if (activeLong && activeLong === everyHandLayer) activeLong = null;
+  everyHandLayer = null;
+  everyHandGames.clear();
+  betReadEpoch++;
+}
+
+/** How many reads of a bettor's first-raise cell found a shown raise since the process started (the option's frame
+ *  reads the change to know whether a decision read one). */
+let raiseRecordsRead = 0;
+export function omahaBetReadRaiseRecordsRead(): number {
+  return raiseRecordsRead;
 }
 
 const sumCell = (a: Cell, b: Cell): Cell => ({
@@ -1693,6 +1873,8 @@ export function omahaBetReadRatio(q0: number, read: OmahaBetRead | null | undefi
 /** TEST AND REPLAY SEAM: forget everything (a replay rebuilds from the hands before each decision). */
 export function omahaBetReadReset(): void {
   longLayer = null;
+  everyHandLayer = null;
+  everyHandGames.clear();
   lifetimeLayer = null;
   lifetimeGames.clear();
   activeLong = null;
@@ -1749,10 +1931,14 @@ export function omahaOwnRecordKeyOf(p: {
   line: OmahaRecordLine;
   /** omahaPeoplePriorCountsHiddenBets: his hidden bets count as shown not-value bets (in the record's unit) */
   countsHidden: boolean;
+  /** omahaBettorRecordCoversRaisesAndEveryHand: the wager is a RAISE: the key of his first-raise cell of the street
+   *  (the learner keeps one raise cell per street: no size band, no line, shown only; turn and river) */
+  raise?: boolean;
 }): RecordKey | null {
   const v = String(p.game ?? '').toLowerCase();
   if (!OMAHA_BET_READ_VARIANTS.has(v) || !Number.isFinite(p.size)) return null;
   if (p.street !== 'flop' && p.street !== 'turn' && p.street !== 'river') return null;
+  if (p.raise === true) return p.street === 'flop' ? null : raiseKeyOf(v, p.street);
   return cellKeyOf(
     v,
     p.street,
@@ -1923,6 +2109,14 @@ export function omahaOwnRecordOf(
   const rk = rowKey(userId, key.game);
   const me = recordOrStoreRow(rk);
   if (!me) return null;
+  // omahaBettorRecordCoversRaisesAndEveryHand: the raise key (omahaOwnRecordKeyOf with raise) reads his first-raise
+  // cell of the street, shown raises and how many were value; no recency blend and no hidden counting (the learner
+  // keeps neither for a raise). Only that option builds this key.
+  if (key.bands === 'price' && key.band === 'raise') {
+    const c = raiseCellOf(me, key.street);
+    if (c.shown > 0) raiseRecordsRead++;
+    return keyedRecord({ shown: c.shown, value: c.value, ...windowStatement() }, key);
+  }
   const countsHidden = key.counts === 'shownAndHidden';
   const c = familyOf(me, line)[key.street][key.band as OmahaBetReadBucket];
   // THE ONE OPPONENT RECORD: the store's population holds what THIS store learned of him, so leave-one-out subtracts ownRow
