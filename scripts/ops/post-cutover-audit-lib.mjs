@@ -375,8 +375,13 @@ ORDER BY option ASC
 export function validateAlarmsSince(since) {
   if (since === null || since === undefined || since === '') return null;
   const text = String(since);
-  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(text) || Number.isNaN(Date.parse(text)))
-    throw new Error(`alarmsSince must be an ISO UTC instant such as 2026-12-13T13:30:01Z, got ${text}`);
+  if (
+    !/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(text) ||
+    Number.isNaN(Date.parse(text))
+  )
+    throw new Error(
+      `alarmsSince must be an ISO UTC instant such as 2026-12-13T13:30:01Z, got ${text}`
+    );
   return new Date(Date.parse(text)).toISOString();
 }
 
@@ -673,9 +678,13 @@ export function evaluateLiveHealth(health, httpStatus = 200, { strictLatency = f
     const totalInFlight = Number(rawBulkhead.totalInFlight ?? 0);
     let throttledEvents = 0;
     let idleThrottledEvents = 0;
+    // The full per-event bound is the engine's own (a fraction of the PostgREST pool since 2026-12-13);
+    // 24 is only the bound of engines that do not report it.
+    const reportedMax = Number(rawBulkhead.maxPerEvent);
+    const fullBound = Number.isFinite(reportedMax) && reportedMax > 0 ? reportedMax : 24;
     for (const ev of events) {
       const limit = Number(ev?.limit);
-      if (Number.isFinite(limit) && limit < 24) {
+      if (Number.isFinite(limit) && limit < fullBound) {
         throttledEvents++;
         if (
           Number(ev?.inFlight ?? 0) === 0 &&
@@ -855,7 +864,9 @@ export function evaluateConfigAlarms(rows, compareHours, alarmsSince = null) {
       ? [
           `${alarms.length} option_switch_config_* alarm(s) found: ` +
             alarms.map((a) => `${a.feature}=${a.fires} (${a.day ?? 'unknown'})`).join(', ') +
-            (alarmsSince ? ` (last fire after the previous receipt, ${validateAlarmsSince(alarmsSince)})` : ''),
+            (alarmsSince
+              ? ` (last fire after the previous receipt, ${validateAlarmsSince(alarmsSince)})`
+              : ''),
         ]
       : [];
 

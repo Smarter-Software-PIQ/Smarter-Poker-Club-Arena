@@ -669,6 +669,32 @@ describe('post-cutover-audit-lib', () => {
       expect(text).toContain('live /health eventDbBulkhead: inFlight=8 parkedTotal=12');
     });
 
+    it('reads throttling against the engine-reported full bound, not a fixed 24 (2026-12-13)', () => {
+      const bulkhead = (maxPerEvent?: number) =>
+        evaluateLiveHealth(
+          {
+            ...HEALTHY_BODY,
+            eventDbBulkhead: {
+              open: false,
+              totalInFlight: 5,
+              parkedTotal: 0,
+              parkTimeoutsTotal: 0,
+              refusedFullTotal: 0,
+              ...(maxPerEvent === undefined ? {} : { maxPerEvent, maxAllEvents: 24 }),
+              events: [
+                { key: 'full', inFlight: 5, cooling: 0, limit: 16, parked: 0 },
+                { key: 'halved', inFlight: 2, cooling: 0, limit: 8, parked: 0 },
+              ],
+            },
+          },
+          200,
+          { strictLatency: false }
+        ).details?.eventDbBulkhead;
+      expect(bulkhead(16)).toMatchObject({ throttledEvents: 1 });
+      // An engine that does not report its bound is read against the old fixed 24.
+      expect(bulkhead()).toMatchObject({ throttledEvents: 2 });
+    });
+
     it('warns by default and fails under --strict-latency when nextHandGap or eventDbBulkhead breaches SLO', () => {
       const degraded = {
         ...HEALTHY_BODY,
