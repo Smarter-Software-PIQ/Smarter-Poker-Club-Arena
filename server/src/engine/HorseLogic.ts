@@ -1414,6 +1414,13 @@ import {
 } from './HorseHoldemTournamentRaiseDefenceWiring.js';
 import { solvedJamRange } from './HorseHoldemTournamentRaiseDefenceSolved.js';
 import {
+  clearOpenerReraisePending,
+  holdemOpenerReraiseReference,
+  openerReraiseOfLastDecision,
+  openerReraiseOwns,
+  openerReraiseReversal,
+} from './HorseHoldemTournamentOpenerReraise.js';
+import {
   measuredRejamRange,
   rejamCallRange,
   rejamOwnScale,
@@ -14135,6 +14142,8 @@ export function holdemPremiumAggression(
   if (holdemRaiseDefenceOwns(input, telemetryOn(opts))) return input;
   // Hold'em tournament all-seat short-stack defence (default OFF): its priced answer stands.
   if (holdemShortStackAllSeatOwns(input)) return input;
+  // holdemTournamentOpenerFacingReraiseIsPriced (default OFF): its priced fold, call or all in stands.
+  if (openerReraiseOwns(input)) return input;
   const decision = commitUnderPotCall(input, player, gs, opts);
   let verdict: HoldemPremiumVerdict<HorseDecision> | null;
   try {
@@ -25761,6 +25770,7 @@ export class HorseLogic {
     horsePlayStylePending = 'current';
     holdemAllInCallVerdictPending = null;
     clearHoldemRaiseDefencePending();
+    clearOpenerReraisePending();
     // omahaVpipFloorByLimp's pending fold is per decision: a decision that
     // threw between setting and reading it must not hand it to the next one.
     vpipFloorLimpFoldPending = false;
@@ -26394,6 +26404,39 @@ export class HorseLogic {
             { action: decision.action, amount: decision.amount ?? null }
           );
       }
+      // holdemTournamentOpenerFacingReraiseIsPriced (default OFF; HorseHoldemTournamentOpenerReraise): the opener facing one
+      // re-raise, fold / call / all in priced on the re-raiser's measured range; a raise-defence answer keeps the node.
+      if (
+        opts.holdemTournamentOpenerFacingReraiseIsPriced === true &&
+        holdemRaiseDefenceOfLastDecision() === null
+      ) {
+        const beforeOpenerReraise = decision;
+        decision = holdemOpenerReraiseReference(decision, player, gs, opts, tele, {
+          inScope: holdemAllInCallScope(player, gs, vi),
+          read: (userId) => HorseMind.opponentRead(userId),
+          pairwiseFactor: (opponent, risk) =>
+            withOpponentPrizeEquity(true, () =>
+              opponentPayJumpFactor(
+                gs,
+                player.user_id,
+                player.stack + player.bet,
+                { userId: opponent.user_id, chips: opponent.stack + opponent.bet },
+                risk
+              )
+            ),
+        });
+        const orr = openerReraiseOfLastDecision();
+        if (tele && orr?.changed === true && decision !== beforeOpenerReraise)
+          noteDecisionRuleReceipt(
+            orr.shape === 'fold'
+              ? 'holdem_tournament_opener_reraise_fold'
+              : orr.shape === 'call'
+                ? 'holdem_tournament_opener_reraise_call'
+                : 'holdem_tournament_opener_reraise_all_in',
+            { action: beforeOpenerReraise.action, amount: beforeOpenerReraise.amount ?? null },
+            { action: decision.action, amount: decision.amount ?? null }
+          );
+      }
       // holdemTournamentShortStackAndBountyIsPriced (default OFF): all-seat <=25bb priced raise defence (blind + non-blind).
       if (opts.holdemTournamentShortStackAndBountyIsPriced === true)
         decision = this.holdemShortStackAllSeatReference(
@@ -26718,6 +26761,10 @@ export class HorseLogic {
                   noteFire('phase7_utility_unavailable');
                   noteFire('phase7_unavailable_legalizer_mismatch');
                 }
+              } else if (openerReraiseReversal(decision, selected)) {
+                // holdemTournamentOpenerFacingReraiseIsPriced (default OFF): the arbiter may not change its priced answer.
+                phase7Refusal = 'priced_raise_defence';
+                if (tele) noteFire('holdem_tournament_opener_reraise_reversal_refused_seen');
               } else if (
                 holdemAllInCallReversal(
                   holdemAllInCallVerdictPending,
@@ -26885,6 +26932,12 @@ export class HorseLogic {
           phase8.ledger.completed = false;
           phase8.ledger.selection = 'none';
           phase8.ledger.reason = 'illegal_candidate';
+        } else if (openerReraiseReversal(decision, phase8.decision)) {
+          // holdemTournamentOpenerFacingReraiseIsPriced (default OFF): Phase 8 may not change its priced answer either.
+          phase8.ledger.applied = false;
+          phase8.ledger.selection = 'none';
+          phase8.ledger.reason = 'priced_raise_defence';
+          if (tele) noteFire('holdem_tournament_opener_reraise_reversal_refused_seen');
         } else if (
           holdemAllInCallReversal(
             holdemAllInCallVerdictPending,

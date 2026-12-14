@@ -1,0 +1,43 @@
+# holdemTournamentOpenerFacingReraiseIsPriced: Authority For The Live Switch
+
+**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by its register migration in this pull request. **Evidence NOT MET**: not graded yet. Its bars were written and hashed before any hand of its grade window existed (lane record `plo-lead16-01BNteGa/reraise20/BARS.md`, sha256 `89ce4211c36d21bbf609b84ea98b39c983cff1a98a1cf019f654edc121233ba1`, 2026-12-13 9:50 PM Chicago); the grade window is every hand dealt from 2026-12-14 00:00 Chicago, and the one grade runs later from `reraise20/job/grade.sh`. This file does not switch anything on.
+
+Built 2026-12-13 by lead-20 worker reraise20 (branch `agent/plo-lead20/reraise20`).
+
+## Why
+
+Lane audit nlh7-trn-pre (No Limit Hold'em tournaments, Dec 6-13, hands with a person dealt in): the opener folded 54.2% (333 of 614) to a re-raise that was not all in; 216 of those folds were wrong on the Horse's own cards by the call price alone (475 big blinds in the week, SE 44). The facing-3-bet bars of `HorsePreflop.ts` are a fixed share of the opener's own range, not a price against the re-raiser. People re-raise small only 2.4-3.4% of the time, so nobody is exploiting it yet; the cost falls mostly on Horse-against-Horse play.
+
+## What It Does
+
+Node (`HorseHoldemTournamentOpenerReraise.holdemOpenerReraiseReference`, called once at the end of the reference after the all-in call price and the raise defence; a raise-defence answer keeps the node): two-card no-limit hold'em tournament, preflop, not All-In-Or-Fold, no straddle or bomb pot; the Horse made the first raise of the hand and faces exactly one re-raise (all in or not) by one player; everybody else folded.
+
+- Fold, call and all in are priced on the Horse's own two cards against the re-raiser's measured re-raise range (`HorseHoldemTournamentOpenerReraise.data.ts`: all in or not, effective depth under 15 / 15-25 / 25-40 / 40+ big blinds, seat group small blind / big blind / other; each player counted once, a cell needs 10 players and no player over 30% of its hands, else its parent), stretched along the strength order by his own record where it clears two standard errors (`rejamOwnScale`).
+- The call of a non-all-in re-raise is taken at the measured realisation of the opener's call (realised chips from the decision onward plus the call, over equity against the cell range times the pot after the call; by postflop position and stack-to-pot after the call; a cell needs 100 calls and a bootstrap SE of 0.15 or less).
+- The all in (offered only at 40 big blinds effective or less, the owner's 4-bet shove line) is priced at the re-raiser's measured fold to the opener's all-in 4-bet for his depth and seat group; when he calls, he holds the top of his range.
+- In the prize zone every loss is weighted by the exact pairwise Malmuth-Harville bubble factor against the re-raiser (`opponentPayJumpFactor`, the engine's existing ICM).
+- The option-off answer is replaced only by the best of the three, and only where it is at least 0.10 big blinds better. Two-way: a call can become a fold. A non-all-in 4-bet is never made and an option-off non-all-in 4-bet is never replaced. The Phase 7 arbiter, Phase 8 and the hold'em premium rules may not change a replaced answer.
+- No random draw, no clock, no identity: nothing reads whether the re-raiser is a person or a Horse.
+
+Receipts: `holdem_tournament_opener_reraise_priced_seen`, `_kept_seen`, `_kept_raise_seen`, `_unpriced_seen`, `_prize_zone_seen`, `_reversal_refused_seen`, and the per-hand rule receipts `holdem_tournament_opener_reraise_fold` / `_call` / `_all_in`.
+
+## Prior anchor
+
+- Baseline: with no record the re-raiser is the measured population of his cell (each player once); the option-off decision stands unless the price beats it by 0.10 big blinds.
+- Population weight: the cell's own measurement is pulled toward its parent with the weight of 20 players; a refused cell is its parent.
+- Own record: his re-raise share over the population's (HorseOpponentExploit posterior) stretches his range only past two standard errors at 10 or more opportunities, bounded 0.5-3 (`rejamOwnScale`, the measured re-jam option's rule).
+- No unshown card: the fit reads the re-raiser's hand class from `ca_hand_facts` (stored because he put chips in) and the opener's class for the realisation; the engine reads only the deciding Horse's own cards and the fitted shares.
+
+## What Was Measured While Building (fit window 2026-11-23 00:00 to 2026-12-13 21:58 Chicago, every NLH tournament hand)
+
+`server/scripts/holdem-tournament-opener-reraise-fit/`: 110,466 heads-up re-raises of a first-in raise (1,033 re-raisers, 33 of them people). Opener calls of a non-all-in re-raise: 23,483, realisation 0.832 +/- 0.024 overall (first half of the window 0.812, second half 0.817; in position 0.869, out of position 0.793). Opener all-in 4-bets answered: 5,685; the re-raiser folds 37.1% overall, 3% under 15 big blinds, 28% at 15-25, 57% at 25-40, 76% deeper.
+
+Development check, in sample (the fit window; not a grade, class-level equity of both real hands): 43,483 of 105,896 priced opener answers would change; +1.31 +/- 0.05 big blinds each relative to the recorded answer (fold to call 13,906, +0.53; fold to all in 13,991, +2.13; call to all in 10,865, +1.75; call to fold 4,458, +0.32; all in to call 217, -2.81 +/- 1.28).
+
+## Evidence
+
+Not graded. Bars B0-B8 (flag-off, arithmetic against an independent calculation, scope, real-hand chips from the decision onward with and without the most frequent person, measured realisation against held-out calls, prize zone, HVH-TRN2 restricted, cost, determinism) are in the lane record.
+
+## Tests
+
+`server/src/engine/aHoldemTournamentOpenerFacingReraiseIsPriced.law.test.ts`: the EVs equal an independent calculation to 1e-9 big blinds and the class-range equities an independent 169 x 169 table within 0.02; the tables' shape; the margin and the two-way choice; registration; off is off (absent equals false); only fold, call or all in on the node, never a non-all-in raise; a blind facing an open and cash hands untouched; no random draw (seeds and Math.random); cost at most 1.5x.
