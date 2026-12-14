@@ -1501,6 +1501,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     "Hold'em tournaments, preflop, three or more dealt: a blind facing the first, non-all-in raise, nobody else in, <= 25bb",
     'the robust rule; a fold turned into a call becomes the all in where the measured fold (position x price, each player once) prices it 0.10bb above the call',
   ],
+  holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved: [
+    HOLDEM,
+    "Hold'em tournaments, preflop, ceil(paid/2) places before the money to the final table, <= 25bb: lone all-in call, first-in jam, re-jam, committing call",
+    'prize equity vs the players involved (pairwise factor per opponent, exact MH <= 10 alive, sampler above); higher value decides, no roll',
+  ],
   holdemTournamentAllInPriceCountsTheBounty: [
     HOLDEM,
     "Hold'em bounty tournaments, preflop: the call of an all-in at <= 25bb and the first-in jam at <= 15bb, where the Horse covers the player at risk",
