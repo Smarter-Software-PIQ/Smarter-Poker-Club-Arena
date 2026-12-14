@@ -15,9 +15,14 @@ describe('the table pill opens on a tap', () => {
     const fn = bar.slice(bar.indexOf('const handleTabClick = useCallback('));
     const body = fn.slice(
       0,
-      fn.indexOf('[onTabSelect, activeTabId, quickMenu, openQuickMenu, isOffRoute]')
+      fn.indexOf('[onTabSelect, activeTabId, quickMenu, openQuickMenu, isOffRoute, tabs]')
     );
-    expect(body).toMatch(/if \(!isOffRoute && tabId === activeTabId && anchor\) \{/);
+    expect(body).toContain(
+      'isOffRoute && isHubId(tabId) && tabs.every((tab) => isLobbyId(tab.id))'
+    );
+    expect(body).toContain(
+      'if (anchor && (unhostedHub || (!isOffRoute && tabId === activeTabId)))'
+    );
     expect(body).toMatch(/if \(quickMenu\?\.tabId === tabId\) setQuickMenu\(null\);/);
     expect(body).toMatch(/else openQuickMenu\(tabId, anchor\.getBoundingClientRect\(\)\);/);
     expect(body.indexOf('openQuickMenu(tabId')).toBeLessThan(body.indexOf('onTabSelect(tabId)'));

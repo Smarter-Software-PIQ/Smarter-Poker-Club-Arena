@@ -128,6 +128,27 @@ test.describe('Production Cashier Certification', () => {
     await expect(launcher).toBeVisible();
     for (const width of [375, 393, 768, 1440]) {
       await page.setViewportSize({ width, height: 852 });
+      // The optional staff reminder used to sit over this dock at 768px.
+      // Test touch targets across the button without dismissing the reminder
+      // or changing this account's security preferences.
+      await launcher.scrollIntoViewIfNeeded();
+      await expect
+        .poll(
+          () =>
+            launcher.evaluate((button) => {
+              const rect = button.getBoundingClientRect();
+              return [0.2, 0.5, 0.8].every((fraction) =>
+                button.contains(
+                  document.elementFromPoint(
+                    rect.left + rect.width * fraction,
+                    rect.top + rect.height / 2
+                  )
+                )
+              );
+            }),
+          { message: `Cashier Actions must receive taps across the dock at ${width}px` }
+        )
+        .toBe(true);
       await launcher.click();
       const chooser = page.getByRole('dialog', { name: 'Cashier Actions', exact: true });
       await expect(chooser.getByRole('button', { name: 'Claim Back', exact: true })).toBeEnabled();

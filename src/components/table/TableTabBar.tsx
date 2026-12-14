@@ -302,6 +302,12 @@ export interface TableTabBarProps {
 // COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
 
+/** A LOBBY tab is a placeholder, not a seat — no engine, no chips. A HUB
+ *  tab (Dan 2026-09-04: a World Hub page in a slot) is the same for every
+ *  purpose this strip has: nothing to sit out, mute or leave. */
+const isLobbyId = (id: string) => id.startsWith('lobby:') || id.startsWith('hub:');
+const isHubId = (id: string) => id.startsWith('hub:');
+
 export function TableTabBar({
   tabs,
   activeTabId,
@@ -633,21 +639,18 @@ export function TableTabBar({
         gestureRef.current = null;
         return;
       }
-      if (!isOffRoute && tabId === activeTabId && anchor) {
+      // A restored Hub page needs a real table URL to reveal its frame.
+      // Without a host, offer its page actions instead of a no-op navigation.
+      const unhostedHub = isOffRoute && isHubId(tabId) && tabs.every((tab) => isLobbyId(tab.id));
+      if (anchor && (unhostedHub || (!isOffRoute && tabId === activeTabId))) {
         if (quickMenu?.tabId === tabId) setQuickMenu(null);
         else openQuickMenu(tabId, anchor.getBoundingClientRect());
         return;
       }
       onTabSelect(tabId);
     },
-    [onTabSelect, activeTabId, quickMenu, openQuickMenu, isOffRoute]
+    [onTabSelect, activeTabId, quickMenu, openQuickMenu, isOffRoute, tabs]
   );
-
-  /** A LOBBY tab is a placeholder, not a seat — no engine, no chips. A HUB
-   *  tab (Dan 2026-09-04: a World Hub page in a slot) is the same for every
-   *  purpose this strip has: nothing to sit out, mute or leave. */
-  const isLobbyId = (id: string) => id.startsWith('lobby:') || id.startsWith('hub:');
-  const isHubId = (id: string) => id.startsWith('hub:');
 
   /* handleClose removed 2026-08-26 (Dan: no × inside the pills) — the quick
      menu's Leave Table / Close Lobby emits the same FORCE_LEAVE_TABLE. */
