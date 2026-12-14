@@ -29526,8 +29526,10 @@ export class HorseLogic {
     // horsePreflopIsPricedNeverRolled: no jitter either (the strength is the hand's own; pf's note is a no-op off its frame)
     if (ppnr && !pfDet) notePpnr('strength-jitter');
     // horsePreflopIsPricedNeverRolled: the Nash chart's call of a jam, priced on chips (fallback: the chart's majority)
-    const ppnrNashCall = (seat: number, p: number): boolean =>
-      ppnr ? (ppnrNashCallFires(player, gs, opts, seat) ?? p >= 0.5) : p >= 0.5;
+    // core / pf keep the chart's majority (deterministic); this option prices the call (the chart's majority only when
+    // the price cannot be made)
+    const ppnrNashCall = (seat: number, nashCall: number): boolean =>
+      !ppnr ? nashCall >= 0.5 : (ppnrNashCallFires(player, gs, opts, seat) ?? nashCall >= 0.5);
     const unjittered = pfDet || ppnr;
     const strengthJitter = unjittered
       ? (notePreflopDeterministic('V7-strength-jitter'), 0)
