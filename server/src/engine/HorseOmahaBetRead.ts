@@ -495,6 +495,173 @@ export function omahaBetReadDropLong(): void {
   betReadEpoch++;
 }
 
+/**
+ * THE LIFETIME BET RECORD (omahaBetReadIsLifetime, default OFF, read === true; lead-19 record19 2026-12-11).
+ *
+ * WHY. The owner's standing rule: a per-opponent read comes from the LIFETIME record of every previous hand, from hand 1,
+ * for persons and Horses alike, never a warm-up. The recent store holds only the boot read (the 72 h before each engine
+ * boot, a release every ~3 h) plus the hands since, so the same player is read on 3 hours of history right after one
+ * boot and on about 3 days before the next, and workers that booted at other moments read him differently.
+ *
+ * WHAT. A LIFETIME LAYER on the recent store: every stored hand OLDER than the boot read (the durable own-record hands,
+ * HorseOwnRecordLongWindow), unweighted (weight 1: no recency of any kind). A read inside omahaBetReadWithLifetime sums,
+ * cell by cell, the recent store and the layer (rowGet), so it reads every hand settled before the decision, from the
+ * first one: the same record on every worker, whenever it booted. Each game (PLO4, PLO5) is built and committed on its
+ * own (omahaBetReadLifetimeBuilder(game)); a game whose layer is not committed is read from the recent store, as before,
+ * and the caller says so. It needs OMAHA_BET_READ_DECAY = OMAHA_BET_READ_POP_DECAY = 1 (counts that add). A read made
+ * through it states its window (halfLifeDays 0 = unweighted). Off: nothing here is built or read.
+ */
+export const OMAHA_BET_READ_LIFETIME_GAMES = ['plo4', 'plo5'] as const;
+export type OmahaBetReadLifetimeGame = (typeof OMAHA_BET_READ_LIFETIME_GAMES)[number];
+let lifetimeLayer: LongLayer | null = null;
+const lifetimeGames = new Set<string>();
+
+/**
+ * A lifetime-layer builder of ONE game for the INSTALLED store: add() stored hands of that game settled at or before
+ * `throughMs` (the recent store's boot cutoff; other games, later hands and hands the recent store holds are skipped),
+ * then commit() merges them into the layer and marks the game ready. Null when the clock is not 1.
+ */
+export function omahaBetReadLifetimeBuilder(
+  game: OmahaBetReadLifetimeGame,
+  window: { throughMs: number; nowMs: number }
+): {
+  add(hands: readonly OmahaBetReadStoredHand[]): number;
+  commit(): OpponentRecordWindow | null;
+} | null {
+  if (decay.person !== 1 || decay.pop !== 1) return null;
+  if (!(OMAHA_BET_READ_LIFETIME_GAMES as readonly string[]).includes(game)) return null;
+  const baseRows = rows;
+  const baseSeen = handsSeen;
+  const staged: StoreState = {
+    rows: new Map(),
+    fastRows: new Map(),
+    mePerson: new Set(),
+    handsSeen: new Set(),
+  };
+  let hands = 0;
+  let firstAtMs = Number.POSITIVE_INFINITY;
+  return {
+    add(list) {
+      let added = 0;
+      withInstalled(staged, () => {
+        for (const h of list) {
+          if (!h || !h.handKey || !Array.isArray(h.incs)) continue;
+          if (String(h.variant ?? '').toLowerCase() !== game) continue;
+          if (!(Number.isFinite(h.atMs) && h.atMs <= window.throughMs)) continue;
+          if (baseSeen.has(h.handKey) || handsSeen.has(h.handKey)) continue;
+          handsSeen.add(h.handKey);
+          omahaBetReadApply(h.incs, game, omahaBetReadSpeedOf(h.speed), 1);
+          if (h.atMs < firstAtMs) firstAtMs = h.atMs;
+          added++;
+        }
+      });
+      hands += added;
+      return added;
+    },
+    commit() {
+      // the production store was replaced while building (a reset): the layer belongs to no store
+      if (rows !== baseRows) return null;
+      if (!lifetimeLayer || lifetimeLayer.baseRows !== baseRows) {
+        lifetimeLayer = {
+          baseRows,
+          long: { rows: new Map(), fastRows: new Map(), mePerson: new Set(), handsSeen: new Set() },
+          window: Object.freeze({
+            recentHours: OPPONENT_RECORD_RECENT_HOURS,
+            longDays: 0,
+            halfLifeDays: 0,
+            throughMs: window.throughMs,
+            loadedAtMs: window.nowMs,
+            hands: 0,
+          }),
+        };
+        lifetimeGames.clear();
+      }
+      const L = lifetimeLayer;
+      // every key names its game (`${user}|${game}[|speed]`, `*|${game}[|speed]`): one game's merge never meets another's
+      for (const [k, r] of staged.rows) L.long.rows.set(k, r);
+      for (const k of staged.mePerson) L.long.mePerson.add(k);
+      for (const k of staged.handsSeen) L.long.handsSeen.add(k);
+      lifetimeGames.add(game);
+      const prevFirst =
+        L.window.longDays > 0 ? L.window.throughMs - L.window.longDays * 86_400_000 : Infinity;
+      const first = Math.min(prevFirst, firstAtMs);
+      L.window = Object.freeze({
+        recentHours: OPPONENT_RECORD_RECENT_HOURS,
+        longDays: Number.isFinite(first)
+          ? Math.max(1, Math.ceil((window.throughMs - first) / 86_400_000))
+          : 0,
+        halfLifeDays: 0,
+        throughMs: Math.max(L.window.throughMs, window.throughMs),
+        loadedAtMs: window.nowMs,
+        hands: L.window.hands + hands,
+      });
+      betReadEpoch++;
+      return L.window;
+    },
+  };
+}
+
+/** Whether a game's lifetime layer is committed for the installed store. */
+export function omahaBetReadLifetimeReady(game: string | null | undefined): boolean {
+  return (
+    !!game &&
+    lifetimeLayer !== null &&
+    lifetimeLayer.baseRows === rows &&
+    lifetimeGames.has(String(game).toLowerCase())
+  );
+}
+
+/** The lifetime layer's window, or null when none is committed. */
+export function omahaBetReadLifetimeWindow(): OpponentRecordWindow | null {
+  return lifetimeLayer?.window ?? null;
+}
+
+/**
+ * Runs `fn` with every read adding the lifetime layer when `on` and `game`'s layer is committed for the installed store
+ * (and no other layer is active); otherwise exactly `fn()`. Learning inside is unchanged (the recent store learns).
+ */
+export function omahaBetReadWithLifetime<T>(
+  on: boolean,
+  game: string | null | undefined,
+  fn: () => T
+): T {
+  if (!on || !omahaBetReadLifetimeReady(game) || activeLong) return fn();
+  activeLong = lifetimeLayer;
+  try {
+    return fn();
+  } finally {
+    activeLong = null;
+  }
+}
+
+/**
+ * DIAGNOSTICS (the lifetime law reads it): every row a read of this moment sees (the recent store's, plus the active
+ * layer's, summed as rowGet sums them) and the population membership, as plain values. Reads nothing new into a decision.
+ */
+export function omahaBetReadEffectiveView(): {
+  rows: Record<string, unknown>;
+  mePerson: string[];
+} {
+  const keys = new Set<string>(rows.keys());
+  if (activeLong) for (const k of activeLong.long.rows.keys()) keys.add(k);
+  const out: Record<string, unknown> = {};
+  for (const k of [...keys].sort()) {
+    const r = rowGet(k);
+    if (r) out[k] = JSON.parse(JSON.stringify(r));
+  }
+  const me = new Set<string>(mePerson);
+  if (activeLong) for (const k of activeLong.long.mePerson) me.add(k);
+  return { rows: out, mePerson: [...me].sort() };
+}
+
+/** TEST AND REPLAY SEAM: drop the lifetime layer. */
+export function omahaBetReadDropLifetime(): void {
+  lifetimeLayer = null;
+  lifetimeGames.clear();
+  activeLong = null;
+  betReadEpoch++;
+}
+
 const sumCell = (a: Cell, b: Cell): Cell => ({
   bets: a.bets + b.bets,
   shown: a.shown + b.shown,
@@ -1526,6 +1693,8 @@ export function omahaBetReadRatio(q0: number, read: OmahaBetRead | null | undefi
 /** TEST AND REPLAY SEAM: forget everything (a replay rebuilds from the hands before each decision). */
 export function omahaBetReadReset(): void {
   longLayer = null;
+  lifetimeLayer = null;
+  lifetimeGames.clear();
   activeLong = null;
   recordRows = null;
   activeRecency = false;
