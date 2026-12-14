@@ -43,7 +43,8 @@ import {
   isLegacyLetterAvatarSvg,
 } from '../../utils/avatarGenerator';
 import { avatarService } from '../../services/AvatarService';
-import { escapeLikePattern, isOfferableAlias, isPlaceholderAlias } from '../../utils/aliasRules';
+import { escapeLikePattern, isOfferableAlias } from '../../utils/aliasRules';
+import { isPlaceholderAlias } from './useCompleteProfile';
 
 const ADJECTIVES = [
   'River',

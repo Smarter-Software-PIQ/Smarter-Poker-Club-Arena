@@ -34,6 +34,11 @@ import GlobalWaitlistListener from './components/common/GlobalWaitlistListener';
 // Lazy: the message alerts host (tab title count, alerts ask) is not needed
 // for first paint. Live message pop-ups are the Messenger dock's.
 const MessageAlertsHost = lazyWithRetry(() => import('./components/common/MessageAlertsHost'));
+// Staff two-factor prompt (2026-12-11): out of the entry chunk; the gate itself
+// renders nothing off staff paths and loads the prompt only on them.
+const StaffTwoFactorPromptGate = lazyWithRetry(
+  () => import('./components/security/StaffTwoFactorPromptGate')
+);
 // Its own chunk: the note dialog host and its store stay out of the entry
 // chunk every player downloads before first paint (entry-chunk-delta).
 const PlayerNoteDialogHost = lazyWithRetry(
@@ -931,7 +936,7 @@ function FullApp() {
               />
 
               {/* Protected routes with AppLayout shell — RouteErrorBoundary on each */}
-              <Route element={<AppLayout />}>
+              <Route element={<AppLayout staffReminder={<StaffTwoFactorPromptGate />} />}>
                 {/* RouteErrorBoundary wraps all AppLayout children */}
 
                 {/* ── /clubs IS THE OLD LOBBY. IT IS GONE. ──────────────────

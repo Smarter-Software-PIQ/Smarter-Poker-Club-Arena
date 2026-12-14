@@ -569,9 +569,10 @@ it('the optional staff reminder cannot cover controls or become a second managem
   const { readFileSync } = await import('node:fs');
   const layout = readFileSync('src/components/layouts/AppLayout.tsx', 'utf8');
   const css = readFileSync('src/components/security/StaffTwoFactorPrompt.css', 'utf8');
-  expect(layout).toMatch(
-    /<ClubOperationsRail \/>[\s\S]*?<StaffTwoFactorPromptGate \/>[\s\S]*?<main/
+  expect(readFileSync('src/App.tsx', 'utf8')).toContain(
+    'staffReminder={<StaffTwoFactorPromptGate />}'
   );
+  expect(layout).toMatch(/<ClubOperationsRail \/>[\s\S]*?\{staffReminder\}[\s\S]*?<main/);
   expect(css).toMatch(/\.staff-2fa-prompt-host\s*\{[^}]*isolation:\s*isolate/);
   expect(css).not.toMatch(/position:\s*(?:absolute|fixed|sticky)/);
   render(

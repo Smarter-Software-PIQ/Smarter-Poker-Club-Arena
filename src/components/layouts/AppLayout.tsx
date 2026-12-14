@@ -26,11 +26,8 @@ import NavigationTelemetry from '../navigation/NavigationTelemetry';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useHoldPromptLane } from '../../lib/promptLane';
 
-// Staff two-factor prompt (2026-12-11): out of the entry chunk; the gate itself
-// renders nothing off staff paths and loads the prompt only on them.
-const StaffTwoFactorPromptGate = lazyWithRetry(
-  () => import('../security/StaffTwoFactorPromptGate')
-);
+// FullApp owns the lazy staff flow. Standalone game shells never load its artwork.
+type LayoutProps = { staffReminder?: React.ReactNode };
 
 // The Daily Club Arena Bonus sheet is not first-paint material: the entry
 // chunk stays as it was and the sheet, its service and the club-buttons kit
@@ -64,7 +61,7 @@ const PlayerNoticeGate = lazyWithRetry(() => import('../notices/PlayerNoticeModa
  * other consumers.
  */
 
-function AppLayoutContent() {
+function AppLayoutContent({ staffReminder }: LayoutProps) {
   const location = useLocation();
   const mainRef = useRef<HTMLElement>(null);
 
@@ -194,9 +191,7 @@ function AppLayoutContent() {
 
       {/* Reserve real space for the staff reminder. A fixed overlay covered
           Cashier actions and intercepted the Club Data calendar. */}
-      <Suspense fallback={null}>
-        <StaffTwoFactorPromptGate />
-      </Suspense>
+      <Suspense fallback={null}>{staffReminder}</Suspense>
 
       {/* Main Content */}
       <main
@@ -219,11 +214,11 @@ function AppLayoutContent() {
   );
 }
 
-export default function AppLayout() {
+export default function AppLayout({ staffReminder }: LayoutProps) {
   return (
     <ClubWorkspaceProvider>
       <NavigationTelemetry />
-      <AppLayoutContent />
+      <AppLayoutContent staffReminder={staffReminder} />
     </ClubWorkspaceProvider>
   );
 }
