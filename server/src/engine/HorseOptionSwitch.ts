@@ -1702,6 +1702,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     'NLH cash (table and Lightning), heads-up, turn and river, facing the first bet or a raise, the decision a call or a fold',
     'two-way on his own evidence only (shown record or HUD shift), the way it points, at P >= 0.75; the turn call priced with the river played to a plan',
   ],
+  holdemRiverRaiseIsPricedWithTies: [
+    HOLDEM,
+    'NLH cash (table and Lightning), one board, the river, one live opponent: facing a raise, or betting a hand that can only chop',
+    'the call by exact win, tie and loss shares (own shown raises, people measured once each, or equilibrium), two-way; a chop-only bet only when his fold pays',
+  ],
   holdemCashAdaptationParityIsPriced: [
     HOLDEM,
     'NLH cash (table and Lightning), heads-up postflop and cash preflop',
