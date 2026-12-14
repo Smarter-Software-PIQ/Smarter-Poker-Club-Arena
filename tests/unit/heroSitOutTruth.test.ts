@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import {
   heroSeatIsSittingOut,
   heroSeatIsWaitingForFirstDeal,
+  seatIsWaitingForFirstDeal,
   type HeroSitOutFacts,
 } from '../../src/lib/heroSitOutTruth';
 
@@ -84,5 +85,30 @@ describe('a player who just sat down is not sitting out', () => {
     expect(derivation).toContain('heroSitsOutPerRow');
     expect(derivation).not.toContain("=== 'sitting_out'");
     expect(page).toContain('engineSitOutState: userId ? disconnectStates[userId]?.state');
+  });
+});
+
+describe('another player who just sat down is not sitting out either', () => {
+  const newcomer = {
+    seatStatus: 'sitting_out',
+    stack: 400,
+    engineSitOutState: 'CONNECTED' as const,
+    engineRecordsPresent: true,
+  };
+  it('a funded seat the engine does not list as sat out is joining', () => {
+    expect(seatIsWaitingForFirstDeal(newcomer)).toBe(true);
+    expect(seatIsWaitingForFirstDeal({ ...newcomer, engineSitOutState: undefined })).toBe(true);
+  });
+  it('a seat the engine lists as sat out keeps its Sitting Out badge', () => {
+    expect(seatIsWaitingForFirstDeal({ ...newcomer, engineSitOutState: 'SAT_OUT' })).toBe(false);
+  });
+  it('says nothing when the snapshot carried no sit-out records', () => {
+    expect(seatIsWaitingForFirstDeal({ ...newcomer, engineRecordsPresent: false })).toBe(false);
+  });
+  it('an empty stack is a bust, not an arrival', () => {
+    expect(seatIsWaitingForFirstDeal({ ...newcomer, stack: 0 })).toBe(false);
+  });
+  it('a seat in the hand is not waiting', () => {
+    expect(seatIsWaitingForFirstDeal({ ...newcomer, seatStatus: 'active' })).toBe(false);
   });
 });

@@ -21,8 +21,11 @@ engine's own sit-out record (`disconnect_states[userId].state === 'SAT_OUT'`, al
 snapshot) says so. A seat that is only waiting for its first deal reads "Joining" and the footer
 says "Seat Reserved, You'll Be Dealt In Next Hand". Pinned by `tests/unit/heroSitOutTruth.test.ts`.
 
-Not changed: the engine still sends the roster flag. Other players' seats still show the engine's
-badge for a seat that is not dealt in.
+Follow-up the same day: other players' seats use the same truth. A funded cash seat the roster
+marks not dealt in, which the engine's sit-out record does not list as sat out, reads "Joining" to
+the whole table instead of "Sitting Out" (`seatIsWaitingForFirstDeal`). A bust (empty stack) and a
+snapshot with no sit-out records keep the old badge. The engine still sends the roster flag; no
+engine change was needed.
 
 ## 2, 5, 6. The pre-action buttons
 

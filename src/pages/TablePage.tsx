@@ -891,6 +891,7 @@ import LogThisHandControl from '../components/handdetail/LogThisHandControl';
 import {
   heroSeatIsSittingOut,
   heroSeatIsWaitingForFirstDeal,
+  seatIsWaitingForFirstDeal,
   type HeroSitOutFacts,
 } from '../lib/heroSitOutTruth';
 import { normalizeCanonicalUuid } from '../services/SavedHandsService';
@@ -5898,6 +5899,8 @@ function LiveTablePage({
   const heroIsSittingOut =
     (tableState.heroSeat > 0 && (heroSitsOutPerRow || heroSeatIsSittingOut(heroSitOutFacts))) ||
     (!!lightningRoom && lightningSitOut.sittingOut);
+  /** The snapshot carried the engine's sit-out records, so their absence for a seat is an answer. */
+  const hasEngineSitOutRecords = Object.keys(disconnectStates).length > 0;
   /** Seated and waiting for a first deal: the seat reads "Joining", never "Sitting Out". */
   const heroWaitingForFirstDeal =
     tableState.heroSeat > 0 && !lightningRoom && heroSeatIsWaitingForFirstDeal(heroSitOutFacts);
@@ -32924,7 +32927,18 @@ function LiveTablePage({
                               ? 'posting_bb'
                               : (tableState.waitingForBBUserIds ?? []).includes(displayPlayer.id)
                                 ? 'waiting_for_bb'
-                                : null
+                                : /* Dan 2026-12-13: another player who has
+                                     just sat down is joining too, never
+                                     "Sitting Out" (lib/heroSitOutTruth). */
+                                  !lightningRoom &&
+                                    seatIsWaitingForFirstDeal({
+                                      seatStatus: displayPlayer.status,
+                                      stack: displayPlayer.stack,
+                                      engineSitOutState: disconnectStates[displayPlayer.id]?.state,
+                                      engineRecordsPresent: hasEngineSitOutRecords,
+                                    })
+                                  ? 'joining'
+                                  : null
                   }
                   /* Dan 2026-08-18: only the hero can mark their own cards. */
                   showPickedCardIndexes={displayPlayer?.isHero ? shownCardIndexes : undefined}
