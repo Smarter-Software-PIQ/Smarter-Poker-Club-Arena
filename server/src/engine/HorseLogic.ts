@@ -21623,9 +21623,12 @@ function omahaCardImpactRule(
     // omahaCardImpactRiverBetIsPriced (default OFF): the river bet its own price keeps, where the categorical branch
     // would have checked it. The decision given stands (the same object); the receipt names it.
     if (result?.riverBetPricedKept === true && telemetryOn(opts)) {
-      const checkedOff: HorseDecision = { ...decision, action: 'check' };
-      delete checkedOff.amount;
-      noteDecisionRuleReceipt('omaha_card_impact_river_bet_priced_kept', checkedOff, decision);
+      noteFire('omaha_card_impact_river_bet_priced_kept');
+      noteDecisionRuleReceipt(
+        'omaha_card_impact_river_bet_priced_kept',
+        { action: 'check' },
+        decision
+      );
       omahaProposeReceipt(
         (f) => omahaSameWager(f, decision),
         () => noteFire('omaha_card_impact_river_bet_priced_kept_stands'),

@@ -26,25 +26,52 @@
       }
     ]
   },
-  "handReceipts": { "ruleReceipts": ["omaha_card_impact_river_bet_priced_kept"] },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_card_impact_river_bet_priced_kept"]
+  },
   "omahaGameScope": true,
   "omahaBasis": "CARD_IMPACT",
-  "omahaReferenceRuleBasis": { "omaha_card_impact_river_bet_priced_kept": "CARD_IMPACT" },
+  "omahaReferenceRuleBasis": {
+    "omaha_card_impact_river_bet_priced_kept": "CARD_IMPACT"
+  },
   "omahaClass": {
     "cls": "priced",
     "note": "inside omahaCardImpact on the PLO4/PLO5 cash river: the engine's non-value bet priced by card impact's EV beside the check and the value bets (default OFF)"
   },
   "costLaw": "engine/aOmahaCardImpactRiverBetIsPricedIsFast.law.test.ts",
-  "shadowStage": { "games": [4, 5], "streets": ["river"], "companions": ["omahaCardImpact"] },
-  "actedReceipts": { "prefixes": ["omaha_card_impact_river_bet_priced_"] },
+  "shadowStage": {
+    "games": [4, 5],
+    "streets": ["river"],
+    "companions": ["omahaCardImpact"]
+  },
+  "actedReceipts": {
+    "prefixes": ["omaha_card_impact_river_bet_priced_"]
+  },
   "league": [
     {
       "name": "{variant}_omaha_card_impact_river_bet_is_priced",
       "variants": ["plo4", "plo5"],
       "pairs": 6000,
       "productionStyles": true,
-      "a": { "omahaCardImpact": true, "omahaCardImpactRiverBetIsPriced": true },
-      "b": { "omahaCardImpact": true }
+      "a": {
+        "omahaCardImpact": true,
+        "omahaCardImpactRiverBetIsPriced": true
+      },
+      "b": {
+        "omahaCardImpact": true
+      }
     }
-  ]
+  ],
+  "secondLookIsNotLive": {
+    "calls": {
+      "omahaProposeReceipt": [
+        1,
+        "proposes the omahaCardImpactRiverBetIsPriced kept-bet receipt (stands / vetoed); telemetry only, never alters the decision"
+      ],
+      "omahaSameWager": [
+        1,
+        "the kept-bet receipt's holds test (the final decision is the kept bet); telemetry only"
+      ]
+    }
+  }
 }

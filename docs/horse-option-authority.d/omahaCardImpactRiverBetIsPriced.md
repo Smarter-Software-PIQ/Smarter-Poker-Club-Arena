@@ -28,9 +28,14 @@ Neither share is shown better calibrated; card impact's own is no worse on the p
 ## Prior anchor
 
 - Baseline: card impact's own model and priors (`OMAHA_CARD_IMPACT_PRIOR`), unchanged.
-- Population and own record: as card impact reads them (`HorseMind.omahaReadConditionalOf`, the opponent's measured continue rates); this option adds no read.
+- Population weight: card impact's population priors (`OMAHA_CARD_IMPACT_PRIOR`: bets when checked to 0.45, bluff share 0.3, raise share 0.1) where the opponent is not measured; this option adds no table.
+- Own record: the opponent's measured continue and river-call rates as card impact reads them (`HorseMind.omahaReadConditionalOf` through `omahaCardImpactRead`); this option adds no read.
 - No unshown cards: public actions, the deciding Horse's own cards.
 
 ## What Was Measured
 
 - Laws: `server/src/engine/aOmahaCardImpactRiverBetIsPriced.law.test.ts` (off identical; on, a non-value river bet is checked only when a candidate is worth more and otherwise stands; the turn, checks and tournaments untouched; one answer on every seed) and `server/src/engine/aOmahaCardImpactRiverBetIsPricedIsFast.law.test.ts` (ratio <= 4, telemetry off and on).
+
+## Replay
+
+- Replay: NOT RUN (not graded yet: the one grade runs on hands from 2026-12-14 00:00 Chicago once the minimum samples are reached, lane record cardimpact20/job/grade.sh)
