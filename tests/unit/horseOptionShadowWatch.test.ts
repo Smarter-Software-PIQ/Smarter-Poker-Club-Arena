@@ -163,7 +163,7 @@ describe('the report and the VERDICT', () => {
   it('an acted leak, the breaker, a failed re-decision, an error or slow re-decisions make it DIRTY', () => {
     const cases: Array<[string, (r: ReturnType<typeof cleanHoldemRows>) => void]> = [
       ['acted_leak', (r) => r.fires.push(fire('holdem_priced_value_raise_deferred', 1))],
-      ['breaker', (r) => r.fires.push(fire('option_shadow_stage_self_disabled_seen', 1))],
+      ['breaker', (r) => r.fires.push(fire(`option_shadow_${HOLDEM}_stage_self_disabled_seen`, 1))],
       ['breaker', (r) => r.fires.push(fire('option_shadow_inline_self_disabled_seen', 1))],
       ['redecide_failed', (r) => r.fires.push(fire('option_shadow_redecide_failed_seen', 1))],
       [
@@ -193,6 +193,36 @@ describe('the report and the VERDICT', () => {
       expect(rep.reasons, reason).toContain(reason);
       expect(formatWatchReport(rep).split('\n').at(-1)).toContain(`reasons=`);
     }
+  });
+  it("another option's breaker trip does not make this option DIRTY (the shared counter is every option's; 2026-12-13)", () => {
+    const OTHER = 'holdemTournamentBlindDefenceIsRobustlyPriced';
+    const rows = cleanHoldemRows();
+    rows.fires.push(
+      fire('option_shadow_stage_self_disabled_seen', 5),
+      fire(`option_shadow_${OTHER}_stage_self_disabled_seen`, 5),
+      fire(`option_shadow_${OTHER}_same_seen`, 40)
+    );
+    const rep = evaluateWatch({ option: HOLDEM, since: SINCE }, rows);
+    expect(rep.reasons).not.toContain('breaker');
+    expect(rep.verdict).toBe('CLEAN');
+    expect(rep.guards.breaker).toBe(0);
+    expect(rep.guards.sharedBreaker).toBe(5);
+    expect(formatWatchReport(rep)).toContain(
+      'breaker(self_disabled, this option)=0 all_options_breaker=5'
+    );
+    // its own trip is DIRTY whatever else is in the window
+    rows.fires.push(fire(`option_shadow_${HOLDEM}_stage_self_disabled_seen`, 1));
+    expect(evaluateWatch({ option: HOLDEM, since: SINCE }, rows).reasons).toContain('breaker');
+  });
+  it('an inline breaker trip (shared counter only) is DIRTY when no other option re-decided, and reported otherwise', () => {
+    const rows = cleanHoldemRows();
+    rows.fires.push(
+      fire('option_shadow_inline_self_disabled_seen', 1),
+      fire('option_shadow_holdemOtherOption_changed_seen', 3)
+    );
+    const rep = evaluateWatch({ option: HOLDEM, since: SINCE }, rows);
+    expect(rep.reasons).not.toContain('breaker');
+    expect(formatWatchReport(rep)).toContain('not attributable');
   });
   it('no re-decision in the window is not CLEAN', () => {
     const rows = cleanHoldemRows();
@@ -331,7 +361,7 @@ describe('the CLI', () => {
     expect(out.join('\n')).toContain('poker_horse_decision_fallbacks_total = 0');
     for (const s of sent) expect(s.startsWith('SELECT ')).toBe(true);
     expect(out.join('\n')).toMatch(/VERDICT=CLEAN/);
-    rows.fires.push(fire('option_shadow_stage_self_disabled_seen', 1));
+    rows.fires.push(fire(`option_shadow_${HOLDEM}_stage_self_disabled_seen`, 1));
     const dirty = await runWatch([HOLDEM, '--since', SINCE], {
       queryDb: byQuery,
       fetchMetricsText,

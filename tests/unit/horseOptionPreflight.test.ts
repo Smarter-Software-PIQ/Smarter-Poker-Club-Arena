@@ -422,3 +422,84 @@ describe('horse option preflight: the laws it runs', () => {
     expect(text).toContain('NOT READY');
   });
 });
+
+describe('horse option preflight: the engine image carries what the change imports (tsconfig.emit.json)', () => {
+  // #13368 (2026-12-13): a new river table imported by the option's code was missing from server/tsconfig.emit.json;
+  // the preflight passed and hosted "Compile the engine" went red.
+  const emitTree = (emitFiles: string[], extra: Record<string, string> = {}) =>
+    P.memTree({
+      'server/tsconfig.runtime.json': JSON.stringify({
+        extends: './tsconfig.json',
+        exclude: [
+          'node_modules',
+          'src/**/*.test.ts',
+          'src/**/__tests__/**',
+          'src/engine/testing/**',
+          'src/engine/HorseReplayOnly.ts',
+        ],
+      }),
+      'server/tsconfig.emit.json': JSON.stringify({
+        extends: './tsconfig.runtime.json',
+        files: emitFiles,
+      }),
+      'server/src/engine/HorseRiverRaiseTables.json': '{"cells":[]}',
+      'server/src/engine/HorseReplayOnly.ts': 'export const R = 1;\n',
+      'server/src/engine/HorseShared.ts': 'export const S = 1;\n',
+      'server/src/engine/HorseRiverRaise.ts': [
+        "import tables from './HorseRiverRaiseTables.json' with { type: 'json' };",
+        "import { S } from './HorseShared.js';",
+        "// import old from './OldTables.json';",
+        'export const x = tables.cells.length + S;',
+      ].join('\n'),
+      ...extra,
+    });
+
+  it('a new JSON table the option code imports, missing from tsconfig.emit.json "files", is a FAIL naming the file', () => {
+    const tree = emitTree([]);
+    const r = P.checkEngineEmitsImports(tree, [
+      'server/src/engine/HorseRiverRaise.ts',
+      'server/src/engine/HorseRiverRaiseTables.json',
+    ]);
+    expect(r.status).toBe(P.FAIL);
+    expect(r.detail).toContain(
+      'src/engine/HorseRiverRaiseTables.json (JSON, not in "files") <- src/engine/HorseRiverRaise.ts'
+    );
+    expect(r.detail).not.toContain('OldTables.json');
+    expect(r.files).toEqual(['server/tsconfig.emit.json']);
+  });
+
+  it('passes once the table is listed, and with no runtime source in the change', () => {
+    const tree = emitTree(['src/engine/HorseRiverRaiseTables.json']);
+    expect(P.checkEngineEmitsImports(tree, ['server/src/engine/HorseRiverRaise.ts']).status).toBe(
+      P.PASS
+    );
+    expect(
+      P.checkEngineEmitsImports(emitTree([]), [
+        'docs/x.md',
+        'server/src/engine/HorseRiverRaise.test.ts',
+      ]).status
+    ).toBe(P.PASS);
+  });
+
+  it('a runtime module importing a source the runtime build excludes is a FAIL; a test importing it is not', () => {
+    const tree = emitTree(['src/engine/HorseRiverRaiseTables.json'], {
+      'server/src/engine/HorseUsesReplay.ts': "export { R } from './HorseReplayOnly.js';\n",
+      'server/src/engine/HorseUsesReplay.test.ts': "import { R } from './HorseReplayOnly.js';\n",
+    });
+    const r = P.checkEngineEmitsImports(tree, [
+      'server/src/engine/HorseUsesReplay.ts',
+      'server/src/engine/HorseUsesReplay.test.ts',
+    ]);
+    expect(r.status).toBe(P.FAIL);
+    expect(r.detail).toContain(
+      'src/engine/HorseReplayOnly.ts (excluded by tsconfig.runtime.json) <- src/engine/HorseUsesReplay.ts'
+    );
+    expect(r.detail).not.toContain('HorseUsesReplay.test.ts');
+  });
+
+  it('the preflight runs the engine-emit law hosted CI runs', () => {
+    expect(P.SERVER_OPTION_LAWS).toContain(
+      'src/engine/aRuntimeSourceImportsOnlyEmittedJson.law.test.ts'
+    );
+  });
+});

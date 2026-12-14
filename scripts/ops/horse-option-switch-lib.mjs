@@ -15,7 +15,14 @@ export const OPTION_NAME_RE = /^[A-Za-z][A-Za-z0-9]{0,99}$/;
 export const SHA256_RE = /^[0-9a-f]{64}$/;
 export const RELEASE_SHA_RE = /^[0-9a-f]{40}$/;
 
-export const DEFAULT_MIN_PICKUP_WORKERS = 8;
+/**
+ * The floor verify-pickup uses when neither --min-workers nor the engine's own count is available. Each live decision
+ * worker fires option_switch_<option>_<state>_seen once when it picks the change up, so the bar is the number of
+ * workers the engine runs: since 2026-12-13 4:48 AM Chicago (#13304/#13345) the engine host runs 4 (it was 8), and
+ * a fixed 8 failed every pickup. verify-pickup reads the count from engine /health (liveHorseDecision.workerCount,
+ * resolvePickupMinWorkers); this floor is only the fallback, and never below 1.
+ */
+export const DEFAULT_MIN_PICKUP_WORKERS = 4;
 export const CROSS_LANE_SPACING_MINUTES = 10;
 export const SELF_LANE_SPACING_MINUTES = 60;
 export const WINDOW_MINUTE_MIN = 6;
@@ -1432,6 +1439,28 @@ export function parseAlarmBaselineJson(raw) {
   return normalized;
 }
 
+/** The live decision workers the engine reports on /health (liveHorseDecision.workerCount, else its workers list), or null. */
+export function engineDecisionWorkerCount(health) {
+  const lane = health && typeof health === 'object' && !health.error ? health.liveHorseDecision : null;
+  if (!lane || typeof lane !== 'object') return null;
+  const n = Number.isInteger(lane.workerCount) ? lane.workerCount : Array.isArray(lane.workers) ? lane.workers.length : null;
+  return Number.isInteger(n) && n >= 1 ? n : null;
+}
+
+/**
+ * The worker bar of verify-pickup: --min-workers when given, else the engine's own count, else the fallback floor.
+ * Never 0: an explicit 0 is refused by evaluatePickup, and an engine that reports 0 or nothing falls back.
+ */
+export function resolvePickupMinWorkers({ flag = null, health = null } = {}) {
+  if (flag !== null && flag !== undefined) return { minWorkers: Number(flag), source: '--min-workers' };
+  const n = engineDecisionWorkerCount(health);
+  if (n !== null) return { minWorkers: n, source: 'engine /health liveHorseDecision.workerCount' };
+  return {
+    minWorkers: DEFAULT_MIN_PICKUP_WORKERS,
+    source: `fallback floor ${DEFAULT_MIN_PICKUP_WORKERS} (engine /health gave no worker count${health?.error ? `: ${String(health.error).slice(0, 120)}` : ''})`,
+  };
+}
+
 export function evaluatePickup({
   option,
   expectedState,
@@ -1591,7 +1620,7 @@ export function parseCliArgs(argv) {
     inboxFile: '',
     workdir: '',
     baseline: 0,
-    minWorkers: DEFAULT_MIN_PICKUP_WORKERS,
+    minWorkers: null, // verify-pickup: null = the engine's own worker count (resolvePickupMinWorkers)
     alarmBaseline: {},
     now: '',
   };
@@ -1951,4 +1980,99 @@ export function findActingAuthorityDocsWithoutEvidence({ snapshot, docs }) {
     out.push({ option, liveState: live, evidence, docStateText: state ? state.raw : null });
   }
   return out.sort((a, b) => a.option.localeCompare(b.option));
+}
+
+// ── The style holder's configuration receipts in status (2026-12-13, PLO lane lead-20 tools20) ─────────────────────
+//
+// The seven style options are read by their own holder (server/src/engine/HorseStyleSwitch.ts), which counts its
+// alarms under style_switch_config_* (unreadable, stale, invalid) and, with the hold of #13362, its hold receipts
+// (style_switch_config_held_last_good_seen + _held_last_good_<le5min|le15min|le30min>_seen, and
+// style_switch_config_hold_expired_seen once the bound passed). `status` read only option_switch_config_*, so an
+// operator never saw that the style options were holding or had fallen to off. Independent of #13362: before it
+// lands there are no hold receipts and the line shows the alarms only.
+export const STYLE_CONFIG_PREFIX = 'style_switch_config_';
+export const STYLE_HOLD_AGE_BUCKETS = Object.freeze([
+  ['le5min', 5],
+  ['le15min', 15],
+  ['le30min', 30],
+]);
+/** A receipt this recent means the workers report it now (telemetry is flushed about once a minute). */
+export const STYLE_HOLD_NOW_MINUTES = 5;
+
+/** Read-only: the style holder's configuration receipts of today and yesterday. */
+export function buildStyleConfigReceiptsSql() {
+  return "SELECT feature, sum(fires)::bigint AS fires, max(updated_at) AS last_at FROM public.horse_brain_telemetry WHERE day >= current_date - 1 AND feature LIKE 'style\\_switch\\_config\\_%' ESCAPE '\\' GROUP BY 1 ORDER BY 1;";
+}
+
+/**
+ * What the style holder's receipts say. Pure. `hold` is one of none, holding, held_earlier, expired, expired_earlier,
+ * unknown (a hold receipt without a readable time: never reported as none). `alarms` lists every other
+ * style_switch_config_* receipt with its count.
+ */
+export function summarizeStyleConfigReceipts(rows, nowUtc) {
+  const by = new Map();
+  for (const row of rows ?? []) {
+    if (!row || typeof row.feature !== 'string' || !row.feature.startsWith(STYLE_CONFIG_PREFIX)) continue;
+    const fires = Number(row.fires ?? 0);
+    if (!Number.isFinite(fires) || fires <= 0) continue;
+    by.set(row.feature, { fires, lastAt: row.last_at ?? null });
+  }
+  const held = by.get(`${STYLE_CONFIG_PREFIX}held_last_good_seen`) ?? null;
+  const expired = by.get(`${STYLE_CONFIG_PREFIX}hold_expired_seen`) ?? null;
+  let oldest = null;
+  for (const [bucket, minutes] of STYLE_HOLD_AGE_BUCKETS)
+    if (by.has(`${STYLE_CONFIG_PREFIX}held_last_good_${bucket}_seen`)) oldest = minutes;
+  const holdKeys = new Set([
+    `${STYLE_CONFIG_PREFIX}held_last_good_seen`,
+    `${STYLE_CONFIG_PREFIX}hold_expired_seen`,
+    ...STYLE_HOLD_AGE_BUCKETS.map(([b]) => `${STYLE_CONFIG_PREFIX}held_last_good_${b}_seen`),
+  ]);
+  const alarms = [...by]
+    .filter(([k]) => !holdKeys.has(k))
+    .map(([feature, e]) => ({ feature, fires: e.fires, lastAt: e.lastAt }))
+    .sort((a, b) => a.feature.localeCompare(b.feature));
+  const nowMs = (nowUtc instanceof Date ? nowUtc : new Date(nowUtc)).getTime();
+  const recent = (e) => {
+    if (!e) return false;
+    const at = new Date(e.lastAt).getTime();
+    if (!e.lastAt || Number.isNaN(at) || Number.isNaN(nowMs)) return null;
+    return nowMs - at <= STYLE_HOLD_NOW_MINUTES * 60_000;
+  };
+  const heldNow = recent(held);
+  const expiredNow = recent(expired);
+  const hold =
+    heldNow === null || expiredNow === null
+      ? 'unknown'
+      : expiredNow
+        ? 'expired'
+        : heldNow
+          ? 'holding'
+          : expired
+            ? 'expired_earlier'
+            : held
+              ? 'held_earlier'
+              : 'none';
+  const heldText = held
+    ? `${held.fires} worker check(s), oldest held read <= ${oldest ?? '?'} min, last ${held.lastAt}`
+    : '';
+  const expiredText = expired ? `${expired.fires} worker check(s) past the bound, last ${expired.lastAt}` : '';
+  const holdText = {
+    none: 'none',
+    holding: `HOLDING LAST GOOD NOW (${heldText}): the style options play the last configuration read; a style switch write does not reach them until the table reads again`,
+    held_earlier: `held the last good configuration earlier (${heldText})`,
+    expired: `HOLD EXPIRED, STYLE OPTIONS OFF NOW (${expiredText})`,
+    expired_earlier: `a hold expired earlier and the style options ran off (${expiredText})${held ? `; held: ${heldText}` : ''}`,
+    unknown: `UNKNOWN: a hold receipt has no readable time (${heldText || expiredText})`,
+  }[hold];
+  const alarmText = alarms.length ? alarms.map((a) => `${a.feature}=${a.fires}`).join(', ') : 'none (0)';
+  return {
+    hold,
+    heldChecks: held?.fires ?? 0,
+    heldLastAt: held?.lastAt ?? null,
+    oldestHeldReadMinutes: oldest,
+    expiredChecks: expired?.fires ?? 0,
+    expiredLastAt: expired?.lastAt ?? null,
+    alarms,
+    line: `alarms ${alarmText}; hold: ${holdText}`,
+  };
 }
