@@ -37,6 +37,7 @@ import {
   SHADOW_STATES,
   SWITCH_STATE_FILE,
   applySwitchStateChange,
+  summarizeConfigHold,
   assertSafeOptionName,
   assertSafeState,
   buildEvidenceLookupSql,
@@ -293,6 +294,8 @@ async function handleStatus(flags, deps) {
   });
 
   const activeShadow = switchRows.filter((r) => SHADOW_STATES.includes(r.state));
+  // 2026-12-13: a worker that cannot read the table holds its last good configuration; say so in words.
+  const configHold = summarizeConfigHold(recentConfigAlarms, nowUtc);
   const summary = {
     timestampUtc: nowUtc.toISOString(),
     servingReleases: servingRegistries.map((r) => ({
@@ -318,6 +321,7 @@ async function handleStatus(flags, deps) {
     switchRowCount: switchRows.length,
     activeShadow,
     recentConfigAlarms,
+    configHold,
     recentAudit: recentAudit.slice(0, 10),
     switchRows,
   };
@@ -354,6 +358,7 @@ async function handleStatus(flags, deps) {
         ? recentConfigAlarms.map((a) => `${a.feature}=${a.fires}`).join(', ')
         : 'none (0)'
     }`,
+    `   configuration hold: ${configHold.line}`,
     '   last 5 audit rows:',
     ...recentAudit
       .slice(0, 5)
@@ -792,6 +797,13 @@ async function handleVerifyPickup(positionals, flags, deps) {
           verdict.alarms.length > 0
             ? verdict.alarms.map((a) => `${a.feature}(+${a.delta})`).join(', ')
             : '0 (clean)'
+        }`,
+        `   configuration hold since the baseline: ${
+          verdict.configHold === 'expired'
+            ? 'EXPIRED (workers ran at release defaults)'
+            : verdict.configHold === 'held_last_good'
+              ? 'HELD LAST GOOD (workers kept the configuration from before this write)'
+              : 'none'
         }`,
         ...verdict.failures.map((f) => `   FAIL [${f.code}]: ${f.reason}`),
         `   VERDICT: ${verdict.ok ? 'PASS' : 'FAIL'}`,

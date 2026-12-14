@@ -69,6 +69,7 @@ import { measureRelativeCost } from '../testing/relativeCost.js';
 const OPT = 'holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool';
 const PRICED = 'holdemTournamentAllInCallIsPriced';
 const SHORT_BOUNTY = 'holdemTournamentShortStackAndBountyIsPriced';
+const PREDECESSOR = 'holdemTournamentAllInPriceCountsTheBounty';
 const BB = 100;
 const DECISION_TIME_MS = 1795000000000;
 const close = (a: number, b: number) =>
@@ -922,6 +923,20 @@ describe('through HorseLogic.decide', () => {
       expect([both.action, both.amount], cls).toEqual([bundle.action, bundle.amount]);
       expect(changeFires(both.fires), cls).toEqual([]);
     }
+  }, 300_000);
+
+  it('where holdemTournamentAllInPriceCountsTheBounty (the predecessor, merged OFF) is on, that option owns the head', () => {
+    for (const cls of SAMPLE.slice(0, 30))
+      for (const spec of [
+        loneJam(9, 15, comboOf(cls)),
+        rejam(9, 15, comboOf(cls)),
+        firstIn(10, 8, comboOf(cls)),
+      ]) {
+        const pred = run(spec, 'pko', { [PREDECESSOR]: true });
+        const both = run(spec, 'pko', { [PREDECESSOR]: true, [OPT]: true });
+        expect([both.action, both.amount], cls).toEqual([pred.action, pred.amount]);
+        expect(headFires(both.fires), cls).toEqual([]);
+      }
   }, 300_000);
 
   it('costs at most 1.5x the option-off decision measured relative to it (src/testing/relativeCost.ts: fastest of alternating rounds)', () => {
