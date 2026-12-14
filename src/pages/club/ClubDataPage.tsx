@@ -4059,13 +4059,18 @@ export default function ClubDataPage({
                       ],
                       ['Total Player Net Loss', weeklyPlayerResults?.total_net_loss ?? null],
                       ['Less Club Rakeback Credit', weeklyPlayerResults?.rakeback_credit ?? null],
-                      ['ECO Charge Or Credit', weeklyPlayerResults?.eco_charge ?? null],
-                      [
-                        collection
-                          ? 'Weekly Activity Including ECO (Informational)'
-                          : 'Full Weekly Net (Positive Club Owes)',
-                        weeklyPlayerResults?.weekly_net_due_to_union ?? null,
-                      ],
+                      // 2026-12-14 (Dan): a weekly collection invoice bills the
+                      // player result plus rakeback only. The retired club profit
+                      // (ECO) is not billed there, so it is not listed.
+                      ...(collection
+                        ? []
+                        : [
+                            ['ECO Charge Or Credit', weeklyPlayerResults?.eco_charge ?? null],
+                            [
+                              'Full Weekly Net (Positive Club Owes)',
+                              weeklyPlayerResults?.weekly_net_due_to_union ?? null,
+                            ],
+                          ]),
                       ...(collection
                         ? [
                             [
@@ -4080,12 +4085,16 @@ export default function ClubDataPage({
                         : []),
                       ['Remaining Unpaid Balance', latestInvoice.outstanding],
                       ['Settled In Chips', latestInvoice.breakdown.settled_in_chips],
-                      ['Combined ECO Adjustment', latestInvoice.breakdown.eco_amount],
-                      ...unionEcoRows(latestInvoice.breakdown),
-                      ...(unionEcoComponents(latestInvoice.breakdown) || []).map((eco) => [
-                        `${eco.activity === 'cash' ? 'Cash' : 'Tournament'} ECO Base (${(eco.rate * 100).toFixed(1)}%)`,
-                        eco.base,
-                      ]),
+                      ...(collection
+                        ? []
+                        : [
+                            ['Combined ECO Adjustment', latestInvoice.breakdown.eco_amount],
+                            ...unionEcoRows(latestInvoice.breakdown),
+                            ...(unionEcoComponents(latestInvoice.breakdown) || []).map((eco) => [
+                              `${eco.activity === 'cash' ? 'Cash' : 'Tournament'} ECO Base (${(eco.rate * 100).toFixed(1)}%)`,
+                              eco.base,
+                            ]),
+                          ]),
                       ['Payments Received', latestInvoice.breakdown.presettled],
                     ].map(([label, value]) => (
                       <div className={styles.dataRow} key={String(label)}>

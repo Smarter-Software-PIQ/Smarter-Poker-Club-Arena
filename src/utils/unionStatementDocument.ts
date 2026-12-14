@@ -121,12 +121,19 @@ export function buildUnionStatementDocument(
     { label: 'Union Fee Kept', value: chips(club.union_fee_kept) },
     { label: 'Rakeback Due To Club', value: chips(club.rakeback_due) },
     { label: "Players' Result", value: chips(club.players_won) },
-    { label: 'Cash Profit Base', value: chips(cash?.base) },
-    // ECO is stored toward the club (negative means the club pays); the
-    // document prints it as a charge, so positive means the club pays.
-    { label: 'ECO On Cash', value: chips(cash ? -cash.amount : null) },
-    { label: 'Tournament Profit Base', value: chips(tournament?.base) },
-    { label: 'ECO On Tournaments', value: chips(tournament ? -tournament.amount : null) },
+    // 2026-12-14 (Dan): a weekly collection invoice bills the player result
+    // plus rakeback only. The retired 10% club profit (ECO) is not billed,
+    // so it is not printed as a charge on that invoice.
+    ...(club.weekly_collection
+      ? []
+      : [
+          { label: 'Cash Profit Base', value: chips(cash?.base) },
+          // ECO is stored toward the club (negative means the club pays); the
+          // document prints it as a charge, so positive means the club pays.
+          { label: 'ECO On Cash', value: chips(cash ? -cash.amount : null) },
+          { label: 'Tournament Profit Base', value: chips(tournament?.base) },
+          { label: 'ECO On Tournaments', value: chips(tournament ? -tournament.amount : null) },
+        ]),
     { label: 'Already Settled In Chips', value: chips(club.settled_in_chips) },
     ...(club.weekly_collection
       ? [
@@ -175,7 +182,9 @@ export function buildUnionStatementDocument(
       : null,
     notes: [
       "Players' Result Is Counted Toward The Club: Negative Means Players Lost.",
-      'ECO Lines Are Charges: Positive Means The Club Pays The Union.',
+      ...(club.weekly_collection
+        ? []
+        : ['ECO Lines Are Charges: Positive Means The Club Pays The Union.']),
       club.weekly_collection
         ? 'The Weekly Invoice Includes Player Win/Loss And Club Rakeback. Advances Apply At Issue.'
         : 'Already Settled In Chips Has Already Moved And Is Not Billed Again.',

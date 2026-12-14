@@ -100,6 +100,10 @@ export interface UnionStatementTotals {
   net: number;
   payment_details_available?: boolean;
   collected: number | null;
+  /** Payments received on invoices where the club pays the union. */
+  collected_from_clubs: number | null;
+  /** Payments made on invoices where the union pays the club. */
+  paid_to_clubs: number | null;
   outstanding: number | null;
   rake_generated: number;
   eco_amount: number;
@@ -540,6 +544,14 @@ function parseTotals(value: unknown): UnionStatementTotals {
     union_owes: moneyValue(totals.union_owes, 'Statement union owed', true),
     net: moneyValue(totals.net, 'Statement net'),
     collected: available ? moneyValue(totals.collected, 'Statement collected', true) : null,
+    collected_from_clubs:
+      available && totals.collected_from_clubs !== undefined
+        ? moneyValue(totals.collected_from_clubs, 'Statement collected from clubs', true)
+        : null,
+    paid_to_clubs:
+      available && totals.paid_to_clubs !== undefined
+        ? moneyValue(totals.paid_to_clubs, 'Statement paid to clubs', true)
+        : null,
     outstanding: available ? moneyValue(totals.outstanding, 'Statement outstanding', true) : null,
     rake_generated: moneyValue(totals.rake_generated, 'Statement rake generated', true),
     eco_amount: moneyValue(totals.eco_amount, 'Statement ECO total'),
@@ -661,7 +673,20 @@ export function parseUnionStatementBoard(
     suppliedSignedTotals.clubs_owe === expected.clubs_owe &&
     suppliedSignedTotals.union_owes === expected.union_owes &&
     suppliedSignedTotals.net === expected.net;
-  if (!matchesSignedTotals(normalizedSignedTotals) && !matchesSignedTotals(legacySignedTotals)) {
+  // A server that signs each invoice by its direction says so. From then on
+  // an unsigned total (a union-pays invoice counted as money the clubs owe)
+  // is refused, so the MIDWAY-2026-000064 week can never read as collecting.
+  const signConvention =
+    board.amount_sign_convention === undefined || board.amount_sign_convention === null
+      ? null
+      : board.amount_sign_convention;
+  if (signConvention !== null && signConvention !== 'positive_club_owes_union') {
+    throw new Error('Statement sign convention is unknown');
+  }
+  if (
+    !matchesSignedTotals(normalizedSignedTotals) &&
+    (signConvention !== null || !matchesSignedTotals(legacySignedTotals))
+  ) {
     throw new Error('Statement signed totals do not reconcile');
   }
 
@@ -684,6 +709,24 @@ export function parseUnionStatementBoard(
                 .map((row) => row.outstanding as number)
             ),
             'outstanding',
+          ],
+        ] as Array<[number, number, string]>)
+      : []),
+    ...(available && totals.collected_from_clubs !== null
+      ? ([
+          [
+            totals.collected_from_clubs,
+            sumCents(clubs.filter((row) => row.amount > 0).map((row) => row.paid_total as number)),
+            'collected from clubs',
+          ],
+        ] as Array<[number, number, string]>)
+      : []),
+    ...(available && totals.paid_to_clubs !== null
+      ? ([
+          [
+            totals.paid_to_clubs,
+            sumCents(clubs.filter((row) => row.amount < 0).map((row) => row.paid_total as number)),
+            'paid to clubs',
           ],
         ] as Array<[number, number, string]>)
       : []),
@@ -738,6 +781,16 @@ export function parseUnionStatementBoard(
       clubs_owe: afterCreditTotals.clubs_owe / 100,
       union_owes: afterCreditTotals.union_owes / 100,
       net: afterCreditTotals.net / 100,
+      // Money in and money out are never added together: a week where the
+      // union pays a club shows that payment as paid out, not as collected.
+      collected_from_clubs: available
+        ? sumCents(clubs.filter((row) => row.amount > 0).map((row) => row.paid_total as number)) /
+          100
+        : null,
+      paid_to_clubs: available
+        ? sumCents(clubs.filter((row) => row.amount < 0).map((row) => row.paid_total as number)) /
+          100
+        : null,
       outstanding: unpaidRows.every((row) => row.remaining_unpaid !== null)
         ? sumCents(unpaidRows.map((row) => row.remaining_unpaid as number)) / 100
         : totals.outstanding,
