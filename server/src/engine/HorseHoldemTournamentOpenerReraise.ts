@@ -30,7 +30,6 @@
  */
 import type { Card, HorseDecision, SeatPlayer } from '../types.js';
 import type { HorseDecideOpts, HorseGameStateV2 } from './HorseLogic.js';
-import { noteFire } from './BrainTelemetry.js';
 import type { OpponentExploitRead } from './HorseOpponentExploit.js';
 import {
   HOLDEM_CLASSES,
@@ -237,8 +236,15 @@ export interface OpenerReraisePending {
   readonly changed: boolean;
 }
 let pending: OpenerReraisePending | null = null;
+/** Why the last decision on the node was not priced (receipts only; HorseLogic fires them by their literal keys). */
+let unpricedWhy: 'kept_raise' | 'unpriced' | null = null;
 export function clearOpenerReraisePending(): void {
   pending = null;
+  unpricedWhy = null;
+}
+/** The node was reached but not priced: a non-all-in 4-bet kept, or no range or equity (receipts only). */
+export function openerReraiseUnpricedOfLastDecision(): 'kept_raise' | 'unpriced' | null {
+  return unpricedWhy;
 }
 /** The priced verdict of the last decision, for receipts, the grade and tests; read only. */
 export function openerReraiseOfLastDecision(): OpenerReraisePending | null {
@@ -260,15 +266,6 @@ function shapeOf(d: HorseDecision, allInTo: number): OpenerReraiseAction | 'rais
 export function openerReraiseOwns(d: HorseDecision): boolean {
   if (!pending) return false;
   return shapeOf(d, pending.allInTo) === pending.shape;
-}
-
-/** The per-hand rule receipt of a priced answer. */
-export function openerReraiseRuleReceipt(shape: OpenerReraiseAction): string {
-  return shape === 'fold'
-    ? 'holdem_tournament_opener_reraise_fold'
-    : shape === 'call'
-      ? 'holdem_tournament_opener_reraise_call'
-      : 'holdem_tournament_opener_reraise_all_in';
 }
 
 /** Postflop order: the first dealt seat after the dealer acts first; true when `hero` acts after `other`. */
@@ -293,10 +290,10 @@ export function holdemOpenerReraiseReference(
   player: SeatPlayer,
   gs: HorseGameStateV2,
   opts: HorseDecideOpts,
-  tele: boolean,
   host: OpenerReraiseHost
 ): HorseDecision {
   pending = null;
+  unpricedWhy = null;
   if (opts.holdemTournamentOpenerFacingReraiseIsPriced !== true) return decision;
   if (gs.stage !== 'preflop' || !host.inScope || gs.allInOrFold === true) return decision;
   const bb = gs.bigBlind;
@@ -353,7 +350,7 @@ export function holdemOpenerReraiseReference(
   const off = shapeOf(decision, Math.max(allInTo, player.bet + call));
   // A non-all-in 4-bet is never replaced; anything that is not fold, call or all in is left alone.
   if (off !== 'fold' && off !== 'call' && off !== 'all_in') {
-    if (tele) noteFire('holdem_tournament_opener_reraise_kept_raise_seen');
+    unpricedWhy = 'kept_raise';
     return decision;
   }
   // Where the call itself ends the betting, the all in IS the call.
@@ -372,7 +369,7 @@ export function holdemOpenerReraiseReference(
   const measured = openerReraiseRange(jam3 ? 'jam' : 'raise', effBB, seat, own);
   const equityCall = measured ? equityVsRange(player.cards as Card[], measured.range) : null;
   if (!measured || equityCall === null) {
-    if (tele) noteFire('holdem_tournament_opener_reraise_unpriced_seen');
+    unpricedWhy = 'unpriced';
     return decision;
   }
   // The pot the Horse can win: every chip in, less what the re-raiser put in beyond what the Horse can match.
@@ -428,12 +425,6 @@ export function holdemOpenerReraiseReference(
     allInTo: Math.max(allInTo, player.bet + call),
     changed: choice.replace,
   };
-  if (tele) {
-    noteFire('holdem_tournament_opener_reraise_priced_seen');
-    if (bubbleCall > 1 || bubbleJam > 1)
-      noteFire('holdem_tournament_opener_reraise_prize_zone_seen');
-    if (!choice.replace) noteFire('holdem_tournament_opener_reraise_kept_seen');
-  }
   if (!choice.replace) return decision;
   const thinkTime = decision.thinkTime;
   if (choice.best === 'fold') return { action: 'fold', thinkTime };

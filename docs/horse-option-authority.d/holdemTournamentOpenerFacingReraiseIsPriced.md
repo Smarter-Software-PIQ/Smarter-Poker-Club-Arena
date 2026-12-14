@@ -27,17 +27,21 @@ Receipts: `holdem_tournament_opener_reraise_priced_seen`, `_kept_seen`, `_kept_r
 - Baseline: with no record the re-raiser is the measured population of his cell (each player once); the answer is the best priced action against that cell.
 - Population weight: the cell's own measurement is pulled toward its parent with the weight of 20 players; a refused cell is its parent.
 - Own record: his re-raise share over the population's (HorseOpponentExploit posterior) stretches his range only past two standard errors at 10 or more opportunities, bounded 0.5-3 (`rejamOwnScale`, the measured re-jam option's rule).
-- No unshown card: the fit reads the re-raiser's hand class from `ca_hand_facts` (stored because he put chips in) and the opener's class for the realisation; the engine reads only the deciding Horse's own cards and the fitted shares.
+- No unshown cards: the fit reads the re-raiser's hand class from `ca_hand_facts` (stored because he put chips in) and the opener's class for the realisation; the engine reads only the deciding Horse's own cards and the fitted shares.
 
 ## What Was Measured While Building (fit window 2026-11-23 00:00 to 2026-12-13 21:58 Chicago, every NLH tournament hand)
 
 `server/scripts/holdem-tournament-opener-reraise-fit/`: 110,466 heads-up re-raises of a first-in raise (1,033 re-raisers, 33 of them people). Opener calls of a non-all-in re-raise: 23,483, realisation 0.832 +/- 0.024 overall (first half of the window 0.812, second half 0.817; in position 0.869, out of position 0.793). Opener all-in 4-bets answered: 5,685; the re-raiser folds 37.1% overall, 3% under 15 big blinds, 28% at 15-25, 57% at 25-40, 76% deeper.
 
-Development check, in sample (the fit window; not a grade, class-level equity of both real hands): 43,483 of 105,896 priced opener answers would change; +1.31 +/- 0.05 big blinds each relative to the recorded answer (fold to call 13,906, +0.53; fold to all in 13,991, +2.13; call to all in 10,865, +1.75; call to fold 4,458, +0.32; all in to call 217, -2.81 +/- 1.28).
+Development check, in sample (the fit window; not a grade, class-level equity of both real hands, the recorded final answer as the option-off answer): 46,115 of 105,896 priced opener answers would change; +1.23 +/- 0.05 big blinds each (fold to call 15,296, +0.48; fold to all in 14,074, +2.11; call to all in 11,095, +1.74; call to fold 5,348, +0.23 +/- 0.20; all in to call 250, -2.65 +/- 1.20). Development replay of the build on Dec 13 12:00-2:00 PM Chicago (before the grade window; not a grade): 7,809 Horse decisions replayed, 0 errors, 1,091 option nodes, 392 changed, all on the node; option false equals option absent on every node; no seed-dependent answer.
 
 ## Evidence
 
 Not graded. Bars B0-B8 (flag-off, arithmetic against an independent calculation, scope, real-hand chips from the decision onward with and without the most frequent person, measured realisation against held-out calls, prize zone, HVH-TRN2 restricted, cost, determinism) are in the lane record.
+
+## Replay
+
+- Replay: NOT RUN (the one grade runs later on hands dealt from 2026-12-14 00:00 Chicago, with the HVH-TRN2 restricted row as bar B6, from the lane's `reraise20/job/grade.sh`)
 
 ## Tests
 

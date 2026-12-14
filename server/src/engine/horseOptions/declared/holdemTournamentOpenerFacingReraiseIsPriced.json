@@ -159,19 +159,5 @@
   "referenceDecisionSources": {
     "src/engine/HorseHoldemTournamentOpenerReraise.ts": "the default-off opener-facing-a-re-raise price (2026-12-13, holdemTournamentOpenerFacingReraiseIsPriced): fold, call and all in on the Horse's own cards against the re-raiser's measured range, measured realisation and measured fold to an all-in 4-bet, the pairwise bubble factor in the prize zone; answers with the best of the three; pure arithmetic, no clock, no random draw; off it is never called",
     "src/engine/HorseHoldemTournamentOpenerReraise.data.ts": "the generated measured re-raise ranges, fold to an all-in 4-bet and call realisation (server/scripts/holdem-tournament-opener-reraise-fit/fit.py: each player once, a dominated cell refused) the default-off opener-facing-a-re-raise price reads"
-  },
-  "secondLookIsNotLive": {
-    "calls": {
-      "openerReraiseRuleReceipt": [
-        1,
-        "holdemTournamentOpenerFacingReraiseIsPriced per-hand receipt: the receipt name of the priced shape (a pure string function), read only to name the receipt of a changed answer; the decision is already set and is not touched"
-      ]
-    },
-    "outside": {
-      "const out = holdemOpenerReraiseReference(decision, player, gs, opts, tele, {": [
-        1,
-        "the option's final step: tele is handed in only for its _seen counters (noteFire); the answer it returns does not depend on tele"
-      ]
-    }
   }
 }

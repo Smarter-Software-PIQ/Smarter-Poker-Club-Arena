@@ -1418,7 +1418,7 @@ import {
   holdemOpenerReraiseReference,
   openerReraiseOfLastDecision,
   openerReraiseOwns,
-  openerReraiseRuleReceipt,
+  openerReraiseUnpricedOfLastDecision,
 } from './HorseHoldemTournamentOpenerReraise.js';
 import {
   measuredRejamRange,
@@ -14365,7 +14365,7 @@ function holdemOpenerReraiseFinal(
 ): HorseDecision {
   if (opts.holdemTournamentOpenerFacingReraiseIsPriced !== true) return decision;
   const tele = telemetryOn(opts);
-  const out = holdemOpenerReraiseReference(decision, player, gs, opts, tele, {
+  const out = holdemOpenerReraiseReference(decision, player, gs, opts, {
     inScope: holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant)),
     read: (userId) => HorseMind.opponentRead(userId),
     pairwiseFactor: (opponent, risk) =>
@@ -14380,12 +14380,31 @@ function holdemOpenerReraiseFinal(
       ),
   });
   const orr = openerReraiseOfLastDecision();
-  if (tele && orr?.changed === true && out !== decision)
-    noteDecisionRuleReceipt(
-      openerReraiseRuleReceipt(orr.shape),
-      { action: decision.action, amount: decision.amount ?? null },
-      { action: out.action, amount: out.amount ?? null }
-    );
+  const why = openerReraiseUnpricedOfLastDecision();
+  if (tele) {
+    // Literal keys: the ledger contract finds each receipt by its noteFire call.
+    if (why === 'kept_raise') noteFire('holdem_tournament_opener_reraise_kept_raise_seen');
+    if (why === 'unpriced') noteFire('holdem_tournament_opener_reraise_unpriced_seen');
+    if (orr) {
+      noteFire('holdem_tournament_opener_reraise_priced_seen');
+      if (orr.bubble > 1) noteFire('holdem_tournament_opener_reraise_prize_zone_seen');
+      if (!orr.changed) noteFire('holdem_tournament_opener_reraise_kept_seen');
+    }
+    if (orr?.changed === true && out !== decision) {
+      if (orr.shape === 'fold') noteFire('holdem_tournament_opener_reraise_fold');
+      else if (orr.shape === 'call') noteFire('holdem_tournament_opener_reraise_call');
+      else noteFire('holdem_tournament_opener_reraise_all_in');
+      noteDecisionRuleReceipt(
+        orr.shape === 'fold'
+          ? 'holdem_tournament_opener_reraise_fold'
+          : orr.shape === 'call'
+            ? 'holdem_tournament_opener_reraise_call'
+            : 'holdem_tournament_opener_reraise_all_in',
+        { action: decision.action, amount: decision.amount ?? null },
+        { action: out.action, amount: out.amount ?? null }
+      );
+    }
+  }
   return out;
 }
 
