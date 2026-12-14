@@ -2,7 +2,7 @@
 
 **State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by migration `20261214035800_horse_option_register_holdem_all_in_prize_players` (registers only, no switch row). **Evidence NOT MET** (not graded yet): its one grade runs on held-out hands dealt from 2026-12-14 00:00 Chicago under bars written and hashed on 2026-12-13 before any grade data (lane folder `plo-lead16-01BNteGa/prize2/BARS.md`, sha256 fd8f693821d65e8307d245cc5bd33a456397bd81aea8b52ce7b4079632a84a95). This file does not switch anything on.
 
-Built 2026-12-13 by lane lead-20 worker prize2 (branch `agent/plo-lead20/prize2`). Successor in intent of `holdemTournamentPrizePressureIsPricedPerDecision` (graded NOT MET on bounty events only) and `holdemTournamentAllInIsPricedOnOpponentPrizeEquity`; their code is untouched, and with either of them on, that option owns its spots and this one stands down.
+Built 2026-12-13 by lane lead-20 worker prize2 (branch `agent/plo-lead20/prize2`). Successor in intent of `holdemTournamentPrizePressureIsPricedPerDecision` (graded NOT MET on bounty events only) and `holdemTournamentAllInIsPricedOnOpponentPrizeEquity`; their code is untouched, and with either of them on, that option owns its spots and this one stands down; with `holdemTournamentAllInPriceCountsTheBounty` on (default OFF, merged with Evidence NOT MET), that option owns the bounty term in bounty events and this one stands down there.
 
 ## The Defect It Answers
 

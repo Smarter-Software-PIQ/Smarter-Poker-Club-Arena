@@ -58,12 +58,15 @@
  * `<option>: false`. So the switch can turn on what defaults off and turn off what defaults on. An empty switch
  * gives {} and every decision's options are byte-identical to before.
  *
- * FAIL SAFE: THE TWO RULES DIFFER, ON PURPOSE.
- * - The seven style options keep their rule (HorseStyleSwitch.ts, unchanged): unreadable, invalid or stale reads
- *   as OFF.
- * - Every other registered option fails safe to its RELEASE DEFAULT: unreadable, invalid or stale removes every
- *   switched value, so the code default decides. It is NOT "off": an option that is on by default must not be
- *   turned off by a database hiccup, and an option that is off by default must not stay on after one.
+ * FAIL SAFE (rewritten 2026-12-13, lead-20 ruling; HorseStyleSwitch.ts SWITCH_HOLD_LAST_GOOD_MS has the record).
+ * - UNREADABLE OR STALE HOLDS THE LAST GOOD READ, for the style options and every other option alike: the states the
+ *   operator last verified stay in force (on stays on, off stays off, shadow stays shadow), the unreadable / stale
+ *   alarm fires at every check with option_switch_config_held_last_good_seen, and only after 30 minutes without a
+ *   readable configuration does the default apply, with option_switch_config_hold_expired_seen. Until 2026-12-13 a
+ *   2.5 minute database outage removed every switched value at once (105 options on all 8 workers).
+ * - THE DEFAULT, when it applies (an INVALID configuration, at once; a worker never handed a configuration the
+ *   database answered; an expired hold), still differs on purpose: the seven style options read as OFF, every other
+ *   registered option runs at its RELEASE DEFAULT (the code default decides; it is NOT "off").
  *
  * NOT SWITCHABLE HERE (OPTION_SWITCH_REFUSED, optionSwitchRefusal): the authority-gated held-out cash pack and the
  * held-out PLO tournament cards, the phase packs, the deep-dive discipline (Pillar 2 lives inside it), the V31
@@ -78,10 +81,11 @@ import { HORSE_FEATURE_FLAGS } from './HorseFeatureAuthority.js';
 import { DECLARED_OPTIONS } from './horseOptions/HorseOptionDeclarations.js';
 import type { HorseDecideOpts } from './HorseLogic.js';
 import {
+  LastGoodSwitchRead,
   STYLE_SWITCH_OPTIONS,
   STYLE_SWITCH_POLL_MS,
-  STYLE_SWITCH_STALE_MS,
   STYLE_SWITCH_STATES,
+  type SwitchReading,
   type StyleSwitchOption,
   type StyleSwitchState,
 } from './HorseStyleSwitch.js';
@@ -1502,6 +1506,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     "Hold'em tournaments, preflop, in the prize zone (ceil(paid / 2) places before the money through the final table), <= 25bb: the call of a lone all-in, the first-in jam, the re-jam and the committing call",
     'priced in prize equity against the players involved (pairwise factor per opponent, exact MH at 10 alive or fewer, the seeded sampler above); the higher value decides, no premium on a bar, no random draw',
   ],
+  holdemTournamentAllInPriceCountsTheBounty: [
+    HOLDEM,
+    "Hold'em bounty tournaments, preflop: the call of an all-in at <= 25bb and the first-in jam at <= 15bb, where the Horse covers the player at risk",
+    'the head a knockout pays now joins the price in chips; a chip-only chart fold changes only where min(chip EV, 0) + head EV > 0; no random draw',
+  ],
   holdemTournamentShortHandedBlindsReadTheOpener: [
     HOLDEM,
     "Hold'em tournaments, preflop: two dealt, the big blind facing the small blind's non-all-in raise (any depth, where no raise-defence option owns it); three dealt, the small blind first in",
@@ -1701,6 +1710,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     'NLH cash (table and Lightning), heads-up, turn and river, facing the first bet or a raise, the decision a call or a fold',
     'two-way on his own evidence only (shown record or HUD shift), the way it points, at P >= 0.75; the turn call priced with the river played to a plan',
+  ],
+  holdemRiverRaiseIsPricedWithTies: [
+    HOLDEM,
+    'NLH cash (table and Lightning), one board, the river, one live opponent: facing a raise, or betting a hand that can only chop',
+    'the call by exact win, tie and loss shares (own shown raises, people measured once each, or equilibrium), two-way; a chop-only bet only when his fold pays',
   ],
   holdemCashAdaptationParityIsPriced: [
     HOLDEM,
@@ -2375,9 +2389,8 @@ export function styleConfigOf(raw: unknown): unknown {
     : raw;
 }
 
-export type OptionSwitchReading =
-  | { kind: 'absent' }
-  | { kind: 'present'; raw: unknown; receivedAtMs: number };
+/** absent, present, or `unreadable` carrying the last configuration the database answered (HorseStyleSwitch.ts). */
+export type OptionSwitchReading = SwitchReading;
 export type OptionSwitchSource = (nowMs: number) => OptionSwitchReading;
 export const ABSENT_OPTION_SWITCH_SOURCE: OptionSwitchSource = () => ({ kind: 'absent' });
 
@@ -2415,75 +2428,61 @@ export function optionSwitchSourceFromStates(
 const RECEIPT = 'option_switch';
 
 /**
- * The per-process holder of the non-style options. Same cadence and the same strict 120 s staleness as
- * StyleSwitchHolder (one read per STYLE_SWITCH_POLL_MS, a configuration older than STYLE_SWITCH_STALE_MS stops at
- * the next refresh). THE DIFFERENCE: every failure (unreadable, invalid, stale) leaves NOTHING SWITCHED, which is
- * every option at its release default, not every option off. Never throws.
+ * The per-process holder of the non-style options. Same cadence and the same read rule as StyleSwitchHolder (one
+ * read per STYLE_SWITCH_POLL_MS; LastGoodSwitchRead, HorseStyleSwitch.ts). THE DIFFERENCE is the default: when
+ * nothing is in force NOTHING IS SWITCHED, which is every option at its release default, not every option off.
  *
- * Receipts: option_switch_<option>_<on|off|shadow|on_shadow|default>_seen when an option's switched value changes (`default`: its
- * row went away or the configuration failed), and option_switch_config_unreadable_seen / _invalid_seen /
- * _stale_seen.
+ * HOLD THE LAST GOOD READ (2026-12-13): an unreadable or stale configuration keeps the last configuration the
+ * database answered, alarms at every read and returns to NOTHING SWITCHED only once that read is
+ * SWITCH_HOLD_LAST_GOOD_MS (30 minutes) old. An invalid configuration leaves NOTHING SWITCHED at once. Never throws.
+ *
+ * Receipts: option_switch_<option>_<on|off|shadow|on_shadow|default>_seen when an option's switched value changes
+ * (`default`: its row went away, the configuration was invalid or a hold expired), option_switch_config_unreadable_seen
+ * / _invalid_seen / _stale_seen, and for a hold option_switch_config_held_last_good_seen,
+ * option_switch_config_held_last_good_<le5min|le15min|le30min>_seen and option_switch_config_hold_expired_seen.
  */
 export class OptionSwitchHolder {
   private states: OptionSwitchStates = OPTION_SWITCH_NOTHING_SWITCHED;
   private readAt = Number.NEGATIVE_INFINITY;
-  private receivedAt: number | null = null;
+  private readonly reads: LastGoodSwitchRead<OptionSwitchStates>;
 
   constructor(
     private readonly source: OptionSwitchSource,
     private readonly note: (feature: string) => void,
     private readonly pollMs: number = STYLE_SWITCH_POLL_MS
-  ) {}
+  ) {
+    this.reads = new LastGoodSwitchRead<OptionSwitchStates>(
+      'option_switch',
+      (raw) => {
+        const parsed = parseOptionSwitchConfig(raw);
+        // A row for a name this build does not know is skipped alone; the alarm still fires at
+        // every read that delivers one, so the row is seen and removed.
+        return parsed.ok
+          ? { ...parsed, alarm: optionSwitchConfigUnknownNames(raw).length > 0 }
+          : parsed;
+      },
+      OPTION_SWITCH_NOTHING_SWITCHED,
+      note
+    );
+  }
 
   refresh(nowMs: number): OptionSwitchStates {
     if (!(nowMs - this.readAt < this.pollMs) || nowMs < this.readAt) {
       this.readAt = nowMs;
-      let next: OptionSwitchStates = OPTION_SWITCH_NOTHING_SWITCHED;
-      let receivedAt: number | null = null;
-      try {
-        const reading = this.source(nowMs);
-        if (reading?.kind === 'absent') next = OPTION_SWITCH_NOTHING_SWITCHED;
-        else if (
-          reading?.kind === 'present' &&
-          (typeof reading.receivedAtMs !== 'number' || !Number.isFinite(reading.receivedAtMs))
-        )
-          this.note('option_switch_config_invalid_seen');
-        else if (
-          reading?.kind === 'present' &&
-          !(nowMs - reading.receivedAtMs <= STYLE_SWITCH_STALE_MS)
-        )
-          this.note('option_switch_config_stale_seen');
-        else if (reading?.kind === 'present') {
-          const parsed = parseOptionSwitchConfig(reading.raw);
-          if (parsed.ok) {
-            next = parsed.states;
-            receivedAt = reading.receivedAtMs;
-            // A row for a name this build does not know is skipped alone; the alarm still fires at
-            // every read that delivers one, so the row is seen and removed.
-            if (optionSwitchConfigUnknownNames(reading.raw).length > 0)
-              this.note('option_switch_config_invalid_seen');
-          } else this.note('option_switch_config_invalid_seen');
-        } else this.note('option_switch_config_invalid_seen');
-      } catch {
-        this.note('option_switch_config_unreadable_seen');
-      }
-      this.apply(next, receivedAt);
+      this.apply(this.reads.read(this.source, nowMs));
     }
-    if (this.receivedAt !== null && !(nowMs - this.receivedAt <= STYLE_SWITCH_STALE_MS)) {
-      this.note('option_switch_config_stale_seen');
-      this.apply(OPTION_SWITCH_NOTHING_SWITCHED, null);
-    }
+    // the hold bound is enforced now, not at the next read
+    if (this.reads.expired(nowMs)) this.apply(OPTION_SWITCH_NOTHING_SWITCHED);
     return this.states;
   }
 
-  private apply(next: OptionSwitchStates, receivedAt: number | null): void {
+  private apply(next: OptionSwitchStates): void {
     for (const name of OPTION_SWITCH_PLAIN_NAMES) {
       const was = this.states[name] ?? 'default';
       const now = next[name] ?? 'default';
       if (was !== now) this.note(`${RECEIPT}_${name}_${now}_seen`);
     }
     this.states = next;
-    this.receivedAt = optionSwitchNothingSwitched(next) ? null : receivedAt;
   }
 
   current(): OptionSwitchStates {

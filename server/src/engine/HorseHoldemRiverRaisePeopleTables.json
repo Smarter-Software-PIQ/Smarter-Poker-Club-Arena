@@ -1,0 +1,70 @@
+{
+  "version": "nlh-cash-river-raise-people-once-2026-10-15-2026-11-20",
+  "note": "people-only SHOWN river raises, NLH cash, heads-up at the raise; each player counted once; a cell under 4 players or with one player over 30% of its raises is refused (share null); regions [nut, strong, good, upper middle, lower middle, bottom] by the share of holdings beaten (ties half)",
+  "source": {
+    "script": "server/scripts/holdem-river-raise-people-fit/fit.py",
+    "frm": "2026-10-15T06:00:00Z",
+    "to": "2026-11-20T06:00:00Z",
+    "counts": {
+      "hands": 42251,
+      "cash_river_boards": 3310,
+      "river_raises": 162,
+      "river_raises_by_horse": 115,
+      "river_raises_by_person": 47,
+      "person_raise_shown_heads_up": 37,
+      "person_raise_not_shown": 8,
+      "person_raise_not_heads_up": 2
+    }
+  },
+  "regions": {
+    "from": [0.95, 0.9, 0.8, 0.7, 0.5, 0.0],
+    "top": 3
+  },
+  "minPlayers": 4,
+  "maxPlayerShare": 0.3,
+  "bigFrom": 0.7,
+  "cells": {
+    "all|all": {
+      "players": 19,
+      "raises": 37,
+      "maxShare": 0.2432,
+      "share": [0.466374, 0.176901, 0.172515, 0.039474, 0.052632, 0.092105]
+    },
+    "r|all": {
+      "players": 13,
+      "raises": 25,
+      "maxShare": 0.24,
+      "share": [0.44359, 0.246154, 0.105128, 0.064103, 0.0, 0.141026]
+    },
+    "r|bg": {
+      "players": 3,
+      "raises": 3,
+      "maxShare": 0.3333,
+      "share": null
+    },
+    "r|sm": {
+      "players": 12,
+      "raises": 22,
+      "maxShare": 0.2727,
+      "share": [0.411111, 0.266667, 0.113889, 0.041667, 0.0, 0.166667]
+    },
+    "xr|all": {
+      "players": 8,
+      "raises": 12,
+      "maxShare": 0.3333,
+      "share": null
+    },
+    "xr|bg": {
+      "players": 2,
+      "raises": 3,
+      "maxShare": 0.6667,
+      "share": null
+    },
+    "xr|sm": {
+      "players": 7,
+      "raises": 9,
+      "maxShare": 0.2222,
+      "share": [0.571429, 0.0, 0.285714, 0.0, 0.142857, 0.0]
+    }
+  }
+}

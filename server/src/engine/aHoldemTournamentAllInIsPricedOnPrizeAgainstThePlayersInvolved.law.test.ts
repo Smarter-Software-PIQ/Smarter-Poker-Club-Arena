@@ -493,12 +493,13 @@ describe('through HorseLogic.decide', () => {
     }
   }, 300_000);
 
-  it('stands down where the earlier prize options own the spot, in satellites and while entry is open', () => {
+  it('stands down where the earlier prize options own the spot (the bounty-head option in a bounty event), in satellites and while entry is open', () => {
     const others: Array<
       [Record<string, unknown>, ((t: Record<string, unknown>) => void) | undefined]
     > = [
       [{ holdemTournamentPrizePressureIsPricedPerDecision: true }, undefined],
       [{ holdemTournamentAllInIsPricedOnOpponentPrizeEquity: true }, undefined],
+      [{ holdemTournamentAllInPriceCountsTheBounty: true }, (t) => (t.isPko = true)],
       [{}, (t) => (t.satellite = true)],
       [{}, (t) => (t.lateRegistrationOpen = true)],
     ];

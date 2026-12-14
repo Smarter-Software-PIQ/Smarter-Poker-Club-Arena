@@ -606,7 +606,12 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
           }
     );
   }
-  /** 2026-11-13 STYLE READ LIVE SWITCH: one configuration to every shard; a shard that misses it goes stale to off. */
+  /**
+   * 2026-11-13 STYLE READ LIVE SWITCH: one configuration to every shard. A shard that misses it raises the stale
+   * alarm and holds its last good read for at most 30 minutes (2026-12-13, HorseStyleSwitch.ts
+   * SWITCH_HOLD_LAST_GOOD_MS). The message kept here is what a replacement shard is handed first: an `unreadable`
+   * one carries the last good read, so the replacement holds the same configuration to the same deadline.
+   */
   broadcastStyleSwitch(message: StyleSwitchStateMessage): void {
     this.lastStyleSwitch = message;
     // OPPONENT HUD (2026-11-20, lane OPPONENT-HUD): the engine attaches opponent profiles exactly while the reading the

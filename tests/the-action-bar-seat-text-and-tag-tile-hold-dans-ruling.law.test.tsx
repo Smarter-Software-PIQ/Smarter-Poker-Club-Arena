@@ -1,11 +1,40 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { readFileSync } from 'node:fs';
-import PreActionBar from '../../src/components/table/PreActionBar';
+import PreActionBar from '@/components/table/PreActionBar';
 
 /**
- * Dan 2026-12-13, live table corrections 2, 4, 5 and 6. Each assertion is one
- * sentence of his, pinned where it was fixed.
+ * THE ACTION BAR, THE SEAT TEXT AND THE TAG TILE (Dan, 2026-12-13).
+ *
+ * Five of the six corrections Dan sent from a live table that day, each with
+ * why it had been that way, so the next change cannot quietly undo it. (The
+ * sixth, the sit-out on joining, has its own law:
+ * tests/a-new-player-is-never-told-they-are-sitting-out.law.test.ts.)
+ *
+ * 1. COLOURS. "THE ACTION BAR BUTTONS 'FOLD' NEEDS TO BE RED, CALL 5 IS GREEN
+ *    AND ITS GOOD. BUT THE 'CALL ANY' SHOULD BE BLUE." Fold was grey by an
+ *    earlier rule ("red is reserved for All In"), and Call Any shared the one
+ *    green rule with Call. All three are cut from one blue chassis; the colour
+ *    is a hue turn on each, so it lives in exactly one rule per button.
+ * 2. THE CIRCLE. "REMOVE THE CIRCLE OVER EACH WORD." A toggle dot (spec 5.3)
+ *    sat above every label. It is gone from the markup, so no stylesheet can
+ *    bring it back by accident.
+ * 3. THE WHITE BOX. "YOUR BUTTON SHOULD BE HIGHLIGHTED, AND THE REST DIMMED."
+ *    An old focus outline (2px solid white) marked the queued choice. The
+ *    choice now lights and the bar dims the rest.
+ * 4. CHECK/FOLD ON ONE LINE. `overflow-wrap: anywhere` broke "Check/Fold"
+ *    into "Check/Fol" over "d". Labels never wrap; the long one is a step
+ *    smaller.
+ * 5. THE TAG TILE. "NEEDS TO GO ABOVE THE 'PREVIOUS HANDS' ICON, NOT TO THE
+ *    RIGHT OF IT ... LOOK AND FEEL LIKE THE PREVOIUS HANDS ICON." It was a
+ *    generic drawn bookmark appended to the corner's row, so it landed to the
+ *    right. It is now painted on the previous-hand master and stacked above it.
+ *
+ * The seat-text sizes ("THE PLAYERS NAMES AND CHIP TOTALS ARE FAR TOO SMALL")
+ * are pinned below and, by measurement, in
+ * tests/components/SeatPlateWheelReadability.test.tsx. They were three copies
+ * of a 12-14px clamp plus a dense-ring override at 11px, and the readability
+ * floor itself was pinned at 12px, so nothing flagged them.
  */
 const css = (path: string) => readFileSync(path, 'utf8').replace(/\/\*[\s\S]*?\*\//g, '');
 const controller = css('src/components/table/ActionController.css');
@@ -67,6 +96,29 @@ describe('the pre-action buttons', () => {
     expect(bar).toMatch(/\.pre-action-btn\.active \{\s*outline: none;\s*filter: brightness/);
     expect(bar).toMatch(
       /\.pre-action-bar--armed \.pre-action-btn:not\(\.active\) \{\s*opacity: 0\.38;/
+    );
+  });
+});
+
+describe('the seat names and chip totals', () => {
+  const seat = css('src/components/table/SeatSlot.css');
+  it('start at 14px and 16px on a phone and stay there on a dense ring', () => {
+    expect(seat).toContain(
+      'font-size: clamp(0.875rem, calc(var(--table-w, 360px) * 0.04), 1.0625rem);'
+    );
+    expect(seat).toContain(
+      'font-size: clamp(1rem, calc(var(--table-w, 360px) * 0.046), 1.1875rem);'
+    );
+    expect(seat).not.toMatch(/\.seat__name \{\s*font-size: 0\.6875rem;/);
+    expect(seat).not.toMatch(/\.seat__stack \{\s*font-size: 0\.8125rem;/);
+  });
+  it('keep the plate the height it was, so bets and cards do not move', () => {
+    // Each line keeps the old size at 1.3; only the type grew.
+    expect(seat).toContain(
+      'line-height: calc(clamp(0.75rem, calc(var(--table-w, 360px) * 0.033), 0.875rem) * 1.3);'
+    );
+    expect(seat).toContain(
+      'line-height: calc(clamp(0.875rem, calc(var(--table-w, 360px) * 0.04), 1rem) * 1.3);'
     );
   });
 });
