@@ -567,6 +567,7 @@ import {
   POT_ANCHOR_PCT,
   seatPodPx,
   fitSeatToViewport,
+  tournamentPortraitSideLanes,
   scalerLayoutLeftPx,
   portraitTableTransform,
   portraitBoardWidthOfFeltPct,
@@ -25516,10 +25517,19 @@ function LiveTablePage({
     Math.abs(measuredScalerLeft.forScalerW - scalerSize.w) < 1
       ? measuredScalerLeft.left
       : undefined;
+  const outboardTournamentSideLanes = tournamentPortraitSideLanes({
+    tournament: Boolean(tableState.isTournament),
+    seated: heroAtTable && preferredVisualSlot === 0,
+    expanded: !tournamentDockCollapsed && !tournamentDockClosed,
+    seats: seatRotationMap.length,
+    viewportWidth: seatStageWidth,
+    portraitViewport: isPortraitViewport,
+  });
   const seatCanvasSize = useMemo(
     () => ({
       ...scalerSize,
       portraitViewport: isPortraitViewport,
+      outboardSideLanes: outboardTournamentSideLanes,
       portraitTaper: tablePerspectiveTaper,
       landscape: isDesktopLandscapeActive,
       heroAtBottomCenter: preferredVisualSlot === 0,
@@ -25527,6 +25537,7 @@ function LiveTablePage({
     [
       scalerSize,
       isPortraitViewport,
+      outboardTournamentSideLanes,
       tablePerspectiveTaper,
       isDesktopLandscapeActive,
       preferredVisualSlot,
@@ -34985,6 +34996,7 @@ function LiveTablePage({
               : 'expanded'
           : undefined
       }
+      data-tournament-side-lanes={outboardTournamentSideLanes ? 'true' : undefined}
       /* THE MINI ROW UNDER THE JACKPOT PLATE (Dan 2026-09-11). "1" exactly
          when TableModalsLayer draws .bbj-mini-plate - the plate is on this
          table and the mini can pay at these stakes - so BadBeatJackpot.css can

@@ -44,7 +44,84 @@
 
 .table-page--tournament.table-page--desktop-ui,
 .table-page--tournament.table-page--desktop-stage {
-  --sp-tdock-row-h: clamp(144px, 18svh, 168px);
+  /* The wide dock puts stakes/clock beside standings. Its 52px main row
+     retains the numeric font floors; the 19px footer stays underneath. */
+  --sp-tdock-row-h: 71px;
+}
+
+.table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
+  .tournament-dock__row {
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 43fr) minmax(0, 57fr);
+  grid-template-rows: minmax(0, 1fr) auto;
+  column-gap: 8px;
+}
+
+.table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
+  .tournament-dock__primary {
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
+  .tournament-dock__standings {
+  border-top: 0;
+  border-left: 1px solid var(--cobalt-line);
+  padding-top: 0;
+  padding-bottom: 0;
+}
+
+.table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
+  .tournament-dock__standings
+  > .tournament-dock__seg--satellite {
+  /* Satellite status is a phrase; Paid occupies this slot in other events. */
+  flex-grow: 2;
+}
+
+.table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
+  .tournament-dock__footer {
+  grid-column: 1 / -1;
+}
+
+.table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
+  .tournament-dock__label {
+  font-size: 11px;
+}
+
+.table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
+  .tournament-dock__value {
+  font-size: 22px;
+  line-height: 1.1;
+}
+
+.table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
+  .tournament-dock__seg--blinds
+  .tournament-dock__value {
+  font-size: 20px;
+}
+
+.table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
+  .tournament-dock__seg--level
+  .tournament-dock__label,
+.table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
+  .tournament-dock__seg--level
+  .tournament-dock__value {
+  font-size: 12px;
+}
+
+.table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
+  .tournament-dock__value--clock {
+  font-size: clamp(24px, 4cqw, 29px);
+}
+
+.table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
+  .tournament-dock__seg--satellite
+  .tournament-dock__value {
+  /* The full seat-status phrase stays readable on two lines in Max mode;
+     ordinary Paid, Rank, Left and Avg figures keep their 22px floor. */
+  font-size: 16px;
+  white-space: normal;
 }
 
 /* Controls meet the top of the dock. No independent fixed spacer remains. */
@@ -104,6 +181,11 @@
   user-select: none;
   -webkit-tap-highlight-color: transparent;
   line-height: 1.1;
+}
+
+.table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
+  .tournament-dock {
+  container-type: inline-size;
 }
 
 .tournament-dock__line {

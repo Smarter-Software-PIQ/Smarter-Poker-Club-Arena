@@ -7,6 +7,7 @@ import {
   boardCardWidthPx,
   tabledCardWidthPx,
   fitSeatToViewport,
+  tournamentPortraitSideLanes,
   portraitTableTransform,
   portraitBoardWidthOfFeltPct,
   seatPodPx,
@@ -68,6 +69,11 @@ export function Review({
   const action = document.documentElement.dataset.action || 'preflop';
   const spectator = document.documentElement.dataset.spectator === 'true';
   const tournament = document.documentElement.dataset.tournament === 'true';
+  const dockCollapsed =
+    tournamentDockCollapsed ??
+    (document.documentElement.dataset.tournamentDockCollapsed === undefined
+      ? undefined
+      : document.documentElement.dataset.tournamentDockCollapsed === 'true');
   const heroCards = Number(document.documentElement.dataset.cards || 4);
   const n = Number(
     document.documentElement.dataset.seats || new URLSearchParams(location.search).get('seats') || 9
@@ -107,6 +113,14 @@ export function Review({
   const width = desktopFit?.fit.active ? desktopFit.fit.stageWidthPx : innerWidth;
   const portraitViewport = !desktopFit?.fit.active && innerHeight > innerWidth;
   const portraitPhone = width <= 480 && portraitViewport;
+  const outboardTournamentSideLanes = tournamentPortraitSideLanes({
+    tournament,
+    seated: !spectator,
+    expanded: dockCollapsed !== true,
+    seats: n,
+    viewportWidth: width,
+    portraitViewport,
+  });
   const markerSize = {
     ...size,
     railBets: portraitPhone,
@@ -117,7 +131,12 @@ export function Review({
   const seats = seatLayoutFor(n).map((p) =>
     fitSeatToViewport(
       p,
-      { ...size, portraitViewport, portraitTaper: spectator ? 0 : undefined },
+      {
+        ...size,
+        portraitViewport,
+        outboardSideLanes: outboardTournamentSideLanes,
+        portraitTaper: spectator ? 0 : undefined,
+      },
       width,
       seatPodPx(width, p.y === 100, size.w, { seats: n, canvasHeightPx: size.h }),
       desktopFit?.fit.active
@@ -173,13 +192,14 @@ export function Review({
             data-hero={spectator ? 'false' : 'true'}
             data-hero-action={action === 'active' ? 'active' : 'waiting'}
             data-tdock={
-              tournament && tournamentDockCollapsed !== undefined
-                ? tournamentDockCollapsed
+              tournament && dockCollapsed !== undefined
+                ? dockCollapsed
                   ? 'collapsed'
                   : 'expanded'
                 : undefined
             }
             data-bbj-mini={jackpot === 'mini' ? '1' : '0'}
+            data-tournament-side-lanes={outboardTournamentSideLanes ? 'true' : undefined}
             style={{ background: '#080808' }}
           >
             <div

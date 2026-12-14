@@ -1,6 +1,10 @@
 import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
-import { fitSeatToViewport, seatPodPx } from '../src/components/table/tableGeometry';
+import {
+  fitSeatToViewport,
+  seatPodPx,
+  tournamentPortraitSideLanes,
+} from '../src/components/table/tableGeometry';
 import { seatLayoutFor } from '../src/lib/tableSeatGeometry';
 
 describe('the tournament dock does not rotate the table', () => {
@@ -43,6 +47,52 @@ describe('the tournament dock does not rotate the table', () => {
     const seat = { x: 18, y: 58 };
     const pod = { w: 72, h: 100 };
     expect(fitSeatToViewport(seat, canvas, 375, pod, undefined, 9)).toEqual(seat);
+  });
+
+  it('keeps the compressed six-seat tournament clear of the board without moving its cap or hero', () => {
+    const canvas = { w: 528, h: 496.53125, portraitViewport: true, outboardSideLanes: true };
+    for (const seat of seatLayoutFor(6)) {
+      const pod = seatPodPx(600, seat.y === 100, canvas.w, { seats: 6, canvasHeightPx: canvas.h });
+      const fitted = fitSeatToViewport(seat, canvas, 600, pod, 36, 6);
+      expect(fitted.y).toBe(seat.y);
+      if (seat.x === 50) expect(fitted).toEqual(seat);
+      else {
+        const centre = 36 + (fitted.x * canvas.w) / 100;
+        const outerEdge = seat.x < 50 ? centre - pod.w / 2 : 600 - centre - pod.w / 2;
+        expect(outerEdge).toBeCloseTo(2, 5);
+        expect(Math.sign(fitted.x - 50)).toBe(Math.sign(seat.x - 50));
+      }
+      // A transient off-screen stage must still be refused, not clamp the
+      // whole ring onto one side while a multi-table tab is sliding.
+      expect(fitSeatToViewport(seat, canvas, 600, pod, -400, 6)).toBe(seat);
+    }
+  });
+
+  it('only the expanded seated six-seat phone tournament opts into those side lanes', () => {
+    const expanded = {
+      tournament: true,
+      seated: true,
+      expanded: true,
+      seats: 6,
+      viewportWidth: 600,
+      portraitViewport: true,
+    };
+    expect(tournamentPortraitSideLanes(expanded)).toBe(true);
+    for (const other of [
+      { tournament: false },
+      { seated: false },
+      { expanded: false },
+      { seats: 9 },
+      { viewportWidth: 480 },
+      { viewportWidth: 641 },
+      { portraitViewport: false },
+    ])
+      expect(tournamentPortraitSideLanes({ ...expanded, ...other })).toBe(false);
+    const canvas = { w: 528, h: 496.53125, portraitViewport: true };
+    for (const seat of seatLayoutFor(6)) {
+      const pod = seatPodPx(600, seat.y === 100, canvas.w, { seats: 6, canvasHeightPx: canvas.h });
+      expect(fitSeatToViewport(seat, canvas, 600, pod, 36, 6)).toBe(seat);
+    }
   });
 
   it('uses the viewport verdict for seat fitting, rail bets, card sizes and the art', () => {

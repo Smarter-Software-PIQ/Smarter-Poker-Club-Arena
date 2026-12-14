@@ -68,6 +68,80 @@ describe('the stylesheet rules', () => {
     expect(scanStylesheet(css)).toEqual([]);
   });
 
+  it('allows only the approved final-rebuy text ink in its owning rule and file', () => {
+    const css = '.table-tab-bar__rebuy-notice { color: #ffe98a; }';
+    const file = 'src/components/table/TableTabBar.css';
+    expect(scanStylesheet(css, { file })).toEqual([]);
+    expect(scanStylesheet(`@media (min-width: 1px) { ${css} }`, { file })).toEqual([]);
+    expect(scanStylesheet(css).map((x) => x.rule)).toEqual(['hue']);
+    expect(
+      scanStylesheet(css, { file: 'src/components/table/TournamentBreakScreen.css' }).map(
+        (x) => x.rule
+      )
+    ).toEqual(['hue']);
+    expect(
+      scanStylesheet(css, { file: 'src/components/console/TableTabBar.css' }).map((x) => x.rule)
+    ).toEqual(['hue']);
+  });
+
+  it.each([
+    '.other',
+    '.table-tab-bar__rebuy-notice span',
+    '.table-tab-bar__rebuy-notice, .other',
+    '.other .table-tab-bar__rebuy-notice',
+  ])('rejects the approved ink on another selector: %s', (selector) => {
+    expect(
+      scanStylesheet(`${selector} { color: #ffe98a; }`, {
+        file: 'src/components/table/TableTabBar.css',
+      }).map((x) => x.rule)
+    ).toEqual(['hue']);
+  });
+
+  it.each(['background', 'border-color', 'text-shadow', '--notice-ink'])(
+    'rejects the approved hue in another property: %s',
+    (prop) => {
+      expect(
+        scanStylesheet(`.table-tab-bar__rebuy-notice { ${prop}: #ffe98a; }`, {
+          file: 'src/components/table/TableTabBar.css',
+        }).map((x) => x.rule)
+      ).toEqual(['hue']);
+    }
+  );
+
+  it.each(['#ffd700', '#ffb800', '#9b59d0', '#ffe98a !important'])(
+    'rejects other values in the approved rule: %s',
+    (value) => {
+      expect(
+        scanStylesheet(`.table-tab-bar__rebuy-notice { color: ${value}; }`, {
+          file: 'src/components/table/TableTabBar.css',
+        }).map((x) => x.rule)
+      ).toEqual(['hue']);
+    }
+  );
+
+  it('keeps adjacent, nested, uppercase and hover rules under the ordinary guards', () => {
+    const f = scanStylesheet(
+      `.table-tab-bar__rebuy-notice { color: #ffe98a; text-transform: uppercase; }
+       .other { color: #ffe98a; }
+       .outer { .table-tab-bar__rebuy-notice { color: #ffe98a; }; color: #ffe98a; }
+       .table-tab-bar__rebuy-notice:hover { color: #ffe98a; }`,
+      { file: 'src/components/table/TableTabBar.css' }
+    );
+    expect(f.filter((x) => x.rule === 'hue')).toHaveLength(4);
+    expect(f.filter((x) => x.rule === 'upper')).toHaveLength(1);
+    expect(f.filter((x) => x.rule === 'hover')).toHaveLength(1);
+  });
+
+  it('does not mistake a quoted or escaped brace for the approved selector boundary', () => {
+    for (const css of [
+      '.outer { --brace: "}"; .table-tab-bar__rebuy-notice { color: #ffe98a; } }',
+      String.raw`.outer\} { .table-tab-bar__rebuy-notice { color: #ffe98a; } }`,
+    ])
+      expect(
+        scanStylesheet(css, { file: 'src/components/table/TableTabBar.css' }).map((x) => x.rule)
+      ).toEqual(['hue']);
+  });
+
   it('ignores comments, and an attribute selector that matches gold to replace it', () => {
     const css = `/* was #ffd700, now ice */ .t[style*='#ffd700'] { --accent-color: #86daff; }`;
     expect(scanStylesheet(css)).toEqual([]);

@@ -1435,7 +1435,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
                     : null;
                 return (
                   <div
-                    className="tournament-dock__seg tournament-dock__seg--wide"
+                    className="tournament-dock__seg tournament-dock__seg--wide tournament-dock__seg--satellite"
                     data-testid="hud-satellite-seats"
                     data-provisional={satellitePlan.provisional ? 'true' : 'false'}
                     aria-label={[bubble, leftOver ? `Left Over ${leftOver}` : null]
