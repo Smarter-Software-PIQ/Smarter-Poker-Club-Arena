@@ -183,7 +183,7 @@ export default function LogThisHandControl({
             type="button"
             className="lth__btn lth__btn--hud"
             aria-keyshortcuts="Shift+L"
-            title="Tag Last Hand (Shift+L)"
+            title="Log Last Hand (Shift+L)"
             tabIndex={hidden ? -1 : undefined}
             onClick={() => void logThisHand()}
           >
