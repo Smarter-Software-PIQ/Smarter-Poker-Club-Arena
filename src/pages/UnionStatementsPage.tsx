@@ -1415,7 +1415,8 @@ export default function UnionStatementsPage() {
               </span>
               <span>{compactInt(totals.delivered)} Delivered</span>
               <span>{compactInt(totals.paid)} Marked Paid</span>
-              <span>{money(totals.collected)} Collected</span>
+              <span>{money(totals.collected)} Collected From Clubs</span>
+              <span>{money(totals.paid_out ?? null)} Paid Out To Clubs</span>
               <span>{money(totals.rake_generated)} Rake</span>
               {totals.missing > 0 && (
                 <span className={styles.warn}>{compactInt(totals.missing)} With No Statement</span>
