@@ -1,6 +1,6 @@
 # holdemRiverChopBetAndRaiseCallArePriced: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by migration `20261214040341_horse_option_register_holdem_river_chop_bet_and_raise_call_priced`. **Evidence: NOT YET GRADED.** Its bars were written and hashed on 2026-12-13 before any hand of its grade window was dealt (lane record `plo-lead16-01BNteGa/riverraise2/BARS.md`, sha256 `40a81e93577d177155421fadb664a4aa74ad5e803cbb591adc9bb518c5a62ef6`); the one grade runs on hands dealt from 2026-12-14 00:00 Chicago once the window holds the minimum sample (estimated about 2027-01-20). This file does not authorize switching the option on.
+**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by migration `20261214040341_horse_option_register_holdem_river_chop_bet_and_raise_call_priced`. **Evidence NOT MET: not graded yet.** Its bars were written and hashed on 2026-12-13 before any hand of its grade window was dealt (lane record `plo-lead16-01BNteGa/riverraise2/BARS.md`, sha256 `40a81e93577d177155421fadb664a4aa74ad5e803cbb591adc9bb518c5a62ef6`); the one grade runs on hands dealt from 2026-12-14 00:00 Chicago once the window holds the minimum sample (estimated about 2027-01-20). This file does not authorize switching the option on.
 
 Built 2026-12-13 by PLO lead-20 worker riverraise2 (branch `agent/plo-lead20/riverraise2`), successor of `holdemRiverRaiseIsPricedWithTies` (PR #13368, graded once, Evidence NOT MET), from the week's NLH cash audit (lane record `plo-lead16-01BNteGa/nlh7-cash/REPORT.md`, leak 2).
 
@@ -37,6 +37,10 @@ The lane's scripted personas classed a holding that plays the board as air (`Fix
 ## Evidence
 
 Not graded yet. Bars (hashed 2026-12-13, before the window began; `BARS.md`): B0 flag-off 0 differences; B1 hand f7bd67ae checks the bet and folds to the raise on every seed; B2 window hands (people-only, at least 10 changes): chips from the changed decision onward not below zero by 2 standard errors with and without the most frequent person, and at least 85% of the winning calls of people's river raises kept (at least 7); B3 the four tie-aware simulated opponents no loss beyond 2 standard errors; B4 the tie-arithmetic law; B5 scope; B6 cost law and replay p99 within 3 times off; B7 audited replay as the repo scores it; B8 hard safety. One grade: lane `riverraise2/job/grade.sh "<END>"` (refuses with exit 3 until the window holds 50 people-only facing-raise nodes and 7 winning recorded calls).
+
+## Replay
+
+- Replay: NOT RUN (the one pre-registered grade runs on hands dealt from 2026-12-14 00:00 Chicago once the window holds its minimum sample, estimated about 2027-01-20; lane `riverraise2/job/grade.sh` writes the HVH48-D and HVH48-E rows with `server/scripts/audited-decision-replay.ts --row`)
 
 ## Tests
 
