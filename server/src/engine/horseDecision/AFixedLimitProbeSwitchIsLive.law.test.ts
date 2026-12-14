@@ -8,7 +8,9 @@
  * on), and the decision worker applies the registry state to the process switch before every job:
  *   - an off row: the next fixed-limit hand the worker observes counts its checked-to bets as probes again
  *     (main before 2026-11-14);
- *   - an on row, no row, an unreadable read and a stale read: the source default, which counts them whole;
+ *   - an on row and no row: the source default, which counts them whole;
+ *   - an unreadable read and a stale read (2026-12-13, hold the last good read): the row last read stays applied,
+ *     an off row included, for at most 30 minutes; after that the source default;
  *   - no-limit and pot-limit counting is identical in every state;
  *   - every production caller of HorseMind.observe runs in the decision worker, behind that apply.
  */
@@ -25,7 +27,11 @@ import {
   OptionSwitchHolder,
   optionSwitchDecisionOpts,
 } from '../HorseOptionSwitch.js';
-import { STYLE_SWITCH_POLL_MS, STYLE_SWITCH_STALE_MS } from '../HorseStyleSwitch.js';
+import {
+  STYLE_SWITCH_POLL_MS,
+  STYLE_SWITCH_STALE_MS,
+  SWITCH_HOLD_LAST_GOOD_MS,
+} from '../HorseStyleSwitch.js';
 import { createStyleSwitchWorkerInbox } from './styleSwitchDelivery.js';
 import { workerHarness } from '../../testing/horseRegression/plan/fixture.js';
 import type { ObserveCompletedHandRequest } from './protocol.js';
@@ -215,20 +221,31 @@ describe('through a real decision worker', () => {
     expect(w.features).toContain(`option_switch_${NAME}_on_seen`);
   });
 
-  it('a stale read (deliveries stopped) and an unreadable read put back the source default, not the off row', async () => {
+  // 2026-12-13 (lead-20 ruling, hold the last good read). Until that date this law said a stale or unreadable read
+  // "put back the source default, not the off row": a database outage silently undid the operator's off row. The
+  // row now stands through the outage, and the source default returns only when the hold bound has passed.
+  it('a stale read (deliveries stopped) and an unreadable read keep the off row last read; 30 minutes after that read the source default is back', async () => {
     const w = opened();
     w.deliver({ [NAME]: 'off' });
     expect(await w.observe('flh')).toMatchObject(PROBED);
-    // no delivery for longer than the stale window: the next job counts with the default
+    // no delivery for longer than the stale window: the next job still counts with the off row, and says so
     w.advance(STYLE_SWITCH_STALE_MS + STYLE_SWITCH_POLL_MS);
-    expect(await w.observe('flh')).toMatchObject(WHOLE);
+    expect(await w.observe('flh')).toMatchObject(PROBED);
     expect(w.features).toContain('option_switch_config_stale_seen');
+    expect(w.features).toContain('option_switch_config_held_last_good_seen');
     w.advance(STYLE_SWITCH_POLL_MS);
     w.deliver({ [NAME]: 'off' });
     expect(await w.observe('flh')).toMatchObject(PROBED);
     w.advance(STYLE_SWITCH_POLL_MS);
     w.deliver(null, 'unreadable');
+    expect(await w.observe('flh')).toMatchObject(PROBED);
+    expect(w.features).toContain('option_switch_config_unreadable_seen');
+    expect(w.features).not.toContain('option_switch_config_hold_expired_seen');
+    // the outage outlasts the bound: the source default counts them whole again, with the distinct alarm
+    w.advance(SWITCH_HOLD_LAST_GOOD_MS + STYLE_SWITCH_POLL_MS);
     expect(await w.observe('flh')).toMatchObject(WHOLE);
+    expect(w.features).toContain('option_switch_config_hold_expired_seen');
+    expect(w.features).toContain(`option_switch_${NAME}_default_seen`);
   });
 
   it('no-limit and pot-limit counting is identical with no row, an off row and an on row', async () => {

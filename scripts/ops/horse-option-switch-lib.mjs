@@ -11,6 +11,88 @@ export const CONFIG_ALARM_FEATURES = Object.freeze([
   'option_switch_config_stale_seen',
 ]);
 
+
+// HOLD THE LAST GOOD READ (2026-12-13, server/src/engine/HorseStyleSwitch.ts SWITCH_HOLD_LAST_GOOD_MS): a worker
+// whose configuration is unreadable or stale keeps its last good read for at most CONFIG_HOLD_MAX_MINUTES and counts
+// these receipts at every check. They share the option_switch_config_ prefix on purpose: every reader that treats
+// that prefix as an alarm (status, preflight, verify-pickup) sees a hold without being taught a new name.
+export const CONFIG_HOLD_FEATURE = 'option_switch_config_held_last_good_seen';
+export const CONFIG_HOLD_EXPIRED_FEATURE = 'option_switch_config_hold_expired_seen';
+export const CONFIG_HOLD_AGE_BUCKETS = Object.freeze([
+  ['le5min', 5],
+  ['le15min', 15],
+  ['le30min', 30],
+]);
+export const CONFIG_HOLD_MAX_MINUTES = 30;
+/** A hold receipt this recent means workers are holding now (telemetry is flushed about once a minute). */
+export const CONFIG_HOLD_NOW_MINUTES = 5;
+
+/**
+ * What the recent option_switch_config_* telemetry rows say about a hold. Pure. `state` is one of:
+ *   none             no hold receipt in the window;
+ *   holding          workers reported holding the last good configuration within CONFIG_HOLD_NOW_MINUTES;
+ *   held_earlier     they held earlier in the window and no longer report it;
+ *   expired          a hold passed its bound and workers reported running at the defaults within the same minutes;
+ *   expired_earlier  that happened earlier in the window;
+ *   unknown          a hold receipt exists but its time could not be read (never reported as "none").
+ */
+export function summarizeConfigHold(rows, nowUtc) {
+  const by = new Map();
+  for (const row of rows ?? []) {
+    if (!row || typeof row.feature !== 'string') continue;
+    const fires = Number(row.fires ?? 0);
+    if (!Number.isFinite(fires) || fires <= 0) continue;
+    by.set(row.feature, { fires, lastAt: row.last_at ?? null });
+  }
+  const held = by.get(CONFIG_HOLD_FEATURE) ?? null;
+  const expired = by.get(CONFIG_HOLD_EXPIRED_FEATURE) ?? null;
+  let longest = null;
+  for (const [bucket, minutes] of CONFIG_HOLD_AGE_BUCKETS)
+    if (by.has(`option_switch_config_held_last_good_${bucket}_seen`)) longest = minutes;
+  const nowMs = (nowUtc instanceof Date ? nowUtc : new Date(nowUtc)).getTime();
+  const recent = (entry) => {
+    if (!entry) return false;
+    const at = new Date(entry.lastAt).getTime();
+    if (!entry.lastAt || Number.isNaN(at) || Number.isNaN(nowMs)) return null;
+    return nowMs - at <= CONFIG_HOLD_NOW_MINUTES * 60_000;
+  };
+  const heldRecent = recent(held);
+  const expiredRecent = recent(expired);
+  let state = 'none';
+  if (heldRecent === null || expiredRecent === null) state = 'unknown';
+  else if (expiredRecent) state = 'expired';
+  else if (heldRecent) state = 'holding';
+  else if (expired) state = 'expired_earlier';
+  else if (held) state = 'held_earlier';
+  const heldText = held
+    ? `${held.fires} worker check(s), oldest held read <= ${longest ?? '?'} min, last reported ${held.lastAt}`
+    : '';
+  const expiredText = expired
+    ? `${expired.fires} worker check(s) past the ${CONFIG_HOLD_MAX_MINUTES} min bound, last reported ${expired.lastAt}`
+    : '';
+  const line =
+    state === 'none'
+      ? 'none (no worker reported holding a last good configuration)'
+      : state === 'holding'
+        ? `HOLDING LAST GOOD NOW: the workers cannot read the switch table and are playing the last configuration they read (${heldText}); a switch write does not reach them until it reads again, and after ${CONFIG_HOLD_MAX_MINUTES} min every option goes to its release default`
+        : state === 'expired'
+          ? `HOLD EXPIRED, DEFAULTS IN FORCE NOW: no readable configuration for over ${CONFIG_HOLD_MAX_MINUTES} min, every option is at its release default (${expiredText})${held ? `; before that held: ${heldText}` : ''}`
+          : state === 'expired_earlier'
+            ? `a hold expired earlier and workers ran at the release defaults (${expiredText})${held ? `; held: ${heldText}` : ''}; not reported in the last ${CONFIG_HOLD_NOW_MINUTES} min`
+            : state === 'held_earlier'
+              ? `held the last good configuration earlier (${heldText}); not reported in the last ${CONFIG_HOLD_NOW_MINUTES} min, no option changed during it`
+              : `UNKNOWN: a hold receipt has no readable time (${heldText || expiredText})`;
+  return {
+    state,
+    heldChecks: held?.fires ?? 0,
+    heldLastAt: held?.lastAt ?? null,
+    oldestHeldReadMinutes: longest,
+    expiredChecks: expired?.fires ?? 0,
+    expiredLastAt: expired?.lastAt ?? null,
+    line,
+  };
+}
+
 export const OPTION_NAME_RE = /^[A-Za-z][A-Za-z0-9]{0,99}$/;
 export const SHA256_RE = /^[0-9a-f]{64}$/;
 export const RELEASE_SHA_RE = /^[0-9a-f]{40}$/;
@@ -1483,12 +1565,26 @@ export function evaluatePickup({
   }
 
   const failures = [];
+  // A hold since the baseline: the workers did not read this write, they kept the configuration from before it.
+  const heldSince = alarms.find((a) => a.feature === CONFIG_HOLD_FEATURE) ?? null;
+  const expiredSince = alarms.find((a) => a.feature === CONFIG_HOLD_EXPIRED_FEATURE) ?? null;
   if (alarms.length > 0) {
     failures.push({
       code: 'PICKUP_CONFIG_ALARM',
       reason: `Detected ${alarms.length} option_switch_config_* alarm(s): ${alarms
         .map((a) => `${a.feature} (+${a.delta})`)
         .join(', ')}`,
+    });
+  }
+  if (expiredSince) {
+    failures.push({
+      code: 'PICKUP_CONFIG_HOLD_EXPIRED',
+      reason: `Workers could not read the switch table for over ${CONFIG_HOLD_MAX_MINUTES} min and ran every option at its release default (+${expiredSince.delta} checks, last ${expiredSince.lastAt}): this write was not picked up`,
+    });
+  } else if (heldSince) {
+    failures.push({
+      code: 'PICKUP_CONFIG_HELD_LAST_GOOD',
+      reason: `Workers could not read the switch table and held their last good configuration (+${heldSince.delta} checks, last ${heldSince.lastAt}): a worker that is holding plays the configuration from BEFORE this write until the table reads again`,
     });
   }
   if (delta < minW) {
@@ -1507,6 +1603,7 @@ export function evaluatePickup({
     minWorkers: minW,
     alarmBaseline,
     alarms,
+    configHold: expiredSince ? 'expired' : heldSince ? 'held_last_good' : 'none',
     failures,
   };
 }

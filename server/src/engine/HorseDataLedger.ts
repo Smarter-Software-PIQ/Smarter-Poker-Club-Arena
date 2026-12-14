@@ -589,9 +589,18 @@ export const TAG_CONSUMERS: LedgerEntry[] = [
  */
 const DECLARED_LEDGER_ENTRIES: LedgerEntry[] = HORSE_OPTION_DECLARATIONS.flatMap((d) => [
   ...(d.kind === 'option'
-    ? [flag(d.name, d.ledger.note ?? '', d.ledger.since ?? '', d.ledger.consumer ?? 'HorseLogic.decide')]
+    ? [
+        flag(
+          d.name,
+          d.ledger.note ?? '',
+          d.ledger.since ?? '',
+          d.ledger.consumer ?? 'HorseLogic.decide'
+        ),
+      ]
     : []),
-  ...d.ledger.receipts.map((r) => receipt(r.key, r.consumer, r.note, r.since, r.ratioOf, r.minRatio)),
+  ...d.ledger.receipts.map((r) =>
+    receipt(r.key, r.consumer, r.note, r.since, r.ratioOf, r.minRatio)
+  ),
 ]);
 
 export const HORSE_DATA_LEDGER: LedgerEntry[] = [
@@ -3096,13 +3105,13 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   receipt(
     'style_switch_*',
     'HorseStyleSwitch (STYLE READ live switch)',
-    'style_switch_<option>_<state>_seen: an option of the style read changed runtime state (off, shadow, canary, on) at a configuration read, the option and the new state in the name; style_switch_config_invalid_seen / style_switch_config_unreadable_seen / style_switch_config_stale_seen: the configuration was not the documented shape, could not be read, or was delivered more than two poll intervals ago, and every option failed safe to off; occurrence counters; named *_seen',
+    'style_switch_<option>_<state>_seen: an option of the style read changed runtime state (off, shadow, canary, on) at a configuration read, the option and the new state in the name; style_switch_config_invalid_seen / style_switch_config_unreadable_seen / style_switch_config_stale_seen: the configuration was not the documented shape (every option failed safe to off at once), could not be read, or was delivered more than two poll intervals ago; since 2026-12-13 an unreadable or stale configuration HOLDS the last good read and these two fire at every check, with style_switch_config_held_last_good_seen and style_switch_config_held_last_good_<le5min|le15min|le30min>_seen (the age of the held read) at every check while it holds, and style_switch_config_hold_expired_seen at every check once that read is 30 minutes old and every option is off; occurrence counters; named *_seen',
     '2026-11-13'
   ),
   receipt(
     'option_switch_*',
     'HorseOptionSwitch (every decision upgrade has a live switch)',
-    'option_switch_<option>_<on|off|shadow|on_shadow|default>_seen: a registered non-style decision option changed its switched value at a configuration read in this worker (on and on_shadow: passed true; off: passed false; shadow: passed nothing; default: its row went away or the configuration failed, so the code default decides), the option and the new value in the name; option_switch_config_invalid_seen / option_switch_config_unreadable_seen / option_switch_config_stale_seen: the configuration was not the documented shape, could not be read, or was delivered more than two poll intervals ago, and every non-style option went back to its RELEASE DEFAULT (not to off; the seven style options keep their own rule, style_switch_*: off); option_switch_config_invalid_seen also fires at every read that delivers a row for a name this build does not know at all: that row alone is skipped and every other row stands (2026-11-20); occurrence counters; named *_seen',
+    'option_switch_<option>_<on|off|shadow|on_shadow|default>_seen: a registered non-style decision option changed its switched value at a configuration read in this worker (on and on_shadow: passed true; off: passed false; shadow: passed nothing; default: its row went away, the configuration was invalid or a hold expired, so the code default decides), the option and the new value in the name; option_switch_config_invalid_seen / option_switch_config_unreadable_seen / option_switch_config_stale_seen: the configuration was not the documented shape (every non-style option went back to its RELEASE DEFAULT at once, not to off), could not be read, or was delivered more than two poll intervals ago; since 2026-12-13 an unreadable or stale configuration HOLDS the last good read (every option keeps its switched value) and these two fire at every check, with option_switch_config_held_last_good_seen and option_switch_config_held_last_good_<le5min|le15min|le30min>_seen (the age of the held read) at every check while it holds, and option_switch_config_hold_expired_seen at every check once that read is 30 minutes old and every option is back at its release default; option_switch_config_invalid_seen also fires at every read that delivers a row for a name this build does not know at all: that row alone is skipped and every other row stands (2026-11-20); occurrence counters; named *_seen',
     '2026-11-14'
   ),
   receipt(
@@ -13355,7 +13364,9 @@ export const HORSE_DATA_LEDGER: LedgerEntry[] = [
   }
   for (const k of declaredKeys)
     if (count.get(k) !== 1)
-      throw new Error(`HORSE_DATA_LEDGER: ${k} is declared in horseOptions/declared and also held by the legacy ledger`);
+      throw new Error(
+        `HORSE_DATA_LEDGER: ${k} is declared in horseOptions/declared and also held by the legacy ledger`
+      );
 }
 
 /** Receipt families: `prefix_*` entries cover every telemetry key sharing the prefix. */
@@ -13442,171 +13453,179 @@ const NO_OWN_RECEIPT = (what: string): { readonly none: string } => ({
 
 export const OPTION_ACTED_RECEIPTS_DECLARED: Readonly<
   Record<string, OptionActedReceiptsDeclaration>
-> = withDeclaredEntries('OPTION_ACTED_RECEIPTS_DECLARED', {
-  // the people-measured raise fold leg moves prices; its receipts are named by prefix (the priced raise options name the changes)
-  omahaRaiseFoldIsPeopleMeasured: { prefixes: ['omaha_raise_fold_people_measured_'] },
-  // the hold'em bluff-roll price on people names its answers by prefix (lead-14 VALUE-RANDVAL)
-  holdemBluffRollIsPricedOnPeople: { prefixes: ['holdem_bluff_roll_people_'] },
-  // the NLH flop first-bet price names its answers by prefix (lead-14 NLHFLOP)
-  holdemFlopFirstBetIsPriced: { prefixes: ['holdem_flop_first_bet_'] },
-  // the street flag acts only through the math core; its receipts are the core's, legitimate while the core is on
-  omahaMathCorePlo5Flop: { prefixes: ['omaha_math_core_'], unlessOn: ['omahaMathCore'] },
-  horseActionTimeIsPublicOnly: NO_OWN_RECEIPT(
-    'it changes the think time of a decision, not its action'
-  ),
-  v16Ratio: NO_OWN_RECEIPT('a bet-ratio threshold inside two existing postflop reads'),
-  omahaReraisedPotStackOffFold: NO_OWN_RECEIPT(
-    'a branch of the re-raised-pot stack-off rule, counted by that rule'
-  ),
-  omahaReraisedPotStackOffRealistic: NO_OWN_RECEIPT(
-    'a branch of the re-raised-pot stack-off rule, counted by that rule'
-  ),
-  omahaOpponentLifetimeHudDecides: NO_OWN_RECEIPT(
-    'it hands the lifetime read to the postflop read options'
-  ),
-  omahaPreflopReadIsPricedFromLifetime: NO_OWN_RECEIPT(
-    'it changes the preflop read the memory hands the decision'
-  ),
-  omahaNoCategoricalRules: NO_OWN_RECEIPT('it removes other options for one decision'),
-  omahaTournamentsExcludeCategoricalRules: NO_OWN_RECEIPT(
-    'it removes other options in a tournament decision'
-  ),
-  readShrinkResponse: NO_OWN_RECEIPT('it changes how far a read shrinks toward the prior'),
-  readScopedShrink: NO_OWN_RECEIPT('it changes how far a read shrinks toward the prior'),
-  // integration 2 (lead-7 stack3, 2026-11-26): options that main gained after this gate was written. Each acts only
-  // through a rule whose receipts its ledger entries name for another option; those receipts are its acted receipts,
-  // legitimate while that rule's own option is on (as omahaMathCorePlo5Flop above).
-  // PLO-LEAD-6 opener record: acts only inside the out-of-position 3-bet rule it reads for (its reason is a field on
-  // that rule's receipts)
-  omahaOopReraiseRangeReadsOpenerRecord: {
-    prefixes: ['omaha_oop_reraise_range_holds_'],
-    unlessOn: ['omahaOopReraiseRangeHoldsVsReraise'],
+> = withDeclaredEntries(
+  'OPTION_ACTED_RECEIPTS_DECLARED',
+  {
+    // the people-measured raise fold leg moves prices; its receipts are named by prefix (the priced raise options name the changes)
+    omahaRaiseFoldIsPeopleMeasured: { prefixes: ['omaha_raise_fold_people_measured_'] },
+    // the hold'em bluff-roll price on people names its answers by prefix (lead-14 VALUE-RANDVAL)
+    holdemBluffRollIsPricedOnPeople: { prefixes: ['holdem_bluff_roll_people_'] },
+    // the NLH flop first-bet price names its answers by prefix (lead-14 NLHFLOP)
+    holdemFlopFirstBetIsPriced: { prefixes: ['holdem_flop_first_bet_'] },
+    // the street flag acts only through the math core; its receipts are the core's, legitimate while the core is on
+    omahaMathCorePlo5Flop: { prefixes: ['omaha_math_core_'], unlessOn: ['omahaMathCore'] },
+    horseActionTimeIsPublicOnly: NO_OWN_RECEIPT(
+      'it changes the think time of a decision, not its action'
+    ),
+    v16Ratio: NO_OWN_RECEIPT('a bet-ratio threshold inside two existing postflop reads'),
+    omahaReraisedPotStackOffFold: NO_OWN_RECEIPT(
+      'a branch of the re-raised-pot stack-off rule, counted by that rule'
+    ),
+    omahaReraisedPotStackOffRealistic: NO_OWN_RECEIPT(
+      'a branch of the re-raised-pot stack-off rule, counted by that rule'
+    ),
+    omahaOpponentLifetimeHudDecides: NO_OWN_RECEIPT(
+      'it hands the lifetime read to the postflop read options'
+    ),
+    omahaPreflopReadIsPricedFromLifetime: NO_OWN_RECEIPT(
+      'it changes the preflop read the memory hands the decision'
+    ),
+    omahaNoCategoricalRules: NO_OWN_RECEIPT('it removes other options for one decision'),
+    omahaTournamentsExcludeCategoricalRules: NO_OWN_RECEIPT(
+      'it removes other options in a tournament decision'
+    ),
+    readShrinkResponse: NO_OWN_RECEIPT('it changes how far a read shrinks toward the prior'),
+    readScopedShrink: NO_OWN_RECEIPT('it changes how far a read shrinks toward the prior'),
+    // integration 2 (lead-7 stack3, 2026-11-26): options that main gained after this gate was written. Each acts only
+    // through a rule whose receipts its ledger entries name for another option; those receipts are its acted receipts,
+    // legitimate while that rule's own option is on (as omahaMathCorePlo5Flop above).
+    // PLO-LEAD-6 opener record: acts only inside the out-of-position 3-bet rule it reads for (its reason is a field on
+    // that rule's receipts)
+    omahaOopReraiseRangeReadsOpenerRecord: {
+      prefixes: ['omaha_oop_reraise_range_holds_'],
+      unlessOn: ['omahaOopReraiseRangeHoldsVsReraise'],
+    },
+    holdemOopReraiseRangeReadsOpenerRecord: {
+      prefixes: ['holdem_oop_reraise_range_holds_'],
+      unlessOn: ['holdemOopReraiseRangeHoldsVsReraise'],
+    },
+    // PLO-LEAD-6 corrected facing-bet price (F1, F2, M1 each switch the priced verdict on: omahaPricedFacingAnyOn);
+    // its receipts are omaha_priced_facing_bet_*, legitimate while a sibling that switches the price on is on
+    omahaFacingBetRangeIsMeasuredByLine: {
+      prefixes: ['omaha_priced_facing_bet_'],
+      unlessOn: ['omahaFacingBetIndifferenceCalls', 'omahaFacingBetFieldIsJoint'],
+    },
+    omahaFacingBetIndifferenceCalls: {
+      prefixes: ['omaha_priced_facing_bet_'],
+      unlessOn: ['omahaFacingBetRangeIsMeasuredByLine', 'omahaFacingBetFieldIsJoint'],
+    },
+    omahaFacingBetFieldIsJoint: {
+      prefixes: ['omaha_priced_facing_bet_'],
+      unlessOn: ['omahaFacingBetRangeIsMeasuredByLine', 'omahaFacingBetIndifferenceCalls'],
+    },
+    // F6 and M2 act only inside the corrected price (F1, F2, M1) and the flop call tree (omahaFlopRealizationIsPriced)
+    omahaFacingBetMinimumDefencePrior: {
+      prefixes: ['omaha_priced_facing_bet_', 'omaha_flop_call_tree_'],
+      unlessOn: [
+        'omahaFacingBetRangeIsMeasuredByLine',
+        'omahaFacingBetIndifferenceCalls',
+        'omahaFacingBetFieldIsJoint',
+        'omahaFlopRealizationIsPriced',
+      ],
+    },
+    omahaMultiwayCallNeedsNutShare: {
+      prefixes: ['omaha_priced_facing_bet_', 'omaha_flop_call_tree_'],
+      unlessOn: [
+        'omahaFacingBetRangeIsMeasuredByLine',
+        'omahaFacingBetIndifferenceCalls',
+        'omahaFacingBetFieldIsJoint',
+        'omahaFlopRealizationIsPriced',
+      ],
+    },
+    // PLO lead-7 plo-preflop: a position weight inside the live re-raised-pot priced call (omahaOopReraisedPotStrongRange,
+    // on by release), whose omaha_reraised_call_priced_* receipts fire by design
+    // the people-measured facing-bet prior names its own receipts in their descriptions; declared by prefix
+    omahaFacingBetPriorIsPeopleMeasured: { prefixes: ['omaha_people_prior_'] },
+    // the defended facing-bet price names its own receipts in their descriptions; declared by prefix
+    omahaFacingBetIsDefendedAtIndifference: { prefixes: ['omaha_defend_'] },
+    // the shown-strength facing-bet defence names its own receipts in their descriptions; declared by prefix
+    omahaFacingBetDefenceIsShownStrengthPriced: { prefixes: ['omaha_shown_defence_'] },
+    // the people-measured multiway field names its own receipts in their descriptions; declared by prefix
+    omahaMultiwayFieldIsPeopleMeasured: { prefixes: ['omaha_mw_people_field_'] },
+    // the hidden-bet people cells name their own receipt in its description
+    omahaPeoplePriorCountsHiddenBets: { prefixes: ['omaha_hidden_bets_prior_'] },
+    // the river record's mucked bets name their own receipts in their descriptions; declared by prefix
+    omahaRiverRecordCountsMuckedBets: { prefixes: ['omaha_river_mucked_bets_record_'] },
+    // the give-up pricing names its own receipts in their descriptions; declared by prefix
+    omahaHiddenBetsArePricedAsGiveUps: { prefixes: ['omaha_hidden_give_up_'] },
+    // the pot-type river cell names its own receipt in its description; declared by prefix
+    omahaRiverBetPriorIsPotTypeSplit: { prefixes: ['omaha_river_pot_prior_'] },
+    // the river frequency prior names its own receipts in its description; declared by prefix
+    omahaRiverBetPriorReadsHisFrequency: { prefixes: ['omaha_river_frequency_prior_'] },
+    // the checked-turn river line prior names its own receipts in its description; declared by prefix
+    omahaRiverCheckedTurnBetReadsHisLineFrequency: { prefixes: ['omaha_river_line_frequency_'] },
+    omahaFacingBetOwnRecordPricesBothWays: { prefixes: ['omaha_own_record_both_ways_'] },
+    omahaFacingBetOwnRecordPosteriorPrices: { prefixes: ['omaha_own_record_posterior_'] },
+    omahaFlopPressureCapIsPriced: { prefixes: ['omaha_flop_pressure_cap_priced'] },
+    // the people-priced bare-overpair continuation names its own receipts in their descriptions; declared by prefix
+    omahaBareOverpairContinuationIsPeoplePriced: {
+      prefixes: ['omaha_bare_overpair_people_priced'],
+    },
+    // the indifference call inside the give-up price names its own receipts in their descriptions; declared by prefix
+    omahaGiveUpPricedTurnCallIsAtIndifference: { prefixes: ['omaha_give_up_indifference_'] },
+    // the checked-flop turn record names its own receipts in their descriptions; declared by prefix
+    omahaTurnCheckedFlopRecordIsLineCell: { prefixes: ['omaha_turn_checked_flop_record_'] },
+    // the re-raised pot turn cell names its own receipts in their descriptions; declared by prefix
+    omahaTurnBetPriorIsPotTypeSplit: { prefixes: ['omaha_turn_pot_'] },
+    // the per-player people tables name their own receipt in its description; declared by prefix
+    omahaPeopleTablesArePerPlayer: { prefixes: ['omaha_people_tables_per_player_'] },
+    // the river-only people price names its own receipts in their descriptions; declared by prefix
+    omahaRiverFacingBetPriorIsPeopleMeasured: { prefixes: ['omaha_river_only_people_prior_'] },
+    // the per-player call-pricing tables name their own receipt in its description; declared by prefix
+    omahaFacingBetTablesArePerPlayer: { prefixes: ['omaha_facing_bet_tables_per_player_'] },
+    // the people-priced flop facing-bet equity names its own receipts in their descriptions; declared by prefix
+    omahaFlopFacingBetEquityIsPeoplePriced: { prefixes: ['omaha_flop_people_priced_equity'] },
+    // FIND15: the node-keyed token-price estimate names its own receipt; declared by prefix
+    omahaCheapCallEquityIsNodeKeyed: { prefixes: ['omaha_token_call_equity_node_keyed'] },
+    // plo6-bluff: the measured PLO6 equity budget names its own receipt; declared by prefix
+    plo6EquityBudgetIsMeasured: { prefixes: ['plo6_equity_budget_measured'] },
+    // plo6-river-v2: the measured-composition PLO6 river facing-bet price names its own receipts; declared by prefix
+    plo6RiverFacingBetIsCompositionPriced: { prefixes: ['plo6_river_facing_composition'] },
+    // plo6-river-v2: the v2 PLO6 river bluff names its own receipt; declared by prefix
+    plo6RiverBluffIsPricedOnPeopleFoldsV2: { prefixes: ['plo6_river_bluff_priced_v2'] },
+    // the re-raised flop fold price names its own receipts in their descriptions; declared by prefix
+    omahaReraisedFlopFoldIsPriced: { prefixes: ['omaha_reraised_flop_fold_priced'] },
+    // plo6-bluff: the priced PLO6 river bluff names its own receipt; declared by prefix
+    plo6RiverBluffIsPricedOnPeopleFolds: { prefixes: ['plo6_river_bluff_priced_on_people_folds'] },
+    // the re-raised flop fold at its realised price names its own receipts in their descriptions; declared by prefix
+    omahaReraisedFlopFoldIsRealisedPrice: { prefixes: ['omaha_reraised_flop_realised'] },
+    // 2026-12-06 NLH cash Burls / Wave-2 parity: each option names its own receipts by prefix
+    holdemFacingBetIsTwoSidedAndRecencyPriced: { prefixes: ['holdem_facing_bet_two_sided_'] },
+    holdemCashAdaptationParityIsPriced: { prefixes: ['holdem_cash_adaptation_parity_'] },
+    // 2026-12-06 Mandate #1 math-core determinism: per-decision and per-hand receipts declared by prefix
+    horseCoreEvIsDeterministic: { prefixes: ['horse_core_ev_deterministic_'] },
+    // the bluff-roll options name their receipts per site (omaha_bluff_roll_priced_<site>); declared by prefix
+    omahaRiverBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
+    omahaFlopTurnBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
+    omahaBarrelPlanRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
+    // the V7 thin-value price names its two answers by prefix
+    omahaThinValueBetIsPricedOnContinuingRange: { prefixes: ['omaha_thin_value_priced_'] },
+    // the preflop draw replacements name their receipts per kind and site (preflop_deterministic_<kind>_<site>)
+    preflopDecisionIsDeterministic: { prefixes: ['preflop_deterministic_'] },
+    // the value-roll price names its answers by prefix (priced and unpriced, per site)
+    omahaValueRollIsPriced: {
+      prefixes: ['omaha_value_roll_priced_', 'omaha_value_roll_unpriced_'],
+    },
+    // the raised-own-bet record price names its own receipts in their descriptions; declared by prefix
+    omahaRaisedOwnBetReadsRaiserRecord: { prefixes: ['omaha_raised_own_bet_record_'] },
+    // the line-split turn prior names its own receipts in their descriptions; declared by prefix
+    omahaTurnFacingBetPriorIsLineSplit: { prefixes: ['omaha_turn_line_prior_'] },
+    // the multiway river people prior names its own receipts in their descriptions; declared by prefix
+    omahaMultiwayRiverBetPriorIsPeopleMeasured: { prefixes: ['omaha_mw_river_people_prior_'] },
+    omahaReraisedPositionVsEveryoneToAct: NO_OWN_RECEIPT(
+      'a position weight inside the live re-raised-pot priced call, whose receipts fire by design'
+    ),
+    // the people curve acts only through the two river bet rules; their receipts, legitimate while either is on
+    omahaRiverBetFoldIsPeopleMeasured: {
+      prefixes: ['omaha_river_first_to_act_bet_priced', 'omaha_river_checked_to_bet_measured'],
+      unlessOn: ['omahaRiverFirstToActBetIsPriced', 'omahaRiverCheckedToBetIsMeasured'],
+    },
+    // his check read acts only through the two river bet rules; their receipts, legitimate while either is on
+    omahaRiverBetCheckIsHisRecord: {
+      prefixes: ['omaha_river_first_to_act_bet_priced', 'omaha_river_checked_to_bet_measured'],
+      unlessOn: ['omahaRiverFirstToActBetIsPriced', 'omahaRiverCheckedToBetIsMeasured'],
+    },
+    // FROZEN ABOVE THIS LINE (2026-12-10): a new option's acted receipts are its declaration's "actedReceipts"
   },
-  holdemOopReraiseRangeReadsOpenerRecord: {
-    prefixes: ['holdem_oop_reraise_range_holds_'],
-    unlessOn: ['holdemOopReraiseRangeHoldsVsReraise'],
-  },
-  // PLO-LEAD-6 corrected facing-bet price (F1, F2, M1 each switch the priced verdict on: omahaPricedFacingAnyOn);
-  // its receipts are omaha_priced_facing_bet_*, legitimate while a sibling that switches the price on is on
-  omahaFacingBetRangeIsMeasuredByLine: {
-    prefixes: ['omaha_priced_facing_bet_'],
-    unlessOn: ['omahaFacingBetIndifferenceCalls', 'omahaFacingBetFieldIsJoint'],
-  },
-  omahaFacingBetIndifferenceCalls: {
-    prefixes: ['omaha_priced_facing_bet_'],
-    unlessOn: ['omahaFacingBetRangeIsMeasuredByLine', 'omahaFacingBetFieldIsJoint'],
-  },
-  omahaFacingBetFieldIsJoint: {
-    prefixes: ['omaha_priced_facing_bet_'],
-    unlessOn: ['omahaFacingBetRangeIsMeasuredByLine', 'omahaFacingBetIndifferenceCalls'],
-  },
-  // F6 and M2 act only inside the corrected price (F1, F2, M1) and the flop call tree (omahaFlopRealizationIsPriced)
-  omahaFacingBetMinimumDefencePrior: {
-    prefixes: ['omaha_priced_facing_bet_', 'omaha_flop_call_tree_'],
-    unlessOn: [
-      'omahaFacingBetRangeIsMeasuredByLine',
-      'omahaFacingBetIndifferenceCalls',
-      'omahaFacingBetFieldIsJoint',
-      'omahaFlopRealizationIsPriced',
-    ],
-  },
-  omahaMultiwayCallNeedsNutShare: {
-    prefixes: ['omaha_priced_facing_bet_', 'omaha_flop_call_tree_'],
-    unlessOn: [
-      'omahaFacingBetRangeIsMeasuredByLine',
-      'omahaFacingBetIndifferenceCalls',
-      'omahaFacingBetFieldIsJoint',
-      'omahaFlopRealizationIsPriced',
-    ],
-  },
-  // PLO lead-7 plo-preflop: a position weight inside the live re-raised-pot priced call (omahaOopReraisedPotStrongRange,
-  // on by release), whose omaha_reraised_call_priced_* receipts fire by design
-  // the people-measured facing-bet prior names its own receipts in their descriptions; declared by prefix
-  omahaFacingBetPriorIsPeopleMeasured: { prefixes: ['omaha_people_prior_'] },
-  // the defended facing-bet price names its own receipts in their descriptions; declared by prefix
-  omahaFacingBetIsDefendedAtIndifference: { prefixes: ['omaha_defend_'] },
-  // the shown-strength facing-bet defence names its own receipts in their descriptions; declared by prefix
-  omahaFacingBetDefenceIsShownStrengthPriced: { prefixes: ['omaha_shown_defence_'] },
-  // the people-measured multiway field names its own receipts in their descriptions; declared by prefix
-  omahaMultiwayFieldIsPeopleMeasured: { prefixes: ['omaha_mw_people_field_'] },
-  // the hidden-bet people cells name their own receipt in its description
-  omahaPeoplePriorCountsHiddenBets: { prefixes: ['omaha_hidden_bets_prior_'] },
-  // the river record's mucked bets name their own receipts in their descriptions; declared by prefix
-  omahaRiverRecordCountsMuckedBets: { prefixes: ['omaha_river_mucked_bets_record_'] },
-  // the give-up pricing names its own receipts in their descriptions; declared by prefix
-  omahaHiddenBetsArePricedAsGiveUps: { prefixes: ['omaha_hidden_give_up_'] },
-  // the pot-type river cell names its own receipt in its description; declared by prefix
-  omahaRiverBetPriorIsPotTypeSplit: { prefixes: ['omaha_river_pot_prior_'] },
-  // the river frequency prior names its own receipts in its description; declared by prefix
-  omahaRiverBetPriorReadsHisFrequency: { prefixes: ['omaha_river_frequency_prior_'] },
-  // the checked-turn river line prior names its own receipts in its description; declared by prefix
-  omahaRiverCheckedTurnBetReadsHisLineFrequency: { prefixes: ['omaha_river_line_frequency_'] },
-  omahaFacingBetOwnRecordPricesBothWays: { prefixes: ['omaha_own_record_both_ways_'] },
-  omahaFacingBetOwnRecordPosteriorPrices: { prefixes: ['omaha_own_record_posterior_'] },
-  omahaFlopPressureCapIsPriced: { prefixes: ['omaha_flop_pressure_cap_priced'] },
-  // the people-priced bare-overpair continuation names its own receipts in their descriptions; declared by prefix
-  omahaBareOverpairContinuationIsPeoplePriced: { prefixes: ['omaha_bare_overpair_people_priced'] },
-  // the indifference call inside the give-up price names its own receipts in their descriptions; declared by prefix
-  omahaGiveUpPricedTurnCallIsAtIndifference: { prefixes: ['omaha_give_up_indifference_'] },
-  // the checked-flop turn record names its own receipts in their descriptions; declared by prefix
-  omahaTurnCheckedFlopRecordIsLineCell: { prefixes: ['omaha_turn_checked_flop_record_'] },
-  // the re-raised pot turn cell names its own receipts in their descriptions; declared by prefix
-  omahaTurnBetPriorIsPotTypeSplit: { prefixes: ['omaha_turn_pot_'] },
-  // the per-player people tables name their own receipt in its description; declared by prefix
-  omahaPeopleTablesArePerPlayer: { prefixes: ['omaha_people_tables_per_player_'] },
-  // the river-only people price names its own receipts in their descriptions; declared by prefix
-  omahaRiverFacingBetPriorIsPeopleMeasured: { prefixes: ['omaha_river_only_people_prior_'] },
-  // the per-player call-pricing tables name their own receipt in its description; declared by prefix
-  omahaFacingBetTablesArePerPlayer: { prefixes: ['omaha_facing_bet_tables_per_player_'] },
-  // the people-priced flop facing-bet equity names its own receipts in their descriptions; declared by prefix
-  omahaFlopFacingBetEquityIsPeoplePriced: { prefixes: ['omaha_flop_people_priced_equity'] },
-  // FIND15: the node-keyed token-price estimate names its own receipt; declared by prefix
-  omahaCheapCallEquityIsNodeKeyed: { prefixes: ['omaha_token_call_equity_node_keyed'] },
-  // plo6-bluff: the measured PLO6 equity budget names its own receipt; declared by prefix
-  plo6EquityBudgetIsMeasured: { prefixes: ['plo6_equity_budget_measured'] },
-  // plo6-river-v2: the measured-composition PLO6 river facing-bet price names its own receipts; declared by prefix
-  plo6RiverFacingBetIsCompositionPriced: { prefixes: ['plo6_river_facing_composition'] },
-  // plo6-river-v2: the v2 PLO6 river bluff names its own receipt; declared by prefix
-  plo6RiverBluffIsPricedOnPeopleFoldsV2: { prefixes: ['plo6_river_bluff_priced_v2'] },
-  // the re-raised flop fold price names its own receipts in their descriptions; declared by prefix
-  omahaReraisedFlopFoldIsPriced: { prefixes: ['omaha_reraised_flop_fold_priced'] },
-  // plo6-bluff: the priced PLO6 river bluff names its own receipt; declared by prefix
-  plo6RiverBluffIsPricedOnPeopleFolds: { prefixes: ['plo6_river_bluff_priced_on_people_folds'] },
-  // the re-raised flop fold at its realised price names its own receipts in their descriptions; declared by prefix
-  omahaReraisedFlopFoldIsRealisedPrice: { prefixes: ['omaha_reraised_flop_realised'] },
-  // 2026-12-06 NLH cash Burls / Wave-2 parity: each option names its own receipts by prefix
-  holdemFacingBetIsTwoSidedAndRecencyPriced: { prefixes: ['holdem_facing_bet_two_sided_'] },
-  holdemCashAdaptationParityIsPriced: { prefixes: ['holdem_cash_adaptation_parity_'] },
-  // 2026-12-06 Mandate #1 math-core determinism: per-decision and per-hand receipts declared by prefix
-  horseCoreEvIsDeterministic: { prefixes: ['horse_core_ev_deterministic_'] },
-  // the bluff-roll options name their receipts per site (omaha_bluff_roll_priced_<site>); declared by prefix
-  omahaRiverBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
-  omahaFlopTurnBluffRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
-  omahaBarrelPlanRollIsPriced: { prefixes: ['omaha_bluff_roll_priced_'] },
-  // the V7 thin-value price names its two answers by prefix
-  omahaThinValueBetIsPricedOnContinuingRange: { prefixes: ['omaha_thin_value_priced_'] },
-  // the preflop draw replacements name their receipts per kind and site (preflop_deterministic_<kind>_<site>)
-  preflopDecisionIsDeterministic: { prefixes: ['preflop_deterministic_'] },
-  // the value-roll price names its answers by prefix (priced and unpriced, per site)
-  omahaValueRollIsPriced: { prefixes: ['omaha_value_roll_priced_', 'omaha_value_roll_unpriced_'] },
-  // the raised-own-bet record price names its own receipts in their descriptions; declared by prefix
-  omahaRaisedOwnBetReadsRaiserRecord: { prefixes: ['omaha_raised_own_bet_record_'] },
-  // the line-split turn prior names its own receipts in their descriptions; declared by prefix
-  omahaTurnFacingBetPriorIsLineSplit: { prefixes: ['omaha_turn_line_prior_'] },
-  // the multiway river people prior names its own receipts in their descriptions; declared by prefix
-  omahaMultiwayRiverBetPriorIsPeopleMeasured: { prefixes: ['omaha_mw_river_people_prior_'] },
-  omahaReraisedPositionVsEveryoneToAct: NO_OWN_RECEIPT(
-    'a position weight inside the live re-raised-pot priced call, whose receipts fire by design'
-  ),
-  // the people curve acts only through the two river bet rules; their receipts, legitimate while either is on
-  omahaRiverBetFoldIsPeopleMeasured: {
-    prefixes: ['omaha_river_first_to_act_bet_priced', 'omaha_river_checked_to_bet_measured'],
-    unlessOn: ['omahaRiverFirstToActBetIsPriced', 'omahaRiverCheckedToBetIsMeasured'],
-  },
-  // his check read acts only through the two river bet rules; their receipts, legitimate while either is on
-  omahaRiverBetCheckIsHisRecord: {
-    prefixes: ['omaha_river_first_to_act_bet_priced', 'omaha_river_checked_to_bet_measured'],
-    unlessOn: ['omahaRiverFirstToActBetIsPriced', 'omahaRiverCheckedToBetIsMeasured'],
-  },
-  // FROZEN ABOVE THIS LINE (2026-12-10): a new option's acted receipts are its declaration's "actedReceipts"
-}, DECLARED_ACTED_RECEIPTS);
+  DECLARED_ACTED_RECEIPTS
+);

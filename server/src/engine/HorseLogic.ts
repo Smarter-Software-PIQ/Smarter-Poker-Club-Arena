@@ -82,6 +82,16 @@ import {
   HOLDEM_TURN_FACING_BET_OWN_PRIOR_BETS,
 } from './HorseHoldemFacingBetPeoplePrior.js';
 import {
+  holdemRiverChopBetGain,
+  holdemRiverChopOnly,
+  holdemRiverEffectiveNuts,
+  holdemRiverRaiseCallPrice,
+  holdemRiverRaiseShares,
+  holdemRiverRaiseVerdict,
+  holdemRiverShowdown,
+  HOLDEM_RIVER_CHOP_BET_RAISE_PRIOR,
+} from './HorseHoldemRiverRaiseWithTies.js';
+import {
   holdemBetReadBarrelOf,
   holdemBetReadOf,
   holdemBetReadRaiseOf,
@@ -27070,6 +27080,10 @@ export class HorseLogic {
           opts,
           phase6Reference
         );
+      // holdemRiverRaiseIsPricedWithTies (default OFF): the last word of the reference on a heads-up NLH cash river,
+      // facing a raise (call, fold; a re-raise only with the effective nuts) or betting a hand that can only chop.
+      if (opts.holdemRiverRaiseIsPricedWithTies === true)
+        decision = this.holdemRiverRaiseWithTies(decision, player, gs, vi, opts);
       return { decision };
     }).decision;
 
@@ -48128,6 +48142,231 @@ export class HorseLogic {
       return called;
     } catch {
       if (tele) noteFire('holdem_own_evidence_unpriced');
+      return decision;
+    }
+  }
+
+  /**
+   * holdemRiverRaiseIsPricedWithTies (PLO lead-20 nlh-riverraise 2026-12-13, default off, read `=== true`): NLH cash
+   * (table and Lightning), one board, no bomb pot, not all-in-or-fold, the RIVER, one live opponent.
+   * HorseHoldemRiverRaiseWithTies:
+   *  - FACING A RAISE (two or more river wagers, the last one his): the Horse's exact win, tie and loss shares against
+   *    his raises by region, priced on his own shown river raises once they differ from people's by more than noise,
+   *    else people's measured river raises (each player once, a dominated cell refused), else the equilibrium anchor. A
+   *    fold becomes a call and a call a fold only when the value clears its error; a re-raise stands only with the
+   *    effective nuts, otherwise it becomes the call or the fold.
+   *  - BETTING (nothing to call) with a hand that can only chop (it beats no holding he can have: a hand that plays the
+   *    board): the bet stands only when his measured fold reaches past his tying holdings and pays for the bet and
+   *    for being raised; otherwise it is a check.
+   * Every other decision is kept. Reads no other option's switch; draws nothing from fastRandom.
+   */
+  private static holdemRiverRaiseWithTies(
+    decision: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    vi: VariantInfo,
+    opts: HorseDecideOpts
+  ): HorseDecision {
+    if (opts.holdemRiverRaiseIsPricedWithTies !== true) return decision;
+    if (gs.stage !== 'river') return decision;
+    if (
+      String(gs.gameVariant ?? '').toLowerCase() !== 'nlh' ||
+      vi.isOmaha ||
+      vi.isShortDeck ||
+      vi.isFixedLimit ||
+      vi.holeCount !== 2 ||
+      isTournamentMode(gs) ||
+      gs.bombPot === true ||
+      gs.allInOrFold === true ||
+      ((gs as { communityCards2?: readonly unknown[] }).communityCards2?.length ?? 0) > 0 ||
+      !Array.isArray(player.cards) ||
+      player.cards.length !== 2
+    )
+      return decision;
+    const live = gs.players.filter(
+      (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
+    );
+    if (live.length !== 1) return decision;
+    const opp = live[0] as SeatPlayer;
+    const board = gs.communityCards ?? [];
+    if (board.length !== 5) return decision;
+    const heroStack = Math.max(0, Number(player.stack ?? 0));
+    const heroIn = Math.max(0, Number(player.bet ?? 0));
+    const villainIn = Math.max(0, Number(opp.bet ?? 0));
+    const currentBet = Math.max(Number(gs.currentBet ?? 0), villainIn);
+    const owed = currentBet - heroIn;
+    if (!(heroStack > 0)) return decision;
+    const a = decision.action;
+    const tele = telemetryOn(opts);
+    const thinkTime = decision.thinkTime ?? 0;
+    const pot = Math.max(0, Number(gs.pot ?? 0));
+    const history = gs.actionHistory ?? [];
+    try {
+      if (owed > 1e-9) {
+        // FACING: only a raise (the street's first bet belongs to the facing-bet options)
+        const isCall = a === 'call' || (a === 'all_in' && heroStack <= owed + 0.005);
+        const soFar: 'fold' | 'call' | 'raise' | null =
+          a === 'fold'
+            ? 'fold'
+            : isCall
+              ? 'call'
+              : a === 'raise' || a === 'all_in'
+                ? 'raise'
+                : null;
+        if (soFar === null) return decision;
+        const wagers = history.filter(
+          (x) =>
+            x.stage === 'river' &&
+            (x.action === 'bet' || x.action === 'raise' || x.action === 'all_in')
+        );
+        if (wagers.length < 2 || (wagers[wagers.length - 1] as { seat: number }).seat !== opp.seat)
+          return decision;
+        const toCall = Math.min(owed, heroStack);
+        const winnable = pot - (owed - toCall);
+        if (!(winnable > toCall)) return decision;
+        const sd = holdemRiverShowdown(player.cards, board);
+        if (sd === null) {
+          if (tele) noteFire('holdem_river_raise_ties_unpriced_seen');
+          return decision;
+        }
+        const line = history.some(
+          (x) => x.stage === 'river' && x.action === 'check' && x.seat === opp.seat
+        )
+          ? 'xr'
+          : 'r';
+        const own =
+          opts.mind !== false && opp.user_id ? holdemBetReadRaiseOf(opp.user_id, 'river') : null;
+        const shares = holdemRiverRaiseShares(line, toCall, winnable, own);
+        const rake = rakeDrag(
+          winnable + toCall,
+          gs.bigBlind,
+          gs.rakeConfig,
+          dealtHorseTableSize(gs, player.seat)
+        );
+        const price = holdemRiverRaiseCallPrice(sd, shares.share, shares.n, winnable, toCall, rake);
+        if (price === null) {
+          if (tele) noteFire('holdem_river_raise_ties_unpriced_seen');
+          return decision;
+        }
+        if (tele) {
+          if (shares.source === 'own') noteFire('holdem_river_raise_ties_source_own_seen');
+          else if (shares.source === 'people')
+            noteFire('holdem_river_raise_ties_source_people_seen');
+          else noteFire('holdem_river_raise_ties_source_equilibrium_seen');
+        }
+        const verdict = holdemRiverRaiseVerdict(price, soFar, holdemRiverEffectiveNuts(sd));
+        if (verdict === 'stands') {
+          if (tele) noteFire('holdem_river_raise_ties_stands_seen');
+          return decision;
+        }
+        if (verdict === 'fold') {
+          const folded: HorseDecision = { ...decision, action: 'fold' };
+          delete folded.amount;
+          if (tele) {
+            if (shares.source === 'own') {
+              noteFire('holdem_river_raise_ties_fold_on_own');
+              noteDecisionRuleReceipt('holdem_river_raise_ties_fold_on_own', decision, folded);
+            } else if (shares.source === 'people') {
+              noteFire('holdem_river_raise_ties_fold_on_people');
+              noteDecisionRuleReceipt('holdem_river_raise_ties_fold_on_people', decision, folded);
+            } else {
+              noteFire('holdem_river_raise_ties_fold_on_equilibrium');
+              noteDecisionRuleReceipt(
+                'holdem_river_raise_ties_fold_on_equilibrium',
+                decision,
+                folded
+              );
+            }
+          }
+          return folded;
+        }
+        const called = this.legalize({ action: 'call', amount: toCall, thinkTime }, player, gs, vi);
+        if (called.action !== 'call' && called.action !== 'all_in') {
+          if (tele) noteFire('holdem_river_raise_ties_unpriced_seen');
+          return decision;
+        }
+        if (tele) {
+          if (shares.source === 'own') {
+            noteFire('holdem_river_raise_ties_call_on_own');
+            noteDecisionRuleReceipt('holdem_river_raise_ties_call_on_own', decision, called);
+          } else if (shares.source === 'people') {
+            noteFire('holdem_river_raise_ties_call_on_people');
+            noteDecisionRuleReceipt('holdem_river_raise_ties_call_on_people', decision, called);
+          } else {
+            noteFire('holdem_river_raise_ties_call_on_equilibrium');
+            noteDecisionRuleReceipt(
+              'holdem_river_raise_ties_call_on_equilibrium',
+              decision,
+              called
+            );
+          }
+        }
+        return called;
+      }
+      // BETTING: a wager with nothing to call, by a hand that can only chop
+      if (a !== 'bet' && a !== 'raise' && a !== 'all_in') return decision;
+      const sd = holdemRiverShowdown(player.cards, board);
+      if (sd === null || !holdemRiverChopOnly(sd)) return decision;
+      const villainStack = Math.max(0, Number(opp.stack ?? 0));
+      const to = a === 'all_in' ? heroIn + heroStack : Number(decision.amount);
+      const add = Math.max(0, Math.min(to - heroIn, heroStack));
+      const matched = Math.max(0, Math.min(add, villainIn + villainStack - heroIn));
+      if (!(matched > 0) || !(pot > 0)) return decision;
+      // his fold to a bet of this size: his own lifetime river record -> people's measured river fold -> equilibrium
+      // (the read of holdemRiverBluffIsPricedOnPeople)
+      const counters =
+        opts.mind !== false
+          ? HorseMind.getExploitCounters(
+              opp.user_id,
+              readScopeOf('nlh', dealtHorseTableSize(gs, player.seat))
+            )
+          : undefined;
+      const riverOpps = counters?.riverCallOpp ?? 0;
+      const rec =
+        opts.mind !== false ? HorseMind.holdemRiverFirstWagerFoldRecordOf(opp.user_id) : null;
+      const recent =
+        !rec?.foldSmall && !rec?.foldBig && riverOpps > 0
+          ? { folds: Math.max(0, riverOpps - (counters?.riverCall ?? 0)), opps: riverOpps }
+          : null;
+      const ratio = matched / pot;
+      const ppl = holdemPeopleRiverFoldMultiplier(
+        holdemPeopleRiverLineOf(gs.actionHistory, player.seat),
+        ratio
+      );
+      const ownFold = recent
+        ? holdemRiverFoldMultiplierOnPeople(
+            recent,
+            ratio,
+            ppl.m,
+            (holdemPeopleRiverRecordEqFold(false) + holdemPeopleRiverRecordEqFold(true)) / 2
+          )
+        : holdemRiverFoldMultiplierOnPeople(
+            ratio > HOLDEM_PEOPLE_RIVER_RECORD_BIG_ABOVE ? rec?.foldBig : rec?.foldSmall,
+            ratio,
+            ppl.m
+          );
+      const fold = holdemPeopleRiverFold(ownFold.m, matched, pot);
+      const rake = rakeDrag(pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat));
+      const gain = holdemRiverChopBetGain(
+        sd,
+        pot,
+        matched,
+        fold,
+        HOLDEM_RIVER_CHOP_BET_RAISE_PRIOR,
+        rake
+      );
+      if (gain > 0) {
+        if (tele) noteFire('holdem_river_bet_ties_kept_seen');
+        return decision;
+      }
+      const checked: HorseDecision = { action: 'check', thinkTime };
+      if (tele) {
+        noteFire('holdem_river_bet_ties_check');
+        noteDecisionRuleReceipt('holdem_river_bet_ties_check', decision, checked);
+      }
+      return checked;
+    } catch {
+      if (tele) noteFire('holdem_river_raise_ties_unpriced_seen');
       return decision;
     }
   }
