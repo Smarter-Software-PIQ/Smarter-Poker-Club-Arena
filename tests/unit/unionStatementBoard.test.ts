@@ -137,6 +137,58 @@ describe('parseUnionStatementBoard', () => {
     });
   });
 
+  // 2026-12-14: Midway Union paid The Felt Society 5,140.57 and the page read
+  // "25,426.32 Collected", counting the payout as money the union took in.
+  it('never counts a union payout as collected, on the old board shape or the new', () => {
+    const value: any = board();
+    value.clubs[0].status = 'paid';
+    value.clubs[0].paid_total = 120.25;
+    value.clubs[0].outstanding = 0;
+    value.clubs.push({
+      ...value.clubs[0],
+      club_id: 'club-b',
+      club_name: 'The Felt Society',
+      club_slug: 'the-felt-society',
+      invoice_id: 'invoice-b',
+      amount: 50.5,
+      direction: 'union owes club',
+      paid_total: 50.5,
+    });
+    Object.assign(value.totals, {
+      clubs: 2,
+      issued: 2,
+      delivered: 2,
+      paid: 2,
+      clubs_owe: 170.75,
+      net: 170.75,
+      collected: 170.75,
+      outstanding: 0,
+      rake_generated: 400,
+    });
+    const legacy = parseUnionStatementBoard(value, 'union-a', '2026-09-14');
+    expect(legacy.totals).toMatchObject({
+      collected: 120.25,
+      paid_out: 50.5,
+      clubs_owe: 120.25,
+      union_owes: 50.5,
+      net: 69.75,
+    });
+
+    Object.assign(value.totals, {
+      clubs_owe: 120.25,
+      union_owes: 50.5,
+      net: 69.75,
+      collected: 120.25,
+      paid_out: 50.5,
+    });
+    value.clubs[1].amount = -50.5;
+    const signed = parseUnionStatementBoard(value, 'union-a', '2026-09-14');
+    expect(signed.totals).toMatchObject({ collected: 120.25, paid_out: 50.5, union_owes: 50.5 });
+
+    value.totals.collected = 100;
+    expect(() => parseUnionStatementBoard(value, 'union-a', '2026-09-14')).toThrow(/collected/);
+  });
+
   it('rejects a nonzero square statement rather than inventing its direction', () => {
     const value = board();
     value.clubs[0].direction = 'square';
@@ -503,4 +555,20 @@ describe('the stored week, the parties and the amount due (week ending 2026-11-0
     expect(board.period_start_at).toBeNull();
     expect(board.clubs.filter((c) => c.union_house)).toHaveLength(1);
   });
+});
+
+it('the newest union statement board migration counts collections and payouts apart', async () => {
+  const { readdirSync, readFileSync } = await import('node:fs');
+  const dir = 'supabase/migrations';
+  const latest = readdirSync(dir)
+    .filter((f) => f.endsWith('.sql'))
+    .sort()
+    .filter((f) =>
+      readFileSync(`${dir}/${f}`, 'utf8').includes('FUNCTION public.ca_union_statement_board(')
+    )
+    .pop() as string;
+  const sql = readFileSync(`${dir}/${latest}`, 'utf8');
+  expect(sql).toContain('SUM(b.paid_total) FILTER (WHERE b.amount > 0)');
+  expect(sql).toContain("'paid_out'");
+  expect(sql).toMatch(/WHEN 'union owes club' THEN -abs\(COALESCE\(i\.net_amount, 0\)\)/);
 });

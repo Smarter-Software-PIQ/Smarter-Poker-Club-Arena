@@ -99,7 +99,10 @@ export interface UnionStatementTotals {
   union_owes: number;
   net: number;
   payment_details_available?: boolean;
+  /** Paid in by clubs that owed the union. Never includes union payouts. */
   collected: number | null;
+  /** Paid out by the union to clubs it owed. Never counted as collected. */
+  paid_out?: number | null;
   outstanding: number | null;
   rake_generated: number;
   eco_amount: number;
@@ -673,7 +676,15 @@ export function parseUnionStatementBoard(
       ? ([
           [
             totals.collected as number,
-            sumCents(clubs.map((row) => row.paid_total as number)),
+            // Older boards summed every row's payment, union payouts included
+            // (2026-12-14: Felt Society's 5,140.57 payout read as collected).
+            // Accept that shape on read; the tile below is recomputed either way.
+            cents(totals.collected as number) ===
+            sumCents(clubs.map((row) => row.paid_total as number))
+              ? sumCents(clubs.map((row) => row.paid_total as number))
+              : sumCents(
+                  clubs.filter((row) => row.amount >= 0).map((row) => row.paid_total as number)
+                ),
             'collected',
           ],
           [
@@ -738,6 +749,16 @@ export function parseUnionStatementBoard(
       clubs_owe: afterCreditTotals.clubs_owe / 100,
       union_owes: afterCreditTotals.union_owes / 100,
       net: afterCreditTotals.net / 100,
+      // Money flows by direction: a club paying the union is collected, the
+      // union paying a club is paid out. One is never counted as the other.
+      collected: available
+        ? sumCents(clubs.filter((row) => row.amount > 0).map((row) => row.paid_total as number)) /
+          100
+        : null,
+      paid_out: available
+        ? sumCents(clubs.filter((row) => row.amount < 0).map((row) => row.paid_total as number)) /
+          100
+        : null,
       outstanding: unpaidRows.every((row) => row.remaining_unpaid !== null)
         ? sumCents(unpaidRows.map((row) => row.remaining_unpaid as number)) / 100
         : totals.outstanding,
