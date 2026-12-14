@@ -261,6 +261,23 @@ function Surface({ name }: { name: string }) {
           onCancel={noop}
         />
       );
+    case 'chat-full':
+      return (
+        <TableChat
+          myPlayerId={HERO}
+          onSendMessage={noop}
+          messages={Array.from({ length: 50 }, (_, i) => ({
+            ...chatMessages[1],
+            id: String(i),
+            timestamp: new Date(1000 * i),
+            type: i === 49 ? 'SYSTEM' : 'PLAYER',
+            content:
+              i === 49
+                ? 'Visitor Was Moved To The Main Game'
+                : 'A long chat entry that wraps to a second line on a phone.',
+          }))}
+        />
+      );
     case 'chat':
       return (
         <TableChat
