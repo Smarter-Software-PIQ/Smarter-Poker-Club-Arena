@@ -11,6 +11,7 @@ import {
   evaluateCommitAncestry,
   evaluateExploitReport,
   evaluateConfigAlarms,
+  validateAlarmsSince,
   evaluateLiveHealth,
   evaluateResetTraps,
   evaluateServingRegistry,
@@ -364,6 +365,26 @@ describe('post-cutover-audit-lib', () => {
       );
       expect(fired.status).toBe('fail');
       expect(fired.details.alarmCount).toBe(1);
+    });
+
+    it('Check 4 reports an alarm once: only fires after the previous receipt (2026-12-13)', () => {
+      // 16 fires at 04:29 Chicago (a database restart) failed the 07:00, 10:00 and 13:00 receipts alike.
+      const sql = buildConfigAlarmsSql(1, '2026-12-13T13:30:01Z');
+      expect(sql).toContain("updated_at > '2026-12-13T13:30:01.000Z'::timestamptz");
+      expect(sql).not.toContain('OR day >=');
+      expect(buildConfigAlarmsSql(1)).toContain('OR day >=');
+      expect(buildConfigAlarmsSql(1, null)).toContain('OR day >=');
+      const r = evaluateConfigAlarms(
+        [{ day: '2026-12-13', feature: 'option_switch_config_unreadable_seen', fires: 16 }],
+        1,
+        '2026-12-13T10:25:34Z'
+      );
+      expect(r.status).toBe('fail');
+      expect(r.failures[0]).toContain('after the previous receipt');
+      expect(r.details.alarmsSince).toBe('2026-12-13T10:25:34.000Z');
+      for (const bad of ["2026-12-13'; drop table x; --", '2026-12-13', 'yesterday'])
+        expect(() => validateAlarmsSince(bad), bad).toThrow(/ISO UTC instant/);
+      expect(validateAlarmsSince(null)).toBeNull();
     });
 
     it('Check 5: commit_ancestry proves ancestry for all --expect-sha arguments', () => {
