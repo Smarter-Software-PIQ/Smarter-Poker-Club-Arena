@@ -200,7 +200,7 @@ async function run(
     await runtime.drain();
     // the load and the writer finish off the decision path: let their promises and lane steps settle
     for (let k = 0; k < 5; k++) {
-      await new Promise((r) => setTimeout(r, 5));
+      await new Promise((r) => setImmediate(r));
       await runtime.drain();
     }
   }
