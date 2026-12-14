@@ -12,6 +12,10 @@ No Limit Hold'em tournaments with a live bounty (PKO, flat knockout, mystery bou
 2. **A free-buy rebuy takes no fee.** The database sets the recovery fee ratio to 0 for a Midway free-buy format (`fn_ca_process_tournament_chip_purchase_money_v1`, `fn_ca_tournament_charge_split`, `fn_ca_midway_free_buy_format`); the context's purchase quote reads no unit and fell back to a 10% ratio. The pricing figure's quote takes no fee there (`isMidwayFreeBuyFormat`, the quote option `freeBuyTakesNoFeeWhereTheDatabaseTakesNone`). The context's shared `rebuyPrizeContributionCents` (read live by the tournament utility arbiter) is NOT changed: that would change live decisions with this option off.
 3. **A re-jam is read from its measured range.** Where a head is priced, a re-jam or a jam over a 3-bet in the pot is read from the measured re-jam range (`HorseHoldemTournamentRejamRange` data, precomputed cells: each player once, 10-player cells, 30% cap, moved by the re-jammer's own re-raise record past 2 standard errors), never the generic widths; where no cell is measured, the generic widths. This can turn a call into a fold; the receipt names it.
 
+## Interaction
+
+Where `holdemTournamentAllInPriceCountsTheBounty` (#13363, merged OFF), `holdemTournamentShortStackAndBountyIsPriced` or `holdemTournamentAllInIsPricedOnOpponentPrizeEquity` is on, that option owns the bounty term and this one does nothing (never both).
+
 ## Prior anchor
 
 - Baseline: the engine's existing chip price and charts; the option adds the cash a knockout pays and the measured re-jam range in covering bounty spots only.
@@ -29,4 +33,4 @@ Not graded. Bars (`bounty3/BARS.md`): B0 flag-off 0 differences; B1 arithmetic a
 
 ## Tests
 
-`server/src/engine/aHoldemTournamentBountyHeadIsPricedOnTheDueAddOnPool.law.test.ts` (32 tests): the head in chips against an independent hand calculation; the due add-ons and the pricing pool; the Midway free-buy fee mirror and the pricing quote; #13367's committed-pool cases; registration; through `HorseLogic.decide`: a lone jam changes only fold to call, a re-jam call is priced on the measured range and every change is named, a first-in lone jam never reads the re-jam range, nothing changes without cover, in a regular event, a satellite, a mystery event before its bounty period or a cash game, the verdict is the same on every seed, the bundle option owns the term where it is on, cost at most 1.5x.
+`server/src/engine/aHoldemTournamentBountyHeadIsPricedOnTheDueAddOnPool.law.test.ts` (33 tests): the head in chips against an independent hand calculation; the due add-ons and the pricing pool; the Midway free-buy fee mirror and the pricing quote; #13367's committed-pool cases; registration; through `HorseLogic.decide`: a lone jam changes only fold to call, a re-jam call is priced on the measured range and every change is named, a first-in lone jam never reads the re-jam range, nothing changes without cover, in a regular event, a satellite, a mystery event before its bounty period or a cash game, the verdict is the same on every seed, the bundle option owns the term where it is on, the predecessor `holdemTournamentAllInPriceCountsTheBounty` (#13363, merged OFF) owns the head where it is on (this option stands down; never both), cost at most 1.5x.
