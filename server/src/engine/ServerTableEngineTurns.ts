@@ -4270,6 +4270,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         mysteryTopLive: tctx?.mysteryTopLive ?? false,
         meanBountyCents: tctx?.meanBountyCents ?? 0,
         prizePoolCents: tctx?.prizePoolCents ?? 0,
+        committedPrizePoolCents: tctx?.committedPrizePoolCents ?? null,
         ...(tctx?.payoutTermsVersion === 1
           ? {
               payoutTermsVersion: 1 as const,

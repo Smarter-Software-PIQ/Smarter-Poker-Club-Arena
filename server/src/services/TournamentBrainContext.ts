@@ -1,3 +1,7 @@
+import {
+  committedPrizePoolCents,
+  type CommittedPoolCounts,
+} from '../engine/HorseTournamentCommittedPool.js';
 import { isSatelliteEvent } from '../tournament/isSatelliteEvent.js';
 import { projectTournamentAdmission } from '../tournament/tournamentAdmission.js';
 import {
@@ -131,6 +135,11 @@ export interface TournamentBrainContext extends HorseTournamentPayoutTerms {
   /** Funded regular and bounty pools, normalized to cents for Phase 7 utility. */
   prizePoolCents: number;
   bountyPoolCents: number;
+  /** What the entries, rebuys and add-ons actually taken already owe the regular prize pool, floored at the
+   *  guarantee (HorseTournamentCommittedPool; no forecast, bounty money excluded). While entry is open prizePoolCents
+   *  is only the pool credited so far or the guarantee. Null: unreadable, or a Spin. Counting only: read by
+   *  holdemTournamentBountyHeadIsPricedOnTheCommittedPool (default OFF) and by nothing else. */
+  committedPrizePoolCents: number | null;
   /** Entry/recovery terms. These are observations only; the brain moves no money. */
   buyInCents: number | null;
   startingStackChips: number | null;
@@ -1253,6 +1262,20 @@ export function deriveContext(
     bountyFactor: Math.max(0, Math.min(1, bountyFactor)),
     prizePoolCents: Math.round(Math.max(0, prizePool) * 100),
     bountyPoolCents: Math.round(Math.max(0, bountyPool) * 100),
+    committedPrizePoolCents: committedPrizePoolOfRow(
+      row,
+      {
+        entries: entrants,
+        recoveries: Object.values(playerOptions.reloadsByUser ?? {}).reduce(
+          (sum, n) => sum + Math.max(0, Math.floor(Number(n) || 0)),
+          0
+        ),
+        addOns: Object.values(playerOptions.addOnTakenByUser ?? {}).filter(
+          (taken) => taken === true
+        ).length,
+      },
+      format
+    ),
     buyInCents:
       row.buy_in_amount != null && Number.isFinite(Number(row.buy_in_amount))
         ? Math.round(
@@ -1615,6 +1638,40 @@ interface TournamentPurchaseQuote {
   recoveryBountyContributionCents: number | null;
   addOnCostCents: number | null;
   addOnChips: number | null;
+}
+
+/**
+ * The committed prize pool of an event row and its purchase counts (HorseTournamentCommittedPool.committedPrizePoolCents
+ * with the terms read from the row and the context's own purchase quote). Pure; exported for the replay and the tests.
+ */
+export function committedPrizePoolOfRow(
+  row: TournamentRowLite,
+  counts: CommittedPoolCounts,
+  format?: string | null
+): number | null {
+  const quote = tournamentPurchaseQuote(row);
+  const cents = (v: unknown): number | null => {
+    const n = Number(v);
+    return v == null || !Number.isFinite(n) || n < 0 ? null : Math.round(n * 100);
+  };
+  return committedPrizePoolCents(
+    {
+      format: format ?? null,
+      freeBuy: row.free_buy === true,
+      isPko: row.is_pko === true,
+      isBounty: row.is_bounty === true,
+      isMysteryBounty: row.is_mystery_bounty === true,
+      buyInCents: cents(row.buy_in_amount),
+      bountyHeadCents: cents(row.bounty_amount) ?? 0,
+      recoveryCostCents: quote.recoveryCostCents,
+      recoveryPrizeContributionCents: quote.recoveryPrizeContributionCents,
+      addOnCostCents: quote.addOnCostCents,
+      guaranteeCents: cents(row.guaranteed_prize) ?? 0,
+      creditedPrizePoolCents: cents(row.prize_pool) ?? 0,
+      finalized: row.prize_pool_finalized === true,
+    },
+    counts
+  );
 }
 
 /** Mirror the canonical RPC's whole-unit price, fee and bounty split. */
