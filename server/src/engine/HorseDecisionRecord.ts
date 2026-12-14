@@ -1,0 +1,652 @@
+/**
+ * EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13, PLO lead-20 worker evidence20). RECORD ONLY.
+ *
+ * Why. The December 13 audits could prove only 42% of this week's Horse tournament preflop decisions hand by hand
+ * (agent-work nlh7-trn-pre REPORT section 2 and fix design F6): nothing kept which rule made a decision unless an
+ * option changed it, and no per-decision EV was kept anywhere a reader could open (nlh7-cash REPORT coverage (b);
+ * evoverride20: per-hand receipts exist only for options). This module builds one compact record per accepted Horse
+ * decision, for cash and tournament hands of every game:
+ *
+ *   - WHERE: the accepted action's ordinal in the hand's saved action list (hand_history.actions, zero based, the
+ *     same pointer the option receipt pointers use) and the Horse's seat. Street, amount and the public action
+ *     itself are in hand_history.actions at that ordinal; they are not repeated.
+ *   - WHICH RULE: the deciding route (`r`) and the trail it came through (`rt`): the preflop reference route
+ *     (PreflopAuthorityReceipt intent, receipt and branch; the tournament Phase 6 route), the tournament decision
+ *     sources, each receipted rule that changed the action (BrainTelemetry rule receipts), each outer policy node
+ *     that changed it, a continuation guard, a policy owner that computed it, the math core, a fallback.
+ *   - WHETHER AN OPTION CHANGED IT: the decision's option receipts (`op`), the same texts ca_horse_hand_receipts
+ *     counts.
+ *   - THE PRICE: where the engine computed EVs for this decision, the EV of the chosen action and of the best priced
+ *     alternative (`ev`), per pricing site, in chips (or pool percent for the tournament utility).
+ *
+ * CARDS ARE NOT IN IT. A Horse's own dealt cards are already kept for every Horse seat of every hand by
+ * smarter_private.horse_dealt_hole_cards (migration 20261120014240; measured 2026-12-13: 14,354 of 14,354 Horse seats
+ * in one hour of hands), joined on (hand_id, seat). This record repeats none: no card, no person id, no equity of a
+ * holding, only labels from a closed alphabet, ordinals, a seat, action words and EVs. horseDecisionRecordLabel
+ * refuses any label that reads as a card, and the table's CHECK refuses any string that starts like one.
+ *
+ * HORSES ONLY. Noted only on the Horse decision path; the row keeps a record only when the hand's roster says that
+ * seat's player is a Horse, and keeps no record when the roster is unknown.
+ *
+ * NEVER IN THE WAY. Every function here is synchronous, pure, bounded and total (never throws); the worker builds
+ * the core after its decision is final, the table notes it after the action was accepted, and nothing reads a record
+ * to decide or to act. Pinned by everyHorseDecisionKeepsItsRecord.law.test.ts.
+ */
+import type { HorseDecision } from '../types.js';
+import type {
+  DecisionEvSite,
+  DecisionRuleReceipt,
+  DecisionTournamentNote,
+} from './BrainTelemetry.js';
+
+export const HORSE_DECISION_RECORDS_TABLE = 'ca_horse_decision_records';
+/** One hand keeps at most this many decision records (a hand has far fewer Horse decisions). */
+export const HORSE_DECISION_RECORDS_PER_HAND_MAX = 400;
+/** The route trail of one decision. */
+export const HORSE_DECISION_ROUTE_TRAIL_MAX = 12;
+/** The option receipts of one decision. */
+export const HORSE_DECISION_OPTION_RECEIPTS_MAX = 8;
+/** The EV entries of one decision. */
+export const HORSE_DECISION_EV_ENTRIES_MAX = 4;
+export const HORSE_DECISION_RECORD_ORDINAL_MAX = 9999;
+export const HORSE_DECISION_RECORD_SEAT_MAX = 15;
+
+export const HORSE_DECISION_ACTION_KINDS = [
+  'fold',
+  'check',
+  'call',
+  'bet',
+  'raise',
+  'all_in',
+] as const;
+export type HorseDecisionActionKind = (typeof HORSE_DECISION_ACTION_KINDS)[number];
+const KINDS: ReadonlySet<string> = new Set(HORSE_DECISION_ACTION_KINDS);
+
+/** One EV entry: a pricing site, the chosen action's EV there and the best priced alternative's. */
+export interface HorseDecisionRecordEv {
+  /** pricing site label */
+  readonly k: string;
+  readonly u: 'chips' | 'pool_pct';
+  /** EV of the chosen action at this site; null when the site did not price the chosen action */
+  readonly c: number | null;
+  /** EV of the best priced alternative (another action or size); null when the site priced no other */
+  readonly b: number | null;
+  /** that alternative's action kind */
+  readonly ba: HorseDecisionActionKind | null;
+}
+
+/** What the worker knows of one decision, built after it is final (no seat, no ordinal: the table adds those). */
+export interface HorseDecisionRecordCore {
+  /** the deciding route */
+  readonly r: string;
+  /** the route trail, in order */
+  readonly rt?: readonly string[];
+  readonly ev?: readonly HorseDecisionRecordEv[];
+}
+
+/** One stored record (one element of ca_horse_decision_records.decisions). */
+export interface HorseDecisionRecordEntry {
+  /** ordinal of the accepted action in hand_history.actions */
+  readonly o: number;
+  /** the Horse's seat */
+  readonly s: number;
+  /** the action the table executed */
+  readonly a: HorseDecisionActionKind;
+  /** the action the decision asked for, only when the table executed another */
+  readonly d?: HorseDecisionActionKind;
+  /** 1 when the executed action was the table's fallback (the decision's own action was refused) */
+  readonly fb?: 1;
+  readonly r: string;
+  readonly rt?: readonly string[];
+  /** the option receipts this decision carried (an option changed it) */
+  readonly op?: readonly string[];
+  readonly ev?: readonly HorseDecisionRecordEv[];
+}
+
+/** A record kept in memory until the hand is saved: the stored entry and the deciding player, never written. */
+export interface PendingHorseDecisionRecord {
+  readonly userId: string;
+  readonly entry: HorseDecisionRecordEntry;
+}
+
+/** One row of public.ca_horse_decision_records. */
+export interface HorseDecisionRecordRow {
+  hand_id: string;
+  played_at: string;
+  has_human: boolean;
+  tournament: boolean;
+  game_variant: string;
+  big_blind: number;
+  decisions: HorseDecisionRecordEntry[];
+}
+
+const LABEL = /^[a-z][A-Za-z0-9_:>./-]{0,95}$/;
+/** A card token standing alone or in a run (As, AsKd, Th9c...), delimited by anything that is not a letter or digit. */
+const CARD_TOKEN = /(^|[^A-Za-z0-9])(?:[2-9TJQKA][shdc])+(?=$|[^A-Za-z0-9])/;
+
+/** True when text holds a card token anywhere (a label holding one is refused). */
+export function horseDecisionTextHasCard(text: string): boolean {
+  return CARD_TOKEN.test(text);
+}
+
+/** A label as the record may hold it, or null: closed alphabet, lowercase first, at most 96 characters, never a card. */
+export function horseDecisionRecordLabel(value: unknown): string | null {
+  if (typeof value !== 'string') return null;
+  if (!LABEL.test(value)) return null;
+  if (CARD_TOKEN.test(value)) return null;
+  return value;
+}
+
+/** The engine action word of a kind (jam is all_in; raiseTo is raise), or null. */
+export function horseDecisionActionKind(value: unknown): HorseDecisionActionKind | null {
+  if (typeof value !== 'string') return null;
+  if (value === 'jam' || value === 'allin') return 'all_in';
+  if (value === 'raiseTo') return 'raise';
+  return KINDS.has(value) ? (value as HorseDecisionActionKind) : null;
+}
+
+const round = (n: number, unit: 'chips' | 'pool_pct'): number =>
+  unit === 'chips' ? Math.round(n * 100) / 100 : Math.round(n * 10000) / 10000;
+
+const wager = (k: HorseDecisionActionKind): boolean => k === 'bet' || k === 'raise';
+
+interface PricedCandidate {
+  kind: HorseDecisionActionKind;
+  amount: number | null;
+  ev: number;
+}
+
+/**
+ * One site's EV entry against the decided action: the chosen action's EV is the candidate of the same kind (a bet
+ * and a raise are one wager family; an all-in may be priced as the largest wager) nearest the decided amount; the
+ * best alternative is the highest-EV candidate of another kind or, for a wager, another size. Null when nothing fits.
+ */
+export function horseDecisionEvEntry(
+  site: string,
+  unit: 'chips' | 'pool_pct',
+  candidates: ReadonlyArray<{ action: unknown; amount?: unknown; ev: unknown }>,
+  decided: { action: unknown; amount?: unknown }
+): HorseDecisionRecordEv | null {
+  try {
+    const k = horseDecisionRecordLabel(site);
+    const kind = horseDecisionActionKind(decided.action);
+    if (k === null || kind === null) return null;
+    const amount =
+      typeof decided.amount === 'number' && Number.isFinite(decided.amount)
+        ? decided.amount
+        : null;
+    const priced: PricedCandidate[] = [];
+    for (const c of candidates.slice(0, 16)) {
+      const ck = horseDecisionActionKind(c?.action);
+      if (ck === null || typeof c.ev !== 'number' || !Number.isFinite(c.ev)) continue;
+      priced.push({
+        kind: ck,
+        amount: typeof c.amount === 'number' && Number.isFinite(c.amount) ? c.amount : null,
+        ev: c.ev,
+      });
+    }
+    if (priced.length === 0) return null;
+    let same = priced.filter((p) => (wager(kind) ? wager(p.kind) : p.kind === kind));
+    if (same.length === 0 && kind === 'all_in') {
+      const wagers = priced.filter((p) => wager(p.kind) && p.amount !== null);
+      if (wagers.length > 0) {
+        const top = Math.max(...wagers.map((p) => p.amount as number));
+        same = wagers.filter((p) => p.amount === top);
+      }
+    }
+    let chosen: PricedCandidate | null = null;
+    for (const p of same) {
+      if (chosen === null) chosen = p;
+      else if (amount !== null && p.amount !== null && chosen.amount !== null) {
+        if (Math.abs(p.amount - amount) < Math.abs(chosen.amount - amount)) chosen = p;
+      }
+    }
+    let best: PricedCandidate | null = null;
+    for (const p of priced) {
+      if (p === chosen) continue;
+      if (chosen !== null && p.kind === chosen.kind && p.amount === chosen.amount) continue;
+      if (best === null || p.ev > best.ev) best = p;
+    }
+    if (chosen === null && best === null) return null;
+    return {
+      k,
+      u: unit,
+      c: chosen === null ? null : round(chosen.ev, unit),
+      b: best === null ? null : round(best.ev, unit),
+      ba: best === null ? null : best.kind,
+    };
+  } catch {
+    return null;
+  }
+}
+
+function pushLabel(list: string[], value: unknown): void {
+  if (list.length >= HORSE_DECISION_ROUTE_TRAIL_MAX) return;
+  const label = horseDecisionRecordLabel(value);
+  if (label !== null && !list.includes(label)) list.push(label);
+}
+
+const kindWord = (a: { action?: unknown } | null | undefined): string =>
+  a === null || a === undefined ? 'none' : (horseDecisionActionKind(a.action) ?? 'other');
+
+/** The EV entries the decision's own receipts carry, most specific first. */
+function receiptEvEntries(d: HorseDecision): HorseDecisionRecordEv[] {
+  const out: HorseDecisionRecordEv[] = [];
+  const decided = { action: d.action, amount: d.amount };
+  const add = (e: HorseDecisionRecordEv | null): void => {
+    if (e !== null && out.length < HORSE_DECISION_EV_ENTRIES_MAX) out.push(e);
+  };
+  try {
+    const core = d.omahaMathCore?.core;
+    if (core && Array.isArray(core.evs))
+      add(horseDecisionEvEntry('omaha_math_core', 'chips', core.evs, decided));
+  } catch {
+    /* evidence only */
+  }
+  try {
+    const t = d.tournamentUtility;
+    if (t && Array.isArray(t.candidates)) {
+      add(
+        horseDecisionEvEntry(
+          'tournament_utility',
+          'pool_pct',
+          t.candidates.map((c) => ({ action: c.action, amount: c.amount, ev: c.combinedUtility })),
+          decided
+        )
+      );
+      add(
+        horseDecisionEvEntry(
+          'tournament_utility_chips',
+          'chips',
+          t.candidates.map((c) => ({ action: c.action, amount: c.amount, ev: c.chipEv })),
+          decided
+        )
+      );
+    }
+  } catch {
+    /* evidence only */
+  }
+  try {
+    const r = d.omahaReraisedRaise;
+    if (r)
+      add(
+        horseDecisionEvEntry(
+          'omaha_reraised_raise',
+          'chips',
+          [
+            { action: 'fold', ev: 0 },
+            { action: 'call', ev: r.evCall },
+            { action: 'raise', ev: r.evRaise },
+          ],
+          decided
+        )
+      );
+  } catch {
+    /* evidence only */
+  }
+  try {
+    const r = d.omahaPreflopThreeWay;
+    if (r)
+      add(
+        horseDecisionEvEntry(
+          'omaha_preflop_three_way',
+          'chips',
+          [
+            { action: 'fold', ev: 0 },
+            { action: 'call', ev: r.evCall },
+            ...(r.evRaise === null ? [] : [{ action: 'raise', ev: r.evRaise }]),
+          ],
+          decided
+        )
+      );
+  } catch {
+    /* evidence only */
+  }
+  try {
+    const r = d.oopReraiseRangeHolds;
+    if (r?.ev)
+      add(
+        horseDecisionEvEntry(
+          'oop_reraise',
+          'chips',
+          [
+            { action: 'fold', ev: 0 },
+            ...(r.ev.call === null ? [] : [{ action: 'call', ev: r.ev.call }]),
+            { action: 'raise', ev: r.ev.threeBet },
+          ],
+          decided
+        )
+      );
+  } catch {
+    /* evidence only */
+  }
+  return out;
+}
+
+/**
+ * The worker's part of a decision's record, built after the decision is final from what it already carries and what
+ * its scope recorded (rule receipts, tournament sources, priced sites). Synchronous, pure, bounded, total: on any
+ * failure the record says `unrecorded`, and nothing here writes to the decision.
+ */
+export function buildHorseDecisionRecordCore(
+  decision: HorseDecision,
+  scope: {
+    ruleReceipts?: readonly DecisionRuleReceipt[] | null;
+    tournamentNote?: DecisionTournamentNote | null;
+    evSites?: readonly DecisionEvSite[] | null;
+  } = {}
+): HorseDecisionRecordCore {
+  try {
+    const d = decision;
+    const rt: string[] = [];
+    let preflopRoute: string | null = null;
+    const pa = d.preflopAuthority;
+    if (pa && typeof pa === 'object') {
+      const intent = pa.intent;
+      if (intent?.receipt) {
+        preflopRoute = `pf_receipt:${intent.receipt}`;
+        pushLabel(rt, preflopRoute);
+      }
+      const events = Array.isArray(pa.events) ? pa.events : [];
+      const last = events.length > 0 ? events[events.length - 1] : null;
+      if (last?.branch) {
+        const label = `pf_branch:${last.branch}`;
+        pushLabel(rt, label);
+        preflopRoute ??= label;
+      }
+      if (intent?.a) {
+        const label = `pf_intent:${intent.a}`;
+        pushLabel(rt, label);
+        preflopRoute ??= label;
+      }
+      if (pa.intentSwap?.by) pushLabel(rt, `pf_swap:${pa.intentSwap.by}`);
+    }
+    const t6 = d.tournamentPreflopAttribution;
+    if (t6 && typeof t6 === 'object' && t6.route) {
+      const label = `t6:${t6.route}:${t6.reason}`;
+      pushLabel(rt, label);
+      if (t6.route !== 'legacy_preflop') preflopRoute = label;
+    }
+    const sources = scope.tournamentNote?.sources ?? [];
+    for (const s of sources) pushLabel(rt, `src:${s}`);
+    const rules = scope.ruleReceipts ?? [];
+    let lastRule: string | null = null;
+    for (const r of rules) {
+      const label = horseDecisionRecordLabel(
+        `rule:${r.receipt}:${kindWord(r.before)}>${kindWord(r.after)}`
+      );
+      if (label === null) continue;
+      pushLabel(rt, label);
+      lastRule = `rule:${r.receipt}`;
+    }
+    let lastNode: string | null = null;
+    const transitions = d.policyGraph?.transitions;
+    if (Array.isArray(transitions))
+      for (const t of transitions)
+        if (t?.changed === true && t.node !== 'timing') {
+          pushLabel(rt, `node:${t.node}`);
+          lastNode = `node:${t.node}`;
+        }
+    if (d.continuationGuard) pushLabel(rt, `guard:${d.continuationGuard}`);
+    const own = d.policyOwnership;
+    if (own && own.outcome === 'computed') pushLabel(rt, `owner:${own.owner}:${own.mode}`);
+    const coreApplied = d.omahaMathCore?.applied === true && d.omahaMathCore.owned !== false;
+    if (coreApplied) pushLabel(rt, 'core:omaha_math_core');
+    if (d.tournamentUtility?.overrodeBaseline === true) pushLabel(rt, 'utility:overrode_baseline');
+    if (d.policyFallback) pushLabel(rt, `fallback:${d.policyFallback}`);
+
+    const r =
+      (d.policyFallback ? horseDecisionRecordLabel(`fallback:${d.policyFallback}`) : null) ??
+      (lastRule !== null ? horseDecisionRecordLabel(lastRule) : null) ??
+      (lastNode !== null && lastNode !== 'node:reference'
+        ? horseDecisionRecordLabel(lastNode)
+        : null) ??
+      (coreApplied ? 'core:omaha_math_core' : null) ??
+      (sources.length > 0
+        ? horseDecisionRecordLabel(`src:${sources[sources.length - 1]}`)
+        : null) ??
+      (preflopRoute !== null ? horseDecisionRecordLabel(preflopRoute) : null) ??
+      'reference';
+
+    const ev = receiptEvEntries(d);
+    // The engine's priced sites: the last one that priced the decided action, else the last one.
+    const sites = scope.evSites ?? [];
+    if (sites.length > 0 && ev.length < HORSE_DECISION_EV_ENTRIES_MAX) {
+      const decided = { action: d.action, amount: d.amount };
+      let entry: HorseDecisionRecordEv | null = null;
+      for (let i = sites.length - 1; i >= 0 && entry === null; i--) {
+        const e = horseDecisionEvEntry(sites[i].site, 'chips', sites[i].candidates, decided);
+        if (e !== null && e.c !== null) entry = e;
+      }
+      entry ??= horseDecisionEvEntry(
+        sites[sites.length - 1].site,
+        'chips',
+        sites[sites.length - 1].candidates,
+        decided
+      );
+      if (entry !== null) ev.push(entry);
+    }
+    return {
+      r,
+      ...(rt.length > 0 ? { rt } : {}),
+      ...(ev.length > 0 ? { ev } : {}),
+    };
+  } catch {
+    return { r: 'unrecorded' };
+  }
+}
+
+function cleanEv(value: unknown): HorseDecisionRecordEv[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: HorseDecisionRecordEv[] = [];
+  for (const e of value.slice(0, HORSE_DECISION_EV_ENTRIES_MAX)) {
+    if (!e || typeof e !== 'object') continue;
+    const k = horseDecisionRecordLabel((e as { k?: unknown }).k);
+    const u = (e as { u?: unknown }).u;
+    if (k === null || (u !== 'chips' && u !== 'pool_pct')) continue;
+    const num = (n: unknown): number | null =>
+      typeof n === 'number' && Number.isFinite(n) ? round(n, u) : null;
+    const c = num((e as { c?: unknown }).c);
+    const b = num((e as { b?: unknown }).b);
+    const ba = horseDecisionActionKind((e as { ba?: unknown }).ba);
+    if (c === null && b === null) continue;
+    out.push({ k, u, c, b, ba: b === null ? null : ba });
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+function cleanLabels(value: unknown, max: number): string[] | undefined {
+  if (!Array.isArray(value)) return undefined;
+  const out: string[] = [];
+  for (const v of value) {
+    if (out.length >= max) break;
+    const label = horseDecisionRecordLabel(v);
+    if (label !== null && !out.includes(label)) out.push(label);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/** The option receipt texts of a decision (`<option>:<before|none>><after>`), as labels. */
+function optionReceiptLabels(receipts: unknown): string[] | undefined {
+  if (!Array.isArray(receipts)) return undefined;
+  const out: string[] = [];
+  for (const r of receipts.slice(0, HORSE_DECISION_OPTION_RECEIPTS_MAX)) {
+    if (!r || typeof r !== 'object') continue;
+    const option = (r as { option?: unknown }).option;
+    const before = (r as { before?: unknown }).before;
+    const after = (r as { after?: unknown }).after;
+    const b = before === null ? 'none' : horseDecisionActionKind(before);
+    const a = horseDecisionActionKind(after);
+    if (typeof option !== 'string' || b === null || a === null) continue;
+    const label = horseDecisionRecordLabel(`${option}:${b}>${a}`);
+    if (label !== null && !out.includes(label)) out.push(label);
+  }
+  return out.length > 0 ? out : undefined;
+}
+
+/** One stored entry rebuilt from closed fields only, or null. Never throws. */
+export function horseDecisionRecordEntry(
+  core: unknown,
+  node: {
+    seat: unknown;
+    actionOrdinal: unknown;
+    executed: unknown;
+    decided?: unknown;
+    fallback?: unknown;
+    optionReceipts?: unknown;
+  }
+): HorseDecisionRecordEntry | null {
+  try {
+    const o = node.actionOrdinal;
+    const s = node.seat;
+    if (
+      typeof o !== 'number' ||
+      !Number.isInteger(o) ||
+      o < 0 ||
+      o > HORSE_DECISION_RECORD_ORDINAL_MAX
+    )
+      return null;
+    if (
+      typeof s !== 'number' ||
+      !Number.isInteger(s) ||
+      s < 0 ||
+      s > HORSE_DECISION_RECORD_SEAT_MAX
+    )
+      return null;
+    const a = horseDecisionActionKind(node.executed);
+    if (a === null) return null;
+    const d = horseDecisionActionKind(node.decided);
+    const c = core && typeof core === 'object' ? (core as Record<string, unknown>) : null;
+    const r = horseDecisionRecordLabel(c?.r) ?? (c === null ? 'no_worker_record' : 'unrecorded');
+    const rt = cleanLabels(c?.rt, HORSE_DECISION_ROUTE_TRAIL_MAX);
+    const ev = cleanEv(c?.ev);
+    const op = optionReceiptLabels(node.optionReceipts);
+    return {
+      o,
+      s,
+      a,
+      ...(d !== null && d !== a ? { d } : {}),
+      ...(node.fallback === true ? { fb: 1 as const } : {}),
+      r,
+      ...(rt ? { rt } : {}),
+      ...(op ? { op } : {}),
+      ...(ev ? { ev } : {}),
+    };
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Keep one accepted Horse decision's record in the hand's list. Called by the table engine and the Lightning hand
+ * host after the action was accepted; in memory, bounded, synchronous; never throws, never reads or changes the
+ * decision beyond copying closed fields.
+ */
+export function noteHorseDecisionRecord(
+  list: PendingHorseDecisionRecord[],
+  userId: unknown,
+  core: unknown,
+  node: Parameters<typeof horseDecisionRecordEntry>[1]
+): void {
+  try {
+    if (!Array.isArray(list) || list.length >= HORSE_DECISION_RECORDS_PER_HAND_MAX) return;
+    if (typeof userId !== 'string' || userId.length === 0) return;
+    const entry = horseDecisionRecordEntry(core, node);
+    if (entry !== null) list.push({ userId, entry });
+  } catch {
+    /* a record is evidence; it never endangers the action being taken */
+  }
+}
+
+/** The hand's records as the settlement snapshot carries them: a plain copy, or undefined when there is none. */
+export function horseDecisionRecordsCopy(list: unknown): PendingHorseDecisionRecord[] | undefined {
+  try {
+    if (!Array.isArray(list) || list.length === 0) return undefined;
+    return (list as PendingHorseDecisionRecord[])
+      .slice(0, HORSE_DECISION_RECORDS_PER_HAND_MAX)
+      .map((p) => ({ userId: p.userId, entry: p.entry }));
+  } catch {
+    return undefined;
+  }
+}
+
+const VARIANT = /^[a-z0-9_]{1,32}$/;
+const OPTION_TEXT = /^([A-Za-z][A-Za-z0-9]{0,63}):([a-z_]+)>([a-z_]+)$/;
+
+/**
+ * The one row a hand writes, or null. HORSES ONLY: a record is kept only when the roster names its player a Horse
+ * (isHorse === true); an unknown roster keeps nothing. Each entry is rebuilt from its closed fields again; the
+ * player id never leaves this function. Never throws.
+ */
+export function horseDecisionRecordRow(
+  handId: unknown,
+  meta: {
+    playedAt: unknown;
+    hasHuman: unknown;
+    tournament: unknown;
+    gameVariant: unknown;
+    bigBlind: unknown;
+  },
+  records: readonly PendingHorseDecisionRecord[] | null | undefined,
+  roster: ReadonlyArray<{ userId: string; isHorse: boolean }> | null | undefined
+): HorseDecisionRecordRow | null {
+  try {
+    if (typeof handId !== 'string' || handId.length === 0) return null;
+    if (!Array.isArray(records) || records.length === 0 || !Array.isArray(roster)) return null;
+    const horses = new Set(
+      roster.filter((p) => p && p.isHorse === true).map((p) => p.userId)
+    );
+    if (horses.size === 0) return null;
+    const variant =
+      typeof meta.gameVariant === 'string' ? meta.gameVariant.toLowerCase() : '';
+    if (!VARIANT.test(variant)) return null;
+    const bb = meta.bigBlind;
+    if (typeof bb !== 'number' || !Number.isFinite(bb) || bb <= 0) return null;
+    const played =
+      typeof meta.playedAt === 'string' || typeof meta.playedAt === 'number'
+        ? new Date(meta.playedAt)
+        : null;
+    if (played === null || !Number.isFinite(played.getTime())) return null;
+    const decisions: HorseDecisionRecordEntry[] = [];
+    const ordinals = new Set<number>();
+    for (const p of records) {
+      if (decisions.length >= HORSE_DECISION_RECORDS_PER_HAND_MAX) break;
+      if (!p || typeof p !== 'object' || !horses.has(p.userId)) continue;
+      const e = p.entry as unknown as Record<string, unknown> | null;
+      if (!e || typeof e !== 'object') continue;
+      const rebuilt = horseDecisionRecordEntry(
+        { r: e.r, rt: e.rt, ev: e.ev },
+        {
+          seat: e.s,
+          actionOrdinal: e.o,
+          executed: e.a,
+          decided: e.d ?? e.a,
+          fallback: e.fb === 1,
+          optionReceipts: Array.isArray(e.op)
+            ? (e.op as unknown[]).map((t) => {
+                const m = typeof t === 'string' ? OPTION_TEXT.exec(t) : null;
+                return m
+                  ? { option: m[1], before: m[2] === 'none' ? null : m[2], after: m[3] }
+                  : null;
+              })
+            : undefined,
+        }
+      );
+      if (rebuilt === null || ordinals.has(rebuilt.o)) continue;
+      ordinals.add(rebuilt.o);
+      decisions.push(rebuilt);
+    }
+    if (decisions.length === 0) return null;
+    return {
+      hand_id: handId,
+      played_at: played.toISOString(),
+      has_human: meta.hasHuman === true,
+      tournament: meta.tournament === true,
+      game_variant: variant,
+      big_blind: bb,
+      decisions,
+    };
+  } catch {
+    return null;
+  }
+}

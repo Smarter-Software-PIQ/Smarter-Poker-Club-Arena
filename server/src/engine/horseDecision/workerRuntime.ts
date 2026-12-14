@@ -258,6 +258,7 @@ import {
   startHorseMindPersistence,
   stopHorseMindPersistence,
 } from '../../services/HorseMindPersistence.js';
+import { buildHorseDecisionRecordCore } from '../HorseDecisionRecord.js';
 import {
   startBrainTelemetryFlush,
   stopBrainTelemetryFlush,
@@ -392,6 +393,7 @@ import {
   type DecisionRuleReceipt,
   type DecisionTournamentNote,
   decisionRuleReceiptsSoFar,
+  decisionEvSitesSoFar,
   decisionTournamentNoteSoFar,
   noteSecondLookFires,
   withBrainTelemetrySuspended,
@@ -4096,6 +4098,14 @@ export class HorseDecisionWorkerRuntime {
       // (HorseHandOptionReceipts). Read from the receipts the decision already recorded: synchronous, pure, total.
       // Undefined when none, and the reply below then carries no such key.
       const optionReceipts = handOptionReceiptsOf(decisionRuleReceiptsSoFar());
+      // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13, HorseDecisionRecord.ts): the deciding route and the EVs the
+      // engine priced, read from the final decision and this decision's scope. Pure and total; never changes the reply's
+      // decision. Evidence only.
+      const decisionRecord = buildHorseDecisionRecordCore(captured.value, {
+        ruleReceipts: decisionRuleReceiptsSoFar(),
+        tournamentNote: decisionTournamentNoteSoFar(),
+        evSites: decisionEvSitesSoFar(),
+      });
       // Reserve before promising issuance. The synchronous lane cannot run a
       // commit until send returns; a failed send relinquishes only this reservation.
       const planIssueDisposition = this.issuePlanBatch(
@@ -4139,6 +4149,7 @@ export class HorseDecisionWorkerRuntime {
           ...(optionReceipts ? { optionReceipts } : {}),
           // THE TRIAL (2026-12-03): absent with no trial, so every other reply is byte for byte what it was
           ...(trialReceipt ? { trialReceipt } : {}),
+          decisionRecord,
         });
       } catch (error) {
         const key = JSON.stringify([planBinding.generation, planBinding.fence]);
@@ -5421,7 +5432,8 @@ export class HorseDecisionWorkerRuntime {
         fired: ReadonlySet<string> | null;
         ruleReceipts: readonly DecisionRuleReceipt[] | null;
         tournamentNote: DecisionTournamentNote | undefined;
-      } = { fired: null, ruleReceipts: null, tournamentNote: undefined };
+        evSites: readonly import('../BrainTelemetry.js').DecisionEvSite[] | null;
+      } = { fired: null, ruleReceipts: null, tournamentNote: undefined, evSites: null };
       try {
         const player = deepFreeze(request.player);
         const gameState = deepFreeze(request.gameState);
@@ -5477,6 +5489,7 @@ export class HorseDecisionWorkerRuntime {
             secondLook.fired = captured.fired;
             secondLook.ruleReceipts = captured.ruleReceipts;
             secondLook.tournamentNote = captured.tournamentNote;
+            secondLook.evSites = captured.evSites;
             return captured.value;
           })
         );
@@ -5570,6 +5583,12 @@ export class HorseDecisionWorkerRuntime {
       }
       // PER-HAND OPTION RECEIPTS (2026-11-25): the second look's own, for a table that executes its action.
       const deepOptionReceipts = handOptionReceiptsOf(secondLook.ruleReceipts);
+      // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): the second look's own record, for a table that acts on it.
+      const deepDecisionRecord = buildHorseDecisionRecordCore(decision, {
+        ruleReceipts: secondLook.ruleReceipts,
+        tournamentNote: secondLook.tournamentNote ?? null,
+        evSites: secondLook.evSites,
+      });
       this.send({
         type: 'DEEP_RESULT',
         requestId: request.requestId,
@@ -5588,6 +5607,7 @@ export class HorseDecisionWorkerRuntime {
         phase13Authority: this.phase13AuthorityReceipts(),
         phase14Authority: this.phase14AuthorityReceipts(request),
         ...(deepOptionReceipts ? { optionReceipts: deepOptionReceipts } : {}),
+        decisionRecord: deepDecisionRecord,
       });
       // SHADOW STAGE SECOND-LOOK MOVE (2026-12-01, PLO-OWNER lead-12 lane aces2): the staged re-decision compares
       // against the FAST answer; when this second look answered differently, the table may act on this answer instead,

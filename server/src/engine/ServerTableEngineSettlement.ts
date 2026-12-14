@@ -2018,6 +2018,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         this.currentHandOptionReceiptPointers.length > 0
           ? this.currentHandOptionReceiptPointers.map((p) => ({ ...p }))
           : undefined,
+      // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): this hand's records, copied (the next deal starts anew).
+      horseDecisionRecords:
+        Array.isArray(this.currentHandHorseDecisionRecords) &&
+        this.currentHandHorseDecisionRecords.length > 0
+          ? [...this.currentHandHorseDecisionRecords]
+          : undefined,
       ritExtraBoards: this.currentHandRitExtraBoards,
       ritBoards: this.currentHandRitBoards,
       cadence: this.currentHandCadence,
@@ -2881,6 +2887,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             killPot: killPotRecord,
             horseOptionReceipts: snap.horseOptionReceipts,
             horseOptionReceiptPointers: snap.horseOptionReceiptPointers,
+            horseDecisionRecords: snap.horseDecisionRecords,
             horseTrialReceipts: snap.horseTrialReceipts,
             // COMPLETENESS PASS 2026-08-26: RIT boards 2..N, first-class. The
             // rit_board_N pseudo-actions in `actions` stay for old readers.

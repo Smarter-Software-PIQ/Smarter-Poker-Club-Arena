@@ -203,6 +203,11 @@ import { horseHoleCardsBasisContract } from '../services/HorseStatsBasisContract
 import { writeHandFacts } from '../services/supabase/handFacts.js';
 import { handWritesOptionReceipts, writeHorseHandReceipts } from '../services/HorseHandReceipts.js';
 import { writeHorseHandReceiptPointers } from '../services/HorseHandReceiptDecisions.js';
+import { writeHorseDecisionRecords } from '../services/HorseDecisionRecords.js';
+import {
+  noteHorseDecisionRecord,
+  type PendingHorseDecisionRecord,
+} from '../engine/HorseDecisionRecord.js';
 import {
   countHandOptionReceipts,
   handOptionReceiptCounts,
@@ -617,6 +622,8 @@ export class LightningHandHost {
   private readonly optionReceipts: Map<string, number> = new Map();
   /** WHICH DECISION (2026-12-11, lead-18 guard-v2): the receipts' pointers, as the table engine keeps them. */
   private readonly optionReceiptPointers: HandOptionReceiptPointer[] = [];
+  /** EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13, lead-20 evidence20): this hand's Horse decision records. */
+  private readonly horseDecisionRecords: PendingHorseDecisionRecord[] = [];
   /** The first all-in runout's equity for runoutEquityHand (LightningRunoutEquity). */
   private runoutEquity: import('./LightningRunoutEquity.js').RunoutEquity | null = null;
   private runoutEquityHand: number | null = null;
@@ -2235,6 +2242,14 @@ export class LightningHandHost {
     // PER-HAND OPTION RECEIPTS: this decision's fold landed. An in-memory count, total.
     countHandOptionReceipts(this.optionReceipts, decision.fast?.optionReceipts);
     this.noteOptionReceiptPointers(userId, decision.fast?.optionReceipts);
+    // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): this fold's record. Total.
+    this.noteDecisionRecord(
+      userId,
+      decision.fast?.decisionRecord,
+      'fold',
+      false,
+      decision.fast?.optionReceipts
+    );
     // Receipt (#7958, #7993): an already-folding horse pressed Lightning Fold
     // at a person's look-and-press time.
     noteFire('lightning_horse_fast_fold');
@@ -2261,6 +2276,42 @@ export class LightningHandHost {
           street: a.stage,
           seat: a.seat,
           actionOrdinal: i,
+        });
+        return;
+      }
+    } catch {
+      /* evidence only */
+    }
+  }
+
+  /**
+   * EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13, HorseDecisionRecord.ts): keep an accepted Horse decision's
+   * record with its pointer, found as the pointers are (the latest action of this player among the last few entries,
+   * whose index, seat and kind the hand row saves). Evidence only: never throws, its result is not read.
+   */
+  private noteDecisionRecord(
+    userId: string,
+    core: unknown,
+    decided: unknown,
+    fallback: boolean,
+    receipts: unknown
+  ): void {
+    try {
+      for (let i = this.actions.length - 1; i >= 0 && i >= this.actions.length - 8; i--) {
+        const a = this.actions[i] as {
+          userId?: unknown;
+          seat?: unknown;
+          action?: unknown;
+          origin?: unknown;
+        };
+        if (a?.userId !== userId || a.origin === 'forced') continue;
+        noteHorseDecisionRecord(this.horseDecisionRecords, userId, core, {
+          seat: a.seat,
+          actionOrdinal: i,
+          executed: a.action === 'fast_fold' ? 'fold' : a.action,
+          decided: decided === 'fast_fold' ? 'fold' : decided,
+          fallback,
+          optionReceipts: fallback ? undefined : receipts,
         });
         return;
       }
@@ -3065,6 +3116,15 @@ export class LightningHandHost {
       // and only a non-exact one is retired by the finalizer.
       settleHorseExecutionWitness(fast?.decision.executionWitness, { applied, acceptedActions });
       if (fast) observeHorsePhase14Execution(fast.decision);
+      // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): the accepted decision's record. Total.
+      if (applied)
+        this.noteDecisionRecord(
+          userId,
+          fast?.decisionRecord,
+          shaped.action,
+          !intended,
+          fast?.optionReceipts
+        );
     } finally {
       settleHorseExecutionWitness(decision.fast?.decision.executionWitness, {
         applied,
@@ -3927,6 +3987,20 @@ export class LightningHandHost {
         const receiptPointers = handOptionReceiptPointersCopy(this.optionReceiptPointers);
         if (receiptPointers && this.hasHumanParticipant())
           void writeHorseHandReceiptPointers(out.value.handHistoryId, receiptPointers);
+        // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): own table and writer, Horse seats only, never awaited.
+        if (this.horseDecisionRecords.length > 0)
+          void writeHorseDecisionRecords(
+            out.value.handHistoryId,
+            {
+              playedAt: Date.now(),
+              hasHuman: this.hasHumanParticipant(),
+              tournament: false,
+              gameVariant: String(this.rules?.game_variant ?? 'nlh'),
+              bigBlind: Number(this.rules?.big_blind) || 2,
+            },
+            [...this.horseDecisionRecords],
+            [...this.participants.values()].map((p) => ({ userId: p.playerId, isHorse: p.isHorse }))
+          );
         // BANK THE WIN ON LIGHTNING (owner 2026-11-10): the committed pool
         // hand feeds the same 4-6x / one orbit / before the big blind rule
         // the Classic settlement applies (LightningBankTheWin).
