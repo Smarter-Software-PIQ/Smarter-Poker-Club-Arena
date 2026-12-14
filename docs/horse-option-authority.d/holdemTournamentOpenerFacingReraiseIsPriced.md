@@ -33,6 +33,8 @@ Receipts: `holdem_tournament_opener_reraise_priced_seen`, `_kept_seen`, `_kept_r
 
 `server/scripts/holdem-tournament-opener-reraise-fit/`: 110,466 heads-up re-raises of a first-in raise (1,033 re-raisers, 33 of them people). Opener calls of a non-all-in re-raise: 23,483, realisation 0.832 +/- 0.024 overall (first half of the window 0.812, second half 0.817; in position 0.869, out of position 0.793). Opener all-in 4-bets answered: 5,685; the re-raiser folds 37.1% overall, 3% under 15 big blinds, 28% at 15-25, 57% at 25-40, 76% deeper.
 
+**A large behaviour change.** On the fit window the option would change 44% of the opener's answers at this node (46,115 of 105,896). Any later switch-on goes through watch-only (shadow) first; this document does not support a direct switch to on.
+
 Development check, in sample (the fit window; not a grade, class-level equity of both real hands, the recorded final answer as the option-off answer): 46,115 of 105,896 priced opener answers would change; +1.23 +/- 0.05 big blinds each (fold to call 15,296, +0.48; fold to all in 14,074, +2.11; call to all in 11,095, +1.74; call to fold 5,348, +0.23 +/- 0.20; all in to call 250, -2.65 +/- 1.20). Development replay of the build on Dec 13 12:00-2:00 PM Chicago (before the grade window; not a grade): 7,809 Horse decisions replayed, 0 errors, 1,091 option nodes, 392 changed, all on the node; option false equals option absent on every node; no seed-dependent answer.
 
 ## Evidence
