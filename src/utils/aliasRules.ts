@@ -38,3 +38,12 @@ export function isOfferableAlias(username: string): boolean {
 export function escapeLikePattern(value: string): string {
   return value.replace(/[\\%_]/g, (ch) => `\\${ch}`);
 }
+
+// handle_new_user (20261006050830) uses the first nine UUID hex digits.
+// Match only this account's generated handle and legacy four-digit placeholders.
+export function isPlaceholderAlias(alias: string, userId?: string): boolean {
+  return (
+    /^Player\d{4}$/.test(alias) ||
+    (!!userId && alias === 'Player' + userId.replace(/-/g, '').slice(0, 9).toLowerCase())
+  );
+}

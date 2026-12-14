@@ -6,6 +6,7 @@
  */
 import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
+import { isPlaceholderAlias } from '../../utils/aliasRules';
 import { reportError } from '../../utils/errorReporter';
 
 /**
@@ -124,7 +125,7 @@ export function useCompleteProfile(user: any) {
         }
 
         const username = String(data.username || '').trim();
-        const needsAlias = !username || /^Player\d{4}$/.test(username);
+        const needsAlias = !username || isPlaceholderAlias(username, userId);
         const needsAvatar = !String(data.arena_avatar_url || '').trim();
 
         const incomplete = needsAlias || needsAvatar;

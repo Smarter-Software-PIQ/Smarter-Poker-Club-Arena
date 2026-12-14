@@ -43,7 +43,7 @@ import {
   isLegacyLetterAvatarSvg,
 } from '../../utils/avatarGenerator';
 import { avatarService } from '../../services/AvatarService';
-import { escapeLikePattern, isOfferableAlias } from '../../utils/aliasRules';
+import { escapeLikePattern, isOfferableAlias, isPlaceholderAlias } from '../../utils/aliasRules';
 
 const ADJECTIVES = [
   'River',
@@ -205,6 +205,13 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
       return;
     }
 
+    if (isPlaceholderAlias(safeAlias, user?.id)) {
+      setAliasAvailable(false);
+      setIsCheckingAlias(false);
+      setAliasLocalError('Please Choose A Different Poker Alias.');
+      return;
+    }
+
     if (safeAlias.length < 3) {
       setAliasAvailable(false);
       setIsCheckingAlias(false);
@@ -305,7 +312,7 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
       return;
     }
 
-    if (aliasAvailable === false || aliasLocalError) {
+    if (isPlaceholderAlias(safeAlias, user?.id) || aliasAvailable === false || aliasLocalError) {
       setError(aliasLocalError || 'This Poker Alias Is Already Taken.');
       savingRef.current = false;
       setIsSaving(false);

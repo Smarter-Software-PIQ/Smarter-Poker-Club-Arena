@@ -26,6 +26,12 @@ import NavigationTelemetry from '../navigation/NavigationTelemetry';
 import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useHoldPromptLane } from '../../lib/promptLane';
 
+// Staff two-factor prompt (2026-12-11): out of the entry chunk; the gate itself
+// renders nothing off staff paths and loads the prompt only on them.
+const StaffTwoFactorPromptGate = lazyWithRetry(
+  () => import('../security/StaffTwoFactorPromptGate')
+);
+
 // The Daily Club Arena Bonus sheet is not first-paint material: the entry
 // chunk stays as it was and the sheet, its service and the club-buttons kit
 // arrive in their own chunk the first time a signed-in player lands here.
@@ -185,6 +191,12 @@ function AppLayoutContent() {
           only inside the operations route family and leaves the live lobby,
           table, tournament, and ordinary member pages untouched. */}
       {showGlobalHeader && !immersiveGame && <ClubOperationsRail />}
+
+      {/* Reserve real space for the staff reminder. A fixed overlay covered
+          Cashier actions and intercepted the Club Data calendar. */}
+      <Suspense fallback={null}>
+        <StaffTwoFactorPromptGate />
+      </Suspense>
 
       {/* Main Content */}
       <main

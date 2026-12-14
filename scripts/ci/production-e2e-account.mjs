@@ -2322,7 +2322,7 @@ export async function createProductionE2EAccount({
   const suffix = `${Date.now()}-${randomUUID()}`;
   const email = `${ACCOUNT_PREFIX}${suffix}${ACCOUNT_SUFFIX}`;
   const password = `Ca!${randomUUID()}aA7`;
-  const alias = `${firstRun ? 'FirstRun' : 'PostDeploy'}${suffix.slice(-8)}`;
+  const alias = `PostDeploy${suffix.slice(-8)}`;
   let account;
 
   try {
@@ -2337,8 +2337,9 @@ export async function createProductionE2EAccount({
           email_confirm: true,
           ...(spectator && { app_metadata: { ca_certification_purpose: 'table-spectator' } }),
           user_metadata: {
-            username: alias,
-            poker_alias: alias,
+            // First run exercises a sign-up without a chosen poker alias.
+            // The database supplies its own unique handle and default avatar.
+            ...(!firstRun && { username: alias, poker_alias: alias }),
             display_name: 'Post-Deploy Certification',
             full_name: 'Post-Deploy Certification',
           },
@@ -2354,11 +2355,6 @@ export async function createProductionE2EAccount({
     const path = firstRun ? firstRunFixturePath(environment) : fixturePath(environment);
     writeFileSync(path, `${JSON.stringify(account)}\n`, { mode: 0o600 });
     await waitForProfile(configuration, id, fetchImpl, wait);
-    // A FIRST-RUN account is left exactly as a brand-new sign-up arrives: its
-    // alias chosen on the sign-up form and NO arena avatar, so the profile gate
-    // stands in front of it. Every other certification account is normalized
-    // past that gate, which is why the gate itself went uncertified until a
-    // real iPhone player found ENTER ARENA dead (2026-10-17).
     if (!firstRun) await normalizeProfile(configuration, id, fetchImpl);
 
     process.stdout.write(`::add-mask::${email}\n::add-mask::${password}\n`);
@@ -2370,7 +2366,7 @@ export async function createProductionE2EAccount({
     );
     console.log(
       firstRun
-        ? '[production-e2e-account] isolated first-run account created (no arena avatar).'
+        ? '[production-e2e-account] isolated first-run account created without a chosen alias.'
         : '[production-e2e-account] isolated account created and normalized.'
     );
     return account;
