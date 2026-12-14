@@ -24,8 +24,12 @@ import {
 export { HORSE_DECISION_RECORDS_TABLE };
 export const HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS = 5_000;
 export const HORSE_DECISION_RECORDS_IN_FLIGHT_MAX = 32;
-/** 600 hands a minute is 864,000 a day: about 19 times the 44,437 hands of the 24 hours to 2026-12-13 21:45 CST. */
-export const HORSE_DECISION_RECORDS_PER_MINUTE_MAX = 600;
+/**
+ * 300 hands a minute is 432,000 a day: about 9.7 times the 44,437 hands of the 24 hours to 2026-12-13 21:45 CST and
+ * about twice the busiest day on record (221,000, September 2026). At the measured ~1.3 KB a stored hand that caps the
+ * table at about 560 MB a day, 4.5 GB over the 8-day Horse window, even if volume grew tenfold.
+ */
+export const HORSE_DECISION_RECORDS_PER_MINUTE_MAX = 300;
 export const HORSE_DECISION_RECORDS_REST_MIN_MS = 60_000;
 export const HORSE_DECISION_RECORDS_REST_MAX_MS = 600_000;
 
