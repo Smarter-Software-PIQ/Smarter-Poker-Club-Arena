@@ -190,8 +190,7 @@
 .pre-action-btn {
   flex: 1;
   display: flex;
-  /* Phase 2 T1-08: spec §5.3 — toggle dot ABOVE the label.
-     Was row+gap; now column with the dot rendered first. */
+  /* The label alone, centred both ways (Dan 2026-12-13: no dot above it). */
   flex-direction: column;
   align-items: center;
   justify-content: center;
@@ -244,25 +243,6 @@
   overflow: hidden;
 }
 
-/* Phase 2 T1-08: circular dot ABOVE label per spec §5.3.
-   Off = empty hollow circle; On = filled with the per-action accent color
-   (drives off the parent .active class via the per-action overrides below). */
-.pre-action-btn__dot {
-  width: 10px;
-  height: 10px;
-  border-radius: 50%;
-  border: 2px solid rgba(255, 255, 255, 0.35);
-  background: transparent;
-  flex-shrink: 0;
-  transition: all 0.18s ease;
-}
-
-.pre-action-btn__dot--on {
-  background: #fff;
-  border-color: #fff;
-  box-shadow: 0 0 6px rgba(255, 255, 255, 0.4);
-}
-
 .pre-action-btn__label {
   display: block;
   line-height: 1;
@@ -272,8 +252,8 @@
   transform: scale(0.96);
 }
 
-/* Phase 2 T1-08: legacy .pre-action-btn__check removed — the dot lives on
-   .pre-action-btn__dot above.
+/* Phase 2 T1-08: legacy .pre-action-btn__check removed. The toggle dot that
+   replaced it was itself removed on 2026-12-13 (Dan: no circle over the word).
 
    2026-08-28: THE SIX "BACKWARD-COMPAT" RULES ARE DELETED. This note used to
    end "kept for backward-compat in case downstream styling references them,
@@ -290,25 +270,52 @@
    Backward-compat for a class no component can emit is not a safety net; it is
    a trap for the next person who greps. */
 
-/* The action controller paints both rows. Only the toggle is specific
-   to a queued choice. Keep the check inside the clipped steel corners. */
+/* ═══ ONE WORD, CENTRED, ON ONE LINE (Dan 2026-12-13) ═══════════════════════
+   "REMOVE THE CIRCLE OVER EACH WORD IN THE FRAME AND CENTER THE WORDS INSIDE
+   THERE FRAME" and "CHECK/FOLD'S FONT IS SLIGHTLY TOO BIG, REDUCE THE SIZE
+   SLIGHTLY SO IT ALL FITS ON ONE LINE."
+
+   The label never wraps. `overflow-wrap: anywhere` used to stand here, and it
+   is what broke "Check/Fold" into "Check/Fol" over "d" on a narrow table. The
+   long label is set a step smaller so it fits its frame on one line at every
+   width the bar is drawn at. */
 .pre-action-bar .pre-action-btn__label {
   max-width: 100%;
-  overflow-wrap: anywhere;
+  white-space: nowrap;
+  overflow-wrap: normal;
+  text-align: center;
+}
+/* `zoom`, not a font-size: the label's size is set by five breakpoint rules in
+   ActionPanel.css and TablePage.css, and an em here would resolve against the
+   button, not against whichever of those is in force. */
+.pre-action-bar .pre-action-btn__label.pre-action-btn__label--long {
+  zoom: 0.9;
+  letter-spacing: 0.3px;
+}
+
+/* ═══ A QUEUED CHOICE LIGHTS ITS BUTTON AND DIMS THE REST (Dan 2026-12-13) ═══
+   "WHEN YOU PRE SELECT AN ACTION, IT PUTS THIS WHITE BOX AROUND THAT, GET RID
+   OF THAT, YOUR BUTTON SHOULD BE HIGHLIGHTED, AND THE REST DIMMED."
+
+   No outline, no box, no check mark. The chosen frame brightens; the other
+   frames fall back. `aria-pressed` carries the same fact to a screen reader. */
+.pre-action-bar .pre-action-btn {
+  transition:
+    opacity 0.16s ease,
+    filter 0.16s ease,
+    transform 0.16s ease;
 }
 .pre-action-bar .pre-action-btn.active {
-  outline: 2px solid white;
-  outline-offset: -3px;
+  outline: none;
+  filter: brightness(1.28) saturate(1.15);
 }
-.pre-action-btn__dot--on::after {
-  content: '✓';
+.pre-action-bar--armed .pre-action-btn:not(.active) {
+  opacity: 0.38;
+  filter: saturate(0.6);
 }
-.pre-action-bar .pre-action-btn__dot--on {
-  background: none;
-  border: none;
-  box-shadow: none;
-  width: auto;
-  height: auto;
+.pre-action-bar .pre-action-btn:focus-visible {
+  outline: 2px solid #8fd4ff;
+  outline-offset: 2px;
 }
 /* ═══════════════════════════════════════════════════════════════
    RESPONSIVE

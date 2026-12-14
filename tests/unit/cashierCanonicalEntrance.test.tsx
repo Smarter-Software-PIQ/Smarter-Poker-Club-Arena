@@ -7,6 +7,7 @@ import CashierTradePage from '../../src/pages/CashierTradePage';
 // Preload the actual wallet module so cold compilation happens outside the UI assertions.
 import '../../src/pages/CashierPage';
 import { supabase } from '../../src/lib/supabase';
+import { engineChannelClient } from '../../src/services/EngineStateClient';
 import { cashoutService } from '../../src/services/CashoutService';
 
 const fixture = vi.hoisted(() => ({
@@ -73,6 +74,9 @@ function mount(entry: string) {
   );
 }
 beforeEach(() => {
+  // Keep real subscriptions, but never start the shared engine transport
+  // from this isolated fixture. Its reconnect can outlive the jsdom window.
+  vi.spyOn(engineChannelClient, 'connect').mockResolvedValue(undefined);
   fixture.role = 'owner';
   fixture.mintScope = 'club';
   fixture.reads = [];
@@ -176,7 +180,11 @@ beforeEach(() => {
     return q as never;
   });
 });
-afterEach(cleanup);
+afterEach(() => {
+  cleanup();
+  vi.mocked(engineChannelClient.connect).mockRestore();
+  expect(engineChannelClient.getStatus()).toBe('idle');
+});
 
 describe('the Tickets key (Dan 2026-12-10)', () => {
   it.each(['owner', 'player'])(

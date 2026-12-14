@@ -384,7 +384,7 @@
 .action-panel[data-controller-color] .action-btn--allin::before {
   filter: hue-rotate(130deg);
 }
-.pre-action-bar .pre-action-btn:is(.check, .call, .call-any)::before,
+.pre-action-bar .pre-action-btn:is(.check, .call)::before,
 .action-panel[data-controller-color] .action-btn--check::before,
 .action-panel[data-controller-color] .action-btn--call::before {
   filter: hue-rotate(265deg);
@@ -461,10 +461,18 @@
   transform: none !important;
 }
 
-/* Red is reserved for All In. Fold uses neutral machined steel. */
+/* THE THREE COLOURS (Dan 2026-12-13): "THE ACTION BAR BUTTONS 'FOLD' NEEDS TO
+   BE RED, CALL 5 IS GREEN AND ITS GOOD. BUT THE 'CALL ANY' SHOULD BE BLUE."
+   This replaces the earlier "red is reserved for All In, Fold is steel". The
+   chassis art is blue; 130deg turns it red and 265deg turns it green, the same
+   two turns All In and Check/Call already use. Call Any keeps the art's own
+   blue, so it never reads as the capped green Call beside it. */
 .pre-action-bar .pre-action-btn.fold::before,
 .action-panel[data-controller-color] .action-btn--fold::before {
-  filter: grayscale(1) brightness(0.8);
+  filter: hue-rotate(130deg);
+}
+.pre-action-bar .pre-action-btn.call-any::before {
+  filter: none;
 }
 .action-panel[data-controller-color] .raise-confirm--allin {
   position: relative;
