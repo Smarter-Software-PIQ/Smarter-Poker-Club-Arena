@@ -34,6 +34,20 @@ their 90% rule.
   out of time for, and `AddOnBreakLeftHorsesUnserved` fires on any increase
   (`docs/runbooks/addon-break-left-horses-unserved.md`).
 
+## Three purchases in flight, not eight
+
+Lane lead-20 ruling, December 14, after addoncap20's measurements: each add-on
+holds the event's exclusive rebuy lane and its tournaments row to commit
+(~120-160 ms inside, ~120-135 ms outside on the Nightly 35K). No safe in-path
+change fits ~650 in 60 s today. `ADD_ON_BREAK_CONCURRENCY` drops from 8 to 3:
+three already keep the lock busy, so Horse throughput holds, and a person's
+add-on (same lock, arrival order) queues behind about two Horse purchases
+instead of about seven. Lock model in TheAddOnBreakServesTheWholeField: 652
+Horses, 130 ms out and 130 ms in, 459 served at eight against 454 at three (the
+difference is the purchases eight still had in flight at the deadline, which the
+database refuses), a person behind 6 at eight and 1 at three. The live check is
+the `ADD-ON BREAK: N taken` line of the first engine release carrying this.
+
 ## Capacity (not fixed here)
 
 `process_tournament_rebuy` takes the event's `tournaments` row

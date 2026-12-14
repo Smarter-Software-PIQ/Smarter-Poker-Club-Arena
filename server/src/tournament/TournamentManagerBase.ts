@@ -4295,8 +4295,21 @@ export abstract class TournamentManagerBase {
     return Number.isFinite(endMs) && nowMs < endMs;
   }
 
-  /** Purchases in flight at once while the add-on break holds the field. */
-  static readonly ADD_ON_BREAK_CONCURRENCY = 8;
+  /**
+   * Purchases in flight at once while the add-on break holds the field.
+   *
+   * THREE, NOT EIGHT (lane lead-20 ruling, December 14, 2026). One event's
+   * purchases serialize in the database (the event's exclusive rebuy lane and
+   * its tournaments row, both held to commit; addoncap20 measured ~120-160 ms
+   * inside and ~120-135 ms round trip outside on the Nightly 35K of December
+   * 12). With the outside time about equal to the inside time, three in flight
+   * already keep the lock busy, so Horse throughput holds; eight only queued
+   * five more Horse purchases on the lock. A person's add-on arrives through the
+   * same lock in arrival order, so it now waits behind about two Horse
+   * purchases instead of about seven. Pinned by TheAddOnBreakServesTheWholeField
+   * (the lock model: same Horses served at 3 as at 8, a person behind at most 2).
+   */
+  static readonly ADD_ON_BREAK_CONCURRENCY = 3;
   /** Eligibility reads must finish inside this bounded preparation budget. */
   static readonly ADD_ON_BREAK_PASS_MS = 20_000;
 

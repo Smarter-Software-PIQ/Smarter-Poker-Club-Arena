@@ -120,7 +120,12 @@ it('serves a 500-player field in bounded admissions inside sixty seconds', async
   expect(f.receipts.size).toBe(f.selected.length);
   expect([...f.receipts].sort()).toEqual(f.selected.sort());
   expect(f.calls.length).toBe(f.receipts.size);
-  expect(Date.now() - began).toBeLessThan(40000);
+  // 300 ms per purchase at ADD_ON_BREAK_CONCURRENCY in flight (3 since the
+  // December 14 lead-20 ruling), plus admission slack; inside the minute.
+  expect(Date.now() - began).toBeLessThanOrEqual(
+    Math.ceil(500 / TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY) * 300 + 2_000
+  );
+  expect(Date.now() - began).toBeLessThan(60000);
   expect(f.load.max).toBe(TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY);
 });
 it('an ambiguous early player does not starve later identities', async () => {
