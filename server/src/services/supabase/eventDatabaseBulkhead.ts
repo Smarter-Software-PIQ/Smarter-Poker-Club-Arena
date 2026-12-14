@@ -25,35 +25,43 @@
  * tournament. Ordinary service work, cash tables and the maintenance client
  * carry no event and are never counted, parked or delayed here.
  *
- * THE NUMBERS, AGAINST db_pool = 100 (raised from 40 at 19:51 UTC)
+ * THE NUMBERS ARE FRACTIONS OF THE POOL (2026-12-13)
  *
- *   EVENT_DB_MAX_IN_FLIGHT = 24
- *     The most requests one event may have open. Under a quarter of the pool,
- *     and more than twice what the largest event needs when healthy: at its
- *     busiest healthy five minutes (19:30, catching up, 55 tables) the whole
- *     engine averaged 26 in flight for every event and cash table together and
- *     that event was about 40% of the hands, so roughly 10. A healthy event
- *     never reaches the bound, and a request under the bound is admitted
+ * They were written as absolute numbers against db_pool = 100 (raised from 40
+ * at 19:51 UTC on 2026-11-18). On 2026-12-13 the database moved 4XL -> 2XL and
+ * the PostgREST pool went back to 40 (docs/ops/2XL-AND-CCX33-CUTOVER-RUNBOOK.md,
+ * Part 2 precondition 1), and nothing here moved with it: one event could
+ * still hold 24 and all events 60 - more than the whole pool. That evening the
+ * Prime Time Free Buy (43 tables, horses rebuying at 90%) queued its calls on
+ * its own rebuy lane, its open requests filled the pool, and every table of
+ * every tournament waited about 150 ms longer on every call for ten minutes
+ * (edge p50 110 -> 260 ms, in flight 14 -> 36): incident "Unintended Delay
+ * Between Hands", tournament fold, p95 +1,369 ms. So each limit is now derived
+ * from DB_POOL_SIZE, and the law test refuses a DB_POOL_SIZE that differs from
+ * the db_pool the runbook says production runs.
+ *
+ *   EVENT_DB_MAX_IN_FLIGHT = 40% of the pool (16 at 40)
+ *     The most requests one event may have open. Counted engine-side, so each
+ *     also carries the Ashburn -> Oregon round trip the pool never sees: the
+ *     largest healthy event (Prime Time Free Buy, 43 to 46 tables, 2026-12-13
+ *     02:31-02:43 UTC) held about 10 engine-side (edge 9 to 12 server-side for
+ *     the whole engine). A healthy event stays under the bound and is admitted
  *     synchronously: no timer, no promise, no added delay between hands.
  *
  *   EVENT_DB_MIN_IN_FLIGHT = 6
  *     Where a troubled event's bound settles. Every call that comes back slow
  *     (EVENT_DB_SLOW_CALL_MS) or cancelled halves the bound, at most once a
- *     second, so 24 -> 12 -> 6 inside about two seconds of the first slow
- *     answer. A fully stuck event then holds 6 of 100 slots, not 30 to 40 of
- *     40. Six is kept rather than one because a merely slow event still has to
- *     finish its hands, and one lock serialises its calls in the database
- *     whatever the engine sends.
+ *     second, so 16 -> 8 -> 6 inside about two seconds of the first slow
+ *     answer. Six is kept rather than one because a merely slow event still
+ *     has to finish its hands, and one lock serialises its calls in the
+ *     database whatever the engine sends.
  *
- *   ALL_EVENTS_DB_MAX_IN_FLIGHT = 60
- *     Every event together. Ten events stuck at once at their floor is 60, and
- *     60 leaves 40 slots that no tournament can take: the size of the entire
- *     pool cash, service work and players had to themselves before this
- *     incident. When this total binds, free slots are handed round the waiting
- *     events one at a time, so a large event cannot starve a small one.
- *
- *   Worst case for one event: 24 slots for one statement timeout (8 s) while
- *   its first slow answers come back, then 6.
+ *   ALL_EVENTS_DB_MAX_IN_FLIGHT = 60% of the pool (24 at 40)
+ *     Every event together. 40% of the pool (16 at 40) is out of every
+ *     tournament's reach: cash hand commits, service work and players' own
+ *     reads always find a connection. When this total binds, free slots are
+ *     handed round the waiting events one at a time, so a large event cannot
+ *     starve a small one.
  *
  * WHAT A PARKED CALL IS. Not a new kind of wait. It is parked inside the same
  * per-attempt deadline and caller abort the request would have had on the
@@ -67,7 +75,7 @@
  * or our own deadline keeps its slot closed for a jittered, doubling pause
  * (EVENT_DB_BACKOFF_BASE_MS up to EVENT_DB_BACKOFF_MAX_MS) before the event's
  * next parked call is let through. One good answer clears it. A healthy event
- * with a single refused call lends one of its 24 slots for 50 to 100 ms.
+ * with a single refused call lends one of its slots for 50 to 100 ms.
  *
  * WHAT IT DOES NOT CHANGE. No request is reordered within a table: a table's
  * calls are awaited one after another by its own loop, and parked calls leave
@@ -83,14 +91,16 @@
 
 import { AsyncLocalStorage } from 'node:async_hooks';
 
-/** PostgREST `db_pool` on the production project, as set 2026-11-18 19:51 UTC. */
-export const DB_POOL_SIZE = 100;
-/** Healthy ceiling for one event. See the arithmetic above. */
-export const EVENT_DB_MAX_IN_FLIGHT = 24;
+/** PostgREST `db_pool` on the production project: 40 since the 2XL cutover of
+ * 2026-12-13 (it was 100 from 2026-11-18). Must equal the db_pool named in
+ * docs/ops/2XL-AND-CCX33-CUTOVER-RUNBOOK.md; the law test reads it there. */
+export const DB_POOL_SIZE = 40;
+/** Healthy ceiling for one event: 40% of the pool. See the arithmetic above. */
+export const EVENT_DB_MAX_IN_FLIGHT = Math.floor(DB_POOL_SIZE * 0.4);
 /** Floor a troubled event's bound settles at. */
 export const EVENT_DB_MIN_IN_FLIGHT = 6;
-/** Every event together; the rest of the pool is out of any tournament's reach. */
-export const ALL_EVENTS_DB_MAX_IN_FLIGHT = 60;
+/** Every event together: 60% of the pool; the rest is out of any tournament's reach. */
+export const ALL_EVENTS_DB_MAX_IN_FLIGHT = Math.floor(DB_POOL_SIZE * 0.6);
 /** An answer slower than this is evidence the event's lane is congested.
  * Healthy p95 across the hand-path RPCs is 150 to 1,100 ms. */
 export const EVENT_DB_SLOW_CALL_MS = 2_000;
@@ -291,6 +301,10 @@ export interface EventDbBulkheadSnapshot {
   parkedTotal: number;
   parkTimeoutsTotal: number;
   refusedFullTotal: number;
+  /** The full per-event bound; an event whose `limit` is below it is throttled. */
+  maxPerEvent: number;
+  /** The bound on every event together. */
+  maxAllEvents: number;
   events: Array<{ key: string; inFlight: number; cooling: number; limit: number; parked: number }>;
 }
 
@@ -557,6 +571,8 @@ export class EventDatabaseBulkhead {
       parkedTotal: this.parkedTotal,
       parkTimeoutsTotal: this.parkTimeoutsTotal,
       refusedFullTotal: this.refusedFullTotal,
+      maxPerEvent: this.maxPerEvent,
+      maxAllEvents: this.maxAllEvents,
       events: [...this.events].map(([key, state]) => ({
         key,
         inFlight: state.inFlight,
