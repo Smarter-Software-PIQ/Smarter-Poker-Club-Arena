@@ -2702,7 +2702,14 @@
       "refusedBy": [
         "scripts/ci/check-new-migration-version-collisions.mjs namingProblems: name is 72 characters (production stored the full name in supabase_migrations.schema_migrations)"
       ],
-      "liveVerdict": "Read 2026-12-10 10:08 Chicago: 16 active Midway series, 74 weekly starts; Sunday 200 Deep Stack (4a367d72) active Sundays 13:00 with the Dec 13 booking registering; Afternoon Deep Stack (NLH) (b14c7932) active every day at 14:30 with today's booking registering; fn_ca_midway_weekly_catalog() returns 145 entries."
+      "liveVerdict": "Read 2026-12-10 10:08 Chicago: 16 active Midway series, 74 weekly starts; Sunday 200 Deep Stack (4a367d72) active Sundays 13:00 with the Dec 13 booking registering; Afternoon Deep Stack (NLH) (b14c7932) active every day at 14:30 with today's booking registering; fn_ca_midway_weekly_catalog() returns 145 entries.",
+      "postImages": [
+        {
+          "function": "public.fn_ca_midway_weekly_catalog()",
+          "md5": "ea38585bb7222357cc33764df59ea389"
+        }
+      ],
+      "postImageDerivation": "the pre-image 20261210163403 pins, and reproduced 2026-12-14 by undoing 20261212225327 and 20261210163403 on the installed catalog"
     },
     {
       "version": "20261210163403",
@@ -2716,7 +2723,14 @@
       "refusedBy": [
         "applied through the Supabase MCP before its pull request; recorded so the applier never replays it"
       ],
-      "liveVerdict": "Read 2026-12-10 10:35 Chicago: 20 active Midway series, 102 weekly starts, 170,250 GTD; the only active satellites are the four Sunday Deep Stack satellite series."
+      "liveVerdict": "Read 2026-12-10 10:35 Chicago: 20 active Midway series, 102 weekly starts, 170,250 GTD; the only active satellites are the four Sunday Deep Stack satellite series.",
+      "postImages": [
+        {
+          "function": "public.fn_ca_midway_weekly_catalog()",
+          "md5": "1c8fd69ca6ffb8e3320034690054e13b"
+        }
+      ],
+      "postImageDerivation": "reproduced 2026-12-14 from the installed catalog by undoing 20261212225327, the only later change to it; the same reconstruction one step further reproduces ea38585b, the pre-image this recording pinned"
     }
   ]
 }
