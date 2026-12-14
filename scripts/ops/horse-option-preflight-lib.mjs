@@ -808,6 +808,133 @@ export function checkChangelog(tree, option, changedFiles = []) {
   return result('changelog', T, WARN, `no docs/changelog entry names ${option}`, `Add docs/changelog/<YYYY-MM-DD>-<slug>.md naming ${option}, what it changes and that it ships dark.`, [PATHS.changelogDir]);
 }
 
+// ── 11b. the engine image carries what the change's runtime sources import ─────────────────────────────────────
+// The engine image compiles server/tsconfig.emit.json (noResolve, noCheck): it emits the TypeScript files of
+// tsconfig.runtime.json (everything under src/ minus its "exclude") and ONLY the JSON files its own "files" list
+// names. A runtime source that imports a JSON table missing from that list, or a module the runtime exclude drops,
+// type-checks and tests green and then ships an engine image without the file (#13368 on 2026-12-13: a new river
+// table imported by the option's code, red in hosted "Compile the engine" only; the preflight did not look).
+export const EMIT_CONFIG = 'server/tsconfig.emit.json';
+export const RUNTIME_CONFIG = 'server/tsconfig.runtime.json';
+
+/** tsconfig "exclude" glob (relative to server/) as an anchored regex over a server-relative path or its prefix. */
+export function excludeGlobRegex(rule) {
+  const segs = rule.replace(/^(\.\/)+/, '').replace(/^\/+|\/+$/g, '').replace(/\/+/g, '/').split('/');
+  const parts = [];
+  for (let i = 0; i < segs.length; i++) {
+    const seg = segs[i];
+    if (seg === '**') {
+      if (i === segs.length - 1) parts.push(parts.length ? '(?:/.*)?' : '.*');
+      else parts.push(parts.length ? '/(?:.+/)?' : '(?:.+/)?');
+    } else {
+      if (parts.length && !parts[parts.length - 1].endsWith('/)?')) parts.push('/');
+      parts.push(seg.replace(/[.+^${}()|[\]\\]/g, '\\$&').replace(/\*/g, '[^/]*').replace(/\?/g, '[^/]'));
+    }
+  }
+  return new RegExp(`^${parts.join('')}$`);
+}
+
+const parseJsonOrNull = (text) => {
+  try {
+    return JSON.parse(text);
+  } catch {
+    return null;
+  }
+};
+
+/** A predicate: is this server/ path a TypeScript file the engine image emits (tsconfig.runtime.json minus exclude)? */
+export function runtimeSourcePredicate(tree) {
+  const cfg = parseJsonOrNull(tree.read(RUNTIME_CONFIG) ?? '') ?? {};
+  const rx = (cfg.exclude ?? []).filter((p) => p.startsWith('src/')).map(excludeGlobRegex);
+  return (serverRel) => {
+    if (!/^src\/.*\.(ts|mts|cts|tsx)$/.test(serverRel) || serverRel.endsWith('.d.ts')) return false;
+    if (/\.(test|spec)\.(ts|mts|cts|tsx)$/.test(serverRel) || serverRel.split('/').includes('__tests__')) return false;
+    const segs = serverRel.split('/');
+    for (let end = 1; end <= segs.length; end++) if (rx.some((r) => r.test(segs.slice(0, end).join('/')))) return false;
+    return true;
+  };
+}
+
+/** Relative module specifiers of static imports/exports, import(), typeof import() and require(); comments stripped. */
+export function moduleSpecifiers(text) {
+  const code = String(text)
+    .replace(/\/\*[\s\S]*?\*\//g, '')
+    .replace(/(^|[^:\\'"`])\/\/.*$/gm, '$1');
+  const out = new Set();
+  for (const re of [
+    /\b(?:import|export)\s+(?:type\s+)?(?:[\w*{}\s,$]+\s+from\s+)?['"]([^'"]+)['"]/g,
+    /\bimport\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+    /\brequire\s*\(\s*['"]([^'"]+)['"]\s*\)/g,
+  ])
+    for (const m of code.matchAll(re)) out.add(m[1]);
+  return [...out];
+}
+
+const joinRel = (dir, spec) => {
+  const out = dir.split('/').filter(Boolean);
+  for (const s of spec.split('/')) {
+    if (s === '' || s === '.') continue;
+    if (s === '..') out.pop();
+    else out.push(s);
+  }
+  return out.join('/');
+};
+
+/** The server/ path a relative specifier lands on in the tree ('.js' resolves to its '.ts'), or null. */
+function resolveServerModule(tree, fromServerRel, spec) {
+  const dir = fromServerRel.split('/').slice(0, -1).join('/');
+  const base = joinRel(dir, spec);
+  if (/\.json$/i.test(base)) return base;
+  const stem = base.replace(/\.(m|c)?js$/, '');
+  for (const c of [`${stem}.ts`, `${stem}.tsx`, `${stem}.mts`, `${stem}.cts`, base, `${stem}/index.ts`])
+    if (/\.(ts|tsx|mts|cts)$/.test(c) && tree.exists(`server/${c}`)) return c;
+  return null;
+}
+
+/**
+ * Every changed runtime server source: each relative import must reach a file the engine image carries (a JSON file
+ * listed in tsconfig.emit.json "files", or a TypeScript file tsconfig.runtime.json does not exclude). Pure.
+ */
+export function checkEngineEmitsImports(tree, changedFiles = []) {
+  const T = 'the engine image carries every file the change\'s runtime code imports (server/tsconfig.emit.json)';
+  const isRuntime = runtimeSourcePredicate(tree);
+  const sources = changedFiles
+    .filter((f) => f.startsWith('server/'))
+    .map((f) => f.slice('server/'.length))
+    .filter((rel) => isRuntime(rel) && tree.exists(`server/${rel}`));
+  if (!sources.length) return result('engine-emit', T, PASS, 'no runtime server source in the change');
+  const emit = parseJsonOrNull(tree.read(EMIT_CONFIG) ?? '');
+  if (!emit) return result('engine-emit', T, NOT_RUN, `${EMIT_CONFIG} is missing or not JSON`);
+  const emitted = new Set((emit.files ?? []).map((f) => f.replace(/^\.\//, '')));
+  const gaps = [];
+  const files = new Set();
+  for (const rel of sources) {
+    for (const spec of moduleSpecifiers(tree.read(`server/${rel}`) ?? '')) {
+      if (!spec.startsWith('.')) continue;
+      const target = resolveServerModule(tree, rel, spec);
+      if (target === null || !target.startsWith('src/')) continue;
+      if (/\.json$/i.test(target)) {
+        if (!emitted.has(target)) {
+          gaps.push(`${target} (JSON, not in "files") <- ${rel}`);
+          files.add(EMIT_CONFIG);
+        }
+      } else if (!isRuntime(target)) {
+        gaps.push(`${target} (excluded by tsconfig.runtime.json) <- ${rel}`);
+        files.add(RUNTIME_CONFIG);
+      }
+    }
+  }
+  if (!gaps.length) return result('engine-emit', T, PASS, `${sources.length} changed runtime source(s): every relative import is emitted`);
+  return result(
+    'engine-emit',
+    T,
+    FAIL,
+    `the built engine would not carry: ${gaps.slice(0, 6).join('; ')}${gaps.length > 6 ? `; +${gaps.length - 6} more` : ''} (hosted "Compile the engine" and aRuntimeSourceImportsOnlyEmittedJson fail)`,
+    'Add each JSON table to server/tsconfig.emit.json "files" (path from server/, e.g. "src/engine/<Table>.json"), or read it at run time with readFileSync as OmahaMathCoreTables.ts does; a runtime module must not sit under a tsconfig.runtime.json "exclude" pattern.',
+    [...files]
+  );
+}
+
 // ── 12. the laws to run ────────────────────────────────────────────────────────────────────────────────────────
 export const ROOT_OPTION_LAWS = Object.freeze([
   'tests/a-priced-options-prior-is-anchored.law.test.ts',
@@ -838,6 +965,8 @@ export const SERVER_OPTION_LAWS = Object.freeze([
   'src/engine/HorseOptionSwitchMigrationLists.test.ts',
   'src/engine/SecondLookIsNotLive.test.ts',
   'src/engine/horseOptions/aNewOptionDeclaresItselfInItsOwnFile.law.test.ts',
+  // a runtime source imports JSON only when tsconfig.emit.json emits it; hosted CI ran it, this did not (#13368)
+  'src/engine/aRuntimeSourceImportsOnlyEmittedJson.law.test.ts',
 ]);
 /** The pre-push hook's decision-digest laws (CA_DIGEST_LAWS), selected for HorseLogic, its imports, or a reference source. */
 export const SERVER_DIGEST_LAWS = Object.freeze([

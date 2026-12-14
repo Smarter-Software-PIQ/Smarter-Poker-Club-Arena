@@ -31,7 +31,7 @@ import {
   defaultOpenRecordsPr,
 } from './horse-option-switch-records.mjs';
 import {
-  DEFAULT_MIN_PICKUP_WORKERS,
+  resolvePickupMinWorkers,
   EVIDENCE_REQUIRED_STATES,
   LEGAL_STATES,
   SHADOW_STATES,
@@ -66,6 +66,8 @@ import {
   parseSupabaseQueryJson,
   perOptionStageCountersServing,
   snapshotFromRows,
+  buildStyleConfigReceiptsSql,
+  summarizeStyleConfigReceipts,
 } from './horse-option-switch-lib.mjs';
 import { declaredReleaseDefault } from './horse-option-declarations.mjs';
 
@@ -280,6 +282,8 @@ async function handleStatus(flags, deps) {
   const servingRegistries = deps.queryDb(queries.servingRegistries);
   const dbMaintenance = loadDbMaintenance(deps.queryDb);
   const recentConfigAlarms = deps.queryDb(queries.recentConfigAlarms);
+  // the style holder counts its own receipts (style_switch_config_*), including its hold receipts
+  const styleConfig = summarizeStyleConfigReceipts(deps.queryDb(buildStyleConfigReceiptsSql()), nowUtc);
   const engineHealth = await deps.fetchHealth(flags.healthUrl);
   const ownerWindowsConfig = loadOwnerWindows(flags.windowsFile, deps.readFile);
   const inboxText = loadInboxText(flags.inboxFile, deps.readFile);
@@ -318,6 +322,7 @@ async function handleStatus(flags, deps) {
       held: !maintenanceHold.ok,
       holds: maintenanceHold.holds ?? [],
     },
+    styleConfig,
     switchRowCount: switchRows.length,
     activeShadow,
     recentConfigAlarms,
@@ -348,6 +353,7 @@ async function handleStatus(flags, deps) {
     `   maintenance/cutover hold: ${
       summary.maintenanceHold.held ? `HELD (${summary.maintenanceHold.holds.join('; ')})` : 'clear'
     }`,
+    `   style holder configuration: ${styleConfig.line}`,
     `   switch rows: ${summary.switchRowCount} total; active shadow/on_shadow: ${
       activeShadow.length > 0
         ? activeShadow.map((r) => `${r.option}=${r.state}`).join(', ')
@@ -769,13 +775,18 @@ async function handleVerifyPickup(positionals, flags, deps) {
   const [option, expectedState] = positionals;
   const sql = buildPickupTelemetrySql(option, expectedState);
   const telemetryRows = deps.queryDb(sql);
+  // the bar is the engine's own decision-worker count unless --min-workers is given (never a fixed 8)
+  const bar = resolvePickupMinWorkers({
+    flag: flags.minWorkers ?? null,
+    health: flags.minWorkers === null || flags.minWorkers === undefined ? await deps.fetchHealth(flags.healthUrl) : null,
+  });
 
   const verdict = evaluatePickup({
     option,
     expectedState,
     telemetryRows,
     baseline: flags.baseline,
-    minWorkers: flags.minWorkers ?? DEFAULT_MIN_PICKUP_WORKERS,
+    minWorkers: bar.minWorkers,
     alarmBaseline: flags.alarmBaseline ?? {},
   });
 
@@ -783,6 +794,7 @@ async function handleVerifyPickup(positionals, flags, deps) {
     command: 'verify-pickup',
     option,
     expectedState,
+    minWorkersSource: bar.source,
     ...verdict,
   };
 
@@ -792,7 +804,7 @@ async function handleVerifyPickup(positionals, flags, deps) {
     deps.stdout(
       [
         `== VERIFY PICKUP ${option} == ${expectedState}`,
-        `   feature: ${verdict.targetFeature} fires=${verdict.currentFires} baseline=${verdict.baseline} delta=${verdict.delta} (need >= ${verdict.minWorkers})`,
+        `   feature: ${verdict.targetFeature} fires=${verdict.currentFires} baseline=${verdict.baseline} delta=${verdict.delta} (need >= ${verdict.minWorkers}: ${bar.source})`,
         `   config alarms: ${
           verdict.alarms.length > 0
             ? verdict.alarms.map((a) => `${a.feature}(+${a.delta})`).join(', ')
