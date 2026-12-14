@@ -24059,9 +24059,12 @@ function holdemPreflopAllInCallScenarios(
   // (a re-jam, or a jam over a 3-bet) is read from the MEASURED re-jam range (HorseHoldemTournamentRejamRange data: each
   // player once, a cell needs 10 players and no player over 30% of its weight, moved by the re-jammer's own re-raise
   // record past 2 standard errors), never the generic widths; where no cell is measured, the generic widths (the stated
-  // fallback). Precomputed cells, the same ranges at lower cost. Nothing changes where no head is priced.
+  // fallback). Read through the measured re-jam pick (measuredJam) after the option-off range is chosen, so the
+  // option-off pick point is untouched. Nothing changes where no head is priced.
   const dueRejamMeasured = dueHeadChipsTotal > 0;
-  const rejamMeasuredOn = (solvedJamOn && rejamMeasured) || dueRejamMeasured;
+  // receipts only: the one re-jammer read that way, his range as priced and his option-off range
+  const dueRejamPairs: Array<{ onRange: HoldemClassRange; offRange: HoldemClassRange }> = [];
+  const rejamMeasuredOn = solvedJamOn && rejamMeasured;
   const measuredJam = (raiseIndex: number, p: SeatPlayer): HoldemClassRange | null => {
     let lvl = bb;
     const raised: Array<{ amount: number; jam: boolean }> = [];
@@ -24088,7 +24091,7 @@ function holdemPreflopAllInCallScenarios(
         | { smallBlind?: number | null; bigBlind?: number }
         | undefined;
       found = (
-        opts.holdemTournamentRejamCallReadsPrecomputedRange === true || dueRejamMeasured
+        opts.holdemTournamentRejamCallReadsPrecomputedRange === true
           ? measuredRejamRangePrecomputed
           : measuredRejamRange
       )({
@@ -24160,6 +24163,15 @@ function holdemPreflopAllInCallScenarios(
   const ranges = inPot.map((p) => {
     const role = roles.get(p.seat);
     const base = roleRange(role, p);
+    // holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): a re-jam in a pot where a head is priced reads
+    // the measured re-jam range (see dueRejamMeasured); where no cell is measured, the option-off range above
+    if (dueRejamMeasured && role && (role.kind === 'rejam' || role.kind === 'jam_over_three_bet')) {
+      const measured = measuredJam(role.raiseIndex, p);
+      if (measured !== null) {
+        dueRejamPairs.push({ onRange: measured, offRange: base });
+        return measured;
+      }
+    }
     if (
       shortBountyOn &&
       role &&
@@ -24405,30 +24417,8 @@ function holdemPreflopAllInCallScenarios(
     ...(dueHeadChipsTotal > 0
       ? {
           dueHeadChips: dueHeadChipsTotal,
-          dueRejamRead: inPot.some((p) => {
-            const k = roles.get(p.seat)?.kind;
-            return k === 'rejam' || k === 'jam_over_three_bet';
-          }),
-          dueRejamLean: (() => {
-            // receipts only: the single re-jammer in the pot, the range the option-off price would read for him
-            const idx = inPot
-              .map((p, i) => ({ i, k: roles.get(p.seat)?.kind }))
-              .filter((x) => x.k === 'rejam' || x.k === 'jam_over_three_bet');
-            if (idx.length !== 1) return null;
-            const p = inPot[idx[0].i];
-            const role = roles.get(p.seat) as PreflopRole & { raiseIndex: number };
-            const depth = depthOf(p);
-            const offRange = rejamCallRange({
-              measuredOn: solvedJamOn && rejamMeasured,
-              measured: () => measuredJam(role.raiseIndex, p),
-              solved: () => solvedJam(role.raiseIndex, p),
-              widths: () =>
-                holdemTopRange(
-                  idx[0].k === 'rejam' ? rejamWidth(depth) : overThreeBetJamWidth(depth)
-                ),
-            });
-            return { onRange: ranges[idx[0].i], offRange };
-          })(),
+          dueRejamRead: dueRejamPairs.length > 0,
+          dueRejamLean: dueRejamPairs.length === 1 ? dueRejamPairs[0] : null,
         }
       : {}),
   };

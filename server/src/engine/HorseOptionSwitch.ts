@@ -1500,7 +1500,7 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
   holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool: [
     HOLDEM,
     "Hold'em bounty tournaments, preflop: the call of an all-in at <= 25bb and the first-in jam at <= 15bb, where the Horse covers the player at risk",
-    'the head joins the price at the committed pool plus the add-ons the seated field is due; a re-jam is read from its measured range; a chart fold changes only where min(chip EV, 0) + head EV > 0',
+    'head priced on the committed pool plus add-ons due; a re-jam reads its measured range; a chart fold changes only where min(chip EV, 0) + head EV > 0',
   ],
   holdemTournamentShortHandedBlindsReadTheOpener: [
     HOLDEM,

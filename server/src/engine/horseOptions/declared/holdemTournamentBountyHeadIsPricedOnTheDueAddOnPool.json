@@ -208,14 +208,6 @@
       "noteDueHeadChange": [
         3,
         "holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool per-hand receipt: names a decision the head changed and the band of the head used (noteFire + noteDecisionRuleReceipt); it returns nothing and decides nothing"
-      ],
-      "holdemDueHeadOffVerdict": [
-        1,
-        "holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool per-hand receipt: the option-off verdict (the decision's own scenarios, no head, the re-jammer's range change on the fixed class table), only to name the decision in the receipt; the decision returned is not taken from it"
-      ],
-      "holdemDueHeadOffLook": [
-        1,
-        "holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool per-hand receipt: the exact option-off price of the same call, run only with telemetry on where the class-table look sits near the price, only to name the decision in the receipt; the decision returned is not taken from it"
       ]
     },
     "outside": {
@@ -226,6 +218,10 @@
       "tele: boolean,": [
         1,
         "holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool: the telemetry flag parameter of holdemDueHeadChartCall, read only to gate receipts"
+      ],
+      "near && tele ? holdemDueHeadOffLook(player, gs, vi, opts) : pricedCall.dueHead.offVerdict;": [
+        1,
+        "holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool per-hand receipt: the exact option-off price of the same call, run only with telemetry on where the class-table look sits near the price, only to name the decision in the receipt; the decision returned is not taken from it"
       ]
     }
   }
