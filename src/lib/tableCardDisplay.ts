@@ -1,3 +1,4 @@
+import { normalizeCards } from '../utils/tableGeometry';
 import { enumToTitleCase } from '../utils/titleCase';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
@@ -337,7 +338,18 @@ export type HeroCardVerdict = { ok: true } | { ok: false; reason: HeroCardReject
 
 const ACCEPTED: HeroCardVerdict = { ok: true };
 
+// Public card backs preserve positions. A private holding must prove every card.
+export function isPrivateHolding(raw: unknown): boolean {
+  if (!Array.isArray(raw) || raw.length < 2) return false;
+  const cards = normalizeCards(raw);
+  return (
+    cards.length === raw.length &&
+    new Set(cards.map(({ rank, suit }) => rank + suit)).size === cards.length
+  );
+}
+
 export function heroHoleCardsAreForThisHand(args: {
+  requirePrivateIdentity?: boolean;
   /** table_id on the row, when the source carries one. */
   rowTableId?: unknown;
   /** The table this component is rendering. */
@@ -373,7 +385,9 @@ export function heroHoleCardsAreForThisHand(args: {
     return { ok: false, reason: 'wrong-table' };
   }
 
-  if (!Array.isArray(cards) || cards.length === 0) return { ok: false, reason: 'no-cards' };
+  if (args.requirePrivateIdentity && (!tableId || rowTableId !== tableId))
+    return { ok: false, reason: 'wrong-table' };
+  if (!Array.isArray(cards) || !isPrivateHolding(cards)) return { ok: false, reason: 'no-cards' };
 
   /* The hand. Only a row from an OLDER hand is refused. A row from a NEWER one
      is the next deal arriving before this client has processed HAND_STARTED,
@@ -386,6 +400,8 @@ export function heroHoleCardsAreForThisHand(args: {
     typeof currentHandNumber === 'number' && Number.isFinite(currentHandNumber)
       ? currentHandNumber
       : 0;
+  if (args.requirePrivateIdentity && (!Number.isSafeInteger(rowHand) || rowHand <= 0))
+    return { ok: false, reason: 'stale-hand' };
   if (rowHand > 0 && liveHand > 0 && rowHand < liveHand) {
     return { ok: false, reason: 'stale-hand' };
   }

@@ -47,7 +47,7 @@ export default function PreActionBar({
   handlerRef,
 }: PreActionBarProps) {
   // ── Hooks MUST be called unconditionally (React rules-of-hooks) ──────────
-  const swipeStartX = useRef<number | null>(null);
+  const swipeStart = useRef<{ id: number; x: number; y: number } | null>(null);
   const suppressNextClickRef = useRef(false);
   if (handlerRef) handlerRef.current = onPreActionChange;
   useEffect(() => {
@@ -70,15 +70,20 @@ export default function PreActionBar({
   const onPointerDown = useCallback((e: React.PointerEvent<HTMLDivElement>) => {
     // Mouse drag is fine, but ignore secondary buttons / touch-pen contexts.
     if (e.pointerType === 'mouse' && e.button !== 0) return;
-    swipeStartX.current = e.clientX;
+    if (swipeStart.current && swipeStart.current.id !== e.pointerId) {
+      swipeStart.current = null;
+      return;
+    }
+    swipeStart.current = { id: e.pointerId, x: e.clientX, y: e.clientY };
   }, []);
 
   const onPointerUp = useCallback(
     (e: React.PointerEvent<HTMLDivElement>) => {
-      const startX = swipeStartX.current;
-      swipeStartX.current = null;
-      if (startX === null) return;
-      const dx = e.clientX - startX;
+      const start = swipeStart.current;
+      swipeStart.current = null;
+      if (!start || start.id !== e.pointerId) return;
+      const dx = e.clientX - start.x;
+      if (Math.abs(dx) <= Math.abs(e.clientY - start.y)) return;
       if (Math.abs(dx) < 40) return; // tap, not swipe — let the button click fire
       // A swipe that begins and ends on the SAME button still produces a
       // click, so the gesture would both step the selection and toggle the
@@ -217,9 +222,11 @@ export default function PreActionBar({
       className={`pre-action-bar notranslate${preAction ? ' pre-action-bar--armed' : ''}`}
       translate="no"
       data-armed={preAction || undefined}
+      // The row owns horizontal slides. Its parent also handles table swipes.
+      onTouchStart={(event) => event.stopPropagation()}
       onPointerDown={onPointerDown}
       onPointerUp={onPointerUp}
-      onPointerCancel={() => (swipeStartX.current = null)}
+      onPointerCancel={() => (swipeStart.current = null)}
     >
       <div className="pre-action-buttons">
         {/* Bible V8 §4.15: auto_fold / auto_check_fold */}
