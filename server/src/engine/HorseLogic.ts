@@ -1514,6 +1514,13 @@ import {
   rejamCallRange,
   rejamOwnScale,
 } from './HorseHoldemTournamentRejamRange.js';
+import {
+  clearReshovePending,
+  holdemShortStackReshoveReference,
+  reshoveOfLastDecision,
+  reshoveOwns,
+  reshoveUnpricedOfLastDecision,
+} from './HorseHoldemTournamentShortStackReshove.js';
 import { equityVsRange } from './HorseHoldemTournamentRaiseDefence.js';
 import { measuredRejamRangePrecomputed } from './HorseHoldemTournamentRejamRangePrecomputed.js';
 import { hashSeed } from './equity/SeededRandom.js';
@@ -14935,6 +14942,73 @@ export function commitUnderPotCall(
 }
 
 /**
+ * holdemTournamentShortStackReshoveIsPriced (default OFF; HorseHoldemTournamentShortStackReshove): the LAST step of the
+ * decision, after every rule and arbiter has answered (HorseLogic.decide's captured run). Where a Horse that is not in a
+ * blind faces one first-in raise (and only callers) at 25bb effective or less and the answer is a fold, a call or an all
+ * in, the answer becomes the best priced of the three (a non-all-in re-raise is kept). The per-hand receipt names every
+ * changed answer. Off: the decision it was given, untouched.
+ */
+function holdemShortStackReshoveFinal(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (opts.holdemTournamentShortStackReshoveIsPriced !== true) return decision;
+  const tele = telemetryOn(opts);
+  const t = trustedTournamentContext(gs);
+  const out = holdemShortStackReshoveReference(decision, player, gs, opts, {
+    inScope:
+      holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant)) &&
+      t !== undefined &&
+      t.satellite !== true,
+    bountyEvent:
+      gs.tournament?.isPko === true ||
+      gs.tournament?.isBounty === true ||
+      gs.tournament?.isMysteryBounty === true ||
+      (gs.tournament?.bountyFactor ?? 0) > 0,
+    pairwiseFactor: (opponent, risk) =>
+      withOpponentPrizeEquity(true, () =>
+        opponentPayJumpFactor(
+          gs,
+          player.user_id,
+          player.stack + player.bet,
+          { userId: opponent.user_id, chips: opponent.stack + opponent.bet },
+          risk
+        )
+      ),
+  });
+  const rs = reshoveOfLastDecision();
+  const why = reshoveUnpricedOfLastDecision();
+  if (tele) {
+    // Literal keys: the ledger contract finds each receipt by its noteFire call.
+    if (why === 'kept_raise') noteFire('holdem_tournament_reshove_kept_raise_seen');
+    if (why === 'kept_bounty') noteFire('holdem_tournament_reshove_kept_bounty_seen');
+    if (why === 'unpriced') noteFire('holdem_tournament_reshove_unpriced_seen');
+    if (rs) {
+      noteFire('holdem_tournament_reshove_priced_seen');
+      if (rs.bubble > 1) noteFire('holdem_tournament_reshove_prize_zone_seen');
+      if (!rs.changed) noteFire('holdem_tournament_reshove_kept_seen');
+    }
+    if (rs?.changed === true && out !== decision) {
+      if (rs.shape === 'fold') noteFire('holdem_tournament_reshove_fold');
+      else if (rs.shape === 'call') noteFire('holdem_tournament_reshove_call');
+      else noteFire('holdem_tournament_reshove_all_in');
+      noteDecisionRuleReceipt(
+        rs.shape === 'fold'
+          ? 'holdem_tournament_reshove_fold'
+          : rs.shape === 'call'
+            ? 'holdem_tournament_reshove_call'
+            : 'holdem_tournament_reshove_all_in',
+        { action: decision.action, amount: decision.amount ?? null },
+        { action: out.action, amount: out.amount ?? null }
+      );
+    }
+  }
+  return out;
+}
+
+/**
  * Dan 2026-10-25: in no-limit hold'em a premium (QQ+, AK) is never played
  * passively, and a dominated offsuit hand folds to a big 3-bet. See
  * HorseHoldemPremiumAggression.ts. Applied after every other layer, and the
@@ -14948,6 +15022,8 @@ export function holdemPremiumAggression(
   opts: HorseDecideOpts = {}
 ): HorseDecision {
   if (opts.holdemPremiumAggression === false) return input;
+  // holdemTournamentShortStackReshoveIsPriced (default OFF): its priced fold, call or all in stands at the commit-time run.
+  if (reshoveOwns(input)) return input;
   // Hold'em tournament raise defence (default OFF): its priced answer is not re-ruled here.
   if (holdemRaiseDefenceOwns(input, telemetryOn(opts))) return input;
   // Hold'em tournament all-seat short-stack defence (default OFF): its priced answer stands.
@@ -27207,14 +27283,19 @@ export class HorseLogic {
                   decidePriced
                 );
               const runCaptured = () =>
-                HorseLogic.decideCaptured(
+                holdemShortStackReshoveFinal(
+                  HorseLogic.decideCaptured(
+                    player,
+                    effectiveGs,
+                    style,
+                    mods,
+                    opts,
+                    rangeCapture,
+                    planReadCapture
+                  ),
                   player,
                   effectiveGs,
-                  style,
-                  mods,
-                  opts,
-                  rangeCapture,
-                  planReadCapture
+                  opts
                 );
               const decidePriced = () =>
                 // The priced-rule mode of this decision (PLO4/PLO5 cash only; off otherwise).
@@ -27608,6 +27689,7 @@ export class HorseLogic {
     plo6RefusalHandOffPending = null;
     huDefendToPricePending = null;
     nearNutFlatExceptionUsed = false;
+    clearReshovePending();
     barrelOutlookAppliedPending = false;
     omahaPricedInPlacePending = 0;
     horseSlowplayPricedPending = null;
