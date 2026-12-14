@@ -3310,16 +3310,15 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     // BvB limp mix from the SB with playable-but-not-open hands.
     // V70: the band is read on the small blind's own order, down to its floor.
     const sbLimpFloor = v70Open ? ctx.gtoOpen!.sbLimpFloor : 0.22;
-    if (
+    if (ppnrC && bvb && toCall > 0 && toCall <= openUnit && openStrength >= sbLimpFloor) {
+      // horsePreflopIsPricedNeverRolled: the small blind limps iff the limp beats the fold
+      if (ppnrC.fires('bvb-limp')) return { a: 'call' };
+    } else if (
       bvb &&
       toCall > 0 &&
       toCall <= openUnit &&
       openStrength >= sbLimpFloor &&
-      (ppnrC
-        ? ppnrC.fires('bvb-limp')
-        : det
-          ? share('PF-bvb-limp', openStrength, sbLimpFloor, openThresh, 0.75)
-          : rand() < 0.75)
+      (det ? share('PF-bvb-limp', openStrength, sbLimpFloor, openThresh, 0.75) : rand() < 0.75)
     ) {
       return { a: 'call' };
     }

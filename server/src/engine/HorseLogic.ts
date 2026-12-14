@@ -9676,12 +9676,6 @@ export function omahaVpipFloorByLimpIntent(
 
 /** preflopDecisionIsDeterministic: in the frame the VPIP-floor call is not drawn (UNPRICED: call iff q >= 0.5). */
 function vpipFloorCallRand(): () => number {
-  if (!preflopDeterministicFrame && ppnrFrame !== null)
-    return () => {
-      // horsePreflopIsPricedNeverRolled: owner ruling, the floor is met by a limp or limp-fold only (never this call)
-      notePpnr('vpip-floor-call');
-      return 1;
-    };
   if (!preflopDeterministicFrame) return fastRandom;
   return () => {
     notePreflopDeterministic('VPF-calldown');
@@ -9699,6 +9693,12 @@ export function vpipFloorCallDown(
 ): HorseDecision {
   const spot = vpipFloorCallDownSpot(decision, player, gs, limpTarget);
   if (!spot) return decision;
+  // horsePreflopIsPricedNeverRolled (default OFF): owner ruling, the floor is met by a limp or limp-fold only, never by
+  // this call (the frame is null off and in every production decision)
+  if (ppnrFrame !== null && preflopDeterministicFrame === null) {
+    notePpnr('vpip-floor-call');
+    return decision;
+  }
   const { toCall, gap } = spot;
   const q = limpTarget !== undefined ? 1 : Math.min(1, VPIP_CALLDOWN_GAIN * gap);
   if (!(rand() < q)) return decision;
@@ -25295,7 +25295,7 @@ export class HorseLogic {
       gameState.stage === 'preflop' &&
       ppnrInScope(player, gameState)
     ) {
-      const stream = saveFastRandom();
+      const ppnrStream = saveFastRandom();
       seedFastRandom(preflopNodeSeed(player, gameState));
       ppnrFrame = opts;
       ppnrDecided = 0;
@@ -25319,7 +25319,7 @@ export class HorseLogic {
         return decided;
       } finally {
         ppnrFrame = null;
-        restoreFastRandom(stream);
+        restoreFastRandom(ppnrStream);
       }
     }
     // THE EQUILIBRIUM ANCHOR (2026-11-26, lane prior-anchor; HorseEquilibriumAnchor.ts): with
@@ -29132,13 +29132,14 @@ export class HorseLogic {
     const pfDet =
       opts.preflopDecisionIsDeterministic === true && preflopDeterministicFrame !== null;
     const ppnr = opts.horsePreflopIsPricedNeverRolled === true && ppnrFrame !== null;
-    const strengthJitter = pfDet
+    // horsePreflopIsPricedNeverRolled: no jitter either (the strength is the hand's own; pf's note is a no-op off its frame)
+    if (ppnr && !pfDet) notePpnr('strength-jitter');
+    const unjittered = pfDet || ppnr;
+    const strengthJitter = unjittered
       ? (notePreflopDeterministic('V7-strength-jitter'), 0)
-      : ppnr
-        ? (notePpnr('strength-jitter'), 0)
-        : opts.horseCoreEvIsDeterministic === true
-          ? 0
-          : fastRandom() * 0.06 - 0.03;
+      : opts.horseCoreEvIsDeterministic === true
+        ? 0
+        : fastRandom() * 0.06 - 0.03;
     strength = clamp01(strength + strengthJitter);
 
     const history = (gs.actionHistory || []).filter((a) => a.stage === 'preflop');
@@ -32932,9 +32933,11 @@ export class HorseLogic {
             })(),
           }
         : {}),
-      rand: pfDet ? preflopDeterministicRefusedRand : ppnr ? ppnrRefusedRand : fastRandom,
+      rand: pfDet ? preflopDeterministicRefusedRand : fastRandom,
       ...(pfDet ? { deterministic: { note: notePreflopDeterministic } } : {}),
-      ...(ppnr && !pfDet ? { pricedNeverRolled: ppnrCtxFor(player, gs, opts) } : {}),
+      ...(ppnr && !pfDet
+        ? { pricedNeverRolled: ppnrCtxFor(player, gs, opts), rand: ppnrRefusedRand }
+        : {}),
       ...(() => {
         if (
           opts.omahaSeatRelativeAggressionIsPriced !== true ||
