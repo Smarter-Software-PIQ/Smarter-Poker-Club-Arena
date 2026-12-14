@@ -42,10 +42,6 @@ const page = readFileSync(resolve(__dirname, '../src/pages/DailyChallengesPage.t
 const dashboard = readDailyChallengesUnit('useDailyMissionDashboard.ts');
 const realtime = readDailyChallengesUnit('useDailyMissionRealtimeCatchUp.ts');
 const surface = readDailyChallengesSurface();
-const completionListener = readFileSync(
-  resolve(__dirname, '../src/components/notifications/ChallengeToastListener.tsx'),
-  'utf8'
-);
 const broadcastHook = readFileSync(
   resolve(__dirname, '../src/hooks/useMasterBusBroadcastChannel.ts'),
   'utf8'
@@ -203,11 +199,12 @@ describe('Daily Missions realtime and render-isolation contract', () => {
     expect(certificationRepair).toContain(
       'EXISTS (SELECT 1 FROM public.profiles p WHERE p.id = v_user_id)'
     );
-    expect(completionListener).toContain(
-      'channelName: userId ? `daily-mission-completion:${userId}` : null'
+    // The dashboard refreshes from the revision stream, without a second
+    // app-wide subscription that interrupts a hand to advertise a reward.
+    expect(realtime).toContain("event: 'daily_mission_revision_changed'");
+    expect(readFileSync(resolve(__dirname, '../src/App.tsx'), 'utf8')).not.toContain(
+      'ChallengeToastListener'
     );
-    expect(completionListener).toContain("event: 'daily_mission_completed'");
-    expect(completionListener).not.toContain("'postgres_changes'");
   });
 
   it('keeps the live clock outside page state and inside subscribing leaves', () => {

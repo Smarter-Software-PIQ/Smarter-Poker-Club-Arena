@@ -303,6 +303,8 @@ Run the applicable local prechecks on the final candidate before push, as requir
 
 ## Access prerequisites and continued ownership
 
+Push before you wait on a person (2026-12-11). Before any step that waits for the owner or another person (a sign-in confirmation, an approval, a question), commit and push every finished change to its owned branch and record the head SHA in the PR or checkpoint. On 2026-12-10 an agent integrated the signup and message notification repairs, then stopped at a GitHub "Confirm access" prompt with the integrated commit only on its own machine; the next agent could not reach it and rebuilt the integration from the pushed branches. Work that exists only in one session's checkout is not handed off.
+
 Check required provider access, reporter identity and secret-store metadata before dependent hosted work. Follow the owner policy for necessary credential repairs without another human approval. A missing input or tool-required handoff applies only to the steps that require it: continue local checks, integration, other running checks and independent publication yourself. Do not stop at a pending question or intermediate milestone; retain the exact owning operation and finish all executable work. Never print secrets or substitute a different reporter to satisfy a trusted check.
 
 ### Daytime release preparation

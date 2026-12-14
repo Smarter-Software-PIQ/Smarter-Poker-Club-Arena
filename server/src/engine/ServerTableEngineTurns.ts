@@ -95,7 +95,10 @@ import { broadcastTimeBankActivation } from '../services/timeBankBroadcast.js';
 import type { HandEvent, SeatedPlayer } from '../types.js';
 import { reportError } from '../services/errorReporter.js';
 import { horseOptionsOn, recordHorseError } from '../services/HorseErrorLog.js';
-import { countHandOptionReceipts } from './HorseHandOptionReceipts.js';
+import {
+  countHandOptionReceipts,
+  noteHandOptionReceiptPointers,
+} from './HorseHandOptionReceipts.js';
 import { horsesInvested, noteHandTrialReceipt } from './HorseTrialHandReceipts.js';
 import { ServerTableEngineSeating } from './ServerTableEngineSeating.js';
 // Static watchdog thresholds live on the Base class (single source of truth).
@@ -789,6 +792,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
       const dealable = this.seatedPlayers.filter(
         (p) =>
           p.stack > 0 &&
+          (p.leave_pending !== true ||
+            (!this.isTournamentTable() && this.dealsInWhileSittingOut(p.user_id))) &&
           // Tournament sit-outs are dealt in (blind-off) — the watchdog must
           // agree with the dealing loop or it would restart an "idle" table.
           (!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
@@ -3844,11 +3849,28 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     if (
       player.is_horse &&
       !this.isOwnClientControlling(player.user_id) &&
+      !this.isBlindedOff(player.user_id) &&
       this.disconnectEngine.isSittingOut?.(this.tableId, player.user_id) &&
       !this.disconnectEngine.isClientSitOut?.(this.tableId, player.user_id)
     ) {
       this.disconnectEngine.sitBack?.(this.tableId, player.user_id);
       enginePlayer.is_sitting_out = false;
+    }
+    // A blinded-off cash seat on a physical table is always auto-checked/folded
+    // as sitting-out, even if a lightning -> must_move reversion dealt its
+    // first physical hand before restoreBlindOffFromSessions() flipped its FSM.
+    if (
+      !this.isTournamentTable() &&
+      !this.isLightningAnchorNow() &&
+      this.isBlindedOff(player.user_id)
+    ) {
+      if (!this.disconnectEngine.isClientSitOut?.(this.tableId, player.user_id)) {
+        this.disconnectEngine.markClientSitOut?.(this.tableId, player.user_id);
+      }
+      if (!this.disconnectEngine.isSittingOut?.(this.tableId, player.user_id)) {
+        this.disconnectEngine.sitOut?.(this.tableId, player.user_id, 'voluntary');
+      }
+      enginePlayer.is_sitting_out = true;
     }
     // A DISCONNECT CAN LENGTHEN A TURN, NEVER SHORTEN IT (2026-12-06). The
     // engine acts for a missing seat no sooner than the ordinary clock and its
@@ -4298,6 +4320,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         // survival, not a ladder — see HorseLogic.satelliteRead.
         satellite: tctx?.satellite ?? false,
         satelliteSeats: tctx?.satelliteSeats ?? 0,
+        // satelliteSeatEquityDecidesBeforeChips (default OFF): the plan the pool funds before entry closes; data only
+        ...(tctx?.satelliteProvisional ? { satelliteProvisional: tctx.satelliteProvisional } : {}),
         // V37 BOUNTIES: whose head is worth what, this hand.
         bountyByUser: tctx?.bountyByUser ?? {},
       },
@@ -6091,6 +6115,12 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
               // THE TRIAL (2026-12-03): the node a trial receipt is kept with, read before the action is applied
               // (public numbers only: the action's ordinal and the chips the hand's Horses had put in).
               let trialNode: { actionOrdinal: number; horseInvestedBefore: number } | null = null;
+              // WHICH DECISION (2026-12-11): the ordinal the accepted action will take, read only when the decision
+              // carries a receipt (a length read: the action itself is untouched).
+              const receiptOrdinal =
+                Array.isArray(pendingOptionReceipts) && pendingOptionReceipts.length > 0
+                  ? this.currentHandActions.length
+                  : -1;
               if (pendingTrialReceipt) {
                 try {
                   const trialPlayers = this.handController?.getState()?.players ?? [];
@@ -6120,6 +6150,17 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                 executedAmount = normalizedAmount;
                 // PER-HAND OPTION RECEIPTS: this decision's action was accepted. An in-memory count, total.
                 countHandOptionReceipts(this.currentHandOptionReceipts, pendingOptionReceipts);
+                // WHICH DECISION: the same receipts with their pointer (street, seat, ordinal, OFF kind). Total.
+                if (receiptOrdinal >= 0)
+                  noteHandOptionReceiptPointers(
+                    this.currentHandOptionReceiptPointers,
+                    pendingOptionReceipts,
+                    {
+                      street: acceptedActions[0]?.record.stage,
+                      seat,
+                      actionOrdinal: receiptOrdinal,
+                    }
+                  );
                 // THE TRIAL: this decision's trial receipt, with its node. An in-memory list, total.
                 noteHandTrialReceipt(this.currentHandTrialReceipts, pendingTrialReceipt, trialNode);
                 // vpipFloorLimpFoldsToARaise (default OFF): the accepted call was the floor's limp; remember it

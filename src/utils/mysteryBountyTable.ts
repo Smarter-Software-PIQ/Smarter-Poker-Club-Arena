@@ -47,6 +47,68 @@ export function claimMysteryLiveAnnouncement(
   return true;
 }
 
+/** True when a tournament row identifies a Mystery Bounty event. */
+export function isMysteryBountyTableRow(
+  row:
+    | {
+        is_mystery_bounty?: unknown;
+        tournament_type?: unknown;
+        variant?: unknown;
+      }
+    | null
+    | undefined
+): boolean {
+  if (!row) return false;
+  if (row.is_mystery_bounty === true) return true;
+  const tournamentType = String(row.tournament_type ?? '')
+    .trim()
+    .toLowerCase();
+  if (tournamentType === 'mystery_bounty' || tournamentType === 'mystery') return true;
+  const variant = String(row.variant ?? '')
+    .trim()
+    .toLowerCase();
+  return variant === 'mystery_bounty' || variant === 'mystery';
+}
+
+type MysteryChestBroadcastHandler = (msg: { payload?: unknown }) => void;
+
+type BroadcastSubscribableChannel = {
+  on: (
+    type: 'broadcast',
+    filter: { event: string },
+    callback: MysteryChestBroadcastHandler
+  ) => unknown;
+};
+
+const mysteryChestOpenedDispatchers = new WeakMap<object, Set<MysteryChestBroadcastHandler>>();
+
+/**
+ * Attach one `mystery_chest_opened` broadcast listener to a shared channel
+ * object without stacking duplicate `.on('broadcast', ...)` bindings across
+ * remounts or concurrent subscribers. Returns a detach function that removes
+ * only this caller's callback.
+ */
+export function attachMysteryChestOpenedListener(
+  channel: BroadcastSubscribableChannel,
+  handler: MysteryChestBroadcastHandler
+): () => void {
+  let listeners = mysteryChestOpenedDispatchers.get(channel);
+  if (!listeners) {
+    listeners = new Set<MysteryChestBroadcastHandler>();
+    mysteryChestOpenedDispatchers.set(channel, listeners);
+    const activeListeners = listeners;
+    channel.on('broadcast', { event: 'mystery_chest_opened' }, (msg) => {
+      for (const listener of [...activeListeners]) {
+        listener(msg);
+      }
+    });
+  }
+  listeners.add(handler);
+  return () => {
+    listeners?.delete(handler);
+  };
+}
+
 /** Is the chest phase open, as the tournament row reports it? */
 export function mysteryChestsLiveFromRow(
   row: { is_mystery_bounty?: unknown; mystery_bounty_stage?: unknown } | null | undefined

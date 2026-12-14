@@ -5,6 +5,11 @@
  * decision once more with the option off for its per-hand receipt. On real PLO4/PLO5 nodes it reaches:
  *  1. total decide time ON / OFF < 3, telemetry off and on;
  *  2. worst case: no decision's ON time (best of 3) exceeds 3 x its OFF time (best of 3) + 5 ms;
+ *     (2026-12-11, CI-reliability lane: the best of 3 is taken over three ROUNDS of every node, off then on per node,
+ *     on the tail-cost meter (thread CPU less the major collection, or the wall clock with a descheduled retry where the
+ *     CPU clock moves in scheduler ticks). Until then the three ON runs of a node ran back to back on the wall clock, so
+ *     one stall or major collection on a loaded runner covered all three: "on 18-77 ms" against a few ms off, on code
+ *     that is fast. Spread over rounds, a stall reaches one reading of a node; a slow path reaches every one.)
  *  3. slow tail: p99 of the ON times <= 3 x p99 of the OFF times.
  */
 import { readFileSync } from 'node:fs';
@@ -12,6 +17,7 @@ import { join } from 'node:path';
 import { gunzipSync } from 'node:zlib';
 import { describe, expect, it } from 'vitest';
 import { measureRelativeCost } from '../testing/relativeCost.js';
+import { measureTailCost } from '../testing/tailCost.js';
 import { turnPotDecide } from './HorseOmahaTurnPotPrior.test-support.js';
 import { PEOPLE_TABLES_LIVE_BASE as BASE } from './HorseOmahaPeopleTables.test-support.js';
 
@@ -35,15 +41,6 @@ const NODES: Node[] = [
   ...load('HorseOptionTailCost'),
   ...load('HorseOmahaFacingBetPriced', 20),
 ];
-const best3 = (f: () => void): number => {
-  let b = Number.POSITIVE_INFINITY;
-  for (let r = 0; r < 3; r++) {
-    const t = performance.now();
-    f();
-    b = Math.min(b, performance.now() - t);
-  }
-  return b;
-};
 const p99 = (xs: number[]): number =>
   [...xs].sort((a, b) => a - b)[Math.floor(0.99 * (xs.length - 1))];
 
@@ -70,14 +67,18 @@ describe('LAW theFacingBetTablesPerPlayerAreFast', () => {
     }, 600_000);
 
   it('worst case and slow tail (telemetry on, the receipt counterfactual included)', () => {
-    const on: number[] = [];
-    const off: number[] = [];
+    // per node, the fastest of three readings taken in three rounds over every node (measureTailCost's m.on / m.off)
+    const m = measureTailCost(
+      NODES,
+      (n) => turnPotDecide(n, BASE, false, 1, true),
+      (n) => turnPotDecide(n, ON, false, 1, true),
+      { rounds: 3 }
+    );
+    const on = m.on.map((s) => s.ms);
+    const off = m.off.map((s) => s.ms);
     const worst: string[] = [];
-    NODES.forEach((n, i) => {
-      const a = best3(() => turnPotDecide(n, ON, false, 1, true));
-      const b = best3(() => turnPotDecide(n, BASE, false, 1, true));
-      on.push(a);
-      off.push(b);
+    on.forEach((a, i) => {
+      const b = off[i]!;
       if (a > RATIO * b + 5) worst.push(`${i}: on ${a.toFixed(2)} ms off ${b.toFixed(2)} ms`);
     });
     console.info(

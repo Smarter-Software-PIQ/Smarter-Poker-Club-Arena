@@ -36,6 +36,31 @@ describe('leavingDocument', () => {
     expect(wasCancelledByLeavingPage(null)).toBe(false);
   });
 
+  it('recognises a transport failure kept as the cause of a player-facing error (2026-12-11)', () => {
+    const wrapped = new Error('Daily Rewards Are Temporarily Unavailable', {
+      cause: failedToFetch,
+    });
+    expect(wasCancelledByLeavingPage(wrapped)).toBe(false);
+    window.dispatchEvent(new Event('pagehide'));
+    expect(wasCancelledByLeavingPage(wrapped)).toBe(true);
+    // A server refusal underneath stays a failure, and so does a wrapper with a code.
+    const refused = new Error('Daily Rewards Are Temporarily Unavailable', {
+      cause: { message: 'permission denied', code: '42501' },
+    });
+    expect(wasCancelledByLeavingPage(refused)).toBe(false);
+    expect(
+      wasCancelledByLeavingPage(
+        Object.assign(new Error('x', { cause: failedToFetch }), { code: '42501' })
+      )
+    ).toBe(false);
+    // Only one level is read, and a self-referencing cause cannot loop.
+    const deep = new Error('a', { cause: new Error('b', { cause: failedToFetch }) });
+    expect(wasCancelledByLeavingPage(deep)).toBe(false);
+    const loop = new Error('loop');
+    (loop as Error & { cause?: unknown }).cause = loop;
+    expect(wasCancelledByLeavingPage(loop)).toBe(false);
+  });
+
   it('lets a cancelled beforeunload prompt lapse, and a bfcache restore clears pagehide', () => {
     vi.useFakeTimers();
     window.dispatchEvent(new Event('beforeunload'));

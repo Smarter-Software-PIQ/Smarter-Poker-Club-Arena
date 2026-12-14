@@ -319,3 +319,103 @@ describe('DealRateVerifier - the horse fleet seeding loop', () => {
     expect(raised.some((r) => r.alertname === 'ClubArenaFleetFloorLost')).toBe(false);
   });
 });
+
+/**
+ * THE DESIGNED CASH CLOSED WINDOW (owner order 2026-12-10). All games close
+ * 04:00-05:59 Chicago; fn_cash_hourly_table_range answers table_cap 0 there.
+ * The floor alarm must stay silent for a stop the database designed, keep
+ * paging on an RPC failure (fail closed to 2), and stay silent while the floor
+ * refills for the reopen grace after 06:00, asked of the database.
+ */
+describe('DealRateVerifier - the designed cash closed window', () => {
+  const CLOSED = { data: [{ local_hour: 4, target_min: 0, table_cap: 0 }], error: null };
+  const OPEN_SIX = { data: [{ local_hour: 6, target_min: 1, table_cap: 2 }], error: null };
+  const OPEN_SEVEN = { data: [{ local_hour: 7, target_min: 1, table_cap: 2 }], error: null };
+  const floorPages = () => raised.filter((r) => r.alertname === 'ClubArenaFleetFloorLost');
+
+  it('table_cap 0 is a designed closed window: floor target 0, no page with zero tables, no restart', async () => {
+    const v = new DealRateVerifier(() => []);
+    answers({ count: 0, error: null });
+    rpc.mockResolvedValue(CLOSED);
+    for (let i = 0; i < 10; i++) await v.check();
+    const s = v.snapshot();
+    expect(s.fleetFloorTargetTables).toBe(0);
+    expect(s.designedCashWindow).toBe('closed');
+    expect(s.belowFloorChecks).toBe(0);
+    expect(s.silentChecks).toBe(0);
+    expect(s.dbConfirmedDead).toBe(false);
+    expect(raised).toEqual([]);
+  });
+
+  it('an RPC error is never a closed window: floor 2, zero tables page ClubArenaFleetFloorLost', async () => {
+    const v = new DealRateVerifier(() => []);
+    answers({ count: 0, error: null });
+    rpc.mockResolvedValue({ data: CLOSED.data, error: { message: 'db unavailable' } });
+    for (let i = 0; i < 4; i++) await v.check();
+    expect(v.snapshot().fleetFloorTargetTables).toBe(2);
+    expect(v.snapshot().designedCashWindow).toBe('unknown');
+    expect(floorPages().length).toBeGreaterThan(0);
+  });
+
+  it('a throwing RPC is never a closed window: floor 2 and it pages', async () => {
+    const v = new DealRateVerifier(() => []);
+    answers({ count: 0, error: null });
+    rpc.mockRejectedValue(new Error('network'));
+    for (let i = 0; i < 4; i++) await v.check();
+    expect(v.snapshot().fleetFloorTargetTables).toBe(2);
+    expect(floorPages().length).toBeGreaterThan(0);
+  });
+
+  it('a contradictory row (cap 0, min 1) is unknown, not closed: floor 2 and it pages', async () => {
+    const v = new DealRateVerifier(() => []);
+    answers({ count: 0, error: null });
+    rpc.mockResolvedValue({ data: [{ local_hour: 4, target_min: 1, table_cap: 0 }], error: null });
+    for (let i = 0; i < 4; i++) await v.check();
+    expect(v.snapshot().fleetFloorTargetTables).toBe(2);
+    expect(floorPages().length).toBeGreaterThan(0);
+  });
+
+  it('after 06:00 the refilling floor is not a lost floor while the database says it was closed 30 minutes ago', async () => {
+    const v = new DealRateVerifier(() => tables(1));
+    answers({ count: 0, error: null });
+    rpc.mockImplementation((_fn: string, args?: { p_at?: string }) =>
+      Promise.resolve(args?.p_at ? CLOSED : OPEN_SIX)
+    );
+    for (let i = 0; i < 6; i++) await v.check();
+    expect(v.snapshot().fleetFloorTargetTables).toBe(2);
+    expect(v.snapshot().designedCashWindow).toBe('reopening');
+    expect(v.snapshot().belowFloorChecks).toBe(0);
+    expect(floorPages()).toEqual([]);
+    // The look-back read names the moment it asks about.
+    const lookBack = rpc.mock.calls.find((c) => c[1] && (c[1] as { p_at?: string }).p_at);
+    expect(lookBack?.[0]).toBe('fn_cash_hourly_table_range');
+  });
+
+  it('past the reopen grace a short floor pages exactly as before', async () => {
+    const v = new DealRateVerifier(() => tables(1));
+    answers({ count: 0, error: null });
+    rpc.mockResolvedValue(OPEN_SEVEN);
+    for (let i = 0; i < 4; i++) await v.check();
+    expect(v.snapshot().designedCashWindow).toBe('open');
+    expect(floorPages().length).toBeGreaterThan(0);
+  });
+
+  it('a failed look-back read is not a reopening: the short floor pages', async () => {
+    const v = new DealRateVerifier(() => tables(1));
+    answers({ count: 0, error: null });
+    rpc.mockImplementation((_fn: string, args?: { p_at?: string }) =>
+      args?.p_at ? Promise.reject(new Error('network')) : Promise.resolve(OPEN_SIX)
+    );
+    for (let i = 0; i < 4; i++) await v.check();
+    expect(floorPages().length).toBeGreaterThan(0);
+  });
+
+  it('a person at a table inside the window keeps the deal-rate silence check (3+ tables)', async () => {
+    const v = new DealRateVerifier(() => tables(4));
+    answers({ count: 0, error: null });
+    rpc.mockResolvedValue(CLOSED);
+    for (let i = 0; i < 6; i++) await v.check();
+    // The window lowers the floor; it never switches the silence detector off.
+    expect(v.snapshot().silentChecks).toBeGreaterThan(0);
+  });
+});

@@ -549,6 +549,22 @@ class IdentityDNACore {
   private clearUser(): void {
     useUserStore.getState().logout();
     useHeaderDataStore.getState().teardown();
+    const hook = (supabase as unknown as { __markRealtimeSignedOut?: () => void })
+      .__markRealtimeSignedOut;
+    if (typeof hook === 'function') {
+      hook();
+    } else {
+      try {
+        if (typeof supabase.realtime?.setAuth === 'function') {
+          void supabase.realtime.setAuth(null);
+        }
+        if (typeof supabase.removeAllChannels === 'function') {
+          void supabase.removeAllChannels().catch(() => {});
+        }
+      } catch {
+        /* best-effort realtime cleanup */
+      }
+    }
     clearSessionCache();
   }
 
@@ -584,7 +600,9 @@ class IdentityDNACore {
       try {
         const {
           data: { session },
+          error: sessionError,
         } = await supabase.auth.getSession();
+        if (sessionError) throw sessionError;
         if (session?.user?.id) {
           const { flushPreferencesBeforeLogout } = await import('../lib/tableSettingIntents');
           await flushPreferencesBeforeLogout(session.user.id);

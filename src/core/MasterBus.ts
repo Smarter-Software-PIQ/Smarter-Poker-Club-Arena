@@ -224,6 +224,7 @@ export type BusEventType =
   | 'WHEEL_SPIN_RESULT'
   | 'DAILY_RESET_AVAILABLE'
   | 'NOTIFICATION_DISMISSED'
+  | 'NOTIFICATION_PREFS_CHANGED'
   // Q3: Social, Messaging & Discovery events
   | 'USER_BLOCKED'
   | 'USER_UNBLOCKED'
@@ -457,7 +458,7 @@ export interface BusPayloadMap {
   /** Dan 2026-11-01: the tournament LOBBY button sits in the top action bar's
    *  right corner (MultiTablePage's strip), so it asks the tournament table it
    *  is labelling, by id, to open the TournamentLobbyModal it owns. */
-  OPEN_TOURNAMENT_LOBBY: { tableId: string };
+  OPEN_TOURNAMENT_LOBBY: { tableId: string; tab?: string };
   /** Dan 2026-08-21: a seat could not be opened because the player is at
    *  the 4-table cap. TournamentAutoSeat turns this into the large popup. */
   TABLE_CAP_BLOCKED: { tableId: string };
@@ -470,7 +471,12 @@ export interface BusPayloadMap {
   REALTIME_DISCONNECTED: { channelName: string; reason?: string };
   SYSTEM_ERROR: { message: string; code?: string };
   HORSE_BUG_REPORT: Record<string, unknown>;
-  NOTIFICATION_READ: { notifId: string | null; allRead: boolean };
+  NOTIFICATION_READ: {
+    notifId: string | null;
+    allRead: boolean;
+    userId?: string;
+    source?: 'poker' | 'social';
+  };
   WAITLIST_POSITION_CHANGED: {
     tableId: string;
     position: number;
@@ -980,7 +986,8 @@ export interface BusPayloadMap {
   DAILY_REWARD_CLAIMED: { amount: number; rewardType: string; streakDay: number };
   WHEEL_SPIN_RESULT: { segmentId: string; amount: number; type: string };
   DAILY_RESET_AVAILABLE: { date: string };
-  NOTIFICATION_DISMISSED: { notificationId: string };
+  NOTIFICATION_DISMISSED: { notificationId: string; userId?: string };
+  NOTIFICATION_PREFS_CHANGED: { userId: string; key: string; enabled: boolean };
   // Q3: Social, Messaging & Discovery payloads
   USER_BLOCKED: { userId: string; blockedUserId: string };
   USER_UNBLOCKED: { userId: string; unblockedUserId: string };
@@ -1302,7 +1309,17 @@ export interface BusPayloadMap {
       | 'INVITE_TO_GAME'
       | 'INVITE_ONLINE_FRIEND'
       /** Dan 2026-08-19: close a table's tab after the player leaves it. */
-      | 'CLOSE_TABLE_TAB';
+      | 'CLOSE_TABLE_TAB'
+      /** 2026-12-11: copy viewport/scale/table diagnostics to clipboard. */
+      | 'COPY_DISPLAY_INFO'
+      /** 2026-12-11: open the active desktop table in an aspect-locked pop-out window. */
+      | 'POP_OUT_TABLE'
+      /** 2026-12-12: open the desktop keyboard shortcuts and controls sheet. */
+      | 'OPEN_DESKTOP_SHORTCUTS'
+      /** 2026-12-12: reset all desktop layout, size, preset, and hotkey overrides. */
+      | 'RESET_DESKTOP_LAYOUT'
+      /** 2026-12-13: force immediate display & card canvas re-sync without reloading. */
+      | 'FIX_DISPLAY';
   };
   // Table settings open
   TABLE_SETTINGS_OPEN: { tableId: string };
@@ -1310,10 +1327,24 @@ export interface BusPayloadMap {
   HAMBURGER_TOGGLE: Record<string, unknown>;
   MENU_STATE_CHANGED: { isOpen: boolean };
   // Tournament break events
-  BREAK_START: { tournamentId: string; durationMinutes?: number; resumeAt?: string };
-  BREAK_END: { tournamentId: string };
-  TOURNAMENT_BREAK: { tournamentId: string; level?: number; durationMinutes?: number };
-  TOURNAMENT_BREAK_END: { tournamentId: string };
+  BREAK_START: {
+    tournamentId: string;
+    durationMinutes?: number;
+    resumeAt?: string;
+    breakEndsAt?: string;
+    level?: number;
+    nextLevel?: number;
+  };
+  BREAK_END: { tournamentId: string; level?: number };
+  TOURNAMENT_BREAK: {
+    tournamentId: string;
+    level?: number;
+    nextLevel?: number;
+    durationMinutes?: number;
+    resumeAt?: string;
+    breakEndsAt?: string;
+  };
+  TOURNAMENT_BREAK_END: { tournamentId: string; level?: number };
   // Satellite tournament completion
   SATELLITE_COMPLETE: {
     tournamentId: string;
@@ -1519,6 +1550,11 @@ class MasterBusCore {
        so ON then OFF inside 500ms is an ordinary thing to do. The second press
        must arrive. */
     'TABLE_MENU_ACTION',
+    // Notification read, dismiss, and mute-toggle transitions are explicit user
+    // actions (e.g. toggle mute ON/OFF/ON within 500ms) and must never be dropped.
+    'NOTIFICATION_READ',
+    'NOTIFICATION_DISMISSED',
+    'NOTIFICATION_PREFS_CHANGED',
   ];
 
   // Navigation belongs to the browser tab where the player requested it.
@@ -1696,12 +1732,32 @@ class MasterBusCore {
 
     // Private account invalidations can also travel over this browser's shared
     // BroadcastChannel. Refuse another account before any subscriber sees them.
-    if (['PROFILE_UPDATED', 'SETTINGS_UPDATED', 'DIAMOND_BALANCE_CHANGED'].includes(type)) {
+    if (
+      [
+        'PROFILE_UPDATED',
+        'SETTINGS_UPDATED',
+        'DIAMOND_BALANCE_CHANGED',
+        'NOTIFICATION_READ',
+        'NOTIFICATION_DISMISSED',
+        'NOTIFICATION_PREFS_CHANGED',
+      ].includes(type)
+    ) {
       const account = payload as { userId?: string; source?: string };
       const privateProfile =
         account.source === 'profile-account' || account.source === 'appearance-signal';
       if (type !== 'PROFILE_UPDATED' || privateProfile) {
-        if (account.userId && account.userId !== useUserStore.getState().user?.id) return;
+        const currentUserId = useUserStore.getState().user?.id;
+        const isNotifEvent =
+          type === 'NOTIFICATION_READ' ||
+          type === 'NOTIFICATION_DISMISSED' ||
+          type === 'NOTIFICATION_PREFS_CHANGED';
+        if (fromBroadcast && isNotifEvent) {
+          // Cross-tab notification broadcasts must carry an explicit owner id
+          // matching this tab's signed-in account — fail closed if missing or mismatched.
+          if (!account.userId || !currentUserId || account.userId !== currentUserId) return;
+        } else if (account.userId && account.userId !== currentUserId) {
+          if (currentUserId || !isNotifEvent) return;
+        }
       }
     }
     const event: BusEvent<typeof payload> = {

@@ -12,7 +12,8 @@ import {
  * ═══════════════════════════════════════════════════════════════════════════════
  */
 
-import { useState, useEffect, useId, useRef, type RefObject } from 'react';
+import { Suspense, useState, useEffect, useId, useRef, type RefObject } from 'react';
+import { createPortal } from 'react-dom';
 import { useSearchParams } from 'react-router-dom';
 import { supabase, getAuthUser } from '../lib/supabase';
 import { ownProfile } from '../lib/ownProfile';
@@ -20,6 +21,7 @@ import { identityDNA } from '../core/IdentityDNA';
 import { masterBus } from '../core/MasterBus';
 import { useAuthUser } from '../hooks/useAuthUser';
 import { readLocalSession } from '../lib/authUtils';
+import { copyToClipboard } from '../lib/copyToClipboard';
 /**
  * Push, 2026-08-27. This page used to call
  * `notificationService.requestPermission()`, which does nothing but await
@@ -69,11 +71,31 @@ import { IS_NATIVE_BUILD, isNativePlatform } from '../lib/appBase';
 import { getAnalyticsConsent, setAnalyticsConsent } from '../lib/consent';
 import { persistAccountSettings } from '../lib/persistAccountSettings';
 import {
+  fetchMutedNotificationTypes,
+  listMutedNotificationTargets,
+  setNotificationTypeEnabled,
+  type NotificationMuteTarget,
+} from '../lib/notificationTypeMute';
+import {
   readSettingsPageCache,
   removeSettingsPageCache,
   retireLegacyGlobalSettingsPageCache,
   writeSettingsPageCache,
 } from '../lib/settingsPageCache';
+import { lazyWithRetry } from '../utils/lazyWithRetry';
+import {
+  normalizeCode,
+  qrImageSrc,
+  safeOtpAuthUri,
+  unenrollVerifiedTotpFactor,
+  type MfaApi,
+} from '../lib/secondFactor/totp';
+
+const SecondFactorDialog = lazyWithRetry(() =>
+  import('../components/security/SecondFactorDialog').then((m) => ({
+    default: m.SecondFactorDialog,
+  }))
+);
 
 /**
  * The system share sheet (src/lib/native/share.ts). App build only, and a
@@ -227,9 +249,39 @@ export default function SettingsPage() {
   useEffect(() => {
     hasChangesRef.current = false;
     setHasChanges(false);
+    setMutedPushTypes(new Set());
+    setUnmutingPushKey(null);
   }, [authUser?.id]);
   const [saving, setSaving] = useState(false);
   const [syncFailed, setSyncFailed] = useState(false);
+  const [mutedPushTypes, setMutedPushTypes] = useState<Set<string>>(() => new Set());
+  const [unmutingPushKey, setUnmutingPushKey] = useState<string | null>(null);
+  const handleUnmutePushType = async (target: NotificationMuteTarget) => {
+    const local = readLocalSession();
+    const ownerId = authUser?.id || local?.userId;
+    const token = local && ownerId && local.userId === ownerId ? local.accessToken : null;
+    if (!ownerId || !token || unmutingPushKey) return;
+    setUnmutingPushKey(target.key);
+    try {
+      await setNotificationTypeEnabled(target.key, true, token);
+      if ((authUser?.id || readLocalSession()?.userId) !== ownerId) return;
+      setMutedPushTypes((prev) => {
+        const next = new Set(prev);
+        next.delete(target.key);
+        return next;
+      });
+      masterBus.emit('NOTIFICATION_PREFS_CHANGED', {
+        userId: ownerId,
+        key: target.key,
+        enabled: true,
+      });
+      toast.success(`Turned On ${target.label} Notifications`);
+    } catch {
+      toast.error('Could Not Update Notification Preference');
+    } finally {
+      setUnmutingPushKey(null);
+    }
+  };
   const saveTailRef = useRef<Promise<void>>(Promise.resolve());
   const pendingSaveCountRef = useRef(0);
   const autoSaveTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -284,9 +336,12 @@ export default function SettingsPage() {
 
   // 2FA States
   const [show2FAModal, setShow2FAModal] = useState(false);
+  const [disable2FAStepUp, setDisable2FAStepUp] = useState(false);
   const [twoFactorEnabled, setTwoFactorEnabled] = useState(false);
   const [totpSecret, setTotpSecret] = useState<string>('');
   const [totpQRCode, setTotpQRCode] = useState<string>('');
+  const [totpUri, setTotpUri] = useState<string>('');
+  const [totpCopied, setTotpCopied] = useState(false);
   const [verificationCode, setVerificationCode] = useState('');
   const [factorId, setFactorId] = useState<string>('');
 
@@ -324,6 +379,8 @@ export default function SettingsPage() {
     setShow2FAModal(false);
     setTotpSecret('');
     setTotpQRCode('');
+    setTotpUri('');
+    setTotpCopied(false);
     setVerificationCode('');
     const pending = pending2FAFactorRef.current;
     if (!pending) return;
@@ -402,7 +459,11 @@ export default function SettingsPage() {
     if (authUser?.id) {
       supabase.auth
         .getSession()
-        .then(({ data: { session } }) => {
+        .then(({ data: { session }, error: sessionError }) => {
+          if (sessionError) {
+            console.warn('[SettingsPage] Failed to fetch user session:', sessionError);
+            return;
+          }
           if (isMounted && session?.user?.email) setUserEmail(session.user.email);
         })
         .catch((e) => console.warn('[SettingsPage] Failed to fetch user session:', e));
@@ -499,8 +560,47 @@ export default function SettingsPage() {
       writeSettingsPageCache(ownerId, next as unknown as Record<string, unknown>);
       setSettings(next);
     });
+    // Also hydrate canonical per-type push mutes so Settings can re-enable
+    // anything muted from NotificationsPage / NotificationDropdown.
+    const localSession = readLocalSession();
+    const hydrateToken =
+      localSession && localSession.userId === ownerId ? localSession.accessToken : null;
+    if (hydrateToken) {
+      void fetchMutedNotificationTypes(hydrateToken)
+        .then((muted) => {
+          if (!mounted || (readLocalSession()?.userId && readLocalSession()?.userId !== ownerId))
+            return;
+          setMutedPushTypes(muted);
+          if (!hasChangesRef.current && !readTableSettingIntent(ownerId, 'account-form')) {
+            setSettings((prev) => ({
+              ...prev,
+              settlementAlerts: !muted.has('cashier') && prev.settlementAlerts,
+              achievementNotifications: !muted.has('achievement') && prev.achievementNotifications,
+              tournamentReminders: !muted.has('tournament_starting') && prev.tournamentReminders,
+              friendAlerts: !muted.has('friend_request') && prev.friendAlerts,
+              clubActivity: !muted.has('club_announcement') && prev.clubActivity,
+            }));
+          }
+        })
+        .catch(() => {
+          /* best-effort hydration */
+        });
+    }
+    const unsubMutePrefs =
+      typeof masterBus.subscribe === 'function'
+        ? masterBus.subscribe('NOTIFICATION_PREFS_CHANGED', (event) => {
+            if (event?.payload?.userId !== ownerId || !event?.payload?.key) return;
+            setMutedPushTypes((prev) => {
+              const next = new Set(prev);
+              if (event.payload.enabled) next.delete(event.payload.key);
+              else next.add(event.payload.key);
+              return next;
+            });
+          })
+        : () => {};
     return () => {
       mounted = false;
+      unsubMutePrefs();
     };
   }, [authUser?.id]);
 
@@ -748,6 +848,7 @@ export default function SettingsPage() {
            server success signs the player out; a refusal is shown verbatim
            and the account stays exactly as it was. */
         const sessionRes = await supabase.auth.getSession();
+        if (sessionRes.error) throw sessionRes.error;
         const token = sessionRes.data?.session?.access_token;
         if (!token) throw new Error('Sign in again before closing your account.');
         const res = await fetch('/api/auth/delete-account', {
@@ -790,7 +891,14 @@ export default function SettingsPage() {
       setActionLoading(true);
       try {
         const { error } = await supabase.auth.mfa.unenroll({ factorId });
-        if (error) throw error;
+        if (error) {
+          if (/aal2/i.test(String(error.message || ''))) {
+            setConfirmAction(null);
+            setDisable2FAStepUp(true);
+            return;
+          }
+          throw error;
+        }
         setTwoFactorEnabled(false);
         setFactorId('');
         toast.success('Two-factor authentication disabled.');
@@ -871,6 +979,8 @@ export default function SettingsPage() {
       pending2FAFactorRef.current = data.id;
       setTotpSecret(data.totp.secret);
       setTotpQRCode(data.totp.qr_code);
+      setTotpUri(safeOtpAuthUri((data.totp as { uri?: string }).uri));
+      setTotpCopied(false);
       setFactorId(data.id);
       setVerificationCode('');
       setShow2FAModal(true);
@@ -904,12 +1014,41 @@ export default function SettingsPage() {
       setVerificationCode('');
       setTotpSecret('');
       setTotpQRCode('');
+      setTotpUri('');
+      setTotpCopied(false);
       toast.success('Two-factor authentication enabled!');
     } catch (err) {
       reportError(err, 'SettingsPage.Failed_to_verify_2FA');
       toast.error('Invalid verification code. Please try again.');
     }
     setActionLoading(false);
+  };
+
+  const handleCopy2FASecret = async () => {
+    const copied = await copyToClipboard(totpSecret);
+    if (copied) {
+      setTotpCopied(true);
+      toast.success('Key copied to clipboard.');
+    } else {
+      toast.error('Copy unavailable. Select the key above.');
+    }
+  };
+
+  const handleDisable2FAStepUpDone = async (token: string | null) => {
+    setDisable2FAStepUp(false);
+    if (!token) return;
+    setActionLoading(true);
+    try {
+      await unenrollVerifiedTotpFactor(supabase.auth.mfa as unknown as MfaApi);
+      setTwoFactorEnabled(false);
+      setFactorId('');
+      toast.success('Two-factor authentication disabled.');
+    } catch (err) {
+      reportError(err, 'SettingsPage.Failed_to_disable_2FA');
+      toast.error('Failed to disable 2FA. Please try again.');
+    } finally {
+      setActionLoading(false);
+    }
   };
 
   const handleDisable2FA = () => {
@@ -930,8 +1069,11 @@ export default function SettingsPage() {
     pending2FAFactorRef.current = '';
     setTotpSecret('');
     setTotpQRCode('');
+    setTotpUri('');
+    setTotpCopied(false);
     setVerificationCode('');
     setShow2FAModal(false);
+    setDisable2FAStepUp(false);
     setShowEmailModal(false);
     setShowPasswordModal(false);
     setNewEmail('');
@@ -949,8 +1091,12 @@ export default function SettingsPage() {
         } = await getAuthUser();
         if (!active || !user || user.id !== expectedId) return;
 
-        const { data: factors } = await supabase.auth.mfa.listFactors();
+        const { data: factors, error: factorsError } = await supabase.auth.mfa.listFactors();
         if (!active) return;
+        if (factorsError) {
+          reportError(factorsError, 'SettingsPage.Failed_to_check_2FA_status');
+          return;
+        }
         const totpFactor = factors?.totp?.find((f) => f.status === 'verified');
         setTwoFactorEnabled(!!totpFactor);
         setFactorId(totpFactor ? totpFactor.id : '');
@@ -971,6 +1117,7 @@ export default function SettingsPage() {
     showEmailModal ||
     showPasswordModal ||
     show2FAModal ||
+    disable2FAStepUp ||
     showThemeSettings
   );
   useEffect(() => (hasActiveSettingsWork ? holdUnsavedWork() : undefined), [hasActiveSettingsWork]);
@@ -1254,6 +1401,44 @@ export default function SettingsPage() {
             .from('user_notification_preferences')
             .upsert({ user_id: ownerId, ...notificationPatch }, { onConflict: 'user_id' });
           if (notifErr) throw notifErr;
+        }
+        // Synchronize canonical push_type_prefs so Settlement Alerts, Achievements,
+        // and any previously muted categories genuinely take effect & can be re-enabled.
+        const pushTypeMap: Partial<Record<keyof UserSettings, string[]>> = {
+          settlementAlerts: ['cashier'],
+          achievementNotifications: ['achievement'],
+          tournamentReminders: ['tournament_starting', 'late_reg_closing'],
+          friendAlerts: ['friend_request', 'friend_accept', 'new_follow'],
+          clubActivity: ['club_announcement'],
+        };
+        const pushUpdates: Array<[string, boolean]> = [];
+        for (const key of keys) {
+          const mappedKeys = pushTypeMap[key];
+          if (!mappedKeys) continue;
+          const enabledVal = Boolean(settingsToPersist[key]);
+          for (const typeKey of mappedKeys) pushUpdates.push([typeKey, enabledVal]);
+        }
+        if (pushUpdates.length > 0) {
+          const local = readLocalSession();
+          const token = local && local.userId === ownerId ? local.accessToken : null;
+          if (token) {
+            const pushResults = await Promise.allSettled(
+              pushUpdates.map(async ([typeKey, enabledVal]) => {
+                await setNotificationTypeEnabled(typeKey, enabledVal, token);
+                if (readLocalSession()?.userId === ownerId) {
+                  masterBus.emit('NOTIFICATION_PREFS_CHANGED', {
+                    userId: ownerId,
+                    key: typeKey,
+                    enabled: enabledVal,
+                  });
+                }
+              })
+            );
+            const firstFailure = pushResults.find((r) => r.status === 'rejected');
+            if (firstFailure?.status === 'rejected') {
+              throw firstFailure.reason;
+            }
+          }
         }
         confirmTableSettingIntent(ownerId, 'account-form', intentId);
       }
@@ -1615,6 +1800,39 @@ export default function SettingsPage() {
             />
           </div>
 
+          {(() => {
+            const mutedTargets = listMutedNotificationTargets(mutedPushTypes);
+            if (mutedTargets.length === 0) return null;
+            return (
+              <div
+                className={`${styles.settingRow} arena-ledger-row`}
+                data-testid="settings-muted-push-types"
+              >
+                <div className={styles.settingInfo}>
+                  <span className={styles.settingLabel}>Muted Notification Types</span>
+                  <span className={styles.settingDesc}>
+                    Re-Enable Categories You Turned Off From Notifications
+                  </span>
+                  <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, marginTop: 8 }}>
+                    {mutedTargets.map((target: NotificationMuteTarget) => (
+                      <button
+                        key={target.key}
+                        type="button"
+                        className={styles.actionButton}
+                        disabled={unmutingPushKey === target.key}
+                        onClick={() => void handleUnmutePushType(target)}
+                      >
+                        {unmutingPushKey === target.key
+                          ? `Turning On ${target.label}...`
+                          : `Turn On ${target.label}`}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            );
+          })()}
+
           {/* Push. The description states what is true of THIS device, and the
             button is reachable in every state: an iPhone that has not been
             installed to the Home Screen gets the instruction rather than a
@@ -1964,7 +2182,7 @@ export default function SettingsPage() {
             {totpQRCode && (
               <div style={{ textAlign: 'center', margin: '1rem 0' }}>
                 <img
-                  src={totpQRCode}
+                  src={qrImageSrc(totpQRCode)}
                   alt="2FA QR Code"
                   style={{ maxWidth: '200px', borderRadius: '8px' }}
                 />
@@ -1985,15 +2203,35 @@ export default function SettingsPage() {
               </code>
             </p>
 
+            <div className={styles.modalActions} style={{ marginBottom: '0.75rem' }}>
+              <button
+                type="button"
+                className={styles.cancelBtn}
+                onClick={() => void handleCopy2FASecret()}
+              >
+                {totpCopied ? 'Copied' : 'Copy Key'}
+              </button>
+              {totpUri && (
+                <a className={styles.cancelBtn} href={totpUri} style={{ textDecoration: 'none' }}>
+                  Open Authenticator App
+                </a>
+              )}
+            </div>
+
             <input
               aria-label="Six-Digit Authenticator Code"
               type="text"
               placeholder="Enter 6-Digit Code"
               value={verificationCode}
-              onChange={(e) => setVerificationCode(e.target.value.replace(/\D/g, '').slice(0, 6))}
+              onChange={(e) => setVerificationCode(normalizeCode(e.target.value))}
               className={styles.input}
-              style={{ textAlign: 'center', fontSize: '1.5rem', letterSpacing: '0.5rem' }}
-              maxLength={6}
+              style={{
+                textAlign: 'center',
+                fontSize: '1.5rem',
+                letterSpacing: '0.5rem',
+                textIndent: '0.5rem',
+              }}
+              maxLength={12}
               inputMode="numeric"
               autoComplete="one-time-code"
               autoFocus
@@ -2014,6 +2252,20 @@ export default function SettingsPage() {
           </div>
         </div>
       )}
+
+      {/* Step-up dialog when disabling a verified 2FA factor from an aal1 session */}
+      {disable2FAStepUp &&
+        typeof document !== 'undefined' &&
+        createPortal(
+          <Suspense fallback={null}>
+            <SecondFactorDialog
+              mfa={supabase.auth.mfa as unknown as MfaApi}
+              purpose="step-up"
+              onDone={(token) => void handleDisable2FAStepUpDone(token)}
+            />
+          </Suspense>,
+          document.body
+        )}
 
       {/* Confirm Modal */}
       <ThemeSettingsModal

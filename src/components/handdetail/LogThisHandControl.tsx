@@ -11,8 +11,10 @@ import type React from 'react';
 import { useCallback, useEffect, useRef } from 'react';
 import { IS_NATIVE_BUILD, isNativePlatform } from '../../lib/appBase';
 import { openInBrowser } from '../../lib/openExternal';
+import { masterBus } from '../../core/MasterBus';
 import { useLogHandToAssistant } from '../../hooks/useLogHandToAssistant';
 import { isCanonicalUuid } from '../../services/SavedHandsService';
+import { useTagHandIcon } from '../../hooks/useTagHandIcon';
 import './LogThisHandControl.css';
 
 export type LogThisHandVariant = 'default' | 'compact' | 'hud';
@@ -66,58 +68,6 @@ function isEditableShortcutTarget(target: EventTarget | null): boolean {
   return false;
 }
 
-function BookmarkIcon() {
-  return (
-    <svg
-      className="lth__icon"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.6"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M4 2.5h8a.5.5 0 0 1 .5.5v10.5L8 10.6 3.5 13.5V3a.5.5 0 0 1 .5-.5Z" />
-    </svg>
-  );
-}
-
-function BookmarkCheckIcon() {
-  return (
-    <svg
-      className="lth__icon"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M3.5 8.5 6.5 11.5 12.5 4.5" />
-    </svg>
-  );
-}
-
-function RetryIcon() {
-  return (
-    <svg
-      className="lth__icon"
-      viewBox="0 0 16 16"
-      fill="none"
-      stroke="currentColor"
-      strokeWidth="1.7"
-      strokeLinecap="round"
-      strokeLinejoin="round"
-      aria-hidden="true"
-    >
-      <path d="M13 8a5 5 0 1 1-1.4-3.5L13 6" />
-      <path d="M13 2.8V6H9.8" />
-    </svg>
-  );
-}
-
 export default function LogThisHandControl({
   handId,
   accountId,
@@ -136,6 +86,13 @@ export default function LogThisHandControl({
     accountId,
     initialSavedHandId,
   });
+
+  /* The HUD tile wears the previous-hand tile's painted frame (Dan 2026-12-13). */
+  const tagIcon = useTagHandIcon(false);
+  const tagSavedIcon = useTagHandIcon(true);
+  const tile = (saved = false) => (
+    <img className="lth__tile-img" src={saved ? tagSavedIcon : tagIcon} alt="" draggable={false} />
+  );
 
   const validHand = isCanonicalUuid(handId) && canLog;
   const canTriggerHotkey = validHand && !hidden && (status === 'idle' || status === 'error');
@@ -194,12 +151,20 @@ export default function LogThisHandControl({
   const handleOpenReview = useCallback(
     (event: React.MouseEvent<HTMLAnchorElement>) => {
       if (!reviewUrl) return;
+      event.preventDefault();
       if (IS_NATIVE_BUILD && isNativePlatform()) {
-        event.preventDefault();
         openInBrowser(reviewUrl);
+        return;
       }
+      // Open inside the in-app "+" tab strip (MultiTablePage OPEN_HUB_TAB) rather
+      // than spawning a new browser tab. When 4 pages are already open,
+      // MultiTablePage refuses a 5th slot and surfaces the page-cap notification.
+      masterBus.emit('OPEN_HUB_TAB', {
+        path: reviewUrl,
+        requestedBy: accountId ?? undefined,
+      });
     },
-    [reviewUrl]
+    [reviewUrl, accountId]
   );
 
   // Only render for completed hands with a canonical UUID and an authenticated player.
@@ -218,11 +183,11 @@ export default function LogThisHandControl({
             type="button"
             className="lth__btn lth__btn--hud"
             aria-keyshortcuts="Shift+L"
-            title="Log Last Hand (Shift+L)"
+            title="Tag Last Hand (Shift+L)"
             tabIndex={hidden ? -1 : undefined}
             onClick={() => void logThisHand()}
           >
-            <BookmarkIcon />
+            {tile()}
             <span className="lth__hud-label">Log Last Hand</span>
           </button>
         )}
@@ -235,7 +200,7 @@ export default function LogThisHandControl({
             aria-busy="true"
             tabIndex={hidden ? -1 : undefined}
           >
-            <BookmarkIcon />
+            {tile()}
             <span className="lth__hud-dot lth__hud-dot--saving" aria-hidden="true" />
             <span className="lth__hud-label">Saving</span>
           </button>
@@ -246,15 +211,13 @@ export default function LogThisHandControl({
             <span
               className={`lth__badge lth__badge--hud${status === 'already_saved' ? ' lth__badge--existing' : ''}`}
             >
-              <BookmarkCheckIcon />
+              {tile(true)}
               <span className="lth__hud-label">Saved</span>
             </span>
             {reviewUrl && (
               <a
                 className="lth__link lth__link--hud"
                 href={reviewUrl}
-                target="_blank"
-                rel="noopener noreferrer"
                 title="Open In Assistant"
                 tabIndex={hidden ? -1 : undefined}
                 onClick={handleOpenReview}
@@ -277,7 +240,7 @@ export default function LogThisHandControl({
               tabIndex={hidden ? -1 : undefined}
               onClick={() => void retry()}
             >
-              <RetryIcon />
+              {tile()}
               <span className="lth__hud-dot lth__hud-dot--error" aria-hidden="true" />
               <span className="lth__hud-label">Retry</span>
             </button>
@@ -309,13 +272,7 @@ export default function LogThisHandControl({
             {status === 'already_saved' ? 'Already Saved' : 'Hand Saved'}
           </span>
           {reviewUrl && (
-            <a
-              className="lth__link"
-              href={reviewUrl}
-              target="_blank"
-              rel="noopener noreferrer"
-              onClick={handleOpenReview}
-            >
+            <a className="lth__link" href={reviewUrl} onClick={handleOpenReview}>
               Open In Assistant
             </a>
           )}

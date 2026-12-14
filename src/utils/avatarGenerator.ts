@@ -95,7 +95,7 @@ export function generateAvatarSvg(seed: string, name: string, size = 128): strin
 }
 
 /**
- * Generate a default player avatar (gray with "?" icon)
+ * Generate a default player avatar (gray with "?" icon) for broken-image/offline fallbacks
  */
 export function generateDefaultAvatar(size = 128): string {
   return generateAvatarSvg('default-player', '?', size);
@@ -103,6 +103,89 @@ export function generateDefaultAvatar(size = 128): string {
 
 /** The World Hub serves the avatar library art (Club Arena is hosted under its origin) */
 const HUB_ORIGIN = 'https://smarter.poker';
+
+/**
+ * Default poker avatar persisted and rendered when a player has not chosen one
+ * (owner direction, 2026-12-11: Shadow Ninja).
+ */
+export const DEFAULT_POKER_AVATAR_URL = '/avatars/table/free_ninja@2x.webp' as const;
+
+/** Versioned absolute URL of the default Ninja poker avatar. */
+export function getDefaultPokerAvatarUrl(): string {
+  return versionedTableAvatarArt(`${HUB_ORIGIN}${DEFAULT_POKER_AVATAR_URL}`);
+}
+
+/**
+ * Canonical `onError` handler for player avatar `<img>` elements.
+ *
+ * Swaps any broken avatar image to the Shadow Ninja default
+ * (`getDefaultPokerAvatarUrl()`) once, guarding against infinite error loops
+ * if the fallback asset itself cannot load (e.g., offline device). Never
+ * replaces a player avatar with a letter-monogram SVG.
+ */
+export function handleAvatarImageError(event: {
+  currentTarget?: EventTarget | null;
+  target?: EventTarget | null;
+}): void {
+  const image =
+    event.currentTarget instanceof HTMLImageElement
+      ? event.currentTarget
+      : event.target instanceof HTMLImageElement
+        ? event.target
+        : null;
+  if (!image) return;
+  if (image.dataset.avatarFallbackApplied === '1') {
+    image.onerror = null;
+    return;
+  }
+  const ninjaUrl = getDefaultPokerAvatarUrl();
+  image.dataset.avatarFallbackApplied = '1';
+  if (image.getAttribute('src') !== ninjaUrl && image.src !== ninjaUrl) {
+    image.src = ninjaUrl;
+  }
+}
+
+/**
+ * Legacy generated letter/monogram avatars were stored as inline
+ * `data:image/svg+xml` URIs before the Shadow Ninja default rolled out.
+ * Distinguishes letter/monogram placeholders (`generateAvatarSvg` /
+ * `generateDefaultAvatar`) from intentional non-alphanumeric poker-symbol
+ * Quick Avatars (`composeQuickAvatar`, e.g. spade/heart/club/diamond) and
+ * bare `<svg/>` test fixtures.
+ */
+export function isLegacyLetterAvatarSvg(url: string | null | undefined): boolean {
+  if (typeof url !== 'string') return false;
+  const trimmed = url.trim();
+  if (!/^data:image\/svg\+xml\b/i.test(trimmed)) return false;
+  const commaIdx = trimmed.indexOf(',');
+  if (commaIdx === -1) return true;
+  const header = trimmed.slice(0, commaIdx);
+  let body = trimmed.slice(commaIdx + 1);
+  if (/;base64$/i.test(header)) {
+    try {
+      body = typeof atob === 'function' ? atob(body) : body;
+    } catch {
+      return true;
+    }
+  } else {
+    try {
+      body = decodeURIComponent(body);
+    } catch {
+      // Keep raw body when not percent-encoded
+    }
+  }
+  if (/<linearGradient\b/i.test(body) && /letter-spacing=["']1["']/i.test(body)) {
+    return true;
+  }
+  const textMatch = /<text\b[^>]*>([\s\S]*?)<\/text>/i.exec(body);
+  if (textMatch) {
+    const glyph = textMatch[1].replace(/<[^>]*>/g, '').trim();
+    if (!glyph || /^[A-Za-z0-9?]{1,3}$/.test(glyph)) {
+      return true;
+    }
+  }
+  return false;
+}
 
 /**
  * Get an avatar URL with SVG fallback.
@@ -159,20 +242,22 @@ export function getAvatarWithFallback(
   /** CSS pixel size the avatar is drawn at; enables storage-side resizing. */
   displayPx?: number
 ): string {
-  if (avatarUrl && avatarUrl.trim()) {
+  const trimmed = avatarUrl?.trim();
+  if (trimmed && !isLegacyLetterAvatarSvg(trimmed)) {
     // Preferences retain their stable catalog identity. Image requests use the
     // matching artwork revision and its 2x variant, so a cached old image cannot
     // be combined with newly measured bust gain and crown bounds.
-    const lib = /^\/avatars\/(free|vip)\/([\w-]+)\.(?:png|webp)(?:[?#].*)?$/.exec(avatarUrl);
+    const lib = /^\/avatars\/(free|vip)\/([\w-]+)\.(?:png|webp)(?:[?#].*)?$/.exec(trimmed);
     if (lib) return versionedTableAvatarArt(`${HUB_ORIGIN}/avatars/table/${lib[1]}_${lib[2]}.webp`);
     // Any other Hub-relative avatar path (e.g. already table-optimized)
-    if (avatarUrl.startsWith('/avatars/'))
-      return versionedTableAvatarArt(`${HUB_ORIGIN}${avatarUrl}`);
-    const versioned = versionedTableAvatarArt(avatarUrl);
-    if (versioned !== avatarUrl) return versioned;
+    if (trimmed.startsWith('/avatars/')) return versionedTableAvatarArt(`${HUB_ORIGIN}${trimmed}`);
+    const versioned = versionedTableAvatarArt(trimmed);
+    if (versioned !== trimmed) return versioned;
     // Full URL (Supabase storage custom avatars, etc.)
-    return displayPx ? sizedStorageUrl(avatarUrl, displayPx) : avatarUrl;
+    return displayPx ? sizedStorageUrl(trimmed, displayPx) : trimmed;
   }
-  // Generate deterministic SVG fallback
-  return generateAvatarSvg(seed, name);
+  // Default to Shadow Ninja when no poker avatar has been selected (owner direction, 2026-12-11).
+  void seed;
+  void name;
+  return getDefaultPokerAvatarUrl();
 }

@@ -68,7 +68,11 @@ describe.each([
       const result = runQualification(command, shard);
       expect(result.status, result.stderr).toBe(0);
       const isolated = result.calls.filter((call) => call === `test -- ${HUD_TEST}`);
-      const parallel = result.calls.filter((call) => call.includes(`--shard=${shard}/8`));
+      // The shard's timing laws run alone first, in a sharded run of their own with no exclusions
+      // (tests/a-timing-law-is-measured-alone.law.test.ts); the parallel run is the one that excludes by name.
+      const parallel = result.calls.filter(
+        (call) => call.includes(`--shard=${shard}/8`) && call.includes('--exclude ')
+      );
       expect(isolated).toHaveLength(shard === 8 ? 1 : 0);
       expect(parallel).toHaveLength(1);
       expect(parallel[0]).toContain(`--exclude ${HUD_TEST}`);

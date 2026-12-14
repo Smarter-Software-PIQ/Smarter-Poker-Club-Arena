@@ -122,7 +122,7 @@ describe('engine change feed (private broadcast transport for cash_cluster_event
   it.each(['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'])(
     'a %s reports disconnected, removes the channel BEFORE recreating it, and reconnects (the resync cue)',
     async (status) => {
-      vi.useFakeTimers();
+      vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
       const { feed, channels, removed, states, errors } = harness();
       const seen: unknown[] = [];
       feed.on(ENGINE_CHANGE_FEED_CHANNELS.cashClusterEvents, (row) => seen.push(row));
@@ -150,7 +150,7 @@ describe('engine change feed (private broadcast transport for cash_cluster_event
   );
 
   it('a join that never succeeds keeps retrying with backoff and never claims to be connected', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     const { feed, channels, states } = harness();
     feed.start();
     await flush();

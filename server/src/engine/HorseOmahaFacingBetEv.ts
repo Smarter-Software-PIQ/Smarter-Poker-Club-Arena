@@ -1279,6 +1279,9 @@ export interface OmahaFacingBetEvSpot {
   allIn: boolean;
   /** No chips of consequence are left after the call (or it is the river): no later decision. */
   final: boolean;
+  /** omahaTurnCallAgainstAnAllInIsFinal: present (true) only where that option made a turn call final because every
+   *  other live player is all in (nobody can bet after the call); the spot is otherwise the same */
+  callEndsTheBetting?: true;
   /** On a non-final turn, whether the bettor keeps enough stack behind (>25% final pot) to barrel the river. */
   bettorCanBarrelRiver?: boolean;
   /** The value share used for this bet and line. */
@@ -1291,6 +1294,23 @@ export interface OmahaFacingBetEvSpot {
 export interface OmahaFacingBetEvSpotScope {
   /** plo6FacingBetIsPriced's own caller: a PLO6 cash turn or river spot (HorsePlo6FacingBetIsPriced.ts). */
   plo6Priced?: boolean;
+  /** omahaTurnCallAgainstAnAllInIsFinal (default off): a turn call after which nobody can bet is final. */
+  callEndsTheBettingIsFinal?: boolean;
+}
+
+/**
+ * omahaTurnCallAgainstAnAllInIsFinal: after the Horse calls, nobody can bet: every other player still in the hand is
+ * all in (a stack of zero counts as all in). False when nobody else is in the hand.
+ */
+export function omahaNobodyCanBetAfterTheCall(player: SeatPlayer, gs: HorseGameStateV2): boolean {
+  let others = 0;
+  for (const p of gs.players ?? []) {
+    if (p.seat === player.seat || p.is_folded || p.is_sitting_out) continue;
+    others++;
+    const stack = Number.isFinite(p.stack) ? p.stack : 0;
+    if (!(p.is_all_in || stack <= 0.005)) return false;
+  }
+  return others > 0;
 }
 
 /**
@@ -1453,10 +1473,21 @@ export function omahaFacingBetEvSpot(
     const winnable = gs.pot - uncovered;
     if (!(winnable > 0)) return null;
     const leftBehind = player.stack - paid;
-    const final =
+    const finalByStack =
       street === 'river' ||
       allIn ||
       leftBehind <= OMAHA_FACING_BET_EV_TRIVIAL_BEHIND * (winnable + paid);
+    // omahaTurnCallAgainstAnAllInIsFinal (default off; PLO lead-18 worker turn-gap 2026-12-10): on the turn, when every
+    // other live player is all in (the bettor included), the Horse's call ends the betting: the hand is dealt out and
+    // the equity is realised in full, so the call is final (realization 1, no river-barrel discount). Before it, only
+    // the Horse's own stack made a call final, and a call against an all-in bettor took the 0.85 / 0.92 realization
+    // and the turn caps as if the bettor could still bet the river. Public stacks only; the same for every bettor.
+    const callEndsTheBetting =
+      scope?.callEndsTheBettingIsFinal === true &&
+      !finalByStack &&
+      street === 'turn' &&
+      omahaNobodyCanBetAfterTheCall(player, gs);
+    const final = finalByStack || callEndsTheBetting;
     const bettorCanBarrelRiver =
       street === 'turn' &&
       !bettor.is_all_in &&
@@ -1572,7 +1603,10 @@ export function omahaFacingBetEvSpot(
       winnable,
       allIn,
       final,
-      ...(street === 'turn' ? { bettorCanBarrelRiver } : {}),
+      ...(callEndsTheBetting ? { callEndsTheBetting: true as const } : {}),
+      ...(street === 'turn'
+        ? { bettorCanBarrelRiver: callEndsTheBetting ? false : bettorCanBarrelRiver }
+        : {}),
       valueShare,
       priorBluff,
     };

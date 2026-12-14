@@ -378,3 +378,65 @@ export function wsProtocolRefusalPrometheusLines(): string[] {
   }
   return lines;
 }
+
+// ─── A refreshed token renews a live socket (2026-12-10) ────────────────────
+//
+// A socket keeps the bearer it opened with, and runReauthSweep re-asks GoTrue
+// about THAT token every few minutes. GoTrue refuses an expired JWT as
+// definitively as a revoked one, so once the access token outlives its `exp`
+// the sweep closes the socket with 4401 and the client reconnects with the
+// token it has since refreshed. With the seven-day tokens this project issues
+// today that is a weekly blip on a long-lived tab; with the one-hour tokens a
+// revoked session should get (a dashboard setting, not code), every player's
+// table and channel socket would be dropped and rebuilt every hour, mid-hand.
+//
+// So the client sends `{ type: 'AUTH_RENEW', token }` whenever Supabase
+// refreshes its session, and the socket adopts the new token for its
+// re-checks. Rules:
+//   - the token must verify with GoTrue NOW and name the SAME user: a live
+//     socket never changes whose socket it is;
+//   - anything else (a refusal, "could not ask", another user, garbage) is
+//     ignored; the socket keeps its current token, so the sweep still closes
+//     a dead session exactly as before. Renewal can only keep a live session
+//     open, never open a door the sweep would close;
+//   - one verification in flight per socket and at most one per
+//     RENEW_MIN_INTERVAL_MS, so a client cannot turn this into a GoTrue flood.
+// Older engines ignore unknown message types, so the client may send it first.
+
+export const RENEW_MIN_INTERVAL_MS = 30_000;
+const JWT_SHAPE = /^[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+$/;
+
+export interface RenewableConnection {
+  userId: string;
+  token: string;
+  /** Epoch ms of the last accepted renewal attempt (0 = never). */
+  lastRenewAt?: number;
+  /** True while a renewal is being verified. */
+  renewing?: boolean;
+}
+
+export type RenewOutcome = 'renewed' | 'ignored' | 'throttled';
+
+export async function renewConnectionToken(
+  conn: RenewableConnection,
+  token: unknown,
+  verify: (token: string) => Promise<TokenVerdict | null>,
+  now: number = Date.now()
+): Promise<RenewOutcome> {
+  if (typeof token !== 'string' || token.length > 8192 || !JWT_SHAPE.test(token)) return 'ignored';
+  if (token === conn.token) return 'ignored';
+  if (conn.renewing || now - (conn.lastRenewAt ?? 0) < RENEW_MIN_INTERVAL_MS) return 'throttled';
+  conn.renewing = true;
+  conn.lastRenewAt = now;
+  try {
+    const verdict = await verify(token);
+    if (tokenDenial(verdict)) return 'ignored';
+    if (!verdict || !('userId' in verdict) || verdict.userId !== conn.userId) return 'ignored';
+    conn.token = token;
+    return 'renewed';
+  } catch {
+    return 'ignored';
+  } finally {
+    conn.renewing = false;
+  }
+}

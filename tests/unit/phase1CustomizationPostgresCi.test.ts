@@ -8,6 +8,11 @@ const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
 describe('Phase 1 customization PostgreSQL qualification is protected CI input', () => {
   it.each([
     'scripts/ci/test-phase1-customization-postgres.py',
+    'scripts/ci/test-account-settings-contract.mjs',
+    'tests/fixtures/account-settings-contract/bootstrap.sql',
+    'tests/fixtures/account-settings-contract/preimage.sql',
+    'src/lib/settingsBridge.ts',
+    'supabase/migrations/20261210190356_account_settings_accept_color_blind_deck.sql',
     'scripts/ci/final-table-cleanup-batches.mjs',
     'scripts/ci/final-table-cleanup-batches.test.mjs',
     'scripts/ci/fixtures/phase1-customization/bootstrap.sql',
@@ -38,5 +43,21 @@ describe('Phase 1 customization PostgreSQL qualification is protected CI input',
       run: 'node --test scripts/ci/final-table-cleanup-batches.test.mjs\npython3 scripts/ci/test-phase1-customization-postgres.py\n',
     });
     expect(step?.['continue-on-error']).toBeUndefined();
+  });
+
+  it('executes the current client contract proof inside the existing native harness', () => {
+    const harness = readFileSync('scripts/ci/test-phase1-customization-postgres.py', 'utf8');
+    expect(harness).toContain('ROOT / "scripts/ci/test-account-settings-contract.mjs"');
+    expect(harness).toContain('require(settings_result.returncode == 0');
+    expect(harness).toContain('settings_evidence.get("passed") is True');
+    expect(harness).toContain('"current-client-settings-and-rpc-authority-agree"');
+    expect(harness).toContain('CREATE DATABASE account_settings_contract;');
+    expect(harness).toContain('PORT, str(socket), str(data)');
+  });
+
+  it('retains the maintained client interface in the native input census', () => {
+    const census = JSON.parse(readFileSync('scripts/ci/accounting-harness-reads.json', 'utf8'));
+    expect(census.files).toContain('src/lib/settingsBridge.ts');
+    expect(census.files).toContain('scripts/ci/test-account-settings-contract.mjs');
   });
 });

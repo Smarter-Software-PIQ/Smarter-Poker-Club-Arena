@@ -30,6 +30,25 @@ interface Storage {
   setItem(key: string, value: string): void;
   removeItem(key: string): void;
 }
+/**
+ * Identities this tab has handed to a money request and not yet closed. The
+ * silent recovery sweep never retires one of these, however old its
+ * reservation: a legacy reservation is reused for an identical retry, so its
+ * createdAt can be hours old while its request is still on the wire.
+ */
+const inFlight = new Set<string>();
+export function isCashierWalletOperationInFlight(operationId: string): boolean {
+  return inFlight.has(operationId);
+}
+/**
+ * Drops the in-tab wire guard once a money request has finished (whether it
+ * succeeded, was refused, errored, or was abandoned on unmount). Never alters
+ * the durable or local recovery journal: an interrupted key stays saved for
+ * replay, while the silent recovery sweep is free to verify/retire it later.
+ */
+export function releaseCashierWalletOperationInFlight(operationId: string): void {
+  inFlight.delete(operationId);
+}
 const keyFor = (row: CashierWalletOperation) =>
   `${CASHIER_WALLET_RECOVERY_PREFIX}:${row.userId}:${row.clubId}:${row.action}:${row.digest}`;
 
@@ -115,6 +134,7 @@ export async function reserveCashierWalletOperation(
       } catch {
         /* Server journal is authoritative. */
       }
+      inFlight.add(row.operationId);
       if (typeof window !== 'undefined')
         window.dispatchEvent(new Event('cashier-wallet-journal-changed'));
       return row;
@@ -144,9 +164,14 @@ export async function reserveCashierWalletOperation(
     };
     // Modern browser Web Locks prevent two tabs allocating different IDs for
     // one intent. Without exclusion, fail before any new financial request.
-    if (typeof navigator !== 'undefined' && navigator.locks)
-      return await navigator.locks.request(key, { mode: 'exclusive' }, reserve);
-    return storage ? reserve() : null;
+    const held =
+      typeof navigator !== 'undefined' && navigator.locks
+        ? await navigator.locks.request(key, { mode: 'exclusive' }, reserve)
+        : storage
+          ? reserve()
+          : null;
+    if (held) inFlight.add(held.operationId);
+    return held;
   } catch {
     // No journal means no safe financial request. Never rotate an unreadable id.
     return null;
@@ -158,6 +183,7 @@ export async function clearCashierWalletOperation(
   row: CashierWalletOperation,
   storage?: Storage
 ): Promise<void> {
+  inFlight.delete(row.operationId);
   if (!storage) {
     try {
       const acknowledged = await durableRecovery(

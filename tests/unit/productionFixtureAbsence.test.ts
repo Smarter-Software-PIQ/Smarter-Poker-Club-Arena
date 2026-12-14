@@ -101,6 +101,48 @@ describe('classify-fixture-absence.mjs', () => {
     expect(res.failures).toEqual(['nine-seat layout proof', 'seat-move notice proof']);
   });
 
+  it('judges the thrown line, not the code frame Playwright prints under it (2026-12-11)', () => {
+    // The exact shape of the 2026-12-11 report: the excerpt of
+    // productionFixture.ts names both disqualifiers on its line 173.
+    const frame = [
+      'ProductionLacksFixture: PRODUCTION_LACKS_FIXTURE cash/4+live-games/running: the cash catalogue lists 2 live cash game(s) and the proof needs 4',
+      '',
+      '   at support/productionFixture.ts:172',
+      '',
+      "  171 |   if (proof.verdict === 'absent')",
+      '> 172 |     return new ProductionLacksFixture(proof.kind, proof.detail, { ...evidence, proof });',
+      "  173 |   const marker = proof.verdict === 'missed' ? SELECTOR_MISSED_FIXTURE : FIXTURE_ABSENCE_UNPROVEN;",
+      '    at missingFixtureError (/home/runner/work/x/tests/e2e/support/productionFixture.ts:172:12)',
+    ].join('\n');
+    const res = classifyFixtureAbsence(
+      makeReport([
+        {
+          title: 'View Game opens four spectator games while preserving the lobby page',
+          status: 'unexpected',
+          results: [{ status: 'failed', errors: [{ message: '\u001b[31m' + frame }] }],
+        },
+      ])
+    );
+    expect(res.verdict).toBe('non-verdict');
+    expect(res.kinds).toEqual(['cash/4+live-games/running']);
+    // A real miss still fails, whatever its frame says.
+    const missed = frame.replace(
+      'ProductionLacksFixture: PRODUCTION_LACKS_FIXTURE',
+      'Error: SELECTOR_MISSED_FIXTURE'
+    );
+    expect(
+      classifyFixtureAbsence(
+        makeReport([
+          {
+            title: 'missed',
+            status: 'unexpected',
+            results: [{ status: 'failed', errors: [{ message: missed }] }],
+          },
+        ])
+      ).verdict
+    ).toBe('fail');
+  });
+
   it('fails closed on selector misses, unproven absences, mixed failures, timeouts, retries, and unreadable reports', () => {
     expect(
       classifyFixtureAbsence(

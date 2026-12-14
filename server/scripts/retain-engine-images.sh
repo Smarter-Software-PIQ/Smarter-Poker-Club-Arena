@@ -510,7 +510,7 @@ echo "[retain-engine-images] prestage image hygiene: pruned ${pruned_prestage} s
 # paths (horse-decisions, hvh-preserve-*, restoration-archive-*,
 # engine-image-leases, engine-intake-requests) or any active intake-referenced
 # staging directory.
-hygiene_counts="$(python3 -B - "$CONTROL_STAGING_ROOT" "$BUILD_CONTEXTS_ROOT" "$INTAKE_REQUESTS_ROOT" "$RELEASE_REQUESTS_ROOT" "$INODE_RETENTION_MIN_AGE_MINUTES" "$RELEASE_RESULTS_ROOT" "${SYSTEMD_QUERY_OK:-0}" "${SYSTEMD_ACTIVE_KEYS:-}" <<'PY' || echo '0 0 0 0'
+hygiene_counts="$(python3 -B - "$CONTROL_STAGING_ROOT" "$BUILD_CONTEXTS_ROOT" "$INTAKE_REQUESTS_ROOT" "$RELEASE_REQUESTS_ROOT" "$INODE_RETENTION_MIN_AGE_MINUTES" "$RELEASE_RESULTS_ROOT" "${SYSTEMD_QUERY_OK:-0}" "${SYSTEMD_ACTIVE_KEYS:-}" "$SYSTEMD_UNIT_DIR" <<'PY' || echo '0 0 0 0'
 import json
 import os
 from pathlib import Path
@@ -527,6 +527,7 @@ min_age_seconds = max(60, int(sys.argv[5]) * 60)
 results_root = Path(sys.argv[6])
 systemd_ok = sys.argv[7] == "1"
 active_systemd_keys = set(sys.argv[8].split())
+boot_wants_dir = Path(sys.argv[9]) / "multi-user.target.wants"
 now = time.time()
 cutoff = now - min_age_seconds
 active_request_max_age_seconds = 86400
@@ -612,6 +613,27 @@ def collect_active_refs(roots: list[Path]) -> tuple[set[str], list[str]]:
     return names, bodies
 
 
+# A STAGING DIRECTORY IS NEVER PRUNED UNDER ITS OWN ENABLED INTAKE UNIT
+# (2026-12-11). club-arena-engine-intake-v1@<run> executes
+# control-staging/<run>/server/scripts/engine-release-intake.sh. This hygiene
+# called a request older than 24 hours dead and removed the directory while the
+# unit was still enabled for boot, so the 04:41 CST reboot started 12 intake
+# units with nothing to execute (status=203/EXEC every 60 seconds, no start
+# limit). The payload now outlives the boot edge: install-engine-supervisor.sh
+# retires the edge of an ended run, and only then is its directory collected. A
+# boot edge that cannot be read counts as present.
+def intake_boot_edge_present(dir_name: str) -> bool:
+    for extension in ("service", "path"):
+        try:
+            os.lstat(boot_wants_dir / f"club-arena-engine-intake-v1@{dir_name}.{extension}")
+        except FileNotFoundError:
+            continue
+        except OSError:
+            return True
+        return True
+    return False
+
+
 def is_referenced(dir_name: str, full_path: str, names: set[str], bodies: list[str]) -> bool:
     if dir_name in names:
         return True
@@ -646,6 +668,9 @@ if staging_root.is_dir() and not staging_root.is_symlink():
         if mtime >= cutoff:
             continue
         if is_referenced(child.name, str(child), active_names, active_bodies):
+            preserved_staging += 1
+            continue
+        if intake_boot_edge_present(child.name):
             preserved_staging += 1
             continue
         try:

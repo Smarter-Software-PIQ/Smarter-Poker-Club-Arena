@@ -610,6 +610,45 @@ class ScaleBoundary(unittest.TestCase):
             error, receipt, measure, _, _ = self.main_with(state, [first])
             self.assertEqual((receipt['freshRemeasurement'], measure.call_count), ('none', 1))
 
+    def test_nonlegacy_engine_on_32gb_ccx33_host_short_circuits_before_44gib_legacy_headroom(self):
+        # On 32 GB (30.6 GiB usable) ccx33, MemAvailable (~19 GiB) is below the
+        # legacy 36 GiB + 8 GiB fixture ceiling. Non-legacy serving releases must
+        # classify as not-required-authoritative-nonlegacy without checking /proc/meminfo
+        # or invoking Docker, while retired LEGACY SHAs still refuse fail-closed to
+        # avoid OOM-killing a 32 GB host.
+        nonlegacy = {'revision': 'f' * 40}
+        with patch.object(m.os, 'geteuid', return_value=0), \
+             patch.object(m.sys, 'platform', 'linux'), \
+             patch.object(m, 'serving', return_value=nonlegacy), \
+             patch.object(m.Path, 'read_text', side_effect=AssertionError('meminfo must not be read for nonlegacy')), \
+             patch.object(m, 'command') as command, \
+             patch('sys.stdout', new_callable=io.StringIO) as stdout:
+            m.main('sha256:' + 'a' * 64, '42-1', str(int(time.time()) + 600))
+        command.assert_not_called()
+        payload = json.loads(stdout.getvalue().removeprefix('ENGINE_NATIVE_SCALE='))
+        self.assertEqual(payload['status'], 'not-required-authoritative-nonlegacy')
+        self.assertEqual(payload['serving'], nonlegacy)
+
+        with tempfile.TemporaryDirectory(prefix='native-scale-ccx33-') as directory:
+            state = Path(directory)
+            legacy_identity = {'revision': next(iter(m.LEGACY))}
+            original = Path.read_text
+            def read_ccx33(path, *args, **kwargs):
+                return 'MemAvailable:       20000000 kB\n' if str(path) == '/proc/meminfo' else original(path, *args, **kwargs)
+            with patch.object(m, 'STATE', state), \
+                 patch.object(m.os, 'geteuid', return_value=0), \
+                 patch.object(m.sys, 'platform', 'linux'), \
+                 patch.object(m, 'serving', return_value=legacy_identity), \
+                 patch.object(m, 'candidate_identity', return_value={}), \
+                 patch.object(m, 'secure_directory'), \
+                 patch.object(m.os, 'fstat', return_value=type('S', (), {'st_mode': 0o100600, 'st_uid': 0})()), \
+                 patch.object(m.Path, 'exists', return_value=False), \
+                 patch.object(m.Path, 'read_text', read_ccx33), \
+                 patch.object(m, 'command') as command:
+                with self.assertRaisesRegex(RuntimeError, 'real host headroom'):
+                    m.main('sha256:' + 'a' * 64, '42-1', str(int(time.time()) + 600))
+            command.assert_not_called()
+
     def test_connected_source_enforces_existing_route_and_containment(self):
         helper = (ROOT/'server/scripts/prewarm-engine-image.sh').read_text()
         installer = (ROOT/'server/scripts/install-engine-supervisor.sh').read_text()

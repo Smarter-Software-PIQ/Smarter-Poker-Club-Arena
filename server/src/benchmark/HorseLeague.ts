@@ -246,6 +246,7 @@ export function leagueFieldVariants(population: unknown): readonly string[] | nu
   return null;
 }
 import { supabase } from '../services/supabase.js';
+import { HORSE_OPTION_DECLARATIONS } from '../engine/horseOptions/HorseOptionDeclarations.js';
 import { reportError } from '../services/errorReporter.js';
 import {
   liveHorseDecisionWorkerStatus,
@@ -3647,6 +3648,147 @@ const PLO_MULTIWAY_RIVER_BLUFF_GRADE_CARDS: LeagueMatchup[] = (['plo4', 'plo5'] 
     }))
 );
 export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze([
+  // 2026-12-10 PLO lead-17 nlh-hu2 (holdemTournamentShortHandedBlindsReadTheOpener, default OFF): the successor's
+  // simulated cards (nlh-hu2 BARS B5/B6, the same settings as nlh-hu's). Both arms play blind defence and the re-jam
+  // successor; arm A adds the successor.
+  ...([10, 18, 30] as const).flatMap((d): LeagueMatchup[] => [
+    {
+      name: `hu_holdem_tournament_short_handed_reads_opener_${d}bb`,
+      seats: 2,
+      stackBB: d,
+      context: winnerTakeAllSpinContext(2, d),
+      pairs: 2000,
+      hybridBaseline: true,
+      moodClock: 'deal_seed',
+      a: {
+        holdemTournamentBlindDefenceIsPriced: true,
+        holdemTournamentRejamCallReadsPrecomputedRange: true,
+        holdemTournamentShortHandedBlindsReadTheOpener: true,
+      },
+      b: {
+        holdemTournamentBlindDefenceIsPriced: true,
+        holdemTournamentRejamCallReadsPrecomputedRange: true,
+      },
+    },
+    ...(
+      [
+        ['minraise', HU_MINRAISE_EVERY_BUTTON_PERSONA],
+        ['premiums', HU_NIT_BIG_BLIND_PERSONA],
+      ] as const
+    ).map(
+      ([short, persona]): LeagueMatchup => ({
+        name: `${HUMAN_FIELD_NAME_PREFIX}hu_short_handed_reads_opener_vs_${short}_${d}bb`,
+        seats: 2,
+        stackBB: d,
+        context: winnerTakeAllSpinContext(2, d),
+        pairs: 2000,
+        hybridBaseline: true,
+        moodClock: 'deal_seed',
+        a: {
+          holdemTournamentBlindDefenceIsPriced: true,
+          holdemTournamentRejamCallReadsPrecomputedRange: true,
+          holdemTournamentShortHandedBlindsReadTheOpener: true,
+        },
+        b: {
+          holdemTournamentBlindDefenceIsPriced: true,
+          holdemTournamentRejamCallReadsPrecomputedRange: true,
+        },
+        opponentPopulation: HUMAN_CALIBRATED_POPULATION_ID,
+        humanPersona: persona,
+      })
+    ),
+  ]),
+  ...([15, 25] as const).map(
+    (d): LeagueMatchup => ({
+      name: `sng3_holdem_tournament_short_handed_reads_opener_${d}bb`,
+      seats: 3,
+      stackBB: d,
+      context: winnerTakeAllSpinContext(3, d),
+      pairs: 2000,
+      hybridBaseline: true,
+      moodClock: 'deal_seed',
+      a: {
+        holdemTournamentBlindDefenceIsPriced: true,
+        holdemTournamentRejamCallReadsPrecomputedRange: true,
+        holdemTournamentShortHandedBlindsReadTheOpener: true,
+      },
+      b: {
+        holdemTournamentBlindDefenceIsPriced: true,
+        holdemTournamentRejamCallReadsPrecomputedRange: true,
+      },
+    })
+  ),
+  // 2026-12-10 PLO lead-17 nlh-hu (holdemTournamentShortHandedBlindsArePriced, default OFF): the grade's simulated
+  // cards (nlh-hu BARS B5/B6). Both arms play blind defence and the re-jam successor; arm A adds the option. Heads-up
+  // winner-take-all spin context at 10 / 18 / 30bb: the Horse mirror, the every-button min-raiser and the nit that
+  // raises only the top 10% first in; three-handed mirror at 15 / 25bb. 2,000 pairs each.
+  ...([10, 18, 30] as const).flatMap((d): LeagueMatchup[] => [
+    {
+      name: `hu_holdem_tournament_short_handed_blinds_are_priced_${d}bb`,
+      seats: 2,
+      stackBB: d,
+      context: winnerTakeAllSpinContext(2, d),
+      pairs: 2000,
+      hybridBaseline: true,
+      moodClock: 'deal_seed',
+      a: {
+        holdemTournamentBlindDefenceIsPriced: true,
+        holdemTournamentRejamCallReadsPrecomputedRange: true,
+        holdemTournamentShortHandedBlindsArePriced: true,
+      },
+      b: {
+        holdemTournamentBlindDefenceIsPriced: true,
+        holdemTournamentRejamCallReadsPrecomputedRange: true,
+      },
+    },
+    ...(
+      [
+        ['minraise', HU_MINRAISE_EVERY_BUTTON_PERSONA],
+        ['premiums', HU_NIT_BIG_BLIND_PERSONA],
+      ] as const
+    ).map(
+      ([short, persona]): LeagueMatchup => ({
+        name: `${HUMAN_FIELD_NAME_PREFIX}hu_short_handed_blinds_vs_${short}_${d}bb`,
+        seats: 2,
+        stackBB: d,
+        context: winnerTakeAllSpinContext(2, d),
+        pairs: 2000,
+        hybridBaseline: true,
+        moodClock: 'deal_seed',
+        a: {
+          holdemTournamentBlindDefenceIsPriced: true,
+          holdemTournamentRejamCallReadsPrecomputedRange: true,
+          holdemTournamentShortHandedBlindsArePriced: true,
+        },
+        b: {
+          holdemTournamentBlindDefenceIsPriced: true,
+          holdemTournamentRejamCallReadsPrecomputedRange: true,
+        },
+        opponentPopulation: HUMAN_CALIBRATED_POPULATION_ID,
+        humanPersona: persona,
+      })
+    ),
+  ]),
+  ...([15, 25] as const).map(
+    (d): LeagueMatchup => ({
+      name: `sng3_holdem_tournament_short_handed_blinds_are_priced_${d}bb`,
+      seats: 3,
+      stackBB: d,
+      context: winnerTakeAllSpinContext(3, d),
+      pairs: 2000,
+      hybridBaseline: true,
+      moodClock: 'deal_seed',
+      a: {
+        holdemTournamentBlindDefenceIsPriced: true,
+        holdemTournamentRejamCallReadsPrecomputedRange: true,
+        holdemTournamentShortHandedBlindsArePriced: true,
+      },
+      b: {
+        holdemTournamentBlindDefenceIsPriced: true,
+        holdemTournamentRejamCallReadsPrecomputedRange: true,
+      },
+    })
+  ),
   // 2026-12-05 lead-15 FIND15 (holdemPremiumFourBetIsOneSize, default OFF, dark): a premium facing exactly a 3-bet
   // 4-bets at the one rule-2 size or flats; a switches it on, b is today's brain. Graded by the lane's real-node
   // replay and the audited replay (docs/horse-option-authority.d/holdemPremiumFourBetIsOneSize.md).
@@ -3689,6 +3831,18 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { ...OMAHA_LIVE_OPTIONS_20261126, omahaCheapCallEquityIsNodeKeyed: true },
     b: { ...OMAHA_LIVE_OPTIONS_20261126 },
   })),
+  // 2026-12-08 PLO lead-16 plo6-river-v2 (plo6RiverFacingBetIsCompositionPriced, default OFF, dark, PLO6 only): the
+  // heads-up PLO6 river answer to a wager priced on the measured composition; a adds the option, b the same field,
+  // both at the measured PLO6 equity budget (docs/horse-option-authority.d/plo6RiverFacingBetIsCompositionPriced.md).
+  {
+    name: 'plo6_river_facing_bet_is_composition_priced_hu',
+    variant: 'plo6',
+    seats: 2,
+    pairs: 3000,
+    productionStyles: true,
+    a: { plo6EquityBudgetIsMeasured: true, plo6RiverFacingBetIsCompositionPriced: true },
+    b: { plo6EquityBudgetIsMeasured: true },
+  },
   // 2026-12-08 PLO lead-16 plo6-bluff (plo6EquityBudgetIsMeasured, default OFF, dark, PLO6 only): PLO6 postflop
   // Monte Carlo at the measured depth 2.5x; a adds the option, b is the same field without it. Graded on real PLO6
   // nodes against a 20x reference (docs/horse-option-authority.d/plo6EquityBudgetIsMeasured.md).
@@ -4063,6 +4217,41 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { bountyOverlayCountsLiveBounties: true },
     b: {},
   },
+  // 2026-12-10 PLO lead-17 worker nlh-phase2 (holdemStyleReadsStayInBountyEvents, default OFF): a PKO event mid-field
+  // at 40 bb (above the push/fold depth where style reads stand down anyway), both arms with the production style
+  // reads on; arm a keeps them available in the bounty event except where the Horse covers an all-in opponent.
+  // Against a Horse field the style reads rarely reach their evidence standard, so this card is expected to be near
+  // inert; the option's evidence is the real-hand replay in its authority document.
+  {
+    name: 'mtt6_pko_holdem_style_reads_stay_in_bounty_events',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 40,
+    context: pkoMttContext(6, 40),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: {
+      styleValueBettorNotManiac: true,
+      styleBigBetHonesty: true,
+      styleRaiseRespect: true,
+      styleFoldBluff: true,
+      styleValueExtraction: true,
+      styleTightReRaiserRespect: true,
+      styleTightPlayerExploit: true,
+      holdemStyleReadsStayInBountyEvents: true,
+    },
+    b: {
+      styleValueBettorNotManiac: true,
+      styleBigBetHonesty: true,
+      styleRaiseRespect: true,
+      styleFoldBluff: true,
+      styleValueExtraction: true,
+      styleTightReRaiserRespect: true,
+      styleTightPlayerExploit: true,
+    },
+  },
   {
     name: 'mtt6_holdem_tournament_icm_cache_is_table_shared',
     variant: 'nlh',
@@ -4076,7 +4265,141 @@ export const DEVELOPMENT_LEAGUE_CARDS: readonly LeagueMatchup[] = Object.freeze(
     a: { holdemTournamentIcmCacheIsTableShared: true },
     b: {},
   },
+  // 2026-12-10 PLO lead-17 worker nlh-sat2 (satelliteSeatEquityDecidesOnce, default OFF; it replaces the card of
+  // satelliteSeatEquityDecidesBeforeChips, now held OFF-ONLY): the option reads a satellite context (seats, stack
+  // vector, award ladder). The league deals no satellite, so this big-blind-ante MTT card is inert by construction and
+  // says so; the option's evidence is the satellite replay in its authority document.
+  {
+    name: 'mtt6_satellite_seat_equity_decides_once',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { satelliteSeatEquityDecidesOnce: true },
+    b: {},
+  },
+  // 2026-12-10 PLO lead-17 worker nlh-sat3 (satelliteSeatEquityDecidesExactly, default OFF): the same decisions as
+  // satelliteSeatEquityDecidesOnce (now held OFF-ONLY, which keeps its card above), the heads-up equity taken exact
+  // first. The league deals no satellite: this card is inert by construction; the evidence is the satellite replay.
+  {
+    name: 'mtt6_satellite_seat_equity_decides_exactly',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { satelliteSeatEquityDecidesExactly: true },
+    b: {},
+  },
+  // The graded record (satelliteSeatEquityDecidesBeforeChips, OFF-ONLY since 2026-12-10) keeps its inert card.
+  {
+    name: 'mtt6_satellite_seat_equity_decides_before_chips',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { satelliteSeatEquityDecidesBeforeChips: true },
+    b: {},
+  },
+  // 2026-12-10 PLO lead-17 worker nlh-icm (holdemTournamentAllInIsPricedOnOpponentPrizeEquity, default OFF): the option reads a pay-jump
+  // context (stacks, payouts, identities, players left against places paid). The league's big-blind-ante MTT deals
+  // no pay jump, so this card is inert by construction and says so; the option's evidence is the real-hand pay-jump
+  // replay in its authority document.
+  {
+    name: 'mtt6_all_in_priced_on_opponent_prize_equity',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { holdemTournamentAllInIsPricedOnOpponentPrizeEquity: true },
+    b: {},
+  },
+  // 2026-12-10 PLO lead-17 worker nlh-phase2 (satelliteAllInIsPricedOnSeatEquity, default OFF): the option reads a
+  // satellite context (seats, stack vector, award ladder). The league deals no satellite, so this big-blind-ante MTT
+  // card is inert by construction and says so; the option's evidence is the real-hand satellite replay in its
+  // authority document.
+  {
+    name: 'mtt6_satellite_all_in_is_priced_on_seat_equity',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { satelliteAllInIsPricedOnSeatEquity: true },
+    b: {},
+  },
+  // its successor (seat holders only); inert in the league for the same reason
+  {
+    name: 'mtt6_satellite_seat_holder_all_in_is_priced_on_seat_equity',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { satelliteSeatHolderAllInIsPricedOnSeatEquity: true },
+    b: {},
+  },
+  // 2026-12-10 PLO lead-18 worker trn-bubble (satelliteSeatEquityReachesEveryStack, default OFF): the option reads a
+  // satellite context near the seats (stacks, identities, the seat ladder). The league's big-blind-ante MTT deals no
+  // satellite, so this card is inert by construction and says so; the option's evidence is the real-satellite replay
+  // in its authority document.
+  {
+    name: 'mtt6_satellite_seat_equity_every_stack',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { satelliteSeatEquityReachesEveryStack: true },
+    b: {},
+  },
+  // 2026-12-10 lane lead-18 worker trn-prize (holdemTournamentPrizePressureIsPricedPerDecision, default OFF): the option
+  // prices stack-offs on the real field and payout ladder of an MTT context. The league's big-blind-ante MTT deals no
+  // field or payout ladder, so this card is inert by construction and says so; the option's evidence is the real-hand
+  // replay in its authority document.
+  {
+    name: 'mtt6_prize_pressure_priced_per_decision',
+    variant: 'nlh',
+    seats: 6,
+    stackBB: 15,
+    context: bigBlindAnteMttContext(6, 15),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    handIdentity: 'deal_seed',
+    a: { holdemTournamentPrizePressureIsPricedPerDecision: true },
+    b: {},
+  },
 ]);
+/** Declared matchups (each declaration's "league"; {variant} expanded by the loader), in declaration order. */
+const DECLARED_LEAGUE_MATCHUPS: LeagueMatchup[] = HORSE_OPTION_DECLARATIONS.flatMap((d) =>
+  (d.league ?? []).map((m) => ({ ...m }) as unknown as LeagueMatchup)
+);
+
 export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   { name: 'v11_leak_fixes', a: {}, b: { v11: false } },
   { name: 'v10_strategy', a: {}, b: { v10: false } },
@@ -5411,6 +5734,26 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
   })),
   // 2026-11-26 PLO-OWNER lead-7 (default OFF, PLO4/PLO5 cash): the bettor's non-value share anchored to the balanced
   // share for the price, moved only by his own shown bets (HorseOmahaEquilibriumAnchor).
+  // 2026-12-10 PLO lead-17 defend-v2 (default OFF, PLO4/PLO5 cash): the facing-bet call or fold on the each-player-once
+  // strength histogram of people's shown wagers, a straddle defended at the price-indifference frequency
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_facing_bet_defence_is_shown_strength_priced`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaFacingBetEv: true, omahaFacingBetDefenceIsShownStrengthPriced: true },
+    b: { omahaFacingBetEv: true },
+  })),
+  // 2026-12-10 PLO lead-17 defend-v1 (default OFF, PLO4/PLO5 cash): the facing-bet call or fold against a person on
+  // people's each-player-once share, defended at the price-indifference frequency inside the estimate's band
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_facing_bet_is_defended_at_indifference`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaFacingBetEv: true, omahaFacingBetIsDefendedAtIndifference: true },
+    b: { omahaFacingBetEv: true },
+  })),
   ...(['plo4', 'plo5'] as const).map((variant) => ({
     name: `${variant}_omaha_facing_bet_prior_is_people_measured`,
     variant,
@@ -5640,6 +5983,16 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     },
     b: { omahaFacingBetEv: true, omahaFacingBetPriorIsPeopleMeasured: true },
   })),
+  // omahaTurnCallAgainstAnAllInIsFinal (PLO lead-18 worker turn-gap 2026-12-10): a turn call after which nobody can bet
+  // is priced as final, inside the live facing-bet verdict
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_omaha_turn_call_against_an_all_in_is_final`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: { omahaFacingBetEv: true, omahaTurnCallAgainstAnAllInIsFinal: true },
+    b: { omahaFacingBetEv: true },
+  })),
   ...(['plo4', 'plo5'] as const).map((variant) => ({
     name: `${variant}_omaha_bet_size_reads_fold_elasticity`,
     variant,
@@ -5757,6 +6110,27 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     b: {
       omahaFacingBetEv: true,
       omahaFacingBetPriorIsPeopleMeasured: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaRiverBluffIsPricedOnPeopleFolds: true,
+      omahaReraisedPotFoldReraiseIsPriced: true,
+    },
+  })),
+  // omahaRiverFacingBetPriorIsPeopleMeasured (PLO lead-17 worker river-restore 2026-12-09): the people-measured facing-bet
+  // price on the river only, the parent option off
+  ...(['plo4', 'plo5'] as const).map((variant) => ({
+    name: `${variant}_river_facing_bet_prior_is_people_measured`,
+    variant,
+    pairs: 6000,
+    productionStyles: true,
+    a: {
+      omahaFacingBetEv: true,
+      omahaPeoplePriorCountsHiddenBets: true,
+      omahaRiverBluffIsPricedOnPeopleFolds: true,
+      omahaReraisedPotFoldReraiseIsPriced: true,
+      omahaRiverFacingBetPriorIsPeopleMeasured: true,
+    },
+    b: {
+      omahaFacingBetEv: true,
       omahaPeoplePriorCountsHiddenBets: true,
       omahaRiverBluffIsPricedOnPeopleFolds: true,
       omahaReraisedPotFoldReraiseIsPriced: true,
@@ -7165,6 +7539,19 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
     a: { holdemTournamentBlindDefenceIsPriced: true },
     b: {},
   },
+  // 2026-12-10 PLO lead-17 nlh-bd2 (holdemTournamentBlindDefenceIsRobustlyPriced, default OFF): the successor of
+  // holdemTournamentBlindDefenceIsPriced on the same node and table (its card above), against the option off
+  {
+    name: 'mtt6_holdem_tournament_blind_defence_is_robustly_priced_17bb',
+    seats: 6,
+    stackBB: 17,
+    context: bigBlindAnteMttWithMContext(6, 17),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    a: { holdemTournamentBlindDefenceIsRobustlyPriced: true },
+    b: {},
+  },
   // The six-handed Sit & Go format (2026-11-24): all three options together, 17bb, no ante, two paid.
   {
     name: 'sng6_holdem_tournament_raise_defence_is_priced_17bb',
@@ -7180,6 +7567,58 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
       holdemTournamentCommittedRaiseIsPriced: true,
     },
     b: {},
+  },
+  // 2026-12-10 PLO lead-17 nlh-rejam (default OFF): the re-jam call read from the measured re-jam range, inside the
+  // blind-defence option it has effect under (both arms play blind defence; arm A adds the measured range)
+  {
+    name: 'mtt6_holdem_tournament_rejam_call_reads_measured_range_17bb',
+    seats: 6,
+    stackBB: 17,
+    context: bigBlindAnteMttWithMContext(6, 17),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    a: {
+      holdemTournamentBlindDefenceIsPriced: true,
+      holdemTournamentRejamCallReadsMeasuredRange: true,
+    },
+    b: { holdemTournamentBlindDefenceIsPriced: true },
+  },
+  // 2026-12-10 PLO lead-17 nlh-rejam2 (default OFF): the successor, the same re-jam call at lower cost, inside the
+  // blind-defence option it has effect under (both arms play blind defence; arm A adds the successor)
+  {
+    name: 'mtt6_holdem_tournament_rejam_call_reads_precomputed_range_17bb',
+    seats: 6,
+    stackBB: 17,
+    context: bigBlindAnteMttWithMContext(6, 17),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    a: {
+      holdemTournamentBlindDefenceIsPriced: true,
+      holdemTournamentRejamCallReadsPrecomputedRange: true,
+    },
+    b: { holdemTournamentBlindDefenceIsPriced: true },
+  },
+  // 2026-12-10 PLO lead-17 nlh-hu (default OFF): the heads-up big blind facing a raise and the three-handed small blind
+  // first in, priced; both arms play blind defence and the re-jam successor, arm A adds the option
+  {
+    name: 'hu_holdem_tournament_short_handed_blinds_are_priced_18bb_nightly',
+    seats: 2,
+    stackBB: 18,
+    context: winnerTakeAllSpinContext(2, 18),
+    pairs: 6000,
+    hybridBaseline: true,
+    moodClock: 'deal_seed',
+    a: {
+      holdemTournamentBlindDefenceIsPriced: true,
+      holdemTournamentRejamCallReadsPrecomputedRange: true,
+      holdemTournamentShortHandedBlindsArePriced: true,
+    },
+    b: {
+      holdemTournamentBlindDefenceIsPriced: true,
+      holdemTournamentRejamCallReadsPrecomputedRange: true,
+    },
   },
   {
     name: 'mtt6_holdem_tournament_committed_raise_is_priced_22bb',
@@ -7723,7 +8162,20 @@ export const LEAGUE_MATCHUPS: LeagueMatchup[] = [
       handReading: false,
     },
   },
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+  ...DECLARED_LEAGUE_MATCHUPS,
 ];
+// a declared matchup's name is its own: never beside a legacy matchup of the same name
+if (new Set(LEAGUE_MATCHUPS.map((m) => m.name)).size !== LEAGUE_MATCHUPS.length) {
+  const seen = new Set<string>();
+  const dup = LEAGUE_MATCHUPS.map((m) => m.name).filter((n) =>
+    seen.has(n) ? true : (seen.add(n), false)
+  );
+  if (DECLARED_LEAGUE_MATCHUPS.some((m) => dup.includes(m.name)))
+    throw new Error(
+      `LEAGUE_MATCHUPS: declared matchup ${dup.join(', ')} is also held by the legacy card`
+    );
+}
 
 /**
  * HUMAN-FIELD TWINS (2026-10-24). Every card above is a mirror: it says what a

@@ -16,6 +16,14 @@
         "docs/reliability-controller/RECOVERY-OWNERSHIP-MAP.md"
       ]
     },
+    "commander-floor": {
+      "description": "Club Commander dealer rotation, cash break and close, and must-move transactional operations.",
+      "sources": ["PUBLISHING.md"]
+    },
+    "commander-membership": {
+      "description": "Club Commander paid membership access and earned venue play rewards.",
+      "sources": ["PUBLISHING.md"]
+    },
     "migration-install": {
       "description": "How merged migrations reach production: Apply Merged Migration, its dispatcher and the applied-migration ledger.",
       "sources": ["CLAUDE.md", "PUBLISHING.md"]
@@ -64,12 +72,56 @@
       "description": "The poker engine on the Hetzner host: table engines, dealing, settlement, GameServer.",
       "sources": ["CLAUDE.md", "docs/reliability-controller/RECOVERY-OWNERSHIP-MAP.md"]
     },
+    "message-notifications": {
+      "description": "Ordinary messenger send transactions, durable notification intent, receipt-bound push claims and their regression proof.",
+      "sources": ["docs/changelog/2026-12-10-message-notification-intent.md"]
+    },
     "club-arena-client": {
       "description": "The Club Arena web client.",
       "sources": ["CLAUDE.md"]
+    },
+    "signup-notifications": {
+      "description": "Durable inviter join notifications across automatic signup, referral claim and existing join requests.",
+      "sources": ["docs/checkpoints/2026-12-10-signup-notifications.md"]
+    },
+    "account-security": {
+      "description": "Player account protection: new-device sign-in notices, the sign-in device record, Sign Out Everywhere and its audit.",
+      "sources": ["docs/checkpoints/2026-12-11-player-protection.md"]
     }
   },
   "areas": [
+    {
+      "lane": "account-security",
+      "paths": [
+        "supabase/migrations/*_a_player_is_told_when_a_new_device_signs_in_and_can_sign_out.sql",
+        "tests/sql/player-protection-2026-12-11/**",
+        "tests/a-sign-in-device-record-stays-off-the-browser.law.test.ts",
+        "docs/laws.d/a-sign-in-device-record-stays-off-the-browser.md",
+        "docs/checkpoints/2026-12-11-player-protection.md"
+      ],
+      "functions": ["fn_account_sign_in_device*", "fn_account_sign_out_everywhere*"]
+    },
+    {
+      "lane": "signup-notifications",
+      "paths": [
+        "supabase/migrations/*_club_invite_join_notification_receipts.sql",
+        "scripts/ci/fixtures/signup-notification/**",
+        "tests/a-club-join-has-a-notification-receipt.law.test.ts",
+        "docs/checkpoints/2026-12-10-signup-notifications.md",
+        "scripts/ops/recover-kingfish-join-notices-20261210.sql",
+        "supabase/migrations/*_a_join_notice_reaches_the_agent_and_super_agent_and_reads_du.sql",
+        "scripts/ops/recover-missing-join-notices-20261211.sql",
+        "docs/changelog/2026-12-11-join-notices-reach-the-upline.md",
+        "docs/laws.d/a-club-join-has-a-notification-receipt.md"
+      ],
+      "functions": [
+        "fn_club_invite_emit_joined",
+        "fn_club_invite_notify",
+        "club_invite_join_notification_recipient",
+        "club_invite_join_upline_recipients",
+        "club_invite_join_deliver"
+      ]
+    },
     {
       "lane": "release-custody",
       "locked": true,
@@ -105,6 +157,56 @@
         "docs/ENGINE-OWNER-WINDOW-CUTOVER-PLAYBOOK.md"
       ],
       "functions": ["fn_ca_release_*", "ca_cutover_*", "fn_ca_engine_release_*"]
+    },
+    {
+      "lane": "commander-floor",
+      "paths": [
+        "supabase/migrations/20261211022000_commander_floor_staff_transitions.sql",
+        "supabase/migrations/20261211022100_commander_safe_cash_close.sql",
+        "supabase/migrations/20261211033000_commander_atomic_table_break.sql",
+        "supabase/migrations/20261211200000_commander_floor_call_urgent_alerts.sql",
+        "supabase/migrations/20261211201000_commander_floor_call_resolved_at.sql",
+        "supabase/migrations/20261211203500_commander_floor_sandbox_flag.sql"
+      ],
+      "functions": [
+        "commander_floor_dealer",
+        "commander_floor_promote",
+        "commander_floor_close_cash",
+        "commander_floor_break",
+        "commander_floor_break_seats",
+        "commander_floor_call_stamp_resolved_at",
+        "commander_sandbox_venue_flag_guard",
+        "commander_sandbox_rows_stay_in_sandbox",
+        "commander_floor_sandbox_audit"
+      ]
+    },
+    {
+      "lane": "commander-membership",
+      "paths": [
+        "supabase/migrations/20261211152000_commander_venue_membership_rewards.sql",
+        "supabase/migrations/20261211190000_commander_rewards_session_cap_and_expired_play.sql",
+        "supabase/migrations/20261212012023_commander_members_user_id_and_horse_links.sql",
+        "supabase/migrations/20261212021935_commander_members_user_id_index.sql",
+        "supabase/migrations/20261212053229_commander_comp_totals_rpc.sql",
+        "supabase/migrations/20261212225922_commander_comp_rpcs_hardening.sql",
+        "supabase/migrations/20261213014445_commander_comp_log_indexes.sql",
+        "supabase/migrations/20261213014636_commander_promo_comp_atomic_rpcs.sql",
+        "supabase/migrations/20261213064537_commander_phase5_atomic_rpcs_hardening.sql"
+      ],
+      "functions": [
+        "commander_member_play_rewards",
+        "commander_record_reward_seat",
+        "fn_commander_comp_totals",
+        "issue_manual_comp",
+        "redeem_comps",
+        "commander_txn_award_comp",
+        "commander_adjust_member_balances",
+        "fn_commander_comp_liability_aging",
+        "fn_commander_jackpot_ledger_mutate",
+        "fn_commander_promo_payout_atomic",
+        "fn_commander_display_heartbeat_telemetry",
+        "fn_commander_table_displays_touch_updated_at"
+      ]
     },
     {
       "lane": "migration-install",
@@ -156,9 +258,20 @@
         ".github/workflows/estate-digest*.yml",
         ".github/workflows/digest-*.yml",
         ".github/scripts/domain-registration-readiness.mjs",
-        "tests/operations/domain-registration-readiness.test.mjs"
+        "tests/operations/domain-registration-readiness.test.mjs",
+        "scripts/ci/test-digest-synthetic-drills.mjs",
+        "tests/digest-explicit-synthetic-drills.law.test.ts",
+        "tests/fixtures/digest-explicit-synthetic-drill-preimages.sql",
+        "docs/laws.d/digest-explicit-synthetic-drills.md"
       ],
-      "functions": ["fn_sp_daily_digest*", "fn_sp_digest_*", "*_digest", "*_digest_payload"]
+      "functions": [
+        "fn_sp_daily_digest*",
+        "fn_sp_digest_*",
+        "*_digest",
+        "*_digest_payload",
+        "fn_sp_daily_metrics_compute",
+        "fn_sp_original_alert_proof"
+      ]
     },
     {
       "lane": "engine-maintenance",
@@ -171,6 +284,18 @@
         "fn_active_maintenance_release_boundary",
         "fn_engine_maintenance_promise_proof"
       ]
+    },
+    {
+      "lane": "message-notifications",
+      "paths": [
+        "supabase/migrations/20261210202312_messenger_send_commits_notification_intent.sql",
+        "scripts/ci/test-message-notification-intent.py",
+        "scripts/ci/fixtures/messenger-notification/**",
+        "tests/message-notification-required-ci.test.ts",
+        "scripts/ops/verify-message-notification-intent.sql",
+        "docs/changelog/2026-12-10-message-notification-intent.md"
+      ],
+      "functions": ["fn_send_message_once", "fn_claim_message_push"]
     },
     {
       "lane": "ci-and-agent-tooling",
@@ -287,9 +412,13 @@
         "docs/changelog/2026-12-09-post-deploy-ui-accessibility.md",
         "tests/table-entry-retains-recovery.law.test.ts",
         "docs/laws.d/table-entry-retains-recovery.md",
-        "docs/changelog/2026-12-09-spectator-entry-recovery.md"
+        "docs/changelog/2026-12-09-spectator-entry-recovery.md",
+        "scripts/ci/test-account-settings-contract.mjs",
+        "tests/fixtures/account-settings-contract/**",
+        "supabase/migrations/20261210190356_account_settings_accept_color_blind_deck.sql",
+        "docs/changelog/2026-12-10-account-settings-contract-and-navigation-proof.md"
       ],
-      "functions": []
+      "functions": ["fn_patch_account_settings"]
     }
   ]
 }

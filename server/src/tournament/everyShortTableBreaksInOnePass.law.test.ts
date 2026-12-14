@@ -459,3 +459,118 @@ describe('every short table breaks in one pass', () => {
     }
   });
 });
+
+describe('a rebuy must not park the other players (f7bb1e7e)', () => {
+  it('keeps a 6/6/6 field dealing through a pending seventh chair and replans on the outcome', async () => {
+    const board = [table(0, 6), table(1, 6), table(2, 6)];
+    const m = manager(board);
+    m.resolvedTableBreakPolicy = 'fill';
+    board[0].reservedSeats = [7];
+    await m.checkTableBalance();
+    expect(m.requestTournamentBreakPark).not.toHaveBeenCalled();
+    // The buyer is seated elsewhere. The source is now one seat short of fitting.
+    board[0].reservedSeats = [];
+    board[1] = table(1, 7);
+    await m.checkTableBalance();
+    expect(m.requestTournamentBreakPark).not.toHaveBeenCalled();
+    // An elimination really frees the last chair.
+    board[1] = table(1, 6);
+    await m.checkTableBalance();
+    expect(m.requestTournamentBreakPark).toHaveBeenCalledTimes(1);
+    expect(m.requestTournamentBreakPark.mock.calls[0][0]).toBe(board[0].tableId);
+  });
+});
+
+describe('fresh breaks cannot stop play for a rebuy decision', () => {
+  it.each(['prefetch', 'direct'])(
+    'keeps the 37th registration through the %s read',
+    async (mode) => {
+      const board = [6, 7, 7, 8, 8].map((n, i) => table(i, n));
+      const m = manager(board);
+      m.tournamentCache = { free_buy: false };
+      delete m.loadBalancerTables;
+      const tables = board.map((t) => ({ id: t.tableId, max_players: t.maxSeats }));
+      const seats = board.flatMap((t) =>
+        t.players.map((p) => ({
+          table_id: t.tableId,
+          user_id: p.userId,
+          seat_number: p.seat,
+          stack: p.stack,
+        }))
+      );
+      const roster = seats.map(({ table_id, seat_number }) => ({ table_id, seat_number }));
+      roster.push({ table_id: board[0].tableId, seat_number: 7 });
+      vi.spyOn(supabase, 'from').mockImplementation(((name: string) => {
+        const rows = name === 'tables' ? tables : name === 'table_seats' ? seats : roster;
+        const query: any = {};
+        let data = [...rows];
+        for (const method of ['select', 'is', 'eq']) query[method] = () => query;
+        query.in = (column: string, ids: string[]) => {
+          if (column === 'id' || column === 'table_id')
+            data = data.filter((row) => ids.includes('id' in row ? row.id : row.table_id));
+          return query;
+        };
+        query.then = (resolve: any, reject: any) =>
+          Promise.resolve({ data, error: null }).then(resolve, reject);
+        return query;
+      }) as any);
+      if (mode === 'prefetch') {
+        const pinnedNowMs = Date.parse('2026-12-12T00:00:00.000Z');
+        vi.useFakeTimers({ now: pinnedNowMs });
+        m.lastLiveBoardPrefetch = {
+          epoch: m.balanceBoardEpoch,
+          capturedAtMs: pinnedNowMs,
+          tablesById: new Map(tables.map((t) => [t.id, t])),
+          seats,
+          roster,
+        };
+      }
+      m.broadcast = vi.fn(async () => {});
+      m.waitForHandComplete = vi.fn(async () => true);
+      m.executePlayerMoves = vi.fn(async (moves: unknown[]) => moves.length);
+      await m.checkTableBalance();
+      expect(m.requestTournamentBreakPark).not.toHaveBeenCalled();
+      expect(m.durableTournamentBreaks.size).toBe(0);
+      // Ordinary balancing can use another chair without stopping this table.
+      expect(m.executePlayerMoves).toHaveBeenCalledTimes(1);
+      expect(m.executePlayerMoves.mock.calls[0][0][0]).toMatchObject({
+        toTableId: board[0].tableId,
+      });
+      expect(m.executePlayerMoves.mock.calls[0][0][0].toSeat).not.toBe(7);
+      if (mode === 'prefetch') expect(supabase.from).not.toHaveBeenCalled();
+      roster.pop();
+      await m.checkTableBalance();
+      expect(m.requestTournamentBreakPark.mock.calls.map(([source]: string[]) => source)).toEqual([
+        board[0].tableId,
+      ]);
+    }
+  );
+
+  it.each([false, true])(
+    'drops a stale fresh plan during the lifecycle read (same player rebusts = %s)',
+    async (repeat) => {
+      const board = [table(0, 4), table(1, 6), table(2, 6)];
+      const m = manager(board);
+      delete m.requestTournamentBreakPark;
+      const requestPark = vi.fn(async () => {
+        throw new Error('stale park');
+      });
+      const bust = (hand: number) =>
+        m.onManagedHandSettled(board[0].tableId, { getHandCount: () => hand }, [
+          { user_id: board[0].players[0].userId, stack: 0 },
+        ]);
+      if (repeat) bust(100);
+      const tableState = vi.fn(async () => {
+        bust(101);
+        return { ok: true, excluded: false, lifecycle: '1' };
+      });
+      m.tableBreakRpc = () => ({ tableState, requestPark });
+      m.tableBalancer.shouldRebalance = vi.fn(() => false);
+      await m.checkTableBalance();
+      expect(tableState).toHaveBeenCalledTimes(1);
+      expect(requestPark).not.toHaveBeenCalled();
+      expect(m.pendingTournamentParkRequests.size).toBe(0);
+      expect(m.requestUrgentEliminationSweepAfter).toHaveBeenCalled();
+    }
+  );
+});

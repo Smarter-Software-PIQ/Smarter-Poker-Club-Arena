@@ -20,7 +20,7 @@
  *
  * Behaviour proof on the real function bodies:
  * scripts/ci/test-recorded-referral-placement.py
- * (.github/workflows/a-join-reads-the-recorded-referral-first.yml).
+ * (the required accounting_postgres job in .github/workflows/ci.yml).
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';

@@ -1,0 +1,3 @@
+# tests/a-lightning-disconnect-or-sitout-never-strands-an-owed-seat.law.test.ts
+
+Pins all four interlocking Lightning eviction and blind-off fixes from the 2026-12-12 solrac719 incident across engine and SQL: non-interactive anchor stand-ups pass confirmHandCount: true, fn_lightning_reap_expired_disconnects and fn_lightning_blind_off_waive handle unconfirmed owed disconnects and RG exclusions without stranding seats, parked anchors report absent players without a Lightning room socket, and sat-out Lightning seats owing Hit-and-Run hands clear sit-out in canonical tables -> table_seats lock order.

@@ -55,10 +55,11 @@ Now each option's acted receipts are derived from its own ledger entries (`serve
   (`release_default`).
 
 The resolved table is `scripts/ops/horse-option-acted-receipts.json`, written from `server/` by
-`npx tsx scripts/gen-horse-option-acted-receipts.ts` (`--check` exits 1 when stale). The build gate
+`npx tsx scripts/gen-horse-option-acted-receipts.ts` (`--check` exits 1 when stale or when the file text holds a key
+twice, which a parsed comparison cannot see). The build gate
 `server/src/engine/everyShadowOptionKnowsItsActedReceipts.law.test.ts` fails when a registered option that is off by
 release default and takes shadow has no acted receipt and no reasoned `none`, or when the JSON's data differs from
-the derivation. So "unchecked" is a build failure for a registered option, never a runtime verdict; the watcher refuses an
+the derivation or its text holds a duplicate key. So "unchecked" is a build failure for a registered option, never a runtime verdict; the watcher refuses an
 unregistered name outright. `--acted-prefix <prefix>` still adds a prefix for a one-off read.
 
 ## Adding An Option

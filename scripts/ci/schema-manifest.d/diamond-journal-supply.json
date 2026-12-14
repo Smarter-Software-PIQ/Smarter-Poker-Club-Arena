@@ -1,0 +1,5 @@
+{
+  "_owner": "codex/training-diamond-supply-01a26f07",
+  "tables": ["smarter_private.diamond_supply_parts"],
+  "functions": ["smarter_private.capture_diamond_supply_delta"]
+}

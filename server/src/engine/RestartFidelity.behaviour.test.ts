@@ -181,7 +181,7 @@ describe('a crash-recovered sit-out can still be evicted on the clock', () => {
     // so omitting it left crash-recovered sit-outs evictable only by orbits —
     // and on a table that had stopped dealing, never.
     const de = makeDisconnectEngine();
-    const since = Date.now() - 60_000;
+    const since = Date.UTC(2026, 11, 11, 18, 0, 0) - 60_000;
     const restored = de.restoreFsmStates(TABLE, {
       // graceDeadlineMs is null for a sit-out — a player who chose to sit out is
       // not on a disconnect grace clock.
@@ -204,7 +204,11 @@ describe('a crash-recovered sit-out can still be evicted on the clock', () => {
   it('a restored CONNECTED player has no sit-out clock at all', () => {
     const de = makeDisconnectEngine();
     de.restoreFsmStates(TABLE, {
-      'connected-player': { state: 'CONNECTED', sinceMs: Date.now(), graceDeadlineMs: null },
+      'connected-player': {
+        state: 'CONNECTED',
+        sinceMs: Date.UTC(2026, 11, 11, 18, 0, 0),
+        graceDeadlineMs: null,
+      },
     });
     const state = (
       de as unknown as { playerStates: Map<string, { sitOutSince: number | null }> }

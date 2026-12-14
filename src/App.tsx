@@ -34,6 +34,11 @@ import GlobalWaitlistListener from './components/common/GlobalWaitlistListener';
 // Lazy: the message alerts host (tab title count, alerts ask) is not needed
 // for first paint. Live message pop-ups are the Messenger dock's.
 const MessageAlertsHost = lazyWithRetry(() => import('./components/common/MessageAlertsHost'));
+// Staff two-factor prompt (2026-12-11): out of the entry chunk; the gate itself
+// renders nothing off staff paths and loads the prompt only on them.
+const StaffTwoFactorPromptGate = lazyWithRetry(
+  () => import('./components/security/StaffTwoFactorPromptGate')
+);
 // Its own chunk: the note dialog host and its store stay out of the entry
 // chunk every player downloads before first paint (entry-chunk-delta).
 const PlayerNoteDialogHost = lazyWithRetry(
@@ -46,7 +51,6 @@ const IncomingCallAlertHost = lazyWithRetry(
   () => import('./components/common/IncomingCallAlertHost')
 );
 import UnionSkinGuard from './components/common/UnionSkinGuard';
-import { ChallengeToastListener } from './components/notifications/ChallengeToastListener';
 import LastClubTracker from './components/common/LastClubTracker';
 import WaitlistBanner from './components/common/WaitlistBanner';
 
@@ -74,7 +78,6 @@ import PersistentTableLayer from './components/table/PersistentTableLayer';
 import BusToastBridge from './components/common/BusToastBridge';
 import { ConfirmHost } from './components/common/confirmDialog';
 import { SignUpHost } from './components/tournament/signUpDialog';
-import MilestoneToast from './components/common/MilestoneToast';
 import { GlobalBalanceSync } from './core/useGlobalBalanceSync';
 import { HeaderAppearanceSync } from './hooks/useHeaderAppearanceSync';
 import { ProfileAccountSync } from './hooks/useProfileAccountSync';
@@ -423,6 +426,7 @@ function FullApp() {
   // deterministic customization harness supplies its own isolated identity.
   useInterfaceThemeHydration(location.pathname !== '/dev/customization');
   const inTabLobbyActive = useInTabLobbyActive();
+  const playing = !inTabLobbyActive && /^\/(table|multi)(?:\/|$)/.test(location.pathname);
   const inTabLobbyClubId = useInTabLobbyClubId();
   /* A signed-out visitor on a public page (landing, Help Center, legal) is
      not shown the authenticated footer; see shouldShowClubFooterForVisitor. */
@@ -652,8 +656,7 @@ function FullApp() {
 
   return (
     <ErrorBoundary>
-      <ToastProvider>
-        <ChallengeToastListener />
+      <ToastProvider playing={playing}>
         {/* Web push enrolment. Club Arena had no path to a push subscription at
           all until 2026-08-27: the prompt lived in the World Hub's _app.js,
           which this SPA never loads, so 2,432 seat offers in seven days were
@@ -735,7 +738,6 @@ function FullApp() {
         <Suspense fallback={null}>
           <TournamentAutoSeat />
         </Suspense>
-        <MilestoneToast />
         <ConnectionStatusBar />
         <Suspense fallback={null}>
           <NewVersionBanner />
@@ -771,7 +773,7 @@ function FullApp() {
           <Suspense fallback={null}>
             <IncomingCallAlertHost />
           </Suspense>
-          <WaitlistBanner />
+          <WaitlistBanner playing={playing} />
           {/* Offline Banner — subtle amber bar, only for navigator.onLine === false.
               2026-09-04 (disconnect audit item 7): NOT over a table. Dan: "all
               disconnection, reconnecting messages should be on the table, not
@@ -786,7 +788,7 @@ function FullApp() {
               aria-live="polite"
               style={{
                 position: 'fixed',
-                top: 0,
+                top: 'var(--ca-notice-top, 16px)',
                 left: 0,
                 right: 0,
                 zIndex: 9999,
@@ -934,7 +936,7 @@ function FullApp() {
               />
 
               {/* Protected routes with AppLayout shell — RouteErrorBoundary on each */}
-              <Route element={<AppLayout />}>
+              <Route element={<AppLayout staffReminder={<StaffTwoFactorPromptGate />} />}>
                 {/* RouteErrorBoundary wraps all AppLayout children */}
 
                 {/* ── /clubs IS THE OLD LOBBY. IT IS GONE. ──────────────────

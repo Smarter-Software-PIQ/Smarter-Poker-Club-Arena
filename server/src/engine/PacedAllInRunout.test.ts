@@ -34,8 +34,8 @@ function harness(startingBoardLength = 0) {
   expect(engine.claimProcessOwnership()).toBe(true);
   ownedEngineFixtures.push(engine);
   const timeline: Array<{ what: string; at: number }> = [];
-  const t0 = Date.now();
-  const stamp = (what: string) => timeline.push({ what, at: Date.now() - t0 });
+  const t0 = performance.now();
+  const stamp = (what: string) => timeline.push({ what, at: performance.now() - t0 });
 
   let board: string[] = Array.from({ length: startingBoardLength }, (_, i) => `c${i}`);
 

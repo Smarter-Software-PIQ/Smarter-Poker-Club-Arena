@@ -1455,6 +1455,19 @@ fi
 # Provisioning is necessary and it is not sufficient; this is the part that
 # enforces.
 SERVER_VITEST="$CA_TREE_TOP/server/node_modules/.bin/vitest"
+# A TIMING LAW IS MEASURED ALONE (2026-12-11). A server test file that measures
+# real time (a cost quotient, a time bar; server/src/testing/timingLaws.ts
+# derives the set) is run first, one file at a time in one worker, and the rest
+# of the same selection in parallel after it: scripts/ci/server-timing-laws-first.sh.
+# Six engine prequalification runs of 2026-12-10 and 2026-12-11 failed such a
+# law by at most 6% on commits that had not touched the measured code, because
+# its worker shared the runner with the other workers of its shard. The array
+# stays empty in the isolated slices the hook's own tests run, like the stall
+# guard's above, and the command then runs as it always did.
+CA_TIMING_LAWS_FIRST_CMD=()
+if [ -f "$CA_TREE_TOP/scripts/ci/server-timing-laws-first.sh" ] && [ -f "$CA_TREE_TOP/server/src/testing/timingLaws.ts" ]; then
+  CA_TIMING_LAWS_FIRST_CMD=(bash "$CA_TREE_TOP/scripts/ci/server-timing-laws-first.sh")
+fi
 if [ -f server/package.json ]; then
   SRV_TESTS=""
   SRV_SRC=""
@@ -1522,7 +1535,7 @@ if [ -f server/package.json ]; then
     FAIL=1
   elif [ -n "$SRV_TESTS" ]; then
     echo "[club-arena pre-push] running the server test files you changed..."
-    if ! ( cd server && ${CA_VITEST_GUARD_CMD[@]+"${CA_VITEST_GUARD_CMD[@]}"} "$SERVER_VITEST" run $SRV_TESTS ); then
+    if ! ( cd server && ${CA_TIMING_LAWS_FIRST_CMD[@]+"${CA_TIMING_LAWS_FIRST_CMD[@]}"} ${CA_VITEST_GUARD_CMD[@]+"${CA_VITEST_GUARD_CMD[@]}"} "$SERVER_VITEST" run $SRV_TESTS ); then
       echo ""
       echo "[club-arena pre-push] BLOCKED: a server test you changed is failing."
       echo "                      auto-deploy-hetzner.yml runs the server suite BEFORE"
@@ -1618,7 +1631,7 @@ if [ -f server/package.json ]; then
   fi
   if [ "$SERVER_DEPENDENCY_MODE" = local ] && [ -n "$SRV_CONTRACTS" ] && [ -x "$SERVER_VITEST" ]; then
     echo "[club-arena pre-push] running the source-contract laws your server changes touch..."
-    if ! ( cd server && ${CA_VITEST_GUARD_CMD[@]+"${CA_VITEST_GUARD_CMD[@]}"} "$SERVER_VITEST" run $SRV_CONTRACTS ); then
+    if ! ( cd server && ${CA_TIMING_LAWS_FIRST_CMD[@]+"${CA_TIMING_LAWS_FIRST_CMD[@]}"} ${CA_VITEST_GUARD_CMD[@]+"${CA_VITEST_GUARD_CMD[@]}"} "$SERVER_VITEST" run $SRV_CONTRACTS ); then
       echo ""
       echo "[club-arena pre-push] BLOCKED: a source-contract law over your server change failed."
       FAIL=1
@@ -1670,7 +1683,7 @@ if [ -f server/package.json ]; then
       SERVER_RELATED_ARGS+=(--exclude "$tested_file")
     done
     if [ -n "$SRV_TESTS$SRV_CONTRACTS" ]; then SERVER_RELATED_ARGS+=(--passWithNoTests); fi
-    if ! ( cd server && ${CA_VITEST_GUARD_CMD[@]+"${CA_VITEST_GUARD_CMD[@]}"} "$SERVER_VITEST" related --run $SRV_SRC "${SERVER_RELATED_ARGS[@]}" ); then
+    if ! ( cd server && ${CA_TIMING_LAWS_FIRST_CMD[@]+"${CA_TIMING_LAWS_FIRST_CMD[@]}"} ${CA_VITEST_GUARD_CMD[@]+"${CA_VITEST_GUARD_CMD[@]}"} "$SERVER_VITEST" related --run $SRV_SRC "${SERVER_RELATED_ARGS[@]}" ); then
       echo ""
       echo "[club-arena pre-push] BLOCKED: your engine change breaks a test that covers it."
       echo "                      If the test pins behaviour you deliberately replaced,"

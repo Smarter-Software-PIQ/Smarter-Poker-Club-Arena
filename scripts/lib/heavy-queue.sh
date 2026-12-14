@@ -32,6 +32,9 @@
 #                                 is above n AND another heavy job runs
 #                                 (default: the core count; 0 = off)
 #   CA_HEAVY_QUEUE_LOAD_FILE=<f>  read the 1-minute load from file f (tests)
+#   CA_HEAVY_QUEUE_MEMORY_GUARD=off  do not hold for memory pressure (default on)
+#   CA_HEAVY_QUEUE_PRESSURE_FILE=<f> read the macOS memory pressure level
+#                                 (1 normal, 2 warn, 4 critical) from file f (tests)
 #   CA_HEAVY_QUEUE_LEGACY_DIRS=<d...>  old queue folders to read (tests; by
 #                                 default the pre-2026-11-20 SSD folders)
 #   CA_HEAVY_QUEUE_SLOTS=<n>      concurrent heavy jobs (default: cores / 7, min 2)
@@ -174,6 +177,37 @@ hq_load_ok() {
   [ "$c" -gt 0 ] 2>/dev/null || return 0
   l=$(hq_load1) || return 0
   awk -v l="$l" -v c="$c" 'BEGIN { exit !(l + 0 <= c + 0) }'
+}
+
+# MEMORY PRESSURE HOLDS A FREE SLOT TOO (2026-12-11). On 2026-12-10 07:48-07:59Z
+# macOS killed processes under memory pressure while 121 node processes held
+# ~135 GiB on this 96 GiB Mac; the load reached 231, diskutil timed out (false
+# SSD alerts, incident 126cb728) and the heartbeat went silent (100b050f). The
+# load ceiling sees the thrash only after it starts. A free slot is now also
+# held while the kernel reports warn (2) or critical (4) pressure and another
+# heavy job runs. An unknown level never holds (fail open), the first job always
+# starts, and CA_HEAVY_QUEUE_MAX_WAIT still bounds the wait.
+hq_pressure_level() {
+  local p=
+  if [ -n "${CA_HEAVY_QUEUE_PRESSURE_FILE:-}" ]; then
+    p=$(head -n 1 "$CA_HEAVY_QUEUE_PRESSURE_FILE" 2>/dev/null | tr -d ' ')
+  else
+    p=$(sysctl -n kern.memorystatus_vm_pressure_level 2>/dev/null)
+  fi
+  case "$p" in '' | *[!0-9]*) return 1 ;; esac
+  printf '%s\n' "$p"
+}
+
+# True when the guard is off, the level is unknown, or the level is normal.
+hq_memory_ok() {
+  local p
+  [ "${CA_HEAVY_QUEUE_MEMORY_GUARD:-on}" = off ] && return 0
+  p=$(hq_pressure_level) || return 0
+  [ "$p" -lt 2 ] 2>/dev/null
+}
+
+hq_pressure_name() {
+  case "$(hq_pressure_level 2>/dev/null)" in 2) echo warn ;; 4) echo critical ;; 1) echo normal ;; *) echo unknown ;; esac
 }
 
 # Run lengths (seconds) of the last finished heavy jobs, for the waiting ETA.
@@ -336,7 +370,7 @@ hq_acquire() {
     running=$((running + legacy))
     # A slot is free, and either nothing heavy runs (never a deadlock: the
     # first job always starts) or the machine is under its load ceiling.
-    if [ "$ahead" -lt "$slots" ] && { [ "$running" -eq 0 ] || hq_load_ok; }; then
+    if [ "$ahead" -lt "$slots" ] && { [ "$running" -eq 0 ] || { hq_load_ok && hq_memory_ok; }; }; then
       date +%s > "$t.run" 2>/dev/null
       HQ_STATE=admitted
       HQ_HELD_TICKET=$t
@@ -353,7 +387,9 @@ hq_acquire() {
       return 0
     fi
     if [ "$last_note" -lt 0 ] || [ $((waited - last_note)) -ge 60 ]; then
-      if [ "$ahead" -lt "$slots" ]; then
+      if [ "$ahead" -lt "$slots" ] && ! hq_memory_ok; then
+        hq_say "a slot is free for $label, but macOS reports $(hq_pressure_name) memory pressure while $running heavy job(s) run; holding until the pressure is normal or one finishes (CA_HEAVY_QUEUE_MEMORY_GUARD)."
+      elif [ "$ahead" -lt "$slots" ]; then
         hq_say "a slot is free for $label, but the 1-minute load $(hq_load1 2>/dev/null || echo '?') is above the ceiling $(hq_load_ceiling) while $running heavy job(s) run; holding until the load drops or one finishes (CA_HEAVY_QUEUE_LOAD_CEILING)."
       else
         pos=$((ahead - slots + 1))

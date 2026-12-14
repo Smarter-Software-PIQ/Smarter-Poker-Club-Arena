@@ -11,6 +11,7 @@ import { supabase } from '../lib/supabase';
 import { getIdentityDNAStatus } from '../core/IdentityDNA';
 import { masterBus } from '../core/MasterBus';
 import { QUERY_LIMITS } from '../lib/constants';
+import { reportError } from '../utils/errorReporter';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -378,7 +379,11 @@ class CreditRequestServiceClass {
   private async nameMap(ids: (string | null | undefined)[]): Promise<Record<string, string>> {
     const uniq = [...new Set(ids.filter(Boolean) as string[])];
     if (!uniq.length) return {};
-    const { data } = await supabase.from('profiles').select('id, username').in('id', uniq);
+    const { data, error } = await supabase.from('profiles').select('id, username').in('id', uniq);
+    if (error) {
+      reportError(error, 'CreditRequestService.nameMap');
+      return {};
+    }
     const m: Record<string, string> = {};
     (data || []).forEach((p: any) => {
       m[p.id] = p.username || 'Unknown';

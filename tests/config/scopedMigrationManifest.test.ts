@@ -86,9 +86,28 @@ describe('actual schema-aware migration parser', () => {
     ).toEqual([]));
   it('rejects unsupported schemas for declarations and tombstones', () => {
     expect(() => droppedObjects('DROP TABLE other.x;')).toThrow(/Unsupported manifest schema/);
+    expect(() => droppedObjects('DROP VIEW other.x;')).toThrow(/Unsupported manifest schema/);
+    expect(() => droppedObjects('DROP TABLE ops.x;')).toThrow(/Unsupported manifest schema/);
     expect(() => declaredObjects('CREATE TABLE other.x(id int)')).toThrow(
       /Unsupported manifest schema/
     );
+    expect(() => declaredObjects('CREATE VIEW ops.x AS SELECT 1')).toThrow(
+      /Unsupported manifest schema/
+    );
+  });
+  it('permits retiring legacy ops views without admitting new ops declarations', () => {
+    expect(droppedObjects('DROP VIEW IF EXISTS ops.cron_health;')).toEqual({
+      fns: new Set(),
+      tables: new Set(),
+    });
+    expect(
+      droppedObjects(
+        'DROP VIEW IF EXISTS public.v_system_health_cron; DROP VIEW IF EXISTS ops.cron_health;'
+      )
+    ).toEqual({
+      fns: new Set(),
+      tables: new Set(['v_system_health_cron']),
+    });
   });
   it('ignores strings/comments without ignoring function body declarations', () => {
     expect(

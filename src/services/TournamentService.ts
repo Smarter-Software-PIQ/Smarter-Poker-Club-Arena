@@ -43,6 +43,7 @@ import {
 import { SPIN_TIERS, SPIN_FREQ_DENOMINATOR } from '../config/spinSpec';
 import { supabase, getAuthUser } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
+import { announceTicketsChanged } from '../hooks/useHeldTicketCount';
 import { readTournamentFormat } from '../utils/tournamentPresentation';
 import { retryAsync } from '../utils/retryAsync';
 import { freeBuyConfig, isFreeBuyEvent } from '../utils/freeBuy';
@@ -1905,8 +1906,11 @@ class TournamentService {
       }
 
       // Entry-only tickets move escrow into tournament liability; they do not
-      // debit or credit the player's Club Arena wallet.
-      if (!usesTournamentTicket) {
+      // debit or credit the player's Club Arena wallet, so announce the ticket
+      // change directly so the footer Cashier badge and Ticket Vault stay current.
+      if (usesTournamentTicket) {
+        announceTicketsChanged();
+      } else {
         masterBus.emit('BALANCE_UPDATED', { source: 'tournament_buyin', userId });
       }
       // Diamond Phase 8: a Diamond entry left the Diamond wallet, not a club
@@ -2049,6 +2053,9 @@ class TournamentService {
       if (result.refundedChips > 0) {
         masterBus.emit('BALANCE_UPDATED', { source: 'tournament_unregister_refund', userId });
       }
+      if (result.returnedTicketValue > 0) {
+        announceTicketsChanged();
+      }
       announceDiamondRefund(result);
       return result;
     });
@@ -2084,6 +2091,9 @@ class TournamentService {
       );
       if (result.refundedChips > 0) {
         masterBus.emit('BALANCE_UPDATED', { source: 'tournament_unregister_refund', userId });
+      }
+      if (result.returnedTicketValue > 0) {
+        announceTicketsChanged();
       }
       announceDiamondRefund(result);
       return result;

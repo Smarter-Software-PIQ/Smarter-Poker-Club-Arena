@@ -2,6 +2,7 @@ import React, { useState, useEffect } from 'react';
 import { AgentService } from '../../services';
 import './AgentHierarchyTree.css';
 import { reportError } from '../../utils/errorReporter';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 
 interface AgentNode {
   id: string;
@@ -108,11 +109,13 @@ export const AgentHierarchyTree: React.FC<AgentHierarchyTreeProps> = ({
           {!hasChildren && <span className="expand-placeholder" />}
 
           <div className="node-avatar">
-            {node.avatarUrl ? (
-              <img loading="lazy" decoding="async" src={node.avatarUrl} alt={node.displayName} />
-            ) : (
-              <span>{(node.displayName || '?')[0]}</span>
-            )}
+            <img
+              loading="lazy"
+              decoding="async"
+              src={getAvatarWithFallback(node.avatarUrl, node.id, node.displayName || 'Player', 40)}
+              alt={node.displayName}
+              onError={handleAvatarImageError}
+            />
           </div>
 
           <div className="node-info">

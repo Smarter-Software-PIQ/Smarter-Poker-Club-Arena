@@ -261,6 +261,12 @@
   animation: trEmojiPulse 0.6s var(--tr-ease-spring);
 }
 
+@media (min-width: 769px) {
+  .tr-float__emoji {
+    font-size: clamp(2.8rem, 2.8vw, 3.8rem);
+  }
+}
+
 @keyframes trEmojiPulse {
   0% {
     transform: rotate(-15deg);

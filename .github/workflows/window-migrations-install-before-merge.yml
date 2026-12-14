@@ -85,7 +85,7 @@ jobs:
       # dispatched branch's.
       - name: Checkout the default branch (dispatch input checks only)
         if: github.event_name == 'workflow_dispatch'
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -137,7 +137,7 @@ jobs:
             if [ -s changed.txt ]; then echo "rehearse=true" >> "$GITHUB_OUTPUT"; else echo "rehearse=false" >> "$GITHUB_OUTPUT"; fi
           fi
           cat changed.txt
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: window-rehearsal-changed
           path: changed.txt
@@ -153,7 +153,7 @@ jobs:
     timeout-minutes: 25
     steps:
       - name: Checkout the default branch (never the pull request head)
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -199,7 +199,7 @@ jobs:
             --schema-only --no-owner --lock-wait-timeout=2000 -Fc \
             -n public -n ca_archive -n discovery_private -n operational_source_intake -n ops -n ops_rollback -n smarter_private -n zz_archive \
             -f "$RUNNER_TEMP/out/schema.dump"
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: window-rehearsal-schema
           path: |
@@ -225,7 +225,7 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout the default branch (never the pull request head)
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
@@ -247,7 +247,7 @@ jobs:
           [ "$(wc -l < "$RUNNER_TEMP/guards/guards-catalog.tsv")" -gt 100 ]
           [ -s "$RUNNER_TEMP/guards/guards-event-triggers.tsv" ]
           [ "$(grep -cE '^[0-9]{14}' "$RUNNER_TEMP/guards/installed-names.tsv")" -gt 100 ]
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: ddl-guards-capture
           path: ${{ runner.temp }}/guards
@@ -273,18 +273,18 @@ jobs:
           exit 1
       - name: Checkout the default branch (rehearsal tooling only)
         if: needs.scope.outputs.rehearse == 'true'
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       # By exact name: window-rehearsal-* also matches the evidence artifact,
       # which holds SQL from the pull request.
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         if: needs.scope.outputs.rehearse == 'true'
         with:
           name: window-rehearsal-schema
           path: ${{ runner.temp }}/in
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         if: needs.scope.outputs.rehearse == 'true'
         with:
           name: window-rehearsal-changed
@@ -354,7 +354,7 @@ jobs:
         run: |
           gh api -H 'Accept: application/vnd.github.raw' "repos/$REPO/contents/$VERIFY_NAME?ref=$HEAD_SHA" > "$VERIFY_SQL" || { echo "::error::$VERIFY_NAME could not be read at $HEAD_SHA."; exit 1; }
           bash scripts/ci/run-rehearsal-verify.sh
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always() && needs.scope.outputs.rehearse == 'true'
         with:
           name: window-rehearsal-evidence
@@ -397,23 +397,23 @@ jobs:
           exit 1
       - name: Checkout the default branch (check tooling only)
         if: needs.scope.outputs.rehearse == 'true'
-        uses: actions/checkout@v5
+        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.event.repository.default_branch }}
           persist-credentials: false
       # By exact name: window-rehearsal-* also matches the evidence artifact,
       # which holds SQL from the pull request.
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         if: needs.scope.outputs.rehearse == 'true'
         with:
           name: window-rehearsal-schema
           path: ${{ runner.temp }}/in
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         if: needs.scope.outputs.rehearse == 'true'
         with:
           name: window-rehearsal-changed
           path: ${{ runner.temp }}/in
-      - uses: actions/download-artifact@v7
+      - uses: actions/download-artifact@37930b1c2abaa49bbe596cd826c3c89aef350131 # v7.0.0
         if: needs.scope.outputs.rehearse == 'true'
         with:
           name: ddl-guards-capture
@@ -461,7 +461,7 @@ jobs:
           RECENTLY_ADDED: ${{ runner.temp }}/recently-added.txt
           EVIDENCE: ${{ runner.temp }}/guard-evidence
         run: node scripts/ci/migration-guards-before-merge.mjs rehearse
-      - uses: actions/upload-artifact@v6
+      - uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         if: always() && needs.scope.outputs.rehearse == 'true'
         with:
           name: migration-guards-evidence

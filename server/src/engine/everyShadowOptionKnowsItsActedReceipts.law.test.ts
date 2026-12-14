@@ -13,7 +13,9 @@ import { readFileSync } from 'node:fs';
 import { describe, expect, it } from 'vitest';
 import { HORSE_DATA_LEDGER, type LedgerEntry } from './HorseDataLedger.js';
 import {
+  actedReceiptsFileProblems,
   consumerNames,
+  jsonDuplicateKeys,
   optionActedReceiptGaps,
   optionActedReceiptTable,
   optionActedReceiptsJson,
@@ -51,6 +53,49 @@ describe('LAW: every option that can be shadowed knows its acted receipts', () =
     );
     // compared as data: the repository's formatter may lay the file out differently from JSON.stringify
     expect(JSON.parse(file)).toEqual(JSON.parse(optionActedReceiptsJson(OPTION_SWITCH_REGISTRY)));
+    // and its TEXT holds no key twice: parsing keeps the last of two equal keys, so the comparison above cannot see one
+    expect(
+      actedReceiptsFileProblems(file, optionActedReceiptsJson(OPTION_SWITCH_REGISTRY))
+    ).toEqual([]);
+  });
+
+  it('a generated file holding an option twice fails --check although its parsed data match (2026-12-10)', () => {
+    // the requeue of #13060: git auto-merged main's entry and the branch's moved copy, so the option appeared twice
+    // and the old --check (parsed data) passed
+    const expected = optionActedReceiptsJson(OPTION_SWITCH_REGISTRY);
+    const first = Object.keys(JSON.parse(expected).options)[0]!;
+    // an earlier copy of the first option, then the real one: JSON.parse keeps the last, so the data still match
+    const doubled = expected.replace(
+      '"options": {\n',
+      `"options": {\n  ${JSON.stringify(first)}: {"releaseDefault": "off"},\n`
+    );
+    expect(doubled).not.toBe(expected);
+    expect(JSON.parse(doubled)).toEqual(JSON.parse(expected));
+    expect(actedReceiptsFileProblems(doubled, expected)).toEqual([
+      `duplicate key options.${first}`,
+    ]);
+    expect(actedReceiptsFileProblems(expected, expected)).toEqual([]);
+    expect(actedReceiptsFileProblems(null, expected)).toEqual([
+      'the file is missing or unreadable',
+    ]);
+    expect(actedReceiptsFileProblems('{"schema": 1', expected)[0]).toMatch(
+      /^the file is not valid JSON/
+    );
+    expect(
+      actedReceiptsFileProblems(expected.replace('"keys": [', '"keys": ["x_extra", '), expected)
+    ).toEqual(['its data differ from the ledger derivation']);
+  });
+
+  it('jsonDuplicateKeys reads the text, per object, through arrays and escapes', () => {
+    expect(jsonDuplicateKeys('{"a": 1, "b": {"a": 2}, "c": [{"x": 1}, {"x": 2}]}')).toEqual([]);
+    expect(jsonDuplicateKeys('{"a": 1, "a": 2}')).toEqual(['a']);
+    expect(jsonDuplicateKeys('{"o": {"k": {"a": 1}, "k": {"b": 2}}}')).toEqual(['o.k']);
+    expect(jsonDuplicateKeys('{"l": [{"y": true, "y": null}]}')).toEqual(['l[0].y']);
+    expect(jsonDuplicateKeys('{"a\\"": 1, "a\\u0022": 2, "s": "}{\\"", "n": -1.5e3}')).toEqual([
+      'a"',
+    ]);
+    expect(() => jsonDuplicateKeys('{"a": 1,}')).toThrow();
+    expect(() => jsonDuplicateKeys('{"a": 1} x')).toThrow();
   });
 
   it('the four options the script knew by hand derive the same receipts from the ledger', () => {

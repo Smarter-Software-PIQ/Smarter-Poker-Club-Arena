@@ -12,7 +12,11 @@
  * before the page knows its player were discarded and nothing asked again.
  */
 import { TERMS_REVISION } from '../../src/components/legal/legalDates';
-import { tapLightningFold, verifyLightningFoldFrames } from '../e2e/support/lightningFoldFrames';
+import {
+  recordDecisionArrivals,
+  tapLightningFold,
+  verifyLightningFoldFrames,
+} from '../e2e/support/lightningFoldFrames';
 import { writeFile } from 'node:fs/promises';
 import { expect, test, type Page, type WebSocketRoute } from '@playwright/test';
 import { PLAYER, newBackend, signIn } from '../stale-client/mock-backend';
@@ -385,6 +389,7 @@ async function openRoom(page: Page, opts: { muted: boolean }): Promise<Lightning
     },
     [ROOM, CLUSTER, CLUB, opts.muted] as const
   );
+  await recordDecisionArrivals(page);
   const engine = await LightningEngine.install(page);
   // The page reports each hand it had to ask again for, once, by name.
   page.on('console', (m) => {

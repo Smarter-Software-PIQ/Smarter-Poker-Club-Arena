@@ -161,7 +161,7 @@ Follow `PUBLISHING.md`. The authorized agent finds or creates its PR, handles re
 
 **Push with `bash scripts/agent-push.sh` from your own worktree (2026-11-05).** Two failures cost agents a session: over SSH the minutes-long `.husky/pre-push` hook leaves the connection idle and git then exits 141 (SIGPIPE) after the hook passes, with no ref pushed and no error text; and pushing to a bare HTTPS URL is refused by the hook with `[push baseline] UNKNOWN: Push destination tracking main is unavailable`. The helper keeps the remote name `origin`, fetches `origin main`, pushes over HTTPS with `gh` credentials and stdin closed, returns git's real exit code, then compares `git ls-remote origin refs/heads/<branch>` with HEAD and exits 3 if the ref did not land. It refuses the shared clone, `main` and a detached HEAD, and never forces or skips hooks.
 
-**Engine and Backup hosts: one fail-closed route (2026-11-08).** On 2026-11-07 about 22:00 Chicago an agent's failed logins to engine-01 made its fail2ban jail (4 tries, 24 h) ban the Ops Mac's address for a day, cutting every agent off production. From the Mac reach engine-01 (`5.161.252.33`, engine.smarter.poker) only as `ssh ca-engine` and the Backup host (`5.161.236.0`) only as `ssh ca-backup`: the `~/.ssh/config` blocks for those names, which also match the raw addresses, pin the one correct key with IdentitiesOnly, BatchMode, PreferredAuthentications=publickey, NumberOfPasswordPrompts=0 and a ConnectTimeout, so a bad login fails once and stops. Never pass another `-i` key, turn BatchMode off, or `-F` another config for these hosts, and never retry a refused connection - one refusal means stop and report; a second attempt can extend a ban. Read-only checks still go through their workflows first. Any repo script, runbook or workflow that calls ssh/scp/rsync to either host must carry BatchMode=yes, IdentitiesOnly=yes with one `-i` key and ConnectTimeout (or use the alias): `tests/an-agent-cannot-lock-the-mac-out-of-production.law.test.ts`.
+**Engine and Backup hosts: one fail-closed route (2026-11-08).** On 2026-11-07 about 22:00 Chicago an agent's failed logins to engine-01 made its fail2ban jail (4 tries, 24 h) ban the Ops Mac's address for a day, cutting every agent off production. From the Mac reach engine-01 (`5.161.252.33`, engine.smarter.poker) only as `ssh ca-engine` and the Backup host (`49.13.232.218`) only as `ssh ca-backup`: the `~/.ssh/config` blocks for those names, which also match the raw addresses, pin the one correct key with IdentitiesOnly, BatchMode, PreferredAuthentications=publickey, NumberOfPasswordPrompts=0 and a ConnectTimeout, so a bad login fails once and stops. Never pass another `-i` key, turn BatchMode off, or `-F` another config for these hosts, and never retry a refused connection - one refusal means stop and report; a second attempt can extend a ban. Read-only checks still go through their workflows first. Any repo script, runbook or workflow that calls ssh/scp/rsync to either host must carry BatchMode=yes, IdentitiesOnly=yes with one `-i` key and ConnectTimeout (or use the alias): `tests/an-agent-cannot-lock-the-mac-out-of-production.law.test.ts`.
 
 **Solver PCs M1/M2 (2026-11-08).** Reach them only with `~/.smarter-poker/ops/solver-host.sh check` (or `m1|m2 <command>`, `scp`). The agent terminal has no macOS Local Network permission, so a plain ping/nc/ssh always reads them as down; a session that believed this stalled R8 for 11 hours and asked Dan to wake PCs that were on. Never report M1/M2 down without a failed `solver-host.sh check`. Only the solver-round single writer in HORSE-LANES-STATUS.md runs work on them.
 
@@ -1215,6 +1215,14 @@ disappear. It is not a ban on Dan's own tooling.
 
 ---
 
+## 10.90 A HORSE OPTION RUNS ITS PREFLIGHT BEFORE THE FIRST PUSH (2026-12-11, BINDING)
+
+Before the first push of any pull request that adds or changes a Horse option, run
+`scripts/ops/horse-option-preflight.sh <option> --base origin/main` and fix every FAIL it names (read
+`docs/ops/horse-option-preflight.md`); it reads and runs tests only.
+
+---
+
 ## 10.9 YOU DECIDE THE MONEY (Dan, 2026-09-02, BINDING)
 
 **Dan, verbatim: "YOU HAVE FULL CONTROL TO MAKE ANY AND ALL DECISIONS ON WHAT
@@ -1617,6 +1625,38 @@ Mac: six at once took the load average to 41 and left half-made trees behind.
 A lane that does not need the whole tree sets `AGENT_SPARSE_PATHS`.
 
 ---
+
+## 10.89 A NEW HORSE OPTION DECLARES ITSELF IN ITS OWN FILE (2026-12-10, BINDING)
+
+Adding a Horse option (or a new receipt, league card or decision source to an existing one) never edits a shared
+registry list. Every option pull request used to add lines at the same spot of about ten registries; the repository
+squash-merges only, so option pull requests conflicted with each other and landed one or two per merge window (four
+windows for one day's options on 2026-12-10). Root cause:
+`docs/horse-root-causes.d/option-registries-were-shared-insertion-lines.md`.
+
+**How.** Read `server/src/engine/horseOptions/declared/README.md` and add only the option's own files:
+
+- `server/src/engine/horseOptions/declared/<option>.json` (`horse-option-declaration/v1`): release default, ledger
+  flag note and receipts, per-hand receipts, Omaha game scope, basis, class, cost law, shadow stage, acted receipts,
+  league matchups, reference decision sources, SecondLook census lines. A new receipt of an existing option is
+  `<option>.<slug>.json` with `"kind": "amendment"`.
+- `server/src/engine/horseOptions/declared/<option>.opts.ts`: the `HorseDecideOpts` field (module augmentation).
+- `scripts/ops/horse-option-acted-receipts.d/<option>.json`: generated by
+  `server/scripts/gen-horse-option-acted-receipts.ts` (run with `npx tsx` from `server/`), never hand-written.
+- The register migration, generated as before (`server/scripts/gen-horse-option-switch-sql.ts --register`, which uses
+  `scripts/new-migration.mjs`), the option's code, laws and docs.
+
+**The old lists are frozen.** `HorseOptionSwitch.ts`, `HorseDataLedger.ts`, `HorseHandOptionReceipts.ts`,
+`HorseOmahaOptionGameScope.ts`, `HorseOmahaRuleBasis.ts`, `HorseOmahaRuleSites.ts`, `HorseOptionCostProof.ts`,
+`HorseOptionShadowStage.ts`, `benchmark/HorseLeague.ts`, `HorseReferenceDecisionSources.ts`, the `HorseDecideOpts`
+interface in `HorseLogic.ts`, the counts in `SecondLookIsNotLive.test.ts` and `HorsePhase12/13PolicyDigest.test.ts`
+and `scripts/ops/horse-option-acted-receipts.json` keep their existing entries, which may still be edited or removed;
+`aNewOptionDeclaresItselfInItsOwnFile.law.test.ts` fails when anything is ADDED to them (`legacyRegistryNames.json`,
+pinned by hash). Never regenerate that file to let an entry through. Three things the declaration cannot carry yet
+(a shadow stage `eligible` function, an `OVERRIDES` scope, an off-only hold) stay source edits; ask the lane lead.
+
+**Readers.** Ops scripts that parse a registry as text read the declared files too
+(`scripts/ops/horse-option-declarations.mjs`); a new text reader must do the same.
 
 ## 11. AGENT NETWORK AND PUBLICATION
 

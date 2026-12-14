@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { ServerTableEngine } from './ServerTableEngine.js';
 
 const TABLE = 'dadadada-dada-dada-dada-dadadadadada';
@@ -97,6 +97,10 @@ function turnHarness(
   engine.scheduleHorseAction = vi.fn();
   return { engine, player, state, performAction, startTurnTimer };
 }
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
 
 afterEach(() => {
   vi.restoreAllMocks();

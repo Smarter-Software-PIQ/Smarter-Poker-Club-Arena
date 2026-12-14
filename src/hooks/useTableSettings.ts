@@ -213,6 +213,11 @@ const COLUMN_FOR_KEY: Partial<Record<keyof TableUserSettings, string>> = {
   animationSpeed: 'animation_speed',
   theme: 'color_theme',
   fourColorDeck: 'four_color_deck',
+  /* 2026-12-11: the last table setting without a column. It lived in one
+     browser, so a color-blind player signing in on a new device got the
+     ordinary deck back (Post-Deploy E2E run 48661334986). Migration
+     20261211004823_color_blind_deck_follows_the_account.sql added it. */
+  colorBlindDeck: 'color_blind_deck',
   showPotOdds: 'show_pot_odds',
   showBetSizePresets: 'show_bet_size_presets',
   showTicker: 'show_ticker',
@@ -805,21 +810,6 @@ async function hydrateFromServer(userId: string): Promise<void> {
   const mayAdoptLocal = owner === null || owner === userId;
   claimLocalSettings(userId);
 
-  /* Preserve local colorBlindDeck across account hydration (user_table_settings
-     carries no color_blind_deck column). Only clear on a shared browser owned
-     by a different user when this session has not touched the switch. */
-  if (locallyTouched.has('colorBlindDeck')) {
-    merged.colorBlindDeck = local.colorBlindDeck;
-  } else if (!mayAdoptLocal) {
-    if (merged.colorBlindDeck !== DEFAULT_SETTINGS.colorBlindDeck) {
-      merged.colorBlindDeck = DEFAULT_SETTINGS.colorBlindDeck;
-      changed = true;
-    }
-  } else if (stored.colorBlindDeck === true && merged.colorBlindDeck !== true) {
-    merged.colorBlindDeck = true;
-    changed = true;
-  }
-
   /* WHICH COLUMNS THIS ACCOUNT ACTUALLY CHOSE.
      Until 2026-08-29 this was inferred as `serverValue !== DEFAULT`, which is
      wrong for every setting whose ON state IS the default: turn the ticker off
@@ -830,6 +820,24 @@ async function hydrateFromServer(userId: string): Promise<void> {
   const touched = new Set(
     Array.isArray(row?.[TOUCHED_COLUMN]) ? (row[TOUCHED_COLUMN] as string[]) : []
   );
+
+  /* COLOR-BLIND FOLLOWS THE ACCOUNT (2026-12-11). It now has its column, so the
+     loop below adopts a chosen value and carries an unchosen local one up.
+     Two browser-only cases stay: a shared browser owned by somebody else never
+     hands this account that person's deck, and a value only localStorage still
+     holds (cached before sign-in, not yet in the snapshot) is carried up. */
+  if (!touched.has('color_blind_deck') && !locallyTouched.has('colorBlindDeck')) {
+    if (!mayAdoptLocal) {
+      if (merged.colorBlindDeck !== DEFAULT_SETTINGS.colorBlindDeck) {
+        merged.colorBlindDeck = DEFAULT_SETTINGS.colorBlindDeck;
+        changed = true;
+      }
+    } else if (stored.colorBlindDeck === true && merged.colorBlindDeck !== true) {
+      merged.colorBlindDeck = true;
+      changed = true;
+      if (local.colorBlindDeck !== true) toPush.push(['colorBlindDeck', true]);
+    }
+  }
 
   // An explicit browser opt-out belongs to its recorded account. A different
   // account with no chosen deck gets the standard, not that person's OFF.
@@ -966,6 +974,8 @@ export function setTableSetting<K extends keyof TableUserSettings>(
       value: false,
       origin: originIdRef.current,
     });
+    // The account must lose it too, or every other device keeps the old deck.
+    pushKeyToServer('colorBlindDeck', false);
   }
   // …and up to the user's row, for cross-DEVICE.
   locallyTouched.add(key);
@@ -1055,6 +1065,7 @@ export function useTableSettings() {
         value: false,
         origin: originIdRef.current,
       });
+      pushKeyToServer('colorBlindDeck', false);
     }
     if ('autoMuck' in updates) {
       locallyTouched.add('autoMuckExplicit');

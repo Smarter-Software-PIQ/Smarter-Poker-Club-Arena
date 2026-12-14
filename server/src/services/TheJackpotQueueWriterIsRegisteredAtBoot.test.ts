@@ -21,7 +21,7 @@
  *      by driving a payout to exhaustion and watching the row be inserted;
  *   2. the engine's boot path actually imports FeeReconciler.
  */
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, resolve } from 'node:path';
@@ -70,9 +70,13 @@ function chain(result: { data: unknown; error: unknown }) {
   return c;
 }
 
+afterEach(() => {
+  vi.useRealTimers();
+});
+
 beforeEach(() => {
   vi.clearAllMocks();
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   queued = [];
   noteRefreshes = [];
   from.mockImplementation((name: string) => {

@@ -64,7 +64,9 @@ export default function ShopAnalytics({ clubId }: { clubId: string }) {
     try {
       const {
         data: { session },
+        error: sessionError,
       } = await supabase.auth.getSession();
+      if (sessionError) throw sessionError;
       const token = session?.access_token;
       if (!token) throw new Error('Not authenticated');
       const res = await fetch(

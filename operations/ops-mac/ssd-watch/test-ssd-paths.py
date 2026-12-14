@@ -7,7 +7,9 @@ from unittest.mock import patch
 
 spec=importlib.util.spec_from_file_location('ssd_paths',Path(__file__).with_name('ssd-paths.py'))
 m=importlib.util.module_from_spec(spec);spec.loader.exec_module(m)
-TEST_ROOT = m.choose(m.discover(), 'work')
+# All volume identities/readers below are fixtures. A unit test must not probe
+# the CI runner's physical drives before it can exercise those fixtures.
+TEST_ROOT = tempfile.gettempdir()
 class StorageTests(unittest.TestCase):
     def setUp(self):
         self.tmp=tempfile.TemporaryDirectory(dir=TEST_ROOT, prefix='ssd-path-test-')

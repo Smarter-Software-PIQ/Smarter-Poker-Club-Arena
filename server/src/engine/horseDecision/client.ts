@@ -149,6 +149,7 @@ import {
   plo6FacingBetIsPricedGateCandidates,
   plo6FacingBetIsPricedV2GateCandidates,
   plo6FacingBetIsLinePricedGateCandidates,
+  plo6RiverFacingBetIsCompositionPricedGateCandidates,
   omahaStrategyInPlo6GateCandidates,
   horseGovernorSnapshotIsValid,
   horseComputeMetadataIsValid,
@@ -2473,6 +2474,11 @@ export class LiveHorseDecisionWorkerClient {
           previous
         ),
         plo6FacingBetIsLinePricedGateCandidates(
+          active.request.opts,
+          this.deliveredSwitchConfigs.current,
+          previous
+        ),
+        plo6RiverFacingBetIsCompositionPricedGateCandidates(
           active.request.opts,
           this.deliveredSwitchConfigs.current,
           previous

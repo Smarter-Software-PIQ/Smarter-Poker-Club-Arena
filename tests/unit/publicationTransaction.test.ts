@@ -1,14 +1,21 @@
-import { readFileSync } from 'node:fs';
+import { execFileSync } from 'node:child_process';
+import { readdirSync, readFileSync, statSync } from 'node:fs';
+import { join } from 'node:path';
 import { createHash } from 'node:crypto';
 import { parse } from 'yaml';
 import { describe, it, expect } from 'vitest';
 import { conservativeClientInput } from '../../scripts/ci/client-runtime-inputs.mjs';
 import { publisherJobKey } from '../../scripts/ci/publisher-job-identity.mjs';
+import { unpinUses } from '../support/pinnedActions';
 
-const caller = parse(readFileSync('.github/workflows/publish-club-arena.yml', 'utf8'));
-const client = parse(readFileSync('.github/workflows/publish-club-arena-client.yml', 'utf8'));
-const transaction = parse(
-  readFileSync('.github/workflows/publish-club-arena-transaction.yml', 'utf8')
+// 2026-12-11: every uses: is pinned to a commit SHA (check-actions-pinned.mjs).
+// The golden hashes were reviewed against tags, so each pin reads back as its tag.
+const caller = unpinUses(parse(readFileSync('.github/workflows/publish-club-arena.yml', 'utf8')));
+const client = unpinUses(
+  parse(readFileSync('.github/workflows/publish-club-arena-client.yml', 'utf8'))
+);
+const transaction = unpinUses(
+  parse(readFileSync('.github/workflows/publish-club-arena-transaction.yml', 'utf8'))
 );
 const golden = JSON.parse(
   readFileSync('tests/operations/publication-transaction-source.json', 'utf8')
@@ -231,6 +238,36 @@ describe('one publication transaction follows parallel preparation', () => {
         );
       }
 
+      if (key === 'publish-needed') {
+        // 2026-12-11 (Wave N) + 2026-12-12 (Wave Q): paginate and server-side filter
+        // PR head check-runs via `gh api --paginate --slurp ... | jq -r '...'` (never
+        // combining --slurp with --jq, which gh 2.86+ refuses) and surface stderr
+        // warnings instead of swallowing CLI failures with `2>/dev/null`.
+        const proven = body.steps.filter((step: any) => step.id === 'proven');
+        expect(proven).toHaveLength(1);
+        const paginatedLookup =
+          'CHECK_RUNS_ERR=$(mktemp)\n' +
+          'OK=(\n' +
+          '  timeout 30s gh api --paginate --slurp \\\n' +
+          '    "repos/${{ github.repository }}/commits/$HEAD/check-runs?check_name=Client%20Unit%20Tests%20%28vitest%29&status=completed&per_page=100" 2>"$CHECK_RUNS_ERR" \\\n' +
+          '    | jq -r \'[.[].check_runs[] | select(.name=="Client Unit Tests (vitest)" and .conclusion=="success")] | length\'\n' +
+          ') || OK=0\n' +
+          'if [ -s "$CHECK_RUNS_ERR" ]; then\n' +
+          '  echo "::warning::check-runs lookup failed: $(tr \'\\n\' \' \' < "$CHECK_RUNS_ERR")"\n' +
+          'fi\n' +
+          'rm -f "$CHECK_RUNS_ERR"';
+        const exactPaginatedLookup = paginatedLookup.replace('OK=(', 'OK=$(');
+        const baselineLookup =
+          'OK=$(timeout 30s gh api "repos/${{ github.repository }}/commits/$HEAD/check-runs?per_page=100" \\\n' +
+          '       --jq \'[.check_runs[] | select(.name=="Client Unit Tests (vitest)" and .conclusion=="success")] | length\' 2>/dev/null || echo 0)';
+        expect(proven[0].run).toContain(exactPaginatedLookup);
+        body.steps = body.steps.map((step: any) =>
+          step === proven[0]
+            ? { ...step, run: step.run.replace(exactPaginatedLookup, baselineLookup) }
+            : step
+        );
+      }
+
       if (key === 'retain-runtime') {
         // Added 2026-11-24 (publisher run 45334000482, incident 838c2142): when another
         // publisher moves the origin while this run waits for the production lock,
@@ -345,5 +382,99 @@ describe('one publication transaction follows parallel preparation', () => {
       for (const bad of [`other / ${key}`, `production / other / ${key}`, `${key} extra`, '', null])
         expect(publisherJobKey(bad)).toBeNull();
     }
+  });
+  it('paginates and server-side filters check-runs so page-2 Client Unit Tests (vitest) are found', () => {
+    const proven = caller.jobs['publish-needed'].steps.find((step: any) => step.id === 'proven');
+    expect(proven).toBeDefined();
+    expect(proven.run).toContain('gh api --paginate --slurp');
+    expect(proven.run).toContain(
+      'check-runs?check_name=Client%20Unit%20Tests%20%28vitest%29&status=completed&per_page=100'
+    );
+    expect(proven.run).not.toMatch(/gh\s+api[^\n|]*--slurp[^\n|]*(?:--jq|--template)/);
+    expect(proven.run).not.toContain('2>/dev/null || echo 0');
+    const jqMatch = proven.run.match(/\|\s*jq\s+-r\s+'([^']+)'/);
+    expect(jqMatch).not.toBeNull();
+    const jqFilter = jqMatch![1];
+
+    const twoPageHit = [
+      {
+        total_count: 101,
+        check_runs: [
+          { name: 'Other Required Check', conclusion: 'success' },
+          { name: 'Client Unit Tests (vitest)', conclusion: 'failure' },
+        ],
+      },
+      {
+        total_count: 101,
+        check_runs: [{ name: 'Client Unit Tests (vitest)', conclusion: 'success' }],
+      },
+    ];
+    const hitCount = execFileSync('jq', ['-r', jqFilter], {
+      input: JSON.stringify(twoPageHit),
+      encoding: 'utf8',
+    }).trim();
+    expect(hitCount).toBe('1');
+
+    const twoPageMiss = [
+      {
+        total_count: 101,
+        check_runs: [{ name: 'Other Required Check', conclusion: 'success' }],
+      },
+      {
+        total_count: 101,
+        check_runs: [{ name: 'Client Unit Tests (vitest)', conclusion: 'cancelled' }],
+      },
+    ];
+    const missCount = execFileSync('jq', ['-r', jqFilter], {
+      input: JSON.stringify(twoPageMiss),
+      encoding: 'utf8',
+    }).trim();
+    expect(missCount).toBe('0');
+  });
+  it('never combines gh api --slurp with --jq or --template in any workflow or script', () => {
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const entry of readdirSync(dir)) {
+        const full = join(dir, entry);
+        const st = statSync(full);
+        if (st.isDirectory()) {
+          walk(full, out);
+        } else if (/\.(?:ya?ml|sh|bash|mjs|cjs|js|ts|py)$/.test(entry)) {
+          out.push(full);
+        }
+      }
+      return out;
+    };
+    const targets = [...walk('.github/workflows'), ...walk('.github/actions'), ...walk('scripts')];
+    const offenders: string[] = [];
+    for (const file of targets) {
+      // Collapse shell line continuations so multi-line `gh api ... \` commands are checked whole.
+      const collapsed = readFileSync(file, 'utf8').replace(/\\\r?\n/g, ' ');
+      for (const line of collapsed.split(/\r?\n/)) {
+        // Split shell pipelines so `gh api --slurp ... | jq ...` is allowed while
+        // `gh api --slurp ... --jq ...` or `gh api --jq ... --slurp` is refused.
+        for (const segment of line.split(/[|;&]/)) {
+          if (
+            /\bgh\s+api\b/.test(segment) &&
+            /(?:^|\s)--slurp(?:\s|$|=)/.test(segment) &&
+            /(?:^|\s)(?:--jq|-q|--template|-t)(?:\s|$|=)/.test(segment)
+          ) {
+            offenders.push(`${file}: ${segment.trim()}`);
+          }
+        }
+      }
+    }
+    expect(offenders).toEqual([]);
+  });
+  it('content-addresses dynamic font kit assets before pooling so immutable origin activation cannot collide on Google edge drift', () => {
+    const selfHostFonts = readFileSync('scripts/self-host-fonts.mjs', 'utf8');
+    const fetchIdx = selfHostFonts.indexOf(
+      "const buf = await fetchFontInput(url, { kind: 'woff2', userAgent: UA });"
+    );
+    const nameIdx = selfHostFonts.indexOf('const name = fontFileName(url, buf);');
+    expect(fetchIdx).toBeGreaterThan(-1);
+    expect(nameIdx).toBeGreaterThan(fetchIdx);
+    const activate = readFileSync('.github/scripts/publish-origin-activate.sh', 'utf8');
+    expect(activate).toContain('pooled runtime URL would change bytes:');
+    expect(activate).toContain('flock -w 45 9');
   });
 });

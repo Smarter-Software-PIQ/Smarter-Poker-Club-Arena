@@ -22,6 +22,10 @@ vi.mock('@/lib/supabase', () => ({
         database.filters.push([column, value]);
         return chain;
       });
+      chain.or = vi.fn((expr: string) => {
+        database.filters.push(['or', expr]);
+        return chain;
+      });
       chain.then = (resolve: (value: { error: unknown }) => unknown) =>
         Promise.resolve({ error: database.error }).then(resolve);
       return chain;
@@ -67,14 +71,15 @@ describe('header unread badges are acknowledged by their destinations', () => {
 
     const pending = store.getState().clearUnreadNotifications(USER);
     expect(store.getState().notificationCount).toBe(0);
-    expect(localStorage.getItem('ca-notif-count')).toBe('0');
+    expect(localStorage.getItem(`ca-notif-count:${USER}`)).toBe('0');
+    expect(localStorage.getItem('ca-notif-count')).toBeNull();
     await expect(pending).resolves.toBe(true);
 
     expect(database.table).toBe('notifications');
-    expect(database.update).toHaveBeenCalledWith({ read: true });
+    expect(database.update).toHaveBeenCalledWith({ read: true, is_read: true });
     expect(database.filters).toEqual([
       ['user_id', USER],
-      ['read', false],
+      ['or', 'read.eq.false,read.is.null,is_read.eq.false,is_read.is.null'],
     ]);
   });
 
@@ -84,7 +89,8 @@ describe('header unread badges are acknowledged by their destinations', () => {
 
     const pending = store.getState().clearUnreadMessages(USER);
     expect(store.getState().unreadMessages).toBe(0);
-    expect(localStorage.getItem('ca-msg-count')).toBe('0');
+    expect(localStorage.getItem(`ca-msg-count:${USER}`)).toBe('0');
+    expect(localStorage.getItem('ca-msg-count')).toBeNull();
     await expect(pending).resolves.toBe(true);
 
     // The messenger marks each conversation read itself. The legacy

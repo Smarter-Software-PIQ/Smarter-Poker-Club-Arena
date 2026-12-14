@@ -41,7 +41,11 @@ import styles from './ProfilePage.module.css';
 
 import { useIsMounted } from '../hooks/useIsMounted';
 import { holdUnsavedWork } from '../lib/navigationGuard';
-import { generateDefaultAvatar } from '../utils/avatarGenerator';
+import {
+  DEFAULT_POKER_AVATAR_URL,
+  handleAvatarImageError,
+  getAvatarWithFallback,
+} from '../utils/avatarGenerator';
 import { reportError } from '../utils/errorReporter';
 import { lazyWithRetry } from '../utils/lazyWithRetry';
 import { formatPopupText } from '../utils/popupStyle';
@@ -681,13 +685,21 @@ export default function ProfilePage() {
         // Re-load profile when updated from settings or other pages
         supabase.auth
           .getUser()
-          .then(({ data: { user: authUser } }) => {
+          .then(({ data: { user: authUser }, error: authErr }) => {
+            if (authErr) {
+              reportError(authErr, 'ProfilePage.profileUpdated.getUser');
+              return;
+            }
             if (authUser && ownsActiveAccount(authUser.id)) {
               const requestedUserId = authUser.id;
               ownProfile(requestedUserId)
                 .select(PROFILE_COLUMNS)
                 .maybeSingle()
-                .then(({ data: profile }) => {
+                .then(({ data: profile, error: profileErr }) => {
+                  if (profileErr) {
+                    reportError(profileErr, 'ProfilePage.profileUpdated.profile');
+                    return;
+                  }
                   if (
                     profile &&
                     profile.id === requestedUserId &&
@@ -714,7 +726,11 @@ export default function ProfilePage() {
         // Refresh stats after a hand is completed
         supabase.auth
           .getUser()
-          .then(({ data: { user: authUser } }) => {
+          .then(({ data: { user: authUser }, error: authErr }) => {
+            if (authErr) {
+              reportError(authErr, 'ProfilePage.handCompleted.getUser');
+              return;
+            }
             if (authUser && ownsActiveAccount(authUser.id)) {
               const requestedUserId = authUser.id;
               readSeparatedProfileStats(requestedUserId).then(({ data, error }) => {
@@ -735,7 +751,11 @@ export default function ProfilePage() {
       invalidateProfileCache();
       supabase.auth
         .getUser()
-        .then(({ data: { user: authUser } }) => {
+        .then(({ data: { user: authUser }, error: authErr }) => {
+          if (authErr) {
+            reportError(authErr, 'ProfilePage.refreshDiamondBalance.getUser');
+            return;
+          }
           if (authUser && ownsActiveAccount(authUser.id)) {
             const requestedUserId = authUser.id;
             /* getBalance throws when the balance could not be read; the last
@@ -774,13 +794,21 @@ export default function ProfilePage() {
         if (payload?.rewardType === 'diamonds') setShowDiamondRain(true);
         supabase.auth
           .getUser()
-          .then(({ data: { user: authUser } }) => {
+          .then(({ data: { user: authUser }, error: authErr }) => {
+            if (authErr) {
+              reportError(authErr, 'ProfilePage.dailyReward.getUser');
+              return;
+            }
             if (authUser && ownsActiveAccount(authUser.id)) {
               const requestedUserId = authUser.id;
               ownProfile(requestedUserId)
                 .select('diamonds, login_streak')
                 .maybeSingle()
-                .then(({ data }) => {
+                .then(({ data, error: profileErr }) => {
+                  if (profileErr) {
+                    reportError(profileErr, 'ProfilePage.dailyReward.profile');
+                    return;
+                  }
                   if (data && ownsActiveAccount(requestedUserId)) {
                     setDiamonds(data.diamonds || 0);
                     setDailyStreak(data.login_streak || 0);
@@ -801,13 +829,21 @@ export default function ProfilePage() {
         if (payload?.rewardType === 'diamonds') setShowDiamondRain(true);
         supabase.auth
           .getUser()
-          .then(({ data: { user: authUser } }) => {
+          .then(({ data: { user: authUser }, error: authErr }) => {
+            if (authErr) {
+              reportError(authErr, 'ProfilePage.missionClaim.getUser');
+              return;
+            }
             if (authUser && ownsActiveAccount(authUser.id)) {
               const requestedUserId = authUser.id;
               ownProfile(requestedUserId)
                 .select('diamonds')
                 .maybeSingle()
-                .then(({ data }) => {
+                .then(({ data, error: profileErr }) => {
+                  if (profileErr) {
+                    reportError(profileErr, 'ProfilePage.missionClaim.profile');
+                    return;
+                  }
                   if (data && ownsActiveAccount(requestedUserId)) {
                     setDiamonds(data.diamonds || 0);
                   }
@@ -832,13 +868,21 @@ export default function ProfilePage() {
         if (payload?.type === 'diamonds') setShowDiamondRain(true);
         supabase.auth
           .getUser()
-          .then(({ data: { user: authUser } }) => {
+          .then(({ data: { user: authUser }, error: authErr }) => {
+            if (authErr) {
+              reportError(authErr, 'ProfilePage.wheelSpin.getUser');
+              return;
+            }
             if (authUser && ownsActiveAccount(authUser.id)) {
               const requestedUserId = authUser.id;
               ownProfile(requestedUserId)
                 .select('diamonds')
                 .maybeSingle()
-                .then(({ data }) => {
+                .then(({ data, error: profileErr }) => {
+                  if (profileErr) {
+                    reportError(profileErr, 'ProfilePage.wheelSpin.profile');
+                    return;
+                  }
                   if (data && ownsActiveAccount(requestedUserId)) {
                     setDiamonds(data.diamonds || 0);
                   }
@@ -991,24 +1035,21 @@ export default function ProfilePage() {
         aria-labelledby="profile-heading"
       >
         <div className={styles.avatarContainer}>
-          {user.avatarUrl ? (
-            <img
-              src={user.avatarUrl}
-              alt={user.displayName}
-              className={styles.avatar}
-              width={116}
-              height={116}
-              decoding="async"
-              fetchPriority="high"
-              onError={(e) => {
-                (e.target as HTMLImageElement).src = generateDefaultAvatar();
-              }}
-            />
-          ) : (
-            <div className={styles.avatarDefault} aria-hidden="true">
-              {user.displayName.charAt(0).toUpperCase()}
-            </div>
-          )}
+          <img
+            src={getAvatarWithFallback(
+              user.avatarUrl || user.arenaAvatarUrl,
+              user.id,
+              user.displayName,
+              116
+            )}
+            alt={user.displayName}
+            className={styles.avatar}
+            width={116}
+            height={116}
+            decoding="async"
+            fetchPriority="high"
+            onError={handleAvatarImageError}
+          />
           <VIPBadge status={user.vipStatus} />
         </div>
 
@@ -1731,7 +1772,7 @@ export default function ProfilePage() {
         isOpen={showAvatarGallery}
         onClose={() => setShowAvatarGallery(false)}
         userId={user.id}
-        currentAvatarUrl={user.arenaAvatarUrl || generateDefaultAvatar()}
+        currentAvatarUrl={user.arenaAvatarUrl || DEFAULT_POKER_AVATAR_URL}
         isVip={isVIP}
         onAvatarChanged={(newUrl) => {
           // The gallery also emits PLAYER_APPEARANCE_CHANGED, which the

@@ -2198,7 +2198,7 @@ recovery_cause() {
 # running on this host, if there is one. Only a durable request whose unit is
 # still live counts; a finished or failed one owns nothing.
 newer_release_in_flight() {
-  local request run other state mode="${1:-newer}"
+  local request run other state mode="${1:-newer}" rereads=0
   for request in "$REQUEST_ROOT"/*.request; do
     [ -f "$request" ] || continue
     run="${request##*/}"
@@ -2210,8 +2210,8 @@ newer_release_in_flight() {
     else
       [[ "$other" =~ ^[0-9a-f]{40}$ ]] && [ "$other" != "$SHA" ] || continue
     fi
-    state="$(systemctl show "club-arena-engine-release-v1@$run.service" \
-      -p ActiveState --value 2>/dev/null || true)"
+    # 2026-12-10: an empty ActiveState is systemd mid re-exec, not an owner. "any" re-reads it at most 5 times a call, 2s apart, before it is unreadable.
+    until state="$(systemctl show "club-arena-engine-release-v1@$run.service" -p ActiveState --value 2>/dev/null || true)"; [ -n "$state" ] || [ "$mode" != any ] || [ "$((rereads+=1))" -gt 5 ]; do legacy_entry_read sleep 2 || break; done
     # 2026-11-05: a unit whose SubState is auto-restart has no process; it is
     # systemd waiting RestartSec between two failures. Run 42099609162-1 sat in
     # that state for 2.5 hours and five newer releases refused to compete with

@@ -408,8 +408,26 @@ export function declaredObjects(sql) {
  *
  * Strict parsing for a changed migration. The ordered lifecycle lookup below
  * decides whether a removal actually follows the declaration being checked. */
+/** Legacy schemas created by historical migrations before the scoped manifest
+ *  (`20260905172107_create_ops_incident_triage_views.sql` created `ops.*` views)
+ *  are never manifested and cannot accept new declarations, but retiring their
+ *  views via DROP VIEW [IF EXISTS] ops.<view> must be permitted so upgrades
+ *  (e.g. Postgres 17.12 dropping obsolete `ops.cron_health`) are not wedged. */
+const RETIRED_LEGACY_VIEW_SCHEMAS = new Set(["ops"]);
+
 export function droppedObjects(sql) {
   const clean = executableSql(sql);
+  const droppedViews = persistentMatches(
+    clean,
+    "drop\\s+(?:materialized\\s+)?view\\s+(?:if\\s+exists\\s+)?",
+  ).filter((m) => {
+    const parts = identifierParts(m[1]);
+    return !(parts.length === 2 && RETIRED_LEGACY_VIEW_SCHEMAS.has(parts[0]));
+  });
+  const droppedTables = persistentMatches(
+    clean,
+    "drop\\s+table\\s+(?:if\\s+exists\\s+)?",
+  );
   return {
     fns: new Set(
       persistentMatches(clean, "drop\\s+function\\s+(?:if\\s+exists\\s+)?").map(
@@ -417,10 +435,7 @@ export function droppedObjects(sql) {
       ),
     ),
     tables: new Set(
-      persistentMatches(
-        clean,
-        "drop\\s+(?:materialized\\s+)?(?:table|view)\\s+(?:if\\s+exists\\s+)?",
-      ).map((m) => manifestIdentity(m[1])),
+      [...droppedTables, ...droppedViews].map((m) => manifestIdentity(m[1])),
     ),
   };
 }
@@ -668,17 +683,16 @@ function main() {
     // October 25 owner policy forbids applying unmerged SQL. This is a
     // submission result only; Apply Merged Migration and installed/live
     // readback remain separate, required delivery evidence.
-    if (
-      pendingProtectedMainMigration(comparisonBase, file) &&
-      !now.fns.some((fn) => promisedFns.has(fn)) &&
-      !now.tables.some((table) => promisedTables.has(table))
-    ) {
+    const installationPending = pendingProtectedMainMigration(comparisonBase, file);
+    if (installationPending) {
       pending++;
       console.log(
         `[check-migrations-applied] PENDING PROTECTED-MAIN INSTALLATION, NOT INSTALLED: ${file}; merge through required checks, then dispatch apply-merged-migration and verify installed/live state.`
       );
-      continue;
     }
+    // Older fragment declarations in a replacement body still promise live
+    // objects. Verify those below without making the new, unpromised objects
+    // claim installation before protected merge.
 
     /* WHAT THIS BRANCH ACTUALLY ADDS (2026-08-22).
      *
@@ -705,6 +719,7 @@ function main() {
 
     for (const fn of now.fns) {
       if (
+        !installationPending &&
         isNew("fns", fn) &&
         !liveFns.has(fn) &&
         !retiredLater(file, "fns", fn)
@@ -716,6 +731,7 @@ function main() {
     }
     for (const t of now.tables) {
       if (
+        !installationPending &&
         isNew("tables", t) &&
         !liveTables.has(t) &&
         !retiredLater(file, "tables", t)
@@ -725,7 +741,7 @@ function main() {
         promises.push([file, "table/view", t]);
       }
     }
-    if (liveColumns) {
+    if (liveColumns && !installationPending) {
       for (const [t, c] of now.columns) {
         if (!isNew("columns", JSON.stringify([t, c]))) continue;
         // A column on a table the manifest does not know cannot be judged; the

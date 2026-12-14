@@ -139,6 +139,13 @@ export interface FloorSnapshot {
   /** Active America/Chicago hour designed minimum tables from fn_cash_hourly_table_range. */
   designedMinTables?: number | null;
   /**
+   * True only when fn_cash_hourly_table_range answered table_cap 0 and
+   * target_min 0 for the present: the designed 04:00-05:59 Chicago closed
+   * window for horse-only cash (owner order 2026-12-10). False or absent on
+   * any failed read. See standDownForDesignedClosedWindow.
+   */
+  designedClosedWindow?: boolean;
+  /**
    * Hosts whose floor could not be read COMPLETELY, and which are therefore
    * absent from `hosts` rather than present with short numbers.
    *
@@ -636,7 +643,10 @@ export function planFloor(snap: FloorSnapshot): FloorPlan {
            parked, and the host has nowhere to seat anybody. The number is
            derived from the cap rather than fixed - 29 bodies at up to 1.3
            seats each is 38 seats and needs seven full rings, not six. */
-    if (isNightWindow(snap.chicagoHour)) {
+    /* Not inside the designed closed window: the database closes every
+       horse-only table there itself, and a night park written now would hold a
+       table shut past 06:00, when the cap of 2 must reopen it. */
+    if (isNightWindow(snap.chicagoHour) && snap.designedClosedWindow !== true) {
       /* ...and never a cluster table: a must-move game thins itself (its
          controller breaks the newest table when everyone fits in the rest)
          and Main 1 is always open while the game is enabled (R3). */
@@ -713,6 +723,36 @@ export function planFloor(snap: FloorSnapshot): FloorPlan {
     plan.park = plan.park.filter((id) => !closing.has(id));
   }
 
+  return standDownForDesignedClosedWindow(snap, plan);
+}
+
+/**
+ * THE NIGHT FLOOR STANDS DOWN IN THE DESIGNED CLOSED WINDOW (owner order
+ * 2026-12-10). PURE. While fn_cash_hourly_table_range says table_cap 0, the
+ * plan opens no table and asks for no seat at a table with no human: horse-only
+ * cash is closed by design and its database admissions seat no Horse there.
+ * A table with a human seated, waiting, or inside its 30-60 minute departure
+ * dwell keeps every order (tables people play are added on top of the cap and
+ * never altered), and stands, closes and alerts are untouched. Any other
+ * snapshot, a failed read included, returns the plan unchanged.
+ */
+export function standDownForDesignedClosedWindow(snap: FloorSnapshot, plan: FloorPlan): FloorPlan {
+  if (snap.designedClosedWindow !== true) return plan;
+  const humanTables = new Set<string>();
+  for (const host of snap.hosts) {
+    for (const t of host.tables) {
+      if (t.humansSeated > 0 || t.humansWaiting > 0 || t.inHumanDwell === true)
+        humanTables.add(t.tableId);
+    }
+  }
+  const droppedSeats = plan.seat.filter((o) => !humanTables.has(o.tableId)).length;
+  if (plan.open.length > 0 || droppedSeats > 0) {
+    plan.alerts.push(
+      `designed_closed_window open_dropped=${plan.open.reduce((n, o) => n + o.count, 0)} seat_dropped=${droppedSeats}`
+    );
+  }
+  plan.open = [];
+  plan.seat = plan.seat.filter((o) => humanTables.has(o.tableId));
   return plan;
 }
 

@@ -5,7 +5,11 @@ import {
 } from './support/actionControllerSettingsProof';
 import { verifyLightningStaleCashout } from './support/lightningStaleCashout';
 import { verifyLightningPreviousHandReview } from './support/lightningPreviousHandReview';
-import { tapLightningFold, verifyLightningFoldFrames } from './support/lightningFoldFrames';
+import {
+  recordDecisionArrivals,
+  tapLightningFold,
+  verifyLightningFoldFrames,
+} from './support/lightningFoldFrames';
 import { verifyHeroCelebrations } from './support/heroCelebrationProof';
 import {
   devices,
@@ -888,6 +892,7 @@ async function verifyPublishedLightning(
     },
     { room, cluster, club: CLUB_ID }
   );
+  await recordDecisionArrivals(context);
   await page.routeWebSocket(
     (url) => url.hostname === 'engine.smarter.poker',
     (socket) => {

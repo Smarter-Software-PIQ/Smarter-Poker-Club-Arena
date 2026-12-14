@@ -1,3 +1,6 @@
+// First: this app's own named Supabase secret key, when configured, replaces
+// the shared legacy key before any module reads it (config/supabaseSecretKey.ts).
+import './installSupabaseSecretKey.js';
 import {
   startLightningBankTheWin,
   stopLightningBankTheWin,
@@ -6,7 +9,10 @@ import {
   startLightningPoolVpipDoor,
   stopLightningPoolVpipDoor,
 } from './services/LightningPoolVpipDoor.js';
-import { subscribePlayerSessionRevocations } from './services/PlayerSessionAccess.js';
+import {
+  subscribePlayerSessionRevocations,
+  subscribePlayerAccessRevocations,
+} from './services/PlayerSessionAccess.js';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  * SMARTER POKER GAME SERVER — 24/7 Server-Side Game Engine (bootstrap only)
@@ -49,6 +55,11 @@ import {
 import { tableStateHub } from './transport/TableStateHub.js';
 import { authorizeTableConnection } from './services/TableConnectionAccess.js';
 import { EngineWebSocketServer } from './transport/EngineWebSocketServer.js';
+import {
+  connectionFloodGuard,
+  startConnectionFloodSweep,
+  stopConnectionFloodSweep,
+} from './transport/connectionFloodGuard.js';
 import { ChannelWebSocketServer } from './transport/ChannelWebSocketServer.js';
 import { channelHub } from './hub/ChannelHub.js';
 import { GameServer } from './GameServer.js';
@@ -167,6 +178,14 @@ const engineWs = new EngineWebSocketServer({
     // socket was down - the client de-duplicates on the ledger row id.
     engine?.rePushAddOnAdjusted(userId);
   },
+  // Sole WS foreground-resume hook for Lightning rooms whose WS stayed open
+  // across POST /away (sent by EngineStateClient on visibilitychange==='visible',
+  // pageshow, native resume, or idempotent re-SUBSCRIBE). Preserves optional
+  // visibilitySeq ordering fence and is never wired into passive PONG (onAlive)
+  // or onResync.
+  onRoomResumed: (tableId, userId, visibilitySeq) => {
+    gameServer.lightningRooms.notifyRoomResumed(tableId, userId, visibilitySeq);
+  },
   // CONNECTIVITY UPGRADE (2026-08-22): wire transport presence straight into
   // the engine's DisconnectEngine. The transport knows a player dropped within
   // milliseconds; before this the engine waited up to 30s for the HTTP
@@ -197,6 +216,8 @@ const engineWs = new EngineWebSocketServer({
   onRenderAck: (tableId, userId, handId, resumed) => {
     gameServer.lightningRooms.renderAck(tableId, userId, handId, resumed);
   },
+  isHorseUser: (userId, tableId) =>
+    Boolean(tableId && gameServer.getTableEngine(tableId)?.isSeatedHorse(userId)),
 });
 
 // Lightning Phase 6 remediation: an ended pool session's room has its sockets closed.
@@ -214,7 +235,13 @@ const httpServer = createEngineHttpServer(
   // answers 500 on any error (router.ts, "ONE REQUEST CANNOT RESTART THE
   // ENGINE"), so http.createServer ignoring its promise drops nothing.
   // eslint-disable-next-line @typescript-eslint/no-misused-promises
-  createRouter({ gameServer, tableStateHub, engineWs, channelHub })
+  createRouter({
+    gameServer,
+    tableStateHub,
+    engineWs,
+    channelHub,
+    lightningRegistry: gameServer.lightningRooms,
+  })
 );
 const internalLivenessServer =
   INTERNAL_LIVENESS_PORT > 0 ? createInternalLivenessServer(() => gameServer.getLiveness()) : null;
@@ -229,6 +256,14 @@ const upgradeHost = (
 ) as typeof httpServer;
 engineWs.attach(upgradeHost);
 channelWs.attach(upgradeHost);
+// Connection flood guard (2026-12-11): a refusal wave is one operational
+// alert (Production Alerts, page false), resolved once it has been quiet.
+connectionFloodGuard.setAlertSink({
+  raise: (alert) => void raiseEngineAlert({ ...alert, page: false }),
+  resolve: (alertname, component, summary) =>
+    void resolveEngineAlert(alertname, component, summary),
+});
+startConnectionFloodSweep();
 if (gameServer.getRollingHandoff()) {
   gameServer.setHandoffTransport({
     closeTable: (tableId) => engineWs.closeTableForHandoff(tableId),
@@ -249,6 +284,12 @@ const unsubscribePlayerRevocations = subscribePlayerSessionRevocations(
     ]).catch((error) => reportError(error, 'PlayerSessions.recovered_delivery_unknown'));
   }
 );
+const unsubscribePlayerAccessRevocations = subscribePlayerAccessRevocations({
+  onClubAccessRevoked: (userId, clubId) => {
+    engineWs.recheckUserTableAccess(userId);
+    channelWs.revokeClubAccess(userId, clubId);
+  },
+});
 
 let shuttingDown = false;
 let leaderServicesActive = false;
@@ -666,7 +707,9 @@ async function performShutdown(): Promise<void> {
     ? beginShutdownStep('leader startup', () => leaderStartOperation)
     : Promise.resolve<ShutdownStepResult>({ step: 'leader startup', status: 'fulfilled' });
   const localStops = [
+    beginShutdownStep('connection flood sweep', () => stopConnectionFloodSweep()),
     beginShutdownStep('Player Session Revocations', () => unsubscribePlayerRevocations()),
+    beginShutdownStep('Player Access Revocations', () => unsubscribePlayerAccessRevocations()),
     beginShutdownStep('HTTP server', closeHttpServer),
     beginShutdownStep('internal liveness server', closeInternalLivenessServer),
     beginShutdownStep('table WebSocket server', () => engineWs.close()),

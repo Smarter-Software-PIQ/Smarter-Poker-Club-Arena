@@ -306,6 +306,64 @@ class TableEngine {
     for (const ws of this.sockets) this.send(ws);
   }
 
+  publicHandOnly(): void {
+    this.all({ type: 'SNAPSHOT', tableId: this.id, seq: ++this.seq, state: this.state });
+  }
+
+  /**
+   * The hero exactly as the engine's roster publishes a seat that holds no
+   * cards this hand (`includeOccupiedSeats`: `is_sitting_out: true`, no
+   * position), with the engine's own sit-out record beside it.
+   */
+  seatHeroNotDealtIn(record: 'CONNECTED' | 'SAT_OUT'): void {
+    this.state = {
+      ...this.state,
+      current_player: this.state.players.find((p) => p.user_id !== PLAYER)!.user_id,
+      players: this.state.players.map((p) =>
+        p.user_id === PLAYER ? { ...p, cards: [], bet: 0, position: '', is_sitting_out: true } : p
+      ),
+      disconnect_states: {
+        [PLAYER]: {
+          state: record,
+          sinceMs: Date.now(),
+          graceDeadlineMs: null,
+          sitOutReason: record === 'SAT_OUT' ? 'voluntary' : null,
+        },
+      },
+    } as typeof this.state;
+    this.publicHandOnly();
+  }
+
+  /** Another player published the same way: no cards this hand, with the engine's record for them. */
+  seatVillainNotDealtIn(record: 'CONNECTED' | 'SAT_OUT'): string {
+    const villainId = this.state.players.find((p) => p.user_id !== PLAYER)!.user_id;
+    this.state = {
+      ...this.state,
+      current_player: PLAYER,
+      players: this.state.players.map((p) =>
+        p.user_id === villainId
+          ? { ...p, cards: [], bet: 0, position: '', is_sitting_out: true }
+          : p
+      ),
+      disconnect_states: {
+        [PLAYER]: { state: 'CONNECTED', sinceMs: Date.now(), graceDeadlineMs: null },
+        [villainId]: {
+          state: record,
+          sinceMs: Date.now(),
+          graceDeadlineMs: null,
+          sitOutReason: record === 'SAT_OUT' ? 'voluntary' : null,
+        },
+      },
+    } as typeof this.state;
+    this.publicHandOnly();
+    return villainId;
+  }
+
+  giveHeroTurn(): void {
+    this.state = { ...this.state, current_player: PLAYER };
+    this.publicHandOnly();
+  }
+
   nextLightningDeal(): void {
     const next = this.state.hand_number + 1;
     const id = '4a4d0000-0000-4000-8000-' + String(next).padStart(12, '0');
@@ -1038,12 +1096,127 @@ for (const s of SCENARIOS) {
   });
 }
 
+test.describe('a player who just sat down', () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 3,
+  });
+  test.setTimeout(150_000);
+  /* Dan 2026-12-13: "WHEN YOU SIT DOWN TO A GAME, IT SHOULD NEVER EVER EVER
+     MAKE YOU CLICK, 'IM BACK' OR MAKE YOUR STATUS 'SITTING OUT' WHEN YOU FIRST
+     JOIN A GAME." The roster marks a seat with no cards `is_sitting_out`; only
+     the engine's own sit-out record makes it a sit-out (lib/heroSitOutTruth). */
+  test('is never shown Sitting Out or I Am Back, and a real sit-out still is', async ({ page }) => {
+    const engine = await openTable(page, SCENARIOS[2], true);
+    try {
+      engine.seatHeroNotDealtIn('CONNECTED');
+      const hero = page.locator('.seat-wrapper--hero');
+      await expect(hero).toBeVisible();
+      await expect(hero.getByTestId('seat-joining-badge')).toBeVisible();
+      await expect(page.getByText("Seat Reserved, You'll Be Dealt In Next Hand")).toBeVisible();
+      // Past any grace timer: the answer is a fact, not a countdown.
+      await page.waitForTimeout(17_000);
+      engine.seatHeroNotDealtIn('CONNECTED');
+      await expect(page.locator('[data-state="sitting-out"]')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: "I'm Back" })).toHaveCount(0);
+      await expect(hero.getByText(/Sitting Out/i)).toHaveCount(0);
+      await expect(hero.getByTestId('seat-joining-badge')).toBeVisible();
+
+      engine.seatHeroNotDealtIn('SAT_OUT');
+      await expect(page.locator('[data-state="sitting-out"]')).toBeVisible();
+      await expect(page.getByRole('button', { name: "I'm Back" })).toBeVisible();
+    } finally {
+      engine.dispose();
+    }
+  });
+});
+
+test.describe('another player who just sat down', () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 3,
+  });
+  test.setTimeout(150_000);
+  test('reads Joining to the table, and Sitting Out only when they sat out', async ({ page }) => {
+    const engine = await openTable(page, SCENARIOS[2]);
+    try {
+      engine.seatVillainNotDealtIn('CONNECTED');
+      const villains = page.locator('.seat-wrapper:not(.seat-wrapper--hero)');
+      await expect(villains.getByTestId('seat-joining-badge')).toHaveCount(1);
+      await expect(villains.getByText(/Sitting Out/i)).toHaveCount(0);
+
+      engine.seatVillainNotDealtIn('SAT_OUT');
+      await expect(villains.getByTestId('seat-joining-badge')).toHaveCount(0);
+      await expect(villains.getByText(/Sitting Out/i)).toHaveCount(1);
+    } finally {
+      engine.dispose();
+    }
+  });
+});
+
 test.describe('the action pill', () => {
   test.use({
     viewport: { width: 390, height: 844 },
     hasTouch: true,
     isMobile: true,
     deviceScaleFactor: 3,
+  });
+
+  test('pre-choices require this deal and match the live action buttons', async ({ page }) => {
+    const engine = await openTable(
+      page,
+      { ...SCENARIOS[0], plo5: true, pricedOffTurn: true },
+      true
+    );
+    const pre = page.locator('.pre-action-bar');
+    try {
+      engine.publicHandOnly();
+      await expect(page.locator('.seat-wrapper--hero')).toBeVisible();
+      await expect(page.locator('.table-page')).toHaveAttribute('data-hero-action', 'none');
+      await expect(pre).toHaveCount(0);
+      engine.deliverDealtHand();
+      await expect(pre).toBeVisible();
+      const paint = (selector: string) =>
+        page.locator(selector).evaluate((button) => {
+          const label = button.querySelector('[class$="__label"]')!;
+          const face = getComputedStyle(button, '::before');
+          const box = label.getBoundingClientRect();
+          const target = button.getBoundingClientRect();
+          if (
+            box.left < target.left ||
+            box.right > target.right ||
+            box.bottom > target.bottom ||
+            box.top < target.top
+          )
+            throw new Error('The action label extends beyond its button');
+          return {
+            size: getComputedStyle(label).fontSize,
+            weight: getComputedStyle(label).fontWeight,
+            art: face.backgroundImage,
+            filter: face.filter,
+          };
+        });
+      const fold = await paint('.pre-action-btn.fold');
+      const call = await paint('.pre-action-btn.call');
+      /* Dan 2026-12-13: Fold is red, Call is green and Call Any is blue (the
+         chassis art's own colour). Same art, size and weight on all three. */
+      expect(await paint('.pre-action-btn.call-any')).toEqual({ ...call, filter: 'none' });
+      expect(call.filter).toBe('hue-rotate(265deg)');
+      expect(fold.filter).toBe('hue-rotate(130deg)');
+      expect(fold.art).toContain('chassis.webp');
+      expect(Number.parseFloat(fold.size)).toBeGreaterThanOrEqual(24);
+      engine.giveHeroTurn();
+      await expect(pre).toHaveCount(0);
+      await expect(page.locator('.action-btn--fold')).toBeVisible();
+      expect(await paint('.action-btn--fold')).toEqual(fold);
+      expect(await paint('.action-btn--call')).toEqual(call);
+    } finally {
+      engine.dispose();
+    }
   });
 
   test("shows the hero's cards only; the hero's action shows on the seat", async ({ page }) => {

@@ -61,7 +61,7 @@ describe('explicit V31 worker control', () => {
     expect(v31ControlRequestValid({ ...request, rows: [] })).toBe(false);
   });
   it('uses a separate bounded deadline and ignores a late ack without terminating a decision worker', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
     try {
       const post = vi.fn(),
         client = new V31ControlClient(post, 100),

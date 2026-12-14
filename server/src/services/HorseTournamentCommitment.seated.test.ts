@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 const state = vi.hoisted(() => ({ rows: [] as unknown[], frozen: false }));
 vi.mock('./supabase.js', () => ({
   supabase: {
@@ -64,8 +64,12 @@ function scenario(cashCount: number, minutes = 10, owed = 0) {
   return { run, leaveTable, getEngine, rotator };
 }
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
   state.rows = [];
   state.frozen = false;
+});
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 describe('a bought tournament chair retains its pre-start cash-session timing', () => {
   it('four cash seats plus an already seated imminent event leave one cash session', async () => {

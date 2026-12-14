@@ -87,7 +87,9 @@ describe('the production cashier canary derives the batch verdict from the print
     expect(verdictReader).not.toMatch(/innerText\(\)/);
     expect(verdictReader).toContain("dialog.locator('#cashier-amount-validation')");
     expect(verdictReader).toContain("toHaveAttribute('role', 'status')");
-    expect(verdictReader).toContain("getByRole('button', { name: 'Confirm', exact: true })");
+    expect(verdictReader).toContain(
+      "getByRole('button', { name: /^(Confirm$|Send .+ Chips$|Issue .+ Tickets?$)/ })"
+    );
     const page = readFileSync(resolve(root, 'src/pages/CashierTradePage.tsx'), 'utf8');
     const row = page.slice(
       page.indexOf('function CashierWalletRow('),

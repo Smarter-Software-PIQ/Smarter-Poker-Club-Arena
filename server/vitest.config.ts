@@ -1,16 +1,37 @@
 import { readFileSync } from 'node:fs';
-import { relative, sep } from 'node:path';
+import { dirname, join, relative, sep } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-import { defineConfig } from 'vitest/config';
+import { configDefaults, defineConfig } from 'vitest/config';
 import { BaseSequencer, type WorkspaceSpec } from 'vitest/node';
 
 import {
   assignMeasuredShards,
+  assignSoloFiles,
   longestFirst,
   parseMeasuredDurations,
   preloadFor,
+  preloadWithSoloFiles,
 } from './src/testing/measuredShards';
+import { timingLawFiles, timingLawsMode } from './src/testing/timingLaws';
 import { TEST_TIMEOUT_MS } from './src/testing/waitBudget';
+
+// This directory, from the module's own address as text (a URL object is not Node's own under every test
+// environment that loads this file, and fileURLToPath refuses one that is not).
+const SERVER_ROOT = dirname(fileURLToPath(import.meta.url));
+
+// A TIMING LAW IS MEASURED ALONE (2026-12-11, src/testing/timingLaws.ts). SERVER_TIMING_LAWS=alone runs only the
+// files that measure real time, one at a time in one worker; =apart runs everything else in parallel, as before.
+// A gate runs the two one after the other, so a cost quotient is never read while other workers of the same
+// shard compete for the runner. Unset, every file runs together, as before.
+const timingMode = timingLawsMode(process.env);
+const timingLaws = timingMode === 'together' ? [] : timingLawFiles(SERVER_ROOT);
+if (timingMode === 'alone') {
+  // Vitest gives VITEST_MAX_FORKS / VITEST_MIN_FORKS precedence over this file (kept for every other mode, below).
+  // One worker is the whole of this mode, so a worker budget inherited from a hook or a shell does not widen it.
+  delete process.env.VITEST_MAX_FORKS;
+  delete process.env.VITEST_MIN_FORKS;
+}
 
 // A sharded run places each file by its measured duration, not by a hash of
 // its name, so the eight shards carry equal work (src/testing/measuredShards.ts
@@ -20,7 +41,7 @@ class MeasuredShardSequencer extends BaseSequencer {
   private table(): { text: string; durations: ReturnType<typeof parseMeasuredDurations> } {
     try {
       const text = readFileSync(
-        new URL('./src/testing/measuredTestDurations.json', import.meta.url),
+        join(SERVER_ROOT, 'src/testing/measuredTestDurations.json'),
         'utf8'
       );
       return { text, durations: parseMeasuredDurations(text) };
@@ -37,12 +58,20 @@ class MeasuredShardSequencer extends BaseSequencer {
     const { shard } = this.ctx.config;
     const { text, durations } = this.table();
     if (!shard || durations === null) return super.shard(files);
-    const assigned = assignMeasuredShards(
-      files.map((spec) => this.path(spec)),
-      shard.count,
-      durations,
-      preloadFor(text, process.env)
-    );
+    const paths = files.map((spec) => this.path(spec));
+    const preload = preloadFor(text, process.env);
+    // The solo pass places the timing laws; the parallel pass starts each shard fuller by the ones it was handed.
+    const assigned =
+      timingMode === 'alone'
+        ? assignSoloFiles(paths, shard.count, durations, preload)
+        : timingMode === 'apart'
+          ? assignMeasuredShards(
+              paths,
+              shard.count,
+              durations,
+              preloadWithSoloFiles(timingLaws, shard.count, durations, preload)
+            )
+          : assignMeasuredShards(paths, shard.count, durations, preload);
     return files.filter((spec) => assigned.get(this.path(spec)) === shard.index);
   }
 
@@ -70,13 +99,19 @@ export default defineConfig({
     // Vitest 2 defaults to forks; VITEST_MAX_THREADS only limits its thread
     // pools. Honor the existing explicit budget without changing unset runs.
     // Native VITEST_MAX_FORKS / VITEST_MIN_FORKS retain Vitest's precedence.
-    ...(forkBudget === undefined
-      ? {}
-      : { poolOptions: { forks: { maxForks: forkBudget, minForks: 1 } } }),
+    ...(timingMode === 'alone'
+      ? { fileParallelism: false, poolOptions: { forks: { maxForks: 1, minForks: 1 } } }
+      : forkBudget === undefined
+        ? {}
+        : { poolOptions: { forks: { maxForks: forkBudget, minForks: 1 } } }),
     sequence: { sequencer: MeasuredShardSequencer },
     globals: false,
     environment: 'node',
     include: ['src/**/*.test.ts', 'src/testing/horseRegression/**/*.test.mjs'],
+    // The two halves of a gate (see timingMode above): `alone` narrows the project to the timing laws, `apart`
+    // leaves exactly those out. Together they are the line above, and unset it stands as written.
+    ...(timingMode === 'alone' ? { include: timingLaws } : {}),
+    ...(timingMode === 'apart' ? { exclude: [...configDefaults.exclude, ...timingLaws] } : {}),
     // ONE definition, imported. It used to be a literal 10_000 here, and two
     // tests independently chose 10_000 as their own wall-clock wait budget -
     // the same number as the ceiling, so the wait could never finish before

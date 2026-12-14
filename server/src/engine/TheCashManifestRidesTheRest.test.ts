@@ -162,7 +162,10 @@ describe('the 1500 ms Rabbit Hunt rest (owner order 2026-11-09)', () => {
     expect(HAND_COMPLETION.NEXT_HAND_REST_MS).toBe(1500);
     expect(HAND_COMPLETION.RABBIT_HUNT_WINDOW_MS).toBe(HAND_COMPLETION.NEXT_HAND_REST_MS);
     const { engine, seats, prepared } = fixture();
-    vi.useFakeTimers({ toFake: ['setTimeout', 'clearTimeout', 'Date'] });
+    vi.useFakeTimers({
+      now: Date.UTC(2026, 11, 11, 18, 0, 0),
+      toFake: ['setTimeout', 'clearTimeout', 'Date'],
+    });
     const armedAt = Date.now();
     let answeredAt = -1;
     rpc.mockImplementationOnce(

@@ -2668,6 +2668,12 @@
       "refusedBy": [
         "scripts/ci/migration-cost-shape.mjs: SET LOCAL statement_timeout = '15s' exceeds the 12 s applier budget (applied through the Supabase MCP, not the applier)"
       ],
+      "postImages": [
+        {
+          "function": "public.fn_register_horse_for_tournament(uuid,uuid,boolean)",
+          "md5": "8c042898f3adf7a3a9667b82fb43ef01"
+        }
+      ],
       "liveVerdict": "Read 2026-12-10 05:32 UTC: fn_register_horse_for_tournament returns {ok:false, reason:horse_skips_retired_series_booking} for a horse on retired booking d74d03ae (Omaha Thursday Opener) and on removed-weekday booking eb91c3d8 (Sunrise Bounty Thu); smarter_private.fn_ca_tournament_is_retired_series_booking is false for the next Nightly 20K, Prime Time Free Buy and Thursday Happy Hour Bounty."
     },
     {

@@ -36,14 +36,32 @@ import { pathToFileURL } from 'node:url';
 export const LACKS = 'PRODUCTION_LACKS_FIXTURE';
 export const DISQUALIFIERS = ['SELECTOR_MISSED_FIXTURE', 'FIXTURE_ABSENCE_UNPROVEN'];
 
+/* THE VERDICT IS THE THROWN MESSAGE, NOT ITS CODE FRAME (2026-12-11).
+   Playwright's report `message` is the thrown error's first line followed by
+   the source excerpt where it was thrown and the stack. A proved absence is
+   thrown by missingFixtureError() in support/productionFixture.ts, whose
+   excerpt prints the line
+     const marker = proof.verdict === 'missed' ? SELECTOR_MISSED_FIXTURE : FIXTURE_ABSENCE_UNPROVEN;
+   so every PRODUCTION_LACKS_FIXTURE matched a disqualifier and was reported as
+   "a selector miss or an unproven absence": "View Game opens four spectator
+   games" failed every client certificate of 2026-12-11 while production had 2
+   live cash games. Only the first line, with colour codes removed, is judged.
+   A real selector miss still names its marker on that line and still fails. */
+export function thrownLine(message) {
+  return String(message ?? '')
+    .replace(/\u001b\[[0-9;]*m/g, '')
+    .split('\n')[0]
+    .trim();
+}
+
 function errorMessages(result) {
   const messages = [];
   for (const error of Array.isArray(result?.errors) ? result.errors : []) {
-    if (typeof error?.message === 'string') messages.push(error.message);
-    else if (typeof error?.value === 'string') messages.push(error.value);
+    if (typeof error?.message === 'string') messages.push(thrownLine(error.message));
+    else if (typeof error?.value === 'string') messages.push(thrownLine(error.value));
     else messages.push('');
   }
-  if (messages.length === 0 && result?.error) messages.push(String(result.error.message ?? ''));
+  if (messages.length === 0 && result?.error) messages.push(thrownLine(result.error.message));
   return messages;
 }
 

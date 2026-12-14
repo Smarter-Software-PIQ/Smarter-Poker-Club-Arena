@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Qualify exact digest function transition on disposable PostgreSQL 17."""
-import json, os, pathlib, socket, subprocess, tempfile
+import json, os, pathlib, socket, subprocess, sys, tempfile
 root = pathlib.Path(__file__).resolve().parents[2]
 pg = pathlib.Path(os.environ.get('PG_BIN', '/opt/homebrew/opt/postgresql@17/bin'))
 parent = os.environ.get('TMPDIR') or os.environ.get('RUNNER_TEMP')
@@ -406,3 +406,13 @@ INSERT INTO operational_alert_events(id,alertname,severity,received_at,investiga
         print('PASS: funded tracking statement no longer cries borrowed credit; original amount/period/policy/missing evidence still warn; invoices and function authority unchanged; migration replay safe')
     finally:
         run('pg_ctl', '-D', str(scratch/'data'), '-m', 'immediate', 'stop')
+
+# Same required PostgreSQL shard qualifies the current synthetic/real boundary.
+# This is a finite child proof with its own disposable PostgreSQL cluster.
+subprocess.run(['node', str(root/'scripts/ci/test-digest-synthetic-drills.mjs')],
+               check=True, timeout=120)
+
+# Qualify the connected Cost Watch transition with its actual tournament reader
+# in this same required accounting job, after the original-alert cluster stops.
+subprocess.run([sys.executable, '-B', str(root/'scripts/ci/test-infra-metrics-and-pinned-pace-postgres.py')],
+               check=True, timeout=120)

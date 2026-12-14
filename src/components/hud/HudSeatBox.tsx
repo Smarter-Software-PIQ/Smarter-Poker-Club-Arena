@@ -299,13 +299,13 @@ export function HudSeatBox({ playerId, playerName, seat }: HudSeatBoxProps) {
               [...obstacles, ...peers].every((el) => !overlaps(r, el.getBoundingClientRect()))
             );
           };
-          // Beside the box (the side they lean to first), else just above it at either corner, else in the
-          // box's top line, which then holds only the card fan.
+          // Strictly outboard of the box (never flipped inboard over the table
+          // rail/felt), else just above the box aligned to the outboard edge,
+          // else centred above the box, else inside the box's top header line.
           const spots: Array<[number, number]> = [
             [innerFirst ? leftX : rightX, besideTop],
-            [innerFirst ? rightX : leftX, besideTop],
             [innerFirst ? shown.left : shown.right - at.width, aboveTop],
-            [innerFirst ? shown.right - at.width : shown.left, aboveTop],
+            [shown.left + shown.width / 2 - at.width / 2, aboveTop],
           ];
           const spot = spots.find(([sx, sy]) => free(sx, sy));
           const headerY = shown.top + (HUD_BOX_PAD_TOP_UNITS + HUD_BOX_HEADER_UNITS / 2) * u;

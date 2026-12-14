@@ -18,6 +18,7 @@ import {
   verifyGatewayArtifact,
   assessClientCoverage,
 } from '../../scripts/ci/private-record-gateway-artifact.mjs';
+import { pinned } from '../support/pinnedActions';
 const roots: string[] = [];
 function makeWritable(path: string) {
   const stat = lstatSync(path);
@@ -261,7 +262,7 @@ describe('hosting qualification remains enforced', () => {
     );
     expect(
       child.jobs['publish-record-gateway'].steps.find(
-        (step: any) => step.uses === 'actions/download-artifact@v7'
+        (step: any) => step.uses === pinned('actions/download-artifact@v7')
       ).with.name
     ).toBe('private-record-gateway-${{ inputs.target_sha }}');
   });

@@ -5,7 +5,7 @@ import { playerDisplayName, PLAYER_NAME_COLUMNS } from '../../utils/playerDispla
 import { masterBus } from '../../core/MasterBus';
 import { useToast } from '../common/Toast';
 import './WaitlistManager.css';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { reportError } from '../../utils/errorReporter';
 
 interface VisibleItemsState {
@@ -112,17 +112,24 @@ export const WaitlistManager: React.FC<WaitlistManagerProps> = ({
            is the only ordering that is correct without a write, and it is
            already what the engine's seat-offer path and WaitlistService use. */
         .order('created_at', { ascending: true });
-      if (error) reportError(error, 'WaitlistManager.Load_failed');
+      if (error) {
+        reportError(error, 'WaitlistManager.Load_failed');
+        return;
+      }
 
       if (data && data.length > 0) {
         // Fetch profiles separately
         const userIds = data.map((e: any) => e.user_id);
         // Public name columns only: a legal name is its owner's (ruling 25),
         // and the arena calls a player by their handle.
-        const { data: profiles } = await supabase
+        const { data: profiles, error: profilesError } = await supabase
           .from('profiles')
           .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
           .in('id', userIds);
+
+        if (profilesError) {
+          reportError(profilesError, 'WaitlistManager.profiles_load_failed');
+        }
 
         const profileMap = new Map((profiles || []).map((p: any) => [p.id, p]));
 
@@ -266,19 +273,18 @@ export const WaitlistManager: React.FC<WaitlistManagerProps> = ({
             >
               <span className="position">#{entry.position}</span>
               <div className="entry-avatar">
-                {entry.avatarUrl ? (
-                  <img
-                    loading="lazy"
-                    decoding="async"
-                    src={entry.avatarUrl}
-                    alt={entry.displayName}
-                    onError={(e) => {
-                      (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                    }}
-                  />
-                ) : (
-                  <span>{(entry.displayName || '?')[0]}</span>
-                )}
+                <img
+                  loading="lazy"
+                  decoding="async"
+                  src={getAvatarWithFallback(
+                    entry.avatarUrl,
+                    entry.userId || entry.id,
+                    entry.displayName || '?',
+                    40
+                  )}
+                  alt={entry.displayName}
+                  onError={handleAvatarImageError}
+                />
               </div>
               <div className="entry-info">
                 <div className="entry-name">{entry.displayName}</div>

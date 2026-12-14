@@ -5,6 +5,7 @@ import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
 import { collect, main, skipsIn, summary } from '../../scripts/ci/report-mobile-e2e-skips.mjs';
+import { pinned } from '../support/pinnedActions';
 
 const skipped = (reason: string | undefined, projectName = 'chromium') => ({
   projectName,
@@ -176,7 +177,7 @@ test('passed',()=>{});`
     );
     expect(cleanup).toBeGreaterThan(-1);
     const upload = steps[cleanup + 1];
-    expect(upload.uses).toBe('actions/upload-artifact@v6');
+    expect(upload.uses).toBe(pinned('actions/upload-artifact@v6'));
     expect(upload.with).toEqual({
       name: 'first-run-terms-${{ github.run_id }}-${{ github.run_attempt }}',
       path: 'e2e-report/first-run-iphone.json',

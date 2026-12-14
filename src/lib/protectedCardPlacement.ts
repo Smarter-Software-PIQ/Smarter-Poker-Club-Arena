@@ -54,15 +54,24 @@ export function placeHiddenFans(
   pageBox: DOMRect,
   scale: number
 ) {
-  // Closed hands follow the shoulder. On short rings a neighbouring plate
-  // or the board can reach that shoulder after the chairs are locked.
-  const displays = Array.from(
+  // Closed hands follow the shoulder. On short rings, dense 9/10-max top caps,
+  // or constrained desktop viewports a neighbouring plate, avatar, Post-It note,
+  // HUD box, wager stack, dealer button, or the board can reach that shoulder
+  // after the chairs are locked.
+  const sharedDisplays = Array.from(
     page.querySelectorAll(
-      '.community-area,.table-brand,.pot-display,.seat__info,.seat__strength,.seat__action,.seat__position-badge,.seat__cards--revealed .seat__card,.seat__cards--hero .seat__card,.action-panel,.spectator-footer-bar'
+      '.community-area,.table-brand,.pot-display,.seat__info,.seat__strength,.seat__action,.seat__bounty,.seat__position-badge,.seat__note-marker,.hud-box,.seat__bet-chips,.seat__allin-puck,.seat__wager-group,.dealer-button,.seat__cards--revealed .seat__card,.seat__cards--hero .seat__card,.action-panel,.spectator-footer-bar'
     )
   )
     .map((node) => node.getBoundingClientRect())
     .filter((r) => r.width && r.height);
+  const seatAvatars = Array.from(scaler.querySelectorAll('.seat__avatar, .seat__avatar-img'))
+    .map((node) => ({
+      seat: node.closest('.seat'),
+      rect: node.getBoundingClientRect(),
+    }))
+    .filter((entry) => entry.rect.width && entry.rect.height);
+  const placedFans: DOMRect[] = [];
   for (const row of scaler.querySelectorAll<HTMLElement>(
     '.seat__cards--opponent:not(.seat__cards--revealed)'
   )) {
@@ -70,6 +79,11 @@ export function placeHiddenFans(
       .map((card) => card.getBoundingClientRect())
       .filter((r) => r.width && r.height);
     if (!cards.length) continue;
+    const ownSeat = row.closest('.seat');
+    const neighborAvatars = seatAvatars
+      .filter((entry) => entry.seat && entry.seat !== ownSeat)
+      .map((entry) => entry.rect);
+    const obstacles: CardBox[] = [...sharedDisplays, ...neighborAvatars, ...placedFans];
     const dx = (parseFloat(row.style.getPropertyValue('--sp-fan-clear-x')) || 0) * scale;
     const dy = (parseFloat(row.style.getPropertyValue('--sp-fan-clear-y')) || 0) * scale;
     const left = Math.min(...cards.map((c) => c.left)) - dx;
@@ -91,7 +105,16 @@ export function placeHiddenFans(
       width: Math.min(pageBox.right, left + fan.width + reach) - minX,
       height: Math.min(pageBox.bottom, top + fan.height + reach) - minY,
     };
-    const placed = placeProtectedCardRow(fan, displays, bounds, 0.5) ?? fan;
+    // Hardening (2026-12-13): if the seat carries `.seat--cards-left` or
+    // `.seat--cards-right`, NEVER allow a candidate shift to push the closed
+    // fan inboard toward the table felt (rightward for left seats, leftward
+    // for right seats).
+    const stayOutboard = (candidate: CardBox): boolean => {
+      if (ownSeat?.classList.contains('seat--cards-left')) return candidate.left <= fan.left;
+      if (ownSeat?.classList.contains('seat--cards-right')) return candidate.left >= fan.left;
+      return true;
+    };
+    const placed = placeProtectedCardRow(fan, obstacles, bounds, 0.5, stayOutboard) ?? fan;
     for (const [property, offset] of [
       ['--sp-fan-clear-x', placed.left - left],
       ['--sp-fan-clear-y', placed.top - top],
@@ -99,6 +122,6 @@ export function placeHiddenFans(
       const value = offset ? `${offset / scale}px` : '';
       if (row.style.getPropertyValue(property) !== value) row.style.setProperty(property, value);
     }
-    displays.push(new DOMRect(placed.left, placed.top, placed.width, placed.height));
+    placedFans.push(new DOMRect(placed.left, placed.top, placed.width, placed.height));
   }
 }

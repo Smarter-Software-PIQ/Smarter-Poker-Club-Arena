@@ -1,0 +1,3 @@
+# tests/host-env-credential-check.law.test.ts
+
+Once per Chicago day the ops heartbeat asks Supabase whether each key in the agents' primary `.env` (`SUPABASE_SERVICE_ROLE_KEY`, `VITE_SUPABASE_ANON_KEY`) is still accepted (`operations/ops-mac/env_credentials.py`). A rejected or missing key raises `HostEnvCredentialRejected` (source `host-heartbeat`, warning), classified `security_access` by migration `20261211143825`; an accepted key resolves that variable's firing rows; a network or server error does neither. A key is only ever sent to the production project, and no value is printed. Added after the primary `.env` service key was refused (401) on 2026-12-10 and nothing noticed.

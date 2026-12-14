@@ -12,7 +12,9 @@
  *   2. fn_club_invite_notify itself refuses every other type, so a caller
  *      nobody has written yet cannot bring the signup or verified notice back.
  *
- * Native proof: scripts/ci/club-invite-attribution/run.sh.
+ * Native proof: scripts/ci/test-recorded-referral-placement.py composes the
+ * current functions and exercises the real notification and push receipts.
+ * The source checks below do not substitute for that database proof.
  */
 import { describe, expect, it } from 'vitest';
 import { readFileSync, readdirSync } from 'node:fs';
@@ -60,10 +62,11 @@ describe('an invite notifies the inviter only on join', () => {
     expect(body).toMatch(
       /IF\s+p_type\s+IS\s+DISTINCT\s+FROM\s+'club_invite_joined'\s+THEN\s+RETURN;\s*END\s+IF;/
     );
-    // the refusal comes before the row is written
+    // The legacy entrypoint cannot bypass the authoritative event receipt.
     expect(body.indexOf("IS DISTINCT FROM 'club_invite_joined'")).toBeLessThan(
-      body.indexOf('INSERT INTO public.notifications')
+      body.indexOf('fn_club_invite_emit_joined(')
     );
+    expect(body).not.toContain('INSERT INTO public.notifications');
   });
 
   it('no current function sends a signup or verified invite notice', () => {
@@ -71,7 +74,9 @@ describe('an invite notifies the inviter only on join', () => {
     for (const [fn, raw] of bodies) {
       const body = strip(raw);
       if (/'club_invite_(?:signup|verified)'/.test(body)) offenders.push(fn);
-      if (/Created An Account From Your Invite|Verified Their Phone And Is Ready To Join/.test(body)) {
+      if (
+        /Created An Account From Your Invite|Verified Their Phone And Is Ready To Join/.test(body)
+      ) {
         offenders.push(fn);
       }
     }
@@ -80,6 +85,6 @@ describe('an invite notifies the inviter only on join', () => {
 
   it('the join notice is still sent', () => {
     const body = strip(bodies.get('fn_redeem_club_invite_code') ?? '');
-    expect(body).toMatch(/fn_club_invite_notify\(\s*v_inviter\.id,\s*'club_invite_joined'/);
+    expect(body).toMatch(/fn_club_invite_emit_joined\(\s*p_club_id,\s*p_user_id\s*\)/);
   });
 });

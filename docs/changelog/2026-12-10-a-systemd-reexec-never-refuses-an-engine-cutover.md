@@ -8,7 +8,7 @@ The 07:00 CST cycle selected c7967faa4c4a (certified, prequalified, rollback reh
 
 - Engine host (applied 07:18 CST, also on the Backup host): drop-ins pin apt-daily to 02:05 and apt-daily-upgrade to 02:15 Chicago, `RandomizedDelaySec=0`, `Persistent=false`.
 - `install-engine-supervisor.sh` installs the same drop-ins, byte for byte, writing them only when they differ, so a rebuilt host keeps them and no release ever rewrites a timer calendar.
-- The release transaction is unchanged: it is pinned by hash across the recovery readers, and with no package work inside a window it never meets a re-exec.
+- The release transaction is unchanged: it is pinned by hash across the recovery readers, and with no package work inside a window it never meets a re-exec. (Later the same day the transaction gained a bounded re-read of an empty unit state: see `2026-12-10-an-empty-unit-state-is-re-read-before-a-cutover-is-refused.md`.)
 
 ## Prevention
 

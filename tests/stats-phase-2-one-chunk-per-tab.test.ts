@@ -36,7 +36,9 @@ describe('one lazy chunk per tab', () => {
       const src = read(`src/pages/stats/${tab}.tsx`);
       expect(src).toMatch(new RegExp(`export default function ${tab}\\(`));
       expect(PAGE).toMatch(
-        new RegExp(`const ${tab}\\s*=\\s*lazy\\(\\(\\)\\s*=>\\s*import\\('./stats/${tab}'\\)\\)`)
+        new RegExp(
+          `const ${tab}\\s*=\\s*lazyWithRetry\\(\\(\\)\\s*=>\\s*import\\('./stats/${tab}'\\)\\)`
+        )
       );
       expect(PAGE).toMatch(new RegExp(`<${tab}[\\s/]`));
     }

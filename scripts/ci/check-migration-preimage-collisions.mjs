@@ -21,6 +21,11 @@ import { execFileSync } from 'node:child_process';
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
+import {
+  classifyMigration,
+  loadManifest,
+  migrationVersion as recordedVersion,
+} from './recording-only.mjs';
 
 export const PREIMAGE_COLLISION_CHECKED_FROM = '20261120000000';
 
@@ -59,11 +64,20 @@ export function normalizeSignature(sig) {
       arg
         .trim()
         .replace(/\btimestamptz\b/g, 'timestamp with time zone')
+        .replace(/\btimetz\b/g, 'time with time zone')
+        .replace(
+          /^timestamp\b(?!\s+(?:with|without)\s+time\s+zone\b)/,
+          'timestamp without time zone'
+        )
+        .replace(/^time\b(?!\s+(?:with|without)\s+time\s+zone\b)/, 'time without time zone')
         .replace(/\bint4\b/g, 'integer')
+        .replace(/\bint\b/g, 'integer')
         .replace(/\bint8\b/g, 'bigint')
         .replace(/\bint2\b/g, 'smallint')
         .replace(/\bbool\b/g, 'boolean')
         .replace(/\bfloat8\b/g, 'double precision')
+        .replace(/\bfloat4\b/g, 'real')
+        .replace(/\bdecimal\b/g, 'numeric')
         .replace(/\bvarchar\b/g, 'character varying')
         .replace(/\s+/g, ' ')
     )
@@ -72,84 +86,272 @@ export function normalizeSignature(sig) {
   return `${name}(${normArgs})`;
 }
 
-function lineNumberAt(text, offset) {
-  let line = 1;
-  for (let i = 0; i < offset && i < text.length; i += 1) {
-    if (text[i] === '\n') line += 1;
+function buildLineStarts(text) {
+  const starts = [0];
+  let idx = text.indexOf('\n');
+  while (idx >= 0) {
+    starts.push(idx + 1);
+    idx = text.indexOf('\n', idx + 1);
   }
-  return line;
+  return starts;
+}
+
+function lineNumberAtOffset(lineStarts, offset) {
+  let lo = 0;
+  let hi = lineStarts.length - 1;
+  while (lo < hi) {
+    const mid = (lo + hi + 1) >> 1;
+    if (lineStarts[mid] <= offset) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo + 1;
+}
+
+function readDollarTag(src, pos) {
+  if (src[pos] !== '$') return null;
+  let j = pos + 1;
+  if (j < src.length && src[j] === '$') return '$$';
+  if (j < src.length && /[A-Za-z_]/.test(src[j])) {
+    j += 1;
+    while (j < src.length && /[A-Za-z0-9_]/.test(src[j])) j += 1;
+    if (j < src.length && src[j] === '$') return src.slice(pos, j + 1);
+  }
+  return null;
+}
+
+function precedingKeywordFromChunks(chunks, src, chunkStart, pos) {
+  let endWord = -1;
+  let word = '';
+  const scanStr = (s, fromIdx) => {
+    for (let idx = fromIdx; idx >= 0; idx -= 1) {
+      const c = s[idx];
+      if (endWord < 0) {
+        if (/\s/.test(c)) continue;
+        if (!/[A-Za-z0-9_]/.test(c)) return true;
+        endWord = idx;
+        word = c;
+      } else {
+        if (/[A-Za-z0-9_]/.test(c)) word = c + word;
+        else return true;
+      }
+    }
+    return false;
+  };
+  if (pos > chunkStart) {
+    if (scanStr(src.slice(chunkStart, pos), pos - chunkStart - 1)) return word.toLowerCase();
+  }
+  for (let cIdx = chunks.length - 1; cIdx >= 0; cIdx -= 1) {
+    const seg = chunks[cIdx];
+    if (seg.length === 0) continue;
+    if (scanStr(seg, seg.length - 1)) return word.toLowerCase();
+  }
+  return word.toLowerCase();
 }
 
 /**
  * Strip SQL comments while preserving newlines so character offsets map 1:1
- * to 1-based line numbers in the original SQL.
+ * to 1-based line numbers in the original SQL. Respects single-quoted string
+ * literals ('...' / E'...'), double-quoted identifiers ("..."), and nested
+ * data dollar-quoted string literals ($tag$...$tag$) so `--` or `/*` inside
+ * literals never corrupt or swallow surrounding SQL.
  */
 function stripCommentsPreservingLines(sql) {
   const src = String(sql);
-  const chars = new Array(src.length);
+  if (!src.includes('--') && !src.includes('/*')) return src;
+  const chunks = [];
+  let chunkStart = 0;
+  const codeDollarStack = [];
   let i = 0;
   while (i < src.length) {
-    if (src[i] === '-' && src[i + 1] === '-') {
-      while (i < src.length && src[i] !== '\n') {
-        chars[i] = ' ';
-        i += 1;
-      }
-      if (i < src.length) {
-        chars[i] = '\n';
+    const ch = src[i];
+    // Single-quoted string literal (with '' and E'...' backslash escapes)
+    if (ch === "'") {
+      const prev = i > 0 ? src[i - 1] : '';
+      const prevPrev = i > 1 ? src[i - 2] : '';
+      const isEscapeStr = (prev === 'e' || prev === 'E') && !/[A-Za-z0-9_$]/.test(prevPrev);
+      i += 1;
+      while (i < src.length) {
+        if (isEscapeStr && src[i] === '\\' && i + 1 < src.length) {
+          i += 2;
+          continue;
+        }
+        if (src[i] === "'") {
+          if (src[i + 1] === "'") {
+            i += 2;
+            continue;
+          }
+          i += 1;
+          break;
+        }
         i += 1;
       }
       continue;
     }
-    if (src[i] === '/' && src[i + 1] === '*') {
+    // Double-quoted identifier
+    if (ch === '"') {
+      i += 1;
+      while (i < src.length) {
+        if (src[i] === '"') {
+          if (src[i + 1] === '"') {
+            i += 2;
+            continue;
+          }
+          i += 1;
+          break;
+        }
+        i += 1;
+      }
+      continue;
+    }
+    // Dollar-quoted delimiter
+    if (ch === '$') {
+      const tag = readDollarTag(src, i);
+      if (tag) {
+        if (codeDollarStack.length > 0 && codeDollarStack[codeDollarStack.length - 1] === tag) {
+          codeDollarStack.pop();
+          i += tag.length;
+          continue;
+        }
+        const kw = precedingKeywordFromChunks(chunks, src, chunkStart, i);
+        if (kw === 'do' || kw === 'as') {
+          // PL/pgSQL / SQL code body: strip comments inside while protecting its string literals
+          codeDollarStack.push(tag);
+          i += tag.length;
+          continue;
+        }
+        // Data dollar-quoted string literal: copy verbatim through closing tag
+        const closeIdx = src.indexOf(tag, i + tag.length);
+        i = closeIdx >= 0 ? closeIdx + tag.length : src.length;
+        continue;
+      }
+    }
+    if (ch === '-' && src[i + 1] === '-') {
+      if (i > chunkStart) chunks.push(src.slice(chunkStart, i));
+      const nl = src.indexOf('\n', i + 2);
+      const end = nl >= 0 ? nl : src.length;
+      chunks.push(' '.repeat(end - i));
+      if (nl >= 0) {
+        chunks.push('\n');
+        i = nl + 1;
+      } else {
+        i = src.length;
+      }
+      chunkStart = i;
+      continue;
+    }
+    if (ch === '/' && src[i + 1] === '*') {
+      if (i > chunkStart) chunks.push(src.slice(chunkStart, i));
+      const commentStart = i;
       let depth = 1;
-      chars[i] = ' ';
-      chars[i + 1] = ' ';
       i += 2;
       while (i < src.length && depth > 0) {
         if (src[i] === '/' && src[i + 1] === '*') {
           depth += 1;
-          chars[i] = ' ';
-          chars[i + 1] = ' ';
           i += 2;
         } else if (src[i] === '*' && src[i + 1] === '/') {
           depth -= 1;
-          chars[i] = ' ';
-          chars[i + 1] = ' ';
           i += 2;
         } else {
-          chars[i] = src[i] === '\n' ? '\n' : ' ';
           i += 1;
         }
       }
+      chunks.push(src.slice(commentStart, i).replace(/[^\n]/g, ' '));
+      chunkStart = i;
       continue;
     }
-    chars[i] = src[i];
     i += 1;
   }
-  return chars.join('');
+  if (chunkStart === 0) return src;
+  if (chunkStart < src.length) chunks.push(src.slice(chunkStart));
+  return chunks.join('');
 }
 
-function isPostImageAssertionContext(code, matchOffset, matchLength, normalizedSig) {
-  const before = code.slice(Math.max(0, matchOffset - 600), matchOffset);
-  const after = code.slice(matchOffset + matchLength, matchOffset + matchLength + 400);
+function findDoBlocks(code) {
+  const blocks = [];
+  const openRe = /\bdo\s+(\$(?:[A-Za-z_][A-Za-z0-9_]*)?\$)/gi;
+  let m;
+  while ((m = openRe.exec(code)) !== null) {
+    const delimiter = m[1];
+    const tag = delimiter.slice(1, -1);
+    const bodyStart = m.index + m[0].length;
+    // Scan forward respecting single-quoted strings and nested data dollar-quotes
+    let i = bodyStart;
+    let bodyEnd = -1;
+    while (i < code.length) {
+      const ch = code[i];
+      if (ch === "'") {
+        i += 1;
+        while (i < code.length) {
+          if (code[i] === "'") {
+            if (code[i + 1] === "'") {
+              i += 2;
+              continue;
+            }
+            i += 1;
+            break;
+          }
+          i += 1;
+        }
+        continue;
+      }
+      if (ch === '$') {
+        const curTag = readDollarTag(code, i);
+        if (curTag) {
+          if (curTag === delimiter) {
+            bodyEnd = i;
+            break;
+          }
+          const innerClose = code.indexOf(curTag, i + curTag.length);
+          if (innerClose >= 0) {
+            i = innerClose + curTag.length;
+            continue;
+          }
+        }
+      }
+      i += 1;
+    }
+    if (bodyEnd >= 0) {
+      blocks.push({
+        tag,
+        openStart: m.index,
+        bodyStart,
+        bodyEnd,
+        closeEnd: bodyEnd + delimiter.length,
+        body: code.slice(bodyStart, bodyEnd),
+      });
+      openRe.lastIndex = bodyEnd + delimiter.length;
+    }
+  }
+  return blocks;
+}
 
-  // Check enclosing DO $post...$ tag
-  const doTags = [...before.matchAll(/\bdo\s+\$([A-Za-z0-9_]*)\$/gi)];
-  const lastDoTag = doTags.length > 0 ? doTags[doTags.length - 1][1] : '';
-  if (/post/i.test(lastDoTag)) return true;
+function isPostImageAssertionContext(
+  code,
+  matchOffset,
+  matchLength,
+  normalizedSig,
+  doBlocks,
+  createFnOffsets,
+  inPlaceRewriteOffsets
+) {
+  const enclosing = doBlocks.find((b) => matchOffset >= b.bodyStart && matchOffset < b.bodyEnd);
+  if (enclosing && /post/i.test(enclosing.tag)) return true;
 
-  // Check immediate RAISE EXCEPTION message for post-image wording
+  const afterLimit = enclosing
+    ? Math.min(enclosing.bodyEnd, matchOffset + matchLength + 400)
+    : matchOffset + matchLength + 400;
+  const after = code.slice(matchOffset + matchLength, afterLimit);
+
+  // Check immediate RAISE EXCEPTION message for post-image wording (within enclosing DO block)
   const raiseMatch = /\braise\s+exception\s+'([^']*)'/i.exec(after);
   if (raiseMatch && /post[-_ ]?image/i.test(raiseMatch[1])) return true;
 
-  // Check if CREATE OR REPLACE FUNCTION for this exact function name appeared earlier
-  const fnName = normalizedSig.slice(0, normalizedSig.indexOf('('));
-  const escapedName = fnName.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
-  const earlierCreateRe = new RegExp(
-    `\\bcreate\\s+(?:or\\s+replace\\s+)?function\\s+${escapedName}\\s*\\(`,
-    'i'
-  );
-  if (earlierCreateRe.test(code.slice(0, matchOffset))) return true;
+  // Check if CREATE OR REPLACE FUNCTION or an in-place DO rewrite for this EXACT
+  // normalized signature (never a sibling overload!) appeared earlier in this file.
+  const createEnd = createFnOffsets.get(normalizedSig);
+  if (createEnd !== undefined && createEnd <= matchOffset) return true;
+  const rewriteEnd = inPlaceRewriteOffsets.get(normalizedSig);
+  if (rewriteEnd !== undefined && rewriteEnd <= matchOffset) return true;
 
   return false;
 }
@@ -240,7 +442,10 @@ function extractParamType(rawParam) {
   if (/^out\b/i.test(s)) return null; // OUT params are not part of regprocedure identity
   s = s.replace(/^(?:in|inout|variadic)\s+/i, '').trim();
   // Remove type modifiers like numeric(12,2) or varchar(64)
-  s = s.replace(/\([^)]*\)/g, '').replace(/\s+/g, ' ').trim();
+  s = s
+    .replace(/\([^)]*\)/g, '')
+    .replace(/\s+/g, ' ')
+    .trim();
   // Preserve array suffix [] cleanly
   const lower = s.toLowerCase().replace(/"/g, '');
   for (const multi of MULTI_WORD_PG_TYPES) {
@@ -249,12 +454,16 @@ function extractParamType(rawParam) {
     if (match) return match[1].replace(/\s*\[\s*\]/g, '[]');
   }
   // Otherwise the type is the trailing token (e.g. `p_day date` -> `date`, `uuid[]` -> `uuid[]`)
-  const tokens = lower.replace(/\s*\[\s*\]/g, '[]').split(/\s+/).filter(Boolean);
+  const tokens = lower
+    .replace(/\s*\[\s*\]/g, '[]')
+    .split(/\s+/)
+    .filter(Boolean);
   return tokens.length > 0 ? tokens[tokens.length - 1] : null;
 }
 
-function extractCreateFunctionSignatures(code) {
-  const sigs = new Set();
+function extractCreateFunctionFirstOffsets(code) {
+  const offsets = new Map();
+  if (!/\bfunction\b/i.test(code)) return offsets;
   const createFnRe =
     /\bcreate\s+(?:or\s+replace\s+)?function\s+(?:(?:"?([A-Za-z_][A-Za-z0-9_]*)"?)\s*\.\s*)?"?([A-Za-z_][A-Za-z0-9_]*)"?\s*\(/gi;
   let cm;
@@ -284,36 +493,143 @@ function extractCreateFunctionSignatures(code) {
     const paramTypes = splitTopLevelParams(rawParams)
       .map(extractParamType)
       .filter((t) => t !== null);
-    sigs.add(normalizeSignature(`${schema}.${fn}(${paramTypes.join(',')})`));
+    const sig = normalizeSignature(`${schema}.${fn}(${paramTypes.join(',')})`);
+    if (!offsets.has(sig)) offsets.set(sig, i);
   }
-  return sigs;
+  return offsets;
 }
 
 /**
  * Extract declared pre-image MD5 pins and post-image MD5 outputs from a
  * single SQL migration.
  */
+/**
+ * Functions a DO block rewrites in place by anchored substitution: the block
+ * reads pg_get_functiondef, replace()s text and EXECUTEs the result. Such a
+ * block may pin no MD5 at all (20261206055414 patched
+ * reliability_proved_source_resolution that way), so its post-image is unknown
+ * here; like a CREATE FUNCTION without a declared post-image, it must clear the
+ * earlier known post-image, or a later migration that correctly pins the live
+ * pre-image is reported as a collision (20261211142136). A block that only
+ * reads a definition for an assertion is not a rewrite.
+ */
+function extractInPlaceRewriteFirstOffsets(code, precomputedBlocks) {
+  const offsets = new Map();
+  if (!/pg_get_functiondef/i.test(code)) return offsets;
+  const blocks = precomputedBlocks ?? findDoBlocks(code);
+  const readOnlyMd5DefRe =
+    /\bmd5\s*\(\s*(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(\s*(?:(?:pg_catalog\s*\.\s*)?to_regprocedure\s*\(\s*'[^']+'\s*\)|'[^']+'\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure|[A-Za-z_][A-Za-z0-9_]*(?:\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure)?)\s*\)\s*\)/gi;
+
+  const recordRewrite = (sig, closeEnd) => {
+    const norm = normalizeSignature(sig);
+    if (!offsets.has(norm)) offsets.set(norm, closeEnd);
+  };
+
+  for (const block of blocks) {
+    const body = block.body;
+    if (!/pg_get_functiondef/i.test(body) || !/\bEXECUTE\b/i.test(body)) continue;
+    // Strip read-only md5(pg_get_functiondef(...)) dependency pins before deciding
+    // whether this block actually fetches a definition to rewrite it in place.
+    const bodyWithoutMd5Pins = body.replace(readOnlyMd5DefRe, '/*md5-pin*/');
+    if (!/pg_get_functiondef\s*\(/i.test(bodyWithoutMd5Pins)) continue;
+    // Require evidence of body rewriting (replace(), string concat ||, overlay(), regexp_replace())
+    if (!/(?:\breplace\s*\(|\bregexp_replace\s*\(|\boverlay\s*\(|\|\|)/i.test(bodyWithoutMd5Pins)) {
+      continue;
+    }
+
+    // 1. Direct non-md5 pg_get_functiondef('sig'::regprocedure | to_regprocedure('sig'))
+    const directRewriteRe =
+      /\b(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(\s*(?:(?:pg_catalog\s*\.\s*)?to_regprocedure\s*\(\s*'([^']+\([^']*\))'\s*\)|'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure)\s*\)/gi;
+    let m;
+    while ((m = directRewriteRe.exec(bodyWithoutMd5Pins)) !== null) {
+      recordRewrite(m[1] || m[2], block.closeEnd);
+    }
+
+    // 2. Single-hop variable-bound regprocedure or plain-text signature passed into
+    //    non-md5 pg_get_functiondef(var[::regprocedure]) or pg_get_functiondef(to_regprocedure(var))
+    const varBindings = new Map();
+    const bindRe =
+      /\b([A-Za-z_][A-Za-z0-9_]*)(?:\s+(?:constant\s+)?(?:regprocedure|text))?\s*:=\s*(?:(?:pg_catalog\s*\.\s*)?to_regprocedure\s*\(\s*'([^']+\([^']*\))'\s*\)|'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'(?:\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure)?)/gi;
+    while ((m = bindRe.exec(bodyWithoutMd5Pins)) !== null) {
+      varBindings.set(m[1].toLowerCase(), m[2] || m[3]);
+    }
+    const varDefRe =
+      /\b(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(\s*(?:(?:pg_catalog\s*\.\s*)?to_regprocedure\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)|([A-Za-z_][A-Za-z0-9_]*)(?:\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure)?)\s*\)/gi;
+    while ((m = varDefRe.exec(bodyWithoutMd5Pins)) !== null) {
+      const boundSig = varBindings.get((m[1] || m[2]).toLowerCase());
+      if (boundSig) recordRewrite(boundSig, block.closeEnd);
+    }
+
+    // 3. VALUES-loop in-place rewrites (e.g. 20261110214134) where the signature
+    //    string literal lives in a VALUES tuple and the loop casts a row field
+    //    (`r.sig::regprocedure` or `to_regprocedure(r.sig)`) into non-md5 pg_get_functiondef.
+    if (
+      /\bVALUES\b/i.test(bodyWithoutMd5Pins) &&
+      /\b(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(\s*(?:(?:pg_catalog\s*\.\s*)?to_regprocedure\s*\(\s*[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\s*\)|[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*(?:\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure)?)\s*\)/i.test(
+        bodyWithoutMd5Pins
+      )
+    ) {
+      const outerBody = bodyWithoutMd5Pins.replace(/\$([A-Za-z0-9_]*)\$[\s\S]*?\$\1\$/g, "''");
+      const valSigRe = /'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'/g;
+      while ((m = valSigRe.exec(outerBody)) !== null) recordRewrite(m[1], block.closeEnd);
+    }
+
+    // 4. Temp-table-driven in-place rewrites (e.g. 20261211015845 / 20261211232145):
+    //    migration inserts signatures into `pg_temp.<tbl>` and this DO block loops
+    //    `FROM pg_temp.<tbl>` and rewrites each via pg_get_functiondef + EXECUTE.
+    const tempTblRe = /\bFROM\s+pg_temp\.([A-Za-z_][A-Za-z0-9_]*)\b/gi;
+    const prefixBeforeBlock = code.slice(0, block.openStart);
+    while ((m = tempTblRe.exec(bodyWithoutMd5Pins)) !== null) {
+      const tbl = m[1];
+      const insRe = new RegExp(`\\bINSERT\\s+INTO\\s+pg_temp\\.${tbl}\\b[\\s\\S]*?;`, 'gi');
+      let im;
+      while ((im = insRe.exec(prefixBeforeBlock)) !== null) {
+        const valSigRe = /'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'/g;
+        let sm;
+        while ((sm = valSigRe.exec(im[0])) !== null) recordRewrite(sm[1], block.closeEnd);
+      }
+    }
+  }
+  return offsets;
+}
+
 export function extractMigrationMd5Pins(sql) {
   const src = String(sql);
+  const hasMd5 = /[0-9a-f]{32}/i.test(src);
+  const hasFn = /\bfunction\b/i.test(src);
+  const hasGetDef = /pg_get_functiondef/i.test(src);
+  if (!hasMd5 && !hasFn && !hasGetDef) {
+    return { preImages: [], postImages: [], redefinedSigs: new Set() };
+  }
   const code = stripCommentsPreservingLines(src);
-  const redefinedSigs = extractCreateFunctionSignatures(code);
-  if (!/[0-9a-f]{32}/i.test(src)) {
+  const doBlocks = hasMd5 || hasGetDef ? findDoBlocks(code) : [];
+  const createFnOffsets = hasFn ? extractCreateFunctionFirstOffsets(code) : new Map();
+  const inPlaceRewriteOffsets = hasGetDef
+    ? extractInPlaceRewriteFirstOffsets(code, doBlocks)
+    : new Map();
+  const redefinedSigs = new Set(createFnOffsets.keys());
+  for (const sig of inPlaceRewriteOffsets.keys()) redefinedSigs.add(sig);
+  if (!hasMd5) {
     return { preImages: [], postImages: [], redefinedSigs };
   }
+  const lineStarts = buildLineStarts(src);
   const preImages = [];
   const postImages = [];
 
-  // 1. Anchored substitution VALUES tuples:
+  // 1. Anchored substitution VALUES tuples (optional leading ordinal, 3+ columns):
   //    ('schema.fn(args)', '<pre_md5>', '<post_md5>', ...)
+  //    (1, 'schema.fn(args)', '<pre_md5>', '<post_md5>')
   const tupleRe =
-    /\(\s*'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'\s*,\s*'([0-9a-f]{32})'\s*,\s*'([0-9a-f]{32})'\s*,/gi;
+    /\(\s*(?:\d+\s*,\s*)?'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'\s*,\s*'([0-9a-f]{32})'\s*,\s*'([0-9a-f]{32})'\s*[,)]/gi;
+  const twoMd5TupleOffsets = new Set();
   let m;
   while ((m = tupleRe.exec(code)) !== null) {
+    twoMd5TupleOffsets.add(m.index);
     const sig = m[1];
     const normalizedSig = normalizeSignature(sig);
     const preMd5 = m[2].toLowerCase();
     const postMd5 = m[3].toLowerCase();
-    const line = lineNumberAt(src, m.index);
+    const line = lineNumberAtOffset(lineStarts, m.index);
 
     preImages.push({
       sig,
@@ -332,18 +648,70 @@ export function extractMigrationMd5Pins(sql) {
     });
   }
 
-  // 2. Direct md5(pg_get_functiondef(...)) comparisons:
-  //    md5(pg_get_functiondef('schema.fn(args)'::regprocedure)) IS DISTINCT FROM '<md5>'
-  //    md5(pg_get_functiondef(to_regprocedure('schema.fn(args)'))) <> '<md5>'
-  //    md5(pg_get_functiondef(...)) NOT IN ('<md5a>', '<md5b>')
+  // 1b. Single-MD5 VALUES tuples inside DO blocks whose body hashes function
+  //     definitions via md5(pg_get_functiondef(...)), e.g. DO $postimage$ loops:
+  //     ('schema.fn(args)', '<expected_md5>', ...)
+  const singleTupleRe =
+    /\(\s*(?:\d+\s*,\s*)?'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'\s*,\s*'([0-9a-f]{32})'\s*[,)]/gi;
+  for (const block of doBlocks) {
+    const body = block.body;
+    if (
+      !/\bVALUES\b/i.test(body) ||
+      !/\bmd5\s*\(\s*(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(/i.test(body)
+    ) {
+      continue;
+    }
+    singleTupleRe.lastIndex = 0;
+    while ((m = singleTupleRe.exec(body)) !== null) {
+      const absOffset = block.bodyStart + m.index;
+      if (twoMd5TupleOffsets.has(absOffset)) continue;
+      const sig = m[1];
+      const normalizedSig = normalizeSignature(sig);
+      const md5 = m[2].toLowerCase();
+      const line = lineNumberAtOffset(lineStarts, absOffset);
+      if (
+        isPostImageAssertionContext(
+          code,
+          absOffset,
+          m[0].length,
+          normalizedSig,
+          doBlocks,
+          createFnOffsets,
+          inPlaceRewriteOffsets
+        )
+      ) {
+        postImages.push({
+          sig,
+          normalizedSig,
+          md5,
+          line,
+          kind: 'values-single-post',
+        });
+      } else {
+        preImages.push({
+          sig,
+          normalizedSig,
+          md5,
+          acceptedMd5s: [md5],
+          line,
+          kind: 'values-single-pre',
+          blockStart: block.bodyStart,
+        });
+      }
+    }
+  }
+
+  // 2 & 2b. Direct md5(pg_get_functiondef(...)) comparisons and single-hop
+  //     variable-bound pins inside DO blocks, collected and processed in
+  //     source order so unchanged-dependency re-assertions in a later DO block
+  //     are recognized regardless of direct vs variable-bound syntax.
+  const pinObservations = [];
+
   const directRe =
     /\bmd5\s*\(\s*(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(\s*(?:(?:pg_catalog\s*\.\s*)?to_regprocedure\s*\(\s*'([^']+)'\s*\)|'([^']+)'\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure)\s*\)\s*\)\s*(?:(is\s+distinct\s+from|<>|!=)\s*'([0-9a-f]{32})'|not\s+in\s*\(([^)]+)\))/gi;
   while ((m = directRe.exec(code)) !== null) {
     const sig = m[1] || m[2];
     if (!sig || !sig.includes('(')) continue;
-    const normalizedSig = normalizeSignature(sig);
-    const line = lineNumberAt(src, m.index);
-
     let hashes = [];
     if (m[4]) {
       hashes = [m[4].toLowerCase()];
@@ -351,8 +719,179 @@ export function extractMigrationMd5Pins(sql) {
       hashes = [...m[5].matchAll(/'([0-9a-f]{32})'/gi)].map((h) => h[1].toLowerCase());
     }
     if (hashes.length === 0) continue;
+    pinObservations.push({
+      sig,
+      hashes,
+      absOffset: m.index,
+      matchLen: m[0].length,
+      preKind: 'direct-pin',
+    });
+  }
 
-    if (isPostImageAssertionContext(code, m.index, m[0].length, normalizedSig)) {
+  for (const block of doBlocks) {
+    const body = block.body;
+    if (!/pg_get_functiondef/i.test(body) || !/[0-9a-f]{32}/i.test(body)) continue;
+    const regprocVars = new Map();
+    const defVars = new Map();
+    const hashVars = new Map();
+
+    // Collect ordered events within the DO block so sequential reassignments work accurately.
+    const events = [];
+    const regBindRe =
+      /\b([A-Za-z_][A-Za-z0-9_]*)(?:\s+(?:constant\s+)?(?:regprocedure|text))?\s*:=\s*(?:(?:pg_catalog\s*\.\s*)?to_regprocedure\s*\(\s*'([^']+\([^']*\))'\s*\)|'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure)/gi;
+    while ((m = regBindRe.exec(body)) !== null) {
+      events.push({ pos: m.index, type: 'reg', varName: m[1].toLowerCase(), sig: m[2] || m[3] });
+    }
+    const defAssignRe =
+      /\b([A-Za-z_][A-Za-z0-9_]*)(?:\s+(?:constant\s+)?text)?\s*:=\s*(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(\s*(?:(?:pg_catalog\s*\.\s*)?to_regprocedure\s*\(\s*'([^']+\([^']*\))'\s*\)|'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure|([A-Za-z_][A-Za-z0-9_]*)(?:\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure)?)\s*\)/gi;
+    while ((m = defAssignRe.exec(body)) !== null) {
+      events.push({
+        pos: m.index,
+        type: 'def',
+        varName: m[1].toLowerCase(),
+        sig: m[2] || m[3] || null,
+        srcVar: m[4] ? m[4].toLowerCase() : null,
+      });
+    }
+    const hashAssignRe =
+      /\b([A-Za-z_][A-Za-z0-9_]*)(?:\s+(?:constant\s+)?text)?\s*:=\s*md5\s*\(\s*(?:(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(\s*(?:(?:pg_catalog\s*\.\s*)?to_regprocedure\s*\(\s*'([^']+\([^']*\))'\s*\)|'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure|([A-Za-z_][A-Za-z0-9_]*)(?:\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure)?)\s*\)|([A-Za-z_][A-Za-z0-9_]*))\s*\)/gi;
+    while ((m = hashAssignRe.exec(body)) !== null) {
+      events.push({
+        pos: m.index,
+        type: 'hash',
+        varName: m[1].toLowerCase(),
+        sig: m[2] || m[3] || null,
+        regVar: m[4] ? m[4].toLowerCase() : null,
+        defVar: m[5] ? m[5].toLowerCase() : null,
+      });
+    }
+    const selectHashIntoRe =
+      /\bselect\s+md5\s*\(\s*(?:(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(\s*(?:(?:pg_catalog\s*\.\s*)?to_regprocedure\s*\(\s*'([^']+\([^']*\))'\s*\)|'([A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\([^')]*\))'\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure|([A-Za-z_][A-Za-z0-9_]*)(?:\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure)?)\s*\)|([A-Za-z_][A-Za-z0-9_]*))\s*\)\s+into\s+(?:strict\s+)?([A-Za-z_][A-Za-z0-9_]*)/gi;
+    while ((m = selectHashIntoRe.exec(body)) !== null) {
+      events.push({
+        pos: m.index,
+        type: 'hash',
+        varName: m[5].toLowerCase(),
+        sig: m[1] || m[2] || null,
+        regVar: m[3] ? m[3].toLowerCase() : null,
+        defVar: m[4] ? m[4].toLowerCase() : null,
+      });
+    }
+    const cmpMd5RegVarRe =
+      /\bmd5\s*\(\s*(?:pg_catalog\s*\.\s*)?pg_get_functiondef\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)(?:\s*::\s*(?:pg_catalog\s*\.\s*)?regprocedure)?\s*\)\s*\)\s*(?:(is\s+distinct\s+from|<>|!=)\s*'([0-9a-f]{32})'|not\s+in\s*\(([^)]+)\))/gi;
+    while ((m = cmpMd5RegVarRe.exec(body)) !== null) {
+      const hashes = m[3]
+        ? [m[3].toLowerCase()]
+        : [...(m[4] || '').matchAll(/'([0-9a-f]{32})'/gi)].map((h) => h[1].toLowerCase());
+      events.push({
+        pos: m.index,
+        len: m[0].length,
+        type: 'cmp-reg',
+        varName: m[1].toLowerCase(),
+        hashes,
+      });
+    }
+    const cmpMd5DefVarRe =
+      /\bmd5\s*\(\s*([A-Za-z_][A-Za-z0-9_]*)\s*\)\s*(?:(is\s+distinct\s+from|<>|!=)\s*'([0-9a-f]{32})'|not\s+in\s*\(([^)]+)\))/gi;
+    while ((m = cmpMd5DefVarRe.exec(body)) !== null) {
+      const hashes = m[3]
+        ? [m[3].toLowerCase()]
+        : [...(m[4] || '').matchAll(/'([0-9a-f]{32})'/gi)].map((h) => h[1].toLowerCase());
+      events.push({
+        pos: m.index,
+        len: m[0].length,
+        type: 'cmp-def',
+        varName: m[1].toLowerCase(),
+        hashes,
+      });
+    }
+    const cmpHashVarRe =
+      /\b([A-Za-z_][A-Za-z0-9_]*)\s*(?:(is\s+distinct\s+from|<>|!=)\s*'([0-9a-f]{32})'|not\s+in\s*\(([^)]+)\))/gi;
+    while ((m = cmpHashVarRe.exec(body)) !== null) {
+      const hashes = m[3]
+        ? [m[3].toLowerCase()]
+        : [...(m[4] || '').matchAll(/'([0-9a-f]{32})'/gi)].map((h) => h[1].toLowerCase());
+      events.push({
+        pos: m.index,
+        len: m[0].length,
+        type: 'cmp-hash',
+        varName: m[1].toLowerCase(),
+        hashes,
+      });
+    }
+
+    events.sort((a, b) => a.pos - b.pos);
+    for (const ev of events) {
+      if (ev.type === 'reg') {
+        regprocVars.set(ev.varName, ev.sig);
+      } else if (ev.type === 'def') {
+        const resolved = ev.sig ?? (ev.srcVar ? regprocVars.get(ev.srcVar) : null);
+        if (resolved) defVars.set(ev.varName, resolved);
+        else defVars.delete(ev.varName);
+      } else if (ev.type === 'hash') {
+        const resolved =
+          ev.sig ??
+          (ev.regVar ? regprocVars.get(ev.regVar) : null) ??
+          (ev.defVar ? defVars.get(ev.defVar) : null);
+        if (resolved) hashVars.set(ev.varName, resolved);
+        else hashVars.delete(ev.varName);
+      } else if (ev.type === 'cmp-reg') {
+        const sig = regprocVars.get(ev.varName);
+        if (sig && ev.hashes.length > 0) {
+          pinObservations.push({
+            sig,
+            hashes: ev.hashes,
+            absOffset: block.bodyStart + ev.pos,
+            matchLen: ev.len,
+            preKind: 'var-bound-pin',
+          });
+        }
+      } else if (ev.type === 'cmp-def') {
+        const sig = defVars.get(ev.varName);
+        if (sig && ev.hashes.length > 0) {
+          pinObservations.push({
+            sig,
+            hashes: ev.hashes,
+            absOffset: block.bodyStart + ev.pos,
+            matchLen: ev.len,
+            preKind: 'var-bound-pin',
+          });
+        }
+      } else if (ev.type === 'cmp-hash') {
+        const sig = hashVars.get(ev.varName);
+        if (sig && ev.hashes.length > 0) {
+          pinObservations.push({
+            sig,
+            hashes: ev.hashes,
+            absOffset: block.bodyStart + ev.pos,
+            matchLen: ev.len,
+            preKind: 'var-bound-pin',
+          });
+        }
+      }
+    }
+  }
+
+  pinObservations.sort((a, b) => a.absOffset - b.absOffset);
+  for (const obs of pinObservations) {
+    const { sig, hashes, absOffset, matchLen, preKind } = obs;
+    if (!sig || !sig.includes('(') || hashes.length === 0) continue;
+    const normalizedSig = normalizeSignature(sig);
+    const line = lineNumberAtOffset(lineStarts, absOffset);
+    const enclosing = doBlocks.find((b) => absOffset >= b.bodyStart && absOffset < b.bodyEnd);
+    const blockStart = enclosing ? enclosing.bodyStart : -1;
+
+    if (
+      isPostImageAssertionContext(
+        code,
+        absOffset,
+        matchLen,
+        normalizedSig,
+        doBlocks,
+        createFnOffsets,
+        inPlaceRewriteOffsets
+      )
+    ) {
       if (hashes.length === 1) {
         postImages.push({
           sig,
@@ -362,6 +901,29 @@ export function extractMigrationMd5Pins(sql) {
           kind: 'post-assertion',
         });
       }
+    } else if (
+      blockStart >= 0 &&
+      hashes.length === 1 &&
+      !redefinedSigs.has(normalizedSig) &&
+      preImages.some(
+        (p) =>
+          p.normalizedSig === normalizedSig &&
+          p.blockStart !== undefined &&
+          p.blockStart >= 0 &&
+          p.blockStart < blockStart &&
+          p.acceptedMd5s.includes(hashes[0])
+      )
+    ) {
+      // A migration that pins an unchanged dependency function in an early DO block
+      // and re-asserts that exact same MD5 in a later contract-proof DO block
+      // without redefining that overload is proving its post-image stayed identical.
+      postImages.push({
+        sig,
+        normalizedSig,
+        md5: hashes[0],
+        line,
+        kind: 'unchanged-post-assertion',
+      });
     } else {
       preImages.push({
         sig,
@@ -369,7 +931,8 @@ export function extractMigrationMd5Pins(sql) {
         md5: hashes[0],
         acceptedMd5s: hashes,
         line,
-        kind: 'direct-pin',
+        kind: preKind,
+        blockStart,
       });
     }
   }
@@ -426,6 +989,52 @@ export function extractMigrationMd5Pins(sql) {
 }
 
 /**
+ * WHAT A RECORDING LEFT INSTALLED IS DECLARED IN ITS MANIFEST ROW (2026-12-11).
+ *
+ * A verified recording (scripts/ci/recording-only.mjs: a manifest row, and the
+ * file byte-identical to the SQL production ran) cannot gain a post-image
+ * declaration in its own text without ceasing to be byte-identical. Three
+ * recordings of 2026-12-10 (20261210160620, 20261210163403, 20261210164850)
+ * pin functions by pre-image md5 and were refused by the post-image law for a
+ * declaration they can never carry in-file. The declaration lives beside the
+ * rest of the recording's live evidence instead: the manifest row's
+ * `postImages`, a list of `{ "function": "schema.fn(args)", "md5": "<md5>" }`
+ * read from production (md5(pg_get_functiondef(...))) when the row was written.
+ * Only the classifier's exact "recorded" answer admits a row: for new work, an
+ * edited recording or an unreadable manifest this returns nothing and the
+ * in-file rule binds unchanged.
+ */
+export function recordedPostImages(file, { repo, manifest } = {}) {
+  const name = basename(String(file));
+  const rel = `supabase/migrations/${name}`;
+  let loaded;
+  try {
+    loaded = manifest ?? loadManifest(repo ?? process.cwd());
+    if (loaded.error) return [];
+    if (classifyMigration(rel, { repo, manifest: loaded })?.state !== 'recorded') return [];
+  } catch {
+    return [];
+  }
+  const row = loaded.rows.get(String(recordedVersion(rel)));
+  const list = Array.isArray(row?.postImages) ? row.postImages : [];
+  const out = [];
+  for (const entry of list) {
+    const sig = typeof entry?.function === 'string' ? entry.function : '';
+    const md5 = String(entry?.md5 ?? '').toLowerCase();
+    if (!/^[A-Za-z_][A-Za-z0-9_]*\.[A-Za-z_][A-Za-z0-9_]*\(.*\)$/.test(sig)) continue;
+    if (!/^[0-9a-f]{32}$/.test(md5)) continue;
+    out.push({
+      sig,
+      normalizedSig: normalizeSignature(sig),
+      md5,
+      line: 0,
+      kind: 'recorded-manifest',
+    });
+  }
+  return out;
+}
+
+/**
  * Analyze an ordered list of `{ file, sql }` migrations for pre-image MD5
  * collisions. Only migrations matching `isPreimageCollisionChecked(file)`
  * (timestamp >= 20261120000000) are flagged, while earlier migrations still
@@ -437,7 +1046,10 @@ export function findPreimageCollisions(migrations) {
   const collisions = [];
 
   for (const migration of ordered) {
-    const { preImages, postImages, redefinedSigs } = extractMigrationMd5Pins(migration.sql);
+    const pins = migration._pins ?? extractMigrationMd5Pins(migration.sql);
+    const { preImages, redefinedSigs } = pins;
+    // A recording's manifest row declares what it left installed (recordedPostImages).
+    const postImages = [...pins.postImages, ...(migration.recordedPostImages ?? [])];
 
     if (isPreimageCollisionChecked(migration.file)) {
       // Collect all accepted pre-image MD5s per normalized signature in this migration.
@@ -549,15 +1161,23 @@ export function checkMigrationsDir(migrationsDir) {
   }
 
   // Always read all checked migrations (>= 20261120000000) directly from disk.
+  const repo = join(migrationsDir, '..', '..');
+  let manifest;
+  try {
+    manifest = loadManifest(repo);
+  } catch {
+    manifest = undefined;
+  }
   const checkedMigrations = checkedNames.map((name) => ({
     file: `supabase/migrations/${name}`,
     sql: readFileSync(join(migrationsDir, name), 'utf8'),
+    recordedPostImages: manifest ? recordedPostImages(name, { repo, manifest }) : [],
   }));
 
   const pinnedFnNames = new Set();
   for (const m of checkedMigrations) {
-    const { preImages } = extractMigrationMd5Pins(m.sql);
-    for (const pre of preImages) {
+    m._pins = extractMigrationMd5Pins(m.sql);
+    for (const pre of m._pins.preImages) {
       const fnName = bareFunctionName(pre.normalizedSig);
       if (fnName) pinnedFnNames.add(fnName);
     }
@@ -572,13 +1192,32 @@ export function checkMigrationsDir(migrationsDir) {
     const gitCandidates = candidateHistoricalFilesViaGit(migrationsDir, [...pinnedFnNames]);
     if (gitCandidates !== null) {
       const earlierSet = new Set(earlierNames);
-      relevantEarlierNames = gitCandidates.filter((name) => earlierSet.has(name)).sort();
+      const selected = new Set(gitCandidates.filter((name) => earlierSet.has(name)));
+      // Also include any earlier recorded migration whose manifest postImages names a pinned function.
+      if (manifest?.rows) {
+        for (const name of earlierNames) {
+          if (selected.has(name)) continue;
+          const ver = migrationVersion(name);
+          const row = ver ? manifest.rows.get(ver) : null;
+          if (!Array.isArray(row?.postImages)) continue;
+          if (
+            row.postImages.some((entry) => {
+              const fn = bareFunctionName(normalizeSignature(String(entry?.function ?? '')));
+              return fn && pinnedFnNames.has(fn);
+            })
+          ) {
+            selected.add(name);
+          }
+        }
+      }
+      relevantEarlierNames = [...selected].sort();
     }
   }
 
   const earlierMigrations = relevantEarlierNames.map((name) => ({
     file: `supabase/migrations/${name}`,
     sql: readFileSync(join(migrationsDir, name), 'utf8'),
+    recordedPostImages: manifest ? recordedPostImages(name, { repo, manifest }) : [],
   }));
 
   const collisions = findPreimageCollisions([...earlierMigrations, ...checkedMigrations]);

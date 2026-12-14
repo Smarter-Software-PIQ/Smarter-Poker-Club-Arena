@@ -28,6 +28,7 @@ import {
   cssBeatJobInputs,
   gitEnvironmentForCwd,
 } from '../../scripts/ci/classify-ci-changes.mjs';
+import { pinned } from '../support/pinnedActions';
 
 const root = resolve(__dirname, '../..');
 // accounting_postgres runs as nine matrix shards (2026-12-02,
@@ -469,7 +470,7 @@ describe('BBJ source changes reach their existing accounting verification', () =
     expect(upload.if).toBe(
       "always() && matrix.shard == 1 && steps.bbj_evidence.outputs.ready == 'true'"
     );
-    expect(upload.uses).toBe('actions/upload-artifact@v4');
+    expect(upload.uses).toBe(pinned('actions/upload-artifact@v4'));
     expect(upload.with.path).toBe('artifacts/bbj-bank-replay/');
     expect(upload.with['if-no-files-found']).toBe('error');
     expect(upload.with['retention-days']).toBe(3);
@@ -627,7 +628,7 @@ describe('required CI owns native fixture verification', () => {
     const artifact = steps.find(
       (step: { name?: string }) => step.name === 'Retain parked movement custody evidence'
     );
-    expect(artifact.uses).toBe('actions/upload-artifact@v4');
+    expect(artifact.uses).toBe(pinned('actions/upload-artifact@v4'));
     expect(artifact.if).toContain('always()');
     expect(artifact.if).toContain('steps.f06_movement_admission.outcome');
     expect(artifact.if).toContain('["success", "failure", "cancelled"]');
@@ -706,7 +707,7 @@ describe('required CI owns native fixture verification', () => {
     const artifact = steps.find(
       (step: { name?: string }) => step.name === 'Retain original paid custody evidence'
     );
-    expect(artifact.uses).toBe('actions/upload-artifact@v4');
+    expect(artifact.uses).toBe(pinned('actions/upload-artifact@v4'));
     expect(artifact.if).toContain('always()');
     expect(artifact.if).toContain('steps.original_paid_custody.outcome');
     expect(artifact.with['if-no-files-found']).toBe('error');
@@ -743,7 +744,7 @@ describe('required CI owns native fixture verification', () => {
     const artifact = steps.find(
       (step: { name?: string }) => step.name === 'Retain accepted elimination custody evidence'
     );
-    expect(artifact.uses).toBe('actions/upload-artifact@v4');
+    expect(artifact.uses).toBe(pinned('actions/upload-artifact@v4'));
     expect(artifact.if).toContain('always()');
     expect(artifact.if).toContain('steps.f06_accepted_elimination.outcome');
     expect(artifact.with['if-no-files-found']).toBe('error');
@@ -924,7 +925,7 @@ describe('required CI owns native fixture verification', () => {
     const upload = steps.find(
       (step: { name?: string }) => step.name === 'Retain satellite qualifier receipts'
     );
-    expect(upload.uses).toBe('actions/upload-artifact@v4');
+    expect(upload.uses).toBe(pinned('actions/upload-artifact@v4'));
     expect(upload.if).toContain('always()');
     expect(upload.if).toContain('steps.satellite_qualifiers.outcome');
     expect(upload.with['if-no-files-found']).toBe('error');
@@ -1002,7 +1003,7 @@ describe('required CI owns native fixture verification', () => {
         step.name === 'Retain MTT preparation and activation receipts and exact native transcripts'
     );
     expect(evidence).toHaveLength(1);
-    expect(evidence[0].uses).toBe('actions/upload-artifact@v4');
+    expect(evidence[0].uses).toBe(pinned('actions/upload-artifact@v4'));
     expect(evidence[0].if).toContain('always()');
     expect(evidence[0].if).toContain('steps.mtt_preparation.outcome');
     expect(evidence[0].with['if-no-files-found']).toBe('error');
@@ -2509,7 +2510,7 @@ describe('restored provider accounting qualification', () => {
       (step: { name?: string }) => step.name === 'Preserve weekly accounting qualification evidence'
     );
     expect(evidence.if).toBe('always() && matrix.shard == 6');
-    expect(evidence.uses).toBe('actions/upload-artifact@v4');
+    expect(evidence.uses).toBe(pinned('actions/upload-artifact@v4'));
     expect(evidence.with.path).toContain('${{ runner.temp }}/union-accounting-results');
     expect(evidence.with.path).toContain('${{ runner.temp }}/union-accounting-activation');
   });

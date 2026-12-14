@@ -53,6 +53,7 @@ import {
   lobbySaveAccepted,
   pageSaveAccepted,
   requestOwner,
+  readPreferenceAfterNavigation,
 } from './support/preferenceSaveProof';
 import { lobbySectionTabLabels, lobbyTabKeyOf, lobbyTabLabel } from './support/lobbyGameTabs';
 
@@ -1242,18 +1243,43 @@ test.describe('the mobile lobby chrome on production', () => {
     );
     // Favorites are the account's own records (migration 20261105183133),
     // read through fn_my_lobby_favorites as the signed-in owner.
-    const isFavoritesRead = async (response: import('@playwright/test').Response) =>
-      (await favoritesRead(response)) !== null;
+    const isFavoritesRead = (response: import('@playwright/test').Response) =>
+      response.request().method() === 'POST' &&
+      new URL(response.url()).pathname.endsWith('/rest/v1/rpc/fn_my_lobby_favorites');
+    const requireFavoritesRead = async (response: import('@playwright/test').Response) => {
+      if (!response.ok()) throw new Error(`Favorites read returned HTTP ${response.status()}`);
+      if ((await favoritesRead(response)) === null)
+        throw new Error('Favorites read returned an invalid account record');
+      return response;
+    };
     const catalogPages: Parameters<typeof observedLobbyCatalog>[0] = [];
     page.on('response', (response) => {
       if (isLobbyCatalogResponse(response)) catalogPages.push({ response, at: new Date() });
     });
-    const initialRead = page.waitForResponse(isFavoritesRead);
-    await openLobby(page);
-    const owner = await readLobbyPreferenceOwner(page);
+    const initialRead = readPreferenceAfterNavigation(
+      page,
+      isFavoritesRead,
+      requireFavoritesRead,
+      async () => {
+        await openLobby(page);
+      }
+    );
     const firstRead = await initialRead;
+    const owner = await readLobbyPreferenceOwner(page);
     expect(await requestOwner(firstRead.request())).toBe(owner);
     const initial = (await favoritesRead(firstRead))!;
+    const reloadFavoriteRead = async () => {
+      const response = await readPreferenceAfterNavigation(
+        page,
+        isFavoritesRead,
+        requireFavoritesRead,
+        async () => {
+          await page.reload({ waitUntil: 'domcontentloaded' });
+        }
+      );
+      expect(await requestOwner(response.request())).toBe(owner);
+      return response;
+    };
     expect(initial.filter((row) => row.active)).toEqual([]);
     expect(await page.evaluate(() => Intl.DateTimeFormat().resolvedOptions().timeZone)).toBe(
       'America/Chicago'
@@ -1642,8 +1668,7 @@ test.describe('the mobile lobby chrome on production', () => {
       await assertStarredInPlace('players-descending');
       await chooseSort('Stakes: High To Low');
       await assertStarredInPlace('buy-in-descending', before);
-      const readback = page.waitForResponse(isFavoritesRead);
-      await page.reload({ waitUntil: 'domcontentloaded' });
+      const readback = reloadFavoriteRead();
       const persistedResponse = await readback;
       expect(await requestOwner(persistedResponse.request())).toBe(owner);
       const persisted = (await favoritesRead(persistedResponse))!;
@@ -1668,8 +1693,7 @@ test.describe('the mobile lobby chrome on production', () => {
       expect((await snapshot()).filter((row) => row.favorite)).toEqual([]);
       // The unfavorite is the account's record too: after a reload the game is
       // kept as unstarred (not forgotten) and nothing is starred.
-      const unstarredRead = page.waitForResponse(isFavoritesRead);
-      await page.reload({ waitUntil: 'domcontentloaded' });
+      const unstarredRead = reloadFavoriteRead();
       const unstarred = (await favoritesRead(await unstarredRead))!;
       expect(unstarred.find((row) => row.game_id === chosen)?.active).toBe(false);
       expect(unstarred.filter((row) => row.active)).toEqual([]);
@@ -1698,8 +1722,7 @@ test.describe('the mobile lobby chrome on production', () => {
       // next browser. Read the account first, then use its normal UI door.
       if (favoriteAttempted) {
         try {
-          const cleanupRead = page.waitForResponse(isFavoritesRead);
-          await page.reload({ waitUntil: 'domcontentloaded' });
+          const cleanupRead = reloadFavoriteRead();
           const cleanupResponse = await cleanupRead;
           expect(await requestOwner(cleanupResponse.request())).toBe(owner);
           const cleanupState = (await favoritesRead(cleanupResponse))!;
@@ -1711,8 +1734,7 @@ test.describe('the mobile lobby chrome on production', () => {
               .getByRole('button', { name: 'Remove From Favorites', exact: true })
               .click();
             await accepted;
-            const verifyRead = page.waitForResponse(isFavoritesRead);
-            await page.reload({ waitUntil: 'domcontentloaded' });
+            const verifyRead = reloadFavoriteRead();
             const verified = (await favoritesRead(await verifyRead))!;
             expect(verified.find((row) => row.game_id === chosen)?.active).toBe(false);
           }
@@ -1833,16 +1855,20 @@ test.describe('the mobile lobby chrome on production', () => {
     );
     await unread.click();
     await filterSaved;
-    const readback = page.waitForResponse(
+    const readback = readPreferenceAfterNavigation(
+      page,
       (response) =>
         response.url().includes('/rest/v1/user_page_preferences') &&
         response.request().method() === 'GET' &&
         new URL(response.url()).searchParams.get('user_id') === `eq.${preferenceOwner}` &&
         new URL(response.url()).searchParams.get('preference_key') === `eq.${preferenceKey}` &&
-        response.ok()
+        response.ok(),
+      (response) => response.json(),
+      async () => {
+        await page.reload({ waitUntil: 'domcontentloaded' });
+      }
     );
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    const row = await (await readback).json();
+    const row = await readback;
     expect(row?.value ?? row?.[0]?.value).toBe('unread');
     await expect(unread).toHaveAttribute('aria-pressed', 'true');
 
@@ -1887,16 +1913,20 @@ test.describe('the mobile lobby chrome on production', () => {
     await expect
       .poll(() => page.evaluate((key) => localStorage.getItem(key), intentKey))
       .toBeNull();
-    const recoveredReadback = page.waitForResponse(
+    const recoveredReadback = readPreferenceAfterNavigation(
+      page,
       (response) =>
         response.url().includes('/rest/v1/user_page_preferences') &&
         response.request().method() === 'GET' &&
         new URL(response.url()).searchParams.get('user_id') === `eq.${preferenceOwner}` &&
         new URL(response.url()).searchParams.get('preference_key') === `eq.${preferenceKey}` &&
-        response.ok()
+        response.ok(),
+      (response) => response.json(),
+      async () => {
+        await page.reload({ waitUntil: 'domcontentloaded' });
+      }
     );
-    await page.reload({ waitUntil: 'domcontentloaded' });
-    const recoveredRow = await (await recoveredReadback).json();
+    const recoveredRow = await recoveredReadback;
     expect(recoveredRow?.value ?? recoveredRow?.[0]?.value).toBe('all');
     await expect(all).toHaveAttribute('aria-pressed', 'true');
   });

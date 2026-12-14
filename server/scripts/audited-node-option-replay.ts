@@ -70,6 +70,7 @@ import {
 } from '../src/engine/HorseStyleSwitch.js';
 import { replayReceiptKeep } from '../src/benchmark/ReplayArmReceipts.js';
 import { ReplayBountyAsOf } from '../src/benchmark/ReplayBountyAsOf.js';
+import { releaseReplayProcess } from '../src/benchmark/ReplayProcessEnd.js';
 import { bountyOptsAt } from '../src/benchmark/MemoryOnRealNodeReplay.js';
 
 const args = process.argv.slice(2);
@@ -316,8 +317,11 @@ for (const { hand, n, node, t } of work) {
       );
   }
 }
-out.end(() =>
+out.end(() => {
   console.error(
     `done: ${done} nodes, ${errors} arm errors, ${bountyRefused} refused (bounty figures missing), ${Math.round((Date.now() - started) / 1000)} s`
-  )
-);
+  );
+  // The engine modules loaded above hold the process open; release them now
+  // that the output is flushed, or this script never exits (ReplayProcessEnd).
+  void releaseReplayProcess();
+});

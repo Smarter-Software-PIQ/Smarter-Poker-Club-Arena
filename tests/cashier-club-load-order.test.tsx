@@ -1318,7 +1318,7 @@ describe('CashierTradePage club load ordering', () => {
 
     expect(screen.getByText('Cashier Offline; Money Actions Are Locked')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Reconcile Now' })).toBeDisabled();
-    expect(screen.getByRole('button', { name: 'Claim Back' })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Cashier Actions' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Open The Club Bank Cashier' })).toBeDisabled();
   });
 
@@ -1435,7 +1435,9 @@ describe('CashierTradePage club load ordering', () => {
       expect(screen.getByRole('dialog', { name: /Send Out/ })).toBeInTheDocument()
     );
     expect(screen.getByRole('textbox', { name: 'Amount' })).toHaveValue('42.5');
-    expect(screen.getByRole('button', { name: 'Confirm' })).toBeEnabled();
+    expect(
+      screen.getByRole('button', { name: /^(Confirm$|Send .+ Chips$|Issue .+ Tickets?$)/ })
+    ).toBeEnabled();
     expect(localStorage.length).toBe(1);
   });
 
@@ -1526,12 +1528,13 @@ describe('CashierTradePage club load ordering', () => {
       const portrait = screen.getByText('ID: P-2').parentElement!;
       expect(portrait.querySelector('img')).not.toBeNull();
       fireEvent.click(player);
-      fireEvent.click(screen.getByRole('button', { name: 'Send Out', exact: true }));
+      fireEvent.click(screen.getByRole('button', { name: /^(?:More )?Cashier Actions$/ }));
       expect(screen.getByRole('dialog')).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Send Diamonds' })).toBeInTheDocument();
       expect(
         within(screen.getByRole('dialog')).getByRole('button', { name: 'Send Ticket' })
       ).toBeInTheDocument();
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Send Out' }));
       fireEvent.change(screen.getByRole('textbox', { name: 'Amount' }), {
         target: { value: '10' },
       });
@@ -1541,7 +1544,9 @@ describe('CashierTradePage club load ordering', () => {
         throw new DOMException('Quota exceeded', 'QuotaExceededError');
       });
       try {
-        fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+        fireEvent.click(
+          screen.getByRole('button', { name: /^(Confirm$|Send .+ Chips$|Issue .+ Tickets?$)/ })
+        );
         if (serverUnavailable) {
           await waitFor(() =>
             expect(toastMocks.error).toHaveBeenCalledWith(

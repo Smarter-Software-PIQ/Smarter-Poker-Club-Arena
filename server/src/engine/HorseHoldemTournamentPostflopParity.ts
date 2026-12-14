@@ -633,7 +633,9 @@ export function priceHoldemTourneyFacingBetTwoSided(
   }
 
   // ── Turn (pure O(1) arithmetic on already-computed brainEquity; zero extra MC) ──
-  const brainEq = clamp01(fin(input.brainEquity) ? input.brainEquity : 0.5);
+  // NO ASSUMED EQUITY (2026-12-10): a turn price needs the decision's own equity; without one the branch declines.
+  if (!fin(input.brainEquity)) return null;
+  const brainEq = clamp01(input.brainEquity);
   const eqBluff = ratio / (1 + 2 * ratio);
   const baseBluff = input.isRaise
     ? clamp(eqBluff * HOLDEM_TOURNEY_RAISE_BLUFF_RATIO, 0.05, 0.22)
@@ -1059,6 +1061,8 @@ export function holdemTourneySmallBetRangeProtection(
   ) {
     return same;
   }
+  // NO ASSUMED EQUITY (2026-12-10): without the decision's own equity the protection declines to act.
+  if (!fin(input.brainEquity)) return same;
   const bOrig = input.decision.amount;
   if (bOrig >= input.effStack - 0.005) return same;
   const fracOrig = bOrig / input.pot;
@@ -1095,7 +1099,7 @@ export function holdemTourneySmallBetRangeProtection(
     }
     const bAlt = round2(legal.amount);
     if (bAlt <= bOrig + 0.005 || bAlt / input.pot < 0.4) return same;
-    const eqCall = clamp(fin(input.brainEquity) ? input.brainEquity * 0.72 : 0.24, 0.1, 0.55);
+    const eqCall = clamp(input.brainEquity * 0.72, 0.1, 0.55);
     const real = realizationFactor({ street: input.street, inPosition: input.inPosition });
     const origEval = smallBetWeakEvTourney(input.pot, bOrig, bf, eqCall, real, sharesOf('s'));
     const altEval = smallBetWeakEvTourney(

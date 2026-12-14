@@ -358,10 +358,15 @@
    ═══════════════════════════════════════════════════════════════════════════════ */
 
 .bbj-hit-overlay {
-  position: fixed;
-  inset: 0;
-  z-index: 1000;
-  background: rgba(0, 0, 0, 0.8);
+  position: relative;
+  order: -1;
+  pointer-events: none;
+  width: 280px;
+  padding: 10px;
+  border: 1px solid var(--sd-ice, #86daff);
+  border-radius: 12px;
+  overflow-wrap: anywhere;
+  background: #091727;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -401,7 +406,7 @@
 }
 
 .bbj-hit__title {
-  font-size: 2rem;
+  font-size: 15px;
   font-weight: 900;
   color: #d5dae2;
   text-shadow: 0 4px 10px rgba(213, 218, 226, 0.5);
@@ -410,14 +415,14 @@
 }
 
 .bbj-hit__subtitle {
-  font-size: 6rem;
+  font-size: 18px;
   font-weight: 900;
   background: linear-gradient(180deg, #ffffff 0%, #d5dae2 100%);
   -webkit-background-clip: text;
   -webkit-text-fill-color: transparent;
   filter: drop-shadow(0 0 20px rgba(213, 218, 226, 0.6));
   line-height: 1;
-  margin-bottom: 20px;
+  margin-bottom: 2px;
   animation: pulseText 0.5s infinite alternate;
 }
 
@@ -434,7 +439,7 @@
 }
 
 .bbj-hit__amount {
-  font-size: 3.5rem;
+  font-size: 21px;
   font-weight: 800;
   color: #fff;
   font-family: 'JetBrains Mono', monospace;
@@ -867,4 +872,65 @@
   .bbj-widget__label {
     letter-spacing: 0.02em;
   }
+}
+
+/* Desktop Auto-Fit scaled stage (`.table-page--desktop-stage`): `.bbj-widget`
+   and `.bbj-mini-plate` paint outside the scaled `.table-page__stage` while
+   `.table-container`'s `--sp-table-top` scales down inside it. Use the compact
+   single-row 22px + 19px = 41px plaque height under `.table-page--desktop-stage`
+   so unscaled BBJ chrome stays clear of top seats even on short 1280x600 /
+   1366x660 windows without altering unscaled desktop or phone/iPad layouts. */
+.table-page--desktop-stage {
+  --sp-bbj-plate-h: 22px;
+  --sp-bbj-h: calc(var(--sp-bbj-plate-h) + var(--sp-bbj-mini-h));
+}
+
+.table-page--desktop-stage[data-bbj-mini='1'] {
+  --sp-bbj-mini-h: 19px;
+  --sp-bbj-h: calc(var(--sp-bbj-plate-h) + var(--sp-bbj-mini-h));
+}
+
+.table-page--desktop-stage .bbj-widget {
+  top: 0;
+  height: var(--sp-bbj-plate-h);
+  display: flex;
+  flex-direction: row;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  border-width: 1px;
+  border-radius: 0 0 9px 9px;
+  padding: 0 10px;
+}
+
+.table-page--desktop-stage .bbj-widget__details {
+  flex-direction: row;
+}
+
+.table-page--desktop-stage .bbj-widget__label {
+  font-size: 0.75rem;
+  letter-spacing: 0.06em;
+  margin-bottom: 0;
+  line-height: 1.1;
+  white-space: nowrap;
+}
+
+.table-page--desktop-stage .bbj-widget__amount {
+  font-size: 0.75rem;
+  line-height: 1.1;
+}
+
+.table-page--desktop-stage .bbj-mini-plate {
+  min-width: 104px;
+  padding: 0 12px;
+  gap: 6px;
+  border-radius: 0 0 7px 7px;
+}
+
+.table-page--desktop-stage .bbj-mini-plate__label {
+  font-size: 0.6875rem;
+}
+
+.table-page--desktop-stage .bbj-mini-plate__amount {
+  font-size: 0.75rem;
 }

@@ -682,13 +682,13 @@ it('applies an authoritative avatar removal without retaining the old image', as
   await act(async () =>
     initial.resolve({
       ...memberDetail,
-      identity: { ...memberDetail.identity, avatar_url: '/avatars/table/free_ninja@2x.webp' },
+      identity: { ...memberDetail.identity, avatar_url: '/avatars/table/free_shark@2x.webp' },
     })
   );
   await screen.findByText('River Shark');
   expect(view.container.querySelector('.mm-avatar img')).toHaveAttribute(
     'src',
-    expect.stringContaining('free_ninja')
+    expect.stringContaining('free_shark')
   );
   const authoritativeRemoval = deferred<typeof memberDetail>();
   const initialReadCount = state.getMemberDetail.mock.calls.length;
@@ -697,7 +697,7 @@ it('applies an authoritative avatar removal without retaining the old image', as
   await waitFor(() => expect(state.getMemberDetail).toHaveBeenCalledTimes(initialReadCount + 1));
   expect(view.container.querySelector('.mm-avatar img')).toHaveAttribute(
     'src',
-    expect.stringContaining('free_ninja')
+    expect.stringContaining('free_shark')
   );
   const activeRange = state.getMemberDetail.mock.calls.at(-1)?.[2];
   await act(async () => {
@@ -706,7 +706,12 @@ it('applies an authoritative avatar removal without retaining the old image', as
       range: { ...activeRange, is_overall: activeRange?.from === null },
     });
   });
-  await waitFor(() => expect(view.container.querySelector('.mm-avatar img')).toBeNull());
+  await waitFor(() =>
+    expect(view.container.querySelector('.mm-avatar img')).toHaveAttribute(
+      'src',
+      expect.stringContaining('free_ninja')
+    )
+  );
   expect(screen.getByText('River Shark')).toBeInTheDocument();
 });
 
@@ -723,7 +728,10 @@ it('does not apply another member avatar from an unmatched record response', asy
     range: { ...activeRange, is_overall: activeRange?.from === null },
   }));
   await act(async () => state.recordChannel?.onPayload({}));
-  expect(view.container.querySelector('.mm-avatar img')).toBeNull();
+  expect(view.container.querySelector('.mm-avatar img')).toHaveAttribute(
+    'src',
+    expect.stringContaining('free_ninja')
+  );
   expect(screen.getByText('River Shark')).toBeInTheDocument();
 });
 

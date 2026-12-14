@@ -38,6 +38,12 @@
  *
  * No decision reads this file.
  */
+import {
+  DECLARED_OPTIONS,
+  HORSE_OPTION_DECLARATIONS,
+  withDeclaredEntries,
+  type DeclaredBasis,
+} from './horseOptions/HorseOptionDeclarations.js';
 
 export interface OmahaPricedBasis {
   kind: 'priced';
@@ -193,8 +199,41 @@ const RERAISED_POT_PRICED: OmahaPricedBasis = {
     "EV(call) against 0 and, for a proposed re-raise, EV(re-raise) from the re-raiser's own fold-to-re-raise record against the anchored prior, after the table's rake",
 };
 
+/**
+ * The named bases a declaration may cite (horseOptions/declared/<option>.json "omahaBasis": "FACING_BET_EV"); the
+ * loader's DECLARED_OMAHA_BASIS_NAMES is held equal to these keys by aNewOptionDeclaresItselfInItsOwnFile.law.
+ */
+export const OMAHA_NAMED_BASIS: Readonly<Record<string, OmahaPricedBasis>> = Object.freeze({
+  FACING_BET_EV,
+  BOMB_POT_CONTENDERS,
+  PRESUMPTION_MEASURED,
+  REALISED_CALL,
+  CARD_IMPACT,
+  PRICED_RAISE,
+  BET_EV,
+  MATH_CORE,
+  PREFLOP_PRICED,
+  RERAISED_POT_PRICED,
+});
+/** A declared basis: a named one, or the object itself (validated by the loader). */
+export function omahaDeclaredBasis(b: DeclaredBasis): OmahaRuleBasis {
+  if (typeof b === 'string') {
+    const named = OMAHA_NAMED_BASIS[b];
+    if (!named) throw new Error(`unknown named Omaha basis ${b}`);
+    return named;
+  }
+  return Object.freeze({ ...b }) as unknown as OmahaRuleBasis;
+}
+const DECLARED_OPTION_BASIS: readonly (readonly [string, OmahaRuleBasis])[] = DECLARED_OPTIONS.flatMap(
+  (d) => (d.omahaBasis !== undefined ? [[d.name, omahaDeclaredBasis(d.omahaBasis)] as const] : [])
+);
+const DECLARED_REFERENCE_RULE_BASIS: readonly (readonly [string, OmahaRuleBasis])[] =
+  HORSE_OPTION_DECLARATIONS.flatMap((d) =>
+    Object.entries(d.omahaReferenceRuleBasis ?? {}).map(([k, b]) => [k, omahaDeclaredBasis(b)] as const)
+  );
+
 /** every option of OMAHA_OPTION_CLASSES (HorseOmahaRuleSites.ts), by its pricing basis */
-export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Object.freeze({
+export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = withDeclaredEntries('OMAHA_OPTION_BASIS', {
   omahaFourBetFoldPricedCall: PREFLOP_PRICED,
   omahaReraisedPotCallIsPriced: RERAISED_POT_PRICED,
   omahaReraisedPotReraiseIsPriced: RERAISED_POT_PRICED,
@@ -320,6 +359,8 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   },
   omahaFacingBetMinimumDefencePrior: FACING_BET_EV,
   omahaFacingBetPriorIsPeopleMeasured: FACING_BET_EV,
+  omahaFacingBetIsDefendedAtIndifference: FACING_BET_EV,
+  omahaFacingBetDefenceIsShownStrengthPriced: FACING_BET_EV,
   omahaMultiwayFieldIsPeopleMeasured: FACING_BET_EV,
   omahaPeoplePriorCountsHiddenBets: FACING_BET_EV,
   omahaRiverRecordCountsMuckedBets: FACING_BET_EV,
@@ -329,6 +370,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaOwnRecordIsRecencyWeighted: FACING_BET_EV,
   omahaRiverFreqIsRecencyBlended: FACING_BET_EV,
   omahaDeepTurnRealizationIsDynamic: FACING_BET_EV,
+  omahaTurnCallAgainstAnAllInIsFinal: FACING_BET_EV,
   omahaRiverCheckedTurnBetReadsHisLineFrequency: FACING_BET_EV,
   omahaFacingBetOwnRecordPricesBothWays: FACING_BET_EV,
   omahaFacingBetOwnRecordPosteriorPrices: FACING_BET_EV,
@@ -338,6 +380,7 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
   omahaTurnCheckedFlopRecordIsLineCell: FACING_BET_EV,
   omahaTurnBetPriorIsPotTypeSplit: FACING_BET_EV,
   omahaPeopleTablesArePerPlayer: FACING_BET_EV,
+  omahaRiverFacingBetPriorIsPeopleMeasured: FACING_BET_EV,
   omahaFacingBetTablesArePerPlayer: FACING_BET_EV,
   omahaCheapCallEquityIsNodeKeyed: {
     kind: 'priced',
@@ -1060,6 +1103,17 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     price:
       'two-way EV(call) and river EV(raise) against the pot after projected rake and jackpot deduction',
   },
+  plo6RiverFacingBetIsCompositionPriced: {
+    kind: 'priced',
+    range:
+      "the bettor's measured composition: strength histogram of people's shown river wagers by kind, line and size, each player counted once, merged until the cell passes the dominance rule (PLO6, then PLO4+PLO5, PLO4, PLO5)",
+    equity:
+      'exact six-card card removal over his holdings (omahaOpeningBinsOnBoard six); standard error = spread over the per-player histograms / sqrt(players) (HorsePlo6RiverFacingComposition.ts)',
+    realization:
+      'river showdown against his whole composition (no later street, no realization factor)',
+    price:
+      'call / (pot including his wager + call); fold <-> call only when the alternative is better by >= 0.674 standard errors (P >= 0.75)',
+  },
   plo6RiverBluffIsPricedOnPeopleFoldsV2: {
     kind: 'priced',
     range:
@@ -1110,7 +1164,8 @@ export const OMAHA_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Obje
     [],
     'preflop 4-bet with suited aces by hand class; removal: priced preflop re-raise (omahaMathCorePreflop / PREFLOP-RAISE-2)'
   ),
-});
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+}, DECLARED_OPTION_BASIS);
 
 /**
  * Options of OMAHA_NO_CATEGORICAL_RULES_OFF and the old-path umbrellas that the register does not hold (their names
@@ -1156,7 +1211,7 @@ export const OMAHA_SHARED_OPTION_BASIS: Readonly<Record<string, OmahaRuleBasis>>
  * Rule sites of the reference policy that have no option of their own, keyed by the receipt each fires when it
  * decides or shades a PLO4/PLO5 cash decision.
  */
-export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>> = Object.freeze({
+export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>> = withDeclaredEntries('OMAHA_REFERENCE_RULE_BASIS', {
   omaha_oop_reraise_range_holds_kept: exempt(
     'input',
     'receipt that omahaOopReraiseRangeHoldsVsReraise priced an out-of-position 3-bet and it stands (EV at or above the alternative, the Horse continues against the 4-bet); decides nothing itself'
@@ -1240,6 +1295,22 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_people_prior_priced: FACING_BET_EV,
   omaha_people_prior_record_read: FACING_BET_EV,
   omaha_people_prior_changed: FACING_BET_EV,
+  omaha_defend_priced: FACING_BET_EV,
+  omaha_defend_band_call: FACING_BET_EV,
+  omaha_defend_band_fold: FACING_BET_EV,
+  omaha_defend_indifference_call: FACING_BET_EV,
+  omaha_defend_indifference_fold: FACING_BET_EV,
+  omaha_defend_parent_cell: FACING_BET_EV,
+  omaha_defend_record_read: FACING_BET_EV,
+  omaha_defend_changed: FACING_BET_EV,
+  omaha_shown_defence_priced: FACING_BET_EV,
+  omaha_shown_defence_band_call: FACING_BET_EV,
+  omaha_shown_defence_band_fold: FACING_BET_EV,
+  omaha_shown_defence_indifference_call: FACING_BET_EV,
+  omaha_shown_defence_indifference_fold: FACING_BET_EV,
+  omaha_shown_defence_parent_cell: FACING_BET_EV,
+  omaha_shown_defence_record_read: FACING_BET_EV,
+  omaha_shown_defence_changed: FACING_BET_EV,
   omaha_mw_people_field_priced: FACING_BET_EV,
   omaha_turn_line_prior_priced: FACING_BET_EV,
   omaha_turn_line_prior_checked_flop: FACING_BET_EV,
@@ -1263,6 +1334,9 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_river_freq_recency_changed: FACING_BET_EV,
   omaha_hud_recency_changed: FACING_BET_EV,
   omaha_deep_turn_realization_changed: FACING_BET_EV,
+  // omahaTurnCallAgainstAnAllInIsFinal (2026-12-10): the turn call priced final / the final price changed the verdict
+  omaha_turn_all_in_call_final_priced: FACING_BET_EV,
+  omaha_turn_all_in_call_final_changed: FACING_BET_EV,
   omaha_bet_size_elasticity_changed: CARD_IMPACT,
   omaha_seat_relative_aggression_changed: FACING_BET_EV,
   omaha_small_bet_range_protected_changed: CARD_IMPACT,
@@ -1294,6 +1368,9 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
   omaha_turn_pot_prior_call: FACING_BET_EV,
   // omahaPeopleTablesArePerPlayer (2026-12-08): the per-hand receipt of the decision frame (the per-player tables changed it)
   omaha_people_tables_per_player_changed: FACING_BET_EV,
+  // omahaRiverFacingBetPriorIsPeopleMeasured (2026-12-09): the river-only people price priced / changed the verdict
+  omaha_river_only_people_prior_priced: FACING_BET_EV,
+  omaha_river_only_people_prior_changed: FACING_BET_EV,
   // omahaFacingBetTablesArePerPlayer (2026-12-08): the per-hand receipt of the facing-bet frame
   omaha_facing_bet_tables_per_player_changed: FACING_BET_EV,
   omaha_flop_pressure_cap_priced_call: FACING_BET_EV,
@@ -1779,4 +1856,5 @@ export const OMAHA_REFERENCE_RULE_BASIS: Readonly<Record<string, OmahaRuleBasis>
     'owner_game_rule',
     'the owner VPIP floor (a game rule, not strategy)'
   ),
-});
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new receipt's basis is its option's declaration "omahaReferenceRuleBasis"
+}, DECLARED_REFERENCE_RULE_BASIS);

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { TournamentManagerBase } from './TournamentManagerBase.js';
 import {
   assertDiamondTournamentSettingsOpen,
@@ -10,6 +10,13 @@ import {
  * other table finishes the hand in front of its players and parks, then the
  * event is handed to a successor generation that reads every table back.
  */
+
+beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
+});
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 const STUCK = 'aaaaaaaa-0000-4000-8000-000000000001';
 const A = 'aaaaaaaa-0000-4000-8000-000000000002';

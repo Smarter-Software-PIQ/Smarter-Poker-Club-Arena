@@ -319,10 +319,11 @@ export default function AntiCheatPage() {
           const playerNames: Record<string, string> = {};
           if (playerIds.length > 0) {
             try {
-              const { data: profiles } = await supabase
+              const { data: profiles, error: profilesError } = await supabase
                 .from('profiles')
                 .select(`id, ${PLAYER_NAME_COLUMNS}`)
                 .in('id', playerIds);
+              if (profilesError) throw profilesError;
               if (profiles) {
                 for (const p of profiles) playerNames[p.id] = playerDisplayName(p);
               }
@@ -390,10 +391,11 @@ export default function AntiCheatPage() {
         const playerNames: Record<string, string> = {};
         if (playerIds.length > 0) {
           try {
-            const { data: profiles } = await supabase
+            const { data: profiles, error: profilesError } = await supabase
               .from('profiles')
               .select(`id, ${PLAYER_NAME_COLUMNS}`)
               .in('id', playerIds);
+            if (profilesError) throw profilesError;
             if (profiles) {
               for (const p of profiles) playerNames[p.id] = playerDisplayName(p);
             }
@@ -547,12 +549,21 @@ export default function AntiCheatPage() {
       let targetClub = qClub;
 
       if (!targetClub) {
-        const { data: mem } = await supabase
+        const { data: mem, error: memError } = await supabase
           .from('club_members')
           .select('club_id')
           .eq('user_id', user.id)
           .limit(1)
           .maybeSingle();
+        if (memError) {
+          reportError(memError, 'AntiCheatPage.init_club_read');
+          if (isMounted) {
+            toast.error('Could not load club membership.');
+            setLoadError('Could Not Resolve Your Club Membership. Please Try Again.');
+            setLoading(false);
+          }
+          return;
+        }
         targetClub = mem?.club_id || null;
       }
 

@@ -7,6 +7,7 @@ import { supabase } from '../lib/supabase';
 import { engineChannelClient } from './EngineStateClient';
 import type { PokerTable, TableSettings, HandState } from '../types/database.types';
 import { masterBus } from '../core/MasterBus';
+import type { SeatOccupancyTarget } from './SeatLeaveIntent';
 
 import { resolveClubUUID, isUUID } from '../utils/clubIdResolver';
 import { QUERY_LIMITS } from '../lib/constants';
@@ -463,10 +464,16 @@ class TableService {
   async kickPlayer(
     tableId: string,
     userId: string,
-    reason?: string
+    reason?: string,
+    target?: SeatOccupancyTarget
   ): Promise<{ deferred: boolean }> {
     const { adminRemovePlayerFromTable } = await import('./IntegrityActionService');
-    const outcome = await adminRemovePlayerFromTable(tableId, userId, reason ?? 'admin kick');
+    const outcome = await adminRemovePlayerFromTable(
+      tableId,
+      userId,
+      reason ?? 'admin kick',
+      target
+    );
     if (!outcome.ok) throw new Error(outcome.error || 'Could Not Kick The Player');
     if (!outcome.deferred)
       masterBus.emit('BALANCE_UPDATED', { source: 'table_kick_cashout', userId });
@@ -629,6 +636,8 @@ class TableService {
         .eq('table_id', tableId),
     ]);
 
+    if (rakeData.error) reportError(rakeData.error, 'TableService.getTableStats.rake');
+    if (handData.error) reportError(handData.error, 'TableService.getTableStats.hands');
     const totalRake = (rakeData.data || []).reduce((sum, r) => sum + (r.rake_amount || 0), 0);
     const totalHands = handData.count || 0;
 

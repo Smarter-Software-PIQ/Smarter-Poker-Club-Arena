@@ -28,7 +28,7 @@
  */
 import { createHash } from 'node:crypto';
 import { spawnSync } from 'node:child_process';
-import { chmodSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -50,6 +50,11 @@ const HEADERS = [
   'header Strict-Transport-Security "max-age=63072000; includeSubDomains; preload"',
   'header X-Content-Type-Options "nosniff"',
   'header Referrer-Policy "strict-origin-when-cross-origin"',
+  "header Content-Security-Policy \"default-src 'self'; script-src 'self' 'wasm-unsafe-eval' https://us.i.posthog.com https://us-assets.i.posthog.com; script-src-attr 'none'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com data:; img-src 'self' data: blob: https://*.supabase.co https://smarter.poker https://*.smarter.poker https://storage.googleapis.com https://lh3.googleusercontent.com; connect-src 'self' https://*.supabase.co wss://*.supabase.co https://smarter.poker https://*.smarter.poker wss://*.smarter.poker https://us.i.posthog.com data: blob:; media-src 'self' blob: data: https://*.supabase.co; worker-src 'self' blob:; frame-ancestors 'self'; object-src 'none'; base-uri 'self'; form-action 'self'; upgrade-insecure-requests\"",
+  'header X-Frame-Options "SAMEORIGIN"',
+  'header Permissions-Policy "geolocation=(self), microphone=(self), camera=(self), display-capture=(self), autoplay=(self), fullscreen=(self), payment=(), usb=(), serial=(), bluetooth=(), midi=(), magnetometer=(), gyroscope=(), accelerometer=(), browsing-topics=(), interest-cohort=()"',
+  'header Cross-Origin-Opener-Policy "same-origin-allow-popups"',
+  'header Cross-Origin-Resource-Policy "same-site"',
 ];
 
 const temporary: string[] = [];
@@ -71,14 +76,14 @@ describe('LAW - the reviewed origin config declares the headers in both images',
   const target = read(TARGET);
   const successor = read(SUCCESSOR);
 
-  it('declares the same three headers on the site and on its gateway successor', () => {
+  it('declares the same eight security headers on the site and on its gateway successor', () => {
     for (const line of HEADERS) {
       expect(target.split('\n').filter((l) => l.trim() === line)).toHaveLength(1);
       expect(successor.split('\n').filter((l) => l.trim() === line)).toHaveLength(1);
     }
   });
 
-  it('is the observed host config plus exactly those three lines', () => {
+  it('is the observed host config plus exactly those eight lines', () => {
     const without = target
       .split('\n')
       .filter((line) => !HEADERS.includes(line.trim()))
@@ -87,13 +92,18 @@ describe('LAW - the reviewed origin config declares the headers in both images',
     expect(read(INSTALLER)).toContain(OBSERVED);
   });
 
-  it('adds no frame policy at the origin, whose headers pass through the World Hub rewrite', () => {
+  it('sets SAMEORIGIN clickjacking protection and never DENY, preserving World Hub same-origin framing', () => {
     for (const source of [target, successor]) {
       const active = source
         .split('\n')
         .filter((line) => !/^\s*#/.test(line))
         .join('\n');
-      expect(active).not.toMatch(/X-Frame-Options|frame-ancestors|Content-Security-Policy/i);
+      expect(active).toContain('header X-Frame-Options "SAMEORIGIN"');
+      expect(active).not.toMatch(/X-Frame-Options\s+"?DENY/i);
+      expect(active).toContain("frame-ancestors 'self'");
+      expect(active).toContain("object-src 'none'");
+      expect(active).toContain('header Cross-Origin-Opener-Policy "same-origin-allow-popups"');
+      expect(active).toContain('header Cross-Origin-Resource-Policy "same-site"');
     }
   });
 });
@@ -186,6 +196,11 @@ describe('LAW - the header reader has three answers', () => {
     'strict-transport-security: max-age=63072000; includeSubDomains; preload',
     'X-Content-Type-Options: nosniff',
     'referrer-policy: strict-origin-when-cross-origin',
+    "content-security-policy: default-src 'self'; frame-ancestors 'self'; object-src 'none'",
+    'x-frame-options: SAMEORIGIN',
+    'permissions-policy: geolocation=(self), usb=()',
+    'cross-origin-opener-policy: same-origin-allow-popups',
+    'cross-origin-resource-policy: same-site',
   ];
   const answer = (status: string, headers: string[]) => {
     const directory = scratch();
@@ -252,6 +267,24 @@ describe('LAW - the installer is a compare-and-swap that keeps the old config on
     join(ROOT, 'tests/fixtures/ca-origin/gateway-caddyfile-2026-11-05.Caddyfile')
   );
 
+  // THE INSTALLER RUNS ON THE LINUX ORIGIN HOST (2026-12-11). It stages with
+  // GNU `chown --reference` / `chmod --reference`, which BSD macOS userland
+  // does not have, so on a Mac every install read "refused-no-staging" and
+  // four of these laws failed every full local pre-push. The test runs it
+  // with the host's userland: GNU coreutils first when this is not Linux and
+  // Homebrew's gnubin is installed. On Linux, and in CI, PATH is unchanged.
+  const linuxUserlandPath = (): string => {
+    const path = process.env.PATH ?? '';
+    if (process.platform === 'linux') return path;
+    for (const gnubin of [
+      '/opt/homebrew/opt/coreutils/libexec/gnubin',
+      '/usr/local/opt/coreutils/libexec/gnubin',
+    ]) {
+      if (existsSync(join(gnubin, 'chown'))) return `${gnubin}:${path}`;
+    }
+    return path;
+  };
+
   const install = (
     host: Buffer,
     options: {
@@ -269,9 +302,15 @@ describe('LAW - the installer is a compare-and-swap that keeps the old config on
       'strict-transport-security: x',
       'x-content-type-options: nosniff',
       'referrer-policy: x',
+      "content-security-policy: default-src 'self'; frame-ancestors 'self'; object-src 'none'",
+      'x-frame-options: SAMEORIGIN',
+      'permissions-policy: usb=()',
+      'cross-origin-opener-policy: same-origin-allow-popups',
+      'cross-origin-resource-policy: same-site',
     ];
     const env = {
       ...process.env,
+      PATH: linuxUserlandPath(),
       ORIGIN_CADDYFILE: caddyfile,
       ORIGIN_CADDY: executable(
         join(directory, 'caddy'),

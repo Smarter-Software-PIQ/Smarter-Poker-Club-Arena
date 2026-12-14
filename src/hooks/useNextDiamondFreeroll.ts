@@ -98,10 +98,24 @@ export function useNextDiamondFreeroll(enabled = true): NextDiamondFreeroll {
     };
 
     void read();
-    const poll = window.setInterval(() => void read(), DIAMOND_FREEROLL_POLL_MS);
+    const poll = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void read();
+    }, DIAMOND_FREEROLL_POLL_MS);
+    const handleVisibilityChange = () => {
+      if (alive && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void read();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
     return () => {
       alive = false;
       window.clearInterval(poll);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
     };
   }, [enabled, nonce]);
 

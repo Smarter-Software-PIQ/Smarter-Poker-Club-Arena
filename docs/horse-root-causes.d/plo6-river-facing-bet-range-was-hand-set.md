@@ -1,0 +1,15 @@
+---
+group: PLO6
+options: [plo6RiverFacingBetIsCompositionPriced]
+guards: [aPlo6RiverFacingBetIsPricedOnAMeasuredComposition.law.test.ts]
+---
+
+### plo6RiverFacingBetIsCompositionPriced (PR pending, plo6-river-v2 2026-12-08)
+
+Owner order 2026-12-08 2:44 PM CST: PLO6 Horse play is audited and improved fully; this supersedes the 2026-11-19 "PLO6 never" notes for this option. Lead ruling the same day: the river only; V58/V59 and the PLO6 paired-board fold are fixed rules in scope to be replaced by priced decisions.
+
+- Symptom: Horses fold 73-85% to people's PLO6 river bets at every size (break-even 20-52%) yet win 17.2% (n 58) of the river calls they make against 24.0% needed (lane audit `plo6-audit/REPORT.md`). v1 (`plo6FacingBetIsLinePriced`, PR #12988) failed its one grade: against a bluffer -51.35 +/- 3.27 bb per changed river node, the people river over-fold unchanged, Replay fixed 12 / newly wrong 101.
+- Why and how: the PLO6 river answer was taken by category rules (V58/V59: one random six-card hand's beat share against fixed bars; the paired-board fold: anything below a full house folds to a committing wager), which read neither the bettor nor the price. v1 replaced them with a price, but the range it priced against came from `plo6V2Spot`, whose value share and bluff weight are hand-set priors written for the V2 option, never measured on anybody's play: a value-heavy range that folded medium hands and paid bluffers' nothing. It could not be measured directly from PLO6 people either: every PLO6 people river wager cell is 49-80% one player, and v1 had no rule for reading a population that one player dominates except to read none.
+- Fix: `HorsePlo6RiverFacingComposition.ts` (default OFF): the bettor's range is the strength histogram of people's SHOWN river wagers (folded or mucked wagers in the weakest bin; uncontested wagers not read), by kind (bet / raise), line and size, EACH PLAYER COUNTED ONCE (`scripts/ops/plo6-river-facing-composition-fit.mjs`); cells merge line+size -> size -> line -> all until one passes the dominance rule (top1 <= 1/3, top3 <= 2/3, >= 5 players), PLO6 first, then the PLO4+PLO5, PLO4 and PLO5 compositions. Equity is exact six-card card removal; its error is the spread over the cell's players; fold <-> call changes only when P(the alternative is better) >= 0.75. Heads-up river only; never makes or removes a raise.
+- Guard: `aPlo6RiverFacingBetIsPricedOnAMeasuredComposition.law.test.ts`. Proven to fail with each part removed: no 0.75 margin (the in-band test fails), dominance not read (the real-node test fails), the fit counting wagers instead of players (the measured test fails), wiring removed (the real-node test fails); `plo6-river-v2/out/mutationsB.log`.
+- Gap (open): PLO6 people cells qualify only for small first bets and the agg line (6 players each); elsewhere PLO4 people's composition stands in, and PLO4 people's river wagers are far more often weak than PLO6 people's (PLO4 all-lines bet cell 45% in the weakest bin; PLO6's dominated cell 3%). Multiway river answers and the turn are not priced.

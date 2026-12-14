@@ -30,6 +30,12 @@
       "kind": "twin-event",
       "via": "scripts/ci/record-post-deploy-verdict.mjs"
     },
+    "club-invite-notifications": {
+      "kind": "in-function",
+      "resolvers": ["fn_club_invite_emit_joined", "club_invite_join_deliver"],
+      "since": "PR #13109 (durable club join notification receipts); per-recipient deliverer since 20261211142400",
+      "condition": "the original club/member/recipient (inviter, agent or super agent) receipt is queued with its notification and push intent; resolve only that receipt's original event key and retain the original failure evidence"
+    },
     "cutover-readiness-watch": {
       "kind": "in-function",
       "resolvers": ["fn_ca_cutover_readiness_watch"]
@@ -111,6 +117,12 @@
       "kind": "in-function",
       "resolvers": ["fn_ca_merged_migration_install_watch"]
     },
+    "notification-producers": {
+      "kind": "in-function",
+      "resolvers": ["fn_notification_producer_redeliver"],
+      "since": "20261211142826 (a player notice that fails keeps a durable receipt)",
+      "condition": "the owed notice was written under its original stable id by the explicit delivery of that one receipt; resolve only that receipt's event key and keep the original failure evidence"
+    },
     "openclaw": {
       "kind": "twin-event",
       "via": "OpenClaw job staleness resolve"
@@ -129,6 +141,12 @@
       "kind": "twin-event",
       "via": "production integrity audit resolved verdict"
     },
+    "provider-account-watch": {
+      "kind": "in-function",
+      "resolvers": ["fn_provider_account_observe"],
+      "since": "20261212000543 (security swarm item 2)",
+      "condition": "the next provider account watch run absorbs the change into the baseline"
+    },
     "rakeback-settler-read-horizon": {
       "kind": "in-function",
       "resolvers": ["fn_rakeback_settler_stranded_source_check"],
@@ -138,6 +156,12 @@
     "reliability-drill": {
       "kind": "twin-event",
       "via": "reliability drill resolved twin"
+    },
+    "security-decoy": {
+      "kind": "in-function",
+      "resolvers": ["fn_security_decoy_resolve_quiet"],
+      "since": "20261211234233 (security swarm item 1)",
+      "condition": "no further use of a decoy credential from the alert's source for a full clock hour"
     },
     "sp-critical-pager": {
       "kind": "in-function",

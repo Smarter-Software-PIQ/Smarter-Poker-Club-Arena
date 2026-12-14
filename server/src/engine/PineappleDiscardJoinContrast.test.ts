@@ -180,7 +180,7 @@ const discardRecords = (hc: HandController, seat: number) =>
   hc.getState().actionHistory.filter((a) => a.seat === seat && a.action === 'discard');
 
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   vi.clearAllMocks();
   vi.spyOn(Math, 'random').mockReturnValue(0);
 });

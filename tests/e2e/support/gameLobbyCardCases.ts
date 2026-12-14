@@ -38,6 +38,7 @@ export function registerGameLobbyCardCases() {
               VITE_SUPABASE_URL: 'https://fixture.invalid',
               VITE_SUPABASE_ANON_KEY: 'local-fixture',
               VITE_MEDIA_BASE: 'https://fixture.invalid/hub/club-arena/',
+              BASE_URL: '/hub/club-arena/',
               DEV: true,
             }),
             'process.env.NODE_ENV': '"test"',
@@ -62,6 +63,26 @@ export function registerGameLobbyCardCases() {
         page.on('pageerror', (error) => errors.push(error.message));
         await page.route('**/*', async (route) => {
           const url = new URL(route.request().url());
+          if (kind === 'cash-nlh') {
+            if (url.pathname === '/rest/v1/rpc/fn_cash_game_lobby')
+              return route.fulfill({
+                json: {
+                  waitlist: {
+                    waiting: 2,
+                    players: [
+                      { user_id: 'fixture-player-1', alias: 'FixtureAce', position: 1 },
+                      { user_id: 'fixture-player-2', alias: 'FixtureKing', position: 2 },
+                    ],
+                  },
+                },
+              });
+            if (url.pathname === '/rest/v1/cash_games')
+              return route.fulfill({
+                json: { last_tick_at: new Date().toISOString(), last_tick_actions: [] },
+              });
+            if (url.pathname === '/rest/v1/hand_history_for_viewer')
+              return route.fulfill({ json: [{ pot_size: 25 }] });
+          }
           if (url.pathname.startsWith('/rest/v1/')) return route.fulfill({ json: null });
           if (url.hostname === 'game-card.fixture' && url.pathname === '/')
             return route.fulfill({
@@ -83,6 +104,53 @@ export function registerGameLobbyCardCases() {
         await page.addScriptTag({
           content: bundled.outputFiles.find((file) => file.path.endsWith('.js'))!.text,
         });
+        if (kind === 'cash-nlh') {
+          const header = page.locator('.glp__head');
+          const emblem = header.locator('img');
+          await expect(emblem).toHaveAttribute('src', /classic-spade-chip-v1\.png$/);
+          await expect
+            .poll(() => emblem.evaluate((img: HTMLImageElement) => img.naturalWidth))
+            .toBeGreaterThan(0);
+          await expect(header.getByRole('button')).toHaveCount(1);
+          const close = await header
+            .getByRole('button', { name: 'Close Game Lobby' })
+            .boundingBox();
+          expect(close!.height).toBeGreaterThanOrEqual(44);
+          expect(close!.width).toBeGreaterThanOrEqual(44);
+          await expect(page.getByRole('heading', { name: 'Seating & Waitlist' })).toBeVisible();
+          await expect(page.getByRole('button', { name: 'Invite To Game' })).toBeVisible();
+          await expect(page.locator('.glp__seating-icon svg')).toBeVisible();
+          await expect(page.locator('.glp__invitebtn')).toHaveCSS(
+            'border-image-source',
+            /table-command-invite-v1\.webp/
+          );
+          await expect(
+            page.getByRole('link', { name: 'Back To All Games', exact: true })
+          ).toHaveCSS('border-image-source', /table-command-back-v1\.webp/);
+          const facts = page.locator('.glp__command-facts');
+          await expect(facts.locator('..')).toHaveCSS(
+            'border-image-source',
+            /table-command-panel-v1\.webp/
+          );
+          const game = await facts.getByRole('heading', { name: 'Game Information' }).boundingBox();
+          const activity = await facts
+            .getByRole('heading', { name: 'Table Activity' })
+            .boundingBox();
+          expect(activity!.x).toBeGreaterThan(game!.x);
+          await expect(facts.locator('h3 svg')).toHaveCount(2);
+          expect(activity!.y).toBeCloseTo(game!.y, 0);
+          await expect(facts.getByText('Buy-In', { exact: true })).toBeVisible();
+          await expect(facts.getByText('Players', { exact: true })).toBeVisible();
+          const runningLines = await facts.getByText('Running', { exact: true }).evaluate((el) => {
+            const text = el.ownerDocument.createRange();
+            text.selectNodeContents(el);
+            return text.getClientRects().length;
+          });
+          expect(runningLines).toBe(1);
+          await expect(page.locator('.glp__rules li > svg')).toHaveCount(4);
+          await expect(page.locator('.glp__waitlist .glp__wl-pos')).toHaveText(['1', '2']);
+          await expect(page.getByTestId('glp-staff-tick').locator('svg')).toHaveCount(1);
+        }
         const card = page.locator('.glp__arena-card');
         await expect(card, kind).toBeVisible();
         const before = await card.boundingBox();

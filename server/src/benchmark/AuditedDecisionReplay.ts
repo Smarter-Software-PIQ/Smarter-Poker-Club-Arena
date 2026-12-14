@@ -59,6 +59,15 @@
  *    the node's tolerance, NEWLY WRONG when below by more than it, neutral otherwise. Why: the verdict-only rule counted a
  *    change away from a check the audit judged CORRECT only by its tolerance as newly wrong even where the audit's own
  *    price preferred the bet (26 of 29 LINE2 L2F newly-wrong nodes, Dec 1).
+ *  - EQUAL CLASS, OPT-IN (2026-12-11, proposal; docs/audits/2026-12-11-equal-class-proposal.md): with
+ *    ScoreOptions.equalWithinTol (CLI --equal-within-tol) a verdict-only change away from an action the audit marks
+ *    CORRECT, at a placed node that carries the audit's prices, whose NEW action the same prices put within the node's
+ *    own tolerance of the best action the node prices (under every price model the node carries) is counted "equal",
+ *    not newly wrong: by the audit's own verdict rule (CORRECT iff EV >= EV(best) - tol) the new action is itself
+ *    CORRECT. Nothing else moves: fixed, still wrong, resizes, audit2, unpriced nodes and packs without prices score
+ *    exactly as without the option, and with the option off (the default) every count, row and report is unchanged.
+ *    A report scored with it carries equalClass and refuses to print an authority Replay row (the switch-on law and
+ *    its DB rule are not amended by this code).
  *  - HARNESS REFUSALS (2026-12-10): a replay line may carry the node and `refused: <reason>` and no arms (the
  *    harness writes 'bounty_figures_missing' for a bounty-event node it cannot replay with the event's bounty
  *    figures, #13069). parseReplayFile keeps it apart (ReplayFile.refused): it is not replayed, never scored, and
@@ -1026,6 +1035,11 @@ export interface OutcomeCounts {
   errors: number;
   fixed: number;
   newlyWrong: number;
+  /**
+   * Only with ScoreOptions.equalWithinTol (absent otherwise): changes away from an audited-CORRECT action to an action
+   * the node's own prices put within its tolerance of the best priced action (counted here instead of newlyWrong).
+   */
+  equal?: number;
   stillWrong: number;
   okToOk: number;
   changedUnjudged: number;
@@ -1069,6 +1083,8 @@ export interface ArmReport extends OutcomeCounts {
   perReceipt: Record<string, OutcomeCounts>;
   fixedNodes: string[];
   newlyWrongNodes: string[];
+  /** Only with ScoreOptions.equalWithinTol: the nodes counted equal. */
+  equalNodes?: string[];
   /** Placed sources whose nodes carry the audit's prices: the priced judgement per price model. */
   priced?: Record<PriceModel, PricedCounts>;
 }
@@ -1089,6 +1105,8 @@ export interface SourceReport {
 }
 export interface ReplayReport {
   base: string;
+  /** Present only when scored with ScoreOptions.equalWithinTol: the report is the equal-class reading (a proposal). */
+  equalClass?: 'within-tol';
   replayRows: number;
   replayRowsWithoutAudit: number;
   /** Per arm: decisions it changed at nodes no audit judged (not scored; shown so no change goes unseen). */
@@ -1169,11 +1187,55 @@ const sameAmount = (a: number | null | undefined, b: number | null | undefined) 
   (typeof a === 'number' && typeof b === 'number' && Math.abs(a - b) < 0.005) ||
   (a == null && b == null);
 
+/** Scoring options. Every option is off by default; off, the scorer is exactly the committed one. */
+export interface ScoreOptions {
+  /**
+   * The equal class (2026-12-11, proposal): a verdict-only change away from an audited-CORRECT action at a node that
+   * carries the audit's prices is counted equal (not newly wrong) when placedEqualWithinTol holds for the new action.
+   */
+  equalWithinTol?: boolean;
+}
+
+/**
+ * Does the node's own price list put `action` (at `amount`) within the node's tolerance of the best action it prices,
+ * under EVERY price model? The best is the largest EV the node prices under that model: its fold / check / call
+ * values and every point of its bet and raise grids. Returns null when the action is not priced under some model
+ * (no claim can be made: the caller keeps the verdict-only count). By the audit's own verdict rule
+ * (CORRECT iff EV(action) >= EV(best) - tol) a true here means the action would itself be judged CORRECT.
+ */
+export function placedEqualWithinTol(
+  p: PlacedPrices,
+  action: string,
+  amount: number | null | undefined
+): boolean | null {
+  let all = true;
+  for (const m of PRICE_MODELS) {
+    const col = m === 'oneStreet' ? 1 : 2;
+    const v = placedPriceOf(p, m, action, amount);
+    if (v === null) return null;
+    const vals: number[] = Object.values(p[m]).filter(
+      (x): x is number => typeof x === 'number' && Number.isFinite(x)
+    );
+    for (const g of [p.bet, p.raise]) for (const pt of g ?? []) vals.push(pt[col]);
+    if (!vals.length) return null;
+    const best = Math.max(...vals);
+    if (v < best - p.tol - 1e-9) all = false;
+  }
+  return all;
+}
+
 export function scoreReplay(
   audits: { source: AuditSource; decisions: AuditedDecision[] }[],
   replay: ReplayRow[],
-  base = 'off'
+  base = 'off',
+  opts: ScoreOptions = {}
 ): ReplayReport {
+  const equalOn = opts.equalWithinTol === true;
+  const counts = () => {
+    const c = emptyCounts();
+    if (equalOn) c.equal = 0;
+    return c;
+  };
   const byNode = new Map<string, ReplayRow>();
   const duplicateReplayNodes: string[] = [];
   for (const r of replay) {
@@ -1196,10 +1258,11 @@ export function scoreReplay(
       armNames.map((a) => [
         a,
         {
-          all: emptyCounts(),
+          all: counts(),
           per: new Map<string, ReturnType<typeof emptyCounts>>(),
           fixedNodes: [] as string[],
           newlyWrongNodes: [] as string[],
+          equalNodes: [] as string[],
           priced: { oneStreet: emptyPriced(), twoStreet: emptyPriced() },
         },
       ])
@@ -1235,7 +1298,7 @@ export function scoreReplay(
         const receipts = [...new Set(a.receipts ?? [])];
         const bucketFor = (r: string) => {
           let c = slot.per.get(r);
-          if (!c) slot.per.set(r, (c = emptyCounts()));
+          if (!c) slot.per.set(r, (c = counts()));
           return c;
         };
         if (a.error || b.error) {
@@ -1312,6 +1375,17 @@ export function scoreReplay(
           if (baseCls === 'ok' && armCls === 'bad') slot.newlyWrongNodes.push(key);
           continue;
         }
+        // The equal class (opt-in): a kind change away from an audited-CORRECT action to an action the node's own prices
+        // put within its tolerance of the best priced action. Never set with the option off.
+        const isEqual =
+          equalOn &&
+          verdictOnly &&
+          reproduced &&
+          !!d.prices &&
+          !sameAsRecorded &&
+          a.action !== b.action &&
+          baseJ.cls === 'ok' &&
+          placedEqualWithinTol(d.prices, a.action, a.amount) === true;
         const newJ = verdictOnly
           ? {
               cls: (a.action === b.action ? baseJ.cls : 'unjudged') as VerdictClass,
@@ -1339,8 +1413,10 @@ export function scoreReplay(
             if (baseJ.cls === 'bad') {
               if (toBetter) c.fixed++;
               else c.stillWrong++;
-            } else if (baseJ.cls === 'ok') c.newlyWrong++;
-            else c.changedUnjudged++;
+            } else if (baseJ.cls === 'ok') {
+              if (isEqual) c.equal = (c.equal ?? 0) + 1;
+              else c.newlyWrong++;
+            } else c.changedUnjudged++;
           } else if (baseJ.cls === 'unjudged' || newJ.cls === 'unjudged') c.changedUnjudged++;
           else if (baseJ.cls === 'bad' && newJ.cls === 'ok') c.fixed++;
           else if (baseJ.cls === 'ok' && newJ.cls === 'bad') c.newlyWrong++;
@@ -1353,10 +1429,11 @@ export function scoreReplay(
             ? baseJ.cls === 'bad' && toBetter && !sameAsRecorded
             : baseJ.cls === 'bad' && newJ.cls === 'ok';
           const neww = verdictOnly
-            ? baseJ.cls === 'ok' && !sameAsRecorded
+            ? baseJ.cls === 'ok' && !sameAsRecorded && !isEqual
             : baseJ.cls === 'ok' && newJ.cls === 'bad';
           if (fixed) slot.fixedNodes.push(key);
           if (neww) slot.newlyWrongNodes.push(key);
+          if (isEqual) slot.equalNodes.push(key);
         }
       }
     }
@@ -1381,6 +1458,7 @@ export function scoreReplay(
           ),
           fixedNodes: s.fixedNodes,
           newlyWrongNodes: s.newlyWrongNodes,
+          ...(equalOn ? { equalNodes: s.equalNodes } : {}),
           ...(pricedDecisions
             ? {
                 priced: {
@@ -1411,7 +1489,27 @@ export function scoreReplay(
     changedWithoutAudit,
     duplicateReplayNodes,
     sources,
+    ...(equalOn ? { equalClass: 'within-tol' as const } : {}),
   };
+}
+
+const EQUAL_CLASS_REFUSAL =
+  'the equal class is a proposal (docs/audits/2026-12-11-equal-class-proposal.md), not the switch-on law: an authority replay line or Replay row is written only from a report scored without --equal-within-tol';
+
+/**
+ * The equal-class reading of one arm (information for the lead's review; never an authority row): per source, the
+ * verdict-only counts with the equal class beside them, and the nodes it moved out of newly wrong.
+ */
+export function equalClassLine(report: ReplayReport, arm: string): string {
+  if (report.equalClass !== 'within-tol')
+    throw new Error('equal-class line: the report was not scored with the equal class');
+  return report.sources
+    .map((s) => {
+      const a = s.arms.find((x) => x.arm === arm);
+      if (!a) return `${s.source}: arm ${arm} absent`;
+      return `${s.source} (${s.method}): arm ${arm} vs ${report.base}: fixed ${a.fixed}; newlyWrong ${a.newlyWrong}; equal ${a.equal ?? 0}; changed ${a.changed}; unchanged ${a.unchanged}; unjudged ${a.changedUnjudged}; replayed ${s.replayed} of ${s.audited}${s.pricedDecisions ? `; priced decisions ${s.pricedDecisions}` : '; no priced decisions (the equal class cannot apply)'}`;
+    })
+    .join(' | ');
 }
 
 /**
@@ -1419,6 +1517,7 @@ export function scoreReplay(
  * source for one arm, every count the reviewer needs and nothing the scorer did not measure.
  */
 export function replayBarLine(report: ReplayReport, arm: string): string {
+  if (report.equalClass) throw new Error(`replay line: ${EQUAL_CLASS_REFUSAL}`);
   return report.sources
     .map((s) => {
       const a = s.arms.find((x) => x.arm === arm);
@@ -1719,6 +1818,7 @@ export function replayBarRows(
   arm: string,
   o: { set: string; scorer: string }
 ): string[] {
+  if (report.equalClass) throw new Error(`replay row: ${EQUAL_CLASS_REFUSAL}`);
   if (!o.set.trim() || /[;\n]/.test(o.set))
     throw new Error('replay row: the set name is one phrase without ";"');
   if (!/^[0-9a-f]{7,40}$/.test(o.scorer))

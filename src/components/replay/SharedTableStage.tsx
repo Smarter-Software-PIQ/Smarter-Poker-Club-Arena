@@ -30,6 +30,7 @@ import PotDisplay from '../table/PotDisplay';
 import TableFelt from '../table/TableFelt';
 import DealerButton from '../table/DealerButton';
 import { FaceDeckContext } from '../table/faceDeckContext';
+import { normalizeCardBack } from '../table/CardImage';
 import CommunityCards from '../table/CommunityCards';
 import {
   betChipOffsetPx,
@@ -238,6 +239,18 @@ export default function SharedTableStage({
     const action = seatAction(row.verb);
     if (action) actions.set(row.seat, action);
   }
+  const discardedSeatsByFrame = new Set<number>();
+  for (const street of model.streets) {
+    if (street.key === frame.streetKey) {
+      for (const row of street.rows.slice(0, rowIndex + 1)) {
+        if (row.verb === 'discard') discardedSeatsByFrame.add(row.seat);
+      }
+      break;
+    }
+    for (const row of street.rows) {
+      if (row.verb === 'discard') discardedSeatsByFrame.add(row.seat);
+    }
+  }
   const actingSeat = streetRows.slice(rowIndex + 1).find((row) => seatAction(row.verb))?.seat;
   const isRecordedPortrait = size.viewport <= 480 && size.h > size.w;
   const boardCardW = boardCardWidthPx(size.w, size.viewport, isRecordedPortrait);
@@ -255,6 +268,7 @@ export default function SharedTableStage({
           className="table-page shared-table-stage"
           aria-label={frame.caption}
           data-button-theme={appearance?.buttonSkin ?? 'classic-white'}
+          data-cards-theme={normalizeCardBack(appearance?.cardBack)}
           data-seats={ring.length}
           data-boards={visibleBoards > 1 ? visibleBoards : undefined}
           data-hero={!!heroSeat}
@@ -384,7 +398,13 @@ export default function SharedTableStage({
               />
             )}
             {appearance?.deal && (
-              <RecordedDeal deal={appearance.deal} playing={playing} offset={offset} rate={rate} />
+              <RecordedDeal
+                deal={appearance.deal}
+                playing={playing}
+                offset={offset}
+                rate={rate}
+                cardBack={appearance.cardBack}
+              />
             )}
             {button && (
               <DealerButton
@@ -472,7 +492,9 @@ export default function SharedTableStage({
                     lastBetAmount={recorded?.bet ?? frame.committed[p.seat]}
                     showStackInBB={appearance?.showStackInBB}
                     handInPlay={!frame.isShowdown}
-                    holeCardCount={holeCount}
+                    holeCardCount={
+                      discardedSeatsByFrame.has(p.seat) ? Math.max(2, holeCount - 1) : holeCount
+                    }
                     isDealing={frame.key === 'deal'}
                     isMucking={motion.fold === p.seat}
                     isCollectingChips={motion.sweep.includes(p.seat)}

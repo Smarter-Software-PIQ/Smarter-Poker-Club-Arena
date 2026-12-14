@@ -114,6 +114,11 @@ import {
   SPECTATOR_NOT_OBSERVED_LATE,
   SPECTATOR_OBSERVE,
 } from '../../scripts/ci/cutover-spectator-admission.mjs';
+import {
+  classifyCutoverPollState,
+  keptServingNotObservedRecord,
+  type CutoverHealthSnapshot,
+} from './support/cutoverSpectatorEarlyExit';
 import { admitMttReplacementBudget, MTT_MAX_SUBJECT_MS } from './support/mttSubjectBudget';
 import {
   createHudClockReader,
@@ -2489,12 +2494,34 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
       expect(journal.openTransportUrls().map((url) => new URL(url).pathname)).toEqual([
         '/ws/multi',
       ]);
+      let observedMaintenanceBreak = armedPhase === 'last_hand';
+      let pollOutcome:
+        | { kind: 'swapped' }
+        | {
+            kind: 'kept-serving-no-swap';
+            health: CutoverHealthSnapshot;
+            reason: string;
+            resumeWavesFinishedAt: number;
+          }
+        | null = null;
       await expect
         .poll(
           async () => {
             try {
               const health = await identity();
-              return health.releaseSha === target && health.maintenance?.active === false;
+              const state = classifyCutoverPollState(health, {
+                target,
+                predecessor: before.releaseSha,
+                armedAt,
+                observedMaintenanceBreak,
+                nowMs: Date.now(),
+              });
+              if (state.kind === 'waiting') {
+                observedMaintenanceBreak = state.observedMaintenanceBreak;
+                return false;
+              }
+              pollOutcome = state;
+              return true;
             } catch {
               return false;
             }
@@ -2502,6 +2529,25 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
           { timeout: 39 * 60_000, intervals: [5000] }
         )
         .toBe(true);
+      if (pollOutcome?.kind === 'kept-serving-no-swap') {
+        const record = keptServingNotObservedRecord({
+          runId: `${process.env.GITHUB_RUN_ID}-${process.env.GITHUB_RUN_ATTEMPT}`,
+          target,
+          reason: pollOutcome.reason,
+          health: pollOutcome.health,
+          resumeWavesFinishedAt: pollOutcome.resumeWavesFinishedAt,
+          at: Date.now(),
+        });
+        writeFileSync(SPECTATOR_NOT_OBSERVED_FILE, JSON.stringify(record));
+        const description = await recordNonVerdict(testInfo, {
+          title: 'NOT OBSERVED (kept-serving)',
+          detail: `${pollOutcome.reason}. Cutover kept serving on predecessor; no witness was written`,
+          evidence: record,
+          tag: 'cutover-spectator-not-observed',
+        });
+        test.skip(true, description);
+        return;
+      }
       const after = await identity();
       expect(after.releaseSha).toBe(target);
       expect(after.instanceId).not.toBe(before.instanceId);
@@ -2768,6 +2814,33 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
                 });
               }
               if (!capacity || !['6', '9'].includes(capacity) || capacities.has(capacity)) continue;
+              /* A TABLE RETIRED AFTER SELECTION IS NOT A LAYOUT (2026-12-10). Run
+                 48661334986 selected an occupied six-seat table; by the time the
+                 430px page opened it, the cluster had retired it: all six seats
+                 open and the app's own "This Table Moved" notice. The case then
+                 demanded avatars from an empty table. Only that pairing, no
+                 occupied seat AND the app declaring the table moved or closed,
+                 moves on to the next candidate. An occupied seat without an
+                 avatar, or an empty table the app still calls live, stays red. */
+              if ((await table.locator('.seat:not(.seat--empty)').count()) === 0) {
+                const retired = await page
+                  .getByText(
+                    /^(This Table Moved, Opening The Live One|This Table Is No Longer Running)$/
+                  )
+                  .first()
+                  .waitFor({ state: 'visible', timeout: 10_000 })
+                  .then(
+                    () => true,
+                    () => false
+                  );
+                if (retired) {
+                  await testInfo.attach(`${phoneWidth}px-retired-after-selection-${candidate.id}`, {
+                    contentType: 'application/json',
+                    body: JSON.stringify({ tableId: candidate.id, capacity, phoneWidth }),
+                  });
+                  continue;
+                }
+              }
               await expect(table.locator('.seat__avatar-img')).not.toHaveCount(0);
               await certifyMobileLiveTableLayout(page, testInfo, {
                 requireAvatarGrowth: true,
@@ -2896,10 +2969,21 @@ test.describe('production mobile WebKit live-table realtime continuity', () => {
             ? health.tableLiveness.map((row) => row.tableId)
             : [];
         };
+        // The MTT selector also refuses whole tournaments by their HUD clock;
+        // those tables were considered too (tournamentHudWitness.refusedTableIds).
+        const hudRefused = (
+          error.evidence.hudQualification as { refusedTableIds?: unknown } | null | undefined
+        )?.refusedTableIds;
         const { proof } = await proveMissingFixture(
           request,
           { format: gameFormat, minSeated: minimumStableSeats, clubIds: [CLUB_ID, UNION_ID] },
-          [...scopedRows('lastScopedHealth'), ...scopedRows('lastCandidateHealth')]
+          [
+            ...scopedRows('lastScopedHealth'),
+            ...scopedRows('lastCandidateHealth'),
+            ...(Array.isArray(hudRefused)
+              ? hudRefused.filter((id): id is string => typeof id === 'string')
+              : []),
+          ]
         );
         if (proof.verdict !== 'absent') throw missingFixtureError(proof, error.evidence);
         /* Nothing was observed, so nothing is certified AND nothing is

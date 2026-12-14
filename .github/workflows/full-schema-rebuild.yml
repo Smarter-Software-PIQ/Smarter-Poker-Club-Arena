@@ -23,17 +23,17 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 20
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           persist-credentials: false
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: Smarter-Poker/Smarter-Poker-World-Hub
           ref: f9a8fd5f75694a28ed85bbe704a12abfdec27669
           path: shared-hub-source
           sparse-checkout: supabase/migrations
           persist-credentials: false
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           repository: Smarter-Software-PIQ/Smarter-Poker-Club-Arena
           ref: 9d15966fd1fa33ac659c46992bffc83c18b17b71
@@ -52,7 +52,7 @@ jobs:
         run: bash scripts/schema-rebuild/run-image.sh "$PWD/schema-rebuild-results"
       - name: Preserve finite rebuild result
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: full-schema-rebuild-result
           path: schema-rebuild-results/

@@ -10,6 +10,7 @@
 
 import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import { Link, useLocation } from 'react-router-dom';
+import { useHeldTicketCount } from '../../hooks/useHeldTicketCount';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import {
   fetchQuickLinkClubs,
@@ -154,6 +155,10 @@ export default function ClubBottomNav({ clubId }: ClubBottomNavProps) {
     [location.pathname, location.search]
   );
   const resolvedClubId = useResolvedClubId(clubId, routeClubId);
+  /* Dan 2026-12-10: "make it more clear ... where to find the tickets, and
+     how many you have". A ticket waiting in this club shows on the Cashier
+     door from every page that carries the footer. */
+  const heldTickets = useHeldTicketCount(resolvedClubId);
   // Club Data is for the club's owner, admins and agents (Dan 2026-10-17:
   // "REGULAR PLAYER ACCOUNTS DONT SEE THE DATA BUTTON OR PAGES"). The server
   // answers who may see it (fn_ca_club_data_scope); until it has answered the
@@ -277,8 +282,23 @@ export default function ClubBottomNav({ clubId }: ClubBottomNavProps) {
                   aria-label={destination.label}
                   aria-current={activeTab === destination.key ? 'page' : undefined}
                   data-footer-control={destination.key}
+                  aria-describedby={
+                    destination.key === 'cashier' && heldTickets > 0
+                      ? 'footer-cashier-tickets'
+                      : undefined
+                  }
                 >
                   <span className={styles.visuallyHidden}>{destination.label}</span>
+                  {destination.key === 'cashier' && heldTickets > 0 ? (
+                    <span className={styles.ticketBadge} data-footer-ticket-count={heldTickets}>
+                      <span aria-hidden="true">{heldTickets > 99 ? '99+' : heldTickets}</span>
+                      <span id="footer-cashier-tickets" className={styles.visuallyHidden}>
+                        {heldTickets === 1
+                          ? '1 Ticket Ready In The Cashier'
+                          : `${heldTickets.toLocaleString()} Tickets Ready In The Cashier`}
+                      </span>
+                    </span>
+                  ) : null}
                 </Link>
               </li>
             ))}

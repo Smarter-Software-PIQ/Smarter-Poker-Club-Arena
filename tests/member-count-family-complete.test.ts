@@ -76,7 +76,9 @@ describe('the union total is the union, not the viewer', () => {
 
 describe('the admin dashboard stops paying for counts it discards', () => {
   it('asks for no exact count on either query', () => {
-    const block = sliceStatement(ADMIN, 'const [{ data: members }');
+    const block = sliceStatement(ADMIN, 'const [\n          { data: members, error: membersErr }');
+    expect(block).toContain("from('club_members')");
+    expect(block).toContain("from('club_announcements')");
     expect(block).not.toMatch(/count: 'exact'/);
   });
 

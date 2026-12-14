@@ -2,8 +2,13 @@ import { readFileSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { parse } from 'yaml';
 import { describe, expect, it } from 'vitest';
+import { unpinUses } from '../support/pinnedActions';
 
-const ci = parse(readFileSync('.github/workflows/ci.yml', 'utf8'));
+// 2026-12-11: every uses: is pinned to a commit SHA (check-actions-pinned.mjs
+// enforces it). The fingerprints below were reviewed against tags, so the
+// parsed ci.yml reads each pin back as its tag before it is compared.
+const ci = unpinUses(parse(readFileSync('.github/workflows/ci.yml', 'utf8')));
+// component-fixture-native-smoke.yml was already SHA-pinned; only comments were added.
 const native = parse(readFileSync('.github/workflows/component-fixture-native-smoke.yml', 'utf8'));
 const trusted =
   "github.repository_owner == 'Smarter-Software-PIQ' && github.repository_id == '1132369872'";
@@ -79,6 +84,13 @@ const normalizeRetainedOwnerScheduling = (job: { steps: Array<Record<string, unk
       'if [ "$SERVER_TEST_SHARD" = 8 ]; then\n' +
       `  npm test -- ${hudWrapper}\n` +
       'fi\n' +
+      // 2026-12-11: the shard's timing laws are measured alone, in their own sharded run, before the
+      // parallel run, which leaves them out (tests/a-timing-law-is-measured-alone.law.test.ts runs both).
+      "# Match release qualification: this shard's timing laws (server/src/testing/timingLaws.ts) are\n" +
+      '# measured first, one file at a time in one worker, and left out of the parallel run that follows.\n' +
+      'export SERVER_TIMING_LAWS=alone\n' +
+      'npm test -- --shard="$SERVER_TEST_SHARD/8"\n' +
+      'export SERVER_TIMING_LAWS=apart\n' +
       `npm test -- --exclude ${retainedWrapper} --shard="$SERVER_TEST_SHARD/8" --exclude ${censusWrapper} --exclude ${hudWrapper}\n`
   );
   full.run = '[[ "$SERVER_TEST_SHARD" =~ ^[1-4]$ ]]\nnpm test -- --shard="$SERVER_TEST_SHARD/4"\n';
@@ -251,6 +263,26 @@ const normalizeDailyMissionReceiptAddition = (job: { steps: Array<Record<string,
     'Diamond own hand history admits automatic membership and stays private'
   );
   // Pin the exact isolated receipt proof, then retain every historical workflow hash.
+  job.steps.splice(index, 1);
+};
+
+const promoRetryKeyRaceStep = {
+  name: 'Promo disbursement pays once per retry key under a race',
+  if: 'matrix.shard == 4',
+  'timeout-minutes': 5,
+  env: { PG_BIN: '/usr/lib/postgresql/17/bin' },
+  run: 'bash tests/sql/money-races-2026-12-10/run.sh',
+};
+const normalizePromoRetryKeyRaceAddition = (job: { steps: Array<Record<string, unknown>> }) => {
+  const index = job.steps.findIndex((step) => step.name === promoRetryKeyRaceStep.name);
+  expect(job.steps.filter((step) => step.name === promoRetryKeyRaceStep.name)).toHaveLength(1);
+  expect(job.steps[index]).toStrictEqual(promoRetryKeyRaceStep);
+  expect(job.steps[index - 1]?.name).toBe(backupSequenceStep.name);
+  expect(job.steps[index + 1]?.name).toBe(
+    'Runtime privilege changes preserve the schema DDL boundary'
+  );
+  // Security lane W1-C (2026-12-10): pin the exact two-session proof, then
+  // retain every historical workflow hash.
   job.steps.splice(index, 1);
 };
 
@@ -590,6 +622,52 @@ const horseOptionSwitchEvidenceStep = {
   env: { PG_BIN: '/usr/lib/postgresql/17/bin', TMPDIR: '${{ runner.temp }}' },
   run: 'bash scripts/ci/test-horse-option-switch-evidence-postgres.sh',
 };
+// Signup notification repair (PR #13109): the club join receipt proof runs on accounting shard 8
+// directly after the Horse option switch evidence proof and before the V31 behavior gate.
+const clubJoinNotificationStep = {
+  name: 'A club join persists its inviter notification receipt',
+  if: 'matrix.shard == 8',
+  'timeout-minutes': 15,
+  env: { PG_BIN: '/usr/lib/postgresql/17/bin', TMPDIR: '${{ runner.temp }}' },
+  run: 'python3 -B scripts/ci/test-recorded-referral-placement.py',
+};
+const normalizeClubJoinNotificationAddition = (job: { steps: Array<Record<string, unknown>> }) => {
+  const index = job.steps.findIndex((step) => step.name === clubJoinNotificationStep.name);
+  expect(job.steps.filter((step) => step.name === clubJoinNotificationStep.name)).toHaveLength(1);
+  expect(job.steps[index - 1]?.name).toBe(horseOptionSwitchEvidenceStep.name);
+  expect(job.steps[index]).toStrictEqual(clubJoinNotificationStep);
+  expect(job.steps[index + 1]?.name).toBe('Certified V31 PostgreSQL 17 behavior gate');
+  // Enforce the exact added native gate, preserving every historical job fingerprint.
+  job.steps.splice(index, 1);
+};
+
+// Message notification repair (PR #13111): the send intent proof runs on accounting shard 8
+// directly after the shared PostgreSQL 17 installation and before the MTT lobby entries proof.
+const messageNotificationIntentStep = {
+  name: 'A message commits notification intent before returning success',
+  if: 'matrix.shard == 8',
+  'timeout-minutes': 15,
+  env: { PG_BIN: '/usr/lib/postgresql/17/bin', TMPDIR: '${{ runner.temp }}' },
+  run: 'python3 -B scripts/ci/test-message-notification-intent.py',
+};
+const normalizeMessageNotificationIntentAddition = (job: {
+  steps: Array<Record<string, unknown>>;
+}) => {
+  const index = job.steps.findIndex((step) => step.name === messageNotificationIntentStep.name);
+  expect(job.steps.filter((step) => step.name === messageNotificationIntentStep.name)).toHaveLength(
+    1
+  );
+  expect(job.steps[index - 1]?.name).toBe(
+    'Install PostgreSQL 17 tools without a default database service'
+  );
+  expect(job.steps[index]).toStrictEqual(messageNotificationIntentStep);
+  expect(job.steps[index + 1]?.name).toBe(
+    'MTT lobby entries count committed registrations and rebuys'
+  );
+  // Enforce the exact added native gate, preserving every historical job fingerprint.
+  job.steps.splice(index, 1);
+};
+
 const normalizeHorseOptionSwitchEvidenceAddition = (job: {
   steps: Array<Record<string, unknown>>;
 }) => {
@@ -925,9 +1003,43 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
   it('preserves all other CI commands, gates, budgets, permissions and client partitions', () => {
     const fingerprint = (value: unknown) =>
       createHash('sha256').update(JSON.stringify(value)).digest('hex');
+    // Re-pinned 2026-12-10: the job also runs scripts/ci/gitleaks-pr-scan.sh
+    // (pinned gitleaks over every commit the change adds) and sparse-checks
+    // out that script and .gitleaks.toml.
     const CREDENTIAL_GATE_FINGERPRINT =
-      'da20329cc2efc94748c013d031a0e7f66407a72f9523da43476554c77972b69a';
+      '38167ab0e7888d2716adf97d5d9e9763ca908feb0c7a231af3f850daf48e3e17';
     const normalized = structuredClone(ci);
+    {
+      // Added 2026-12-11 (security lane X2): two dependency-free guardrail
+      // steps before any install. Pin their exact shape, then normalize them
+      // away so every prior fingerprint below stays as reviewed.
+      const steps = normalized.jobs.typecheck_compile.steps;
+      const at = steps.findIndex(
+        (step: { name?: string }) =>
+          step.name === 'Every action is pinned to a commit SHA and every lockfile entry is sound'
+      );
+      expect(at).toBe(3);
+      expect(steps[at]).toStrictEqual({
+        name: 'Every action is pinned to a commit SHA and every lockfile entry is sound',
+        run:
+          'node scripts/ci/check-actions-pinned.mjs\n' +
+          'node scripts/ci/check-lockfile-integrity.mjs\n' +
+          'node --test tests/operations/supply-chain-and-sensitive-paths.test.mjs\n',
+      });
+      expect(steps[at + 1]).toStrictEqual({
+        name: 'sensitive-paths-reviewed',
+        if: "github.event_name == 'pull_request'",
+        env: {
+          PR_BASE_SHA: '${{ github.event.pull_request.base.sha }}',
+          PR_HEAD_SHA: '${{ github.event.pull_request.head.sha }}',
+          PR_NUMBER: '${{ github.event.pull_request.number }}',
+          PR_BODY: '${{ github.event.pull_request.body }}',
+          GITHUB_TOKEN: '${{ github.token }}',
+        },
+        run: 'node scripts/ci/check-sensitive-paths-reviewed.mjs',
+      });
+      steps.splice(at, 2);
+    }
     normalizeDomainRegistrationAddition(normalized.jobs.typecheck_compile);
     {
       const compilerSteps = normalized.jobs.typecheck_compile.steps.filter(
@@ -987,6 +1099,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     normalizeNov30IncidentAddition(normalized.jobs.accounting_postgres);
     normalizeTournamentLockAddition(normalized.jobs.accounting_postgres);
     normalizeRootInstallAddition(normalized.jobs.accounting_postgres);
+    normalizePromoRetryKeyRaceAddition(normalized.jobs.accounting_postgres);
     normalizeBackupSequenceAddition(normalized.jobs.accounting_postgres);
     normalizeCashQueueFeedbackAddition(normalized.jobs.accounting_postgres);
     normalizeDailyMissionReceiptAddition(normalized.jobs.accounting_postgres);
@@ -1157,6 +1270,8 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
     );
     // Enforce the exact added native gate before checking every prior workflow fingerprint.
     bountySteps.splice(bountyIndex, 1);
+    normalizeMessageNotificationIntentAddition(normalized.jobs.accounting_postgres);
+    normalizeClubJoinNotificationAddition(normalized.jobs.accounting_postgres);
     const entriesStep = {
       name: 'MTT lobby entries count committed registrations and rebuys',
       if: 'matrix.shard == 4',
@@ -1828,6 +1943,7 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       },
     ];
     const pristine = structuredClone(ci.jobs.accounting_postgres);
+    normalizeClubJoinNotificationAddition(pristine);
     expect(() =>
       normalizeHorseOptionSwitchEvidenceAddition(structuredClone(pristine))
     ).not.toThrow();
@@ -1838,6 +1954,43 @@ describe('required CI uses a closed standard hosted capacity recovery', () => {
       );
       mutate(job.steps, index);
       expect(() => normalizeHorseOptionSwitchEvidenceAddition(job)).toThrow();
+    }
+  });
+
+  it('rejects missing, duplicate, displaced or weakened notification receipt proofs', () => {
+    const cases: Array<[(job: { steps: Array<Record<string, unknown>> }) => void, string]> = [
+      [normalizeClubJoinNotificationAddition, clubJoinNotificationStep.name],
+      [normalizeMessageNotificationIntentAddition, messageNotificationIntentStep.name],
+    ];
+    const mutations = [
+      (steps: Array<Record<string, unknown>>, index: number) => steps.splice(index, 1),
+      (steps: Array<Record<string, unknown>>, index: number) =>
+        steps.splice(index, 0, structuredClone(steps[index])),
+      (steps: Array<Record<string, unknown>>, index: number) => {
+        [steps[index], steps[index + 1]] = [steps[index + 1], steps[index]];
+      },
+      (steps: Array<Record<string, unknown>>, index: number) => {
+        steps[index].if = 'false';
+      },
+      (steps: Array<Record<string, unknown>>, index: number) => {
+        steps[index].run = String(steps[index].run) + ' || true';
+      },
+      (steps: Array<Record<string, unknown>>, index: number) => {
+        steps[index]['continue-on-error'] = true;
+      },
+      (steps: Array<Record<string, unknown>>, index: number) => {
+        delete steps[index]['timeout-minutes'];
+      },
+    ];
+    for (const [normalize, name] of cases) {
+      const pristine = structuredClone(ci.jobs.accounting_postgres);
+      expect(() => normalize(structuredClone(pristine))).not.toThrow();
+      for (const mutate of mutations) {
+        const job = structuredClone(pristine);
+        const index = job.steps.findIndex((step: Record<string, unknown>) => step.name === name);
+        mutate(job.steps, index);
+        expect(() => normalize(job)).toThrow();
+      }
     }
   });
 

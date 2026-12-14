@@ -33,6 +33,18 @@ import { resolveCosmetic } from '../cosmetics/avatarCosmetics';
 // Keep inlined here so the entry chunk does not pull in an extra module before first paint.
 const CHAT_MESSAGE_TYPE_EXCLUSION_OR =
   'type.is.null,type.not.in.(new_message,message,messenger_message,direct_message)';
+const BELL_NON_ALERT_TYPE_EXCLUSION_OR =
+  'type.is.null,type.not.in.(accounting_invoice_detail,tournament_blinding_off)';
+
+let notifMutationRevision = 0;
+
+function clearLocalNotificationCache(userId: string): void {
+  try {
+    localStorage.removeItem(`ca-notif-cache:v2:${userId}`);
+  } catch {
+    /* private mode */
+  }
+}
 
 /**
  * A header read that never reached the server: the phone dropped its radio, the
@@ -109,8 +121,17 @@ interface HeaderDataState {
   teardown: () => void;
 }
 
+function notifCountKey(userId: string | null): string | null {
+  return userId ? `ca-notif-count:${userId}` : null;
+}
+
+function msgCountKey(userId: string | null): string | null {
+  return userId ? `ca-msg-count:${userId}` : null;
+}
+
 // Hydrate from localStorage for instant badge display on SPA re-entry
-function hydrateCount(key: string): number {
+function hydrateCount(key: string | null): number {
+  if (!key) return 0;
   try {
     return parseInt(localStorage.getItem(key) || '0', 10) || 0;
   } catch {
@@ -118,11 +139,29 @@ function hydrateCount(key: string): number {
   }
 }
 
-function persistCount(key: string, value: number): void {
+function persistCount(key: string | null, value: number): void {
+  if (!key) return;
   try {
     localStorage.setItem(key, String(value));
   } catch {
     /* quota */
+  }
+}
+
+function syncAppBadge(total: number): void {
+  if (typeof navigator === 'undefined') return;
+  try {
+    const nav = navigator as Navigator & {
+      setAppBadge?: (count?: number) => Promise<void>;
+      clearAppBadge?: () => Promise<void>;
+    };
+    if (total > 0 && typeof nav.setAppBadge === 'function') {
+      void nav.setAppBadge(total).catch(() => {});
+    } else if (typeof nav.clearAppBadge === 'function') {
+      void nav.clearAppBadge().catch(() => {});
+    }
+  } catch {
+    /* Badging API unsupported */
   }
 }
 
@@ -216,6 +255,14 @@ function scheduleCount(kind: string, run: () => void | Promise<void>): void {
   }, COUNT_DEBOUNCE_MS);
 }
 
+function clearCountTimers(): void {
+  for (const kind of Object.keys(countTimers)) {
+    const existing = countTimers[kind];
+    if (existing) clearTimeout(existing);
+    delete countTimers[kind];
+  }
+}
+
 /*
  * UNREAD MESSAGES (fixed 2026-10-21). The badge used to count unread rows in
  * the legacy `messages` table. Nothing has written that table since the
@@ -267,8 +314,8 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
      cleared. Cosmetics come from the database or they do not appear. */
   equippedFrame: null,
   equippedAura: null,
-  notificationCount: hydrateCount('ca-notif-count'),
-  unreadMessages: hydrateCount('ca-msg-count'),
+  notificationCount: 0,
+  unreadMessages: 0,
 
   _loaded: false,
   _userId: null,
@@ -333,13 +380,15 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
 
   setNotificationCount: (count) => {
     set({ notificationCount: count });
-    persistCount('ca-notif-count', count);
+    persistCount(notifCountKey(get()._userId), count);
+    syncAppBadge(count + get().unreadMessages);
     masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count });
   },
 
   setUnreadMessages: (count) => {
     set({ unreadMessages: count });
-    persistCount('ca-msg-count', count);
+    persistCount(msgCountKey(get()._userId), count);
+    syncAppBadge(get().notificationCount + count);
     masterBus.emit('UNREAD_DM_COUNT_CHANGED', { userId: get()._userId || '', count });
   },
 
@@ -349,14 +398,17 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
      redirect. A failed write restores the previous count instead of lying. */
   clearUnreadNotifications: async (userId) => {
     const previous = get().notificationCount;
+    notifMutationRevision += 1;
     get().setNotificationCount(0);
+    clearLocalNotificationCache(userId);
     try {
       const { error } = await supabase
         .from('notifications')
-        .update({ read: true })
+        .update({ read: true, is_read: true })
         .eq('user_id', userId)
-        .eq('read', false);
+        .or('read.eq.false,read.is.null,is_read.eq.false,is_read.is.null');
       if (error) throw error;
+      masterBus.emit('NOTIFICATION_READ', { notifId: null, allRead: true, userId });
       return true;
     } catch (error) {
       reportError(error, 'useHeaderDataStore.clear_unread_notifications');
@@ -389,6 +441,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
     if (state._loaded && state._userId === userId) return;
 
     // If switching users, stop factories/bus listeners FIRST, then teardown old channel
+    clearCountTimers();
     if (state._busUnsubscribers.length > 0) {
       state._busUnsubscribers.forEach((unsub) => {
         try {
@@ -405,6 +458,16 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
 
     // Paint the cached avatar SYNCHRONOUSLY, before the fetch is even issued,
     // so the first frame of the header already has the player's face.
+    // When switching accounts (_userId !== userId), reset badge counts to the
+    // incoming user's own scoped storage key (0 if none) so account B can never
+    // inherit account A's badge if the initial read fails.
+    const isUserSwitch = state._userId !== userId;
+    const nextNotificationCount = isUserSwitch
+      ? hydrateCount(notifCountKey(userId))
+      : state.notificationCount;
+    const nextUnreadMessages = isUserSwitch
+      ? hydrateCount(msgCountKey(userId))
+      : state.unreadMessages;
     set({
       _loaded: true,
       _userId: userId,
@@ -412,10 +475,17 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
       profilePhotoUrl: null,
       arenaAvatarUrl: null,
       useAvatarAsProfilePic: false,
+      equippedFrame: null,
+      equippedAura: null,
       isVipActive: false,
       _vipFlag: false,
       _vipExpiresAt: null,
+      notificationCount: nextNotificationCount,
+      unreadMessages: nextUnreadMessages,
     });
+    if (isUserSwitch) {
+      syncAppBadge(nextNotificationCount + nextUnreadMessages);
+    }
 
     let appearanceReading = false;
     let appearanceRevision = 0;
@@ -478,8 +548,76 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
     };
 
     // ── Fetch initial data (non-blocking) ──
+    const queryUnreadNotifications = () =>
+      supabase
+        .from('personal_notifications')
+        .select('*', { count: 'exact', head: true })
+        .eq('user_id', userId)
+        .not('read', 'is', true)
+        .not('is_read', 'is', true)
+        .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR)
+        .or(BELL_NON_ALERT_TYPE_EXCLUSION_OR);
+
+    let initialRetryTimer: ReturnType<typeof setTimeout> | null = null;
+    const scheduleInitialRetry = () => {
+      if (initialRetryTimer) return;
+      initialRetryTimer = setTimeout(async () => {
+        initialRetryTimer = null;
+        if (get()._userId !== userId || get().refreshAppearance !== refreshAppearance) return; // User switched — abort retry
+        try {
+          const retryAppearanceRevision = appearanceRevision;
+          const retryNotifRevision = notifMutationRevision;
+          const [pR, nR, mR] = await Promise.all([
+            supabase
+              .from('profiles')
+              .select(
+                'avatar_url, arena_avatar_url, use_avatar_as_profile_pic, is_vip, vip_expires_at, equipped_frame, equipped_aura'
+              )
+              .eq('id', userId)
+              .maybeSingle(),
+            queryUnreadNotifications(),
+            fetchMessengerUnreadCount(),
+          ]);
+          if (get()._userId !== userId || get().refreshAppearance !== refreshAppearance) return;
+          if (pR.error) reportHeaderError(pR.error, 'useHeaderDataStore.avatar_fetch_retry');
+          if (nR.error)
+            reportHeaderError(nR.error, 'useHeaderDataStore.notification_count_fetch_retry');
+          if (
+            !pR.error &&
+            pendingPlayerAppearance.size === 0 &&
+            retryAppearanceRevision === appearanceRevision
+          ) {
+            get().setProfileHeaderData((pR.data ?? {}) as Record<string, unknown>);
+            get().setCosmetics(pR.data?.equipped_frame ?? null, pR.data?.equipped_aura ?? null);
+          }
+          const retryNotifCount =
+            nR.error || retryNotifRevision !== notifMutationRevision
+              ? get().notificationCount
+              : nR.count || 0;
+          const retryMsgCount = mR ?? get().unreadMessages;
+          set({
+            notificationCount: retryNotifCount,
+            unreadMessages: retryMsgCount,
+          });
+          persistCount(notifCountKey(userId), retryNotifCount);
+          persistCount(msgCountKey(userId), retryMsgCount);
+          syncAppBadge(retryNotifCount + retryMsgCount);
+          masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count: retryNotifCount });
+          masterBus.emit('UNREAD_DM_COUNT_CHANGED', { userId, count: retryMsgCount });
+        } catch (retryErr) {
+          reportError(retryErr, 'useHeaderDataStore.Retry_also_failed');
+          masterBus.emit('SHOW_TOAST', {
+            severity: 'warning',
+            message: 'Could not load notifications - pull to refresh',
+            source: 'HeaderDataStore',
+          });
+        }
+      }, 2000);
+    };
+
     (async () => {
       const initialAppearanceRevision = appearanceRevision;
+      const initialNotifRevision = notifMutationRevision;
       try {
         // Parallel fetch: avatar + notification count + message count
         const [profileResult, notifResult, msgResult] = await Promise.all([
@@ -490,12 +628,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
             )
             .eq('id', userId)
             .maybeSingle(),
-          supabase
-            .from('notifications')
-            .select('*', { count: 'exact', head: true })
-            .eq('user_id', userId)
-            .eq('read', false)
-            .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR),
+          queryUnreadNotifications(),
           fetchMessengerUnreadCount(),
         ]);
 
@@ -514,9 +647,13 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
         }
         if (notifResult.error) {
           reportHeaderError(notifResult.error, 'useHeaderDataStore.notification_count_fetch');
+          scheduleInitialRetry();
         }
 
-        const notifCount = notifResult.count || 0;
+        const notifCount =
+          notifResult.error || initialNotifRevision !== notifMutationRevision
+            ? get().notificationCount
+            : notifResult.count || 0;
         const msgCount = msgResult ?? get().unreadMessages;
 
         // A FAILED avatar read must not overwrite the cached one with null.
@@ -535,60 +672,15 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
         }
 
         set({ notificationCount: notifCount, unreadMessages: msgCount });
-        persistCount('ca-notif-count', notifCount);
-        persistCount('ca-msg-count', msgCount);
+        persistCount(notifCountKey(userId), notifCount);
+        persistCount(msgCountKey(userId), msgCount);
+        syncAppBadge(notifCount + msgCount);
         masterBus.emit('NOTIFICATION_COUNT_CHANGED', { count: notifCount });
         masterBus.emit('UNREAD_DM_COUNT_CHANGED', { userId, count: msgCount });
       } catch (e) {
         reportHeaderError(e, 'useHeaderDataStore.Initial_load_failed');
         // Retry once after 2s — transient network failures are common on mobile
-        setTimeout(async () => {
-          if (get()._userId !== userId || get().refreshAppearance !== refreshAppearance) return; // User switched — abort retry
-          try {
-            const retryAppearanceRevision = appearanceRevision;
-            const [pR, nR, mR] = await Promise.all([
-              supabase
-                .from('profiles')
-                .select(
-                  'avatar_url, arena_avatar_url, use_avatar_as_profile_pic, is_vip, vip_expires_at, equipped_frame, equipped_aura'
-                )
-                .eq('id', userId)
-                .maybeSingle(),
-              supabase
-                .from('notifications')
-                .select('*', { count: 'exact', head: true })
-                .eq('user_id', userId)
-                .eq('read', false)
-                .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR),
-              fetchMessengerUnreadCount(),
-            ]);
-            if (get()._userId !== userId || get().refreshAppearance !== refreshAppearance) return;
-            if (pR.error) reportHeaderError(pR.error, 'useHeaderDataStore.avatar_fetch_retry');
-            if (nR.error)
-              reportHeaderError(nR.error, 'useHeaderDataStore.notification_count_fetch_retry');
-            if (
-              !pR.error &&
-              pendingPlayerAppearance.size === 0 &&
-              retryAppearanceRevision === appearanceRevision
-            ) {
-              get().setProfileHeaderData((pR.data ?? {}) as Record<string, unknown>);
-              get().setCosmetics(pR.data?.equipped_frame ?? null, pR.data?.equipped_aura ?? null);
-            }
-            set({
-              notificationCount: nR.count || 0,
-              unreadMessages: mR ?? get().unreadMessages,
-            });
-            persistCount('ca-notif-count', nR.count || 0);
-            persistCount('ca-msg-count', mR ?? get().unreadMessages);
-          } catch (retryErr) {
-            reportError(retryErr, 'useHeaderDataStore.Retry_also_failed');
-            masterBus.emit('SHOW_TOAST', {
-              severity: 'warning',
-              message: 'Could not load notifications - pull to refresh',
-              source: 'HeaderDataStore',
-            });
-          }
-        }, 2000);
+        scheduleInitialRetry();
       }
     })();
 
@@ -602,20 +694,18 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
 
     const refreshAllHeaderCounts = () => {
       scheduleCount('notifications', async () => {
+        const startRev = notifMutationRevision;
         try {
-          const { count, error } = await supabase
-            .from('notifications')
-            .select('*', { count: 'exact', head: true })
-            .eq('user_id', userId)
-            .eq('read', false)
-            .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR);
+          const { count, error } = await queryUnreadNotifications();
           if (error) {
-            reportError(error, 'useHeaderDataStore.refreshAllHeaderCounts');
+            reportHeaderError(error, 'useHeaderDataStore.refreshAllHeaderCounts');
             return;
           }
-          if (get()._userId === userId) get().setNotificationCount(count || 0);
+          if (get()._userId === userId && startRev === notifMutationRevision) {
+            get().setNotificationCount(count || 0);
+          }
         } catch (e) {
-          reportError(e, 'useHeaderDataStore.async');
+          reportHeaderError(e, 'useHeaderDataStore.async');
           /* silent */
         }
       });
@@ -713,16 +803,18 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
           // counts. Coalesced: a burst now costs one query. A badge does not
           // need sub-second precision.
           scheduleCount('notifications', async () => {
+            const startRev = notifMutationRevision;
             try {
-              const { count } = await supabase
-                .from('notifications')
-                .select('*', { count: 'exact', head: true })
-                .eq('user_id', userId)
-                .eq('read', false)
-                .or(CHAT_MESSAGE_TYPE_EXCLUSION_OR);
-              if (get()._userId === userId) get().setNotificationCount(count || 0);
+              const { count, error } = await queryUnreadNotifications();
+              if (error) {
+                reportHeaderError(error, 'useHeaderDataStore.realtime_notification_count');
+                return;
+              }
+              if (get()._userId === userId && startRev === notifMutationRevision) {
+                get().setNotificationCount(count || 0);
+              }
             } catch (e) {
-              reportError(e, 'useHeaderDataStore.async');
+              reportHeaderError(e, 'useHeaderDataStore.async');
               /* silent */
             }
           });
@@ -806,6 +898,10 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
     connectHeaderChannel();
 
     const stopAdmission = () => {
+      if (initialRetryTimer) {
+        clearTimeout(initialRetryTimer);
+        initialRetryTimer = null;
+      }
       if (reconnectTimer) {
         clearTimeout(reconnectTimer);
         reconnectTimer = null;
@@ -819,9 +915,14 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
     // ── Bus listeners for in-app actions (instant, no realtime delay) ──
     // CRITICAL: Store unsubscribe functions to prevent zombie listeners on logout/login
     const unsubNotifRead = masterBus.subscribe('NOTIFICATION_READ', (event) => {
+      if (event.payload?.userId && event.payload.userId !== userId) return;
+      notifMutationRevision += 1;
       if (event.payload?.allRead) {
-        get().setNotificationCount(0);
+        if (get().notificationCount !== 0) get().setNotificationCount(0);
       } else {
+        // page_notifications (`source: 'poker'`) are not part of personal_notifications;
+        // do not under-count the Club Arena bell badge when a single poker row is read.
+        if (event.payload?.source === 'poker') return;
         const current = get().notificationCount;
         get().setNotificationCount(Math.max(0, current - 1));
       }
@@ -832,7 +933,8 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
         // Self-echo guard: skip if count is already the same (avoids redundant localStorage write)
         if (event.payload.count === get().unreadMessages) return;
         set({ unreadMessages: event.payload.count });
-        persistCount('ca-msg-count', event.payload.count);
+        persistCount(msgCountKey(userId), event.payload.count);
+        syncAppBadge(get().notificationCount + event.payload.count);
       }
     });
 
@@ -869,9 +971,31 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
       }
     });
 
-    // Messages badge drift correction: a conversation read in the Hub (another
-    // tab or device) lowers the count without any Club Arena event, so poll
-    // once a minute while the tab is visible and again when it regains focus.
+    // Messages & notifications badge drift correction: a conversation or
+    // notification read/deleted on World Hub or another device lowers the count
+    // without a Club Arena Realtime DELETE event, so refresh on tab focus/online.
+    let lastNotifFocusRefreshAt = 0;
+    const refreshNotifBadgeOnFocus = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastNotifFocusRefreshAt < 10_000) return;
+      lastNotifFocusRefreshAt = now;
+      scheduleCount('notifications', async () => {
+        const startRev = notifMutationRevision;
+        try {
+          const { count, error } = await queryUnreadNotifications();
+          if (error) {
+            reportHeaderError(error, 'useHeaderDataStore.focus_notification_count');
+            return;
+          }
+          if (get()._userId === userId && startRev === notifMutationRevision) {
+            get().setNotificationCount(count || 0);
+          }
+        } catch (e) {
+          reportHeaderError(e, 'useHeaderDataStore.focus_notification_count');
+        }
+      });
+    };
     const refreshMessageBadge = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       scheduleCount('messages', async () => {
@@ -879,14 +1003,24 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
         if (count !== null && get()._userId === userId) get().setUnreadMessages(count);
       });
     };
+    const onBadgeFocus = () => {
+      refreshMessageBadge();
+      refreshNotifBadgeOnFocus();
+    };
     const messageBadgeTimer = setInterval(refreshMessageBadge, 60_000);
     if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', refreshMessageBadge);
+      document.addEventListener('visibilitychange', onBadgeFocus);
+    }
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', refreshNotifBadgeOnFocus);
     }
     const stopMessageBadgePoll = () => {
       clearInterval(messageBadgeTimer);
       if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', refreshMessageBadge);
+        document.removeEventListener('visibilitychange', onBadgeFocus);
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', refreshNotifBadgeOnFocus);
       }
     };
 
@@ -906,6 +1040,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
 
   teardown: () => {
     const state = get();
+    clearCountTimers();
     // Unsubscribe bus listeners & channel factories FIRST so health monitor does not rebuild
     state._busUnsubscribers.forEach((unsub) => {
       try {
@@ -920,6 +1055,10 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
     }
     // Clear localStorage counts to prevent cross-user data bleed
     try {
+      const prevNotifKey = notifCountKey(state._userId);
+      const prevMsgKey = msgCountKey(state._userId);
+      if (prevNotifKey) localStorage.removeItem(prevNotifKey);
+      if (prevMsgKey) localStorage.removeItem(prevMsgKey);
       localStorage.removeItem('ca-notif-count');
       localStorage.removeItem('ca-msg-count');
       localStorage.removeItem(AVATAR_KEY);
@@ -927,6 +1066,7 @@ export const useHeaderDataStore = create<HeaderDataState>()((set, get) => ({
     } catch {
       /* quota */
     }
+    syncAppBadge(0);
     set({
       avatarUrl: null,
       profilePhotoUrl: null,

@@ -23,6 +23,12 @@ import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
 import { ArenaReadings, ArenaRow, ArenaState, type ArenaTone } from '../../components/ops/ArenaOps';
 import { useArenaClubName } from '../../components/ops/useArenaClubName';
 import { LEGAL_CENTER, LEGAL_CENTER_ENTRIES } from '../legalCenterContent';
+import {
+  readTicketBook,
+  TICKETS_CHANGED_EVENT,
+  type TicketBook,
+} from '../../services/CashierTicketBook';
+import { reportError } from '../../utils/errorReporter';
 import styles from './ArenaWorkspacePages.module.css';
 
 interface WorkspaceLink {
@@ -541,6 +547,33 @@ export function LegalWorkspacePage() {
 
 export function ClubFinanceWorkspacePage() {
   const { links, alerts, overview, readingState } = useClubWorkspaceGroup('finance');
+  const clubId = overview?.club.id ?? null;
+  const canViewFinance = overview?.viewer.can_view_finance === true;
+  const [ticketBook, setTicketBook] = useState<TicketBook | null>(null);
+
+  useEffect(() => {
+    setTicketBook(null);
+    if (!clubId || !canViewFinance) return;
+    let live = true;
+    let version = 0;
+    const load = async () => {
+      const mine = ++version;
+      try {
+        const book = await readTicketBook(clubId);
+        if (live && mine === version) setTicketBook(book);
+      } catch (e) {
+        reportError(e, 'ClubFinanceWorkspacePage.readTicketBook');
+      }
+    };
+    const onChanged = () => void load();
+    void load();
+    window.addEventListener(TICKETS_CHANGED_EVENT, onChanged);
+    return () => {
+      live = false;
+      window.removeEventListener(TICKETS_CHANGED_EVENT, onChanged);
+    };
+  }, [clubId, canViewFinance]);
+
   const kpis = overview?.kpis;
   const counts = overview?.counts;
   const readings: WorkspaceReading[] = [];
@@ -557,9 +590,16 @@ export function ClubFinanceWorkspacePage() {
     readings.push({ label: 'Hands Today', value: formatInt(kpis.hands_today) });
   }
   if (counts) {
+    const hasClubTicketLiability =
+      ticketBook?.clubOutstandingCount != null && ticketBook?.clubOutstandingValue != null;
+    const ticketsOutstandingValue = hasClubTicketLiability
+      ? ticketBook.clubOutstandingCount! > 0
+        ? `${formatInt(ticketBook.clubOutstandingCount!)} · ${compactChips(ticketBook.clubOutstandingValue!)}`
+        : '0'
+      : formatInt(counts.tickets_outstanding);
     readings.push({
       label: 'Tickets Outstanding',
-      value: formatInt(counts.tickets_outstanding),
+      value: ticketsOutstandingValue,
     });
   }
   return (

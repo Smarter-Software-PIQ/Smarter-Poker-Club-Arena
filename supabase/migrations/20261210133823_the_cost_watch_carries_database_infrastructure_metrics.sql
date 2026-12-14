@@ -40,7 +40,12 @@
 --    live row "Horse Journal Retirement Gap" (red when the 30 minute pace is
 --    not published). Same signature and keys; the email renders every row the
 --    database sends, so no app change is needed. Body = 20261207170249's
---    (production md5 pinned below) plus anchored additions.
+--    plus the tournament rows 20261210073731 added (production md5 pinned
+--    below), plus anchored additions. REPAIRED IN PLACE 2026-12-10, before
+--    this file ever installed: it was written over the body from before
+--    073731 (pin 81009bb2), and the two merged three seconds apart, so the
+--    applier refused it with INFRA_COST_WATCH_PREIMAGE_DRIFT and every later
+--    ordinary file queued behind it. Keeping the tournament rows is the fix.
 --
 -- NOT AVAILABLE, AND WHY: billed realtime messages and peak realtime
 -- connections. The Management API's organisation usage endpoints answer
@@ -61,7 +66,7 @@ SET LOCAL statement_timeout = '10s';
 DO $pre$
 BEGIN
   IF md5(pg_get_functiondef('public.fn_sp_digest_cost_watch(date)'::regprocedure))
-     IS DISTINCT FROM '81009bb24298e38e9f6d94a640b2c7fc' THEN
+     IS DISTINCT FROM '1fc608742dec51f8d5b86c8f087949c2' THEN
     RAISE EXCEPTION 'INFRA_COST_WATCH_PREIMAGE_DRIFT: fn_sp_digest_cost_watch is not the pinned preimage';
   END IF;
 END
@@ -466,7 +471,7 @@ BEGIN
     'recorded', true,
     'cost_recorded', (m -> 'cost') IS NOT NULL AND NOT ((m -> 'cost') ? 'unavailable'),
     'unavailable', m #>> '{cost,unavailable}',
-    'rows', v_rows,
+    'rows', v_rows || public.fn_sp_digest_tournament_watch(p_day),
     'regression', v_worst);
 END
 $function$;
@@ -516,7 +521,10 @@ BEGIN
   ON CONFLICT (day) DO NOTHING;
   v_watch := public.fn_sp_digest_cost_watch('2001-01-02');
   SELECT array_agg(r ->> 'label') INTO v_labels FROM jsonb_array_elements(v_watch -> 'rows') r;
-  IF NOT (v_watch ->> 'recorded')::boolean OR array_length(v_labels, 1) <> 19
+  IF NOT (v_watch ->> 'recorded')::boolean OR array_length(v_labels, 1) <> 19 + jsonb_array_length(public.fn_sp_digest_tournament_watch('2001-01-02'))
+     OR (SELECT COALESCE(jsonb_agg(r.value ORDER BY r.ordinality), '[]'::jsonb)
+           FROM jsonb_array_elements(v_watch -> 'rows') WITH ORDINALITY AS r(value, ordinality)
+          WHERE r.ordinality > 19) IS DISTINCT FROM public.fn_sp_digest_tournament_watch('2001-01-02')
      OR v_labels[11] <> 'Database CPU Busy' OR v_labels[17] <> 'Realtime Requests'
      OR v_labels[18] <> 'Horse Journal Retirement Gap' OR v_labels[19] <> 'Largest Change For The Worse'
      OR (v_watch #>> '{rows,10,value}') <> '30.0%' THEN
@@ -536,7 +544,7 @@ $probe$;
 -- Declare the post-image, so a later migration that pins this body knows it.
 DO $post_images$
 BEGIN
- IF md5(pg_get_functiondef('public.fn_sp_digest_cost_watch(date)'::regprocedure)) IS DISTINCT FROM '95f8de3fbcd7178daa482bc211a1bd08' THEN
+ IF md5(pg_get_functiondef('public.fn_sp_digest_cost_watch(date)'::regprocedure)) IS DISTINCT FROM '233a81f248aa04e068a42b3fecb15cbf' THEN
   RAISE EXCEPTION 'Post-image differs for public.fn_sp_digest_cost_watch(date)'; END IF;
 END $post_images$;
 

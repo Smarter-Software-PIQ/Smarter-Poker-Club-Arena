@@ -1,0 +1,9 @@
+# tests/desktop-p4d-fullscreen-splitscreen-recovery.law.test.ts
+
+Locks down the permanent desktop Auto-Fit fullscreen -> split-screen and hidden-tab recovery invariants (PR 4D, live player report from `"the rake"`, 2026-12-12):
+
+1. `TablePage.tsx` passes canonical stage width (`seatStageWidth = desktopFit.fit.active ? desktopFit.fit.stageWidthPx : seatViewportWidth`) into `fitSeatToViewport`, `seatPodPx` (seat placement and bet-chip loops), `boardCardWidthPx`, and `tabledCardWidthPx`, and reconciles `scalerLayoutLeftPx(tableScalerRef.current)` in a post-commit `useLayoutEffect` keyed to stage/viewport/visibility/wing changes rather than stale pre-commit render reads or `display: none` (`0x0`) tabs.
+2. `useDesktopTableFit.ts`, `TableTabBar.tsx`, `MultiTablePage.tsx`, and `useProtectedCardLayout.ts` re-synchronize dimensions on `fullscreenchange`, `(display-mode: fullscreen)`, `visibilitychange`, `pageshow`, and `isVisible` return, include `tableRenderScale(scaler)` and `.table-page--desktop-stage` in layout cache keys, guard against `display: none` `0x0` measurements, and clear stale `--sp-fan-clear-x/y` offsets.
+3. `useTableEnvironment.ts` gates `screen.orientation.lock('portrait')` behind `devicePortraitPhoneWidth() !== null` so desktop / 2-in-1 laptops are never orientation-locked during fullscreen transitions.
+4. `desktopTableFit.ts` extends Auto-Fit to narrow desktop split-screen windows (`481..768px`, e.g. Windows half-screen snap `640px`, `683px`, `768px`) strictly when `finePointer && hoverCapable && screenWidth >= 1024`, keeping phones, iPads, and mobile/tablet emulations untouched.
+5. `TablePage.css` and `SeatSlot.css` scope narrow split-screen and short-landscape desktop overrides strictly to `.table-page--desktop-stage` with `.table-scaler` specificity `<= 4` (`< 5` vs `SharedTableStage.css`) and zero `:hover` selectors.

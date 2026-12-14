@@ -46,7 +46,12 @@ when it is flipped to true).
 
 ## Registering an option (one line)
 
-Add the option to `OPTION_SHADOW_STAGE` in `HorseOptionShadowStage.ts`, in the games and streets it acts in:
+A NEW option (2026-12-10, CLAUDE.md 10.89) declares its entry in its own declaration,
+`server/src/engine/horseOptions/declared/<option>.json`: `"shadowStage": { "games": [4, 5], "streets": ["turn"],
+"companions": ["omahaFacingBetEv"] }` (hold'em: `"games": ["nlh_tournament"]`). The literal below is frozen: an option
+already in it keeps its entry there; an entry that needs an `eligible` function is still a source edit. The old form,
+for the entries already listed, was to add the option to `OPTION_SHADOW_STAGE` in `HorseOptionShadowStage.ts`, in the
+games and streets it acts in:
 
 ```ts
   // <lane> <date>: <one line on where it acts>

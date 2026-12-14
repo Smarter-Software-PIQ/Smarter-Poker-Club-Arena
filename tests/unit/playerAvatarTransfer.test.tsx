@@ -2,6 +2,7 @@ import React from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render } from '@testing-library/react';
 import { PlayerAvatar, type AvatarSize } from '../../src/components/avatars/PlayerAvatar';
+import { generateAvatarSvg, getDefaultPokerAvatarUrl } from '../../src/utils/avatarGenerator';
 
 const original = 'https://project.supabase.co/storage/v1/object/public/avatars/portrait.jpg?v=7';
 afterEach(cleanup);
@@ -24,8 +25,14 @@ describe('PlayerAvatar transfer size', () => {
     expect(url.searchParams.get('v')).toBe('7');
   });
 
+  it('resolves Hub-relative avatar library paths to the Smarter.Poker origin', () => {
+    const { getByRole } = render(<PlayerAvatar src="/avatars/table/free_shark.webp" />);
+    expect(getByRole('img').getAttribute('src')).toMatch(
+      /^https:\/\/smarter\.poker\/avatars\/table\/free_shark(?:@2x)?\.webp(?:\?art=.*)?$/
+    );
+  });
+
   it.each([
-    '/avatars/table/free_shark.webp',
     'https://images.example.com/photo.jpg',
     'https://project.supabase.co/storage/v1/object/sign/avatars/photo.jpg?token=fixture',
     'data:image/svg+xml,%3Csvg%2F%3E',
@@ -37,13 +44,14 @@ describe('PlayerAvatar transfer size', () => {
     expect(getByRole('img').getAttribute('src')).toBe(src);
   });
 
-  it('falls back to the original once if resizing fails, then to the existing default', () => {
+  it('falls back to the original once if resizing fails, then to Shadow Ninja (never a letter SVG)', () => {
     const { getByRole } = render(<PlayerAvatar src={original} />);
     const img = getByRole('img');
     fireEvent.error(img);
     expect(img.getAttribute('src')).toBe(original);
     fireEvent.error(img);
-    expect(img.getAttribute('src')).toMatch(/^data:image\/svg\+xml,/);
+    expect(img.getAttribute('src')).toBe(getDefaultPokerAvatarUrl());
+    expect(img.getAttribute('src')).not.toMatch(/^data:image\/svg\+xml,/);
   });
 
   it('updates the image when a player changes their portrait after a failure', () => {
@@ -54,9 +62,12 @@ describe('PlayerAvatar transfer size', () => {
     expect(getByRole('img').getAttribute('src')).toContain('/replacement.jpeg?v=7&width=168');
   });
 
-  it('retains initials when the player has no image', () => {
-    const { queryByRole, getByText } = render(<PlayerAvatar name="Two Words" />);
-    expect(queryByRole('img')).toBeNull();
-    expect(getByText('TW')).toBeTruthy();
+  it('renders Shadow Ninja instead of letter initials when the player has no image or a legacy letter SVG', () => {
+    const { getByRole, queryByText, rerender } = render(<PlayerAvatar name="Two Words" />);
+    expect(getByRole('img').getAttribute('src')).toBe(getDefaultPokerAvatarUrl());
+    expect(queryByText('TW')).toBeNull();
+
+    rerender(<PlayerAvatar name="Two Words" src={generateAvatarSvg('u-1', 'Two Words')} />);
+    expect(getByRole('img').getAttribute('src')).toBe(getDefaultPokerAvatarUrl());
   });
 });

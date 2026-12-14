@@ -81,7 +81,7 @@ function fixture(overrides: Partial<EngineWebSocketServerOptions> = {}) {
 const subscribe = (ws: FakeWs, tableId = TABLE_A) => ws.receive({ type: 'SUBSCRIBE', tableId });
 const flush = () => vi.advanceTimersByTimeAsync(0);
 beforeEach(() => {
-  vi.useFakeTimers();
+  vi.useFakeTimers({ now: Date.UTC(2026, 11, 11, 18, 0, 0) });
   sockets = [];
 });
 afterEach(() => {

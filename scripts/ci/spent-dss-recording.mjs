@@ -16,8 +16,10 @@ export const DSS_READER_SHA256 = 'cfd72fac9f76598ddebe0b4d4e765455970677ee58fda7
 // On 2026-12-02 the workflow upgraded Node 20 -> 22 and actions/setup-node@v4
 // -> @v6 with zero changes to retirement proof, historical bytes or grants.
 // The December 7 audit also reads Club Commander migration filenames.
+// 2026-12-11: its actions are pinned to commit SHAs (check-actions-pinned.mjs);
+// no other byte changed.
 export const DSS_WORKFLOW_SHA256 =
-  'dc0fa8fb8c23e9b793542992b045bb9bcf1f68cc29ac7de778b55882c292059d';
+  'd6809a985dc7ad99d9777fdda2f518475f7f515244266a8c61fbfba816107f5f';
 export const DSS_HISTORY_VERSION = '20261012040553';
 export const DSS_HISTORY_FILE =
   'supabase/migrations/20261012040553_ops_dss_joins_midway_union_at_noon_20261012.sql';

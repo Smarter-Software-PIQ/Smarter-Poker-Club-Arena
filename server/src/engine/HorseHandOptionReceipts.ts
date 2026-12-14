@@ -24,6 +24,7 @@
  * decision path and the action path gain no await, I/O or database call.
  * Pinned by HorseHandOptionReceipts.law.test.ts.
  */
+import { HORSE_OPTION_DECLARATIONS } from './horseOptions/HorseOptionDeclarations.js';
 
 /** The options whose changed decisions are recorded per hand. An option joins by being listed here and
  * recording a rule receipt under its own name where it changes the action (BrainTelemetry.noteDecisionRuleReceipt). */
@@ -33,10 +34,36 @@
  * is read from the hand, not from a replay. Their decisions record a named rule receipt (noteDecisionRuleReceipt);
  * HAND_OPTION_RULE_RECEIPTS names the option each such receipt belongs to. Option names and action words only.
  */
+/**
+ * DECLARED OPTIONS (2026-12-10): a new option's per-hand receipts are its declaration's "handReceipts"
+ * (horseOptions/declared/<option>.json): the option joins HAND_OPTION_RECEIPT_OPTIONS and each rule receipt maps to
+ * it. The one import of this module is that declarations module: frozen data read once at boot, before any
+ * decision, and nothing it exports reads a file (HorseHandOptionReceipts.law.test.ts, section B).
+ */
+const DECLARED_HAND_RULE_RECEIPTS: Readonly<Record<string, string>> = Object.freeze(
+  Object.fromEntries(
+    HORSE_OPTION_DECLARATIONS.flatMap((d) =>
+      (d.handReceipts?.ruleReceipts ?? []).map((k) => [k, d.name])
+    )
+  )
+);
+// a new option joins the list; an amendment's rule receipts map to its existing option, already listed
+const DECLARED_HAND_RECEIPT_OPTIONS: readonly string[] = Object.freeze(
+  HORSE_OPTION_DECLARATIONS.filter((d) => d.kind === 'option' && d.handReceipts !== undefined).map(
+    (d) => d.name
+  )
+);
+
 export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_people_prior_changed: 'omahaFacingBetPriorIsPeopleMeasured',
+  // lead-17 defend-v1 2026-12-10: the defended price's call or fold differs from the served verdict's
+  omaha_defend_changed: 'omahaFacingBetIsDefendedAtIndifference',
+  // lead-17 defend-v2 2026-12-10: the shown-strength price's call or fold differs from the served verdict's
+  omaha_shown_defence_changed: 'omahaFacingBetDefenceIsShownStrengthPriced',
   // omahaPeopleTablesArePerPlayer (lead-16 2026-12-08): the decision with the option off, compared in HorseLogic.decide
   omaha_people_tables_per_player_changed: 'omahaPeopleTablesArePerPlayer',
+  // omahaRiverFacingBetPriorIsPeopleMeasured (lead-17 river-restore 2026-12-09): the river-only people price changed the verdict
+  omaha_river_only_people_prior_changed: 'omahaRiverFacingBetPriorIsPeopleMeasured',
   // omahaFacingBetTablesArePerPlayer (lead-16 people-calls 2026-12-08): the decision with the option off, in HorseLogic.decide
   omaha_facing_bet_tables_per_player_changed: 'omahaFacingBetTablesArePerPlayer',
   omaha_turn_line_prior_changed: 'omahaTurnFacingBetPriorIsLineSplit',
@@ -70,6 +97,7 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   horse_slowplay_priced_bet: 'horseSlowplayIsPriced',
   omaha_token_call_equity_node_keyed: 'omahaCheapCallEquityIsNodeKeyed',
   plo6_equity_budget_measured: 'plo6EquityBudgetIsMeasured',
+  plo6_river_facing_composition_changed: 'plo6RiverFacingBetIsCompositionPriced',
   plo6_river_bluff_priced_v2: 'plo6RiverBluffIsPricedOnPeopleFoldsV2',
   holdem_river_people_prior_call: 'holdemRiverFacingBetPriorIsPeopleMeasured',
   omaha_thin_value_priced_bet: 'omahaThinValueBetIsPricedOnContinuingRange',
@@ -116,6 +144,8 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   omaha_small_bet_range_protected_changed: 'omahaSmallBetRangeIsProtected',
   omaha_hud_recency_changed: 'omahaHudReadsAreRecencyBlended',
   omaha_deep_turn_realization_changed: 'omahaDeepTurnRealizationIsDynamic',
+  // PLO lead-18 turn-gap 2026-12-10: pricing the turn call against all-ins as final changed the verdict
+  omaha_turn_all_in_call_final_changed: 'omahaTurnCallAgainstAnAllInIsFinal',
   omaha_bet_size_elasticity_changed: 'omahaBetSizeReadsFoldElasticity',
   omaha_seat_relative_aggression_changed: 'omahaSeatRelativeAggressionIsPriced',
   // lead-15 FIND15 2026-12-05: the one-size premium 4-bet (switchable since the preflop hold was lifted by name)
@@ -126,15 +156,42 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   // PLO lead-16 holdem-honest-v2 2026-12-08: the facing bet priced on the bettor's own evidence (call -> fold, fold -> call)
   holdem_own_evidence_call: 'holdemFacingBetIsPlannedOnOwnEvidence',
   holdem_own_evidence_fold: 'holdemFacingBetIsPlannedOnOwnEvidence',
+  // PLO lead-17 nlh-rejam 2026-12-10: the re-jam call priced on the measured re-jam range (fold -> call, call -> fold)
+  holdem_tournament_rejam_measured_call: 'holdemTournamentRejamCallReadsMeasuredRange',
+  holdem_tournament_rejam_measured_fold: 'holdemTournamentRejamCallReadsMeasuredRange',
+  // PLO lead-17 nlh-rejam2 2026-12-10: the successor (same decision, lower cost)
+  holdem_tournament_rejam_precomputed_call: 'holdemTournamentRejamCallReadsPrecomputedRange',
+  holdem_tournament_rejam_precomputed_fold: 'holdemTournamentRejamCallReadsPrecomputedRange',
+  // PLO lead-17 nlh-bd2 2026-12-10: the blind defence priced robustly (the decision replaced, by what)
+  holdem_tournament_blind_defence_robust_fold: 'holdemTournamentBlindDefenceIsRobustlyPriced',
+  holdem_tournament_blind_defence_robust_call: 'holdemTournamentBlindDefenceIsRobustlyPriced',
+  holdem_tournament_blind_defence_robust_all_in: 'holdemTournamentBlindDefenceIsRobustlyPriced',
+  // PLO lead-17 nlh-hu 2026-12-10: the short-handed blind price changed the answer (fold / call / jam)
+  holdem_tournament_short_handed_fold: 'holdemTournamentShortHandedBlindsArePriced',
+  holdem_tournament_short_handed_call: 'holdemTournamentShortHandedBlindsArePriced',
+  holdem_tournament_short_handed_jam: 'holdemTournamentShortHandedBlindsArePriced',
+  // PLO lead-17 nlh-hu2 2026-12-10: the successor (reads the opener's own record; the solved jam-or-fold structure)
+  holdem_tournament_short_handed_ro_fold: 'holdemTournamentShortHandedBlindsReadTheOpener',
+  holdem_tournament_short_handed_ro_call: 'holdemTournamentShortHandedBlindsReadTheOpener',
+  holdem_tournament_short_handed_ro_jam: 'holdemTournamentShortHandedBlindsReadTheOpener',
   holdem_cash_adaptation_parity_preflop_changed: 'holdemCashAdaptationParityIsPriced',
   holdem_cash_adaptation_parity_turn_bluff_bet: 'holdemCashAdaptationParityIsPriced',
   holdem_cash_adaptation_parity_opening_changed: 'holdemCashAdaptationParityIsPriced',
   holdem_cash_adaptation_parity_small_bet_changed: 'holdemCashAdaptationParityIsPriced',
   // 2026-12-06 NLH tournament Burls & Wave-2 parity + short-stack/PKO + ICM table-shared cache + aggression registration
   holdem_tourney_postflop_parity_changed: 'holdemTournamentPostflopParityIsPriced',
+  // nlh-phase2 2026-12-10: the action of each decision in which a style read was kept in a bounty event (before none)
+  holdem_style_read_kept_in_bounty_decided: 'holdemStyleReadsStayInBountyEvents',
   holdem_tourney_short_stack_bounty_changed: 'holdemTournamentShortStackAndBountyIsPriced',
   holdem_tourney_icm_cache_table_shared_used: 'holdemTournamentIcmCacheIsTableShared',
+  // nlh-sat 2026-12-10: the action of each decision the satellite seat-equity frame decided (before none)
+  // nlh-sat2 2026-12-10: named for the successor; the graded satelliteSeatEquityDecidesBeforeChips is OFF-ONLY
+  // nlh-sat3 2026-12-10: named for its successor satelliteSeatEquityDecidesExactly; satelliteSeatEquityDecidesOnce is OFF-ONLY
+  satellite_seat_equity_decided: 'satelliteSeatEquityDecidesExactly',
   holdem_tourney_aggro_priced_decided: 'holdemTournamentAggressionIsPriced',
+  // nlh-phase2 2026-12-10: the action of each decision priced on satellite seat equity (before none)
+  satellite_all_in_seat_priced_decided: 'satelliteAllInIsPricedOnSeatEquity',
+  satellite_seat_holder_all_in_priced_decided: 'satelliteSeatHolderAllInIsPricedOnSeatEquity',
   // 2026-12-06 Mandate #1: per-hand receipt for deterministic core EV resolution
   horse_core_ev_deterministic_decided: 'horseCoreEvIsDeterministic',
   // PLO-OWNER lead-14 lane MCSEED 2026-12-04: the decision rested on a node-seeded estimate (before: none; off draws its sample)
@@ -151,13 +208,18 @@ export const HAND_OPTION_RULE_RECEIPTS = {
   // PLO lead-16 plo6-facing 2026-12-08: PLO6 turn/river facing-bet price against the bettor line (and the V58/V59 /
   // paired-board folds standing aside for it)
   plo6_facing_bet_line_priced_changed: 'plo6FacingBetIsLinePriced',
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+  ...DECLARED_HAND_RULE_RECEIPTS,
 } as const;
 
 export const HAND_OPTION_RECEIPT_OPTIONS = [
   'holdemTournamentAllInCallIsPriced',
   'cashDefenceTrimColdCalls',
   'omahaFacingBetPriorIsPeopleMeasured',
+  'omahaFacingBetIsDefendedAtIndifference',
+  'omahaFacingBetDefenceIsShownStrengthPriced',
   'omahaPeopleTablesArePerPlayer',
+  'omahaRiverFacingBetPriorIsPeopleMeasured',
   'omahaFacingBetTablesArePerPlayer',
   'omahaTurnFacingBetPriorIsLineSplit',
   'omahaMultiwayRiverBetPriorIsPeopleMeasured',
@@ -184,6 +246,7 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'horseSlowplayIsPriced',
   'omahaCheapCallEquityIsNodeKeyed',
   'plo6EquityBudgetIsMeasured',
+  'plo6RiverFacingBetIsCompositionPriced',
   'plo6RiverBluffIsPricedOnPeopleFoldsV2',
   'holdemRiverFacingBetPriorIsPeopleMeasured',
   'omahaThinValueBetIsPricedOnContinuingRange',
@@ -211,17 +274,32 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   'omahaSmallBetRangeIsProtected',
   'omahaHudReadsAreRecencyBlended',
   'omahaDeepTurnRealizationIsDynamic',
+  'omahaTurnCallAgainstAnAllInIsFinal',
   'omahaBetSizeReadsFoldElasticity',
   'omahaSeatRelativeAggressionIsPriced',
   'holdemPremiumFourBetIsOneSize',
   'holdemFacingBetIsTwoSidedAndRecencyPriced',
   // PLO lead-16 holdem-honest-v2 2026-12-08: the successor, priced on the bettor's own evidence
   'holdemFacingBetIsPlannedOnOwnEvidence',
+  // PLO lead-17 nlh-rejam 2026-12-10: the re-jam call read from the measured re-jam range
+  'holdemTournamentRejamCallReadsMeasuredRange',
+  // PLO lead-17 nlh-rejam2 2026-12-10: the successor, same decision at lower cost
+  'holdemTournamentRejamCallReadsPrecomputedRange',
+  // PLO lead-17 nlh-bd2 2026-12-10: the blind defence priced robustly
+  'holdemTournamentBlindDefenceIsRobustlyPriced',
+  // PLO lead-17 nlh-hu 2026-12-10: the short-handed blind price
+  'holdemTournamentShortHandedBlindsArePriced',
+  // PLO lead-17 nlh-hu2 2026-12-10: its successor
+  'holdemTournamentShortHandedBlindsReadTheOpener',
   'holdemCashAdaptationParityIsPriced',
   'holdemTournamentPostflopParityIsPriced',
+  'holdemStyleReadsStayInBountyEvents',
   'holdemTournamentShortStackAndBountyIsPriced',
   'holdemTournamentIcmCacheIsTableShared',
+  'satelliteSeatEquityDecidesExactly',
   'holdemTournamentAggressionIsPriced',
+  'satelliteAllInIsPricedOnSeatEquity',
+  'satelliteSeatHolderAllInIsPricedOnSeatEquity',
   'horseCoreEvIsDeterministic',
   'horseEstimatesAreSeededPerNode',
   'omahaRiverRecordCountsMuckedBets',
@@ -230,8 +308,17 @@ export const HAND_OPTION_RECEIPT_OPTIONS = [
   // lead-14 AGGREAD 2026-12-04: the two-sided wager-frequency price
   'opponentWagerFrequencyPricesTheCall',
   'plo6FacingBetIsLinePriced',
+  // FROZEN ABOVE THIS LINE (2026-12-10): a new option declares itself in horseOptions/declared/<option>.json
+  ...DECLARED_HAND_RECEIPT_OPTIONS,
 ] as const;
 export type HandOptionReceiptOption = (typeof HAND_OPTION_RECEIPT_OPTIONS)[number];
+// A declared receipt or option is never also held by the legacy literals above.
+// (A rule receipt key held by both is refused by aNewOptionDeclaresItselfInItsOwnFile.law: no declared key is in the
+// frozen legacy names.)
+if (new Set(HAND_OPTION_RECEIPT_OPTIONS).size !== HAND_OPTION_RECEIPT_OPTIONS.length)
+  throw new Error(
+    'HorseHandOptionReceipts: a declared per-hand option is also held by the legacy list'
+  );
 
 /** The only action words a receipt may carry. */
 export const HAND_OPTION_RECEIPT_KINDS = [
@@ -395,4 +482,157 @@ export function horseHandReceiptRows(
     });
   }
   return rows;
+}
+
+/**
+ * WHICH DECISION A RECEIPT CHANGED (2026-12-11, PLO lead-18 worker guard-v2).
+ *
+ * A receipt row says that an option changed some decision of the hand, and how many: it does not say which. In a
+ * hand where the option's Horse acted more than once with the same action, the option guard could not tell which
+ * decision to value, and left it unvalued ("ambiguous"). So each executed decision that carried a receipt is also
+ * kept with a POINTER: the street, the deciding Horse's seat, the accepted action's ordinal in the hand's full action
+ * list (the list hand_history.actions saves), and the OFF action KIND the option was given (the receipt's own
+ * `before`, already computed: nothing is evaluated a second time). After the hand is saved the pointers are written
+ * to public.ca_horse_hand_receipt_decisions (services/HorseHandReceiptDecisions.ts), for a hand a person was dealt
+ * into only.
+ *
+ * Counting only, like the receipts: the pointer is noted after the action was accepted, from numbers already there;
+ * it is synchronous, pure, bounded and total (never throws), and nothing reads it to decide or to act. No card, amount,
+ * equity or person id is in it: a seat number, a street, an ordinal and an action word.
+ * Pinned by aReceiptPointerNeverChangesAnAction.law.test.ts.
+ */
+export const HAND_OPTION_RECEIPT_STREETS = ['preflop', 'flop', 'turn', 'river'] as const;
+export type HandOptionReceiptStreet = (typeof HAND_OPTION_RECEIPT_STREETS)[number];
+/** One hand keeps at most this many pointers (a hand has far fewer Horse decisions that carry a receipt). */
+export const HAND_OPTION_RECEIPT_POINTERS_PER_HAND_MAX = 64;
+/** The largest action ordinal a pointer may carry (the table's smallint CHECK). */
+export const HAND_OPTION_RECEIPT_POINTER_ORDINAL_MAX = 9999;
+/** The largest seat number a pointer may carry. */
+export const HAND_OPTION_RECEIPT_POINTER_SEAT_MAX = 15;
+
+export interface HandOptionReceiptPointer {
+  /** The receipt's row text, `<option>:<before|none>><after>`. */
+  readonly receipt: string;
+  readonly street: HandOptionReceiptStreet;
+  readonly seat: number;
+  /** Index of the accepted action in the hand's full action list. */
+  readonly actionOrdinal: number;
+  /** The kind of action the option was given (its OFF action); null when the option produced the action itself. */
+  readonly offAction: HandOptionReceiptKind | null;
+}
+
+const STREETS: ReadonlySet<string> = new Set(HAND_OPTION_RECEIPT_STREETS);
+
+/**
+ * Keep one accepted decision's receipts with its pointer. `receipts` is what the worker reply carried (not trusted:
+ * anything that is not an exact receipt adds nothing); `node` is read by the engine after the action was accepted.
+ * A receipt text is kept once per decision. In memory, bounded, synchronous; never throws.
+ */
+export function noteHandOptionReceiptPointers(
+  list: HandOptionReceiptPointer[],
+  receipts: unknown,
+  node: { street: unknown; seat: unknown; actionOrdinal: unknown } | null | undefined
+): void {
+  try {
+    if (!Array.isArray(list) || !Array.isArray(receipts) || receipts.length === 0 || !node) return;
+    const street = node.street;
+    const seat = node.seat;
+    const ord = node.actionOrdinal;
+    if (typeof street !== 'string' || !STREETS.has(street)) return;
+    if (
+      typeof seat !== 'number' ||
+      !Number.isInteger(seat) ||
+      seat < 0 ||
+      seat > HAND_OPTION_RECEIPT_POINTER_SEAT_MAX
+    )
+      return;
+    if (
+      typeof ord !== 'number' ||
+      !Number.isInteger(ord) ||
+      ord < 0 ||
+      ord > HAND_OPTION_RECEIPT_POINTER_ORDINAL_MAX
+    )
+      return;
+    const seen = new Set<string>();
+    for (const receipt of receipts.slice(0, HAND_OPTION_RECEIPTS_PER_DECISION_MAX)) {
+      if (list.length >= HAND_OPTION_RECEIPT_POINTERS_PER_HAND_MAX) return;
+      const text = handOptionReceiptText(receipt);
+      if (text === null || seen.has(text)) continue;
+      seen.add(text);
+      const before = (receipt as { before: unknown }).before;
+      list.push({
+        receipt: text,
+        street: street as HandOptionReceiptStreet,
+        seat,
+        actionOrdinal: ord,
+        offAction: before === null ? null : handOptionReceiptKind(before),
+      });
+    }
+  } catch {
+    /* a pointer is evidence; it never endangers the action being taken */
+  }
+}
+
+/** The hand's pointers as the settlement snapshot carries them: a plain copy, or undefined when there is none. */
+export function handOptionReceiptPointersCopy(
+  list: unknown
+): HandOptionReceiptPointer[] | undefined {
+  try {
+    if (!Array.isArray(list) || list.length === 0) return undefined;
+    return list.slice(0, HAND_OPTION_RECEIPT_POINTERS_PER_HAND_MAX).map((p) => ({ ...p }));
+  } catch {
+    return undefined;
+  }
+}
+
+/** One row of public.ca_horse_hand_receipt_decisions. */
+export interface HorseHandReceiptPointerRow {
+  hand_id: string;
+  action_ordinal: number;
+  receipt: string;
+  street: HandOptionReceiptStreet;
+  seat: number;
+  off_action: HandOptionReceiptKind | null;
+}
+
+/** The rows one hand writes, each rebuilt from its closed fields and re-checked. Never throws. */
+export function horseHandReceiptPointerRows(
+  handId: string,
+  pointers: readonly HandOptionReceiptPointer[] | null | undefined
+): HorseHandReceiptPointerRow[] {
+  try {
+    if (typeof handId !== 'string' || handId.length === 0 || !Array.isArray(pointers)) return [];
+    const rows: HorseHandReceiptPointerRow[] = [];
+    const keys = new Set<string>();
+    for (const p of pointers) {
+      if (rows.length >= HAND_OPTION_RECEIPT_POINTERS_PER_HAND_MAX) break;
+      if (!p || typeof p !== 'object') continue;
+      if (typeof p.receipt !== 'string' || !HAND_OPTION_RECEIPT_ROW.test(p.receipt)) continue;
+      if (typeof p.street !== 'string' || !STREETS.has(p.street)) continue;
+      if (!Number.isInteger(p.seat) || p.seat < 0 || p.seat > HAND_OPTION_RECEIPT_POINTER_SEAT_MAX)
+        continue;
+      if (
+        !Number.isInteger(p.actionOrdinal) ||
+        p.actionOrdinal < 0 ||
+        p.actionOrdinal > HAND_OPTION_RECEIPT_POINTER_ORDINAL_MAX
+      )
+        continue;
+      const off = p.offAction === null ? null : handOptionReceiptKind(p.offAction);
+      if (p.offAction !== null && off === null) continue;
+      const key = `${p.actionOrdinal}|${p.receipt}`;
+      if (keys.has(key)) continue;
+      keys.add(key);
+      rows.push({
+        hand_id: handId,
+        action_ordinal: p.actionOrdinal,
+        receipt: p.receipt,
+        street: p.street,
+        seat: p.seat,
+        off_action: off,
+      });
+    }
+    return rows;
+  } catch {
+    return [];
+  }
 }

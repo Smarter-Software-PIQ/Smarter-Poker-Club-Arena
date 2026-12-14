@@ -18,6 +18,8 @@ import { useToast } from '../components/common/Toast';
 import ArenaWorkspaceHeader from '../components/lobby/ArenaWorkspaceHeader';
 import { ArenaReadings, ArenaState } from '../components/ops/ArenaOps';
 import BBJThresholdPanel from '../components/bbj/BBJThresholdPanel';
+import SecondFactorSettings from '../components/security/SecondFactorSettings';
+import ClubStaffTwoFactorRule from '../components/security/ClubStaffTwoFactorRule';
 import BBJMiniPanel from '../components/bbj/BBJMiniPanel';
 import ClubHandCountPanel from '../components/club/ClubHandCountPanel';
 import SpinActivationPanel from '../components/club/SpinActivationPanel';
@@ -716,7 +718,11 @@ export default function ClubSettingsPage() {
         // and null data. The .then below only reads `data`, so the failure was
         // invisible and the player number silently never rendered.
         .maybeSingle()
-        .then(({ data }) => {
+        .then(({ data, error }) => {
+          if (error) {
+            reportError(error, 'ClubSettingsPage.playerNumberRead');
+            return;
+          }
           if (isMounted && data) {
             setPlayerNumber(referralIdFor(data.player_number));
           }
@@ -1443,6 +1449,8 @@ export default function ClubSettingsPage() {
         <a href="#settings-sharing">Invites</a>
         {canSeeAuditLog && <a href="#settings-history">Activity</a>}
         {isOwner && <a href="#settings-ownership">Ownership</a>}
+        {canManageClubHud && <a href="#settings-two-factor">Two-Factor</a>}
+        {isOwner && <a href="#settings-staff-two-factor">Staff Two-Factor</a>}
       </nav>
       <div className="settings-content">
         {/* Non-owners used to get a page of silently disabled inputs with no
@@ -1452,6 +1460,14 @@ export default function ClubSettingsPage() {
             Read-Only View. Only The Club Owner Can Change These Settings.
           </p>
         )}
+        {/* Two-factor for club staff (2026-12-11): owners, co-owners and
+            admins turn on an authenticator code here; the staff doors in
+            migration 20261211030036 ask for it once their policy row is ON. */}
+        {canManageClubHud && <SecondFactorSettings />}
+        {/* Owner only (2026-12-11, wave 2): "Staff With Two-Factor: N Of M"
+            and the per-club "Require Two-Factor For Staff" switch, which the
+            staff-door guard honours (migration 20261211234043). */}
+        {isOwner && <ClubStaffTwoFactorRule clubId={clubUUID} isOwner={isOwner} />}
         {/* Share Club Link */}
         <section className="settings-section arena-case arena-ops-case">
           <h3 id="settings-sharing" className="arena-section-title">

@@ -11,6 +11,7 @@ import { TableAnimationClock } from './tableAnimationClock';
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import {
   dealerButtonPosition,
+  isHeroSeat,
   seatPodPx,
   buttonRadiusWidthPct,
   chipRestPosition,
@@ -415,6 +416,14 @@ export interface DealerButtonProps {
    * setState, preventing nested layout-commit loops during rapid table mounts.
    */
   scalerSize?: Size | null;
+  /** Canonical layout stage width from TablePage (`seatStageWidth`) so narrow
+   *  desktop split-screen (481..768px) uses desktop pod geometry inside
+   *  `.table-page--desktop-stage` rather than raw `window.innerWidth`. */
+  stageWidth?: number;
+  /** Visual index of the Hero's chair (defaults to bottom-center `isHeroSeat(pos)`
+   *  when omitted; distinguishes Hero occupant when Desktop Preferred Seat moves
+   *  Hero to a non-bottom slot). */
+  heroVisualIndex?: number;
 }
 
 /**
@@ -427,6 +436,8 @@ export function DealerButton({
   isVisible,
   playSounds = true,
   scalerSize: propScalerSize = null,
+  stageWidth,
+  heroVisualIndex,
 }: DealerButtonProps) {
   // COMPETITOR-PARITY 2026-08-19: one very soft felt 'tock' as the puck lands
   // on its new seat. Skipped on first mount — only actual moves speak. The
@@ -473,10 +484,12 @@ export function DealerButton({
       const w = host.offsetWidth;
       const h = host.offsetHeight;
       if (w <= 0 || h <= 0) return;
-      const railBets = window.innerWidth <= 480 && h > w;
+      const isDesktopStage = Boolean(host.closest('.table-page--desktop-stage'));
+      const railBets = !isDesktopStage && window.innerWidth <= 480 && h > w;
       // The same flag TablePage gives its bets, so the button reasons about
       // the wagers where they really rest.
       const portraitTags =
+        !isDesktopStage &&
         window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
         window.innerHeight > window.innerWidth;
       const portraitTaper =
@@ -566,12 +579,19 @@ export function DealerButton({
   // name plate (and off the community board) when it is not. See the block at
   // the top of this file for the measurement, and for how to fold it back into
   // tableGeometry.ts where it belongs.
+  const effectiveStageW =
+    stageWidth ?? (typeof window === 'undefined' ? undefined : window.innerWidth);
+  const dealerIsHeroOccupant =
+    heroVisualIndex !== undefined ? dealerVisualIndex === heroVisualIndex : isHeroSeat(pos);
   const { x: btnX, y: btnY } = dealerButtonPositionClearOfSeat(
     pos,
     scalerSize ?? undefined,
-    typeof window === 'undefined'
+    effectiveStageW === undefined
       ? undefined
-      : seatPodPx(window.innerWidth, pos.y >= 100 && pos.x === 50, scalerSize?.w),
+      : seatPodPx(effectiveStageW, dealerIsHeroOccupant, scalerSize?.w, {
+          seats: seatPositions.length,
+          canvasHeightPx: scalerSize?.h,
+        }),
     // Dan 2026-09-07, item 10: the whole ring, so the search can refuse any
     // position that reads as another player's button. This component is
     // already handed every seat; the constraint just needed to be given them.

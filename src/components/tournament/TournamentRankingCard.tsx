@@ -33,12 +33,18 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { shareButtonLabel, shareFile, shareLink, tournamentShareUrl } from '../../lib/share';
+import { reportError } from '../../utils/errorReporter';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
 import { readLocalSession } from '../../lib/authUtils';
-import { generateDefaultAvatar } from '../../utils/avatarGenerator';
+import {
+  DEFAULT_POKER_AVATAR_URL,
+  handleAvatarImageError,
+  getAvatarWithFallback,
+  getDefaultPokerAvatarUrl,
+} from '../../utils/avatarGenerator';
 import { CardImage } from '../table/CardImage';
 import { formatTournamentTitle } from '../../utils/formatGameTitle';
 import {
@@ -452,12 +458,17 @@ export default function TournamentRankingCard({
         // value, no network, no hang when GoTrue is slow.
         const uid = readLocalSession()?.userId;
         if (!uid) return;
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('profiles')
           .select(`${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url, player_number`)
           .eq('id', uid)
           .maybeSingle();
-        if (cancelled || !data) return;
+        if (cancelled) return;
+        if (error) {
+          reportError(error, 'TournamentRankingCard.profile_load');
+          return;
+        }
+        if (!data) return;
         setProfile({
           /* Was `data.display_name || data.username`, which is how this card
              came to greet Dan as "Marcus Chen" - a seed-data value sitting in
@@ -470,7 +481,7 @@ export default function TournamentRankingCard({
              handle-only surface. Passing it rather than relying on the default
              keeps the intent readable at the call site. */
           username: playerDisplayName(data, 'arena'),
-          avatarUrl: data.avatar_url || generateDefaultAvatar(),
+          avatarUrl: data.avatar_url || DEFAULT_POKER_AVATAR_URL,
           playerNumber: data.player_number ?? null,
         });
       } catch {
@@ -1000,11 +1011,17 @@ export default function TournamentRankingCard({
             <div className="trc2__player">
               <img
                 className="trc2__avatar"
-                src={profile?.avatarUrl || generateDefaultAvatar()}
+                src={
+                  profile?.avatarUrl
+                    ? getAvatarWithFallback(
+                        profile.avatarUrl,
+                        profile.username || 'player',
+                        profile.username || 'Player'
+                      )
+                    : getDefaultPokerAvatarUrl()
+                }
                 alt=""
-                onError={(e) => {
-                  (e.target as HTMLImageElement).src = generateDefaultAvatar();
-                }}
+                onError={handleAvatarImageError}
               />
               <div className="trc2__identity">
                 <span className="trc2__username sc-ink--silver">{profile?.username ?? ' '}</span>

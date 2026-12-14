@@ -1,0 +1,3 @@
+# server/src/engine/aKeptPeoplePriorDecisionLeavesAReceipt.law.test.ts
+
+A facing-bet decision in which omahaFacingBetPriorIsPeopleMeasured's people-measured share moved the verdict carries exactly one people-prior hand receipt: omaha_people_prior_changed where the action changed (before != after) or omaha_people_prior_kept where it kept the incoming action (before = after, the row reads omahaFacingBetPriorIsPeopleMeasured:call>call); the receipt changes no action (same seed, telemetry off: same decision) and the option off writes none. Record: docs/horse-root-causes.d/a-kept-people-prior-call-left-no-receipt.md

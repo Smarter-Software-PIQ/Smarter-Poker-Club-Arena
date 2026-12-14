@@ -30,7 +30,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
-      - uses: actions/checkout@v5
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
       - name: Install PostgreSQL 17 from the signed PGDG source only
         uses: ./.github/actions/install-postgres-17
       # Runs as the runner user (non-root), exactly as the ci.yml step would.
@@ -40,7 +40,7 @@ jobs:
         run: python3 scripts/ci/test-the-hourly-sweep-reads-each-leg-once.py --output artifacts/hourly-sweep-incremental
       - name: Retain the regression evidence
         if: always()
-        uses: actions/upload-artifact@v6
+        uses: actions/upload-artifact@b7c566a772e6b6bfb58ed0dc250532a479d7789f # v6.0.0
         with:
           name: hourly-sweep-incremental-${{ github.run_id }}-${{ github.run_attempt }}
           path: artifacts/hourly-sweep-incremental/RESULTS.json

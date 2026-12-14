@@ -3,6 +3,7 @@ import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { spawnSync } from 'node:child_process';
 import { parse, stringify } from 'yaml';
+import { pinned } from '../support/pinnedActions';
 
 const read = (path: string) => readFileSync(resolve(__dirname, '../..', path), 'utf8');
 const uncommented = (source: string) =>
@@ -509,7 +510,7 @@ describe('the Club Arena bundle publishes directly to its Hetzner origin', () =>
       client.indexOf('- name: Upload dist for the sync job'),
       client.indexOf('- name: Verify dist is complete')
     );
-    expect(upload).toContain('uses: actions/upload-artifact@v6');
+    expect(upload).toContain(`uses: ${pinned('actions/upload-artifact@v6')}`);
     expect(upload).toContain('include-hidden-files: true');
     expect(transaction).toContain('test -s dist/.release-manifest.sha256');
   });

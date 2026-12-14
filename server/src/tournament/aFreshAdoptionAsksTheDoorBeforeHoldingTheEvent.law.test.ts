@@ -216,6 +216,7 @@ function productionEvent(door: 'decides' | 'refuses' = 'decides') {
 }
 
 beforeEach(() => {
+  vi.spyOn(Date, 'now').mockReturnValue(Date.UTC(2026, 11, 11, 18, 0, 0));
   mocks.rpc.mockReset();
   mocks.from.mockReset();
   mocks.retained.mockReset().mockResolvedValue(null);

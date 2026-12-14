@@ -7,11 +7,13 @@ export function RecordedDeal({
   playing,
   offset,
   rate,
+  cardBack,
 }: {
   deal: SharedDeal;
   playing: boolean;
   offset: number;
   rate: number;
+  cardBack?: string;
 }) {
   const frame = useMemo(
     () => ({
@@ -40,6 +42,7 @@ export function RecordedDeal({
       startOffset={origin - deal.at}
       rate={rate}
       paused={!playing}
+      cardBack={cardBack}
     />
   );
 }

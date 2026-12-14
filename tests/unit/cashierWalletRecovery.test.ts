@@ -4,6 +4,8 @@ import {
   reserveCashierWalletOperation,
   clearCashierWalletOperation,
   readCashierWalletOperations,
+  isCashierWalletOperationInFlight,
+  releaseCashierWalletOperationInFlight,
 } from '../../src/services/CashierWalletRecovery';
 
 const server = vi.hoisted(() => new Map<string, any>());
@@ -166,5 +168,15 @@ describe('durable wallet operation identity', () => {
       Array.from({ length: 5 }, () => reserveCashierWalletOperation(user, club, action, args))
     );
     expect(new Set(rows.map((row) => row?.operationId)).size).toBe(1);
+    if (rows[0]) releaseCashierWalletOperationInFlight(rows[0].operationId);
+  });
+  it('releases the in-flight wire guard without erasing the saved recovery key', async () => {
+    const row = (await reserveCashierWalletOperation(user, club, action, args))!;
+    expect(isCashierWalletOperationInFlight(row.operationId)).toBe(true);
+    releaseCashierWalletOperationInFlight(row.operationId);
+    expect(isCashierWalletOperationInFlight(row.operationId)).toBe(false);
+    // The durable and local recovery keys remain intact for exact replay or sweep.
+    expect(readCashierWalletOperations(user, club)).toEqual([row]);
+    expect(server.size).toBe(1);
   });
 });

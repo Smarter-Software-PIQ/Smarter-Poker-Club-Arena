@@ -1,4 +1,5 @@
 import { AVATAR_CROWN_TOP } from '../../src/components/table/avatarCrownBounds';
+import { registerDesktopAutoFitCases } from './support/desktopAutoFitCases';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
  *  EVERYTHING ON THE FELT IS THE SAME FRACTION OF IT, ON EVERY DEVICE
@@ -4399,3 +4400,5 @@ test.describe('table scaler resize & zero-pageerror canary (React #185)', () => 
     await expect(page.locator('.equity-layer')).toBeVisible();
   });
 });
+
+registerDesktopAutoFitCases(test, expect, { css, root: ROOT });

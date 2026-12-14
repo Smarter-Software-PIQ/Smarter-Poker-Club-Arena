@@ -51,6 +51,12 @@
   animation: announcementDramaticEntrance 0.7s cubic-bezier(0.175, 0.885, 0.32, 1.275);
 }
 
+@media (min-width: 769px) {
+  .announcementContent {
+    scale: clamp(1.15, calc(1 + 0.014vw), 1.35);
+  }
+}
+
 .announcementIcon {
   font-size: 3rem;
   line-height: 1;

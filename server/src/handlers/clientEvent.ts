@@ -27,10 +27,24 @@ import {
   recordClientConnectionEvent,
   normalizeReason,
 } from '../observability/ClientConnectionEvents.js';
+import { rtaBehavioralMonitor } from '../security/realtimeIntegrityGuard.js';
+
+const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
 export interface ClientEventDeps {
   authenticate?: (req: IncomingMessage) => Promise<{ userId: string } | null>;
   record?: typeof recordClientConnectionEvent;
+  recordFocusTelemetry?: typeof rtaBehavioralMonitor.recordFocusTelemetry;
+  /**
+   * Authoritative server-side lookup verifying `userId` currently holds a
+   * non-Horse seat at `tableId`, returning the table's real `clubId` and
+   * whether it is currently `userId`'s turn. Client-supplied `clubId` and
+   * `duringTurn` are never trusted.
+   */
+  resolveTableContext?: (
+    userId: string,
+    tableId: string
+  ) => { clubId: string | null; duringTurn: boolean } | null;
 }
 
 export async function handleClientEvent(
@@ -49,7 +63,46 @@ export async function handleClientEvent(
     return;
   }
 
-  record(auth.userId, normalizeReason(body?.reason));
+  const reason = body?.reason;
+  record(auth.userId, normalizeReason(reason));
+
+  // Non-blocking RTA focus-loss telemetry (flag-only; never blocks or bans).
+  // Requires authoritative server-side confirmation that the caller is seated
+  // at `tableId` so forged tableId/clubId payloads can never poison queues or
+  // bypass per-user rate/cooldown limits.
+  if (
+    deps.resolveTableContext &&
+    (reason === 'tab_blur_on_turn' ||
+      reason === 'visibility_hidden_on_turn' ||
+      reason === 'tab_blur' ||
+      reason === 'visibility_hidden')
+  ) {
+    const rawTableId =
+      typeof body?.tableId === 'string' && UUID_RE.test(body.tableId) ? body.tableId : null;
+    if (rawTableId) {
+      const seatCtx = deps.resolveTableContext(auth.userId, rawTableId);
+      if (seatCtx) {
+        const event =
+          reason === 'visibility_hidden_on_turn' || reason === 'visibility_hidden'
+            ? 'visibility_hidden'
+            : 'blur';
+        const recordFocus =
+          deps.recordFocusTelemetry ??
+          ((sample) => rtaBehavioralMonitor.recordFocusTelemetry(sample));
+        try {
+          recordFocus({
+            userId: auth.userId,
+            tableId: rawTableId,
+            clubId: seatCtx.clubId,
+            event,
+            duringTurn: seatCtx.duringTurn,
+          });
+        } catch {
+          /* telemetry is strictly non-blocking */
+        }
+      }
+    }
+  }
 
   // No body: there is nothing the client should do differently either way.
   res.writeHead(204);

@@ -1562,7 +1562,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         let mainNearMissReported = false;
         try {
           const nearMiss = detectBBJNearMiss(
-            this.currentHandShowdownResults,
+            this.showdownResultsWithMuckRuling(),
             this.currentHandWinnerIds[0],
             variant,
             this.currentHandPotSize,
@@ -1635,7 +1635,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           const miniNearMiss = mainNearMissReported
             ? { nearMiss: false as const }
             : detectMiniBBJNearMiss(
-                this.currentHandShowdownResults,
+                this.showdownResultsWithMuckRuling(),
                 this.currentHandWinnerIds,
                 variant,
                 this.currentHandPotSize,
@@ -2011,6 +2011,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       horseOptionReceipts:
         this.currentHandOptionReceipts instanceof Map && this.currentHandOptionReceipts.size > 0
           ? (Object.fromEntries(this.currentHandOptionReceipts) as Record<string, number>)
+          : undefined,
+      // WHICH DECISION (2026-12-11): this hand's receipt pointers, copied (the next deal starts a new list).
+      horseOptionReceiptPointers:
+        Array.isArray(this.currentHandOptionReceiptPointers) &&
+        this.currentHandOptionReceiptPointers.length > 0
+          ? this.currentHandOptionReceiptPointers.map((p) => ({ ...p }))
           : undefined,
       ritExtraBoards: this.currentHandRitExtraBoards,
       ritBoards: this.currentHandRitBoards,
@@ -2874,6 +2880,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             // cancelled a kill. The atomic insert names only real columns.
             killPot: killPotRecord,
             horseOptionReceipts: snap.horseOptionReceipts,
+            horseOptionReceiptPointers: snap.horseOptionReceiptPointers,
             horseTrialReceipts: snap.horseTrialReceipts,
             // COMPLETENESS PASS 2026-08-26: RIT boards 2..N, first-class. The
             // rit_board_N pseudo-actions in `actions` stay for old readers.

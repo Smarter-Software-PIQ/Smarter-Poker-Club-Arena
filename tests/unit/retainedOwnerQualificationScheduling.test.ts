@@ -85,6 +85,9 @@ it('executes the declared CI and receiver commands with exact-once historical co
         ...(shard === censusShard ? [`test -- ${census}`] : []),
         ...(shard === retainedShard ? [`test -- ${wrapper}`] : []),
         ...(shard === 8 ? [`test -- ${hud}`] : []),
+        // 2026-12-11: the shard's timing laws alone, then the rest
+        // (tests/a-timing-law-is-measured-alone.law.test.ts checks the switch on each).
+        `test -- --shard=${shard}/8`,
         `test -- --exclude ${wrapper} --shard=${shard}/8 --exclude ${census} --exclude ${hud}`,
       ]);
       expect(calls).toEqual(expected);

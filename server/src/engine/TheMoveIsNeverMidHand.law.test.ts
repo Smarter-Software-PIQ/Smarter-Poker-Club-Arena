@@ -276,7 +276,7 @@ describe('D3 - a move that did not happen is said out loud', () => {
       TABLE_PAGE.indexOf("case 'SEAT_MOVE_CANCELLED': {") + 400
     );
     expect(arm).toMatch(/if \(d\?\.user_id !== userId \|\| !d\?\.message\) break;/);
-    expect(arm).toMatch(/toast\.info\(d\.message\)/);
+    expect(arm).toMatch(/toast\.info\(d\.message,\s*\{\s*vital:\s*true\s*\}\)/);
   });
 });
 

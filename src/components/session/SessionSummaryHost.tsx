@@ -33,6 +33,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { webAppUrl } from '../../lib/appBase';
 import { shareButtonLabel, shareLink } from '../../lib/share';
 import { createPortal } from 'react-dom';
+import { reportError } from '../../utils/errorReporter';
 import { useNavigate } from 'react-router-dom';
 import HouseAdRotator from '../ads/HouseAdRotator';
 import { useUserStore } from '../../stores/useUserStore';
@@ -424,7 +425,7 @@ export function SessionSummaryHost() {
           settlePendingSummary(data.stack - totalBuyIn, pc);
           return;
         }
-        const { data } = await supabase
+        const { data, error } = await supabase
           .from('wallet_transactions')
           .select('amount, created_at')
           .eq('user_id', pc.userId)
@@ -435,6 +436,10 @@ export function SessionSummaryHost() {
           .limit(1)
           .maybeSingle();
         if (stopped || (target && recapOwnerRef.current !== recapKey)) return;
+        if (error) {
+          reportError(error, 'SessionSummaryHost.cashout_tx_read');
+          return;
+        }
         if (data && data.amount != null) {
           settlePendingSummary(Number(data.amount) - totalBuyIn, pc);
         }
@@ -444,7 +449,18 @@ export function SessionSummaryHost() {
     };
 
     void check();
-    const interval = window.setInterval(() => void check(), 3000);
+    const interval = window.setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      void check();
+    }, 3000);
+    const handleVisibilityChange = () => {
+      if (!stopped && typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void check();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', handleVisibilityChange);
+    }
     // The followed leave has landed: correct the card now, not at the next tick.
     const offLanded = masterBus.subscribe('SEAT_CASHED_OUT', (event) => {
       const landed = event?.payload;
@@ -458,12 +474,18 @@ export function SessionSummaryHost() {
     const cap = window.setTimeout(() => {
       stopped = true;
       window.clearInterval(interval);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       offLanded();
     }, 180_000);
     return () => {
       stopped = true;
       window.clearInterval(interval);
       window.clearTimeout(cap);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', handleVisibilityChange);
+      }
       offLanded();
     };
   }, [payload]);

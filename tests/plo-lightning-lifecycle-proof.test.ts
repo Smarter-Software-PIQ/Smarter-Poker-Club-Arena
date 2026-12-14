@@ -13,6 +13,7 @@ import {
   requireFeederAdmission,
   HOUSE,
 } from '../scripts/ci/verify-plo-lightning-lifecycle.mjs';
+import { pinned } from './support/pinnedActions';
 const sha = 'a'.repeat(40);
 describe('finite PLO lifecycle production witness', () => {
   it('requires one exact pinned engine and refuses scope overrides', () => {
@@ -202,7 +203,7 @@ describe('finite PLO lifecycle production witness', () => {
     expect(j.needs).toBe('certification-cleanup-safety');
     expect(j.if).toContain("github.event.action == 'run-plo-lightning-lifecycle-proof'");
     expect(j.concurrency['cancel-in-progress']).toBe(false);
-    const artifact = j.steps.find((s) => s.uses === 'actions/upload-artifact@v6');
+    const artifact = j.steps.find((s) => s.uses === pinned('actions/upload-artifact@v6'));
     expect(artifact.with.path).toContain('result.json');
     expect(artifact.with.path).not.toContain('private');
     expect(artifact.with.path).not.toContain('**');

@@ -3,6 +3,7 @@ import { readFileSync } from 'node:fs';
 import { parse } from 'yaml';
 import {
   correlateSpectator,
+  evidenceRunId,
   spectatorOutcome,
 } from '../scripts/ci/correlate-cutover-spectator.mjs';
 import {
@@ -276,5 +277,47 @@ describe('authenticated cutover spectator', () => {
       body.indexOf('const { tableId, initial')
     );
     expect(body).toMatch(/await notObserved\([^)]*\);\s+return;/);
+  });
+});
+
+describe('a rerun binds the spectator evidence of its own run (2026-12-13)', () => {
+  // Run 49166500927: sealed in attempt 1, this job refused to start (billing lock), re-run as attempt 3.
+  const r = JSON.stringify(receipt);
+  const w = JSON.stringify(witness);
+  it('a later attempt of the same run binds evidence written in attempt 1', () => {
+    expect(evidenceRunId(w, '123-3')).toBe('123-1');
+    expect(
+      spectatorOutcome({ receipt: r, witness: w, notObserved: '', runId: '123-3' }).outcome
+    ).toBe('sealed');
+  });
+  it('evidence from another run or a later attempt is still refused', () => {
+    expect(evidenceRunId(JSON.stringify({ ...witness, runId: '999-1' }), '123-3')).toBe('123-3');
+    expect(evidenceRunId(JSON.stringify({ ...witness, runId: '123-4' }), '123-3')).toBe('123-3');
+    expect(() =>
+      spectatorOutcome({
+        receipt: r,
+        witness: JSON.stringify({ ...witness, runId: '999-1' }),
+        notObserved: '',
+        runId: '123-3',
+      })
+    ).toThrow();
+    expect(() =>
+      spectatorOutcome({
+        receipt: r,
+        witness: JSON.stringify({ ...witness, runId: '123-4' }),
+        notObserved: '',
+        runId: '123-3',
+      })
+    ).toThrow();
+  });
+  it('the receipt and the witness must still name the same attempt', () => {
+    expect(() =>
+      spectatorOutcome({
+        receipt: JSON.stringify({ ...receipt, runId: '123-2' }),
+        witness: w,
+        notObserved: '',
+        runId: '123-3',
+      })
+    ).toThrow();
   });
 });

@@ -4,6 +4,7 @@ import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { parse } from 'yaml';
+import { pinned } from '../support/pinnedActions';
 
 const root = resolve(__dirname, '../..');
 const workflow = parse(
@@ -109,7 +110,7 @@ describe('native publishing requires the exact origin verification', () => {
   it('uses the same conservative selector on the entire verified published backlog', () => {
     const client = preparation.jobs['client-tests'];
     const checkout = client.steps.find(
-      (step: { uses?: string }) => step.uses === 'actions/checkout@v5'
+      (step: { uses?: string }) => step.uses === pinned('actions/checkout@v5')
     );
     expect(checkout.with.ref).toBe('${{ inputs.target_sha }}');
     expect(checkout.with['fetch-depth']).toBe(0);

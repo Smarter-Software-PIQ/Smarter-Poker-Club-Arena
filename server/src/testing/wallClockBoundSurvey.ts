@@ -36,6 +36,17 @@ export interface WallClockBound {
   boundValue: number | null;
   /** `<subject> < <bound>`: the stable key an allowlist entry names. */
   key: string;
+  /** True when the bound is itself measured in the file (only reported when `relative` is asked for). */
+  relative?: boolean;
+}
+
+export interface WallClockSurveyOptions {
+  /**
+   * Also report a bound that is itself measured (`elapsed < first / 2`). The tight-bound law does not ask for
+   * these: the relative form is the one it wants. timingLaws.ts does, because a quotient of two real readings is
+   * still a measurement of this machine and has to be taken with the CPU to itself.
+   */
+  relative?: boolean;
 }
 
 const CLOCK_SOURCE = String.raw`performance\.now\(\)|Date\.now\(\)|hrtime(?:\.bigint)?\(`;
@@ -159,7 +170,10 @@ function fakeClockScope(source: string): (index: number) => boolean {
   return (index) => fakeTests.some(([a, b]) => index >= a && index <= b);
 }
 
-export function surveyWallClockBounds(source: string): WallClockBound[] {
+export function surveyWallClockBounds(
+  source: string,
+  options: WallClockSurveyOptions = {}
+): WallClockBound[] {
   if (!clock().test(source)) return [];
   const clockIsFakeAt = fakeClockScope(source);
 
@@ -267,15 +281,17 @@ export function surveyWallClockBounds(source: string): WallClockBound[] {
     if (!isElapsedAt(subject, m.index)) continue;
     if (clockIsFakeAt(m.index)) continue;
     // A bound that is itself measured is the relative form.
-    if (isElapsedAt(bound, m.index)) continue;
+    const relative = isElapsedAt(bound, m.index);
+    if (relative && options.relative !== true) continue;
     const s = squash(subject);
     const b = squash(bound);
     out.push({
       line: source.slice(0, m.index).split('\n').length,
       subject: s,
       bound: b,
-      boundValue: totalBound(s, b, constants),
+      boundValue: relative ? null : totalBound(s, b, constants),
       key: `${s} < ${b}`,
+      ...(relative ? { relative: true } : {}),
     });
   }
   return out;

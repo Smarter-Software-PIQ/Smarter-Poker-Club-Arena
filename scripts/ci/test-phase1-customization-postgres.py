@@ -1356,6 +1356,26 @@ try:
     record("theme-row-first-save-serialized-writes-replay-and-rollback", True, theme_result.stdout)
     RESULTS["migrationSha256"][theme_migration.name] = hashlib.sha256(theme_migration.read_bytes()).hexdigest()
 
+    # The maintained client key set must reach the current installed RPC body.
+    # Reuse this parent's cluster so a subprocess timeout cannot orphan a daemon.
+    # The child checks the data-directory identity before any fixture DDL.
+    require(psql("CREATE DATABASE account_settings_contract;").returncode == 0,
+        "account settings fixture database creation failed")
+    settings_result = subprocess.run(
+        ["node", str(ROOT / "scripts/ci/test-account-settings-contract.mjs"),
+            PORT, str(socket), str(data)],
+        text=True,
+        capture_output=True,
+        env={**ENV, "PG_BIN": str(PG), "TMPDIR": str(OWNED_RUNTIME_ROOT)},
+        timeout=120,
+    )
+    require(settings_result.returncode == 0,
+        "current account settings contract native proof failed:\n" + output_tail(settings_result))
+    settings_evidence = json.loads(settings_result.stdout)
+    require(settings_evidence.get("passed") is True,
+        "current account settings contract did not report a passing native proof")
+    record("current-client-settings-and-rpc-authority-agree", True, settings_evidence)
+
     RESULTS["passed"] = all(case["passed"] for case in RESULTS["cases"] if isinstance(case, dict))
 finally:
     if started and (data / "postmaster.pid").exists():

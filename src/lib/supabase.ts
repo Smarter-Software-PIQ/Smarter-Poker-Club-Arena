@@ -48,8 +48,29 @@ if (!supabaseUrl || !supabaseAnonKey) {
  * only pays for this shim (Track Bundle Size sits within ~1kB of its 320kB
  * budget).
  */
-async function sendRest(input: RequestInfo | URL, init?: RequestInit): Promise<Response> {
+async function sendRest(
+  input: RequestInfo | URL,
+  init?: RequestInit,
+  stepUp = true
+): Promise<Response> {
   const resp = await globalThis.fetch(input, init);
+  // A door that refused a signed-out session (SQLSTATE 28000, answered 403)
+  // hands the page to lib/sessionRevoked; the caller still gets this response.
+  if (resp.status === 403 || resp.status === 401) {
+    void import('./deadSessionRefusal')
+      .then((m) => m.watchForDeadSessionRefusal(resp))
+      .catch(() => {});
+  }
+  // A staff door that asks for the second factor (SQLSTATE P0428, migration
+  // 20261211030036) opens the code prompt and, once the session is aal2,
+  // sends the same request again exactly once (stepUp=false on that send).
+  // Lazy: nothing of it is in the entry bundle. lib/secondFactor/stepUpFetch.ts.
+  const requestUrl =
+    typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+  if (stepUp && resp.status >= 400 && resp.status < 500 && /\/rest\/v1\/rpc\//.test(requestUrl)) {
+    const { stepUpWhenAsked } = await import('./secondFactor/stepUpFetch');
+    return stepUpWhenAsked(input, init, resp, (i, n) => sendRest(i, n, false));
+  }
   if (resp.status !== 503) return resp;
   let code: unknown;
   try {
@@ -191,8 +212,52 @@ export const supabase = createClient(supabaseUrl || '', supabaseAnonKey || '', {
  */
 export const REQUEST_TOKEN_MARGIN_MS = 90_000;
 
+let explicitlySignedOut = false;
+let signedOutAccessToken: string | null = null;
+
+/**
+ * Immediately strip any authenticated JWT from the Realtime WebSocket and tear
+ * down active user channels. Used both on SIGNED_OUT auth transitions and on
+ * forced local clearUser() when a network signOut() fails.
+ */
+export function markRealtimeSignedOut(): void {
+  signedOutAccessToken = readLocalSessionShared()?.accessToken ?? null;
+  explicitlySignedOut = true;
+  try {
+    if (typeof supabase.realtime?.setAuth === 'function') {
+      void Promise.resolve(supabase.realtime.setAuth(null)).catch(() => {});
+    }
+  } catch {
+    /* best-effort realtime token clear */
+  }
+  try {
+    if (typeof supabase.removeAllChannels === 'function') {
+      void Promise.resolve(supabase.removeAllChannels()).catch(() => {});
+    }
+  } catch {
+    /* best-effort channel teardown */
+  }
+}
+
 export async function requestAccessToken(): Promise<string> {
   const stored = readLocalSessionShared();
+  if (explicitlySignedOut) {
+    // Refuse the signed-out account's lingering JWT (e.g., after a network-failed
+    // signOut() where localStorage still holds the prior 7-day token). Only a
+    // genuinely different valid token or an explicit SIGNED_IN / TOKEN_REFRESHED
+    // transition may leave signed-out mode.
+    const isFreshNewToken =
+      Boolean(stored?.accessToken) &&
+      stored!.accessToken !== signedOutAccessToken &&
+      Boolean(stored!.expiresAt) &&
+      stored!.expiresAt! - Date.now() > REQUEST_TOKEN_MARGIN_MS;
+    if (!isFreshNewToken) {
+      return supabaseAnonKey ?? '';
+    }
+    explicitlySignedOut = false;
+    signedOutAccessToken = null;
+    return stored!.accessToken;
+  }
   if (stored?.expiresAt && stored.expiresAt - Date.now() > REQUEST_TOKEN_MARGIN_MS) {
     return stored.accessToken;
   }
@@ -376,6 +441,55 @@ export async function requestAccessToken(): Promise<string> {
 }
 
 (supabase as unknown as { accessToken?: () => Promise<string> }).accessToken = requestAccessToken;
+(supabase as unknown as { __markRealtimeSignedOut?: () => void }).__markRealtimeSignedOut =
+  markRealtimeSignedOut;
+
+// Bridge auth lifecycle to Realtime in callback mode (no-arg setAuth()) so:
+//  1. Cold-boot returning SSO sessions authenticate Realtime on INITIAL_SESSION
+//     before raw .subscribe() channels join (preventing silent anon RLS drops).
+//  2. _manuallySetToken stays false after SIGNED_IN / TOKEN_REFRESHED so
+//     heartbeats and reconnects keep reading rotated cross-tab tokens via
+//     requestAccessToken().
+//  3. SIGNED_OUT immediately clears the Realtime JWT without contending on
+//     lock:smarter-poker-auth.
+if (typeof window !== 'undefined' && typeof supabase.auth?.onAuthStateChange === 'function') {
+  try {
+    supabase.auth.onAuthStateChange((event, session) => {
+      if (event === 'SIGNED_OUT') {
+        markRealtimeSignedOut();
+        return;
+      }
+      if (
+        (event === 'INITIAL_SESSION' || event === 'SIGNED_IN' || event === 'TOKEN_REFRESHED') &&
+        session?.access_token
+      ) {
+        if (
+          explicitlySignedOut &&
+          signedOutAccessToken &&
+          session.access_token === signedOutAccessToken
+        ) {
+          return;
+        }
+        explicitlySignedOut = false;
+        signedOutAccessToken = null;
+        if (typeof supabase.realtime?.setAuth === 'function') {
+          void Promise.resolve(supabase.realtime.setAuth()).catch(() => {});
+        }
+      }
+    });
+    const initialStored = readLocalSessionShared();
+    if (
+      initialStored?.accessToken &&
+      initialStored.expiresAt &&
+      initialStored.expiresAt - Date.now() > REQUEST_TOKEN_MARGIN_MS &&
+      typeof supabase.realtime?.setAuth === 'function'
+    ) {
+      void Promise.resolve(supabase.realtime.setAuth()).catch(() => {});
+    }
+  } catch {
+    /* ignore in restricted environments */
+  }
+}
 
 // The page coming back (shown, online, restored, focused) probes the socket at
 // once instead of waiting up to two heartbeats to notice it died while frozen.

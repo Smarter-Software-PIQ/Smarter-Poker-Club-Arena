@@ -14,7 +14,7 @@ class Boundaries(unittest.TestCase):
  def test_fixed_workflow_uses_only_exact_audited_history_and_strict_checker(self):
   workflow=(v.ROOT/'.github/workflows/full-schema-rebuild.yml').read_text()
   def pinned(text):
-   blocks=re.findall(r'^      - uses: actions/checkout@v5\n        with:\n(.*?)(?=^      -|\Z)',text,re.M|re.S)
+   blocks=re.findall(r'^      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5\.1\.0\n        with:\n(.*?)(?=^      -|\Z)',text,re.M|re.S)
    audit=[b for b in blocks if 'path: audited-arena-source' in b]
    fields=dict(line.strip().split(': ',1) for line in audit[0].splitlines() if ': ' in line and not line.lstrip().startswith('#')) if len(audit)==1 else {}
    return fields=={'repository':'Smarter-Software-PIQ/Smarter-Poker-Club-Arena','ref':v.AUDITED_SOURCE_REVISION,'path':'audited-arena-source','sparse-checkout':'supabase/migrations','persist-credentials':'false'} and '--checkout audited-arena-source --repo arena' in text and '--checkout . --repo arena' not in text

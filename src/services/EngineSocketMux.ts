@@ -35,7 +35,7 @@
  * / RESYNC / watchdog logic runs unchanged on top.
  */
 import { lightningDeviceFor } from '../lightning/lightningDeviceReport';
-import { NATIVE_RESUME_EVENT } from '../lib/nativeResume';
+import { NATIVE_RESUME_EVENT, isNativeAppActive } from '../lib/nativeResume';
 
 /**
  * 2026-08-24: raised 5s -> 60s. With the mux now default-ON this socket IS the
@@ -461,8 +461,10 @@ class EngineSocketMuxImpl {
   private handshakeTimer: ReturnType<typeof setTimeout> | null = null;
   private stateProbeResumeAt = 0;
   private readonly onOffline = () => this.closeOfflineTransport();
-  private readonly onWake = () => {
-    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+  private readonly onWake = (event?: Event) => {
+    const nativeResume = event?.type === NATIVE_RESUME_EVENT && isNativeAppActive();
+    if (!nativeResume && typeof document !== 'undefined' && document.visibilityState === 'hidden')
+      return;
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     // Grant a bounded grace only while at least one facade is actively probing
     // or subscribed; an idle lingering socket with no facades stays strict so
@@ -654,6 +656,14 @@ class EngineSocketMuxImpl {
   /** A socket is authenticated at its handshake, not by changing these fields. */
   private useTransportIdentity(baseUrl: string, token: string): void {
     if (this.baseUrl === baseUrl && this.token === token) return;
+    // A refreshed token for the SAME signed-in session is not a new caller:
+    // renew the open socket instead of tearing it down under every other table
+    // (2026-12-10, lib/socketTokenRenewal). A different user or session still
+    // retires the transport below.
+    if (this.baseUrl === baseUrl && this.renewal?.isSameSessionToken(this.token, token)) {
+      this.renewToken(token);
+      return;
+    }
     this.baseUrl = baseUrl;
     this.token = token;
     // Retire the old transport and its facades before checking adoption or
@@ -722,8 +732,20 @@ class EngineSocketMuxImpl {
     if (!this.ws || this.ws.readyState !== WebSocket.OPEN) return;
     let out = data;
     try {
-      const msg = JSON.parse(data) as { type?: string };
-      if (msg?.type === 'RESYNC') out = JSON.stringify({ type: 'RESYNC', tableId });
+      const msg = JSON.parse(data) as { type?: string; visibilitySeq?: unknown };
+      if (msg?.type === 'RESYNC') {
+        const visibilitySeq =
+          typeof msg.visibilitySeq === 'number' &&
+          Number.isInteger(msg.visibilitySeq) &&
+          msg.visibilitySeq > 0
+            ? msg.visibilitySeq
+            : undefined;
+        out = JSON.stringify(
+          visibilitySeq !== undefined
+            ? { type: 'RESYNC', tableId, visibilitySeq }
+            : { type: 'RESYNC', tableId }
+        );
+      }
       // The physical socket already answered this PING (see onmessage); a
       // facade's PONG is a duplicate.
       if (msg?.type === 'PONG') return;
@@ -798,7 +820,38 @@ class EngineSocketMuxImpl {
     }
   }
 
+  /** Loaded lazily on the first socket: it is not first-paint code. */
+  private renewal: typeof import('../lib/socketTokenRenewal') | null = null;
+  private renewRegistered = false;
+
+  /** Adopt a newer token for the same session and tell the engine (AUTH_RENEW). */
+  private renewToken(token: string): void {
+    this.token = token;
+    if (this.renewal && this.ws && this.ws.readyState === WebSocket.OPEN) {
+      try {
+        this.ws.send(this.renewal.authRenewFrame(token));
+      } catch {
+        /* the next re-check or reconnect carries the new token */
+      }
+    }
+  }
+
   private ensureSocket(): void {
+    if (!this.renewRegistered) {
+      this.renewRegistered = true;
+      void import('../lib/socketTokenRenewal')
+        .then((m) => {
+          this.renewal = m;
+          m.onSessionTokenRefreshed((token) => {
+            if (this.token && token !== this.token && m.isSameSessionToken(this.token, token)) {
+              this.renewToken(token);
+            }
+          });
+        })
+        .catch(() => {
+          this.renewRegistered = false; // the next socket tries again
+        });
+    }
     if (typeof navigator !== 'undefined' && navigator.onLine === false) {
       const waiting = [...this.facades.values()];
       this.facades.clear();

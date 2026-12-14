@@ -36,9 +36,15 @@ import { SpadeConsole } from '../console/SpadeConsole';
 import styles from './CompleteProfileModal.module.css';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 import { AvatarGallery } from '../customization/AvatarGallery';
-import { generateAvatarSvg } from '../../utils/avatarGenerator';
+import {
+  DEFAULT_POKER_AVATAR_URL,
+  handleAvatarImageError,
+  getAvatarWithFallback,
+  isLegacyLetterAvatarSvg,
+} from '../../utils/avatarGenerator';
 import { avatarService } from '../../services/AvatarService';
 import { escapeLikePattern, isOfferableAlias } from '../../utils/aliasRules';
+import { isPlaceholderAlias } from './useCompleteProfile';
 
 const ADJECTIVES = [
   'River',
@@ -169,8 +175,8 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
 
   useEffect(() => {
     if (isOpen) {
-      if (user && !user.avatar_url) {
-        setGeneratedFallbackUrl(generateAvatarSvg(user.username || 'P', user.username || 'P'));
+      if (user && (!user.avatar_url || isLegacyLetterAvatarSvg(user.avatar_url))) {
+        setGeneratedFallbackUrl(DEFAULT_POKER_AVATAR_URL);
       }
       const _mountTimer = setTimeout(() => setMounted(true), 50);
       return () => clearTimeout(_mountTimer);
@@ -197,6 +203,13 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
       setAliasAvailable(null);
       setIsCheckingAlias(false);
       setAliasLocalError(null);
+      return;
+    }
+
+    if (isPlaceholderAlias(safeAlias, user?.id)) {
+      setAliasAvailable(false);
+      setIsCheckingAlias(false);
+      setAliasLocalError('Please Choose A Different Poker Alias.');
       return;
     }
 
@@ -263,7 +276,9 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
 
   if (!isOpen || !user) return null;
 
-  const currentAvatar = user.avatar_url || generatedFallbackUrl;
+  const storedAvatar =
+    user.avatar_url && !isLegacyLetterAvatarSvg(user.avatar_url) ? user.avatar_url : null;
+  const currentAvatar = storedAvatar || generatedFallbackUrl;
   const hasAvatar = !!currentAvatar;
 
   const handleRandomize = () => {
@@ -298,7 +313,7 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
       return;
     }
 
-    if (aliasAvailable === false || aliasLocalError) {
+    if (isPlaceholderAlias(safeAlias, user?.id) || aliasAvailable === false || aliasLocalError) {
       setError(aliasLocalError || 'This Poker Alias Is Already Taken.');
       savingRef.current = false;
       setIsSaving(false);
@@ -440,7 +455,16 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
                     plate painted into the foot. */}
                 <div className={styles.avatarRow}>
                   {hasAvatar ? (
-                    <img src={currentAvatar!} alt="Your Avatar" className={styles.avatarImg} />
+                    <img
+                      src={getAvatarWithFallback(
+                        currentAvatar,
+                        user.id,
+                        alias || user.username || 'P'
+                      )}
+                      alt="Your Avatar"
+                      className={styles.avatarImg}
+                      onError={handleAvatarImageError}
+                    />
                   ) : (
                     <span className={`sc-label sc-ink--gold ${styles.avatarMissing}`}>
                       No Avatar Chosen Yet
@@ -522,7 +546,7 @@ export default function CompleteProfileModal({ isOpen, onComplete }: CompletePro
 
       <AvatarGallery
         userId={user.id}
-        currentAvatarUrl={currentAvatar || ''}
+        currentAvatarUrl={currentAvatar || DEFAULT_POKER_AVATAR_URL}
         /* 2026-09-05: this was `user.vip_level !== 'bronze'`. vip_level is
            profiles.tier, which is 'Newcomer' on every row, so the comparison
            was true for all 1,310 accounts and the VIP avatar collection was
