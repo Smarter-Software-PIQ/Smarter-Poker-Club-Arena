@@ -1,3 +1,4 @@
+import type { PpnrCtx } from './HorsePreflopPricedNeverRolled.js';
 import { noteHorseDeepDiveRule } from './HorseDeepDiveReceipt.js';
 import {
   lightningParticipationBbDefend,
@@ -858,6 +859,12 @@ export interface PreflopCtx {
    * `note`; `rand` is then a refusing sentinel that never decides.
    */
   deterministic?: { note: (site: PreflopDeterministicNote) => void };
+  /**
+   * horsePreflopIsPricedNeverRolled (HorsePreflopPricedNeverRolled.ts; default OFF): set only with the option on and the
+   * decision in its scope. Every draw below takes its PRICED replacement (sizes by range EV over the size function's own
+   * band, mixes by the EV of each branch); `rand` is then a refusing sentinel that never decides.
+   */
+  pricedNeverRolled?: PpnrCtx;
   /** With `deterministic`: the hand's place inside its own Omaha elite class (replaces the plo3BetRoll hash). */
   plo3BetQuantile?: number;
   /**
@@ -1850,6 +1857,14 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   // rule: deterministic, not a price) give their own share p of the strength band to its top; sizes take their priced
   // value (the pot under pot limit, the centre of a no-limit band). Off: `det` is undefined and every line is as before.
   const det = ctx.deterministic;
+  // horsePreflopIsPricedNeverRolled (default OFF): undefined off, and every line below is then as before.
+  const ppnrC = ctx.pricedNeverRolled;
+  const ppnrType = (): 'open' | '3bet' | '4bet' =>
+    ctx.raises <= 0 ? 'open' : ctx.raises === 1 ? '3bet' : '4bet';
+  const ppnrSeq = (vals: readonly number[]): (() => number) => {
+    let i = 0;
+    return () => vals[Math.min(i++, vals.length - 1)]!;
+  };
   const share = (
     site: PreflopDeterministicSite,
     s0: number,
@@ -1867,6 +1882,10 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     return 1 - preflopBandQuantile(s0, lo, hi);
   };
   const sz = (site: PreflopDeterministicSite): number => {
+    if (ppnrC) {
+      ppnrC.note('refused-draw');
+      return 0.5;
+    }
     if (!det) return rand();
     det.note(site);
     return 0.5;
@@ -1879,15 +1898,39 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         }
       : rand;
   const ploMixFires = (mix: number): boolean => {
+    if (ppnrC) {
+      ppnrC.note('plo-3bet-mix');
+      // priced; out of position or from an early seat also inside the class share the mix already gave (owner's cap)
+      return (
+        ppnrC.ploThreeBet === true &&
+        (!ppnrC.capApplies ||
+          (ppnrC.ploEliteQuantile !== null && ppnrC.ploEliteQuantile >= 1 - mix))
+      );
+    }
     if (!det) return (ctx.plo3BetRoll ?? 0.4) < mix;
     det.note('PLO-3bet-hash');
     return preflopEliteMixFires(ctx.plo3BetQuantile ?? 0, mix, () => det.note('tie'));
   };
   const ploTo = (floorTo = 0): number => {
+    if (ppnrC)
+      return ppnrC.size(ppnrType(), (u) =>
+        ploRaiseTo(ctx.sizingMultiplier, potRaiseTo, () => u, floorTo)
+      );
     if (!det) return ploRaiseTo(ctx.sizingMultiplier, potRaiseTo, rand, floorTo);
     det.note('PLO-pf-raise-size');
     return potRaiseTo;
   };
+  // horsePreflopIsPricedNeverRolled: the NLH size functions evaluated over their own band (u in [0, 1]) and priced.
+  const ppnrCash3 = (args: Omit<Parameters<typeof cashNlhThreeBetRaiseTo>[0], 'rand'>): number =>
+    ppnrC
+      ? ppnrC.size(ppnrType(), (u) => cashNlhThreeBetRaiseTo({ ...args, rand: () => u }))
+      : cashNlhThreeBetRaiseTo({ ...args, rand: sizeRand('NLH-3bet-size') });
+  const ppnrNlhOpen = (args: Omit<Parameters<typeof nlhOpenRaiseTo>[0], 'rand'>): number =>
+    ppnrC
+      ? ppnrC.size('open', (u) =>
+          nlhOpenRaiseTo({ ...args, rand: u === 0 ? ppnrSeq([0, 0, 0]) : ppnrSeq([1, u, 0]) })
+        )
+      : nlhOpenRaiseTo({ ...args, rand: sizeRand('NLH-open-size') });
   const raises =
     unblocked86 && typeof ctx.effectiveRaises === 'number' ? ctx.effectiveRaises : ctx.raises;
   const pricePot = Number.isFinite(ctx.contestablePot)
@@ -2690,12 +2733,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         return {
           a: 'raiseTo',
           receipt: 'cash_nlh_three_bet_size',
-          to: cashNlhThreeBetRaiseTo({
+          to: ppnrCash3({
             ...ctx.cashThreeBetSizing,
             openTo: currentBet,
             bigBlind: bb,
             callers,
-            rand: sizeRand('NLH-3bet-size'),
           }),
         };
       }
@@ -3197,9 +3239,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       if (
         limpers >= 1 &&
         strength > 0.93 &&
-        (det
-          ? share('PF-limp-trap', strength, 0.93, 1, ctx.slowplayFreq * 0.4)
-          : rand() < ctx.slowplayFreq * 0.4) &&
+        (ppnrC
+          ? ppnrC.fires('limp-trap', ctx.isPotLimit ? potRaiseTo : (3 + limpers) * openUnit)
+          : det
+            ? share('PF-limp-trap', strength, 0.93, 1, ctx.slowplayFreq * 0.4)
+            : rand() < ctx.slowplayFreq * 0.4) &&
         !(unblocked86 && ctx.isOmaha) &&
         (!unblocked86 || position === 'late' || ctx.isButton === true) &&
         toCall <= openUnit
@@ -3247,7 +3291,7 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       return {
         a: 'raiseTo',
         receipt: 'v74_nlh_open_size',
-        to: nlhOpenRaiseTo({
+        to: ppnrNlhOpen({
           seat: nlhOpenSeat({ position, isButton: ctx.isButton, trueHeadsUp: trueHu }),
           depthBB: straddleActiveCash
             ? Math.min(stackBB / straddleRatio, straddleEffectiveBB)
@@ -3260,14 +3304,16 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
           bigBlind: bb,
           limpers,
           sizingMultiplier: ctx.sizingMultiplier,
-          rand: sizeRand('NLH-open-size'),
         }),
       };
     }
     // BvB limp mix from the SB with playable-but-not-open hands.
     // V70: the band is read on the small blind's own order, down to its floor.
     const sbLimpFloor = v70Open ? ctx.gtoOpen!.sbLimpFloor : 0.22;
-    if (
+    if (ppnrC && bvb && toCall > 0 && toCall <= openUnit && openStrength >= sbLimpFloor) {
+      // horsePreflopIsPricedNeverRolled: the small blind limps iff the limp beats the fold
+      if (ppnrC.fires('bvb-limp')) return { a: 'call' };
+    } else if (
       bvb &&
       toCall > 0 &&
       toCall <= openUnit &&
@@ -3324,15 +3370,17 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       canLimpBehind &&
       toCall <= openUnit &&
       (limpable || sbCompletable) &&
-      (det
-        ? share(
-            'PF-limp-behind',
-            strength,
-            phase6CapBar(LIMP_BEHIND_MIN + omahaLimpTighten87 + phase6Shift('call')),
-            openThresh,
-            0.7
-          )
-        : rand() < 0.7)
+      (ppnrC
+        ? ppnrC.fires('limp-behind')
+        : det
+          ? share(
+              'PF-limp-behind',
+              strength,
+              phase6CapBar(LIMP_BEHIND_MIN + omahaLimpTighten87 + phase6Shift('call')),
+              openThresh,
+              0.7
+            )
+          : rand() < 0.7)
     ) {
       return { a: 'call' };
     }
@@ -3722,6 +3770,17 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
     const heroLimpedEarlier =
       unblocked86 && (ctx.heroPriorAction === 'limp' || ctx.heroPriorAction === 'complete_sb');
     const tourney3betTrim = isTourney && stackBB <= 40 ? 0.5 : 0;
+    // horsePreflopIsPricedNeverRolled: the priced 3-bet the mixes below are priced at (the size they would play).
+    const ppnr3BetTo = (): number =>
+      ctx.isPotLimit
+        ? ploTo()
+        : ppnrC!.size(
+            '3bet',
+            (u) =>
+              currentBet *
+              ((position === 'late' ? 3.0 : 3.8) - tourney3betTrim + callers * 1.0 + u * 0.4) *
+              ctx.sizingMultiplier
+          );
     const cashThreeBet = (): PreflopIntent | null => {
       if (
         ctx.mode !== 'cash' ||
@@ -3735,12 +3794,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       return {
         a: 'raiseTo',
         receipt: 'cash_nlh_three_bet_size',
-        to: cashNlhThreeBetRaiseTo({
+        to: ppnrCash3({
           ...ctx.cashThreeBetSizing,
           openTo: currentBet,
           bigBlind: bb,
           callers,
-          rand: sizeRand('NLH-3bet-size'),
         }),
       };
     };
@@ -3877,9 +3935,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       }
       if (
         strength > 0.95 &&
-        (det
-          ? share('PF-slowplay-flat', strength, 0.95, 1, ctx.slowplayFreq * 0.5)
-          : rand() < ctx.slowplayFreq * 0.5) &&
+        (ppnrC
+          ? ppnrC.fires('slowplay-flat', ppnr3BetTo())
+          : det
+            ? share('PF-slowplay-flat', strength, 0.95, 1, ctx.slowplayFreq * 0.5)
+            : rand() < ctx.slowplayFreq * 0.5) &&
         callers === 0 &&
         !(unblocked86 && ctx.isOmaha) &&
         (!unblocked86 || position === 'late' || ctx.isButton === true)
@@ -3909,6 +3969,17 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       }
       const cashSize = cashThreeBet();
       if (cashSize) return cashSize;
+      if (ppnrC)
+        return {
+          a: 'raiseTo',
+          to: ppnrC.size(
+            '3bet',
+            (u) =>
+              currentBet *
+              ((ip ? 3.0 : 3.8) - tourney3betTrim + callers * 1.0 + u * 0.4) *
+              ctx.sizingMultiplier
+          ),
+        };
       const mult = (ip ? 3.0 : 3.8) - tourney3betTrim + callers * 1.0 + sz('PF-3bet-size') * 0.4;
       return { a: 'raiseTo', to: currentBet * mult * ctx.sizingMultiplier };
     }
@@ -4011,20 +4082,36 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // Persona re-raise mix (default OFF): the draw is consumed here either
       // way; with the persona present it is discarded for the Horse's unit.
       (personaReRaise === undefined
-        ? det
-          ? share(
-              'PF-3bet-bluff',
+        ? ppnrC
+          ? ppnrC.fires('squeeze-bluff', ppnr3BetTo(), {
               strength,
-              t(ctx.isOmaha ? 0.62 : 0.55),
-              threeBetThresh,
-              bluffBudget * (ctx.isOmaha ? 0.22 : 0.3) * blockerMult
-            )
-          : rand() < bluffBudget * (ctx.isOmaha ? 0.22 : 0.3) * blockerMult
+              lo: t(ctx.isOmaha ? 0.62 : 0.55),
+              hi: threeBetThresh,
+              p: bluffBudget * (ctx.isOmaha ? 0.22 : 0.3) * blockerMult,
+            })
+          : det
+            ? share(
+                'PF-3bet-bluff',
+                strength,
+                t(ctx.isOmaha ? 0.62 : 0.55),
+                threeBetThresh,
+                bluffBudget * (ctx.isOmaha ? 0.22 : 0.3) * blockerMult
+              )
+            : rand() < bluffBudget * (ctx.isOmaha ? 0.22 : 0.3) * blockerMult
         : personaBluffFires(
             personaReRaise,
-            det
-              ? unitOf('PF-persona-unit', strength, t(ctx.isOmaha ? 0.62 : 0.55), threeBetThresh)
-              : rand(),
+            ppnrC
+              ? ppnrC.fires('squeeze-bluff', ppnr3BetTo(), {
+                  strength,
+                  lo: t(ctx.isOmaha ? 0.62 : 0.55),
+                  hi: threeBetThresh,
+                  p: bluffBudget * (ctx.isOmaha ? 0.22 : 0.3) * blockerMult,
+                })
+                ? 0
+                : 1
+              : det
+                ? unitOf('PF-persona-unit', strength, t(ctx.isOmaha ? 0.62 : 0.55), threeBetThresh)
+                : rand(),
             bluffBudget * (ctx.isOmaha ? 0.22 : 0.3) * blockerMult,
             'squeeze'
           )) &&
@@ -4043,6 +4130,17 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       const ipSq = position === 'late';
       const cashSize = cashThreeBet();
       if (cashSize) return cashSize;
+      if (ppnrC)
+        return {
+          a: 'raiseTo',
+          to: ppnrC.size(
+            '3bet',
+            (u) =>
+              currentBet *
+              ((ipSq ? 2.9 : 3.7) - tourney3betTrim + callers * 1.0 + u * 0.4) *
+              ctx.sizingMultiplier
+          ),
+        };
       const mult = (ipSq ? 2.9 : 3.7) - tourney3betTrim + callers * 1.0 + sz('PF-3bet-size') * 0.4;
       return { a: 'raiseTo', to: currentBet * mult * ctx.sizingMultiplier };
     }
@@ -4096,20 +4194,36 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // way; with the persona present it is discarded for the Horse's unit
       // (the squeeze unit when this block is the V85 squeeze, callers >= 1).
       (personaReRaise === undefined
-        ? det
-          ? share(
-              'PF-squeeze-bluff',
+        ? ppnrC
+          ? ppnrC.fires('three-bet-bluff', ppnr3BetTo(), {
               strength,
-              t53(bluffFloor, 'threeBet'),
-              threeBetThresh,
-              def72 ? bluff72 : bluffFreqHere
-            )
-          : rand() < (def72 ? bluff72 : bluffFreqHere)
+              lo: t53(bluffFloor, 'threeBet'),
+              hi: threeBetThresh,
+              p: def72 ? bluff72 : bluffFreqHere,
+            })
+          : det
+            ? share(
+                'PF-squeeze-bluff',
+                strength,
+                t53(bluffFloor, 'threeBet'),
+                threeBetThresh,
+                def72 ? bluff72 : bluffFreqHere
+              )
+            : rand() < (def72 ? bluff72 : bluffFreqHere)
         : personaBluffFires(
             personaReRaise,
-            det
-              ? unitOf('PF-persona-unit', strength, t53(bluffFloor, 'threeBet'), threeBetThresh)
-              : rand(),
+            ppnrC
+              ? ppnrC.fires('three-bet-bluff', ppnr3BetTo(), {
+                  strength,
+                  lo: t53(bluffFloor, 'threeBet'),
+                  hi: threeBetThresh,
+                  p: def72 ? bluff72 : bluffFreqHere,
+                })
+                ? 0
+                : 1
+              : det
+                ? unitOf('PF-persona-unit', strength, t53(bluffFloor, 'threeBet'), threeBetThresh)
+                : rand(),
             def72 ? bluff72 : bluffFreqHere,
             callers >= 1 ? 'squeeze' : 'three_bet'
           )) &&
@@ -4123,6 +4237,15 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       const ip = position === 'late';
       const cashSize = cashThreeBet();
       if (cashSize) return cashSize;
+      if (ppnrC)
+        return {
+          a: 'raiseTo',
+          to: ppnrC.size(
+            '3bet',
+            (u) =>
+              currentBet * ((ip ? 3.0 : 3.8) - tourney3betTrim + u * 0.4) * ctx.sizingMultiplier
+          ),
+        };
       const mult = (ip ? 3.0 : 3.8) - tourney3betTrim + sz('PF-3bet-size') * 0.4;
       return { a: 'raiseTo', to: currentBet * mult * ctx.sizingMultiplier };
     }
@@ -4682,6 +4805,11 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       if (ctx.isPotLimit) {
         return { a: 'raiseTo', to: ploTo() };
       }
+      if (ppnrC)
+        return {
+          a: 'raiseTo',
+          to: ppnrC.size('4bet', (u) => currentBet * (2.2 + u * 0.4) * ctx.sizingMultiplier),
+        };
       const mult = 2.2 + sz('PF-4bet-size') * 0.4;
       return { a: 'raiseTo', to: currentBet * mult * ctx.sizingMultiplier };
     }
@@ -4713,17 +4841,33 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       strength >= t(0.72) &&
       strength < fourBetThresh &&
       currentBet * 2.3 < stack * 0.35 &&
-      (det
-        ? share(
-            'PF-4bet-bluff',
-            strength,
-            t(0.72),
-            fourBetThresh,
-            bluffBudget * 0.22 * blockerMult * (aggro3 ? 1.5 : cash3 ? 1.4 : 1)
+      (ppnrC
+        ? ppnrC.fires(
+            'four-bet-bluff',
+            ppnrC.size('4bet', (u) => currentBet * (2.2 + u * 0.2) * ctx.sizingMultiplier),
+            {
+              strength,
+              lo: t(0.72),
+              hi: fourBetThresh,
+              p: bluffBudget * 0.22 * blockerMult * (aggro3 ? 1.5 : cash3 ? 1.4 : 1),
+            }
           )
-        : rand() < bluffBudget * 0.22 * blockerMult * (aggro3 ? 1.5 : cash3 ? 1.4 : 1))
+        : det
+          ? share(
+              'PF-4bet-bluff',
+              strength,
+              t(0.72),
+              fourBetThresh,
+              bluffBudget * 0.22 * blockerMult * (aggro3 ? 1.5 : cash3 ? 1.4 : 1)
+            )
+          : rand() < bluffBudget * 0.22 * blockerMult * (aggro3 ? 1.5 : cash3 ? 1.4 : 1))
     ) {
       if (ctx.retireFourBetBluffBand !== true) {
+        if (ppnrC)
+          return {
+            a: 'raiseTo',
+            to: ppnrC.size('4bet', (u) => currentBet * (2.2 + u * 0.2) * ctx.sizingMultiplier),
+          };
         const mult = 2.2 + sz('PF-4bet-bluff-size') * 0.2;
         return { a: 'raiseTo', to: currentBet * mult * ctx.sizingMultiplier };
       }
