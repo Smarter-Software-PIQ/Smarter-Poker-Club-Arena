@@ -466,13 +466,16 @@ test.describe('Daily Challenges accessibility and responsive certification', () 
       expect(reflow.toastFontSize).toBeGreaterThanOrEqual(baseTypography.toast * 1.5);
 
       const toastStack = page.locator('[data-daily-mission-toast-probe]');
+      await expect(
+        toastStack.getByRole('button', { name: 'Dismiss Probe Notification 1' })
+      ).toBeInViewport({ ratio: 1 });
       await toastStack.evaluate((container) => {
         container.scrollTop = container.scrollHeight;
       });
       const lastToastClose = toastStack.getByRole('button', {
         name: 'Dismiss Probe Notification 2',
       });
-      await expect(lastToastClose).toBeInViewport();
+      await expect(lastToastClose).toBeInViewport({ ratio: 1 });
 
       await page.getByRole('tab', { name: /^Daily/i }).click();
       const reroll = page

@@ -19,7 +19,7 @@ const HOME = read('../../src/pages/HomePage.tsx');
 const routePaths = (source: string) =>
   [...source.matchAll(/<Route\s+path="([^"]+)"/g)].map((match) => match[1]);
 
-const shellStart = APP.indexOf('<Route element={<AppLayout />}>');
+const shellStart = APP.search(/<Route\s+element=\{\s*<AppLayout\b/);
 const shellEnd = APP.indexOf('</Routes>', shellStart);
 const shellPaths = routePaths(APP.slice(shellStart, shellEnd));
 const allPaths = routePaths(APP);

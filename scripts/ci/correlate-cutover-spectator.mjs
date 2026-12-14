@@ -295,7 +295,39 @@ export function correlateSpectator(receipt, witness, runId) {
  *                   (e.g. HTTP 402/5xx). Never a sealed artifact;
  *   (throws)      - anything else, including a witness beside a not-observed record.
  */
-export function spectatorOutcome({ receipt, witness, notObserved, runId }) {
+/**
+ * Pure. The run attempt the evidence was written in, when it is this run and not a later attempt.
+ *
+ * A RERUN BINDS THE EVIDENCE OF ITS OWN RUN (2026-12-13). The 16:00 Chicago release sealed in run
+ * 49166500927 attempt 1, but GitHub refused to start this job and the cutover-log post ("account locked
+ * due to a billing issue"). Re-running the failed jobs ran this job as attempt 3 while the sealed
+ * receipt and the spectator's witness, both outputs of attempt 1 jobs that were not re-run, carried
+ * runId 49166500927-1. strictEqual('49166500927-1', '49166500927-3') failed, the log post was skipped,
+ * and no rerun could ever have succeeded. Evidence is now bound at the attempt that wrote it, when that
+ * attempt is of this run and no later than the current one; every other check is unchanged, so the
+ * receipt and the witness must still name the same attempt, and evidence from another run or a later
+ * attempt is still refused.
+ */
+export function evidenceRunId(evidence, runId) {
+  assert.match(runId, RUN_ID_RE);
+  let parsed = evidence;
+  if (typeof evidence === 'string') {
+    try {
+      parsed = JSON.parse(evidence);
+    } catch {
+      return runId;
+    }
+  }
+  const candidate = parsed?.runId;
+  if (typeof candidate !== 'string' || !RUN_ID_RE.test(candidate)) return runId;
+  const [run, attempt] = runId.split('-');
+  const [evidenceRun, evidenceAttempt] = candidate.split('-');
+  if (evidenceRun !== run || Number(evidenceAttempt) > Number(attempt)) return runId;
+  return candidate;
+}
+
+export function spectatorOutcome({ receipt, witness, notObserved, runId: currentRunId }) {
+  const runId = evidenceRunId(witness || notObserved || '', currentRunId);
   const unverified = readSpectatorNotObserved(notObserved, runId);
   if (witness) {
     assert.equal(notObserved || '', '', 'a witness and a not-observed record contradict');

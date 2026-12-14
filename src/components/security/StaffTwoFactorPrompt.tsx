@@ -8,7 +8,7 @@
  * and has no verified authenticator factor sees this at most once per day
  * (America/Chicago day, per account, on this device) until they either turn on
  * two-factor or click No. It never blocks the page: a thin #SmarterDesign case
- * pinned above the footer with Turn On and No. Turn On opens the same
+ * in the page flow with Turn On and No. Turn On opens the same
  * enrolment dialog the staff doors and Club Settings use (SecondFactorDialog);
  * No hides it and permanently suppresses future prompts for this account.
  *
@@ -224,7 +224,7 @@ export function StaffTwoFactorPromptView({
       {visible && turn.onScreen && (
         <div className="arena-workspace staff-2fa-prompt-host">
           <aside
-            className="arena-case staff-2fa-prompt"
+            className="staff-2fa-prompt"
             role="region"
             aria-labelledby="staff-2fa-prompt-title"
             data-testid="staff-two-factor-prompt"
@@ -249,7 +249,7 @@ export function StaffTwoFactorPromptView({
       )}
       {done && (
         <div className="arena-workspace staff-2fa-prompt-host">
-          <p className="arena-case staff-2fa-prompt staff-2fa-prompt__done" role="status">
+          <p className="staff-2fa-prompt staff-2fa-prompt__done" role="status">
             {done}
           </p>
         </div>

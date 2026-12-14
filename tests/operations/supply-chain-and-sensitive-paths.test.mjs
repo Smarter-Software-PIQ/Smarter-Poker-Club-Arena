@@ -215,9 +215,8 @@ test('a pull request touching a sensitive path needs a filled Security review se
     'pass'
   );
   assert.equal(review.evaluate({ files, body: filled, codeowners: '*\n' }).verdict, 'unknown');
-  // The CLI, end to end, on a body-only entry (a lockfile). A workflow or other
-  // "required" entry also needs an independent review since 2026-12-11, so a
-  // filled body alone now fails there (independent-security-review.test.mjs).
+  // The CLI, end to end. A filled body is the whole check (owner ruling
+  // 2026-12-13: agents push and publish their own code; no outside review).
   const dir = mkdtempSync(join(tmpdir(), 'spr-'));
   writeFileSync(join(dir, 'files'), ['package-lock.json', 'README.md'].join('\n'));
   writeFileSync(join(dir, 'workflow'), files.join('\n'));
@@ -253,8 +252,8 @@ test('a pull request touching a sensitive path needs a filled Security review se
   );
   assert.equal(
     workflowRun.status,
-    1,
-    'a workflow change needs the independent review as well as the body'
+    0,
+    'a workflow change with a filled body passes; no outside review is required'
   );
 });
 

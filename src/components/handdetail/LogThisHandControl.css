@@ -164,9 +164,16 @@
   -webkit-text-fill-color: #ffd6dc;
 }
 
-/* ── Table HUD quick-bookmark variant (`variant="hud"`) ── */
+/* ── Table HUD tag-last-hand tile (`variant="hud"`) ──────────────────────────
+   Dan 2026-12-13: "THE TAG PREVIOUS HAND BUTTON, NEEDS TO GO ABOVE THE
+   'PREVIOUS HANDS' ICON, NOT TO THE RIGHT OF IT, AND YOU NEED TO CREATE THE TAG
+   HAND ICON TO LOOK AND FEEL LIKE THE PREVOIUS HANDS ICON."
+
+   One painted tile, the same --sp-hud-tile-size square as the previous-hand
+   tile it stands on, at every width. The art carries the frame, so the button
+   paints nothing of its own. The words stay in the DOM for a screen reader and
+   for the keyboard shortcut's label; they are not drawn. */
 .lth--hud {
-  order: 2;
   flex-wrap: nowrap;
   padding: 0;
   border-top: none;
@@ -175,67 +182,70 @@
   pointer-events: auto;
 }
 
-.lth--hud .lth__icon {
-  width: 14px;
-  height: 14px;
-  flex-shrink: 0;
+/* At the table the painted square is sized by TableToolIconSizing.css, the
+   same rule that sizes the previous-hand art under it. */
+.lth--hud .lth__tile-img {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: contain;
+  border-radius: inherit;
 }
 
 .lth--hud .lth__btn--hud,
-.lth--hud .lth__retry--hud {
-  width: auto;
+.lth--hud .lth__retry--hud,
+.lth--hud .lth__badge--hud {
+  position: relative;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: var(--sp-hud-tile-size, 44px);
+  height: var(--sp-hud-tile-size, 44px);
+  min-width: 36px;
   min-height: 36px;
-  height: 36px;
-  padding: 0 11px;
-  gap: 6px;
-  border: 1px solid rgb(120 190 255 / 42%) !important;
-  border-top-color: rgb(180 224 255 / 55%) !important;
+  padding: 0;
+  gap: 0;
+  border: 0 !important;
   border-radius: var(--sp-hud-tile-radius, 10px) !important;
-  background: var(--sp-hud-tile-bg, rgb(10 12 18 / 78%)) !important;
+  background: transparent !important;
   background-image: none !important;
   box-shadow: none !important;
-  backdrop-filter: blur(8px) saturate(1.1);
-  -webkit-backdrop-filter: blur(8px) saturate(1.1);
-  color: var(--sp-hud-tile-fg, rgb(255 255 255 / 90%)) !important;
-  -webkit-text-fill-color: var(--sp-hud-tile-fg, rgb(255 255 255 / 90%));
-  font-family: Inter, system-ui, sans-serif;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  text-transform: none;
+  text-shadow: none;
 }
 
-.lth--hud .lth__btn--saving {
-  border-color: rgb(154 165 179 / 38%) !important;
-  color: #b4becb !important;
-  -webkit-text-fill-color: #b4becb;
+.lth--hud .lth__btn--hud:active:not(:disabled),
+.lth--hud .lth__retry--hud:active {
+  filter: none;
+  transform: scale(0.96);
+}
+
+.lth--hud .lth__btn--saving,
+.lth--hud .lth__btn--hud:disabled {
+  opacity: 0.6;
+}
+
+.lth--hud .lth__hud-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  padding: 0;
+  margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
 }
 
 .lth--hud .lth__saved--hud {
   width: auto;
   flex-wrap: nowrap;
-  gap: 6px;
-  min-height: 36px;
-  padding: 0 4px 0 10px;
-  border: 1px solid rgb(63 185 80 / 48%);
-  border-radius: var(--sp-hud-tile-radius, 10px);
-  background: var(--sp-hud-tile-bg, rgb(10 12 18 / 82%));
-  backdrop-filter: blur(8px) saturate(1.1);
-  -webkit-backdrop-filter: blur(8px) saturate(1.1);
-}
-
-.lth--hud .lth__badge--hud {
   gap: 4px;
-  min-height: 28px;
-  font-family: Inter, system-ui, sans-serif;
-  font-size: 12px;
-  font-weight: 700;
-  letter-spacing: 0.01em;
-  text-transform: none;
 }
 
 .lth--hud .lth__link--hud {
+  min-width: 36px;
   min-height: 36px;
+  height: 36px;
   padding: 0 10px;
   border-radius: 7px;
   font-family: Inter, system-ui, sans-serif;
@@ -261,9 +271,13 @@
 }
 
 .lth--hud .lth__error-pill--hud {
+  position: absolute;
+  left: calc(100% + 6px);
+  top: 50%;
+  translate: 0 -50%;
   display: inline-flex;
   align-items: center;
-  max-width: 168px;
+  max-width: min(210px, 58vw);
   min-height: 28px;
   padding: 2px 8px;
   border: 1px solid rgb(255 91 110 / 58%);
@@ -278,14 +292,17 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  z-index: 2;
 }
 
 .lth--hud .lth__hud-dot {
-  display: none;
-  width: 6px;
-  height: 6px;
+  display: block;
+  position: absolute;
+  top: 14%;
+  right: 14%;
+  width: 7px;
+  height: 7px;
   border-radius: 999px;
-  flex-shrink: 0;
 }
 
 .lth--hud .lth__hud-dot--saving {
@@ -294,14 +311,6 @@
 
 .lth--hud .lth__hud-dot--error {
   background: #ff5b6e;
-}
-
-.lth--hud .lth__retry--hud {
-  position: relative;
-  border-color: rgb(255 91 110 / 68%) !important;
-  border-top-color: rgb(255 160 171 / 78%) !important;
-  color: #ffd6dc !important;
-  -webkit-text-fill-color: #ffd6dc;
 }
 
 .lth__sr-only {
@@ -316,74 +325,10 @@
   border: 0;
 }
 
-/* Mobile bottom-left HUD compact tile: fits alongside PreviousHandCard and
-   TimebankCounter/RabbitHunt without overflowing into Hero's seat/cards. */
+/* On a phone the Open link tightens; the tile itself is the same token square. */
 @media (max-width: 640px) {
-  .lth--hud {
-    gap: 4px;
-  }
-
-  .lth--hud .lth__btn--hud,
-  .lth--hud .lth__retry--hud {
-    position: relative;
-    width: var(--sp-hud-tile-size, 44px);
-    height: var(--sp-hud-tile-size, 44px);
-    min-width: 36px;
-    min-height: 36px;
-    padding: 0;
-    gap: 0;
-  }
-
-  .lth--hud .lth__icon {
-    width: 18px;
-    height: 18px;
-  }
-
-  .lth--hud .lth__hud-label {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    padding: 0;
-    margin: -1px;
-    overflow: hidden;
-    clip: rect(0, 0, 0, 0);
-    white-space: nowrap;
-    border: 0;
-  }
-
-  .lth--hud .lth__hud-dot {
-    display: block;
-    position: absolute;
-    top: 6px;
-    right: 6px;
-  }
-
-  .lth--hud .lth__saved--hud {
-    min-height: var(--sp-hud-tile-size, 44px);
-    height: var(--sp-hud-tile-size, 44px);
-    padding: 0 4px;
-    gap: 4px;
-  }
-
-  .lth--hud .lth__badge--hud {
-    min-width: 24px;
-    justify-content: center;
-    gap: 0;
-  }
-
   .lth--hud .lth__link--hud {
-    min-width: 36px;
-    min-height: 36px;
-    height: 36px;
     padding: 0 8px;
     font-size: 11px;
-  }
-
-  .lth--hud .lth__error-pill--hud {
-    position: absolute;
-    left: 0;
-    bottom: calc(100% + 6px);
-    max-width: min(210px, 58vw);
-    z-index: 2;
   }
 }
