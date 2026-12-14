@@ -20,7 +20,7 @@
  *     alternative (`ev`), per pricing site, in chips (or pool percent for the tournament utility).
  *
  * CARDS ARE NOT IN IT. A Horse's own dealt cards are already kept for every Horse seat of every hand by
- * smarter_private.horse_dealt_hole_cards (migration 20261120014240; measured 2026-12-13: 14,354 of 14,354 Horse seats
+ * the private Horse dealt-card table (migration 20261120014240; measured 2026-12-13: 14,354 of 14,354 Horse seats
  * in one hour of hands), joined on (hand_id, seat). This record repeats none: no card, no person id, no equity of a
  * holding, only labels from a closed alphabet, ordinals, a seat, action words and EVs. horseDecisionRecordLabel
  * refuses any label that reads as a card, and the table's CHECK refuses any string that starts like one.

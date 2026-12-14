@@ -21,7 +21,8 @@ vi.mock('./supabase/client.js', () => ({
         upsert: (row: unknown) => ({
           abortSignal: async (signal: AbortSignal) => {
             h.sent.push(row);
-            if (h.mode === 'error') return { error: { message: 'relation does not exist', code: '42P01' } };
+            if (h.mode === 'error')
+              return { error: { message: 'relation does not exist', code: '42P01' } };
             if (h.mode === 'throw') throw new Error('network down');
             if (h.mode === 'hang')
               await new Promise((_, reject) =>
@@ -85,7 +86,11 @@ describe('the decision-record writer', () => {
         decisions: [{ o: 4, s: 1, a: 'call', r: 'reference' }],
       },
     ]);
-    expect(horseDecisionRecordsTally()).toMatchObject({ handsWritten: 1, decisionsWritten: 1, writesFailed: 0 });
+    expect(horseDecisionRecordsTally()).toMatchObject({
+      handsWritten: 1,
+      decisionsWritten: 1,
+      writesFailed: 0,
+    });
   });
 
   it('never rejects and never throws, whatever the database does', async () => {
@@ -108,9 +113,11 @@ describe('the decision-record writer', () => {
 
   it('gives up at its timeout instead of waiting on a hung database', async () => {
     h.mode = 'hang';
-    const started = Date.now();
+    // The hung write is aborted by its own AbortSignal.timeout(HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS) and counted
+    // as a failed write; this test's own 10 s limit (twice the timeout) is the bound, with no wall-clock assertion.
+    expect(HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS).toBeLessThan(10_000);
     await expect(writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER)).resolves.toBe(0);
-    expect(Date.now() - started).toBeLessThan(HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS + 2_000);
+    expect(horseDecisionRecordsTally().writesFailed).toBe(1);
   }, 10_000);
 
   it('rests after a failure: the next hands are shed, not sent', async () => {

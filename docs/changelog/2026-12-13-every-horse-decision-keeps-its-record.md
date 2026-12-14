@@ -10,7 +10,7 @@ per-decision EV was kept anywhere an auditor could read it; the cash audit had t
 the option guard has per-hand receipts only for options.
 
 The audits also believed a Horse's folded cards were not stored. They are: since November 20 every Horse's own dealt
-cards are kept by `smarter_private.horse_dealt_hole_cards` (migration 20261120014240). Measured on December 13: one
+cards are kept in the private table of every Horse's own dealt cards (migration 20261120014240). Measured on December 13: one
 hour of hands had 14,354 Horse seats and 14,354 card rows. This change does not repeat them.
 
 ## What changed
@@ -33,7 +33,7 @@ never awaited, never throws, gives up after 5 seconds, sheds past 32 open writes
 a failure. A failed write loses only that record.
 
 To read a decision with its cards: join `ca_horse_decision_records` (each element of `decisions`) to
-`smarter_private.horse_dealt_hole_cards` on `hand_id` and the seat, and to `hand_history.actions` at the ordinal.
+the private Horse dealt-card table of migration 20261120014240 on `hand_id` and the seat, and to `hand_history.actions` at the ordinal.
 
 ## What it can hold
 

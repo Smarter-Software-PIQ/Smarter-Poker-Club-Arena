@@ -22,7 +22,7 @@
 -- hand's own commit, detached (server/src/services/HorseDecisionRecords.ts).
 --
 -- NO CARD AND NO PERSON. A Horse's own dealt cards are already kept by
--- smarter_private.horse_dealt_hole_cards (20261120014240) and join on (hand_id,
+-- the private Horse dealt-card table (20261120014240) and join on (hand_id,
 -- seat); nothing here repeats them. The CHECK refuses any JSON string that
 -- starts with a card (a rank and a suit), so no card list can be stored even by
 -- a defective writer. No user id column exists. Horse seats only: the writer
@@ -75,7 +75,7 @@ CREATE TABLE public.ca_horse_decision_records (
 );
 
 COMMENT ON TABLE public.ca_horse_decision_records IS
-  'One row per committed hand with a Horse decision: per accepted Horse decision its ordinal in hand_history.actions, seat, executed/decided action word, fallback flag, deciding route and trail, option receipts, and the EV of the chosen action and the best priced alternative where the engine priced them. Never a card or a person (Horse cards: smarter_private.horse_dealt_hole_cards on hand_id+seat). Internal, never shown to players. Service role only. Written by server/src/services/HorseDecisionRecords.ts. Every hand pruned after 30 days.';
+  'One row per committed hand with a Horse decision: per accepted Horse decision its ordinal in hand_history.actions, seat, executed/decided action word, fallback flag, deciding route and trail, option receipts, and the EV of the chosen action and the best priced alternative where the engine priced them. Never a card or a person (Horse cards: the private dealt-card table of migration 20261120014240, on hand_id+seat). Internal, never shown to players. Service role only. Written by server/src/services/HorseDecisionRecords.ts. Every hand pruned after 30 days.';
 
 CREATE INDEX ca_horse_decision_records_played_at
   ON public.ca_horse_decision_records (played_at);

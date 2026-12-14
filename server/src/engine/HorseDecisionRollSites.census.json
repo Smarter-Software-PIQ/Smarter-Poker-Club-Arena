@@ -131,7 +131,7 @@
     },
     {
       "file": "engine/HorseEvEngine.ts",
-      "fn": "evaluateSpot",
+      "fn": "evaluateSpotPriced",
       "kind": "draw",
       "text": "const draw = spot.rand();",
       "cls": "A-action",
@@ -145,7 +145,7 @@
     },
     {
       "file": "engine/HorseEvEngine.ts",
-      "fn": "riverCallVerdict",
+      "fn": "riverCallVerdictPriced",
       "kind": "draw",
       "text": "const draw = args.rand();",
       "cls": "A-action",
