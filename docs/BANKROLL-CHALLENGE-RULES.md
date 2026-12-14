@@ -10,6 +10,8 @@ page prints the same lists from `src/config/bankrollChallengeRules.ts`.
 
 Through January 1, 2027, eligible new players under any agent or without an agent receive 25 free chips from the Midway Union promo wallet after phone verification and Midway Union club membership are complete. After that, eligible new players must also sign up under KingFish. Verifying the phone earns the chips; the email is not a condition (Dan, 2026-12-08).
 
+Dan, 2026-12-14: verifying the phone now gives only 1 month of VIP free. The 25 chips come with the 1 USD first month of VIP, for new players once per account, and the page and `src/config/bankrollChallengeRules.ts` say so. The door described below still reads the phone until its migration follows.
+
 Dan, 2026-12-02 23:30 America/Chicago: "for the next 30 days, EVERY SINGLE
 PERSON who signs up for the club arena, gets the 25 promo chip bonus, no mater
 what agent the sign up under, make sure its funded from the union promo wallet
@@ -49,11 +51,11 @@ for a player in the window. Nothing scheduled pays it.
 
 ## Hard Law: 25 To 1K Bankroll Challenge
 
-1. **Sign Up And Verify.** Eligible new players can start with 25 free chips. Verify your phone and complete your Midway Union club membership. After January 1, 2027, you must also sign up under KingFish.
-2. **Starts From Your 25 Alone.** Your challenge starts from your 25 free chips only. If chips were added to your account before or after you receive them, from anyone, the challenge does not apply.
-3. **25 Free Chips, Added Automatically.** Your 25 free chips are added to your club wallet the moment you qualify, and your challenge starts there.
+1. **Sign Up And Join VIP.** Eligible new players start with the 25 chips that come with the 1 USD first month of VIP, once per account. Complete your Midway Union club membership. After January 1, 2027, you must also sign up under KingFish.
+2. **Starts From Your 25 Alone.** Your challenge starts from your 25 signup chips only. If chips were added to your account before or after you receive them, from anyone, the challenge does not apply.
+3. **25 Chips, Added Automatically.** Your 25 chips are added to your club wallet the moment you qualify, and your challenge starts there.
 4. **Turn 25 Into 1,000.** Reach 1,000 chips in that club wallet within 45 days to receive a 2,500 chip bonus, paid once.
-5. **45-Day Time Limit.** The challenge is capped at 45 days from when your 25 free chips are paid. If you do not reach 1,000 chips within 45 days, your challenge ends (`expired`) and you are not eligible for the 2,500 chip bonus.
+5. **45-Day Time Limit.** The challenge is capped at 45 days from when your 25 signup chips are paid. If you do not reach 1,000 chips within 45 days, your challenge ends (`expired`) and you are not eligible for the 2,500 chip bonus.
 6. **No Chip Dumping.** Chip dumping is strictly prohibited. If a player is caught dumping chips or receiving dumped chips, their challenge ends immediately (`chip_dumping`), they will not receive the 2,500 chip bonus, and they are not eligible for the promotion.
 7. **Only Earned Chips Count.** Chips you win at the tables, tournament prizes, Diamond game prizes, weekly rakeback earned from your own play and chips from diamonds you earned count. Weekly rakeback earned from your own play counts and does not end your challenge.
 8. **No Transfers Or Deposits.** Any chip transfer from an agent, club, union or player, any deposit and any promo chips end your challenge.

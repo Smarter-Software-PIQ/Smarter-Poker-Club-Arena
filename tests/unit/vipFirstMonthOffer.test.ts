@@ -83,7 +83,7 @@ describe('VIP first month for one dollar', () => {
     expect(tab).toContain(
       'firstMonthOffer ? { introCents: VIP_INTRO_OFFER.firstPeriodCents } : {}'
     );
-    expect(tab).toContain('First Month, Then ');
+    expect(tab).toContain('First Month With 500 Diamonds And 25 Chips, Then ');
     // A readable sentence in its own class, never the 9px term label, and
     // the amount never breaks away from its unit on the painted button.
     expect(tab).toContain('<div className={styles.planOffer}>');
