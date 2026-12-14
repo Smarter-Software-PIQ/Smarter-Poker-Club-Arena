@@ -60,10 +60,16 @@ afterEach(() => {
 });
 
 describe('the limits fit the pool', () => {
-  it('leaves forty slots no tournament can take, and one event under a quarter', () => {
-    expect(DB_POOL_SIZE - ALL_EVENTS_DB_MAX_IN_FLIGHT).toBeGreaterThanOrEqual(40);
-    expect(EVENT_DB_MAX_IN_FLIGHT * 4).toBeLessThan(DB_POOL_SIZE);
-    expect(EVENT_DB_MIN_IN_FLIGHT * 10).toBeLessThanOrEqual(ALL_EVENTS_DB_MAX_IN_FLIGHT);
+  it('leaves 40% of the pool no tournament can take, and one event at most 40% of it', () => {
+    // 2026-12-13: the pool fell 100 -> 40 at the 2XL cutover while these stayed 24 / 60, so one event and its
+    // rebuy convoy filled the whole pool. They are fractions of DB_POOL_SIZE now, and must stay so.
+    expect(DB_POOL_SIZE - ALL_EVENTS_DB_MAX_IN_FLIGHT).toBeGreaterThanOrEqual(
+      Math.ceil(DB_POOL_SIZE * 0.4)
+    );
+    expect(EVENT_DB_MAX_IN_FLIGHT).toBeLessThanOrEqual(Math.floor(DB_POOL_SIZE * 0.4));
+    expect(EVENT_DB_MAX_IN_FLIGHT).toBeLessThan(ALL_EVENTS_DB_MAX_IN_FLIGHT);
+    expect(ALL_EVENTS_DB_MAX_IN_FLIGHT).toBeLessThan(DB_POOL_SIZE);
+    expect(EVENT_DB_MIN_IN_FLIGHT).toBeLessThanOrEqual(EVENT_DB_MAX_IN_FLIGHT);
     expect(EVENT_DB_MIN_IN_FLIGHT).toBeGreaterThanOrEqual(1);
   });
 });
@@ -99,9 +105,10 @@ describe('a stuck event', () => {
   it('leaves every other event flowing without a wait', async () => {
     const bulkhead = quiet();
     for (let i = 0; i < 200; i++) ask(bulkhead, STUCK);
-    for (let event = 0; event < 5; event++) {
-      for (let i = 0; i < 5; i++) expect(ask(bulkhead, `other-${event}`).sync).toBe(true);
-    }
+    // Whatever the stuck event cannot take of the all-events bound is free for the others, at once.
+    const room = ALL_EVENTS_DB_MAX_IN_FLIGHT - EVENT_DB_MAX_IN_FLIGHT;
+    expect(room).toBeGreaterThanOrEqual(4);
+    for (let i = 0; i < room; i++) expect(ask(bulkhead, `other-${i % 4}`).sync).toBe(true);
   });
 
   it('settles at the floor once its answers come back slow or cancelled', async () => {
@@ -627,25 +634,26 @@ describe('priority queueing for hand-path and seat-move RPCs (1e532243)', () => 
 
   it('recovers a throttled event via time-based healthy steps and resets idle throttled events so /metrics never stays stuck', async () => {
     const bulkhead = quiet();
-    // Sustained slowness halves 24 -> 12.
+    // Sustained slowness halves the full bound.
+    const half = Math.floor(EVENT_DB_MAX_IN_FLIGHT / 2);
     let call = ask(bulkhead, STUCK);
     bulkhead.release(call.permit!, 'slow');
     call = ask(bulkhead, STUCK);
     bulkhead.release(call.permit!, 'slow');
-    expect(bulkhead.snapshot().events[0].limit).toBe(12);
+    expect(bulkhead.snapshot().events[0].limit).toBe(half);
     expect(bulkhead.toPrometheusLines().join('\n')).toContain(
       'poker_event_db_bulkhead_throttled_events 1'
     );
 
-    // One healthy window (30 s) steps active limit up by +2 (12 -> 14) even with a single call.
+    // One healthy window (30 s) steps active limit up by +2 even with a single call.
     await vi.advanceTimersByTimeAsync(EVENT_DB_HEALTHY_RECOVERY_MS);
     call = ask(bulkhead, STUCK);
-    expect(bulkhead.snapshot().events[0].limit).toBe(14);
+    expect(bulkhead.snapshot().events[0].limit).toBe(half + 2);
     bulkhead.release(call.permit!, 'ok');
 
-    // Another healthy window (30 s) steps up by +2 again (14 -> 16).
+    // Another healthy window (30 s) steps up by +2 again.
     await vi.advanceTimersByTimeAsync(EVENT_DB_HEALTHY_RECOVERY_MS);
-    expect(bulkhead.snapshot().events[0].limit).toBe(16);
+    expect(bulkhead.snapshot().events[0].limit).toBe(half + 4);
 
     // An idle window of EVENT_DB_IDLE_RESET_MS (120 s) restores full bound and evicts the idle entry.
     await vi.advanceTimersByTimeAsync(EVENT_DB_IDLE_RESET_MS);

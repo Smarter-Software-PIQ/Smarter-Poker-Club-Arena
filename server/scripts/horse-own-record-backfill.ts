@@ -9,6 +9,7 @@
  *
  * Run from server/ in the engine's environment (it needs the service connection the engine uses):
  *   npx tsx scripts/horse-own-record-backfill.ts --days 30 [--dry-run]
+ *   npx tsx scripts/horse-own-record-backfill.ts --all [--dry-run]   (every hand from the first: omahaBetReadIsLifetime)
  */
 import { supabase } from '../src/services/supabase.js';
 import { betReadHandOfRow, type HumanHandRow } from '../src/services/HorseExploitHydrator.js';
@@ -26,14 +27,16 @@ import { ownRecordRowOf, type OwnRecordRow } from '../src/engine/HorseOwnRecordL
 import { appendOwnRecordRows, OWN_RECORD_APPEND_MAX } from '../src/services/HorseOwnRecordStore.js';
 
 const args = process.argv.slice(2);
-const days = Number(args[args.indexOf('--days') + 1]);
+// --all (omahaBetReadIsLifetime, lead-19 record19 2026-12-11): every hand from the first one, the lifetime record
+const lifetime = args.includes('--all');
+const days = lifetime ? null : Number(args[args.indexOf('--days') + 1]);
 const dryRun = args.includes('--dry-run');
-if (!(args.includes('--days') && Number.isInteger(days) && days >= 1 && days <= 120))
-  throw new Error('usage: --days <1..120> [--dry-run]');
+if (!lifetime && !(args.includes('--days') && Number.isInteger(days) && days! >= 1 && days! <= 120))
+  throw new Error('usage: --days <1..120> | --all [--dry-run]');
 
 const PAGE = 500;
 const now = Date.now();
-const since = new Date(now - days * 86_400_000).toISOString();
+const since = new Date(lifetime ? 0 : now - days! * 86_400_000).toISOString();
 // fresh stores: the back-fill never touches a live record (it runs in its own process anyway)
 omahaBetReadUseStore(omahaBetReadNewStore());
 holdemBetReadUseStore(holdemBetReadNewStore());
