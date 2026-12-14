@@ -208,6 +208,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     proof:
       'holdemRiverRaiseIsPricedWithTies (default OFF): the river only, heads-up NLH cash (no preflop receipt exists on the river); returns the decision it was given unless the option is on and the Horse faces a river raise (the call or the fold by exact win, tie and loss shares; a re-raise kept only with the effective nuts) or bets a hand that can only chop (the check); it never touches a preflop route',
   },
+  {
+    owner: 'holdemRiverChopAndRaise',
+    kind: 'postflop',
+    proof:
+      'holdemRiverChopBetAndRaiseCallArePriced (default OFF): the river only, heads-up NLH cash (no preflop receipt exists on the river); returns the decision it was given unless the option is on and the Horse bets a hand that beats no holding (the check) or calls or folds facing a river raise priced on a usable source (the fold or the call); a re-raise is returned as given; it never touches a preflop route',
+  },
 ];
 
 describe('the ledger is the source', () => {
