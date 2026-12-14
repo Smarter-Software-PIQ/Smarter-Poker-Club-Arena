@@ -14,7 +14,7 @@
  *     (PreflopAuthorityReceipt intent, receipt and branch; the tournament Phase 6 route), the tournament decision
  *     sources, each receipted rule that changed the action (BrainTelemetry rule receipts), each outer policy node
  *     that changed it, a continuation guard, a policy owner that computed it, the math core, a fallback.
- *   - WHETHER AN OPTION CHANGED IT: the decision's option receipts (`op`), the same texts ca_horse_hand_receipts
+ *   - WHETHER AN OPTION CHANGED IT: the decision's option receipts (`op`), the same texts the per-hand option receipts
  *     counts.
  *   - THE PRICE: where the engine computed EVs for this decision, the EV of the chosen action and of the best priced
  *     alternative (`ev`), per pricing site, in chips (or pool percent for the tournament utility).
@@ -172,9 +172,7 @@ export function horseDecisionEvEntry(
     const kind = horseDecisionActionKind(decided.action);
     if (k === null || kind === null) return null;
     const amount =
-      typeof decided.amount === 'number' && Number.isFinite(decided.amount)
-        ? decided.amount
-        : null;
+      typeof decided.amount === 'number' && Number.isFinite(decided.amount) ? decided.amount : null;
     const priced: PricedCandidate[] = [];
     for (const c of candidates.slice(0, 16)) {
       const ck = horseDecisionActionKind(c?.action);
@@ -593,12 +591,9 @@ export function horseDecisionRecordRow(
   try {
     if (typeof handId !== 'string' || handId.length === 0) return null;
     if (!Array.isArray(records) || records.length === 0 || !Array.isArray(roster)) return null;
-    const horses = new Set(
-      roster.filter((p) => p && p.isHorse === true).map((p) => p.userId)
-    );
+    const horses = new Set(roster.filter((p) => p && p.isHorse === true).map((p) => p.userId));
     if (horses.size === 0) return null;
-    const variant =
-      typeof meta.gameVariant === 'string' ? meta.gameVariant.toLowerCase() : '';
+    const variant = typeof meta.gameVariant === 'string' ? meta.gameVariant.toLowerCase() : '';
     if (!VARIANT.test(variant)) return null;
     const bb = meta.bigBlind;
     if (typeof bb !== 'number' || !Number.isFinite(bb) || bb <= 0) return null;

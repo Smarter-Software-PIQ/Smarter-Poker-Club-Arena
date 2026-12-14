@@ -152,11 +152,13 @@ async function fastReply(
 }
 
 /**
- * The reply's bytes, with the two things that are not the reply's content held still: each test worker is its own
- * process identity (a random authority epoch), and a decision carries its own stopwatch readings.
+ * The reply's bytes, with the things that are not the reply's content held still: each test worker is its own
+ * process identity (a random authority epoch), a decision carries its own stopwatch readings, and the decision's
+ * record (2026-12-13, HorseDecisionRecord.ts) names whichever rule changed it, receipted option or not, so it is set
+ * aside here and checked on its own below.
  */
 const bytes = (reply: unknown): string =>
-  JSON.stringify(reply)
+  JSON.stringify({ ...(reply as Record<string, unknown>), decisionRecord: undefined })
     .replace(/"epoch":"[0-9a-f-]{36}"/g, '"epoch":"<worker>"')
     .replace(/"(latencyMs|elapsedMs)":[0-9.e+-]+/g, '"$1":"<stopwatch>"');
 
@@ -190,6 +192,9 @@ it('a listed option that changed the decision is in the reply as its name and tw
   expect(bytes(rest)).toBe(bytes(plain));
   expect(listed.decision.action).toBe(plain.decision.action);
   expect(listed.decision.amount).toBe(plain.decision.amount);
+  // The decision's record names the rule that changed it, listed option or not (EVERY HORSE DECISION KEEPS ITS RECORD).
+  expect(listed.decisionRecord?.r).toBe('rule:cashDefenceTrimColdCalls');
+  expect(other.decisionRecord?.r).toBe('rule:omaha_turn_set_pound');
 });
 
 it('a receipt whose action is not an action word never leaves the worker', async () => {
