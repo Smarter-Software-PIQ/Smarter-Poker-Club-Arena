@@ -11,6 +11,7 @@ import {
   STYLE_SWITCH_POLL_MS,
   STYLE_SWITCH_STALE_MS,
   STYLE_SWITCH_STATES,
+  SWITCH_HOLD_LAST_GOOD_MS,
   StyleSwitchHolder,
 } from '../HorseStyleSwitch.js';
 import {
@@ -64,7 +65,20 @@ function workerRig() {
 }
 
 describe('the STYLE_SWITCH_STATE message', () => {
-  it('is exactly type, seq, status, readAtEpochMs and config', () => {
+  it('is exactly type, seq, status, readAtEpochMs and config; only an unreadable one may carry lastGood', () => {
+    const lastGood = { readAtEpochMs: WALL - 30_000, config: { version: 1, options: {} } };
+    expect(styleSwitchMessageValid({ ...unreadable(2), lastGood })).toBe(true);
+    expect(styleSwitchMessageValid({ ...unreadable(2), lastGood: null })).toBe(true);
+    expect(styleSwitchMessageValid({ ...ok(1, {}), lastGood })).toBe(false);
+    expect(styleSwitchMessageValid({ ...ok(1, {}), lastGood: null })).toBe(false);
+    expect(styleSwitchMessageValid({ ...unreadable(2), lastGood: { config: {} } })).toBe(false);
+    expect(
+      styleSwitchMessageValid({ ...unreadable(2), lastGood: { ...lastGood, readAtEpochMs: 0 } })
+    ).toBe(false);
+    expect(styleSwitchMessageValid({ ...unreadable(2), lastGood: { ...lastGood, extra: 1 } })).toBe(
+      false
+    );
+    expect(styleSwitchMessageValid({ ...unreadable(2), lastGood: 'yes' })).toBe(false);
     expect(styleSwitchMessageValid(ok(1, {}))).toBe(true);
     expect(styleSwitchMessageValid(unreadable(2))).toBe(true);
     expect(styleSwitchMessageValid({ ...ok(1, {}), extra: 1 })).toBe(false);
@@ -111,7 +125,7 @@ describe('the worker inbox feeds the holder', () => {
     expect(w.notes).toContain('style_switch_styleFoldBluff_off_seen');
   });
 
-  it('stays on while it is re-delivered and goes off once deliveries stop', () => {
+  it('stays on while it is re-delivered; once deliveries stop it raises the stale alarm, HOLDS, and goes off 30 minutes after the last read', () => {
     const w = workerRig();
     let seq = 0;
     for (let i = 0; i < 10; i++) {
@@ -120,18 +134,71 @@ describe('the worker inbox feeds the holder', () => {
       w.advance(STYLE_SWITCH_DELIVERY_MS);
     }
     w.advance(STYLE_SWITCH_STALE_MS + 1);
-    expect(w.states().styleBigBetHonesty).toBe('off');
+    // 2026-12-13: before this date the option went off here
+    expect(w.states().styleBigBetHonesty).toBe('on');
     expect(w.notes).toContain('style_switch_config_stale_seen');
+    expect(w.notes).toContain('style_switch_config_held_last_good_seen');
+    w.advance(SWITCH_HOLD_LAST_GOOD_MS);
+    expect(w.states().styleBigBetHonesty).toBe('off');
+    expect(w.notes).toContain('style_switch_config_hold_expired_seen');
   });
 
-  it('turns everything off on an unreadable delivery', () => {
+  it('holds the last good read on an unreadable delivery, alarming at every check, and applies the next good read', () => {
     const w = workerRig();
-    w.inbox.receive(ok(1, { styleValueExtraction: 'on' }));
+    w.inbox.receive(ok(1, { styleValueExtraction: 'on', styleFoldBluff: 'shadow' }));
     expect(w.states().styleValueExtraction).toBe('on');
     w.inbox.receive(unreadable(2));
+    for (let k = 1; k <= 3; k++) {
+      w.advance(STYLE_SWITCH_POLL_MS);
+      // 2026-12-13: before this date every option was off here
+      expect(w.states().styleValueExtraction).toBe('on');
+      expect(w.states().styleFoldBluff).toBe('shadow');
+      expect(w.notes.filter((n) => n === 'style_switch_config_unreadable_seen')).toHaveLength(k);
+      expect(w.notes.filter((n) => n === 'style_switch_config_held_last_good_seen')).toHaveLength(
+        k
+      );
+    }
+    expect(w.notes.filter((n) => n.endsWith('_off_seen'))).toEqual([]);
+    w.inbox.receive({ ...ok(3, { styleValueExtraction: 'off' }), readAtEpochMs: w.wall() });
     w.advance(STYLE_SWITCH_POLL_MS);
+    expect(w.states().styleValueExtraction).toBe('off');
+    expect(w.states().styleFoldBluff).toBe('off');
+  });
+
+  it('an unreadable delivery with nothing ever read turns nothing on: every option off, the alarm, no hold', () => {
+    const w = workerRig();
+    w.inbox.receive({ ...unreadable(1), lastGood: null });
     expect(Object.values(w.states()).every((s) => s === 'off')).toBe(true);
-    expect(w.notes).toContain('style_switch_config_unreadable_seen');
+    expect(w.notes).toEqual(['style_switch_config_unreadable_seen']);
+  });
+
+  it('an unreadable delivery carries the last good read: a worker handed nothing else holds it from ITS read time', () => {
+    const w = workerRig();
+    w.inbox.receive({
+      ...unreadable(7),
+      lastGood: {
+        readAtEpochMs: WALL - 10 * 60_000,
+        config: { version: 1, options: { styleFoldBluff: 'on' } },
+      },
+    });
+    expect(w.states().styleFoldBluff).toBe('on');
+    expect(w.notes).toContain('style_switch_config_held_last_good_le15min_seen');
+    w.advance(20 * 60_000 + STYLE_SWITCH_POLL_MS);
+    expect(w.states().styleFoldBluff).toBe('off');
+    expect(w.notes).toContain('style_switch_config_hold_expired_seen');
+  });
+
+  it('a malformed envelope forgets the held read: an unreadable delivery after it has nothing to hold', () => {
+    const w = workerRig();
+    w.inbox.receive(ok(1, { styleFoldBluff: 'on' }));
+    expect(w.states().styleFoldBluff).toBe('on');
+    w.inbox.receive({ ...ok(2, {}), extra: true });
+    w.advance(STYLE_SWITCH_POLL_MS);
+    expect(w.states().styleFoldBluff).toBe('off');
+    w.inbox.receive(unreadable(3));
+    w.advance(STYLE_SWITCH_POLL_MS);
+    expect(w.states().styleFoldBluff).toBe('off');
+    expect(w.notes).not.toContain('style_switch_config_held_last_good_seen');
   });
 
   it('turns everything off on a malformed envelope or a configuration the parser refuses', () => {
@@ -151,22 +218,36 @@ describe('the worker inbox feeds the holder', () => {
     }
   });
 
-  it('measures freshness from the database read: a reading that sat unhandled past the stale bound never applies', () => {
+  it('measures age from the database read: a reading that sat unhandled past the stale bound is held WITH the stale alarm, and one that sat past the hold bound never applies', () => {
     const w = workerRig();
     const message = ok(1, { styleFoldBluff: 'on' });
     w.busyFor(STYLE_SWITCH_STALE_MS + 1_000);
     w.inbox.receive(message);
-    expect(w.states().styleFoldBluff).toBe('off');
+    // the last thing the database said, already 121 s old when the worker got to it: alarmed, and played
+    // (before 2026-12-13 it never applied)
+    expect(w.states().styleFoldBluff).toBe('on');
     expect(w.notes).toContain('style_switch_config_stale_seen');
+    expect(w.notes).toContain('style_switch_config_held_last_good_seen');
+    const old = workerRig();
+    old.busyFor(SWITCH_HOLD_LAST_GOOD_MS + 1_000);
+    old.inbox.receive(message);
+    expect(old.states().styleFoldBluff).toBe('off');
+    expect(old.notes).toContain('style_switch_config_stale_seen');
+    expect(old.notes).toContain('style_switch_config_hold_expired_seen');
+    expect(old.notes).not.toContain('style_switch_styleFoldBluff_on_seen');
   });
 
-  it('one failed read then silence: the last delivery ends at the stale bound', () => {
+  it('one failed read then silence: the last delivery raises the stale alarm past 120 s and ends at the hold bound', () => {
     const w = workerRig();
     w.inbox.receive(ok(1, { styleFoldBluff: 'on' }));
     expect(w.states().styleFoldBluff).toBe('on');
     w.advance(STYLE_SWITCH_STALE_MS - 1_000);
     expect(w.states().styleFoldBluff).toBe('on');
-    w.advance(2_000);
+    expect(w.notes).not.toContain('style_switch_config_stale_seen');
+    w.advance(STYLE_SWITCH_POLL_MS);
+    expect(w.states().styleFoldBluff).toBe('on');
+    expect(w.notes).toContain('style_switch_config_stale_seen');
+    w.advance(SWITCH_HOLD_LAST_GOOD_MS);
     expect(w.states().styleFoldBluff).toBe('off');
   });
 
@@ -175,7 +256,12 @@ describe('the worker inbox feeds the holder', () => {
     // the message claims a read time one hour in the worker's future
     w.inbox.receive({ ...ok(1, { styleFoldBluff: 'on' }), readAtEpochMs: w.wall() + 3_600_000 });
     expect(w.states().styleFoldBluff).toBe('on');
+    // counted from when it arrived: stale 120 s later (an hour's credit would have kept it fresh)
     w.advance(STYLE_SWITCH_STALE_MS + 1);
+    expect(w.states().styleFoldBluff).toBe('on');
+    expect(w.notes).toContain('style_switch_config_stale_seen');
+    // and gone 30 minutes after it arrived, not 90
+    w.advance(SWITCH_HOLD_LAST_GOOD_MS - STYLE_SWITCH_STALE_MS);
     expect(w.states().styleFoldBluff).toBe('off');
   });
 
@@ -189,8 +275,15 @@ describe('the worker inbox feeds the holder', () => {
     const holder = new StyleSwitchHolder(inbox.source, (f) => notes.push(f));
     inbox.receive(ok(1, { styleFoldBluff: 'shadow' }));
     expect(holder.refresh(now).styleFoldBluff).toBe('shadow');
+    expect(notes).not.toContain('style_switch_config_stale_seen');
+    // the 20 s the reading already had count: it is stale 100 s after it arrived, and held
     now += STYLE_SWITCH_STALE_MS - 20_000 + 1;
+    expect(holder.refresh(now).styleFoldBluff).toBe('shadow');
+    expect(notes).toContain('style_switch_config_stale_seen');
+    // and they count toward the hold bound too
+    now = 5 + SWITCH_HOLD_LAST_GOOD_MS - 20_000 + 1;
     expect(holder.refresh(now).styleFoldBluff).toBe('off');
+    expect(notes).toContain('style_switch_config_hold_expired_seen');
   });
 
   it('an invalid envelope does not let an older delivery back in', () => {
@@ -244,7 +337,11 @@ describe('the main-thread delivery', () => {
     await r.delivery.tick();
     expect(r.sent).toHaveLength(1);
     await r.delivery.tick();
-    expect(r.sent[1]).toEqual(unreadable(2));
+    // the unreadable message carries the last good read and its read time, for the workers to hold
+    expect(r.sent[1]).toEqual({
+      ...unreadable(2),
+      lastGood: { readAtEpochMs: WALL, config: { version: 1, options: {} } },
+    });
     await r.delivery.tick();
     expect(r.sent[2]).toEqual(ok(3, {}));
     // the first failure says the last delivery stands, and the recovery is logged
@@ -261,7 +358,25 @@ describe('the main-thread delivery', () => {
     r.setNow(WALL + 5 * 60_000);
     await r.delivery.tick();
     expect(r.warnings).toHaveLength(2);
-    expect(r.warnings[1]).toContain('every option now reads off');
+    // nothing was ever read in this process: the warning says the defaults are in force
+    expect(r.warnings[1]).toContain('there is no good read since this engine started');
+    expect(r.sent.every((m) => m.status === 'unreadable' && m.lastGood === null)).toBe(true);
+  });
+
+  it('after a good read, an outage is reported as a hold of that read with its age and the 30 minute bound', async () => {
+    const r = mainRig([good({ styleFoldBluff: 'on' }), bad]);
+    await r.delivery.tick();
+    r.setNow(WALL + 30_000);
+    await r.delivery.tick();
+    r.setNow(WALL + 6 * 60_000);
+    await r.delivery.tick();
+    expect(r.warnings.at(-1)).toContain('the workers hold the last good read (read 360 s ago)');
+    expect(r.warnings.at(-1)).toContain('at most 30 minutes');
+    expect(r.sent.at(-1)).toEqual({
+      ...unreadable(2),
+      readAtEpochMs: WALL + 6 * 60_000,
+      lastGood: { readAtEpochMs: WALL, config: { version: 1, options: { styleFoldBluff: 'on' } } },
+    });
   });
 
   it('start reads at once, then on the interval, on a timer that never holds the process, and only once', async () => {
@@ -300,7 +415,7 @@ describe('the main-thread delivery', () => {
     const r = mainRig([() => new Promise(() => {})]);
     await r.delivery.tick();
     await r.delivery.tick();
-    expect(r.sent).toEqual([unreadable(1)]);
+    expect(r.sent).toEqual([{ ...unreadable(1), lastGood: null }]);
   });
 
   it('never runs two reads at once, survives a broadcast that throws, and posts nothing after stop', async () => {
