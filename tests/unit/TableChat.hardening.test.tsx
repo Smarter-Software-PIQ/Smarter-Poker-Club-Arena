@@ -67,3 +67,42 @@ describe('TableChat timer cleanup and mobile drag snap hardening', () => {
     expect(onToggleCollapse).not.toHaveBeenCalled();
   });
 });
+
+it('opens on the latest notice and follows a capped chat unless the reader scrolled up', () => {
+  const height = vi.spyOn(Element.prototype, 'scrollHeight', 'get').mockReturnValue(2800);
+  try {
+    const chat = (start: number, collapsed = false) => (
+      <TableChat
+        messages={Array.from({ length: 50 }, (_, i) => ({
+          id: String(start + i),
+          type: 'SYSTEM' as const,
+          timestamp: new Date(start + i),
+          content: 'Player Was Moved To The Main Game',
+        }))}
+        onSendMessage={vi.fn()}
+        myPlayerId="observer"
+        isCollapsed={collapsed}
+      />
+    );
+    const { container, rerender, getByLabelText } = render(chat(0, true));
+    const log = () => container.querySelector('.table-chat__messages') as HTMLElement;
+    rerender(chat(0));
+    expect(log().scrollTop).toBe(2800);
+    height.mockReturnValue(2900);
+    rerender(chat(1));
+    expect(log().scrollTop).toBe(2900);
+    log().scrollTop = 200;
+    fireEvent.scroll(log());
+    rerender(chat(2));
+    expect(log().scrollTop).toBe(200);
+    fireEvent.click(getByLabelText('Jump To Latest Message'));
+    expect(log().scrollTop).toBe(2900);
+    log().scrollTop = 100;
+    fireEvent.scroll(log());
+    rerender(chat(2, true));
+    rerender(chat(2));
+    expect(log().scrollTop).toBe(2900);
+  } finally {
+    height.mockRestore();
+  }
+});
