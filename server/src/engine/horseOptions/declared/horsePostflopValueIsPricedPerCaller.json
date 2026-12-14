@@ -1,0 +1,405 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "horsePostflopValueIsPricedPerCaller",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO / Horse strategy lane lead-20 worker nocoin2c 2026-12-13 (owner ruling: no Horse decision is decided by a random draw; stage 2c, postflop). PLO4/PLO5 cash and NLH cash, Lightning and tournaments, flop/turn/river; default off (read === true); preflop untouched (stage 3). Stage 2b's parts under this option's own name (the rolled bluff sites priced as horseBluffIsPricedNeverRolled prices them, their size inside the engine's band by that price; the converged 3x node-seeded estimate; the V38 draw replaced by the highest converged EV) plus the value sites priced instead of rolled: one range model per live opponent (sampled holdings on this board, tilted to the engine's converged equity) gives both his fold share's folding part and the equity when he calls, the payoff sums over every set of callers, and each size of the site's own band is priced; no tie band, no passive default; it does not read omahaValueRollIsPriced. It turns no other option on (HorsePostflopValueIsPricedPerCaller.ts).",
+    "since": "2026-12-13",
+    "receipts": [
+      {
+        "key": "horse_postflop_value_priced_per_caller_decided",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "a site of the option decided in this decision where the option-off answer is a draw; it names the action decided (before: none) (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_bluff_bet",
+        "consumer": "HorseLogic.decidePostflop (horsePostflopValueIsPricedPerCaller)",
+        "note": "a rolled bluff site was priced (stage 1 bluff price) and the bet beat the check on the measured fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_bluff_check",
+        "consumer": "HorseLogic.decidePostflop (horsePostflopValueIsPricedPerCaller)",
+        "note": "a rolled bluff site was priced and the check was worth at least the bet (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_bluff_size",
+        "consumer": "HorseLogic.decidePostflop (horsePostflopValueIsPricedPerCaller)",
+        "note": "a rolled bluff size was set to the low or high end of the engine's own size band because the bluff price valued it above the midpoint (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_plan",
+        "consumer": "HorseLogic.decidePostflop planBarrel (horsePostflopValueIsPricedPerCaller)",
+        "note": "the barrel-plan intent was the continuation's price on the next street, not a draw (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_v38_pick",
+        "consumer": "HorseEvEngine.evaluateSpot / riverCallVerdict (horsePostflopValueIsPricedPerCaller)",
+        "note": "the V38 mix window held more than one action and the highest converged EV was taken: no draw, no tie rule (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_equity",
+        "consumer": "HorseLogic.decidePostflop main equity (horsePostflopValueIsPricedPerCaller)",
+        "note": "the main postflop equity estimate ran at 3x its budget in the node-keyed stream (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_value_bet",
+        "consumer": "HorseLogic.decidePostflop (horsePostflopValueIsPricedPerCaller)",
+        "note": "a value site (lead, slowplay, third barrel, dangered check, dominated-flush check, block bet, thin value, value raise) was priced per caller and the bet (raise) beat the check (call) (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_value_check",
+        "consumer": "HorseLogic.decidePostflop (horsePostflopValueIsPricedPerCaller)",
+        "note": "a value site was priced per caller and the check (call) was worth more than the best-priced bet (raise) (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_value_size",
+        "consumer": "HorseLogic.decidePostflop (horsePostflopValueIsPricedPerCaller)",
+        "note": "a value wager's size was set to the best-priced position (low end, midpoint, high end) of the engine's own size band (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_source_measured_fold",
+        "consumer": "HorseLogic.decidePostflop (horsePostflopValueIsPricedPerCaller)",
+        "note": "a value price read a measured fold record for every live opponent (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_source_anchor_fold",
+        "consumer": "HorseLogic.decidePostflop (horsePostflopValueIsPricedPerCaller)",
+        "note": "a value price read the fold model's prior anchor for at least one live opponent (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_000",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.00, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_005",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.05, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_010",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.10, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_015",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.15, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_020",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.20, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_025",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.25, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_030",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.30, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_035",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.35, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_040",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.40, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_045",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.45, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_050",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.50, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_055",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.55, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_060",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.60, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_065",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.65, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_070",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.70, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_075",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.75, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_080",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.80, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_085",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.85, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_090",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.90, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_095",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.95, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_measured_fold_100",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 1.00, fold source measured_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_000",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.00, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_005",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.05, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_010",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.10, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_015",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.15, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_020",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.20, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_025",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.25, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_030",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.30, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_035",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.35, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_040",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.40, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_045",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.45, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_050",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.50, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_055",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.55, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_060",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.60, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_065",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.65, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_070",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.70, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_075",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.75, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_080",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.80, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_085",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.85, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_090",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.90, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_095",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 0.95, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      },
+      {
+        "key": "horse_postflop_value_priced_per_caller_eqc_anchor_fold_100",
+        "consumer": "HorseLogic.decide (horsePostflopValueIsPricedPerCaller frame)",
+        "note": "per-hand receipt of a value verdict: its predicted equity when called rounded to 1.00, fold source anchor_fold (horsePostflopValueIsPricedPerCaller)",
+        "since": "2026-12-13"
+      }
+    ]
+  },
+  "costLaw": "engine/aHorsePostflopValueIsPricedPerCallerIsFast.law.test.ts",
+  "shadowStage": {
+    "games": [4, 5, "nlh_cash", "nlh_lightning", "nlh_tournament"],
+    "streets": ["flop", "turn", "river"]
+  },
+  "actedReceipts": {
+    "prefixes": ["horse_postflop_value_priced_per_caller_"]
+  },
+  "league": [
+    {
+      "name": "{variant}_horse_postflop_value_is_priced_per_caller",
+      "variants": ["plo4", "plo5", "nlh"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "horsePostflopValueIsPricedPerCaller": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorsePostflopValueIsPricedPerCaller.ts": "the default-off stage 2c of the no-coin-flips ruling (lead-20 nocoin2c, 2026-12-13, horsePostflopValueIsPricedPerCaller): the value sites priced per caller on one range model per opponent (fold share and equity when called from the same model), every size of the band priced, and the decision trace"
+  },
+  "handReceipts": {
+    "ruleReceipts": [
+      "horse_postflop_value_priced_per_caller_decided",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_000",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_005",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_010",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_015",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_020",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_025",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_030",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_035",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_040",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_045",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_050",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_055",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_060",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_065",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_070",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_075",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_080",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_085",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_090",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_095",
+      "horse_postflop_value_priced_per_caller_eqc_measured_fold_100",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_000",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_005",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_010",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_015",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_020",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_025",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_030",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_035",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_040",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_045",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_050",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_055",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_060",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_065",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_070",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_075",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_080",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_085",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_090",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_095",
+      "horse_postflop_value_priced_per_caller_eqc_anchor_fold_100"
+    ]
+  }
+}

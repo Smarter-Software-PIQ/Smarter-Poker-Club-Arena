@@ -558,6 +558,13 @@ import {
   convergedEvTraceReset,
 } from './HorsePostflopFlipsAreDecidedByConvergedEv.js';
 import {
+  pvcEquityBucket,
+  pvcTraceNote,
+  pvcTraceReset,
+  pvcValueVerdict,
+  type PvcTraceEntry,
+} from './HorsePostflopValueIsPricedPerCaller.js';
+import {
   POSTFLOP_PRICED_EQUITY_MULTIPLE,
   postflopEquitySe,
   postflopPricedTraceNote,
@@ -12365,6 +12372,11 @@ let pnrEquitySe = 0;
 /** horsePostflopFlipsAreDecidedByConvergedEv: its decision frame is open; one of its sites decided in it. */
 let cevFrameOpen = false;
 let cevDecidedPending = false;
+/** horsePostflopValueIsPricedPerCaller: its decision frame is open; one of its sites decided in it; the last value
+ * verdict's per-hand receipt (source and predicted equity when called), or null. */
+let pvcFrameOpen = false;
+let pvcDecidedPending = false;
+let pvcValueReceipt: string | null = null;
 /** Whether the decision that set pendingPlanFingerprint opted into telemetry. */
 let pendingPlanFingerprintTelemetry = false;
 
@@ -24821,6 +24833,39 @@ export class HorseLogic {
         satelliteSeatFrameOpen = false;
       }
     }
+    // horsePostflopValueIsPricedPerCaller (default OFF; HorsePostflopValueIsPricedPerCaller.ts): its own frame, for the
+    // per-hand receipts only; it turns no other option on (it runs stage 2b's parts under its own name). Off: not
+    // entered.
+    if (opts.horsePostflopValueIsPricedPerCaller === true && !pvcFrameOpen) {
+      pvcFrameOpen = true;
+      pvcDecidedPending = false;
+      pvcValueReceipt = null;
+      pvcTraceReset();
+      try {
+        const decided = HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        );
+        // PER-HAND OPTION RECEIPTS (telemetry only): a site of the option decided in this decision where the
+        // option-off answer is a draw (before: none); a value site's predicted equity when called, by source.
+        if (pvcDecidedPending && telemetryOn(opts)) {
+          noteFire('horse_postflop_value_priced_per_caller_decided');
+          noteDecisionRuleReceipt('horse_postflop_value_priced_per_caller_decided', null, decided);
+          if (pvcValueReceipt !== null) noteDecisionRuleReceipt(pvcValueReceipt, null, decided);
+        }
+        return decided;
+      } finally {
+        pvcFrameOpen = false;
+        pvcDecidedPending = false;
+        pvcValueReceipt = null;
+      }
+    }
     // horsePostflopFlipsAreDecidedByConvergedEv (default OFF; HorsePostflopFlipsAreDecidedByConvergedEv.ts): its own
     // frame, for the per-hand receipt only; it turns no other option on. Off: not entered.
     if (opts.horsePostflopFlipsAreDecidedByConvergedEv === true && !cevFrameOpen) {
@@ -33459,7 +33504,17 @@ export class HorseLogic {
     if (pnr) pnrEquitySe = 0;
     // horsePostflopFlipsAreDecidedByConvergedEv (default OFF; HorsePostflopFlipsAreDecidedByConvergedEv.ts). Off: false,
     // nothing below reads anything it adds. It implies no other option.
-    const cev = opts.horsePostflopFlipsAreDecidedByConvergedEv === true;
+    // horsePostflopValueIsPricedPerCaller (default OFF; HorsePostflopValueIsPricedPerCaller.ts): stage 2b's parts (cev
+    // below) under its own receipts, plus the value sites priced per caller. Off: false, nothing below reads anything
+    // it adds.
+    const cevOwn = opts.horsePostflopFlipsAreDecidedByConvergedEv === true;
+    const pvc = opts.horsePostflopValueIsPricedPerCaller === true;
+    const cev = cevOwn || pvc;
+    // The converged-EV decision trace of whichever of the two options is on (read by tests and the grade harness only).
+    const cevTraceNote = (e: PvcTraceEntry): void => {
+      if (cevOwn) convergedEvTraceNote(e);
+      if (pvc) pvcTraceNote(e);
+    };
     const evIndifference = (): HorseEvIndifferenceContext | undefined =>
       params.evIndifference && {
         ...params.evIndifference,
@@ -34371,7 +34426,8 @@ export class HorseLogic {
           if (pnrConverge) {
             pnrEquitySe = postflopEquitySe(equity, tokenIters);
             if (tele15 && pnr) noteFire('horse_postflop_priced_never_rolled_converged_equity');
-            if (tele15 && cev) noteFire('horse_postflop_flips_converged_ev_equity');
+            if (tele15 && cevOwn) noteFire('horse_postflop_flips_converged_ev_equity');
+            if (tele15 && pvc) noteFire('horse_postflop_value_priced_per_caller_equity');
           }
         } finally {
           restoreFastRandom(streamBeforeTokenEquity);
@@ -35817,8 +35873,9 @@ export class HorseLogic {
       }
       if (cev) {
         if (v) cevDecidedPending = true;
+        if (v) pvcDecidedPending = true;
         const bbC = gs.bigBlind > 0 ? gs.bigBlind : 1;
-        convergedEvTraceNote({
+        cevTraceNote({
           site: 'bluff',
           bet: v?.bet === true,
           eq: eqNow,
@@ -35829,11 +35886,17 @@ export class HorseLogic {
           frac,
           fold: v?.fold,
         });
-        if (tele15)
+        if (tele15 && cevOwn)
           noteFire(
             v?.bet
               ? 'horse_postflop_flips_converged_ev_bluff_bet'
               : 'horse_postflop_flips_converged_ev_bluff_check'
+          );
+        if (tele15 && pvc)
+          noteFire(
+            v?.bet
+              ? 'horse_postflop_value_priced_per_caller_bluff_bet'
+              : 'horse_postflop_value_priced_per_caller_bluff_check'
           );
       }
       return v?.bet === true;
@@ -35849,10 +35912,11 @@ export class HorseLogic {
         (x) => noCoinVerdict(fracAt(x), eqNow)?.evBet ?? null,
         1e-9 * Math.max(pot, 1)
       );
-      if (tele15 && u !== 0.5) noteFire('horse_postflop_flips_converged_ev_bluff_size');
+      if (tele15 && cevOwn && u !== 0.5) noteFire('horse_postflop_flips_converged_ev_bluff_size');
+      if (tele15 && pvc && u !== 0.5) noteFire('horse_postflop_value_priced_per_caller_bluff_size');
       const bbC = gs.bigBlind > 0 ? gs.bigBlind : 1;
       const evOf = (x: number): number => (noCoinVerdict(fracAt(x), eqNow)?.evBet ?? 0) / bbC;
-      convergedEvTraceNote({
+      cevTraceNote({
         site: 'bluff_size',
         bet: true,
         eq: eqNow,
@@ -35870,6 +35934,104 @@ export class HorseLogic {
       : {};
     // horsePostflopIsPricedNeverRolled: a value site's bet (raise) against the check (call), priced on the measured
     // continuing range where its cell qualifies, else the recorded fallback (HorsePostflopIsPricedNeverRolled.ts).
+    // horsePostflopValueIsPricedPerCaller (default OFF; HorsePostflopValueIsPricedPerCaller.ts): a value site's bet
+    // (raise) against the check (call), priced on one range model per live opponent with the n-caller payoff, at the
+    // low end, midpoint and high end (u = 0, 0.5, 1) of the site's own size band `fracAt(u)` (the pot fraction the site
+    // hands to betSize; `addOf` maps it to the chips the Horse adds when it is a raise). Returns the verdict and the
+    // band position of the best-priced size, or undefined when the spot cannot be priced (the site as before). With
+    // `sizeOnly` the site is committed to the wager and only its size is read (the trace marks it so).
+    // horsePostflopValueIsPricedPerCaller: the verdicts of the value sites below, assigned at each site (plain
+    // assignments, so no roll's anchor in the draw census moves).
+    let pvcSite: { bet: boolean; u: number; evBet: number; evAlt: number } | undefined;
+    let pvcSite2: { bet: boolean; u: number; evBet: number; evAlt: number } | undefined;
+    let pvcOverbetDecided = false;
+    let pvcSizeU: number | null = null;
+    let pvcBlock: HorseDecision | null | undefined;
+    const pvcPrice = (
+      site: string,
+      fracAt: (u: number) => number,
+      facingCall: number = 0,
+      addOf?: (frac: number) => number,
+      sizeOnly: boolean = false
+    ): { bet: boolean; u: number; evBet: number; evAlt: number } | undefined => {
+      if (!pvc) return undefined;
+      const st = street === 'flop' || street === 'turn' || street === 'river' ? street : null;
+      const live = opponents.filter((o) => !o.is_all_in && !o.is_folded && o.stack > 0);
+      if (st === null || live.length === 0) return undefined;
+      const us = [0, 0.5, 1];
+      const fracs = us.map((u) => fracAt(u));
+      const stackNow = Math.max(0, stack);
+      const adds = fracs.map((f) => Math.min(addOf ? addOf(f) : f * pot, stackNow + facingCall));
+      const v = pvcValueVerdict({
+        variant: String(gs.gameVariant ?? ''),
+        street: st,
+        line: pricedBluffLineOf(gs.actionHistory, st, player.seat),
+        pot,
+        toCall: facingCall,
+        adds,
+        equity,
+        hole: player.cards,
+        board: gs.communityCards ?? [],
+        dead: player.knownDeadCards ?? [],
+        omaha: vi.isOmaha,
+        opponents: live.map((o) => {
+          let counters: { hit: number; opp: number } | null = null;
+          if (useMind) {
+            try {
+              counters = HorseMind.foldToBetCountersOf(o.user_id);
+            } catch {
+              /* reads are best-effort: no record is the anchor */
+            }
+          }
+          return { counters, stack: o.stack };
+        }),
+      });
+      if (v.bet === null) return undefined;
+      const u = us[Math.max(0, v.pick)] ?? 0.5;
+      pvcDecidedPending = true;
+      if (!sizeOnly)
+        pvcValueReceipt = `horse_postflop_value_priced_per_caller_eqc_${v.source}_${pvcEquityBucket(v.eqCalled)}`;
+      const bbP = gs.bigBlind > 0 ? gs.bigBlind : 1;
+      const altKind = facingCall > 0 ? 'call' : 'check';
+      const evBb: Record<string, number> = sizeOnly
+        ? {
+            low: (v.priced[0]?.ev ?? 0) / bbP,
+            mid: (v.priced[1]?.ev ?? 0) / bbP,
+            high: (v.priced[2]?.ev ?? 0) / bbP,
+          }
+        : { raise: v.evBet / bbP, [altKind]: v.evAlt / bbP };
+      pvcTraceNote({
+        site,
+        bet: sizeOnly ? true : v.bet,
+        eq: equity,
+        flip: true,
+        evBb,
+        trailBb: 0,
+        pick: sizeOnly ? (u === 0 ? 'low' : u === 1 ? 'high' : 'mid') : v.bet ? 'raise' : altKind,
+        frac: fracs[Math.max(0, v.pick)],
+        fold: v.priced[Math.max(0, v.pick)]?.allFold,
+        eqCalled: v.eqCalled,
+        source: v.source,
+        nOpp: v.nOpp,
+        theta: v.theta,
+        eqFold: v.eqFolds,
+      });
+      if (tele15) {
+        if (sizeOnly) noteFire('horse_postflop_value_priced_per_caller_value_size');
+        else
+          noteFire(
+            v.bet
+              ? 'horse_postflop_value_priced_per_caller_value_bet'
+              : 'horse_postflop_value_priced_per_caller_value_check'
+          );
+        noteFire(
+          v.source === 'measured_fold'
+            ? 'horse_postflop_value_priced_per_caller_source_measured_fold'
+            : 'horse_postflop_value_priced_per_caller_source_anchor_fold'
+        );
+      }
+      return { bet: v.bet, u, evBet: v.evBet, evAlt: v.evAlt };
+    };
     const pnrValueBets = (site: string, add: number, facingCall: number = 0): boolean => {
       const st = street === 'flop' || street === 'turn' || street === 'river' ? street : null;
       const live = opponents.filter((o) => !o.is_all_in && !o.is_folded && o.stack > 0);
@@ -35959,7 +36121,7 @@ export class HorseLogic {
         const k = a.kind === 'bet' ? 'raise' : a.kind;
         if (evBb[k] === undefined || a.ev / bbC > evBb[k]) evBb[k] = a.ev / bbC;
       }
-      convergedEvTraceNote({
+      cevTraceNote({
         site,
         bet: pick === 'bet' || pick === 'raise' || pick === 'call',
         eq: equity,
@@ -35970,7 +36132,9 @@ export class HorseLogic {
       });
       if (v.flip) {
         cevDecidedPending = true;
-        if (tele15) noteFire('horse_postflop_flips_converged_ev_v38_pick');
+        pvcDecidedPending = true;
+        if (tele15 && cevOwn) noteFire('horse_postflop_flips_converged_ev_v38_pick');
+        if (tele15 && pvc) noteFire('horse_postflop_value_priced_per_caller_v38_pick');
       }
     };
     const planBarrel = (equityNow: number): void => {
@@ -36022,7 +36186,8 @@ export class HorseLogic {
           intent = noCoinVerdict(cont, equityNow, next, pot * (1 + 2 * cont), 'agg')?.bet === true;
           if (tele15 && noCoinOld) noteFire('horse_bluff_priced_never_rolled_plan');
           if (tele15 && pnr) noteFire('horse_postflop_priced_never_rolled_plan');
-          if (tele15 && cev) noteFire('horse_postflop_flips_converged_ev_plan');
+          if (tele15 && cevOwn) noteFire('horse_postflop_flips_converged_ev_plan');
+          if (tele15 && pvc) noteFire('horse_postflop_value_priced_per_caller_plan');
         } else {
           intent = fastRandom() < (tourneyAggro ? 0.5 : 0.35);
           if (tourneyAggro && tele15) noteDecisionSource('v57_barrel_intent_roll');
@@ -39301,7 +39466,20 @@ export class HorseLogic {
         const leadPriced = leadRollReached ? valueRollPriced('lead') : null;
         if (leadPriced) return leadPriced;
         // horsePostflopIsPricedNeverRolled: the lead is priced against the check (never the rolls below).
-        const pnrLead = pnr ? leadRollReached && pnrValueBets('v1', (sizeBase + 0.2) * pot) : null;
+        // horsePostflopValueIsPricedPerCaller: the lead is priced per caller against the check, at the strong-value
+        // band; out of reach it is the check (as the rolls below, which cannot fire there).
+        const pvcLead =
+          pvc && leadRollReached
+            ? pvcPrice('lead', (u) => (sizeBase + 0.12 + 0.15 * u) * ploDamp * exploitValueSize)
+            : undefined;
+        const pnrLead =
+          pvc && !leadRollReached
+            ? false
+            : pvcLead !== undefined
+              ? pvcLead.bet
+              : pnr
+                ? leadRollReached && pnrValueBets('v1', (sizeBase + 0.2) * pot)
+                : null;
         if (pnrLead === false) return { action: 'check', thinkTime: 0 };
         if (pnrLead === null) {
           const donkLead =
@@ -39362,6 +39540,42 @@ export class HorseLogic {
           : 0;
       // Monster: usually bet big, sometimes trap (never trap on wet or
       // freshly-dangered boards). V4: size to get stacks in by the river.
+      // horsePostflopValueIsPricedPerCaller: the monster bet's size band, after the same caps the monster bet applies.
+      const pvcMonsterFracAt = (u: number): number => {
+        let f =
+          geomFrac > 0 ? Math.max(sizeBase + 0.2, geomFrac) + 0.1 * u : sizeBase + 0.3 + 0.2 * u;
+        if (!nutClass15 && vi.isOmaha && !turnSetPound) f *= ploDamp;
+        if (!turnSetPound && useV40 && made40 != null && made40.weak && street !== 'flop')
+          f = Math.min(f, 0.5);
+        if (useV21 && dominated21) f = Math.min(f, 0.5);
+        return f * exploitValueSize;
+      };
+      // horsePostflopValueIsPricedPerCaller: the V12 river overbet against the monster bet, each at its best-priced
+      // size; sets pvcOverbetDecided (priced) and pvcSizeU (the overbet's band position, or null: the monster bet).
+      const pvcV12 = (): void => {
+        pvcOverbetDecided = false;
+        pvcSizeU = null;
+        if ((opts.v12River ?? opts.v12) === false || !isRiver || oppCount !== 1 || cat < 6) return;
+        if (dominated21 || vi.isPotLimit) return;
+        pvcSite = pvcPrice('v12', (u) => 1.3 + 0.3 * u, 0, undefined, true);
+        pvcSite2 = pvcPrice('size_monster', pvcMonsterFracAt, 0, undefined, true);
+        if (pvcSite === undefined) return;
+        pvcOverbetDecided = true;
+        if (pvcSite2 === undefined || pvcSite.evBet > pvcSite2.evBet) pvcSizeU = pvcSite.u;
+      };
+      // horsePostflopValueIsPricedPerCaller: the V12 river block bet against the check, each position of its band
+      // priced: the bet, null (the check: no roll), or undefined (unpriceable: the site as before).
+      const pvcV6 = (): HorseDecision | null | undefined => {
+        if ((opts.v12River ?? opts.v12) === false || !isRiver || ip || oppCount !== 1)
+          return undefined;
+        if (!(equity >= 0.45 && equity < 0.62 + mw) || initiative === 'opp') return undefined;
+        if (v86 && useMind && opponents.length === 1 && HorseMind.isLagBully(opponents[0].user_id))
+          return undefined;
+        const p = pvcPrice('v6', (u) => 0.27 + 0.06 * u);
+        if (p === undefined) return undefined;
+        if (!p.bet) return null;
+        return this.betSize(planHandKey, pot, 0.27 + 0.06 * p.u, player, gs, vi, params, useSizing);
+      };
       if (equity >= multiwayValueBar(0.8, oppCount) + mw) {
         const v2Priced =
           !isRiver && wetness < 0.5 && !scare.any && !vulnerable && !turnSetPound && oppCount <= 2
@@ -39415,8 +39629,21 @@ export class HorseLogic {
         } else if (v2Priced) {
           return v2Priced;
         } else if (
+          // horsePostflopValueIsPricedPerCaller: the slowplay is the check exactly when the priced bet is worth less.
+          pvc &&
+          !isRiver &&
+          wetness < 0.5 &&
+          !scare.any &&
+          !vulnerable &&
+          !turnSetPound &&
+          oppCount <= 2 &&
+          pvcPrice('v2', pvcMonsterFracAt)?.bet === false
+        ) {
+          return { action: 'check', thinkTime: 0 };
+        } else if (
           // horsePostflopIsPricedNeverRolled: the slowplay is the check when the bet does not beat it (no roll).
           pnr &&
+          !pvc &&
           !isRiver &&
           wetness < 0.5 &&
           !scare.any &&
@@ -39431,6 +39658,7 @@ export class HorseLogic {
           return { action: 'check', thinkTime: 0 };
         } else if (
           !pnr &&
+          !pvc &&
           !isRiver &&
           wetness < 0.5 &&
           !scare.any &&
@@ -39472,6 +39700,8 @@ export class HorseLogic {
         // the value target is the opponent's whole continuing range — geometric
         // sizing leaves money on the table. Overbet 1.3-1.6x pot at a mixed
         // frequency; the blocker overbet-bluff below keeps it unexploitable.
+        // horsePostflopValueIsPricedPerCaller: the overbet by price (never the 35% roll); its bet follows the rule.
+        if (pvc && !detCoreEv) pvcV12();
         if (
           (opts.v12River ?? opts.v12) !== false &&
           isRiver &&
@@ -39484,6 +39714,7 @@ export class HorseLogic {
           // bluff-catcher whatever its category number; it does not overbet.
           !dominated21 &&
           !vi.isPotLimit &&
+          !pvcOverbetDecided &&
           (detCoreEv ? (nutClass15 || cat >= 7) && equity >= 0.92 : fastRandom() < 0.35)
         ) {
           return this.betSize(
@@ -39497,10 +39728,30 @@ export class HorseLogic {
             useSizing
           );
         }
+        if (pvcOverbetDecided && pvcSizeU !== null)
+          return this.betSize(
+            planHandKey,
+            pot,
+            1.3 + 0.3 * pvcSizeU,
+            player,
+            gs,
+            vi,
+            params,
+            useSizing
+          );
+        // horsePostflopValueIsPricedPerCaller: the monster size is the best-priced position of its band.
+        const pvcMonsterU =
+          pvc && !detCoreEv
+            ? (pvcPrice('size_monster', pvcMonsterFracAt, 0, undefined, true)?.u ?? 0.5)
+            : null;
         let monsterFrac =
-          geomFrac > 0
-            ? Math.max(sizeBase + 0.2, geomFrac) + (detCoreEv ? 0.05 : fastRandom() * 0.1)
-            : sizeBase + 0.3 + (detCoreEv ? 0.1 : fastRandom() * 0.2);
+          pvcMonsterU !== null
+            ? geomFrac > 0
+              ? Math.max(sizeBase + 0.2, geomFrac) + 0.1 * pvcMonsterU
+              : sizeBase + 0.3 + 0.2 * pvcMonsterU
+            : geomFrac > 0
+              ? Math.max(sizeBase + 0.2, geomFrac) + (detCoreEv ? 0.05 : fastRandom() * 0.1)
+              : sizeBase + 0.3 + (detCoreEv ? 0.1 : fastRandom() * 0.2);
         // V15: a "monster" by MC equity that is NOT nut-class (a dominated
         // flush multiway reads over 0.8 more often than it should) sizes
         // down in plo5/plo6 — small ball until the hand really is the nuts.
@@ -39517,9 +39768,21 @@ export class HorseLogic {
         } else if (useV40 && made40 != null && made40.weak) {
           const v3aPriced = isRiver && calledBarrels40 >= 2 ? valueRollPriced('v3') : null;
           if (v3aPriced) return v3aPriced;
-          if (isRiver && calledBarrels40 >= 2 && fastRandom() < 0.8) {
+          // horsePostflopValueIsPricedPerCaller: the third barrel is the check exactly when the priced bet (its
+          // band capped at half pot) is worth less; never the 80% roll.
+          pvcSite =
+            pvc && isRiver && calledBarrels40 >= 2
+              ? pvcPrice('v3', (u) => Math.min(pvcMonsterFracAt(u), 0.5 * exploitValueSize))
+              : undefined;
+          if (pvcSite !== undefined && !pvcSite.bet) {
             if (tele15) noteFire('v40_no_third_barrel');
             return { action: 'check', thinkTime: 0 };
+          }
+          if (pvcSite === undefined) {
+            if (isRiver && calledBarrels40 >= 2 && fastRandom() < 0.8) {
+              if (tele15) noteFire('v40_no_third_barrel');
+              return { action: 'check', thinkTime: 0 };
+            }
           }
           if (street !== 'flop' && monsterFrac > 0.5) {
             monsterFrac = 0.5;
@@ -39571,13 +39834,29 @@ export class HorseLogic {
             ? (omahaPricedSitesTurnSetSize(poundBet, player, gs, opts) ?? poundBet)
             : poundBet;
         }
+        // horsePostflopValueIsPricedPerCaller: the strong value bet's size band (the same caps as the bet below).
+        const pvcStrongFracAt = (u: number): number =>
+          Math.min(
+            useV40 && made40 != null && made40.weak && street !== 'flop' ? 0.5 : Infinity,
+            (sizeBase + 0.12 + (vulnerable ? 0.1 : 0) + 0.15 * u) * ploDamp * exploitValueSize
+          );
+        // horsePostflopValueIsPricedPerCaller: the strong value size, the best-priced position of its band (null: off).
+        const pvcStrongSize = (): number | null =>
+          pvc && !detCoreEv
+            ? pvcStrongFracAt(
+                pvcPrice('size_strong', pvcStrongFracAt, 0, undefined, true)?.u ?? 0.5
+              )
+            : null;
         const v4Priced = dangered ? valueRollPriced('v4') : null;
         if (v4Priced) return v4Priced;
+        // horsePostflopValueIsPricedPerCaller: the dangered check exactly when the priced bet is worth less.
+        pvcSite = pvc && dangered ? pvcPrice('v4', pvcStrongFracAt) : undefined;
+        if (pvcSite !== undefined && !pvcSite.bet) return { action: 'check', thinkTime: 0 };
         // horsePostflopIsPricedNeverRolled: the dangered check is the check when the bet does not beat it (no roll).
-        if (pnr && dangered && !pnrValueBets('v4', (sizeBase + 0.2) * pot)) {
+        if (pnr && !pvc && dangered && !pnrValueBets('v4', (sizeBase + 0.2) * pot)) {
           return { action: 'check', thinkTime: 0 };
         }
-        if (!pnr) {
+        if (!pnr && pvcSite === undefined) {
           if (dangered && fastRandom() < (stationValue ? 0.3 : 0.55)) {
             return { action: 'check', thinkTime: 0 };
           }
@@ -39586,6 +39865,19 @@ export class HorseLogic {
         // hands that continue against a bet on a three-flush board are
         // exactly the ones that beat it. Check-call is the line Dan asked
         // for; the facing-bet discipline below handles the rest of it.
+        // horsePostflopValueIsPricedPerCaller: the dominated flush checks exactly when the priced bet is worth less
+        // (never the 60% roll).
+        pvcSite =
+          pvc &&
+          useV15 &&
+          vi.isOmaha &&
+          nuts15 != null &&
+          cat === 6 &&
+          nuts15.higherFlushRanks >= 2 &&
+          oppCount >= 2
+            ? pvcPrice('v15', pvcStrongFracAt)
+            : undefined;
+        if (pvcSite !== undefined && !pvcSite.bet) return { action: 'check', thinkTime: 0 };
         if (
           useV15 &&
           vi.isOmaha &&
@@ -39593,6 +39885,7 @@ export class HorseLogic {
           cat === 6 &&
           nuts15.higherFlushRanks >= 2 &&
           oppCount >= 2 &&
+          pvcSite === undefined &&
           fastRandom() < 0.6
         ) {
           return { action: 'check', thinkTime: 0 };
@@ -39604,9 +39897,18 @@ export class HorseLogic {
         if (useV40 && made40 != null && made40.weak) {
           const v3bPriced = isRiver && calledBarrels40 >= 2 ? valueRollPriced('v3') : null;
           if (v3bPriced) return v3bPriced;
-          if (isRiver && calledBarrels40 >= 2 && fastRandom() < 0.85) {
+          // horsePostflopValueIsPricedPerCaller: as the monster tier's third barrel, never the 85% roll.
+          pvcSite =
+            pvc && isRiver && calledBarrels40 >= 2 ? pvcPrice('v3', pvcStrongFracAt) : undefined;
+          if (pvcSite !== undefined && !pvcSite.bet) {
             if (tele15) noteFire('v40_no_third_barrel');
             return { action: 'check', thinkTime: 0 };
+          }
+          if (pvcSite === undefined) {
+            if (isRiver && calledBarrels40 >= 2 && fastRandom() < 0.85) {
+              if (tele15) noteFire('v40_no_third_barrel');
+              return { action: 'check', thinkTime: 0 };
+            }
           }
           if (street !== 'flop') cap40Frac = 0.5;
         }
@@ -39614,12 +39916,13 @@ export class HorseLogic {
         return this.betSize(
           planHandKey,
           pot,
-          Math.min(
-            cap40Frac,
-            (sizeBase + 0.12 + protection + (detCoreEv ? 0.075 : fastRandom() * 0.15)) *
-              ploDamp *
-              exploitValueSize
-          ),
+          pvcStrongSize() ??
+            Math.min(
+              cap40Frac,
+              (sizeBase + 0.12 + protection + (detCoreEv ? 0.075 : fastRandom() * 0.15)) *
+                ploDamp *
+                exploitValueSize
+            ),
           player,
           gs,
           vi,
@@ -39627,6 +39930,9 @@ export class HorseLogic {
           useSizing
         );
       }
+      // horsePostflopValueIsPricedPerCaller: the block bet by price (never the 40% roll or the size draw).
+      pvcBlock = pvc ? pvcV6() : undefined;
+      if (pvcBlock) return pvcBlock;
       // V12 RIVER BLOCK BET (G): a medium showdown hand OUT OF POSITION on
       // the river sets its own price — a quarter-pot bet folds out overcards,
       // extracts thin value from worse, and denies the opponent the chance to
@@ -39641,6 +39947,7 @@ export class HorseLogic {
         equity < 0.62 + mw &&
         initiative !== 'opp' &&
         !(v86 && useMind && opponents.length === 1 && HorseMind.isLagBully(opponents[0].user_id)) &&
+        pvcBlock === undefined &&
         (valueRollPriced('v6') !== null || fastRandom() < 0.4)
       ) {
         const v6Priced = valueRollPriced('v6');
@@ -39762,7 +40069,20 @@ export class HorseLogic {
           const pricedThin = flopFirstBetPriced('thin', false);
           if (pricedThin) return pricedThin;
         }
-        if (!pnr) {
+        // horsePostflopValueIsPricedPerCaller: the thin value bet is priced per caller against the check at each
+        // position of its band (the vulnerable bet stays a bet, its size priced); never the roll.
+        pvcSite = pvc
+          ? pvcPrice(
+              'v7',
+              (u) => (sizeBase + 0.12 * u) * ploDamp * exploitValueSize,
+              0,
+              undefined,
+              vulnerable
+            )
+          : undefined;
+        if (pvcSite !== undefined && (vulnerable || pvcSite.bet))
+          return thinBetOf((sizeBase + 0.12 * pvcSite.u) * ploDamp * exploitValueSize);
+        if (!pnr && pvcSite === undefined) {
           if (vulnerable || fastRandom() < thinFreq) {
             const rawThinFrac =
               (sizeBase + (detCoreEv ? 0.06 : fastRandom() * 0.12)) * ploDamp * exploitValueSize;
@@ -39770,7 +40090,7 @@ export class HorseLogic {
           }
         }
         // horsePostflopIsPricedNeverRolled: the thin value bet is priced against the check, at the band's midpoint.
-        if (pnr) {
+        if (pnr && !pvc) {
           const pnrThinFrac = (sizeBase + 0.06) * ploDamp * exploitValueSize;
           if (vulnerable || pnrValueBets('v7', pnrThinFrac * pot)) return thinBetOf(pnrThinFrac);
         }
@@ -43619,24 +43939,44 @@ export class HorseLogic {
       // omahaBombPotFacingBetIsPriced v4: in scope the value-raise roll is replaced by half the equity against the
       // bettor's weighted range (null out of scope: the roll as always)
       const fixed8 = !(dangered && cat < 6) ? bombPotFixedRaiseOf(player, gs, opts) : null;
+      // horsePostflopValueIsPricedPerCaller: the value raise against the call, priced per caller at each position of
+      // the raise's own size band (raise-to = current bet + (pot + call) x 0.7..1.1, the river's exploit factor and
+      // the sizing multiplier as the raise below applies them); never the roll.
+      const v18F8 =
+        (opts.v18ExploitSize ?? true) !== false && isRiver
+          ? 1 + (exploit.valueThinMod - 1) * 0.5
+          : 1;
+      const pvcV8 =
+        pvc && !(dangered && cat < 6) && !flOneBetRaise93 && fixed8 === null
+          ? pvcPrice(
+              'v8',
+              (u) => 0.7 + 0.4 * u,
+              toCall,
+              (f) =>
+                (currentBet + (pot + toCall) * f * v18F8) * params.sizingMultiplier -
+                (Number.isFinite(player.bet) ? player.bet : 0)
+            )
+          : undefined;
       const originalValueRaise =
         !(dangered && cat < 6) &&
         (flOneBetRaise93 ||
           (fixed8 !== null
             ? fixed8
-            : pnr
-              ? pnrValueBets(
-                  'v8',
-                  currentBet +
-                    (pot + toCall) * 0.9 -
-                    (Number.isFinite(player.bet) ? player.bet : 0),
-                  toCall
-                )
-              : fastRandom() <
-                Math.max(
-                  0.55 * params.aggression + params.checkRaiseFreq + oopBoost,
-                  pressure53 && cat >= 3 ? pressure53.raiseFloor : 0
-                )));
+            : pvcV8 !== undefined
+              ? pvcV8.bet
+              : pnr
+                ? pnrValueBets(
+                    'v8',
+                    currentBet +
+                      (pot + toCall) * 0.9 -
+                      (Number.isFinite(player.bet) ? player.bet : 0),
+                    toCall
+                  )
+                : fastRandom() <
+                  Math.max(
+                    0.55 * params.aggression + params.checkRaiseFreq + oopBoost,
+                    pressure53 && cat >= 3 ? pressure53.raiseFloor : 0
+                  )));
       const nearNutValueRaise =
         !originalValueRaise &&
         !(dangered && cat < 6) &&
@@ -43691,11 +44031,13 @@ export class HorseLogic {
         // pays a bigger raise; a nit calls only what a smaller one asks.
         // horsePostflopIsPricedNeverRolled: the value raise's size is the band's midpoint (0.9), never a draw.
         let sizeF =
-          pnr && !v86NearNutValueRaise
-            ? 0.9
-            : v86NearNutValueRaise
-              ? 0.85 + (detCoreEv ? 0.125 : v86Hash01(v86SeedKey, 8640) * 0.25)
-              : 0.7 + (detCoreEv ? 0.2 : fastRandom() * 0.4);
+          pvcV8 !== undefined && originalValueRaise && !v86NearNutValueRaise
+            ? 0.7 + 0.4 * pvcV8.u
+            : pnr && !v86NearNutValueRaise
+              ? 0.9
+              : v86NearNutValueRaise
+                ? 0.85 + (detCoreEv ? 0.125 : v86Hash01(v86SeedKey, 8640) * 0.25)
+                : 0.7 + (detCoreEv ? 0.2 : fastRandom() * 0.4);
         if ((opts.v18ExploitSize ?? true) !== false && isRiver) {
           sizeF *= 1 + (exploit.valueThinMod - 1) * 0.5;
           if (tele15 && Math.abs(exploit.valueThinMod - 1) > 0.03) {
