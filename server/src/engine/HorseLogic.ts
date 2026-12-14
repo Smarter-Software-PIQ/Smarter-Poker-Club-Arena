@@ -23582,6 +23582,17 @@ function notePoolHeadChange(
  *  answered this decision's lone all-in (the Nash caller table, the big blind against a small-blind jam); null when
  *  no chart answered. Written only with the option on; read once by holdemAllInCallReference. */
 let holdemBountyHeadChartPending: number | null = null;
+/** The chart cell that answered this decision's lone all-in, kept for holdemAllInCallReference by whichever of
+ *  holdemTournamentAllInPriceCountsTheBounty and
+ *  holdemTournamentBountyHeadIsPricedOnTheCommittedPool is on (each writes its own cell; with both off
+ *  nothing is written). One short call at the two chart sites, so the lines between a chart's cell and its draw stay
+ *  as few as with one option alone. */
+function holdemHeadChartCell(opts: HorseDecideOpts, callProbability: number): void {
+  if (opts.holdemTournamentBountyHeadIsPricedOnTheCommittedPool === true)
+    holdemPoolHeadChartPending = callProbability;
+  if (opts.holdemTournamentAllInPriceCountsTheBounty === true)
+    holdemBountyHeadChartPending = callProbability;
+}
 /** What the option last priced (tests and the replay; read by nothing that decides). */
 export interface HoldemBountyHeadNote {
   readonly path: 'priced_call' | 'chart_call' | 'open_jam';
@@ -24885,9 +24896,9 @@ function holdemAllInCallReference(
       // becomes the call only where min(chip EV, 0) + head EV > 0.
       if (!allInPricedOn || !headOn || headChart === null || !(headChart < 1) || shape !== 'fold')
         return decision;
-      return poolHeadOn
-        ? holdemPoolHeadChartCall(decision, player, gs, vi, opts, tele, phase6Ref)
-        : holdemBountyHeadChartCall(decision, player, gs, vi, opts, tele, phase6Ref);
+      if (poolHeadOn)
+        return holdemPoolHeadChartCall(decision, player, gs, vi, opts, tele, phase6Ref);
+      return holdemBountyHeadChartCall(decision, player, gs, vi, opts, tele, phase6Ref);
     }
     const pricedCall = priceHoldemTournamentPreflopAllInCall(player, gs, vi, opts);
     if (pricedCall === 'unpriced') {
@@ -30127,12 +30138,8 @@ export class HorseLogic {
         });
       })();
       if (nashCall !== null) {
-        // holdemTournamentBountyHeadIsPricedOnTheCommittedPool (default OFF): the chart cell, for holdemAllInCallReference
-        if (opts.holdemTournamentBountyHeadIsPricedOnTheCommittedPool === true)
-          holdemPoolHeadChartPending = nashCall;
-        // holdemTournamentAllInPriceCountsTheBounty (default OFF): the chart cell, for holdemAllInCallReference
-        if (opts.holdemTournamentAllInPriceCountsTheBounty === true)
-          holdemBountyHeadChartPending = nashCall;
+        // the two bounty-head options (default OFF): the chart cell, for holdemAllInCallReference
+        holdemHeadChartCell(opts, nashCall);
         if (telemetryOn(opts)) {
           noteFire('nash_call_vs_jam');
           // Reached at an All-In-Or-Fold table only with aofClosingSeatNashCall on.
@@ -30498,12 +30505,8 @@ export class HorseLogic {
           if (advice) {
             if (telemetryOn(opts)) noteFire('v27_gto_bb_defend');
             const callProb = advice.action === 'call' ? advice.freq : 1 - advice.freq;
-            // holdemTournamentBountyHeadIsPricedOnTheCommittedPool (default OFF): the chart cell, for holdemAllInCallReference
-            if (opts.holdemTournamentBountyHeadIsPricedOnTheCommittedPool === true)
-              holdemPoolHeadChartPending = callProb;
-            // holdemTournamentAllInPriceCountsTheBounty (default OFF): the chart cell, for holdemAllInCallReference
-            if (opts.holdemTournamentAllInPriceCountsTheBounty === true)
-              holdemBountyHeadChartPending = callProb;
+            // the two bounty-head options (default OFF): the chart cell, for holdemAllInCallReference
+            holdemHeadChartCell(opts, callProb);
             if (
               opts.horseCoreEvIsDeterministic === true || pfDet
                 ? callProb >= 0.5
