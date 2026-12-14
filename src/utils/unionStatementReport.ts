@@ -144,7 +144,20 @@ export function mapUnionStatementReport(
       rakeCollected: rakeAmount / 100,
       unionShare: shareAmount / 100,
       netToClub: clubAmount / 100,
-      wireDirection: amount > 0 ? 'PAY_TO_UNION' : amount < 0 ? 'COLLECT_FROM_UNION' : null,
+      // The stored direction decides who pays; an older server sent the amount
+      // unsigned, so a union-pays invoice read as a club paying the union.
+      wireDirection:
+        row.direction === 'club owes union'
+          ? 'PAY_TO_UNION'
+          : row.direction === 'union owes club'
+            ? 'COLLECT_FROM_UNION'
+            : row.direction === 'square'
+              ? null
+              : amount > 0
+                ? 'PAY_TO_UNION'
+                : amount < 0
+                  ? 'COLLECT_FROM_UNION'
+                  : null,
       outstanding: unavailable ? null : cancelled ? 0 : remaining / 100,
     };
   });
