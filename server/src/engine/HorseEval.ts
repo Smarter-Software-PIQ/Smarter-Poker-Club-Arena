@@ -1706,6 +1706,89 @@ function scoreOmahaHiCachedBoard(hole: Card[], board: Card[]): number {
   return best;
 }
 
+// withOmahaHeroRunoutScoreMemo only (2026-12-13, prfinish20c): populateBoardTripleCache and scoreOmahaHiCachedBoard
+// line for line, reading this module's own copy of the rank table (RANK_VALUE_OWN, the same keys and values as
+// PokerEngine.RANK_VALUES) and filling the board's primes and suits into two arrays kept for the purpose (no two new arrays per board). Same triples, same
+// tables, same fallback: the same score (law: aConvergedOmahaReadIsScoredOnceAndExactly.law.test.ts).
+const RANK_VALUE_OWN: Record<string, number> = { ...RANK_VALUES };
+// A one-character rank and a canonical suit name are read by their first character code (the table holds the same
+// value as RANK_VALUE_OWN / SUIT_INDEX for exactly those strings); anything else is read from the tables as before.
+const RANK_BY_CODE = new Int8Array(128);
+for (const r of Object.keys(RANK_VALUE_OWN))
+  if (r.length === 1 && r.charCodeAt(0) < 128) RANK_BY_CODE[r.charCodeAt(0)] = RANK_VALUE_OWN[r];
+const SUIT_NAME_BY_CODE: Array<string | undefined> = new Array(128);
+const SUIT_BY_CODE = new Int8Array(128);
+for (const su of Object.keys(SUIT_INDEX)) {
+  const code = su.charCodeAt(0);
+  if (code < 128 && SUIT_NAME_BY_CODE[code] === undefined) {
+    SUIT_NAME_BY_CODE[code] = su;
+    SUIT_BY_CODE[code] = SUIT_INDEX[su];
+  }
+}
+const rankValueOwn = (rank: string): number => {
+  const code = typeof rank === 'string' && rank.length === 1 ? rank.charCodeAt(0) : 0;
+  return code < 128 && RANK_BY_CODE[code] > 0 ? RANK_BY_CODE[code] : RANK_VALUE_OWN[rank];
+};
+const suitIndexOwn = (suit: string): number => {
+  const code = typeof suit === 'string' ? suit.charCodeAt(0) : 0;
+  return code < 128 && SUIT_NAME_BY_CODE[code] === suit ? SUIT_BY_CODE[code] : SUIT_INDEX[suit];
+};
+// plain arrays, as populateBoardTripleCache's own (a card off the tables reads the same undefined there)
+const ownBoardPrimes: number[] = [0, 0, 0, 0, 0];
+const ownBoardSuits: number[] = [0, 0, 0, 0, 0];
+function populateBoardTripleCacheOwn(board: Card[]): void {
+  for (let i = 0; i < 5; i++) {
+    ownBoardPrimes[i] = RANK_PRIME_BY_VALUE[rankValueOwn(board[i].rank)];
+    ownBoardSuits[i] = suitIndexOwn(board[i].suit);
+  }
+  for (let t = 0; t < 10; t++) {
+    const tr = BOARD_TRIPLES[t];
+    const x = tr[0];
+    const y = tr[1];
+    const z = tr[2];
+    bTriplePrimes[t] = ownBoardPrimes[x] * ownBoardPrimes[y] * ownBoardPrimes[z];
+    bTripleSuits[t] =
+      ownBoardSuits[x] === ownBoardSuits[y] && ownBoardSuits[x] === ownBoardSuits[z]
+        ? ownBoardSuits[x]
+        : -1;
+  }
+}
+function scoreOmahaHiCachedBoardOwn(hole: Card[], board: Card[]): number {
+  const len = hole.length;
+  if (len > 6) return scoreOmahaHi(hole, board);
+  for (let i = 0; i < len; i++) {
+    hCardPrimes[i] = RANK_PRIME_BY_VALUE[rankValueOwn(hole[i].rank)];
+    hCardSuits[i] = suitIndexOwn(hole[i].suit);
+  }
+  const pairs = PAIR_COMBOS[len] || PAIR_COMBOS[4];
+  let best = 0;
+  for (let p = 0; p < pairs.length; p++) {
+    const pair = pairs[p];
+    const a = pair[0];
+    const b = pair[1];
+    const hp = hCardPrimes[a] * hCardPrimes[b];
+    const hs = hCardSuits[a] === hCardSuits[b] ? hCardSuits[a] : -1;
+    for (let t = 0; t < 10; t++) {
+      const key = hp * bTriplePrimes[t];
+      const flush = hs >= 0 && hs === bTripleSuits[t];
+      const sc = flush ? fiveCardFlushNormal.get(key) : fiveCardNormal.get(key);
+      if (sc !== undefined) {
+        if (sc > best) best = sc;
+      } else {
+        const tr = BOARD_TRIPLES[t];
+        omahaScratch[0] = hole[a];
+        omahaScratch[1] = hole[b];
+        omahaScratch[2] = board[tr[0]];
+        omahaScratch[3] = board[tr[1]];
+        omahaScratch[4] = board[tr[2]];
+        const fb = scoreFiveCards(omahaScratch);
+        if (fb > best) best = fb;
+      }
+    }
+  }
+  return best;
+}
+
 /**
  * OMAHA HIGH ON ONE FIVE-CARD BOARD, MANY HOLDINGS (2026-12-02, PLO-OWNER lead-13 lane cost). The board-triple
  * prime/suit precomputation of scoreOmahaHiCachedBoard for a board of three to five cards (the board triples of
@@ -4469,6 +4552,69 @@ export function placeOmahaBandCombo(
   return false;
 }
 
+// withOmahaHeroRunoutScoreMemo only (2026-12-13, prfinish20c): placeOmahaBandCombo line for line with the card id
+// read from this module's own rank table (cardIdOwn: the same id as cardId). The same reservoir, the same draws from
+// the same stream, the same swaps, the same counter: the same deal.
+const cardIdOwn = (c: Card): number =>
+  ((rankValueOwn(c.rank) - 2) << 2) | (suitIndexOwn(c.suit) ?? 0);
+function placeOmahaBandComboOwn(
+  deck: Card[],
+  windowStart: number,
+  n: number,
+  band: [number, number],
+  holeCount: number,
+  isHiLo: boolean
+): boolean {
+  const key = `${holeCount}${isHiLo ? 'h' : ''}`;
+  let rv = omahaReservoirs.get(key);
+  if (!rv) {
+    rv = buildOmahaReservoir(holeCount, isHiLo);
+    omahaReservoirs.set(key, rv);
+  }
+  omahaReservoirReads++;
+  const size = rv.scores.length;
+  // Percentile (CDF-index) mapping, clamped to a legal slice.
+  const lo = Math.max(0, Math.min(size - 1, Math.floor(clamp01(band[0]) * size)));
+  const hi = Math.max(lo + 1, Math.min(size, Math.ceil(clamp01(band[1]) * size)));
+  if (band[0] > 1 || band[1] < 0 || band[1] <= band[0]) return false;
+  const span = hi - lo;
+
+  cardAvail.fill(0);
+  for (let i = windowStart; i < n; i++) cardAvail[cardIdOwn(deck[i])] = 1;
+
+  for (let attempt = 0; attempt < 24; attempt++) {
+    const idx = lo + Math.floor(fastRandom() * span);
+    const idBase = idx * rv.holeCount;
+    let ok = true;
+    for (let k = 0; k < rv.holeCount; k++) {
+      if (!cardAvail[rv.cardIds[idBase + k]]) {
+        ok = false;
+        break;
+      }
+    }
+    if (!ok) continue;
+    // Swap by CARD ID, not object identity — the deck's card objects are not
+    // guaranteed to be the reservoir's references, and an identity mismatch
+    // here would silently leave the uniform window in place while reporting
+    // success (the exact shape of silent failure this codebase hunts).
+    for (let k = 0; k < rv.holeCount; k++) {
+      const wantId = rv.cardIds[idBase + k];
+      const slot = windowStart + k;
+      if (cardIdOwn(deck[slot]) === wantId) continue;
+      for (let j = slot + 1; j < n; j++) {
+        if (cardIdOwn(deck[j]) === wantId) {
+          const t = deck[slot];
+          deck[slot] = deck[j];
+          deck[j] = t;
+          break;
+        }
+      }
+    }
+    return true;
+  }
+  return false;
+}
+
 type OmahaPressurePool = { reservoir: OmahaReservoir; indices: number[] };
 const omahaPressurePools = new Map<string, OmahaPressurePool>();
 
@@ -5272,6 +5418,34 @@ function simulateEquityHoldemFast(
   return finalizeSplit(splitOut, done, score / done, rangeUse);
 }
 
+/**
+ * THE HERO'S SHOWDOWN SCORE IS READ ONCE PER RUNOUT INSIDE ONE CONVERGED READ (2026-12-13, prfinish20c; the Omaha tail
+ * of horsePostflopIsPricedNeverRolled, whose converged estimate is 3x the sample without the early exit). Inside
+ * withOmahaHeroRunoutScoreMemo, an Omaha read on a flop or turn board keeps the hero's high score of each completed
+ * board it has already scored (keyed by the runout cards, the hero's cards and the public board being fixed for the
+ * whole call) and reads it back instead of scoring the same five-card board again; the board, the hands and the band
+ * placement read ranks, suits and card ids from this module's own tables (populateBoardTripleCacheOwn,
+ * scoreOmahaHiCachedBoardOwn, placeOmahaBandComboOwn: line for line the shared functions, which read the imported
+ * rank table). Nothing else changes: the same cards are dealt from the same random stream in the same order, the
+ * board triple cache is filled on every deal as before (the opponents are scored on it), and a score read back is the
+ * one the scorer returned for that board, so every estimate is identical (law:
+ * aConvergedOmahaReadIsScoredOnceAndExactly.law.test.ts). The memo lives for one call only (a generation stamp), never
+ * across calls or decisions. Outside the scope: not read, and the shared functions run as before.
+ */
+let omahaHeroRunoutScoreMemo = false;
+const heroRunoutScore = new Float64Array(64 * 64);
+const heroRunoutStamp = new Int32Array(64 * 64);
+let heroRunoutGen = 0;
+export function withOmahaHeroRunoutScoreMemo<T>(fn: () => T): T {
+  const prev = omahaHeroRunoutScoreMemo;
+  omahaHeroRunoutScoreMemo = true;
+  try {
+    return fn();
+  } finally {
+    omahaHeroRunoutScoreMemo = prev;
+  }
+}
+
 export function simulateEquity(
   holeCards: Card[],
   boardCards: Card[],
@@ -5491,6 +5665,21 @@ export function simulateEquity(
       ].sort((a, b) => a - b)
     : null;
   let done = 0;
+  // withOmahaHeroRunoutScoreMemo: this call's own stamp (a nested read takes a new one; a slot it overwrote is scored
+  // again here, never read stale).
+  const heroMemo =
+    omahaHeroRunoutScoreMemo &&
+    vi.isOmaha &&
+    holeCards.length <= 6 &&
+    (boardCards.length === 3 || boardCards.length === 4);
+  let heroMemoGen = 0;
+  if (heroMemo) {
+    if (heroRunoutGen >= 0x7ffffff0) {
+      heroRunoutStamp.fill(0);
+      heroRunoutGen = 0;
+    }
+    heroMemoGen = ++heroRunoutGen;
+  }
   // V40: the board shape the tiered Omaha sampler keys on, computed once.
   const omahaTierShape =
     vi.isOmaha &&
@@ -5515,8 +5704,22 @@ export function simulateEquity(
     // Hero high score
     let heroHi: number;
     if (vi.isOmaha) {
-      populateBoardTripleCache(board);
-      heroHi = scoreOmahaHiCachedBoard(holeCards, board);
+      if (heroMemo) {
+        populateBoardTripleCacheOwn(board);
+        const slot =
+          boardCards.length === 4
+            ? cardIdOwn(board[4])
+            : (cardIdOwn(board[3]) << 6) | cardIdOwn(board[4]);
+        if (heroRunoutStamp[slot] === heroMemoGen) heroHi = heroRunoutScore[slot];
+        else {
+          heroHi = scoreOmahaHiCachedBoardOwn(holeCards, board);
+          heroRunoutScore[slot] = heroHi;
+          heroRunoutStamp[slot] = heroMemoGen;
+        }
+      } else {
+        populateBoardTripleCache(board);
+        heroHi = scoreOmahaHiCachedBoard(holeCards, board);
+      }
     } else if (holeCards.length === 3) {
       // V35 pineapple: only two of the three ever play.
       heroHi = scoreBestTwoOfThree(holeCards, board, vi.isShortDeck);
@@ -5608,7 +5811,14 @@ export function simulateEquity(
           // majority one.
         } else if (
           vi.isOmaha &&
-          placeOmahaBandCombo(deck, windowStart, n, band, oppHole, vi.isHiLo)
+          (heroMemo ? placeOmahaBandComboOwn : placeOmahaBandCombo)(
+            deck,
+            windowStart,
+            n,
+            band,
+            oppHole,
+            vi.isHiLo
+          )
         ) {
           // V16: sampled exactly from the reservoir slice — no rejection, no
           // closest-miss fallback. Collisions with dealt cards fall through
@@ -5738,7 +5948,14 @@ export function simulateEquity(
               if (t === 0 && fastRandom() >= req.pStrong) break; // the bluff share
               const placed =
                 band != null
-                  ? placeOmahaBandCombo(deck, windowStart, n, band, oppHole, vi.isHiLo)
+                  ? (heroMemo ? placeOmahaBandComboOwn : placeOmahaBandCombo)(
+                      deck,
+                      windowStart,
+                      n,
+                      band,
+                      oppHole,
+                      vi.isHiLo
+                    )
                   : false;
               if (!placed) {
                 for (let i = 0; i < oppHole; i++) {
@@ -5760,7 +5977,14 @@ export function simulateEquity(
             if (fastRandom() >= pConnect) break; // some of the range IS air
             const placed =
               band != null
-                ? placeOmahaBandCombo(deck, windowStart, n, band, oppHole, vi.isHiLo)
+                ? (heroMemo ? placeOmahaBandComboOwn : placeOmahaBandCombo)(
+                    deck,
+                    windowStart,
+                    n,
+                    band,
+                    oppHole,
+                    vi.isHiLo
+                  )
                 : false;
             if (!placed) {
               for (let i = 0; i < oppHole; i++) {
@@ -5883,7 +6107,9 @@ export function simulateEquity(
 
       let oppHi: number;
       if (vi.isOmaha) {
-        oppHi = scoreOmahaHiCachedBoard(oppCards, board);
+        oppHi = heroMemo
+          ? scoreOmahaHiCachedBoardOwn(oppCards, board)
+          : scoreOmahaHiCachedBoard(oppCards, board);
       } else if (oppHole === 3) {
         oppHi = scoreBestTwoOfThree(oppCards, board, vi.isShortDeck);
       } else {

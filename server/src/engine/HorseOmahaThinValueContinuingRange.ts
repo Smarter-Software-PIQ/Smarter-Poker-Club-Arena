@@ -75,6 +75,13 @@ function stream(seed: number): () => number {
   };
 }
 
+function omahaFastTriplesConcat(a: Int32Array, b: Int32Array): Int32Array {
+  const out = new Int32Array(a.length + b.length);
+  out.set(a, 0);
+  out.set(b, a.length);
+  return out;
+}
+
 export interface OmahaThinValuePool {
   /** the Horse's equity against each holding, strongest holding first */
   eq: number[];
@@ -136,6 +143,17 @@ export function omahaThinValuePool(
   const score = new Float64Array(P);
   const ok = new Uint8Array(P);
   const board5 = [b[0], b[1], b[2], b[3] ?? 0, 0];
+  // THE PUBLIC BOARD'S OWN TRIPLES ARE SCORED ONCE, NOT ON EVERY RUNOUT (2026-12-13, prfinish20c; the Omaha tail of
+  // horsePostflopIsPricedNeverRolled, which reads this pool). A holding's best five on a completed board is the larger
+  // of its best over the triples of the known board (the same on every runout: 1 on the flop, 4 on the turn) and its
+  // best over the triples that hold a runout card (9 on the flop, 6 on the turn). omahaFastBestPre's floor carries the
+  // first into the second: the same maximum over the same ten triples, so every score, rank and equity below is
+  // identical (law: aConvergedOmahaReadIsScoredOnceAndExactly.law.test.ts, against the ten-triple form).
+  const fixedTri = omahaFastTriplesPre(b);
+  const heroFloor = omahaFastBestPre(heroPairs, 0, pairsPer, fixedTri);
+  const floor = new Float64Array(P);
+  for (let i = 0; i < P; i++)
+    floor[i] = omahaFastBestPre(pairs, i * pairsPer * OMAHA_FAST_PAIR_STRIDE, pairsPer, fixedTri);
   for (let k = 0; k < K; k++) {
     // a completed board from the unseen cards
     const run: number[] = [];
@@ -145,8 +163,16 @@ export function omahaThinValuePool(
     }
     if (run.length < need) continue;
     for (let j = 0; j < need; j++) board5[b.length + j] = run[j];
-    const T5 = omahaFastTriplesPre(board5);
-    const me = omahaFastBestPre(heroPairs, 0, pairsPer, T5);
+    // the triples holding a runout card: those holding the river, and on the flop also those holding the turn card
+    // but not the river
+    const T5 =
+      need === 1
+        ? omahaFastTriplesPre(board5, true)
+        : omahaFastTriplesConcat(
+            omahaFastTriplesPre(board5.slice(0, 4), true),
+            omahaFastTriplesPre(board5, true)
+          );
+    const me = omahaFastBestPre(heroPairs, 0, pairsPer, T5, heroFloor);
     let valid = 0;
     for (let i = 0; i < P; i++) {
       let clash = false;
@@ -154,7 +180,13 @@ export function omahaThinValuePool(
       ok[i] = clash ? 0 : 1;
       if (clash) continue;
       valid++;
-      score[i] = omahaFastBestPre(pairs, i * pairsPer * OMAHA_FAST_PAIR_STRIDE, pairsPer, T5);
+      score[i] = omahaFastBestPre(
+        pairs,
+        i * pairsPer * OMAHA_FAST_PAIR_STRIDE,
+        pairsPer,
+        T5,
+        floor[i]
+      );
       won[i] += me > score[i] ? 1 : me === score[i] ? 0.5 : 0;
       seen[i] += 1;
     }
