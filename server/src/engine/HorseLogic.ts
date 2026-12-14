@@ -558,7 +558,7 @@ import {
   convergedEvTraceReset,
 } from './HorsePostflopFlipsAreDecidedByConvergedEv.js';
 import {
-  pvcEquityBucket,
+  pvcEqcReceipt,
   pvcTraceNote,
   pvcTraceReset,
   pvcValueVerdict,
@@ -24857,7 +24857,12 @@ export class HorseLogic {
         if (pvcDecidedPending && telemetryOn(opts)) {
           noteFire('horse_postflop_value_priced_per_caller_decided');
           noteDecisionRuleReceipt('horse_postflop_value_priced_per_caller_decided', null, decided);
-          if (pvcValueReceipt !== null) noteDecisionRuleReceipt(pvcValueReceipt, null, decided);
+          if (pvcValueReceipt !== null) {
+            noteFire(
+              `horse_postflop_value_priced_per_caller_eqc_${pvcValueReceipt.replace('horse_postflop_value_priced_per_caller_eqc_', '')}`
+            );
+            noteDecisionRuleReceipt(pvcValueReceipt, null, decided);
+          }
         }
         return decided;
       } finally {
@@ -35989,8 +35994,7 @@ export class HorseLogic {
       if (v.bet === null) return undefined;
       const u = us[Math.max(0, v.pick)] ?? 0.5;
       pvcDecidedPending = true;
-      if (!sizeOnly)
-        pvcValueReceipt = `horse_postflop_value_priced_per_caller_eqc_${v.source}_${pvcEquityBucket(v.eqCalled)}`;
+      if (!sizeOnly) pvcValueReceipt = pvcEqcReceipt(v.source, v.eqCalled);
       const bbP = gs.bigBlind > 0 ? gs.bigBlind : 1;
       const altKind = facingCall > 0 ? 'call' : 'check';
       const evBb: Record<string, number> = sizeOnly
@@ -36024,11 +36028,9 @@ export class HorseLogic {
               ? 'horse_postflop_value_priced_per_caller_value_bet'
               : 'horse_postflop_value_priced_per_caller_value_check'
           );
-        noteFire(
-          v.source === 'measured_fold'
-            ? 'horse_postflop_value_priced_per_caller_source_measured_fold'
-            : 'horse_postflop_value_priced_per_caller_source_anchor_fold'
-        );
+        if (v.source === 'measured_fold')
+          noteFire('horse_postflop_value_priced_per_caller_source_measured_fold');
+        else noteFire('horse_postflop_value_priced_per_caller_source_anchor_fold');
       }
       return { bet: v.bet, u, evBet: v.evBet, evAlt: v.evAlt };
     };
@@ -40064,11 +40066,6 @@ export class HorseLogic {
               : rawThinFrac;
           return this.betSize(planHandKey, pot, thinFrac, player, gs, vi, params, useSizing);
         };
-        // holdemFlopFirstBetIsPriced: the thin value roll is priced in scope (the deterministic vulnerable bet stays).
-        if (!vulnerable) {
-          const pricedThin = flopFirstBetPriced('thin', false);
-          if (pricedThin) return pricedThin;
-        }
         // horsePostflopValueIsPricedPerCaller: the thin value bet is priced per caller against the check at each
         // position of its band (the vulnerable bet stays a bet, its size priced); never the roll.
         pvcSite = pvc
@@ -40082,6 +40079,11 @@ export class HorseLogic {
           : undefined;
         if (pvcSite !== undefined && (vulnerable || pvcSite.bet))
           return thinBetOf((sizeBase + 0.12 * pvcSite.u) * ploDamp * exploitValueSize);
+        // holdemFlopFirstBetIsPriced: the thin value roll is priced in scope (the deterministic vulnerable bet stays).
+        if (!vulnerable) {
+          const pricedThin = flopFirstBetPriced('thin', false);
+          if (pricedThin) return pricedThin;
+        }
         if (!pnr && pvcSite === undefined) {
           if (vulnerable || fastRandom() < thinFreq) {
             const rawThinFrac =

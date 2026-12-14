@@ -385,10 +385,62 @@ export function pvcValueVerdict(spot: PvcSpot): PvcVerdict {
   };
 }
 
-/** The 0.05 bucket of a predicted equity, as three digits (000..100), for the per-hand receipt. */
+/** The 0.05 bucket of a predicted equity, as three digits (000..100). */
 export function pvcEquityBucket(eq: number): string {
   const b = Math.round(clamp(fin(eq) ? eq : 0, 0, 1) * 20) * 5;
   return String(b).padStart(3, '0');
+}
+/** The per-hand receipt of a value verdict: its source and its predicted equity when called, to 0.05. */
+export const PVC_EQC_RECEIPTS: Readonly<Record<PvcSource, Readonly<Record<string, string>>>> = {
+  measured_fold: {
+    '000': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_000',
+    '005': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_005',
+    '010': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_010',
+    '015': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_015',
+    '020': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_020',
+    '025': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_025',
+    '030': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_030',
+    '035': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_035',
+    '040': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_040',
+    '045': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_045',
+    '050': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_050',
+    '055': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_055',
+    '060': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_060',
+    '065': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_065',
+    '070': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_070',
+    '075': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_075',
+    '080': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_080',
+    '085': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_085',
+    '090': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_090',
+    '095': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_095',
+    '100': 'horse_postflop_value_priced_per_caller_eqc_measured_fold_100',
+  },
+  anchor_fold: {
+    '000': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_000',
+    '005': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_005',
+    '010': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_010',
+    '015': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_015',
+    '020': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_020',
+    '025': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_025',
+    '030': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_030',
+    '035': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_035',
+    '040': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_040',
+    '045': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_045',
+    '050': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_050',
+    '055': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_055',
+    '060': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_060',
+    '065': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_065',
+    '070': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_070',
+    '075': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_075',
+    '080': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_080',
+    '085': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_085',
+    '090': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_090',
+    '095': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_095',
+    '100': 'horse_postflop_value_priced_per_caller_eqc_anchor_fold_100',
+  },
+};
+export function pvcEqcReceipt(source: PvcSource, eqCalled: number): string {
+  return PVC_EQC_RECEIPTS[source][pvcEquityBucket(eqCalled)];
 }
 
 // ── the decision's trace (read by tests and the grade harness; no decision reads it) ─────────────────────────────
