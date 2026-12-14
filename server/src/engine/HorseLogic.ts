@@ -1510,6 +1510,15 @@ import {
   type HoldemTourneyVillainHonesty,
 } from './HorseHoldemTournamentPostflopParity.js';
 import {
+  dueHeadBand,
+  dueHeadCarriesChartFold,
+  dueHeadChips,
+  dueHeadKind,
+  priceDueHeadOpenJam,
+  type DueHeadJamCaller,
+  type DueHeadJamPrice,
+} from './HorseHoldemTournamentDueAddOnPoolHead.js';
+import {
   SHORT_STACK_ALL_SEAT_DEFENCE_MAX_BB,
   holdemTourneyBountyChipOverlay,
   priceHoldemTourneyLightThreeBetVsTightOpener,
@@ -2785,6 +2794,14 @@ export interface HorseGameStateV2 extends HorseGameState {
     rebuyChips?: number | null;
     rebuyPrizeContributionCents?: number | null;
     rebuyBountyContributionCents?: number | null;
+    /** The pool already owed to the regular prize pool by the purchases taken (HorseTournamentCommittedPool); read
+     *  only by holdemTournamentBountyHeadIsPricedOnTheCommittedPool (default OFF). */
+    committedPrizePoolCents?: number | null;
+    /** The committed pool plus the add-ons the seated field is due at the measured rate, and their chips
+     *  (HorseTournamentDueAddOns; a derived pricing figure, never paid); read only by
+     *  holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF). */
+    dueAddOnPricingPoolCents?: number | null;
+    dueAddOnChips?: number | null;
     reloadsUsed?: number | null;
     addOnTaken?: boolean | null;
     rebuyAffordable?: boolean | null;
@@ -23491,8 +23508,79 @@ export interface HoldemAllInCallVerdict {
   /** Half or more of the chips the Horse started the hand with already in (HOLDEM_TOURNAMENT_ALL_IN_COMMITTED_SHARE). */
   readonly committed: boolean;
   readonly street: 'preflop' | 'postflop';
+  /** holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): present where the price counted a head. The heads in
+   *  chips, the same call priced on chips alone, and the heads' EV (price.ev - chipOnly.ev). */
+  readonly dueHead?: {
+    readonly chips: number;
+    readonly chipOnly: AllInCallPrice;
+    readonly headEv: number;
+    /** A re-jam in the pot was read from the measured re-jam range (the chip-only price above reads it too). */
+    readonly rejamRead: boolean;
+    /** Receipts only: the verdict the option-off price gives (no head, the option-off re-jam range; where a re-jam was
+     *  read, the decision's own scenarios with each equity moved by the re-jammer's range change on the fixed class
+     *  table, no second Monte Carlo). Null where it cannot be had. */
+    readonly offVerdict: 'call' | 'fold' | null;
+    /** Its margin (equity points above the price); null where the verdict is not the class-table look. */
+    readonly offMargin: number | null;
+  };
 }
 let holdemAllInCallVerdictPending: HoldemAllInCallVerdict | null = null;
+/** holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): the call probability of the chip-only chart cell that
+ *  answered this decision's lone all-in (the Nash caller table, the big blind against a small-blind jam); null when
+ *  no chart answered. Written only with the option on; read once by holdemAllInCallReference. */
+let holdemDueHeadChartPending: number | null = null;
+/** What the option last priced (tests and the replay; read by nothing that decides). */
+export interface HoldemDueHeadNote {
+  readonly path: 'priced_call' | 'chart_call' | 'open_jam';
+  readonly headChips: number;
+  readonly chipEv: number;
+  readonly headEv: number;
+  readonly changed: boolean;
+}
+let holdemDueHeadLast: HoldemDueHeadNote | null = null;
+export function holdemDueHeadOfLastDecision(): HoldemDueHeadNote | null {
+  return holdemDueHeadLast;
+}
+/** The per-hand record of a decision the head changed: the receipt names the action and the band of the head used
+ *  (literal keys: the ledger contract finds each receipt by its noteFire call). */
+function noteDueHeadChange(
+  kind: 'call' | 'jam',
+  headChips: number,
+  bigBlind: number,
+  before: HorseDecision,
+  after: HorseDecision
+): void {
+  const b = { action: before.action, amount: before.amount ?? null };
+  const a = { action: after.action, amount: after.amount ?? null };
+  const band = dueHeadBand(headChips, bigBlind);
+  if (kind === 'call') {
+    if (band === 'under_2bb') {
+      noteFire('holdem_tournament_due_head_call_under_2bb');
+      noteDecisionRuleReceipt('holdem_tournament_due_head_call_under_2bb', b, a);
+    } else if (band === '2_to_5bb') {
+      noteFire('holdem_tournament_due_head_call_2_to_5bb');
+      noteDecisionRuleReceipt('holdem_tournament_due_head_call_2_to_5bb', b, a);
+    } else if (band === '5_to_10bb') {
+      noteFire('holdem_tournament_due_head_call_5_to_10bb');
+      noteDecisionRuleReceipt('holdem_tournament_due_head_call_5_to_10bb', b, a);
+    } else {
+      noteFire('holdem_tournament_due_head_call_10bb_plus');
+      noteDecisionRuleReceipt('holdem_tournament_due_head_call_10bb_plus', b, a);
+    }
+  } else if (band === 'under_2bb') {
+    noteFire('holdem_tournament_due_head_jam_under_2bb');
+    noteDecisionRuleReceipt('holdem_tournament_due_head_jam_under_2bb', b, a);
+  } else if (band === '2_to_5bb') {
+    noteFire('holdem_tournament_due_head_jam_2_to_5bb');
+    noteDecisionRuleReceipt('holdem_tournament_due_head_jam_2_to_5bb', b, a);
+  } else if (band === '5_to_10bb') {
+    noteFire('holdem_tournament_due_head_jam_5_to_10bb');
+    noteDecisionRuleReceipt('holdem_tournament_due_head_jam_5_to_10bb', b, a);
+  } else {
+    noteFire('holdem_tournament_due_head_jam_10bb_plus');
+    noteDecisionRuleReceipt('holdem_tournament_due_head_jam_10bb_plus', b, a);
+  }
+}
 /** What the last preflop all-in call price read for a re-jam under holdemTournamentRejamCallReadsMeasuredRange
  * (receipts only; nothing decides from it). */
 const REJAM_NOTE_NONE: { read: boolean; own: boolean; unmeasured: boolean } = Object.freeze({
@@ -23677,7 +23765,96 @@ function priceHoldemTournamentPreflopAllInCall(
   const price = priceAllInCall({ call, bubbleFactor, scenarios });
   if (price === null) return 'unpriced';
   if (built.leanStash !== undefined) holdemRejamLeanStash = built.leanStash;
+  // holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): where the scenarios carry a head, the same call priced on
+  // chips alone (same scenarios, same bubble factor, no second equity estimate) says what the head changed.
+  const dueHeadChipCount = built.dueHeadChips ?? 0;
+  if (dueHeadChipCount > 0) {
+    const chipOnly = priceAllInCall({
+      call,
+      bubbleFactor,
+      scenarios: scenarios.map((sc) => ({
+        probability: sc.probability,
+        equity: sc.equity,
+        winnable: sc.winnable,
+      })),
+    });
+    if (chipOnly !== null)
+      return {
+        price,
+        committed,
+        street: 'preflop',
+        dueHead: {
+          chips: dueHeadChipCount,
+          chipOnly,
+          headEv: price.ev - chipOnly.ev,
+          rejamRead: built.dueRejamRead === true,
+          ...holdemDueHeadOffVerdict(built, call, bubbleFactor, chipOnly.verdict, player),
+        },
+      };
+  }
   return { price, committed, street: 'preflop' };
+}
+
+/**
+ * holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF), receipts only: the verdict of the option-off price.
+ * Where no re-jam was read from the measured range it is the chip-only verdict (same scenarios, no head). Where one
+ * re-jammer was, the decision's own scenarios (no head) with each equity moved by his range change alone on the fixed
+ * class table (his option-off range over his measured range): no second Monte Carlo. Decides nothing.
+ */
+function holdemDueHeadOffVerdict(
+  built: HoldemPreflopAllInCallScenarios,
+  call: number,
+  bubbleFactor: number,
+  chipOnlyVerdict: 'call' | 'fold',
+  player: SeatPlayer
+): { offVerdict: 'call' | 'fold' | null; offMargin: number | null } {
+  if (built.dueRejamRead !== true) return { offVerdict: chipOnlyVerdict, offMargin: null };
+  const lean = built.dueRejamLean;
+  if (!lean) return { offVerdict: null, offMargin: null };
+  const eqOn = equityVsRange(player.cards, lean.onRange);
+  const eqOff = equityVsRange(player.cards, lean.offRange);
+  if (eqOn === null || eqOff === null || !(eqOn > 0)) return { offVerdict: null, offMargin: null };
+  const off = priceAllInCall({
+    call,
+    bubbleFactor,
+    scenarios: built.scenarios.map((sc) => ({
+      probability: sc.probability,
+      equity: Math.max(0, Math.min(1, (sc.equity * eqOff) / eqOn)),
+      winnable: sc.winnable,
+    })),
+  });
+  return off === null
+    ? { offVerdict: null, offMargin: null }
+    : { offVerdict: off.verdict, offMargin: off.margin };
+}
+
+/** Where the class-table look sits this close to the price (equity points), the receipt asks the exact option-off price. */
+const DUE_HEAD_OFF_LOOK_EXACT_MARGIN = 0.04;
+
+/**
+ * holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF), the per-hand receipt's exact option-off look: the
+ * same all-in call priced with the option off (the option-off re-jam range, no head). Run only with telemetry on, where
+ * the class-table look could not be had or sits within DUE_HEAD_OFF_LOOK_EXACT_MARGIN of the price; it decides nothing
+ * and leaves every receipt note and stash of the decision's own price as it was. Null: unpriced.
+ */
+function holdemDueHeadOffLook(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  vi: VariantInfo,
+  opts: HorseDecideOpts
+): 'call' | 'fold' | null {
+  const note = holdemRejamMeasuredNote;
+  const stash = holdemRejamLeanStash;
+  try {
+    const off = priceHoldemTournamentPreflopAllInCall(player, gs, vi, {
+      ...opts,
+      holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool: false,
+    });
+    return off === null || off === 'unpriced' ? null : off.price.verdict;
+  } finally {
+    holdemRejamMeasuredNote = note;
+    holdemRejamLeanStash = stash;
+  }
 }
 
 /** The preflop all-in call's scenarios (the ranges in the pot, the overcall behind, the equity of each), shared by
@@ -23693,6 +23870,17 @@ interface HoldemPreflopAllInCallScenarios {
   shortBountyOn: boolean;
   inPot: SeatPlayer[];
   behind: SeatPlayer[];
+  /** holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): the heads of the covered all-in players the scenarios
+   *  carry, in chips; absent or 0 when the option is off or no head is collectible. */
+  dueHeadChips?: number;
+  /** holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool: a jam over a raise in the pot was read from the measured re-jam
+   *  range because a head is priced. */
+  dueRejamRead?: boolean;
+  /** Receipts only: the one re-jammer read that way, his range as priced and the range the option-off price reads. */
+  dueRejamLean?: {
+    readonly onRange: HoldemClassRange;
+    readonly offRange: HoldemClassRange;
+  } | null;
   /** Settle mode only (satelliteSeatEquityDecidesOnce): the verdict the full scenarios give, decided as soon as
    *  the estimates' certain intervals settle it. scenarios is then empty when it settled early. */
   settled?: 'call' | 'fold' | 'declined';
@@ -23841,7 +24029,39 @@ function holdemPreflopAllInCallScenarios(
   // holdemTournamentRejamCallReadsMeasuredRange (default OFF; only where a raise-defence option is on): the jam is read
   // from the measured re-jam range (HorseHoldemTournamentRejamRange), never from the solved one. Measured for a jam
   // over a raise that was not itself all in; anything else keeps the widths the price has without those options.
-  const rejamMeasuredOn = solvedJamOn && rejamMeasured;
+  // holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): every all-in player the Horse covers adds his head,
+  // in chips, to what the call wins (HorseHoldemTournamentDueAddOnPoolHead). Each scenario weights it by the Horse's equity
+  // in that scenario, which multiway is the probability its hand is best. Where a head is priced, a re-jam in the pot is
+  // read from the measured re-jam range (below). The two bundled bounty options own the term where they are on (never both).
+  let dueHeadChipsTotal = 0;
+  if (
+    opts.holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool === true &&
+    opts.holdemTournamentShortStackAndBountyIsPriced !== true &&
+    !(opts[OPPONENT_PRIZE_EQUITY_OPTION] === true && opponentPrizeEquityZoneLive(gs)) &&
+    settle === undefined &&
+    !receiptLook &&
+    leanFrom === null
+  ) {
+    const dueHeadCtx = trustedTournamentContext(gs);
+    if (dueHeadKind(dueHeadCtx) !== null)
+      for (const p of inPot) {
+        if (p.is_all_in !== true) continue;
+        const h = dueHeadChips({
+          tournament: dueHeadCtx,
+          targetUserId: p.user_id,
+          heroTotalChips: heroTotal,
+          targetTotalChips: totalOf(p),
+        });
+        if (h !== null) dueHeadChipsTotal += h.chips;
+      }
+  }
+  // holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): where a head is priced, a jam over a raise in the pot
+  // (a re-jam, or a jam over a 3-bet) is read from the MEASURED re-jam range (HorseHoldemTournamentRejamRange data: each
+  // player once, a cell needs 10 players and no player over 30% of its weight, moved by the re-jammer's own re-raise
+  // record past 2 standard errors), never the generic widths; where no cell is measured, the generic widths (the stated
+  // fallback). Precomputed cells, the same ranges at lower cost. Nothing changes where no head is priced.
+  const dueRejamMeasured = dueHeadChipsTotal > 0;
+  const rejamMeasuredOn = (solvedJamOn && rejamMeasured) || dueRejamMeasured;
   const measuredJam = (raiseIndex: number, p: SeatPlayer): HoldemClassRange | null => {
     let lvl = bb;
     const raised: Array<{ amount: number; jam: boolean }> = [];
@@ -23868,7 +24088,7 @@ function holdemPreflopAllInCallScenarios(
         | { smallBlind?: number | null; bigBlind?: number }
         | undefined;
       found = (
-        opts.holdemTournamentRejamCallReadsPrecomputedRange === true
+        opts.holdemTournamentRejamCallReadsPrecomputedRange === true || dueRejamMeasured
           ? measuredRejamRangePrecomputed
           : measuredRejamRange
       )({
@@ -23972,7 +24192,7 @@ function holdemPreflopAllInCallScenarios(
             })
           );
         }, 0)
-      : 0;
+      : dueHeadChipsTotal;
   // Players still to act behind: each may overcall with the top part of the range he would call the jam with.
   const overcalls = behind.map((p) => {
     const base =
@@ -24182,6 +24402,35 @@ function holdemPreflopAllInCallScenarios(
     inPot,
     behind,
     leanStash,
+    ...(dueHeadChipsTotal > 0
+      ? {
+          dueHeadChips: dueHeadChipsTotal,
+          dueRejamRead: inPot.some((p) => {
+            const k = roles.get(p.seat)?.kind;
+            return k === 'rejam' || k === 'jam_over_three_bet';
+          }),
+          dueRejamLean: (() => {
+            // receipts only: the single re-jammer in the pot, the range the option-off price would read for him
+            const idx = inPot
+              .map((p, i) => ({ i, k: roles.get(p.seat)?.kind }))
+              .filter((x) => x.k === 'rejam' || x.k === 'jam_over_three_bet');
+            if (idx.length !== 1) return null;
+            const p = inPot[idx[0].i];
+            const role = roles.get(p.seat) as PreflopRole & { raiseIndex: number };
+            const depth = depthOf(p);
+            const offRange = rejamCallRange({
+              measuredOn: solvedJamOn && rejamMeasured,
+              measured: () => measuredJam(role.raiseIndex, p),
+              solved: () => solvedJam(role.raiseIndex, p),
+              widths: () =>
+                holdemTopRange(
+                  idx[0].k === 'rejam' ? rejamWidth(depth) : overThreeBetJamWidth(depth)
+                ),
+            });
+            return { onRange: ranges[idx[0].i], offRange };
+          })(),
+        }
+      : {}),
   };
 }
 
@@ -24329,6 +24578,153 @@ export function holdemAllInCallReversal(
 }
 
 /**
+ * holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF), the chip-only chart's fold of a lone all-in (the Nash caller
+ * table, the big blind against a small-blind jam). Where the Horse covers the all-in player and he carries a head, the
+ * call is priced by the all-in call price with the head in it; the fold becomes the call only where
+ * min(chip EV, 0) + head EV > 0 (the chart says the chip EV of its fold is not above zero, so the head has to pay for
+ * the call). Anything else returns the decision given, untouched.
+ */
+function holdemDueHeadChartCall(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  vi: VariantInfo,
+  opts: HorseDecideOpts,
+  tele: boolean,
+  phase6Ref: Phase6ReferenceObservation
+): HorseDecision {
+  const ctx = trustedTournamentContext(gs);
+  if (dueHeadKind(ctx) === null) return decision;
+  const heroTotal = player.stack + player.bet;
+  // the cheap gate first: no equity estimate is run unless a head is collectible
+  const collectible = gs.players.some(
+    (p) =>
+      p.seat !== player.seat &&
+      !p.is_folded &&
+      p.is_all_in === true &&
+      dueHeadChips({
+        tournament: ctx,
+        targetUserId: p.user_id,
+        heroTotalChips: heroTotal,
+        targetTotalChips: p.stack + p.bet,
+      }) !== null
+  );
+  if (!collectible) return decision;
+  const priced = priceHoldemTournamentPreflopAllInCall(player, gs, vi, opts);
+  if (priced === null || priced === 'unpriced' || !priced.dueHead) {
+    if (tele) noteFire('holdem_tournament_due_head_unpriced_seen');
+    return decision;
+  }
+  const carries = dueHeadCarriesChartFold(priced.dueHead.chipOnly.ev, priced.dueHead.headEv);
+  holdemDueHeadLast = {
+    path: 'chart_call',
+    headChips: priced.dueHead.chips,
+    chipEv: priced.dueHead.chipOnly.ev,
+    headEv: priced.dueHead.headEv,
+    changed: carries,
+  };
+  if (tele) noteFire('holdem_tournament_due_head_priced_seen');
+  if (!carries) {
+    if (tele) noteFire('holdem_tournament_due_head_kept_seen');
+    return decision;
+  }
+  // the priced answer takes the decision: the arbiter's lock reads it, and the route is the reference owner's
+  holdemAllInCallVerdictPending = priced;
+  phase6Ref.route = (opts.v7Preflop ?? opts.v7 !== false) ? 'intent_engine' : 'legacy_preflop';
+  phase6Ref.lookup = null;
+  const calls = holdemPricedCall(player, gs, decision.thinkTime);
+  if (tele) noteDueHeadChange('call', priced.dueHead.chips, gs.bigBlind, decision, calls);
+  return calls;
+}
+
+/**
+ * holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF), the first-in jam the chip-only chart did not make (15 bb or
+ * less). Priced by HorseHoldemTournamentDueAddOnPoolHead.priceDueHeadOpenJam: each player still to act calls with the
+ * Nash first-caller range the all-in call price already presumes for a caller, the Horse's equity against that range
+ * is the fixed class table's (no Monte Carlo), a covered caller adds his head, losses carry the pay-jump factor the
+ * all-in call price uses (1 where none is live). Null: no head is collectible or the spot cannot be priced (the
+ * chart's answer stands). A jam the shove discipline would rewrite into a small raise is never made here.
+ */
+function holdemDueHeadOpenJam(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  vi: VariantInfo,
+  opts: HorseDecideOpts
+): DueHeadJamPrice | null {
+  if (gs.stage !== 'preflop' || !holdemAllInCallScope(player, gs, vi)) return null;
+  if (gs.allInOrFold === true) return null;
+  const ctx = trustedTournamentContext(gs);
+  if (dueHeadKind(ctx) === null) return null;
+  const bb = gs.bigBlind;
+  if (!(bb > 0) || !(player.stack > 0)) return null;
+  const heroTotal = player.stack + player.bet;
+  const toAct = gs.players.filter(
+    (p) =>
+      p.seat !== player.seat && !p.is_folded && p.is_all_in !== true && p.is_sitting_out !== true
+  );
+  if (toAct.length === 0) return null;
+  const heads = new Map<number, number>();
+  for (const p of toAct) {
+    const h = dueHeadChips({
+      tournament: ctx,
+      targetUserId: p.user_id,
+      heroTotalChips: heroTotal,
+      targetTotalChips: p.stack + p.bet,
+    });
+    if (h !== null) heads.set(p.seat, h.chips);
+  }
+  if (heads.size === 0) return null;
+  const v13 = opts.v13 !== false;
+  const heroBehind = preflopPlayersBehind(player.seat, gs, v13);
+  if (heroBehind === null || heroBehind < 1) return null;
+  const anteBB = anteOrbitCostBB(
+    gs.ante ?? 0,
+    dealtHorseTableSize(gs, player.seat),
+    bb,
+    gs.bigBlindAnte === true
+  );
+  // the order they act in: clockwise from the Horse
+  const maxSeat = Math.max(...gs.players.map((p) => p.seat)) + 1;
+  const ordered = toAct
+    .slice()
+    .sort(
+      (x, y) =>
+        ((x.seat - player.seat + maxSeat) % maxSeat) - ((y.seat - player.seat + maxSeat) % maxSeat)
+    );
+  const callers: DueHeadJamCaller[] = [];
+  let deepest = 0;
+  for (const p of ordered) {
+    const total = p.stack + p.bet;
+    const effective = Math.min(heroTotal, total);
+    deepest = Math.max(deepest, effective);
+    const range = holdemFirstCallerRange(
+      heroBehind,
+      holdemCallerKind(p.seat, gs, v13),
+      effective / bb,
+      anteBB
+    );
+    const equity = equityVsRange(player.cards, range);
+    if (equity === null) return null;
+    callers.push({
+      callProbability: holdemRangeWidth(range),
+      equity,
+      effective,
+      bet: p.bet,
+      headChips: heads.get(p.seat) ?? 0,
+    });
+  }
+  // a jam the shove discipline would rewrite into a small raise is not made
+  const stands = tournamentShoveDiscipline({ action: 'all_in', thinkTime: 0 }, player, gs);
+  if (
+    stands.action !== 'all_in' &&
+    !(Number.isFinite(stands.amount) && (stands.amount as number) >= deepest - 1e-9)
+  )
+    return null;
+  const bubbleFactor = payJumpBubbleFactor(gs, player.stack / bb, player.user_id, deepest) ?? 1;
+  return priceDueHeadOpenJam({ pot: gs.pot ?? 0, heroBet: player.bet, bubbleFactor, callers });
+}
+
+/**
  * The end of the reference (holdemTournamentAllInCallIsPriced). Preflop, runs after the reference chooses its
  * action so a raise or raising all-in is never removed and exact Nash V2 / PioSolver chart_bb_defend answers
  * on lone open-jams stay intact; every other in-scope fold or call is answered by its price (clearing any
@@ -24348,6 +24744,11 @@ function holdemAllInCallReference(
   holdemAllInCallPhase6RefPending = null;
   const allInPricedOn = opts.holdemTournamentAllInCallIsPriced === true;
   const shortBountyOn = opts.holdemTournamentShortStackAndBountyIsPriced === true;
+  // holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): rides on the all-in call price (it adds no route of its
+  // own to a call the price does not own). The chart cell of this decision is read once and cleared.
+  const dueHeadOn = opts.holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool === true;
+  const dueHeadChart = holdemDueHeadChartPending;
+  holdemDueHeadChartPending = null;
   if (!allInPricedOn && !shortBountyOn) return decision;
   // holdemTournamentAllInIsPricedOnOpponentPrizeEquity rides on the all-in call price (it adds no route of its own).
   if (gs.stage === 'preflop') {
@@ -24357,7 +24758,20 @@ function holdemAllInCallReference(
     // Exact Nash V2 / PioSolver bb-vs-sb chart answers already own lone open-jams at chip EV,
     // except when shortBountyOn is active (where PKO bounty chip equity or continuous tight-jammer
     // shrinkage upgrades the raw chip-EV Nash table).
-    if (phase6Ref?.route === 'chart_bb_defend' && !shortBountyOn) return decision;
+    if (phase6Ref?.route === 'chart_bb_defend' && !shortBountyOn) {
+      // holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): the chip-only chart keeps every call it makes; its
+      // fold of a covered all-in player with a head is priced with the head (never rolled) and becomes the call only
+      // where min(chip EV, 0) + head EV > 0.
+      if (
+        !allInPricedOn ||
+        !dueHeadOn ||
+        dueHeadChart === null ||
+        !(dueHeadChart < 1) ||
+        shape !== 'fold'
+      )
+        return decision;
+      return holdemDueHeadChartCall(decision, player, gs, vi, opts, tele, phase6Ref);
+    }
     const pricedCall = priceHoldemTournamentPreflopAllInCall(player, gs, vi, opts);
     if (pricedCall === 'unpriced') {
       if (tele) noteFire('holdem_tournament_all_in_call_unpriced_seen');
@@ -24447,6 +24861,46 @@ function holdemAllInCallReference(
         else noteFire('holdem_tournament_all_in_call_priced_fold_seen');
       }
       if (shortBountyOn) noteFire('holdem_tourney_short_stack_bounty_all_in_seen');
+    }
+    // holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): receipts only (the verdict above already holds the
+    // head). The head changed this decision exactly where the chip-only price folds and the price with it calls.
+    if (dueHeadOn && allInPricedOn && pricedCall.dueHead) {
+      // The option-off verdict (receipts only; see holdemDueHeadOffVerdict): the decision changed where it differs.
+      const near =
+        pricedCall.dueHead.rejamRead &&
+        (pricedCall.dueHead.offVerdict === null ||
+          pricedCall.dueHead.offMargin === null ||
+          Math.abs(pricedCall.dueHead.offMargin) < DUE_HEAD_OFF_LOOK_EXACT_MARGIN);
+      const offVerdict =
+        near && tele ? holdemDueHeadOffLook(player, gs, vi, opts) : pricedCall.dueHead.offVerdict;
+      const dueHeadChanged = offVerdict !== null && offVerdict !== pricedCall.price.verdict;
+      holdemDueHeadLast = {
+        path: 'priced_call',
+        headChips: pricedCall.dueHead.chips,
+        chipEv: pricedCall.dueHead.chipOnly.ev,
+        headEv: pricedCall.dueHead.headEv,
+        changed: dueHeadChanged,
+      };
+      if (tele) {
+        noteFire('holdem_tournament_due_head_priced_seen');
+        if (pricedCall.dueHead.rejamRead) noteFire('holdem_tournament_due_head_rejam_read_seen');
+        if (dueHeadChanged && pricedCall.price.verdict === 'call')
+          noteDueHeadChange(
+            'call',
+            pricedCall.dueHead.chips,
+            gs.bigBlind,
+            { action: 'fold', thinkTime: decision.thinkTime },
+            holdemPricedCall(player, gs, decision.thinkTime)
+          );
+        else if (dueHeadChanged) {
+          noteFire('holdem_tournament_due_head_rejam_call_to_fold');
+          noteDecisionRuleReceipt(
+            'holdem_tournament_due_head_rejam_call_to_fold',
+            { action: 'call', amount: null },
+            { action: 'fold', amount: null }
+          );
+        } else noteFire('holdem_tournament_due_head_kept_seen');
+      }
     }
     if (shape === pricedCall.price.verdict) return decision;
     if (tele && allInPricedOn) noteFire('holdem_tournament_all_in_call_reference_kept_seen');
@@ -25993,6 +26447,8 @@ export class HorseLogic {
     }
     let phase6Reference: Phase6ReferenceObservation = { route: 'legacy_preflop', lookup: null };
     holdemAllInCallPhase6RefPending = phase6Reference;
+    holdemDueHeadChartPending = null;
+    holdemDueHeadLast = null;
     v87HollywoodEligible = false;
     v87RiverBlockTrapPending = false;
     v86NutBlockerBluffPending = false;
@@ -29542,6 +29998,9 @@ export class HorseLogic {
         });
       })();
       if (nashCall !== null) {
+        // holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): the chart cell, for holdemAllInCallReference
+        if (opts.holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool === true)
+          holdemDueHeadChartPending = nashCall;
         if (telemetryOn(opts)) {
           noteFire('nash_call_vs_jam');
           // Reached at an All-In-Or-Fold table only with aofClosingSeatNashCall on.
@@ -29796,6 +30255,37 @@ export class HorseLogic {
               notePhase6Route('solver', 'chart_open_jam');
               return { action: 'all_in', thinkTime: 0 };
             }
+            // holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): the jam the chip-only chart did not make is
+            // priced with the heads of the players behind the Horse covers (never rolled; the roll above is the
+            // chart's own and is drawn exactly as with the option off). It becomes the jam only where
+            // min(chip EV, 0) + head EV > 0. Anything else: the chart's fold or check below, untouched.
+            if (opts.holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool === true && pushProb < 1) {
+              const dueHeadJam = holdemDueHeadOpenJam(player, gs, vi, opts);
+              if (dueHeadJam !== null) {
+                holdemDueHeadLast = {
+                  path: 'open_jam',
+                  headChips: dueHeadJam.headChips,
+                  chipEv: dueHeadJam.chipEv,
+                  headEv: dueHeadJam.headEv,
+                  changed: dueHeadJam.jam,
+                };
+                if (telemetryOn(opts)) noteFire('holdem_tournament_due_head_jam_priced_seen');
+                if (dueHeadJam.jam) {
+                  notePhase6Route('solver', 'chart_open_jam');
+                  const jams: HorseDecision = { action: 'all_in', thinkTime: 0 };
+                  if (telemetryOn(opts))
+                    noteDueHeadChange(
+                      'jam',
+                      dueHeadJam.headChips,
+                      bb,
+                      { action: toCall <= 0 ? 'check' : 'fold', thinkTime: 0 },
+                      jams
+                    );
+                  return jams;
+                }
+                if (telemetryOn(opts)) noteFire('holdem_tournament_due_head_jam_kept_seen');
+              }
+            }
             // SB folding still surrenders the small blind; check when free.
             if (toCall <= 0) {
               notePhase6Route('solver', 'chart_open_jam');
@@ -29838,6 +30328,9 @@ export class HorseLogic {
           if (advice) {
             if (telemetryOn(opts)) noteFire('v27_gto_bb_defend');
             const callProb = advice.action === 'call' ? advice.freq : 1 - advice.freq;
+            // holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool (default OFF): the chart cell, for holdemAllInCallReference
+            if (opts.holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool === true)
+              holdemDueHeadChartPending = callProb;
             if (
               opts.horseCoreEvIsDeterministic === true || pfDet
                 ? callProb >= 0.5
