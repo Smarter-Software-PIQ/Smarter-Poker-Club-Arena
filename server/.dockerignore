@@ -52,6 +52,7 @@ src/benchmark/HoldemProvingGroundHarness.ts
 src/benchmark/HorseDailyDecisionGrade.ts
 src/benchmark/HorseDailyDecisionGradePooled.ts
 src/benchmark/HorseGradeHarness.ts
+src/benchmark/HorseGradeRecordFeed.ts
 src/benchmark/HorseLeagueCard.ts
 src/benchmark/HorseReadCalibration.ts
 src/benchmark/HudHistoryRows.ts
