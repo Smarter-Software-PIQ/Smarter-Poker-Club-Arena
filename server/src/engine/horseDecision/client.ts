@@ -13,7 +13,7 @@ import {
   type V31ControlRequest,
   type V31ControlAck,
 } from './v31ReloadControl.js';
-import type { StyleSwitchStateMessage } from './styleSwitchDelivery.js';
+import { switchConfigInForce, type StyleSwitchStateMessage } from './styleSwitchDelivery.js';
 import type { OptionTrialStateMessage } from './optionTrialDelivery.js';
 import {
   isolateMemoryIsValid,
@@ -1904,17 +1904,20 @@ export class LiveHorseDecisionWorkerClient {
   postStyleSwitch(message: StyleSwitchStateMessage): boolean {
     try {
       this.worker.postMessage(message);
-      // What this worker was last handed (null: an unreadable answer). The
-      // receipt validation reads the PLO6 gate's row from it.
+      // What this worker plays under after this message: the answer it was
+      // handed, or, for an unreadable one, the last good read it holds
+      // (2026-12-13; null once the hold bound has passed or when there is
+      // none). The receipt validation reads the PLO6 gate's row from it.
       // The configuration it held before a change is kept for one poll
       // interval: the worker may still be deciding under it.
+      const inForce = switchConfigInForce(message);
       this.deliveredSwitchConfigs = deliveredSwitchConfigsNote(
         this.deliveredSwitchConfigs,
-        message.status === 'ok' ? message.config : null,
+        inForce,
         Date.now()
       );
       // COREGUARD: the worker-failure doors read whether the core owned a failed decision.
-      noteOmahaMathCoreSwitchDelivered(message.status === 'ok' ? message.config : null);
+      noteOmahaMathCoreSwitchDelivered(inForce);
       return true;
     } catch {
       return false;

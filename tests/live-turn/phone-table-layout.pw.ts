@@ -488,6 +488,11 @@ function backendFor(s: Scenario, heroSeat: number) {
   return newBackend({
     engineHttp: 'answered',
     rpc: {
+      /* A cash table with a VPIP floor, as production runs them, so the hero's
+         VPIP readout is on the felt where the corner tools must clear it. */
+      fn_cash_vpip_status: () => ({
+        body: { ok: true, seated: true, required: 20, window: 10, hands: 12, vpip: 50 },
+      }),
       ...(s.lightning && !s.feeder
         ? {
             fn_lightning_my_session: () => ({
@@ -1095,6 +1100,74 @@ for (const s of SCENARIOS) {
     });
   });
 }
+
+/* The bottom-left tools (tag last hand, previous hand, and the time bank or
+   Rabbit Hunt beside them) never sit on the hero's own readouts: the VPIP
+   plaque, the name and stack plate or the hole cards. Measured on the built
+   app at every phone in SCENARIOS, on the hero's turn, when the time bank and
+   its count are up. */
+test.describe('the bottom-left tools', () => {
+  test.setTimeout(240_000);
+  for (const s of SCENARIOS.filter((x) => !x.lightning)) {
+    test(`never cover the hero's readouts - ${s.name}`, async ({ browser }) => {
+      const context = await browser.newContext({
+        viewport: { width: s.width, height: s.height },
+        hasTouch: true,
+        isMobile: true,
+        deviceScaleFactor: 3,
+      });
+      const page = await context.newPage();
+      const engine = await openTable(page, s);
+      try {
+        engine.giveHeroTurn();
+        await expect(page.locator('.action-btn--fold')).toBeVisible();
+        await page.waitForTimeout(400);
+        const hits = await page.evaluate(() => {
+          const shown = (el: Element) => {
+            const r = el.getBoundingClientRect();
+            const cs = getComputedStyle(el);
+            return (
+              r.width > 0 && r.height > 0 && cs.visibility !== 'hidden' && cs.display !== 'none'
+            );
+          };
+          const tools = [
+            ...document.querySelectorAll(
+              '.hud-bl-row .tbc-widget, .hud-bl-row .tbc-count-overlay, .hud-bl-row .rabbit-hunt__button, .hud-bl-row .prev-hand-card, .hud-bl-row .lth__btn--hud'
+            ),
+          ].filter(shown);
+          const readouts = [
+            ...document.querySelectorAll(
+              '.hero-vpip [class*="vpipBadge__"], .seat-wrapper--hero .seat__info, .seat-wrapper--hero .seat__cards'
+            ),
+          ].filter((el) => shown(el) && (el as HTMLElement).innerText?.trim() !== '');
+          const out: string[] = [];
+          for (const t of tools) {
+            const a = t.getBoundingClientRect();
+            for (const r of readouts) {
+              const b = r.getBoundingClientRect();
+              const x = Math.min(a.right, b.right) - Math.max(a.left, b.left);
+              const y = Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top);
+              if (x > 0.5 && y > 0.5)
+                out.push(
+                  `${t.className.toString().split(' ')[0]} covers ${r.className.toString().split(' ')[0]} by ${x.toFixed(1)}x${y.toFixed(1)}`
+                );
+            }
+          }
+          return {
+            tools: tools.map((t) => t.className.toString().split(' ')[0]),
+            readouts: readouts.map((r) => r.className.toString().split(' ')[0]),
+            out,
+          };
+        });
+        expect(hits.tools.length, 'the corner tools rendered').toBeGreaterThan(1);
+        expect(hits.out).toEqual([]);
+      } finally {
+        engine.dispose();
+        await context.close();
+      }
+    });
+  }
+});
 
 test.describe('a player who just sat down', () => {
   test.use({
