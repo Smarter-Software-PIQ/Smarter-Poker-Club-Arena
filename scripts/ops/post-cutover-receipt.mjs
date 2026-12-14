@@ -132,6 +132,21 @@ export function findCutoverComment(comments, runId) {
   return null;
 }
 
+/**
+ * Pure. When the last receipt before this one was posted (ISO), or null. A receipt reports the alarms that fired
+ * after it (see validateAlarmsSince in post-cutover-audit-lib.mjs), so each alarm is reported once.
+ */
+export function previousReceiptAt(comments) {
+  let latest = null;
+  for (const c of comments ?? []) {
+    const body = typeof c?.body === 'string' ? c.body : '';
+    const at = typeof c?.created_at === 'string' ? c.created_at : null;
+    if (!body.startsWith(`${RECEIPT_PREFIX} for run `) || !at || Number.isNaN(Date.parse(at))) continue;
+    if (latest === null || Date.parse(at) > Date.parse(latest)) latest = at;
+  }
+  return latest === null ? null : new Date(Date.parse(latest)).toISOString().replace(/\.000Z$/, 'Z');
+}
+
 /** Pure. True when a receipt for this run is already on the log. */
 export function receiptAlreadyPosted(comments, runId) {
   const tag = `${RECEIPT_PREFIX} for run ${String(runId)} (`;
@@ -304,7 +319,7 @@ async function main(argv) {
   let report;
   try {
     report = await auditWithOneSettleRetry(
-      { expectShas: cut.expectSha ? [cut.expectSha] : [] },
+      { expectShas: cut.expectSha ? [cut.expectSha] : [], alarmsSince: previousReceiptAt(comments) },
       deps
     );
   } catch (err) {

@@ -78,7 +78,8 @@ export default function PushEnableBanner() {
 
     try {
       const subscribed = await hasLocalSubscription();
-      if (mounted.current) setState(subscribed ? null : 'ask');
+      const granted = notificationPermission() === 'granted';
+      if (mounted.current) setState(subscribed && granted ? null : 'ask');
     } catch {
       if (mounted.current) {
         setState('ask');
@@ -89,6 +90,19 @@ export default function PushEnableBanner() {
 
   useEffect(() => {
     void evaluate();
+    const onVisible = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
+        void evaluate();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisible);
+    }
+    return () => {
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisible);
+      }
+    };
   }, [evaluate]);
 
   /**

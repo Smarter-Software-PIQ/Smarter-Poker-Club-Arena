@@ -1242,6 +1242,7 @@ import {
   getGameVariantLabel,
   heroCardsCollideWithBoard,
   heroHoleCardsAreForThisHand,
+  isPrivateHolding,
   boardCanJudgeHolding,
 } from '../lib/tableCardDisplay';
 import {
@@ -4217,9 +4218,11 @@ function LiveTablePage({
    * scheduler and the Lightning hold reads the same number.
    */
   const dealStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const newHandSoundTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
       if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+      if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
     },
     []
   );
@@ -4278,6 +4281,7 @@ function LiveTablePage({
       dealHoldTimerRef.current = null;
       if (lightningRoomRef.current) {
         if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+        if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
         dealStartTimerRef.current = null;
         setDealAnimationKey(0);
       }
@@ -8911,6 +8915,7 @@ function LiveTablePage({
       // authoritative turn has arrived, local motion must yield immediately.
       if (lightningRoom) {
         if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+        if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
         setDealAnimationKey(0);
       }
       endDealHold();
@@ -9569,6 +9574,7 @@ function LiveTablePage({
       // the deal, and a player must not act into it.
       beginDealHold();
       if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+      if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
       const heardHere = dealSoundsAllowedRef.current;
       /* 2026-11-10: a Lightning engine that waits for the new table's
          opponents to arrive before its deal sends that window; the cards
@@ -9597,9 +9603,13 @@ function LiveTablePage({
           seatDealTimerRef.current = null;
           setIsSeatDealing(false);
         }, 700 * getAnimationSpeed());
-        if (soundService.isEnabled() && heardHere) {
+        if (soundService.isEnabled() && heardHere && dealSoundsAllowedRef.current) {
           soundService.playShuffle();
-          setTimeout(() => soundService.playNewHand(), 260);
+          newHandSoundTimerRef.current = setTimeout(() => {
+            newHandSoundTimerRef.current = null;
+            if (dealSoundsAllowedRef.current && soundService.isEnabled())
+              soundService.playNewHand();
+          }, 260);
         }
       }, beatMs);
       return true;
@@ -14562,9 +14572,11 @@ function LiveTablePage({
           }
         }
         const verdict = heroHoleCardsAreForThisHand({
+          requirePrivateIdentity: true,
           rowTableId: row.table_id,
           tableId,
-          rowHandNumber: typeof row.hand_number === 'number' ? row.hand_number : undefined,
+          rowHandNumber:
+            typeof row.hand_number === 'number' ? row.hand_number : Number(row.hand_number),
           currentHandNumber: heroHandRef.current,
           /* The board below is read from committed table state, which can
              still be the previous hand's while HAND_STARTED has already moved
@@ -14601,7 +14613,7 @@ function LiveTablePage({
            (10.6: it must always play - and it does, on the hand it belongs
            to); `heroDealSoundHandRef` is what tells a delivery from a
            redelivery. */
-        const dealtHandNumber = Number(row.hand_number) || heroHandRef.current || 0;
+        const dealtHandNumber = Number(row.hand_number);
         /* Stamped for every accepted delivery, audible or not: this is what
            HAND_STARTED and the snapshot hold ask (heroCardCustody.ts). */
         heroCardsHandRef.current = dealtHandNumber;
@@ -14927,18 +14939,18 @@ function LiveTablePage({
         reportError(holeCardsErr, 'TablePage.hole_card_recovery_read_failed', { tableId });
       }
 
-      if (cancelled || isLightningObserverSnapshot(engineSnapshotRef.current)) return;
+      if (
+        cancelled ||
+        leftSeatPendingRef.current ||
+        isLightningObserverSnapshot(engineSnapshotRef.current)
+      )
+        return;
 
       // AUDIT FIX 2026-07-19: don't apply a row from a DIFFERENT (older) hand.
       // Once we know the current hand number (set on HAND_STARTED), require the
       // fetched row to match it — otherwise a delayed insert would let the
       // previous hand's cards render on the new hand.
-      if (
-        data &&
-        heroHandRef.current > 0 &&
-        typeof (data as any).hand_number === 'number' &&
-        (data as any).hand_number !== heroHandRef.current
-      ) {
+      if (data && heroHandRef.current > 0 && data.hand_number !== heroHandRef.current) {
         return;
       }
 
@@ -14963,10 +14975,21 @@ function LiveTablePage({
             try {
               probe = JSON.parse(probe);
             } catch {
-              return false;
+              return true;
             }
           }
-          if (!Array.isArray(probe)) return false;
+          if (
+            !Number.isSafeInteger(data.hand_number) ||
+            data.hand_number <= 0 ||
+            !isPrivateHolding(probe)
+          ) {
+            reportError(
+              new Error('Invalid private holding'),
+              'TablePage.hole_card_recovery_invalid',
+              { tableId }
+            );
+            return true;
+          }
           const board = tableStateRef.current;
           /* A row for a hand newer than the board on screen cannot be
              disproved by it: that board is the previous hand's, waiting for
@@ -14989,6 +15012,12 @@ function LiveTablePage({
       if (data && data.cards) {
         let cardsApplied = false;
         setTableState((prev) => {
+          if (
+            cancelled ||
+            leftSeatPendingRef.current ||
+            (heroHandRef.current > 0 && data.hand_number !== heroHandRef.current)
+          )
+            return prev;
           const updatedPlayers = [...prev.players];
           const heroIdx = updatedPlayers.findIndex((p) => p && p.id === userId);
 
@@ -20124,19 +20153,8 @@ function LiveTablePage({
     // Subscribe to room messages
     const unsubscribe = roomService.onMessage(tableId, (msg: RoomMessage) => {
       switch (msg.type) {
-        case 'PLAYER_JOINED':
-          // ANIMATION/SOUND AUDIT 2026-08-19: these cases were empty — a
-          // player joining or leaving the table produced zero audio feedback
-          // on the room-message path. (The seat-INSERT path at handleSeatInsert
-          // covers DB inserts but skips the hero and misses this bus.)
-          // REVIEW FIX 2026-08-19: gated for background multi-table tabs (#175).
-          if (soundService.isEnabled() && ambientSoundsAllowedRef.current)
-            soundService.playSeatTaken();
-          break;
-        case 'PLAYER_LEFT':
-          if (soundService.isEnabled() && ambientSoundsAllowedRef.current)
-            soundService.playPlayerLeft();
-          break;
+        // Room presence replays every viewer on subscribe, including us.
+        // Only engine seat transitions carry a seat sound.
         case 'PLAYER_ACTION': {
           // DISABLED: Engine WS now handles PLAYER_ACTION (line ~3805).
           // Keeping this case empty to prevent the old Supabase Realtime path
@@ -24748,19 +24766,27 @@ function LiveTablePage({
         masterBus.emit('TOURNAMENT_LEVEL_UP', evt.data as any);
         break;
       }
-      case 'SEAT_TAKEN': {
-        /* The `masterBus.emit('SEAT_TAKEN', …)` that was here is gone
-           (2026-08-29). Repo-wide, `'SEAT_TAKEN'` appeared in exactly three
-           places: this emit, the event-name union and the payload type. NOTHING
-           subscribed — the identical shape condemned one case below for
-           `SEAT_LEFT`, whose emit was removed the same day while this one was
-           left. A no-op that reads as a fan-out makes the next reader believe
-           other surfaces are being kept in step when they are not. The bus type
-           stays: it costs nothing and is the right home if a subscriber ever
-           appears. */
-        break;
-      }
+      case 'SEAT_TAKEN':
       case 'SEAT_LEFT': {
+        // Viewers joining, tracking and reconnecting are not seat changes.
+        // Keep genuine seat cues for seated players, never for our own entry.
+        const current = tableStateRef.current;
+        const viewer = current.players[current.heroSeat - 1];
+        if (
+          userId &&
+          viewer?.isHero &&
+          viewer.id === userId &&
+          !viewer.seatArrival &&
+          !evt.data.replayed &&
+          evt.data.user_id &&
+          evt.data.user_id !== userId &&
+          ambientSoundsAllowedRef.current &&
+          soundService.isEnabled()
+        ) {
+          if (evt.type === 'SEAT_TAKEN') soundService.playSeatTaken();
+          else soundService.playPlayerLeft();
+        }
+        if (evt.type === 'SEAT_TAKEN') break;
         /* The `masterBus.emit('SEAT_LEFT', …)` that used to be here is gone
            (2026-08-29). Repo-wide, `'SEAT_LEFT'` appeared in exactly three
            places: that emit, the event-name union, and the payload type. NOTHING
@@ -29109,7 +29135,27 @@ function LiveTablePage({
     tableState.heroSeat > 0 ? getPlayerAtSeat(tableState.heroSeat) : undefined;
   const isHeroActionPanelReady = !suppressPanelForPreAction && !dealInFlight;
   const isHeroActionPanelTurn = isHeroTurnContext && heroDecisionReady && isHeroActionPanelReady;
+  // A roster seat can precede the deal, or survive into the next hand.
+  // Require the private delivery (live or recovered) for the displayed hand.
+  const hasCurrentPreActionCards = Boolean(
+    userId &&
+    heroSeatPlayerNow?.id === userId &&
+    heroSeatPlayerNow.isHero &&
+    heroSeatPlayerNow.status === 'active' &&
+    !heroSeatPlayerNow.seatArrival &&
+    !heroSeatPlayerNow.waitingForButton &&
+    !dealInFlight &&
+    !isSeatDealing &&
+    heroCardsHandRef.current > 0 &&
+    heroCardsHandRef.current === tableState.handNumber &&
+    (!engineSnapshot?.hand_number ||
+      Number(engineSnapshot.hand_number) === tableState.handNumber) &&
+    heroHoleCards.length >= 2 &&
+    isPrivateHolding(heroHoleCards) &&
+    heroHoleCards.length === heroSeatPlayerNow.holeCards?.length
+  );
   const canPreActRightNow =
+    hasCurrentPreActionCards &&
     handStillTakingAction &&
     !lightningDealPending &&
     !heroIsSittingOut &&
@@ -30681,6 +30727,7 @@ function LiveTablePage({
            every executed pre-action (2026-09-08 sweep). */
         suppressPanelForPreAction) &&
       (heroFacesADecision || suppressPanelForPreAction) &&
+      hasCurrentPreActionCards &&
       heroIsActionable
     ) {
       return 'waiting';
@@ -30695,6 +30742,7 @@ function LiveTablePage({
     dealInFlight,
     suppressPanelForPreAction,
     heroFacesADecision,
+    hasCurrentPreActionCards,
     getPlayerAtSeat,
   ]);
 
@@ -34459,6 +34507,7 @@ function LiveTablePage({
                  a BOUNDED bridge for the one silence that has no event. */}
             {handStillTakingAction &&
               !lightningDealPending &&
+              hasCurrentPreActionCards &&
               tableState.heroSeat > 0 &&
               /* ...or it IS the hero's seat and the engine is taking the
                  turn with the armed pre-action (2026-09-08 sweep): the bar

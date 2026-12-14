@@ -80,3 +80,34 @@ describe('the pre-action bar swipe', () => {
     expect(onPreActionChange).toHaveBeenCalledWith('callAny');
   });
 });
+
+it('a pre-choice slide never also starts a table swipe', () => {
+  const startTableSwipe = vi.fn();
+  const change = vi.fn();
+  const view = render(
+    <div onTouchStart={startTableSwipe}>
+      <PreActionBar
+        canCheck={false}
+        currentBet={8}
+        isMyTurn={false}
+        preAction="fold"
+        onPreActionChange={change}
+      />
+    </div>
+  );
+  const button = view.container.querySelector('.pre-action-btn')!;
+  fireEvent.touchStart(button);
+  drag(button, -90);
+  expect(change).toHaveBeenCalledWith('call');
+  expect(startTableSwipe).not.toHaveBeenCalled();
+});
+
+it('vertical and multi-pointer movement cannot arm a priced choice', () => {
+  const { strip, onPreActionChange } = bar({ canCheck: false, currentBet: 80 });
+  fireEvent.pointerDown(strip, { pointerId: 1, clientX: 5, clientY: 0 });
+  fireEvent.pointerUp(strip, { pointerId: 1, clientX: 60, clientY: 220 });
+  fireEvent.pointerDown(strip, { pointerId: 1, clientX: 5 });
+  fireEvent.pointerDown(strip, { pointerId: 2, clientX: 85 });
+  fireEvent.pointerUp(strip, { pointerId: 1, clientX: 170 });
+  expect(onPreActionChange).not.toHaveBeenCalled();
+});
