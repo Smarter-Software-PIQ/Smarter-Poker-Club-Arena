@@ -10,7 +10,7 @@
  * - System messages (joins, wins, etc.)
  */
 
-import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
+import React, { useState, useRef, useEffect, useLayoutEffect, useCallback, useMemo } from 'react';
 import { subscribeMediaQuery } from '../../lib/desktopTableFit';
 import './TableChat.css';
 import { handleAvatarImageError, getAvatarWithFallback } from '../../utils/avatarGenerator';
@@ -224,7 +224,6 @@ export function TableChat({
   const [newMessageIds, setNewMessageIds] = useState<Set<string>>(new Set());
   const [isScrolledUp, setIsScrolledUp] = useState(false);
   const [isCoolingDown, setIsCoolingDown] = useState(false);
-  const messagesEndRef = useRef<HTMLDivElement>(null);
   const messagesContainerRef = useRef<HTMLDivElement>(null);
   /* `inputRef` used to live here, attached to the compose box and read by
      nothing. Removed rather than given a job: the only job on offer was
@@ -236,7 +235,7 @@ export function TableChat({
   const cooldownTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const lastSentRef = useRef<number>(0);
 
-  // Auto-scroll to bottom on new messages and track which are new
+  // Track newly added rows for the entrance animation.
   useEffect(() => {
     if (messages.length > previousMessagesLengthRef.current) {
       const newIds = new Set<string>();
@@ -254,21 +253,9 @@ export function TableChat({
       }, 600);
     }
     previousMessagesLengthRef.current = messages.length;
-    // Only auto-scroll if user hasn't scrolled up
-    if (!isScrolledUp) {
-      messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
-    }
-    /* AUDIT 2026-08-25 — the cleanup that used to live here ran on EVERY re-run
-       of this effect, not just on unmount, and `isScrolledUp` is one of its
-       dependencies. So: a message arrives, the 600ms "new" timer starts, the
-       player scrolls the panel a pixel, `isScrolledUp` flips, the cleanup kills
-       the timer, and the effect body does not start another one because
-       `messages.length` has not moved. `newMessageIds` is then never emptied and
-       those messages keep their slide-in class for the rest of the session.
-
-       The unmount cleanup that the return was really for is its own effect
-       below, where it cannot be re-run by anything. */
-  }, [messages.length, isScrolledUp]);
+    // Only cancel the animation timer on replacement or unmount. Scrolling
+    // must not strand the new-message animation class on a row.
+  }, [messages]);
 
   useEffect(
     () => () => {
@@ -293,7 +280,8 @@ export function TableChat({
   }, []);
 
   const scrollToBottom = useCallback(() => {
-    messagesEndRef.current?.scrollIntoView({ behavior: 'smooth' });
+    const log = messagesContainerRef.current;
+    if (log) log.scrollTop = log.scrollHeight;
     setIsScrolledUp(false);
   }, []);
 
@@ -450,6 +438,18 @@ export function TableChat({
   }, [onToggleCollapse]);
 
   const isOpen = !isCollapsed && !isMuted;
+
+  // useTableChat replaces the oldest row at 50. Opening an existing history
+  // and receiving a notice at capacity both leave messages.length unchanged.
+  // Scroll only this log, never the table or its horizontal swipe container.
+  const latestId = displayMessages[displayMessages.length - 1]?.id;
+  useLayoutEffect(() => {
+    if (!isOpen) {
+      setIsScrolledUp(false);
+    } else if (!isScrolledUp) {
+      scrollToBottom();
+    }
+  }, [isOpen, isScrolledUp, latestId, displayMessages.length, scrollToBottom]);
 
   useEffect(() => {
     closingRef.current = false;
@@ -661,7 +661,6 @@ export function TableChat({
               />
             ))
           )}
-          <div ref={messagesEndRef} />
 
           {/* Scroll-to-bottom FAB */}
           {isScrolledUp && (

@@ -290,3 +290,15 @@ test('the audit reports a skin-scoped gold, a shared-class uppercase and #4a5462
   expect(kinds('uppercase').length, 'uppercase plate not reported').toBeGreaterThan(0);
   expect(kinds('contrast').length, '#4a5462 on navy not reported').toBeGreaterThan(0);
 });
+
+test('a full chat opens with the newest seat notice inside the phone viewport', async ({
+  page,
+}) => {
+  await page.setViewportSize({ width: 393, height: 852 });
+  const errors = await mount(page, 'chat-full');
+  const log = page.locator('.table-chat__messages');
+  await expect(log.locator('.chat-message')).toHaveCount(50);
+  await settle(page);
+  await expect(log.getByText('Visitor Was Moved To The Main Game')).toBeInViewport({ ratio: 1 });
+  expect(errors).toEqual([]);
+});
