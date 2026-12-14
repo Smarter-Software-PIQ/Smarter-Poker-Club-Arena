@@ -65,11 +65,20 @@ export const PVC_MAX_OPPONENTS = 6;
 export type PvcSource = 'measured_fold' | 'anchor_fold';
 
 // ── the range model ─────────────────────────────────────────────────────────────────────────────────────────────
+// Cards are handled as ids (rank index x 4 + suit index, the deck's order) in reused scratch arrays, so building a
+// range allocates almost nothing beyond its result (the repo's tail law bounds allocation at 1.5x the option off).
 const RANK_CH = '23456789TJQKA';
 const SUIT_CH = ['clubs', 'diamonds', 'hearts', 'spades'] as const;
 const DECK: Card[] = [];
 for (const r of RANK_CH) for (const s of SUIT_CH) DECK.push({ rank: r as Card['rank'], suit: s });
+const SUIT_FIRST = 'cdhs';
 const cardKey = (c: Card): string => `${c.rank}${String(c.suit)[0]}`;
+/** The deck id of a card (-1 when it is not a card of the deck). */
+const cardId = (c: Card): number => {
+  const r = RANK_CH.indexOf(String(c.rank));
+  const s = SUIT_FIRST.indexOf(String(c.suit)[0]);
+  return r < 0 || s < 0 ? -1 : r * 4 + s;
+};
 
 /** mulberry32 seeded from a string (FNV-1a): a deterministic stream of this file's own, never fastRandom. */
 function rngOf(seedText: string): () => number {
@@ -84,16 +93,43 @@ function rngOf(seedText: string): () => number {
     return ((x ^ (x >>> 14)) >>> 0) / 4294967296;
   };
 }
-function sampleK(rnd: () => number, pool: readonly Card[], k: number): Card[] {
-  const a = pool.slice();
-  const n = Math.min(k, a.length);
+// The first k of a Fisher-Yates shuffle of a fresh copy of `pool` (ids), written to out[at..at+k): the same draws and
+// the same result as shuffling a copy, without the copy (at most 2k positions are ever touched; kept in a tiny list).
+const swapAt = new Int32Array(16);
+const swapVal = new Int32Array(16);
+function sampleKInto(
+  rnd: () => number,
+  pool: Int32Array,
+  len: number,
+  k: number,
+  out: Int32Array,
+  at: number
+): number {
+  const n = Math.min(k, len);
+  let m = 0;
+  const get = (i: number): number => {
+    for (let q = m - 1; q >= 0; q--) if (swapAt[q] === i) return swapVal[q];
+    return pool[i];
+  };
+  const set = (i: number, v: number): void => {
+    for (let q = 0; q < m; q++)
+      if (swapAt[q] === i) {
+        swapVal[q] = v;
+        return;
+      }
+    swapAt[m] = i;
+    swapVal[m] = v;
+    m++;
+  };
   for (let i = 0; i < n; i++) {
-    const j = i + Math.floor(rnd() * (a.length - i));
-    const t = a[i];
-    a[i] = a[j];
-    a[j] = t;
+    const j = i + Math.floor(rnd() * (len - i));
+    const vi = get(i);
+    const vj = get(j);
+    set(i, vj);
+    set(j, vi);
   }
-  return a.slice(0, n);
+  for (let i = 0; i < n; i++) out[at + i] = get(i);
+  return n;
 }
 
 /** The model of one opponent's holdings on this board: sorted weakest first. */
@@ -105,6 +141,15 @@ export interface PvcRangeTable {
 }
 
 const tableCache = new Map<string, PvcRangeTable>();
+const restIds = new Int32Array(52);
+const usedIds = new Uint8Array(52);
+const runIds = new Int32Array(PVC_RUNOUTS * 5);
+const holdIds = new Int32Array(Math.max(PVC_HOLDINGS_HOLDEM, PVC_HOLDINGS_OMAHA) * 7);
+const scoreGrid = new Float64Array(Math.max(PVC_HOLDINGS_HOLDEM, PVC_HOLDINGS_OMAHA) * PVC_RUNOUTS);
+const heroScore = new Float64Array(PVC_RUNOUTS);
+const cardsScratch: Card[] = [];
+const boardScratch: Card[] = [];
+const holeScratch: Card[] = [];
 
 /**
  * The sampled holdings of this board, weakest first, with the Horse's equity against each. Deterministic in the
@@ -122,85 +167,136 @@ export function pvcRangeTable(
     .join(',')}`;
   const hit = tableCache.get(key);
   if (hit) return hit;
-  const used = new Set([...hole, ...board, ...dead].map(cardKey));
-  const rest = DECK.filter((c) => !used.has(cardKey(c)));
+  usedIds.fill(0);
+  for (const c of hole) usedIds[cardId(c)] = 1;
+  for (const c of board) usedIds[cardId(c)] = 1;
+  for (const c of dead) usedIds[cardId(c)] = 1;
+  let restLen = 0;
+  for (let id = 0; id < 52; id++) if (!usedIds[id]) restIds[restLen++] = id;
   const rnd = rngOf(`pvc|${key}`);
   const need = 5 - board.length;
   const R = need <= 0 ? 1 : PVC_RUNOUTS;
-  const runs: Card[][] = [];
-  for (let r = 0; r < R; r++) runs.push(need <= 0 ? [] : sampleK(rnd, rest, need));
+  const per = Math.max(0, need);
+  const runLen = new Int32Array(R);
+  for (let r = 0; r < R; r++)
+    runLen[r] = need <= 0 ? 0 : sampleKInto(rnd, restIds, restLen, need, runIds, r * per);
   const m = omaha ? PVC_HOLDINGS_OMAHA : PVC_HOLDINGS_HOLDEM;
-  const hs: Card[][] = [];
-  for (let i = 0; i < m; i++) hs.push(sampleK(rnd, rest, holeCount));
-  const score = (h: readonly Card[], bd: Card[]): number => {
-    if (omaha) return scoreOmahaHi(h as Card[], bd);
-    const cards = (h as Card[]).concat(bd);
-    return scoreHoldem(cards, cards.length, false);
+  const holdLen = new Int32Array(m);
+  for (let i = 0; i < m; i++)
+    holdLen[i] = sampleKInto(rnd, restIds, restLen, holeCount, holdIds, i * holeCount);
+  const nb = board.length;
+  boardScratch.length = 0;
+  for (const c of board) boardScratch.push(c);
+  // the board of run-out r in boardScratch (board, then the run-out's cards)
+  const boardOf = (r: number): Card[] => {
+    boardScratch.length = nb;
+    for (let q = 0; q < runLen[r]; q++) boardScratch.push(DECK[runIds[r * per + q]]);
+    return boardScratch;
   };
-  const boards = runs.map((r) => (board as Card[]).concat(r));
-  const runKeys = runs.map((r) => new Set(r.map(cardKey)));
-  const hero = boards.map((bd) => score(hole, bd));
-  // s[i][r]: holding i on run-out r (-1 when they share a card)
-  const s: number[][] = hs.map((h) => {
-    const ks = h.map(cardKey);
-    return boards.map((bd, r) => (ks.some((k) => runKeys[r].has(k)) ? -1 : score(h, bd)));
-  });
-  const eqH: number[] = s.map((row) => {
-    let w = 0;
-    let n = 0;
-    for (let r = 0; r < row.length; r++) {
-      if (row[r] < 0) continue;
-      n++;
-      w += hero[r] > row[r] ? 1 : hero[r] === row[r] ? 0.5 : 0;
+  const score = (h: Card[], bd: Card[]): number => {
+    if (omaha) return scoreOmahaHi(h, bd);
+    cardsScratch.length = 0;
+    for (const c of h) cardsScratch.push(c);
+    for (const c of bd) cardsScratch.push(c);
+    return scoreHoldem(cardsScratch, cardsScratch.length, false);
+  };
+  const heroHole = hole as Card[];
+  for (let r = 0; r < R; r++) heroScore[r] = score(heroHole, boardOf(r));
+  // scoreGrid[i * R + r]: holding i on run-out r (-1 when they share a card)
+  for (let i = 0; i < m; i++) {
+    holeScratch.length = 0;
+    for (let q = 0; q < holdLen[i]; q++) holeScratch.push(DECK[holdIds[i * holeCount + q]]);
+    for (let r = 0; r < R; r++) {
+      let clash = false;
+      for (let q = 0; q < holdLen[i] && !clash; q++)
+        for (let z = 0; z < runLen[r]; z++)
+          if (holdIds[i * holeCount + q] === runIds[r * per + z]) {
+            clash = true;
+            break;
+          }
+      scoreGrid[i * R + r] = clash ? -1 : score(holeScratch, boardOf(r));
     }
-    return n > 0 ? w / n : 0.5;
-  });
-  const strength: number[] = s.map((row, i) => {
+  }
+  const eqH = new Float64Array(m);
+  for (let i = 0; i < m; i++) {
     let w = 0;
     let n = 0;
-    for (let j = 0; j < s.length; j++) {
+    for (let r = 0; r < R; r++) {
+      const v = scoreGrid[i * R + r];
+      if (v < 0) continue;
+      n++;
+      w += heroScore[r] > v ? 1 : heroScore[r] === v ? 0.5 : 0;
+    }
+    eqH[i] = n > 0 ? w / n : 0.5;
+  }
+  const strength = new Float64Array(m);
+  for (let i = 0; i < m; i++) {
+    let w = 0;
+    let n = 0;
+    for (let j = 0; j < m; j++) {
       if (j === i) continue;
-      const other = s[j];
-      for (let r = 0; r < row.length; r++) {
-        if (row[r] < 0 || other[r] < 0) continue;
+      for (let r = 0; r < R; r++) {
+        const a = scoreGrid[i * R + r];
+        const b = scoreGrid[j * R + r];
+        if (a < 0 || b < 0) continue;
         n++;
-        w += row[r] > other[r] ? 1 : row[r] === other[r] ? 0.5 : 0;
+        w += a > b ? 1 : a === b ? 0.5 : 0;
       }
     }
-    return n > 0 ? w / n : 0.5;
-  });
-  const order = [...hs.keys()].sort((a, b) => strength[a] - strength[b] || a - b);
+    strength[i] = n > 0 ? w / n : 0.5;
+  }
+  const order: number[] = [];
+  for (let i = 0; i < m; i++) order.push(i);
+  order.sort((a, b) => strength[a] - strength[b] || a - b);
   const out: PvcRangeTable = { eq: order.map((i) => eqH[i]), holdings: m, runouts: R };
   if (tableCache.size >= 64) tableCache.clear();
   tableCache.set(key, out);
   return out;
 }
 
+/** The weight exp(theta x percentile) of the k-th of n holdings, before normalising. */
+const tilt = (k: number, n: number, theta: number): number =>
+  Math.exp(theta * ((k + 0.5) / Math.max(n, 1)));
+const tiltSum = (n: number, theta: number): number => {
+  let sum = 0;
+  for (let k = 0; k < n; k++) sum += tilt(k, n, theta);
+  return sum;
+};
 /** The range weights exp(theta x percentile), normalised, weakest first. */
 export function pvcWeights(n: number, theta: number): number[] {
+  const sum = tiltSum(n, theta);
   const w: number[] = [];
-  let sum = 0;
-  for (let k = 0; k < n; k++) {
-    const x = Math.exp(theta * ((k + 0.5) / Math.max(n, 1)));
-    w.push(x);
-    sum += x;
-  }
-  return w.map((x) => x / (sum > 0 ? sum : 1));
+  for (let k = 0; k < n; k++) w.push(tilt(k, n, theta) / (sum > 0 ? sum : 1));
+  return w;
 }
-const meanOf = (eq: readonly number[], w: readonly number[]): number =>
-  eq.reduce((s, e, k) => s + e * w[k], 0);
+/** The weighted equity (the same arithmetic as sum_k eq_k x weight_k over pvcWeights, without the array). */
+const meanAt = (eq: readonly number[], theta: number): number => {
+  const n = eq.length;
+  const sum = tiltSum(n, theta);
+  const d = sum > 0 ? sum : 1;
+  let s = 0;
+  for (let k = 0; k < n; k++) s = s + eq[k] * (tilt(k, n, theta) / d);
+  return s;
+};
 
-/** The tilt whose weighted equity is nearest `target` (the grid's first on a tie). */
+const thetaCache = new WeakMap<PvcRangeTable, Map<number, number>>();
+/** The tilt whose weighted equity is nearest `target` (the grid's first on a tie); cached per table and target. */
 export function pvcThetaFor(table: PvcRangeTable, target: number): number {
+  let byTarget = thetaCache.get(table);
+  const hit = byTarget?.get(target);
+  if (hit !== undefined) return hit;
   let best = 0;
   let bestGap = Infinity;
   for (let th = PVC_THETA_MIN; th <= PVC_THETA_MAX + 1e-9; th += PVC_THETA_STEP) {
-    const gap = Math.abs(meanOf(table.eq, pvcWeights(table.eq.length, th)) - target);
+    const gap = Math.abs(meanAt(table.eq, th) - target);
     if (gap < bestGap - 1e-12) {
       bestGap = gap;
       best = th;
     }
   }
+  if (!byTarget) thetaCache.set(table, (byTarget = new Map()));
+  if (byTarget.size >= 32) byTarget.clear();
+  byTarget.set(target, best);
   return best;
 }
 
@@ -214,17 +310,20 @@ export function pvcSplit(
   theta: number,
   fold: number
 ): { eqFold: number; eqCalled: number; eqAll: number } {
-  const w = pvcWeights(table.eq.length, theta);
-  const eqAll = meanOf(table.eq, w);
+  const n = table.eq.length;
+  const sum = tiltSum(n, theta);
+  const d = sum > 0 ? sum : 1;
+  const eqAll = meanAt(table.eq, theta);
   const f = clamp(fin(fold) ? fold : 0, 0, 1);
   let left = f;
   let sf = 0;
   let sc = 0;
-  for (let k = 0; k < w.length; k++) {
-    const inFold = Math.min(w[k], Math.max(0, left));
+  for (let k = 0; k < n; k++) {
+    const wk = tilt(k, n, theta) / d;
+    const inFold = Math.min(wk, Math.max(0, left));
     left -= inFold;
     sf += inFold * table.eq[k];
-    sc += (w[k] - inFold) * table.eq[k];
+    sc += (wk - inFold) * table.eq[k];
   }
   const eqFold = f > 1e-12 ? clamp(sf / f, 0, 1) : eqAll;
   const eqCalled = 1 - f > 1e-12 ? clamp(sc / (1 - f), 0, 1) : eqAll;
