@@ -129,4 +129,29 @@ describe('the bearer token on a database read', () => {
 
     await expect(client.requestAccessToken()).resolves.toBe('anon-key-for-unit-tests');
   });
+
+  it('refuses a lingering signed-out JWT after markRealtimeSignedOut() even while it remains in localStorage', async () => {
+    const staleToken = jwt(7 * 24 * 3600, 'signed-out-jwt');
+    storeSession(staleToken, 7 * 24 * 3600);
+    const transport = okTransport();
+    vi.stubGlobal('fetch', transport);
+    const getSession = vi.spyOn(client.supabase.auth, 'getSession');
+
+    // Simulate network-failed signOut() where clearUser() calls markRealtimeSignedOut()
+    // while localStorage still holds the valid 7-day JWT.
+    client.markRealtimeSignedOut();
+    await client.supabase.realtime.setAuth(null);
+
+    await expect(client.requestAccessToken()).resolves.toBe('anon-key-for-unit-tests');
+
+    const { error } = await client.supabase.from('club_members').select('role,status');
+    expect(error).toBeNull();
+    expect(bearerOf(transport)).toBe('Bearer anon-key-for-unit-tests');
+    expect(getSession).not.toHaveBeenCalled();
+
+    // Once a genuinely different valid session arrives, signed-out mode exits cleanly.
+    const nextUserToken = jwt(7 * 24 * 3600, 'next-user-jwt');
+    storeSession(nextUserToken, 7 * 24 * 3600);
+    await expect(client.requestAccessToken()).resolves.toBe(nextUserToken);
+  });
 });

@@ -14,8 +14,10 @@ describe('player plates stay readable across the complete responsive cascade', (
   const css = read('src/components/table/SeatSlot.css');
   it('names and chip counts never return to the 8-10px phone sizes', () => {
     for (const [selector, floor] of [
-      ['.seat__name', 0.75],
-      ['.seat__stack', 0.875],
+      /* Dan 2026-12-13: "THE PLAYERS NAMES AND CHIP TOTALS ARE FAR TOO SMALL."
+         The floors move up with the sizes: 14px names, 16px chip totals. */
+      ['.seat__name', 0.875],
+      ['.seat__stack', 1],
     ] as const) {
       const matches = rules(css, selector);
       expect(matches.length).toBeGreaterThan(0);
@@ -28,6 +30,12 @@ describe('player plates stay readable across the complete responsive cascade', (
     const page = read('src/pages/TablePage.css');
     expect(rules(page, '.seat__name')).toEqual([]);
     expect(rules(page, '.seat__stack')).toEqual([]);
+    // A seven to ten handed phone table keeps the same floors (it was 11px and 13px).
+    const dense = css.slice(
+      css.indexOf("[data-seats='10'])\n    .seat-wrapper:not(.seat-wrapper--hero)\n    .seat__name")
+    );
+    expect(dense).toMatch(/\.seat__name \{\s*font-size: 0\.875rem;/);
+    expect(dense).toMatch(/\.seat__stack \{\s*font-size: 1rem;/);
   });
   it('each plate fills its seat so wider names do not silently shrink the box', () => {
     expect(rules(css, '.seat__info')[0]).toMatch(/width:\s*100%/);

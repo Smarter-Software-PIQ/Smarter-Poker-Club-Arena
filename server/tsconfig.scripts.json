@@ -6,6 +6,7 @@
     "rootDir": ".",
     "types": ["node"]
   },
-  "include": ["scripts/**/*.ts", "src/**/*.d.ts"],
-  "exclude": ["node_modules", "dist", "scripts/qualification/**"]
+  "include": ["scripts/**/*.ts", "src/**/*.d.ts", "src/engine/horseOptions/declared/*.opts.ts"],
+  "exclude": ["node_modules", "dist", "scripts/qualification/**"],
+  "// declared": "A declared Horse option's HorseDecideOpts field is a module augmentation in src/engine/horseOptions/declared/<option>.opts.ts that nothing imports (server/src/engine/horseOptions/declared/README.md), so a config that does not include all of src must include those files or every script that imports HorseLogic sees the field missing (TS2339)."
 }

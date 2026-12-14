@@ -42,6 +42,8 @@ import {
 import { recordHorseHandReviews, type HorseReviewInput } from '../HorseHandReview.js';
 import { handWritesOptionReceipts, writeHorseHandReceipts } from '../HorseHandReceipts.js';
 import { writeHorseTrialReceipts } from '../HorseTrialReceipts.js';
+import { writeHorseHandReceiptPointers } from '../HorseHandReceiptDecisions.js';
+import type { HandOptionReceiptPointer } from '../../engine/HorseHandOptionReceipts.js';
 import { trialReceiptRows, type HandTrialReceipt } from '../../engine/HorseTrialHandReceipts.js';
 import { buildHorseDailyRollupFacts } from '../HorseDailyRollupFacts.js';
 import { horseDailyRollupContract } from '../HorseDailyRollupContract.js';
@@ -647,6 +649,13 @@ export async function logHandHistory(params: {
    * horseOptionReceipts. Absent on every hand while no trial runs.
    */
   horseTrialReceipts?: readonly HandTrialReceipt[];
+  /**
+   * WHICH DECISION (2026-12-11, engine/HorseHandOptionReceipts.ts noteHandOptionReceiptPointers): the decisions
+   * this hand's receipts changed (street, seat, action ordinal, OFF action kind). Written to
+   * ca_horse_hand_receipt_decisions after the commit, only for a hand a person was dealt into, detached, like the
+   * receipts above. Absent on most hands.
+   */
+  horseOptionReceiptPointers?: readonly HandOptionReceiptPointer[];
   /**
    * COMPLETENESS PASS 2026-08-26: run-it-twice boards 2..N (engine card
    * strings, run order). Written to hand_history.rit_boards — NULL on every
@@ -1363,6 +1372,15 @@ export async function logHandHistory(params: {
     handWritesOptionReceipts(rosterHasHuman, params.horseOptionReceipts)
   )
     void writeHorseHandReceipts(handId, params.horseOptionReceipts);
+
+  // WHICH DECISION (2026-12-11): the receipts' pointers, same contract (own table, own writer, never awaited).
+  if (
+    handId &&
+    inserted.settlementCommitted &&
+    rosterHasHuman === true &&
+    params.horseOptionReceiptPointers?.length
+  )
+    void writeHorseHandReceiptPointers(handId, params.horseOptionReceiptPointers);
 
   // THE TRIAL (2026-12-03): one row per in-trial decision, only for a committed hand a person was dealt into. Same
   // fire-and-forget contract as the receipts above; absent on every hand while no trial runs.

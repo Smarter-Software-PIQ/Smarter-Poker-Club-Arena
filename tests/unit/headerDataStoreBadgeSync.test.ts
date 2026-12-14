@@ -18,10 +18,21 @@ vi.mock('@/lib/supabase', () => {
 
   const builder = (table: string) => {
     const chain: Record<string, unknown> = {};
+    let orCount = 0;
     chain.select = vi.fn(() => chain);
     chain.eq = vi.fn(() => chain);
+    chain.not = vi.fn(() => chain);
     chain.or = vi.fn(() => {
-      if (table === 'notifications') {
+      if (table === 'notifications' || table === 'personal_notifications') {
+        orCount += 1;
+        // queryUnreadNotifications chains two .or() filters (chat + non-alert types);
+        // return chain on the first call and resolve on the second (or when awaited).
+        if (orCount === 1) {
+          return Object.assign(chain, {
+            then: (res: (v: unknown) => unknown, rej?: (e: unknown) => unknown) =>
+              nextOr(state.notifResponses, { count: 0, error: null }).then(res, rej),
+          });
+        }
         return nextOr(state.notifResponses, { count: 0, error: null });
       }
       return chain;
