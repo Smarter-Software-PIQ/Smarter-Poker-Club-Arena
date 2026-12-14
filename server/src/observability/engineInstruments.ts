@@ -1054,6 +1054,19 @@ for (const reason of FINISH_REFUSAL_REASONS) {
 }
 
 /**
+ * Horses still waiting for the add-on when the add-on break closed (owner rule
+ * October 25, 2026: every seated, funded Horse adds on). Counted, by how many,
+ * at the moment the persisted deadline ends the held-field pass; the alert
+ * AddOnBreakLeftHorsesUnserved fires on any increase. Seeded at 0 so the series
+ * exists before the first miss (anAlertCannotWaitForAFailureToExist).
+ */
+export const tournamentAddOnBreakUnservedTotal: Counter = alwaysOnRegistry.counter(
+  'poker_tournament_addon_break_unserved_total',
+  'Horses selected for the add-on that the 60-second add-on break closed on before their purchase was made'
+);
+tournamentAddOnBreakUnservedTotal.inc(0);
+
+/**
  * Duplicate suppression on `POST /action` (Phase 3 - 2026-09-05). Three
  * series, no table and no user: `stored` is one intent reaching the engine,
  * `replay` is a retry answered from memory instead of moving chips twice, and

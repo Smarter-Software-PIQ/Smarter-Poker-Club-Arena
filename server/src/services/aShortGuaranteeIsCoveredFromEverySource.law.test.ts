@@ -26,6 +26,7 @@ import {
   horseTournamentRebuyShareFor,
 } from '../tournament/horseTournamentRebuyChoice.js';
 import { MIDWAY_UNION_ID, guardHostsWithGuarantees } from './HorseOverlayGuard.js';
+import { MIDWAY_FREE_BUY_UNION_ID } from '../tournament/midwayFreeBuyPolicy.js';
 
 const read = (file: string) => readFileSync(join(__dirname, file), 'utf8');
 const EVENT = '27268410-ad39-4980-aba1-dad959ac136b';
@@ -47,15 +48,29 @@ describe('a short guarantee is covered from every source', () => {
   it('every eligible bust rebuys and every horse adds on while the event is short', () => {
     const row = { id: EVENT, buy_in_amount: 31.5 };
     expect(horseTournamentRebuyShareFor(row)).toBe(HORSE_TOURNAMENT_REBUY_SHARE);
-    const ordinaryAddOn = horseAddOnRateFor(row);
+    // Owner October 25: every seated, funded horse adds on outside a Midway
+    // Free Buy, short or not. A Midway Free Buy (90%, owner November 4) is the
+    // event whose add-on rate a short guarantee still lifts.
+    expect(horseAddOnRateFor(row)).toBe(1);
+    const midway = {
+      id: EVENT,
+      union_id: MIDWAY_FREE_BUY_UNION_ID,
+      tournament_type: 'MTT',
+      free_buy: true,
+      buy_in_amount: 0,
+      buy_in_fee: 0,
+    };
+    const ordinaryAddOn = horseAddOnRateFor(midway);
     expect(ordinaryAddOn).toBeLessThan(1);
     markGuaranteeShort(EVENT, 40);
     expect(horseTournamentRebuyShareFor(row)).toBe(1);
     expect(horseAddOnRateFor(row)).toBe(1);
+    expect(horseAddOnRateFor(midway)).toBe(1);
     expect(horseRebuyAllowance('any-horse', EVENT, row)).toBe(HORSE_MAX_REBUYS);
     markGuaranteeShort(EVENT, 0);
     expect(horseTournamentRebuyShareFor(row)).toBe(HORSE_TOURNAMENT_REBUY_SHARE);
-    expect(horseAddOnRateFor(row)).toBe(ordinaryAddOn);
+    expect(horseAddOnRateFor(midway)).toBe(ordinaryAddOn);
+    expect(horseAddOnRateFor(row)).toBe(1);
   });
 
   it('cover keeps pace with the window in bounded steps', () => {
