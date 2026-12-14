@@ -26,6 +26,14 @@ NOTICES = MIG / '20261210191912_club_invite_join_notification_receipts.sql'
 UPLINE = MIG / '20261211142400_a_join_notice_reaches_the_agent_and_super_agent_and_reads_du.sql'
 RECOVERY_ALL = ROOT / 'scripts/ops/recover-missing-join-notices-20261211.sql'
 NOTIFICATION_SUCCESSORS = [UPLINE.name]
+# The paid 1 USD VIP signup (Dan, 2026-12-14) gates the 25 chips inside both
+# signup doors, after their KINGS placement and join notice. Applied last, on
+# top of the whole chain, and proven below: placement and notice unchanged,
+# chips only once the paid signup is on record.
+VIP_SIGNUP_SUCCESSORS = [
+    '20261214191500_vip_signup_promo_is_earned_by_the_dollar_signup.sql',
+    '20261214191600_signup_chip_doors_wait_for_the_dollar_vip_signup.sql',
+]
 # Reviewed migrations that NAME the joined event without producing it. Only the
 # event-literal trigger is waived for them; a function, catalog or delivery DDL
 # match still fails. Each names the harness that proves its own change.
@@ -270,7 +278,7 @@ def notification_writer_coverage():
         + relations, re.I)
     index_ddl = re.compile(
         r'\bCREATE\s+(?:UNIQUE\s+)?INDEX\b[^;]*?\bON\s+(?:ONLY\s+)?' + relations, re.I)
-    covered = set(NOTIFICATION_SUCCESSORS)
+    covered = set(NOTIFICATION_SUCCESSORS) | set(VIP_SIGNUP_SUCCESSORS)
     missed = []
     for path in sorted(MIG.glob('*.sql')):
         if not re.match(r'^\d{14}_', path.name) or path.name <= NOTICES.name:
@@ -1266,6 +1274,49 @@ try:
         emit(u)
     check('a repeated recovery and later emits of those old joins send nothing more',
           (q('SELECT count(*) FROM notifications'), q('SELECT count(*) FROM push_outbox')) == before)
+
+    print('-- Dec 14: the 25 signup chips wait for the paid 1 USD VIP signup')
+    q("CREATE FUNCTION fn_ca_mint(text,text,uuid,numeric,text,text,text) RETURNS jsonb LANGUAGE sql "
+      "AS $$SELECT jsonb_build_object('ok',true,'amount',$4)$$")
+    for successor in VIP_SIGNUP_SUCCESSORS:
+        q((MIG / successor).read_text())
+
+    def awarded(u):
+        return q(f"SELECT count(*) FROM sp_signup_welcome_back_awards WHERE user_id='{u}' AND status='awarded'")
+
+    gated = {}
+    for label, function, suffix in [('bonus', 'fn_ca_signup_bonus', ''), ('promo', 'fn_sp_grant_promo_signup_chips', ',NULL')]:
+        p = player('vip-gate-' + label, AGENT, verified=True)
+        res = json.loads(q(f"SELECT {function}('{p}'{suffix})"))
+        check('a verified phone alone is refused the ' + label + ' chips until the 1 USD VIP signup',
+              res.get('status') == 'vip_signup_required' and not res.get('success') and awarded(p) == '0', res)
+        check('the ' + label + ' door still places the phone-only player and tells the inviter once',
+              member(p)['status'] == 'active' and notices(p) == 1 and pushes(p) == 1)
+        gated[label] = p
+    p = gated['bonus']
+    paid = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{p}','sub_vipgate1','in_vipgate1',100,now())"))
+    check('the paid 1 USD signup mints 500 Diamonds and pays the 25 chips through the same door',
+          paid.get('status') == 'qualified' and paid.get('diamonds_status') == 'granted'
+          and paid.get('chips_status') == 'granted' and float(paid.get('chips', 0)) == 25 and awarded(p) == '1', paid)
+    again = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{p}','sub_vipgate1','in_vipgate1',100,now())"))
+    claim_again = json.loads(q(f"SELECT fn_sp_vip_signup_promo_claim_chips('{p}')"))
+    check('a replayed paid signup pays nothing twice and sends no second join notice',
+          again.get('chips_status') == 'granted' and claim_again.get('status') == 'already_granted'
+          and awarded(p) == '1' and notices(p) == 1 and pushes(p) == 1, (again, claim_again))
+    other = json.loads(q(f"SELECT fn_sp_vip_signup_promo_award('{gated['promo']}','sub_vipgate1','in_vipgate9',100,now())"))
+    check('one paid subscription qualifies one account', other.get('status') == 'invoice_already_used', other)
+    renewal = json.loads(q(f"SELECT fn_sp_vip_renewal_promo_award('{p}','sub_vipgate1','in_vipgate2',2000,now())"))
+    renewal_again = json.loads(q(f"SELECT fn_sp_vip_renewal_promo_award('{p}','sub_vipgate1','in_vipgate2',2000,now())"))
+    unpaid = json.loads(q(f"SELECT fn_sp_vip_renewal_promo_award('{p}','sub_vipgate1','in_vipgate3',0,now())"))
+    check('a paid renewal pays 20 promo chips once per invoice and an unpaid one pays nothing',
+          renewal.get('status') == 'awarded' and float(renewal.get('amount', 0)) == 20
+          and renewal_again.get('status') == 'already_awarded' and unpaid.get('status') == 'invalid_request'
+          and q("SELECT count(*) FROM vip_renewal_promo_awards WHERE stripe_invoice_id LIKE 'in_vipgate%'") == '1',
+          (renewal, renewal_again, unpaid))
+    check('browser roles cannot reach a VIP promo award', q(
+        "SELECT has_function_privilege('authenticated','public.fn_sp_vip_signup_promo_award(uuid,text,text,integer,timestamptz)','EXECUTE') "
+        "OR has_function_privilege('authenticated','public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)','EXECUTE') "
+        "OR has_function_privilege('authenticated','public.fn_sp_vip_signup_promo_claim_chips(uuid)','EXECUTE')") == 'f')
 
     bad = run(PSQL + ['-c', "SELECT count(*) FROM club_members m JOIN clubs c ON c.id=m.club_id WHERE m.agent_id=m.user_id"])
     check('nobody is their own upline', bad == '0')

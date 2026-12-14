@@ -9,8 +9,10 @@
  *
  * Pins the source contract of
  * supabase/migrations/20261214191500_vip_signup_promo_is_earned_by_the_dollar_signup.sql
- * and its in-place gate,
+ * its in-place gate,
  * supabase/migrations/20261214191600_signup_chip_doors_wait_for_the_dollar_vip_signup.sql,
+ * and the KINGS DM text,
+ * supabase/migrations/20261214191700_the_kings_phone_offer_names_the_dollar_vip_signup.sql,
  * and keeps the gate in place against any later redefinition of the two
  * signup-chip doors.
  */
@@ -22,12 +24,15 @@ const ROOT = resolve(__dirname, '..');
 const MIGRATIONS = join(ROOT, 'supabase/migrations');
 const LAW = '20261214191500_vip_signup_promo_is_earned_by_the_dollar_signup.sql';
 const GATE = 'VIP_SIGNUP_PROMO_GATE_20261214';
-// The in-place gate on the two doors and the KINGS text are the next file, so
-// the catalog-body rewrite stays apart from the engine-only award functions.
+// The in-place gate on the two doors is the next file, and the KINGS DM text
+// the one after, so each catalog-body rewrite stays apart from the engine-only
+// award functions.
 const GATE_LAW = '20261214191600_signup_chip_doors_wait_for_the_dollar_vip_signup.sql';
+const KINGS_LAW = '20261214191700_the_kings_phone_offer_names_the_dollar_vip_signup.sql';
 const lawRaw = readFileSync(join(MIGRATIONS, LAW), 'utf8');
 const gateRaw = readFileSync(join(MIGRATIONS, GATE_LAW), 'utf8');
-const raw = `${lawRaw}\n${gateRaw}`;
+const kingsRaw = readFileSync(join(MIGRATIONS, KINGS_LAW), 'utf8');
+const raw = `${lawRaw}\n${gateRaw}\n${kingsRaw}`;
 /** SQL with comments removed, so prose cannot satisfy a pin. */
 const code = (sql: string) => sql.replace(/^\s*--[^\n]*$/gm, '');
 const sql = code(raw);
@@ -51,13 +56,17 @@ describe('VIP signup promo is earned by the 1 USD signup', () => {
     expect(sql.trimEnd().endsWith('COMMIT;')).toBe(true);
     expect(lawRaw).toMatch(/^-- @live-proof: /m);
     expect(gateRaw).toMatch(/^-- @live-proof: /m);
-    // Each file is its own short transaction, and the gate installs second.
-    for (const file of [lawRaw, gateRaw]) {
+    expect(kingsRaw).toMatch(/^-- @live-proof: /m);
+    // Each file is its own short transaction, the gate installs second and the
+    // KINGS text third.
+    for (const file of [lawRaw, gateRaw, kingsRaw]) {
       const body = code(file);
       expect(body).toMatch(/^BEGIN;\nSET LOCAL lock_timeout = '[1-3]s';\nSET LOCAL statement_timeout = '8s';/m);
       expect(body.trimEnd().endsWith('COMMIT;')).toBe(true);
     }
     expect(GATE_LAW > LAW).toBe(true);
+    expect(KINGS_LAW > GATE_LAW).toBe(true);
+    expect(code(gateRaw)).not.toContain('send_kings_phone_offer');
     expect(code(gateRaw)).toContain("to_regprocedure('smarter_private.vip_signup_promo_qualified(uuid)') IS NULL");
     expect(code(gateRaw)).not.toMatch(/CREATE (OR REPLACE )?FUNCTION/);
     // No foreign key to a hot table (auth.users) in the install.
@@ -78,7 +87,7 @@ describe('VIP signup promo is earned by the 1 USD signup', () => {
     }
   });
 
-  it('edits both signup-chip doors in place with one gate after the null check', () => {
+  it('edits both signup-chip doors in place with one gate right before the chip claim', () => {
     const gate = between('DO $gate$', '$gate$;');
     expect(gate).toContain("pg_get_functiondef('public.fn_ca_signup_bonus(uuid)'::regprocedure)");
     expect(gate).toContain(
@@ -89,9 +98,13 @@ describe('VIP signup promo is earned by the 1 USD signup', () => {
     expect(gate.match(new RegExp(GATE, 'g'))?.length ?? 0).toBeGreaterThanOrEqual(4);
     // A drifted body refuses the whole migration rather than half-applying.
     expect(gate.match(/anchor is not unique/g)).toHaveLength(2);
-    // fn_ca_signup_bonus returns 'invalid_user' twice (null id, missing
-    // profile), so its gate is anchored on the one phone check instead.
-    expect(gate).toContain("v_anchor := E'''phone_not_verified'', ''amount'', 0);\\n  END IF;\\n';");
+    // The gate sits after the KINGS placement and join notice and right before
+    // the claim identity, so a phone-only player is still placed and the
+    // inviter still hears about it; only the chips wait for the paid signup.
+    expect(gate).toContain("v_anchor := E'  v_op := md5(''kingfish-signup-bonus:'' || p_user_id::text)::uuid;\\n';");
+    expect(gate).toContain("v_anchor := E'  v_op := md5(''signup-welcome-back:'' || p_user_id::text)::uuid;\\n';");
+    expect(gate.match(/EXECUTE replace\(v_def, v_anchor, v_gate \|\| v_anchor\);/g)).toHaveLength(2);
+    expect(gate).not.toContain("''phone_not_verified''");
     expect(gate).not.toContain("''invalid_user''");
     // The bodies stay where they are: no rename, no new definition.
     expect(sql).not.toMatch(/ALTER FUNCTION public\.fn_ca_signup_bonus/);
