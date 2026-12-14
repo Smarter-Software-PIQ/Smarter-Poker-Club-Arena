@@ -1,0 +1,3 @@
+# server/src/services/supabase/oneEventNeverFillsThePool.law.test.ts
+
+The engine's event database bulkhead is sized as fractions of the PostgREST pool production actually runs: `DB_POOL_SIZE` must equal the `db_pool` named in `docs/ops/2XL-AND-CCX33-CUTOVER-RUNBOOK.md`, one event may hold at most 40% of the pool and all events together leave at least 40% free for cash tables, service work and players. On 2026-12-13 the 2XL cutover put the pool back to 40 while the bulkhead still allowed 24 per event and 60 for all events (sized for 100), so the Prime Time Free Buy's rebuy queue filled the pool and every tournament table waited between hands (p95 +1,369 ms over budget, 676 over-budget hands that day against about 300 a day before).
