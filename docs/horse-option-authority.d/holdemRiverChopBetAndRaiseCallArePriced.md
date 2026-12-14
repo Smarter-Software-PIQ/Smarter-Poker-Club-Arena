@@ -1,6 +1,6 @@
 # holdemRiverChopBetAndRaiseCallArePriced: Authority For The Live Switch
 
-**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by migration `20261214040341_horse_option_register_holdem_river_chop_bet_and_raise_call_priced`. **Evidence NOT MET: not graded yet.** Its bars were written and hashed on 2026-12-13 before any hand of its grade window was dealt (lane record `plo-lead16-01BNteGa/riverraise2/BARS.md`, sha256 `40a81e93577d177155421fadb664a4aa74ad5e803cbb591adc9bb518c5a62ef6`); the one grade runs on hands dealt from 2026-12-14 00:00 Chicago once the window holds the minimum sample (estimated about 2027-01-20). This file does not authorize switching the option on.
+**State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by migration `20261214040341_horse_option_register_holdem_river_chop_bet_and_raise_call_priced`. **Evidence NOT MET: not graded yet.** Its bars were written and hashed on 2026-12-13 before any hand of its grade window was dealt (lane record `plo-lead16-01BNteGa/riverraise2/BARS.md`, sha256 `7f460a239470286484a89d091a4bcf7319505eb173125a68c2b98a11df8335d2`, amendment A1 included); the one grade runs on hands dealt from 2026-12-14 00:00 Chicago once the window holds the minimum sample (estimated about 2027-01-23). This file does not authorize switching the option on.
 
 Built 2026-12-13 by PLO lead-20 worker riverraise2 (branch `agent/plo-lead20/riverraise2`), successor of `holdemRiverRaiseIsPricedWithTies` (PR #13368, graded once, Evidence NOT MET), from the week's NLH cash audit (lane record `plo-lead16-01BNteGa/nlh7-cash/REPORT.md`, leak 2).
 
@@ -36,7 +36,9 @@ The lane's scripted personas classed a holding that plays the board as air (`Fix
 
 ## Evidence
 
-Not graded yet. Bars (hashed 2026-12-13, before the window began; `BARS.md`): B0 flag-off 0 differences; B1 hand f7bd67ae checks the bet and folds to the raise on every seed; B2 window hands (people-only, at least 10 changes): chips from the changed decision onward not below zero by 2 standard errors with and without the most frequent person, and at least 85% of the winning calls of people's river raises kept (at least 7); B3 the four tie-aware simulated opponents no loss beyond 2 standard errors; B4 the tie-arithmetic law; B5 scope; B6 cost law and replay p99 within 3 times off; B7 audited replay as the repo scores it; B8 hard safety. One grade: lane `riverraise2/job/grade.sh "<END>"` (refuses with exit 3 until the window holds 50 people-only facing-raise nodes and 7 winning recorded calls).
+Not graded yet. Bars (hashed 2026-12-13, before the window began; `BARS.md` with amendment A1): B0 flag-off 0 differences; B1 hand f7bd67ae checks the bet and folds to the raise on every seed; B2 window hands (people-only, at least 10 changes): chips from the changed decision onward not below zero by 2 standard errors with and without the most frequent person, and at least 85% of the winning calls of people's river raises kept (at least 7); B3 the four tie-aware simulated opponents no loss beyond 2 standard errors; B4 the tie-arithmetic law; B5 scope; B6 cost law, and replay ON/OFF median at most 1.5 and p99 at most 3 (amendment A1: each arm timed three times at every river node, fastest reading kept, because single readings put a no-op arm at p99 5.05); B7 audited replay as the repo scores it; B8 hard safety. One grade: lane `riverraise2/job/grade.sh "<END>"`; it refuses (exit 3) until the window holds 50 people-only facing-raise nodes, 7 winning recorded calls and 15 recorded chop-only bets against people (about 40 days: earliest about 2027-01-23).
+
+Development replay (hands of 2026-11-20 to 2026-12-14, already seen by the audits; decides nothing): 36,295 cash nodes, 0 errors, the no-op arm changed nothing; 13 changes (river bet to check 10, call to fold 3), 8 against people +32.7 +/- 13.0 bb each on the real cards; hand f7bd67ae check then fold on 3 of 3 seeds; 0 changes out of scope; 6 of 6 winning calls of people's raises kept; ON/OFF median 0.99, p99 1.44 on fastest readings.
 
 ## Replay
 
@@ -44,4 +46,4 @@ Not graded yet. Bars (hashed 2026-12-13, before the window began; `BARS.md`): B0
 
 ## Tests
 
-`server/src/engine/aHoldemRiverChopBetAndRaiseCallArePriced.law.test.ts` (guards G-a to G-f), `server/src/engine/aHoldemRiverChopBetAndRaiseCallArePricedIsFast.law.test.ts` (tail bars and relative cost: 28 spots, tail 0.99-1.01, max 1.00-1.04, fixture ratio 1.14 on 2026-12-13).
+`server/src/engine/aHoldemRiverChopBetAndRaiseCallArePriced.law.test.ts` (guards G-a to G-f), `server/src/engine/aHoldemRiverChopBetAndRaiseCallArePricedIsFast.law.test.ts` (tail bars and relative cost: 28 spots, tail 1.00, max 1.02-1.04, fixture ratio 1.06 on 2026-12-13).

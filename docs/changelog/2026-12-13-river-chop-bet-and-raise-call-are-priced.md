@@ -13,4 +13,4 @@ own shown raises past noise, or on people's measured river-raise showdowns only 
 folding a straight or better that beats a holding on people's table; a re-raise is today's decision. Tournaments are
 out of scope. Off: identical (flag-off check of the pushed head in the pull request). Registered by migration
 20261214040341 (no switch row). Not graded yet: bars hashed 2026-12-13, one grade on hands from 2026-12-14 00:00
-Chicago (earliest about 2027-01-20). Authority: docs/horse-option-authority.d/holdemRiverChopBetAndRaiseCallArePriced.md.
+Chicago (earliest about 2027-01-23). Authority: docs/horse-option-authority.d/holdemRiverChopBetAndRaiseCallArePriced.md.
