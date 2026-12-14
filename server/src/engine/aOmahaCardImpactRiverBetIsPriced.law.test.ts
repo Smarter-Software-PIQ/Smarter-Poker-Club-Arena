@@ -16,6 +16,7 @@
  */
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { seedFastRandom } from './HorseEval.js';
+import { harnessStreamSeed } from './harnessStreamSeed.js';
 import { HorseLogic, type HorseDecideOpts } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
 import {
@@ -175,7 +176,7 @@ describe('LAW: omahaCardImpactRiverBetIsPriced', () => {
         HorseMind.reset();
         vi.spyOn(HorseMind, 'omahaReadConditionalOf').mockImplementation((() => null) as never);
         drainFires();
-        seedFastRandom(s);
+        seedFastRandom(harnessStreamSeed('card-impact-river-kept', s));
         const st = kept();
         const out = HorseLogic.decide(st.hero, st.gs, LIVE.style, LIVE.mods, {
           telemetry: true,
@@ -203,7 +204,7 @@ describe('LAW: omahaCardImpactRiverBetIsPriced', () => {
       HorseMind.reset();
       vi.spyOn(HorseMind, 'omahaReadConditionalOf').mockImplementation((() => null) as never);
       drainFires();
-      seedFastRandom(s);
+      seedFastRandom(harnessStreamSeed('card-impact-river-node', s));
       const st = b();
       const d = HorseLogic.decide(st.hero, st.gs, LIVE.style, LIVE.mods, {
         telemetry: true,

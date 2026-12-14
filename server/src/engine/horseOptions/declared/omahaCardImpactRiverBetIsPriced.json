@@ -32,7 +32,17 @@
   "omahaGameScope": true,
   "omahaBasis": "CARD_IMPACT",
   "omahaReferenceRuleBasis": {
-    "omaha_card_impact_river_bet_priced_kept": "CARD_IMPACT"
+    "omaha_card_impact_river_bet_priced_kept": "CARD_IMPACT",
+    "omaha_card_impact_river_bet_priced_kept_stands": {
+      "kind": "exempt",
+      "exemption": "input",
+      "why": "receipt that the river bet omaha_card_impact_river_bet_priced_kept kept is the decision's final action (proposed by omahaProposeReceipt); telemetry only, it decides nothing"
+    },
+    "omaha_card_impact_river_bet_priced_kept_vetoed": {
+      "kind": "exempt",
+      "exemption": "input",
+      "why": "receipt that the river bet omaha_card_impact_river_bet_priced_kept kept was replaced by a later rule (proposed by omahaProposeReceipt); telemetry only, it decides nothing"
+    }
   },
   "omahaClass": {
     "cls": "priced",
