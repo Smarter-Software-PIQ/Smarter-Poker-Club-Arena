@@ -30,7 +30,7 @@ after every other Hold'em facing-bet option). `HorseHoldemChangeAwareRead.ts`:
 - **The price.** People's measured cell for the bet (flop: `HorseHoldemChangeAwareReadTables.json`, people each once, a
   cell one person holds over 30% of refused; turn: `HorseHoldemFacingBetPeoplePriorTables.json`), its value share moved by
   his shown-strength read (slope 0.2); the Horse's equity against each region of that range (flop 36 fixed-stride
-  runouts, turn every river card, at most 48 holdings per region); minus the measured later-street cost (flop 0.176 and
+  runouts, turn every river card, at most 32 holdings per region); minus the measured later-street cost (flop 0.176 and
   turn 0.107 of pot + call, real Horse calls Nov 1 - Dec 6) scaled by his next-street wager frequency over people's.
 - **Two-way, only where his read supports it.** A fold becomes a call only when the call is worth more against him than
   against the average player and stays positive with his value share moved 0.6745 standard errors toward value; a call
@@ -67,6 +67,8 @@ bets, cost and boot, same answer on every seed, the audited week) in the lane's 
 0 differences (lane LOG).
 
 ## Replay
+
+- Replay: NOT RUN (not graded: the grade window starts 2026-12-14 00:00 Chicago and reaches its minimum sample about 2027-01-11; the lane's grade script runs the replays once then)
 
 `holdemreads20/job/grade.sh <window end>`: the guard replay with the lifetime HUD rebuilt as of each decision
 (`--hud-asof`), the simulation `server/scripts/holdem-change-aware-read-sim.ts`, the prediction port, the cost and boot

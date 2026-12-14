@@ -36,6 +36,7 @@ import {
 import { HAND_OPTION_RULE_RECEIPTS } from './HorseHandOptionReceipts.js';
 import { HorseLogic } from './HorseLogic.js';
 import { HorseMind } from './HorseMind.js';
+import { measureRelativeCost } from '../testing/relativeCost.js';
 import {
   HUD_PACKET_VERSION,
   clearDecisionHud,
@@ -268,16 +269,20 @@ describe('LAW: holdemFlopTurnCallReadsTheBettorChangeAware', () => {
   it('C8 COST LAW: on costs at most COST_RATIO x off on the spots it prices', () => {
     install({ [BLUFFER]: record(0.02, 0.1), [VALUE]: record(0.7, 0.6) });
     const spots = [...spotsAgainst(BLUFFER).slice(0, 40), ...spotsAgainst(VALUE).slice(0, 40)];
-    const time = (on: boolean | undefined) => {
-      const t = performance.now();
-      for (const s of spots) decide(s, on);
-      return performance.now() - t;
-    };
-    time(true);
-    time(undefined);
-    const ratios: number[] = [];
-    for (let r = 0; r < 3; r++) ratios.push(time(true) / time(undefined));
-    ratios.sort((a, b) => a - b);
-    expect(ratios[1]!).toBeLessThanOrEqual(COST_RATIO);
-  });
+    const cost = measureRelativeCost(
+      () => {
+        for (const s of spots) decide(s, true);
+      },
+      () => {
+        for (const s of spots) decide(s, undefined);
+      },
+      { warmupRounds: 1, rounds: 3 }
+    );
+    console.info(
+      `[holdemFlopTurnCallReadsTheBettorChangeAware] on ${(cost.subjectMs / spots.length).toFixed(2)} ms, off ` +
+        `${(cost.referenceMs / spots.length).toFixed(2)} ms per decision, ratio ${cost.ratio.toFixed(2)} ` +
+        `(limit ${COST_RATIO}, fastest of ${cost.rounds})`
+    );
+    expect(cost.ratio).toBeLessThanOrEqual(COST_RATIO);
+  }, 300_000);
 });

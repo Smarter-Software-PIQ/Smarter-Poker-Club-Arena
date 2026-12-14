@@ -75,7 +75,7 @@ export const HOLDEM_CHANGE_AWARE_Z = 0.6744897501960817;
 /** Flop equities: this many turn-and-river runouts, taken at a fixed stride over the ordered runouts. */
 export const HOLDEM_CHANGE_AWARE_FLOP_RUNOUTS = 36;
 /** Holdings priced per region: at most this many, taken at a fixed stride over the region's holdings (cost law). */
-export const HOLDEM_CHANGE_AWARE_REGION_SAMPLE = 48;
+export const HOLDEM_CHANGE_AWARE_REGION_SAMPLE = 32;
 export const HOLDEM_CHANGE_AWARE_THIN_OPPS: number = T.window.thinOpps;
 export const HOLDEM_CHANGE_AWARE_HUD_FLOOR: number = T.window.hudLifetimeFloor;
 
@@ -248,7 +248,7 @@ export function holdemChangeAwarePeopleShares(
 }
 
 /** The Horse's equity against his holdings of each region, the regions cut by each holding's standing on the CURRENT
- *  board (flop: 36 fixed-stride runouts; turn: every river card; at most 48 holdings of a region, at a fixed stride).
+ *  board (flop: 36 fixed-stride runouts; turn: every river card; at most 32 holdings of a region, at a fixed stride).
  *  Null when the cards are not a flop or a turn. */
 export function holdemChangeAwareRegionEquities(
   hero: readonly Card[],

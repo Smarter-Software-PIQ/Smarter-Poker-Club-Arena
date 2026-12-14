@@ -63,6 +63,7 @@
     }
   ],
   "referenceDecisionSources": {
-    "src/engine/HorseHoldemChangeAwareRead.ts": "the default-off change-aware read of a heads-up NLH cash flop/turn bettor and its two-way fold/call price (lead-20 holdemreads20, 2026-12-13, holdemFlopTurnCallReadsTheBettorChangeAware)"
+    "src/engine/HorseHoldemChangeAwareRead.ts": "the default-off change-aware read of a heads-up NLH cash flop/turn bettor and its two-way fold/call price (lead-20 holdemreads20, 2026-12-13, holdemFlopTurnCallReadsTheBettorChangeAware)",
+    "src/engine/HorseHoldemChangeAwareReadTables.json": "the frozen tables of the default-off change-aware Hold'em flop/turn read (people's flop cells each person once, populations, table-size shifts, detector and later-street cost; lead-20 holdemreads20, 2026-12-13, holdemFlopTurnCallReadsTheBettorChangeAware)"
   }
 }
