@@ -29,7 +29,7 @@ Each accepted Horse decision, in cash, tournament and Lightning hands of every g
 
 After the hand's own commit, the records go to a new table, `ca_horse_decision_records` (migration 20261214035854),
 one row per hand, through their own detached writer (`server/src/services/HorseDecisionRecords.ts`). The writer is
-never awaited, never throws, gives up after 5 seconds, sheds past 32 open writes or 300 hands a minute, and rests after
+never awaited, never throws, gives up after 5 seconds, sheds past 32 open writes or 100 hands a minute, and rests after
 a failure. A failed write loses only that record.
 
 To read a decision with its cards: join `ca_horse_decision_records` (each element of `decisions`) to
@@ -47,10 +47,10 @@ policy, browsers have no access, and the service role can insert and read but no
 Measured on December 13: 44,437 hands in 24 hours (839 with a person), and 129,345 Horse decisions in 14,309 hands
 over six hours (9.0 a hand), about 400,000 decisions a day. On the flag-off check's 34,254 seeded decisions a
 record averaged 128 bytes (largest 412), so a stored hand is about 1.3 KB with its row and index overhead: about
-44,000 inserts and 58 MB a day today. Horse-only hands are pruned after
-`hand_history_retention_policy.horse_retention_days` (8 days), hands with a person after 30 days, by a bounded
-`pg_cron` job every ten minutes, so the table holds about 490 MB at today's volume. The writer's ceiling (300 hands a
-minute) caps it at about 560 MB a day and 4.5 GB over the 8-day window even if volume grew tenfold.
+44,000 inserts and 58 MB a day today. Every hand is kept 30 days, the same for every hand whether or not a person
+was dealt in (a Horse hand is treated like a real hand: retention is never tiered by who was seated), then removed by
+a bounded `pg_cron` job every ten minutes. At today's volume the table holds about 1.7 GB. The writer's ceiling (100
+hands a minute, about 3.2 times today's volume) caps it at about 190 MB a day and 5.6 GB held, whatever the volume.
 
 ## What it does not change
 

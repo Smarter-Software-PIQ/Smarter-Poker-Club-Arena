@@ -7,8 +7,8 @@ Migration 20261214035854 (every Horse decision keeps its record). Builds the row
 cluster and inserts them exactly as the writer's upsert does (service_role, ON CONFLICT (hand_id)
 DO NOTHING), then proves: the rows land, Horse seats only and no card of anyone (a person's planted
 cards included); a replayed hand inserts nothing twice; a raw card list is refused by the table;
-no client role can read or write, and service_role cannot update or delete; the prune follows the
-Horse-only retention policy. No DSN or remote connection accepted; private Unix socket, synthetic data.
+no client role can read or write, and service_role cannot update or delete; the prune keeps one
+30-day window for every hand. No DSN or remote connection accepted; private Unix socket, synthetic data.
 """
 import json
 import os
@@ -128,14 +128,14 @@ def main():
             check('service_role cannot delete', 'permission denied' in run(
                 "SET ROLE service_role; DELETE FROM public.ca_horse_decision_records;", False))
 
-            # Retention: a 9-day Horse-only hand goes at 8 days; a 9-day person hand stays; at 31 days it goes.
-            run("UPDATE public.ca_horse_decision_records SET played_at = now() - interval '9 days';")
-            check('prune removes the Horse-only hand past horse_retention_days and keeps the person hand',
-                  run('SELECT smarter_private.prune_horse_decision_records(100);') == '1'
-                  and run('SELECT bool_and(has_human) FROM public.ca_horse_decision_records;') == 't')
+            # Retention: one window for every hand. At 29 days both hands stay, person or not; at 31 both go.
+            run("UPDATE public.ca_horse_decision_records SET played_at = now() - interval '29 days';")
+            check('prune keeps every hand younger than 30 days, Horse-only or not',
+                  run('SELECT smarter_private.prune_horse_decision_records(100);') == '0'
+                  and run('SELECT count(*) FROM public.ca_horse_decision_records;') == '2')
             run("UPDATE public.ca_horse_decision_records SET played_at = now() - interval '31 days';")
-            check('prune removes the person hand past 30 days',
-                  run('SELECT smarter_private.prune_horse_decision_records(100);') == '1'
+            check('prune removes every hand past 30 days, Horse-only or not',
+                  run('SELECT smarter_private.prune_horse_decision_records(100);') == '2'
                   and run('SELECT count(*) FROM public.ca_horse_decision_records;') == '0')
         finally:
             command([PG / 'pg_ctl', '-D', data, '-m', 'immediate', 'stop'])

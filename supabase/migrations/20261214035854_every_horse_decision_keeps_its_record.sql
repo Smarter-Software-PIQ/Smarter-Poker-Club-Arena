@@ -28,15 +28,18 @@
 -- a defective writer. No user id column exists. Horse seats only: the writer
 -- keeps a record only when the hand's roster names that player a Horse.
 --
--- RETENTION. Horse-only hands follow hand_history_retention_policy
--- .horse_retention_days (8 days, Dan 2026-09-17), the policy for Horse-only
--- data. Hands a person was dealt into are kept 30 days (or the Horse window if
--- that is ever longer): bounded, and long enough for a grade window. pg_cron
--- runs smarter_private.prune_horse_decision_records every ten minutes, bounded.
--- Measured volume (2026-12-13): 44,437 hands in 24 hours (839 with a person),
--- about 10.6 Horse decisions a hand.
+-- RETENTION: ONE NUMBER FOR EVERY HAND. Every row is kept 30 days, whether
+-- or not a person was dealt in (owner's standing rule: a Horse hand is treated
+-- like a real hand; retention, stats and integrity handling are never tiered
+-- by whether a person was seated). 30 days lets a grade window read it.
+-- pg_cron runs smarter_private.prune_horse_decision_records every ten minutes,
+-- bounded. has_human is kept as a fact about the hand only; nothing prunes,
+-- counts or filters on it. Measured volume (2026-12-13): 44,437 hands in 24
+-- hours, about 9 Horse decisions a hand, about 1.3 KB a stored hand: about
+-- 58 MB a day and 1.7 GB held at 30 days. The writer's ceiling (100 hands a
+-- minute) caps it at about 190 MB a day and 5.6 GB held.
 --
--- NO HOT TABLE IS TOUCHED. A new empty table, two partial indexes on it, one
+-- NO HOT TABLE IS TOUCHED. A new empty table, one index on it, one
 -- prune function and one cron job: no foreign key (hand_history is hot), no
 -- trigger, no ALTER of any existing relation. It needs no install window.
 --
@@ -72,12 +75,10 @@ CREATE TABLE public.ca_horse_decision_records (
 );
 
 COMMENT ON TABLE public.ca_horse_decision_records IS
-  'One row per committed hand with a Horse decision: per accepted Horse decision its ordinal in hand_history.actions, seat, executed/decided action word, fallback flag, deciding route and trail, option receipts, and the EV of the chosen action and the best priced alternative where the engine priced them. Never a card or a person (Horse cards: smarter_private.horse_dealt_hole_cards on hand_id+seat). Internal, never shown to players. Service role only. Written by server/src/services/HorseDecisionRecords.ts. Horse-only hands pruned after horse_retention_days, hands with a person after 30 days.';
+  'One row per committed hand with a Horse decision: per accepted Horse decision its ordinal in hand_history.actions, seat, executed/decided action word, fallback flag, deciding route and trail, option receipts, and the EV of the chosen action and the best priced alternative where the engine priced them. Never a card or a person (Horse cards: smarter_private.horse_dealt_hole_cards on hand_id+seat). Internal, never shown to players. Service role only. Written by server/src/services/HorseDecisionRecords.ts. Every hand pruned after 30 days.';
 
-CREATE INDEX ca_horse_decision_records_horse_only_played_at
-  ON public.ca_horse_decision_records (played_at) WHERE NOT has_human;
-CREATE INDEX ca_horse_decision_records_person_played_at
-  ON public.ca_horse_decision_records (played_at) WHERE has_human;
+CREATE INDEX ca_horse_decision_records_played_at
+  ON public.ca_horse_decision_records (played_at);
 
 ALTER TABLE public.ca_horse_decision_records ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON TABLE public.ca_horse_decision_records FROM PUBLIC, anon, authenticated, service_role;
@@ -90,37 +91,25 @@ SECURITY DEFINER
 SET search_path = pg_catalog, public, smarter_private
 AS $function$
 DECLARE
-  v_days integer;
   v_limit integer := greatest(least(coalesce(p_limit, 0), 50000), 1);
-  v_horse_cut timestamptz;
-  v_person_cut timestamptz;
   v_deleted integer := 0;
-  v_more integer := 0;
 BEGIN
-  SELECT greatest(coalesce(horse_retention_days, 8), 1) INTO v_days
-    FROM public.hand_history_retention_policy LIMIT 1;
-  v_horse_cut := now() - make_interval(days => coalesce(v_days, 8));
-  v_person_cut := now() - make_interval(days => greatest(30, coalesce(v_days, 8)));
-  -- The oldest rows past their window, one bounded indexed page each.
+  -- One retention for every hand, person or not: 30 days. The oldest rows past
+  -- it, one bounded indexed page.
   DELETE FROM public.ca_horse_decision_records x
    WHERE x.hand_id IN (SELECT hand_id FROM public.ca_horse_decision_records
-                        WHERE NOT has_human AND played_at < v_horse_cut
+                        WHERE played_at < now() - interval '30 days'
                         ORDER BY played_at LIMIT v_limit);
   GET DIAGNOSTICS v_deleted = ROW_COUNT;
-  DELETE FROM public.ca_horse_decision_records x
-   WHERE x.hand_id IN (SELECT hand_id FROM public.ca_horse_decision_records
-                        WHERE has_human AND played_at < v_person_cut
-                        ORDER BY played_at LIMIT v_limit);
-  GET DIAGNOSTICS v_more = ROW_COUNT;
-  RETURN v_deleted + v_more;
+  RETURN v_deleted;
 END
 $function$;
 REVOKE ALL ON FUNCTION smarter_private.prune_horse_decision_records(integer)
   FROM PUBLIC, anon, authenticated, service_role;
 
 -- @probe-for: smarter_private.prune_horse_decision_records
--- Runs the real prune: an expired Horse-only row and an expired person row go,
--- a fresh Horse-only row and a 20-day person row stay.
+-- Runs the real prune: a 31-day row goes whether or not a person was dealt in;
+-- a 29-day Horse-only row and a 29-day person row stay (one window for all).
 DO $probe$
 DECLARE
   v_keep_h uuid := gen_random_uuid();
@@ -130,10 +119,10 @@ BEGIN
   INSERT INTO public.ca_horse_decision_records
     (hand_id, played_at, has_human, tournament, game_variant, big_blind, decisions)
   VALUES
-    (gen_random_uuid(), now() - interval '400 days', false, false, 'nlh', 2, '[{"o":3,"s":1,"a":"fold","r":"reference"}]'),
-    (gen_random_uuid(), now() - interval '400 days', true, true, 'nlh', 20, '[{"o":3,"s":1,"a":"call","r":"reference"}]'),
-    (v_keep_h, now(), false, false, 'nlh', 2, '[{"o":3,"s":1,"a":"fold","r":"reference"}]'),
-    (v_keep_p, now() - interval '20 days', true, false, 'plo4', 2, '[{"o":5,"s":2,"a":"check","r":"reference"}]');
+    (gen_random_uuid(), now() - interval '31 days', false, false, 'nlh', 2, '[{"o":3,"s":1,"a":"fold","r":"reference"}]'),
+    (gen_random_uuid(), now() - interval '31 days', true, true, 'nlh', 20, '[{"o":3,"s":1,"a":"call","r":"reference"}]'),
+    (v_keep_h, now() - interval '29 days', false, false, 'nlh', 2, '[{"o":3,"s":1,"a":"fold","r":"reference"}]'),
+    (v_keep_p, now() - interval '29 days', true, false, 'plo4', 2, '[{"o":5,"s":2,"a":"check","r":"reference"}]');
   v_pruned := smarter_private.prune_horse_decision_records(10);
   IF v_pruned IS DISTINCT FROM 2
      OR NOT EXISTS (SELECT 1 FROM public.ca_horse_decision_records WHERE hand_id = v_keep_h)
@@ -179,7 +168,7 @@ BEGIN
 END
 $verify$;
 
--- periodic-work: retention pruning is the product here: the owner's storage rule (CLAUDE.md 10.5, eight days for Horse-only data) needs old rows removed on a clock; nothing upstream failed or is being caught up.
+-- periodic-work: retention pruning is the product here: the table keeps every hand 30 days (one window for every hand) and old rows must be removed on a clock; nothing upstream failed or is being caught up.
 DO $cron$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN

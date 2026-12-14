@@ -5,7 +5,7 @@
  * EVs). This law pins that the table is a new empty table touching no hot table (no ALTER of an existing relation, no
  * foreign key, no trigger), one transaction, no column that can hold a card or a person and a CHECK that refuses any
  * string starting with a card, service-role insert and read only with RLS and no policy, a bounded retention prune
- * that follows the Horse-only retention policy, and one writer. docs/laws.d/tests-every-horse-decision-keeps-its-record.md
+ * with one 30-day window for every hand, and one writer. docs/laws.d/tests-every-horse-decision-keeps-its-record.md
  */
 import { spawnSync } from 'node:child_process';
 import { readFileSync } from 'node:fs';
@@ -32,7 +32,8 @@ describe('every Horse decision keeps its record: the table', () => {
     expect(code).not.toMatch(/ALTER TABLE (?!public\.ca_horse_decision_records )/);
     expect(code).not.toMatch(/\bREFERENCES\b|CREATE TRIGGER|CREATE POLICY|ALTER FUNCTION|DROP /i);
     // the only indexes are on the new table
-    for (const m of code.matchAll(/CREATE INDEX \w+\s+ON ([\w.]+)/g)) expect(m[1]).toBe(`public.${TABLE}`);
+    for (const m of code.matchAll(/CREATE INDEX \w+\s+ON ([\w.]+)/g))
+      expect(m[1]).toBe(`public.${TABLE}`);
     expect(MIG).toMatch(/^-- @live-proof: .*ca_horse_decision_records/m);
   });
 
@@ -69,10 +70,20 @@ describe('every Horse decision keeps its record: the table', () => {
     expect(code.match(/\bGRANT\b/g)).toHaveLength(1);
   });
 
-  it('is pruned on the Horse-only retention policy, bounded, by a function no client can call', () => {
-    expect(code).toContain('CREATE FUNCTION smarter_private.prune_horse_decision_records(p_limit integer)');
-    expect(code).toContain('FROM public.hand_history_retention_policy');
-    expect(code).toContain('horse_retention_days');
+  it('is pruned on ONE window for every hand (never tiered by whether a person was seated), bounded, by a function no client can call', () => {
+    expect(code).toContain(
+      'CREATE FUNCTION smarter_private.prune_horse_decision_records(p_limit integer)'
+    );
+    const fn = code.slice(
+      code.indexOf('CREATE FUNCTION smarter_private.prune_horse_decision_records'),
+      code.indexOf(
+        '$function$;',
+        code.indexOf('CREATE FUNCTION smarter_private.prune_horse_decision_records')
+      )
+    );
+    expect(fn).toContain("WHERE played_at < now() - interval '30 days'");
+    expect(fn).not.toMatch(/has_human|is_horse|horse_retention_days/);
+    expect(code).not.toMatch(/CREATE INDEX[^;]*WHERE/);
     expect(code).toContain('greatest(least(coalesce(p_limit, 0), 50000), 1)');
     expect(code).toContain(
       'REVOKE ALL ON FUNCTION smarter_private.prune_horse_decision_records(integer)\n  FROM PUBLIC, anon, authenticated, service_role;'
@@ -99,9 +110,12 @@ describe('every Horse decision keeps its record: the table', () => {
       // the hand save that calls the writer (comment only)
       'server/src/services/supabase/handHistory.ts',
     ]);
-    const writer = readFileSync(resolve(ROOT, 'server/src/services/HorseDecisionRecords.ts'), 'utf8');
+    const writer = readFileSync(
+      resolve(ROOT, 'server/src/services/HorseDecisionRecords.ts'),
+      'utf8'
+    );
     expect(writer).toContain('.from(HORSE_DECISION_RECORDS_TABLE)');
-    expect(writer).toContain('.upsert(row, { onConflict: \'hand_id\', ignoreDuplicates: true })');
+    expect(writer).toContain(".upsert(row, { onConflict: 'hand_id', ignoreDuplicates: true })");
     expect(writer).not.toMatch(/\.(update|delete|select)\(/);
   });
 });
