@@ -21,7 +21,7 @@ import { describe, expect, it } from 'vitest';
 
 const dir = 'supabase/migrations';
 const files = readdirSync(dir).filter((file) =>
-  file.endsWith('_the_union_statement_board_signs_each_invoice_by_its_direction.sql')
+  file.endsWith('_union_statement_board_signs_each_invoice_by_direction.sql')
 );
 if (files.length !== 1) throw new Error('Expected One Union Board Signing Migration');
 const sql = readFileSync(`${dir}/${files[0]}`, 'utf8');
