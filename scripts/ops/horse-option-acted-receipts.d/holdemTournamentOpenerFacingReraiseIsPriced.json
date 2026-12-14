@@ -13,7 +13,6 @@
       "holdem_tournament_opener_reraise_kept_seen",
       "holdem_tournament_opener_reraise_priced_seen",
       "holdem_tournament_opener_reraise_prize_zone_seen",
-      "holdem_tournament_opener_reraise_reversal_refused_seen",
       "holdem_tournament_opener_reraise_unpriced_seen"
     ],
     "prefixes": [],

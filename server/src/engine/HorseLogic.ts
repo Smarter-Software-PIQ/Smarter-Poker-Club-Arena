@@ -1418,7 +1418,6 @@ import {
   holdemOpenerReraiseReference,
   openerReraiseOfLastDecision,
   openerReraiseOwns,
-  openerReraiseReversal,
   openerReraiseRuleReceipt,
 } from './HorseHoldemTournamentOpenerReraise.js';
 import {
@@ -14132,8 +14131,6 @@ export function commitUnderPotCall(
  * tournament shove discipline runs again on anything it raises, so a premium
  * re-raise still obeys the deep-shove rule.
  */
-/** holdemTournamentOpenerFacingReraiseIsPriced: set only while the premium rule is run once more to name a receipt. */
-let openerReraisePremiumProbe = false;
 export function holdemPremiumAggression(
   input: HorseDecision,
   player: SeatPlayer,
@@ -14145,30 +14142,9 @@ export function holdemPremiumAggression(
   if (holdemRaiseDefenceOwns(input, telemetryOn(opts))) return input;
   // Hold'em tournament all-seat short-stack defence (default OFF): its priced answer stands.
   if (holdemShortStackAllSeatOwns(input)) return input;
-  // holdemTournamentOpenerFacingReraiseIsPriced (default OFF): its priced fold, call or all in stands. Where the price
-  // kept the reference's answer and this rule would have changed it, the priced answer is what changed the hand: the
-  // per-hand receipt names it (the rule is run once more on the same input only to see that; its answer is not used).
-  if (!openerReraisePremiumProbe && openerReraiseOwns(input)) {
-    const pend = openerReraiseOfLastDecision();
-    if (pend && !pend.changed && telemetryOn(opts)) {
-      let would: HorseDecision | null = null;
-      openerReraisePremiumProbe = true;
-      try {
-        would = holdemPremiumAggression(input, player, gs, opts);
-      } catch {
-        would = null;
-      } finally {
-        openerReraisePremiumProbe = false;
-      }
-      if (would && (would.action !== input.action || would.amount !== input.amount))
-        noteDecisionRuleReceipt(
-          openerReraiseRuleReceipt(pend.shape),
-          { action: would.action, amount: would.amount ?? null },
-          { action: input.action, amount: input.amount ?? null }
-        );
-    }
-    return input;
-  }
+  // holdemTournamentOpenerFacingReraiseIsPriced (default OFF): its priced fold, call or all in stands (the commit-time
+  // run of this rule; the decision's own run is before the price).
+  if (openerReraiseOwns(input)) return input;
   const decision = commitUnderPotCall(input, player, gs, opts);
   let verdict: HoldemPremiumVerdict<HorseDecision> | null;
   try {
@@ -14372,6 +14348,45 @@ function cashThreeBetSizingSpot(
       Math.min(player.stack + player.bet, Math.max(...opponents.map((p) => p.stack + p.bet))) /
       gs.bigBlind,
   };
+}
+
+/**
+ * holdemTournamentOpenerFacingReraiseIsPriced (default OFF; HorseHoldemTournamentOpenerReraise): the LAST step of the
+ * decision, after every rule and arbiter has answered. Where the Horse opened and faces one re-raise with everybody else
+ * folded and the answer is a fold, a call or an all in, the answer becomes the best priced of the three (a non-all-in
+ * 4-bet is kept). Taking the final answer, not an earlier one, makes the priced answer a function of the state alone.
+ * The per-hand receipt names every changed answer. Off: the decision it was given, untouched.
+ */
+function holdemOpenerReraiseFinal(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (opts.holdemTournamentOpenerFacingReraiseIsPriced !== true) return decision;
+  const tele = telemetryOn(opts);
+  const out = holdemOpenerReraiseReference(decision, player, gs, opts, tele, {
+    inScope: holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant)),
+    read: (userId) => HorseMind.opponentRead(userId),
+    pairwiseFactor: (opponent, risk) =>
+      withOpponentPrizeEquity(true, () =>
+        opponentPayJumpFactor(
+          gs,
+          player.user_id,
+          player.stack + player.bet,
+          { userId: opponent.user_id, chips: opponent.stack + opponent.bet },
+          risk
+        )
+      ),
+  });
+  const orr = openerReraiseOfLastDecision();
+  if (tele && orr?.changed === true && out !== decision)
+    noteDecisionRuleReceipt(
+      openerReraiseRuleReceipt(orr.shape),
+      { action: decision.action, amount: decision.amount ?? null },
+      { action: out.action, amount: out.amount ?? null }
+    );
+  return out;
 }
 
 /** The outer safety net for the hold'em premium rule (#8122), as below; then the out-of-position re-raise range
@@ -25596,13 +25611,13 @@ export class HorseLogic {
             ),
             opts
           );
-          return depthDecided;
+          return holdemOpenerReraiseFinal(depthDecided, player, gameState, opts);
         } finally {
           setEquityDepth(1);
           plo6EquityBudgetActive = false;
         }
       }
-      return omahaRecordOwnCellDecided(
+      const plainDecided = omahaRecordOwnCellDecided(
         omahaSettleReceipts(
           omahaMultiwayIsPricedInTournamentsOutsideGraph(
             omahaRaiseNeedsNutsOutsideGraph(
@@ -25640,6 +25655,7 @@ export class HorseLogic {
         ),
         opts
       );
+      return holdemOpenerReraiseFinal(plainDecided, player, gameState, opts);
     } catch (err) {
       planReadCapture?.refuse();
       // Absolute safety net: never let a horse hang the table.
@@ -26429,35 +26445,6 @@ export class HorseLogic {
             { action: decision.action, amount: decision.amount ?? null }
           );
       }
-      // holdemTournamentOpenerFacingReraiseIsPriced (default OFF; HorseHoldemTournamentOpenerReraise): the opener facing one
-      // re-raise, fold / call / all in priced on the re-raiser's measured range; a raise-defence answer keeps the node.
-      if (
-        opts.holdemTournamentOpenerFacingReraiseIsPriced === true &&
-        holdemRaiseDefenceOfLastDecision() === null
-      ) {
-        const beforeOpenerReraise = decision;
-        decision = holdemOpenerReraiseReference(decision, player, gs, opts, tele, {
-          inScope: holdemAllInCallScope(player, gs, vi),
-          read: (userId) => HorseMind.opponentRead(userId),
-          pairwiseFactor: (opponent, risk) =>
-            withOpponentPrizeEquity(true, () =>
-              opponentPayJumpFactor(
-                gs,
-                player.user_id,
-                player.stack + player.bet,
-                { userId: opponent.user_id, chips: opponent.stack + opponent.bet },
-                risk
-              )
-            ),
-        });
-        const orr = openerReraiseOfLastDecision();
-        if (tele && orr?.changed === true && decision !== beforeOpenerReraise)
-          noteDecisionRuleReceipt(
-            openerReraiseRuleReceipt(orr.shape),
-            { action: beforeOpenerReraise.action, amount: beforeOpenerReraise.amount ?? null },
-            { action: decision.action, amount: decision.amount ?? null }
-          );
-      }
       // holdemTournamentShortStackAndBountyIsPriced (default OFF): all-seat <=25bb priced raise defence (blind + non-blind).
       if (opts.holdemTournamentShortStackAndBountyIsPriced === true)
         decision = this.holdemShortStackAllSeatReference(
@@ -26782,19 +26769,6 @@ export class HorseLogic {
                   noteFire('phase7_utility_unavailable');
                   noteFire('phase7_unavailable_legalizer_mismatch');
                 }
-              } else if (openerReraiseReversal(decision, selected)) {
-                // holdemTournamentOpenerFacingReraiseIsPriced (default OFF): the arbiter may not change its priced answer.
-                phase7Refusal = 'priced_raise_defence';
-                if (tele) {
-                  noteFire('holdem_tournament_opener_reraise_reversal_refused_seen');
-                  const pend = openerReraiseOfLastDecision();
-                  if (pend && !pend.changed)
-                    noteDecisionRuleReceipt(
-                      openerReraiseRuleReceipt(pend.shape),
-                      { action: selected.action, amount: selected.amount ?? null },
-                      { action: decision.action, amount: decision.amount ?? null }
-                    );
-                }
               } else if (
                 holdemAllInCallReversal(
                   holdemAllInCallVerdictPending,
@@ -26962,21 +26936,6 @@ export class HorseLogic {
           phase8.ledger.completed = false;
           phase8.ledger.selection = 'none';
           phase8.ledger.reason = 'illegal_candidate';
-        } else if (openerReraiseReversal(decision, phase8.decision)) {
-          // holdemTournamentOpenerFacingReraiseIsPriced (default OFF): Phase 8 may not change its priced answer either.
-          phase8.ledger.applied = false;
-          phase8.ledger.selection = 'none';
-          phase8.ledger.reason = 'priced_raise_defence';
-          if (tele) {
-            noteFire('holdem_tournament_opener_reraise_reversal_refused_seen');
-            const pend = openerReraiseOfLastDecision();
-            if (pend && !pend.changed)
-              noteDecisionRuleReceipt(
-                openerReraiseRuleReceipt(pend.shape),
-                { action: phase8.decision.action, amount: phase8.decision.amount ?? null },
-                { action: decision.action, amount: decision.amount ?? null }
-              );
-          }
         } else if (
           holdemAllInCallReversal(
             holdemAllInCallVerdictPending,

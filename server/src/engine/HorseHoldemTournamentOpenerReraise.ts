@@ -22,7 +22,8 @@
  * alone (the option-off answer at this point can differ from seed to seed, so keeping it within a margin would carry
  * that draw into the priced answer); a non-all-in 4-bet is never made and an option-off non-all-in 4-bet is never
  * replaced; the all in is offered only at OPENER_RERAISE_JAM_MAX_BB effective or less. Two-way: a call becomes a fold
- * where the price says fold. The priced answer stands: no later blanket rule, the Phase 7 arbiter or Phase 8 changes it.
+ * where the price says fold. HorseLogic runs it as the LAST step of the decision (holdemOpenerReraiseFinal), on the
+ * answer every rule and arbiter has already given, so the priced answer is a function of the state alone.
  *
  * Pure arithmetic: no clock, no random draw, no identity (nothing reads whether the re-raiser is a person or a Horse;
  * he is told apart only by his own record), no unshown card.
@@ -270,16 +271,6 @@ export function openerReraiseRuleReceipt(shape: OpenerReraiseAction): string {
       : 'holdem_tournament_opener_reraise_all_in';
 }
 
-/** True when `after` changes the priced answer `before` (the Phase 7 arbiter, Phase 8): the change is refused. */
-export function openerReraiseReversal(before: HorseDecision, after: HorseDecision): boolean {
-  if (!pending) return false;
-  if (shapeOf(before, pending.allInTo) !== pending.shape) return false;
-  return (
-    shapeOf(after, pending.allInTo) !== pending.shape ||
-    (pending.shape === 'call' && after.amount !== before.amount)
-  );
-}
-
 /** Postflop order: the first dealt seat after the dealer acts first; true when `hero` acts after `other`. */
 function actsAfterPostflop(gs: HorseGameStateV2, hero: number, other: number): boolean {
   const seats = (gs.dealtSeatIds ?? gs.players.map((p) => p.seat)).slice().sort((a, b) => a - b);
@@ -294,8 +285,8 @@ function actsAfterPostflop(gs: HorseGameStateV2, hero: number, other: number): b
 }
 
 /**
- * The reference step (HorseLogic calls it once, at the end of the reference, after the all-in call price and the
- * raise defence). With the option off (absent or false) it returns the decision it was given and touches nothing.
+ * The price on the decision's final answer (HorseLogic.holdemOpenerReraiseFinal, the last step of the decision). With
+ * the option off (absent or false) it returns the decision it was given and touches nothing.
  */
 export function holdemOpenerReraiseReference(
   decision: HorseDecision,
