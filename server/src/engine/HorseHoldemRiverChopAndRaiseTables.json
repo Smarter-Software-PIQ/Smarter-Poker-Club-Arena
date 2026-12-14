@@ -1,0 +1,105 @@
+{
+  "version": "nlh-river-chop-and-raise-people-once-2026-10-15-2026-12-14",
+  "note": "people-only SHOWN river raises in NLH (cash and tournament, any table size at the raise), each player counted once, a cell with one player over 30% of its raises refused (share null); the engine reads a cell only from 30 distinct players; regions [nut, strong, good, upper middle, lower middle, bottom] by the share of holdings beaten (ties half). tie: how a person plays a holding that ties the bettor facing the first river wager heads-up; fold measured on boards that are a straight or better (a refused cell reads 0: a call returns half the pot); raise of a continuing tie from shown ties; each player once",
+  "source": {
+    "script": "server/scripts/holdem-river-chop-and-raise-fit/fit.py",
+    "frm": "2026-10-15T06:00:00Z",
+    "to": "2026-12-14T06:00:00Z",
+    "counts": {
+      "hands": 6327,
+      "river_boards_cash": 3104,
+      "river_boards_trn": 3217,
+      "river_raises": 464,
+      "river_raises_by_horse": 342,
+      "river_raises_by_person": 122,
+      "person_raise_shown_hu_trn": 27,
+      "person_raise_shown_hu_cash": 56,
+      "tie_shown_call_cash": 12,
+      "person_raise_not_shown": 35,
+      "tie_shown_call_trn": 14,
+      "horse_chop_only_bet_faced_by_person": 21,
+      "tie_shown_raise_cash": 3,
+      "person_raise_shown_multi_cash": 2,
+      "tie_shown_raise_trn": 1,
+      "person_raise_shown_multi_trn": 2
+    }
+  },
+  "regions": {
+    "from": [0.95, 0.9, 0.8, 0.7, 0.5, 0.0],
+    "top": 3
+  },
+  "minPlayers": 30,
+  "maxPlayerShare": 0.3,
+  "bigFrom": 0.7,
+  "cells": {
+    "all|all": {
+      "players": 40,
+      "raises": 87,
+      "maxShare": 0.1609,
+      "share": [0.448095, 0.163175, 0.157897, 0.02375, 0.075, 0.132083]
+    },
+    "r|all": {
+      "players": 33,
+      "raises": 62,
+      "maxShare": 0.1452,
+      "share": [0.473785, 0.132155, 0.186989, 0.022727, 0.075758, 0.108586]
+    },
+    "r|bg": {
+      "players": 11,
+      "raises": 15,
+      "maxShare": 0.2,
+      "share": [0.5, 0.090909, 0.045455, 0.090909, 0.136364, 0.136364]
+    },
+    "r|sm": {
+      "players": 29,
+      "raises": 47,
+      "maxShare": 0.1489,
+      "share": [0.457718, 0.152299, 0.223317, 0.017241, 0.034483, 0.114943]
+    },
+    "xr|all": {
+      "players": 18,
+      "raises": 25,
+      "maxShare": 0.2,
+      "share": [0.333333, 0.25, 0.166667, 0.055556, 0.055556, 0.138889]
+    },
+    "xr|bg": {
+      "players": 6,
+      "raises": 8,
+      "maxShare": 0.25,
+      "share": [0.333333, 0.416667, 0.0, 0.0, 0.0, 0.25]
+    },
+    "xr|sm": {
+      "players": 13,
+      "raises": 17,
+      "maxShare": 0.1765,
+      "share": [0.384615, 0.153846, 0.230769, 0.076923, 0.076923, 0.076923]
+    }
+  },
+  "tie": {
+    "fold": 0.0,
+    "raise": 0.1746,
+    "foldCell": {
+      "players": 4,
+      "n": 6,
+      "maxShare": 0.3333,
+      "refused": true,
+      "onceFold": 0.5,
+      "pooledFold": 0.5
+    },
+    "simFold": 0.5,
+    "raiseOfContinue": 0.1746,
+    "continueCell": {
+      "players": 18,
+      "n": 30,
+      "maxShare": 0.2333,
+      "refused": false,
+      "pooledRaise": 0.1333
+    },
+    "horseChopOnlyBets": {
+      "players": 9,
+      "n": 14.0,
+      "maxShare": 0.2143,
+      "foldUpperBound": 0.8889
+    }
+  }
+}

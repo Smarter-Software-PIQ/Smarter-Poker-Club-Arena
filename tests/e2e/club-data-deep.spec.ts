@@ -4,7 +4,9 @@ import { isDeepStrictEqual } from 'node:util';
 
 // A fresh browser still restores this account's saved tab. This bookmark opens
 // the Games report without changing what the account normally opens.
-export const CLUB_DATA_PATH = 'clubs/shark-club/data?report=open&dataTab=games';
+// These checks exercise real rows, sorting and pagination. Today alone can
+// legitimately have no games just after the Pacific reporting day rolls over.
+export const CLUB_DATA_PATH = 'clubs/shark-club/data?report=open&dataTab=games&dataDays=7';
 type ClubDataAccess = 'authorized' | 'restricted';
 
 /* Player Management's tools are its Columns disclosure (2026-12-04). Metric

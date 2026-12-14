@@ -618,6 +618,13 @@ export interface FastHorseDecisionResult extends HorseDecisionFence {
    * and writes it to ca_horse_trial_receipts after the hand is saved (people-present hands only).
    */
   trialReceipt?: import('../HorseOptionTrial.js').OptionTrialReceipt;
+  /**
+   * EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13, HorseDecisionRecord.ts): the deciding route, its trail and the
+   * EV of the chosen action and the best priced alternative where the engine priced them. Labels, action words and
+   * EVs only: never a card or a person. Built after the decision is final; the table keeps it with the accepted
+   * action's ordinal and writes it after the hand is saved. Nothing reads it to decide.
+   */
+  decisionRecord?: import('../HorseDecisionRecord.js').HorseDecisionRecordCore;
 }
 
 /** P13.3: one worker authority receipt per Phase 13 joint variant. */
@@ -663,6 +670,8 @@ export interface DeepHorseDecisionResult extends HorseDecisionFence {
   >;
   /** As FastHorseDecisionResult.optionReceipts, for the second look's own decision. Absent when none. */
   optionReceipts?: readonly import('../HorseHandOptionReceipts.js').HandOptionReceipt[];
+  /** As FastHorseDecisionResult.decisionRecord, for the second look's own decision. */
+  decisionRecord?: import('../HorseDecisionRecord.js').HorseDecisionRecordCore;
 }
 
 export interface HorseDecisionWorkerAck extends HorseDecisionFence {

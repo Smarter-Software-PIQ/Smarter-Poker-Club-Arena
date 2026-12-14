@@ -200,3 +200,11 @@ subprocess.run([
  '--migration',str(a.repository/'supabase/migrations/20261029172107_maintenance_writers_reserve_retention_before_their_existing_.sql'),
  '--output',str(a.output.with_name('maintenance-write-admission.json'))
 ],check=True,timeout=120)
+
+# Maintenance admission waits briefly behind overlapping entries instead of starving.
+subprocess.run([
+ sys.executable, str(a.repository/'scripts/ci/fixtures/launch-reset/maintenance-admission-bounded-wait/qualify.py'),
+ '--repository',str(a.repository),'--scratch',str(a.scratch),'--pg-bin',str(pg),
+ '--migration',str(a.repository/'supabase/migrations/20261214045424_maintenance_admission_waits_briefly_instead_of_starving.sql'),
+ '--output',str(a.output.with_name('maintenance-admission-bounded-wait.json'))
+],check=True,timeout=120)

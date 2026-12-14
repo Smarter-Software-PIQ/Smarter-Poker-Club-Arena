@@ -575,7 +575,19 @@ export function flopTurnBluffSize(input: {
   pot: number;
   effectiveStack: number;
   u: number;
+  /**
+   * horsePostflopFlipsAreDecidedByConvergedEv only (absent: unchanged): chooses `u` from the size each position
+   * of the band gives; the size returned is this function's own at that position.
+   */
+  uOf?: (sizeFracAt: (u: number) => number) => number;
 }): { sizeFrac: number; shove: boolean } {
+  if (input.uOf) {
+    const { uOf, ...rest } = input;
+    return flopTurnBluffSize({
+      ...rest,
+      u: uOf((u) => flopTurnBluffSize({ ...rest, u }).sizeFrac),
+    });
+  }
   const { pot, effectiveStack: eff, u } = input;
   if (!(pot > 0) || !(eff > 0)) return { sizeFrac: 0, shove: false };
   const cap = eff / pot;

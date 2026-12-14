@@ -180,6 +180,7 @@ async function main() {
   results.push(P.checkLawRegistry(tree, pre.lawFiles));
   results.push(P.checkRootCause(tree, option));
   results.push(P.checkChangelog(tree, option, changed));
+  results.push(P.checkEngineEmitsImports(tree, changed));
 
   // ── the same option checks on the merge with the base, when HEAD is behind it ──
   if (mergeTree && behind > 0) {

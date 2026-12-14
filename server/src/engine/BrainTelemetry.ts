@@ -45,6 +45,27 @@ export interface DecisionTournamentNote {
   bubbleRiskChips: number | null;
 }
 let decisionTournamentNote: DecisionTournamentNote | null = null;
+/**
+ * THE DECISION'S PRICED SITES (2026-12-13, lead-20 worker evidence20; HorseDecisionRecord.ts). Each EV site the open
+ * decision priced (HorseEvEngine evaluateSpot / riverCallVerdict): every candidate action with the EV the engine
+ * computed for it, in chips, in the order the sites ran. Opened and closed with the rule receipts (the same scope and
+ * the same isolation for a second look). Measurement only: recording copies numbers the site already returned; nothing
+ * reads the list to decide. A suspended evaluation (a shadow re-decision) and a process with telemetry off record none.
+ */
+export interface DecisionEvCandidate {
+  action: string;
+  amount: number | null;
+  ev: number;
+}
+export interface DecisionEvSite {
+  site: string;
+  candidates: DecisionEvCandidate[];
+}
+let decisionEvSites: DecisionEvSite[] | null = null;
+/** Bounds one decision's list (the latest are kept: the last priced site is the one nearest the action). */
+export const DECISION_EV_SITES_MAX = 8;
+/** Bounds one site's candidates. */
+export const DECISION_EV_CANDIDATES_MAX = 8;
 /** Bounds one decision's source list. */
 export const DECISION_SOURCES_MAX = 16;
 
@@ -189,6 +210,8 @@ export function withDecisionFireScope<T>(fn: () => T): {
   const outer = decisionScope;
   const outerReceipts = decisionRuleReceipts;
   const outerNote = decisionTournamentNote;
+  const outerEvSites = decisionEvSites;
+  decisionEvSites = [];
   const fired = new Set<string>();
   const ruleReceipts: DecisionRuleReceipt[] = [];
   const tournamentNote: DecisionTournamentNote = {
@@ -202,9 +225,12 @@ export function withDecisionFireScope<T>(fn: () => T): {
   try {
     return { value: fn(), fired, ruleReceipts, tournamentNote };
   } finally {
+    const innerEvSites = decisionEvSites;
     decisionScope = outer;
     decisionRuleReceipts = outerReceipts;
     decisionTournamentNote = outerNote;
+    decisionEvSites = outerEvSites;
+    if (outerEvSites && innerEvSites) for (const site of innerEvSites) pushEvSite(outerEvSites, site);
     if (outer) for (const feature of fired) outer.add(feature);
     if (outerReceipts)
       for (const receipt of ruleReceipts)
@@ -238,10 +264,15 @@ export function withSecondLookFireCapture<T>(fn: () => T): {
   /** The second look's own tournament record (its sources and bubble factor), for its own journal record only
    * (lead-15 HARDEN15): never merged into the FAST decision's note, never read to decide. */
   tournamentNote: DecisionTournamentNote;
+  /** The second look's own priced sites (HorseDecisionRecord), never merged into the FAST decision's list. */
+  evSites: readonly DecisionEvSite[];
 } {
   const outer = secondLookCapture;
   const outerReceipts = decisionRuleReceipts;
   const outerNote = decisionTournamentNote;
+  const outerEvSites = decisionEvSites;
+  const evSites: DecisionEvSite[] = [];
+  decisionEvSites = evSites;
   const fired = new Set<string>();
   const ruleReceipts: DecisionRuleReceipt[] = [];
   secondLookCapture = fired;
@@ -254,11 +285,12 @@ export function withSecondLookFireCapture<T>(fn: () => T): {
   };
   decisionTournamentNote = tournamentNote;
   try {
-    return { value: fn(), fired, ruleReceipts, tournamentNote };
+    return { value: fn(), fired, ruleReceipts, tournamentNote, evSites };
   } finally {
     secondLookCapture = outer;
     decisionRuleReceipts = outerReceipts;
     decisionTournamentNote = outerNote;
+    decisionEvSites = outerEvSites;
     if (outer) {
       for (const feature of fired) outer.add(feature);
       if (outerReceipts)
@@ -278,15 +310,18 @@ export function outsideSecondLookCapture<T>(fn: () => T): T {
   const held = secondLookCapture;
   const heldReceipts = decisionRuleReceipts;
   const heldNote = decisionTournamentNote;
+  const heldEvSites = decisionEvSites;
   secondLookCapture = null;
   decisionRuleReceipts = null;
   decisionTournamentNote = null;
+  decisionEvSites = null;
   try {
     return fn();
   } finally {
     secondLookCapture = held;
     decisionRuleReceipts = heldReceipts;
     decisionTournamentNote = heldNote;
+    decisionEvSites = heldEvSites;
   }
 }
 
@@ -418,6 +453,49 @@ export function decisionRuleReceiptsSoFar(): DecisionRuleReceipt[] | undefined {
     before: r.before === null ? null : { ...r.before },
     after: { ...r.after },
   }));
+}
+
+/** True while a decision scope with armed telemetry can record a priced site (a cheap check before building one). */
+export function decisionEvSiteOpen(): boolean {
+  return enabled && decisionEvSites !== null;
+}
+
+function pushEvSite(list: DecisionEvSite[], site: DecisionEvSite): void {
+  if (list.length >= DECISION_EV_SITES_MAX) list.shift();
+  list.push(site);
+}
+
+/**
+ * Record one priced site of the open decision: its name and each candidate action with the EV the site computed for
+ * it (chips). Same gate as a rule receipt (armed telemetry and an open decision scope). Copies finite numbers only;
+ * never throws and never touches what it reads.
+ */
+export function noteDecisionEvSite(
+  site: string,
+  candidates: ReadonlyArray<{ action: string; amount?: number | null; ev: number }>
+): void {
+  if (!enabled || !decisionEvSites) return;
+  try {
+    const out: DecisionEvCandidate[] = [];
+    for (const c of candidates) {
+      if (out.length >= DECISION_EV_CANDIDATES_MAX) break;
+      if (!c || typeof c.action !== 'string' || !Number.isFinite(c.ev)) continue;
+      out.push({
+        action: c.action,
+        amount: typeof c.amount === 'number' && Number.isFinite(c.amount) ? c.amount : null,
+        ev: c.ev,
+      });
+    }
+    if (out.length > 0) pushEvSite(decisionEvSites, { site, candidates: out });
+  } catch {
+    /* evidence only */
+  }
+}
+
+/** The open decision's priced sites so far, as a copy, or undefined when no scope is open or none was priced. */
+export function decisionEvSitesSoFar(): DecisionEvSite[] | undefined {
+  if (!decisionEvSites || decisionEvSites.length === 0) return undefined;
+  return decisionEvSites.map((s) => ({ site: s.site, candidates: s.candidates.map((c) => ({ ...c })) }));
 }
 
 /** True when the caller opted this decision into telemetry. */

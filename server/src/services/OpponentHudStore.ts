@@ -185,13 +185,19 @@ export const HUD_NLH_TURN_CONSUMERS: readonly string[] = [
   'holdemFacingBetIsPlannedOnOwnEvidence',
   'holdemCashAdaptationParityIsPriced',
   'opponentWagerFrequencyPricesTheCall',
+  // holdemreads20 2026-12-13: the flop/turn first bet priced on a change-aware read of the bettor (lifetime + recency)
+  'holdemFlopTurnCallReadsTheBettorChangeAware',
 ];
 /**
  * NLH cash consumers of the lifetime flop record (2026-12-06 NLH cash parity): while one of these options has a
  * switch row that is not off AND the store is armed, the HEADS-UP FLOP decision of an NLH cash hand carries its
  * opponent's packet. Nothing else changes.
  */
-export const HUD_NLH_FLOP_CONSUMERS: readonly string[] = ['holdemCashAdaptationParityIsPriced'];
+export const HUD_NLH_FLOP_CONSUMERS: readonly string[] = [
+  'holdemCashAdaptationParityIsPriced',
+  // holdemreads20 2026-12-13: the flop/turn first bet priced on a change-aware read of the bettor (lifetime + recency)
+  'holdemFlopTurnCallReadsTheBettorChangeAware',
+];
 /**
  * NLH cash preflop & multiway adaptation parity consumers (N-C1, X-C4): while any of these options is active
  * (on, shadow, on_shadow, or an active split trial), NLH cash decisions on preflop and multiway flop/turn/river

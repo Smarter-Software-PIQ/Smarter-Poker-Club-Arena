@@ -164,6 +164,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
       "opponentWagerFrequencyPricesTheCall (default OFF): turn and river only, heads-up NLH cash, facing the street's first wager; returns the decision it was given unless the option is on, the decision is a fold or a call and the whole frequency band of the price lies on the other side of zero; never a raise (anOpponentWagerFrequencyPricesTheCall.law.test.ts)",
   },
   {
+    owner: 'holdemChangeAwareFacingBet',
+    kind: 'postflop',
+    proof:
+      "holdemFlopTurnCallReadsTheBettorChangeAware (default OFF): flop and turn only, heads-up NLH cash, facing the street's first bet; returns the decision it was given unless the option is on, the decision is a fold or a call, the bettor has evidence of his own and his change-aware read makes the other answer better than against the average player at 0.6745 SE; never a raise (aHoldemFlopTurnCallReadsTheBettorChangeAware.law.test.ts)",
+  },
+  {
     owner: 'holdemTournamentBluffPriced',
     kind: 'postflop',
     proof:
@@ -201,6 +207,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     kind: 'postflop',
     proof:
       'holdemRiverRaiseIsPricedWithTies (default OFF): the river only, heads-up NLH cash (no preflop receipt exists on the river); returns the decision it was given unless the option is on and the Horse faces a river raise (the call or the fold by exact win, tie and loss shares; a re-raise kept only with the effective nuts) or bets a hand that can only chop (the check); it never touches a preflop route',
+  },
+  {
+    owner: 'holdemRiverChopAndRaise',
+    kind: 'postflop',
+    proof:
+      'holdemRiverChopBetAndRaiseCallArePriced (default OFF): the river only, heads-up NLH cash (no preflop receipt exists on the river); returns the decision it was given unless the option is on and the Horse bets a hand that beats no holding (the check) or calls or folds facing a river raise priced on a usable source (the fold or the call); a re-raise is returned as given; it never touches a preflop route',
   },
 ];
 

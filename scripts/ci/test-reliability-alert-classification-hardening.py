@@ -62,6 +62,7 @@ TARGET = MIGRATIONS / '20261125022248_classify_remaining_alerts_and_backfill_unc
 # that installs on this chain; the 100%-classified assertion below covers them.
 FOLLOW_ON_CLASSIFICATIONS = [
     '20261210053117_world_hub_unreachable_from_monitoring_is_a_monitoring_self_i.sql',
+    '20261214081401_add_on_break_left_horses_unserved_is_a_tournament_lifecycle_.sql',
 ]
 
 

@@ -1,0 +1,124 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "2026-12-13 lane lead-20 worker prize2 (audit nlh7-icm-code: the bubble factor is measured against the largest other stack in the field, covering stacks charged 1.586 against a true pairwise 1.217, n 7,627; the premium is a third of the true shift and sits on strength bars; the lone-jam call and the open-jam read chip-only Nash tables with a random roll in the money). Default off (read === true). No Limit Hold'em tournaments, preflop, in the prize zone (from ceil(paid / 2) places before the money through the final table, three or more left, two or more prizes, entry closed; never a satellite or All-In-Or-Fold), effective 25 bb or less: the call of a lone all-in, the first-in jam (15 bb or less both ways, deeper an engine jam may be stopped), the re-jam over one raise and the committing call are priced in prize equity against the players actually involved (Malmuth-Harville on the real field, exact at 10 alive or fewer, the engine's seeded sampler above; a bust worth its place; the forced bets to the next pay jump charged to every branch that keeps chips; each opponent's call read from the Nash caller table at his own pairwise factor against the Horse). The higher prize value decides: no strength-bar premium, no random draw. A jam it adds passes the tournament shove cap or is not made; the owner's 20 bb call of an under-3 bb all-in is never priced. Bounty events: the prize part weighted by the prize pool over prize pool plus the heads still in play; no bounty value is added (the bounty term stays as it is today). With holdemTournamentPrizePressureIsPricedPerDecision or holdemTournamentAllInIsPricedOnOpponentPrizeEquity on, those own their spots; with holdemTournamentAllInPriceCountsTheBounty on, that option owns bounty events. Off: identical.",
+    "since": "Hold'em Strategy",
+    "receipts": [
+      {
+        "key": "holdem_tournament_all_in_prize_priced_seen",
+        "consumer": "HorseLogic allInPrizeFinal (holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved)",
+        "note": "default-off holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved priced a preflop all-in decision in the prize zone; occurrence counter, named *_seen",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_all_in_prize_fold_to_call",
+        "consumer": "HorseLogic noteAllInPrizeChange (holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved)",
+        "note": "holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved turned a fold into the call of a lone all-in: the call is worth more prize equity than the fold against the jammer",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_all_in_prize_call_to_fold",
+        "consumer": "HorseLogic noteAllInPrizeChange (holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved)",
+        "note": "holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved turned the call of an all-in (or a committing call) into a fold: the fold is worth at least the call's prize equity",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_all_in_prize_fold_to_jam",
+        "consumer": "HorseLogic noteAllInPrizeChange (holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved)",
+        "note": "holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved turned a fold into a first-in jam or a re-jam at 15 bb or less: the jam is worth more prize equity than the fold against the players behind, each read at his own factor",
+        "since": "Hold'em Strategy"
+      },
+      {
+        "key": "holdem_tournament_all_in_prize_jam_to_fold",
+        "consumer": "HorseLogic noteAllInPrizeChange (holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved)",
+        "note": "holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved turned a first-in jam or a re-jam into a fold: the fold is worth at least the jam's prize equity",
+        "since": "Hold'em Strategy"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": [
+      "holdem_tournament_all_in_prize_fold_to_call",
+      "holdem_tournament_all_in_prize_call_to_fold",
+      "holdem_tournament_all_in_prize_fold_to_jam",
+      "holdem_tournament_all_in_prize_jam_to_fold"
+    ]
+  },
+  "costLaw": "engine/aHoldemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved.law.test.ts",
+  "shadowStage": {
+    "games": ["nlh_tournament"],
+    "streets": ["preflop"]
+  },
+  "actedReceipts": {
+    "prefixes": ["holdem_tournament_all_in_prize_"]
+  },
+  "league": [
+    {
+      "name": "mtt6_holdem_tournament_all_in_is_priced_on_prize_against_the_players_involved_12bb",
+      "seats": 6,
+      "stackBB": 12,
+      "context": {
+        "gameMode": "tournament",
+        "format": "mtt",
+        "ante": 2,
+        "bigBlindAnte": true,
+        "tournament": {
+          "schemaVersion": 1,
+          "contextStatus": "complete",
+          "contextIssues": [],
+          "playersLeft": 8,
+          "spotsPaid": 6,
+          "entrants": 60,
+          "avgStackChips": 24,
+          "medianStackChips": 24,
+          "seatsPerTable": 6,
+          "nearBubble": true,
+          "inMoney": false,
+          "payoutPct": [30, 22, 17, 13, 10, 8],
+          "currentSmallBlind": 1,
+          "currentBigBlind": 2,
+          "currentAnte": 2,
+          "anteType": "big_blind",
+          "nextSmallBlind": 2,
+          "nextBigBlind": 4,
+          "nextAnte": 4,
+          "nextBlindInMin": 10,
+          "isPko": false,
+          "isBounty": false,
+          "isMysteryBounty": false,
+          "mysteryBountyStage": "none",
+          "bountyFactor": 0,
+          "buyInCents": 3000,
+          "startingStackChips": 24,
+          "prizePoolCents": 180000,
+          "bountyPoolCents": 0,
+          "lateRegistrationOpen": false,
+          "reentryOpen": false,
+          "rebuyOpen": false,
+          "stacks": [24, 24, 24, 24, 24, 24, 24, 24]
+        }
+      },
+      "pairs": 6000,
+      "hybridBaseline": true,
+      "moodClock": "deal_seed",
+      "handIdentity": "deal_seed",
+      "a": {
+        "holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseHoldemTournamentAllInPrizeAgainstThePlayers.ts": "the default-off prize price of a preflop tournament all-in against the players involved (2026-12-13, holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved): Malmuth-Harville on the real field per decision (exact at 10 alive or fewer, the engine's seeded sampler above), the pairwise prize factor of each opponent against the Horse, the forced bets to the next pay jump, the prize weight in bounty events; pure arithmetic, no random draw; off it is never called"
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "noteAllInPrizeChange": [
+        1,
+        "holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved per-hand receipt: names the decision the prize price changed (noteFire + noteDecisionRuleReceipt) after the decision is made; it returns nothing and decides nothing"
+      ]
+    }
+  }
+}

@@ -4,7 +4,7 @@
     {
       "file": "HorseLogic.ts",
       "fn": "decidePreflopV7Glue",
-      "anchor": "-",
+      "anchor": "adjusted",
       "text": ": fastRandom() < nashCall",
       "cls": "preflop",
       "note": "a preflop draw; deterministic under horseCoreEvIsDeterministic or preflopDecisionIsDeterministic (NLH cash), legacy draw when off"

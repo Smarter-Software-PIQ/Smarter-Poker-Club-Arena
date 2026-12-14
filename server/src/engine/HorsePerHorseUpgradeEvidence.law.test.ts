@@ -525,8 +525,14 @@ describe('LAW: the decision worker records which Horse exercised which upgrade, 
     const strip = (answers: HorseDecisionWorkerResponse[]) =>
       JSON.parse(
         JSON.stringify(answers, (key, value) =>
-          // wall-clock durations are the only fields two runs of one decision may differ in
-          /^(?:compute|latency|analysis|elapsed|policy|simulation)Ms$/.test(key) ? 0 : value
+          // wall-clock durations are the only fields two runs of one decision may differ in; the decision's record
+          // (HorseDecisionRecord, 2026-12-13) is evidence the scope collects, so a pass-through records less of it:
+          // it is set aside here and checked to be present below
+          key === 'decisionRecord'
+            ? undefined
+            : /^(?:compute|latency|analysis|elapsed|policy|simulation)Ms$/.test(key)
+              ? 0
+              : value
         )
       );
     // Two fresh runtimes given the same requests in the same order (request ids, fences and seeds included).
@@ -564,6 +570,9 @@ describe('LAW: the decision worker records which Horse exercised which upgrade, 
         const a = fastResult(withScope.answers);
         const b = fastResult(without.answers);
         expect(a.decision.action, label).toBe(b.decision.action);
+        expect(typeof (a as { decisionRecord?: { r?: unknown } }).decisionRecord?.r, label).toBe(
+          'string'
+        );
         expect(strip(withScope.answers), label).toEqual(strip(without.answers));
         expect((a as { rngAfter?: number }).rngAfter, label).toBe(
           (b as { rngAfter?: number }).rngAfter

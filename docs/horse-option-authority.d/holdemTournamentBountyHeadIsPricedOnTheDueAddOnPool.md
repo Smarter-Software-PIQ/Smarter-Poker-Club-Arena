@@ -2,7 +2,7 @@
 
 **State: OFF** (ships dark; default OFF in source, read `=== true`; switchable `off / shadow / on_shadow / on`). Registered by migration `20261214040406_horse_option_register_holdem_bounty_head_due_add_on_pool`. **Evidence NOT MET (not graded yet).** Its bars were written and hashed before any replay (lane record `plo-lead16-01BNteGa/bounty3/BARS.md`, sha256 `d78e40e11147d07e...`, amendment 1 `97dd6a8d58d0...`), on hands dealt from 2026-12-14 00:00 Chicago; one grade runs once from `bounty3/job/grade.sh`, no earlier than 2026-12-16. Nothing here claims MET.
 
-Built 2026-12-13 by lane lead-20 worker bounty3 (branch `agent/plo-lead20/bounty3`), the successor of `holdemTournamentBountyHeadIsPricedOnTheCommittedPool` (#13367, graded NOT MET; not merged). #13367's committed-pool function (`HorseTournamentCommittedPool.ts`, `TournamentBrainContext.committedPrizePoolOfRow`, the context field `committedPrizePoolCents`) is brought in unchanged; its option is not in this branch.
+Built 2026-12-13 by lane lead-20 worker bounty3 (branch `agent/plo-lead20/bounty3`), the successor of `holdemTournamentBountyHeadIsPricedOnTheCommittedPool` (#13367, graded NOT MET; merged OFF 2026-12-14). #13367's committed-pool function (`HorseTournamentCommittedPool.ts`, `TournamentBrainContext.committedPrizePoolOfRow`, the context field `committedPrizePoolCents`) is used unchanged; #13367 has since merged OFF with its own option, which this option yields to where it is on.
 
 ## What It Does
 
@@ -14,7 +14,7 @@ No Limit Hold'em tournaments with a live bounty (PKO, flat knockout, mystery bou
 
 ## Interaction
 
-Where `holdemTournamentAllInPriceCountsTheBounty` (#13363, merged OFF), `holdemTournamentShortStackAndBountyIsPriced` or `holdemTournamentAllInIsPricedOnOpponentPrizeEquity` is on, that option owns the bounty term and this one does nothing (never both).
+Where `holdemTournamentAllInPriceCountsTheBounty` (#13363, merged OFF), `holdemTournamentBountyHeadIsPricedOnTheCommittedPool` (#13367, merged OFF; its predecessor), `holdemTournamentShortStackAndBountyIsPriced` or `holdemTournamentAllInIsPricedOnOpponentPrizeEquity` is on, that option owns the bounty term and this one does nothing (never both).
 
 ## Prior anchor
 
@@ -33,4 +33,4 @@ Not graded. Bars (`bounty3/BARS.md`): B0 flag-off 0 differences; B1 arithmetic a
 
 ## Tests
 
-`server/src/engine/aHoldemTournamentBountyHeadIsPricedOnTheDueAddOnPool.law.test.ts` (33 tests): the head in chips against an independent hand calculation; the due add-ons and the pricing pool; the Midway free-buy fee mirror and the pricing quote; #13367's committed-pool cases; registration; through `HorseLogic.decide`: a lone jam changes only fold to call, a re-jam call is priced on the measured range and every change is named, a first-in lone jam never reads the re-jam range, nothing changes without cover, in a regular event, a satellite, a mystery event before its bounty period or a cash game, the verdict is the same on every seed, the bundle option owns the term where it is on, the predecessor `holdemTournamentAllInPriceCountsTheBounty` (#13363, merged OFF) owns the head where it is on (this option stands down; never both), cost at most 1.5x.
+`server/src/engine/aHoldemTournamentBountyHeadIsPricedOnTheDueAddOnPool.law.test.ts` (34 tests): the head in chips against an independent hand calculation; the due add-ons and the pricing pool; the Midway free-buy fee mirror and the pricing quote; #13367's committed-pool cases; registration; through `HorseLogic.decide`: a lone jam changes only fold to call, a re-jam call is priced on the measured range and every change is named, a first-in lone jam never reads the re-jam range, nothing changes without cover, in a regular event, a satellite, a mystery event before its bounty period or a cash game, the verdict is the same on every seed, the bundle option owns the term where it is on, the predecessor `holdemTournamentAllInPriceCountsTheBounty` (#13363, merged OFF) owns the head where it is on (this option stands down; never both), and so does `holdemTournamentBountyHeadIsPricedOnTheCommittedPool` (#13367, merged OFF), cost at most 1.5x.

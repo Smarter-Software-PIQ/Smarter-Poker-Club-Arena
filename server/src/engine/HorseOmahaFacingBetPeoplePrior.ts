@@ -147,6 +147,11 @@ export interface OmahaPeoplePriorInput {
   owfPriorMean?: number | null;
   /** Emit `omaha_record_own_cell_read` telemetry only when explicitly opted in (`telemetry === true`). Default false. */
   telemetry?: boolean;
+  /** omahaBettorRecordCoversRaisesAndEveryHand (default off): `record` is his first-RAISE cell of the street (the
+   *  learner's raise cell, HorseOmahaBetRead omahaOwnRecordKeyOf with raise) and a raise reads it exactly as a bet reads
+   *  his bet cell: over people's raise cell in the same not-value unit, through the one ratio. Absent / false: a raise
+   *  reads no record (step 2 only), as before. */
+  raiseRecord?: boolean;
 }
 export interface OmahaPeoplePriorShare {
   /** the non-value share priced */
@@ -393,7 +398,8 @@ export function omahaPeoplePriorShare(input: OmahaPeoplePriorInput): OmahaPeople
       base = { core: core / t, middle: middle / t, bottom: bottom / t };
     }
   }
-  const rec = input.isRaise ? null : input.record;
+  const readsRecord = !input.isRaise || input.raiseRecord === true;
+  const rec = readsRecord ? input.record : null;
   // His record (HorseOmahaBetRead's cell: street x size x line) does not split by pot type, so it is read against
   // people's share in that SAME pot-blind cell; the ratio then moves the pot-type cell (omahaRiverBetPriorIsPotTypeSplit).
   // Reading it against the re-raised cell's own share (larger) made an average person's record cancel the pot split
@@ -414,7 +420,7 @@ export function omahaPeoplePriorShare(input: OmahaPeoplePriorInput): OmahaPeople
         input.multiway,
         input.hidden
       );
-  const own = input.isRaise ? null : ownReferenceOf(input.record);
+  const own = readsRecord ? ownReferenceOf(input.record) : null;
   const ownThin = own !== null && own.value === null;
   const ref: KeyedReference = own ?? peopleRef;
   const freqPnt = ownThin ? peopleRef.value : ref.value;

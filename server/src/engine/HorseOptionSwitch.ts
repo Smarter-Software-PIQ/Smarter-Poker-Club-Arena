@@ -1506,10 +1506,20 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     "Hold'em bounty tournaments, preflop: the call of an all-in at <= 25bb and the first-in jam at <= 15bb, where the Horse covers the player at risk",
     'head priced on the committed pool plus add-ons due; a re-jam reads its measured range; a chart fold changes only where min(chip EV, 0) + head EV > 0',
   ],
+  holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved: [
+    HOLDEM,
+    "Hold'em tournaments, preflop, ceil(paid/2) places before the money to the final table, <= 25bb: lone all-in call, first-in jam, re-jam, committing call",
+    'prize equity vs the players involved (pairwise factor per opponent, exact MH <= 10 alive, sampler above); higher value decides, no roll',
+  ],
   holdemTournamentAllInPriceCountsTheBounty: [
     HOLDEM,
     "Hold'em bounty tournaments, preflop: the call of an all-in at <= 25bb and the first-in jam at <= 15bb, where the Horse covers the player at risk",
     'the head a knockout pays now joins the price in chips; a chip-only chart fold changes only where min(chip EV, 0) + head EV > 0; no random draw',
+  ],
+  holdemTournamentBountyHeadIsPricedOnTheCommittedPool: [
+    HOLDEM,
+    "Hold'em bounty tournaments, preflop: the call of an all-in at <= 25bb and the first-in jam at <= 15bb, where the Horse covers the player at risk",
+    'the head a knockout pays joins the price in chips at the committed pool; a chip-only chart fold changes only where min(chip EV, 0) + head EV > 0',
   ],
   holdemTournamentShortHandedBlindsReadTheOpener: [
     HOLDEM,
@@ -1715,6 +1725,11 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
     HOLDEM,
     'NLH cash (table and Lightning), one board, the river, one live opponent: facing a raise, or betting a hand that can only chop',
     'the call by exact win, tie and loss shares (own shown raises, people measured once each, or equilibrium), two-way; a chop-only bet only when his fold pays',
+  ],
+  holdemRiverChopBetAndRaiseCallArePriced: [
+    HOLDEM,
+    'NLH cash (table and Lightning), one board, the river, one live opponent: betting a hand that beats no holding, or a call or fold facing a raise',
+    'chop-only bet only if his fold pays, chops as chops; call by exact win and tie shares (own shown raises, or people from 30 players), two-way; re-raise kept',
   ],
   holdemCashAdaptationParityIsPriced: [
     HOLDEM,

@@ -70,6 +70,7 @@ const OPT = 'holdemTournamentBountyHeadIsPricedOnTheDueAddOnPool';
 const PRICED = 'holdemTournamentAllInCallIsPriced';
 const SHORT_BOUNTY = 'holdemTournamentShortStackAndBountyIsPriced';
 const PREDECESSOR = 'holdemTournamentAllInPriceCountsTheBounty';
+const COMMITTED_POOL = 'holdemTournamentBountyHeadIsPricedOnTheCommittedPool';
 const BB = 100;
 const DECISION_TIME_MS = 1795000000000;
 const close = (a: number, b: number) =>
@@ -651,6 +652,8 @@ function dress(gs: HorseGameStateV2, event: Event): HorseGameStateV2 {
   // the credited pool says nothing yet (entry open); the purchases taken already owe 240.00
   t.prizePoolCents = 0;
   t.dueAddOnPricingPoolCents = 24_000;
+  // read only by holdemTournamentBountyHeadIsPricedOnTheCommittedPool (the owner test below)
+  t.committedPrizePoolCents = 24_000;
   t.dueAddOnChips = 0;
   t.isPko = false;
   t.isBounty = false;
@@ -937,6 +940,26 @@ describe('through HorseLogic.decide', () => {
         expect([both.action, both.amount], cls).toEqual([pred.action, pred.amount]);
         expect(headFires(both.fires), cls).toEqual([]);
       }
+  }, 300_000);
+
+  it('where holdemTournamentBountyHeadIsPricedOnTheCommittedPool (#13367, merged OFF) is on, that option owns the head', () => {
+    let poolPriced = 0;
+    for (const cls of SAMPLE.slice(0, 30))
+      for (const spec of [
+        loneJam(9, 15, comboOf(cls)),
+        rejam(9, 15, comboOf(cls)),
+        firstIn(10, 8, comboOf(cls)),
+      ]) {
+        for (const extra of [{}, { [PREDECESSOR]: true }]) {
+          const pred = run(spec, 'pko', { ...extra, [COMMITTED_POOL]: true });
+          const both = run(spec, 'pko', { ...extra, [COMMITTED_POOL]: true, [OPT]: true });
+          expect([both.action, both.amount], cls).toEqual([pred.action, pred.amount]);
+          expect(headFires(both.fires), cls).toEqual([]);
+          if (both.fires.some((f) => f.startsWith('holdem_tournament_pool_head'))) poolPriced += 1;
+        }
+      }
+    // the owner does act on these spots (the test is not passed by an idle option)
+    expect(poolPriced).toBeGreaterThan(0);
   }, 300_000);
 
   it('costs at most 1.5x the option-off decision measured relative to it (src/testing/relativeCost.ts: fastest of alternating rounds)', () => {

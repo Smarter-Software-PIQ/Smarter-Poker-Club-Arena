@@ -379,6 +379,30 @@ groups:
             enter.
           runbook: 'docs/runbooks/tournament-lobby-empty.md'
 
+      # ── The add-on break ran out of time ─────────────────────────────
+      # Owner, October 25, 2026: every seated, funded Horse adds on. The engine
+      # counts the Horses the 60-second add-on break closed on before their
+      # purchase was made (never sent, or refused as the period closed while
+      # queued). Every purchase of one event waits for that event's row, so the
+      # break serves one event's field at the database's pace: measured
+      # November 28 - December 13, 6.75 to 10.6 purchases a second (median
+      # about 8.5; the Nightly 35K of December 12 served 497 in 56.5 s). Any
+      # increase is a Horse the owner's rule says should have added on. A
+      # counter increase, so the :55 break cannot produce it.
+      - alert: AddOnBreakLeftHorsesUnserved
+        expr: sum(increase(poker_tournament_addon_break_unserved_total[10m])) > 0
+        labels:
+          severity: warning
+          component: tournament
+        annotations:
+          summary: '{{ $value | printf "%.0f" }} Horses missed the add-on when the add-on break closed'
+          description: |
+            The add-on break closed with Horses still waiting for their
+            purchase. The engine log line "Add-on break closed with N of M
+            eligible horses unserved (K for lack of time)" names the event.
+            Nothing was charged for them; they simply did not add on.
+          runbook: 'docs/runbooks/addon-break-left-horses-unserved.md'
+
   # ═══════════════════════════════════════════════════════════════════════════
   #  THE FLEET REPORTS WHAT IT CANNOT FINISH (2026-09-17, phase 3 of the
   #  horse programme)

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import { readClubDataPreset } from '../../src/lib/clubDataRange';
 import { CLUB_DATA_PATH, loadMorePlayerCount, playerPageUnion } from '../e2e/club-data-deep.spec';
 
 // Import the actual production oracle without registering browser cases in
@@ -19,6 +20,10 @@ describe('production player-page identity evidence', () => {
     const bookmark = new URL(CLUB_DATA_PATH, 'https://arena.example/');
     expect(bookmark.searchParams.get('report')).toBe('open');
     expect(bookmark.searchParams.get('dataTab')).toBe('games');
+    // Include completed Pacific dates even immediately after midnight.
+    expect(readClubDataPreset(bookmark.searchParams)).toBe(7);
+    expect(bookmark.searchParams.has('dataStart')).toBe(false);
+    expect(bookmark.searchParams.has('dataEnd')).toBe(false);
   });
 
   it('runs independent Data checks in order after a failed check', () => {

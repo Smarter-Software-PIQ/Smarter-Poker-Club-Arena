@@ -1228,6 +1228,16 @@
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
       "incidentClass": "tournament_lifecycle"
     },
+    "AddOnBreakLeftHorsesUnserved": {
+      "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
+      "sourcePaths": [
+        "server/src/tournament/TournamentManagerBase.ts",
+        "server/src/observability/engineInstruments.ts",
+        "infra/monitoring/tournament-rules.yml"
+      ],
+      "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
+      "incidentClass": "tournament_lifecycle"
+    },
     "TournamentFinishRefusalsPersisting": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
