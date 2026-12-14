@@ -39,6 +39,11 @@ import {
   parseReleaseDefaultOnOptions,
   parseSupabaseQueryJson,
   sqlLiteral,
+  summarizeConfigHold,
+  CONFIG_HOLD_AGE_BUCKETS,
+  CONFIG_HOLD_EXPIRED_FEATURE,
+  CONFIG_HOLD_FEATURE,
+  CONFIG_HOLD_MAX_MINUTES,
 } from '../../scripts/ops/horse-option-switch-lib.mjs';
 import { readWhitelistStates, runCli } from '../../scripts/ops/horse-option-switch.mjs';
 
@@ -1172,6 +1177,141 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
       );
       expect(pickupRes.exitCode).toBe(0);
       expect(pickupRes.data.delta).toBe(8);
+    });
+
+    // HOLD THE LAST GOOD READ (2026-12-13): the tools say in words what the workers are playing during an outage.
+    const HOLD_ROWS = (lastAt: string, extra: Array<Record<string, unknown>> = []) => [
+      { feature: 'option_switch_config_unreadable_seen', fires: 16, last_at: lastAt },
+      { feature: CONFIG_HOLD_FEATURE, fires: 16, last_at: lastAt },
+      { feature: 'option_switch_config_held_last_good_le5min_seen', fires: 16, last_at: lastAt },
+      ...extra,
+    ];
+
+    it('the tool reads the engine receipts by their real names and the real bound', () => {
+      const engine = readFileSync(resolve('server/src/engine/HorseStyleSwitch.ts'), 'utf8');
+      expect(engine).toContain(
+        `export const SWITCH_HOLD_LAST_GOOD_MS = ${CONFIG_HOLD_MAX_MINUTES} * 60_000;`
+      );
+      expect(engine).toContain('_config_held_last_good_seen`');
+      expect(engine).toContain('_config_hold_expired_seen`');
+      expect(CONFIG_HOLD_FEATURE).toBe('option_switch_config_held_last_good_seen');
+      expect(CONFIG_HOLD_EXPIRED_FEATURE).toBe('option_switch_config_hold_expired_seen');
+      for (const [bucket] of CONFIG_HOLD_AGE_BUCKETS) expect(engine).toContain(`'${bucket}'`);
+    });
+
+    it('summarizeConfigHold tells none, holding now, held earlier, expired, and never guesses an unreadable time', () => {
+      const now = SAFE_NOW;
+      expect(summarizeConfigHold([], now).state).toBe('none');
+      // an unreadable alarm alone (the old behaviour, or a worker with nothing to hold) is not a hold
+      expect(
+        summarizeConfigHold(
+          [
+            {
+              feature: 'option_switch_config_unreadable_seen',
+              fires: 16,
+              last_at: now.toISOString(),
+            },
+          ],
+          now
+        ).state
+      ).toBe('none');
+      const holding = summarizeConfigHold(HOLD_ROWS('2026-11-21T15:18:30Z'), now);
+      expect(holding).toMatchObject({ state: 'holding', heldChecks: 16, oldestHeldReadMinutes: 5 });
+      expect(holding.line).toMatch(/^HOLDING LAST GOOD NOW/);
+      expect(holding.line).toContain('last reported 2026-11-21T15:18:30Z');
+      const earlier = summarizeConfigHold(
+        HOLD_ROWS('2026-11-21T10:33:34Z', [
+          {
+            feature: 'option_switch_config_held_last_good_le15min_seen',
+            fires: 4,
+            last_at: '2026-11-21T10:33:34Z',
+          },
+        ]),
+        now
+      );
+      expect(earlier).toMatchObject({ state: 'held_earlier', oldestHeldReadMinutes: 15 });
+      expect(earlier.line).toContain('no option changed during it');
+      const expired = summarizeConfigHold(
+        HOLD_ROWS('2026-11-21T15:00:00Z', [
+          { feature: CONFIG_HOLD_EXPIRED_FEATURE, fires: 8, last_at: '2026-11-21T15:19:00Z' },
+        ]),
+        now
+      );
+      expect(expired).toMatchObject({ state: 'expired', expiredChecks: 8 });
+      expect(expired.line).toMatch(/^HOLD EXPIRED, DEFAULTS IN FORCE NOW/);
+      expect(
+        summarizeConfigHold(
+          [{ feature: CONFIG_HOLD_EXPIRED_FEATURE, fires: 8, last_at: '2026-11-21T09:00:00Z' }],
+          now
+        ).state
+      ).toBe('expired_earlier');
+      const unknown = summarizeConfigHold([{ feature: CONFIG_HOLD_FEATURE, fires: 3 }], now);
+      expect(unknown.state).toBe('unknown');
+      expect(unknown.line).toMatch(/^UNKNOWN/);
+    });
+
+    it('status reports a hold truthfully, in the text and in --json', async () => {
+      const quiet = createMockDeps();
+      await runCli(['status'], quiet.deps);
+      expect(quiet.stdoutLines.join('\n')).toContain(
+        'configuration hold: none (no worker reported holding a last good configuration)'
+      );
+      const during = createMockDeps({ telemetryRows: HOLD_ROWS('2026-11-21T15:19:30Z') });
+      const res = await runCli(['status'], during.deps);
+      expect(res.exitCode).toBe(0);
+      const text = during.stdoutLines.join('\n');
+      expect(text).toContain('configuration hold: HOLDING LAST GOOD NOW');
+      expect(text).toContain('option_switch_config_held_last_good_seen=16');
+      const json = createMockDeps({ telemetryRows: HOLD_ROWS('2026-11-21T15:19:30Z') });
+      const jsonRes = await runCli(['status', '--json'], json.deps);
+      expect(jsonRes.data.configHold).toMatchObject({ state: 'holding', heldChecks: 16 });
+    });
+
+    it('verify-pickup during a hold fails and says the workers kept the configuration from before the write', async () => {
+      const rows = [
+        {
+          feature: 'option_switch_styleTightPlayerExploit_on_shadow_seen',
+          fires: 4,
+          last_at: '2026-11-21T15:00:00Z',
+        },
+        ...HOLD_ROWS('2026-11-21T15:21:00Z'),
+      ];
+      const m = createMockDeps({ telemetryRows: rows });
+      const res = await runCli(
+        ['verify-pickup', 'styleTightPlayerExploit', 'on_shadow', '--baseline', '4'],
+        m.deps
+      );
+      expect(res.exitCode).not.toBe(0);
+      const text = m.stdoutLines.join('\n');
+      expect(text).toContain('configuration hold since the baseline: HELD LAST GOOD');
+      expect(text).toContain('FAIL [PICKUP_CONFIG_HELD_LAST_GOOD]');
+      expect(text).toContain('VERDICT: FAIL');
+      const verdict = evaluatePickup({
+        option: 'styleTightPlayerExploit',
+        expectedState: 'on_shadow',
+        baseline: 4,
+        telemetryRows: [
+          ...rows,
+          { feature: CONFIG_HOLD_EXPIRED_FEATURE, fires: 8, last_at: '2026-11-21T15:21:00Z' },
+        ],
+      });
+      expect(verdict.configHold).toBe('expired');
+      expect(verdict.failures.map((f: { code: string }) => f.code)).toContain(
+        'PICKUP_CONFIG_HOLD_EXPIRED'
+      );
+      // a hold that was already in the alarm baseline (it ended before this write) is not this write's hold
+      const before = evaluatePickup({
+        option: 'styleTightPlayerExploit',
+        expectedState: 'on_shadow',
+        baseline: 0,
+        telemetryRows: [
+          { feature: 'option_switch_styleTightPlayerExploit_on_shadow_seen', fires: 8 },
+          ...HOLD_ROWS('2026-11-21T10:33:34Z'),
+        ],
+        alarmBaseline: extractAlarmBaseline(HOLD_ROWS('2026-11-21T10:33:34Z')),
+      });
+      expect(before.ok).toBe(true);
+      expect(before.configHold).toBe('none');
     });
 
     it('parseCliArgs handles --workdir and rejects unknown flags and invalid integer flags', () => {

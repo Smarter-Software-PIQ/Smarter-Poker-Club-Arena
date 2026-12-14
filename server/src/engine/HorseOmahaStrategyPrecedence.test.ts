@@ -46,7 +46,11 @@ import {
   optionSwitchDecisionOpts,
   type OptionSwitchReading,
 } from './HorseOptionSwitch.js';
-import { STYLE_SWITCH_POLL_MS, STYLE_SWITCH_STALE_MS } from './HorseStyleSwitch.js';
+import {
+  STYLE_SWITCH_POLL_MS,
+  STYLE_SWITCH_STALE_MS,
+  SWITCH_HOLD_LAST_GOOD_MS,
+} from './HorseStyleSwitch.js';
 import {
   replayProfiles,
   stateAt,
@@ -900,7 +904,7 @@ describe('audit item 11: a switched-on option reaches the brain through the work
     );
   });
 
-  it('on in the switch: the option decides; stale, unreadable, invalid or unknown: it stays off', () => {
+  it('on in the switch: the option decides; invalid or unknown: it stays off; stale or unreadable: the last good read is held, for 30 minutes', () => {
     const off = play(() => nodeAt(ACES, FLOP), {}, false);
     expect(off.actions.some((a) => a !== 'check')).toBe(true);
 
@@ -915,9 +919,8 @@ describe('audit item 11: a switched-on option reaches the brain through the work
     );
 
     const good = present(v2({ [OPTION]: 'on' }), 0);
+    // INVALID stays strict
     for (const bad of [
-      present(v2({ [OPTION]: 'on' }), -STYLE_SWITCH_STALE_MS),
-      'throw' as const,
       present({ nonsense: true }, STYLE_SWITCH_POLL_MS),
       { kind: 'present', raw: v2({ [OPTION]: 'on' }) } as never,
     ]) {
@@ -925,9 +928,38 @@ describe('audit item 11: a switched-on option reaches the brain through the work
       expect(first).toEqual({ [OPTION]: true });
       // nothing switched: the key is not passed and the code default (off) decides
       expect(after).toEqual({});
-      const stale = play(() => nodeAt(ACES, FLOP), { ...requestOpts, ...after }, false);
-      expect(stale.bytes).toEqual(off.bytes);
+      const invalid = play(() => nodeAt(ACES, FLOP), { ...requestOpts, ...after }, false);
+      expect(invalid.bytes).toEqual(off.bytes);
     }
+    // STALE or UNREADABLE (2026-12-13, hold the last good read). Until that date these two readings were rows of
+    // the list above and the option went off; a database outage must not undo what the operator switched on.
+    for (const failing of [
+      present(v2({ [OPTION]: 'on' }), -STYLE_SWITCH_STALE_MS),
+      'throw' as const,
+    ]) {
+      const [first, after] = spread([good, failing]);
+      expect(first).toEqual({ [OPTION]: true });
+      expect(after).toEqual({ [OPTION]: true });
+      const held = play(() => nodeAt(ACES, FLOP), { ...requestOpts, ...after }, false);
+      expect(held.bytes).toEqual(live.bytes);
+    }
+    // ... for 30 minutes from the last good read and no longer: then the code default (off) decides again
+    let reads = 0;
+    const outage = new OptionSwitchHolder(
+      () => {
+        if (reads++ > 0) throw new Error('unreadable');
+        return good;
+      },
+      () => undefined
+    );
+    expect(optionSwitchDecisionOpts(outage.refresh(0))).toEqual({ [OPTION]: true });
+    expect(optionSwitchDecisionOpts(outage.refresh(SWITCH_HOLD_LAST_GOOD_MS))).toEqual({
+      [OPTION]: true,
+    });
+    const expired = { ...optionSwitchDecisionOpts(outage.refresh(SWITCH_HOLD_LAST_GOOD_MS + 1)) };
+    expect(expired).toEqual({});
+    const past = play(() => nodeAt(ACES, FLOP), { ...requestOpts, ...expired }, false);
+    expect(past.bytes).toEqual(off.bytes);
     // a name the registry does not know never becomes a decision option
     const [unknown] = spread([present(v2({ omahaNoSuchOption: 'on' }), 0)]);
     expect(unknown).toEqual({});
