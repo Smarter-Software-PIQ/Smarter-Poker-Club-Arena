@@ -82,6 +82,16 @@ import {
   HOLDEM_TURN_FACING_BET_OWN_PRIOR_BETS,
 } from './HorseHoldemFacingBetPeoplePrior.js';
 import {
+  holdemRiverCrBeatsAny,
+  holdemRiverCrCallPrice,
+  holdemRiverCrChopBetGain,
+  holdemRiverCrShares,
+  holdemRiverCrShowdown,
+  holdemRiverCrVerdict,
+  HOLDEM_RIVER_CR_TIE_FOLD,
+  HOLDEM_RIVER_CR_TIE_RAISE,
+} from './HorseHoldemRiverChopAndRaise.js';
+import {
   holdemBetReadBarrelOf,
   holdemBetReadOf,
   holdemBetReadRaiseOf,
@@ -26404,6 +26414,10 @@ export class HorseLogic {
           opts,
           phase6Reference
         );
+      // holdemRiverChopBetAndRaiseCallArePriced (default OFF): the last word of the reference on a heads-up NLH cash
+      // river, betting a hand that beats no holding (bet or check) or facing a raise (call or fold; a re-raise is kept).
+      if (opts.holdemRiverChopBetAndRaiseCallArePriced === true)
+        decision = this.holdemRiverChopAndRaise(decision, player, gs, vi, opts);
       return { decision };
     }).decision;
 
@@ -47389,6 +47403,209 @@ export class HorseLogic {
       return called;
     } catch {
       if (tele) noteFire('holdem_own_evidence_unpriced');
+      return decision;
+    }
+  }
+
+  /**
+   * holdemRiverChopBetAndRaiseCallArePriced (PLO lead-20 riverraise2 2026-12-13, default off, read `=== true`): NLH
+   * cash (table and Lightning), one board, no bomb pot, not all-in-or-fold, the RIVER, one live opponent.
+   * HorseHoldemRiverChopAndRaise:
+   *  - BETTING (nothing to call) with a hand that beats no holding he can have (a hand that plays the board): never a
+   *    value bet; the bet stands only when, chops counted as chops and the cost of being raised off the chop
+   *    included, his measured fold pays for it; otherwise it is a check.
+   *  - FACING A RAISE (two or more river wagers, the last one his), a call or a fold the brain chose: priced by the
+   *    Horse's exact win and tie shares against his raises (his own shown river raises once they differ from people's
+   *    by more than noise, else people's measured river-raise showdowns when the cell holds enough distinct players,
+   *    else nothing changes); a straight or better that beats a holding is never folded on people's table.
+   *  - A re-raise, and every other decision, is kept. Reads no other option's switch; draws nothing from fastRandom.
+   */
+  private static holdemRiverChopAndRaise(
+    decision: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    vi: VariantInfo,
+    opts: HorseDecideOpts
+  ): HorseDecision {
+    if (opts.holdemRiverChopBetAndRaiseCallArePriced !== true) return decision;
+    if (gs.stage !== 'river') return decision;
+    const a = decision.action;
+    if (a !== 'fold' && a !== 'call' && a !== 'bet' && a !== 'raise' && a !== 'all_in')
+      return decision;
+    if (
+      String(gs.gameVariant ?? '').toLowerCase() !== 'nlh' ||
+      vi.isOmaha ||
+      vi.isShortDeck ||
+      vi.isFixedLimit ||
+      vi.holeCount !== 2 ||
+      isTournamentMode(gs) ||
+      gs.bombPot === true ||
+      gs.allInOrFold === true ||
+      ((gs as { communityCards2?: readonly unknown[] }).communityCards2?.length ?? 0) > 0 ||
+      !Array.isArray(player.cards) ||
+      player.cards.length !== 2
+    )
+      return decision;
+    const live = gs.players.filter(
+      (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
+    );
+    if (live.length !== 1) return decision;
+    const opp = live[0] as SeatPlayer;
+    const board = gs.communityCards ?? [];
+    if (board.length !== 5) return decision;
+    const heroStack = Math.max(0, Number(player.stack ?? 0));
+    const heroIn = Math.max(0, Number(player.bet ?? 0));
+    const villainIn = Math.max(0, Number(opp.bet ?? 0));
+    const currentBet = Math.max(Number(gs.currentBet ?? 0), villainIn);
+    const owed = currentBet - heroIn;
+    if (!(heroStack > 0)) return decision;
+    const tele = telemetryOn(opts);
+    const thinkTime = decision.thinkTime ?? 0;
+    const pot = Math.max(0, Number(gs.pot ?? 0));
+    const history = gs.actionHistory ?? [];
+    try {
+      if (owed > 1e-9) {
+        // FACING: a call or a fold, and only a raise (the street's first bet belongs to the facing-bet options); a
+        // re-raise is today's decision
+        const isCall = a === 'call' || (a === 'all_in' && heroStack <= owed + 0.005);
+        const soFar: 'fold' | 'call' | null = a === 'fold' ? 'fold' : isCall ? 'call' : null;
+        if (soFar === null) return decision;
+        let wagers = 0;
+        let last = -1;
+        let oppChecked = false;
+        for (const x of history) {
+          if (x.stage !== 'river') continue;
+          if (x.action === 'bet' || x.action === 'raise' || x.action === 'all_in') {
+            wagers++;
+            last = (x as { seat: number }).seat;
+          } else if (x.action === 'check' && x.seat === opp.seat) oppChecked = true;
+        }
+        if (wagers < 2 || last !== opp.seat) return decision;
+        const toCall = Math.min(owed, heroStack);
+        const winnable = pot - (owed - toCall);
+        if (!(winnable > toCall)) return decision;
+        const own =
+          opts.mind !== false && opp.user_id ? holdemBetReadRaiseOf(opp.user_id, 'river') : null;
+        const shares = holdemRiverCrShares(oppChecked ? 'xr' : 'r', toCall, winnable, own);
+        if (shares === null) {
+          if (tele) noteFire('holdem_river_raised_no_source_seen');
+          return decision;
+        }
+        const sd = holdemRiverCrShowdown(player.cards, board);
+        if (sd === null) {
+          if (tele) noteFire('holdem_river_raised_unpriced_seen');
+          return decision;
+        }
+        const rake = rakeDrag(
+          winnable + toCall,
+          gs.bigBlind,
+          gs.rakeConfig,
+          dealtHorseTableSize(gs, player.seat)
+        );
+        const price = holdemRiverCrCallPrice(sd, shares.share, shares.n, winnable, toCall, rake);
+        if (price === null) {
+          if (tele) noteFire('holdem_river_raised_unpriced_seen');
+          return decision;
+        }
+        const verdict = holdemRiverCrVerdict(price, soFar, shares.source, sd);
+        if (verdict === 'stands') {
+          if (tele) noteFire('holdem_river_raised_stands_seen');
+          return decision;
+        }
+        if (verdict === 'fold') {
+          const folded: HorseDecision = { ...decision, action: 'fold' };
+          delete folded.amount;
+          if (tele) {
+            const key =
+              shares.source === 'own'
+                ? 'holdem_river_raised_fold_on_own'
+                : 'holdem_river_raised_fold_on_people';
+            noteFire(key);
+            noteDecisionRuleReceipt(key, decision, folded);
+          }
+          return folded;
+        }
+        const called = this.legalize({ action: 'call', amount: toCall, thinkTime }, player, gs, vi);
+        if (called.action !== 'call' && called.action !== 'all_in') {
+          if (tele) noteFire('holdem_river_raised_unpriced_seen');
+          return decision;
+        }
+        if (tele) {
+          const key =
+            shares.source === 'own'
+              ? 'holdem_river_raised_call_on_own'
+              : 'holdem_river_raised_call_on_people';
+          noteFire(key);
+          noteDecisionRuleReceipt(key, decision, called);
+        }
+        return called;
+      }
+      // BETTING: a wager with nothing to call, by a hand that beats no holding he can have
+      if (a !== 'bet' && a !== 'raise' && a !== 'all_in') return decision;
+      if (holdemRiverCrBeatsAny(player.cards, board) !== false) return decision;
+      const sd = holdemRiverCrShowdown(player.cards, board);
+      if (sd === null) return decision;
+      const villainStack = Math.max(0, Number(opp.stack ?? 0));
+      const to = a === 'all_in' ? heroIn + heroStack : Number(decision.amount);
+      const add = Math.max(0, Math.min(to - heroIn, heroStack));
+      const matched = Math.max(0, Math.min(add, villainIn + villainStack - heroIn));
+      if (!(matched > 0) || !(pot > 0)) return decision;
+      // his fold to a bet of this size: his own lifetime river record -> people's measured river fold -> equilibrium
+      // (the read of holdemRiverBluffIsPricedOnPeople)
+      const counters =
+        opts.mind !== false
+          ? HorseMind.getExploitCounters(
+              opp.user_id,
+              readScopeOf('nlh', dealtHorseTableSize(gs, player.seat))
+            )
+          : undefined;
+      const riverOpps = counters?.riverCallOpp ?? 0;
+      const rec =
+        opts.mind !== false ? HorseMind.holdemRiverFirstWagerFoldRecordOf(opp.user_id) : null;
+      const recent =
+        !rec?.foldSmall && !rec?.foldBig && riverOpps > 0
+          ? { folds: Math.max(0, riverOpps - (counters?.riverCall ?? 0)), opps: riverOpps }
+          : null;
+      const ratio = matched / pot;
+      const ppl = holdemPeopleRiverFoldMultiplier(
+        holdemPeopleRiverLineOf(gs.actionHistory, player.seat),
+        ratio
+      );
+      const ownFold = recent
+        ? holdemRiverFoldMultiplierOnPeople(
+            recent,
+            ratio,
+            ppl.m,
+            (holdemPeopleRiverRecordEqFold(false) + holdemPeopleRiverRecordEqFold(true)) / 2
+          )
+        : holdemRiverFoldMultiplierOnPeople(
+            ratio > HOLDEM_PEOPLE_RIVER_RECORD_BIG_ABOVE ? rec?.foldBig : rec?.foldSmall,
+            ratio,
+            ppl.m
+          );
+      const fold = holdemPeopleRiverFold(ownFold.m, matched, pot);
+      const rake = rakeDrag(pot, gs.bigBlind, gs.rakeConfig, dealtHorseTableSize(gs, player.seat));
+      const gain = holdemRiverCrChopBetGain(
+        sd,
+        pot,
+        matched,
+        fold,
+        HOLDEM_RIVER_CR_TIE_FOLD,
+        HOLDEM_RIVER_CR_TIE_RAISE,
+        rake
+      );
+      if (gain > 0) {
+        if (tele) noteFire('holdem_river_chop_bet_kept_seen');
+        return decision;
+      }
+      const checked: HorseDecision = { action: 'check', thinkTime };
+      if (tele) {
+        noteFire('holdem_river_chop_bet_check');
+        noteDecisionRuleReceipt('holdem_river_chop_bet_check', decision, checked);
+      }
+      return checked;
+    } catch {
+      if (tele) noteFire('holdem_river_raised_unpriced_seen');
       return decision;
     }
   }

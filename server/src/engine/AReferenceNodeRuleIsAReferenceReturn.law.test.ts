@@ -196,6 +196,12 @@ const LEDGER: ReadonlyArray<{ owner: string; kind: string; proof: string }> = [
     proof:
       'holdemTournamentShortStackAndBountyIsPriced (default OFF): preflop only, <=25bb facing a non-all-in raise across blind and non-blind seats; returns legalized fold, call, or all_in and resets any chart_open_jam, chart_bb_defend, or variant_price route to the active preflop reference owner whenever it changes the decision (aHoldemTournamentParityIsPriced.law.test.ts)',
   },
+  {
+    owner: 'holdemRiverChopAndRaise',
+    kind: 'postflop',
+    proof:
+      'holdemRiverChopBetAndRaiseCallArePriced (default OFF): the river only, heads-up NLH cash (no preflop receipt exists on the river); returns the decision it was given unless the option is on and the Horse bets a hand that beats no holding (the check) or calls or folds facing a river raise priced on a usable source (the fold or the call); a re-raise is returned as given; it never touches a preflop route',
+  },
 ];
 
 describe('the ledger is the source', () => {

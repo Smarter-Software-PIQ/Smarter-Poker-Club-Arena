@@ -7,6 +7,7 @@
     "src/engine/HorseHoldemFlopFirstBetPeopleFold.json",
     "src/engine/HorseHoldemPeopleFlopFoldTables.json",
     "src/engine/HorseHoldemPeopleRiverFoldTables.json",
+    "src/engine/HorseHoldemRiverChopAndRaiseTables.json",
     "src/engine/opponentRecord/OpponentRecordConstants.json",
     "src/engine/opponentRecord/OpponentWagerReadConstants.json",
     "src/engine/HorseHoldemPeopleTurnFoldTables.json",
