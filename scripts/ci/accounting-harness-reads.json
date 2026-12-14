@@ -2056,6 +2056,8 @@
     "supabase/migrations/20261211142617_an_exhausted_push_is_finished_by_its_claimant_and_join_and_m.sql",
     "supabase/migrations/20261213110153_verify_recorded_training_line_proof_v2_at_v4_admission.sql",
     "supabase/migrations/20261214045424_maintenance_admission_waits_briefly_instead_of_starving.sql",
+    "supabase/migrations/20261214191500_vip_signup_promo_is_earned_by_the_dollar_signup.sql",
+    "supabase/migrations/20261214191600_signup_chip_doors_wait_for_the_dollar_vip_signup.sql",
     "supabase/tests/fixed_limit_buyin_policy.sql",
     "tests/fixtures/account-settings-contract/bootstrap.sql",
     "tests/fixtures/account-settings-contract/preimage.sql",

@@ -114,7 +114,7 @@ function statusLine(data: ChallengeStatus): {
     return {
       title: 'Sign In To See Your Progress',
       message:
-        'Eligible New Players Receive 25 Free Chips After Verification And Midway Union Club Membership Are Complete. See The Signup Bonus Rules Below.',
+        'Eligible New Players Receive 25 Chips With The 1 USD First Month Of VIP Once Their Midway Union Club Membership Is Complete. See The Signup Bonus Rules Below.',
       tone: 'empty',
     };
   }
@@ -122,7 +122,7 @@ function statusLine(data: ChallengeStatus): {
     return {
       title: 'You Are Not In The Challenge Yet',
       message:
-        'Your Challenge Starts When Your 25 Free Signup Chips Are Paid Into Your Club Wallet.',
+        'Your Challenge Starts When Your 25 Signup Chips Are Paid Into Your Club Wallet.',
       tone: 'empty',
     };
   }
@@ -272,9 +272,9 @@ export default function BankrollChallengePage() {
       <ArenaWorkspaceHeader
         area="finance"
         title="25 To 1K Bankroll Challenge"
-        subtitle="Turn 25 Free Chips Into 1,000 Within 45 Days And Claim A 2,500 Chip Bonus"
+        subtitle="Turn 25 Chips Into 1,000 Within 45 Days And Claim A 2,500 Chip Bonus"
         helpTitle="Bankroll Challenge"
-        summary="Start With 25 Free Chips, Grow Them To 1,000 Within 45 Days With Chips You Earn, And Receive A 2,500 Chip Bonus. Chip Dumping Disqualifies Both Dumper And Receiver."
+        summary="Start With 25 Chips, Grow Them To 1,000 Within 45 Days With Chips You Earn, And Receive A 2,500 Chip Bonus. Chip Dumping Disqualifies Both Dumper And Receiver."
       />
 
       <section className="arena-case arena-ops-case" aria-labelledby="bankroll-challenge-progress">
