@@ -1395,6 +1395,25 @@ import {
   HOLDEM_CLASSES,
 } from './HorseHoldemTournamentAllInCall.js';
 import { holdemEstimateBand, holdemExactHeadsUpEquity } from './HorseHoldemPreflopExactEquity.js';
+// holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved (default OFF): a preflop all-in priced on prize equity
+// against the players involved
+import {
+  ALL_IN_PRIZE_MAX_DEPTH_BB,
+  ALL_IN_PRIZE_OPTION,
+  ALL_IN_PRIZE_PUSH_FOLD_MAX_BB,
+  allInPrizeField,
+  allInPrizeRunwayChips,
+  allInPrizeWeight,
+  inAllInPrizeZone,
+  pairwisePrizeFactor,
+  priceAllInOnPrize,
+  type AllInPrizeOutcome,
+  type AllInPrizeVerdict,
+} from './HorseHoldemTournamentAllInPrizeAgainstThePlayers.js';
+import {
+  measuredOpenerFoldToJam,
+  openerPriceFacingJam,
+} from './HorseHoldemTournamentBlindDefenceMeasuredJam.js';
 // holdemTournamentPrizePressureIsPricedPerDecision (default OFF): a stack-off priced on prizes, per decision
 import {
   PRIZE_PRICE_OPTION,
@@ -4812,6 +4831,441 @@ function holdemTournamentPrizePriceDecision(
         ? { ...decision, action: 'fold', amount: undefined }
         : { ...decision, action: 'check', amount: undefined };
   return { decision: changed, verdict: receipt };
+}
+
+/**
+ * HOLD'EM TOURNAMENT ALL-IN PRICED ON PRIZE EQUITY AGAINST THE PLAYERS INVOLVED
+ * (holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved, default OFF; lane lead-20 worker prize2,
+ * 2026-12-13). The wiring of HorseHoldemTournamentAllInPrizeAgainstThePlayers (the price and its reasons are in that
+ * file's header). In the prize zone of a No Limit Hold'em tournament (not a satellite, not All-In-Or-Fold, two or
+ * more prizes, entry closed), preflop, effective 25 bb or less, the decision the engine reached is priced in prize
+ * equity against the players actually involved and the price decides:
+ *   - facing one all-in (nobody else in): call or fold, both ways (the chip Nash table and its roll no longer decide);
+ *   - first in (nobody in but the blinds), effective 15 bb or less: jam or fold, both ways; 15-25 bb: an engine jam
+ *     may be stopped;
+ *   - facing one non-all-in raise: an engine re-jam is priced against the fold (15 bb or less both ways: a fold may
+ *     become the re-jam); a call that commits the stack is priced against the fold (stop only).
+ * A jam it adds passes the tournament shove cap unchanged or is not made (the owner's 20 bb early-seat ruling and
+ * the stricter engine caps stand); a call of an all-in under 3 bb by a 20 bb+ stack (owner ruling) is never priced.
+ * With holdemTournamentPrizePressureIsPricedPerDecision or holdemTournamentAllInIsPricedOnOpponentPrizeEquity on,
+ * those options own their spots and this stands down. Null: keep the decision (off, out of scope, or unpriceable).
+ */
+export interface AllInPrizeNote extends AllInPrizeVerdict {
+  readonly node: string;
+  /** The Horse's pairwise prize factor against the main opponent (the jammer, the raiser or the deepest caller). */
+  readonly factor: number | null;
+  readonly changed: boolean;
+}
+let allInPrizeLast: AllInPrizeNote | null = null;
+let allInPrizeReads = 0;
+let allInPrizeSkipReason: string | null = null;
+function allInPrizeSkip(reason: string): null {
+  allInPrizeSkipReason = reason;
+  return null;
+}
+/** Why the last in-scope decision was not priced (tests and the replay; read by nothing that decides). */
+export function allInPrizeLastSkip(): string | null {
+  return allInPrizeSkipReason;
+}
+/** The last verdict (tests and the replay; read by nothing that decides). */
+export function allInPrizeLastNote(): AllInPrizeNote | null {
+  return allInPrizeLast;
+}
+/** Decisions priced since the process started (the replay's timing; read by nothing that decides). */
+export function allInPrizeReadCount(): number {
+  return allInPrizeReads;
+}
+/** Clears the last verdict and skip reason (tests and the replay, before a decision; decides nothing). */
+export function resetAllInPrizeLastForTest(): void {
+  allInPrizeLast = null;
+  allInPrizeSkipReason = null;
+}
+/** Seeded equity iterations per range (no randomness: the seed is fixed). */
+export const ALL_IN_PRIZE_EQUITY_ITERATIONS = 600;
+/** The Horse's equity against a range by its cards and the range: a pure memo of a seeded estimate, bounded (a cost
+ *  bound, not a poker input; no stack enters its key). */
+const allInPrizeEquityMemo = new Map<string, number | null>();
+const allInPrizeRangeMemo = new Map<string, HoldemClassRange>();
+const ALL_IN_PRIZE_MEMO_MAX = 20_000;
+
+/** The per-hand record of a decision the price changed (literal keys: the ledger finds each receipt by its call). */
+function noteAllInPrizeChange(before: HorseDecision, after: HorseDecision): void {
+  const b = { action: before.action, amount: before.amount ?? null };
+  const a = { action: after.action, amount: after.amount ?? null };
+  if (after.action === 'fold') {
+    if (before.action === 'call') {
+      noteFire('holdem_tournament_all_in_prize_call_to_fold');
+      noteDecisionRuleReceipt('holdem_tournament_all_in_prize_call_to_fold', b, a);
+    } else {
+      noteFire('holdem_tournament_all_in_prize_jam_to_fold');
+      noteDecisionRuleReceipt('holdem_tournament_all_in_prize_jam_to_fold', b, a);
+    }
+  } else if (after.action === 'call') {
+    noteFire('holdem_tournament_all_in_prize_fold_to_call');
+    noteDecisionRuleReceipt('holdem_tournament_all_in_prize_fold_to_call', b, a);
+  } else {
+    noteFire('holdem_tournament_all_in_prize_fold_to_jam');
+    noteDecisionRuleReceipt('holdem_tournament_all_in_prize_fold_to_jam', b, a);
+  }
+}
+
+function holdemTournamentAllInPrizeDecision(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  vi: VariantInfo,
+  opts: HorseDecideOpts
+): { decision: HorseDecision; note: AllInPrizeNote } | null {
+  if (opts[ALL_IN_PRIZE_OPTION] !== true) return null;
+  allInPrizeSkipReason = null;
+  allInPrizeLast = null;
+  if (!holdemAllInCallScope(player, gs, vi) || gs.allInOrFold === true) return null;
+  if (gs.stage !== 'preflop') return null;
+  if (opts[PRIZE_PRICE_OPTION] === true || opts[OPPONENT_PRIZE_EQUITY_OPTION] === true)
+    return allInPrizeSkip('another_prize_option_owns');
+  const t = trustedTournamentContext(gs);
+  if (!t || t.satellite === true) return allInPrizeSkip('no_context_or_satellite');
+  const L = t.playersLeft ?? 0;
+  const P = t.spotsPaid ?? 0;
+  const bb = gs.bigBlind;
+  if (!(bb > 0) || !(player.stack > 0)) return null;
+  if (!inAllInPrizeZone(L, P)) return allInPrizeSkip('outside_the_prize_zone');
+  if (
+    !Array.isArray(t.payoutPct) ||
+    t.payoutPct.filter((x) => Number.isFinite(x) && x > 0).length < 2
+  )
+    return allInPrizeSkip('one_prize');
+  if (!Array.isArray(t.stacks) || t.stacks.length < 2 || !t.stackByUser)
+    return allInPrizeSkip('no_field');
+  if (t.lateRegistrationOpen === true || t.reentryOpen === true || t.rebuyOpen === true)
+    return allInPrizeSkip('entry_open');
+  const weight = allInPrizeWeight(t);
+  if (!(weight > 0)) return allInPrizeSkip('no_prize_pool');
+  const act = decision.action;
+  const toCall = Math.max(0, gs.currentBet - player.bet);
+  const behind = player.stack;
+  const invOf = (p: SeatPlayer): number =>
+    Number.isFinite(p.totalInvested) ? Math.max(0, p.totalInvested) : Math.max(0, p.bet);
+  const startOf = (p: SeatPlayer): number => p.stack + invOf(p);
+  const heroStart = startOf(player);
+  const live = gs.players.filter(
+    (p) =>
+      p.seat !== player.seat && !p.is_folded && (p.is_sitting_out !== true || p.is_all_in === true)
+  );
+  if (live.length === 0) return null;
+  const deepest = live.reduce((m, p) => Math.max(m, startOf(p)), 0);
+  const effBB = Math.min(heroStart, deepest) / bb;
+  if (effBB > ALL_IN_PRIZE_MAX_DEPTH_BB) return allInPrizeSkip('deeper_than_the_tables');
+  const jamLike =
+    act === 'all_in' ||
+    (act === 'raise' &&
+      Number.isFinite(decision.amount) &&
+      (decision.amount as number) >= player.stack + player.bet - 1e-9);
+  const isFold = act === 'fold';
+  const allIns = live.filter((p) => p.is_all_in === true && invOf(p) > 0);
+  const facingAllIn = toCall > 0 && allIns.some((p) => p.bet >= gs.currentBet - 1e-9);
+  const voluntary = (gs.actionHistory ?? []).filter(
+    (a) =>
+      a.stage === 'preflop' &&
+      a.seat !== player.seat &&
+      (a.action === 'call' || a.action === 'raise' || a.action === 'bet' || a.action === 'all_in')
+  );
+  const raiseCount = (gs.actionHistory ?? []).filter(
+    (a) =>
+      a.stage === 'preflop' &&
+      (a.action === 'raise' || a.action === 'bet' || a.action === 'all_in') &&
+      (Number(a.amount) || 0) > bb + 1e-9
+  ).length;
+  const v13 = opts.v13 !== false;
+  const anteFor = (seat: number) =>
+    anteOrbitCostBB(gs.ante ?? 0, dealtHorseTableSize(gs, seat), bb, gs.bigBlindAnte === true);
+  type Node = 'call_all_in' | 'first_in_jam' | 'rejam' | 'call_off';
+  let node: Node;
+  let bothWays: boolean;
+  let raiser: SeatPlayer | null = null;
+  if (facingAllIn) {
+    const jammer = allIns.reduce((b, p) => (p.bet > b.bet ? p : b), allIns[0]!);
+    // one all-in, nobody else in beyond the blinds
+    if (live.some((p) => p.seat !== jammer.seat && (p.is_all_in === true || p.bet > bb + 1e-9)))
+      return allInPrizeSkip('multiway');
+    if (shortAllInSpot(player, gs) !== null) return allInPrizeSkip('owner_short_all_in_floor');
+    if (!(isFold || act === 'call' || jamLike)) return allInPrizeSkip('not_call_or_fold');
+    raiser = jammer;
+    node = 'call_all_in';
+    bothWays = true;
+  } else if (allIns.length > 0) {
+    return allInPrizeSkip('short_all_in_in_pot');
+  } else if (gs.currentBet <= bb + 1e-9) {
+    if (toCall === 0) return allInPrizeSkip('free_option');
+    if (voluntary.length > 0) return allInPrizeSkip('limped');
+    if (!(isFold || jamLike)) return allInPrizeSkip('not_jam_or_fold');
+    bothWays = effBB <= ALL_IN_PRIZE_PUSH_FOLD_MAX_BB;
+    if (!bothWays && !jamLike) return allInPrizeSkip('deep_fold_kept');
+    node = 'first_in_jam';
+  } else {
+    const raisers = live.filter((p) => p.bet > bb + 1e-9);
+    if (raisers.length !== 1) return allInPrizeSkip('multiway');
+    const r0 = raisers[0]!;
+    raiser = r0;
+    if (voluntary.some((a) => a.seat !== r0.seat)) return allInPrizeSkip('multiway');
+    const commits =
+      act === 'call' &&
+      (toCall >= behind - 1e-9 || toCall >= HOLDEM_TOURNAMENT_ALL_IN_COMMITTED_SHARE * behind);
+    if (jamLike || (isFold && effBB <= ALL_IN_PRIZE_PUSH_FOLD_MAX_BB)) {
+      node = 'rejam';
+      bothWays = effBB <= ALL_IN_PRIZE_PUSH_FOLD_MAX_BB;
+    } else if (commits) {
+      node = 'call_off';
+      bothWays = false;
+    } else return allInPrizeSkip('not_an_all_in_decision');
+  }
+  // the field, built for this decision only
+  const seated = gs.players.filter((p) => p.user_id && startOf(p) > 0);
+  const field = allInPrizeField({
+    stacks: t.stacks,
+    stackByUser: t.stackByUser,
+    payoutPct: t.payoutPct,
+    table: seated.map((p) => ({ userId: p.user_id, chips: startOf(p) })),
+    seatOwner: player.user_id,
+  });
+  if (!field) return allInPrizeSkip('field_unplaced');
+  const heroIdx = field.idxOf.get(player.user_id);
+  if (heroIdx === undefined) return allInPrizeSkip('hero_unplaced');
+  const idx = (p: SeatPlayer): number => field.idxOf.get(p.user_id)!;
+  const base = new Map<number, number>();
+  for (const p of seated) base.set(idx(p), p.stack);
+  const potNow = gs.players.reduce((a, p) => a + invOf(p), 0);
+  const tableN = Math.max(2, seated.length);
+  const runway = allInPrizeRunwayChips({
+    playersLeft: L,
+    spotsPaid: P,
+    payoutPct: t.payoutPct,
+    seatsPerTable: t.seatsPerTable ?? 9,
+    tablePlayers: tableN,
+    smallBlind: gs.smallBlind ?? bb / 2,
+    bigBlind: bb,
+    anteChipsPerHand: anteOrbitCostBB(gs.ante ?? 0, tableN, bb, gs.bigBlindAnte === true) * bb,
+  });
+  const cards = player.cards;
+  const cardKey = cards.map((c) => `${c.rank}${c.suit}`).join('');
+  const equityVs = (range: HoldemClassRange): number | null => {
+    let h = 2166136261;
+    for (let i = 0; i < range.length; i++) {
+      h ^= Math.round(range[i]! * 1e6) >>> 0;
+      h = Math.imul(h, 16777619) >>> 0;
+    }
+    const k = `${cardKey}|${h}`;
+    if (allInPrizeEquityMemo.has(k)) return allInPrizeEquityMemo.get(k)!;
+    const e = holdemRangeEquity(cards, [], [range], 0x5eed, ALL_IN_PRIZE_EQUITY_ITERATIONS);
+    allInPrizeEquityMemo.set(k, e);
+    if (allInPrizeEquityMemo.size > ALL_IN_PRIZE_MEMO_MAX)
+      allInPrizeEquityMemo.delete(allInPrizeEquityMemo.keys().next().value as string);
+    return e;
+  };
+  // a showdown against one opponent for the chips the two contest
+  const showdown = (o: SeatPlayer, p: number, e: number): AllInPrizeOutcome[] => {
+    const so = startOf(o);
+    const c = Math.min(heroStart, so);
+    const dead = Math.max(0, potNow - invOf(player) - invOf(o));
+    return [
+      {
+        p: p * e,
+        chips: new Map([
+          [heroIdx, heroStart + c + dead],
+          [idx(o), so - c],
+        ]),
+      },
+      {
+        p: p * (1 - e),
+        chips: new Map([
+          [heroIdx, heroStart - c],
+          [idx(o), so + c + dead],
+        ]),
+      },
+    ];
+  };
+  const potTaker = live.reduce((b, p) => (p.bet > b.bet ? p : b), live[0]!);
+  const foldOutcomes: AllInPrizeOutcome[] = [
+    {
+      p: 1,
+      chips: new Map([
+        [heroIdx, behind],
+        [idx(potTaker), potTaker.stack + potNow],
+      ]),
+    },
+  ];
+  // an opponent's own pairwise factor against the Horse's jam (what calling and losing costs him over what calling
+  // and winning gains him, against folding), clamped to the Nash tables' 1..3
+  const callerFactor = (o: SeatPlayer): number => {
+    const so = startOf(o);
+    const f = pairwisePrizeFactor({
+      field,
+      actorIdx: idx(o),
+      oppIdx: heroIdx,
+      base: new Map([...base, [heroIdx, heroStart], [idx(o), so]]),
+      riskChips: Math.min(heroStart, so),
+      deadChips: Math.max(0, potNow - invOf(player) - invOf(o)),
+      fold: new Map([
+        [idx(o), o.stack],
+        [heroIdx, behind + potNow],
+      ]),
+      heroIdx,
+    });
+    return f === null ? 3 : Math.max(1, Math.min(3, f));
+  };
+  const heroBehindSeats = Math.max(1, preflopPlayersBehind(player.seat, gs, v13) ?? 1);
+  const nashCallRange = (o: SeatPlayer, bubble: number): HoldemClassRange => {
+    const depth = Math.max(1.5, Math.round((Math.min(heroStart, startOf(o)) / bb) * 4) / 4);
+    const kind = holdemCallerKind(o.seat, gs, v13);
+    const ante = Math.round(anteFor(o.seat) * 20) / 20;
+    const bub = Math.round(bubble * 100) / 100;
+    const key = `${kind}|${heroBehindSeats}|${depth}|${ante}|${bub}`;
+    const known = allInPrizeRangeMemo.get(key);
+    if (known) return known;
+    const out = new Float64Array(169);
+    for (let i = 0; i < 169; i++)
+      out[i] =
+        nashV2CallProbability({
+          hand: HOLDEM_CLASSES[i]!,
+          jammerBehind: heroBehindSeats,
+          callerKind: kind,
+          depthBB: depth,
+          anteBB: ante,
+          bubble: bub,
+        }) ?? 0;
+    allInPrizeRangeMemo.set(key, out);
+    if (allInPrizeRangeMemo.size > ALL_IN_PRIZE_MEMO_MAX)
+      allInPrizeRangeMemo.delete(allInPrizeRangeMemo.keys().next().value as string);
+    return out;
+  };
+  // the raiser's presumed range, by public action (the widths the live all-in call price reads)
+  const raiserRange = (r: SeatPlayer): HoldemClassRange => {
+    const depth = Math.min(heroStart, startOf(r)) / bb;
+    if (r.is_all_in === true) {
+      if (raiseCount <= 1)
+        return holdemOpenJamRange(
+          Math.max(1, preflopPlayersBehind(r.seat, gs, v13) ?? 1),
+          Math.min(ALL_IN_PRIZE_MAX_DEPTH_BB, depth),
+          anteFor(r.seat)
+        );
+      return holdemTopRange(raiseCount === 2 ? rejamWidth(depth) : overThreeBetJamWidth(depth));
+    }
+    return holdemTopRange(
+      raiseCount <= 1
+        ? openRaiseWidth(preflopPlayersBehind(r.seat, gs, v13) ?? 8)
+        : raiseCount === 2
+          ? dealtHorseTableSize(gs, player.seat) <= 6
+            ? THREE_BET_WIDTH_SHORT_HANDED
+            : THREE_BET_WIDTH
+          : FOUR_BET_WIDTH
+    );
+  };
+  // a jam: each live player with chips may call, in action order, at his own factor (the raiser with the top of his
+  // own range as wide as his Nash call at that factor); the first caller ends the action
+  const jamOutcomes = (): AllInPrizeOutcome[] | null => {
+    const callers = live
+      .filter((p) => p.is_all_in !== true && p.stack > 0)
+      .map((p) => ({ p, behind: preflopPlayersBehind(p.seat, gs, v13) ?? 0 }))
+      .sort((a, b) => b.behind - a.behind)
+      .map((x) => x.p);
+    const out: AllInPrizeOutcome[] = [];
+    let none = 1;
+    for (const o of callers) {
+      const nash = nashCallRange(o, callerFactor(o));
+      let range: HoldemClassRange = nash;
+      // the chance he calls: the width of his calling range among the hands he can hold (all hands; the opener's open)
+      let callP = -1;
+      if (raiser && o.seat === raiser.seat) {
+        // the opener continues with the top of his own open range: as often as openers were MEASURED to continue
+        // against an all-in re-raise at his position and the price it lays him (public actions, each player once;
+        // HorseHoldemTournamentOpenerFoldToJam.data.ts), narrowed by his prize factor as the Nash call narrows it
+        // (his Nash call width at his factor over the width at factor 1); with no measured cell, the Nash call width
+        const rr = raiserRange(raiser);
+        const rWidth = holdemRangeWidth(rr);
+        if (!(rWidth > 0)) return allInPrizeSkip('raise_range_empty');
+        const price = openerPriceFacingJam({
+          pot: potNow,
+          heroStack: player.stack,
+          heroBet: player.bet,
+          raiserStack: raiser.stack,
+          raiserBet: raiser.bet,
+        });
+        const measured =
+          price === null
+            ? null
+            : measuredOpenerFoldToJam(preflopPlayersBehind(raiser.seat, gs, v13), price);
+        let share: number;
+        if (measured) {
+          const chipNash = holdemRangeWidth(nashCallRange(o, 1));
+          const scale = chipNash > 0 ? Math.min(1, holdemRangeWidth(nash) / chipNash) : 1;
+          share = Math.max(0, Math.min(1, (1 - measured.p) * scale));
+        } else share = Math.min(1, holdemRangeWidth(nash) / rWidth);
+        range = holdemTopOfRange(rr, share);
+        callP = Math.min(1, holdemRangeWidth(range) / rWidth);
+      }
+      const w = Math.max(0, Math.min(1, callP >= 0 ? callP : holdemRangeWidth(range)));
+      if (!(w > 0)) continue;
+      const e = equityVs(range);
+      if (e === null) return allInPrizeSkip('equity_unavailable');
+      out.push(...showdown(o, none * w, e));
+      none *= 1 - w;
+    }
+    out.push({ p: none, chips: new Map([[heroIdx, behind + potNow]]) });
+    return out;
+  };
+  let actOutcomes: AllInPrizeOutcome[];
+  let main: SeatPlayer;
+  if (node === 'call_all_in' || node === 'call_off') {
+    main = raiser!;
+    const e = equityVs(raiserRange(main));
+    if (e === null) return allInPrizeSkip('equity_unavailable');
+    actOutcomes = showdown(main, 1, e);
+  } else {
+    const jam = jamOutcomes();
+    if (!jam) return null;
+    actOutcomes = jam;
+    main = raiser ?? live.reduce((b, p) => (startOf(p) > startOf(b) ? p : b), live[0]!);
+  }
+  allInPrizeReads++;
+  const verdict = priceAllInOnPrize({
+    field,
+    heroIdx,
+    base,
+    act: actOutcomes,
+    fold: foldOutcomes,
+    bigBlind: bb,
+    runwayChips: runway,
+    weight,
+  });
+  if (!verdict) return allInPrizeSkip('unpriced_or_must_gamble');
+  const factor = pairwisePrizeFactor({
+    field,
+    actorIdx: heroIdx,
+    oppIdx: idx(main),
+    base: new Map([...base, [heroIdx, heroStart], [idx(main), startOf(main)]]),
+    riskChips: Math.min(heroStart, startOf(main)),
+    heroIdx,
+  });
+  let changed: HorseDecision | null = null;
+  if (!isFold && verdict.choose === 'fold') {
+    changed = { ...decision, action: 'fold', amount: undefined };
+  } else if (isFold && verdict.choose === 'act' && bothWays) {
+    if (node === 'call_all_in') changed = { ...decision, action: 'call', amount: undefined };
+    else {
+      // the jam passes the tournament shove cap unchanged, or it is not made
+      const jam: HorseDecision = { ...decision, action: 'all_in', amount: undefined };
+      const capped = tournamentShoveDiscipline(jam, player, gs);
+      if (capped.action !== 'all_in') {
+        allInPrizeLast = { ...verdict, node, factor, changed: false };
+        return allInPrizeSkip('shove_cap');
+      }
+      changed = capped;
+    }
+  }
+  const note: AllInPrizeNote = { ...verdict, node, factor, changed: changed !== null };
+  allInPrizeLast = note;
+  if (!changed) return allInPrizeSkip('kept');
+  return { decision: changed, note };
 }
 
 /**
@@ -27345,10 +27799,35 @@ export class HorseLogic {
         return d;
       }
     };
+    // holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved (default OFF): a preflop all-in decision in the
+    // prize zone priced on prize equity against the players involved (HorseHoldemTournamentAllInPrizeAgainstThePlayers);
+    // off, exactly the decision given.
+    const allInPrizeFinal = (d: HorseDecision): HorseDecision => {
+      if (opts.holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved !== true) return d;
+      try {
+        const priced = holdemTournamentAllInPrizeDecision(d, player, gs, vi, opts);
+        if (tele && allInPrizeLast) noteFire('holdem_tournament_all_in_prize_priced_seen');
+        if (!priced) return d;
+        const legal = this.legalize(priced.decision, player, gs, vi);
+        const want = priced.decision.action;
+        const same =
+          legal.action === want ||
+          (want === 'call' && legal.action === 'all_in') ||
+          (want === 'all_in' && (legal.action === 'call' || legal.action === 'raise'));
+        if (!same) return d;
+        if (tele) noteAllInPrizeChange(d, legal);
+        return legal;
+      } catch (error) {
+        reportError(error, 'HorseLogic.holdem_tournament_all_in_prize');
+        return d;
+      }
+    };
     const publicSized = (given: HorseDecision): HorseDecision => {
       // holdemTournamentPrizePressureIsPricedPerDecision (default OFF): the stack-off the owner rules leave, priced on
       // prizes per decision (HorseHoldemTournamentPrizePrice); off, exactly the decision given.
-      const d = prizePricedFinal(this.holdemTournamentFirstBetPriced(given, player, gs, vi, opts));
+      const d = allInPrizeFinal(
+        prizePricedFinal(this.holdemTournamentFirstBetPriced(given, player, gs, vi, opts))
+      );
       return omahaValueSizeIsUnreadableRule(
         this.omahaBetSizeByPublicStateRule(d, player, gs, vi, opts, tele),
         player,
