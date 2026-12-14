@@ -86,7 +86,8 @@ if (!isMainThread && parentPort) {
     : defaultHorseDecisionWorkerDependencies;
   const port = parentPort;
   // 2026-11-13 STYLE READ LIVE SWITCH: the main thread delivers the database configuration as STYLE_SWITCH_STATE
-  // messages (styleSwitchDelivery.ts). Nothing delivered, unreadable, invalid or stale all read as off.
+  // messages (styleSwitchDelivery.ts). Nothing delivered or invalid reads as off; unreadable or stale holds the last
+  // good read for at most 30 minutes, alarming at every check (2026-12-13, HorseStyleSwitch.ts).
   const styleSwitchInbox = createStyleSwitchWorkerInbox();
   // 2026-12-03 THE TRIAL'S OWN DELIVERY (HorseOptionTrial.ts): nothing delivered, unreadable, invalid or stale = no trial.
   const optionTrialInbox = createOptionTrialWorkerInbox();
@@ -96,7 +97,8 @@ if (!isMainThread && parentPort) {
       deps.noteFeature(feature)
     ),
     // 2026-11-14 EVERY DECISION UPGRADE HAS A LIVE SWITCH: the same inbox serves the registered non-style options.
-    // Nothing delivered, unreadable, invalid or stale all leave every one of them at its release default.
+    // Nothing delivered or invalid leaves every one of them at its release default; unreadable or stale holds the
+    // last good read the same way as the style options.
     optionSwitch: new OptionSwitchHolder(styleSwitchInbox.optionSource, (feature) =>
       deps.noteFeature(feature)
     ),
