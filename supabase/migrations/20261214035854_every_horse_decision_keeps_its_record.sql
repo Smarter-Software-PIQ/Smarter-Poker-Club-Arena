@@ -179,6 +179,7 @@ BEGIN
 END
 $verify$;
 
+-- periodic-work: retention pruning is the product here: the owner's storage rule (CLAUDE.md 10.5, eight days for Horse-only data) needs old rows removed on a clock; nothing upstream failed or is being caught up.
 DO $cron$
 BEGIN
   IF EXISTS (SELECT 1 FROM pg_extension WHERE extname = 'pg_cron') THEN
