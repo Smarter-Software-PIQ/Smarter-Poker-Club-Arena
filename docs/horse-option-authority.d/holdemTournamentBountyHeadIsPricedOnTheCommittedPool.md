@@ -16,6 +16,10 @@ The committed pool (`HorseTournamentCommittedPool.ts`, computed into the tournam
 
 Checked with the engine's own function against the pool actually paid (`v2/job/verify_pool.mts`): fit window 196 of 196 completed non-Spin events exact; the 49 completed on 2026-12-11 to 12-13 also exact. No forecast: it still understates the final pool while entry is open. On the fit window (8,040 bounty-event hands, 50 events) the committed pool is this share of the pool finally paid while entry is open: free-buy PKO 0.000 (1,047 hands; its prize pool is add-ons only), free-buy mystery median 0.378 (1,925), paid PKO 0.398 (313), paid flat 0.474 (1,087), paid mystery 0.365 (289); 1.000 in every class once entry is closed. Because purchases bring chips as well as money, the chip price is off by much less than the pool: see B8.
 
+## With its predecessor on main
+
+`holdemTournamentAllInPriceCountsTheBounty` (#13363) and this option change the same sites of `HorseLogic.ts`. Each keeps its own code at every site. Where both are on, this option owns the head and the predecessor's sites stand down; with one of them on, the engine is that option's own build; with both off, neither is entered. Checked by replay on the merged build (34,254 decisions each, action, amount, full decision JSON and receipts): both off against main, 0 differences; this option on against this option's own build, 0 differences; the predecessor on against the predecessor's own build, 0 differences. Both on together was not graded and is not a state anyone has asked for.
+
 ## Prior anchor
 
 - Baseline: the no-record prior is the engine's existing chip price and charts. The option adds one public quantity, the cash a knockout pays, and a chart's fold changes only where min(chip EV, 0) + head EV > 0.
