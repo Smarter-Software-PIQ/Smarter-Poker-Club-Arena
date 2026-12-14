@@ -17,14 +17,26 @@ vi.mock('../../src/lib/protectedCardPlacement', () => ({
 import { useProtectedCardLayout } from '../../src/hooks/useProtectedCardLayout';
 import { installCssTranslateShim } from './support/cssTranslateShim';
 
-function Fixture({ revision }: { revision: string }) {
+function Fixture({
+  revision,
+  revealed = true,
+  handKey,
+}: {
+  revision: string;
+  revealed?: boolean;
+  handKey?: string;
+}) {
   const ref = useRef<HTMLDivElement>(null);
-  useProtectedCardLayout(ref, revision);
+  useProtectedCardLayout(ref, revision, handKey);
   return (
     <div className="table-page" data-box="0,0,393,852">
       <div className="table-scaler" data-box="0,0,393,600" ref={ref}>
         <div className="community-area" data-box="60,310,280,90" />
-        <div className="seat__cards--revealed">
+        <div
+          className={
+            revealed ? 'seat__cards seat__cards--revealed' : 'seat__cards seat__cards--opponent'
+          }
+        >
           {Array.from({ length: 5 }, (_, i) => (
             <div key={i} className="seat__card" data-box={`${80 + i * 10},330,20,35`} />
           ))}
@@ -45,7 +57,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-it('a hand with no clear spot stays where it is drawn instead of jumping later in the hand', async () => {
+beforeEach(() => {
   vi.stubGlobal(
     'ResizeObserver',
     class {
@@ -72,6 +84,9 @@ it('a hand with no clear spot stays where it is drawn instead of jumping later i
       toJSON: () => ({}),
     } as DOMRect;
   });
+});
+
+it('a hand with no clear spot stays where it is drawn instead of jumping later in the hand', async () => {
   placement.open = false;
   const h = render(<Fixture revision="flop" />);
   const row = h.container.querySelector<HTMLElement>('.seat__cards--revealed')!;
@@ -85,3 +100,25 @@ it('a hand with no clear spot stays where it is drawn instead of jumping later i
   });
   expect(row.style.translate || '').toBe('');
 });
+
+it.each(['current', 'next'])(
+  'drops the showdown position on a face-down deal with hand key %s',
+  async (handKey) => {
+    placement.open = true;
+    const h = render(<Fixture revision="showdown" />);
+    const row = h.container.querySelector<HTMLElement>('.seat__cards')!;
+    await act(async () => {
+      await new Promise((resolve) => requestAnimationFrame(resolve));
+    });
+    expect(row.style.translate).toBe('-40px -120px');
+    h.rerender(<Fixture revision="deal" revealed={false} handKey={handKey} />);
+    // A revision within one hand is coalesced into the next layout frame.
+    if (handKey === 'current') {
+      await act(async () => {
+        await new Promise((resolve) => requestAnimationFrame(resolve));
+      });
+    }
+    expect(h.container.querySelector('.seat__cards--opponent')).toBe(row);
+    expect(row.style.translate).toBe('');
+  }
+);

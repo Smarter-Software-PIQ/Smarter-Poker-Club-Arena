@@ -883,12 +883,14 @@ export function useProtectedCardLayout(
         if (fixed === undefined) row.style.removeProperty('translate');
         else restoreRow(row, fixed);
       });
-      // A closed-up spacing belongs to one tabled hand; the same element holds
-      // the next hand face down.
+      // React can reuse a showdown row for the next face-down deal. Release
+      // its inline displacement with its spacing so the CSS shoulder anchor
+      // owns the closed fan again, even if the hand key already changed.
       scaler
         .querySelectorAll<HTMLElement>('.seat__cards:not(.seat__cards--revealed)')
         .forEach((cluster) => {
           settled.current.rows.delete(cluster);
+          cluster.style.removeProperty('translate');
           cluster.style.removeProperty('--vh-step-f');
           cluster.style.removeProperty('--vh-card-w');
           delete cluster.dataset.baseStep;
