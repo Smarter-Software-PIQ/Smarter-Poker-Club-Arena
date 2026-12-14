@@ -56,6 +56,19 @@
 -- @live-proof: to_regprocedure('public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)') IS NOT NULL
 -- @live-proof: NOT has_function_privilege('authenticated', 'public.fn_sp_vip_signup_promo_award(uuid,text,text,integer,timestamptz)', 'EXECUTE')
 
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- ROLLBACK (write a new migration, in its own BEGIN and COMMIT, that does this)
+-- ═══════════════════════════════════════════════════════════════════════
+-- (first roll back 20261214191600, which gates the doors and edits the KINGS text)
+-- DROP FUNCTION public.fn_sp_vip_signup_promo_claim_chips(uuid);
+-- DROP FUNCTION public.fn_sp_vip_signup_promo_award(uuid, text, text, integer, timestamptz);
+-- DROP FUNCTION public.fn_sp_vip_renewal_promo_award(uuid, text, text, integer, timestamptz);
+-- DROP FUNCTION smarter_private.vip_signup_promo_note_chips(uuid, jsonb);
+-- DROP FUNCTION smarter_private.vip_signup_promo_qualified(uuid);
+-- DROP TABLE public.vip_renewal_promo_awards;
+-- DROP TABLE public.vip_signup_promo_awards;
+
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '8s';
@@ -508,17 +521,3 @@ BEGIN
 END $$;
 
 COMMIT;
-
--- ═══════════════════════════════════════════════════════════════════════
--- ROLLBACK (paste as a new migration to undo)
--- ═══════════════════════════════════════════════════════════════════════
--- BEGIN;
--- (first roll back 20261214191600, which gates the doors and edits the KINGS text)
--- DROP FUNCTION public.fn_sp_vip_signup_promo_claim_chips(uuid);
--- DROP FUNCTION public.fn_sp_vip_signup_promo_award(uuid, text, text, integer, timestamptz);
--- DROP FUNCTION public.fn_sp_vip_renewal_promo_award(uuid, text, text, integer, timestamptz);
--- DROP FUNCTION smarter_private.vip_signup_promo_note_chips(uuid, jsonb);
--- DROP FUNCTION smarter_private.vip_signup_promo_qualified(uuid);
--- DROP TABLE public.vip_renewal_promo_awards;
--- DROP TABLE public.vip_signup_promo_awards;
--- COMMIT;

@@ -18,6 +18,12 @@
 
 -- @live-proof: position('one month of VIP free' IN pg_get_functiondef('smarter_private.send_kings_phone_offer(uuid,integer)'::regprocedure)) > 0
 
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- ROLLBACK (write a new migration, in its own BEGIN and COMMIT, that does this)
+-- ═══════════════════════════════════════════════════════════════════════
+-- (the KINGS phone offer text is restored by swapping old_text and new_text in step 1)
+
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '8s';
@@ -68,10 +74,3 @@ BEGIN
 END $$;
 
 COMMIT;
-
--- ═══════════════════════════════════════════════════════════════════════
--- ROLLBACK (paste as a new migration to undo)
--- ═══════════════════════════════════════════════════════════════════════
--- BEGIN;
--- (the KINGS phone offer text is restored by swapping old_text and new_text in step 1)
--- COMMIT;
