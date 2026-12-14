@@ -72,3 +72,11 @@ That actual compiler-generated cache was transferred byte for byte into the unch
 GitHub CLI device authorization completed successfully as Smarter-Poker. Main still resolves to the recorded protected base, and no PR exists for the owned release branch. Normal hooks and the required push helper remain enabled. No credential value is copied from another session or retained in this checkpoint.
 
 Continue with the exact owned candidate and record actual commit, PR, required-check, publisher and live identities. A newer protected publication may satisfy delivery only after proving inclusion.
+
+## Normal Push Qualification Follow-Up
+
+Source was committed through normal hooks as `fe4a175aa10b042a67036bcf71bbccca605bbaeb`. On resumption, the four portable policies were read again through the policy reader (emitted 2026-12-14 21:53:45 UTC, version 2.9 and the same manifest hash), along with root instructions, the current publication procedure, deployment map, this checkpoint and affected laws.
+
+The first normal push stopped on a missing baseline `server/package-lock.json` in the partial checkout. After materializing the baseline server manifests, the second normal push passed the full client compiler and ran 119 directly selected test files: 109 passed, 10 failed, with 5,731 passing and 34 failing tests. Its static monitoring check and most test failures named additional omitted baseline files. Those are checkout prerequisites, not changes to monitoring, migrations or engine source.
+
+One failure exposed an obsolete test exception: `belowHeaderOffsetsUseTheMeasuredHeader.law.test.ts` still exempted `TournamentHUD.css` from measured-header positioning even though moving the rebuy notice into the action pill removed its floating top offset. The exception is removed; the law and its assertions remain intact, so the dashboard now receives the ordinary header-positioning protection. The failed second push is retained as the before-fix proof. Publication remains pending until the normal push, protected checks, publisher and live verification pass.
