@@ -367,6 +367,28 @@ describe('3. generated output matches the declarations', () => {
     }
   });
 
+  it("every server type-check program sees a declared option's HorseDecideOpts field (its .opts.ts is imported by nothing)", () => {
+    // 2026-12-11: tsconfig.scripts.json compiles src files only through imports; the first declared option's field was
+    // missing there and CI's script type-check failed while tsconfig.json passed. Every server tsconfig must either
+    // include all of src or name the declared .opts.ts files.
+    const configs = readdirSync(SERVER).filter((f) => /^tsconfig.*\.json$/.test(f));
+    const covers = (name: string): boolean => {
+      const raw = JSON.parse(readFileSync(join(SERVER, name), 'utf8')) as {
+        extends?: string;
+        include?: string[];
+        files?: string[];
+      };
+      if (raw.include)
+        return raw.include.some(
+          (g) => g === 'src/**/*' || g === `${HORSE_OPTION_DECLARATIONS_DIR}/*.opts.ts`
+        );
+      if (raw.extends) return covers(raw.extends.replace(/^\.\//, ''));
+      return false;
+    };
+    const narrow = ['tsconfig.private-record-gateway.json']; // one entry file that never reaches HorseLogic.ts (checked: tsc -p passes)
+    expect(configs.filter((c) => !narrow.includes(c) && !covers(c))).toEqual([]);
+  });
+
   it('the acted-receipts fragments are the derivation, and the main json holds no declared option', () => {
     const dir = join(REPO, OPTION_ACTED_RECEIPTS_FRAGMENTS_DIR);
     const onDisk: Record<string, string> = existsSync(dir)

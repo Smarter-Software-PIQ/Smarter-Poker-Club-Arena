@@ -366,11 +366,6 @@ export function BuyInModal({
       setConfirmError(null);
       setIsProcessing(true);
       try {
-        try {
-          soundService.playBuyInConfirm();
-        } catch (audioError) {
-          reportError(audioError, 'BuyInModal.confirm_sound_failed');
-        }
         const confirmed = await onConfirm(submitAmount, autoRebuy);
         if (confirmed && typeof confirmed === 'object' && confirmed.status === 'rejected') {
           /* A frozen door says when it opens (Dan 2026-11-07). */
@@ -380,6 +375,13 @@ export function BuyInModal({
           reportError(new Error('Buy-In Not Yet Confirmed.'), 'BuyInModal.buy_in_not_confirmed', {
             code: 'BUY_IN_NOT_CONFIRMED',
           });
+        } else if (confirmed === true || (purchaseKind === 'rebuy' && confirmed === undefined)) {
+          // Admission returns an explicit result. Only the rebuy callback is void.
+          try {
+            soundService.playBuyInConfirm();
+          } catch (audioError) {
+            reportError(audioError, 'BuyInModal.confirm_sound_failed');
+          }
         }
       } catch (err) {
         reportError(err, 'BuyInModal.onConfirm_threw', { code: 'BUY_IN_CONFIRM_FAILED' });
@@ -397,6 +399,7 @@ export function BuyInModal({
       canConfirm,
       isProcessing,
       onConfirm,
+      purchaseKind,
       recovery,
       balanceKnown,
       accountBalance,

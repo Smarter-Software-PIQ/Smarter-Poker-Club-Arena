@@ -1242,6 +1242,7 @@ import {
   getGameVariantLabel,
   heroCardsCollideWithBoard,
   heroHoleCardsAreForThisHand,
+  isPrivateHolding,
   boardCanJudgeHolding,
 } from '../lib/tableCardDisplay';
 import {
@@ -4217,9 +4218,11 @@ function LiveTablePage({
    * scheduler and the Lightning hold reads the same number.
    */
   const dealStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const newHandSoundTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
       if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+      if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
     },
     []
   );
@@ -4278,6 +4281,7 @@ function LiveTablePage({
       dealHoldTimerRef.current = null;
       if (lightningRoomRef.current) {
         if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+        if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
         dealStartTimerRef.current = null;
         setDealAnimationKey(0);
       }
@@ -8911,6 +8915,7 @@ function LiveTablePage({
       // authoritative turn has arrived, local motion must yield immediately.
       if (lightningRoom) {
         if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+        if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
         setDealAnimationKey(0);
       }
       endDealHold();
@@ -9569,6 +9574,7 @@ function LiveTablePage({
       // the deal, and a player must not act into it.
       beginDealHold();
       if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+      if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
       const heardHere = dealSoundsAllowedRef.current;
       /* 2026-11-10: a Lightning engine that waits for the new table's
          opponents to arrive before its deal sends that window; the cards
@@ -9597,9 +9603,13 @@ function LiveTablePage({
           seatDealTimerRef.current = null;
           setIsSeatDealing(false);
         }, 700 * getAnimationSpeed());
-        if (soundService.isEnabled() && heardHere) {
+        if (soundService.isEnabled() && heardHere && dealSoundsAllowedRef.current) {
           soundService.playShuffle();
-          setTimeout(() => soundService.playNewHand(), 260);
+          newHandSoundTimerRef.current = setTimeout(() => {
+            newHandSoundTimerRef.current = null;
+            if (dealSoundsAllowedRef.current && soundService.isEnabled())
+              soundService.playNewHand();
+          }, 260);
         }
       }, beatMs);
       return true;
@@ -14562,9 +14572,11 @@ function LiveTablePage({
           }
         }
         const verdict = heroHoleCardsAreForThisHand({
+          requirePrivateIdentity: true,
           rowTableId: row.table_id,
           tableId,
-          rowHandNumber: typeof row.hand_number === 'number' ? row.hand_number : undefined,
+          rowHandNumber:
+            typeof row.hand_number === 'number' ? row.hand_number : Number(row.hand_number),
           currentHandNumber: heroHandRef.current,
           /* The board below is read from committed table state, which can
              still be the previous hand's while HAND_STARTED has already moved
@@ -14601,7 +14613,7 @@ function LiveTablePage({
            (10.6: it must always play - and it does, on the hand it belongs
            to); `heroDealSoundHandRef` is what tells a delivery from a
            redelivery. */
-        const dealtHandNumber = Number(row.hand_number) || heroHandRef.current || 0;
+        const dealtHandNumber = Number(row.hand_number);
         /* Stamped for every accepted delivery, audible or not: this is what
            HAND_STARTED and the snapshot hold ask (heroCardCustody.ts). */
         heroCardsHandRef.current = dealtHandNumber;
@@ -14927,18 +14939,18 @@ function LiveTablePage({
         reportError(holeCardsErr, 'TablePage.hole_card_recovery_read_failed', { tableId });
       }
 
-      if (cancelled || isLightningObserverSnapshot(engineSnapshotRef.current)) return;
+      if (
+        cancelled ||
+        leftSeatPendingRef.current ||
+        isLightningObserverSnapshot(engineSnapshotRef.current)
+      )
+        return;
 
       // AUDIT FIX 2026-07-19: don't apply a row from a DIFFERENT (older) hand.
       // Once we know the current hand number (set on HAND_STARTED), require the
       // fetched row to match it — otherwise a delayed insert would let the
       // previous hand's cards render on the new hand.
-      if (
-        data &&
-        heroHandRef.current > 0 &&
-        typeof (data as any).hand_number === 'number' &&
-        (data as any).hand_number !== heroHandRef.current
-      ) {
+      if (data && heroHandRef.current > 0 && data.hand_number !== heroHandRef.current) {
         return;
       }
 
@@ -14963,10 +14975,21 @@ function LiveTablePage({
             try {
               probe = JSON.parse(probe);
             } catch {
-              return false;
+              return true;
             }
           }
-          if (!Array.isArray(probe)) return false;
+          if (
+            !Number.isSafeInteger(data.hand_number) ||
+            data.hand_number <= 0 ||
+            !isPrivateHolding(probe)
+          ) {
+            reportError(
+              new Error('Invalid private holding'),
+              'TablePage.hole_card_recovery_invalid',
+              { tableId }
+            );
+            return true;
+          }
           const board = tableStateRef.current;
           /* A row for a hand newer than the board on screen cannot be
              disproved by it: that board is the previous hand's, waiting for
@@ -14989,6 +15012,12 @@ function LiveTablePage({
       if (data && data.cards) {
         let cardsApplied = false;
         setTableState((prev) => {
+          if (
+            cancelled ||
+            leftSeatPendingRef.current ||
+            (heroHandRef.current > 0 && data.hand_number !== heroHandRef.current)
+          )
+            return prev;
           const updatedPlayers = [...prev.players];
           const heroIdx = updatedPlayers.findIndex((p) => p && p.id === userId);
 
@@ -29122,6 +29151,7 @@ function LiveTablePage({
     (!engineSnapshot?.hand_number ||
       Number(engineSnapshot.hand_number) === tableState.handNumber) &&
     heroHoleCards.length >= 2 &&
+    isPrivateHolding(heroHoleCards) &&
     heroHoleCards.length === heroSeatPlayerNow.holeCards?.length
   );
   const canPreActRightNow =
