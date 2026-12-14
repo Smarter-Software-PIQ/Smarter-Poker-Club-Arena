@@ -92,12 +92,16 @@ function field(count: number, fail?: string) {
     receipts.add(id);
     return { data: { success: true }, error: null } as any;
   }) as any);
+  // Owner, October 25, 2026: every seated, funded horse adds on outside a
+  // Midway Free Buy (ruling change from PR #8408's 74% draw, lead-20, Dec 14).
+  // Every participation bucket is selected, so the whole field is expected.
   const selected = ids.filter(
     (id) =>
       createHash('sha256').update(`${id}|${eventId}|addon-participation`).digest().readUInt32BE(0) %
         1000 <
-      740
+      1000
   );
+  expect(selected).toHaveLength(count);
   return { ids, receipts, calls, selected, load };
 }
 it('serves a 500-player field in bounded admissions inside sixty seconds', async () => {

@@ -150,6 +150,7 @@ import { diamondSpinSettlementProven } from './diamondSpinLaunchProof.js';
 import { raiseFinancialAlert } from '../services/financialAlerts.js';
 import {
   tournamentFinishRefusalAlertsSuppressedTotal,
+  tournamentAddOnBreakUnservedTotal,
   eliminationSweepStepMs,
   classifyFinishRefusal,
   finishRefusalIsTransient,
@@ -348,6 +349,27 @@ export interface SatelliteBoundaryBlocker {
   engine?: ServerTableEngine;
   original?: { permit_id: string; hand_number: string };
   wake: 'table_admission' | 'dealer_admission' | 'hand_completion' | 'original_custody_proof';
+}
+
+/** Purchases refused because the add-on period closed while they queued. */
+const ADD_ON_PERIOD_CLOSED = 'Add-On Period Is Closed';
+
+/**
+ * Horses the add-on break ran out of time for: never sent a purchase before
+ * the deadline, plus purchases the database refused because the period closed
+ * while they waited for the event's row. Exported for its test.
+ */
+export function addOnHorsesOutOfTime(
+  eligible: number,
+  served: { completed: number; declined: Map<string, number> }
+): number {
+  let answered = served.completed;
+  let closed = 0;
+  for (const [message, count] of served.declined) {
+    answered += count;
+    if (message.includes(ADD_ON_PERIOD_CLOSED)) closed += count;
+  }
+  return Math.max(0, eligible - answered) + closed;
 }
 
 export abstract class TournamentManagerBase {
@@ -14115,7 +14137,14 @@ export abstract class TournamentManagerBase {
         this.requestUrgentEliminationSweepAfter(TournamentManagerBase.ADD_ON_RETRY_MS);
         return;
       }
-      // Midway Free Buys take the add-on at 90% (2026-11-04); other rooms at 74%.
+      // Owner, October 25, 2026, verbatim: "EVERY HORSE, IF THEY ARE IN THE
+      // TOURNAMENT, AND HAVE THE CHIPS AVAILABLE TO ADD ON, SHOULD 100% BE ADDING
+      // ON IN EVERY SINGLE TOURNAMENT IF THEY ARE STILL HAVE THERE SEAT!" Every
+      // seated Horse is offered (rate 1); the purchase RPC refuses a seatless or
+      // unfunded one before any chip moves. Midway Free Buys keep the owner's
+      // November 4 rate of 90%. PR #8408 (October 27) had set every other event
+      // to 74% with no owner quote found for it; lane lead-20 restored the
+      // October 25 rule on December 14, 2026 (FreeBuy.ts carries the numbers).
       const addOnRate = horseAddOnRateFor(this.tournamentCache);
       const eligibleHorseRows = horseRead.rows.filter((horse) =>
         horseTakesAddOn(horse.id, this.tournamentId, addOnRate)
@@ -14159,9 +14188,17 @@ export abstract class TournamentManagerBase {
           );
         }
         if (unservedAtPassEnd > 0 && !this.addOnBreakHoldsTheField(Date.now())) {
+          // An alarm, not only a log line: AddOnBreakLeftHorsesUnserved fires on
+          // any increase (infra/monitoring/tournament-rules.yml). It counts the
+          // Horses the break ran out of time for: never sent before the
+          // deadline, or refused because the period had closed while queued. A
+          // purchase the RPC refused for its own reason (no seat, no chips) is
+          // the rule working, so it is logged above and not counted.
+          const outOfTime = addOnHorsesOutOfTime(rotated.length, served);
+          if (outOfTime > 0) tournamentAddOnBreakUnservedTotal.inc(outOfTime);
           reportError(
             new Error(
-              `Add-on break closed with ${unservedAtPassEnd} of ${rotated.length} eligible horses unserved`
+              `Add-on break closed with ${unservedAtPassEnd} of ${rotated.length} eligible horses unserved (${outOfTime} for lack of time)`
             ),
             'Tournament.addon_break_unserved_at_deadline',
             {
@@ -14170,6 +14207,7 @@ export abstract class TournamentManagerBase {
               taken: served.taken,
               declined: declinedCount,
               unserved: unservedAtPassEnd,
+              outOfTime,
             }
           );
         }

@@ -34,6 +34,7 @@ on:
       - scripts/ci/test-a-rebuy-never-blocks-a-hand-commit-on-the-tournament-row.py
       - scripts/ci/test-remaining-tournament-row-locks-never-block-hands.py
       - scripts/ci/test-hot-path-buffer-budget.py
+      - scripts/ci/test-a-horse-without-a-seat-or-chips-is-never-charged-an-add-on.py
       - tests/hot-path-lock-matrix-exercised-in-ci.law.test.ts
       - .github/workflows/tournament-event-lane.yml
 
@@ -62,6 +63,10 @@ jobs:
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
         run: python3 scripts/ci/test-a-rebuy-never-blocks-a-hand-commit-on-the-tournament-row.py
+      - name: A Horse without a seat or the chips is never charged an add-on
+        env:
+          PG_BIN: /usr/lib/postgresql/17/bin
+        run: python3 scripts/ci/test-a-horse-without-a-seat-or-chips-is-never-charged-an-add-on.py
       - name: Remaining tournament row locks never block hands
         env:
           PG_BIN: /usr/lib/postgresql/17/bin
