@@ -1490,6 +1490,13 @@ import {
 } from './HorseHoldemTournamentRaiseDefenceWiring.js';
 import { solvedJamRange } from './HorseHoldemTournamentRaiseDefenceSolved.js';
 import {
+  clearOpenerReraisePending,
+  holdemOpenerReraiseReference,
+  openerReraiseOfLastDecision,
+  openerReraiseOwns,
+  openerReraiseUnpricedOfLastDecision,
+} from './HorseHoldemTournamentOpenerReraise.js';
+import {
   measuredRejamRange,
   rejamCallRange,
   rejamOwnScale,
@@ -14688,6 +14695,9 @@ export function holdemPremiumAggression(
   if (holdemRaiseDefenceOwns(input, telemetryOn(opts))) return input;
   // Hold'em tournament all-seat short-stack defence (default OFF): its priced answer stands.
   if (holdemShortStackAllSeatOwns(input)) return input;
+  // holdemTournamentOpenerFacingReraiseIsPriced (default OFF): its priced fold, call or all in stands (the commit-time
+  // run of this rule; the decision's own run is before the price).
+  if (openerReraiseOwns(input)) return input;
   const decision = commitUnderPotCall(input, player, gs, opts);
   let verdict: HoldemPremiumVerdict<HorseDecision> | null;
   try {
@@ -14891,6 +14901,64 @@ function cashThreeBetSizingSpot(
       Math.min(player.stack + player.bet, Math.max(...opponents.map((p) => p.stack + p.bet))) /
       gs.bigBlind,
   };
+}
+
+/**
+ * holdemTournamentOpenerFacingReraiseIsPriced (default OFF; HorseHoldemTournamentOpenerReraise): the LAST step of the
+ * decision, after every rule and arbiter has answered. Where the Horse opened and faces one re-raise with everybody else
+ * folded and the answer is a fold, a call or an all in, the answer becomes the best priced of the three (a non-all-in
+ * 4-bet is kept). Taking the final answer, not an earlier one, makes the priced answer a function of the state alone.
+ * The per-hand receipt names every changed answer. Off: the decision it was given, untouched.
+ */
+function holdemOpenerReraiseFinal(
+  decision: HorseDecision,
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): HorseDecision {
+  if (opts.holdemTournamentOpenerFacingReraiseIsPriced !== true) return decision;
+  const tele = telemetryOn(opts);
+  const out = holdemOpenerReraiseReference(decision, player, gs, opts, {
+    inScope: holdemAllInCallScope(player, gs, variantInfo(gs.gameVariant)),
+    read: (userId) => HorseMind.opponentRead(userId),
+    pairwiseFactor: (opponent, risk) =>
+      withOpponentPrizeEquity(true, () =>
+        opponentPayJumpFactor(
+          gs,
+          player.user_id,
+          player.stack + player.bet,
+          { userId: opponent.user_id, chips: opponent.stack + opponent.bet },
+          risk
+        )
+      ),
+  });
+  const orr = openerReraiseOfLastDecision();
+  const why = openerReraiseUnpricedOfLastDecision();
+  if (tele) {
+    // Literal keys: the ledger contract finds each receipt by its noteFire call.
+    if (why === 'kept_raise') noteFire('holdem_tournament_opener_reraise_kept_raise_seen');
+    if (why === 'unpriced') noteFire('holdem_tournament_opener_reraise_unpriced_seen');
+    if (orr) {
+      noteFire('holdem_tournament_opener_reraise_priced_seen');
+      if (orr.bubble > 1) noteFire('holdem_tournament_opener_reraise_prize_zone_seen');
+      if (!orr.changed) noteFire('holdem_tournament_opener_reraise_kept_seen');
+    }
+    if (orr?.changed === true && out !== decision) {
+      if (orr.shape === 'fold') noteFire('holdem_tournament_opener_reraise_fold');
+      else if (orr.shape === 'call') noteFire('holdem_tournament_opener_reraise_call');
+      else noteFire('holdem_tournament_opener_reraise_all_in');
+      noteDecisionRuleReceipt(
+        orr.shape === 'fold'
+          ? 'holdem_tournament_opener_reraise_fold'
+          : orr.shape === 'call'
+            ? 'holdem_tournament_opener_reraise_call'
+            : 'holdem_tournament_opener_reraise_all_in',
+        { action: decision.action, amount: decision.amount ?? null },
+        { action: out.action, amount: out.amount ?? null }
+      );
+    }
+  }
+  return out;
 }
 
 /** The outer safety net for the hold'em premium rule (#8122), as below; then the out-of-position re-raise range
@@ -26970,13 +27038,13 @@ export class HorseLogic {
             ),
             opts
           );
-          return depthDecided;
+          return holdemOpenerReraiseFinal(depthDecided, player, gameState, opts);
         } finally {
           setEquityDepth(1);
           plo6EquityBudgetActive = false;
         }
       }
-      return omahaRecordOwnCellDecided(
+      const plainDecided = omahaRecordOwnCellDecided(
         omahaSettleReceipts(
           omahaMultiwayIsPricedInTournamentsOutsideGraph(
             omahaRaiseNeedsNutsOutsideGraph(
@@ -27014,6 +27082,7 @@ export class HorseLogic {
         ),
         opts
       );
+      return holdemOpenerReraiseFinal(plainDecided, player, gameState, opts);
     } catch (err) {
       planReadCapture?.refuse();
       // Absolute safety net: never let a horse hang the table.
@@ -27169,6 +27238,7 @@ export class HorseLogic {
     horsePlayStylePending = 'current';
     holdemAllInCallVerdictPending = null;
     clearHoldemRaiseDefencePending();
+    clearOpenerReraisePending();
     // omahaVpipFloorByLimp's pending fold is per decision: a decision that
     // threw between setting and reading it must not hand it to the next one.
     vpipFloorLimpFoldPending = false;
