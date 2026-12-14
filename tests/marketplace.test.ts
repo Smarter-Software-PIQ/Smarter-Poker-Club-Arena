@@ -1164,7 +1164,22 @@ describe('FALLBACK_CATALOG : used when /store-catalog is unreachable', () => {
     // an empty list, so leaving a populated chip table in the client would have
     // silently restored the offer the server had just withdrawn.
     expect('chipPackages' in FALLBACK_CATALOG).toBe(false);
-    expect(JSON.stringify(FALLBACK_CATALOG)).not.toMatch(/chips/i);
+    // The one chip mention allowed is the VIP renewal perk (Dan, 2026-12-14):
+    // promo chips the Midway Union pays per paid renewal, never chips bought
+    // with Diamonds or cash. Every other word of the catalog stays chip-free.
+    const RENEWAL_PERK = '20 Promo Chips And 500 Diamonds Every Paid Renewal';
+    const withoutPerk = {
+      ...FALLBACK_CATALOG,
+      vipPlans: FALLBACK_CATALOG.vipPlans.map((plan) => ({
+        ...plan,
+        features: plan.features.filter((line) => line !== RENEWAL_PERK),
+      })),
+    };
+    expect(JSON.stringify(withoutPerk)).not.toMatch(/chips/i);
+    const perkPlans = FALLBACK_CATALOG.vipPlans.filter((plan) =>
+      plan.features.includes(RENEWAL_PERK)
+    );
+    expect(perkPlans.map((plan) => plan.planKey)).toEqual(['monthly']);
   });
 
   it('quantity-bearing categories declare a unit so the admin form asks for one', () => {
