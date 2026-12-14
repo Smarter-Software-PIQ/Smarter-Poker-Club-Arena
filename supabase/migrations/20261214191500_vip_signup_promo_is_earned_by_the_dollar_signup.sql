@@ -428,6 +428,73 @@ REVOKE ALL ON FUNCTION public.fn_sp_vip_renewal_promo_award(uuid, text, text, in
 GRANT EXECUTE ON FUNCTION public.fn_sp_vip_renewal_promo_award(uuid, text, text, integer, timestamptz) TO service_role;
 
 
+-- 6b. Rolled-back pre-commit probes for every SECURITY DEFINER function above
+--     (tests/a-migration-proves-its-functions-before-commit.law.test.ts).
+-- @probe-for: smarter_private.vip_signup_promo_note_chips
+DO $probe$
+BEGIN
+  PERFORM smarter_private.vip_signup_promo_note_chips(gen_random_uuid(), '{"success": false, "status": "probe"}'::jsonb);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_sp_vip_signup_promo_claim_chips
+DO $probe$
+DECLARE
+  v_res jsonb;
+BEGIN
+  v_res := public.fn_sp_vip_signup_promo_claim_chips(gen_random_uuid());
+  IF COALESCE(v_res ->> 'status', '') <> 'vip_signup_required' THEN
+    RAISE EXCEPTION 'probe fn_sp_vip_signup_promo_claim_chips expected vip_signup_required, got %', v_res;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- The award runs its whole path for one real verified player (the Mint call
+-- and the chip claim included) and is undone; a Mint call that cannot run
+-- shows as diamonds_status 'error' and rolls the migration back.
+-- @probe-for: public.fn_sp_vip_signup_promo_award
+DO $probe$
+DECLARE
+  v_user uuid;
+  v_res jsonb;
+BEGIN
+  v_res := public.fn_sp_vip_signup_promo_award(gen_random_uuid(), 'sub_probe', 'in_probe', 100, clock_timestamp());
+  IF COALESCE(v_res ->> 'status', '') <> 'invalid_user' THEN
+    RAISE EXCEPTION 'probe fn_sp_vip_signup_promo_award expected invalid_user, got %', v_res;
+  END IF;
+  SELECT p.id INTO v_user FROM public.profiles p
+   WHERE p.phone_verified IS TRUE AND NOT COALESCE(p.is_horse, false)
+   ORDER BY p.created_at DESC LIMIT 1;
+  IF v_user IS NOT NULL THEN
+    v_res := public.fn_sp_vip_signup_promo_award(v_user, 'sub_probe', 'in_probe', 100, clock_timestamp());
+    IF COALESCE(v_res ->> 'status', '') <> 'qualified'
+       OR COALESCE(v_res ->> 'diamonds_status', '') = 'error' THEN
+      RAISE EXCEPTION 'probe fn_sp_vip_signup_promo_award expected a qualified award, got %', v_res;
+    END IF;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: public.fn_sp_vip_renewal_promo_award
+DO $probe$
+DECLARE
+  v_res jsonb;
+BEGIN
+  v_res := public.fn_sp_vip_renewal_promo_award(gen_random_uuid(), 'sub_probe', 'in_probe', 2000, clock_timestamp());
+  IF COALESCE(v_res ->> 'status', '') NOT IN ('no_union_club', 'frozen', 'chip_dumping_disqualified') THEN
+    RAISE EXCEPTION 'probe fn_sp_vip_renewal_promo_award expected a refusal, got %', v_res;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 -- 7. POST-APPLY ASSERTIONS (the browser-reach check is in 20261214191600)
 DO $$
 BEGIN

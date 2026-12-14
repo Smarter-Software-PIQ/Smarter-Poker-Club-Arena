@@ -103,6 +103,56 @@ BEGIN
 END
 $kings$;
 
+-- 2b. Rolled-back pre-commit probes for the three rewritten functions
+--     (tests/a-migration-proves-its-functions-before-commit.law.test.ts).
+-- @probe-for: public.fn_sp_grant_promo_signup_chips
+DO $probe$
+DECLARE
+  v_res jsonb;
+BEGIN
+  v_res := public.fn_sp_grant_promo_signup_chips(gen_random_uuid(), NULL);
+  IF COALESCE(v_res ->> 'status', '') <> 'vip_signup_required' THEN
+    RAISE EXCEPTION 'probe fn_sp_grant_promo_signup_chips expected vip_signup_required, got %', v_res;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- A real verified player with no paid signup is refused (nothing is paid).
+-- @probe-for: public.fn_ca_signup_bonus
+DO $probe$
+DECLARE
+  v_user uuid;
+  v_res jsonb;
+BEGIN
+  SELECT p.id INTO v_user FROM public.profiles p
+   WHERE p.phone_verified IS TRUE AND NOT COALESCE(p.is_horse, false)
+     AND NOT smarter_private.vip_signup_promo_qualified(p.id)
+   ORDER BY p.created_at DESC LIMIT 1;
+  v_res := public.fn_ca_signup_bonus(COALESCE(v_user, gen_random_uuid()));
+  IF COALESCE((v_res ->> 'success')::boolean, false) THEN
+    RAISE EXCEPTION 'probe fn_ca_signup_bonus paid a player with no paid VIP signup: %', v_res;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.send_kings_phone_offer
+DO $probe$
+DECLARE
+  v_res jsonb;
+BEGIN
+  v_res := smarter_private.send_kings_phone_offer(gen_random_uuid(), 2);
+  IF COALESCE(v_res ->> 'status', '') NOT IN ('skipped', 'already_decided') THEN
+    RAISE EXCEPTION 'probe send_kings_phone_offer expected a skip for an unknown player, got %', v_res;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
 -- 3. POST-APPLY ASSERTIONS
 DO $$
 BEGIN
