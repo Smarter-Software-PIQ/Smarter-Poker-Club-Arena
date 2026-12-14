@@ -6,16 +6,16 @@
 -- NOTE:        No foreign keys: a key to auth.users would lock a hot table
 --              during the install (CLAUDE.md Production DDL policy rule 7).
 -- AFFECTS:     tables vip_signup_promo_awards, vip_renewal_promo_awards;
---              smarter_private.send_kings_phone_offer (message text only);
---              functions fn_ca_signup_bonus, fn_sp_grant_promo_signup_chips
---              (one gate inserted in place), new fn_sp_vip_signup_promo_award,
---              fn_sp_vip_signup_promo_claim_chips, fn_sp_vip_renewal_promo_award
+--              new fn_sp_vip_signup_promo_award,
+--              fn_sp_vip_signup_promo_claim_chips, fn_sp_vip_renewal_promo_award.
+--              The gate on fn_ca_signup_bonus and fn_sp_grant_promo_signup_chips
+--              and the KINGS offer text are in 20261214191600 (next file).
 -- IRREVERSIBLE: no (rollback below)
 --
 -- WHY:
 --   Dan, 2026-12-14: "Right now we are giving Players there first month free
 --   500 diamonds and 25 chips when they verify there phone number, they need
---   to actually sign up for vip, with a credit card and $1 cost to get this
+--   to actually sign up for vip, with a credit card and 1 USD cost to get this
 --   promo." and "if they verify there phone number they will still get 1
 --   month vip, but only vip. no diamonds, no 25 chips." and "recurring
 --   billing should award 20 promo chips and 500 diamonds."
@@ -23,7 +23,7 @@
 --   The 25 signup chips were paid by public.fn_ca_signup_bonus (phone verify,
 --   club join and KingFish triggers, the email-verify route and the Reddit
 --   welcome) and by public.fn_sp_grant_promo_signup_chips (verify-otp). Both
---   now pay only to a player with a paid $1 VIP signup on record. Every
+--   now pay only to a player with a paid 1 USD VIP signup on record. Every
 --   existing law inside them (new players only, the open window, phone
 --   verified, owner review, chip dumping, one lifetime award) is unchanged:
 --   each body is edited in place from its live definition with one gate line
@@ -31,7 +31,7 @@
 --
 -- HOW (high level):
 --   1. vip_signup_promo_awards: one row per player whose first VIP invoice
---      ($1 intro) was PAID, written only by the Stripe webhook through
+--      (1 USD intro) was PAID, written only by the Stripe webhook through
 --      fn_sp_vip_signup_promo_award. It records what that signup paid.
 --   2. fn_sp_vip_signup_promo_award: records the paid signup, mints 500
 --      promotional Diamonds once per account (op vip-signup:<uid>) and asks
@@ -48,15 +48,12 @@
 --      either must keep it
 --      (tests/vip-signup-promo-is-earned-by-the-dollar-signup.law.test.ts).
 --   5. The KINGS CLUB second-login phone offer DM no longer promises chips or
---      Diamonds for a phone: it offers the free VIP month, or $1 VIP with 500
+--      Diamonds for a phone: it offers the free VIP month, or 1 USD VIP with 500
 --      Diamonds and 25 chips. Only the message text changes.
 -- ═══════════════════════════════════════════════════════════════════════
 
--- @live-proof: position('vip_signup_promo_qualified' IN pg_get_functiondef('public.fn_ca_signup_bonus(uuid)'::regprocedure)) > 0
--- @live-proof: position('vip_signup_promo_qualified' IN pg_get_functiondef('public.fn_sp_grant_promo_signup_chips(uuid,text)'::regprocedure)) > 0
 -- @live-proof: to_regprocedure('public.fn_sp_vip_signup_promo_award(uuid,text,text,integer,timestamptz)') IS NOT NULL
 -- @live-proof: to_regprocedure('public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)') IS NOT NULL
--- @live-proof: position('one month of VIP free' IN pg_get_functiondef('smarter_private.send_kings_phone_offer(uuid,integer)'::regprocedure)) > 0
 -- @live-proof: NOT has_function_privilege('authenticated', 'public.fn_sp_vip_signup_promo_award(uuid,text,text,integer,timestamptz)', 'EXECUTE')
 
 BEGIN;
@@ -68,9 +65,9 @@ INSERT INTO public.ca_money_rpc_registry (proname, status, notes)
 SELECT v.proname, 'approved', v.notes
   FROM (VALUES
     ('fn_sp_vip_signup_promo_award',
-     'Paid $1 VIP first month (Dan, 2026-12-14): records the qualifying Stripe invoice once per account, mints 500 promotional Diamonds through fn_ca_mint (op vip-signup:<user>), then asks fn_sp_vip_signup_promo_claim_chips for the 25 signup chips. Engine-only (fn_caller_is_engine).'),
+     'Paid 1 USD VIP first month (Dan, 2026-12-14): records the qualifying Stripe invoice once per account, mints 500 promotional Diamonds through fn_ca_mint (op vip-signup:<user>), then asks fn_sp_vip_signup_promo_claim_chips for the 25 signup chips. Engine-only (fn_caller_is_engine).'),
     ('fn_sp_vip_signup_promo_claim_chips',
-     'Asks the existing signup-chip doors (fn_ca_signup_bonus, then fn_sp_grant_promo_signup_chips outside the KINGS window) for a $1-qualified player and records the answer. Moves nothing itself; the doors keep their once-per-account law. Engine-only.'),
+     'Asks the existing signup-chip doors (fn_ca_signup_bonus, then fn_sp_grant_promo_signup_chips outside the KINGS window) for a 1 USD-qualified player and records the answer. Moves nothing itself; the doors keep their once-per-account law. Engine-only.'),
     ('fn_sp_vip_renewal_promo_award',
      '20 promo chips per PAID VIP renewal invoice (Dan, 2026-12-14): once per Stripe invoice id, op md5(vip-renewal-chips:<invoice>), paid by fn_promo_disburse from the Midway Union to the player in their latest active union club. Engine-only.')
   ) v(proname, notes)
@@ -110,10 +107,10 @@ CREATE TABLE public.vip_signup_promo_awards (
   updated_at             timestamptz NOT NULL DEFAULT clock_timestamp()
 );
 ALTER TABLE public.vip_signup_promo_awards ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.vip_signup_promo_awards FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.vip_signup_promo_awards FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.vip_signup_promo_awards TO service_role;
 COMMENT ON TABLE public.vip_signup_promo_awards IS
-  'A player whose first VIP invoice ($1 intro) was paid. The only door to the 25 signup chips and the 500 signup Diamonds (Dan, 2026-12-14). Written by fn_sp_vip_signup_promo_award only.';
+  'A player whose first VIP invoice (1 USD intro) was paid. The only door to the 25 signup chips and the 500 signup Diamonds (Dan, 2026-12-14). Written by fn_sp_vip_signup_promo_award only.';
 
 CREATE TABLE public.vip_renewal_promo_awards (
   stripe_invoice_id      text PRIMARY KEY CHECK (stripe_invoice_id ~ '^in_[A-Za-z0-9]+$'),
@@ -133,7 +130,7 @@ CREATE TABLE public.vip_renewal_promo_awards (
 );
 CREATE INDEX vip_renewal_promo_awards_user_idx ON public.vip_renewal_promo_awards (user_id, created_at DESC);
 ALTER TABLE public.vip_renewal_promo_awards ENABLE ROW LEVEL SECURITY;
-REVOKE ALL ON public.vip_renewal_promo_awards FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON public.vip_renewal_promo_awards FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.vip_renewal_promo_awards TO service_role;
 COMMENT ON TABLE public.vip_renewal_promo_awards IS
   '20 promo chips per PAID VIP renewal invoice, once per Stripe invoice id (Dan, 2026-12-14). Written by fn_sp_vip_renewal_promo_award only.';
@@ -170,51 +167,13 @@ END;
 $$;
 REVOKE ALL ON FUNCTION smarter_private.vip_signup_promo_note_chips(uuid, jsonb) FROM PUBLIC, anon, authenticated;
 
--- 3. THE 25 SIGNUP CHIPS NEED THE PAID $1 SIGNUP
--- Both chip doors are edited in place from their CURRENT production body
--- (pg_get_functiondef). One gate is inserted right after the null check;
--- every other line stays as it is, so every caller (the phone-verified and
--- club-join triggers, the email route, the Reddit welcome, the bankroll
--- status read) now refuses with 'vip_signup_required' until the player has
--- paid the $1 first month. The anchor must occur exactly once, or the whole
--- migration refuses.
-DO $gate$
-DECLARE
-  v_def text;
-  v_anchor text;
-  v_gate text;
-BEGIN
-  v_def := pg_get_functiondef('public.fn_ca_signup_bonus(uuid)'::regprocedure);
-  v_anchor := E'    RETURN jsonb_build_object(''success'', false, ''status'', ''invalid_user'', ''amount'', 0);\n  END IF;\n';
-  v_gate := E'  -- VIP_SIGNUP_PROMO_GATE_20261214: the 25 signup chips are part of the paid $1\n'
-         || E'  -- VIP signup (Dan, 2026-12-14). Phone verification alone earns the free VIP month only.\n'
-         || E'  IF NOT smarter_private.vip_signup_promo_qualified(p_user_id) THEN\n'
-         || E'    RETURN jsonb_build_object(''success'', false, ''status'', ''vip_signup_required'', ''amount'', 0);\n'
-         || E'  END IF;\n';
-  IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
-    RAISE EXCEPTION 'pre-flight failed: fn_ca_signup_bonus null-check anchor is not unique';
-  END IF;
-  IF position('VIP_SIGNUP_PROMO_GATE_20261214' IN v_def) = 0 THEN
-    EXECUTE replace(v_def, v_anchor, v_anchor || v_gate);
-  END IF;
+-- 3. The two signup-chip doors get their gate in
+--    20261214191600_signup_chip_doors_wait_for_the_dollar_vip_signup.sql
+--    (an in-place edit kept apart from the engine-only functions below).
 
-  v_def := pg_get_functiondef('public.fn_sp_grant_promo_signup_chips(uuid,text)'::regprocedure);
-  v_anchor := E'''User ID is required'');\n  END IF;\n';
-  v_gate := E'\n  -- VIP_SIGNUP_PROMO_GATE_20261214: see public.fn_ca_signup_bonus.\n'
-         || E'  IF NOT smarter_private.vip_signup_promo_qualified(p_user_id) THEN\n'
-         || E'    RETURN jsonb_build_object(''success'', false, ''status'', ''vip_signup_required'', ''amount'', 0);\n'
-         || E'  END IF;\n';
-  IF (length(v_def) - length(replace(v_def, v_anchor, ''))) / length(v_anchor) <> 1 THEN
-    RAISE EXCEPTION 'pre-flight failed: fn_sp_grant_promo_signup_chips null-check anchor is not unique';
-  END IF;
-  IF position('VIP_SIGNUP_PROMO_GATE_20261214' IN v_def) = 0 THEN
-    EXECUTE replace(v_def, v_anchor, v_anchor || v_gate);
-  END IF;
-END
-$gate$;
 
 -- One door that asks for a qualified player's 25 chips and records the answer.
--- The $1 award calls it at once; the server asks it again after a phone
+-- The 1 USD award calls it at once; the server asks it again after a phone
 -- verification (chips still need a verified phone). Safe to repeat: the
 -- signup bonus is once per account.
 CREATE OR REPLACE FUNCTION public.fn_sp_vip_signup_promo_claim_chips(p_user_id uuid)
@@ -257,7 +216,7 @@ $$;
 REVOKE ALL ON FUNCTION public.fn_sp_vip_signup_promo_claim_chips(uuid) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_sp_vip_signup_promo_claim_chips(uuid) TO service_role;
 
--- 4. THE PAID $1 SIGNUP AWARD (called by the Stripe webhook)
+-- 4. THE PAID 1 USD SIGNUP AWARD (called by the Stripe webhook)
 CREATE OR REPLACE FUNCTION public.fn_sp_vip_signup_promo_award(
   p_user_id uuid,
   p_stripe_subscription_id text,
@@ -311,7 +270,7 @@ BEGIN
   IF v_row.diamonds_status <> 'granted' THEN
     BEGIN
       v_mint := public.fn_ca_mint('diamonds', 'player', p_user_id, 500,
-        'VIP $1 first month signup: 500 Diamonds', 'vip-signup:' || p_user_id::text, 'promotional');
+        'VIP 1 USD first month signup: 500 Diamonds', 'vip-signup:' || p_user_id::text, 'promotional');
       v_status := CASE WHEN COALESCE((v_mint ->> 'ok')::boolean, false) THEN 'granted'
                        ELSE 'refused' END;
     EXCEPTION WHEN OTHERS THEN
@@ -468,37 +427,16 @@ $$;
 REVOKE ALL ON FUNCTION public.fn_sp_vip_renewal_promo_award(uuid, text, text, integer, timestamptz) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.fn_sp_vip_renewal_promo_award(uuid, text, text, integer, timestamptz) TO service_role;
 
--- 6. THE KINGS CLUB PHONE OFFER DM (message text only)
-DO $kings$
-DECLARE
-  original text := pg_get_functiondef('smarter_private.send_kings_phone_offer(uuid,integer)'::regprocedure);
-  old_text constant text := $old$'Verify your phone number and you will receive 25 chips, one month VIP and 500 Diamonds. '$old$;
-  new_text constant text := $new$'Verify your phone number to get one month of VIP free. Join VIP for $1 and you also get 500 Diamonds and 25 chips. '$new$;
-BEGIN
-  IF position(old_text IN original) = 0 THEN
-    RAISE EXCEPTION 'pre-flight failed: the KINGS phone offer text is not the expected one';
-  END IF;
-  EXECUTE replace(original, old_text, new_text);
-END
-$kings$;
 
--- 7. POST-APPLY ASSERTIONS
+-- 7. POST-APPLY ASSERTIONS (the browser-reach check is in 20261214191600)
 DO $$
 BEGIN
-  IF position('vip_signup_promo_qualified' IN pg_get_functiondef('public.fn_ca_signup_bonus(uuid)'::regprocedure)) = 0
-     OR position('vip_signup_promo_qualified' IN pg_get_functiondef('public.fn_sp_grant_promo_signup_chips(uuid,text)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION 'post-apply assertion failed: the signup chips are not gated';
-  END IF;
-  IF position('fn_promo_disburse' IN pg_get_functiondef('public.fn_ca_signup_bonus(uuid)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION 'post-apply assertion failed: the signup bonus lost its body';
-  END IF;
-  IF has_function_privilege('authenticated', 'public.fn_sp_vip_signup_promo_award(uuid,text,text,integer,timestamptz)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)', 'EXECUTE')
-     OR has_function_privilege('authenticated', 'public.fn_sp_vip_signup_promo_claim_chips(uuid)', 'EXECUTE') THEN
-    RAISE EXCEPTION 'post-apply assertion failed: a browser can reach a promo award';
-  END IF;
-  IF position('one month of VIP free' IN pg_get_functiondef('smarter_private.send_kings_phone_offer(uuid,integer)'::regprocedure)) = 0 THEN
-    RAISE EXCEPTION 'post-apply assertion failed: the KINGS phone offer still promises chips for a phone';
+  IF to_regprocedure('public.fn_sp_vip_signup_promo_award(uuid,text,text,integer,timestamptz)') IS NULL
+     OR to_regprocedure('public.fn_sp_vip_renewal_promo_award(uuid,text,text,integer,timestamptz)') IS NULL
+     OR to_regprocedure('public.fn_sp_vip_signup_promo_claim_chips(uuid)') IS NULL
+     OR to_regclass('public.vip_signup_promo_awards') IS NULL
+     OR to_regclass('public.vip_renewal_promo_awards') IS NULL THEN
+    RAISE EXCEPTION 'post-apply assertion failed: the VIP signup promo is not installed';
   END IF;
 END $$;
 
@@ -508,9 +446,7 @@ COMMIT;
 -- ROLLBACK (paste as a new migration to undo)
 -- ═══════════════════════════════════════════════════════════════════════
 -- BEGIN;
--- (the KINGS phone offer text is restored by swapping old_text and new_text in step 6)
--- (the two signup-chip gates are removed by replacing each inserted
---  VIP_SIGNUP_PROMO_GATE_20261214 block with nothing, DO-block style, as in step 3)
+-- (first roll back 20261214191600, which gates the doors and edits the KINGS text)
 -- DROP FUNCTION public.fn_sp_vip_signup_promo_claim_chips(uuid);
 -- DROP FUNCTION public.fn_sp_vip_signup_promo_award(uuid, text, text, integer, timestamptz);
 -- DROP FUNCTION public.fn_sp_vip_renewal_promo_award(uuid, text, text, integer, timestamptz);

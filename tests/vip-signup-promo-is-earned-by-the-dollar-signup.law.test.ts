@@ -1,14 +1,16 @@
 /**
- * THE 25 SIGNUP CHIPS AND 500 DIAMONDS ARE EARNED BY THE PAID $1 VIP SIGNUP,
+ * THE 25 SIGNUP CHIPS AND 500 DIAMONDS ARE EARNED BY THE PAID 1 USD VIP SIGNUP,
  * NOT BY THE PHONE (Dan, 2026-12-14).
  *
- * "they need to actually sign up for vip, with a credit card and $1 cost to
+ * "they need to actually sign up for vip, with a credit card and 1 USD cost to
  * get this promo." / "if they verify there phone number they will still get 1
  * month vip, but only vip. no diamonds, no 25 chips." / "recurring billing
  * should award 20 promo chips and 500 diamonds."
  *
  * Pins the source contract of
  * supabase/migrations/20261214191500_vip_signup_promo_is_earned_by_the_dollar_signup.sql
+ * and its in-place gate,
+ * supabase/migrations/20261214191600_signup_chip_doors_wait_for_the_dollar_vip_signup.sql,
  * and keeps the gate in place against any later redefinition of the two
  * signup-chip doors.
  */
@@ -20,7 +22,12 @@ const ROOT = resolve(__dirname, '..');
 const MIGRATIONS = join(ROOT, 'supabase/migrations');
 const LAW = '20261214191500_vip_signup_promo_is_earned_by_the_dollar_signup.sql';
 const GATE = 'VIP_SIGNUP_PROMO_GATE_20261214';
-const raw = readFileSync(join(MIGRATIONS, LAW), 'utf8');
+// The in-place gate on the two doors and the KINGS text are the next file, so
+// the catalog-body rewrite stays apart from the engine-only award functions.
+const GATE_LAW = '20261214191600_signup_chip_doors_wait_for_the_dollar_vip_signup.sql';
+const lawRaw = readFileSync(join(MIGRATIONS, LAW), 'utf8');
+const gateRaw = readFileSync(join(MIGRATIONS, GATE_LAW), 'utf8');
+const raw = `${lawRaw}\n${gateRaw}`;
 /** SQL with comments removed, so prose cannot satisfy a pin. */
 const code = (sql: string) => sql.replace(/^\s*--[^\n]*$/gm, '');
 const sql = code(raw);
@@ -33,7 +40,7 @@ const between = (from: string, to: string) => {
   return sql.slice(a, b);
 };
 
-describe('VIP signup promo is earned by the $1 signup', () => {
+describe('VIP signup promo is earned by the 1 USD signup', () => {
   it('exists exactly once and installs in one short transaction', () => {
     expect(
       readdirSync(MIGRATIONS).filter((f) =>
@@ -42,7 +49,17 @@ describe('VIP signup promo is earned by the $1 signup', () => {
     ).toEqual([LAW]);
     expect(sql).toMatch(/^BEGIN;\nSET LOCAL lock_timeout = '[1-3]s';\nSET LOCAL statement_timeout = '8s';/m);
     expect(sql.trimEnd().endsWith('COMMIT;')).toBe(true);
-    expect(raw).toMatch(/^-- @live-proof: /m);
+    expect(lawRaw).toMatch(/^-- @live-proof: /m);
+    expect(gateRaw).toMatch(/^-- @live-proof: /m);
+    // Each file is its own short transaction, and the gate installs second.
+    for (const file of [lawRaw, gateRaw]) {
+      const body = code(file);
+      expect(body).toMatch(/^BEGIN;\nSET LOCAL lock_timeout = '[1-3]s';\nSET LOCAL statement_timeout = '8s';/m);
+      expect(body.trimEnd().endsWith('COMMIT;')).toBe(true);
+    }
+    expect(GATE_LAW > LAW).toBe(true);
+    expect(code(gateRaw)).toContain("to_regprocedure('smarter_private.vip_signup_promo_qualified(uuid)') IS NULL");
+    expect(code(gateRaw)).not.toMatch(/CREATE (OR REPLACE )?FUNCTION/);
     // No foreign key to a hot table (auth.users) in the install.
     expect(sql).not.toMatch(/REFERENCES\s+auth\.users/i);
   });
@@ -72,6 +89,10 @@ describe('VIP signup promo is earned by the $1 signup', () => {
     expect(gate.match(new RegExp(GATE, 'g'))?.length ?? 0).toBeGreaterThanOrEqual(4);
     // A drifted body refuses the whole migration rather than half-applying.
     expect(gate.match(/anchor is not unique/g)).toHaveLength(2);
+    // fn_ca_signup_bonus returns 'invalid_user' twice (null id, missing
+    // profile), so its gate is anchored on the one phone check instead.
+    expect(gate).toContain("v_anchor := E'''phone_not_verified'', ''amount'', 0);\\n  END IF;\\n';");
+    expect(gate).not.toContain("''invalid_user''");
     // The bodies stay where they are: no rename, no new definition.
     expect(sql).not.toMatch(/ALTER FUNCTION public\.fn_ca_signup_bonus/);
     expect(sql).not.toMatch(/CREATE (OR REPLACE )?FUNCTION public\.fn_ca_signup_bonus\(/);
@@ -86,7 +107,7 @@ describe('VIP signup promo is earned by the $1 signup', () => {
       const body = code(readFileSync(join(MIGRATIONS, file), 'utf8'));
       for (const door of ['public.fn_ca_signup_bonus(', 'public.fn_sp_grant_promo_signup_chips(']) {
         if (new RegExp(`CREATE (OR REPLACE )?FUNCTION ${door.replace(/[.()]/g, '\\$&')}`).test(body)) {
-          expect(body, `${file} redefines ${door} without the $1 signup gate`).toContain(
+          expect(body, `${file} redefines ${door} without the 1 USD signup gate`).toContain(
             'vip_signup_promo_qualified'
           );
         }
@@ -99,7 +120,7 @@ describe('VIP signup promo is earned by the $1 signup', () => {
     expect(table).toMatch(/user_id\s+uuid PRIMARY KEY/);
     expect(table).toMatch(/stripe_invoice_id\s+text NOT NULL UNIQUE/);
     expect(table).toMatch(/amount_paid_cents\s+integer NOT NULL CHECK \(amount_paid_cents > 0\)/);
-    expect(sql).toContain('REVOKE ALL ON public.vip_signup_promo_awards FROM PUBLIC, anon, authenticated;');
+    expect(sql).toContain('REVOKE ALL ON public.vip_signup_promo_awards FROM PUBLIC, anon, authenticated, service_role;');
     expect(sql).toContain('ALTER TABLE public.vip_signup_promo_awards ENABLE ROW LEVEL SECURITY;');
   });
 
@@ -148,13 +169,13 @@ describe('VIP signup promo is earned by the $1 signup', () => {
     }
   });
 
-  it('the KINGS second-login DM offers the free VIP month for a phone, chips only for $1 VIP', () => {
+  it('the KINGS second-login DM offers the free VIP month for a phone, chips only for 1 USD VIP', () => {
     const kings = between('DO $kings$', '$kings$;');
     expect(kings).toContain(
       "'Verify your phone number and you will receive 25 chips, one month VIP and 500 Diamonds. '"
     );
     expect(kings).toContain(
-      "'Verify your phone number to get one month of VIP free. Join VIP for $1 and you also get 500 Diamonds and 25 chips. '"
+      "'Verify your phone number to get one month of VIP free. Join VIP for 1 USD and you also get 500 Diamonds and 25 chips. '"
     );
     // The offer's de-duplication reads the phrase "verify your phone number".
     expect(kings.toLowerCase()).toContain('verify your phone number to get');
