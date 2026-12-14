@@ -25,6 +25,7 @@ import {
   findCutoverComment,
   formatReceipt,
   receiptAlreadyPosted,
+  previousReceiptAt,
 } from '../../scripts/ops/post-cutover-receipt.mjs';
 
 const RUN = 'https://github.com/o/r/actions/runs';
@@ -365,5 +366,35 @@ describe('the receipt workflow is reporting only', () => {
       'cancel-in-progress': false,
     });
     expect(JSON.stringify(doc.jobs.receipt)).not.toContain('github.event.workflow_run.id');
+  });
+});
+
+describe('a receipt reports each alarm once (2026-12-13)', () => {
+  it('reads the time of the last receipt on the log, not of cycle results or other comments', () => {
+    const comments = [
+      {
+        body: 'Post-cutover audit for run 1 (cycle 2026-12-13 04:00 CST, SEALED): OVERALL PASS',
+        created_at: '2026-12-13T10:25:34Z',
+      },
+      { body: 'Cycle: 2026-12-13 07:00 CST', created_at: '2026-12-13T13:03:30Z' },
+      {
+        body: 'Post-cutover audit for run 2 (cycle 2026-12-13 07:00 CST, SEALED): OVERALL FAIL',
+        created_at: '2026-12-13T13:30:01Z',
+      },
+      { body: 'Cycle: 2026-12-13 10:00 CST', created_at: '2026-12-13T15:30:54Z' },
+    ];
+    expect(previousReceiptAt(comments)).toBe('2026-12-13T13:30:01Z');
+    expect(previousReceiptAt([])).toBeNull();
+    expect(
+      previousReceiptAt([{ body: 'Post-cutover audit for run 3 (x', created_at: 'not a time' }])
+    ).toBeNull();
+  });
+
+  it('passes it to the audit', () => {
+    const src = readFileSync(
+      resolve(__dirname, '../../scripts/ops/post-cutover-receipt.mjs'),
+      'utf8'
+    );
+    expect(src).toContain('alarmsSince: previousReceiptAt(comments)');
   });
 });
