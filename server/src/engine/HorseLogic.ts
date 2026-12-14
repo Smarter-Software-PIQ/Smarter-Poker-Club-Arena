@@ -97,6 +97,7 @@ import {
   holdemRiverCrChopBetGain,
   holdemRiverCrShares,
   holdemRiverCrShowdown,
+  holdemRiverCrStrongOnPeople,
   holdemRiverCrVerdict,
   HOLDEM_RIVER_CR_TIE_FOLD,
   HOLDEM_RIVER_CR_TIE_RAISE,
@@ -48142,6 +48143,15 @@ export class HorseLogic {
         const shares = holdemRiverCrShares(oppChecked ? 'xr' : 'r', toCall, winnable, own);
         if (shares === null) {
           if (tele) noteFire('holdem_river_raised_no_source_seen');
+          return decision;
+        }
+        // a call of a straight or better that beats a holding stands on people's table: nothing to price
+        if (
+          soFar === 'call' &&
+          shares.source === 'people' &&
+          holdemRiverCrStrongOnPeople(player.cards, board)
+        ) {
+          if (tele) noteFire('holdem_river_raised_stands_seen');
           return decision;
         }
         const sd = holdemRiverCrShowdown(player.cards, board);

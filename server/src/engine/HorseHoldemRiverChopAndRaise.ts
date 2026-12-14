@@ -175,11 +175,47 @@ export function holdemRiverCrBeatsAny(
   return false;
 }
 
+/**
+ * A straight or better that beats at least one holding: on people's table such a call is never folded, so its price
+ * is not computed (the screen stops at the first holding it beats).
+ */
+export function holdemRiverCrStrongOnPeople(
+  hero: readonly Card[],
+  board: readonly Card[]
+): boolean {
+  const p = pack(hero, board);
+  if (p === null || Math.floor(p.mine / CAT_UNIT) < CAT_STRAIGHT) return false;
+  return holdemRiverCrBeatsAny(hero, board) === true;
+}
+
+// The last showdown, by its seven cards: a node decided more than once (several seeds, a shadow re-decision) scores
+// its 990 holdings once. Same cards, same answer: a cache of one entry, never a different result.
+let lastKey = -1;
+let lastShowdown: HoldemRiverCrShowdown | null = null;
+function cardsKey(hero: readonly Card[], board: readonly Card[]): number {
+  let k = 0;
+  for (const c of board) k = k * 52 + holdemCardId(c);
+  for (const c of hero) k = k * 52 + holdemCardId(c);
+  return k;
+}
+
 /** The full showdown. Null when the cards do not make a river. */
 export function holdemRiverCrShowdown(
   hero: readonly Card[],
   board: readonly Card[]
 ): HoldemRiverCrShowdown | null {
+  if (hero.length !== 2 || board.length !== 5) return null;
+  const key = cardsKey(hero, board);
+  if (key === lastKey && lastShowdown !== null) return lastShowdown;
+  const sd = showdownOf(hero, board);
+  if (sd !== null) {
+    lastKey = key;
+    lastShowdown = sd;
+  }
+  return sd;
+}
+
+function showdownOf(hero: readonly Card[], board: readonly Card[]): HoldemRiverCrShowdown | null {
   const p = pack(hero, board);
   if (p === null) return null;
   const { bits, dead, mine } = p;

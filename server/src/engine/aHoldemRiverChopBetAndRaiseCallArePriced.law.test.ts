@@ -121,6 +121,18 @@ describe('LAW: the arithmetic of ties on the river', () => {
     }
   });
 
+  it('G-b: the one-entry showdown cache never answers for other cards', () => {
+    const a1 = holdemRiverCrShowdown(cards('2hAh'), cards(WHEEL)) as HoldemRiverCrShowdown;
+    const b = holdemRiverCrShowdown(cards('6h7h'), cards(WHEEL)) as HoldemRiverCrShowdown;
+    const a2 = holdemRiverCrShowdown(cards('2hAh'), cards(WHEEL)) as HoldemRiverCrShowdown;
+    expect(b.wins).toBeGreaterThan(0);
+    expect(a2.wins).toBe(0);
+    expect(a2).toEqual(a1);
+    // the same seven cards in another order: the same holdings, the same answer
+    const c = holdemRiverCrShowdown(cards('Ah2h'), cards('2s4d3sAc5d')) as HoldemRiverCrShowdown;
+    expect({ ...c }).toEqual({ ...a1 });
+  });
+
   it('G-a: a tie returns half the pot, a win all of it, a loss costs the call (exact, with rake)', () => {
     const share = [1, 0, 0, 0, 0, 0];
     const prize = (200 + 100) * 0.95;
