@@ -334,6 +334,31 @@ class TableEngine {
     this.publicHandOnly();
   }
 
+  /** Another player published the same way: no cards this hand, with the engine's record for them. */
+  seatVillainNotDealtIn(record: 'CONNECTED' | 'SAT_OUT'): string {
+    const villainId = this.state.players.find((p) => p.user_id !== PLAYER)!.user_id;
+    this.state = {
+      ...this.state,
+      current_player: PLAYER,
+      players: this.state.players.map((p) =>
+        p.user_id === villainId
+          ? { ...p, cards: [], bet: 0, position: '', is_sitting_out: true }
+          : p
+      ),
+      disconnect_states: {
+        [PLAYER]: { state: 'CONNECTED', sinceMs: Date.now(), graceDeadlineMs: null },
+        [villainId]: {
+          state: record,
+          sinceMs: Date.now(),
+          graceDeadlineMs: null,
+          sitOutReason: record === 'SAT_OUT' ? 'voluntary' : null,
+        },
+      },
+    } as typeof this.state;
+    this.publicHandOnly();
+    return villainId;
+  }
+
   giveHeroTurn(): void {
     this.state = { ...this.state, current_player: PLAYER };
     this.publicHandOnly();
@@ -1102,6 +1127,31 @@ test.describe('a player who just sat down', () => {
       engine.seatHeroNotDealtIn('SAT_OUT');
       await expect(page.locator('[data-state="sitting-out"]')).toBeVisible();
       await expect(page.getByRole('button', { name: "I'm Back" })).toBeVisible();
+    } finally {
+      engine.dispose();
+    }
+  });
+});
+
+test.describe('another player who just sat down', () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 3,
+  });
+  test.setTimeout(150_000);
+  test('reads Joining to the table, and Sitting Out only when they sat out', async ({ page }) => {
+    const engine = await openTable(page, SCENARIOS[2]);
+    try {
+      engine.seatVillainNotDealtIn('CONNECTED');
+      const villains = page.locator('.seat-wrapper:not(.seat-wrapper--hero)');
+      await expect(villains.getByTestId('seat-joining-badge')).toHaveCount(1);
+      await expect(villains.getByText(/Sitting Out/i)).toHaveCount(0);
+
+      engine.seatVillainNotDealtIn('SAT_OUT');
+      await expect(villains.getByTestId('seat-joining-badge')).toHaveCount(0);
+      await expect(villains.getByText(/Sitting Out/i)).toHaveCount(1);
     } finally {
       engine.dispose();
     }

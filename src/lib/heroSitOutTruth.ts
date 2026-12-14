@@ -65,3 +65,30 @@ export function heroSeatIsWaitingForFirstDeal(facts: HeroSitOutFacts): boolean {
     !heroSeatIsSittingOut(facts)
   );
 }
+
+/**
+ * ANY OTHER CASH SEAT, the same truth (Dan 2026-12-13: "FULLY BUILD, FIX AND
+ * ENHANCE ALL OF THESE"). The roster flag marks a villain who has just sat
+ * down exactly as it marks one who sat out, so every player at the table read
+ * the newcomer's seat as "Sitting Out". A seat with chips that the roster
+ * says is not dealt in, and that the engine's sit-out record does not list as
+ * sat out, is joining.
+ *
+ * Deliberately narrower than the hero's rule: it speaks only when the
+ * snapshot carried sit-out records at all (an engine that publishes none
+ * keeps the old badge), and never for an empty stack, which is a bust waiting
+ * on a rebuy decision and not an arrival.
+ */
+export function seatIsWaitingForFirstDeal(seat: {
+  seatStatus: string | null | undefined;
+  stack: number | null | undefined;
+  engineSitOutState: DisconnectFsmState | null | undefined;
+  engineRecordsPresent: boolean;
+}): boolean {
+  return (
+    seat.seatStatus === 'sitting_out' &&
+    seat.engineRecordsPresent &&
+    seat.engineSitOutState !== 'SAT_OUT' &&
+    Number(seat.stack) > 0
+  );
+}
