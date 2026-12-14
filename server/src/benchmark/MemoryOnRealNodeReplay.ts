@@ -52,7 +52,9 @@ import {
   styleSwitchDecisionOpts,
 } from '../engine/HorseStyleSwitch.js';
 import {
+  OMAHA_BET_READ_EVERY_HAND_GAMES,
   OPPONENT_RECORD_RECENT_HOURS,
+  omahaBetReadEveryHandBuilder,
   omahaBetReadLearn,
   omahaBetReadReset,
   type OmahaBetReadHand,
@@ -162,7 +164,14 @@ export interface PeopleExportDay {
  *  record a decision reads is reset at the latest boot at or before it and holds exactly the timed hands settled later
  *  than that boot minus the window and strictly before the decision (never the decided hand). A decision before the
  *  first boot given keeps the whole record (counted in `nodesBeforeFirstBoot` by the caller's meta). Export hands with
- *  no known time are never learned while boots are given (their count is `dayRuleHands`): the window needs a time. */
+ *  no known time are never learned while boots are given (their count is `dayRuleHands`): the window needs a time.
+ *  THE HANDS THE BOOT READ DOES NOT LOAD (opt-in, `others` given with `boots`; horse-memory-replay.ts
+ *  --betread-every-hand; option omahaBettorRecordCoversRaisesAndEveryHand): production's live learner learns EVERY hand
+ *  a worker completes, but the boot read loads only the hands a person was dealt into. With these hands given (each
+ *  with its own time), the replayed record holds them the way a worker does: a hand later than the installed boot and
+ *  strictly before the decision is learned into the record (the live learner), and at each boot the hands of the 72 h
+ *  before it go to the every-hand layer, one game at a time, newest first up to its cap
+ *  (HorseOmahaBetRead.omahaBetReadEveryHandBuilder), which a decision reads only with that option on. */
 export class AsOfBetRead {
   private readonly days: PeopleExportDay[];
   private at = 0;
@@ -192,11 +201,29 @@ export class AsOfBetRead {
   rebuilds = 0;
   inRecord = 0;
   beforeFirstBoot = 0;
+  /** the hands the boot read does not load (ascending by time), or null (not given: the record of before) */
+  private readonly others: Array<{ h: PeopleExportHand; atMs: number }> | null;
+  private nextOther = 0;
+  /** those hands: how many were given, how many the live learner learned, and how many the every-hand layer of the
+   *  installed boot holds */
+  readonly otherHands: number;
+  othersLearnedLive = 0;
+  everyHandLayerHands = 0;
   constructor(
     days: readonly PeopleExportDay[],
     handTimes: ReadonlyMap<string, number> | null = null,
-    boots: readonly number[] | null = null
+    boots: readonly number[] | null = null,
+    others: ReadonlyArray<{ h: PeopleExportHand; atMs: number }> | null = null
   ) {
+    if (others !== null && boots === null)
+      throw new Error('AsOfBetRead: the hands the boot read does not load need the engine boots');
+    this.others =
+      others === null
+        ? null
+        : [...others]
+            .filter((x) => Number.isFinite(x.atMs))
+            .sort((a, b) => a.atMs - b.atMs || (a.h.id < b.h.id ? -1 : a.h.id > b.h.id ? 1 : 0));
+    this.otherHands = this.others?.length ?? 0;
     if (boots !== null) {
       if (handTimes === null)
         throw new Error('AsOfBetRead: engine boots need the hand times (hand as-of)');
@@ -221,6 +248,34 @@ export class AsOfBetRead {
     this.timedHands = this.timed.length;
     this.dayRuleHands = this.days.reduce((n, d) => n + d.hands.length, 0);
     omahaBetReadReset();
+  }
+  /** A boot: the hands of (from, boot] the boot read does not load become the every-hand layer (the reset dropped the
+   *  one before), one game at a time, newest first; the live learner goes on from the boot. */
+  private rebuildEveryHand(from: number, bootMs: number): void {
+    const others = this.others!;
+    let lo = 0;
+    while (lo < others.length && others[lo]!.atMs <= from) lo++;
+    let hi = lo;
+    while (hi < others.length && others[hi]!.atMs <= bootMs) hi++;
+    this.nextOther = hi;
+    this.everyHandLayerHands = 0;
+    for (const game of OMAHA_BET_READ_EVERY_HAND_GAMES) {
+      const b = omahaBetReadEveryHandBuilder(game, {
+        sinceMs: from,
+        throughMs: bootMs,
+        nowMs: bootMs,
+      });
+      if (!b) continue;
+      const hands: OmahaBetReadHand[] = [];
+      for (let i = hi - 1; i >= lo; i--) {
+        const x = others[i]!;
+        if (x.h.gv !== game) continue;
+        const hand = productionBetReadHandOf(x.h);
+        if (hand) hands.push({ ...hand, handTimestampMs: x.atMs });
+      }
+      this.everyHandLayerHands += b.add(hands);
+      b.commit();
+    }
   }
   private learnOne(h: PeopleExportHand, atMs: number | null): void {
     const hand = productionBetReadHandOf(h);
@@ -256,6 +311,7 @@ export class AsOfBetRead {
           let i = 0;
           while (i < this.timed.length && this.timed[i]!.atMs <= from) i++;
           this.nextTimed = i;
+          if (this.others) this.rebuildEveryHand(from, this.bootsMs[b]!);
         }
         if (this.bootAt < 0) this.beforeFirstBoot++;
       }
@@ -269,6 +325,14 @@ export class AsOfBetRead {
         if (x.h.id === excludeHandId) this.held = x;
         else this.learnOne(x.h, x.atMs);
       }
+      // the live learner: every hand a worker completed since the installed boot, the boot read's kind or not
+      if (this.others)
+        while (this.nextOther < this.others.length && this.others[this.nextOther]!.atMs < tMs) {
+          const x = this.others[this.nextOther++]!;
+          const before = this.learned;
+          this.learnOne(x.h, x.atMs);
+          if (this.learned !== before) this.othersLearnedLive++;
+        }
     }
     if (this.bootsMs) return this.inRecord;
     while (this.at < this.days.length && tMs >= this.days[this.at]!.dayMs + 2 * 86_400_000) {
@@ -335,6 +399,8 @@ export interface MemoryMode {
   /** present only with --betread-boots: how many engine boots the bet-read record restarts at (each rebuilt from the
    *  72 h before it, as production's workers rebuild it); absent = one record that never restarts */
   betReadBoots?: number;
+  /** the hands the boot read does not load were given (--betread-every-hand): their count */
+  betReadEveryHand?: number;
 }
 
 /** The as-of HUD input: hand_history rows (OpponentHudAsOf) and, optionally, the stored population of each family. */
@@ -398,6 +464,8 @@ export function memoryModeOf(inputs: MemoryInputs): MemoryMode {
   };
   if (inputs.betRead?.handAsOf) mode.betReadAsOf = 'hand';
   if (inputs.betRead?.bootsMs) mode.betReadBoots = inputs.betRead.bootsMs.length;
+  if (inputs.betRead && inputs.betRead.otherHands > 0)
+    mode.betReadEveryHand = inputs.betRead.otherHands;
   if ((mode.memory === 'off' || mode.betRead === 'none') && inputs.allowMemoryOff !== true)
     throw new Error(
       'memory-on replay: opponent history and the production bet-read learner are both required (a memory-off grade missed the leaks of 2026-11-28); pass allowMemoryOff to run without them, and the output says so'

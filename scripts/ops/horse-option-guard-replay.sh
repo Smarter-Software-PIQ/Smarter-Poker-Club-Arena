@@ -5,6 +5,12 @@
 #
 #   GUARD_PSQL=<read-only psql command> bash scripts/ops/horse-option-guard-replay.sh \
 #     --option <name> --since <ISO, UTC> --out <dir> [--mix-since <ISO>] [--cache <dir>] [--hist-days 18]
+#     [--betread-every-hand <dir>]
+#
+# --betread-every-hand <dir>: an export of the PLO4/PLO5 cash hands the boot read does not load (no person dealt in),
+# one q-YYYY-MM-DD.jsonl.gz per UTC day (the people-export shape plus `ca`, the created time in epoch ms). Handed to
+# the replay unchanged: the live learner learns them since each boot in both arms, and each boot's 72 h go to the
+# every-hand layer that option omahaBettorRecordCoversRaisesAndEveryHand reads. Without it the replay is as before.
 #
 # Steps, each SELECT-only behind `SET default_transaction_read_only = on`:
 #   1. the live switch rows, with <option> forced OFF: the replay's `off` arm is production without
@@ -23,7 +29,7 @@
 # It never writes to the database and never changes a switch. Run it from a checkout whose server/
 # has its dependencies installed. Mac load rule: refuses when the 1-minute load is above 60.
 set -euo pipefail
-OPTION=""; SINCE=""; OUT=""; MIX=""; CACHE=""; HDAYS=18
+OPTION=""; SINCE=""; OUT=""; MIX=""; CACHE=""; HDAYS=18; EVERY=""
 while [ $# -gt 0 ]; do
   case "$1" in
     --option) OPTION=$2; shift 2 ;;
@@ -32,6 +38,7 @@ while [ $# -gt 0 ]; do
     --mix-since) MIX=$2; shift 2 ;;
     --cache) CACHE=$2; shift 2 ;;
     --hist-days) HDAYS=$2; shift 2 ;;
+    --betread-every-hand) EVERY=$2; shift 2 ;;
     *) echo "unknown argument $1" >&2; exit 64 ;;
   esac
 done
@@ -40,6 +47,7 @@ done
 [ -n "$OUT" ] || { echo "--out <dir>" >&2; exit 64; }
 [ -z "$MIX" ] || [[ "$MIX" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}T[0-9:.]+(Z|[+-][0-9]{2}:[0-9]{2})$ ]] || { echo "--mix-since <ISO with zone>" >&2; exit 64; }
 [[ "$HDAYS" =~ ^[0-9]+$ ]] || { echo "--hist-days <n>" >&2; exit 64; }
+[ -z "$EVERY" ] || [ -d "$EVERY" ] || { echo "--betread-every-hand <dir>" >&2; exit 64; }
 : "${GUARD_PSQL:?set GUARD_PSQL to a read-only psql command for production}"
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 if command -v sysctl >/dev/null 2>&1; then
@@ -161,7 +169,7 @@ export TMPDIR=$R/tmp SUPABASE_URL=https://supabase.invalid SUPABASE_SERVICE_ROLE
 log=$R/out/node.log; outl=$R/out/people-onoff.jsonl
 ( cd $ROOT/server && exec nice -n 10 node --max-old-space-size=8192 --import tsx scripts/horse-memory-replay.ts --job $R/job-people.json \
     --switch $R/switch-rows.json --out $outl.tmp --history $R/hist --betread $R/betread --betread-hand-asof --betread-boots $R/boots.json --seeds 1,7,42 \
-    --arms on=$OPTION ) > $log 2>&1 &
+    ${EVERY:+--betread-every-hand "$EVERY"} --arms on=$OPTION ) > $log 2>&1 &
 pid=$!
 # the replay can sit idle after writing every node (an open handle): stop it once 'done N nodes' is logged and the file is whole
 while kill -0 $pid 2>/dev/null; do

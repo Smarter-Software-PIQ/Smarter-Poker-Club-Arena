@@ -1,0 +1,135 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "omahaBettorRecordCoversRaisesAndEveryHand",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO4/PLO5 cash turn and river, a Horse facing a bet or raise heads-up: the facing-bet price reads the bettor's own record for a RAISE as for a bet (his first-raise cell) and reads a per-game every-hand layer when one is committed (no loader in this landing: the record is the boot read's and the live learner's, as off), the same for every bettor; a receipt says when the cell was empty (lead-20 plo-horsebettor 2026-12-13; default off, read === true); PLO6, tournaments, bomb pots and Hold'em untouched",
+    "since": "V94",
+    "receipts": [
+      {
+        "key": "omaha_bettor_record_raise_read",
+        "consumer": "HorseLogic omahaFacingBetEvRule (omahaBettorRecordCoversRaisesAndEveryHand)",
+        "note": "the facing-bet price read the raiser's own first-raise cell of the street and it held a shown raise (omahaBettorRecordCoversRaisesAndEveryHand)",
+        "since": "V94"
+      },
+      {
+        "key": "omaha_bettor_record_cell_empty",
+        "consumer": "HorseLogic omahaFacingBetEvRule (omahaBettorRecordCoversRaisesAndEveryHand)",
+        "note": "the facing-bet price looked up the bettor's own record cell (bet or raise) and it held no shown wager: the price stood on people's cell alone (omahaBettorRecordCoversRaisesAndEveryHand)",
+        "since": "V94"
+      },
+      {
+        "key": "omaha_bettor_record_changed",
+        "consumer": "HorseLogic.decide (omahaBettorRecordCoversRaisesAndEveryHand)",
+        "note": "the decision with the raise cell and the every-hand record differs in action from the same decision without them, same RNG position (omahaBettorRecordCoversRaisesAndEveryHand)",
+        "since": "V94"
+      },
+      {
+        "key": "omaha_bettor_record_every_hand_read",
+        "consumer": "HorseLogic.decide (omahaBettorRecordCoversRaisesAndEveryHand)",
+        "note": "a record read of the decision took counts from its game's every-hand layer (omahaBettorRecordCoversRaisesAndEveryHand)",
+        "since": "V94"
+      },
+      {
+        "key": "omaha_bettor_record_every_hand_not_ready_seen",
+        "consumer": "HorseLogic.decide (omahaBettorRecordCoversRaisesAndEveryHand)",
+        "note": "the option was on but its game's every-hand layer was not committed (no loader in this landing: always): the recent store was read (omahaBettorRecordCoversRaisesAndEveryHand)",
+        "since": "V94"
+      }
+    ]
+  },
+  "handReceipts": {
+    "ruleReceipts": ["omaha_bettor_record_changed"]
+  },
+  "omahaGameScope": true,
+  "omahaBasis": "FACING_BET_EV",
+  "omahaReferenceRuleBasis": {
+    "omaha_bettor_record_raise_read": "FACING_BET_EV",
+    "omaha_bettor_record_cell_empty": "FACING_BET_EV",
+    "omaha_bettor_record_changed": "FACING_BET_EV",
+    "omaha_bettor_record_every_hand_read": {
+      "kind": "exempt",
+      "exemption": "input",
+      "why": "the load of the record the bettor's own bet and raise reads come from (every hand of the 72 h boot window): an input of the facing-bet price's record comparison, not a rule site"
+    },
+    "omaha_bettor_record_every_hand_not_ready_seen": {
+      "kind": "exempt",
+      "exemption": "input",
+      "why": "the load of the record the bettor's own bet and raise reads come from (every hand of the 72 h boot window): an input of the facing-bet price's record comparison, not a rule site"
+    }
+  },
+  "omahaClass": {
+    "cls": "priced",
+    "note": "inside omahaFacingBetEv's heads-up people price on the PLO4/PLO5 cash turn and river: the bettor's own shown raises move the raise price as his shown bets move the bet price, read from every hand of the boot window (default OFF)"
+  },
+  "costLaw": "engine/anOmahaBettorRecordCoversRaisesAndEveryHandIsFast.law.test.ts",
+  "shadowStage": {
+    "games": [4, 5],
+    "streets": ["turn", "river"],
+    "companions": ["omahaFacingBetEv", "omahaFacingBetPriorIsPeopleMeasured"]
+  },
+  "actedReceipts": {
+    "prefixes": [
+      "omaha_bettor_record_raise_read",
+      "omaha_bettor_record_cell_empty",
+      "omaha_bettor_record_changed",
+      "omaha_bettor_record_every_hand_read"
+    ]
+  },
+  "league": [
+    {
+      "name": "{variant}_omaha_bettor_record_covers_raises_and_every_hand",
+      "variants": ["plo4", "plo5"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "omahaFacingBetEv": true,
+        "omahaFacingBetPriorIsPeopleMeasured": true,
+        "omahaBettorRecordCoversRaisesAndEveryHand": true
+      },
+      "b": {
+        "omahaFacingBetEv": true,
+        "omahaFacingBetPriorIsPeopleMeasured": true
+      }
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorseBettorRecordEveryHand.ts": "the default-off every-hand boot record's page row and learner hand (lead-20 plo-horsebettor, 2026-12-13, omahaBettorRecordCoversRaisesAndEveryHand): what the bettor's record is rebuilt from"
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "restoreFastRandom": [
+        2,
+        "omahaBettorRecordCoversRaisesAndEveryHand's per-hand receipt counterfactual: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "saveFastRandom": [
+        1,
+        "omahaBettorRecordCoversRaisesAndEveryHand's per-hand receipt counterfactual: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "withBrainTelemetrySuspended": [
+        1,
+        "omahaBettorRecordCoversRaisesAndEveryHand's per-hand receipt counterfactual: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "withHorseDeepDiveCapture": [
+        1,
+        "omahaBettorRecordCoversRaisesAndEveryHand's per-hand receipt counterfactual: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ]
+    },
+    "methods": {
+      "HorseLogic.decide": [
+        1,
+        "omahaBettorRecordCoversRaisesAndEveryHand's per-hand receipt counterfactual: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ]
+    },
+    "assigns": {
+      "null": [
+        1,
+        "omahaBettorRecordCoversRaisesAndEveryHand's per-hand receipt counterfactual: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ],
+      "off": [
+        2,
+        "omahaBettorRecordCoversRaisesAndEveryHand's per-hand receipt counterfactual: the same decision re-made with the option off on the rewound RNG, telemetry suspended and the deep-dive collector detached; it decides nothing"
+      ]
+    }
+  }
+}
