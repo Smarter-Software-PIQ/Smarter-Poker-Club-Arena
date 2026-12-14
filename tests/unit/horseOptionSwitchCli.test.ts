@@ -2,6 +2,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
+// 2026-12-13 tools20: the pickup bar from the engine and the style holder's receipts in status
+import {
+  DEFAULT_MIN_PICKUP_WORKERS as PICKUP_FLOOR,
+  buildStyleConfigReceiptsSql,
+  engineDecisionWorkerCount,
+  resolvePickupMinWorkers,
+  summarizeStyleConfigReceipts,
+} from '../../scripts/ops/horse-option-switch-lib.mjs';
 import {
   LEGAL_STATES,
   assertSafeOptionName,
@@ -39,11 +47,6 @@ import {
   parseReleaseDefaultOnOptions,
   parseSupabaseQueryJson,
   sqlLiteral,
-  DEFAULT_MIN_PICKUP_WORKERS,
-  engineDecisionWorkerCount,
-  resolvePickupMinWorkers,
-  buildStyleConfigReceiptsSql,
-  summarizeStyleConfigReceipts,
 } from '../../scripts/ops/horse-option-switch-lib.mjs';
 import { readWhitelistStates, runCli } from '../../scripts/ops/horse-option-switch.mjs';
 
@@ -1180,178 +1183,6 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
       expect(pickupRes.data.delta).toBe(8);
     });
 
-    it('verify-pickup takes its worker bar from the engine (4 decision workers since 2026-12-13), not a fixed 8', async () => {
-      const fourWorkers = healthyEngine({
-        liveHorseDecision: { phase: 'ready', workerCount: 4, workers: [{}, {}, {}, {}] },
-      });
-      const m = createMockDeps({
-        telemetryRows: [
-          { feature: 'option_switch_styleTightPlayerExploit_on_shadow_seen', fires: 6 },
-        ],
-      });
-      m.deps.fetchHealth = vi.fn(async () => fourWorkers);
-      const res = await runCli(
-        ['verify-pickup', 'styleTightPlayerExploit', 'on_shadow', '--baseline', '2'],
-        m.deps
-      );
-      expect(res.exitCode).toBe(0);
-      expect(res.data.delta).toBe(4);
-      expect(res.data.minWorkers).toBe(4);
-      expect(res.data.minWorkersSource).toContain('engine /health');
-      // three of the four workers picked it up: FAIL
-      const m3 = createMockDeps({
-        telemetryRows: [
-          { feature: 'option_switch_styleTightPlayerExploit_on_shadow_seen', fires: 5 },
-        ],
-      });
-      m3.deps.fetchHealth = vi.fn(async () => fourWorkers);
-      const res3 = await runCli(
-        ['verify-pickup', 'styleTightPlayerExploit', 'on_shadow', '--baseline', '2'],
-        m3.deps
-      );
-      expect(res3.exitCode).toBe(2);
-      // an explicit --min-workers still wins, and the engine is not asked
-      const m8 = createMockDeps({
-        telemetryRows: [
-          { feature: 'option_switch_styleTightPlayerExploit_on_shadow_seen', fires: 6 },
-        ],
-      });
-      m8.deps.fetchHealth = vi.fn(async () => fourWorkers);
-      const res8 = await runCli(
-        [
-          'verify-pickup',
-          'styleTightPlayerExploit',
-          'on_shadow',
-          '--baseline',
-          '2',
-          '--min-workers',
-          '8',
-        ],
-        m8.deps
-      );
-      expect(res8.exitCode).toBe(2);
-      expect(m8.deps.fetchHealth).not.toHaveBeenCalled();
-    });
-
-    it('status prints the style holder receipts: its alarms and its hold (2026-12-13)', async () => {
-      const NOW = '2026-12-13T10:33:00Z';
-      const styleRows = [
-        {
-          feature: 'style_switch_config_unreadable_seen',
-          fires: 8,
-          last_at: '2026-12-13T10:32:30Z',
-        },
-        {
-          feature: 'style_switch_config_held_last_good_seen',
-          fires: 8,
-          last_at: '2026-12-13T10:32:30Z',
-        },
-        {
-          feature: 'style_switch_config_held_last_good_le5min_seen',
-          fires: 8,
-          last_at: '2026-12-13T10:32:30Z',
-        },
-        {
-          feature: 'option_switch_config_unreadable_seen',
-          fires: 8,
-          last_at: '2026-12-13T10:32:30Z',
-        },
-      ];
-      const m = createMockDeps();
-      const inner = m.deps.queryDb;
-      m.deps.queryDb = vi.fn((sql: string) =>
-        sql.includes('style\\_switch\\_config') ? styleRows : inner(sql)
-      );
-      const text = await runCli(['status', '--now', NOW], m.deps);
-      expect(text.exitCode).toBe(0);
-      const out = m.stdoutLines.join('\n');
-      expect(out).toContain(
-        'style holder configuration: alarms style_switch_config_unreadable_seen=8; hold: HOLDING LAST GOOD NOW (8 worker check(s), oldest held read <= 5 min'
-      );
-      const json = await runCli(['status', '--json', '--now', NOW], m.deps);
-      expect(json.data.styleConfig.hold).toBe('holding');
-      expect(json.data.styleConfig.alarms).toEqual([
-        {
-          feature: 'style_switch_config_unreadable_seen',
-          fires: 8,
-          lastAt: '2026-12-13T10:32:30Z',
-        },
-      ]);
-      expect(buildStyleConfigReceiptsSql().startsWith('SELECT ')).toBe(true);
-    });
-
-    it('the style holder summary: none, held earlier, expired, and unknown (never reported as none)', () => {
-      const NOW = '2026-12-13T12:00:00Z';
-      expect(summarizeStyleConfigReceipts([], NOW)).toMatchObject({ hold: 'none', alarms: [] });
-      expect(summarizeStyleConfigReceipts([], NOW).line).toBe('alarms none (0); hold: none');
-      const earlier = [
-        {
-          feature: 'style_switch_config_held_last_good_seen',
-          fires: 4,
-          last_at: '2026-12-13T10:32:30Z',
-        },
-        {
-          feature: 'style_switch_config_held_last_good_le15min_seen',
-          fires: 1,
-          last_at: '2026-12-13T10:32:30Z',
-        },
-      ];
-      expect(summarizeStyleConfigReceipts(earlier, NOW)).toMatchObject({
-        hold: 'held_earlier',
-        oldestHeldReadMinutes: 15,
-      });
-      const expiredNow = [
-        ...earlier,
-        {
-          feature: 'style_switch_config_hold_expired_seen',
-          fires: 2,
-          last_at: '2026-12-13T11:58:00Z',
-        },
-      ];
-      const ex = summarizeStyleConfigReceipts(expiredNow, NOW);
-      expect(ex.hold).toBe('expired');
-      expect(ex.line).toContain('HOLD EXPIRED, STYLE OPTIONS OFF NOW');
-      expect(
-        summarizeStyleConfigReceipts(
-          [{ feature: 'style_switch_config_held_last_good_seen', fires: 1, last_at: null }],
-          NOW
-        ).hold
-      ).toBe('unknown');
-    });
-
-    it('the worker bar never silently becomes 0: no count, a 0 count or an unreachable engine fall back to the floor', () => {
-      expect(DEFAULT_MIN_PICKUP_WORKERS).toBeGreaterThanOrEqual(1);
-      expect(engineDecisionWorkerCount({ liveHorseDecision: { workerCount: 4 } })).toBe(4);
-      expect(engineDecisionWorkerCount({ liveHorseDecision: { workers: [{}, {}] } })).toBe(2);
-      expect(
-        engineDecisionWorkerCount({ liveHorseDecision: { workerCount: 0, workers: [] } })
-      ).toBeNull();
-      expect(engineDecisionWorkerCount({ error: 'HTTP 503' })).toBeNull();
-      expect(engineDecisionWorkerCount(null)).toBeNull();
-      for (const health of [
-        null,
-        { error: 'timeout' },
-        { liveHorseDecision: { workerCount: 0 } },
-      ]) {
-        const bar = resolvePickupMinWorkers({ health });
-        expect(bar.minWorkers).toBe(DEFAULT_MIN_PICKUP_WORKERS);
-        expect(bar.source).toContain('fallback floor');
-      }
-      expect(
-        resolvePickupMinWorkers({ flag: 3, health: { liveHorseDecision: { workerCount: 4 } } })
-      ).toEqual({
-        minWorkers: 3,
-        source: '--min-workers',
-      });
-      expect(() =>
-        evaluatePickup({
-          option: 'styleTightPlayerExploit',
-          expectedState: 'on',
-          minWorkers: resolvePickupMinWorkers({ flag: 0 }).minWorkers,
-        })
-      ).toThrow(/must be >= 1/);
-    });
-
     it('parseCliArgs handles --workdir and rejects unknown flags and invalid integer flags', () => {
       const parsed = parseCliArgs([
         'status',
@@ -1554,6 +1385,178 @@ describe('Horse Option Switch CLI — core guards & lib', () => {
       expect(refused.data.failures.map((f: { code: string }) => f.code)).toContain(
         'SHADOW_WOULD_DISABLE_LIVE_ON_ROW'
       );
+    });
+
+    it('verify-pickup takes its worker bar from the engine (4 decision workers since 2026-12-13), not a fixed 8', async () => {
+      const fourWorkers = healthyEngine({
+        liveHorseDecision: { phase: 'ready', workerCount: 4, workers: [{}, {}, {}, {}] },
+      });
+      const m = createMockDeps({
+        telemetryRows: [
+          { feature: 'option_switch_styleTightPlayerExploit_on_shadow_seen', fires: 6 },
+        ],
+      });
+      m.deps.fetchHealth = vi.fn(async () => fourWorkers);
+      const res = await runCli(
+        ['verify-pickup', 'styleTightPlayerExploit', 'on_shadow', '--baseline', '2'],
+        m.deps
+      );
+      expect(res.exitCode).toBe(0);
+      expect(res.data.delta).toBe(4);
+      expect(res.data.minWorkers).toBe(4);
+      expect(res.data.minWorkersSource).toContain('engine /health');
+      // three of the four workers picked it up: FAIL
+      const m3 = createMockDeps({
+        telemetryRows: [
+          { feature: 'option_switch_styleTightPlayerExploit_on_shadow_seen', fires: 5 },
+        ],
+      });
+      m3.deps.fetchHealth = vi.fn(async () => fourWorkers);
+      const res3 = await runCli(
+        ['verify-pickup', 'styleTightPlayerExploit', 'on_shadow', '--baseline', '2'],
+        m3.deps
+      );
+      expect(res3.exitCode).toBe(2);
+      // an explicit --min-workers still wins, and the engine is not asked
+      const m8 = createMockDeps({
+        telemetryRows: [
+          { feature: 'option_switch_styleTightPlayerExploit_on_shadow_seen', fires: 6 },
+        ],
+      });
+      m8.deps.fetchHealth = vi.fn(async () => fourWorkers);
+      const res8 = await runCli(
+        [
+          'verify-pickup',
+          'styleTightPlayerExploit',
+          'on_shadow',
+          '--baseline',
+          '2',
+          '--min-workers',
+          '8',
+        ],
+        m8.deps
+      );
+      expect(res8.exitCode).toBe(2);
+      expect(m8.deps.fetchHealth).not.toHaveBeenCalled();
+    });
+
+    it('status prints the style holder receipts: its alarms and its hold (2026-12-13)', async () => {
+      const NOW = '2026-12-13T10:33:00Z';
+      const styleRows = [
+        {
+          feature: 'style_switch_config_unreadable_seen',
+          fires: 8,
+          last_at: '2026-12-13T10:32:30Z',
+        },
+        {
+          feature: 'style_switch_config_held_last_good_seen',
+          fires: 8,
+          last_at: '2026-12-13T10:32:30Z',
+        },
+        {
+          feature: 'style_switch_config_held_last_good_le5min_seen',
+          fires: 8,
+          last_at: '2026-12-13T10:32:30Z',
+        },
+        {
+          feature: 'option_switch_config_unreadable_seen',
+          fires: 8,
+          last_at: '2026-12-13T10:32:30Z',
+        },
+      ];
+      const m = createMockDeps();
+      const inner = m.deps.queryDb;
+      m.deps.queryDb = vi.fn((sql: string) =>
+        sql.includes('style\\_switch\\_config') ? styleRows : inner(sql)
+      );
+      const text = await runCli(['status', '--now', NOW], m.deps);
+      expect(text.exitCode).toBe(0);
+      const out = m.stdoutLines.join('\n');
+      expect(out).toContain(
+        'style holder configuration: alarms style_switch_config_unreadable_seen=8; hold: HOLDING LAST GOOD NOW (8 worker check(s), oldest held read <= 5 min'
+      );
+      const json = await runCli(['status', '--json', '--now', NOW], m.deps);
+      expect(json.data.styleConfig.hold).toBe('holding');
+      expect(json.data.styleConfig.alarms).toEqual([
+        {
+          feature: 'style_switch_config_unreadable_seen',
+          fires: 8,
+          lastAt: '2026-12-13T10:32:30Z',
+        },
+      ]);
+      expect(buildStyleConfigReceiptsSql().startsWith('SELECT ')).toBe(true);
+    });
+
+    it('the style holder summary: none, held earlier, expired, and unknown (never reported as none)', () => {
+      const NOW = '2026-12-13T12:00:00Z';
+      expect(summarizeStyleConfigReceipts([], NOW)).toMatchObject({ hold: 'none', alarms: [] });
+      expect(summarizeStyleConfigReceipts([], NOW).line).toBe('alarms none (0); hold: none');
+      const earlier = [
+        {
+          feature: 'style_switch_config_held_last_good_seen',
+          fires: 4,
+          last_at: '2026-12-13T10:32:30Z',
+        },
+        {
+          feature: 'style_switch_config_held_last_good_le15min_seen',
+          fires: 1,
+          last_at: '2026-12-13T10:32:30Z',
+        },
+      ];
+      expect(summarizeStyleConfigReceipts(earlier, NOW)).toMatchObject({
+        hold: 'held_earlier',
+        oldestHeldReadMinutes: 15,
+      });
+      const expiredNow = [
+        ...earlier,
+        {
+          feature: 'style_switch_config_hold_expired_seen',
+          fires: 2,
+          last_at: '2026-12-13T11:58:00Z',
+        },
+      ];
+      const ex = summarizeStyleConfigReceipts(expiredNow, NOW);
+      expect(ex.hold).toBe('expired');
+      expect(ex.line).toContain('HOLD EXPIRED, STYLE OPTIONS OFF NOW');
+      expect(
+        summarizeStyleConfigReceipts(
+          [{ feature: 'style_switch_config_held_last_good_seen', fires: 1, last_at: null }],
+          NOW
+        ).hold
+      ).toBe('unknown');
+    });
+
+    it('the worker bar never silently becomes 0: no count, a 0 count or an unreachable engine fall back to the floor', () => {
+      expect(PICKUP_FLOOR).toBeGreaterThanOrEqual(1);
+      expect(engineDecisionWorkerCount({ liveHorseDecision: { workerCount: 4 } })).toBe(4);
+      expect(engineDecisionWorkerCount({ liveHorseDecision: { workers: [{}, {}] } })).toBe(2);
+      expect(
+        engineDecisionWorkerCount({ liveHorseDecision: { workerCount: 0, workers: [] } })
+      ).toBeNull();
+      expect(engineDecisionWorkerCount({ error: 'HTTP 503' })).toBeNull();
+      expect(engineDecisionWorkerCount(null)).toBeNull();
+      for (const health of [
+        null,
+        { error: 'timeout' },
+        { liveHorseDecision: { workerCount: 0 } },
+      ]) {
+        const bar = resolvePickupMinWorkers({ health });
+        expect(bar.minWorkers).toBe(PICKUP_FLOOR);
+        expect(bar.source).toContain('fallback floor');
+      }
+      expect(
+        resolvePickupMinWorkers({ flag: 3, health: { liveHorseDecision: { workerCount: 4 } } })
+      ).toEqual({
+        minWorkers: 3,
+        source: '--min-workers',
+      });
+      expect(() =>
+        evaluatePickup({
+          option: 'styleTightPlayerExploit',
+          expectedState: 'on',
+          minWorkers: resolvePickupMinWorkers({ flag: 0 }).minWorkers,
+        })
+      ).toThrow(/must be >= 1/);
     });
   });
 });
