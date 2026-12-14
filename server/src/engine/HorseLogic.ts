@@ -1357,6 +1357,19 @@ import {
   type PreflopDeterministicNote,
   type PreflopDeterministicSite,
 } from './HorsePreflopDeterministic.js';
+import {
+  makePpnrCtx,
+  ppnrCallJamEv,
+  ppnrJamEv,
+  ppnrPickSize,
+  ppnrPloThreeBetPrice,
+  ppnrRefusedRand,
+  type PpnrCaller,
+  type PpnrGame,
+  type PpnrGroup,
+  type PpnrNode,
+  type PpnrSite,
+} from './HorsePreflopPricedNeverRolled.js';
 import { anteOrbitCostBB } from './AnteMath.js';
 import {
   SATELLITE_SEAT_EQUITY_FIELD_MAX,
@@ -9663,6 +9676,12 @@ export function omahaVpipFloorByLimpIntent(
 
 /** preflopDecisionIsDeterministic: in the frame the VPIP-floor call is not drawn (UNPRICED: call iff q >= 0.5). */
 function vpipFloorCallRand(): () => number {
+  if (!preflopDeterministicFrame && ppnrFrame !== null)
+    return () => {
+      // horsePreflopIsPricedNeverRolled: owner ruling, the floor is met by a limp or limp-fold only (never this call)
+      notePpnr('vpip-floor-call');
+      return 1;
+    };
   if (!preflopDeterministicFrame) return fastRandom;
   return () => {
     notePreflopDeterministic('VPF-calldown');
@@ -10235,6 +10254,233 @@ function preflopSizeRand(site: PreflopDeterministicSite): () => number {
     notePreflopDeterministic(site);
     return 0.5;
   };
+}
+
+/** horsePreflopIsPricedNeverRolled: the options of the open node-seeded priced preflop frame (null = no frame). Set and
+ *  cleared only by the option's own frame in HorseLogic.decide; read by the preflop draw sites. */
+let ppnrFrame: HorseDecideOpts | null = null;
+/** How many preflop sites the open frame's decision priced in place of a draw (the per-hand receipt reads it). */
+let ppnrDecided = 0;
+
+/** The receipt of a preflop site the option priced (literal keys: the ledger finds each by its noteFire call). */
+function notePpnr(site: PpnrSite): void {
+  const opts = ppnrFrame;
+  if (!opts) return;
+  ppnrDecided++;
+  if (!telemetryOn(opts)) return;
+  switch (site) {
+    case 'size-open':
+    case 'size-3bet':
+    case 'size-4bet':
+    case 'size-plo-pot':
+      noteFire('horse_preflop_priced_never_rolled_size');
+      return;
+    case 'mix-three-bet-bluff':
+    case 'mix-squeeze-bluff':
+    case 'mix-four-bet-bluff':
+    case 'mix-slowplay-flat':
+    case 'mix-limp-trap':
+    case 'mix-bvb-limp':
+    case 'mix-limp-behind':
+    case 'persona-unit':
+      noteFire('horse_preflop_priced_never_rolled_mix');
+      return;
+    case 'nash-call':
+    case 'nash-push':
+    case 'nash-call2':
+    case 'solver-adherence':
+      noteFire('horse_preflop_priced_never_rolled_chart');
+      return;
+    case 'pf-call-band':
+      noteFire('horse_preflop_priced_never_rolled_band');
+      return;
+    case 'strength-jitter':
+      noteFire('horse_preflop_priced_never_rolled_unjittered');
+      return;
+    case 'plo-3bet-mix':
+      noteFire('horse_preflop_priced_never_rolled_plo_three_bet');
+      return;
+    case 'vpip-floor-call':
+      noteFire('horse_preflop_priced_never_rolled_vpip_floor');
+      return;
+    case 'refused-draw':
+      noteFire('horse_preflop_priced_never_rolled_refused_draw');
+      return;
+  }
+}
+
+/** The option's games: PLO4 / PLO5 cash and NLH cash (read as the older option reads them) and NLH tournaments. */
+function ppnrInScope(player: SeatPlayer, gs: HorseGameStateV2): boolean {
+  if (preflopDeterministicInScope(player, gs)) return true;
+  if (String(gs.gameVariant ?? '').toLowerCase() !== 'nlh') return false;
+  if (gs.bettingStructure === 'fixed_limit') return false;
+  if (!Array.isArray(player.cards) || player.cards.length !== 2) return false;
+  if ((gs.boardCount ?? 1) !== 1 || gs.communityCards2?.length || gs.communityCards3?.length)
+    return false;
+  if (gs.bombPot === true) return false;
+  return isTournamentMode(gs);
+}
+
+/** A seat's group from its count of seats behind it preflop (0 = big blind), as the measured tables group seats. */
+function ppnrGroupOf(behind: number, dealt: number): PpnrGroup {
+  if (behind <= 0) return 'bb';
+  if (behind === 1) return 'sb';
+  if (behind <= 3) return 'late';
+  const k = dealt - 1 - behind;
+  return k < Math.max(1, Math.floor((dealt - 4) / 2)) ? 'early' : 'middle';
+}
+
+/** The node the priced sites read (public state and the Horse's own cards only; no player id is a key). */
+function ppnrNodeFor(player: SeatPlayer, gs: HorseGameStateV2, opts: HorseDecideOpts): PpnrNode {
+  const bb = gs.bigBlind > 0 ? gs.bigBlind : 1;
+  const v13 = opts.v13 !== false;
+  const dealt = dealtHorseTableSize(gs, player.seat);
+  const game: PpnrGame =
+    (player.cards ?? []).length >= 4 ? 'plo' : isTournamentMode(gs) ? 'nlh_tourn' : 'nlh_cash';
+  const heroBehind = preflopPlayersBehind(player.seat, gs, v13) ?? 0;
+  let lastRaiser = -1;
+  let raised = false;
+  let limpers = 0;
+  let callers = 0;
+  for (const a of gs.actionHistory ?? []) {
+    if (a.stage !== 'preflop') continue;
+    if (
+      a.action === 'raise' ||
+      a.action === 'bet' ||
+      (a.action === 'all_in' && a.isFullRaise !== undefined)
+    ) {
+      raised = true;
+      lastRaiser = a.seat;
+      callers = 0;
+    } else if (a.action === 'call' || a.action === 'all_in') {
+      if (!raised) limpers++;
+      else callers++;
+    }
+  }
+  const raiser = lastRaiser >= 0 ? gs.players.find((p) => p.seat === lastRaiser) : undefined;
+  const raiserBehind = raiser ? (preflopPlayersBehind(raiser.seat, gs, v13) ?? 0) : null;
+  const postOrder = (seat: number): number => {
+    const d = seat - (gs.dealerSeat ?? 0);
+    return d <= 0 ? d + 1024 : d;
+  };
+  const toCall = Math.max(0, gs.currentBet - player.bet);
+  const behind = gs.players.filter((p) => {
+    if (p.seat === player.seat || p.is_folded || p.is_all_in || p.is_sitting_out) return false;
+    const b = preflopPlayersBehind(p.seat, gs, v13);
+    return (b !== null && b < heroBehind) || (p.bet ?? 0) < gs.currentBet - 1e-9;
+  }).length;
+  let f3b: number | null = null;
+  if (raiser && opts.mind !== false) {
+    try {
+      f3b = HorseMind.foldTo3BetOf(raiser.user_id);
+    } catch {
+      f3b = null;
+    }
+  }
+  const group = ppnrGroupOf(heroBehind, dealt);
+  return {
+    hand: { cards: player.cards, game },
+    bigBlind: bb,
+    pot: gs.pot,
+    toCall,
+    currentBet: gs.currentBet,
+    heroBet: player.bet,
+    heroStack: player.stack,
+    group,
+    raiserGroup: raiserBehind === null ? null : ppnrGroupOf(raiserBehind, dealt),
+    ipVsRaiser: raiser ? postOrder(player.seat) > postOrder(raiser.seat) : group === 'late',
+    behind,
+    callers,
+    limpers,
+    raiserStack: raiser ? raiser.stack : null,
+    raiserFoldTo3Bet: f3b,
+  };
+}
+
+/** The HorsePreflop context of the priced frame: the node, its receipts, and the PLO elite 3-bet price. */
+function ppnrCtxFor(player: SeatPlayer, gs: HorseGameStateV2, opts: HorseDecideOpts) {
+  const node = ppnrNodeFor(player, gs, opts);
+  let plo: boolean | null = null;
+  if (node.hand.game === 'plo' && node.raiserGroup !== null) {
+    const potTo = potLimitRaiseTo(gs.pot, gs.currentBet, node.toCall);
+    plo = ppnrPloThreeBetPrice(node, potTo);
+  }
+  return makePpnrCtx(node, notePpnr, plo);
+}
+
+/** The Nash chart's call of a jam, priced on chips against the chart's jam range of the jammer's seat. */
+function ppnrNashCallFires(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts,
+  jammerSeat: number,
+  depthOverrideBB?: number
+): boolean | null {
+  const bb = gs.bigBlind > 0 ? gs.bigBlind : 1;
+  const jammer = gs.players.find((p) => p.seat === jammerSeat);
+  if (!jammer) return null;
+  const jammerBehind = preflopPlayersBehind(jammerSeat, gs, opts.v13 !== false);
+  if (jammerBehind === null) return null;
+  const depth =
+    depthOverrideBB ?? Math.min(player.stack + player.bet, jammer.stack + jammer.bet) / bb;
+  const anteBB = anteOrbitCostBB(
+    gs.ante ?? 0,
+    dealtHorseTableSize(gs, player.seat),
+    bb,
+    gs.bigBlindAnte === true
+  );
+  const ev = ppnrCallJamEv({
+    cards: player.cards,
+    pot: gs.pot,
+    call: Math.min(Math.max(0, gs.currentBet - player.bet), player.stack),
+    bigBlind: bb,
+    anteBB,
+    jammerBehind: Math.max(1, jammerBehind),
+    depthBB: depth,
+  });
+  notePpnr('nash-call');
+  return ev === null ? null : ev > 0;
+}
+
+/** The Nash chart's open jam, priced on chips against the chart's calling ranges of every live seat behind. */
+function ppnrNashPushFires(
+  player: SeatPlayer,
+  gs: HorseGameStateV2,
+  opts: HorseDecideOpts
+): boolean | null {
+  const bb = gs.bigBlind > 0 ? gs.bigBlind : 1;
+  const v13 = opts.v13 !== false;
+  const heroBehind = preflopPlayersBehind(player.seat, gs, v13);
+  if (heroBehind === null) return null;
+  const callers: PpnrCaller[] = [];
+  for (const p of gs.players) {
+    if (p.seat === player.seat || p.is_folded || p.is_sitting_out) continue;
+    const b = preflopPlayersBehind(p.seat, gs, v13);
+    if (b === null || b >= heroBehind) continue;
+    callers.push({
+      kind: b === 0 ? 'bb' : b === 1 ? 'sb' : 'open',
+      total: p.stack + p.bet,
+      bet: p.bet,
+    });
+  }
+  callers.sort((x, y) => (x.kind === 'bb' ? 1 : 0) - (y.kind === 'bb' ? 1 : 0));
+  const anteBB = anteOrbitCostBB(
+    gs.ante ?? 0,
+    dealtHorseTableSize(gs, player.seat),
+    bb,
+    gs.bigBlindAnte === true
+  );
+  const ev = ppnrJamEv({
+    cards: player.cards,
+    heroTotal: player.stack + player.bet,
+    heroBet: player.bet,
+    pot: gs.pot,
+    bigBlind: bb,
+    anteBB,
+    callers,
+  });
+  notePpnr('nash-push');
+  return ev === null ? null : ev > 0;
 }
 
 /**
@@ -14164,6 +14410,19 @@ export function holdemPremiumAggression(
       openRaiseTo: () => holdemPremiumOpenRaiseTo(player, gs, opts),
       threeBetRaiseTo: (callers) => {
         const spot = cashThreeBetSizingSpot(player, gs);
+        if (spot && ppnrFrame !== null && preflopDeterministicFrame === null) {
+          const node = ppnrNodeFor(player, gs, opts);
+          notePpnr('size-3bet');
+          return ppnrPickSize(node, node.raiserGroup === null ? 'open' : '3bet', (u) =>
+            cashNlhThreeBetRaiseTo({
+              ...spot,
+              callers,
+              openTo: gs.currentBet,
+              bigBlind: gs.bigBlind,
+              rand: () => u,
+            })
+          ).to;
+        }
         return spot
           ? cashNlhThreeBetRaiseTo({
               ...spot,
@@ -14280,6 +14539,32 @@ function holdemPremiumOpenRaiseTo(
   );
   const straddled =
     gs.straddleActive === true && gs.currentBet > bb * 1.05 && gs.currentBet <= bb * 2.2;
+  const openArgs = {
+    seat: nlhOpenSeat({
+      position,
+      isButton: gs.dealerSeat !== undefined && player.seat === gs.dealerSeat,
+      trueHeadsUp: dealt === 2,
+    }),
+    depthBB: Math.min(heroTotal, deepest || heroTotal) / bb,
+    tournament: isTournamentMode(gs),
+    anteInPlay: (gs.ante ?? 0) > 0,
+    tableSize: dealt,
+    cashAction: gs.gameMode === 'cash' && opts.v85CashAction !== false,
+    openUnit: straddled ? gs.currentBet : bb,
+    bigBlind: bb,
+    limpers,
+    sizingMultiplier: 1,
+  };
+  if (ppnrFrame !== null && preflopDeterministicFrame === null) {
+    // horsePreflopIsPricedNeverRolled: the open band priced by range EV (ties: the smallest tied size)
+    const node = ppnrNodeFor(player, gs, opts);
+    notePpnr('size-open');
+    return ppnrPickSize(node, 'open', (u) => {
+      const seq = u === 0 ? [0, 0, 0] : [1, u, 0];
+      let i = 0;
+      return nlhOpenRaiseTo({ ...openArgs, rand: () => seq[Math.min(i++, 2)]! });
+    }).to;
+  }
   return nlhOpenRaiseTo({
     seat: nlhOpenSeat({
       position,
@@ -24967,6 +25252,65 @@ export class HorseLogic {
         restoreFastRandom(stream);
       }
     }
+    // PREFLOP: PRICED, NEVER ROLLED (horsePreflopIsPricedNeverRolled, default OFF; HorsePreflopPricedNeverRolled.ts). In
+    // scope, a preflop decision is asked once inside a frame whose strategy stream is seeded by the node (own cards +
+    // public state), so every Monte Carlo price inside it is the same on every run, and every preflop draw takes its
+    // priced replacement; the live stream is put back where it was. Off, out of scope or postflop: not entered.
+    if (ppnrFrame !== null && ppnrFrame !== opts) {
+      // a nested ask with its own options never inherits the outer frame
+      const outerFrame = ppnrFrame;
+      const outerDecided = ppnrDecided;
+      ppnrFrame = opts.horsePreflopIsPricedNeverRolled === true ? opts : null;
+      ppnrDecided = 0;
+      try {
+        return HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        );
+      } finally {
+        ppnrFrame = outerFrame;
+        ppnrDecided = outerDecided;
+      }
+    }
+    if (
+      opts.horsePreflopIsPricedNeverRolled === true &&
+      ppnrFrame === null &&
+      gameState.stage === 'preflop' &&
+      ppnrInScope(player, gameState)
+    ) {
+      const stream = saveFastRandom();
+      seedFastRandom(preflopNodeSeed(player, gameState));
+      ppnrFrame = opts;
+      ppnrDecided = 0;
+      try {
+        const decided = HorseLogic.decide(
+          player,
+          gameState,
+          style,
+          mods,
+          opts,
+          rangeCapture,
+          planReadCapture,
+          deepDiveCapture
+        );
+        // PER-HAND OPTION RECEIPTS (telemetry only): the option-off answer is a draw, so the receipt names the action
+        // the option priced in its place (before: none).
+        if (ppnrDecided > 0 && telemetryOn(opts)) {
+          noteFire('horse_preflop_priced_never_rolled_decided');
+          noteDecisionRuleReceipt('horse_preflop_priced_never_rolled_decided', null, decided);
+        }
+        return decided;
+      } finally {
+        ppnrFrame = null;
+        restoreFastRandom(stream);
+      }
+    }
     // THE EQUILIBRIUM ANCHOR (2026-11-26, lane prior-anchor; HorseEquilibriumAnchor.ts): with
     // the lifetime store on and omahaOpponentLifetimeHudDecides or omahaPreflopReadIsPricedFromLifetime on, every
     // HUD read of this decision shrinks toward the equilibrium anchor
@@ -28776,11 +29120,14 @@ export class HorseLogic {
     // Co-activates cleanly with horseCoreEvIsDeterministic without starving preflop_deterministic_unjittered_strength.
     const pfDet =
       opts.preflopDecisionIsDeterministic === true && preflopDeterministicFrame !== null;
+    const ppnr = opts.horsePreflopIsPricedNeverRolled === true && ppnrFrame !== null;
     const strengthJitter = pfDet
       ? (notePreflopDeterministic('V7-strength-jitter'), 0)
-      : opts.horseCoreEvIsDeterministic === true
-        ? 0
-        : fastRandom() * 0.06 - 0.03;
+      : ppnr
+        ? (notePpnr('strength-jitter'), 0)
+        : opts.horseCoreEvIsDeterministic === true
+          ? 0
+          : fastRandom() * 0.06 - 0.03;
     strength = clamp01(strength + strengthJitter);
 
     const history = (gs.actionHistory || []).filter((a) => a.stage === 'preflop');
@@ -29549,9 +29896,11 @@ export class HorseLogic {
         }
         notePhase6Route('solver', 'chart_bb_defend');
         if (
-          opts.horseCoreEvIsDeterministic === true || pfDet
-            ? nashCall >= 0.5
-            : fastRandom() < nashCall
+          ppnr
+            ? (ppnrNashCallFires(player, gs, opts, lastRaiserSeat) ?? nashCall >= 0.5)
+            : opts.horseCoreEvIsDeterministic === true || pfDet
+              ? nashCall >= 0.5
+              : fastRandom() < nashCall
         ) {
           // At an All-In-Or-Fold table the call of an all-in is the all-in.
           if (gs.allInOrFold === true) return { action: 'all_in', thinkTime: 0 };
@@ -29768,8 +30117,10 @@ export class HorseLogic {
           // across every decision in the hand and different between hands -
           // the same key HorseMind uses to dedupe a replayed history.
           const hand48 = gs.actionHistory?.[0]?.timestamp ?? 0;
+          if (ppnr && adh48 < 1) notePpnr('solver-adherence');
           if (
             adh48 < 1 &&
+            !ppnr &&
             !followsSolver(
               player.user_id,
               hand48,
@@ -29789,9 +30140,11 @@ export class HorseLogic {
                   ? advice!.freq
                   : 1 - advice!.freq;
             if (
-              opts.horseCoreEvIsDeterministic === true || pfDet
-                ? pushProb >= 0.5
-                : fastRandom() < pushProb
+              ppnr
+                ? (ppnrNashPushFires(player, gs, opts) ?? pushProb >= 0.5)
+                : opts.horseCoreEvIsDeterministic === true || pfDet
+                  ? pushProb >= 0.5
+                  : fastRandom() < pushProb
             ) {
               notePhase6Route('solver', 'chart_open_jam');
               return { action: 'all_in', thinkTime: 0 };
@@ -29839,9 +30192,12 @@ export class HorseLogic {
             if (telemetryOn(opts)) noteFire('v27_gto_bb_defend');
             const callProb = advice.action === 'call' ? advice.freq : 1 - advice.freq;
             if (
-              opts.horseCoreEvIsDeterministic === true || pfDet
-                ? callProb >= 0.5
-                : fastRandom() < callProb
+              ppnr
+                ? (ppnrNashCallFires(player, gs, opts, lastRaiserSeat, effectiveBB) ??
+                  callProb >= 0.5)
+                : opts.horseCoreEvIsDeterministic === true || pfDet
+                  ? callProb >= 0.5
+                  : fastRandom() < callProb
             ) {
               notePhase6Route('solver', 'chart_bb_defend');
               return { action: 'call', amount: Math.min(toCall, player.stack), thinkTime: 0 };
@@ -30183,13 +30539,15 @@ export class HorseLogic {
           // preflopDecisionIsDeterministic + horseCoreEvIsDeterministic: PRICED, no coin inside the 1.5-point band:
           // call iff the price is met (exact tie gap 0: the measured branch, call). Both options emit their own
           // receipts independently when co-activated.
+          // horsePreflopIsPricedNeverRolled (default OFF): PRICED, call iff the V38 price is met (gap >= 0).
+          if (ppnr && !pfDet && Math.abs(gap38) <= 0.015) notePpnr('pf-call-band');
           const callIt = pfDet
             ? (Math.abs(gap38) <= 0.015 && notePreflopDeterministic('V38-pf-call-band'),
               gap38 > 0 ||
                 (gap38 === 0 &&
                   (notePreflopDeterministic('tie'),
                   PREFLOP_DETERMINISTIC_MEASURED_TIE['V38-pf-call-band'] === true)))
-            : opts.horseCoreEvIsDeterministic === true
+            : opts.horseCoreEvIsDeterministic === true || ppnr
               ? gap38 >= 0
               : Math.abs(gap38) <= 0.015
                 ? fastRandom() < 0.5 + gap38 / 0.03
@@ -32563,8 +32921,9 @@ export class HorseLogic {
             })(),
           }
         : {}),
-      rand: pfDet ? preflopDeterministicRefusedRand : fastRandom,
+      rand: pfDet ? preflopDeterministicRefusedRand : ppnr ? ppnrRefusedRand : fastRandom,
       ...(pfDet ? { deterministic: { note: notePreflopDeterministic } } : {}),
+      ...(ppnr && !pfDet ? { pricedNeverRolled: ppnrCtxFor(player, gs, opts) } : {}),
       ...(() => {
         if (
           opts.omahaSeatRelativeAggressionIsPriced !== true ||
@@ -45013,6 +45372,14 @@ export class HorseLogic {
     if (preflopDeterministicFrame !== null) {
       notePreflopDeterministic('PLO-pf-raise-size');
       return potTo;
+    }
+    if (ppnrFrame !== null) {
+      // horsePreflopIsPricedNeverRolled: the pot-limit shade priced by range EV (ties: the smallest tied size)
+      const node = ppnrNodeFor(player, gs, ppnrFrame);
+      notePpnr('size-plo-pot');
+      return ppnrPickSize(node, node.raiserGroup === null ? 'open' : '3bet', (u) =>
+        ploRaiseTo(params.sizingMultiplier, potTo, () => u, floorTo)
+      ).to;
     }
     return ploRaiseTo(params.sizingMultiplier, potTo, fastRandom, floorTo);
   }
