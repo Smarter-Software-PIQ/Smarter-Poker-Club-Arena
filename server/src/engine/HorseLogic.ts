@@ -10405,7 +10405,18 @@ function ppnrCtxFor(player: SeatPlayer, gs: HorseGameStateV2, opts: HorseDecideO
     const potTo = potLimitRaiseTo(gs.pot, gs.currentBet, node.toCall);
     plo = ppnrPloThreeBetPrice(node, potTo);
   }
-  return makePpnrCtx(node, notePpnr, plo);
+  let quantile: number | null = null;
+  if (node.hand.game === 'plo') {
+    const vi = variantInfo(gs.gameVariant);
+    const elite = omahaEliteClassRead(player.cards, vi.isHiLo);
+    if (elite)
+      quantile = preflopEliteClassQuantile(
+        player.cards.length,
+        elite.cls,
+        omahaElitePreflopStrength(player.cards, vi.isHiLo)
+      );
+  }
+  return makePpnrCtx(node, notePpnr, plo, quantile);
 }
 
 /** The Nash chart's call of a jam, priced on chips against the chart's jam range of the jammer's seat. */

@@ -1900,7 +1900,12 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
   const ploMixFires = (mix: number): boolean => {
     if (ppnrC) {
       ppnrC.note('plo-3bet-mix');
-      return ppnrC.ploThreeBet === true;
+      // priced; out of position or from an early seat also inside the class share the mix already gave (owner's cap)
+      return (
+        ppnrC.ploThreeBet === true &&
+        (!ppnrC.capApplies ||
+          (ppnrC.ploEliteQuantile !== null && ppnrC.ploEliteQuantile >= 1 - mix))
+      );
     }
     if (!det) return (ctx.plo3BetRoll ?? 0.4) < mix;
     det.note('PLO-3bet-hash');
@@ -4079,7 +4084,12 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // way; with the persona present it is discarded for the Horse's unit.
       (personaReRaise === undefined
         ? ppnrC
-          ? ppnrC.fires('squeeze-bluff', ppnr3BetTo())
+          ? ppnrC.fires('squeeze-bluff', ppnr3BetTo(), {
+              strength,
+              lo: t(ctx.isOmaha ? 0.62 : 0.55),
+              hi: threeBetThresh,
+              p: bluffBudget * (ctx.isOmaha ? 0.22 : 0.3) * blockerMult,
+            })
           : det
             ? share(
                 'PF-3bet-bluff',
@@ -4092,7 +4102,12 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         : personaBluffFires(
             personaReRaise,
             ppnrC
-              ? ppnrC.fires('squeeze-bluff', ppnr3BetTo())
+              ? ppnrC.fires('squeeze-bluff', ppnr3BetTo(), {
+                  strength,
+                  lo: t(ctx.isOmaha ? 0.62 : 0.55),
+                  hi: threeBetThresh,
+                  p: bluffBudget * (ctx.isOmaha ? 0.22 : 0.3) * blockerMult,
+                })
                 ? 0
                 : 1
               : det
@@ -4181,7 +4196,12 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       // (the squeeze unit when this block is the V85 squeeze, callers >= 1).
       (personaReRaise === undefined
         ? ppnrC
-          ? ppnrC.fires('three-bet-bluff', ppnr3BetTo())
+          ? ppnrC.fires('three-bet-bluff', ppnr3BetTo(), {
+              strength,
+              lo: t53(bluffFloor, 'threeBet'),
+              hi: threeBetThresh,
+              p: def72 ? bluff72 : bluffFreqHere,
+            })
           : det
             ? share(
                 'PF-squeeze-bluff',
@@ -4194,7 +4214,12 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
         : personaBluffFires(
             personaReRaise,
             ppnrC
-              ? ppnrC.fires('three-bet-bluff', ppnr3BetTo())
+              ? ppnrC.fires('three-bet-bluff', ppnr3BetTo(), {
+                  strength,
+                  lo: t53(bluffFloor, 'threeBet'),
+                  hi: threeBetThresh,
+                  p: def72 ? bluff72 : bluffFreqHere,
+                })
                 ? 0
                 : 1
               : det
@@ -4820,7 +4845,13 @@ function decidePreflopV7Core(ctx: PreflopCtx): PreflopIntent {
       (ppnrC
         ? ppnrC.fires(
             'four-bet-bluff',
-            ppnrC.size('4bet', (u) => currentBet * (2.2 + u * 0.2) * ctx.sizingMultiplier)
+            ppnrC.size('4bet', (u) => currentBet * (2.2 + u * 0.2) * ctx.sizingMultiplier),
+            {
+              strength,
+              lo: t(0.72),
+              hi: fourBetThresh,
+              p: bluffBudget * 0.22 * blockerMult * (aggro3 ? 1.5 : cash3 ? 1.4 : 1),
+            }
           )
         : det
           ? share(

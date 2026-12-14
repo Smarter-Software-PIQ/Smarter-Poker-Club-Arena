@@ -532,30 +532,61 @@ export function resetPpnrRefusedDraws(): void {
   refused = 0;
 }
 
+/**
+ * The owner's cap on Horse 3-bet / 4-bet ranges out of position and from an early seat: there a priced bluff re-raise
+ * fires only inside the share `p` of the site's band [lo, hi) that the site already gave it (the hand's place in the
+ * band, strongest first), so the range is never wider than today's; the price still has to say yes. In position and
+ * from later seats the price alone decides.
+ */
+export interface PpnrCap {
+  strength: number;
+  lo: number;
+  hi: number;
+  p: number;
+}
+
 /** What HorsePreflop is handed inside the frame. */
 export interface PpnrCtx {
   note: (site: PpnrSite) => void;
   size: (type: PpnrRaiseType, build: (u: number) => number) => number;
-  fires: (mix: PpnrMix, raiseTo?: number) => boolean;
+  fires: (mix: PpnrMix, raiseTo?: number, cap?: PpnrCap) => boolean;
   /** PLO elite 3-bet price, computed in HorseLogic (null: no price, the mix does not fire) */
   ploThreeBet: boolean | null;
+  /** the owner's out-of-position / early-seat cap applies at this node */
+  capApplies: boolean;
+  /** the hand's place inside its own Omaha elite class (the cap's order for the PLO 3-bet mix), null if none */
+  ploEliteQuantile: number | null;
+}
+
+/** True when the hand sits in the top share `p` of the band [lo, hi) (the owner's out-of-position / early cap). */
+export function ppnrInsideCap(cap: PpnrCap): boolean {
+  if (!(cap.p > 0)) return false;
+  if (cap.p >= 1) return true;
+  const span = cap.hi - cap.lo;
+  const q =
+    span > 1e-12 ? clamp((cap.strength - cap.lo) / span, 0, 1) : cap.strength >= cap.lo ? 1 : 0;
+  return q >= 1 - cap.p;
 }
 
 export function makePpnrCtx(
   node: PpnrNode,
   note: (site: PpnrSite) => void,
-  ploThreeBet: boolean | null
+  ploThreeBet: boolean | null,
+  ploEliteQuantile: number | null = null
 ): PpnrCtx {
   return {
     note,
     ploThreeBet,
+    capApplies: !node.ipVsRaiser || node.group === 'early',
+    ploEliteQuantile,
     size: (type, build) => {
       const r = ppnrPickSize(node, type, build);
       note(type === 'open' ? 'size-open' : type === '3bet' ? 'size-3bet' : 'size-4bet');
       return r.to;
     },
-    fires: (mix, raiseTo) => {
+    fires: (mix, raiseTo, cap) => {
       note(`mix-${mix}` as PpnrSite);
+      if (cap && (!node.ipVsRaiser || node.group === 'early') && !ppnrInsideCap(cap)) return false;
       return ppnrMixFires(node, mix, raiseTo) === true;
     },
   };
