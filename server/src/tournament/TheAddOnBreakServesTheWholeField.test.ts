@@ -396,8 +396,11 @@ it('offers every seated horse once and never repeats a purchase on another offer
    at the measured median (about 8.5 a second, 118 ms per purchase on the row),
    the 60-second break cannot serve 652 from the engine side: more requests in
    flight only queue on the row. The misses are an alarm, never a charge. */
-function serializedDeadlineDatabase(f: ReturnType<typeof field>, endsAtMs: number, holdMs: number) {
+function serializedDeadlineDatabase(f: ReturnType<typeof field>, windowMs: number, holdMs: number) {
   let tail = Promise.resolve();
+  // The row is never idle while purchases queue, so turn k starts k * holdMs
+  // into the window.
+  let turn = 0;
   vi.mocked(supabase.rpc).mockImplementation((async (_name: string, args: any) => {
     f.load.calls++;
     f.load.inFlight++;
@@ -405,7 +408,7 @@ function serializedDeadlineDatabase(f: ReturnType<typeof field>, endsAtMs: numbe
     let refused = false;
     tail = tail.then(async () => {
       // The row is taken first; the period is checked under it.
-      if (Date.now() >= endsAtMs) {
+      if (turn++ * holdMs >= windowMs) {
         refused = true;
         return;
       }
@@ -428,7 +431,7 @@ it('at the measured database pace a 652-horse field overruns the 60-second break
   vi.setSystemTime(new Date('2026-12-13T02:53:14.371Z'));
   const f = field(652, 0);
   const m = new Harness(60_000, 'addon_break');
-  serializedDeadlineDatabase(f, Date.now() + 60_000, 118);
+  serializedDeadlineDatabase(f, 60_000, 118);
   const before = tournamentAddOnBreakUnservedTotal.get();
   const pass = m.offer();
   await vi.runAllTimersAsync();
@@ -445,7 +448,7 @@ it('a field that fits the break raises no alarm', async () => {
   vi.setSystemTime(new Date('2026-12-13T02:53:14.371Z'));
   const f = field(400, 0);
   const m = new Harness(60_000, 'addon_break');
-  serializedDeadlineDatabase(f, Date.now() + 60_000, 118);
+  serializedDeadlineDatabase(f, 60_000, 118);
   const before = tournamentAddOnBreakUnservedTotal.get();
   const pass = m.offer();
   await vi.runAllTimersAsync();
