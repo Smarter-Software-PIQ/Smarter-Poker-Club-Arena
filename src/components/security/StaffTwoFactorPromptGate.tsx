@@ -1,5 +1,5 @@
 /**
- * Mounted once beside <Routes> (App.tsx). Loads the "Protect Your Club"
+ * Mounted in AppLayout between navigation and main content. Loads the "Protect Your Club"
  * prompt (StaffTwoFactorPrompt.tsx, with the enrolment dialog behind it) only
  * when the path is a staff area and the cached local account has not already
  * opted out ("No") or been prompted today, so a player's pages, the entry

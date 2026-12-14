@@ -278,6 +278,35 @@ describe('post-deploy production account', () => {
     }
   );
 
+  it('provisions the iPhone first run without a chosen alias, even when signup supplies an avatar', async () => {
+    const directory = mkdtempSync(join(tmpdir(), 'production-e2e-first-run-'));
+    const env = environment(directory);
+    vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
+    vi.spyOn(console, 'log').mockImplementation(() => undefined);
+    const fetchMock = vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
+      if (String(input).endsWith('/auth/v1/admin/users') && init?.method === 'POST') {
+        const { user_metadata } = JSON.parse(String(init.body));
+        expect(user_metadata).not.toHaveProperty('poker_alias');
+        expect(user_metadata).not.toHaveProperty('username');
+        return Response.json({ id: USER_ID });
+      }
+      if (String(input).includes('/rest/v1/profiles?select=id') && !init?.method) {
+        return Response.json([
+          {
+            id: USER_ID,
+            username: 'Player000000000',
+            arena_avatar_url: '/avatars/table/free_ninja@2x.webp',
+          },
+        ]);
+      }
+      throw new Error('Unexpected first-run request');
+    });
+    await expect(
+      createProductionE2EAccount({ firstRun: true, environment: env, fetchImpl: fetchMock })
+    ).resolves.toMatchObject({ id: USER_ID });
+    expect(readFileSync(env.GITHUB_ENV, 'utf8')).toContain('FIRST_RUN_EMAIL=');
+  });
+
   it('concurrent observer lanes create distinct principals and clean up only their own record', async () => {
     vi.spyOn(process.stdout, 'write').mockImplementation(() => true);
     vi.spyOn(console, 'log').mockImplementation(() => undefined);

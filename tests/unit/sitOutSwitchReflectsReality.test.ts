@@ -58,9 +58,15 @@ describe('the Sit Out Next Hand switch', () => {
        can only be written against the raw text. The anchor is specific enough
        that a comment cannot satisfy it by accident. */
     expect(TABLE_PAGE).toMatch(/const heroIsSittingOut =\s*\n?\s*\(?tableState\.heroSeat > 0/);
+    /* 2026-12-13: the engine path is the engine's own sit-out record now, read
+       beside the seat status. The roster flag alone marks every seat without
+       cards, so it told a player who had just sat down that they were sitting
+       out (lib/heroSitOutTruth, tests/unit/heroSitOutTruth.test.ts). */
     expect(TABLE_PAGE).toMatch(
-      /tableState\.players\[tableState\.heroSeat - 1\]\?\.status === 'sitting_out'/
+      /seatStatus: tableState\.players\[tableState\.heroSeat - 1\]\?\.status/
     );
+    expect(TABLE_PAGE).toMatch(/engineSitOutState: userId \? disconnectStates\[userId\]\?\.state/);
+    expect(TABLE_PAGE).toMatch(/heroSeatIsSittingOut\(heroSitOutFacts\)/);
   });
 
   it('the panel is fully controlled, so turning it off really sits the player back in', () => {
