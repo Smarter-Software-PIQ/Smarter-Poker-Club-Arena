@@ -25,4 +25,14 @@ BEGIN
   EXECUTE replace(original, previous, replacement);
 END;
 $roster$;
+-- Exercise the actual Kings report reader inside the install transaction.
+-- No roster fields are returned or logged.
+-- @probe-for: public.ca_club_roster_rows
+DO $probe$
+BEGIN
+  PERFORM public.ca_club_roster_rows('a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid);
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 COMMIT;
