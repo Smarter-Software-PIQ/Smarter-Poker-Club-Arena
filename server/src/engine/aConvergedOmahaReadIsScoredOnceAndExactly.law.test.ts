@@ -10,8 +10,8 @@
  *     omahaFastBestPre carries them into each runout's best);
  *  2. inside withOmahaHeroRunoutScoreMemo (the option's converged read only) simulateEquity scores the hero once per
  *     completed board within the call, and reads ranks, suits and card ids from this module's own tables
- *     (populateBoardTripleCacheOwn, scoreOmahaHiCachedBoardOwn, placeOmahaBandComboOwn: line for line the shared
- *     functions).
+ *     (populateBoardTripleCacheOwn and scoreOmahaHiCachedBoardOwn: line for line the shared functions;
+ *     placeOmahaBandCombo with cardIdOwn as its card id).
  * This law holds both to the old form: the pool equal to the ten-triple form (kept below as the reference), and
  * every simulateEquity read equal with and without the scope, with the random stream left at the same place.
  */

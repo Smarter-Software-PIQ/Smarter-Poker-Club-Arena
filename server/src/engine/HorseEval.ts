@@ -4500,7 +4500,9 @@ export function placeOmahaBandCombo(
   n: number,
   band: [number, number],
   holeCount: number,
-  isHiLo: boolean
+  isHiLo: boolean,
+  // the card id (withOmahaHeroRunoutScoreMemo passes cardIdOwn: the same id from the module's own tables)
+  idOf: (c: Card) => number = cardId
 ): boolean {
   const key = `${holeCount}${isHiLo ? 'h' : ''}`;
   let rv = omahaReservoirs.get(key);
@@ -4517,7 +4519,7 @@ export function placeOmahaBandCombo(
   const span = hi - lo;
 
   cardAvail.fill(0);
-  for (let i = windowStart; i < n; i++) cardAvail[cardId(deck[i])] = 1;
+  for (let i = windowStart; i < n; i++) cardAvail[idOf(deck[i])] = 1;
 
   for (let attempt = 0; attempt < 24; attempt++) {
     const idx = lo + Math.floor(fastRandom() * span);
@@ -4537,9 +4539,9 @@ export function placeOmahaBandCombo(
     for (let k = 0; k < rv.holeCount; k++) {
       const wantId = rv.cardIds[idBase + k];
       const slot = windowStart + k;
-      if (cardId(deck[slot]) === wantId) continue;
+      if (idOf(deck[slot]) === wantId) continue;
       for (let j = slot + 1; j < n; j++) {
-        if (cardId(deck[j]) === wantId) {
+        if (idOf(deck[j]) === wantId) {
           const t = deck[slot];
           deck[slot] = deck[j];
           deck[j] = t;
@@ -4552,69 +4554,10 @@ export function placeOmahaBandCombo(
   return false;
 }
 
-// withOmahaHeroRunoutScoreMemo only (2026-12-13, prfinish20c): placeOmahaBandCombo line for line with the card id
-// read from this module's own rank table (cardIdOwn: the same id as cardId). The same reservoir, the same draws from
-// the same stream, the same swaps, the same counter: the same deal.
+// withOmahaHeroRunoutScoreMemo only (2026-12-13, prfinish20c): the same card id as cardId, read from this module's own
+// rank and suit tables (placeOmahaBandCombo takes it as its `idOf` inside the scope; outside it, cardId as before).
 const cardIdOwn = (c: Card): number =>
   ((rankValueOwn(c.rank) - 2) << 2) | (suitIndexOwn(c.suit) ?? 0);
-function placeOmahaBandComboOwn(
-  deck: Card[],
-  windowStart: number,
-  n: number,
-  band: [number, number],
-  holeCount: number,
-  isHiLo: boolean
-): boolean {
-  const key = `${holeCount}${isHiLo ? 'h' : ''}`;
-  let rv = omahaReservoirs.get(key);
-  if (!rv) {
-    rv = buildOmahaReservoir(holeCount, isHiLo);
-    omahaReservoirs.set(key, rv);
-  }
-  omahaReservoirReads++;
-  const size = rv.scores.length;
-  // Percentile (CDF-index) mapping, clamped to a legal slice.
-  const lo = Math.max(0, Math.min(size - 1, Math.floor(clamp01(band[0]) * size)));
-  const hi = Math.max(lo + 1, Math.min(size, Math.ceil(clamp01(band[1]) * size)));
-  if (band[0] > 1 || band[1] < 0 || band[1] <= band[0]) return false;
-  const span = hi - lo;
-
-  cardAvail.fill(0);
-  for (let i = windowStart; i < n; i++) cardAvail[cardIdOwn(deck[i])] = 1;
-
-  for (let attempt = 0; attempt < 24; attempt++) {
-    const idx = lo + Math.floor(fastRandom() * span);
-    const idBase = idx * rv.holeCount;
-    let ok = true;
-    for (let k = 0; k < rv.holeCount; k++) {
-      if (!cardAvail[rv.cardIds[idBase + k]]) {
-        ok = false;
-        break;
-      }
-    }
-    if (!ok) continue;
-    // Swap by CARD ID, not object identity — the deck's card objects are not
-    // guaranteed to be the reservoir's references, and an identity mismatch
-    // here would silently leave the uniform window in place while reporting
-    // success (the exact shape of silent failure this codebase hunts).
-    for (let k = 0; k < rv.holeCount; k++) {
-      const wantId = rv.cardIds[idBase + k];
-      const slot = windowStart + k;
-      if (cardIdOwn(deck[slot]) === wantId) continue;
-      for (let j = slot + 1; j < n; j++) {
-        if (cardIdOwn(deck[j]) === wantId) {
-          const t = deck[slot];
-          deck[slot] = deck[j];
-          deck[j] = t;
-          break;
-        }
-      }
-    }
-    return true;
-  }
-  return false;
-}
-
 type OmahaPressurePool = { reservoir: OmahaReservoir; indices: number[] };
 const omahaPressurePools = new Map<string, OmahaPressurePool>();
 
@@ -5425,8 +5368,8 @@ function simulateEquityHoldemFast(
  * board it has already scored (keyed by the runout cards, the hero's cards and the public board being fixed for the
  * whole call) and reads it back instead of scoring the same five-card board again; the board, the hands and the band
  * placement read ranks, suits and card ids from this module's own tables (populateBoardTripleCacheOwn,
- * scoreOmahaHiCachedBoardOwn, placeOmahaBandComboOwn: line for line the shared functions, which read the imported
- * rank table). Nothing else changes: the same cards are dealt from the same random stream in the same order, the
+ * scoreOmahaHiCachedBoardOwn: line for line the shared functions, which read the imported rank table;
+ * placeOmahaBandCombo takes cardIdOwn as its card id). Nothing else changes: the same cards are dealt from the same random stream in the same order, the
  * board triple cache is filled on every deal as before (the opponents are scored on it), and a score read back is the
  * one the scorer returned for that board, so every estimate is identical (law:
  * aConvergedOmahaReadIsScoredOnceAndExactly.law.test.ts). The memo lives for one call only (a generation stamp), never
@@ -5811,13 +5754,14 @@ export function simulateEquity(
           // majority one.
         } else if (
           vi.isOmaha &&
-          (heroMemo ? placeOmahaBandComboOwn : placeOmahaBandCombo)(
+          placeOmahaBandCombo(
             deck,
             windowStart,
             n,
             band,
             oppHole,
-            vi.isHiLo
+            vi.isHiLo,
+            heroMemo ? cardIdOwn : cardId
           )
         ) {
           // V16: sampled exactly from the reservoir slice — no rejection, no
@@ -5948,13 +5892,14 @@ export function simulateEquity(
               if (t === 0 && fastRandom() >= req.pStrong) break; // the bluff share
               const placed =
                 band != null
-                  ? (heroMemo ? placeOmahaBandComboOwn : placeOmahaBandCombo)(
+                  ? placeOmahaBandCombo(
                       deck,
                       windowStart,
                       n,
                       band,
                       oppHole,
-                      vi.isHiLo
+                      vi.isHiLo,
+                      heroMemo ? cardIdOwn : cardId
                     )
                   : false;
               if (!placed) {
@@ -5977,13 +5922,14 @@ export function simulateEquity(
             if (fastRandom() >= pConnect) break; // some of the range IS air
             const placed =
               band != null
-                ? (heroMemo ? placeOmahaBandComboOwn : placeOmahaBandCombo)(
+                ? placeOmahaBandCombo(
                     deck,
                     windowStart,
                     n,
                     band,
                     oppHole,
-                    vi.isHiLo
+                    vi.isHiLo,
+                    heroMemo ? cardIdOwn : cardId
                   )
                 : false;
             if (!placed) {
