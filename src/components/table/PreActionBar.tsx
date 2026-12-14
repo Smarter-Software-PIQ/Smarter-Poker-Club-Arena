@@ -8,12 +8,13 @@ import './PreActionBar.css';
 import { TapHaptic } from '../haptics/TapHaptic';
 import { formatBigBlinds, formatTableChips } from '../../utils/format';
 
-// Phase 2 T1-08: spec §5.3 calls for a circular dot ABOVE the label that
-// fills when the toggle is active. Replaces the inline check character.
 type PreActionType = 'fold' | 'check' | 'call' | 'callAny';
-const ToggleDot = ({ active }: { active: boolean }) => (
-  <span className={`pre-action-btn__dot${active ? ' pre-action-btn__dot--on' : ''}`} aria-hidden />
-);
+
+/* Dan 2026-12-13: "REMOVE THE CIRCLE OVER EACH WORD IN THE FRAME AND CENTER
+   THE WORDS INSIDE THERE FRAME." The toggle dot above each label is gone; the
+   word sits alone in the centre of its frame. A queued choice is shown by the
+   button itself: it lights and the others dim (PreActionBar.css). Do not
+   bring the dot, a check mark or an outline box back. */
 
 /** FIX 185: Bible V8 §4.15 — Added 'call' (auto_call) distinct from 'callAny' (auto_call_any) */
 interface PreActionBarProps {
@@ -210,8 +211,8 @@ export default function PreActionBar({
    * It read as a standing instruction that outlived the hand — players saw
    * "AUTO FOLD" and reasonably believed every future hand would be folded for
    * them. A pre-action only ever applies to the hand in progress, so the armed
-   * state now shows exactly where the player set it: the lit toggle itself
-   * (filled dot, accent border), which clears the moment the hand ends.
+   * state now shows exactly where the player set it: the lit button itself
+   * (the others dim, Dan 2026-12-13), which clears the moment the hand ends.
    * Tapping the lit toggle again disarms it — the old Cancel button's job.
    *
    * Do not reintroduce the strip.
@@ -239,8 +240,11 @@ export default function PreActionBar({
             canCheck ? 'Check If Possible, Fold If Forced To Act' : 'Fold When Action Reaches You'
           }
         >
-          <ToggleDot active={preAction === 'fold'} />
-          <span className="pre-action-btn__label">{foldLabel}</span>
+          <span
+            className={`pre-action-btn__label${canCheck ? ' pre-action-btn__label--long' : ''}`}
+          >
+            {foldLabel}
+          </span>
           <TapHaptic radius="8px" />
         </button>
 
@@ -253,7 +257,6 @@ export default function PreActionBar({
             onClick={() => handleToggle('check')}
             title="Check When Action Reaches You"
           >
-            <ToggleDot active={preAction === 'check'} />
             <span className="pre-action-btn__label">Check</span>
             <TapHaptic radius="8px" />
           </button>
@@ -270,7 +273,6 @@ export default function PreActionBar({
                is active, otherwise comma-formatted table chips. */
             title={`Call ${formattedCallAmount} When Action Reaches You`}
           >
-            <ToggleDot active={preAction === 'call'} />
             {/* The branch is already inside `currentBet > 0`; the second test
                 that used to be here could never be false. */}
             <span className="pre-action-btn__label">Call {formattedCallAmount}</span>
@@ -286,7 +288,6 @@ export default function PreActionBar({
           onClick={() => handleToggle('callAny')}
           title="Call Any Bet When Action Reaches You"
         >
-          <ToggleDot active={preAction === 'callAny'} />
           <span className="pre-action-btn__label">Call Any</span>
           <TapHaptic radius="8px" />
         </button>

@@ -3765,6 +3765,25 @@
   order: 0;
 }
 
+/* Dan 2026-12-13: "THE TAG PREVIOUS HAND BUTTON, NEEDS TO GO ABOVE THE
+   'PREVIOUS HANDS' ICON, NOT TO THE RIGHT OF IT." The corner's anchor is a
+   column now: the tag tile on top, the previous-hand tile under it, both the
+   one --sp-hud-tile-size square. The time-bank / Rabbit Hunt slot stays beside
+   the previous-hand tile on the bottom line (the row is `align-items:
+   flex-end`). The column lets taps through everywhere but its two tiles. */
+.hud-bl-row .hud-bl-stack {
+  order: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 8px;
+  pointer-events: none;
+}
+
+.hud-bl-row .hud-bl-stack > * {
+  pointer-events: auto;
+}
+
 .hud-bl-row .tbc-widget,
 .hud-bl-row .rabbit-hunt {
   order: 1;
@@ -6153,11 +6172,6 @@ html.reduced-effects .table-page .seat__info,
     font-size: min(1.95rem, calc(1.32rem * var(--sp-dt-scale, 1)));
     font-weight: 800;
     text-shadow: 0 1px 3px rgba(0, 0, 0, 0.55);
-  }
-
-  .table-page .pre-action-btn__dot {
-    width: 14px;
-    height: 14px;
   }
 
   .table-page .pre-action-bar__armed-strip {

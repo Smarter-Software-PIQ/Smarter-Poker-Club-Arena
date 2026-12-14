@@ -25,7 +25,13 @@
    gutter: the tiles are laid out and spaced by their boxes, so the painted
    frames still sit 8px apart, and nothing clips. */
 .table-page
-  :is(.chat-collapsed__icon-img, .tbc-icon-img, .rabbit-hunt__icon-img, .prev-hand-card__icon-img) {
+  :is(
+    .chat-collapsed__icon-img,
+    .tbc-icon-img,
+    .rabbit-hunt__icon-img,
+    .prev-hand-card__icon-img,
+    .lth__tile-img
+  ) {
   --sp-table-tool-frame: var(--sp-tabbar-control, 52px);
   width: calc(var(--sp-table-tool-frame) * var(--sp-tool-art-scale, 1));
   height: calc(var(--sp-table-tool-frame) * var(--sp-tool-art-scale, 1));
@@ -54,7 +60,11 @@
   --sp-tool-art-y: 0.008772;
 }
 
-.table-page img[src*='/buttons/black/icon-prevhand.webp'] {
+/* The tag-last-hand tile is painted on the previous-hand master's own frame
+   (Dan 2026-12-13), so it shares that master's gutters, black and blue. */
+.table-page img[src*='/buttons/black/icon-prevhand.webp'],
+.table-page img[src*='tag-hand-black'],
+.table-page img[src*='tag-hand-saved-black'] {
   --sp-tool-art-scale: 1.26732673;
   --sp-tool-art-x: 0.00495;
   --sp-tool-art-y: 0.034653;
@@ -79,7 +89,9 @@
   --sp-tool-art-y: 0.017241;
 }
 
-.table-page img[src*='/buttons/blue/icon-prevhand.webp'] {
+.table-page img[src*='/buttons/blue/icon-prevhand.webp'],
+.table-page img[src*='tag-hand-blue'],
+.table-page img[src*='tag-hand-saved-blue'] {
   --sp-tool-art-scale: 1.22488038;
   --sp-tool-art-x: 0.009569;
   --sp-tool-art-y: 0.016746;

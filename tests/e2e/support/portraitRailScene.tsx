@@ -21,6 +21,7 @@ import PreActionBar from '../../../src/components/table/PreActionBar';
 import PotDisplay from '../../../src/components/table/PotDisplay';
 import HeroVpipTracker from '../../../src/components/table/HeroVpipTracker';
 import PreviousHandCard from '../../../src/components/table/PreviousHandCard';
+import LogThisHandControl from '../../../src/components/handdetail/LogThisHandControl';
 import TableHUD from '../../../src/components/table/TableHUD';
 import TimebankCounter from '../../../src/components/table/TimebankCounter';
 import RabbitHunt from '../../../src/components/table/RabbitHunt';
@@ -164,8 +165,25 @@ export function Review() {
             </button>
             <TableHUD
               bottomLeft={
-                <div className="hud-bl-row">
-                  <PreviousHandCard handNumber={4283504} />
+                <div
+                  className={
+                    document.documentElement.dataset.tag === 'true'
+                      ? 'hud-ul-column hud-bl-row'
+                      : 'hud-bl-row'
+                  }
+                >
+                  {document.documentElement.dataset.tag === 'true' ? (
+                    <div className="hud-bl-stack">
+                      <LogThisHandControl
+                        variant="hud"
+                        handId="00000000-0000-4000-8000-0000000000aa"
+                        accountId="00000000-0000-4000-8000-0000000000bb"
+                      />
+                      <PreviousHandCard handNumber={4283504} />
+                    </div>
+                  ) : (
+                    <PreviousHandCard handNumber={4283504} />
+                  )}
                   {revealed ? (
                     <RabbitHunt
                       isAvailable
@@ -268,7 +286,7 @@ export function Review() {
                             ? null
                             : {
                                 id: `p${i}`,
-                                name: [
+                                name: (document.documentElement.dataset.names?.split(',') ?? [
                                   'KingFish',
                                   'draw888',
                                   'YoungDan',
@@ -278,7 +296,7 @@ export function Review() {
                                   'slc_elena',
                                   'TonySr',
                                   'Burls',
-                                ][i],
+                                ])[i],
                                 /* data-hero-avatar gives the bottom chair an
                                    arbitrary portrait URL, so a measurement can
                                    put a photo hero (object-fit: cover, no bust
