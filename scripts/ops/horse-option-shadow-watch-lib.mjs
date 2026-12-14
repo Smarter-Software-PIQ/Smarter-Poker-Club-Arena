@@ -70,9 +70,14 @@ export const ACTED_RECEIPTS = Object.freeze(
   readActedReceiptsTable(join(dirname(fileURLToPath(import.meta.url)), '..', '..'))
 );
 
-/** The counters of the stage and the shadow that are not the option's own (the option's only with one shadow row). */
+/**
+ * The counters of the stage and the shadow that are not the option's own (the option's only with one shadow row).
+ * The stage breaker is read per option (optionBreakerFeature): the shared count adds up every option's trips, so
+ * reading it marked every watched option DIRTY for one option's trip (2026-12-13: 10 trips since Dec 10, all of two
+ * blind-defence options, made the two other rows in shadow read DIRTY too). It stays in the report as context.
+ */
 export const GUARD_FEATURES = Object.freeze({
-  breaker: 'option_shadow_stage_self_disabled_seen',
+  sharedBreaker: 'option_shadow_stage_self_disabled_seen',
   inlineBreaker: 'option_shadow_inline_self_disabled_seen',
   breakerSkips: 'option_shadow_skipped_stage_disabled_seen',
   redecideFailed: 'option_shadow_redecide_failed_seen',
@@ -81,6 +86,9 @@ export const GUARD_FEATURES = Object.freeze({
   receiptDropped: 'option_shadow_stage_receipt_dropped_seen',
   wallOnlySlow: 'option_shadow_stage_wall_only_slow_seen',
 });
+
+/** The option's own stage-breaker trip counter (HorseOptionShadowStage per-option stage counters, 2026-11-27). */
+export const optionBreakerFeature = (option) => `option_shadow_${option}_stage_self_disabled_seen`;
 
 export const USAGE = `Usage:
   node scripts/ops/horse-option-shadow-watch.mjs <option> --since <ISO-8601 UTC, e.g. 2026-11-24T15:00:00Z>
@@ -261,6 +269,7 @@ export function evaluateWatch({ option, since, release = null, actedPrefixes = [
   const guards = Object.fromEntries(
     Object.entries(GUARD_FEATURES).map(([k, feat]) => [k, f(feat)])
   );
+  guards.breaker = f(optionBreakerFeature(option));
   const skips = [...fires]
     .filter(
       ([k]) =>
@@ -344,12 +353,15 @@ export function evaluateWatch({ option, since, release = null, actedPrefixes = [
     liveMajor: f('decide_major_gc_seen'),
   };
   Object.assign(gc, gcRateCheck(gc));
+  // The inline breaker (hold'em, re-decided before the answer) has only a shared counter: it is the option's when no
+  // other option was re-decided in the window, and otherwise cannot be attributed (reported, not DIRTY).
+  const inlineAttributable = others.length === 0;
   const reasons = [];
   if (redecisions === 0) reasons.push('no_redecisions');
   if (gc.flagged) reasons.push('gc_rate_above_live');
   if (leakCheck === 'checked' && actedLeaks > 0) reasons.push('acted_leak');
   if (leakCheck === 'unknown') reasons.push('acted_leak_unchecked');
-  if (guards.breaker > 0 || guards.inlineBreaker > 0) reasons.push('breaker');
+  if (guards.breaker > 0 || (guards.inlineBreaker > 0 && inlineAttributable)) reasons.push('breaker');
   if (guards.redecideFailed > 0) reasons.push('redecide_failed');
   if (guards.unencodable > 0) reasons.push('unencodable');
   if (errorTotal > 0) reasons.push('errors');
@@ -377,6 +389,7 @@ export function evaluateWatch({ option, since, release = null, actedPrefixes = [
     directions,
     directionTotal,
     guards,
+    inlineAttributable,
     gc,
     skips,
     others,
@@ -433,7 +446,7 @@ export function formatWatchReport(rep) {
     );
   L.push('--- breaker and guards ---');
   L.push(
-    `  breaker(self_disabled)=${rep.guards.breaker} inline_breaker=${rep.guards.inlineBreaker} stage_disabled_skips=${rep.guards.breakerSkips} redecide_failed=${rep.guards.redecideFailed} unencodable=${rep.guards.unencodable} scale_mismatch=${rep.guards.scaleMismatch} receipt_dropped=${rep.guards.receiptDropped} wall_only_slow=${rep.guards.wallOnlySlow}`
+    `  breaker(self_disabled, this option)=${rep.guards.breaker} all_options_breaker=${rep.guards.sharedBreaker} inline_breaker=${rep.guards.inlineBreaker}${rep.guards.inlineBreaker > 0 && !rep.inlineAttributable ? ' (not attributable: other options re-decided in the window)' : ''} stage_disabled_skips=${rep.guards.breakerSkips} redecide_failed=${rep.guards.redecideFailed} unencodable=${rep.guards.unencodable} scale_mismatch=${rep.guards.scaleMismatch} receipt_dropped=${rep.guards.receiptDropped} wall_only_slow=${rep.guards.wallOnlySlow}`
   );
   if (rep.gc) {
     const r = (x) => (x === null || x === undefined ? 'n/a' : pct(100 * x));
