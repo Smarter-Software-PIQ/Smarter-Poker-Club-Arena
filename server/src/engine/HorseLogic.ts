@@ -125,6 +125,14 @@ import {
   type HoldemOwnEvidenceShares,
 } from './HorseHoldemFacingBetOwnEvidence.js';
 import {
+  HOLDEM_READ_SIZES,
+  holdemChangeAwareBettorRead,
+  holdemChangeAwareRegionEquities,
+  holdemChangeAwareVerdict,
+  type HoldemReadSize,
+  type ReadLayer,
+} from './HorseHoldemChangeAwareRead.js';
+import {
   HOLDEM_SEAT_REL_PRIOR_3BET,
   HOLDEM_SEAT_REL_PRIOR_FLOP_RAISE,
   HOLDEM_SEAT_REL_PRIOR_FLOP_STAB,
@@ -27181,6 +27189,10 @@ export class HorseLogic {
         // checked flop priced on his HUD wager frequency, two-sided (after every Hold'em facing-bet option above)
         if (opts.opponentWagerFrequencyPricesTheCall === true)
           decision = this.holdemWagerFrequencyPriced(decision, player, gs, vi, opts);
+        // holdemFlopTurnCallReadsTheBettorChangeAware (default off): the heads-up flop/turn first bet priced on a read of
+        // the bettor that keeps his long-run record and catches a style change (after every facing-bet option above)
+        if (opts.holdemFlopTurnCallReadsTheBettorChangeAware === true)
+          decision = this.holdemChangeAwareFacingBet(decision, player, gs, vi, opts);
         // holdemTournamentRiverBluffIsPriced / holdemTournamentTurnBluffIsPriced (default off): the tournament bluff priced.
         if (
           opts.holdemTournamentRiverBluffIsPriced === true ||
@@ -48738,6 +48750,188 @@ export class HorseLogic {
       return called;
     } catch {
       if (tele) noteFire('holdem_facing_bet_two_sided_unpriced');
+      return decision;
+    }
+  }
+
+  /**
+   * holdemFlopTurnCallReadsTheBettorChangeAware (PLO / Horse lane lead-20 worker holdemreads20 2026-12-13, default off,
+   * read `=== true`): NLH cash (table and Lightning), one board, heads-up at the wager, FLOP or TURN, facing the street's
+   * FIRST bet (the Horse has nothing in on the street, nobody raised or folded); the decision so far a FOLD or a CALL.
+   * HorseHoldemChangeAwareRead: his read = his recent layer and his long-run record joined by a measured change detector,
+   * a thin table size borrowing his other sizes; the price = people's cell moved by his read x the Horse's region
+   * equity - the measured later-street cost scaled by his next-street wager frequency. Two-way, only where his read
+   * makes the call better (or worse) than against the average player and the value clears 0.6745 SE. An unread bettor:
+   * nothing changes. Never raises; reads no other option's switch; draws nothing from fastRandom.
+   */
+  private static holdemChangeAwareFacingBet(
+    decision: HorseDecision,
+    player: SeatPlayer,
+    gs: HorseGameStateV2,
+    vi: VariantInfo,
+    opts: HorseDecideOpts
+  ): HorseDecision {
+    if (opts.holdemFlopTurnCallReadsTheBettorChangeAware !== true) return decision;
+    if (gs.stage !== 'flop' && gs.stage !== 'turn') return decision;
+    if (
+      String(gs.gameVariant ?? '').toLowerCase() !== 'nlh' ||
+      vi.isOmaha ||
+      vi.isShortDeck ||
+      vi.isFixedLimit ||
+      vi.holeCount !== 2 ||
+      isTournamentMode(gs) ||
+      gs.bombPot === true ||
+      gs.allInOrFold === true ||
+      ((gs as { communityCards2?: readonly unknown[] }).communityCards2?.length ?? 0) > 0 ||
+      !Array.isArray(player.cards) ||
+      player.cards.length !== 2
+    )
+      return decision;
+    const live = gs.players.filter(
+      (p) => p.seat !== player.seat && !p.is_folded && (!p.is_sitting_out || p.is_all_in)
+    );
+    if (live.length !== 1) return decision;
+    const opp = live[0] as SeatPlayer;
+    const heroStack = Math.max(0, Number(player.stack ?? 0));
+    const heroIn = Math.max(0, Number(player.bet ?? 0));
+    const villainIn = Math.max(0, Number(opp.bet ?? 0));
+    const currentBet = Math.max(Number(gs.currentBet ?? 0), villainIn);
+    const owed = currentBet - heroIn;
+    if (!(owed > 0) || !(heroStack > 0) || heroIn > 0) return decision;
+    const isCall =
+      decision.action === 'call' || (decision.action === 'all_in' && heroStack <= owed + 0.005);
+    if (decision.action !== 'fold' && !isCall) return decision;
+    const tele = telemetryOn(opts);
+    try {
+      const history = gs.actionHistory ?? [];
+      const street = gs.stage as 'flop' | 'turn';
+      const onStreet = history.filter((x) => x.stage === street);
+      if (onStreet.some((x) => x.action === 'fold')) return decision;
+      const wagers = onStreet.filter(
+        (x) => x.action === 'bet' || x.action === 'raise' || x.action === 'all_in'
+      );
+      if (wagers.length !== 1 || (wagers[0] as { seat: number }).seat !== opp.seat) return decision;
+      const board = gs.communityCards ?? [];
+      if (board.length !== (street === 'flop' ? 3 : 4)) return decision;
+      const toCall = Math.min(owed, heroStack);
+      const pot = Math.max(0, Number(gs.pot ?? 0));
+      const winnable = pot - (owed - toCall);
+      const before = pot - villainIn;
+      if (!(winnable > toCall) || !(before > 0)) return decision;
+      if (!opp.user_id) {
+        if (tele) noteFire('holdem_change_aware_read_unread');
+        return decision;
+      }
+      const oppId = opp.user_id;
+      const ratio = villainIn / before;
+      // the previous street's last wager: he made it (b), the Horse did (c), nobody (x)
+      const prev = street === 'flop' ? 'preflop' : 'flop';
+      let lastSeat: number | null = null;
+      for (const a of history)
+        if (
+          String(a.stage ?? 'preflop') === prev &&
+          (a.action === 'bet' || a.action === 'raise' || a.action === 'all_in')
+        )
+          lastSeat = (a as { seat: number }).seat;
+      const line: 'b' | 'c' | 'x' = lastSeat === null ? 'x' : lastSeat === opp.seat ? 'b' : 'c';
+      // HUD line: somebody checked before his bet on this street (stab) or he was first to act (lead); his position
+      // keeps it on the next street
+      const betIdx = onStreet.findIndex(
+        (x) => (x as { seat: number }).seat === opp.seat && x.action !== 'check'
+      );
+      const hudLine: 'stab' | 'lead' = onStreet
+        .slice(0, Math.max(0, betIdx))
+        .some((x) => x.action === 'check')
+        ? 'stab'
+        : 'lead';
+      const scope = readScopeOf(gs.gameVariant, dealtHorseTableSize(gs, player.seat));
+      const size: HoldemReadSize = scope.endsWith(':hu')
+        ? 'hu'
+        : scope.endsWith(':short')
+          ? 'short'
+          : 'full';
+      const windows: Partial<Record<HoldemReadSize, ReadLayer | null>> = {};
+      if (opts.mind !== false)
+        for (const z of HOLDEM_READ_SIZES) {
+          const c = HorseMind.getExploitCounters(
+            oppId,
+            `holdem:${z}` as Parameters<typeof HorseMind.getExploitCounters>[1]
+          );
+          windows[z] = c
+            ? { s: Number(c.betCheckedTo ?? 0), n: Number(c.betCheckedToOpp ?? 0) }
+            : null;
+        }
+      const hudOpp = opts.mind !== false ? (decisionHudOpponent(oppId, 'nlh') ?? null) : null;
+      const read = holdemChangeAwareBettorRead({
+        street,
+        ratio,
+        line,
+        pot: holdemFacingBetPotOf(history),
+        hudLine,
+        nextLine: hudLine,
+        size,
+        windows,
+        hud: hudOpp
+          ? {
+              ...(hudOpp.lc
+                ? { lc: hudOpp.lc as Readonly<Record<string, readonly number[]>> }
+                : {}),
+              ...(hudOpp.eff
+                ? { eff: hudOpp.eff as Readonly<Record<string, readonly number[]>> }
+                : {}),
+            }
+          : null,
+      });
+      if (!read.evidence) {
+        if (tele) noteFire('holdem_change_aware_read_unread');
+        return decision;
+      }
+      const wins = holdemChangeAwareRegionEquities(player.cards, board);
+      if (!wins) {
+        if (tele) noteFire('holdem_change_aware_read_unpriced');
+        return decision;
+      }
+      const rake = rakeDrag(
+        winnable + toCall,
+        gs.bigBlind,
+        gs.rakeConfig,
+        dealtHorseTableSize(gs, player.seat)
+      );
+      const verdict = holdemChangeAwareVerdict(read, wins, street, winnable, toCall, rake, isCall);
+      if (verdict.kind === 'unread') {
+        if (tele) noteFire('holdem_change_aware_read_unread');
+        return decision;
+      }
+      if (verdict.kind === 'stands') {
+        if (tele) noteFire('holdem_change_aware_read_stands');
+        return decision;
+      }
+      if (verdict.kind === 'fold') {
+        const folded: HorseDecision = { ...decision, action: 'fold' };
+        delete folded.amount;
+        if (tele) {
+          noteFire('holdem_change_aware_read_fold');
+          noteDecisionRuleReceipt('holdem_change_aware_read_fold', decision, folded);
+        }
+        return folded;
+      }
+      const called = this.legalize(
+        { action: 'call', amount: toCall, thinkTime: 0 },
+        player,
+        gs,
+        vi
+      );
+      if (called.action !== 'call' && called.action !== 'all_in') {
+        if (tele) noteFire('holdem_change_aware_read_unpriced');
+        return decision;
+      }
+      if (tele) {
+        noteFire('holdem_change_aware_read_call');
+        noteDecisionRuleReceipt('holdem_change_aware_read_call', decision, called);
+      }
+      return called;
+    } catch {
+      if (tele) noteFire('holdem_change_aware_read_unpriced');
       return decision;
     }
   }
