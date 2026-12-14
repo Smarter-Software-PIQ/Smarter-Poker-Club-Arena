@@ -310,6 +310,30 @@ class TableEngine {
     this.all({ type: 'SNAPSHOT', tableId: this.id, seq: ++this.seq, state: this.state });
   }
 
+  /**
+   * The hero exactly as the engine's roster publishes a seat that holds no
+   * cards this hand (`includeOccupiedSeats`: `is_sitting_out: true`, no
+   * position), with the engine's own sit-out record beside it.
+   */
+  seatHeroNotDealtIn(record: 'CONNECTED' | 'SAT_OUT'): void {
+    this.state = {
+      ...this.state,
+      current_player: this.state.players.find((p) => p.user_id !== PLAYER)!.user_id,
+      players: this.state.players.map((p) =>
+        p.user_id === PLAYER ? { ...p, cards: [], bet: 0, position: '', is_sitting_out: true } : p
+      ),
+      disconnect_states: {
+        [PLAYER]: {
+          state: record,
+          sinceMs: Date.now(),
+          graceDeadlineMs: null,
+          sitOutReason: record === 'SAT_OUT' ? 'voluntary' : null,
+        },
+      },
+    } as typeof this.state;
+    this.publicHandOnly();
+  }
+
   giveHeroTurn(): void {
     this.state = { ...this.state, current_player: PLAYER };
     this.publicHandOnly();
@@ -1047,6 +1071,43 @@ for (const s of SCENARIOS) {
   });
 }
 
+test.describe('a player who just sat down', () => {
+  test.use({
+    viewport: { width: 390, height: 844 },
+    hasTouch: true,
+    isMobile: true,
+    deviceScaleFactor: 3,
+  });
+  test.setTimeout(150_000);
+  /* Dan 2026-12-13: "WHEN YOU SIT DOWN TO A GAME, IT SHOULD NEVER EVER EVER
+     MAKE YOU CLICK, 'IM BACK' OR MAKE YOUR STATUS 'SITTING OUT' WHEN YOU FIRST
+     JOIN A GAME." The roster marks a seat with no cards `is_sitting_out`; only
+     the engine's own sit-out record makes it a sit-out (lib/heroSitOutTruth). */
+  test('is never shown Sitting Out or I Am Back, and a real sit-out still is', async ({ page }) => {
+    const engine = await openTable(page, SCENARIOS[2], true);
+    try {
+      engine.seatHeroNotDealtIn('CONNECTED');
+      const hero = page.locator('.seat-wrapper--hero');
+      await expect(hero).toBeVisible();
+      await expect(hero.getByTestId('seat-joining-badge')).toBeVisible();
+      await expect(page.getByText("Seat Reserved, You'll Be Dealt In Next Hand")).toBeVisible();
+      // Past any grace timer: the answer is a fact, not a countdown.
+      await page.waitForTimeout(17_000);
+      engine.seatHeroNotDealtIn('CONNECTED');
+      await expect(page.locator('[data-state="sitting-out"]')).toHaveCount(0);
+      await expect(page.getByRole('button', { name: "I'm Back" })).toHaveCount(0);
+      await expect(hero.getByText(/Sitting Out/i)).toHaveCount(0);
+      await expect(hero.getByTestId('seat-joining-badge')).toBeVisible();
+
+      engine.seatHeroNotDealtIn('SAT_OUT');
+      await expect(page.locator('[data-state="sitting-out"]')).toBeVisible();
+      await expect(page.getByRole('button', { name: "I'm Back" })).toBeVisible();
+    } finally {
+      engine.dispose();
+    }
+  });
+});
+
 test.describe('the action pill', () => {
   test.use({
     viewport: { width: 390, height: 844 },
@@ -1091,7 +1152,11 @@ test.describe('the action pill', () => {
         });
       const fold = await paint('.pre-action-btn.fold');
       const call = await paint('.pre-action-btn.call');
-      expect(await paint('.pre-action-btn.call-any')).toEqual(call);
+      /* Dan 2026-12-13: Fold is red, Call is green and Call Any is blue (the
+         chassis art's own colour). Same art, size and weight on all three. */
+      expect(await paint('.pre-action-btn.call-any')).toEqual({ ...call, filter: 'none' });
+      expect(call.filter).toBe('hue-rotate(265deg)');
+      expect(fold.filter).toBe('hue-rotate(130deg)');
       expect(fold.art).toContain('chassis.webp');
       expect(Number.parseFloat(fold.size)).toBeGreaterThanOrEqual(24);
       engine.giveHeroTurn();
