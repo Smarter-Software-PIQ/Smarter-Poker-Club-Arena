@@ -3776,17 +3776,18 @@
     min-block-size: 1lh;
     display: grid;
     align-items: center;
-    /* THE PLATE DOES NOT GROW (2026-12-13). The type is larger and the plate
-       is the height it was: two single lines at 1.1 take the room the old
-       12-14px and 14-16px lines took at 1.3. The pod's height is what
-       tableGeometry.ts places bets, tabled hands and the felt's printing
-       around, so the bigger type is paid for out of the leading, not out of
-       the table. */
-    line-height: 1.1;
+    /* THE PLATE DOES NOT GROW (2026-12-13). The type is larger and each line
+       is exactly the height it was: the line-height below is the old size
+       (12-14px) at the old 1.3, written out. The pod's height is what
+       tableGeometry.ts places bets, tabled hands, the hand label and the
+       felt's printing around, to a fraction of a pixel, so the bigger type is
+       paid for out of the leading and not out of the table. */
+    line-height: calc(clamp(0.75rem, calc(var(--table-w, 360px) * 0.033), 0.875rem) * 1.3);
   }
   .seat__stack {
     font-size: clamp(1rem, calc(var(--table-w, 360px) * 0.046), 1.1875rem);
-    line-height: 1.1;
+    /* The old 14-16px line at 1.3, for the same reason. */
+    line-height: calc(clamp(0.875rem, calc(var(--table-w, 360px) * 0.04), 1rem) * 1.3);
   }
 
   /* `.seat__card { width: 28px; height: 38px }` DELETED 2026-08-28 — dead on
@@ -5128,13 +5129,15 @@
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat__name {
     font-size: 0.875rem;
-    line-height: 1.05;
+    /* The old 11px line at 1.3: the dense plate keeps its height. */
+    line-height: 0.89375rem;
   }
   .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'])
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat__stack {
     font-size: 1rem;
-    line-height: 1.05;
+    /* The old 13px line at 1.3. */
+    line-height: 1.05625rem;
   }
 }
 
