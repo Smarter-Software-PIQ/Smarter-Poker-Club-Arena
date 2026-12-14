@@ -1,0 +1,110 @@
+{
+  "schema": "horse-option-declaration/v1",
+  "name": "horsePostflopIsPricedNeverRolled",
+  "releaseDefault": "off",
+  "ledger": {
+    "note": "PLO / Horse strategy lane lead-19 worker nocoin19b 2026-12-11, finished by lead-20 worker nocoin20 2026-12-13 (owner ruling: no Horse decision is decided by a coin flip; stage 2, postflop). PLO4/PLO5 cash and NLH cash, Lightning and tournaments, flop/turn/river; default off (read === true); preflop untouched (stage 3). The rolled bluff sites are priced as horseBluffIsPricedNeverRolled prices them; the main postflop equity estimate is converged (3x, node-seeded); the V38 tie is the higher-EV action beyond 2 SE of the gap, else the lower-variance action; the value sites V1/V2/V4/V7/V8 bet exactly when the bet beats the check on the measured people continuing range (each person once, dominance refused) or the PLO value prices, else the recorded (1+eq)/2 fallback. It turns none of the three determinism options on (HorsePostflopIsPricedNeverRolled.ts).",
+    "since": "2026-12-11",
+    "receipts": [
+      {
+        "key": "horse_postflop_priced_never_rolled_decided",
+        "consumer": "HorseLogic.decide (horsePostflopIsPricedNeverRolled frame)",
+        "note": "a priced site of the option decided in this decision; it names the action decided (before: none, the option-off answer is a draw at that site) (horsePostflopIsPricedNeverRolled)",
+        "since": "2026-12-11"
+      },
+      {
+        "key": "horse_postflop_priced_never_rolled_bluff_bet",
+        "consumer": "HorseLogic.decidePostflop (horsePostflopIsPricedNeverRolled)",
+        "note": "a rolled bluff site was priced and the bet beat the check on the measured fold (horsePostflopIsPricedNeverRolled)",
+        "since": "2026-12-11"
+      },
+      {
+        "key": "horse_postflop_priced_never_rolled_bluff_check",
+        "consumer": "HorseLogic.decidePostflop (horsePostflopIsPricedNeverRolled)",
+        "note": "a rolled bluff site was priced and the check was worth at least the bet (horsePostflopIsPricedNeverRolled)",
+        "since": "2026-12-11"
+      },
+      {
+        "key": "horse_postflop_priced_never_rolled_plan",
+        "consumer": "HorseLogic.decidePostflop planBarrel (horsePostflopIsPricedNeverRolled)",
+        "note": "the V7 barrel-plan intent was the continuation's price on the next street, not a draw (horsePostflopIsPricedNeverRolled)",
+        "since": "2026-12-11"
+      },
+      {
+        "key": "horse_postflop_priced_never_rolled_value_bet",
+        "consumer": "HorseLogic.decidePostflop value sites (horsePostflopIsPricedNeverRolled)",
+        "note": "a value site (V1 lead, V2 slowplay, V4 dangered check, V7 thin value, V8 value raise) was priced and the bet or raise beat the check or call (horsePostflopIsPricedNeverRolled)",
+        "since": "2026-12-11"
+      },
+      {
+        "key": "horse_postflop_priced_never_rolled_value_check",
+        "consumer": "HorseLogic.decidePostflop value sites (horsePostflopIsPricedNeverRolled)",
+        "note": "a value site was priced and the check or call was worth at least the bet or raise (horsePostflopIsPricedNeverRolled)",
+        "since": "2026-12-11"
+      },
+      {
+        "key": "horse_postflop_priced_never_rolled_source_measured_continuing_range",
+        "consumer": "HorseLogic.decidePostflop value sites (horsePostflopIsPricedNeverRolled)",
+        "note": "the value price read the measured people continuing range of its street and size (HorsePostflopValueContinuingRanges.data.ts) (horsePostflopIsPricedNeverRolled)",
+        "since": "2026-12-11"
+      },
+      {
+        "key": "horse_postflop_priced_never_rolled_source_fallback_half_equity",
+        "consumer": "HorseLogic.decidePostflop value sites (horsePostflopIsPricedNeverRolled)",
+        "note": "no measured cell qualified: the value price used the recorded fallback, the folded part beaten with probability (1+eq)/2 (horsePostflopIsPricedNeverRolled)",
+        "since": "2026-12-11"
+      },
+      {
+        "key": "horse_postflop_priced_never_rolled_source_omaha_value_priced",
+        "consumer": "HorseLogic.decidePostflop valueRollPriced / V8 (horsePostflopIsPricedNeverRolled)",
+        "note": "the value price was the engine's existing PLO value price (continuing range, river opening, priced raise rules) (horsePostflopIsPricedNeverRolled)",
+        "since": "2026-12-11"
+      },
+      {
+        "key": "horse_postflop_priced_never_rolled_v38_ev",
+        "consumer": "HorseEvEngine.evaluateSpot / riverCallVerdict (horsePostflopIsPricedNeverRolled)",
+        "note": "the V38 pick beat every other action by more than 2 SE of the converged EV gap: no draw (horsePostflopIsPricedNeverRolled)",
+        "since": "2026-12-11"
+      },
+      {
+        "key": "horse_postflop_priced_never_rolled_v38_lower_variance",
+        "consumer": "HorseEvEngine.evaluateSpot / riverCallVerdict (horsePostflopIsPricedNeverRolled)",
+        "note": "the V38 actions could not be told apart within 2 SE of the converged EV gap: the lower-variance action, no draw (horsePostflopIsPricedNeverRolled)",
+        "since": "2026-12-11"
+      },
+      {
+        "key": "horse_postflop_priced_never_rolled_converged_equity",
+        "consumer": "HorseLogic.decidePostflop main equity (horsePostflopIsPricedNeverRolled)",
+        "note": "the main postflop equity estimate ran at 3x its budget in the node-keyed stream (horsePostflopIsPricedNeverRolled)",
+        "since": "2026-12-11"
+      }
+    ]
+  },
+  "costLaw": "engine/aHorsePostflopIsPricedNeverRolledIsFast.law.test.ts",
+  "shadowStage": {
+    "games": [4, 5, "nlh_cash", "nlh_lightning", "nlh_tournament"],
+    "streets": ["flop", "turn", "river"]
+  },
+  "actedReceipts": {
+    "prefixes": ["horse_postflop_priced_never_rolled_"]
+  },
+  "league": [
+    {
+      "name": "{variant}_horse_postflop_is_priced_never_rolled",
+      "variants": ["plo4", "plo5", "nlh"],
+      "pairs": 6000,
+      "productionStyles": true,
+      "a": {
+        "horsePostflopIsPricedNeverRolled": true
+      },
+      "b": {}
+    }
+  ],
+  "referenceDecisionSources": {
+    "src/engine/HorsePostflopIsPricedNeverRolled.ts": "the default-off postflop price of the rolled bluff and value sites and the V38 tie rule (lead-19 nocoin19b, 2026-12-11, horsePostflopIsPricedNeverRolled): bet iff EV(bet) beats EV(check) on measured continuing ranges; ties by converged EV then lower variance",
+    "src/engine/HorsePostflopValueContinuingRanges.data.ts": "the measured people continuing ranges the default-off horsePostflopIsPricedNeverRolled value price reads (hold'em showdown hands 2026-11-17 to 2026-12-08 06:00Z, each person once, dominance refused; built by scripts/build-postflop-value-continuing-ranges.ts)"
+  },
+  "handReceipts": {
+    "ruleReceipts": ["horse_postflop_priced_never_rolled_decided"]
+  }
+}

@@ -963,9 +963,18 @@ export function riverBluffSize(input: {
   riverHelpsHero: boolean;
   icmRisk: number;
   u: number;
+  /**
+   * horsePostflopFlipsAreDecidedByConvergedEv only (absent: unchanged): chooses `u` from the size each position
+   * of the band gives; the size returned is this function's own at that position.
+   */
+  uOf?: (sizeFracAt: (u: number) => number) => number;
   /** Fixed limit: the street's one legal bet (the big bet on the river). */
   fixedLimitBet?: number | null;
 }): { sizeFrac: number; shove: boolean } {
+  if (input.uOf) {
+    const { uOf, ...rest } = input;
+    return riverBluffSize({ ...rest, u: uOf((u) => riverBluffSize({ ...rest, u }).sizeFrac) });
+  }
   const { pot, effectiveStack: eff } = input;
   if (!(pot > 0) || !(eff > 0)) return { sizeFrac: 0, shove: false };
   const cap = eff / pot;
