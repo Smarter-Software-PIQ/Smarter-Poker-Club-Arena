@@ -43,6 +43,8 @@ import { recordHorseHandReviews, type HorseReviewInput } from '../HorseHandRevie
 import { handWritesOptionReceipts, writeHorseHandReceipts } from '../HorseHandReceipts.js';
 import { writeHorseTrialReceipts } from '../HorseTrialReceipts.js';
 import { writeHorseHandReceiptPointers } from '../HorseHandReceiptDecisions.js';
+import { writeHorseDecisionRecords } from '../HorseDecisionRecords.js';
+import type { PendingHorseDecisionRecord } from '../../engine/HorseDecisionRecord.js';
 import type { HandOptionReceiptPointer } from '../../engine/HorseHandOptionReceipts.js';
 import { trialReceiptRows, type HandTrialReceipt } from '../../engine/HorseTrialHandReceipts.js';
 import { buildHorseDailyRollupFacts } from '../HorseDailyRollupFacts.js';
@@ -656,6 +658,13 @@ export async function logHandHistory(params: {
    * receipts above. Absent on most hands.
    */
   horseOptionReceiptPointers?: readonly HandOptionReceiptPointer[];
+  /**
+   * EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13, engine/HorseDecisionRecord.ts): each accepted Horse decision
+   * of this hand (ordinal, seat, route, priced EVs; never a card or person). Written to ca_horse_decision_records after
+   * the commit, for every committed hand, Horse seats only (by the roster), detached like the receipts: it is not part
+   * of the hand row or its hash and can neither fail nor delay the save.
+   */
+  horseDecisionRecords?: readonly PendingHorseDecisionRecord[];
   /**
    * COMPLETENESS PASS 2026-08-26: run-it-twice boards 2..N (engine card
    * strings, run order). Written to hand_history.rit_boards — NULL on every
@@ -1381,6 +1390,22 @@ export async function logHandHistory(params: {
     params.horseOptionReceiptPointers?.length
   )
     void writeHorseHandReceiptPointers(handId, params.horseOptionReceiptPointers);
+
+  // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): one row per committed hand with a Horse decision, Horse seats
+  // only (the roster decides). Own table, own writer, never awaited; a refused or failed write loses only the record.
+  if (handId && inserted.settlementCommitted && params.horseDecisionRecords?.length)
+    void writeHorseDecisionRecords(
+      handId,
+      {
+        playedAt: startedAtIso,
+        hasHuman: rosterHasHuman === true,
+        tournament: Boolean(params.tournamentId),
+        gameVariant: params.gameVariant,
+        bigBlind: params.bigBlind,
+      },
+      params.horseDecisionRecords,
+      params.roster
+    );
 
   // THE TRIAL (2026-12-03): one row per in-trial decision, only for a committed hand a person was dealt into. Same
   // fire-and-forget contract as the receipts above; absent on every hand while no trial runs.

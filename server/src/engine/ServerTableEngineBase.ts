@@ -13034,6 +13034,14 @@ export abstract class ServerTableEngineBase {
   protected currentHandOptionReceiptPointers: import('./HorseHandOptionReceipts.js').HandOptionReceiptPointer[] =
     [];
   /**
+   * EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13, lead-20 evidence20; HorseDecisionRecord.ts): each accepted
+   * Horse decision of this hand with its ordinal, seat, route and priced EVs. Noted after acceptance, cleared at the
+   * deal, copied into the settlement snapshot and written after the hand's own commit
+   * (services/HorseDecisionRecords.ts). Nothing reads it to decide or to act.
+   */
+  protected currentHandHorseDecisionRecords: import('./HorseDecisionRecord.js').PendingHorseDecisionRecord[] =
+    [];
+  /**
    * THE TRIAL (2026-12-03, HorseTrialHandReceipts): this hand's trial receipts, each with its accepted action's
    * ordinal and the chips the Horses had put in before it. Cleared at the deal, copied into the settlement snapshot,
    * written after the hand's own commit (services/HorseTrialReceipts.ts). Nothing reads it to decide or to act.

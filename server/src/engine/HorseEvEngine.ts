@@ -89,7 +89,7 @@ import {
   continuationMixWindow,
   type BarrelContinuation,
 } from './HorseContinuation.js';
-import { noteFire } from './BrainTelemetry.js';
+import { decisionEvSiteOpen, noteDecisionEvSite, noteFire } from './BrainTelemetry.js';
 import {
   HORSE_INDIFFERENCE_EV_BAND_BB,
   indifferenceStyleSeedsFor,
@@ -451,7 +451,22 @@ const compareDeterministicEv = (a: EvAction, b: EvAction): number => {
   return 0;
 };
 
+/**
+ * THE PRICED SITE IS RECORDED (2026-12-13, lead-20 worker evidence20; BrainTelemetry.noteDecisionEvSite): the verdict
+ * below is returned unchanged; its candidates and their EVs (chips) are copied into the open decision's record after
+ * the verdict exists. Nothing reads the copy to decide. No draw, no state.
+ */
 export function evaluateSpot(spot: EvSpot): EvVerdict {
+  const verdict = evaluateSpotPriced(spot);
+  if (decisionEvSiteOpen())
+    noteDecisionEvSite(
+    `ev_spot_${spot.street}`,
+    verdict.candidates.map((a) => ({ action: a.kind, amount: 'amount' in a ? a.amount : null, ev: a.ev }))
+  );
+  return verdict;
+}
+
+function evaluateSpotPriced(spot: EvSpot): EvVerdict {
   const r = clamp(spot.realization > 0 ? spot.realization : 1, 0.3, 1);
   const betR =
     spot.betRealization !== undefined &&
@@ -849,7 +864,21 @@ function pricedTieVerdict(
  * the reads enter through the equity (the caller's range narrowing) and the
  * opponent model, not through a flat line.
  */
-export function riverCallVerdict(args: {
+/** The river call priced (riverCallVerdictPriced), returned unchanged; its two prices are copied into the open
+ * decision's record (fold 0, call evCall, chips), as evaluateSpot's. */
+export function riverCallVerdict(
+  args: Parameters<typeof riverCallVerdictPriced>[0]
+): ReturnType<typeof riverCallVerdictPriced> {
+  const verdict = riverCallVerdictPriced(args);
+  if (decisionEvSiteOpen())
+    noteDecisionEvSite('river_call', [
+    { action: 'fold', amount: null, ev: 0 },
+    { action: 'call', amount: null, ev: verdict.evCall },
+  ]);
+  return verdict;
+}
+
+function riverCallVerdictPriced(args: {
   equity: number;
   pot: number;
   toCall: number;

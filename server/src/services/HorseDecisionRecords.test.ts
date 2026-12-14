@@ -1,0 +1,154 @@
+/**
+ * The decision-record writer (HorseDecisionRecords.ts) can never fail, delay or change a hand: it never rejects and
+ * never throws, whatever the database does (an error reply, a throw, a synchronous throw from the client, a hang
+ * past its timeout); it sheds past its ceilings; it rests after a failure; and it sends exactly one row per hand,
+ * Horse seats only. The hand save calls it with `void` after the hand's own commit (everyHorseDecisionKeepsItsRecord
+ * law D), so the hand's settlement has already happened and does not wait.
+ */
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+
+const h = vi.hoisted(() => ({
+  mode: 'ok' as 'ok' | 'error' | 'throw' | 'sync_throw' | 'hang',
+  sent: [] as unknown[],
+  throttled: vi.fn(),
+}));
+
+vi.mock('./supabase/client.js', () => ({
+  supabase: {
+    from: () => {
+      if (h.mode === 'sync_throw') throw new Error('client exploded');
+      return {
+        upsert: (row: unknown) => ({
+          abortSignal: async (signal: AbortSignal) => {
+            h.sent.push(row);
+            if (h.mode === 'error')
+              return { error: { message: 'relation does not exist', code: '42P01' } };
+            if (h.mode === 'throw') throw new Error('network down');
+            if (h.mode === 'hang')
+              await new Promise((_, reject) =>
+                signal.addEventListener('abort', () => reject(new Error('aborted')))
+              );
+            return { error: null };
+          },
+        }),
+      };
+    },
+  },
+}));
+vi.mock('./errorReporter.js', () => ({ reportThrottled: h.throttled, reportError: vi.fn() }));
+
+import {
+  HORSE_DECISION_RECORDS_IN_FLIGHT_MAX,
+  HORSE_DECISION_RECORDS_PER_MINUTE_MAX,
+  HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS,
+  horseDecisionRecordsTally,
+  resetHorseDecisionRecordsWriterForTest,
+  writeHorseDecisionRecords,
+} from './HorseDecisionRecords.js';
+import type { PendingHorseDecisionRecord } from '../engine/HorseDecisionRecord.js';
+
+const HAND = '11111111-2222-3333-4444-555555555555';
+const META = {
+  playedAt: '2026-12-13T21:00:00.000Z',
+  hasHuman: false,
+  tournament: false,
+  gameVariant: 'plo4',
+  bigBlind: 2,
+};
+const ROSTER = [
+  { userId: 'h1', isHorse: true },
+  { userId: 'p1', isHorse: false },
+];
+const RECORDS: PendingHorseDecisionRecord[] = [
+  { userId: 'h1', entry: { o: 4, s: 1, a: 'call', r: 'reference' } },
+  { userId: 'p1', entry: { o: 5, s: 2, a: 'raise', r: 'reference' } },
+];
+
+beforeEach(() => {
+  resetHorseDecisionRecordsWriterForTest();
+  h.mode = 'ok';
+  h.sent = [];
+  h.throttled.mockClear();
+});
+afterEach(() => vi.useRealTimers());
+
+describe('the decision-record writer', () => {
+  it('sends one row for the hand, Horse seats only, and counts it', async () => {
+    expect(await writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER)).toBe(1);
+    expect(h.sent).toEqual([
+      {
+        hand_id: HAND,
+        played_at: META.playedAt,
+        has_human: false,
+        tournament: false,
+        game_variant: 'plo4',
+        big_blind: 2,
+        decisions: [{ o: 4, s: 1, a: 'call', r: 'reference' }],
+      },
+    ]);
+    expect(horseDecisionRecordsTally()).toMatchObject({
+      handsWritten: 1,
+      decisionsWritten: 1,
+      writesFailed: 0,
+    });
+  });
+
+  it('never rejects and never throws, whatever the database does', async () => {
+    for (const mode of ['error', 'throw', 'sync_throw'] as const) {
+      resetHorseDecisionRecordsWriterForTest();
+      h.mode = mode;
+      let threw = false;
+      let p: Promise<number> | null = null;
+      try {
+        p = writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER);
+      } catch {
+        threw = true;
+      }
+      expect(threw).toBe(false);
+      await expect(p).resolves.toBe(0);
+      expect(horseDecisionRecordsTally().writesFailed).toBe(1);
+    }
+    expect(h.throttled).toHaveBeenCalled();
+  });
+
+  it('gives up at its timeout instead of waiting on a hung database', async () => {
+    h.mode = 'hang';
+    // The hung write is aborted by its own AbortSignal.timeout(HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS) and counted
+    // as a failed write; this test's own 10 s limit (twice the timeout) is the bound, with no wall-clock assertion.
+    expect(HORSE_DECISION_RECORDS_WRITE_TIMEOUT_MS).toBeLessThan(10_000);
+    await expect(writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER)).resolves.toBe(0);
+    expect(horseDecisionRecordsTally().writesFailed).toBe(1);
+  }, 10_000);
+
+  it('rests after a failure: the next hands are shed, not sent', async () => {
+    h.mode = 'error';
+    await writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER);
+    h.mode = 'ok';
+    expect(await writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER)).toBe(0);
+    expect(h.sent.length).toBe(1);
+    expect(horseDecisionRecordsTally().shedResting).toBe(1);
+  });
+
+  it('sheds past its per-minute ceiling and past its open-write ceiling', async () => {
+    for (let i = 0; i < HORSE_DECISION_RECORDS_PER_MINUTE_MAX + 5; i++)
+      await writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER);
+    expect(h.sent.length).toBe(HORSE_DECISION_RECORDS_PER_MINUTE_MAX);
+    expect(horseDecisionRecordsTally().shedPerMinute).toBe(5);
+    resetHorseDecisionRecordsWriterForTest();
+    h.sent = [];
+    h.mode = 'hang';
+    const open = [];
+    for (let i = 0; i < HORSE_DECISION_RECORDS_IN_FLIGHT_MAX + 3; i++)
+      open.push(writeHorseDecisionRecords(HAND, META, RECORDS, ROSTER));
+    expect(horseDecisionRecordsTally().shedInFlight).toBe(3);
+    expect(h.sent.length).toBe(HORSE_DECISION_RECORDS_IN_FLIGHT_MAX);
+    await Promise.all(open);
+  }, 15_000);
+
+  it('writes nothing for a hand with no Horse record or an unknown roster', async () => {
+    expect(await writeHorseDecisionRecords(HAND, META, [], ROSTER)).toBe(0);
+    expect(await writeHorseDecisionRecords(HAND, META, RECORDS, undefined)).toBe(0);
+    expect(await writeHorseDecisionRecords(HAND, META, [RECORDS[1]], ROSTER)).toBe(0);
+    expect(h.sent).toEqual([]);
+  });
+});

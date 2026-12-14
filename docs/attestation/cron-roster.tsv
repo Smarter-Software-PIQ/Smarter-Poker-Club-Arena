@@ -4,7 +4,7 @@
 # line to make a check pass: tests/the-scheduled-work-roster-is-pinned.law.test.ts
 # pins the count, and the count is supposed to be argued about.
 # observed_at: 2026-12-06T00:19:50Z
-# active: 190
+# active: 191
 # retained-inactive: 2	the two bust sweeps restored disabled by 20260910073355
 # 2026-09-20: 135 -> 132. union-seat-provenance-heal, ca-bbj-repair-unbanked-15m
 # and reconcile-club-table-counts-nightly were retired by migration
@@ -243,6 +243,9 @@
 # audits out of the 06:50-06:55 CST collision window via cron.alter_job:
 # spin_unpaid_check (50 * * * * -> 27 * * * *) and
 # ca-conservation-sweep-hourly (52 * * * * -> 42 * * * *).
+# 2026-12-14: 190 -> 191 active. horse-decision-records-prune (7,17,27,37,47,57 * * * *)
+# is scheduled by migration 20261214035854 (every Horse decision keeps its record):
+# it deletes ca_horse_decision_records rows past their 30-day retention, 20,000 a run.
 agent-weekly-statements	15 11-18 * * 1
 bbj-rollup-catchup	45 * * * *
 bus-event-log-retention-daily	41 6 * * *
@@ -365,6 +368,7 @@ home-weekly-snapshots	30 0 * * 1
 horse-daily-audit-fallback	30 7 * * *
 horse-daily-audit-watchdog	45 2,8,14,20 * * *
 horse-dealt-hole-cards-prune	3,13,23,33,43,53 * * * *
+horse-decision-records-prune	7,17,27,37,47,57 * * * *
 horse-presence-heartbeat	* * * * *
 horse-stackoff-audit-20m	7,27,47 * * * *
 host-heartbeat-check	*/5 * * * *

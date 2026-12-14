@@ -99,6 +99,7 @@ import {
   countHandOptionReceipts,
   noteHandOptionReceiptPointers,
 } from './HorseHandOptionReceipts.js';
+import { noteHorseDecisionRecord } from './HorseDecisionRecord.js';
 import { horsesInvested, noteHandTrialReceipt } from './HorseTrialHandReceipts.js';
 import { ServerTableEngineSeating } from './ServerTableEngineSeating.js';
 // Static watchdog thresholds live on the Base class (single source of truth).
@@ -4455,6 +4456,8 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
     // PER-HAND OPTION RECEIPTS (2026-11-25): what the reply behind `decision` carried (action kinds only);
     // counted into the hand when that decision's action is accepted. Evidence only, never read to act.
     let pendingOptionReceipts: unknown;
+    // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): the worker's record of the decision this turn acts on.
+    let pendingDecisionRecord: unknown;
     // THE TRIAL (2026-12-03, HorseTrialHandReceipts): the fast reply's trial receipt; kept with its node on accept.
     let pendingTrialReceipt: unknown;
 
@@ -5052,6 +5055,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
         pendingJointLedger = decision.jointPolicy;
         pendingExecutionWitness = decision.executionWitness;
         pendingOptionReceipts = fastResult.optionReceipts;
+        pendingDecisionRecord = fastResult.decisionRecord;
         pendingTrialReceipt = fastResult.trialReceipt;
         if (this.weeklyHandPause.held() && !(await this.weeklyHandPause.checkpoint())) {
           markPendingUtilityNotExecuted();
@@ -5351,6 +5355,7 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                     pendingJointLedger = decision.jointPolicy;
                     pendingExecutionWitness = decision.executionWitness;
                     pendingOptionReceipts = deepResult.optionReceipts;
+                    pendingDecisionRecord = deepResult.decisionRecord;
                   } else {
                     retireDecision(deepResult.decision, disposition.reason);
                   }
@@ -6122,6 +6127,9 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                 Array.isArray(pendingOptionReceipts) && pendingOptionReceipts.length > 0
                   ? this.currentHandActions.length
                   : -1;
+              // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13): the ordinal the accepted action will take (a length
+              // read; the action itself is untouched).
+              const recordOrdinal = this.currentHandActions.length;
               if (pendingTrialReceipt) {
                 try {
                   const trialPlayers = this.handController?.getState()?.players ?? [];
@@ -6300,6 +6308,23 @@ export abstract class ServerTableEngineTurns extends ServerTableEngineSeating {
                   ? actual.amount
                   : null;
               }
+              // EVERY HORSE DECISION KEEPS ITS RECORD (2026-12-13, HorseDecisionRecord.ts): this accepted decision's
+              // record (ordinal, seat, executed and decided action, route, priced EVs). In memory, synchronous, total;
+              // its result is not read, and nothing reads the list to decide.
+              if (applied)
+                noteHorseDecisionRecord(
+                  this.currentHandHorseDecisionRecords,
+                  authoritativePlayer.user_id,
+                  pendingDecisionRecord,
+                  {
+                    seat,
+                    actionOrdinal: recordOrdinal,
+                    executed: executedAction,
+                    decided: action,
+                    fallback: !intendedApplied,
+                    optionReceipts: intendedApplied ? pendingOptionReceipts : undefined,
+                  }
+                );
               const matchesUtilitySelection =
                 !utilityLedger ||
                 (utilityLedger.selectedAction === executedAction &&
