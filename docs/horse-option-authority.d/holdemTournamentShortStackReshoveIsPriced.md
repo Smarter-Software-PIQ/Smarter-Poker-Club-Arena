@@ -6,7 +6,7 @@ Built 2026-12-14 by lead-20 worker reshove20 (branch `agent/plo-lead20/reshove20
 
 ## Why
 
-Lane audit exactfolds20 (No Limit Hold'em tournaments, Dec 6-13, hands with a person dealt in, every Horse decision priced on its own two cards from `smarter_private.horse_dealt_hole_cards`): a Horse NOT in a blind folded to a raise where a call or a short re-shove alone beats folding 1,378 times in the week (1,748 big blinds, SE 58; 12.3 prize-pool %), the largest proven No Limit Hold'em tournament preflop leak; at 10 big blinds or less 628 of the formerly-unknown folds alone (819 big blinds). The facing-a-raise bars of `HorsePreflop.ts` are fixed shares of the Horse's own range; nothing priced the re-shove against what the raiser opens at his seat and depth and what the players left do against a re-shove.
+Lane audit exactfolds20 (No Limit Hold'em tournaments, Dec 6-13, hands with a person dealt in, every Horse decision priced on its own two cards from the private table of every Horse's own dealt cards): a Horse NOT in a blind folded to a raise where a call or a short re-shove alone beats folding 1,378 times in the week (1,748 big blinds, SE 58; 12.3 prize-pool %), the largest proven No Limit Hold'em tournament preflop leak; at 10 big blinds or less 628 of the formerly-unknown folds alone (819 big blinds). The facing-a-raise bars of `HorsePreflop.ts` are fixed shares of the Horse's own range; nothing priced the re-shove against what the raiser opens at his seat and depth and what the players left do against a re-shove.
 
 ## What It Does
 
@@ -29,7 +29,7 @@ Receipts: `holdem_tournament_reshove_priced_seen`, `_kept_seen`, `_kept_raise_se
 - Baseline: with no record every player is the measured population of his cell (each player once); the answer is the best priced action against those cells.
 - Population weight: a cell's own measurement is pulled toward its parent with the weight of 20 players; a refused cell is its parent.
 - Own record: none; this option reads no single player's record.
-- No unshown cards: the fit reads the raiser's and callers' cards only where they were stored (Horses: `horse_dealt_hole_cards`; people: `ca_hand_facts` where they put chips in); the engine reads only the deciding Horse's own cards and the fitted shares.
+- No unshown cards: the fit reads the raiser's and callers' cards only where they were stored (Horses: the private table of their own dealt cards; people: `ca_hand_facts` where they put chips in); the engine reads only the deciding Horse's own cards and the fitted shares.
 
 ## What Was Measured While Building (fit window 2026-11-29 00:00 to 2026-12-14 00:00 Chicago, NLH tournament hands)
 
