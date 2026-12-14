@@ -1028,11 +1028,15 @@ it('shows actual manager hand-for-hand state in the mounted table HUD without re
   expect(screen.getByText('Last Rebuy Level')).toBeTruthy();
 });
 
-it('keeps the final rebuy-level notice at the top even with the bottom dock closed', async () => {
+it('reports the final rebuy level to the action pill even with the bottom dock closed', async () => {
   fx.tournamentAnswer = () =>
     ok(running({ late_reg_levels: 9, rebuy_levels: 9, current_level: 8, rebuy_cost: 35 }));
-  await mount({ closed: true });
-  expect(screen.getByTestId('last-level-for-rebuy').textContent).toBe('Last Level For Rebuy');
+  const onSnapshot = vi.fn();
+  await mount({ closed: true, onSnapshot });
+  expect(onSnapshot).toHaveBeenLastCalledWith(
+    expect.objectContaining({ tournamentId: 't1', lastRebuyLevel: true })
+  );
+  expect(screen.queryByTestId('last-level-for-rebuy')).toBeNull();
   expect((hudBar() as HTMLElement).style.display).toBe('none');
 });
 it('removes the final rebuy notice when the clock closes entry before the level ends', async () => {
@@ -1047,8 +1051,34 @@ it('removes the final rebuy notice when the clock closes entry before the level 
         started_at: iso(Date.now() - 90 * 60_000),
       })
     );
-  await mount();
+  const onSnapshot = vi.fn();
+  await mount({ onSnapshot });
+  expect(onSnapshot).toHaveBeenLastCalledWith(
+    expect.objectContaining({ tournamentId: 't1', lastRebuyLevel: false })
+  );
   expect(screen.queryByTestId('last-level-for-rebuy')).toBeNull();
+});
+
+it('updates the pill snapshot when the entry clock closes without a level change', async () => {
+  const startedAt = iso(Date.now() - 90 * 60_000 + 1_000);
+  fx.tournamentAnswer = () =>
+    ok(
+      running({
+        late_reg_levels: 9,
+        rebuy_levels: 9,
+        current_level: 8,
+        rebuy_cost: 35,
+        late_reg_mins: 90,
+        started_at: startedAt,
+        add_on_available: false,
+      })
+    );
+  const onSnapshot = vi.fn();
+  await mount({ collapsed: true, onSnapshot });
+  expect(onSnapshot).toHaveBeenLastCalledWith(expect.objectContaining({ lastRebuyLevel: true }));
+  await advance(2_000);
+  expect(onSnapshot).toHaveBeenLastCalledWith(expect.objectContaining({ lastRebuyLevel: false }));
+  expect(fx.tournamentReads).toHaveLength(1);
 });
 
 describe('settled hands across the entire MTT update the HUD', () => {

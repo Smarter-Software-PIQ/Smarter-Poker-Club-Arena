@@ -107,6 +107,9 @@ export interface Pos {
 export interface Size {
   w: number;
   h: number;
+  /** Physical viewport orientation, independent of the felt's available height.
+   * Canonical desktop stages pass false; older callers retain the aspect fallback. */
+  portraitViewport?: boolean;
   /** Portrait phones place resting bets directly inside the painted rail. */
   railBets?: boolean;
   /** Zero uses the desktop oval while retaining portrait rail bet placement. */
@@ -580,7 +583,8 @@ export function fitSeatToViewport(
   // them over the top of the rail, clear of both side columns.
   // Nine seats on the phone's 600px canvas use three mirrored rail stations.
   // The middle side chair is halfway between the two corner chairs.
-  if (maxPlayers === 9 && viewportWidthPx > 480 && viewportWidthPx <= 640 && canvas.h > canvas.w) {
+  const portraitViewport = canvas.portraitViewport ?? canvas.h > canvas.w;
+  if (maxPlayers === 9 && viewportWidthPx > 480 && viewportWidthPx <= 640 && portraitViewport) {
     const y = seat.y === 58 ? (25 + 82.5) / 2 : seat.y;
     // The viewport is a clipping boundary. Side chairs belong to the
     // painted rail, even when the shorter observer canvas leaves wide gutters.
@@ -590,7 +594,7 @@ export function fitSeatToViewport(
     const x = seat.y >= 20 && seat.y < 100 ? (seat.x < 50 ? rail : 100 - rail) : seat.x;
     return { x: Math.max(minX, Math.min(maxX, x)), y };
   }
-  const portraitPhone = viewportWidthPx <= 480 && canvas.h > canvas.w;
+  const portraitPhone = viewportWidthPx <= 480 && portraitViewport;
   // Full-width spectator caps keep their desktop ring positions. The very
   // shortest phones retain the separate compact cap lanes.
   const desktopCaps = portraitPhone && canvas.portraitTaper === 0 && viewportWidthPx > 340;

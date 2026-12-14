@@ -233,6 +233,10 @@ interface TableInstance {
    * updateTableInfo's shallow !== bail-out keeps working (P1-2 fix).
    */
   holeCards?: string;
+  /** Explicit participation from the table page; absent means unknown. */
+  heroInHand?: boolean;
+  /** Final eligible rebuy-level state from the owning tournament HUD. */
+  lastRebuyLevel?: boolean;
   /** Live Bad Beat Jackpot pool at this table (0/undefined = no BBJ). */
   jackpot?: number;
   /** Hero folded this hand (tab dims). */
@@ -2667,6 +2671,8 @@ export default function MultiTablePage() {
           pot: t.pot,
           handNumber: t.handNumber,
           holeCards: t.holeCards,
+          heroInHand: t.heroInHand,
+          lastRebuyLevel: t.lastRebuyLevel,
           folded: t.folded,
           handResult: t.handResult,
           sittingOut: t.sittingOut,

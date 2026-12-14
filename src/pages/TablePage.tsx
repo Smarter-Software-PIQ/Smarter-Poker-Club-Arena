@@ -256,6 +256,7 @@ import { customCashGameName } from '../utils/customCashGameName';
 import { titleCaseName } from '../utils/titleCase';
 import { totalBuyIn } from '../utils/buyIn';
 import { tournamentTabBuyInLabel } from '../lib/tournamentTabLabel';
+import { tournamentHeroInHand } from '../lib/tournamentRebuyNotice';
 import {
   accessRefusalFromClose,
   isTournamentTablePausedClose,
@@ -1464,6 +1465,10 @@ interface TablePageProps {
      * would defeat that and resurrect the P1-2 render-loop bug.
      */
     holeCards?: string;
+    /** Explicit participation, independent of turn ownership or card delivery. */
+    heroInHand?: boolean;
+    /** True only while the owning tournament's final rebuy level is open. */
+    lastRebuyLevel?: boolean;
     /** Hero's last action this street ('fold' | 'check' | 'call' | 'bet' |
      *  'raise' | ...), for the transient badge under the tab. */
     lastAction?: string;
@@ -8499,6 +8504,17 @@ function LiveTablePage({
   /* One verdict for everything a seat draws about the hand that is over. */
   const feltShowsNoHand = tableHandIsOver || breakHidesCards;
 
+  const heroTabInHand = tournamentHeroInHand(
+    tableState.players[tableState.heroSeat - 1],
+    tableState.isHandInProgress,
+    heroHandIsOver,
+    breakHidesCards
+  );
+  const heroLastRebuyLevel =
+    tableState.isTournament &&
+    tournamentDockSnapshot?.tournamentId === tableState.tournamentId &&
+    tournamentDockSnapshot?.lastRebuyLevel === true;
+
   // Roadmap batch 1 (Dan 2026-08-20): folded state for tab dimming.
   const heroTabFolded = useMemo(() => {
     const hero = tableState.players[tableState.heroSeat - 1];
@@ -9029,6 +9045,8 @@ function LiveTablePage({
       pot: tableState.pot,
       handNumber: tableState.handNumber,
       holeCards: heroTabCards,
+      heroInHand: heroTabInHand,
+      lastRebuyLevel: heroLastRebuyLevel,
       folded: heroTabFolded,
       handResult: heroTabResult,
       toCall: isHeroTurn ? heroTabToCall : undefined,
@@ -9077,6 +9095,8 @@ function LiveTablePage({
     heroTabDecision,
     heroTabTimeBank,
     heroTabCards,
+    heroTabInHand,
+    heroLastRebuyLevel,
     heroTabFolded,
     heroTabResult,
     /* BOTH HALVES OF THE SIT-OUT REPORT. `heroTabSittingOut` alone covers the
@@ -25348,6 +25368,19 @@ function LiveTablePage({
   // outer viewport into fitSeatToViewport / seatPodPx clamped right-side seats
   // inward onto the felt and board on split-screen windows.
   const seatStageWidth = desktopFit.fit.active ? desktopFit.fit.stageWidthPx : seatViewportWidth;
+  const seatViewportHeight =
+    desktopFit.viewportHeight > 0
+      ? desktopFit.viewportHeight
+      : typeof window === 'undefined'
+        ? 0
+        : window.innerHeight;
+  // The expanded tournament dock can make the felt wider than tall without
+  // rotating the phone. Keep its seats, cards, rail and art on one viewport
+  // verdict; a canonical desktop stage retains its own layout.
+  const isPortraitViewport = !desktopFit.fit.active && seatViewportHeight > seatViewportWidth;
+  const isPortraitPhone = isPortraitViewport && seatStageWidth <= 480;
+  const isPortraitCardLane =
+    isPortraitViewport && seatStageWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX;
   /* IS THE HERO AT THIS TABLE (Lightning transition, phase 1). One answer for
      every decision that changes the felt's shape: the seat taper here and
      `data-hero` on the page root (which the phone spectator layout,
@@ -25397,16 +25430,11 @@ function LiveTablePage({
   // `.table-scaler` or loops in synchronous `useLayoutEffect` measurements.
   const sharedScalerSize = useMemo<TableScalerSize | null>(() => {
     if (scalerSize.w <= 0 || scalerSize.h <= 0) return null;
-    const isPortraitViewport =
-      !desktopFit.fit.active &&
-      typeof window !== 'undefined' &&
-      window.innerWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
-      window.innerHeight > window.innerWidth;
     return {
       w: scalerSize.w,
       h: scalerSize.h,
-      railBets: !desktopFit.fit.active && seatStageWidth <= 480 && scalerSize.h > scalerSize.w,
-      portraitTags: isPortraitViewport,
+      railBets: isPortraitPhone,
+      portraitTags: isPortraitCardLane,
       portraitTaper: tablePerspectiveTaper === 0 ? 0 : undefined,
       landscape: isDesktopLandscapeActive,
       heroAtBottomCenter: preferredVisualSlot === 0,
@@ -25414,8 +25442,8 @@ function LiveTablePage({
   }, [
     scalerSize.w,
     scalerSize.h,
-    seatStageWidth,
-    desktopFit.fit.active,
+    isPortraitPhone,
+    isPortraitCardLane,
     tablePerspectiveTaper,
     isDesktopLandscapeActive,
     preferredVisualSlot,
@@ -25491,11 +25519,18 @@ function LiveTablePage({
   const seatCanvasSize = useMemo(
     () => ({
       ...scalerSize,
+      portraitViewport: isPortraitViewport,
       portraitTaper: tablePerspectiveTaper,
       landscape: isDesktopLandscapeActive,
       heroAtBottomCenter: preferredVisualSlot === 0,
     }),
-    [scalerSize, tablePerspectiveTaper, isDesktopLandscapeActive, preferredVisualSlot]
+    [
+      scalerSize,
+      isPortraitViewport,
+      tablePerspectiveTaper,
+      isDesktopLandscapeActive,
+      preferredVisualSlot,
+    ]
   );
   const seatPositions = useMemo(() => {
     const canvasLeft = canvasLeftPx;
@@ -31435,32 +31470,23 @@ function LiveTablePage({
               '--sp-board-card-w': `${boardCardWidthPx(
                 scalerSize.w,
                 seatStageWidth,
-                !desktopFit.fit.active &&
-                  seatStageWidth <= 480 &&
-                  scalerSize.h > scalerSize.w &&
-                  tablePerspectiveTaper !== 0,
+                isPortraitPhone && tablePerspectiveTaper !== 0,
                 isDesktopLandscapeActive
               )}px`,
               '--sp-tabled-card-w': `${tabledCardWidthPx(
                 scalerSize.w,
                 seatStageWidth,
-                !desktopFit.fit.active &&
-                  seatStageWidth <= 480 &&
-                  scalerSize.h > scalerSize.w &&
-                  tablePerspectiveTaper !== 0,
+                isPortraitPhone && tablePerspectiveTaper !== 0,
                 tableState.maxPlayers,
                 /* Portrait viewports to 768px reserve the same dense-ring
                    PLO5/PLO6 lane as a phone (useProtectedCardLayout). Scaled
                    desktop stages always use the desktop stage lane. */
-                !desktopFit.fit.active &&
-                  typeof window !== 'undefined' &&
-                  window.innerHeight > window.innerWidth,
+                isPortraitViewport,
                 isDesktopLandscapeActive
               )}px`,
-              '--sp-table-taper':
-                !desktopFit.fit.active && seatStageWidth <= 480 && scalerSize.h > scalerSize.w
-                  ? portraitTableTransform({ ...scalerSize, portraitTaper: tablePerspectiveTaper })
-                  : 'none',
+              '--sp-table-taper': isPortraitPhone
+                ? portraitTableTransform({ ...scalerSize, portraitTaper: tablePerspectiveTaper })
+                : 'none',
             } as React.CSSProperties
           }
         >
@@ -32679,13 +32705,8 @@ function LiveTablePage({
             const dy = 50 - pos.y;
             const markerSize = {
               ...scalerSize,
-              railBets:
-                !desktopFit.fit.active && seatStageWidth <= 480 && scalerSize.h > scalerSize.w,
-              portraitTags:
-                !desktopFit.fit.active &&
-                seatStageWidth <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
-                typeof window !== 'undefined' &&
-                window.innerHeight > window.innerWidth,
+              railBets: isPortraitPhone,
+              portraitTags: isPortraitCardLane,
               portraitTaper: tablePerspectiveTaper,
               landscape: isDesktopLandscapeActive,
               heroAtBottomCenter: preferredVisualSlot === 0,
@@ -34952,8 +34973,9 @@ function LiveTablePage({
       /* THE TOURNAMENT INFO DOCK (Dan 2026-10-04). Present only on a
          tournament table; TournamentHUD.css reads it to reserve the dock's
          height under the felt and to stand the bottom bars on top of it.
-         The value follows the player's collapse toggle, the RESERVE does not:
-         collapsing the dock never resizes the table. */
+         Dan's Cobalt approval, 2026-12-14: the explicit collapse preference
+         changes both the reserve and the bar offset, returning space to the
+         seated table. Hand and turn updates never change that geometry. */
       data-tdock={
         tableState.isTournament && tableState.tournamentId
           ? tournamentDockClosed

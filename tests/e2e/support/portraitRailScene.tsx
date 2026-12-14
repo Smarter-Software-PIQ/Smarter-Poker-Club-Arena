@@ -12,7 +12,9 @@ import {
   seatPodPx,
   betChipOffsetPx,
   chipCollectOffsetPx,
+  scalerLayoutLeftPx,
 } from '../../../src/components/table/tableGeometry';
+import type { UseDesktopTableFitResult } from '../../../src/hooks/useDesktopTableFit';
 import { useProtectedCardLayout } from '../../../src/hooks/useProtectedCardLayout';
 import BadBeatJackpot from '../../../src/components/table/BadBeatJackpot';
 import ActionPanel from '../../../src/components/table/ActionPanel';
@@ -28,7 +30,17 @@ import RabbitHunt from '../../../src/components/table/RabbitHunt';
 import lobbyArt from '../../../src/assets/lobby-button.webp';
 import brandLogo from '../../../src/assets/smarter-poker-letter-logo.png';
 import skin from '../../../src/assets/tables/skin_carbon_red.png';
-export function Review() {
+export function Review({
+  tournamentDock,
+  tournamentDockCollapsed,
+  pageRootRef,
+  desktopFit,
+}: {
+  tournamentDock?: React.ReactNode;
+  tournamentDockCollapsed?: boolean;
+  pageRootRef?: React.RefObject<HTMLDivElement | null>;
+  desktopFit?: UseDesktopTableFitResult;
+} = {}) {
   const ref = useRef<HTMLDivElement>(null);
   const [size, setSize] = useState({ w: 300, h: 650 });
   const [layoutRevision, setLayoutRevision] = useState(0);
@@ -92,20 +104,25 @@ export function Review() {
           { rank: '4', suit: 'spades' },
         ]
   ) as Card[];
-  const width = innerWidth;
+  const width = desktopFit?.fit.active ? desktopFit.fit.stageWidthPx : innerWidth;
+  const portraitViewport = !desktopFit?.fit.active && innerHeight > innerWidth;
+  const portraitPhone = width <= 480 && portraitViewport;
   const markerSize = {
     ...size,
-    railBets: width <= 480,
-    portraitTags: width <= 768 && innerHeight > innerWidth,
+    railBets: portraitPhone,
+    portraitTags: width <= 768 && portraitViewport,
+    portraitViewport,
     portraitTaper: spectator ? 0 : undefined,
   };
   const seats = seatLayoutFor(n).map((p) =>
     fitSeatToViewport(
       p,
-      { ...size, portraitTaper: spectator ? 0 : undefined },
+      { ...size, portraitViewport, portraitTaper: spectator ? 0 : undefined },
       width,
       seatPodPx(width, p.y === 100, size.w, { seats: n, canvasHeightPx: size.h }),
-      ref.current?.getBoundingClientRect().left,
+      desktopFit?.fit.active
+        ? scalerLayoutLeftPx(ref.current)
+        : ref.current?.getBoundingClientRect().left,
       n
     )
   );
@@ -142,11 +159,12 @@ export function Review() {
       >
         <div className="multi-table-page__table-slot multi-table-page__table-slot--active">
           <div
-            className={
+            ref={pageRootRef}
+            className={`${
               tournament
                 ? 'table-page table-page--embedded table-page--tournament'
                 : 'table-page table-page--embedded'
-            }
+            }${desktopFit?.fit.eligible ? ' table-page--desktop-ui' : ''}${desktopFit?.fit.active ? ` ${desktopFit.fit.stageClass}` : ''}`}
             data-seats={n}
             data-hole-card-count={heroCards}
             data-kill-enabled={
@@ -154,280 +172,302 @@ export function Review() {
             }
             data-hero={spectator ? 'false' : 'true'}
             data-hero-action={action === 'active' ? 'active' : 'waiting'}
+            data-tdock={
+              tournament && tournamentDockCollapsed !== undefined
+                ? tournamentDockCollapsed
+                  ? 'collapsed'
+                  : 'expanded'
+                : undefined
+            }
             data-bbj-mini={jackpot === 'mini' ? '1' : '0'}
             style={{ background: '#080808' }}
           >
-            <button className="chat-collapsed">
-              <img
-                className="chat-collapsed__icon-img"
-                src="https://kuklfnapbkmacvwxktbh.supabase.co/storage/v1/object/public/assets/buttons/black/icon-chat.webp"
+            <div
+              className={
+                desktopFit?.fit.active
+                  ? 'table-page__stage table-page__stage--active'
+                  : 'table-page__stage'
+              }
+              style={desktopFit?.stageStyle}
+            >
+              <button className="chat-collapsed">
+                <img
+                  className="chat-collapsed__icon-img"
+                  src="https://kuklfnapbkmacvwxktbh.supabase.co/storage/v1/object/public/assets/buttons/black/icon-chat.webp"
+                />
+              </button>
+              <TableHUD
+                bottomLeft={
+                  <div
+                    className={
+                      document.documentElement.dataset.tag === 'true'
+                        ? 'hud-ul-column hud-bl-row'
+                        : 'hud-bl-row'
+                    }
+                  >
+                    {document.documentElement.dataset.tag === 'true' ? (
+                      <div className="hud-bl-stack">
+                        <LogThisHandControl
+                          variant="hud"
+                          handId="00000000-0000-4000-8000-0000000000aa"
+                          accountId="00000000-0000-4000-8000-0000000000bb"
+                        />
+                        <PreviousHandCard handNumber={4283504} />
+                      </div>
+                    ) : (
+                      <PreviousHandCard handNumber={4283504} />
+                    )}
+                    {revealed ? (
+                      <RabbitHunt
+                        isAvailable
+                        cardsAvailable={2}
+                        userId={null}
+                        onReveal={async () => ({
+                          success: false,
+                          error: 'Fixture Does Not Charge',
+                        })}
+                      />
+                    ) : (
+                      <TimebankCounter count={4} />
+                    )}
+                  </div>
+                }
               />
-            </button>
-            <TableHUD
-              bottomLeft={
+              {jackpot !== 'none' && (
+                <BadBeatJackpot
+                  amount={33073}
+                  miniAmount={jackpot === 'mini' ? 425 : null}
+                  qualifyingHand="Quads"
+                />
+              )}
+              <div className="table-container">
                 <div
-                  className={
-                    document.documentElement.dataset.tag === 'true'
-                      ? 'hud-ul-column hud-bl-row'
-                      : 'hud-bl-row'
+                  className="table-scaler"
+                  ref={ref}
+                  style={
+                    {
+                      '--table-w': `${size.w}px`,
+                      '--table-h': `${size.h}px`,
+                      '--sp-tabled-card-w': `${tabledCardWidthPx(size.w, width, portraitPhone && !spectator, n, portraitViewport)}px`,
+                      '--sp-board-card-w': `${boardCardWidthPx(size.w, width, portraitPhone && !spectator)}px`,
+                      '--sp-taper-board-width': `${portraitBoardWidthOfFeltPct(spectator ? 0 : undefined)}%`,
+                      '--sp-table-taper': portraitPhone
+                        ? portraitTableTransform({
+                            ...size,
+                            portraitTaper: spectator ? 0 : undefined,
+                          })
+                        : 'none',
+                    } as any
                   }
                 >
-                  {document.documentElement.dataset.tag === 'true' ? (
-                    <div className="hud-bl-stack">
-                      <LogThisHandControl
-                        variant="hud"
-                        handId="00000000-0000-4000-8000-0000000000aa"
-                        accountId="00000000-0000-4000-8000-0000000000bb"
-                      />
-                      <PreviousHandCard handNumber={4283504} />
+                  <img className="table-art" src={skin} />
+                  <div className="table-surface">
+                    <div className="community-area">
+                      <CommunityCards cards={cards} stage="river" playSounds={false} />
                     </div>
-                  ) : (
-                    <PreviousHandCard handNumber={4283504} />
-                  )}
-                  {revealed ? (
-                    <RabbitHunt
-                      isAvailable
-                      cardsAvailable={2}
-                      userId={null}
-                      onReveal={async () => ({ success: false, error: 'Fixture Does Not Charge' })}
-                    />
-                  ) : (
-                    <TimebankCounter count={4} />
-                  )}
-                </div>
-              }
-            />
-            {jackpot !== 'none' && (
-              <BadBeatJackpot
-                amount={33073}
-                miniAmount={jackpot === 'mini' ? 425 : null}
-                qualifyingHand="Quads"
-              />
-            )}
-            <div className="table-container">
-              <div
-                className="table-scaler"
-                ref={ref}
-                style={
-                  {
-                    '--table-w': `${size.w}px`,
-                    '--table-h': `${size.h}px`,
-                    '--sp-tabled-card-w': `${tabledCardWidthPx(size.w, width, width <= 480 && size.h > size.w && !spectator, n, innerHeight > innerWidth)}px`,
-                    '--sp-board-card-w': `${boardCardWidthPx(size.w, width, width <= 480 && size.h > size.w && !spectator)}px`,
-                    '--sp-taper-board-width': `${portraitBoardWidthOfFeltPct(spectator ? 0 : undefined)}%`,
-                    '--sp-table-taper': portraitTableTransform({
-                      ...size,
-                      portraitTaper: spectator ? 0 : undefined,
-                    }),
-                  } as any
-                }
-              >
-                <img className="table-art" src={skin} />
-                <div className="table-surface">
-                  <div className="community-area">
-                    <CommunityCards cards={cards} stage="river" playSounds={false} />
-                  </div>
-                  <div className="table-brand">
-                    <img className="table-brand__logo" src={brandLogo} />
-                    <div className="table-brand__meta">
-                      <span className="table-brand__line table-brand__line--identity">
-                        <span className="table-brand__club">
-                          <span className="table-brand__club-name">Shark Club</span>{' '}
-                          <span className="table-brand__union">· Midway Union</span>
+                    <div className="table-brand">
+                      <img className="table-brand__logo" src={brandLogo} />
+                      <div className="table-brand__meta">
+                        <span className="table-brand__line table-brand__line--identity">
+                          <span className="table-brand__club">
+                            <span className="table-brand__club-name">Shark Club</span>{' '}
+                            <span className="table-brand__union">· Midway Union</span>
+                          </span>
                         </span>
-                      </span>
-                      <span className="table-brand__line table-brand__line--level">
-                        <span className="table-brand__game">
-                          Classic {heroCards > 2 ? `PLO${heroCards}` : 'NLH'} 1/2 + BB Ante
+                        <span className="table-brand__line table-brand__line--level">
+                          <span className="table-brand__game">
+                            Classic {heroCards > 2 ? `PLO${heroCards}` : 'NLH'} 1/2 + BB Ante
+                          </span>
                         </span>
-                      </span>
-                      <span className="table-brand__line table-brand__line--hand">
-                        Hand #4283505
-                      </span>
-                      <span className="table-brand__line table-brand__line--bomb">
-                        Bomb Pot In 8:51
-                      </span>
+                        <span className="table-brand__line table-brand__line--hand">
+                          Hand #4283505
+                        </span>
+                        <span className="table-brand__line table-brand__line--bomb">
+                          Bomb Pot In 8:51
+                        </span>
+                      </div>
                     </div>
                   </div>
-                </div>
-                <div className="pot-area">
-                  <PotDisplay mainPot={82.01} bigBlind={2} />
-                </div>
-                {seats.map((p, i) => {
-                  const pod = seatPodPx(width, i === 0, size.w, {
-                    seats: n,
-                    canvasHeightPx: size.h,
-                  });
-                  const bet = betChipOffsetPx(p, markerSize, pod);
-                  const collect = chipCollectOffsetPx(p, markerSize, pod);
-                  return (
-                    <div
-                      key={i}
-                      className={`seat-wrapper${i === activeSeat ? ' seat-wrapper--spot' : ''}${i === 0 ? ' seat-wrapper--hero' : ''}${p.y < 20 && !tournament ? ' seat-wrapper--top' : ''}${p.y < 20 ? ' seat-wrapper--cap' : ''}`}
-                      style={
-                        {
-                          left: `${p.x}%`,
-                          top: `${p.y}%`,
-                          '--bet-offset-x': `${bet.x}px`,
-                          '--bet-offset-y': `${bet.y}px`,
-                          '--collect-dx': `${collect.x}px`,
-                          '--collect-dy': `${collect.y}px`,
-                        } as any
-                      }
-                    >
-                      <SeatSlot
-                        seatNumber={i + 1}
-                        player={
-                          (document.documentElement.dataset.emptyBottom === 'true' && i === 0) ||
-                          (Boolean(document.documentElement.dataset.occupiedSeats) &&
-                            !document.documentElement.dataset.occupiedSeats
-                              .split(',')
-                              .includes(String(i)))
-                            ? null
-                            : {
-                                id: `p${i}`,
-                                name: (document.documentElement.dataset.names?.split(',') ?? [
-                                  'KingFish',
-                                  'draw888',
-                                  'YoungDan',
-                                  'LOUAce',
-                                  'CHIMania',
-                                  'Big Blind',
-                                  'slc_elena',
-                                  'TonySr',
-                                  'Burls',
-                                ])[i],
-                                /* data-hero-avatar gives the bottom chair an
+                  <div className="pot-area">
+                    <PotDisplay mainPot={82.01} bigBlind={2} />
+                  </div>
+                  {seats.map((p, i) => {
+                    const pod = seatPodPx(width, i === 0, size.w, {
+                      seats: n,
+                      canvasHeightPx: size.h,
+                    });
+                    const bet = betChipOffsetPx(p, markerSize, pod);
+                    const collect = chipCollectOffsetPx(p, markerSize, pod);
+                    return (
+                      <div
+                        key={i}
+                        className={`seat-wrapper${i === activeSeat ? ' seat-wrapper--spot' : ''}${i === 0 ? ' seat-wrapper--hero' : ''}${p.y < 20 && !tournament ? ' seat-wrapper--top' : ''}${p.y < 20 ? ' seat-wrapper--cap' : ''}`}
+                        style={
+                          {
+                            left: `${p.x}%`,
+                            top: `${p.y}%`,
+                            '--bet-offset-x': `${bet.x}px`,
+                            '--bet-offset-y': `${bet.y}px`,
+                            '--collect-dx': `${collect.x}px`,
+                            '--collect-dy': `${collect.y}px`,
+                          } as any
+                        }
+                      >
+                        <SeatSlot
+                          seatNumber={i + 1}
+                          player={
+                            (document.documentElement.dataset.emptyBottom === 'true' && i === 0) ||
+                            (Boolean(document.documentElement.dataset.occupiedSeats) &&
+                              !document.documentElement.dataset.occupiedSeats
+                                .split(',')
+                                .includes(String(i)))
+                              ? null
+                              : {
+                                  id: `p${i}`,
+                                  name: (document.documentElement.dataset.names?.split(',') ?? [
+                                    'KingFish',
+                                    'draw888',
+                                    'YoungDan',
+                                    'LOUAce',
+                                    'CHIMania',
+                                    'Big Blind',
+                                    'slc_elena',
+                                    'TonySr',
+                                    'Burls',
+                                  ])[i],
+                                  /* data-hero-avatar gives the bottom chair an
                                    arbitrary portrait URL, so a measurement can
                                    put a photo hero (object-fit: cover, no bust
                                    art) beside character-art opponents - the
                                    combination a real human player sees. Absent,
                                    every chair keeps the character art the other
                                    scenes already use. */
-                                avatar: document.documentElement.dataset.avatarNames
-                                  ? `https://smarter.poker/avatars/table/${document.documentElement.dataset.avatarNames.split(',')[i % document.documentElement.dataset.avatarNames.split(',').length]}`
-                                  : i > 0 && document.documentElement.dataset.villainAvatar
-                                    ? document.documentElement.dataset.villainAvatar
-                                    : i === 0 && document.documentElement.dataset.heroAvatar
-                                      ? document.documentElement.dataset.heroAvatar
-                                      : `https://smarter.poker/avatars/table/${document.documentElement.dataset.avatarMix === 'true' ? (i % 2 ? 'vip_aztec_warrior@2x.webp' : 'vip_wolf@2x.webp') : document.documentElement.dataset.avatar || 'vip_wolf@2x.webp'}`,
-                                stack:
-                                  document.documentElement.dataset.allIn === 'true' && i % 3 === 0
-                                    ? 0
-                                    : 93.23,
-                                status:
-                                  document.documentElement.dataset.allIn === 'true' && i % 3 === 0
-                                    ? 'all_in'
-                                    : 'active',
-                                holeCards:
-                                  i === 0
-                                    ? [...cards, { rank: '10', suit: 'diamonds' }].slice(
-                                        0,
-                                        heroCards
-                                      )
-                                    : villainHand,
-                                showCards:
-                                  (i === 0 && !spectator) ||
-                                  (revealed &&
-                                    // A PLO6 showdown tables three opponents' hands, as an
-                                    // all-in hand does, spread round the ring.
-                                    (document.documentElement.dataset.showAll === 'true' ||
-                                      villainCards <= 2 ||
-                                      [1, Math.floor(n / 2), n - 1].includes(i))),
-                                isHero: i === 0 && !spectator,
-                              }
-                        }
-                        position={i === 1 ? 'SB' : null}
-                        isActive={i === activeSeat}
-                        isWinner={document.documentElement.dataset.winnerSeat === String(i + 1)}
-                        winningHandName="Two Pair"
-                        handStrength={
-                          i === 0 ? document.documentElement.dataset.handStrength : undefined
-                        }
-                        lastAction={
-                          document.documentElement.dataset.actionPills === 'none'
-                            ? null
-                            : document.documentElement.dataset.actionCaption
-                              ? (document.documentElement.dataset.actionCaption as
-                                  | 'check'
-                                  | 'fold'
-                                  | 'raise')
-                              : (document.documentElement.dataset.folded || '')
-                                    .split(',')
-                                    .filter(Boolean)
-                                    .map(Number)
-                                    .includes(i)
-                                ? 'fold'
-                                : document.documentElement.dataset.actionPills === 'true'
-                                  ? 'raise'
-                                  : revealed && i % 3 === 0
-                                    ? 'all_in'
-                                    : 'call'
-                        }
-                        lastBetAmount={
-                          /* data-bets="0,3,5" bets only those chairs; absent, every chair bets. */
-                          document.documentElement.dataset.bets === undefined ||
-                          document.documentElement.dataset.bets.split(',').map(Number).includes(i)
-                            ? Number(document.documentElement.dataset.betAmount || 120)
-                            : 0
-                        }
-                        bigBlind={2}
-                      />
-                    </div>
-                  );
-                })}
-                <HeroVpipTracker
-                  tableId="00000000-0000-4000-8000-000000000001"
-                  heroSeated={!spectator}
-                  isTournament={false}
-                  handNumber={4283505}
-                  heroPos={{ x: 50, y: 100 }}
-                />
-                <DealerButton
-                  dealerVisualIndex={Number(document.documentElement.dataset.dealer ?? 2)}
-                  seatPositions={seats}
-                  isVisible={true}
-                  playSounds={false}
-                />
-              </div>
-            </div>
-            <div className="action-panel-wrapper">
-              {spectator ? (
-                <div className="spectator-footer-bar">
-                  {document.documentElement.dataset.waitlist === 'true' ? (
-                    <WaitlistCallToAction
-                      onClick={() => undefined}
-                      waitingCount={0}
-                      position={null}
-                    />
-                  ) : (
-                    <span className="spectator-footer-bar__label">Spectating</span>
-                  )}
+                                  avatar: document.documentElement.dataset.avatarNames
+                                    ? `https://smarter.poker/avatars/table/${document.documentElement.dataset.avatarNames.split(',')[i % document.documentElement.dataset.avatarNames.split(',').length]}`
+                                    : i > 0 && document.documentElement.dataset.villainAvatar
+                                      ? document.documentElement.dataset.villainAvatar
+                                      : i === 0 && document.documentElement.dataset.heroAvatar
+                                        ? document.documentElement.dataset.heroAvatar
+                                        : `https://smarter.poker/avatars/table/${document.documentElement.dataset.avatarMix === 'true' ? (i % 2 ? 'vip_aztec_warrior@2x.webp' : 'vip_wolf@2x.webp') : document.documentElement.dataset.avatar || 'vip_wolf@2x.webp'}`,
+                                  stack:
+                                    document.documentElement.dataset.allIn === 'true' && i % 3 === 0
+                                      ? 0
+                                      : 93.23,
+                                  status:
+                                    document.documentElement.dataset.allIn === 'true' && i % 3 === 0
+                                      ? 'all_in'
+                                      : 'active',
+                                  holeCards:
+                                    i === 0
+                                      ? [...cards, { rank: '10', suit: 'diamonds' }].slice(
+                                          0,
+                                          heroCards
+                                        )
+                                      : villainHand,
+                                  showCards:
+                                    (i === 0 && !spectator) ||
+                                    (revealed &&
+                                      // A PLO6 showdown tables three opponents' hands, as an
+                                      // all-in hand does, spread round the ring.
+                                      (document.documentElement.dataset.showAll === 'true' ||
+                                        villainCards <= 2 ||
+                                        [1, Math.floor(n / 2), n - 1].includes(i))),
+                                  isHero: i === 0 && !spectator,
+                                }
+                          }
+                          position={i === 1 ? 'SB' : null}
+                          isActive={i === activeSeat}
+                          isWinner={document.documentElement.dataset.winnerSeat === String(i + 1)}
+                          winningHandName="Two Pair"
+                          handStrength={
+                            i === 0 ? document.documentElement.dataset.handStrength : undefined
+                          }
+                          lastAction={
+                            document.documentElement.dataset.actionPills === 'none'
+                              ? null
+                              : document.documentElement.dataset.actionCaption
+                                ? (document.documentElement.dataset.actionCaption as
+                                    | 'check'
+                                    | 'fold'
+                                    | 'raise')
+                                : (document.documentElement.dataset.folded || '')
+                                      .split(',')
+                                      .filter(Boolean)
+                                      .map(Number)
+                                      .includes(i)
+                                  ? 'fold'
+                                  : document.documentElement.dataset.actionPills === 'true'
+                                    ? 'raise'
+                                    : revealed && i % 3 === 0
+                                      ? 'all_in'
+                                      : 'call'
+                          }
+                          lastBetAmount={
+                            /* data-bets="0,3,5" bets only those chairs; absent, every chair bets. */
+                            document.documentElement.dataset.bets === undefined ||
+                            document.documentElement.dataset.bets.split(',').map(Number).includes(i)
+                              ? Number(document.documentElement.dataset.betAmount || 120)
+                              : 0
+                          }
+                          bigBlind={2}
+                        />
+                      </div>
+                    );
+                  })}
+                  <HeroVpipTracker
+                    tableId="00000000-0000-4000-8000-000000000001"
+                    heroSeated={!spectator}
+                    isTournament={false}
+                    handNumber={4283505}
+                    heroPos={{ x: 50, y: 100 }}
+                  />
+                  <DealerButton
+                    dealerVisualIndex={Number(document.documentElement.dataset.dealer ?? 2)}
+                    seatPositions={seats}
+                    isVisible={true}
+                    playSounds={false}
+                  />
                 </div>
-              ) : action === 'active' ? (
-                <ActionPanel
-                  canFold
-                  canCheck
-                  canCall={false}
-                  canRaise
-                  canAllIn
-                  callAmount={0}
-                  minRaise={4}
-                  maxRaise={398}
-                  pot={26}
-                  bigBlind={2}
-                  onAction={() => undefined}
-                  isMyTurn
-                />
-              ) : (
-                <PreActionBar
-                  canCheck={action !== 'facing-bet'}
-                  currentBet={action === 'facing-bet' ? 20 : 0}
-                  isMyTurn={false}
-                  preAction={armed}
-                  onPreActionChange={setArmed}
-                />
-              )}
+              </div>
+              <div className="action-panel-wrapper">
+                {spectator ? (
+                  <div className="spectator-footer-bar">
+                    {document.documentElement.dataset.waitlist === 'true' ? (
+                      <WaitlistCallToAction
+                        onClick={() => undefined}
+                        waitingCount={0}
+                        position={null}
+                      />
+                    ) : (
+                      <span className="spectator-footer-bar__label">Spectating</span>
+                    )}
+                  </div>
+                ) : action === 'active' ? (
+                  <ActionPanel
+                    canFold
+                    canCheck
+                    canCall={false}
+                    canRaise
+                    canAllIn
+                    callAmount={0}
+                    minRaise={4}
+                    maxRaise={398}
+                    pot={26}
+                    bigBlind={2}
+                    onAction={() => undefined}
+                    isMyTurn
+                  />
+                ) : (
+                  <PreActionBar
+                    canCheck={action !== 'facing-bet'}
+                    currentBet={action === 'facing-bet' ? 20 : 0}
+                    isMyTurn={false}
+                    preAction={armed}
+                    onPreActionChange={setArmed}
+                  />
+                )}
+              </div>
+              {tournamentDock}
             </div>
           </div>
         </div>
