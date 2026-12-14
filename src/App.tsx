@@ -820,11 +820,6 @@ function FullApp() {
             {/* Per-route title, description, canonical, robots and JSON-LD.
                 Public routes are listed in src/lib/seo.ts; all else is noindex. */}
             <RouteSeo />
-            {/* Staff with no authenticator: a once-a-day, non-blocking
-                "Protect Your Club" prompt in staff areas (2026-12-11). */}
-            <Suspense fallback={null}>
-              <StaffTwoFactorPromptGate />
-            </Suspense>
             <Routes>
               {/* ═══════════════════════════════════════════════════════════════
                         PUBLIC ROUTES (No Auth Required)
@@ -941,7 +936,7 @@ function FullApp() {
               />
 
               {/* Protected routes with AppLayout shell — RouteErrorBoundary on each */}
-              <Route element={<AppLayout />}>
+              <Route element={<AppLayout staffReminder={<StaffTwoFactorPromptGate />} />}>
                 {/* RouteErrorBoundary wraps all AppLayout children */}
 
                 {/* ── /clubs IS THE OLD LOBBY. IT IS GONE. ──────────────────

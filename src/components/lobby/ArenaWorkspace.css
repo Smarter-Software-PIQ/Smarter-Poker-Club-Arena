@@ -442,6 +442,7 @@
     text-shadow: none;
   }
 }
+.arena-workspace .staff-2fa-prompt,
 .arena-workspace .arena-case,
 .arena-workspace .members-console,
 .arena-workspace .members-list,

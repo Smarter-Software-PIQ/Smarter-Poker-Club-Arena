@@ -177,6 +177,21 @@ describe('The gate reads the profile row, not the session stub', () => {
     expect(result.current.profileStatus).toBe('incomplete');
   });
 
+  it.each([
+    ['Player4821', true],
+    ['Player12345678a', true],
+    ['Player12345678b', false],
+    ['FirstRun5a0123', false],
+  ] as const)('decides %s with the default Shadow Ninja avatar', async (username, incomplete) => {
+    mocks.profileRow = { username, arena_avatar_url: '/avatars/table/free_ninja@2x.webp' };
+    const { result } = renderHook(() =>
+      useCompleteProfile({ id: '12345678-abcd-4def-8000-000000000000' })
+    );
+    await waitFor(() => expect(result.current.isReady).toBe(true));
+    expect(result.current.showProfileModal).toBe(incomplete);
+    expect(result.current.profileStatus).toBe(incomplete ? 'incomplete' : 'complete');
+  });
+
   it('opens for a real alias with no arena avatar', async () => {
     mocks.profileRow = { username: 'danimal5022', arena_avatar_url: '' } as any;
 
@@ -239,6 +254,18 @@ describe('The gate reads the profile row, not the session stub', () => {
 });
 
 describe('Default poker avatar is Shadow Ninja when none is selected', () => {
+  it.each(['Player12345678a', 'Player4821'])('cannot finish with placeholder %s', (username) => {
+    mocks.user = { ...mocks.user, id: '12345678-abcd-4def-8000-000000000000', username };
+    const onComplete = vi.fn();
+    const { container } = render(<CompleteProfileModal isOpen onComplete={onComplete} />);
+    const input = container.querySelector('#complete-profile-alias')!;
+    fireEvent.change(input, { target: { value: username } });
+    expect(screen.getByRole('button', { name: /Enter Arena/i })).toBeDisabled();
+    fireEvent.submit(input.closest('form')!);
+    expect(mocks.setUserAvatar).not.toHaveBeenCalled();
+    expect(onComplete).not.toHaveBeenCalled();
+  });
+
   it('previews and persists /avatars/table/free_ninja@2x.webp if the user joins without choosing an avatar', async () => {
     mocks.user = {
       id: 'user-new',

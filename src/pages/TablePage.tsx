@@ -888,6 +888,12 @@ import {
 import { PreviousHandCard } from '../components/table/PreviousHandCard';
 import { HandDetailModal } from '../components/table/HandDetailModal';
 import LogThisHandControl from '../components/handdetail/LogThisHandControl';
+import {
+  heroSeatIsSittingOut,
+  heroSeatIsWaitingForFirstDeal,
+  seatIsWaitingForFirstDeal,
+  type HeroSitOutFacts,
+} from '../lib/heroSitOutTruth';
 import { normalizeCanonicalUuid } from '../services/SavedHandsService';
 import {
   handHistorySavedEventIdentity,
@@ -1242,6 +1248,7 @@ import {
   getGameVariantLabel,
   heroCardsCollideWithBoard,
   heroHoleCardsAreForThisHand,
+  isPrivateHolding,
   boardCanJudgeHolding,
 } from '../lib/tableCardDisplay';
 import {
@@ -4217,9 +4224,11 @@ function LiveTablePage({
    * scheduler and the Lightning hold reads the same number.
    */
   const dealStartTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const newHandSoundTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   useEffect(
     () => () => {
       if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+      if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
     },
     []
   );
@@ -4278,6 +4287,7 @@ function LiveTablePage({
       dealHoldTimerRef.current = null;
       if (lightningRoomRef.current) {
         if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+        if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
         dealStartTimerRef.current = null;
         setDealAnimationKey(0);
       }
@@ -5873,13 +5883,27 @@ function LiveTablePage({
   const heroWaitingForButton = heroEntrySeat?.isHero && heroEntrySeat.waitingForButton === true;
   const heroWaitingForEntryBlind =
     !!userId && (tableState.waitingForBBUserIds ?? []).includes(userId);
+  /* NOT DEALT IN IS NOT SITTING OUT (Dan 2026-12-13): "WHEN YOU SIT DOWN TO A
+     GAME, IT SHOULD NEVER EVER EVER MAKE YOU CLICK, 'IM BACK' OR MAKE YOUR
+     STATUS 'SITTING OUT' WHEN YOU FIRST JOIN A GAME." The roster marks every
+     seat without cards `is_sitting_out`, so the seat status alone cannot say
+     the hero sat out; the engine's own sit-out record or the seat row does.
+     The cause and the rule are in lib/heroSitOutTruth. */
+  const heroSitOutFacts: HeroSitOutFacts = {
+    rowSaysSittingOut: heroSitsOutPerRow,
+    seatStatus: tableState.players[tableState.heroSeat - 1]?.status,
+    engineSitOutState: userId ? disconnectStates[userId]?.state : undefined,
+    waitingForButton: heroWaitingForButton === true,
+    waitingForEntryBlind: heroWaitingForEntryBlind,
+  };
   const heroIsSittingOut =
-    (tableState.heroSeat > 0 &&
-      (heroSitsOutPerRow ||
-        (!heroWaitingForButton &&
-          !heroWaitingForEntryBlind &&
-          tableState.players[tableState.heroSeat - 1]?.status === 'sitting_out'))) ||
+    (tableState.heroSeat > 0 && (heroSitsOutPerRow || heroSeatIsSittingOut(heroSitOutFacts))) ||
     (!!lightningRoom && lightningSitOut.sittingOut);
+  /** The snapshot carried the engine's sit-out records, so their absence for a seat is an answer. */
+  const hasEngineSitOutRecords = Object.keys(disconnectStates).length > 0;
+  /** Seated and waiting for a first deal: the seat reads "Joining", never "Sitting Out". */
+  const heroWaitingForFirstDeal =
+    tableState.heroSeat > 0 && !lightningRoom && heroSeatIsWaitingForFirstDeal(heroSitOutFacts);
   /**
    * A PROVISIONAL stamp, replaced by the server's the moment the seat read
    * comes back (see `sitOutStamps` in the table_seats poll).
@@ -8621,19 +8645,10 @@ function LiveTablePage({
        half exists. It feeds the multi-table tab's long-press label, so a table
        where you were already sitting out could offer "Sit Out" instead of
        "I'm Back". */
-    const hero = tableState.players[tableState.heroSeat - 1];
-    return (
-      (!!hero && hero.status === 'sitting_out') ||
-      heroSitsOutPerRow ||
-      (!!lightningRoom && lightningSitOut.sittingOut)
-    );
-  }, [
-    tableState.players,
-    tableState.heroSeat,
-    heroSitsOutPerRow,
-    lightningRoom,
-    lightningSitOut.sittingOut,
-  ]);
+    /* 2026-12-13: and the same truth. A seat that is only waiting for its
+       first deal is not sitting out on the tab either (lib/heroSitOutTruth). */
+    return heroIsSittingOut;
+  }, [heroIsSittingOut]);
 
   /** The hero's sit-out deadline at THIS table, for the multi-table surfaces. */
   const heroTabSitOutDeadlineMs = useMemo(() => {
@@ -8911,6 +8926,7 @@ function LiveTablePage({
       // authoritative turn has arrived, local motion must yield immediately.
       if (lightningRoom) {
         if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+        if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
         setDealAnimationKey(0);
       }
       endDealHold();
@@ -9569,6 +9585,7 @@ function LiveTablePage({
       // the deal, and a player must not act into it.
       beginDealHold();
       if (dealStartTimerRef.current) clearTimeout(dealStartTimerRef.current);
+      if (newHandSoundTimerRef.current) clearTimeout(newHandSoundTimerRef.current);
       const heardHere = dealSoundsAllowedRef.current;
       /* 2026-11-10: a Lightning engine that waits for the new table's
          opponents to arrive before its deal sends that window; the cards
@@ -9597,9 +9614,13 @@ function LiveTablePage({
           seatDealTimerRef.current = null;
           setIsSeatDealing(false);
         }, 700 * getAnimationSpeed());
-        if (soundService.isEnabled() && heardHere) {
+        if (soundService.isEnabled() && heardHere && dealSoundsAllowedRef.current) {
           soundService.playShuffle();
-          setTimeout(() => soundService.playNewHand(), 260);
+          newHandSoundTimerRef.current = setTimeout(() => {
+            newHandSoundTimerRef.current = null;
+            if (dealSoundsAllowedRef.current && soundService.isEnabled())
+              soundService.playNewHand();
+          }, 260);
         }
       }, beatMs);
       return true;
@@ -14562,9 +14583,11 @@ function LiveTablePage({
           }
         }
         const verdict = heroHoleCardsAreForThisHand({
+          requirePrivateIdentity: true,
           rowTableId: row.table_id,
           tableId,
-          rowHandNumber: typeof row.hand_number === 'number' ? row.hand_number : undefined,
+          rowHandNumber:
+            typeof row.hand_number === 'number' ? row.hand_number : Number(row.hand_number),
           currentHandNumber: heroHandRef.current,
           /* The board below is read from committed table state, which can
              still be the previous hand's while HAND_STARTED has already moved
@@ -14601,7 +14624,7 @@ function LiveTablePage({
            (10.6: it must always play - and it does, on the hand it belongs
            to); `heroDealSoundHandRef` is what tells a delivery from a
            redelivery. */
-        const dealtHandNumber = Number(row.hand_number) || heroHandRef.current || 0;
+        const dealtHandNumber = Number(row.hand_number);
         /* Stamped for every accepted delivery, audible or not: this is what
            HAND_STARTED and the snapshot hold ask (heroCardCustody.ts). */
         heroCardsHandRef.current = dealtHandNumber;
@@ -14927,18 +14950,18 @@ function LiveTablePage({
         reportError(holeCardsErr, 'TablePage.hole_card_recovery_read_failed', { tableId });
       }
 
-      if (cancelled || isLightningObserverSnapshot(engineSnapshotRef.current)) return;
+      if (
+        cancelled ||
+        leftSeatPendingRef.current ||
+        isLightningObserverSnapshot(engineSnapshotRef.current)
+      )
+        return;
 
       // AUDIT FIX 2026-07-19: don't apply a row from a DIFFERENT (older) hand.
       // Once we know the current hand number (set on HAND_STARTED), require the
       // fetched row to match it — otherwise a delayed insert would let the
       // previous hand's cards render on the new hand.
-      if (
-        data &&
-        heroHandRef.current > 0 &&
-        typeof (data as any).hand_number === 'number' &&
-        (data as any).hand_number !== heroHandRef.current
-      ) {
+      if (data && heroHandRef.current > 0 && data.hand_number !== heroHandRef.current) {
         return;
       }
 
@@ -14963,10 +14986,21 @@ function LiveTablePage({
             try {
               probe = JSON.parse(probe);
             } catch {
-              return false;
+              return true;
             }
           }
-          if (!Array.isArray(probe)) return false;
+          if (
+            !Number.isSafeInteger(data.hand_number) ||
+            data.hand_number <= 0 ||
+            !isPrivateHolding(probe)
+          ) {
+            reportError(
+              new Error('Invalid private holding'),
+              'TablePage.hole_card_recovery_invalid',
+              { tableId }
+            );
+            return true;
+          }
           const board = tableStateRef.current;
           /* A row for a hand newer than the board on screen cannot be
              disproved by it: that board is the previous hand's, waiting for
@@ -14989,6 +15023,12 @@ function LiveTablePage({
       if (data && data.cards) {
         let cardsApplied = false;
         setTableState((prev) => {
+          if (
+            cancelled ||
+            leftSeatPendingRef.current ||
+            (heroHandRef.current > 0 && data.hand_number !== heroHandRef.current)
+          )
+            return prev;
           const updatedPlayers = [...prev.players];
           const heroIdx = updatedPlayers.findIndex((p) => p && p.id === userId);
 
@@ -29122,6 +29162,7 @@ function LiveTablePage({
     (!engineSnapshot?.hand_number ||
       Number(engineSnapshot.hand_number) === tableState.handNumber) &&
     heroHoleCards.length >= 2 &&
+    isPrivateHolding(heroHoleCards) &&
     heroHoleCards.length === heroSeatPlayerNow.holeCards?.length
   );
   const canPreActRightNow =
@@ -31278,6 +31319,30 @@ function LiveTablePage({
                       autoRun={v8Settings.auto_rabbit_hunt && viewerIsVip}
                     />
                   )}
+                  {/* The slot above closes here; the previous-hand tile is in
+                      the stack below so the tag tile can stand on it. */}
+                </>
+              )}
+              {/* Dan 2026-12-13: "THE TAG PREVIOUS HAND BUTTON, NEEDS TO GO ABOVE
+                  THE 'PREVIOUS HANDS' ICON, NOT TO THE RIGHT OF IT." One column
+                  at the corner's anchor: tag tile on top, previous-hand tile
+                  under it. The time-bank / Rabbit Hunt slot stays beside the
+                  previous-hand tile, on the same line. */}
+              <div className="hud-bl-stack">
+                {heroAtTable &&
+                  !lightningObserver &&
+                  Boolean(lastCompletedHandId) &&
+                  Boolean(userId) &&
+                  userId !== 'guest' && (
+                    <LogThisHandControl
+                      variant="hud"
+                      handId={lastCompletedHandId}
+                      accountId={userId}
+                      registerHotkey={registerLogLastHandHotkey}
+                      hidden={raisePanelOpen}
+                    />
+                  )}
+                {raisePanelOpen ? null : (
                   <PreviousHandCard
                     handNumber={reviewedLightningDeal?.number ?? prevHandResult?.handNumber ?? null}
                     canReviewHistory={Boolean(userId && userId !== 'guest')}
@@ -31310,21 +31375,8 @@ function LiveTablePage({
                       });
                     }}
                   />
-                </>
-              )}
-              {heroAtTable &&
-                !lightningObserver &&
-                Boolean(lastCompletedHandId) &&
-                Boolean(userId) &&
-                userId !== 'guest' && (
-                  <LogThisHandControl
-                    variant="hud"
-                    handId={lastCompletedHandId}
-                    accountId={userId}
-                    registerHotkey={registerLogLastHandHotkey}
-                    hidden={raisePanelOpen}
-                  />
                 )}
+              </div>
             </div>
           }
         />
@@ -32857,7 +32909,11 @@ function LiveTablePage({
                        taken (engine SeatArrivalDisplay). */
                     displayPlayer?.seatArrival === 'buying_in'
                       ? 'buying_in'
-                      : displayPlayer?.seatArrival === 'seated'
+                      : displayPlayer?.seatArrival === 'seated' ||
+                          /* Dan 2026-12-13: a hero who has bought in and is
+                             waiting for the first deal is joining, never
+                             "Sitting Out" (lib/heroSitOutTruth). */
+                          (displayPlayer?.isHero && heroWaitingForFirstDeal)
                         ? 'joining'
                         : displayPlayer?.waitingForButton
                           ? tableState.isTournament
@@ -32871,7 +32927,18 @@ function LiveTablePage({
                               ? 'posting_bb'
                               : (tableState.waitingForBBUserIds ?? []).includes(displayPlayer.id)
                                 ? 'waiting_for_bb'
-                                : null
+                                : /* Dan 2026-12-13: another player who has
+                                     just sat down is joining too, never
+                                     "Sitting Out" (lib/heroSitOutTruth). */
+                                  !lightningRoom &&
+                                    seatIsWaitingForFirstDeal({
+                                      seatStatus: displayPlayer.status,
+                                      stack: displayPlayer.stack,
+                                      engineSitOutState: disconnectStates[displayPlayer.id]?.state,
+                                      engineRecordsPresent: hasEngineSitOutRecords,
+                                    })
+                                  ? 'joining'
+                                  : null
                   }
                   /* Dan 2026-08-18: only the hero can mark their own cards. */
                   showPickedCardIndexes={displayPlayer?.isHero ? shownCardIndexes : undefined}
@@ -33824,7 +33891,11 @@ function LiveTablePage({
               </span>
             )}
           </div>
-        ) : !tableState.players.some((p) => p?.isHero) &&
+        ) : /* Dan 2026-12-13: a cash hero who has bought in and is waiting for
+               the first deal is told exactly that, here, instead of "You Are
+               Sitting Out / I'm Back" (lib/heroSitOutTruth). */
+        (!tableState.players.some((p) => p?.isHero) ||
+            (heroWaitingForFirstDeal && !tableState.isTournament)) &&
           /* ── THIS GUARD IS WHY LEAVE SEAT IS REACHABLE (2026-08-28) ──────
              commitSeatFirstBuyIn sets `heroSeat` and nothing else; `players[]`
              only catches up when the roster round-trip lands (realtime, a

@@ -8,6 +8,15 @@ import { useState, useEffect, useRef, useCallback } from 'react';
 import { supabase } from '../../lib/supabase';
 import { reportError } from '../../utils/errorReporter';
 
+// handle_new_user (20261006050830) uses the first nine UUID hex digits.
+// Match only this account's generated handle and legacy four-digit placeholders.
+export function isPlaceholderAlias(alias: string, userId?: string): boolean {
+  return (
+    /^Player\d{4}$/.test(alias) ||
+    (!!userId && alias === 'Player' + userId.replace(/-/g, '').slice(0, 9).toLowerCase())
+  );
+}
+
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  THE GATE ASKS THE DATABASE, NOT THE STORE
@@ -124,7 +133,7 @@ export function useCompleteProfile(user: any) {
         }
 
         const username = String(data.username || '').trim();
-        const needsAlias = !username || /^Player\d{4}$/.test(username);
+        const needsAlias = !username || isPlaceholderAlias(username, userId);
         const needsAvatar = !String(data.arena_avatar_url || '').trim();
 
         const incomplete = needsAlias || needsAvatar;

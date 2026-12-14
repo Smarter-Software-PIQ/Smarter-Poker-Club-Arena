@@ -361,9 +361,43 @@ ORDER BY option ASC
 `);
 }
 
-export function buildConfigAlarmsSql(compareHours) {
+/**
+ * Pure. The instant after which an alarm is this audit's to report, as a validated ISO string, or null.
+ *
+ * AN ALARM IS REPORTED ONCE, NOT ALL DAY (2026-12-13). public.horse_brain_telemetry counts each alarm per UTC day,
+ * with updated_at the time of its last fire. On 2026-12-13 Supabase restarted the database at 04:29 Chicago (a fast
+ * shutdown, about three minutes down); the engine could not read its option switches 16 times and said so. That is
+ * the alarm working. But every receipt for the rest of the day (07:00, 10:00, 13:00) counted the same 16 fires and
+ * read OVERALL FAIL for releases that went live after it, so a reader learned to ignore the line. A receipt now
+ * reports the alarms whose last fire is after the previous receipt on the cutover log: each fire is reported by the
+ * first receipt after it, and only that one. With no previous receipt it reads the whole window as before.
+ */
+export function validateAlarmsSince(since) {
+  if (since === null || since === undefined || since === '') return null;
+  const text = String(since);
+  if (!/^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d+)?Z$/.test(text) || Number.isNaN(Date.parse(text)))
+    throw new Error(`alarmsSince must be an ISO UTC instant such as 2026-12-13T13:30:01Z, got ${text}`);
+  return new Date(Date.parse(text)).toISOString();
+}
+
+export function buildConfigAlarmsSql(compareHours, alarmsSince = null) {
   const hours = validateCompareHours(compareHours);
   const secs = Math.max(1, Math.round(hours * 3600));
+  const since = validateAlarmsSince(alarmsSince);
+  if (since)
+    return assertReadOnlySql(`
+SELECT
+  day::text AS day,
+  feature,
+  fires,
+  updated_at
+FROM public.horse_brain_telemetry
+WHERE feature LIKE 'option_switch_config_%'
+  AND fires > 0
+  AND updated_at > '${since}'::timestamptz
+ORDER BY updated_at DESC, feature ASC
+LIMIT 50
+`);
   return assertReadOnlySql(`
 SELECT
   day::text AS day,
@@ -805,7 +839,7 @@ export function evaluateResetTraps(rows) {
   };
 }
 
-export function evaluateConfigAlarms(rows, compareHours) {
+export function evaluateConfigAlarms(rows, compareHours, alarmsSince = null) {
   const list = Array.isArray(rows) ? rows : [];
   const alarms = list
     .filter((row) => row && Number(row.fires) > 0)
@@ -820,7 +854,8 @@ export function evaluateConfigAlarms(rows, compareHours) {
     alarms.length > 0
       ? [
           `${alarms.length} option_switch_config_* alarm(s) found: ` +
-            alarms.map((a) => `${a.feature}=${a.fires} (${a.day ?? 'unknown'})`).join(', '),
+            alarms.map((a) => `${a.feature}=${a.fires} (${a.day ?? 'unknown'})`).join(', ') +
+            (alarmsSince ? ` (last fire after the previous receipt, ${validateAlarmsSince(alarmsSince)})` : ''),
         ]
       : [];
 
@@ -830,6 +865,7 @@ export function evaluateConfigAlarms(rows, compareHours) {
     failures,
     details: {
       compareHours,
+      alarmsSince: validateAlarmsSince(alarmsSince),
       alarmCount: alarms.length,
       alarms,
     },
@@ -1005,8 +1041,10 @@ export async function runPostCutoverAudit(options, deps) {
     exploitSplitAt = null,
     strictExploit = false,
     strictRecords = false,
+    alarmsSince = null,
   } = options;
   validateCompareHours(compareHours);
+  validateAlarmsSince(alarmsSince);
   const validatedExpectShas = expectShas.map((s) => validateHexSha(s, 'expectSha'));
 
   const auditedAt = (deps.now ? new Date(deps.now()) : new Date()).toISOString();
@@ -1069,8 +1107,8 @@ export async function runPostCutoverAudit(options, deps) {
   // 4. Zero config alarms in horse_brain_telemetry
   let configAlarmsCheck;
   try {
-    const rows = await queryDb(buildConfigAlarmsSql(compareHours));
-    configAlarmsCheck = evaluateConfigAlarms(rows, compareHours);
+    const rows = await queryDb(buildConfigAlarmsSql(compareHours, alarmsSince));
+    configAlarmsCheck = evaluateConfigAlarms(rows, compareHours, alarmsSince);
   } catch (err) {
     configAlarmsCheck = {
       name: 'zero_config_alarms',

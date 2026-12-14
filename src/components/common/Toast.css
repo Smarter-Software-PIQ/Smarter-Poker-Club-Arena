@@ -290,7 +290,9 @@ body[data-toast-theme='daily-missions-casino'] .toast {
   --toast-casino-accent: #55e8ff;
   position: relative;
   flex: 0 0 auto;
-  overflow: hidden;
+  /* Clip the artwork without creating a second scroll container. The close
+     control must stick to the bounded notification stack as long text scrolls. */
+  overflow: clip;
   border: 0;
   border-radius: 0;
   background:
@@ -381,6 +383,8 @@ body[data-toast-theme='daily-missions-casino'] .toast__instrument-scan {
 }
 
 body[data-toast-theme='daily-missions-casino'] .toast__close {
+  position: sticky;
+  inset-block: 6px;
   width: 44px;
   height: 44px;
   border: 1px solid rgba(184, 196, 201, 0.34);
