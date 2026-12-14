@@ -112,5 +112,13 @@
   ],
   "referenceDecisionSources": {
     "src/engine/HorseHoldemTournamentAllInPrizeAgainstThePlayers.ts": "the default-off prize price of a preflop tournament all-in against the players involved (2026-12-13, holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved): Malmuth-Harville on the real field per decision (exact at 10 alive or fewer, the engine's seeded sampler above), the pairwise prize factor of each opponent against the Horse, the forced bets to the next pay jump, the prize weight in bounty events; pure arithmetic, no random draw; off it is never called"
+  },
+  "secondLookIsNotLive": {
+    "calls": {
+      "noteAllInPrizeChange": [
+        1,
+        "holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved per-hand receipt: names the decision the prize price changed (noteFire + noteDecisionRuleReceipt) after the decision is made; it returns nothing and decides nothing"
+      ]
+    }
   }
 }

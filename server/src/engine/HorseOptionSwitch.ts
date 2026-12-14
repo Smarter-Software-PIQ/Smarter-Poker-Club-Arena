@@ -1503,8 +1503,8 @@ const OVERRIDES: Readonly<Partial<Record<keyof HorseDecideOpts & string, Overrid
   ],
   holdemTournamentAllInIsPricedOnPrizeAgainstThePlayersInvolved: [
     HOLDEM,
-    "Hold'em tournaments, preflop, in the prize zone (ceil(paid / 2) places before the money through the final table), <= 25bb: the call of a lone all-in, the first-in jam, the re-jam and the committing call",
-    'priced in prize equity against the players involved (pairwise factor per opponent, exact MH at 10 alive or fewer, the seeded sampler above); the higher value decides, no premium on a bar, no random draw',
+    "Hold'em tournaments, preflop, ceil(paid/2) places before the money to the final table, <= 25bb: lone all-in call, first-in jam, re-jam, committing call",
+    'prize equity vs the players involved (pairwise factor per opponent, exact MH <= 10 alive, sampler above); higher value decides, no roll',
   ],
   holdemTournamentAllInPriceCountsTheBounty: [
     HOLDEM,
