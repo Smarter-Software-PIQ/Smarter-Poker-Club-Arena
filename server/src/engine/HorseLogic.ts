@@ -25176,11 +25176,13 @@ export class HorseLogic {
         if (pvcDecidedPending && telemetryOn(opts)) {
           noteFire('horse_postflop_value_priced_per_caller_decided');
           noteDecisionRuleReceipt('horse_postflop_value_priced_per_caller_decided', null, decided);
-          if (pvcValueReceipt !== null) {
+          // (set by the value sites inside decide; read through a widened type, the frame set it to null above)
+          const eqcReceipt = pvcValueReceipt as string | null;
+          if (eqcReceipt !== null) {
             noteFire(
-              `horse_postflop_value_priced_per_caller_eqc_${pvcValueReceipt.replace('horse_postflop_value_priced_per_caller_eqc_', '')}`
+              `horse_postflop_value_priced_per_caller_eqc_${eqcReceipt.replace('horse_postflop_value_priced_per_caller_eqc_', '')}`
             );
-            noteDecisionRuleReceipt(pvcValueReceipt, null, decided);
+            noteDecisionRuleReceipt(eqcReceipt, null, decided);
           }
         }
         return decided;
