@@ -888,6 +888,11 @@ import {
 import { PreviousHandCard } from '../components/table/PreviousHandCard';
 import { HandDetailModal } from '../components/table/HandDetailModal';
 import LogThisHandControl from '../components/handdetail/LogThisHandControl';
+import {
+  heroSeatIsSittingOut,
+  heroSeatIsWaitingForFirstDeal,
+  type HeroSitOutFacts,
+} from '../lib/heroSitOutTruth';
 import { normalizeCanonicalUuid } from '../services/SavedHandsService';
 import {
   handHistorySavedEventIdentity,
@@ -5877,13 +5882,25 @@ function LiveTablePage({
   const heroWaitingForButton = heroEntrySeat?.isHero && heroEntrySeat.waitingForButton === true;
   const heroWaitingForEntryBlind =
     !!userId && (tableState.waitingForBBUserIds ?? []).includes(userId);
+  /* NOT DEALT IN IS NOT SITTING OUT (Dan 2026-12-13): "WHEN YOU SIT DOWN TO A
+     GAME, IT SHOULD NEVER EVER EVER MAKE YOU CLICK, 'IM BACK' OR MAKE YOUR
+     STATUS 'SITTING OUT' WHEN YOU FIRST JOIN A GAME." The roster marks every
+     seat without cards `is_sitting_out`, so the seat status alone cannot say
+     the hero sat out; the engine's own sit-out record or the seat row does.
+     The cause and the rule are in lib/heroSitOutTruth. */
+  const heroSitOutFacts: HeroSitOutFacts = {
+    rowSaysSittingOut: heroSitsOutPerRow,
+    seatStatus: tableState.players[tableState.heroSeat - 1]?.status,
+    engineSitOutState: userId ? disconnectStates[userId]?.state : undefined,
+    waitingForButton: heroWaitingForButton === true,
+    waitingForEntryBlind: heroWaitingForEntryBlind,
+  };
   const heroIsSittingOut =
-    (tableState.heroSeat > 0 &&
-      (heroSitsOutPerRow ||
-        (!heroWaitingForButton &&
-          !heroWaitingForEntryBlind &&
-          tableState.players[tableState.heroSeat - 1]?.status === 'sitting_out'))) ||
+    (tableState.heroSeat > 0 && (heroSitsOutPerRow || heroSeatIsSittingOut(heroSitOutFacts))) ||
     (!!lightningRoom && lightningSitOut.sittingOut);
+  /** Seated and waiting for a first deal: the seat reads "Joining", never "Sitting Out". */
+  const heroWaitingForFirstDeal =
+    tableState.heroSeat > 0 && !lightningRoom && heroSeatIsWaitingForFirstDeal(heroSitOutFacts);
   /**
    * A PROVISIONAL stamp, replaced by the server's the moment the seat read
    * comes back (see `sitOutStamps` in the table_seats poll).
@@ -8625,19 +8642,10 @@ function LiveTablePage({
        half exists. It feeds the multi-table tab's long-press label, so a table
        where you were already sitting out could offer "Sit Out" instead of
        "I'm Back". */
-    const hero = tableState.players[tableState.heroSeat - 1];
-    return (
-      (!!hero && hero.status === 'sitting_out') ||
-      heroSitsOutPerRow ||
-      (!!lightningRoom && lightningSitOut.sittingOut)
-    );
-  }, [
-    tableState.players,
-    tableState.heroSeat,
-    heroSitsOutPerRow,
-    lightningRoom,
-    lightningSitOut.sittingOut,
-  ]);
+    /* 2026-12-13: and the same truth. A seat that is only waiting for its
+       first deal is not sitting out on the tab either (lib/heroSitOutTruth). */
+    return heroIsSittingOut;
+  }, [heroIsSittingOut]);
 
   /** The hero's sit-out deadline at THIS table, for the multi-table surfaces. */
   const heroTabSitOutDeadlineMs = useMemo(() => {
@@ -31308,6 +31316,30 @@ function LiveTablePage({
                       autoRun={v8Settings.auto_rabbit_hunt && viewerIsVip}
                     />
                   )}
+                  {/* The slot above closes here; the previous-hand tile is in
+                      the stack below so the tag tile can stand on it. */}
+                </>
+              )}
+              {/* Dan 2026-12-13: "THE TAG PREVIOUS HAND BUTTON, NEEDS TO GO ABOVE
+                  THE 'PREVIOUS HANDS' ICON, NOT TO THE RIGHT OF IT." One column
+                  at the corner's anchor: tag tile on top, previous-hand tile
+                  under it. The time-bank / Rabbit Hunt slot stays beside the
+                  previous-hand tile, on the same line. */}
+              <div className="hud-bl-stack">
+                {heroAtTable &&
+                  !lightningObserver &&
+                  Boolean(lastCompletedHandId) &&
+                  Boolean(userId) &&
+                  userId !== 'guest' && (
+                    <LogThisHandControl
+                      variant="hud"
+                      handId={lastCompletedHandId}
+                      accountId={userId}
+                      registerHotkey={registerLogLastHandHotkey}
+                      hidden={raisePanelOpen}
+                    />
+                  )}
+                {raisePanelOpen ? null : (
                   <PreviousHandCard
                     handNumber={reviewedLightningDeal?.number ?? prevHandResult?.handNumber ?? null}
                     canReviewHistory={Boolean(userId && userId !== 'guest')}
@@ -31340,21 +31372,8 @@ function LiveTablePage({
                       });
                     }}
                   />
-                </>
-              )}
-              {heroAtTable &&
-                !lightningObserver &&
-                Boolean(lastCompletedHandId) &&
-                Boolean(userId) &&
-                userId !== 'guest' && (
-                  <LogThisHandControl
-                    variant="hud"
-                    handId={lastCompletedHandId}
-                    accountId={userId}
-                    registerHotkey={registerLogLastHandHotkey}
-                    hidden={raisePanelOpen}
-                  />
                 )}
+              </div>
             </div>
           }
         />
@@ -32887,7 +32906,11 @@ function LiveTablePage({
                        taken (engine SeatArrivalDisplay). */
                     displayPlayer?.seatArrival === 'buying_in'
                       ? 'buying_in'
-                      : displayPlayer?.seatArrival === 'seated'
+                      : displayPlayer?.seatArrival === 'seated' ||
+                          /* Dan 2026-12-13: a hero who has bought in and is
+                             waiting for the first deal is joining, never
+                             "Sitting Out" (lib/heroSitOutTruth). */
+                          (displayPlayer?.isHero && heroWaitingForFirstDeal)
                         ? 'joining'
                         : displayPlayer?.waitingForButton
                           ? tableState.isTournament
@@ -33854,7 +33877,11 @@ function LiveTablePage({
               </span>
             )}
           </div>
-        ) : !tableState.players.some((p) => p?.isHero) &&
+        ) : /* Dan 2026-12-13: a cash hero who has bought in and is waiting for
+               the first deal is told exactly that, here, instead of "You Are
+               Sitting Out / I'm Back" (lib/heroSitOutTruth). */
+        (!tableState.players.some((p) => p?.isHero) ||
+            (heroWaitingForFirstDeal && !tableState.isTournament)) &&
           /* ── THIS GUARD IS WHY LEAVE SEAT IS REACHABLE (2026-08-28) ──────
              commitSeatFirstBuyIn sets `heroSeat` and nothing else; `players[]`
              only catches up when the roster round-trip lands (realtime, a
