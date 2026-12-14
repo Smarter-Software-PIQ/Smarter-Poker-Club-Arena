@@ -2316,8 +2316,8 @@ export function armOpponentHudFromSwitch(
         typeof activeTrialOption === 'string' && activeTrialOption ? activeTrialOption : null;
     }
     if (!shared) return;
-    // an unreadable reading keeps the last state (the workers turn every option off on their own; flapping the
-    // store would drop and re-load every profile)
+    // an unreadable reading keeps the last state (the workers hold their last good read too, 2026-12-13; flapping
+    // the store would drop and re-load every profile)
     if (message.status !== 'ok') return;
     const parsed = parseOptionSwitchConfig(message.config);
     lastSwitchStates = parsed.ok ? (parsed.states as Record<string, unknown>) : null;

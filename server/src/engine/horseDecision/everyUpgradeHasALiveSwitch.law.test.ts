@@ -14,8 +14,13 @@
  *      before this existed; off passes false and on passes true for every registered option. An unknown or refused
  *      option is refused by the database function and by the worker.
  *   5. WHO MAY WRITE. service_role only; SECURITY DEFINER with a pinned search_path.
- *   6. FAILURE. Nothing delivered, unreadable, invalid or malformed all leave every option at its release default,
- *      and a real decision still completes.
+ *   6. FAILURE. Nothing delivered, invalid or malformed all leave every option at its release default, and a real
+ *      decision still completes. AMENDED 2026-12-13 (lead-20 ruling, HorseStyleSwitch.ts SWITCH_HOLD_LAST_GOOD_MS):
+ *      an UNREADABLE read, or deliveries that stop, no longer do. They hold the last good read (every option keeps
+ *      its switched value, the alarm and option_switch_config_held_last_good_seen fire at every check) for at most
+ *      30 minutes from that read; only then does every option return to its release default, with
+ *      option_switch_config_hold_expired_seen. On 2026-12-13 4:31 AM Chicago the old rule dropped 105 switched
+ *      options on all 8 workers for a 2.5 minute database outage.
  *   7. REPLAY. A decision replays with the switched set its own record carries, never the live one.
  *   8. THE DATABASE WHITELIST IS THE ENGINE REGISTRY, and the schema manifest names the functions the migration adds.
  *
@@ -1659,7 +1664,10 @@ describe('condition 1: a switch never reaches what an authority or the manifest 
   });
 });
 
-describe('condition 6: a failed or malformed read leaves the release default and never stops a decision', () => {
+/** The hold bound (HorseStyleSwitch.ts SWITCH_HOLD_LAST_GOOD_MS), pinned here as a number so a change to it is a change to this law. */
+const HOLD_LAST_GOOD_MS = 30 * 60_000;
+
+describe('condition 6: a malformed read leaves the release default, a failed read holds the last good one, and neither stops a decision', () => {
   it.each([
     ['an option this engine does not know', v2({ somethingNewer: 'on', v16Hu: 'on' })],
     ['a refused option', v2({ v54RiverBluff: 'on', v16Hu: 'on' })],
@@ -1696,23 +1704,52 @@ describe('condition 6: a failed or malformed read leaves the release default and
     expect(before.replayState.version).toBe(V3);
   });
 
-  it('unreadable, and deliveries that stop: back to the release default, not to the last value', async () => {
+  // AMENDED 2026-12-13. This test was 'unreadable, and deliveries that stop: back to the release default, not to
+  // the last value' and asserted no switched key after either failure. That is the behaviour that dropped 105
+  // options on 2026-12-13 4:31 AM Chicago; the last good read is now held, and the release default returns only
+  // when the hold bound has passed.
+  it('unreadable, and deliveries that stop: the last good read is held with its alarms, and the release default returns only past the 30 minute bound', async () => {
     const w = opened({ wired: true });
     w.deliver(v2({ v16Hu: 'off' }));
     expect((await w.fast(1)).opts.at(-1)!.v16Hu).toBe(false);
     w.advance(61_000);
     w.deliver(null, 'unreadable');
     const unreadable = await w.fast(2);
-    for (const opts of unreadable.opts) expect(switchedKeys(opts)).toEqual([]);
+    for (const opts of unreadable.opts) {
+      expect(switchedKeys(opts)).toEqual(['v16Hu']);
+      expect(opts.v16Hu).toBe(false);
+    }
+    expect(unreadable.replayState.options).toEqual({ v16Hu: 'off' });
     expect(w.features).toContain('option_switch_config_unreadable_seen');
+    expect(w.features).toContain('option_switch_config_held_last_good_seen');
+    expect(w.features).not.toContain('option_switch_v16Hu_default_seen');
+    // the outage outlasts the bound: release default, the distinct alarm, and the decision still completes
+    w.advance(HOLD_LAST_GOOD_MS);
+    const expired = await w.fast(3);
+    for (const opts of expired.opts) expect(switchedKeys(opts)).toEqual([]);
+    expect(expired.replayState.version).toBe(V3);
+    expect(w.features).toEqual(
+      expect.arrayContaining([
+        'option_switch_config_hold_expired_seen',
+        'option_switch_v16Hu_default_seen',
+      ])
+    );
 
     const stopped = opened({ wired: true });
     stopped.deliver(v2({ v16Hu: 'off' }));
     expect((await stopped.fast(1)).opts.at(-1)!.v16Hu).toBe(false);
     stopped.advance(121_000);
     const stale = await stopped.fast(2);
-    for (const opts of stale.opts) expect(switchedKeys(opts)).toEqual([]);
+    for (const opts of stale.opts) {
+      expect(switchedKeys(opts)).toEqual(['v16Hu']);
+      expect(opts.v16Hu).toBe(false);
+    }
     expect(stopped.features).toContain('option_switch_config_stale_seen');
+    expect(stopped.features).toContain('option_switch_config_held_last_good_seen');
+    stopped.advance(HOLD_LAST_GOOD_MS);
+    const gone = await stopped.fast(3);
+    for (const opts of gone.opts) expect(switchedKeys(opts)).toEqual([]);
+    expect(stopped.features).toContain('option_switch_config_hold_expired_seen');
   });
 
   it('a worker delivered nothing (no reading yet, or the first read failed) has nothing switched', async () => {
