@@ -35,7 +35,10 @@ never wraps.
 ## 3. Names and chip totals
 
 Phone seat plates: names 14 to 17px (were 12 to 14), chip totals 16 to 19px (were 14 to 16). A
-seven to ten handed phone table keeps 14px and 16px (was 11px and 13px).
+seven to ten handed phone table keeps 14px and 16px (was 11px and 13px). The plates are the height they were:
+the larger type is paid for out of the line height (1.1, dense ring 1.05), because the pod's height
+is what bets, tabled hands and the felt's printing are placed around. Each plate reserves one full
+name line, so a name drawn smaller to fit no longer makes its plate shorter than its neighbours.
 
 ## 4. Tag last hand
 

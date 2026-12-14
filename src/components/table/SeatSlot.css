@@ -3768,9 +3768,25 @@
   .seat__name {
     font-size: clamp(0.875rem, calc(var(--table-w, 360px) * 0.04), 1.0625rem);
     max-width: 100%;
+    /* Every plate keeps one full name line (2026-12-13). A long name is drawn
+       smaller to fit (`--fit`), and its shorter line used to make that one
+       plate shorter than its neighbours once the type outgrew the plate's
+       min-height. The line is reserved at the name's own size and the fitted
+       text is centred in it, so plates in a ring are the same height. */
+    min-block-size: 1lh;
+    display: grid;
+    align-items: center;
+    /* THE PLATE DOES NOT GROW (2026-12-13). The type is larger and the plate
+       is the height it was: two single lines at 1.1 take the room the old
+       12-14px and 14-16px lines took at 1.3. The pod's height is what
+       tableGeometry.ts places bets, tabled hands and the felt's printing
+       around, so the bigger type is paid for out of the leading, not out of
+       the table. */
+    line-height: 1.1;
   }
   .seat__stack {
     font-size: clamp(1rem, calc(var(--table-w, 360px) * 0.046), 1.1875rem);
+    line-height: 1.1;
   }
 
   /* `.seat__card { width: 28px; height: 38px }` DELETED 2026-08-28 — dead on
@@ -5112,11 +5128,13 @@
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat__name {
     font-size: 0.875rem;
+    line-height: 1.05;
   }
   .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'])
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat__stack {
     font-size: 1rem;
+    line-height: 1.05;
   }
 }
 
