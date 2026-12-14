@@ -1380,6 +1380,7 @@ import {
   estimateStreamFor,
   ESTIMATE_SITE,
   setOmahaBandFallbackInBandUnit,
+  withOmahaHeroRunoutScoreMemo,
 } from './HorseEval.js';
 import { estimateNodeSeed, estimatesSeededInScope } from './HorseEstimateNodeSeed.js';
 import {
@@ -34857,7 +34858,11 @@ export class HorseLogic {
                 depthScale
             )
           );
-          equity = runTokenEquitySim(tokenIters, false);
+          // horsePostflopIsPricedNeverRolled: the same read, the hero scored once per runout (identical estimate;
+          // HorseEval.withOmahaHeroRunoutScoreMemo).
+          equity = pnrConverge
+            ? withOmahaHeroRunoutScoreMemo(() => runTokenEquitySim(tokenIters, false))
+            : runTokenEquitySim(tokenIters, false);
           if (pnrConverge) {
             pnrEquitySe = postflopEquitySe(equity, tokenIters);
             if (tele15 && pnr) noteFire('horse_postflop_priced_never_rolled_converged_equity');
