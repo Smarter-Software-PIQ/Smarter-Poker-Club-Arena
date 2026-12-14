@@ -24,6 +24,7 @@ import {
   packHoldemBoardBits,
   scoreHoldemPlus2Ids,
 } from '../src/engine/HorseEval.js';
+import { harnessStreamSeed } from '../src/engine/harnessStreamSeed.js';
 import { HorseLogic } from '../src/engine/HorseLogic.js';
 import { HorseMind } from '../src/engine/HorseMind.js';
 import {
@@ -215,7 +216,7 @@ for (const bettor of BETTORS) {
       })
     );
     const run = (on: boolean) => {
-      seedFastRandom(7);
+      seedFastRandom(harnessStreamSeed(`sim-${bettor.id}-${hand}`, 7));
       return HorseLogic.decide(
         structuredClone(spot.hero),
         structuredClone(spot.gs),
