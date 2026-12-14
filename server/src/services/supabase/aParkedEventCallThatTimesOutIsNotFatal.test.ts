@@ -41,10 +41,13 @@ afterEach(() => {
 });
 
 it('a call parked behind its event bound times out with no unhandled rejection', async () => {
-  const { eventDatabaseBulkhead } = await import('./eventDatabaseBulkhead.js');
+  const { eventDatabaseBulkhead, EVENT_DB_MAX_IN_FLIGHT } =
+    await import('./eventDatabaseBulkhead.js');
   const { runWithTournamentDataAuthority } = await import('./dataActorContext.js');
   // Fill this event's whole bound so the next call parks.
-  const held = Array.from({ length: 24 }, () => eventDatabaseBulkhead.acquire(TOURNAMENT));
+  const held = Array.from({ length: EVENT_DB_MAX_IN_FLIGHT }, () =>
+    eventDatabaseBulkhead.acquire(TOURNAMENT)
+  );
   expect(held.every((permit) => !(permit instanceof Promise))).toBe(true);
   const transport = vi.fn(async () => new Response('{}', { status: 200 }));
   vi.stubGlobal('fetch', transport);
