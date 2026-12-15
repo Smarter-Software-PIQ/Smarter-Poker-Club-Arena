@@ -1391,6 +1391,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           continue;
         }
         if (this.terminalCloseoutPaused || this.tournamentMovePauseOwners.size > 0) {
+          // Stamp the real pause phase before persisting presence or entering
+          // awaitPauseGate so nextHandGap never attributes a tournament seat-move
+          // pause to the preceding announce_seat_moves step (2026-12-15).
+          this.setLoopPhase(
+            this.tournamentMovePauseOwners.size > 0
+              ? 'tournament_move_pause'
+              : 'terminal_closeout_pause'
+          );
           if (this.maintenancePaused) await this.persistPresenceForRestart('parked');
           await this.awaitPauseGate();
           if (!this.running) break;
