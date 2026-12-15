@@ -5181,7 +5181,12 @@ export class TournamentManager extends TournamentManagerEliminations {
     )
       return;
     const preparedAtMs = Date.now();
-    const promise = (async () => {
+    // Run under 'high' bulkhead priority: when the fenced source parks at the
+    // hand boundary, balanceParkedGapSources() (which runs at 'high' priority)
+    // awaits this promise in takePreparedBoundaryBoard(). Running preparation
+    // at 'normal' priority caused priority inversion behind parked rebuy/sweep
+    // traffic (7-9s seat-move hand gaps in Nightly 35K, 2026-12-14).
+    const promise = runWithEventDbPriority('high', async () => {
       try {
         const liveTableIds = await this.liveTournamentTableIdsWithPlayers(true);
         if (liveTableIds === null || epoch !== this.balanceBoardEpoch) return;
@@ -5198,7 +5203,7 @@ export class TournamentManager extends TournamentManagerEliminations {
           tournamentId: this.tournamentId,
         });
       }
-    })();
+    });
     const inFlight = { epoch, promise };
     this.preparingBoundaryPlan = inFlight;
     void promise.finally(() => {

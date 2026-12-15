@@ -86,4 +86,22 @@ describe('a real alert reaches the owner', () => {
     );
     expect(MIG).not.toContain(String.fromCharCode(0x2014));
   });
+
+  it('never truncates owner alert summaries mid-word (2026-12-14)', () => {
+    const summaryFix = readFileSync(
+      resolve(
+        process.cwd(),
+        'supabase/migrations/20261215024000_owner_alert_summary_never_truncates_mid_word.sql'
+      ),
+      'utf8'
+    );
+    expect(summaryFix.match(/^BEGIN;$/gm)).toHaveLength(1);
+    expect(summaryFix.match(/^COMMIT;$/gm)).toHaveLength(1);
+    expect(summaryFix.trim().endsWith('COMMIT;')).toBe(true);
+    expect(summaryFix).toContain('OWNER ALERT SUMMARY NEVER TRUNCATES MID-WORD (20261215024000)');
+    expect(summaryFix).toContain('length(v_summary) > 500');
+    expect(summaryFix).toContain("regexp_replace(left(v_summary, 497), '\\s+\\S*$', '') || '...'");
+    expect(summaryFix).toContain('OWNER_ALERT_SUMMARY_PREIMAGE_DRIFT');
+    expect(summaryFix).not.toContain(String.fromCharCode(0x2014));
+  });
 });

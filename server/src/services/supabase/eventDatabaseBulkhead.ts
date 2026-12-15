@@ -677,18 +677,50 @@ export class EventDatabaseBulkhead {
   }
 
   /**
+   * Priority tier of the next waiter `state` would admit under its burst limit
+   * (0 = high, 1 = midhand, 2 = normal). Used by `pump()` so an active event
+   * with only normal background sweeps/rebuys parked cannot steal a freed global
+   * slot ahead of another active event's high-priority between-hands call.
+   */
+  private nextPriorityRank(state: EventState): 0 | 1 | 2 {
+    const hasHigh = state.highQueue.length > 0;
+    const hasMidhand = state.midhandQueue.length > 0;
+    const hasNormal = state.normalQueue.length > 0;
+    const hasLowerThanHigh = hasMidhand || hasNormal;
+    if (
+      hasHigh &&
+      (!hasLowerThanHigh || state.consecutiveHighServed < EVENT_DB_HIGH_PRIORITY_BURST_LIMIT)
+    ) {
+      return 0;
+    }
+    if (
+      hasMidhand &&
+      (!hasNormal || state.consecutiveMidhandServed < EVENT_DB_HIGH_PRIORITY_BURST_LIMIT)
+    ) {
+      return 1;
+    }
+    return 2;
+  }
+
+  /**
    * Hand free slots to parked calls. Within an event, in arrival order. Across
-   * events, always favor the eligible waiting event holding the fewest
-   * in-flight slots (breaking ties by round-robin waiting order, and rotating
-   * the served event to the back): when the all-events total is saturated by
-   * one or two large tournaments holding 20-24 slots, a smaller tournament
-   * parked at inFlight=0 gets the very next freed slot instead of starving
-   * behind the saturated events' earlier-parked queues (incident 1e532243).
+   * events:
+   *  1. An eligible waiting event holding 0 in-flight slots always goes first
+   *     so a smaller tournament never starves behind saturated large events
+   *     (incident 1e532243).
+   *  2. Among eligible waiting events that already hold slots (inFlight > 0),
+   *     prefer the event whose next waiter is higher priority (high before
+   *     midhand before normal), so one tournament's normal rebuy/sweep backlog
+   *     cannot head-of-line block another tournament's high-priority
+   *     between-hands calls (2026-12-14).
+   *  3. Break ties by fewest in-flight slots, then round-robin waiting order.
    */
   private pump(): void {
     while (this.waiting.size > 0 && this.totalInFlight < this.maxAllEvents) {
       let bestKey: string | null = null;
       let bestState: EventState | null = null;
+      let bestIdle = false;
+      let bestRank: 0 | 1 | 2 = 2;
       let bestInFlight = Infinity;
       for (const key of [...this.waiting]) {
         const state = this.events.get(key);
@@ -697,7 +729,16 @@ export class EventDatabaseBulkhead {
           continue;
         }
         if (state.inFlight + state.cooling >= state.limit) continue;
-        if (state.inFlight < bestInFlight) {
+        const idle = state.inFlight === 0;
+        const rank = this.nextPriorityRank(state);
+        const better =
+          bestState === null ||
+          (idle && !bestIdle) ||
+          (idle === bestIdle &&
+            (rank < bestRank || (rank === bestRank && state.inFlight < bestInFlight)));
+        if (better) {
+          bestIdle = idle;
+          bestRank = rank;
           bestInFlight = state.inFlight;
           bestKey = key;
           bestState = state;

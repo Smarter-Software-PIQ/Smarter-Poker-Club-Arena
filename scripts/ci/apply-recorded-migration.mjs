@@ -978,8 +978,13 @@ try {
 } catch (e) {
   refused(e.message);
 }
+// Bind the final uncommented COMMIT; on its own line, ignoring trailing blank
+// lines or `-- ...` comments (e.g. rollback notes at EOF). Without this, a
+// trailing `-- COMMIT;` comment was matched as the final COMMIT; and the
+// history INSERT landed inside the comment, causing production to refuse the
+// migration with claim unrecorded (2026-12-14, #13398/#13402).
 const atomicSQL = transactionBody.replace(
-  /^([\s\S]*?(?:^|\n)[ \t]*BEGIN[ \t]*;)([\s\S]*)COMMIT\s*;\s*$/i,
+  /^([\s\S]*?(?:^|\n)[ \t]*BEGIN[ \t]*;)([\s\S]*?(?:^|\n))[ \t]*COMMIT[ \t]*;[ \t]*(?:--[^\n]*)?(?:\r?\n(?:[ \t]*(?:--[^\n]*)?))*$/i,
   (_whole, begin, middle) =>
     begin +
     stalePin.snapshot +

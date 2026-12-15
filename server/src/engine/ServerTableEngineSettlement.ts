@@ -2235,6 +2235,19 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
        record lane is still on its first round trip can never reach the row. */
     const playersForRecord = players.map((p) => ({ ...p }));
 
+    // Horse rebuy/top-up/cashout/table-talk steps stay at normal bulkhead priority
+    // so a rebuy storm (e.g. Prime Time Free Buy rebuy hour) cannot flood the
+    // high-priority between-hands queue; every other post-hand barrier step
+    // (hand_history, tournament_chip_sync, pending_addons, table_unlock, etc.)
+    // sits directly on await_post_hand_tasks and runs at 'high' priority so
+    // normal hands never queue 5-9s behind background sweeps/rebuys (2026-12-14).
+    const STEP_BULKHEAD_NORMAL: ReadonlySet<string> = new Set([
+      'horse_rebuys',
+      'horse_top_ups',
+      'horse_cashouts',
+      'horse_table_talk',
+    ]);
+
     const runStep = async (
       stepName: string,
       moneyCritical: boolean,
@@ -2264,7 +2277,11 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             const attempt = diagnostic?.beginAttempt(attempts);
             if (attempts === 1) this.recordLeavePendingGuard(attempt, 'runStep_entry', true);
             try {
-              await fn(attempt);
+              if (STEP_BULKHEAD_NORMAL.has(stepName)) {
+                await fn(attempt);
+              } else {
+                await runWithEventDbPriority('high', () => fn(attempt));
+              }
               if (attempts > 1) outcome = 'retried';
               break;
             } catch (err) {
