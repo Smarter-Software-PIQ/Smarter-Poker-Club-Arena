@@ -190,7 +190,9 @@ export function Review({
               document.documentElement.dataset.killEnabled === 'true' ? 'true' : 'false'
             }
             data-hero={spectator ? 'false' : 'true'}
-            data-hero-action={action === 'active' ? 'active' : 'waiting'}
+            data-hero-action={
+              action === 'none' ? 'none' : action === 'active' ? 'active' : 'waiting'
+            }
             data-tdock={
               tournament && dockCollapsed !== undefined
                 ? dockCollapsed
@@ -218,13 +220,7 @@ export function Review({
               </button>
               <TableHUD
                 bottomLeft={
-                  <div
-                    className={
-                      document.documentElement.dataset.tag === 'true'
-                        ? 'hud-ul-column hud-bl-row'
-                        : 'hud-bl-row'
-                    }
-                  >
+                  <div className="hud-ul-column hud-bl-row">
                     {document.documentElement.dataset.tag === 'true' ? (
                       <div className="hud-bl-stack">
                         <LogThisHandControl
@@ -462,7 +458,7 @@ export function Review({
                       <span className="spectator-footer-bar__label">Spectating</span>
                     )}
                   </div>
-                ) : action === 'active' ? (
+                ) : action === 'none' ? null : action === 'active' ? (
                   <ActionPanel
                     canFold
                     canCheck
