@@ -310,16 +310,19 @@ export class EquityWorkerPool {
     this.disabled = options.disabled === true || process.env.EQUITY_WORKERS === 'off';
     const sourceExtension = import.meta.url.endsWith('.ts') ? '.ts' : '.js';
     const workerUrl = new URL(`./equityWorker${sourceExtension}`, import.meta.url);
-    const workerExecArgv = process.execArgv.filter(
-      (arg) => !arg.startsWith('--max-old-space-size') && !arg.startsWith('--max_old_space_size')
-    );
+    // Omit `execArgv` so Node.js applies its built-in worker-safe flag filter
+    // (stripping main-thread-only Dockerfile CMD flags like --max-semi-space-size=64
+    // and --max-old-space-size=12288 while keeping loaders such as --import tsx).
+    // Passing a manually filtered process.execArgv throws ERR_WORKER_INVALID_EXEC_ARGV
+    // in production containers (caught by Backup Engine run 49661027152). Worker
+    // heap growth under process-wide --max-old-space-size=12288 is actively bounded
+    // by the idle-boundary maxWorkerHeapUsedBytes recycle check below.
     let nextMemoryIndex = 0;
     this.workerFactory =
       options.workerFactory ??
       (() =>
         new Worker(workerUrl, {
           workerData: { equityMemoryIndex: nextMemoryIndex++ },
-          execArgv: workerExecArgv,
           resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 32 },
         }));
     this.readyTimeoutMs = Math.max(1, options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS);
@@ -412,8 +415,11 @@ export class EquityWorkerPool {
     });
     this.readinessTimer = setTimeout(() => {
       if (this.phase !== 'starting') return;
+      const priorError = this.lastError;
       const error = new EquityWorkerUnavailableError(
-        `Equity workers did not become ready within ${this.readyTimeoutMs}ms`
+        priorError
+          ? `Equity workers did not become ready within ${this.readyTimeoutMs}ms (${priorError})`
+          : `Equity workers did not become ready within ${this.readyTimeoutMs}ms`
       );
       this.lastError = error.message;
       this.phase = 'failed';
