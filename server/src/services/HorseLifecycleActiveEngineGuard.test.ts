@@ -94,7 +94,7 @@ describe('HorseLifecycleManager active-engine cashout guard', () => {
       if (table === 'tables') {
         const inIds = (ops.find(([op, col]) => op === 'in' && col === 'id')?.[2] as string[]) ?? [];
         return {
-          data: inIds.map((id) => ({ id, tournament_id: null })),
+          data: inIds.map((id) => ({ id, tournament_id: null, cluster_id: null })),
           error: null,
         };
       }
@@ -181,5 +181,139 @@ describe('HorseLifecycleManager active-engine cashout guard', () => {
       3,
       expect.objectContaining({ occupancyId: OCC_B })
     );
+  });
+
+  it('forceResetHorse refuses cluster/Lightning seats and re-checks isTableEngineActive mid-loop (TOCTOU closure)', async () => {
+    const CLUSTER_TABLE = 'cccccccc-0000-4000-8000-000000000093';
+    const activeTables = new Set<string>();
+    const manager = new HorseLifecycleManager({
+      isTableEngineActive: (tableId) => activeTables.has(tableId),
+    });
+
+    const forceReset = (
+      manager as unknown as {
+        forceResetHorse: (horseId: string, canContinue: () => boolean) => Promise<boolean>;
+      }
+    ).forceResetHorse.bind(manager);
+
+    // 1. Cluster/Lightning seat must be refused even when no engine is currently active
+    io.read = async (table) => {
+      if (table === 'table_seats') {
+        return {
+          data: [
+            {
+              id: OCC_A,
+              occupancy_id: OCC_A,
+              table_id: CLUSTER_TABLE,
+              seat_number: 1,
+              stack: 100,
+            },
+          ],
+          error: null,
+        };
+      }
+      if (table === 'tables') {
+        return {
+          data: [{ id: CLUSTER_TABLE, tournament_id: null, cluster_id: 'cluster-1' }],
+          error: null,
+        };
+      }
+      return { data: [], error: null };
+    };
+    expect(await forceReset(HORSE_A, () => true)).toBe(false);
+    expect(io.cashout).not.toHaveBeenCalled();
+
+    // 2. Engine spins up for seat 2 while seat 1 is cashing out -> stops before cashing out seat 2
+    io.read = async (table) => {
+      if (table === 'table_seats') {
+        return {
+          data: [
+            { id: OCC_A, occupancy_id: OCC_A, table_id: ORPHAN_TABLE, seat_number: 1, stack: 100 },
+            { id: OCC_B, occupancy_id: OCC_B, table_id: ACTIVE_TABLE, seat_number: 2, stack: 100 },
+          ],
+          error: null,
+        };
+      }
+      if (table === 'tables') {
+        return {
+          data: [
+            { id: ORPHAN_TABLE, tournament_id: null, cluster_id: null },
+            { id: ACTIVE_TABLE, tournament_id: null, cluster_id: null },
+          ],
+          error: null,
+        };
+      }
+      return { data: [], error: null };
+    };
+    io.cashout.mockImplementationOnce(async () => {
+      activeTables.add(ACTIVE_TABLE);
+      return 100;
+    });
+    expect(await forceReset(HORSE_A, () => true)).toBe(false);
+    expect(io.cashout).toHaveBeenCalledTimes(1);
+    expect(io.cashout).toHaveBeenCalledWith(HORSE_A, ORPHAN_TABLE, 1, { occupancyId: OCC_A });
+  });
+
+  it('cleanupStaleSeats fails closed on hand_history read error and re-checks isTableEngineActive after awaiting hand_history', async () => {
+    const activeTables = new Set<string>();
+    const manager = new HorseLifecycleManager({
+      isTableEngineActive: (tableId) => activeTables.has(tableId),
+    });
+    const cleanupStaleSeats = (
+      manager as unknown as {
+        cleanupStaleSeats: (canContinue: () => boolean) => Promise<void>;
+      }
+    ).cleanupStaleSeats.bind(manager);
+
+    io.read = async (table, ops) => {
+      if (table === 'table_seats') {
+        return {
+          data: [
+            {
+              id: OCC_A,
+              occupancy_id: OCC_A,
+              user_id: HORSE_A,
+              table_id: ORPHAN_TABLE,
+              seat_number: 1,
+              stack: 100,
+              joined_at: '2026-12-15T00:00:00Z',
+            },
+            {
+              id: OCC_B,
+              occupancy_id: OCC_B,
+              user_id: HORSE_B,
+              table_id: ACTIVE_TABLE,
+              seat_number: 2,
+              stack: 100,
+              joined_at: '2026-12-15T00:00:00Z',
+            },
+          ],
+          error: null,
+        };
+      }
+      if (table === 'tables') {
+        return {
+          data: [
+            { id: ORPHAN_TABLE, tournament_id: null, cluster_id: null },
+            { id: ACTIVE_TABLE, tournament_id: null, cluster_id: null },
+          ],
+          error: null,
+        };
+      }
+      if (table === 'hand_history') {
+        const tableEq = ops.find(([op, col]) => op === 'eq' && col === 'table_id')?.[2];
+        if (tableEq === ORPHAN_TABLE) {
+          // Simulate DB read error -> must fail closed and skip cashout
+          return { data: null, error: { message: 'statement timeout' } };
+        }
+        // Simulate engine becoming active while awaiting hand_history -> must skip cashout
+        activeTables.add(ACTIVE_TABLE);
+        return { data: null, error: null };
+      }
+      return { data: [], error: null };
+    };
+
+    await cleanupStaleSeats(() => true);
+    expect(io.cashout).not.toHaveBeenCalled();
   });
 });

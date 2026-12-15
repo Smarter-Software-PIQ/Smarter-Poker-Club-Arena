@@ -7164,9 +7164,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     this.enginePresenceCheckedAt = now;
 
     // The horses whose input device is this engine and whose heartbeat is live.
+    // Exclude any seat quarantined after an unconfirmed cashout outcome so it
+    // is never re-reported as reconnected into the Lightning pool.
     const driven = this.seatedPlayers.filter(
       (p) =>
         p.is_horse &&
+        !this.isCashoutOutcomeUnconfirmed(p.occupancy_id) &&
         presenceFromFsm(
           this.disconnectEngine.getFsmState(this.tableId, p.user_id)?.state ?? null,
           this.disconnectEngine.isConnected(this.tableId, p.user_id)
@@ -7198,7 +7201,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           this.disconnectEngine.getFsmState(this.tableId, horse.user_id)?.state ?? null,
           this.disconnectEngine.isConnected(this.tableId, horse.user_id)
         ) === 'connected';
-      if (!live || !this.seatedPlayers.some((p) => p.user_id === horse.user_id)) continue;
+      if (
+        !live ||
+        this.isCashoutOutcomeUnconfirmed(horse.occupancy_id) ||
+        !this.seatedPlayers.some(
+          (p) => p.user_id === horse.user_id && p.occupancy_id === horse.occupancy_id
+        )
+      )
+        continue;
       if (reportLightningEngineInputDeviceLive(clusterId, horse.user_id, poolSessionId)) {
         console.log(
           `[ServerTableEngine:${this.tableId}] ${horse.username}'s Lightning reconnect ` +
