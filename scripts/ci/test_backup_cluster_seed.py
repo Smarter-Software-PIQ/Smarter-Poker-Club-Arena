@@ -848,6 +848,140 @@ class SeedCapacityEarlyWarning(unittest.TestCase):
         self.assertEqual(seed.quote_ident('weird"col'), '"weird""col"')
         self.assertEqual(seed.quote_ident('a""b'), '"a""""b"')
 
+    def test_horse_club_memberships_with_human_agent_id_survive_without_human_profiles(self):
+        """2026-12-15: horse club_members rows whose agent_id is a real person were
+        dropped by the generic person_cols filter while their table_seats rows were
+        still copied, causing CLUB_CREDIT_DESTINATION_MISSING and stuck leave_pending
+        seats during Backup Engine soaks."""
+        source = Path(__file__).resolve().parents[2] / 'server/standby/seed-extract.py'
+        spec = importlib.util.spec_from_file_location('seed_club_members_human_agent', source)
+        seed = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(seed)
+        human_agent, human_player, horse, club, cluster, table = (
+            '00000000-0000-0000-0000-%012d' % i for i in (1, 2, 3, 4, 5, 6)
+        )
+        with sqlite3.connect(':memory:', check_same_thread=False) as db, tempfile.TemporaryDirectory() as folder:
+            db.executescript("""
+                attach ':memory:' as public;
+                attach ':memory:' as auth;
+                create table public.profiles(id text, is_horse boolean, display_name text);
+                create table public.clubs(id text, owner_id text);
+                create table public.club_members(club_id text, user_id text, agent_id text, chip_balance numeric);
+                create table public.cash_games(id text, created_by text);
+                create table public.tables(id text, cluster_id text, tournament_id text, status text);
+                create table public.table_seats(id text, table_id text, user_id text, club_id text, left_at text);
+                create table auth.users(id text, aud text, role text, created_at text, email text);
+            """)
+            db.executemany(
+                'insert into public.profiles values(?,?,?)',
+                [
+                    (human_agent, False, 'Private Human Agent'),
+                    (human_player, False, 'Private Human Player'),
+                    (horse, True, 'Horse Player'),
+                ],
+            )
+            db.execute('insert into public.clubs values(?,?)', (club, human_agent))
+            db.executemany(
+                'insert into public.club_members values(?,?,?,?)',
+                [
+                    (club, horse, human_agent, 1500),
+                    (club, human_player, human_agent, 9999),
+                ],
+            )
+            db.execute('insert into public.cash_games values(?,?)', (cluster, human_agent))
+            db.execute("insert into public.tables values(?,?,null,'running')", (table, cluster))
+            db.execute(
+                "insert into public.table_seats values('seat-1',?,?,?,null)",
+                (table, horse, club),
+            )
+            db.executemany(
+                'insert into auth.users values(?,?,?,?,?)',
+                [
+                    (human_agent, 'authenticated', 'authenticated', '2026-12-15', 'agent@example.invalid'),
+                    (human_player, 'authenticated', 'authenticated', '2026-12-15', 'player@example.invalid'),
+                    (horse, 'authenticated', 'authenticated', '2026-12-15', 'horse@example.invalid'),
+                ],
+            )
+
+            def query(sql):
+                if 'pg_total_relation_size' in sql:
+                    return [
+                        ['public', tbl, '2', '20000']
+                        for tbl in ('profiles', 'clubs', 'club_members', 'cash_games', 'tables', 'table_seats')
+                    ]
+                if 'from pg_constraint' in sql:
+                    return [
+                        ['public', 'club_members', 'user_id'],
+                        ['public', 'club_members', 'agent_id'],
+                        ['public', 'table_seats', 'user_id'],
+                    ]
+                if 'information_schema.columns' in sql:
+                    return [
+                        ['public', 'club_members', 'user_id'],
+                        ['public', 'club_members', 'agent_id'],
+                    ]
+                if 'fn_ca_house_board_allows_automation' in sql:
+                    return []
+                return [[str(value) for value in row] for row in db.execute(sql)]
+
+            def export(sql, path):
+                cursor = db.execute(sql)
+                with open(path, 'w', newline='') as output:
+                    writer = csv.writer(output)
+                    writer.writerow([column[0] for column in cursor.description])
+                    writer.writerows(cursor.fetchall())
+
+            def export_together(exports):
+                for sql, path in exports:
+                    export(sql, path)
+
+            with patch.object(seed, 'OUT', folder), patch.object(seed, 'q', side_effect=query), \
+                 patch.object(seed, 'copy_out', side_effect=export), \
+                 patch.object(seed, 'copy_out_together', side_effect=export_together), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                seed.main()
+
+            def rows(name):
+                path = Path(folder, name + '.csv')
+                if not path.exists():
+                    return []
+                with path.open(newline='') as data:
+                    return list(csv.DictReader(data))
+
+            exported_members = rows('public.club_members')
+            self.assertEqual(
+                [(r['club_id'], r['user_id'], r['agent_id']) for r in exported_members],
+                [(club, horse, human_agent)],
+                'horse club_members row with human agent_id must survive while human player membership stays excluded',
+            )
+            self.assertEqual({r['id'] for r in rows('public.profiles')}, {horse})
+            self.assertEqual({r['id'] for r in rows('auth.users')}, {horse})
+            for path in Path(folder).glob('*.csv'):
+                text = path.read_text()
+                self.assertNotIn('Private Human Agent', text)
+                self.assertNotIn('Private Human Player', text)
+                self.assertNotIn('agent@example.invalid', text)
+                self.assertNotIn('player@example.invalid', text)
+            manifest = json.loads(Path(folder, 'manifest.json').read_text())
+            cm_entry = next(e for e in manifest['copied'] if e['table'] == 'public.club_members')
+            self.assertEqual(cm_entry['personFilter'], ['user_id'])
+            self.assertEqual(manifest['seatClubMemberships'], {'checkedSeats': 1, 'clubMembers': 1})
+
+    def test_orphan_seat_without_club_membership_is_refused_before_manifest(self):
+        source = Path(__file__).resolve().parents[2] / 'server/standby/seed-extract.py'
+        spec = importlib.util.spec_from_file_location('seed_seat_membership_refusal', source)
+        seed = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(seed)
+        with tempfile.TemporaryDirectory() as folder:
+            Path(folder, 'public.table_seats.csv').write_text('id,table_id,user_id,club_id\ns1,t1,horse-1,club-1\n')
+            with self.assertRaisesRegex(seed.SeedConservationError, 'no copied public.club_members row'):
+                seed.seat_club_memberships(folder)
+            Path(folder, 'public.club_members.csv').write_text('club_id,user_id\nclub-1,other-horse\n')
+            with self.assertRaisesRegex(seed.SeedConservationError, 'no copied public.club_members row'):
+                seed.seat_club_memberships(folder)
+            Path(folder, 'public.club_members.csv').write_text('club_id,user_id\nclub-1,horse-1\n')
+            self.assertEqual(seed.seat_club_memberships(folder), {'checkedSeats': 1, 'clubMembers': 1})
+
 
 if __name__ == '__main__':
     unittest.main()
