@@ -1374,7 +1374,7 @@ for (const mode of HAND_MEMORY_DOMAIN_MODES) {
 export const NEXT_HAND_GAP_MODES = ['cash', 'tournament'] as const;
 export type NextHandGapMetricMode = (typeof NEXT_HAND_GAP_MODES)[number];
 
-const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
+export const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
   'await_post_hand_tasks',
   'next_hand_rest',
   'load_next_hand_inputs',
@@ -1386,6 +1386,7 @@ const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
   'waiting_for_players',
   'parked_for_pause',
   'tournament_move_pause',
+  'terminal_closeout_pause',
 ]);
 
 export const nextHandGapMs: Histogram = alwaysOnRegistry.histogram(

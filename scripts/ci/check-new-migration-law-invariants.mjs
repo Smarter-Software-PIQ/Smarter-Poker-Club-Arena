@@ -153,18 +153,65 @@ export const HEAVY_PROBE_FORBIDDEN_FUNCTIONS = [
   'fn_sp_daily_digest',
   'fn_sp_daily_metrics_snapshot',
   'fn_ca_free_buy_funding_watch',
+  'fn_ca_horse_exposure_watch',
+  'fn_horse_person_exploit_events',
 ];
+
+function stripSqlComments(sql) {
+  return sql.replace(/\/\*[\s\S]*?\*\//g, '').replace(/--[^\n]*/g, '');
+}
 
 export function findHeavyProbeViolations(sql) {
   const hits = [];
   const probeBlocks = sql.matchAll(/DO\s+\$probe\$([\s\S]*?)END\s+\$probe\$\s*;/gi);
   for (const m of probeBlocks) {
-    const body = m[1].replace(/--[^\n]*/g, '');
+    const body = stripSqlComments(m[1]);
     for (const fn of HEAVY_PROBE_FORBIDDEN_FUNCTIONS) {
       if (new RegExp(`\\b${fn}\\s*\\(`, 'i').test(body)) {
         hits.push(fn);
       }
     }
+  }
+  return [...new Set(hits)];
+}
+
+/**
+ * Direct DML on cron.job (UPDATE/DELETE/INSERT) fails under the migration
+ * applier role with SQLSTATE 42501 ("permission denied for table job";
+ * 2026-12-15: 20261215062500 stalled the migration queue for 3h).
+ * Migrations must use cron.schedule(), cron.alter_job(), or cron.unschedule().
+ */
+export function findCronJobDirectDmlViolations(sql) {
+  const cleaned = stripSqlComments(sql);
+  const hits = [];
+  const patterns = [
+    /\bUPDATE\s+(?:ONLY\s+)?cron\.job\b/gi,
+    /\bDELETE\s+FROM\s+(?:ONLY\s+)?cron\.job\b/gi,
+    /\bINSERT\s+INTO\s+cron\.job\b/gi,
+  ];
+  for (const re of patterns) {
+    for (const m of cleaned.matchAll(re)) {
+      hits.push(m[0].replace(/\s+/g, ' ').trim());
+    }
+  }
+  return [...new Set(hits)];
+}
+
+/**
+ * PostgreSQL forbids COMMIT / ROLLBACK inside any PROCEDURE carrying a
+ * proconfig SET clause (2026-12-15: 20261215024500 ran ALTER PROCEDURE ...
+ * SET search_path on 5 COMMIT/ROLLBACK procedures and broke all 4
+ * daily-missions-outbox-minute* cron jobs every minute with
+ * "ERROR: invalid transaction termination at COMMIT").
+ * Procedures that manage transactions must set search_path inside each
+ * transaction via set_config('search_path', ..., true) instead of proconfig.
+ */
+export function findProcedureSetSearchPathViolations(sql) {
+  const cleaned = stripSqlComments(sql);
+  const hits = [];
+  const re = /\bALTER\s+PROCEDURE\b[^;]*?\bSET\s+search_path\b/gi;
+  for (const m of cleaned.matchAll(re)) {
+    hits.push(m[0].replace(/\s+/g, ' ').trim().slice(0, 120));
   }
   return [...new Set(hits)];
 }
@@ -181,6 +228,8 @@ function main() {
 
   const dashViolations = [];
   const heavyProbeViolations = [];
+  const cronJobDmlViolations = [];
+  const procedureSearchPathViolations = [];
   const touchedFunctions = new Set();
   const migrations = [];
   for (const rel of files) {
@@ -191,7 +240,37 @@ function main() {
     if (bad.length) dashViolations.push({ file: rel, hits: bad });
     const heavy = findHeavyProbeViolations(sql);
     if (heavy.length) heavyProbeViolations.push({ file: rel, fns: heavy });
+    const cronDml = findCronJobDirectDmlViolations(sql);
+    if (cronDml.length) cronJobDmlViolations.push({ file: rel, hits: cronDml });
+    const procSp = findProcedureSetSearchPathViolations(sql);
+    if (procSp.length) procedureSearchPathViolations.push({ file: rel, hits: procSp });
     for (const fn of extractTouchedFunctions(sql)) touchedFunctions.add(fn);
+  }
+
+  if (cronJobDmlViolations.length) {
+    console.error(
+      '[new-migration-law-gate] BLOCKED: direct DML on cron.job fails with 42501 (permission denied for table job) under the migration applier role:'
+    );
+    for (const v of cronJobDmlViolations) {
+      console.error(`  ${v.file}: ${v.hits.join(', ')}`);
+    }
+    console.error(
+      '  Use cron.schedule(...), cron.alter_job(...), or cron.unschedule(...) instead of raw DML on cron.job.'
+    );
+    process.exit(1);
+  }
+
+  if (procedureSearchPathViolations.length) {
+    console.error(
+      '[new-migration-law-gate] BLOCKED: ALTER PROCEDURE ... SET search_path breaks COMMIT/ROLLBACK procedures (ERROR: invalid transaction termination):'
+    );
+    for (const v of procedureSearchPathViolations) {
+      console.error(`  ${v.file}: ${v.hits.join(', ')}`);
+    }
+    console.error(
+      '  Procedures with transaction control must use set_config(\'search_path\', ..., true) inside each loop transaction, never proconfig SET search_path.'
+    );
+    process.exit(1);
   }
 
   if (heavyProbeViolations.length) {

@@ -21,11 +21,14 @@ import { describe, expect, it } from 'vitest';
 import {
   extractTouchedFunctions,
   findBannedDashLines,
+  findCronJobDirectDmlViolations,
   findHeavyProbeViolations,
+  findProcedureSetSearchPathViolations,
   findReferencingLawTests,
   installBudgetRefusals,
   parseCliArgs,
 } from '../scripts/ci/check-new-migration-law-invariants.mjs';
+import { NEXT_HAND_GAP_TRACKED_PHASES } from '../server/src/observability/engineInstruments.ts';
 import { migrationCostRisks } from '../scripts/ci/migration-cost-shape.mjs';
 
 const ROOT = process.cwd();
@@ -196,5 +199,50 @@ BEGIN
 END $probe$;
 COMMIT;`;
     expect(findHeavyProbeViolations(commentedOnly)).toEqual([]);
+  });
+
+  it('refuses direct DML on cron.job and allows cron.alter_job / cron.schedule (2026-12-15)', () => {
+    expect(
+      findCronJobDirectDmlViolations(
+        "BEGIN;\nUPDATE cron.job SET schedule = '13,43 * * * *' WHERE jobname = 'x';\nCOMMIT;"
+      )
+    ).toEqual(['UPDATE cron.job']);
+    expect(
+      findCronJobDirectDmlViolations("BEGIN;\nDELETE FROM cron.job WHERE jobname = 'x';\nCOMMIT;")
+    ).toEqual(['DELETE FROM cron.job']);
+    expect(
+      findCronJobDirectDmlViolations(
+        "BEGIN;\n-- Replaced UPDATE cron.job with cron.alter_job\nPERFORM cron.alter_job(1, schedule := '13,43 * * * *');\nCOMMIT;"
+      )
+    ).toEqual([]);
+  });
+
+  it('refuses ALTER PROCEDURE ... SET search_path and allows RESET search_path (2026-12-15)', () => {
+    expect(
+      findProcedureSetSearchPathViolations(
+        'BEGIN;\nALTER PROCEDURE public.sp_drain_daily_challenge_event_outbox(integer, integer, integer) SET search_path = pg_catalog, public;\nCOMMIT;'
+      ).length
+    ).toBe(1);
+    expect(
+      findProcedureSetSearchPathViolations(
+        "BEGIN;\nEXECUTE format('ALTER PROCEDURE %s SET search_path = pg_catalog, public', v_sig);\nCOMMIT;"
+      ).length
+    ).toBe(1);
+    expect(
+      findProcedureSetSearchPathViolations(
+        'BEGIN;\nALTER PROCEDURE public.sp_drain_daily_challenge_event_outbox(integer, integer, integer) RESET search_path;\nALTER FUNCTION public.fn_example() SET search_path = pg_catalog, public;\nCOMMIT;'
+      )
+    ).toEqual([]);
+  });
+
+  it('tracks both tournament_move_pause and terminal_closeout_pause in NEXT_HAND_GAP_TRACKED_PHASES (2026-12-15)', () => {
+    expect(NEXT_HAND_GAP_TRACKED_PHASES.has('tournament_move_pause')).toBe(true);
+    expect(NEXT_HAND_GAP_TRACKED_PHASES.has('terminal_closeout_pause')).toBe(true);
+    const dealing = readFileSync(
+      join(ROOT, 'server/src/engine/ServerTableEngineDealing.ts'),
+      'utf8'
+    );
+    expect(dealing).toContain("'tournament_move_pause'");
+    expect(dealing).toContain("'terminal_closeout_pause'");
   });
 });
