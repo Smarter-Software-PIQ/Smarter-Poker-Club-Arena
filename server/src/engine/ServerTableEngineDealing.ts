@@ -3604,7 +3604,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               current.seat_number === p.seat_number &&
               current.occupancy_id === p.occupancy_id &&
               (current.seat_id ?? null) === (p.seat_id ?? null) &&
-              current.stack > 0 &&
+              !(typeof current.stack === 'number' && current.stack <= 0) &&
               (current.leave_pending !== true ||
                 (!this.isTournamentTable() && this.isBlindedOff(current.user_id)))
           ) &&

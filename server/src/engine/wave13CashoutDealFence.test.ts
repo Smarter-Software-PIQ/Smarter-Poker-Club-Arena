@@ -32,7 +32,9 @@ describe('Wave 13: dealHand post-rest cashout-quarantine & seat-generation fence
     const preAllocateSlice = src.slice(dealStart, allocateIdx);
     expect(preAllocateSlice).toContain('await this.acquireSeatBoundary()');
     expect(preAllocateSlice).toContain('(current.seat_id ?? null) === (p.seat_id ?? null)');
-    expect(preAllocateSlice).toContain('current.stack > 0');
+    expect(preAllocateSlice).toContain(
+      "!(typeof current.stack === 'number' && current.stack <= 0)"
+    );
     expect(preAllocateSlice).toContain('current.leave_pending !== true');
     expect(preAllocateSlice).toContain('!this.isCashoutOutcomeUnconfirmed(p.occupancy_id)');
   });
