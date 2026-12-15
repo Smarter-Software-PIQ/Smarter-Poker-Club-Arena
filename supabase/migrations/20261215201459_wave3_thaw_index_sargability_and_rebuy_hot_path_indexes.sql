@@ -9,7 +9,7 @@
 --   1. public.fn_active_maintenance_release_boundary() & public.fn_ca_table_stall_watch_tick(bigint):
 --      Wave 2C created idx_engine_maintenance_thaws_release_target ON
 --      public.engine_maintenance_thaws (release_target_at) WHERE contract_version = 3,
---      and fn_ca_table_stall_watch_ingest immediately switched to it (237,510 index scans).
+--      and the stall-watch ingest function immediately switched to it (237,510 index scans).
 --      However fn_active_maintenance_release_boundary() (called by fn_platform_frozen() on
 --      every money write) still wrote `t.release_target_at > clock_timestamp()`. Because
 --      clock_timestamp() is VOLATILE, Postgres could not turn it into an Index Cond:
