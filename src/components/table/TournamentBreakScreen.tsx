@@ -456,7 +456,9 @@ export function TournamentBreakScreen({
       }
     };
     refreshFacts.current = () => void load();
-    const stop = subscribeTournamentStandings(tournamentId, () => void load());
+    const stop = subscribeTournamentStandings(tournamentId, () => void load(), {
+      minIntervalMs: 5_000,
+    });
     void load();
     return () => {
       mounted = false;

@@ -124,7 +124,9 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
         if (active && pending) void load();
       }
     };
-    const stop = subscribeTournamentStandings(tournamentId, () => void load());
+    const stop = subscribeTournamentStandings(tournamentId, () => void load(), {
+      minIntervalMs: 5_000,
+    });
     void load();
     return () => {
       active = false;

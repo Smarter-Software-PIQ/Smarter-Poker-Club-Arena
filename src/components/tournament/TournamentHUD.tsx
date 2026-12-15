@@ -154,6 +154,7 @@ export interface TournamentHudSnapshot {
   currentSmallBlind: number | null;
   currentBigBlind: number | null;
   currentAnte: number | null;
+  handForHand?: boolean;
 }
 
 interface TournamentHUDProps {
@@ -1173,6 +1174,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
         cur?.smallBlind ?? null,
         cur?.bigBlind ?? null,
         cur?.ante ?? null,
+        handForHand === true,
         snapshotEndsAtMs !== null,
       ])
     : '';
@@ -1211,6 +1213,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       currentSmallBlind: cur?.smallBlind ?? null,
       currentBigBlind: cur?.bigBlind ?? null,
       currentAnte: cur?.ante ?? null,
+      handForHand: handForHand === true,
     });
   }, [
     hidden,
@@ -1230,6 +1233,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
     cur?.smallBlind,
     cur?.bigBlind,
     cur?.ante,
+    handForHand,
   ]);
 
   useEffect(

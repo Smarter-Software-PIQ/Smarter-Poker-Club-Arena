@@ -167,7 +167,9 @@ export function useTournamentEntries(
       }
     };
     void load();
-    const stopStandings = subscribeTournamentStandings(tournamentId, () => void load());
+    const stopStandings = subscribeTournamentStandings(tournamentId, () => void load(), {
+      minIntervalMs: 5_000,
+    });
 
     const onVisible = () => {
       if (document.visibilityState === 'visible') void load();

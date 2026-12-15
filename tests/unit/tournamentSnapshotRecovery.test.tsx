@@ -338,7 +338,9 @@ describe('Tournament details snapshot recovery', () => {
           notify({ type: 'tournament_standings_updated', payload: {} });
       });
       await act(async () => {
-        await vi.advanceTimersByTimeAsync(100);
+        // Leading edge fires at 100ms; subsequent standings bursts in TournamentDetails
+        // pace to one trailing refresh per 5,000ms (still well inside the 12s read deadline).
+        await vi.advanceTimersByTimeAsync(index === 0 ? 100 : 5_000);
       });
       reads[index].resolve(tournament('a', { current_level: index + 2 }));
       await flush();

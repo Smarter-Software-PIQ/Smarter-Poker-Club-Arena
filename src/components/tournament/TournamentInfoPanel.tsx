@@ -239,7 +239,9 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
     setFieldSize(null);
     setLoading(true);
     void refresh();
-    const stop = subscribeTournamentStandings(tournamentId, () => void refresh());
+    const stop = subscribeTournamentStandings(tournamentId, () => void refresh(), {
+      minIntervalMs: 5_000,
+    });
     const onVisible = () => {
       if (!document.hidden) void refresh();
     };
