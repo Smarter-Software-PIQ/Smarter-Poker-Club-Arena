@@ -296,7 +296,7 @@ ca-guard-integrity-daily	15 * * * *
 ca-hand-fact-projection-receipts-retention	* * * * *
 ca-hand-facts-prune-daily	40 5 * * *
 ca-horse-claim-due-minute	* * * * *
-ca-horse-exposure-watch-hourly	17 * * * *
+ca-horse-exposure-watch-hourly	46 * * * *
 ca-horse-roster-refresh	15 3,9,15,21 * * *
 ca-incident-escalation-tick	* * * * *
 ca-ledger-chain-verify-daily	35 4 * * *
@@ -314,7 +314,7 @@ ca-payout-guarantee-check-hourly	18 * * * *
 ca-promo-profit-hourly-sweep	*/2 * * * *
 ca-quick-reconcile-5m	*/10 * * * *
 ca-rabbit-hunt-offers-prune	*/10 * * * *
-ca-ratchet-watch-hourly	29 * * * *
+ca-ratchet-watch-hourly	32 * * * *
 ca-resolve-cleared-incidents-hourly	23 * * * *
 ca-resolve-settled-alerts-20m	4,24,44 * * * *
 ca-results-without-a-hand-6h	46 */6 * * *
@@ -396,7 +396,7 @@ rate-limit-prune	17 3 * * *
 reconcile-club-member-daily-profit	35 0 * * *
 reconcile-ledger-integrity-6h	55 */6 * * *
 reconcile-tournament-denormals	* * * * *
-refresh-player-stats-hourly	17 * * * *
+refresh-player-stats-hourly	51 * * * *
 reliability-controller-runbooks	*/2 * * * *
 reliability-controller-tick	* * * * *
 resolve-friend-challenges	*/15 * * * *
@@ -408,7 +408,7 @@ sp-prune-hand-discards	7,37 * * * *
 sp-prune-rabbit-hunt-offers	9,39 * * * *
 sp-relaunch-award-15m	*/15 * * * *
 sp_prune_ca_settlements_10m	7,17,27,37,47 * * * *
-sp_prune_hand_history_10m	30 seconds
+sp_prune_hand_history_10m	* * * * *
 sp_prune_hand_state_snapshots_2m	1-59/2 * * * *
 sp_refresh_pending_families	17 9 * * *
 sp_resolve_settled_prize_alerts_15m	9,24,39 * * * *
