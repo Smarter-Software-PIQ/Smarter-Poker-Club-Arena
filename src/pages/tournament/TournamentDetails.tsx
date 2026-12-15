@@ -6,7 +6,10 @@ import {
 } from '../../utils/tournamentEntryNavigation';
 import type { FollowTournamentPlayer } from '../../utils/followTournamentPlayer';
 import { useSatelliteAwards } from '../../components/tournament/details/useSatelliteAwards';
-import { readTournamentStandings } from '../../services/readTournamentStandings';
+import {
+  readTournamentStandings,
+  waitForTransientReadRetry,
+} from '../../services/readTournamentStandings';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
 import {
   tournamentEntryWindow,
@@ -141,6 +144,10 @@ import {
 import { ShareLinkFallback } from '../../components/common/ShareLinkFallback';
 import { DAY_COMPLETE_LABEL, isBaggedStatus } from '../../utils/multiDaySchedule';
 import { backgroundReadOutage } from '../../lib/backgroundReadOutage';
+import {
+  computeRosterRetryDelay,
+  isServerTerminatedRosterTimeout,
+} from '../../utils/rosterReadReliability';
 
 interface TournamentSnapshotOwner {
   tournamentId: string | undefined;
@@ -1121,9 +1128,22 @@ export default function TournamentDetails({
       owner.entryPatches = null;
       owner.tablePatches = null;
       try {
-        const result = await runWithRequestDeadline((signal) =>
-          tournamentService.getTournament(tournamentId, { throwOnError: true, signal })
-        );
+        const readTournamentOnce = () =>
+          runWithRequestDeadline((signal) =>
+            tournamentService.getTournament(tournamentId, { throwOnError: true, signal })
+          );
+        let result: Tournament | null;
+        try {
+          result = await readTournamentOnce();
+        } catch (err) {
+          if (isServerTerminatedRosterTimeout(err) && (!getIsMounted || getIsMounted())) {
+            await waitForTransientReadRetry(computeRosterRetryDelay(0, 350, 1_500));
+            if (getIsMounted && !getIsMounted()) return;
+            result = await readTournamentOnce();
+          } else {
+            throw err;
+          }
+        }
         if (getIsMounted && !getIsMounted()) return;
         const data = owner.tournamentPatches.reduce((previous, patch) => patch(previous), result);
         owner.tournamentPatches = null;
