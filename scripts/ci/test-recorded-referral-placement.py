@@ -33,6 +33,7 @@ NOTIFICATION_SUCCESSORS = [UPLINE.name]
 VIP_SIGNUP_SUCCESSORS = [
     '20261214191500_vip_signup_promo_is_earned_by_the_dollar_signup.sql',
     '20261214191600_signup_chip_doors_wait_for_the_dollar_vip_signup.sql',
+    '20261215160000_vip_signup_promo_open_to_all_players_no_expiry.sql',
 ]
 # Reviewed migrations that NAME the joined event without producing it. Only the
 # event-literal trigger is waived for them; a function, catalog or delivery DDL
