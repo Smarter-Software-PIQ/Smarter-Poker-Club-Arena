@@ -1266,31 +1266,33 @@ export default function TournamentDetails({
               isSeatFirstTournamentFormat(data))
           ) {
             owner.tablePatches = [];
-            const { data: tablesData, error: tablesErr } = await runWithRequestDeadline((signal) =>
-              supabase
-                .from('tables')
-                .select('id, name, status, max_players, current_players, small_blind, big_blind')
-                .eq('tournament_id', data.id)
-                /**
-                 * SOFT-DELETED TABLES ARE NOT WATCHABLE (added 2026-08-26).
-                 *
-                 * This query feeds BOTH `featuredTableId` and TablesTab, so a
-                 * deleted row could win the busiest-table sort and the WATCH button
-                 * — and the `?watch=1` intent — would open a felt that no longer
-                 * exists. `featuredTableId`'s `status !== 'closed'` guard does not
-                 * exclude it: a soft-deleted table very often still reads
-                 * `status = 'running'`. TournamentPage was fixed for exactly this
-                 * on 2026-08-25; the details page, which is where Dan's WATCH
-                 * button actually lives, was not.
-                 *
-                 * `.not(..., 'is', true)` rather than `.eq(..., false)` because the
-                 * column is NULLABLE — verified against production, where the split
-                 * is 81,352 false / 43 true / 0 null but the schema still permits
-                 * null, and `.eq(false)` would silently drop any row that acquires
-                 * one.
-                 */
-                .not('is_deleted', 'is', true)
-                .abortSignal(signal)
+            const { data: tablesData, error: tablesErr } = await runWithRequestDeadline(
+              (signal) =>
+                supabase
+                  .from('tables')
+                  .select('id, name, status, max_players, current_players, small_blind, big_blind')
+                  .eq('tournament_id', data.id)
+                  /**
+                   * SOFT-DELETED TABLES ARE NOT WATCHABLE (added 2026-08-26).
+                   *
+                   * This query feeds BOTH `featuredTableId` and TablesTab, so a
+                   * deleted row could win the busiest-table sort and the WATCH button
+                   * — and the `?watch=1` intent — would open a felt that no longer
+                   * exists. `featuredTableId`'s `status !== 'closed'` guard does not
+                   * exclude it: a soft-deleted table very often still reads
+                   * `status = 'running'`. TournamentPage was fixed for exactly this
+                   * on 2026-08-25; the details page, which is where Dan's WATCH
+                   * button actually lives, was not.
+                   *
+                   * `.not(..., 'is', true)` rather than `.eq(..., false)` because the
+                   * column is NULLABLE — verified against production, where the split
+                   * is 81,352 false / 43 true / 0 null but the schema still permits
+                   * null, and `.eq(false)` would silently drop any row that acquires
+                   * one.
+                   */
+                  .not('is_deleted', 'is', true)
+                  .abortSignal(signal),
+              { signal: owner.controller.signal }
             );
             // A failed read used to be indistinguishable from "no tables": the
             // error was destructured away, `tablesData` came back null, and the
@@ -1322,8 +1324,8 @@ export default function TournamentDetails({
           setIsRegistered(false);
         }
         if (!getIsMounted()) return;
-        detailsOutage.succeed();
         if (complete) {
+          detailsOutage.succeed();
           owner.hasSnapshot = true;
           setSnapshotReady(true);
           setLoadError(null);

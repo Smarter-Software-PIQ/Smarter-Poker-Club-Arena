@@ -29,10 +29,12 @@ export function evaluateEmbedProbeResponse(status, bodyText) {
   if (status >= 200 && status < 300) {
     return { ok: true, reason: `HTTP ${status}` };
   }
-  // 401/403 from RLS on anon key still proves PostgREST parsed the FK embed
-  // without PGRST200; only 400/404/5xx or explicit PGRST200 fail the embed check.
-  if (status === 401 || status === 403) {
-    return { ok: true, reason: `HTTP ${status} (auth-gated, relationship resolved)` };
+  // 403 from RLS/privilege check after PostgREST parsed the FK embed proves
+  // the relationship resolved without PGRST200. 401 (invalid/expired JWT) is
+  // rejected before query/embed resolution and MUST fail so auth errors never
+  // produce a false-green smoke check.
+  if (status === 403) {
+    return { ok: true, reason: `HTTP ${status} (RLS-gated, relationship resolved)` };
   }
   return {
     ok: false,
@@ -63,6 +65,7 @@ async function main() {
         apikey: apiKey,
         Authorization: `Bearer ${apiKey}`,
       },
+      signal: AbortSignal.timeout(15_000),
     });
     const text = await res.text();
     const verdict = evaluateEmbedProbeResponse(res.status, text);
