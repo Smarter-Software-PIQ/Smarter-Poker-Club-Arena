@@ -199,14 +199,22 @@ BEGIN
   END IF;
 END $edit_original_alert_proof_wave2$;
 
--- 3. Stagger ca-free-buy-funding-watch-15m off :31 collision window (when pg_cron exists)
+-- 3. Stagger ca-free-buy-funding-watch-15m off :31 collision window via cron.alter_job (when pg_cron exists)
 DO $stagger_cron$
+DECLARE
+  v_job_id bigint;
 BEGIN
-  IF to_regclass('cron.job') IS NOT NULL THEN
-    UPDATE cron.job
-       SET schedule = '13,43 * * * *'
+  IF to_regclass('cron.job') IS NOT NULL
+     AND to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') IS NOT NULL THEN
+    SELECT jobid
+      INTO v_job_id
+      FROM cron.job
      WHERE jobname = 'ca-free-buy-funding-watch-15m'
-       AND schedule = '1,31 * * * *';
+       AND schedule = '1,31 * * * *'
+     LIMIT 1;
+    IF v_job_id IS NOT NULL THEN
+      PERFORM cron.alter_job(v_job_id, schedule := '13,43 * * * *');
+    END IF;
   END IF;
 END $stagger_cron$;
 
