@@ -640,10 +640,101 @@ it('bounds eight real cache banks by one byte envelope while retaining individua
   );
   nextSecond.forSnapshot(context(), 200);
   expect(budget.status().encodedBytes).toBeLessThanOrEqual(HISTORY_PACKET_MAX_BYTES * 2);
-  expect(caches.some((cache) => cache.status().entries === 0)).toBe(true);
+  // Budget pressure reclaims the off-heap serialized payloads of acknowledged
+  // entries while keeping their lightweight ACK record so the worker shard's
+  // live copy is not forgotten and Postgres is not re-queried (2026-12-14).
+  expect(
+    caches.some(
+      (cache) =>
+        cache.status().serializedPacketCount === 0 &&
+        cache.status().retainedSerializedUtf8Bytes === 0 &&
+        cache.status().acknowledgedCount === 1
+    )
+  ).toBe(true);
   finish(window());
   finishSecond(window());
   await new Promise<void>((resolve) => setImmediate(resolve));
+});
+it('reclaims acknowledged payloads under 512 MiB budget pressure without wiping ACK state or reloading Postgres, yet reloads immediately on a later worker null ACK (2026-12-14)', async () => {
+  const budget = new HorseHistoryRetentionBudget(HISTORY_PACKET_MAX_BYTES * 2, ampleHeap);
+  let now = 200;
+  const loadA = vi.fn(async () => window());
+  const cacheA = new HorseOwnPublicHistoryCache(loadA, () => now, 2048, budget);
+  cacheA.forSnapshot(context(), now);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const packetA = cacheA.forSnapshot(context(), now)!;
+  expect(packetA).toBeDefined();
+  cacheA.acknowledge(context(), packetA.digest);
+  expect(cacheA.status()).toMatchObject({
+    entries: 1,
+    serializedPacketCount: 1,
+    acknowledgedCount: 1,
+  });
+  expect(loadA).toHaveBeenCalledTimes(1);
+
+  // Two pending loads fill the 2-packet budget and reclaim cacheA's acknowledged
+  // serialized buffer first while keeping cacheA's lightweight ACK record.
+  let finishB!: (value: unknown) => void;
+  let finishC!: (value: unknown) => void;
+  const cacheB = new HorseOwnPublicHistoryCache(
+    () =>
+      new Promise((r) => {
+        finishB = r;
+      }),
+    () => now,
+    2048,
+    budget
+  );
+  const cacheC = new HorseOwnPublicHistoryCache(
+    () =>
+      new Promise((r) => {
+        finishC = r;
+      }),
+    () => now,
+    2048,
+    budget
+  );
+  cacheB.forSnapshot(context(), now);
+  cacheC.forSnapshot(context(), now);
+
+  expect(budget.status().encodedBytes).toBeLessThanOrEqual(HISTORY_PACKET_MAX_BYTES * 2);
+  expect(cacheA.status()).toMatchObject({
+    entries: 1,
+    serializedPacketCount: 0,
+    retainedSerializedUtf8Bytes: 0,
+    acknowledgedCount: 1,
+  });
+  expect(cacheA.state(context())).toBe('available');
+
+  // Even past the retry cooldown, subsequent turns on the same shard MUST NOT
+  // reload from Postgres while the worker still holds its acknowledged copy.
+  now += 600_000;
+  expect(cacheA.forSnapshot(context(), now)).toBeUndefined();
+  expect(cacheA.provenance(context(), now)).toMatchObject({
+    state: 'available',
+    reason: 'worker_acknowledged',
+  });
+  expect(loadA).toHaveBeenCalledTimes(1);
+
+  // Free pending budget slots, then simulate a worker eviction/restart null ACK:
+  // cacheA must flip acknowledged to false and reload cleanly on the next turn.
+  finishB(window());
+  finishC(window());
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  cacheB.dispose();
+  cacheC.dispose();
+
+  cacheA.acknowledge(context(), null);
+  expect(cacheA.status().acknowledgedCount).toBe(0);
+  expect(cacheA.forSnapshot(context(), now)).toBeUndefined();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(loadA).toHaveBeenCalledTimes(2);
+  const reloaded = cacheA.forSnapshot(context(), now);
+  expect(reloaded).toBeDefined();
+  expect(reloaded!.availableAtMs).toBe(now);
+  expect(reloaded!.hands).toEqual(packetA.hands);
+  expect(ownPublicHistoryIsValid(reloaded!, context(), now)).toBe(true);
+  cacheA.dispose();
 });
 it('refuses admission with unavailable main heap headroom without loading or changing existing originals', async () => {
   let available = 1024 ** 3;

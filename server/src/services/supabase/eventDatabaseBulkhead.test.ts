@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ALL_EVENTS_DB_MAX_IN_FLIGHT,
+  ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT,
   DB_POOL_SIZE,
   EVENT_DB_BACKOFF_MAX_MS,
   EVENT_DB_HEALTHY_RECOVERY_MS,
@@ -8,12 +9,15 @@ import {
   EVENT_DB_IDLE_RESET_MS,
   EVENT_DB_MAX_IN_FLIGHT,
   EVENT_DB_MIN_IN_FLIGHT,
+  EVENT_DB_REBUY_MAX_IN_FLIGHT,
   EventDatabaseBulkhead,
+  classifyEventDbConcurrencyLane,
   classifyEventDbFailure,
   classifyEventDbOutcome,
   classifyEventDbPriority,
   getEventDbPriorityOverride,
   runWithEventDbPriority,
+  type EventDbConcurrencyLane,
   type EventDbPermit,
   type EventDbPriority,
 } from './eventDatabaseBulkhead.js';
@@ -28,14 +32,15 @@ function ask(
   bulkhead: EventDatabaseBulkhead,
   key: string,
   signal?: AbortSignal,
-  priority?: EventDbPriority
+  priority?: EventDbPriority,
+  lane?: EventDbConcurrencyLane
 ) {
   const call: { permit: EventDbPermit | null; error: unknown; sync: boolean } = {
     permit: null,
     error: null,
     sync: false,
   };
-  const admitted = bulkhead.acquire(key, signal, priority);
+  const admitted = bulkhead.acquire(key, signal, priority, lane);
   if (admitted instanceof Promise) {
     admitted.then(
       (permit) => {
@@ -734,5 +739,71 @@ describe('priority queueing for hand-path and seat-move RPCs (1e532243)', () => 
     await vi.advanceTimersByTimeAsync(0);
     expect(shutdownMid.permit?.key).toBeNull();
     bulkhead.release(hold2.permit!, 'ok');
+  });
+
+  it('bounds serialized process_tournament_rebuy storms per event and globally so live hand-path calls never starve (2026-12-14)', async () => {
+    const base = 'https://example.supabase.co';
+    expect(classifyEventDbConcurrencyLane(`${base}/rest/v1/rpc/process_tournament_rebuy`)).toBe(
+      'serialized_rebuy'
+    );
+    expect(
+      classifyEventDbConcurrencyLane(new Request(`${base}/rest/v1/rpc/process_tournament_rebuy`))
+    ).toBe('serialized_rebuy');
+    expect(classifyEventDbConcurrencyLane(`${base}/rest/v1/rpc/fn_f06_begin_hand`)).toBe('general');
+    expect(
+      classifyEventDbConcurrencyLane(`${base}/rest/v1/rpc/fn_f06_retain_hand_continuation`)
+    ).toBe('general');
+
+    const bulkhead = quiet();
+    // 20 simultaneous process_tournament_rebuy calls hit one tournament (e.g. Prime Time Free Buy).
+    const rebuys = Array.from({ length: 20 }, () =>
+      ask(bulkhead, 'mtt-free-buy', undefined, 'normal', 'serialized_rebuy')
+    );
+    expect(rebuys.filter((r) => r.permit !== null)).toHaveLength(EVENT_DB_REBUY_MAX_IN_FLIGHT);
+    expect(bulkhead.snapshot().events[0].parked).toBe(20 - EVENT_DB_REBUY_MAX_IN_FLIGHT);
+
+    // Despite 18 rebuys parked in rebuyQueue, live high and midhand calls MUST
+    // still acquire the remaining 14/16 per-event slots synchronously (0 ms wait)!
+    const handHigh = ask(bulkhead, 'mtt-free-buy', undefined, 'high', 'general');
+    const actionMid = ask(bulkhead, 'mtt-free-buy', undefined, 'midhand', 'general');
+    expect(handHigh.sync).toBe(true);
+    expect(actionMid.sync).toBe(true);
+    bulkhead.release(handHigh.permit!, 'ok');
+    bulkhead.release(actionMid.permit!, 'ok');
+
+    // Slow (200 OK) serialized rebuys must NOT halve the event's hand-path bound down to 6.
+    bulkhead.release(rebuys[0].permit!, 'slow');
+    await vi.advanceTimersByTimeAsync(0);
+    bulkhead.release(rebuys[1].permit!, 'slow');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(bulkhead.snapshot().events[0].limit).toBe(EVENT_DB_MAX_IN_FLIGHT);
+    // Next two parked rebuys took the freed rebuy slots in FIFO order.
+    expect(rebuys[2].permit).not.toBeNull();
+    expect(rebuys[3].permit).not.toBeNull();
+    expect(rebuys[4].permit).toBeNull();
+
+    // Fleet-wide cap across 4 simultaneous rebuy MTTs never exceeds ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT (6 of 24),
+    // guaranteeing at least 18 of 24 global slots stay open for live gameplay.
+    const otherRebuys = ['mtt-2', 'mtt-3', 'mtt-4'].flatMap((id) =>
+      Array.from({ length: 4 }, () => ask(bulkhead, id, undefined, 'normal', 'serialized_rebuy'))
+    );
+    const totalActiveRebuys =
+      rebuys.filter((r) => r.permit !== null && !r.permit.released).length +
+      otherRebuys.filter((r) => r.permit !== null).length;
+    expect(totalActiveRebuys).toBe(ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT);
+    expect(ALL_EVENTS_DB_MAX_IN_FLIGHT - ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT).toBeGreaterThanOrEqual(
+      18
+    );
+
+    // A 5th tournament's live high-priority call still enters synchronously with 0 ms wait.
+    const fifthHigh = ask(bulkhead, 'mtt-5', undefined, 'high', 'general');
+    expect(fifthHigh.sync).toBe(true);
+
+    // Shutdown cleanly drains all parked rebuy waiters with zero leaked slots.
+    bulkhead.openForShutdown();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rebuys.every((r) => r.permit !== null)).toBe(true);
+    expect(otherRebuys.every((r) => r.permit !== null)).toBe(true);
+    bulkhead.release(fifthHigh.permit!, 'ok');
   });
 });
