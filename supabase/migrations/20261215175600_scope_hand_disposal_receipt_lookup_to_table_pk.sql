@@ -19,6 +19,8 @@
 --   without re-adding a 1.7 GB global index.
 
 BEGIN;
+SET LOCAL lock_timeout = '3s';
+SET LOCAL statement_timeout = '8s';
 
 CREATE OR REPLACE FUNCTION public.fn_ca_dispose_superseded_hand_submissions(
   p_table_id uuid,
