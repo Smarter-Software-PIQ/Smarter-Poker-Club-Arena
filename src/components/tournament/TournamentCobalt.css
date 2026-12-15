@@ -1,0 +1,22 @@
+/* Shared by the approved Cobalt tracker and every tournament break state. */
+.tournament-cobalt {
+  --cobalt-surface: linear-gradient(155deg, #082238, #020b14 72%);
+  --cobalt-frame: linear-gradient(
+    120deg,
+    #4e667a 0%,
+    #eff8ff 8%,
+    #738a9f 16%,
+    #21364a 30%,
+    #c7e1f3 48%,
+    #647f97 65%,
+    #eff8ff 90%,
+    #405a70 100%
+  );
+  --cobalt-header: linear-gradient(180deg, #123e5d, #071b2c 86%);
+  --cobalt-text: #f4f7fb;
+  --cobalt-muted: #b6c8d6;
+  --cobalt-accent: #74dfff;
+  --cobalt-line: rgb(69 173 255 / 46%);
+  --cobalt-silver: #8eabbf;
+  --cobalt-radius: 12px;
+}

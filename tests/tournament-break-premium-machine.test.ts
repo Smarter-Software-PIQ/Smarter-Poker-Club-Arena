@@ -26,22 +26,30 @@ describe('tournament break console', () => {
     expect(SCREEN).toContain('topPlayers.slice(0, 5).map');
   });
 
-  it('uses cold console inks and the approved action plate across the add-on states', () => {
+  it('uses the approved Cobalt inks and source-owned controls across the add-on states', () => {
     expect(SCREEN + CSS).not.toMatch(/pillInk="gold"|#ffd700|255, 215, 0/i);
-    expect(CSS).toContain('tournament-break-v3/add-on-action.webp');
+    expect(SCREEN).toContain("import '../tournament/TournamentCobalt.css'");
+    expect(CSS).toContain('var(--cobalt-accent');
+    expect(CSS).toMatch(
+      /\.break-screen__addon-btn\s*\{[^}]*min-height:\s*48px;[^}]*border:\s*1px solid var\(--cobalt-silver/s
+    );
+    expect(CSS).not.toMatch(/border-image:|tournament-break-v3\//);
   });
 
-  it('shares the approved break frame between the full card and the on-table card', () => {
-    // Dan approved this dedicated break master in December 2026 and asked
-    // that closing the popup keep the same look on the table. Its live DOM
-    // controls must not inherit a different shared-console skin.
+  it('shares the approved Cobalt frame between the full card and the on-table card', () => {
+    // Dan selected Cobalt on December 14, 2026. The full and minimized
+    // cards now share the dashboard tokens instead of the previous raster
+    // master; closing the popup still preserves its live on-table state.
     expect(SCREEN).not.toContain('<SpadeConsole');
     expect(SCREEN).toContain('className="break-screen__content"');
     expect(SCREEN).toContain('className="break-screen__body"');
+    expect(SCREEN).toContain('className="break-screen tournament-cobalt"');
+    expect(SCREEN).toContain('break-screen__minimized tournament-cobalt');
+    expect(SCREEN).toContain('<TournamentBreakBrand />');
     expect(SCREEN).toContain('aria-label="Close"');
     expect(SCREEN).toContain('onClick={() => setMinimized(true)}');
     expect(CSS).toMatch(
-      /\.break-screen__content::before,\s*\.break-screen__minimized::before\s*\{[^}]*tournament-break-v3\/chassis\.webp/s
+      /\.break-screen__content,\s*\.break-screen__minimized\s*\{[^}]*border:\s*1px solid transparent[^}]*background:\s*var\(--cobalt-surface[^}]*var\(--cobalt-frame/s
     );
     expect(CSS).not.toContain('clip-path');
     expect(CSS).not.toContain('club-utility-shell');

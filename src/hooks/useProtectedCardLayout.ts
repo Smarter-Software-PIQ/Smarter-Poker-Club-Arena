@@ -95,6 +95,11 @@ export function useProtectedCardLayout(
     if (!scaler || !page) return;
     let active = true;
     const observedCardAnimations = new WeakSet<Animation>();
+    const tournamentSideCaptions = new Set<HTMLElement>();
+    const clearTournamentSideCaptions = () => {
+      tournamentSideCaptions.forEach((caption) => caption.style.removeProperty('translate'));
+      tournamentSideCaptions.clear();
+    };
     const restoreRow = (row: HTMLElement, fixed: SettledCardRow) => {
       row.style.translate = fixed.translate;
       for (const [name, value] of [
@@ -125,9 +130,11 @@ export function useProtectedCardLayout(
         scaler.style.getPropertyValue('--table-h'),
         scaler.style.getPropertyValue('--sp-board-card-w'),
         scaler.style.getPropertyValue('--sp-tabled-card-w'),
+        page.getAttribute('data-tournament-side-lanes') ?? '',
       ].join(':');
       const key = `${handKey}:${geometry}`;
       if (settled.current.key !== key) {
+        clearTournamentSideCaptions();
         const retainedPods =
           settled.current.podKey === geometry
             ? settled.current.pods
@@ -910,6 +917,12 @@ export function useProtectedCardLayout(
         window.innerWidth <= 640 &&
         window.innerHeight > window.innerWidth &&
         (page.getAttribute('data-seats') === '6' || page.getAttribute('data-seats') === '9');
+      const tournamentSideLanes =
+        phoneRefSixNine &&
+        page.matches(
+          ".table-page--tournament[data-seats='6'][data-hero='true'][data-tournament-side-lanes='true']"
+        );
+      if (!tournamentSideLanes) clearTournamentSideCaptions();
       scaler
         .querySelectorAll<HTMLElement>('.seat__cards--opponent:not(.seat__cards--revealed)')
         .forEach((fan) => {
@@ -1359,19 +1372,35 @@ export function useProtectedCardLayout(
             .closest('.multi-table-page')
             ?.querySelector('.multi-table-page__tab-bar-wrapper');
           const top = Math.max(pageBox.top, header?.getBoundingClientRect().bottom ?? 0);
-          const protectedBoxes = Array.from(
+          const protectedBoxes: CardBox[] = Array.from(
             page.querySelectorAll(
               '.seat__info,.seat__cards .seat__card,.community-area,.pot-display,.bbj-widget,.bbj-mini-plate,.spectator-footer-bar,.action-panel,.chat-collapsed,.mtp-lobby-btn'
             )
           )
-            .map((node) => node.getBoundingClientRect())
-            .filter((r) => r.width && r.height);
+            .map((element) => element.getBoundingClientRect())
+            .filter((box) => box.width > 0 && box.height > 0);
+          // Only the new six-seat side lanes reserve the permanent painted
+          // portraits and nearby HUD. The established cap/nine-seat owner
+          // retains its existing obstacle contract.
+          const sideDisplays = tournamentSideLanes
+            ? Array.from(
+                page.querySelectorAll(
+                  '.seat__avatar-img,.hud-box,.seat__position-badge,.seat__bounty,.table-brand,.tournament-dock'
+                )
+              )
+                .map(visibleBox)
+                .filter((box): box is CardBox => box !== null)
+            : [];
           for (const caption of scaler.querySelectorAll<HTMLElement>(
-            page.getAttribute('data-seats') === '9'
+            page.getAttribute('data-seats') === '9' || tournamentSideLanes
               ? '.seat > .seat__action'
               : ':is(.seat-wrapper--cap, .seat-wrapper--top):not(.seat-wrapper--hero) .seat > .seat__action'
           )) {
             const seat = caption.closest('.seat')!;
+            const sideCaption =
+              tournamentSideLanes &&
+              !caption.closest('.seat-wrapper--cap,.seat-wrapper--top,.seat-wrapper--hero');
+            if (tournamentSideLanes && seat.classList.contains('seat--hero')) continue;
             const rect = caption.getBoundingClientRect();
             const [dx, dy] = caption.style.translate.split(/\s+/).map(parseFloat);
             const natural = {
@@ -1404,9 +1433,15 @@ export function useProtectedCardLayout(
                 ) - left,
               height: plate.top - ceiling,
             };
-            const next = placeProtectedCardRow(natural, protectedBoxes, bounds, 1);
+            const next = placeProtectedCardRow(
+              natural,
+              sideCaption ? [...protectedBoxes, ...sideDisplays] : protectedBoxes,
+              bounds,
+              1
+            );
             if (next) {
               caption.style.translate = `${(next.left - natural.left) / scale}px ${(next.top - natural.top) / scale}px`;
+              if (sideCaption) tournamentSideCaptions.add(caption);
               protectedBoxes.push(new DOMRect(next.left, next.top, next.width, next.height));
             }
           }
@@ -3281,6 +3316,7 @@ export function useProtectedCardLayout(
     scaler.addEventListener('error', schedule, true);
     return () => {
       active = false;
+      clearTournamentSideCaptions();
       unsubDpr?.();
       placeRef.current = null;
       artwork.stop();

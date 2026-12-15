@@ -78,7 +78,6 @@ import { exactChips } from '../../utils/format';
  */
 
 import { memo, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
-import { createPortal } from 'react-dom';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useTournamentHandForHand } from '../../hooks/useTournamentHandForHand';
 import { tournamentService } from '../../services/TournamentService';
@@ -92,7 +91,9 @@ import { reportError } from '../../utils/errorReporter';
 import { serverNow } from '../../utils/serverClock';
 import { addOnClockHold } from '../../utils/addOnLevelClock';
 import { tournamentPaidPlaces } from '../../lib/tournamentPaidPlaces';
+import { isLastRebuyLevel } from '../../lib/tournamentRebuyNotice';
 import { useFitText } from '../lobby/game-cards/useFitText';
+import './TournamentCobalt.css';
 import './TournamentHUD.css';
 import {
   tournamentEntryWindow,
@@ -105,7 +106,7 @@ import {
 } from './details/useSatelliteAwardPlan';
 import { tournamentUnitCents } from '../../../server/src/tournament/tournamentUnit';
 
-/** Fit the longer numeric labels inside the existing painted dock columns. */
+/** Fit long live numeric values without reducing the other dashboard figures. */
 const DockFitText = memo(
   function DockFitText({
     className,
@@ -139,6 +140,8 @@ const TournamentDockArt = memo(function TournamentDockArt() {
 });
 
 export interface TournamentHudSnapshot {
+  tournamentId: string;
+  lastRebuyLevel: boolean;
   levelNumber: number | null;
   isBreak: boolean;
   currentBlindsLabel: string | null;
@@ -1096,9 +1099,12 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       : `${fmtChips(next.smallBlind)} / ${fmtChips(next.bigBlind)}${next.ante > 0 ? ` Ante ${fmtChips(next.ante)}` : ''}`
     : null;
   const snapshotLevelNumber = levelState ? levelState.levelIndex + 1 : null;
+  const lastRebuyLevel = Boolean(row && !isBreak && isLastRebuyLevel(row, nowMs));
   const snapshotSig = row
     ? JSON.stringify([
         scopeKey,
+        tournamentId,
+        lastRebuyLevel,
         snapshotLevelNumber,
         isBreak,
         snapshotCurrentBlinds,
@@ -1134,6 +1140,8 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
     if (prev && prev.sig === snapshotSig && !endsShifted) return;
     lastSnapshotRef.current = { sig: snapshotSig, endsAtMs: snapshotEndsAtMs };
     cb({
+      tournamentId,
+      lastRebuyLevel,
       levelNumber: snapshotLevelNumber,
       isBreak,
       currentBlindsLabel: snapshotCurrentBlinds,
@@ -1150,6 +1158,8 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   }, [
     hidden,
     row,
+    tournamentId,
+    lastRebuyLevel,
     snapshotSig,
     snapshotEndsAtMs,
     snapshotLevelNumber,
@@ -1185,7 +1195,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       <div
         /* Not `tournament-hud-bar`: that name means "the figures are
            on screen" to everything that looks for it. */
-        className="tournament-dock tournament-dock--loading"
+        className="tournament-dock tournament-dock--loading tournament-cobalt"
         data-collapsed={collapsed ? 'true' : 'false'}
         style={closed ? { display: 'none' } : undefined}
         role="group"
@@ -1202,9 +1212,19 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
             <span aria-hidden="true">×</span>
           </button>
         )}
-        <div className="tournament-dock__line">
+        <button
+          type="button"
+          className="tournament-dock__line tournament-dock__line--toggle"
+          onClick={onToggleCollapsed}
+          aria-expanded={!collapsed}
+          aria-label={collapsed ? 'Show Tournament Info' : 'Hide Tournament Info'}
+        >
           <span className="tournament-dock__status">Tournament Info</span>
-        </div>
+          <span className="tournament-dock__chevron" aria-hidden="true">
+            {collapsed ? '\u25B4' : '\u25BE'}
+          </span>
+        </button>
+        {!collapsed && <div className="tournament-dock__loading">Loading Tournament Info</div>}
       </div>
     );
   }
@@ -1280,7 +1300,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
     <div
       /* `tournament-hud-bar` is the name every reader of this element already
          uses; `tournament-dock` is where it now lives. */
-      className="tournament-hud-bar tournament-dock"
+      className="tournament-hud-bar tournament-dock tournament-cobalt"
       data-collapsed={collapsed ? 'true' : 'false'}
       style={closed ? { display: 'none' } : undefined}
       /* NOT `role="status"`. That is an aria-live=polite region, and this
@@ -1297,17 +1317,6 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       aria-label="Tournament Info"
       onClick={toggle}
     >
-      {running &&
-        tournamentEntryWindowOpen(row, nowMs) &&
-        sellsRebuys(row) &&
-        tournamentEntryWindow(row).mode === 'levels' &&
-        (row.current_level ?? 0) === (row.late_reg_levels ?? row.rebuy_levels ?? 0) - 1 &&
-        createPortal(
-          <div className="tournament-rebuy-notice" role="status" data-testid="last-level-for-rebuy">
-            Last Level For Rebuy
-          </div>,
-          document.body
-        )}
       <TournamentDockArt />
       {onClose && (
         <button
@@ -1348,133 +1357,132 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
 
       {!collapsed && (
         <div className="tournament-dock__row">
-          {/* Level / break badge */}
-          <div className={`tournament-dock__seg${isBreak ? ' tournament-dock__seg--break' : ''}`}>
-            <span className="tournament-dock__label">{isBreak ? 'Break' : 'Level'}</span>
-            <span className="tournament-dock__value">
-              {isBreak ? '\u25C7' : activeLevelState.levelIndex + 1}
-            </span>
-          </div>
+          <div className="tournament-dock__primary">
+            <div className="tournament-dock__stakes">
+              {/* Level / break badge */}
+              <div
+                className={`tournament-dock__seg tournament-dock__seg--level${isBreak ? ' tournament-dock__seg--break' : ''}`}
+              >
+                <span className="tournament-dock__label">{isBreak ? 'Break' : 'Level'}</span>
+                <span className="tournament-dock__value">
+                  {isBreak ? '\u25C7' : activeLevelState.levelIndex + 1}
+                </span>
+              </div>
 
-          {/* Blinds + ante. A real break resumes on these, so they stay; a break
+              {/* Blinds + ante. A real break resumes on these, so they stay; a break
               row in the ladder has none. */}
-          <div className="tournament-dock__seg tournament-dock__seg--wide">
-            <DockFitText
-              className="tournament-dock__label"
-              fitKey={`blinds-${cur?.ante}-${isCurrentBba ? 'bba' : 'ante'}`}
-            >
-              Blinds
-              {!ladderBreak && (cur?.ante ?? 0) > 0 && (
-                <span className="tournament-dock__sublabel">
-                  {' '}
-                  {isCurrentBba ? 'BBA' : 'Ante'} {fmtChips(cur!.ante)}
-                </span>
-              )}
-            </DockFitText>
-            <DockFitText className="tournament-dock__value" fitKey={blindsText}>
-              {blindsText}
-            </DockFitText>
-          </div>
-
-          {/* Countdown to the next level, or to the end of the break */}
-          <div className="tournament-dock__seg tournament-dock__seg--wide">
-            <DockFitText
-              className="tournament-dock__label"
-              fitKey={`${paused}-${next?.smallBlind}-${next?.bigBlind}-${next?.isBreak}`}
-            >
-              {paused ? 'Resumes' : 'Next'}
-              {!paused && next && !next.isBreak && (
-                <span className="tournament-dock__sublabel">
-                  {' '}
-                  {fmtChips(next.smallBlind)}/{fmtChips(next.bigBlind)}
-                </span>
-              )}
-              {!paused && next?.isBreak && (
-                <span className="tournament-dock__sublabel"> Break Next</span>
-              )}
-            </DockFitText>
-            <span
-              className="tournament-dock__value tournament-dock__value--clock"
-              style={{ color: clockColor }}
-              /* Changes every second; announcing it is noise. The level and
-                 blinds beside it carry the information that actually matters. */
-              aria-hidden="true"
-            >
-              {clockText}
-            </span>
-          </div>
-
-          {/* Hero's live rank (Dan 2026-08-30: after the countdown, before Left) */}
-          {shownRank !== null && (
-            <div className="tournament-dock__seg">
-              <span className="tournament-dock__label">Rank</span>
-              <span className="tournament-dock__value">{shownRank}</span>
-            </div>
-          )}
-
-          {/* Players remaining */}
-          {shownPlayers !== undefined && (
-            <div className="tournament-dock__seg">
-              <span className="tournament-dock__label">Left</span>
-              <span className="tournament-dock__value">{shownPlayers}</span>
-            </div>
-          )}
-
-          {/* Satellite seats and the distance to them. */}
-          {satellitePlan &&
-            shownPlayers !== undefined &&
-            (() => {
-              const bubble = satelliteBubbleLine(satellitePlan, shownPlayers);
-              const embed = (row as { arena?: unknown }).arena;
-              const club = (
-                Array.isArray(embed) ? (embed[0] ?? null) : (embed ?? null)
-              ) as Parameters<typeof tournamentUnitCents>[0];
-              const leftOver =
-                satellitePlan.remainderValue > 0 && satellitePlan.remainderPosition !== null
-                  ? satellitePlanMoney(tournamentUnitCents(club))(satellitePlan.remainderValue)
-                  : null;
-              return (
-                <div
-                  className="tournament-dock__seg tournament-dock__seg--wide"
-                  data-testid="hud-satellite-seats"
-                  data-provisional={satellitePlan.provisional ? 'true' : 'false'}
-                  aria-label={[bubble, leftOver ? `Left Over ${leftOver}` : null]
-                    .filter(Boolean)
-                    .join(' · ')}
+              <div className="tournament-dock__seg tournament-dock__seg--wide tournament-dock__seg--blinds">
+                <DockFitText
+                  className="tournament-dock__label"
+                  fitKey={`blinds-${cur?.ante}-${isCurrentBba ? 'bba' : 'ante'}`}
                 >
-                  <DockFitText
-                    className="tournament-dock__label"
-                    fitKey={`sat-${leftOver ?? ''}-${satellitePlan.provisional}`}
-                  >
-                    {satellitePlan.provisional ? 'Seats Now' : 'Seats'}
-                    {leftOver !== null && (
-                      <span className="tournament-dock__sublabel"> Left Over {leftOver}</span>
-                    )}
-                  </DockFitText>
-                  <DockFitText className="tournament-dock__value" fitKey={bubble}>
-                    {bubble}
-                  </DockFitText>
-                </div>
-              );
-            })()}
-
-          {/* Finalized place-prize ladder; bounties are separate awards. */}
-          {shownPaid !== null && (
-            <div className="tournament-dock__seg">
-              <span className="tournament-dock__label">Paid</span>
-              <span className="tournament-dock__value">{shownPaid.toLocaleString()}</span>
+                  Blinds
+                  {!ladderBreak && (cur?.ante ?? 0) > 0 && (
+                    <span className="tournament-dock__sublabel">
+                      {' '}
+                      {isCurrentBba ? 'BBA' : 'Ante'} {fmtChips(cur!.ante)}
+                    </span>
+                  )}
+                </DockFitText>
+                <DockFitText className="tournament-dock__value" fitKey={blindsText}>
+                  {blindsText}
+                </DockFitText>
+              </div>
             </div>
-          )}
-
-          {/* Spin prize pool, or average stack for longer tournament formats. */}
-          {stackOrPrizeText !== null && (
-            <div className="tournament-dock__seg tournament-dock__seg--chips">
-              <span className="tournament-dock__label">
-                {spinPrizePool !== undefined ? 'Prize' : 'Avg'}
+            {/* Countdown to the next level, or to the end of the break */}
+            <div className="tournament-dock__seg tournament-dock__seg--wide tournament-dock__seg--clock">
+              <span className="tournament-dock__label">{paused ? 'Resumes' : 'Next'}</span>
+              <span
+                className="tournament-dock__value tournament-dock__value--clock"
+                style={{ color: clockColor }}
+                /* Changes every second; announcing it is noise. The level and
+                 blinds beside it carry the information that actually matters. */
+                aria-hidden="true"
+              >
+                {clockText}
               </span>
-              <DockFitText className="tournament-dock__value" fitKey={stackOrPrizeText}>
-                {stackOrPrizeText}
-              </DockFitText>
+            </div>
+          </div>
+          <div className="tournament-dock__standings">
+            {/* Hero's live rank (Dan 2026-08-30: after the countdown, before Left) */}
+            {shownRank !== null && (
+              <div className="tournament-dock__seg">
+                <span className="tournament-dock__label">Rank</span>
+                <span className="tournament-dock__value">{shownRank}</span>
+              </div>
+            )}
+
+            {/* Players remaining */}
+            {shownPlayers !== undefined && (
+              <div className="tournament-dock__seg">
+                <span className="tournament-dock__label">Left</span>
+                <span className="tournament-dock__value">{shownPlayers}</span>
+              </div>
+            )}
+
+            {/* Satellite seats and the distance to them. */}
+            {satellitePlan &&
+              shownPlayers !== undefined &&
+              (() => {
+                const bubble = satelliteBubbleLine(satellitePlan, shownPlayers);
+                const embed = (row as { arena?: unknown }).arena;
+                const club = (
+                  Array.isArray(embed) ? (embed[0] ?? null) : (embed ?? null)
+                ) as Parameters<typeof tournamentUnitCents>[0];
+                const leftOver =
+                  satellitePlan.remainderValue > 0 && satellitePlan.remainderPosition !== null
+                    ? satellitePlanMoney(tournamentUnitCents(club))(satellitePlan.remainderValue)
+                    : null;
+                return (
+                  <div
+                    className="tournament-dock__seg tournament-dock__seg--wide tournament-dock__seg--satellite"
+                    data-testid="hud-satellite-seats"
+                    data-provisional={satellitePlan.provisional ? 'true' : 'false'}
+                    aria-label={[bubble, leftOver ? `Left Over ${leftOver}` : null]
+                      .filter(Boolean)
+                      .join(' · ')}
+                  >
+                    <DockFitText
+                      className="tournament-dock__label"
+                      fitKey={`sat-${leftOver ?? ''}-${satellitePlan.provisional}`}
+                    >
+                      {satellitePlan.provisional ? 'Seats Now' : 'Seats'}
+                      {leftOver !== null && (
+                        <span className="tournament-dock__sublabel"> Left Over {leftOver}</span>
+                      )}
+                    </DockFitText>
+                    <DockFitText className="tournament-dock__value" fitKey={bubble}>
+                      {bubble}
+                    </DockFitText>
+                  </div>
+                );
+              })()}
+
+            {/* Finalized place-prize ladder; bounties are separate awards. */}
+            {shownPaid !== null && (
+              <div className="tournament-dock__seg">
+                <span className="tournament-dock__label">Paid</span>
+                <span className="tournament-dock__value">{shownPaid.toLocaleString()}</span>
+              </div>
+            )}
+
+            {/* Spin prize pool, or average stack for longer tournament formats. */}
+            {stackOrPrizeText !== null && (
+              <div className="tournament-dock__seg tournament-dock__seg--chips">
+                <span className="tournament-dock__label">
+                  {spinPrizePool !== undefined ? 'Prize' : 'Avg'}
+                </span>
+                <DockFitText className="tournament-dock__value" fitKey={stackOrPrizeText}>
+                  {stackOrPrizeText}
+                </DockFitText>
+              </div>
+            )}
+          </div>
+          {next && (
+            <div className="tournament-dock__footer">
+              {next.isBreak
+                ? 'Next: Break'
+                : `Next: ${fmtChips(next.smallBlind)} / ${fmtChips(next.bigBlind)}${next.ante > 0 ? ` · ${next.ante === next.bigBlind ? 'BBA' : 'Ante'} ${fmtChips(next.ante)}` : ''}`}
             </div>
           )}
         </div>

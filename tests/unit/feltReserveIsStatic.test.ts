@@ -45,6 +45,12 @@
  * `--sp-hud-line` and intersecting it with every custom property written from
  * anywhere in `src/`.
  *
+ * Owner update, 2026-12-14: the tournament gap is exactly two rendered pixels,
+ * even inside the existing canonical desktop transform. Its one permitted
+ * numeric input is that transform's own viewport-only fit.scale, published by
+ * useDesktopTableFit. It never measures the dock, controls or a hand state.
+ * The exception below requires that exact owner, output and sole CSS consumer.
+ *
  * IF THIS FAILS, DO NOT SATISFY IT BY RENAMING THINGS. It is telling you the
  * table will resize under a player mid-hand. Reserve for the maximum, in CSS,
  * and let whatever varies overlay the felt — the bar is `position: fixed`, it
@@ -124,6 +130,22 @@ function jsWrittenProperties(): Map<string, string[]> {
   return written;
 }
 
+function isDesktopViewportScale(prop: string, written: Map<string, string[]>): boolean {
+  if (prop !== '--sp-desktop-fit-scale') return false;
+  const owner = 'src/hooks/useDesktopTableFit.ts';
+  const writers = written.get(prop);
+  if (writers?.length !== 1 || writers[0] !== owner) return false;
+  const hook = code(resolve(ROOT, owner));
+  const stage = hook.slice(hook.indexOf('const stageStyle ='), hook.indexOf('const zoomHint ='));
+  return (
+    /'--sp-desktop-fit-scale':\s*fit\.scale,/.test(stage) &&
+    stage.includes('transform: `scale(${fit.scale})`') &&
+    /\},\s*\[fit\.active, fit\.stageWidthPx, fit\.stageHeightPx, fit\.scale\]\)/.test(stage) &&
+    (ALL_CSS.match(/var\(\s*--sp-desktop-fit-scale\b/g) ?? []).length === 1 &&
+    ALL_CSS.includes('--sp-tdock-gap: calc(2px / var(--sp-desktop-fit-scale, 1))')
+  );
+}
+
 /**
  * Resolve the var() graph under a custom property across every stylesheet.
  *
@@ -190,6 +212,28 @@ const GEOMETRY_PROPS = [
 ];
 
 describe('the felt reserves stay fixed through hand and action states', () => {
+  it('allows only the explicit tournament dock preference to release its own reserve', () => {
+    // Dan, 2026-12-14: collapsing the approved Cobalt dashboard must enlarge
+    // the table and lower the action controls. Hand and turn states remain
+    // forbidden: only these two user-selected dock states can set its height.
+    const dockCss = read('src/components/tournament/TournamentHUD.css').replace(
+      /\/\*[\s\S]*?\*\//g,
+      ''
+    );
+    expect(declarationsOf('--sp-tdock-reserve', dockCss)).toEqual([
+      { selector: '.table-page--tournament', value: 'var(--sp-tdock-now)' },
+    ]);
+    expect(declarationsOf('--sp-tdock-now', dockCss)).toEqual([
+      { selector: '.table-page--tournament', value: 'var(--sp-tdock-expanded)' },
+      {
+        selector: ".table-page--tournament[data-tdock='collapsed']",
+        value: 'calc(var(--sp-tdock-line-h) + var(--sp-tdock-safe) + 4px)',
+      },
+      { selector: ".table-page--tournament[data-tdock='closed']", value: '0px' },
+    ]);
+    expect(jsWrittenProperties().has('--sp-tdock-now')).toBe(false);
+  });
+
   /* "NO, THAT SHOULD NEVER HAPPEN, PREVENT IT AND FIX IT. THAT'S A GLITCH, NOT
      CODE."
      Two rules keyed on `[data-hero='false']` used to shrink --sp-action-reserve
@@ -299,17 +343,26 @@ describe('the felt reserves stay fixed through hand and action states', () => {
 });
 
 describe("the felt's geometry is declared, never measured", () => {
-  it('resolves --sp-table-bottom through nothing that JavaScript writes', () => {
+  it('allows only the existing desktop transform scale to keep the tournament gap at two rendered pixels', () => {
+    const written = jsWrittenProperties();
+    expect(isDesktopViewportScale('--sp-desktop-fit-scale', written)).toBe(true);
+    expect(isDesktopViewportScale('--sp-action-h', written)).toBe(false);
+    expect(dependencies('--sp-tdock-gap').has('--sp-desktop-fit-scale')).toBe(true);
+  });
+
+  it('resolves --sp-table-bottom without live measurements beyond the owned viewport scale', () => {
     const deps = dependencies('--sp-table-bottom');
     // Sanity: the walk found the real graph, not an empty one.
     expect(deps.has('--sp-hero-clear'), 'the dependency walk found nothing').toBe(true);
     expect(deps.has('--sp-action-reserve')).toBe(true);
 
     const written = jsWrittenProperties();
-    const offenders = [...deps].filter((p) => written.has(p));
+    const offenders = [...deps].filter(
+      (p) => written.has(p) && !isDesktopViewportScale(p, written)
+    );
     expect(
       offenders.map((p) => `${p} (written by ${written.get(p)!.join(', ')})`),
-      'a property the felt SIZES ITSELF FROM is written from JavaScript. ' +
+      'a property the felt SIZES ITSELF FROM has an unapproved JavaScript writer. ' +
         'The table will resize under the player whenever that value changes.'
     ).toEqual([]);
   });
@@ -317,7 +370,9 @@ describe("the felt's geometry is declared, never measured", () => {
   it('resolves --sp-table-h and --sp-page-h the same way', () => {
     const written = jsWrittenProperties();
     for (const root of ['--sp-table-h', '--sp-page-h', '--sp-table-top']) {
-      const offenders = [...dependencies(root)].filter((p) => written.has(p));
+      const offenders = [...dependencies(root)].filter(
+        (p) => written.has(p) && !isDesktopViewportScale(p, written)
+      );
       expect(offenders, `${root} depends on a JavaScript-written property`).toEqual([]);
     }
   });
@@ -326,7 +381,9 @@ describe("the felt's geometry is declared, never measured", () => {
     // Not the felt, but the same failure the player sees: both icons walked up
     // and down the screen with the bar before 2026-08-27.
     const written = jsWrittenProperties();
-    const offenders = [...dependencies('--sp-hud-line')].filter((p) => written.has(p));
+    const offenders = [...dependencies('--sp-hud-line')].filter(
+      (p) => written.has(p) && !isDesktopViewportScale(p, written)
+    );
     expect(offenders, '--sp-hud-line depends on a JavaScript-written property').toEqual([]);
   });
 

@@ -112,6 +112,10 @@ export interface TabInfo {
    * When present the tab renders mini cards instead of the table name.
    */
   holeCards?: string;
+  /** Explicit participation from the owning table, not inferred from a turn or cards. */
+  heroInHand?: boolean;
+  /** Final eligible rebuy level, cleared by the tournament's existing feed/clock. */
+  lastRebuyLevel?: boolean;
   /** Hero folded this hand — the tab dims (roadmap batch 1). */
   folded?: boolean;
   /** Showdown outcome edge: "win:<hand>" / "loss:<hand>" / "". The tab
@@ -1277,6 +1281,17 @@ export function TableTabBar({
              which is what tells two NLH tabs apart anyway. */
           const potToShow = !observing && tab.pot !== undefined && tab.pot > 0 ? tab.pot : null;
           const isTournamentTab = tab.isTournament === true || isTournamentGameCode(tab.gameCode);
+          const showRebuyNotice =
+            isTournamentTab &&
+            tab.lastRebuyLevel === true &&
+            tab.heroInHand === false &&
+            tab.heroSeated === true &&
+            !observing &&
+            !hasCards &&
+            !isMyTurn &&
+            !tab.decisionKind &&
+            timeBankLeft === undefined &&
+            sitOutLeft === undefined;
           const eventName = isTournamentTab ? tournamentTabEventName(tab.tournamentName) : '';
           const fullEventName =
             eventName && tab.tournamentName ? formatGameTitle(tab.tournamentName.trim()) : '';
@@ -1291,6 +1306,7 @@ export function TableTabBar({
                 isActive && 'table-tab-bar__tab--active',
                 hasCards && 'table-tab-bar__tab--cards',
                 eventName && !hasCards && 'table-tab-bar__tab--event',
+                showRebuyNotice && 'table-tab-bar__tab--rebuy',
                 isFlashing && 'table-tab-bar__tab--flash',
                 !observing && tab.decisionKind && 'table-tab-bar__tab--decision',
                 !observing && tab.folded && 'table-tab-bar__tab--folded',
@@ -1318,7 +1334,9 @@ export function TableTabBar({
               // accessible name at all. Announce the table and its state; the
               // cards themselves are visual sugar a screen reader can live
               // without (the table view reads them properly).
-              aria-label={`${formatGameTitle(tab.name)}${isMyTurn ? ', Your Turn' : ''}`}
+              aria-label={`${formatGameTitle(tab.name)}${isMyTurn ? ', Your Turn' : ''}${
+                showRebuyNotice ? ', Last Level For Rebuy' : ''
+              }`}
               aria-current={isActive ? 'true' : undefined}
               style={
                 isDragging
@@ -1385,6 +1403,16 @@ export function TableTabBar({
                 <span className="table-tab-bar__tab-label">
                   <span className="table-tab-bar__tab-name">Time Bank</span>
                   <span className="table-tab-bar__tab-sub">{timeBankLeft}s</span>
+                </span>
+              ) : showRebuyNotice ? (
+                <span
+                  className="table-tab-bar__rebuy-notice"
+                  data-testid="last-level-for-rebuy"
+                  role="status"
+                  title={fullEventName || eventName || formatGameTitle(tab.name)}
+                >
+                  <span>Last Level</span>
+                  <span> For Rebuy</span>
                 </span>
               ) : (
                 <span className="table-tab-bar__tab-label">

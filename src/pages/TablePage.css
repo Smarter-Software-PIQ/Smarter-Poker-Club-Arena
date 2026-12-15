@@ -83,6 +83,11 @@
    can ever occupy, declared statically, and it changes only when the player sits
    down or stands up — a change they made themselves.
 
+   Owner update, 2026-12-14: explicitly collapsing or reopening the Cobalt
+   tournament dashboard also changes its declared reserve, returning that
+   space to the seated table. TournamentHUD.css supplies the single current
+   dock height. Hand, turn, timer and betting states still never resize it.
+
    The action bar is `position: fixed`, so it was never in flow and never needed
    the felt to move for it; the reserve exists solely so the hero's name plate
    (which hangs below the scaler, in `--sp-hero-clear`) is not covered when the
@@ -4971,7 +4976,8 @@ button.post-bb-overlay-button {
    meaning. Deleting the override is the fix; the global rule is the mechanism. */
 
 /* Spins and Heads Up take the full available table canvas. This class is
-   table identity, so no action, dock toggle or hand phase can resize it. */
+   table identity. Only the explicit tournament dock toggle returns space;
+   action and hand phases never change these dimensions. */
 .table-page.table-page--short-match .table-scaler {
   --sp-table-ar-w: 700;
   --sp-table-ar-h: 1000;
@@ -5097,8 +5103,9 @@ button.post-bb-overlay-button {
 
 /* Owner October 22: a phone spectator sees the broad, tall desktop preview,
    rather than the compact playing layout. Reclaim only the unused hero-card
-   band; 34px still clears the bottom observer seat. Hand/action/dock changes
-   never feed these dimensions. Taking a seat enters the existing player view. */
+   band; 34px still clears the bottom observer seat. Hand/action changes never
+   feed these dimensions. The explicit tournament dock toggle returns space;
+   taking a seat enters the existing player view. */
 @media (max-width: 480px) and (orientation: portrait) {
   .table-page[data-hero='false'] .table-scaler {
     width: 100%;
@@ -5115,6 +5122,12 @@ button.post-bb-overlay-button {
      screen-edge action labels. Keep the live board in the centre lane. */
   .table-page[data-hero='false'] .community-area {
     max-width: 52vw;
+  }
+  /* The expanded Cobalt dock shortens the observer canvas, bringing the
+     upper side plates alongside the board. Leave two real pixels on each
+     side of that existing card lane, including fractional plate widths. */
+  .table-page--tournament[data-hero='false']:not([data-seats='6']) .community-area {
+    max-width: calc(52vw - 4px);
   }
   /* Six-seat pods have wider plates than the dense ring. */
   .table-page[data-hero='false'][data-seats='6'] .community-area {
@@ -5253,9 +5266,23 @@ button.post-bb-overlay-button {
 /* Portrait layout: recover rail space without shrinking controls. */
 @media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
   .table-page[data-seats='6'] .table-scaler {
+    --sp-six-cap-room: calc(var(--sp-table-h, 100svh) * 0.12);
     width: min(88%, calc(var(--sp-table-h, 100svh) * 0.7));
-    height: calc(var(--sp-table-h, 100svh) * 0.88);
-    margin-top: calc(var(--sp-table-h, 100svh) * 0.12);
+    height: calc(var(--sp-table-h, 100svh) - var(--sp-six-cap-room));
+    margin-top: var(--sp-six-cap-room);
+  }
+
+  /* The expanded Cobalt dashboard consumes vertical room, not the side rail.
+     Keep the six-seat tournament's approved portrait size on the existing
+     88% rail width. A height-derived width shrank all six portraits below
+     their 175px phone floor: the 600px layout needs its 528px rail even on a
+     short phone. The short ring's original 18px top drop replaces its 12%
+     lane here, returning that room to the felt. Margin plus height still
+     equals the same budget: the hero and complete controller never move. */
+  :where(.table-page--tournament):not(.table-page--desktop-stage)[data-seats='6'][data-hero='true']
+    .table-scaler {
+    --sp-six-cap-room: 18px;
+    width: 88%;
   }
 }
 
@@ -5312,7 +5339,8 @@ button.post-bb-overlay-button {
     /* Use the available slot down to the complete hero reserve. The final
        four layout pixels clear two physical pixels even at the 320px phone scale. */
     height: calc(
-      max(var(--sp-table-h, 100svh) * 0.88, 100% - var(--sp-table-h, 100svh) * 0.12 - 6px) - 4px
+      max(var(--sp-table-h, 100svh) - var(--sp-six-cap-room), 100% - var(--sp-six-cap-room) - 6px) -
+        4px
     );
   }
 }
@@ -5384,8 +5412,10 @@ button.post-bb-overlay-button {
   z-index: 1;
 }
 
-/* Pure-CSS canonical page heights per desktop preset — zero JavaScript CSS
-   variables in the felt's static reserve graph (feltReserveIsStatic.test.ts).
+/* Pure-CSS canonical page heights per desktop preset. The existing desktop
+   fit publishes only its viewport scale for the tournament chrome's 2px gap;
+   it never measures the felt or changes reserve from hand state.
+   feltReserveIsStatic.test.ts pins that single viewport-only output.
    `.table-page__stage--active` already lives inside the slot below the tab
    bar, so embedded and route rules share the exact stage height. */
 .table-page--desktop-stage {
@@ -5422,7 +5452,7 @@ button.post-bb-overlay-button {
 /* Match the felt's vertical budget to the scaled stage's actual container
    height (eliminating dead vertical gaps on ultrawide monitors, manual presets,
    and width-bound 1x3 multi-table panes) using pure CSS container units with
-   zero JS-written custom properties and zero state selectors. */
+   no JavaScript height input and no hand-state selectors. */
 .table-page--desktop-stage > .table-page__stage {
   container-type: size;
 }
