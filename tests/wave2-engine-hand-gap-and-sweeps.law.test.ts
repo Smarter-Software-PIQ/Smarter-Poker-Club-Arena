@@ -132,6 +132,9 @@ describe('Wave 2B engine between-hand gap, sweep prefetch, transport, observabil
 
     const equity = read('server/src/engine/equity/EquityWorkerPool.ts');
     expect(equity).toContain('maxOldGenerationSizeMb: 256');
+    expect(equity).toContain('maxWorkerHeapUsedBytes');
+    expect(equity).not.toContain('execArgv:');
+    expect(equity).toContain('const priorError = this.lastError;');
 
     const store = read('server/src/services/horseDecisionJournal/store.ts');
     expect(store).toContain('PRAGMA freelist_count');
