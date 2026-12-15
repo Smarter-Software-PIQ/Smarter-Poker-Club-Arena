@@ -284,7 +284,7 @@ describe('DealRateVerifier - the horse fleet seeding loop', () => {
     expect(v.snapshot().fleetFloorTargetTables).toBe(2);
   });
 
-  it('clamps target_min=1 to FLEET_FLOOR_TABLES (2) so 1 table raises ClubArenaFleetFloorLost and never enters silence restart', async () => {
+  it('honours target_min=1 (03:00-13:59 Chicago [1,2] window) without raising ClubArenaFleetFloorLost, guards 1 table from silence restart via MIN_TABLES_TO_JUDGE, and still pages at 0 tables', async () => {
     const v = new DealRateVerifier(() => tables(1));
     answers({ count: 0, error: null });
     rpc.mockResolvedValue({
@@ -293,12 +293,20 @@ describe('DealRateVerifier - the horse fleet seeding loop', () => {
     });
     for (let i = 0; i < 4; i++) await v.check();
     const s = v.snapshot();
-    expect(s.fleetFloorTargetTables).toBe(2);
-    expect(s.belowFloorChecks).toBe(4);
+    expect(s.fleetFloorTargetTables).toBe(1);
+    expect(s.belowFloorChecks).toBe(0);
     expect(s.silentChecks).toBe(0);
     expect(s.dbConfirmedDead).toBe(false);
-    expect(raised.some((r) => r.alertname === 'ClubArenaFleetFloorLost')).toBe(true);
+    expect(raised.some((r) => r.alertname === 'ClubArenaFleetFloorLost')).toBe(false);
     expect(raised.some((r) => r.alertname === 'ClubArenaFleetSilent')).toBe(false);
+
+    const collapsed = new DealRateVerifier(() => tables(0));
+    for (let i = 0; i < 4; i++) await collapsed.check();
+    const cs = collapsed.snapshot();
+    expect(cs.fleetFloorTargetTables).toBe(1);
+    expect(cs.belowFloorChecks).toBe(4);
+    expect(cs.dbConfirmedDead).toBe(false);
+    expect(raised.some((r) => r.alertname === 'ClubArenaFleetFloorLost')).toBe(true);
   });
 
   it('guards a 2-table early-morning fleet against false dbConfirmedDead restarts via MIN_TABLES_TO_JUDGE', async () => {
@@ -310,7 +318,7 @@ describe('DealRateVerifier - the horse fleet seeding loop', () => {
     });
     for (let i = 0; i < 5; i++) await v.check();
     const s = v.snapshot();
-    expect(s.fleetFloorTargetTables).toBe(2);
+    expect(s.fleetFloorTargetTables).toBe(1);
     expect(s.belowFloorChecks).toBe(0);
     expect(s.handsInWindow).toBe(0);
     expect(s.silentChecks).toBe(0);
@@ -376,13 +384,13 @@ describe('DealRateVerifier - the designed cash closed window', () => {
   });
 
   it('after 06:00 the refilling floor is not a lost floor while the database says it was closed 30 minutes ago', async () => {
-    const v = new DealRateVerifier(() => tables(1));
+    const v = new DealRateVerifier(() => tables(0));
     answers({ count: 0, error: null });
     rpc.mockImplementation((_fn: string, args?: { p_at?: string }) =>
       Promise.resolve(args?.p_at ? CLOSED : OPEN_SIX)
     );
     for (let i = 0; i < 6; i++) await v.check();
-    expect(v.snapshot().fleetFloorTargetTables).toBe(2);
+    expect(v.snapshot().fleetFloorTargetTables).toBe(1);
     expect(v.snapshot().designedCashWindow).toBe('reopening');
     expect(v.snapshot().belowFloorChecks).toBe(0);
     expect(floorPages()).toEqual([]);
@@ -392,7 +400,7 @@ describe('DealRateVerifier - the designed cash closed window', () => {
   });
 
   it('past the reopen grace a short floor pages exactly as before', async () => {
-    const v = new DealRateVerifier(() => tables(1));
+    const v = new DealRateVerifier(() => tables(0));
     answers({ count: 0, error: null });
     rpc.mockResolvedValue(OPEN_SEVEN);
     for (let i = 0; i < 4; i++) await v.check();
@@ -401,7 +409,7 @@ describe('DealRateVerifier - the designed cash closed window', () => {
   });
 
   it('a failed look-back read is not a reopening: the short floor pages', async () => {
-    const v = new DealRateVerifier(() => tables(1));
+    const v = new DealRateVerifier(() => tables(0));
     answers({ count: 0, error: null });
     rpc.mockImplementation((_fn: string, args?: { p_at?: string }) =>
       args?.p_at ? Promise.reject(new Error('network')) : Promise.resolve(OPEN_SIX)

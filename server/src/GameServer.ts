@@ -4611,7 +4611,9 @@ export class GameServer {
    * nothing said so). See services/supabase/handOutboxMetrics.ts.
    */
   private handOutboxMetrics = new HandOutboxMetrics();
-  private lifecycle = new HorseLifecycleManager();
+  private lifecycle = new HorseLifecycleManager({
+    isTableEngineActive: (tableId) => this.tableEngines.has(tableId),
+  });
 
   /**
    * Liveness the engine cannot fake — see services/DealRateVerifier.ts.

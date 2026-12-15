@@ -1204,7 +1204,11 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               this.dealsInWhileSittingOut(p.user_id)) &&
             !this.waitingForBB.has(p.user_id) &&
             // A swap side holding for its partner's table (Dan 2026-09-05).
-            !this.isHeldForSwap(p.user_id)
+            !this.isHeldForSwap(p.user_id) &&
+            // Never deal an occupancy whose cashout ended in an unconfirmed
+            // timeout/transport failure while Postgres may still commit left_at
+            // (2026-12-15: prevents SEAT_NOT_ACTIVE authoritative_hand_semantic_refusal).
+            !this.isCashoutOutcomeUnconfirmed(p.occupancy_id)
         );
         const dealable = this.admitMovedSeats(candidates);
         const activePlayers = dealable.some((p) => !this.isBlindedOff(p.user_id))
@@ -2750,15 +2754,20 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           this.tableId,
           this.tableInfo?.club_id || '',
           (lockedUserId, stayRemainingMs, occupancyId) => {
+            this.clearCashoutOutcomeUnconfirmed(occupancyId);
             this.lightningDeferredLeaves?.delete(lockedUserId);
             this.onLeaveRefusedAtSettlement(lockedUserId, stayRemainingMs, occupancyId);
           },
           undefined,
           undefined,
-          (userId, occupancyId) => this.noteLightningDeferredLeave(userId, occupancyId),
+          (userId, occupancyId) => {
+            this.clearCashoutOutcomeUnconfirmed(occupancyId);
+            this.noteLightningDeferredLeave(userId, occupancyId);
+          },
           undefined,
-          () => {
+          (_userId, occupancyId) => {
             if (haltedSweep) this.queuedLeaveProbeDone = false;
+            this.markCashoutOutcomeUnconfirmed(occupancyId);
           }
         );
         if (haltedSweep) {
@@ -2906,12 +2915,18 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       this.tableId,
       this.tableInfo?.club_id || '',
       (lockedUserId, stayRemainingMs, occupancyId) => {
+        this.clearCashoutOutcomeUnconfirmed(occupancyId);
         this.lightningDeferredLeaves?.delete(lockedUserId);
         this.onLeaveRefusedAtSettlement(lockedUserId, stayRemainingMs, occupancyId);
       },
       undefined,
       undefined,
-      (userId, occupancyId) => this.noteLightningDeferredLeave(userId, occupancyId)
+      (userId, occupancyId) => {
+        this.clearCashoutOutcomeUnconfirmed(occupancyId);
+        this.noteLightningDeferredLeave(userId, occupancyId);
+      },
+      undefined,
+      (_userId, occupancyId) => this.markCashoutOutcomeUnconfirmed(occupancyId)
     );
   }
 

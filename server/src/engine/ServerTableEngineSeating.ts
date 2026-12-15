@@ -2496,7 +2496,8 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
                 out.lightning = true;
               },
             });
-            if (out.lightning)
+            if (out.lightning) {
+              this.clearCashoutOutcomeUnconfirmed(opts.occupancyId);
               return this.queueDepartureBehindLightningHand(
                 userId,
                 opts.seatNumber!,
@@ -2504,7 +2505,9 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
                 opts.forced ? 'forced' : 'voluntary',
                 opts.admin
               );
+            }
             if (out.locked !== null) {
+              this.clearCashoutOutcomeUnconfirmed(opts.occupancyId);
               // HIT AND RUN: the database still holds hands owed in profit.
               const hands = this.chipContinuity.leaveLock(userId, Infinity).handsRemaining;
               return {
@@ -2517,12 +2520,15 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
                 error: hands > 0 ? handsLeftLabel(hands) : leaveLabel(out.locked),
               };
             }
-            if (out.failed !== null)
+            if (out.failed !== null) {
+              this.markCashoutOutcomeUnconfirmed(opts.occupancyId);
               return {
                 success: false,
                 immediate: false,
                 error: 'The Cashout Was Not Confirmed. Please Try Again.',
               };
+            }
+            this.clearCashoutOutcomeUnconfirmed(opts.occupancyId);
             return { success: true, immediate: true };
           }
 
@@ -2946,6 +2952,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
               },
             });
             if (out.lightning) {
+              this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
               // atomicCashout refuses before the RPC without an occupancy, so
               // this cannot be reached without one; the guard keeps a refused
               // exit from ever falling through to the success path below.
@@ -2965,6 +2972,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
               );
             }
             if (out.failed !== null) {
+              this.markCashoutOutcomeUnconfirmed(player.occupancy_id);
               console.warn(
                 `[ServerTableEngine:${this.tableId}] forced cash-out failed for ${userId} - seat preserved: ${out.failed}`
               );
@@ -2974,6 +2982,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
                 immediate: false,
               };
             }
+            this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
             console.log(
               `[ServerTableEngine:${this.tableId}] Player ${userId} removed (forced, between hands)`
             );
@@ -2992,6 +3001,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
             player.occupancy_id
           );
           if (res.ok) {
+            this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
             console.log(
               `[ServerTableEngine:${this.tableId}] Player ${userId} left table immediately (between hands)`
             );
@@ -3003,6 +3013,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
             return { success: true, immediate: true };
           }
           if (res.code === 'LIGHTNING_HAND_IN_PROGRESS' && player.occupancy_id) {
+            this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
             return this.queueDepartureBehindLightningHand(
               userId,
               player.seat_number,
@@ -3011,6 +3022,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
             );
           }
           if (res.code === 'LEAVE_LOCKED') {
+            this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
             // The mirror was behind the database (empty after a restart, or a
             // settlement landed between the check above and the door). The
             // player is still seated, still in; the mirror adopts the
@@ -3031,8 +3043,9 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
               return this.handCountConfirmationRequired(userId, hands);
             return this.holdLockedLeave(userId, hands);
           }
-          // Transport or database failure: the seat is untouched (one transaction)
-          // and the player can try again. Nothing to tear down, because nothing left.
+          // Transport or database failure: quarantine this occupancy from being
+          // dealt while an in-flight DB commit may still stamp left_at (2026-12-15).
+          this.markCashoutOutcomeUnconfirmed(player.occupancy_id);
           console.warn(
             `[ServerTableEngine:${this.tableId}] voluntary cash-out failed for ${userId} - seat preserved: ${'message' in res ? res.message : res.code}`
           );
@@ -3210,13 +3223,18 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
             out.lightning = true;
           },
         });
-        if (out.lightning) return 'deferred';
+        if (out.lightning) {
+          this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
+          return 'deferred';
+        }
         if (out.failed !== null) {
+          this.markCashoutOutcomeUnconfirmed(seated.occupancy_id);
           console.warn(
             `[ServerTableEngine:${this.tableId}] Lightning VPIP cash-out failed for ${userId} - seat preserved: ${out.failed}`
           );
           return 'failed';
         }
+        this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
         if (
           this.seatedPlayers.some(
             (p) => p.user_id === userId && p.occupancy_id !== seated.occupancy_id
