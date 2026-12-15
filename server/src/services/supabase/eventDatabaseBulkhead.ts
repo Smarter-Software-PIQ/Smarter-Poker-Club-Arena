@@ -215,6 +215,11 @@ export const EVENT_DB_HIGH_PRIORITY_RPCS: ReadonlySet<string> = new Set([
   'fn_consume_time_bank',
   'fn_ca_operator_floor_state',
   'fn_ca_resolve_unbound_pending_addons',
+  'fn_cash_seat_moves_pending',
+  'fn_nit_status',
+  'fn_cash_hourly_table_close',
+  'fn_horse_fund_from_treasury',
+  'atomic_table_addon',
   'insert_hole_cards',
   // Post-commit obligations on the live hand boundary
   'fn_ca_process_hand_post_commit_obligations',

@@ -235,13 +235,12 @@ describe('1. the deal barrier releases before the recount, and the recount stays
     expect(engine.hasSettlementInFlight()).toBe(false);
   });
 
-  it('a tournament table keeps the whole barrier: the recount lands before the release', async () => {
+  it('both cash and tournament tables release the deal before the recount, while the fallback barrier still works if overridden', async () => {
     const { engine, players } = cashTable();
     expect(engine.dealWaitsForRecount()).toBe(false);
     engine.isTournamentTable = () => true;
-    expect(engine.dealWaitsForRecount()).toBe(true);
-    // The money steps keep the cash fixture's path; only the barrier choice
-    // is the tournament one.
+    expect(engine.dealWaitsForRecount()).toBe(false);
+    // Explicitly overriding dealWaitsForRecount() still exercises the full-barrier branch.
     engine.isTournamentTable = () => false;
     engine.dealWaitsForRecount = () => true;
     let landed = false;

@@ -104,6 +104,9 @@ RUN node dist/engine/horsePolicySourcesShippedMain.js
 
 # Run
 ENV NODE_ENV=production
+# Cap glibc per-thread malloc arenas so 20+ Node worker/libuv/SQLite threads do
+# not retain ~1.4 GB of fragmented unattributed native heap arenas (2026-12-15).
+ENV MALLOC_ARENA_MAX=4
 ENV ENGINE_ALERT_JOURNAL_DIR=/var/lib/club-arena/engine-alerts
 # The release seal requires this image's journal to live on the durable host
 # bind mount, including when the canonical recovery path starts the image.

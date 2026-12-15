@@ -229,10 +229,17 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       authority.scope !== 'cash'
     )
       return false;
-    // An empty table is never closed by this RPC (its own fast path); once the
-    // floor policy is proven enabled here, do not send the round trip. An
-    // unknown earlier outcome still retries with its original operation id.
-    if (!this.hourlyCashOperationId && hourlyCashCloseCannotApply(this.seatedPlayers.length))
+    // An empty table or a table with a seated human is never closed by this RPC
+    // (its SQL fast path); once the floor policy is proven enabled here, skip
+    // the 124ms round trip. An unknown earlier outcome still retries with its
+    // original operation id.
+    if (
+      !this.hourlyCashOperationId &&
+      hourlyCashCloseCannotApply(
+        this.seatedPlayers.length,
+        this.seatedPlayers.some((p) => !p.is_horse)
+      )
+    )
       return false;
     const releaseBoundary = await this.acquireSeatBoundary();
     try {
@@ -2378,13 +2385,18 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     if (this.lastCompletionAtMs !== null && !this.gapSawIdle) {
       const now = Date.now();
       this.accrueGapPhase(now);
-      nextHandGap.record({
+      const mode = this.isTournamentTable() ? 'tournament' : 'cash';
+      const gapMs = now - this.lastCompletionAtMs;
+      const sample = {
         tableId: this.tableId,
-        gapMs: now - this.lastCompletionAtMs,
+        mode,
+        gapMs,
         phases: this.gapPhaseMs,
         rebuyPaused: this.gapHadRebuyPause,
         at: now,
-      });
+      } as const;
+      nextHandGap.record(sample);
+      EngineMetrics.observeNextHandGapMetrics(sample);
     }
     // Cash next-hand start (Dan 2026-11-05): the clock keeps running through
     // dealHand's own awaits and stops at the controller start. Preserve the

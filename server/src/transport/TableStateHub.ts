@@ -269,6 +269,8 @@ interface TableRoom {
   subscribers: Set<HubSubscriber>;
   lastSnapshot: GameStateSnapshot | null;
   lastSnapshotJson: string | null;
+  lastSnapshotTimePrefix: string | null;
+  lastSnapshotTimeSuffix: string | null;
   /**
    * Deferred snapshot builder registered by `publishLazy()` while a table has
    * zero WebSocket subscribers. Materialized on demand in `subscribe()` or
@@ -539,7 +541,7 @@ export class TableStateHub {
     room.lazySnapshotProvider = buildState;
     room.lazySnapshotOwner = owner;
     room.lastSnapshot = null;
-    room.lastSnapshotJson = null;
+    this.invalidateSnapshotCache(room);
     room.lastPublishedAt = Date.now();
     return room.lastSeq;
   }
@@ -579,7 +581,7 @@ export class TableStateHub {
         return prev;
       }
       room.lastSnapshot = wireState;
-      room.lastSnapshotJson = null;
+      this.invalidateSnapshotCache(room);
       room.lastSeq = next;
       room.lastPublishedAt = Date.now();
       return next;
@@ -611,12 +613,18 @@ export class TableStateHub {
     }
 
     room.lastSnapshot = wireState;
-    room.lastSnapshotJson = null;
+    this.invalidateSnapshotCache(room);
     room.lastSeq = next;
     room.lastPublishedAt = Date.now();
 
     this.broadcastState(room, message, seatSetChanged);
     return next;
+  }
+
+  private invalidateSnapshotCache(room: TableRoom): void {
+    room.lastSnapshotJson = null;
+    room.lastSnapshotTimePrefix = null;
+    room.lastSnapshotTimeSuffix = null;
   }
 
   private snapshotPayload(room: TableRoom): string {
@@ -627,7 +635,23 @@ export class TableStateHub {
         seq: room.lastSeq,
         state: room.lastSnapshot!,
       };
-      room.lastSnapshotJson = JSON.stringify(snap);
+      const json = JSON.stringify(snap);
+      room.lastSnapshotJson = json;
+      const serverTimeMs = room.lastSnapshot?.server_time_ms;
+      if (typeof serverTimeMs === 'number' && Number.isFinite(serverTimeMs)) {
+        const needle = `"server_time_ms":${serverTimeMs}`;
+        const first = json.indexOf(needle);
+        if (first >= 0 && json.indexOf(needle, first + 1) === -1) {
+          room.lastSnapshotTimePrefix = json.slice(0, first + '"server_time_ms":'.length);
+          room.lastSnapshotTimeSuffix = json.slice(first + needle.length);
+        } else {
+          room.lastSnapshotTimePrefix = null;
+          room.lastSnapshotTimeSuffix = null;
+        }
+      } else {
+        room.lastSnapshotTimePrefix = null;
+        room.lastSnapshotTimeSuffix = null;
+      }
     }
     return room.lastSnapshotJson;
   }
@@ -638,12 +662,20 @@ export class TableStateHub {
    * from an earlier publish and miscalculate the remaining turn countdown.
    * Leaves `room.lastSnapshot` untouched so subsequent RFC-6902 DELTA diffs
    * stay consistent for all subscribers.
+   *
+   * Splices `now` into the pre-serialized prefix/suffix cache around
+   * `"server_time_ms":<ts>` so late-join / RESYNC / warmTable snapshots pay
+   * zero `JSON.stringify` cost (2026-12-15).
    */
   private resyncSnapshotPayload(room: TableRoom): string {
     const snap = room.lastSnapshot;
     if (snap && typeof snap.server_time_ms === 'number' && Number.isFinite(snap.server_time_ms)) {
       const now = Date.now();
       if (now > snap.server_time_ms) {
+        this.snapshotPayload(room);
+        if (room.lastSnapshotTimePrefix !== null && room.lastSnapshotTimeSuffix !== null) {
+          return `${room.lastSnapshotTimePrefix}${now}${room.lastSnapshotTimeSuffix}`;
+        }
         const fresh: SnapshotMessage = {
           type: 'SNAPSHOT',
           tableId: room.tableId,
@@ -679,7 +711,7 @@ export class TableStateHub {
       room.seatedUserIds = nextSeated;
     }
     room.lastSnapshot = wireState;
-    room.lastSnapshotJson = null;
+    this.invalidateSnapshotCache(room);
     room.lastSeq += 1;
     room.lastPublishedAt = Date.now();
     return wireState;
@@ -835,9 +867,8 @@ export class TableStateHub {
     for (const sub of room.subscribers) {
       if (sub.userId !== userId) continue;
       if (data === undefined) {
-        const message: UserEventMessage = { type: 'USER_EVENT', tableId, payload };
-        data = JSON.stringify(message);
         // A private frame can still name the other seats (an offer, a result).
+        // Check the alias book first so anonymous tables serialize only once.
         const book = this.aliasBooks.get(tableId);
         if (book) {
           book.learn(payload);
@@ -847,6 +878,9 @@ export class TableStateHub {
             payload: withoutSeatNames(payload),
           };
           data = book.viewerText(JSON.stringify(scrubbed), userId);
+        } else {
+          const message: UserEventMessage = { type: 'USER_EVENT', tableId, payload };
+          data = JSON.stringify(message);
         }
       }
       // Private cards are recovery data, like snapshots: exempt from SOFT,
@@ -935,7 +969,7 @@ export class TableStateHub {
     }
     if (book) book.declared = false;
     room.lastSnapshot = null;
-    room.lastSnapshotJson = null;
+    this.invalidateSnapshotCache(room);
     room.lazySnapshotProvider = null;
     room.lazySnapshotOwner = undefined;
     room.lastSeq = 0;
@@ -1109,6 +1143,8 @@ export class TableStateHub {
         subscribers: new Set(),
         lastSnapshot: null,
         lastSnapshotJson: null,
+        lastSnapshotTimePrefix: null,
+        lastSnapshotTimeSuffix: null,
         lazySnapshotProvider: null,
         lastSeq: 0,
         lastPublishedAt: 0,

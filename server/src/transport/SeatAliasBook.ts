@@ -44,6 +44,8 @@ export class SeatAliasBook {
   private readonly aliasById = new Map<string, string>();
   private lastIn: string | null = null;
   private lastOut = '';
+  private prevIn: string | null = null;
+  private prevOut = '';
 
   /** True once the owning engine said so itself; an inferred book is dropped with its room. */
   declared = false;
@@ -56,6 +58,8 @@ export class SeatAliasBook {
   clearCache(): void {
     this.lastIn = null;
     this.lastOut = '';
+    this.prevIn = null;
+    this.prevOut = '';
   }
 
   /** Make sure this account has an alias. Anything that is not a UUID is ignored. */
@@ -66,6 +70,8 @@ export class SeatAliasBook {
     this.aliasById.set(id, randomUUID());
     this.lastIn = null;
     this.lastOut = '';
+    this.prevIn = null;
+    this.prevOut = '';
   }
 
   /** The alias other viewers see for this account, or null when the table never knew it. */
@@ -102,10 +108,20 @@ export class SeatAliasBook {
   publicText(json: string): string {
     if (this.aliasById.size === 0) return json;
     if (json === this.lastIn) return this.lastOut;
+    if (json === this.prevIn) {
+      const out = this.prevOut;
+      this.prevIn = this.lastIn;
+      this.prevOut = this.lastOut;
+      this.lastIn = json;
+      this.lastOut = out;
+      return out;
+    }
     const out = json.replace(
       UUID_ANYWHERE,
       (match) => this.aliasById.get(match.toLowerCase()) ?? match
     );
+    this.prevIn = this.lastIn;
+    this.prevOut = this.lastOut;
     this.lastIn = json;
     this.lastOut = out;
     return out;

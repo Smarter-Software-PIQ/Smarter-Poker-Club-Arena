@@ -179,6 +179,9 @@ export interface OriginalHandFacts {
 }
 
 export abstract class ServerTableEngineSettlement extends ServerTableEngineDealing {
+  /** In-flight read-only pending-seat-move read overlapped with chip_continuity for the current hand boundary. */
+  private prefetchedPendingMovesRead: Promise<PendingSeatMove[] | null> | null = null;
+
   /**
    * Stack and payout values are money authority. JavaScript's NaN/Infinity
    * arithmetic is contagious, while `value || 0` silently turns NaN into a
@@ -4450,6 +4453,20 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     );
     if (!this.lifecycleCanMutate()) return;
 
+    // Overlap read-only cluster pending-seat-move enumeration with chip_continuity
+    // (2026-12-15): `pendingSeatMoves` is a pure GET that never reads unlocked
+    // stacks or mutates seats, while `processLeavePending` and
+    // `executePendingSeatMoves` still run strictly AFTER `chip_continuity` under
+    // full DB locks.
+    this.prefetchedPendingMovesRead =
+      !isDiamondCash &&
+      !this.isTournamentTable() &&
+      this.lifecycleCanMutate() &&
+      this.tableInfo?.cluster_id
+        ? runWithEventDbPriority('high', () => pendingSeatMoves(this.tableId))
+        : null;
+    this.prefetchedPendingMovesRead?.catch(() => undefined);
+
     // 5.7 CHIP CONTINUITY (Operation Table Stakes, Slice 0): the hand is
     // settled, add-ons and horse rebuys have landed, so every seated player's
     // stack is final for this boundary. Tell the database, which settles each
@@ -4462,13 +4479,15 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         // HIT AND RUN (owner 2026-11-06): every player dealt into this hand
         // carries its id, and the database advances their ten-hand count once
         // for it (blinded-off seats included: they were dealt in).
-        await this.chipContinuity.evaluate(
-          players.map((p) => ({
-            user_id: p.user_id,
-            stack: p.stack,
-            active: this.isContinuityActive(p.user_id),
-            ...(snap.dealtStacks.has(p.user_id) ? { hand_id: v_handId } : {}),
-          }))
+        await runWithEventDbPriority('high', () =>
+          this.chipContinuity.evaluate(
+            players.map((p) => ({
+              user_id: p.user_id,
+              stack: p.stack,
+              active: this.isContinuityActive(p.user_id),
+              ...(snap.dealtStacks.has(p.user_id) ? { hand_id: v_handId } : {}),
+            }))
+          )
         );
         if (!this.lifecycleCanMutate()) return;
       }
@@ -4586,6 +4605,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           const outcome = await this.bankTheWinExit(horse);
           if (outcome === 'stop') return;
           if (outcome === 'left') this.wakeClusterGame('seat_left');
+          if (outcome === 'left') this.prefetchedPendingMovesRead = null;
         }
       }
     });
@@ -4767,9 +4787,16 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     this.wakeClusterGame('hand_complete');
   }
 
-  /** Tournament tables keep the whole barrier, recount included (step 15). */
+  /**
+   * Both cash and tournament deals release before step 15 (`table_unlock`
+   * summary recount): every money commit, stack refresh, envelope obligation,
+   * and F06 permit acceptance has already landed, `tableUnlockTail` serializes
+   * recounts in hand order, and `trackSettlementInFlight(tail)` ensures drains
+   * and shutdowns still join the tail (2026-12-15, saves ~135ms p50 per
+   * tournament hand).
+   */
   protected dealWaitsForRecount(): boolean {
-    return this.isTournamentTable();
+    return false;
   }
 
   /**
@@ -4931,38 +4958,44 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     /** `null` is a read that FAILED - never an empty list (CLAUDE.md 10.86). */
     pendingMoves: PendingSeatMove[] | null;
   }> {
+    const prefetchedPendingMovesPromise = this.prefetchedPendingMovesRead;
+    this.prefetchedPendingMovesRead = null;
     const allowed = this.lifecycleCanMutate();
     this.recordLeavePendingGuard(diagnostic, 'read_departures_entry', allowed);
     if (!allowed) return { cashedOutIds: [], pendingMoves: null };
     diagnostic?.departures.phase('departure_sweep');
-    const [leaves, moves] = await Promise.allSettled([
-      processLeavePending(
-        this.tableId,
-        this.tableInfo?.club_id || '',
-        (lockedUserId, stayRemainingMs, occupancyId) => {
-          const callbackAllowed = this.lifecycleCanMutate();
-          this.recordLeavePendingGuard(diagnostic, 'departure_locked_callback', callbackAllowed);
-          if (callbackAllowed) {
-            this.onLeaveRefusedAtSettlement(lockedUserId, stayRemainingMs, occupancyId);
+    const [leaves, moves] = await runWithEventDbPriority('high', () =>
+      Promise.allSettled([
+        processLeavePending(
+          this.tableId,
+          this.tableInfo?.club_id || '',
+          (lockedUserId, stayRemainingMs, occupancyId) => {
+            const callbackAllowed = this.lifecycleCanMutate();
+            this.recordLeavePendingGuard(diagnostic, 'departure_locked_callback', callbackAllowed);
+            if (callbackAllowed) {
+              this.onLeaveRefusedAtSettlement(lockedUserId, stayRemainingMs, occupancyId);
+            }
+          },
+          // Owed the moment the cash-out commits, so a later seat's timeout or a
+          // rejected sibling read cannot take the teardown with it.
+          (departedUserId, occupancyId) => this.rememberDepartedSeat(departedUserId, occupancyId),
+          diagnostic?.departures,
+          // Lightning (2026-09-26): a seat deferred here is retried every pass.
+          (userId, occupancyId) => this.noteLightningDeferredLeave(userId, occupancyId),
+          // 2026-11-15: a seat still in the presentation stays until the push lands.
+          (userId, occupancyId) => {
+            if (!this.holdsSeatForPresentation(userId)) return false;
+            this.noteHeldDeparture(userId, occupancyId);
+            return true;
           }
-        },
-        // Owed the moment the cash-out commits, so a later seat's timeout or a
-        // rejected sibling read cannot take the teardown with it.
-        (departedUserId, occupancyId) => this.rememberDepartedSeat(departedUserId, occupancyId),
-        diagnostic?.departures,
-        // Lightning (2026-09-26): a seat deferred here is retried every pass.
-        (userId, occupancyId) => this.noteLightningDeferredLeave(userId, occupancyId),
-        // 2026-11-15: a seat still in the presentation stays until the push lands.
-        (userId, occupancyId) => {
-          if (!this.holdsSeatForPresentation(userId)) return false;
-          this.noteHeldDeparture(userId, occupancyId);
-          return true;
-        }
-      ),
-      this.tableInfo?.cluster_id
-        ? pendingSeatMoves(this.tableId, diagnostic?.move_read)
-        : (diagnostic?.move_read.skip(), Promise.resolve<PendingSeatMove[] | null>([])),
-    ]);
+        ),
+        prefetchedPendingMovesPromise
+          ? prefetchedPendingMovesPromise
+          : this.tableInfo?.cluster_id
+            ? pendingSeatMoves(this.tableId, diagnostic?.move_read)
+            : (diagnostic?.move_read.skip(), Promise.resolve<PendingSeatMove[] | null>([])),
+      ])
+    );
     if (leaves.status === 'rejected') diagnostic?.departures.fail(leaves.reason);
     else diagnostic?.departures.finish();
     if (moves.status === 'rejected') diagnostic?.move_read.fail(moves.reason);

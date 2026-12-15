@@ -306,7 +306,11 @@ export class EquityWorkerPool {
     let nextMemoryIndex = 0;
     this.workerFactory =
       options.workerFactory ??
-      (() => new Worker(workerUrl, { workerData: { equityMemoryIndex: nextMemoryIndex++ } }));
+      (() =>
+        new Worker(workerUrl, {
+          workerData: { equityMemoryIndex: nextMemoryIndex++ },
+          resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 32 },
+        }));
     this.readyTimeoutMs = Math.max(1, options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS);
     this.jobTimeoutMs = Math.max(1, options.jobTimeoutMs ?? DEFAULT_JOB_TIMEOUT_MS);
     this.hardJobTimeoutMs = Math.max(

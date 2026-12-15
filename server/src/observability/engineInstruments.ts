@@ -1361,3 +1361,89 @@ for (const mode of HAND_MEMORY_DOMAIN_MODES) {
       handMemoryDomainMissingTotal.inc(0, { mode, reached_showdown, reason });
   }
 }
+
+/**
+ * NEXT-HAND GAP OBSERVABILITY BY MODE (2026-12-15, Wave 2B).
+ *
+ * Splits live between-hand gap latency across `mode="cash"|"tournament"` so
+ * tournament delays can never be masked by cash volume on `/metrics` or alert
+ * rules. Bounded cardinality: `mode` has 2 values; `phase` is clipped to the
+ * small finite set of known loop phases. Gauges are seeded at boot so alert
+ * rules never see an absent series (`anAlertCannotWaitForAFailureToExist`).
+ */
+export const NEXT_HAND_GAP_MODES = ['cash', 'tournament'] as const;
+export type NextHandGapMetricMode = (typeof NEXT_HAND_GAP_MODES)[number];
+
+const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
+  'await_post_hand_tasks',
+  'next_hand_rest',
+  'load_next_hand_inputs',
+  'refresh_blinds',
+  'operator_floor_boundary',
+  'announce_seat_moves',
+  'nit_boundary',
+  'dealing',
+  'waiting_for_players',
+  'parked_for_pause',
+  'tournament_move_pause',
+]);
+
+export const nextHandGapMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_next_hand_gap_ms',
+  'Live between-hand wall-clock gap from completion hold end to next deal (ms), labelled by mode=cash|tournament',
+  [500, 1000, 1500, 2000, 2500, 3000, 4000, 6000, 10000, 20000]
+);
+export const nextHandGapPhaseMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_next_hand_gap_phase_ms',
+  'Per-phase wall-clock share of live between-hand gaps (ms), labelled by mode=cash|tournament and bounded phase',
+  [25, 50, 100, 250, 500, 1000, 2000, 5000, 10000]
+);
+export const nextHandGapP50Ms: Gauge = alwaysOnRegistry.gauge(
+  'poker_next_hand_gap_p50_ms',
+  'Rolling 10-minute p50 live between-hand gap (ms) by mode=cash|tournament; -1 until sampled'
+);
+export const nextHandGapP95Ms: Gauge = alwaysOnRegistry.gauge(
+  'poker_next_hand_gap_p95_ms',
+  'Rolling 10-minute p95 live between-hand gap (ms) by mode=cash|tournament; -1 until sampled'
+);
+export const nextHandGapOverCount: Gauge = alwaysOnRegistry.gauge(
+  'poker_next_hand_gap_over_count',
+  'Rolling 10-minute count of live between-hand gaps exceeding rest+slack by mode=cash|tournament'
+);
+for (const mode of NEXT_HAND_GAP_MODES) {
+  nextHandGapP50Ms.set(-1, { mode });
+  nextHandGapP95Ms.set(-1, { mode });
+  nextHandGapOverCount.set(0, { mode });
+}
+
+export function observeNextHandGapMetrics(sample: {
+  mode: NextHandGapMetricMode;
+  gapMs: number;
+  phases: Readonly<Record<string, number>>;
+  rebuyPaused: boolean;
+  clusterHalted?: boolean;
+}): void {
+  if (sample.rebuyPaused || sample.clusterHalted === true) return;
+  if (!Number.isFinite(sample.gapMs) || sample.gapMs < 0) return;
+  const mode = sample.mode;
+  nextHandGapMs.observe(sample.gapMs, { mode });
+  for (const [phase, ms] of Object.entries(sample.phases)) {
+    if (!Number.isFinite(ms) || ms < 0) continue;
+    const boundedPhase = NEXT_HAND_GAP_TRACKED_PHASES.has(phase) ? phase : 'other';
+    nextHandGapPhaseMs.observe(ms, { mode, phase: boundedPhase });
+  }
+}
+
+export function refreshNextHandGapGauges(snapshot: {
+  byMode: Record<
+    NextHandGapMetricMode,
+    { p50Ms: number | null; p95Ms: number | null; over: number }
+  >;
+}): void {
+  for (const mode of NEXT_HAND_GAP_MODES) {
+    const s = snapshot.byMode[mode];
+    nextHandGapP50Ms.set(s?.p50Ms ?? -1, { mode });
+    nextHandGapP95Ms.set(s?.p95Ms ?? -1, { mode });
+    nextHandGapOverCount.set(s?.over ?? 0, { mode });
+  }
+}
