@@ -874,7 +874,7 @@ describe('equity queue byte accounting', () => {
   });
 
   it('recycles a worker at an idle boundary after heapUsedBytes exceeds maxWorkerHeapUsedBytes without failing the job or spending respawnBudget (2026-12-15 Wave 3B)', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: 1_760_000_000_000 });
     try {
       const { pool, workers } = scriptedPool({
         maxWorkerHeapUsedBytes: 64 * 1024 * 1024,

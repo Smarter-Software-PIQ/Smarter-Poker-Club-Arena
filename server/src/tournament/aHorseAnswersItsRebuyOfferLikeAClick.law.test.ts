@@ -614,8 +614,8 @@ describe('a horse answers its rebuy offer like a click', () => {
           uid,
           {
             handNumber: HAND,
-            bustAtMs: Date.now() - 20_000,
-            promptUntilMs: Date.now() + 10_000,
+            bustAtMs: 0,
+            promptUntilMs: Number.MAX_SAFE_INTEGER,
           },
         ],
       ]);
