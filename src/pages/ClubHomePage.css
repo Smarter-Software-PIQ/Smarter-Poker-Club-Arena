@@ -2549,6 +2549,17 @@
     background: #000;
   }
 
+  .multi-table-page__lobby-tab .club-home {
+    grid-template-rows: minmax(
+      0,
+      calc(
+        100dvh - var(--ca-global-header-height, 0px) - var(--mtt-ticker-h, 0px) -
+          var(--ca-notice-bar-height, var(--sp-tabbar-band, 76px)) -
+          var(--bottom-nav-clearance, 86px) - 20px
+      )
+    );
+  }
+
   .lobby-top {
     grid-column: 1;
     grid-row: 1;
