@@ -605,7 +605,13 @@ DECLARE
   v_cmd text;
 BEGIN
   IF to_regclass('cron.job') IS NOT NULL
-     AND to_regprocedure('cron.alter_job(bigint,text,text,text,text,boolean)') IS NOT NULL THEN
+     AND EXISTS (
+       SELECT 1
+         FROM pg_proc p
+         JOIN pg_namespace n ON n.oid = p.pronamespace
+        WHERE n.nspname = 'cron'
+          AND p.proname = 'alter_job'
+     ) THEN
     SELECT j.jobid, j.command
       INTO v_job_id, v_cmd
       FROM cron.job j
