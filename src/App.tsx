@@ -20,7 +20,9 @@ const LightningSessionSummaryHost = lazyWithRetry(() =>
     default: m.LightningSessionSummaryHost,
   }))
 );
-import TournamentRankingHost from './components/tournament/TournamentRankingHost';
+const TournamentRankingHost = lazyWithRetry(
+  () => import('./components/tournament/TournamentRankingHost')
+);
 // Seating starts on mount without putting tournament stage parsing in first paint.
 const TournamentAutoSeat = lazyWithRetry(
   () => import('./components/tournament/TournamentAutoSeat')
@@ -71,9 +73,9 @@ import ErrorBoundary from './components/common/ErrorBoundary';
 import RouteErrorBoundary from './components/common/RouteErrorBoundary';
 import { PageErrorBoundary } from './components/common/PageErrorBoundary';
 import { LoadingState } from './components/common/EmptyState';
-import OfflineQueueBadge from './components/common/OfflineQueueBadge';
+const OfflineQueueBadge = lazyWithRetry(() => import('./components/common/OfflineQueueBadge'));
 import NavigationProgress from './components/common/NavigationProgress';
-import ConnectionStatusBar from './components/ConnectionStatusBar';
+const ConnectionStatusBar = lazyWithRetry(() => import('./components/ConnectionStatusBar'));
 import PersistentTableLayer from './components/table/PersistentTableLayer';
 import BusToastBridge from './components/common/BusToastBridge';
 import { ConfirmHost } from './components/common/confirmDialog';
@@ -726,7 +728,9 @@ function FullApp() {
         </Suspense>
         {/* Dan 2026-08-20: the tournament bust card. Same feed as the cash
           summary above, split on payload.tournament — see TournamentRankingHost. */}
-        <TournamentRankingHost />
+        <Suspense fallback={null}>
+          <TournamentRankingHost />
+        </Suspense>
         {/* Dan 2026-08-20: "when a scheduled MTT is about to start... 5 minutes
           left, there should be a scrolling announcement across all active
           club/union cash games and tournaments." It has to reach players where
@@ -738,7 +742,9 @@ function FullApp() {
         <Suspense fallback={null}>
           <TournamentAutoSeat />
         </Suspense>
-        <ConnectionStatusBar />
+        <Suspense fallback={null}>
+          <ConnectionStatusBar />
+        </Suspense>
         <Suspense fallback={null}>
           <NewVersionBanner />
         </Suspense>
@@ -804,7 +810,9 @@ function FullApp() {
               Reconnecting - Your Actions Are Saved And Will Sync Automatically
             </div>
           )}
-          <OfflineQueueBadge />
+          <Suspense fallback={null}>
+            <OfflineQueueBadge />
+          </Suspense>
           <Suspense
             fallback={
               <>
