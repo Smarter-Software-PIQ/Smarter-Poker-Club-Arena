@@ -5279,7 +5279,7 @@ button.post-bb-overlay-button {
      short phone. The short ring's original 18px top drop replaces its 12%
      lane here, returning that room to the felt. Margin plus height still
      equals the same budget: the hero and complete controller never move. */
-  .table-page--tournament:not(.table-page--desktop-stage)[data-seats='6'][data-hero='true']
+  :where(.table-page--tournament):not(.table-page--desktop-stage)[data-seats='6'][data-hero='true']
     .table-scaler {
     --sp-six-cap-room: 18px;
     width: 88%;
