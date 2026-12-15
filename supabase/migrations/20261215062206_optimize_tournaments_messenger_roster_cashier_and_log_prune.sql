@@ -621,7 +621,7 @@ BEGIN
     IF v_job_id IS NOT NULL AND position('fn_prune_cron_execution_log' IN coalesce(v_cmd, '')) = 0 THEN
       PERFORM cron.alter_job(
         v_job_id,
-        command := 'delete from cron.job_run_details where end_time < now() - interval ''14 days''; select public.fn_prune_cron_execution_log(interval ''14 days'', 20000);'
+        command := rtrim(coalesce(v_cmd, ''), '; ') || '; select public.fn_prune_cron_execution_log(interval ''14 days'', 20000);'
       );
     END IF;
   END IF;
