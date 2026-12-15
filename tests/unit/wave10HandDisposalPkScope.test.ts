@@ -25,4 +25,14 @@ describe('Wave 10: fn_ca_dispose_superseded_hand_submissions PK scoping and froz
     expect(HEALTH_SQL).not.toContain('t.is_paused');
     expect(HEALTH_SQL).toContain("t.status IN ('active', 'running', 'waiting')");
   });
+
+  it('keeps public.tournament_players_public free of UNION ALL so PostgREST preserves profiles!user_id FK embed', () => {
+    const sql = readFileSync(MIG_PATH, 'utf8')
+      .split('\n')
+      .filter((line) => !line.trimStart().startsWith('--'))
+      .join('\n');
+    expect(sql).toContain('CREATE OR REPLACE VIEW public.tournament_players_public');
+    expect(sql).toContain('WITH (security_invoker = false)');
+    expect(sql).not.toMatch(/\bUNION\b/i);
+  });
 });

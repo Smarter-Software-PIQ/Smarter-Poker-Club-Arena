@@ -1,4 +1,4 @@
--- @live-proof: SELECT position('WHERE table_id = p_table_id AND receipt_id = p_receipt_id' IN pg_get_functiondef('public.fn_ca_dispose_superseded_hand_submissions(uuid,uuid,text,integer)'::regprocedure)) > 0;
+-- @live-proof: SELECT position('WHERE table_id = p_table_id AND receipt_id = p_receipt_id' IN pg_get_functiondef('public.fn_ca_dispose_superseded_hand_submissions(uuid,uuid,text,integer)'::regprocedure)) > 0 AND pg_get_viewdef('public.tournament_players_public'::regclass, true) NOT ILIKE '%UNION%';
 --
 -- Wave 10: Scope both `receipt_id` lookups inside
 -- `public.fn_ca_dispose_superseded_hand_submissions` to `table_id = p_table_id`
@@ -244,5 +244,67 @@ BEGIN
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
 END $probe$;
+
+-- Restore PostgREST foreign-key relationship inference between
+-- `public.tournament_players_public` and `public.profiles` (`fk_tournament_players_user_id_profiles`).
+-- Migration 20261215034900 rewrote this view using top-level `UNION ALL`, which
+-- prevents PostgREST from tracing view columns back to base table `tournament_players`
+-- and breaks every Tournament Details / Freeroll standings embed with PGRST200.
+-- Keeping a single `FROM public.tournament_players tp` preserves FK inference while
+-- keeping `(SELECT auth.uid())` as an InitPlan and `fn_ca_can_read_tournament_roster` STABLE.
+CREATE OR REPLACE VIEW public.tournament_players_public
+WITH (security_invoker = false)
+AS
+SELECT
+  tp.id,
+  tp.tournament_id,
+  tp.user_id,
+  CASE
+    WHEN closed.id IS NULL THEN tp.username
+    WHEN EXISTS (
+      SELECT 1
+      FROM public.profiles reader
+      WHERE reader.id = (SELECT auth.uid())
+        AND reader.role = ANY (ARRAY['admin'::text, 'superadmin'::text, 'god'::text])
+    ) THEN tp.username
+    ELSE closed.label
+  END AS username,
+  tp.chips,
+  tp.status,
+  tp."position",
+  tp.prize,
+  tp.rebuys,
+  tp.add_on,
+  tp.registered_at,
+  tp.eliminated_at,
+  tp.bounties_collected,
+  tp.bounty_winnings,
+  tp.mystery_bounty_value,
+  tp.current_bounty,
+  tp.table_id,
+  tp.seat_number,
+  tp.chip_count,
+  tp.club_id,
+  tp.is_satellite_qualifier,
+  tp.rebuy_prompt_until,
+  tp.push_15m_sent,
+  tp.push_2m_sent,
+  tp.source_satellite_id,
+  tp.elimination_sequence,
+  tp.terminal_closed_at
+FROM public.tournament_players tp
+LEFT JOIN public.ca_closed_player_labels closed ON closed.id = tp.user_id
+WHERE (
+  tp.user_id = (SELECT auth.uid())
+  OR EXISTS (
+    SELECT 1
+    FROM public.tournaments auth_t
+    WHERE auth_t.id = tp.tournament_id
+      AND public.fn_ca_can_read_tournament_roster(auth_t.id)
+  )
+);
+
+REVOKE ALL ON public.tournament_players_public FROM PUBLIC, anon, authenticated, service_role;
+GRANT SELECT ON public.tournament_players_public TO anon, authenticated, service_role;
 
 COMMIT;
