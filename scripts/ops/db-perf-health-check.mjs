@@ -119,9 +119,8 @@ SELECT json_build_object(
           t.created_at
         ))::int AS idle_s
       FROM public.tables t
-      WHERE t.status IN ('active', 'running')
+      WHERE t.status IN ('active', 'running', 'waiting')
         AND t.current_players >= 2
-        AND COALESCE(t.is_paused, false) = false
         AND t.tournament_id IS NULL
         AND NOT EXISTS (
           SELECT 1 FROM public.hand_history hh
