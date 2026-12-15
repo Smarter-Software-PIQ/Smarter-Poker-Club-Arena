@@ -89,6 +89,7 @@ SELECT json_build_object(
       FROM smarter_private.hand_submissions hs
       JOIN public.tables t ON t.id = hs.table_id
       WHERE t.status IN ('active', 'running')
+        AND COALESCE(t.is_deleted, false) = false
         AND hs.retained_at < now() - interval '10 minutes'
         AND NOT EXISTS (
           SELECT 1 FROM public.hand_history hh
@@ -97,7 +98,9 @@ SELECT json_build_object(
         )
         AND NOT EXISTS (
           SELECT 1 FROM smarter_private.hand_submission_disposals d
-          WHERE d.submission_id = hs.submission_id
+          WHERE d.table_id = hs.table_id
+            AND d.hand_number = hs.hand_number
+            AND d.submission_id = hs.submission_id
         )
         AND NOT EXISTS (
           SELECT 1 FROM smarter_private.hand_submission_handoff_results hr
@@ -121,8 +124,17 @@ SELECT json_build_object(
         ))::int AS idle_s
       FROM public.tables t
       WHERE t.status IN ('active', 'running', 'waiting')
-        AND t.current_players >= 2
+        AND COALESCE(t.is_deleted, false) = false
         AND t.tournament_id IS NULL
+        AND COALESCE(t.updated_at, t.created_at) < now() - interval '15 minutes'
+        AND (
+          SELECT count(*)
+          FROM public.table_seats s
+          WHERE s.table_id = t.id
+            AND s.left_at IS NULL
+            AND COALESCE(s.is_sitting_out, false) = false
+            AND s.stack > 0
+        ) >= 2
         AND NOT EXISTS (
           SELECT 1 FROM public.hand_history hh
           WHERE hh.table_id = t.id
