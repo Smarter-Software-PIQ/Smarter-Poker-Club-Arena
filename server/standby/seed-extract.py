@@ -241,6 +241,44 @@ def cash_cluster_parents(out):
     }
 
 
+def seat_club_memberships(out):
+    """Prove every exported horse seat carrying a club_id has its public.club_members row.
+
+    2026-12-15: seed-extract.py previously filtered public.club_members on every
+    person column including agent_id, dropping ~91% of horse memberships whose
+    club agent was a real person while still exporting those horses' table_seats.
+    Evicting or cashing out those seats on Backup then failed with
+    CLUB_CREDIT_DESTINATION_MISSING and left stuck leave_pending seats.
+    """
+    seats_path = os.path.join(out, "public.table_seats.csv")
+    members_path = os.path.join(out, "public.club_members.csv")
+    seats = csv_rows(seats_path) if os.path.exists(seats_path) else []
+    members = csv_rows(members_path) if os.path.exists(members_path) else []
+    seat_keys = {
+        (r["user_id"], r["club_id"])
+        for r in seats
+        if r.get("user_id") and r.get("club_id")
+    }
+    member_keys = {
+        (r["user_id"], r["club_id"])
+        for r in members
+        if r.get("user_id") and r.get("club_id")
+    }
+    missing = sorted(seat_keys - member_keys)
+    if missing:
+        first_user, first_club = missing[0]
+        raise SeedConservationError(
+            f"seed refused: {len(missing)} of {len(seat_keys)} exported horse seat (user_id, club_id) "
+            f"pair(s) have no copied public.club_members row (first user={first_user} club={first_club}). "
+            "Evicting those seats on the Backup Engine would fail with CLUB_CREDIT_DESTINATION_MISSING; "
+            "nothing was written to manifest.json."
+        )
+    return {
+        "checkedSeats": len(seat_keys),
+        "clubMembers": len(members),
+    }
+
+
 def playable_memberships(where):
     """Exclude only immutable, empty retired history, never playable members."""
     invalid = f"({where}) and coalesce(is_bot,false) and not public.fn_ca_house_board_allows_automation(club_id)"
@@ -352,6 +390,14 @@ def main():
             elif key == ("public", "table_seats"):
                 where = (f"left_at is null and user_id in {horses} and table_id in "
                          "(%s)" % id_list(exported_table_values("id")))
+            elif key == ("public", "club_members"):
+                # Horse memberships must survive even when their club agent_id
+                # is a real person (otherwise seated horses hit
+                # CLUB_CREDIT_DESTINATION_MISSING on cashout/eviction);
+                # standby-placeholders.sql creates id-only placeholders for
+                # referenced non-horse agent_ids without copying any real
+                # person's profile or auth data.
+                where = f"user_id in {horses}"
             elif EXCLUDE.search(t):
                 return ("skipped", {"table": name, "why": "ledger_or_personal_record"})
             elif key in person_cols:
@@ -378,8 +424,13 @@ def main():
                 return ("skipped", {"table": name, "why": f"filtered_still_{count}_rows"})
             if count == 0:
                 return ("skipped", {"table": name, "why": "no_playable_memberships", "excludedRows": exclusions, "excludedRowCount": len(exclusions)}) if exclusions else None
+            person_filter = (
+                ["is_horse"] if key == ("public", "profiles")
+                else ["user_id"] if key == ("public", "club_members")
+                else person_cols.get(key, [])
+            )
             copied = ("copied", {"table": name, "rows": count, "excludedRows": exclusions, "excludedRowCount": len(exclusions),
-                                 "personFilter": person_cols.get(key, ["is_horse"] if key == ("public", "profiles") else [])})
+                                 "personFilter": person_filter})
             if key in followers:
                 # Parent and children leave production in one snapshot. Row
                 # counts are read back from the files, so the manifest and the
@@ -515,6 +566,7 @@ def main():
     manifest["conserved"] = [conservation(OUT, parent, value, child, amount, child_col, parent_col)
                              for child, (parent, value, amount, child_col, parent_col) in sorted(follows.items())]
     manifest["cashClusterParents"] = cash_cluster_parents(OUT)
+    manifest["seatClubMemberships"] = seat_club_memberships(OUT)
     table_stats = {(r[0], r[1]): (int(r[2]), int(r[3])) for r in tables}
     capacity_warnings = check_capacity_warnings(manifest["copied"], table_stats)
     manifest["capacityWarnings"] = capacity_warnings
