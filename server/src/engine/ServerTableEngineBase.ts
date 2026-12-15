@@ -821,6 +821,10 @@ export abstract class ServerTableEngineBase {
   });
   protected tableInfo: TableInfo | null = null;
   protected seatedPlayers: SeatedPlayer[] = [];
+  /** True once `adoptSeatRoster` has adopted at least one authoritative DB seat
+   *  roster so boot-time maintenance pause gates never publish a premature empty
+   *  `players: []` snapshot to reconnecting clients (Backup rehearsal 2026-12-15). */
+  protected hasLoadedSeatRoster = false;
 
   /**
    * ANONYMOUS TABLE, ON THE WIRE (review F4.3, 2026-12-08). Tell the hub whether
@@ -7175,6 +7179,7 @@ export abstract class ServerTableEngineBase {
     if (!this.lifecycleCanMutate()) return [];
     const previous = new Map(this.seatedPlayers.map((p) => [p.user_id, p.occupancy_id]));
     this.seatedPlayers = nextRoster;
+    this.hasLoadedSeatRoster = true;
     this.syncSeatAliases();
     // OPPONENT HUD (2026-11-20, lane OPPONENT-HUD; owner 3:20 PM: "AS SOON AS A PLAYER JOINS A TABLE ... AS WELL AS
     // WHEN THEY MOVE TABLES"): every seated player's lifetime profile is warmed now, ahead of his first hand. Fire and
@@ -11397,9 +11402,17 @@ export abstract class ServerTableEngineBase {
 
   /** Push updated `pause_owners` immediately when a table parks or unparks
    *  between hands so clients paint/clear the boundary hold banner right away
-   *  without adding any await to the dealing loop (2026-12-15). */
+   *  without adding any await to the dealing loop (2026-12-15).
+   *
+   *  Gated on `hasLoadedSeatRoster || seatedPlayers.length > 0`: during engine
+   *  boot under an active maintenance freeze, `start()` enters `awaitPauseGate()`
+   *  BEFORE `loadSeatedPlayers()` has run. Publishing there would cache an empty
+   *  `players: []` snapshot on `TableStateHub` and hand reconnecting players a
+   *  ghost empty table instead of waiting for the real roster (caught by Backup
+   *  forward swap rehearsal run 49493835528). */
   protected notifyPauseOwnersSnapshot(): void {
     if (
+      (this.hasLoadedSeatRoster || (this.seatedPlayers?.length ?? 0) > 0) &&
       !this.handController &&
       this.tableInfo &&
       this.hub &&

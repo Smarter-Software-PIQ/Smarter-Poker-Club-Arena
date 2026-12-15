@@ -60,6 +60,8 @@ describe('Wave 2B engine between-hand gap, sweep prefetch, transport, observabil
 
     const base = read('server/src/engine/ServerTableEngineBase.ts');
     expect(base).toContain('protected notifyPauseOwnersSnapshot(): void');
+    expect(base).toContain('this.hasLoadedSeatRoster = true;');
+    expect(base).toContain('(this.hasLoadedSeatRoster || (this.seatedPlayers?.length ?? 0) > 0)');
     expect(base).toContain(
       'const cachedLightning = getClusterLightningEnabled(String(this.tableInfo.cluster_id))'
     );

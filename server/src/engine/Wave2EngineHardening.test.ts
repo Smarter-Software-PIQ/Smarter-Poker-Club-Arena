@@ -7,6 +7,7 @@ import {
   refreshNextHandGapGauges,
 } from '../observability/engineInstruments.js';
 import { NextHandGapRecorder } from './NextHandGap.js';
+import { ServerTableEngineBase } from './ServerTableEngineBase.js';
 
 function makeSub(id: string, userId: string, outbox: string[]) {
   return {
@@ -136,5 +137,25 @@ describe('Wave 2B behavioral hardening: TableStateHub, SeatAliasBook, and mode-s
     expect(prom).toContain('poker_next_hand_gap_p95_ms{mode="cash"} 1620');
     expect(prom).toContain('poker_next_hand_gap_p95_ms{mode="tournament"} 2850');
     expect(prom).toContain('poker_next_hand_gap_over_count{mode="tournament"} 1');
+  });
+
+  it('notifyPauseOwnersSnapshot never publishes an empty boot-freeze snapshot before the seat roster is loaded', () => {
+    const broadcast = vi.fn().mockResolvedValue(undefined);
+    const engine = Object.create(ServerTableEngineBase.prototype) as any;
+    engine.hasLoadedSeatRoster = false;
+    engine.seatedPlayers = [];
+    engine.handController = null;
+    engine.tableInfo = { id: 't-boot' };
+    engine.hub = { publish: vi.fn(), publishLazy: vi.fn() };
+    engine.broadcastCurrentState = broadcast;
+
+    // Boot under maintenance freeze before loadSeatedPlayers() -> must stay silent
+    engine.notifyPauseOwnersSnapshot();
+    expect(broadcast).not.toHaveBeenCalled();
+
+    // Once adoptSeatRoster has loaded the roster (even if legitimately empty or populated), publish runs
+    engine.hasLoadedSeatRoster = true;
+    engine.notifyPauseOwnersSnapshot();
+    expect(broadcast).toHaveBeenCalledTimes(1);
   });
 });
