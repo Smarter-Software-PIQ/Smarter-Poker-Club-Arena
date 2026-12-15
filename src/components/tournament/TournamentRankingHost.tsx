@@ -41,7 +41,6 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, useState } from 'react';
 import { useUserStore } from '../../stores/useUserStore';
 import { useNavigate } from 'react-router-dom';
-import { warmTable } from '../../services/tableWarmup';
 import {
   offersResultReplay,
   dismissSessionSummary,
@@ -338,7 +337,9 @@ export function TournamentRankingHost() {
         });
       }
       if (!isCurrentRematchReport()) return;
-      warmTable(answer.tableId);
+      void import('../../services/tableWarmup')
+        .then(({ warmTable }) => warmTable(answer.tableId))
+        .catch(() => undefined);
       close();
       navigate(`/table/${answer.tableId}`);
     },
@@ -611,7 +612,9 @@ export function TournamentRankingHost() {
         }
 
         if (!isCurrentReport()) return;
-        warmTable(liveTable);
+        void import('../../services/tableWarmup')
+          .then(({ warmTable }) => warmTable(liveTable))
+          .catch(() => undefined);
         close();
         navigate(`/table/${liveTable}`);
       } catch (err) {
