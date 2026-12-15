@@ -1435,13 +1435,6 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         // commit waits until this table parks after the one hand it dealt.
         // Return through the owner's gate before using the prepared hand.
         if (this.isNextHandPaused()) {
-          this.setLoopPhase(
-            this.tournamentMovePauseOwners.size > 0
-              ? 'tournament_move_pause'
-              : this.terminalCloseoutPaused
-                ? 'terminal_closeout_pause'
-                : 'parked_for_pause'
-          );
           if (this.maintenancePaused) await this.persistPresenceForRestart('parked');
           // The four POLLED owners have no gate to wait on. awaitPauseGate
           // returns immediately when only one of them is raised, and this
@@ -1469,11 +1462,6 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
            move the button, post blinds, or deal one more card. */
         if (!this.lifecycleCanMutate()) return;
         if (this.terminalCloseoutPaused || this.tournamentMovePauseOwners.size > 0) {
-          this.setLoopPhase(
-            this.tournamentMovePauseOwners.size > 0
-              ? 'tournament_move_pause'
-              : 'terminal_closeout_pause'
-          );
           if (this.maintenancePaused) await this.persistPresenceForRestart('parked');
           await this.awaitPauseGate();
           if (!this.running) break;

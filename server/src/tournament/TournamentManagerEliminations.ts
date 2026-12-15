@@ -3503,85 +3503,96 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         let purchase!: Promise<'purchased' | 'declined' | 'unresolved'>;
         purchase = this.trackLifecycleJob(
           Promise.resolve().then(async (): Promise<'purchased' | 'declined' | 'unresolved'> => {
+            const wasAnswered = answered.has(h.id);
+            const wasRebought = rebought.has(h.id);
             try {
-              // State can change between reservation and this queued callback.
-              // service_role is not protected by the ordinary database freeze trigger.
-              if (!mayMutate() || isMaintenanceFrozen()) return 'unresolved';
-              if (
-                timing?.promptUntilMs !== null &&
-                timing?.promptUntilMs !== undefined &&
-                Date.now() >= timing.promptUntilMs
-              ) {
-                diagnostic('expired');
-                return 'unresolved';
-              }
-              startedAtMs = Date.now();
-              diagnostic('purchase_started', undefined, startedAtMs);
-              const request = {
-                p_tournament_id: this.tournamentId,
-                p_user_id: h.id,
-                p_rebuy_type: recoveryType,
-                // null: let the server price it. Passing a client-side quote here
-                // would only risk a spurious 'Price mismatch'.
-                p_cost: null,
-                p_chips: null,
-                p_current_level: this.currentLevel,
-              };
-              let { data, error } = await supabase.rpc('process_tournament_rebuy', request);
-              // 20261119013430: a purchase whose bounty settle waited over its
-              // 500 ms lock bound (or whose player keys were busy) is refused
-              // with 55P03 TOURNAMENT_PURCHASE_PLAYER_BUSY before anything is
-              // written. It is the same idempotent request, so it is sent again
-              // in place, bounded, and only while the freeze gate, the
-              // mutation gate and the decision window still allow a purchase.
-              if (isTournamentPurchasePlayerBusy(error)) {
-                ({ data, error } = await resendBusyTournamentPurchase(
-                  { data, error },
-                  () => supabase.rpc('process_tournament_rebuy', request),
-                  () =>
-                    mayMutate() &&
-                    !isMaintenanceFrozen() &&
-                    !(
-                      timing?.promptUntilMs !== null &&
-                      timing?.promptUntilMs !== undefined &&
-                      Date.now() >= timing.promptUntilMs
-                    ),
-                  TournamentManagerEliminations.HORSE_REBUY_BUSY_RETRIES
-                ));
-              }
-              diagnostic(
-                error || (data as { success?: boolean } | null)?.success !== true
-                  ? 'purchase_unproven'
-                  : 'purchased',
-                error,
-                startedAtMs
-              );
-              if (!mayMutate()) return 'unresolved';
-              if (error || (data as { success?: boolean } | null)?.success !== true) {
-                const message = error?.message ?? 'purchase response unproven';
-                declined.set(message, (declined.get(message) || 0) + 1);
-                // A refusal the same request cannot pass (23514, rolled back,
-                // nothing bought) is the horse's final no, persisted through the
-                // ordinary decline door, exactly as a human who reads the
-                // refusal and does not click again (2026-11-26).
-                if (isFinalTournamentPurchaseRefusal(error)) {
-                  await this.declineHorseRebuyOffer(h.id, mayMutate);
-                  answered.add(h.id);
-                  recordResolved('declined');
-                  return 'declined';
+              const executePurchase = async (): Promise<void> => {
+                // State can change between reservation and this queued callback.
+                // service_role is not protected by the ordinary database freeze trigger.
+                if (!mayMutate() || isMaintenanceFrozen()) return;
+                if (
+                  timing?.promptUntilMs !== null &&
+                  timing?.promptUntilMs !== undefined &&
+                  Date.now() >= timing.promptUntilMs
+                ) {
+                  diagnostic('expired');
+                  return;
                 }
-                // A transport error can follow a committed purchase. Keep the
-                // decision grace open and re-read chips next pass; never eliminate
-                // this horse from a stale pre-rebuy snapshot.
-                this.requestUrgentEliminationSweepAfter(
-                  TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS
+                startedAtMs = Date.now();
+                diagnostic('purchase_started', undefined, startedAtMs);
+                const request = {
+                  p_tournament_id: this.tournamentId,
+                  p_user_id: h.id,
+                  p_rebuy_type: recoveryType,
+                  // null: let the server price it. Passing a client-side quote here
+                  // would only risk a spurious 'Price mismatch'.
+                  p_cost: null,
+                  p_chips: null,
+                  p_current_level: this.currentLevel,
+                };
+                let { data, error } = await supabase.rpc('process_tournament_rebuy', request);
+                // 20261119013430: a purchase whose bounty settle waited over its
+                // 500 ms lock bound (or whose player keys were busy) is refused
+                // with 55P03 TOURNAMENT_PURCHASE_PLAYER_BUSY before anything is
+                // written. It is the same idempotent request, so it is sent again
+                // in place, bounded, and only while the freeze gate, the
+                // mutation gate and the decision window still allow a purchase.
+                if (isTournamentPurchasePlayerBusy(error)) {
+                  ({ data, error } = await resendBusyTournamentPurchase(
+                    { data, error },
+                    () => supabase.rpc('process_tournament_rebuy', request),
+                    () =>
+                      mayMutate() &&
+                      !isMaintenanceFrozen() &&
+                      !(
+                        timing?.promptUntilMs !== null &&
+                        timing?.promptUntilMs !== undefined &&
+                        Date.now() >= timing.promptUntilMs
+                      ),
+                    TournamentManagerEliminations.HORSE_REBUY_BUSY_RETRIES
+                  ));
+                }
+                diagnostic(
+                  error || (data as { success?: boolean } | null)?.success !== true
+                    ? 'purchase_unproven'
+                    : 'purchased',
+                  error,
+                  startedAtMs
                 );
-                return 'unresolved';
+                if (!mayMutate()) return;
+                if (error || (data as { success?: boolean } | null)?.success !== true) {
+                  const message = error?.message ?? 'purchase response unproven';
+                  declined.set(message, (declined.get(message) || 0) + 1);
+                  // A refusal the same request cannot pass (23514, rolled back,
+                  // nothing bought) is the horse's final no, persisted through the
+                  // ordinary decline door, exactly as a human who reads the
+                  // refusal and does not click again (2026-11-26).
+                  if (isFinalTournamentPurchaseRefusal(error)) {
+                    await this.declineHorseRebuyOffer(h.id, mayMutate);
+                    answered.add(h.id);
+                    return;
+                  }
+                  // A transport error can follow a committed purchase. Keep the
+                  // decision grace open and re-read chips next pass; never eliminate
+                  // this horse from a stale pre-rebuy snapshot.
+                  this.requestUrgentEliminationSweepAfter(
+                    TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS
+                  );
+                  return;
+                }
+                answered.add(h.id);
+                rebought.add(h.id);
+              };
+              await executePurchase();
+              if (!wasRebought && rebought.has(h.id)) {
+                recordResolved('purchased');
+                return 'purchased';
               }
-              answered.add(h.id);
-              rebought.add(h.id);
-              recordResolved('purchased');
-              return 'purchased';
+              if (!wasAnswered && answered.has(h.id)) {
+                recordResolved('declined');
+                return 'declined';
+              }
+              return 'unresolved';
             } catch (error) {
               diagnostic('purchase_unproven', error, startedAtMs);
               this.requestUrgentEliminationSweepAfter(

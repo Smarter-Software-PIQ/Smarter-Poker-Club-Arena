@@ -1987,18 +1987,6 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
      *  domain rather than with one read from whatever hand is live now. */
     originalHand: OriginalHandFacts | null = null
   ): Promise<void> {
-    try {
-      await this.executePostHandTasks(players, persistenceGeneration, originalHand);
-    } finally {
-      this.prefetchedPendingMovesRead = null;
-    }
-  }
-
-  private async executePostHandTasks(
-    players: SeatedPlayer[],
-    persistenceGeneration: number,
-    originalHand: OriginalHandFacts | null = null
-  ): Promise<void> {
     /* ═══ THIS HAND'S RECORD IS CAPTURED BEFORE THE FIRST AWAIT (2026-08-31)
        Everything below used to read the live `this.currentHand*` fields and
        `this.handCount` between awaited database calls. Those fields belong to
@@ -4481,77 +4469,78 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     );
     if (!this.lifecycleCanMutate()) return;
 
-    // 5.7 CHIP CONTINUITY (Operation Table Stakes, Slice 0): the hand is
-    // settled, add-ons and horse rebuys have landed, so every seated player's
-    // stack is final for this boundary. Tell the database, which settles each
-    // stay clock and decides who is ahead of their money (running) and who is
-    // not (paused, remainder kept). Runs BEFORE any departure below so a
-    // horse's profit-target exit and a leave_pending seat are judged against
-    // the post-hand stack, never the pre-hand one.
-    await runStep('chip_continuity', false, async () => {
-      if (!isDiamondCash && !this.isTournamentTable()) {
-        // Overlap read-only cluster pending-seat-move enumeration strictly with
-        // chip_continuity (AFTER pending_addons/horse_rebuys/horse_top_ups have
-        // actually executed on the seats lane) and stamp move-plan generations so
-        // readCashHandDepartures discards any stale prefetch if a move plan lands
-        // or a horse departs before leave_pending runs (2026-12-15).
-        const clusterId = this.tableInfo?.cluster_id ?? null;
-        if (clusterId && this.lifecycleCanMutate()) {
-          const tableGen = tableMovesPlannedGeneration(this.tableId);
-          const gameGen = gameWideMovesPlannedGeneration(clusterId);
-          const planGen = movesPlannedGeneration(clusterId);
-          const promise = runWithEventDbPriority('high', () => pendingSeatMoves(this.tableId));
-          promise.catch(() => undefined);
-          this.prefetchedPendingMovesRead = { promise, clusterId, tableGen, gameGen, planGen };
-        } else {
-          this.prefetchedPendingMovesRead = null;
+    try {
+      // 5.7 CHIP CONTINUITY (Operation Table Stakes, Slice 0): the hand is
+      // settled, add-ons and horse rebuys have landed, so every seated player's
+      // stack is final for this boundary. Tell the database, which settles each
+      // stay clock and decides who is ahead of their money (running) and who is
+      // not (paused, remainder kept). Runs BEFORE any departure below so a
+      // horse's profit-target exit and a leave_pending seat are judged against
+      // the post-hand stack, never the pre-hand one.
+      await runStep('chip_continuity', false, async () => {
+        if (!isDiamondCash && !this.isTournamentTable()) {
+          // Overlap read-only cluster pending-seat-move enumeration strictly with
+          // chip_continuity (AFTER pending_addons/horse_rebuys/horse_top_ups have
+          // actually executed on the seats lane) and stamp move-plan generations so
+          // readCashHandDepartures discards any stale prefetch if a move plan lands
+          // or a horse departs before leave_pending runs (2026-12-15).
+          const clusterId = this.tableInfo?.cluster_id ?? null;
+          if (clusterId && this.lifecycleCanMutate()) {
+            const tableGen = tableMovesPlannedGeneration(this.tableId);
+            const gameGen = gameWideMovesPlannedGeneration(clusterId);
+            const planGen = movesPlannedGeneration(clusterId);
+            const promise = runWithEventDbPriority('high', () => pendingSeatMoves(this.tableId));
+            promise.catch(() => undefined);
+            this.prefetchedPendingMovesRead = { promise, clusterId, tableGen, gameGen, planGen };
+          } else {
+            this.prefetchedPendingMovesRead = null;
+          }
+          // HIT AND RUN (owner 2026-11-06): every player dealt into this hand
+          // carries its id, and the database advances their ten-hand count once
+          // for it (blinded-off seats included: they were dealt in).
+          await runWithEventDbPriority('high', () =>
+            this.chipContinuity.evaluate(
+              players.map((p) => ({
+                user_id: p.user_id,
+                stack: p.stack,
+                active: this.isContinuityActive(p.user_id),
+                ...(snap.dealtStacks.has(p.user_id) ? { hand_id: v_handId } : {}),
+              }))
+            )
+          );
+          if (!this.lifecycleCanMutate()) {
+            this.prefetchedPendingMovesRead = null;
+            return;
+          }
         }
-        // HIT AND RUN (owner 2026-11-06): every player dealt into this hand
-        // carries its id, and the database advances their ten-hand count once
-        // for it (blinded-off seats included: they were dealt in).
-        await runWithEventDbPriority('high', () =>
-          this.chipContinuity.evaluate(
-            players.map((p) => ({
-              user_id: p.user_id,
-              stack: p.stack,
-              active: this.isContinuityActive(p.user_id),
-              ...(snap.dealtStacks.has(p.user_id) ? { hand_id: v_handId } : {}),
-            }))
-          )
-        );
-        if (!this.lifecycleCanMutate()) {
-          this.prefetchedPendingMovesRead = null;
-          return;
-        }
-      }
-    });
-    if (!this.lifecycleCanMutate()) return;
+      });
+      if (!this.lifecycleCanMutate()) return;
 
-    // 5.5 Auto-Cashout successful horses (bankroll management)
-    // Always wait until right before they are the Big Blind to leave.
-    await runStep('horse_cashouts', false, async () => {
-      if (!isDiamondCash && !this.isTournamentTable() && players.length >= 2) {
-        const maxBuyIn = this.tableInfo?.max_buy_in
-          ? Number(this.tableInfo.max_buy_in)
-          : (this.tableInfo?.big_blind || 2) * 200;
+      // 5.5 Auto-Cashout successful horses (bankroll management)
+      // Always wait until right before they are the Big Blind to leave.
+      await runStep('horse_cashouts', false, async () => {
+        if (!isDiamondCash && !this.isTournamentTable() && players.length >= 2) {
+          const maxBuyIn = this.tableInfo?.max_buy_in
+            ? Number(this.tableInfo.max_buy_in)
+            : (this.tableInfo?.big_blind || 2) * 200;
 
-        // Calculate who will be the next Big Blind — AUDIT FIX 2026-07-19:
-        // seat-based from the current button. Next hand's button is the next
-        // occupied seat clockwise from lastButtonSeat; BB is one seat past SB
-        // (HU: BB is the non-button, i.e. one seat past the button).
-        // Uses the SAME predictButtonSeat as getSBSeatIndex, getBBSeatIndex and
-        // the rotation itself. This was a fourth, independent walk over the raw
-        // roster, so once new players stopped being button-eligible it could
-        // name a different next button than the deal actually uses — and this
-        // one decides when a horse stands up to dodge the big blind, so
-        // disagreeing means it leaves on the wrong hand.
-        const nextButtonSeat = this.predictButtonSeat(players);
-        const nextSbSeat =
-          players.length === 2 ? nextButtonSeat : this.getNextSeat(nextButtonSeat, players);
-        const nextBbSeat = this.getNextSeat(nextSbSeat, players);
-        const nextBbPlayer = players.find((p) => p.seat_number === nextBbSeat);
+          // Calculate who will be the next Big Blind — AUDIT FIX 2026-07-19:
+          // seat-based from the current button. Next hand's button is the next
+          // occupied seat clockwise from lastButtonSeat; BB is one seat past SB
+          // (HU: BB is the non-button, i.e. one seat past the button).
+          // Uses the SAME predictButtonSeat as getSBSeatIndex, getBBSeatIndex and
+          // the rotation itself. This was a fourth, independent walk over the raw
+          // roster, so once new players stopped being button-eligible it could
+          // name a different next button than the deal actually uses — and this
+          // one decides when a horse stands up to dodge the big blind, so
+          // disagreeing means it leaves on the wrong hand.
+          const nextButtonSeat = this.predictButtonSeat(players);
+          const nextSbSeat =
+            players.length === 2 ? nextButtonSeat : this.getNextSeat(nextButtonSeat, players);
+          const nextBbSeat = this.getNextSeat(nextSbSeat, players);
+          const nextBbPlayer = players.find((p) => p.seat_number === nextBbSeat);
 
-        /* BANK THE WIN (owner 2026-11-10, HorseBankTheWin). The line is 4-6x
+          /* BANK THE WIN (owner 2026-11-10, HorseBankTheWin). The line is 4-6x
            the horse's own starting stack. A big pot (net half a starting
            stack or more) holds it one more orbit; the exit is taken at the
            boundary right before its next big blind, and only once every hand
@@ -4564,166 +4553,161 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
            move, a reconnect or an engine replacement cannot reset them. The
            in-memory count below stands in only while the database does not
            yet report them (before the migration installs). */
-        const seatedIds = new Set(players.map((p) => p.user_id));
-        for (const id of [...this.horseHandsSinceBigPot.keys()])
-          if (!seatedIds.has(id)) this.horseHandsSinceBigPot.delete(id);
-        const bankStart = (userId: string): number => {
-          const row = this.chipContinuity?.row(userId);
-          return row?.start_basis ?? startingStackFor(row?.baseline, maxBuyIn);
-        };
-        for (const p of players) {
-          // Identification only: the big pot hold is a horse's own exit rule.
-          const before = p.is_horse ? snap.dealtStacks.get(p.user_id) : undefined;
-          if (before !== undefined && isBigPot(before, p.stack, bankStart(p.user_id))) {
-            this.horseHandsSinceBigPot.set(p.user_id, 0);
-          } else {
-            const since = this.horseHandsSinceBigPot.get(p.user_id);
-            if (since !== undefined) {
-              if (orbitHandsOwed(since + 1, players.length) === 0)
-                this.horseHandsSinceBigPot.delete(p.user_id);
-              else this.horseHandsSinceBigPot.set(p.user_id, since + 1);
+          const seatedIds = new Set(players.map((p) => p.user_id));
+          for (const id of [...this.horseHandsSinceBigPot.keys()])
+            if (!seatedIds.has(id)) this.horseHandsSinceBigPot.delete(id);
+          const bankStart = (userId: string): number => {
+            const row = this.chipContinuity?.row(userId);
+            return row?.start_basis ?? startingStackFor(row?.baseline, maxBuyIn);
+          };
+          for (const p of players) {
+            // Identification only: the big pot hold is a horse's own exit rule.
+            const before = p.is_horse ? snap.dealtStacks.get(p.user_id) : undefined;
+            if (before !== undefined && isBigPot(before, p.stack, bankStart(p.user_id))) {
+              this.horseHandsSinceBigPot.set(p.user_id, 0);
+            } else {
+              const since = this.horseHandsSinceBigPot.get(p.user_id);
+              if (since !== undefined) {
+                if (orbitHandsOwed(since + 1, players.length) === 0)
+                  this.horseHandsSinceBigPot.delete(p.user_id);
+                else this.horseHandsSinceBigPot.set(p.user_id, since + 1);
+              }
             }
           }
-        }
 
-        const stackCeiling = horseCashStackCeilingChips({
-          ceilingBB: horseCashStackCeilingBBFrom(snap.runtimeSettings),
-          variant: this.tableInfo?.game_variant,
-          bigBlind: this.tableInfo?.big_blind,
-          maxBuyIn,
-        });
-        const cashedOutHorses = players.filter((p) => {
-          if (!p.is_horse) return false;
-          const row = this.chipContinuity?.row(p.user_id);
-          if (row && hitRunHandsRemaining(row, p.stack) > 0) return false;
-          const bank = {
-            horseId: p.user_id,
-            stack: p.stack,
-            startingStack: bankStart(p.user_id),
-            handsSinceBigPot:
-              row && row.hands_since_big_pot !== undefined
-                ? (row.hands_since_big_pot ?? undefined)
-                : this.horseHandsSinceBigPot.get(p.user_id),
-            playersAtTable: players.length,
-            nextHandIsBigBlind: p.user_id === nextBbPlayer?.user_id,
-          };
-          if (shouldBankTheWin(bank)) return true;
-          /* HORSE CASH STACK CEILING (HorseCashStackCeiling, runtime setting
+          const stackCeiling = horseCashStackCeilingChips({
+            ceilingBB: horseCashStackCeilingBBFrom(snap.runtimeSettings),
+            variant: this.tableInfo?.game_variant,
+            bigBlind: this.tableInfo?.big_blind,
+            maxBuyIn,
+          });
+          const cashedOutHorses = players.filter((p) => {
+            if (!p.is_horse) return false;
+            const row = this.chipContinuity?.row(p.user_id);
+            if (row && hitRunHandsRemaining(row, p.stack) > 0) return false;
+            const bank = {
+              horseId: p.user_id,
+              stack: p.stack,
+              startingStack: bankStart(p.user_id),
+              handsSinceBigPot:
+                row && row.hands_since_big_pot !== undefined
+                  ? (row.hands_since_big_pot ?? undefined)
+                  : this.horseHandsSinceBigPot.get(p.user_id),
+              playersAtTable: players.length,
+              nextHandIsBigBlind: p.user_id === nextBbPlayer?.user_id,
+            };
+            if (shouldBankTheWin(bank)) return true;
+            /* HORSE CASH STACK CEILING (HorseCashStackCeiling, runtime setting
              horse.cashStackCeilingBB, 0 = off; PLO4/PLO5 cash only). Above
              the ceiling the same exit is due under the same orbit and big
              blind rules, and only while the game keeps running without it. */
-          if (stackCeiling === null) return false;
-          return (
-            shouldBankTheWin({ ...bank, stackCeiling }) &&
-            ceilingExitKeepsTheGame(
-              players.length,
-              Number(this.tableInfo?.max_players) || players.length
-            )
-          );
-        });
+            if (stackCeiling === null) return false;
+            return (
+              shouldBankTheWin({ ...bank, stackCeiling }) &&
+              ceilingExitKeepsTheGame(
+                players.length,
+                Number(this.tableInfo?.max_players) || players.length
+              )
+            );
+          });
 
-        for (const horse of cashedOutHorses) {
-          if (!this.lifecycleCanMutate()) return;
-          /* A SEAT STAYS UNTIL ITS POT HAS BEEN PUSHED (2026-11-15). This step
+          for (const horse of cashedOutHorses) {
+            if (!this.lifecycleCanMutate()) return;
+            /* A SEAT STAYS UNTIL ITS POT HAS BEEN PUSHED (2026-11-15). This step
              runs while the hand is still being presented, and a horse that
              banks the win is, by construction, usually the player the pot is
              about to fly to. The decision stands; the cash-out waits for the
              completion hold and runs at the next-hand boundary (no seat move
              may carry the seat away meanwhile). */
-          if (horse.occupancy_id && this.holdsSeatForPresentation(horse.user_id)) {
-            this.deferredBankTheWin.set(horse.user_id, horse);
-            this.noteHeldDeparture(horse.user_id, horse.occupancy_id);
-            continue;
-          }
-          const outcome = await this.bankTheWinExit(horse);
-          if (outcome === 'stop') {
-            this.prefetchedPendingMovesRead = null;
-            return;
-          }
-          if (outcome === 'left') {
-            this.wakeClusterGame('seat_left');
-            this.prefetchedPendingMovesRead = null;
+            if (horse.occupancy_id && this.holdsSeatForPresentation(horse.user_id)) {
+              this.deferredBankTheWin.set(horse.user_id, horse);
+              this.noteHeldDeparture(horse.user_id, horse.occupancy_id);
+              continue;
+            }
+            const outcome = await this.bankTheWinExit(horse);
+            if (outcome === 'stop') return;
+            if (outcome === 'left') this.wakeClusterGame('seat_left');
+            if (outcome === 'left') this.prefetchedPendingMovesRead = null;
           }
         }
-      }
-    });
-    if (!this.lifecycleCanMutate()) return;
-
-    // 5.6 TABLE TALK (Phase 10, 2026-10-06): one ordinary chat line from a
-    // seated horse after a cash hand, exactly the table_chat row a browser
-    // writes. Settlement hands over the hand it captured above and never
-    // waits for the network: the gate (both owner switches, cached 30 s,
-    // fail closed), the claim ledger and the chat write all live in
-    // services/HorseTableTalk.ts, and the mode ships disabled. Not a money
-    // step; diamond cash and tournaments are skipped like the horse steps
-    // above it.
-    await runStep('horse_table_talk', false, async () => {
+      });
       if (!this.lifecycleCanMutate()) return;
-      // Dan 2026-10-21: a horse beaten at showdown sometimes throws something
-      // at the winner (and a winner, now and then, at someone it beat), on any
-      // table a person could throw at. Chat stays cash only, as for a person.
-      this.detachTableWork(
-        'gestureAfterHand',
-        gestureAfterHand(buildTableTalkInput(snap, players, this.tableInfo))
-      );
-      if (isDiamondCash || this.isTournamentTable()) return;
-      this.detachTableWork(
-        'speakAtTheFelt',
-        speakAtTheFelt(buildTableTalkInput(snap, players, this.tableInfo))
-      );
-    });
-    if (!this.lifecycleCanMutate()) return;
 
-    // 5.9 FIX 143: Bible V8 §7.12 — Apply deferred sit-outs now that the hand is over
-    await runStep('deferred_sitouts', false, async () => {
-      if (this.lifecycleCanMutate() && this.pendingSitOut.size > 0) {
-        for (const userId of this.pendingSitOut) {
-          this.disconnectEngine.sitOut(this.tableId, userId, 'voluntary');
-          console.log(`[ServerTableEngine:${this.tableId}] Deferred sit-out applied: ${userId}`);
+      // 5.6 TABLE TALK (Phase 10, 2026-10-06): one ordinary chat line from a
+      // seated horse after a cash hand, exactly the table_chat row a browser
+      // writes. Settlement hands over the hand it captured above and never
+      // waits for the network: the gate (both owner switches, cached 30 s,
+      // fail closed), the claim ledger and the chat write all live in
+      // services/HorseTableTalk.ts, and the mode ships disabled. Not a money
+      // step; diamond cash and tournaments are skipped like the horse steps
+      // above it.
+      await runStep('horse_table_talk', false, async () => {
+        if (!this.lifecycleCanMutate()) return;
+        // Dan 2026-10-21: a horse beaten at showdown sometimes throws something
+        // at the winner (and a winner, now and then, at someone it beat), on any
+        // table a person could throw at. Chat stays cash only, as for a person.
+        this.detachTableWork(
+          'gestureAfterHand',
+          gestureAfterHand(buildTableTalkInput(snap, players, this.tableInfo))
+        );
+        if (isDiamondCash || this.isTournamentTable()) return;
+        this.detachTableWork(
+          'speakAtTheFelt',
+          speakAtTheFelt(buildTableTalkInput(snap, players, this.tableInfo))
+        );
+      });
+      if (!this.lifecycleCanMutate()) return;
+
+      // 5.9 FIX 143: Bible V8 §7.12 — Apply deferred sit-outs now that the hand is over
+      await runStep('deferred_sitouts', false, async () => {
+        if (this.lifecycleCanMutate() && this.pendingSitOut.size > 0) {
+          for (const userId of this.pendingSitOut) {
+            this.disconnectEngine.sitOut(this.tableId, userId, 'voluntary');
+            console.log(`[ServerTableEngine:${this.tableId}] Deferred sit-out applied: ${userId}`);
+          }
+          this.pendingSitOut.clear();
         }
-        this.pendingSitOut.clear();
-      }
-    });
-    if (!this.lifecycleCanMutate()) return;
+      });
+      if (!this.lifecycleCanMutate()) return;
 
-    // 6. Process leave-pending players (cash games only)
-    await runStep('leave_pending', true, async (diagnostic) => {
-      if (!this.isTournamentTable()) {
-        // Round 57: processLeavePending reports the user_ids it cashed out;
-        // we use that to unregister DisconnectEngine tracking so player states
-        // don't leak. Without this every leaver leaves a ghost FSM entry that
-        // persists in hand_state_snapshots.disconnect_states forever.
-        // Round 64: extended to also call timeBankEngine.removePlayer so the
-        // playerBanks Map sheds its entry too - same architectural fix.
-        // 2026-09-11: that teardown now lives in tearDownDepartedSeats(), so
-        // it can also run for a departure an EARLIER attempt or boundary made
-        // and then lost when its sweep threw after the money had moved.
-        diagnostic?.phase('local_teardown');
-        this.tearDownDepartedSeats();
-        const { cashedOutIds, pendingMoves } = await this.readCashHandDepartures(diagnostic);
-        const afterDepartures = this.lifecycleCanMutate();
-        this.recordLeavePendingGuard(diagnostic, 'after_departures', afterDepartures);
-        if (!afterDepartures) return;
-        diagnostic?.phase('local_teardown');
-        this.tearDownDepartedSeats(cashedOutIds);
-        if (cashedOutIds.length > 0) this.wakeClusterGame('seat_left');
-        // MUST-MOVE (Slice 2): planned moves land here, at the hand boundary,
-        // after the leavers. A move is not a leave: no cash-out, no clock.
-        // A Main vacancy takes this completed hand boundary, including a
-        // must-move planned while this hand was running. Requiring its notice
-        // at the next deal made the player play one entire extra feeder hand.
-        // Swaps and other move reasons keep their existing announcement rule.
-        // Keep the complete list for durable swap-hold reconciliation; the
-        // executor selects which moves may land at this completed boundary.
-        await this.executePendingSeatMoves({ announcedOnly: true }, pendingMoves, diagnostic);
-        const afterMirrors = this.lifecycleCanMutate();
-        this.recordLeavePendingGuard(diagnostic, 'after_move_mirrors', afterMirrors);
-        if (!afterMirrors) return;
-      }
-    });
-    if (!this.lifecycleCanMutate()) return;
+      // 6. Process leave-pending players (cash games only)
+      await runStep('leave_pending', true, async (diagnostic) => {
+        if (!this.isTournamentTable()) {
+          // Round 57: processLeavePending reports the user_ids it cashed out;
+          // we use that to unregister DisconnectEngine tracking so player states
+          // don't leak. Without this every leaver leaves a ghost FSM entry that
+          // persists in hand_state_snapshots.disconnect_states forever.
+          // Round 64: extended to also call timeBankEngine.removePlayer so the
+          // playerBanks Map sheds its entry too - same architectural fix.
+          // 2026-09-11: that teardown now lives in tearDownDepartedSeats(), so
+          // it can also run for a departure an EARLIER attempt or boundary made
+          // and then lost when its sweep threw after the money had moved.
+          diagnostic?.phase('local_teardown');
+          this.tearDownDepartedSeats();
+          const { cashedOutIds, pendingMoves } = await this.readCashHandDepartures(diagnostic);
+          const afterDepartures = this.lifecycleCanMutate();
+          this.recordLeavePendingGuard(diagnostic, 'after_departures', afterDepartures);
+          if (!afterDepartures) return;
+          diagnostic?.phase('local_teardown');
+          this.tearDownDepartedSeats(cashedOutIds);
+          if (cashedOutIds.length > 0) this.wakeClusterGame('seat_left');
+          // MUST-MOVE (Slice 2): planned moves land here, at the hand boundary,
+          // after the leavers. A move is not a leave: no cash-out, no clock.
+          // A Main vacancy takes this completed hand boundary, including a
+          // must-move planned while this hand was running. Requiring its notice
+          // at the next deal made the player play one entire extra feeder hand.
+          // Swaps and other move reasons keep their existing announcement rule.
+          // Keep the complete list for durable swap-hold reconciliation; the
+          // executor selects which moves may land at this completed boundary.
+          await this.executePendingSeatMoves({ announcedOnly: true }, pendingMoves, diagnostic);
+          const afterMirrors = this.lifecycleCanMutate();
+          this.recordLeavePendingGuard(diagnostic, 'after_move_mirrors', afterMirrors);
+          if (!afterMirrors) return;
+        }
+      });
+      if (!this.lifecycleCanMutate()) return;
 
-    /* THE NEXT CASH DEAL DOES NOT WAIT FOR THE RECOUNT (2026-11-09). Dan
+      /* THE NEXT CASH DEAL DOES NOT WAIT FOR THE RECOUNT (2026-11-09). Dan
        2026-11-05: the next cash hand starts within two seconds. Everything the
        next hand is dealt from is settled once the lanes reach this line: the
        record, the envelope, the committed stacks, add-ons, horse funding, the
@@ -4737,92 +4721,97 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
        after it as settlement still in flight: stop, the drain and every
        hasSettlementInFlight() reader keep waiting for them exactly as before.
        Tournament tables keep the whole barrier. */
-    const dealReady = this.dealWaitsForRecount() ? null : Promise.all([lanes.record, lanes.seats]);
-    // Observed below; an early lifecycle return must not leave it unhandled.
-    dealReady?.catch(() => undefined);
+      const dealReady = this.dealWaitsForRecount()
+        ? null
+        : Promise.all([lanes.record, lanes.seats]);
+      // Observed below; an early lifecycle return must not leave it unhandled.
+      dealReady?.catch(() => undefined);
 
-    // The previous hand's recount runs after its deal (below); this one is
-    // never sent before it has answered, so recounts land in hand order. Read
-    // HERE, when the step is queued: by the time a serialized lane (insurance,
-    // a BBJ hit) runs the step, the continuation below has already published
-    // THIS hand's tail, and a step that waited on its own tail never ends.
-    const previousRecount = this.tableUnlockTail;
+      // The previous hand's recount runs after its deal (below); this one is
+      // never sent before it has answered, so recounts land in hand order. Read
+      // HERE, when the step is queued: by the time a serialized lane (insurance,
+      // a BBJ hit) runs the step, the continuation below has already published
+      // THIS hand's tail, and a step that waited on its own tail never ends.
+      const previousRecount = this.tableUnlockTail;
 
-    // SETTLEMENT STEP 15: Unlock table — authoritative recount, ready for next hand
-    await runStep('table_unlock', true, async () => {
-      if (previousRecount) await previousRecount;
-      if (!this.lifecycleCanMutate()) return;
-      // Fresh authoritative recount, with no update request when the stored
-      // summary already agrees. Unavailable reads stay unknown, never zero,
-      // and a generation that loses lifecycle authority cannot repair or emit.
-      const finalCount = await runWithEventDbPriority('high', () =>
-        reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate())
-      );
-      if (!this.lifecycleCanMutate()) return;
+      // SETTLEMENT STEP 15: Unlock table — authoritative recount, ready for next hand
+      await runStep('table_unlock', true, async () => {
+        if (previousRecount) await previousRecount;
+        if (!this.lifecycleCanMutate()) return;
+        // Fresh authoritative recount, with no update request when the stored
+        // summary already agrees. Unavailable reads stay unknown, never zero,
+        // and a generation that loses lifecycle authority cannot repair or emit.
+        const finalCount = await runWithEventDbPriority('high', () =>
+          reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate())
+        );
+        if (!this.lifecycleCanMutate()) return;
 
-      // Phase X5 (2026-04-28): emit table_unlocked event paired with the
-      // table_locked emitted at the start of settlement. Bible V8 §1.16.
-      // If the DB recount was unavailable, fall back to the engine's in-memory
-      // seat list for the event only: the unlock event must still pair with
-      // table_locked, and the in-memory roster is known state, not a
-      // fabricated zero. Table status itself was left unchanged above.
-      const unlockedCount = finalCount ?? this.seatedPlayers.length;
-      this.hub?.emitEvent(this.tableId, {
-        type: 'table_unlocked',
-        table_id: this.tableId,
-        hand_number: snap.handNumber,
-        seated_count: unlockedCount,
-        next_state: unlockedCount >= 2 ? 'running' : 'waiting',
-        timestamp: Date.now(),
+        // Phase X5 (2026-04-28): emit table_unlocked event paired with the
+        // table_locked emitted at the start of settlement. Bible V8 §1.16.
+        // If the DB recount was unavailable, fall back to the engine's in-memory
+        // seat list for the event only: the unlock event must still pair with
+        // table_locked, and the in-memory roster is known state, not a
+        // fabricated zero. Table status itself was left unchanged above.
+        const unlockedCount = finalCount ?? this.seatedPlayers.length;
+        this.hub?.emitEvent(this.tableId, {
+          type: 'table_unlocked',
+          table_id: this.tableId,
+          hand_number: snap.handNumber,
+          seated_count: unlockedCount,
+          next_state: unlockedCount >= 2 ? 'running' : 'waiting',
+          timestamp: Date.now(),
+        });
       });
-    });
-    if (!this.lifecycleCanMutate()) return;
+      if (!this.lifecycleCanMutate()) return;
 
-    // Both lanes must land before the barrier releases the next deal.
-    const finishLanesTiming = stageTiming.start('lane_join', 'barrier');
-    if (dealReady) {
+      // Both lanes must land before the barrier releases the next deal.
+      const finishLanesTiming = stageTiming.start('lane_join', 'barrier');
+      if (dealReady) {
+        try {
+          await dealReady;
+          finishLanesTiming('returned');
+        } catch (error) {
+          finishLanesTiming('threw');
+          throw error;
+        }
+        const recount = Promise.all([lanes.record, lanes.seats]).then(() => {
+          stageTiming.complete();
+          // A HAND ENDED (2026-09-05): leavers cashed out, announced moves
+          // landed, the recount is written. The ClusterController tick is woken
+          // so a must-move plan or a break decision follows this boundary.
+          if (this.lifecycleCanMutate()) this.wakeClusterGame('hand_complete');
+        });
+        const tail = recount.catch((error) =>
+          reportError(error, `ServerTableEngine.${this.tableId}.table_unlock_tail_failed`, {
+            handNumber: snap.handNumber,
+          })
+        );
+        this.tableUnlockTail = tail;
+        this.trackSettlementInFlight(tail);
+        void tail
+          .then(() => {
+            if (this.tableUnlockTail === tail) this.tableUnlockTail = null;
+          })
+          .catch(() => undefined);
+        return;
+      }
       try {
-        await dealReady;
+        await Promise.all([lanes.record, lanes.seats]);
         finishLanesTiming('returned');
+        stageTiming.complete();
       } catch (error) {
         finishLanesTiming('threw');
         throw error;
       }
-      const recount = Promise.all([lanes.record, lanes.seats]).then(() => {
-        stageTiming.complete();
-        // A HAND ENDED (2026-09-05): leavers cashed out, announced moves
-        // landed, the recount is written. The ClusterController tick is woken
-        // so a must-move plan or a break decision follows this boundary.
-        if (this.lifecycleCanMutate()) this.wakeClusterGame('hand_complete');
-      });
-      const tail = recount.catch((error) =>
-        reportError(error, `ServerTableEngine.${this.tableId}.table_unlock_tail_failed`, {
-          handNumber: snap.handNumber,
-        })
-      );
-      this.tableUnlockTail = tail;
-      this.trackSettlementInFlight(tail);
-      void tail
-        .then(() => {
-          if (this.tableUnlockTail === tail) this.tableUnlockTail = null;
-        })
-        .catch(() => undefined);
-      return;
-    }
-    try {
-      await Promise.all([lanes.record, lanes.seats]);
-      finishLanesTiming('returned');
-      stageTiming.complete();
-    } catch (error) {
-      finishLanesTiming('threw');
-      throw error;
-    }
 
-    // Settlement pipeline complete - table unlocked for next hand.
-    // A HAND ENDED (2026-09-05): leavers cashed out, announced moves landed,
-    // the recount is written. The game's ClusterController tick is woken so a
-    // must-move plan or a break decision follows this boundary, not the clock.
-    this.wakeClusterGame('hand_complete');
+      // Settlement pipeline complete - table unlocked for next hand.
+      // A HAND ENDED (2026-09-05): leavers cashed out, announced moves landed,
+      // the recount is written. The game's ClusterController tick is woken so a
+      // must-move plan or a break decision follows this boundary, not the clock.
+      this.wakeClusterGame('hand_complete');
+    } finally {
+      this.prefetchedPendingMovesRead = null;
+    }
   }
 
   /**

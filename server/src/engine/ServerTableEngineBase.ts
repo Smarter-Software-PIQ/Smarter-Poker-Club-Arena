@@ -11747,9 +11747,16 @@ export abstract class ServerTableEngineBase {
     )
       return;
     // Mark the deliberate pause phase at the gate itself so no caller (such as
-    // a break arriving right after startRestBlindRead) can leave loopPhase on
-    // 'refresh_blinds' and pollute nextHandGap with a 5-minute break duration.
-    this.setLoopPhase('parked_for_pause');
+    // a break or tournament seat-move arriving right after startRestBlindRead)
+    // can leave loopPhase on 'refresh_blinds' or 'announce_seat_moves' and
+    // pollute nextHandGap with a pause duration.
+    this.setLoopPhase(
+      this.tournamentMovePauseOwners.size > 0
+        ? 'tournament_move_pause'
+        : this.terminalCloseoutPaused
+          ? 'terminal_closeout_pause'
+          : 'parked_for_pause'
+    );
     // Bible V8 §3.1: Table FSM — running → paused. GUARDED: the FSM has no
     // waiting → paused edge, and this gate is now reachable from the idle
     // branches where the table sits in 'waiting'. An unguarded transition
