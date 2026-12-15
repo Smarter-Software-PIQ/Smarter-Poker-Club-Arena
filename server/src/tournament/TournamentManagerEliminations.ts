@@ -1750,10 +1750,18 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
            * placed; sequential reads were never a consistent snapshot either.
            */
           this.noteEliminationSweepStep('db:tournament_players');
-          const batchPrefetch = this.prefetchBustBatch(
-            bustedOrdered.map((p) => p.user_id),
-            latestPendingCandidateIdByUser
-          ).catch(() => undefined);
+          // Batch-prefetch bust guards and PKO evidence for multi-bust batches
+          // (bustedOrdered.length > 1), replacing O(N) per-bust PostgREST reads
+          // with one parallel wave overlapped with takenRead/unplacedRead. Single-
+          // bust sweeps already overlap via readBustGuard/prefetchBustEvidence and
+          // keep their exact 5-read bust-stage footprint.
+          const batchPrefetch =
+            bustedOrdered.length > 1
+              ? this.prefetchBustBatch(
+                  bustedOrdered.map((p) => p.user_id),
+                  latestPendingCandidateIdByUser
+                ).catch(() => undefined)
+              : Promise.resolve();
           const [takenRead, unplacedRead] = await Promise.all([
             fetchAllRows<{ id: string; position: number }>(
               (cursor, pageSize) => {

@@ -235,10 +235,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     // original operation id.
     if (
       !this.hourlyCashOperationId &&
-      hourlyCashCloseCannotApply(
-        this.seatedPlayers.length,
-        this.seatedPlayers.some((p) => !p.is_horse)
-      )
+      hourlyCashCloseCannotApply(this.seatedPlayers.length, this.humansSeated() > 0)
     )
       return false;
     const releaseBoundary = await this.acquireSeatBoundary();

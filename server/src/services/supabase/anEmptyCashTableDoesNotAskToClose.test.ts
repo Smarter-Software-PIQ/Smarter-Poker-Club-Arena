@@ -131,7 +131,7 @@ describe('an empty cash table does not ask to close', () => {
     expect(body).toContain('!this.hourlyCashOperationId');
     expect(body).toContain('hourlyCashCloseCannotApply(');
     expect(body).toContain('this.seatedPlayers.length');
-    expect(body).toContain('this.seatedPlayers.some((p) => !p.is_horse)');
+    expect(body).toContain('this.humansSeated() > 0');
   });
 
   it('leadership bounce or release clears the proof even when no close RPC fired meanwhile', async () => {

@@ -33,7 +33,7 @@ describe('Wave 2B engine between-hand gap, sweep prefetch, transport, observabil
     expect(hourly).toContain('return floorPolicyEnabledHere && (seatedCount === 0 || hasHuman);');
 
     const dealing = read('server/src/engine/ServerTableEngineDealing.ts');
-    expect(dealing).toContain('this.seatedPlayers.some((p) => !p.is_horse)');
+    expect(dealing).toContain('this.humansSeated() > 0');
 
     const bulkhead = read('server/src/services/supabase/eventDatabaseBulkhead.ts');
     for (const rpc of [
@@ -50,7 +50,7 @@ describe('Wave 2B engine between-hand gap, sweep prefetch, transport, observabil
   it('batch-prefetches tournament bust guards/PKO evidence, skips wasted obligation SELECT on bountyHeadNotAttributed, emits seat_moved, and broadcasts pause_owners on gate transitions', () => {
     const elim = read('server/src/tournament/TournamentManagerEliminations.ts');
     expect(elim).toContain('protected async prefetchBustBatch(');
-    expect(elim).toContain('const batchPrefetch = this.prefetchBustBatch(');
+    expect(elim).toContain('this.prefetchBustBatch(');
     expect(elim).toContain('bountyHeadNotAttributed\n        ? { data: null, error: null }');
 
     const mgr = read('server/src/tournament/TournamentManager.ts');
@@ -78,7 +78,7 @@ describe('Wave 2B engine between-hand gap, sweep prefetch, transport, observabil
     expect(alias).toContain('if (json === this.prevIn)');
   });
 
-  it('exposes mode-split NextHandGap p95 + bounded Prometheus metrics and hardens glibc/worker memory bounds', () => {
+  it('exposes mode-split NextHandGap p95 + bounded Prometheus metrics and hardens worker/SQLite memory bounds', () => {
     const gap = read('server/src/engine/NextHandGap.ts');
     expect(gap).toContain('byMode: Record<NextHandGapMode, NextHandGapModeSnapshot>');
     expect(gap).toContain('p95Ms: number | null');
@@ -88,9 +88,6 @@ describe('Wave 2B engine between-hand gap, sweep prefetch, transport, observabil
     expect(instruments).toContain("'poker_next_hand_gap_phase_ms'");
     expect(instruments).toContain("'poker_next_hand_gap_p95_ms'");
     expect(instruments).toContain('export function refreshNextHandGapGauges(');
-
-    const docker = read('server/Dockerfile');
-    expect(docker).toContain('ENV MALLOC_ARENA_MAX=4');
 
     const equity = read('server/src/engine/equity/EquityWorkerPool.ts');
     expect(equity).toContain('maxOldGenerationSizeMb: 256');

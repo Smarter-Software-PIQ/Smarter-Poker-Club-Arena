@@ -107,7 +107,7 @@ describe('Wave 2B behavioral hardening: TableStateHub, SeatAliasBook, and mode-s
 
   it('publishes mode-split next-hand gap histograms and rolling gauges to alwaysOnRegistry', () => {
     const rec = new NextHandGapRecorder(1500);
-    const now = Date.now();
+    const now = Date.UTC(2026, 11, 15, 7, 0, 0);
     const cashSample = {
       tableId: 't-cash',
       mode: 'cash' as const,
