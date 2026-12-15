@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { selectBoundaryHoldBanner } from '../src/utils/boundaryHoldBanner';
 
 const ROOT = join(__dirname, '..');
 const read = (rel: string) => readFileSync(join(ROOT, rel), 'utf8');
@@ -56,12 +57,36 @@ describe('Wave 2A client tournament UX and standings burst hardening', () => {
   });
 
   it('guards boundaryHoldBanner against active breaks/maintenance, recovers handForHand via TournamentHudSnapshot, and supports final_table_deal + solo balancing', () => {
-    const banner = read('src/utils/boundaryHoldBanner.ts');
-    expect(banner).toContain(
-      "if (input.breakActive === true || owners.includes('maintenance')) return null;"
-    );
-    expect(banner).toContain("if (owners.includes('final_table_deal'))");
-    expect(banner).toContain('if (input.awaitingBalance === true)');
+    expect(
+      selectBoundaryHoldBanner({
+        isTournament: true,
+        isHandInProgress: false,
+        handForHand: true,
+        pauseOwners: ['hand_for_hand'],
+        breakActive: true,
+      })
+    ).toBeNull();
+    expect(
+      selectBoundaryHoldBanner({
+        isTournament: true,
+        isHandInProgress: false,
+        pauseOwners: ['hand_for_hand', 'maintenance'],
+      })
+    ).toBeNull();
+    expect(
+      selectBoundaryHoldBanner({
+        isTournament: true,
+        isHandInProgress: false,
+        pauseOwners: ['final_table_deal'],
+      })
+    ).toMatchObject({ kind: 'final_table_deal' });
+    expect(
+      selectBoundaryHoldBanner({
+        isTournament: true,
+        isHandInProgress: false,
+        awaitingBalance: true,
+      })
+    ).toMatchObject({ kind: 'awaiting_balance' });
 
     const hud = read('src/components/tournament/TournamentHUD.tsx');
     expect(hud).toContain('handForHand?: boolean;');
