@@ -44,10 +44,15 @@ describe('Wave 3C database sargable thaw predicates and rebuy/promo/capture hot-
     expect(sql).toContain(
       '-- @replaces-md5: public.fn_ca_table_stall_watch_tick(bigint)=980cdfbbe5a92639073a394d8c824f56'
     );
+    expect(sql).toContain(
+      '-- @replaces-md5: smarter_private.original_inventory_proof_sources_match()=4c071fd9f434ab6ca1da7830dc997644'
+    );
     expect(sql).toContain('cfbf54996273ce2c33e29ebb8023520f');
     expect(sql).toContain('b9ea228e49fbe79328565997eb3a4d3f');
+    expect(sql).toContain('42c261945f2b137a285ff3cfd57894ab');
     expect(sql).toContain('AND t.release_target_at > v_now');
     expect(sql).toContain('-- @probe-for: public.fn_active_maintenance_release_boundary');
+    expect(sql).toContain('-- @probe-for: smarter_private.original_inventory_proof_sources_match');
     expect(sql).toContain('-- @probe-exempt: public.fn_ca_table_stall_watch_tick');
     expect(sql).toContain('-- @live-proof:');
   });

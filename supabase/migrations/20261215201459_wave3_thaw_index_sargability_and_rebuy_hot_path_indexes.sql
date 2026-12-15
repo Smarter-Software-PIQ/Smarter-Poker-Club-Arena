@@ -40,8 +40,9 @@
 --
 -- @replaces-md5: public.fn_active_maintenance_release_boundary()=05b537b57c9f51a5164e20a1cd0e67e0
 -- @replaces-md5: public.fn_ca_table_stall_watch_tick(bigint)=980cdfbbe5a92639073a394d8c824f56
+-- @replaces-md5: smarter_private.original_inventory_proof_sources_match()=4c071fd9f434ab6ca1da7830dc997644
 -- @probe-exempt: public.fn_ca_table_stall_watch_tick calls extensions.http_get('https://engine.smarter.poker/metrics') outside the transaction when not frozen
--- @live-proof: (SELECT (SELECT count(*) = 7 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND i.indisvalid AND i.indisready AND i.indislive AND c.relname IN ('idx_horse_capture_unfinished_order', 'idx_ca_promo_integrity_event_lots_charge', 'idx_ca_promo_profit_event_lots_charge', 'idx_ca_promo_event_principal_lots_charge_all', 'idx_tournament_paid_stack_custody_receipts_reserved', 'idx_tournament_payouts_tourn_user_unpaid', 'idx_accounting_conversations_conv_parties_cover')) AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname IN ('idx_horse_capture_pending_order', 'idx_ca_promo_profit_head_components_tourn_user')) AND md5(pg_get_functiondef('public.fn_active_maintenance_release_boundary()'::regprocedure)) = 'cfbf54996273ce2c33e29ebb8023520f' AND md5(pg_get_functiondef('public.fn_ca_table_stall_watch_tick(bigint)'::regprocedure)) = 'b9ea228e49fbe79328565997eb3a4d3f')
+-- @live-proof: (SELECT (SELECT count(*) = 7 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND i.indisvalid AND i.indisready AND i.indislive AND c.relname IN ('idx_horse_capture_unfinished_order', 'idx_ca_promo_integrity_event_lots_charge', 'idx_ca_promo_profit_event_lots_charge', 'idx_ca_promo_event_principal_lots_charge_all', 'idx_tournament_paid_stack_custody_receipts_reserved', 'idx_tournament_payouts_tourn_user_unpaid', 'idx_accounting_conversations_conv_parties_cover')) AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname IN ('idx_horse_capture_pending_order', 'idx_ca_promo_profit_head_components_tourn_user')) AND md5(pg_get_functiondef('public.fn_active_maintenance_release_boundary()'::regprocedure)) = 'cfbf54996273ce2c33e29ebb8023520f' AND md5(pg_get_functiondef('public.fn_ca_table_stall_watch_tick(bigint)'::regprocedure)) = 'b9ea228e49fbe79328565997eb3a4d3f' AND md5(pg_get_functiondef('smarter_private.original_inventory_proof_sources_match()'::regprocedure)) = '42c261945f2b137a285ff3cfd57894ab' AND smarter_private.original_inventory_proof_sources_match() IS TRUE)
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_horse_capture_unfinished_order
   ON public.horse_observation_capture_work (created_at, request_key)
@@ -204,7 +205,49 @@ BEGIN
   EXECUTE v_def;
 END $edit_stall_watch$;
 
--- 5. Declare and assert the exact post-image MD5s left installed.
+-- 5. Move the pinned MD5 of public.fn_active_maintenance_release_boundary() inside
+--    smarter_private.original_inventory_proof_sources_match() atomically in the
+--    same transaction, preserving ACL and verifying the full 69-function seal.
+DO $patch_proof_pins$
+DECLARE
+  v_oid constant regprocedure :=
+    'smarter_private.original_inventory_proof_sources_match()'::regprocedure;
+  v_def text;
+  v_acl text;
+  v_old_entry constant text :=
+    $$('public.fn_active_maintenance_release_boundary()','05b537b57c9f51a5164e20a1cd0e67e0')$$;
+  v_new_entry constant text :=
+    $$('public.fn_active_maintenance_release_boundary()','cfbf54996273ce2c33e29ebb8023520f')$$;
+  v_hits integer;
+BEGIN
+  SELECT pg_get_functiondef(p.oid), p.proacl::text
+    INTO v_def, v_acl
+    FROM pg_catalog.pg_proc p
+   WHERE p.oid = v_oid;
+
+  IF md5(v_def) = '42c261945f2b137a285ff3cfd57894ab' THEN
+    RETURN; -- already installed
+  END IF;
+  IF md5(v_def) IS DISTINCT FROM '4c071fd9f434ab6ca1da7830dc997644' THEN
+    RAISE EXCEPTION 'preimage of original_inventory_proof_sources_match changed: got %', md5(v_def)
+      USING ERRCODE = '55000';
+  END IF;
+  v_hits := (length(v_def) - length(replace(v_def, v_old_entry, ''))) / length(v_old_entry);
+  IF v_hits <> 1 THEN
+    RAISE EXCEPTION 'proof_pin_anchor_not_unique: found %, expected 1', v_hits
+      USING ERRCODE = '55000';
+  END IF;
+  EXECUTE replace(v_def, v_old_entry, v_new_entry);
+  IF (SELECT p.proacl::text FROM pg_catalog.pg_proc p WHERE p.oid = v_oid) IS DISTINCT FROM v_acl THEN
+    RAISE EXCEPTION 'proof_pin_acl_changed' USING ERRCODE = '55000';
+  END IF;
+  IF smarter_private.original_inventory_proof_sources_match() IS NOT TRUE THEN
+    RAISE EXCEPTION 'original_inventory_proof_sources_match_failed_after_pin_move'
+      USING ERRCODE = '55000';
+  END IF;
+END $patch_proof_pins$;
+
+-- 6. Declare and assert the exact post-image MD5s left installed.
 DO $post$
 DECLARE
   v_boundary text := md5(pg_get_functiondef(
@@ -212,6 +255,9 @@ DECLARE
   ));
   v_stall text := md5(pg_get_functiondef(
     'public.fn_ca_table_stall_watch_tick(bigint)'::regprocedure
+  ));
+  v_proof text := md5(pg_get_functiondef(
+    'smarter_private.original_inventory_proof_sources_match()'::regprocedure
   ));
 BEGIN
   IF v_boundary IS DISTINCT FROM 'cfbf54996273ce2c33e29ebb8023520f' THEN
@@ -222,16 +268,26 @@ BEGIN
     RAISE EXCEPTION 'postimage of fn_ca_table_stall_watch_tick drifted: got %', v_stall
       USING ERRCODE = '55000';
   END IF;
+  IF v_proof IS DISTINCT FROM '42c261945f2b137a285ff3cfd57894ab' THEN
+    RAISE EXCEPTION 'postimage of original_inventory_proof_sources_match drifted: got %', v_proof
+      USING ERRCODE = '55000';
+  END IF;
 END $post$;
 
--- 6. Execute fn_active_maintenance_release_boundary() before COMMIT in an
---    unwound subtransaction to prove the rewritten PL/pgSQL body runs cleanly.
+-- 7. Execute both patched non-external functions before COMMIT in an unwound
+--    subtransaction to prove the rewritten bodies run cleanly.
 -- @probe-for: public.fn_active_maintenance_release_boundary
+-- @probe-for: smarter_private.original_inventory_proof_sources_match
 DO $probe$
 DECLARE
   v_res timestamptz;
+  v_ok boolean;
 BEGIN
   v_res := public.fn_active_maintenance_release_boundary();
+  v_ok := smarter_private.original_inventory_proof_sources_match();
+  IF v_ok IS NOT TRUE THEN
+    RAISE EXCEPTION 'original_inventory_proof_sources_match probe returned %', v_ok;
+  END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
