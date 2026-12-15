@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 import { backoffForRefusal } from './HorseDiamondSpins.js';
@@ -8,6 +8,10 @@ import { HELD_STALL_MS } from '../engine/heldTableStall.js';
 const SERVER_ROOT = resolve(__dirname, '../..');
 
 describe('Wave 9: engine runtime packaging, refusal backoffs, and honest retained-hand stall reporting', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
   it('ships HorseLeagueComputeProcess and HorseLeagueComputeWorker in tsconfig.runtime.json and .dockerignore', () => {
     const runtimeTsconfig = readFileSync(resolve(SERVER_ROOT, 'tsconfig.runtime.json'), 'utf8');
     const dockerignore = readFileSync(resolve(SERVER_ROOT, '.dockerignore'), 'utf8');
@@ -24,6 +28,10 @@ describe('Wave 9: engine runtime packaging, refusal backoffs, and honest retaine
   });
 
   it('counts cash tables held by retainedHandHolds past HELD_STALL_MS in GameServer stalledTables', () => {
+    const fixedNow = Date.UTC(2026, 11, 15, 18, 0, 0);
+    vi.useFakeTimers();
+    vi.setSystemTime(fixedNow);
+
     const server = Object.create(GameServer.prototype) as GameServer;
     (server as unknown as { tableEngines: Map<string, unknown> }).tableEngines = new Map();
     (server as unknown as { tournamentEngines: Map<string, unknown> }).tournamentEngines =
@@ -37,16 +45,16 @@ describe('Wave 9: engine runtime packaging, refusal backoffs, and honest retaine
         'f80ea913-e7cf-4c82-a1d8-2356686d8045',
         {
           code: 'retained_hand_uncommitted',
-          until: Date.now() + 300_000,
-          heldSince: Date.now() - (HELD_STALL_MS + 30_000),
+          until: fixedNow + 300_000,
+          heldSince: fixedNow - (HELD_STALL_MS + 30_000),
         },
       ],
       [
         'fresh-hold-table',
         {
           code: 'retained_hand_uncommitted',
-          until: Date.now() + 300_000,
-          heldSince: Date.now() - 5_000,
+          until: fixedNow + 300_000,
+          heldSince: fixedNow - 5_000,
         },
       ],
     ]);
