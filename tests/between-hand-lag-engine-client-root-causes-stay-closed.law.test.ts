@@ -91,14 +91,9 @@ describe('between-hand lag engine and client root causes stay closed', () => {
   });
 
   it('runs tournament dealing time-bank preference reads at high bulkhead priority', () => {
-    const dealing = read('server/src/engine/ServerTableEngineDealing.ts');
-    const matches = [...dealing.matchAll(/readAutoTimeBankPreferences\(/g)];
-    expect(matches.length).toBeGreaterThanOrEqual(4);
-    for (const match of matches) {
-      const idx = match.index ?? 0;
-      const before = dealing.slice(Math.max(0, idx - 60), idx);
-      expect(before).toContain("runWithEventDbPriority('high'");
-    }
+    const prefs = read('server/src/services/supabase/timeBankPreferences.ts');
+    expect(prefs).toContain("runWithEventDbPriority('high'");
+    expect(prefs).toContain(".from('user_table_settings')");
   });
 
   it('paces TournamentHUD standings_changed bursts and avoids redundant exact counts in readTournamentStandings', () => {

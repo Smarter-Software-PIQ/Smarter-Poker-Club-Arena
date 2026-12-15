@@ -3161,9 +3161,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         this.preparedAutoTimeBankPreferences = {
           userIds: new Set(prefIds),
           at: now,
-          result: runWithEventDbPriority('high', () => readAutoTimeBankPreferences(prefIds)).catch(
-            () => null
-          ),
+          result: readAutoTimeBankPreferences(prefIds).catch(() => null),
         };
       }
     }
@@ -3200,14 +3198,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const resolved = await prepared.result;
       if (resolved) return resolved;
     }
-    return runWithEventDbPriority('high', () => readAutoTimeBankPreferences(userIds)).catch(
-      (error) => {
-        reportError(error, 'ServerTableEngine.time_bank_preferences_unreadable');
-        // Do not spend a paid bank on an unreadable opt-out. The player's
-        // next foreground heartbeat supplies the actual choice.
-        return new Map(userIds.map((id) => [id, false]));
-      }
-    );
+    return readAutoTimeBankPreferences(userIds).catch((error) => {
+      reportError(error, 'ServerTableEngine.time_bank_preferences_unreadable');
+      // Do not spend a paid bank on an unreadable opt-out. The player's
+      // next foreground heartbeat supplies the actual choice.
+      return new Map(userIds.map((id) => [id, false]));
+    });
   }
 
   protected override invalidatePreparedAllocatorValue(): void {
@@ -4932,14 +4928,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           : this.fetchTimeBankExtras(tbNewPlayers.map((p) => p.user_id)),
         this.takePreparedAutoTimeBankPreferences
           ? this.takePreparedAutoTimeBankPreferences(preferenceIds)
-          : runWithEventDbPriority('high', () => readAutoTimeBankPreferences(preferenceIds)).catch(
-              (error) => {
-                reportError(error, 'ServerTableEngine.time_bank_preferences_unreadable');
-                // Do not spend a paid bank on an unreadable opt-out. The player's
-                // next foreground heartbeat supplies the actual choice.
-                return new Map(preferenceIds.map((id) => [id, false]));
-              }
-            ),
+          : readAutoTimeBankPreferences(preferenceIds).catch((error) => {
+              reportError(error, 'ServerTableEngine.time_bank_preferences_unreadable');
+              // Do not spend a paid bank on an unreadable opt-out. The player's
+              // next foreground heartbeat supplies the actual choice.
+              return new Map(preferenceIds.map((id) => [id, false]));
+            }),
       ]);
       this.cashBreachSpan?.enter('dealing');
       /**
@@ -5359,12 +5353,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       .map((p) => p.user_id);
     const [allowances, preferences] = await Promise.all([
       this.fetchTimeBankExtras(newBanks.map((p) => p.user_id)),
-      runWithEventDbPriority('high', () => readAutoTimeBankPreferences(preferenceIds)).catch(
-        (error) => {
-          reportError(error, 'ServerTableEngine.original_time_bank_preferences_unreadable');
-          return new Map(preferenceIds.map((id) => [id, false]));
-        }
-      ),
+      readAutoTimeBankPreferences(preferenceIds).catch((error) => {
+        reportError(error, 'ServerTableEngine.original_time_bank_preferences_unreadable');
+        return new Map(preferenceIds.map((id) => [id, false]));
+      }),
     ]);
     if (
       this.handController !== controller ||
