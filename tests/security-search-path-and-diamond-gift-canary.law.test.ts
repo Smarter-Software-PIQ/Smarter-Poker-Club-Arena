@@ -42,4 +42,24 @@ describe('Security search_path pinning & diamond gift cap canary', () => {
     expect(sql).toContain('IF NEW.amount < -2147483647 THEN');
     expect(sql).toContain('fn_check_anti_farming_gift_cap');
   });
+
+  it('resets proconfig search_path on COMMIT/ROLLBACK procedures, optimizes fn_ca_promo_daily_digest, and bounds ca_roll_hand_stats_forward (2026-12-15)', () => {
+    const fix = read(
+      'supabase/migrations/20261215063000_fix_outbox_procedures_promo_digest_and_stats_batching.sql'
+    );
+    expect(fix.trimEnd().endsWith('COMMIT;')).toBe(true);
+    for (const proc of [
+      'ALTER PROCEDURE public.sp_drain_daily_challenge_event_outbox(integer, integer, integer) RESET search_path;',
+      'ALTER PROCEDURE public.sp_ca_promo_profit_hourly_sweep(integer) RESET search_path;',
+      'ALTER PROCEDURE public.sp_ca_resolve_settled_financial_alerts_in_pages(integer, integer) RESET search_path;',
+      'ALTER PROCEDURE public.sp_union_pnl_projection_build(integer, integer, integer, integer) RESET search_path;',
+      'ALTER PROCEDURE smarter_private.weekly_prep_shard(integer, integer) RESET search_path;',
+    ]) {
+      expect(fix).toContain(proc);
+    }
+    expect(fix).toContain('26a44d0f46e8d39e8bb8b5f582526eb9');
+    expect(fix).toContain('3ef21209aa82894251c48f979ce071ab');
+    expect(fix).toContain("interval '25 seconds'");
+    expect(fix).toContain('v_max_chunks constant int := 4;');
+  });
 });
