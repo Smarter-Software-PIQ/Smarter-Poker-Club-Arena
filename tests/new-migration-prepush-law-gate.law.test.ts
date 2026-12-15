@@ -14,7 +14,7 @@
  * now runs that same module on every new or modified migration.
  */
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -217,7 +217,7 @@ COMMIT;`;
     ).toEqual([]);
   });
 
-  it('refuses ALTER PROCEDURE ... SET search_path and allows RESET search_path (2026-12-15)', () => {
+  it('refuses ALTER PROCEDURE ... SET search_path, refuses CREATE PROCEDURE ... SET search_path with COMMIT/ROLLBACK, and enforces across all migrations >= 20261215063000 in CI (2026-12-15)', () => {
     expect(
       findProcedureSetSearchPathViolations(
         'BEGIN;\nALTER PROCEDURE public.sp_drain_daily_challenge_event_outbox(integer, integer, integer) SET search_path = pg_catalog, public;\nCOMMIT;'
@@ -230,9 +230,37 @@ COMMIT;`;
     ).toBe(1);
     expect(
       findProcedureSetSearchPathViolations(
+        'BEGIN;\nCREATE OR REPLACE PROCEDURE public.sp_loop_worker() LANGUAGE plpgsql SET search_path TO public, pg_temp AS $p$\nBEGIN\n  COMMIT;\nEND;\n$p$;\nCOMMIT;'
+      ).length
+    ).toBe(1);
+    expect(
+      findProcedureSetSearchPathViolations(
+        'BEGIN;\nCREATE OR REPLACE PROCEDURE public.sp_no_tx_control() LANGUAGE plpgsql SET search_path TO public, pg_temp AS $p$\nBEGIN\n  PERFORM 1;\nEND;\n$p$;\nCOMMIT;'
+      )
+    ).toEqual([]);
+    expect(
+      findProcedureSetSearchPathViolations(
         'BEGIN;\nALTER PROCEDURE public.sp_drain_daily_challenge_event_outbox(integer, integer, integer) RESET search_path;\nALTER FUNCTION public.fn_example() SET search_path = pg_catalog, public;\nCOMMIT;'
       )
     ).toEqual([]);
+
+    // Enforce both cron.job direct-DML and PROCEDURE SET search_path bans across
+    // every migration from 20261215063000 onward inside required CI (not only pre-push).
+    const migDir = join(ROOT, 'supabase/migrations');
+    const files = readdirSync(migDir)
+      .filter((f) => /^\d{14}_.+\.sql$/.test(f) && f >= '20261215063000')
+      .sort();
+    for (const f of files) {
+      const body = readFileSync(join(migDir, f), 'utf8');
+      expect(
+        findCronJobDirectDmlViolations(body),
+        `${f}: direct DML on cron.job fails under the migration applier role (42501); use cron.alter_job/schedule/unschedule`
+      ).toEqual([]);
+      expect(
+        findProcedureSetSearchPathViolations(body),
+        `${f}: PROCEDURE proconfig SET search_path breaks COMMIT/ROLLBACK procedures (2D000)`
+      ).toEqual([]);
+    }
   });
 
   it('tracks both tournament_move_pause and terminal_closeout_pause in NEXT_HAND_GAP_TRACKED_PHASES (2026-12-15)', () => {

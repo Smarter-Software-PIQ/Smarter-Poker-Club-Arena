@@ -205,13 +205,27 @@ export function findCronJobDirectDmlViolations(sql) {
  * "ERROR: invalid transaction termination at COMMIT").
  * Procedures that manage transactions must set search_path inside each
  * transaction via set_config('search_path', ..., true) instead of proconfig.
+ *
+ * Catches BOTH:
+ *   1. ALTER PROCEDURE ... SET search_path (direct or dynamic format())
+ *   2. CREATE [OR REPLACE] PROCEDURE ... SET search_path ... whose body
+ *      contains COMMIT or ROLLBACK (the CREATE-time equivalent loophole).
  */
 export function findProcedureSetSearchPathViolations(sql) {
   const cleaned = stripSqlComments(sql);
   const hits = [];
-  const re = /\bALTER\s+PROCEDURE\b[^;]*?\bSET\s+search_path\b/gi;
-  for (const m of cleaned.matchAll(re)) {
+  const alterRe = /\bALTER\s+PROCEDURE\b[^;]*?\bSET\s+search_path\b/gi;
+  for (const m of cleaned.matchAll(alterRe)) {
     hits.push(m[0].replace(/\s+/g, ' ').trim().slice(0, 120));
+  }
+  const createRe =
+    /\bCREATE\s+(?:OR\s+REPLACE\s+)?PROCEDURE\s+([a-z_][a-z0-9_."]*)\s*\([^)]*\)([\s\S]*?)\bAS\s+(\$[A-Za-z_0-9]*\$)([\s\S]*?)\3/gi;
+  for (const m of cleaned.matchAll(createRe)) {
+    const header = m[2] || '';
+    const body = m[4] || '';
+    if (/\bSET\s+search_path\b/i.test(header) && /\b(?:COMMIT|ROLLBACK)\b/i.test(body)) {
+      hits.push(`CREATE PROCEDURE ${m[1]} ... SET search_path with COMMIT/ROLLBACK`);
+    }
   }
   return [...new Set(hits)];
 }
