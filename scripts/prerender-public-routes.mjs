@@ -306,14 +306,74 @@ function buildPrerenderBundle() {
   );
 }
 
+const PRERENDER_MIME_BY_EXT = {
+  '.webp': 'image/webp',
+  '.avif': 'image/avif',
+  '.png': 'image/png',
+  '.jpg': 'image/jpeg',
+  '.jpeg': 'image/jpeg',
+  '.svg': 'image/svg+xml',
+  '.woff2': 'font/woff2',
+};
+
+/**
+ * Rewrite unhashed `/hub/club-arena/assets/<name><ext>` URLs emitted by
+ * `vite.prerender.config.ts` (`assetFileNames: 'assets/[name][extname]'`) so
+ * every inlined prerender CSS URL resolves against the published `dist/assets/`
+ * hashed filename (or a base64 data URI when the client build inlined it).
+ * Fails the build if any asset URL referenced by prerendered CSS would 404.
+ */
+export function resolvePrerenderCssAssets(
+  css,
+  distDir = DIST,
+  prerenderOutDir = PRERENDER_OUT
+) {
+  if (!css) return '';
+  const distAssetsDir = path.join(distDir, 'assets');
+  const prerenderAssetsDir = path.join(prerenderOutDir, 'assets');
+  const distFiles = existsSync(distAssetsDir) ? readdirSync(distAssetsDir) : [];
+
+  const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const assetUrlRe = /url\(\s*(['"]?)(\/hub\/club-arena\/assets\/([^'")\s]+))\1\s*\)/g;
+
+  return css.replace(assetUrlRe, (full, quote, _urlPath, fileName) => {
+    // 1. Exact path already exists in dist/assets/
+    if (existsSync(path.join(distAssetsDir, fileName))) {
+      return full;
+    }
+
+    // 2. Look for the matching Vite-hashed client asset (e.g. chrome-readout-<hash>-v6.webp)
+    const ext = path.extname(fileName);
+    const stem = fileName.slice(0, fileName.length - ext.length);
+    const hashedRe = new RegExp(`^${escapeRe(stem)}-[A-Za-z0-9_-]+${escapeRe(ext)}$`);
+    const matched = distFiles.find((f) => hashedRe.test(f));
+    if (matched) {
+      return `url(${quote}${WEB_BASE}/assets/${matched}${quote})`;
+    }
+
+    // 3. Client build inlined the asset (not emitted as a separate file): inline as data URI from prerender output
+    const prerenderFile = path.join(prerenderAssetsDir, fileName);
+    const mime = PRERENDER_MIME_BY_EXT[ext.toLowerCase()];
+    if (mime && existsSync(prerenderFile)) {
+      const b64 = readFileSync(prerenderFile).toString('base64');
+      return `url(${quote}data:${mime};base64,${b64}${quote})`;
+    }
+
+    throw new Error(
+      `prerender: CSS references ${WEB_BASE}assets/${fileName} which does not exist in ${distAssetsDir} (would 404 in production)`
+    );
+  });
+}
+
 function readPrerenderCss() {
   const assets = path.join(PRERENDER_OUT, 'assets');
   if (!existsSync(assets)) return '';
-  return readdirSync(assets)
+  const raw = readdirSync(assets)
     .filter((f) => f.endsWith('.css'))
     .sort()
     .map((f) => readFileSync(path.join(assets, f), 'utf8'))
     .join('\n');
+  return resolvePrerenderCssAssets(raw, DIST, PRERENDER_OUT);
 }
 
 function outputPathFor(route) {

@@ -49,13 +49,23 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { act, cleanup, render, renderHook } from '@testing-library/react';
 import { createRef } from 'react';
 import { MemoryRouter } from 'react-router-dom';
-import { readFileSync, readdirSync, statSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  rmSync,
+  statSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join, relative } from 'node:path';
 import { useTopChromeOffset } from '../src/components/tournament/useTopChromeOffset';
 import { HubFrame, type HubFrameSwipeHandlers } from '../src/components/table/HubFrame';
 import ConnectionStatusBar from '../src/components/ConnectionStatusBar';
 import GlobalHeader from '../src/components/navigation/GlobalHeader';
 import { masterBus } from '../src/core/MasterBus';
+import { resolvePrerenderCssAssets } from '../scripts/prerender-public-routes.mjs';
 
 type HappyWindow = Window & {
   happyDOM?: {
@@ -142,11 +152,13 @@ describe('LAW: GlobalHeader always owns y=0 and sits above the action bar and ti
     expect(MULTI_CSS).not.toMatch(/\.multi-table-page__audio-unlock-bar\s*\{[^}]*top:\s*54px/);
   });
 
-  it('GlobalHeader always claims #global-header, publishes --ca-global-header-height, and keeps safe-area clearance', () => {
+  it('GlobalHeader always claims #global-header, publishes --ca-global-header-height + --sp-header-height, tracks visualViewport, and keeps safe-area clearance', () => {
     const code = stripComments(HEADER_TSX);
     expect(code).toContain('id="global-header"');
     expect(code).not.toContain("id={inTab ? undefined : 'global-header'}");
     expect(code).toContain("root.style.setProperty('--ca-global-header-height', height)");
+    expect(code).toContain("root.style.setProperty('--sp-header-height', height)");
+    expect(code).toContain('window.visualViewport');
     expect(code).toContain("new Event('ca-global-header-change')");
     expect(HEADER_CSS).toMatch(/\.header\s*\{[^}]*flex:\s*0 0 auto/);
     // No inTab zero-padding override that assumed an action bar sat above GlobalHeader
@@ -168,17 +180,121 @@ describe('LAW: GlobalHeader always owns y=0 and sits above the action bar and ti
     );
   });
 
-  it('no fixed top status, offline, progress bar, or action-bar popover paints over GlobalHeader', () => {
-    expect(CONN_BAR_TSX).toContain("top: 'var(--ca-global-header-height, 0px)'");
+  it('no fixed top status, offline, progress bar, version banner, or action-bar popover paints over GlobalHeader', () => {
+    expect(CONN_BAR_TSX).toContain(
+      "top: 'var(--ca-global-header-height, var(--ca-header-fallback, 0px))'"
+    );
     expect(CONN_BAR_TSX).not.toMatch(/top:\s*0\b/);
     expect(NAV_PROGRESS_CSS).toMatch(
-      /\.nav-progress\s*\{[^}]*top:\s*var\(--ca-global-header-height,\s*0px\)/
+      /\.nav-progress\s*\{[^}]*top:\s*var\(--ca-global-header-height,\s*var\(--ca-header-fallback,\s*0px\)\)/
     );
     expect(HOME_CSS).toMatch(
-      /\.offlineBanner\s*\{[^}]*top:\s*var\(--ca-global-header-height,\s*0px\)/
+      /\.offlineBanner\s*\{[^}]*top:\s*var\(--ca-global-header-height,\s*var\(--ca-header-fallback,\s*0px\)\)/
     );
+    expect(HOME_CSS).not.toMatch(/@keyframes offlineSlideIn\s*\{[^}]*translateY\(-100%\)/);
     expect(MULTI_CSS).toMatch(/\.multi-table-page__quickjoin\s*\{[^}]*var\(--ca-notice-top/);
     expect(MULTI_CSS).toMatch(/\.multi-table-page__session-agg\s*\{[^}]*var\(--ca-notice-top/);
+    expect(MULTI_CSS).toMatch(/\.multi-table-page__session-agg\s*\{[^}]*max-height:/);
+    // Quick Join backdrop starts below GlobalHeader and layers strictly below GlobalHeader (390)
+    expect(MULTI_CSS).toMatch(
+      /\.multi-table-page__quickjoin-backdrop\s*\{[^}]*top:\s*var\(--ca-global-header-height/
+    );
+    expect(MULTI_CSS).toMatch(
+      /\.multi-table-page__quickjoin-backdrop\s*\{[^}]*z-index:\s*var\(--ca-z-popover-backdrop,\s*385\)/
+    );
+    expect(MULTI_CSS).toMatch(
+      /\.multi-table-page__quickjoin\s*\{[^}]*z-index:\s*var\(--ca-z-popover,\s*386\)/
+    );
+    // NewVersionBanner clears header, ticker, AND action bar (--ca-notice-bar-height)
+    const versionBanner = readFileSync(
+      join(ROOT, 'src/components/common/NewVersionBanner.tsx'),
+      'utf8'
+    );
+    expect(versionBanner).toContain('--ca-notice-bar-height');
+    expect(versionBanner).toContain('--ca-header-estimated-height');
+  });
+
+  it('canonical z-index scale and pre-hydration header fallback exist in design-tokens.css and globals.css', () => {
+    const tokens = readFileSync(join(ROOT, 'src/styles/design-tokens.css'), 'utf8');
+    const globals = readFileSync(join(ROOT, 'src/styles/globals.css'), 'utf8');
+    const zVal = (name: string) => {
+      const m = new RegExp(`${name}:\\s*(\\d+);`).exec(tokens);
+      expect(m, `${name} token missing`).not.toBeNull();
+      return Number(m![1]);
+    };
+    expect(zVal('--ca-z-action-bar')).toBeLessThan(zVal('--ca-z-popover-backdrop'));
+    expect(zVal('--ca-z-popover-backdrop')).toBeLessThan(zVal('--ca-z-popover'));
+    expect(zVal('--ca-z-popover')).toBeLessThan(zVal('--ca-z-global-header'));
+    expect(zVal('--ca-z-global-header')).toBeLessThan(zVal('--ca-z-drawer'));
+    expect(zVal('--ca-z-drawer')).toBeLessThan(zVal('--ca-z-wallet-desk'));
+    expect(zVal('--ca-z-wallet-desk')).toBeLessThan(zVal('--ca-z-toast'));
+    expect(tokens).toContain('--ca-header-estimated-height:');
+    expect(globals).toContain('html:has(#global-header)');
+    expect(globals).toMatch(/\.skip-link:focus\s*\{[^}]*var\(--ca-global-header-height/);
+    expect(globals).toMatch(/#main-content\s*\{[^}]*scroll-margin-top:\s*var\(--ca-notice-top/);
+  });
+
+  it('TournamentStartingTicker suppresses duplicate strips in pop-out windows, labels announcements, and never translates over GlobalHeader', () => {
+    const tickerTsx = readFileSync(
+      join(ROOT, 'src/components/tournament/TournamentStartingTicker.tsx'),
+      'utf8'
+    );
+    const railTsx = readFileSync(join(ROOT, 'src/components/tournament/TickerRail.tsx'), 'utf8');
+    const tickerCss = readFileSync(
+      join(ROOT, 'src/components/tournament/TournamentStartingTicker.css'),
+      'utf8'
+    );
+    expect(tickerTsx).toMatch(/URLSearchParams\(location\.search\)\.get\('popout'\)\s*===\s*'1'/);
+    expect(railTsx).toContain('aria-label="Tournament Announcements"');
+    expect(tickerCss).not.toMatch(/@keyframes mttDrop\s*\{[^}]*translateY\(-100%\)/);
+    expect(tickerCss).not.toMatch(/@keyframes mttLift\s*\{[^}]*translateY\(-100%\)/);
+  });
+
+  it('repo-wide guard: no new non-backdrop position:fixed top:0 bar exists anywhere in src/', () => {
+    // Audited closed allowlist of intentional non-backdrop `position: fixed; top: 0`
+    // declarations in src/ (e.g. felt-only overlays, full-height side drawers,
+    // z-index: 0 background effects, and .mtt-ticker whose inline `top` is set
+    // dynamically by useTopChromeOffset). Any NEW file adding `position: fixed;
+    // top: 0` fails CI here immediately so nothing can ever paint over GlobalHeader.
+    const ALLOWED_FIXED_TOP_ZERO = new Set([
+      'src/components/gamification/ConfettiEffect.tsx',
+      'src/components/navigation/HamburgerMenu.module.css',
+      'src/components/table/ChipAnimation.module.css',
+      'src/components/table/HandHistoryPanel.css',
+      'src/components/table/TableMenu.css',
+      'src/components/tournament/TournamentClock.css',
+      'src/components/tournament/TournamentStartingTicker.css',
+      'src/pages/HomePage.module.css',
+      'src/pages/TablePage.css',
+    ]);
+    const walk = (dir: string, out: string[] = []): string[] => {
+      for (const name of readdirSync(dir)) {
+        const full = join(dir, name);
+        if (statSync(full).isDirectory()) walk(full, out);
+        else if (/\.(css|ts|tsx)$/.test(name)) out.push(full);
+      }
+      return out;
+    };
+    const violations: string[] = [];
+    const blockRe = /\{[^{}]*\bposition\s*:\s*['"]?fixed['"]?[^{}]*\}/gs;
+    const topZeroRe = /(?<![a-zA-Z0-9_-])top\s*:\s*(?:0(?:px)?\b|['"]0(?:px)?['"])/;
+    for (const file of walk(join(ROOT, 'src'))) {
+      const rel = relative(ROOT, file);
+      if (ALLOWED_FIXED_TOP_ZERO.has(rel)) continue;
+      const clean = stripComments(readFileSync(file, 'utf8'));
+      let m: RegExpExecArray | null;
+      while ((m = blockRe.exec(clean))) {
+        const block = m[0];
+        if (!topZeroRe.test(block)) continue;
+        // Full-viewport overlays/modals (bottom: 0 / inset: 0 / height: 100%) or z-index <= 0 background layers
+        if (
+          /\bbottom\s*:\s*0|\binset\s*:\s*0|\bheight\s*:\s*100|z-?[iI]ndex\s*:\s*-?0\b/.test(block)
+        )
+          continue;
+        violations.push(`${rel}: ${block.replace(/\s+/g, ' ').slice(0, 120)}`);
+      }
+    }
+    expect(violations).toEqual([]);
   });
 
   it('GameLobbyPanel and StickyLobbyFilters align to the lobby tab below the hoisted chrome', () => {
@@ -300,6 +416,7 @@ describe('RUNTIME PROOF: top-chrome sync, inTab GlobalHeader, HubFrame header de
     expect(document.documentElement.style.getPropertyValue('--ca-global-header-height')).toBe(
       '72px'
     );
+    expect(document.documentElement.style.getPropertyValue('--sp-header-height')).toBe('72px');
     expect(result.current).toBe(72);
 
     await act(async () => {
@@ -307,6 +424,7 @@ describe('RUNTIME PROOF: top-chrome sync, inTab GlobalHeader, HubFrame header de
     });
     expect(document.getElementById('global-header')).toBeNull();
     expect(document.documentElement.style.getPropertyValue('--ca-global-header-height')).toBe('');
+    expect(document.documentElement.style.getPropertyValue('--sp-header-height')).toBe('');
     expect(result.current).toBe(0);
 
     // Second open on the same route still syncs
@@ -357,6 +475,7 @@ describe('RUNTIME PROOF: top-chrome sync, inTab GlobalHeader, HubFrame header de
     });
 
     const styleEl = doc.getElementById('ca-hub-frame-suppress-header');
+    expect(iframe.getAttribute('data-ca-hub-frame')).toBe('true');
     expect(styleEl).not.toBeNull();
     expect(styleEl?.textContent).toContain('approved-global-header');
     expect(styleEl?.textContent).toContain('.approved-global-header__clearance');
@@ -395,11 +514,43 @@ describe('RUNTIME PROOF: top-chrome sync, inTab GlobalHeader, HubFrame header de
       });
       const bar = container.querySelector('[role="status"]') as HTMLElement | null;
       expect(bar).not.toBeNull();
-      expect(assignedTops).toContain('var(--ca-global-header-height, 0px)');
+      expect(assignedTops).toContain(
+        'var(--ca-global-header-height, var(--ca-header-fallback, 0px))'
+      );
       expect(assignedTops).not.toContain('0px');
       expect(assignedTops).not.toContain('0');
     } finally {
       topSpy.mockRestore();
+    }
+  });
+
+  it('resolvePrerenderCssAssets rewrites unhashed prerender CSS URLs (like chrome-readout.webp) to hashed dist assets or data URIs and refuses 404s', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'ca-prerender-assets-'));
+    try {
+      const distDir = join(dir, 'dist');
+      const prerenderDir = join(dir, 'dist-prerender');
+      mkdirSync(join(distDir, 'assets'), { recursive: true });
+      mkdirSync(join(prerenderDir, 'assets'), { recursive: true });
+      writeFileSync(join(distDir, 'assets', 'chrome-readout-AbC123-v6.webp'), 'hashed-webp');
+      writeFileSync(join(prerenderDir, 'assets', 'tiny-icon.webp'), 'RIFFtiny');
+
+      const css = [
+        '.a { background: url(/hub/club-arena/assets/chrome-readout.webp); }',
+        '.b { background: url("/hub/club-arena/assets/tiny-icon.webp"); }',
+      ].join('\n');
+      const resolved = resolvePrerenderCssAssets(css, distDir, prerenderDir);
+      expect(resolved).toContain('url(/hub/club-arena/assets/chrome-readout-AbC123-v6.webp)');
+      expect(resolved).toContain('url("data:image/webp;base64,UklGRnRpbnk=")');
+
+      expect(() =>
+        resolvePrerenderCssAssets(
+          '.c { background: url(/hub/club-arena/assets/missing-404.webp); }',
+          distDir,
+          prerenderDir
+        )
+      ).toThrow(/would 404 in production/);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
     }
   });
 });

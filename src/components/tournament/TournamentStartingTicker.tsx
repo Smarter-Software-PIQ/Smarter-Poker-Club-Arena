@@ -1089,10 +1089,14 @@ export function TournamentStartingTicker() {
   /* The live ticker belongs on active tables and inside a club's live lobby.
      The club route matters: its desktop reference reserves this exact strip
      below the global header, and suppressing it there left no ticker band at
-     all. Other Club Arena pages remain quiet. */
+     all. Other Club Arena pages remain quiet, and secondary desktop pop-out
+     table windows (`?popout=1`) suppress the duplicate ticker so compact
+     pop-out windows keep 100% of their vertical felt while the main window
+     continues showing announcements. */
   const atLiveTable = location.pathname.startsWith('/table');
   const atClubLobby = /^\/clubs\/[^/]+(?:\/lobby)?\/?$/.test(location.pathname);
   if (!(atLiveTable || atClubLobby)) return null;
+  if (new URLSearchParams(location.search).get('popout') === '1') return null;
   if (tickerSettings.showTicker === false) return null;
 
   return <TickerHost />;

@@ -646,7 +646,7 @@ function NewVersionWatcher() {
       }}
       style={{
         position: 'fixed',
-        top: 'calc(var(--ca-global-header-height, calc(env(safe-area-inset-top, 0px) + 56px)) + var(--mtt-ticker-h, 0px) + 12px)',
+        top: 'calc(var(--ca-global-header-height, var(--ca-header-estimated-height, calc(env(safe-area-inset-top, 0px) + 58px))) + var(--mtt-ticker-h, 0px) + var(--ca-notice-bar-height, 0px) + 12px)',
         left: '50%',
         transform: 'translateX(-50%)',
         zIndex: 10050,

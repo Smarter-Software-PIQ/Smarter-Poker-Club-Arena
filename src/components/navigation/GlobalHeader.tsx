@@ -166,12 +166,16 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
     if (!header) return;
 
     const root = document.documentElement;
+    let lastHeight = '';
     const notifyChrome = () => {
       window.dispatchEvent(new Event('ca-global-header-change'));
     };
     const publishHeight = () => {
       const height = `${header.getBoundingClientRect().height}px`;
+      if (height === lastHeight) return;
+      lastHeight = height;
       root.style.setProperty('--ca-global-header-height', height);
+      root.style.setProperty('--sp-header-height', height);
       notifyChrome();
     };
 
@@ -180,20 +184,24 @@ export default function GlobalHeader({ inTab = null }: { inTab?: InTabLobbyNav |
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(publishHeight);
     observer?.observe(header);
     window.addEventListener('resize', publishHeight, { passive: true });
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', publishHeight, { passive: true });
 
     return () => {
       observer?.disconnect();
       window.removeEventListener('resize', publishHeight);
+      vv?.removeEventListener('resize', publishHeight);
       // React runs useLayoutEffect cleanups before detaching this fiber's DOM
       // node, so `header` itself still matches `#global-header` at this point.
-      // Clear `--ca-global-header-height` unless a DIFFERENT `#global-header`
-      // is already mounted in the document, and notify after detach so
-      // `useTopChromeOffset` observes the post-commit DOM.
+      // Clear `--ca-global-header-height` and `--sp-header-height` unless a
+      // DIFFERENT `#global-header` is already mounted in the document, and
+      // notify after detach so `useTopChromeOffset` observes the post-commit DOM.
       const hasReplacement = Array.from(document.querySelectorAll('#global-header')).some(
         (el) => el !== header
       );
       if (!hasReplacement) {
         root.style.removeProperty('--ca-global-header-height');
+        root.style.removeProperty('--sp-header-height');
       }
       queueMicrotask(notifyChrome);
     };

@@ -112,7 +112,7 @@
   --weight-bold: 700;
   --weight-extrabold: 800;
 
-  /* ─── Z-Index Layers ─── */
+  /* ─── Z-Index Layers (Canonical Platform Scale) ─── */
   --z-table: 1;
   --z-seats: 10;
   --z-pot: 20;
@@ -126,6 +126,34 @@
   --z-modal: 500;
   --z-toast: 600;
   --z-confetti: 700;
+
+  /* Top-chrome & shell layering tiers (guarded by
+     tests/nothing-ever-appears-above-global-header.law.test.tsx and
+     tests/wallet-desk-sits-over-the-app.law.test.ts). Action-bar popovers and
+     their backdrops stay strictly below GlobalHeader (390) so opening Quick
+     Join or Session Aggregate never dims or blocks clicks on GlobalHeader. */
+  --ca-z-action-bar: 380;
+  --ca-z-popover-backdrop: 385;
+  --ca-z-popover: 386;
+  --ca-z-global-header: 390;
+  --ca-z-audio-unlock: 900;
+  --ca-z-bottom-nav: 1000;
+  --ca-z-offline-banner: 2000;
+  --ca-z-ticker: 9400;
+  --ca-z-drawer-backdrop: 9450;
+  --ca-z-drawer: 9500;
+  --ca-z-game-panel: 9600;
+  --ca-z-wallet-desk: 9990;
+  --ca-z-diamond-wallet: 9998;
+  --ca-z-toast: 10000;
+  --ca-z-version-banner: 10050;
+  --ca-z-system-bar: 99999;
+
+  /* Pre-hydration deterministic estimate of GlobalHeader height (matches
+     GlobalHeader.module.css `--ca-header-surface-height` + safe-area inset).
+     Used via `html:has(#global-header)` so header-bearing routes avoid CLS on
+     frame 0 before ResizeObserver measures, while live felt stays 0px. */
+  --ca-header-estimated-height: calc(env(safe-area-inset-top, 0px) + clamp(58px, 10.2vw, 168px));
 
   /* ─── Shadows ─── */
   --shadow-xs: 0 1px 2px rgba(0, 0, 0, 0.2);

@@ -384,6 +384,7 @@ export function HubFrame({
         src={armed ? initialSrc : undefined}
         title={title}
         data-hub-active={active ? 'true' : 'false'}
+        data-ca-hub-frame="true"
         /* Same-origin, no sandbox: the World Hub is our own app and needs its
            storage, its scripts and its forms exactly as it has them standalone.
            Sandboxing would also make it a foreign origin and take away the

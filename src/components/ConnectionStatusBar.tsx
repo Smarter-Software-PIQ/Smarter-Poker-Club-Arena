@@ -39,12 +39,12 @@ export function ConnectionStatusBar() {
     <div
       style={{
         position: 'fixed',
-        top: 'var(--ca-global-header-height, 0px)',
+        top: 'var(--ca-global-header-height, var(--ca-header-fallback, 0px))',
         left: 0,
         right: 0,
         height: '3px',
         backgroundColor: '#2ecc71',
-        zIndex: 99999,
+        zIndex: 'var(--ca-z-system-bar, 99999)',
         transition: 'opacity 0.3s ease',
       }}
       role="status"
