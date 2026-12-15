@@ -20,7 +20,7 @@
 -- @replaces-md5: public.fn_ca_a_real_alert_reaches_the_owner()=c25df0b5d70cb5e932c8912fd5781748
 -- @probe-exempt: public.fn_ca_a_real_alert_reaches_the_owner is a trigger function (RETURNS trigger) and cannot be invoked directly outside a trigger; verified by exact anchor replacement, readback and tests/a-real-alert-reaches-the-owner.law.test.ts
 -- @rehearsal-schema-only-exempt: amends the live trigger function public.fn_ca_a_real_alert_reaches_the_owner() by exact pre-image MD5 and anchor substitution
--- @live-proof: (SELECT strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), 'OWNER ALERT SUMMARY NEVER TRUNCATES MID-WORD (20261215024000)') > 0 AND strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), 'length(v_summary) > 500') > 0 AND NOT has_function_privilege('anon', 'public.fn_ca_a_real_alert_reaches_the_owner()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_a_real_alert_reaches_the_owner()', 'EXECUTE'))
+-- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure)) = '88c7c880b6f4650af24056891f2ec732' AND strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), 'OWNER ALERT SUMMARY NEVER TRUNCATES MID-WORD (20261215024000)') > 0 AND strpos(pg_get_functiondef('public.fn_ca_a_real_alert_reaches_the_owner()'::regprocedure), 'length(v_summary) > 500') > 0 AND NOT has_function_privilege('anon', 'public.fn_ca_a_real_alert_reaches_the_owner()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_a_real_alert_reaches_the_owner()', 'EXECUTE'))
 
 BEGIN;
 
@@ -89,9 +89,10 @@ BEGIN
   END IF;
   v_new := replace(replace(v_def, v_old_summary, v_new_summary), v_old_tag, v_new_tag);
   EXECUTE v_new;
-  IF strpos(pg_get_functiondef(v_sig), 'OWNER ALERT SUMMARY NEVER TRUNCATES MID-WORD (20261215024000)') = 0
+  IF md5(pg_get_functiondef(v_sig)) IS DISTINCT FROM '88c7c880b6f4650af24056891f2ec732'
+     OR strpos(pg_get_functiondef(v_sig), 'OWNER ALERT SUMMARY NEVER TRUNCATES MID-WORD (20261215024000)') = 0
      OR strpos(pg_get_functiondef(v_sig), 'length(v_summary) > 500') = 0 THEN
-    RAISE EXCEPTION 'OWNER_ALERT_SUMMARY_AMENDMENT_NOT_READ_BACK'
+    RAISE EXCEPTION 'OWNER_ALERT_SUMMARY_AMENDMENT_NOT_READ_BACK: got %', md5(pg_get_functiondef(v_sig))
       USING ERRCODE = '55000';
   END IF;
 END
