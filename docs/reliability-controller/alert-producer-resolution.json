@@ -186,8 +186,8 @@
     "worldhub.provider-account-watch": {
       "kind": "in-function",
       "resolvers": ["fn_provider_account_observe"],
-      "since": "20261215001322 (Needs Your Attention 5 root-cause fixes)",
-      "condition": "a later provider-account-watch run queries that provider and observes zero responses with that alert's HTTP status (401/403)"
+      "since": "20261215001322 + 20261215143714 (Needs Your Attention 5 root-cause & Wave 3 hardening)",
+      "condition": "ProviderAccountWatchCoverageGap resolves when a later run queries that provider with zero matching 401/403 responses; ProviderAccountTokenExpiringSoon resolves when a complete vercel:token run no longer sees that token expiring within 14 days"
     },
     "worldhub.push-health": {
       "kind": "twin-event",
