@@ -52,12 +52,9 @@ describe('the bulkhead is sized to the pool production actually runs', () => {
     expect(EVENT_DB_MIN_IN_FLIGHT).toBeLessThanOrEqual(EVENT_DB_MAX_IN_FLIGHT);
   });
 
-  it('between-hands settlement barrier steps and prepared gap-balance board reads run under high bulkhead priority (2026-12-14)', () => {
+  it('between-hands settlement barrier steps run at high priority and parked gap-balance never blocks unboundedly on normal-priority preparation (2026-12-14)', () => {
     const manager = read('server/src/tournament/TournamentManager.ts');
-    const prepIdx = manager.indexOf('private prepareBoundaryBalancePlan(): void');
-    expect(prepIdx).toBeGreaterThan(-1);
-    const prepBody = manager.slice(prepIdx, prepIdx + 1200);
-    expect(prepBody).toContain("runWithEventDbPriority('high'");
+    expect(manager).toContain('PREPARED_BOUNDARY_PLAN_JOIN_TIMEOUT_MS');
 
     const settlement = read('server/src/engine/ServerTableEngineSettlement.ts');
     expect(settlement).toContain('STEP_BULKHEAD_NORMAL');
