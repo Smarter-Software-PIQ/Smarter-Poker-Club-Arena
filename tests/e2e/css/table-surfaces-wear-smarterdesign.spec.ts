@@ -296,7 +296,9 @@ test('the final-rebuy ink exception preserves every other rendered guard', async
   await page.setViewportSize({ width: 393, height: 852 });
   await page.route('**/*', (route) => route.abort());
   const tabCss = readFileSync(resolve(ROOT, 'src/components/table/TableTabBar.css'), 'utf8');
-  await page.setContent(`<!doctype html><html><head><style>${tabCss}
+  await page.setContent(`<!doctype html><html><head>
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <style>${tabCss}
     body { margin: 0; }
     #ink-probe { padding: 24px; background: #0b1a2b; color: #f4f8ff; }
     .table-tab-bar__rebuy-notice { animation: none; }

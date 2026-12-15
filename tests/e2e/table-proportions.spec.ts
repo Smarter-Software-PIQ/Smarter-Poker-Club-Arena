@@ -1,5 +1,6 @@
 import { AVATAR_CROWN_TOP } from '../../src/components/table/avatarCrownBounds';
 import { registerDesktopAutoFitCases } from './support/desktopAutoFitCases';
+import { installRealtimeSessionGuard } from './support/realtimeSessionGuard';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
  *  EVERYTHING ON THE FELT IS THE SAME FRACTION OF IT, ON EVERY DEVICE
@@ -3478,9 +3479,11 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
 });
 
 test('Max desktop Cobalt keeps Last Hand and satellite wording inside the 640px stage', async ({
+  context,
   page,
 }, testInfo) => {
   test.setTimeout(60_000);
+  await installRealtimeSessionGuard(context);
   const built = await esbuild({
     stdin: {
       resolveDir: ROOT,

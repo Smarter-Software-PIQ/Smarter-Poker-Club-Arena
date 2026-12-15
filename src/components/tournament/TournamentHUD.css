@@ -65,6 +65,11 @@
 }
 
 .table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
+  .tournament-dock__stakes {
+  gap: 0;
+}
+
+.table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
   .tournament-dock__standings {
   border-top: 0;
   border-left: 1px solid var(--cobalt-line);
@@ -86,12 +91,12 @@
 
 .table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
   .tournament-dock__label {
-  font-size: 11px;
+  font-size: 13px;
 }
 
 .table-page.table-page--tournament:is(.table-page--desktop-ui, .table-page--desktop-stage)
   .tournament-dock__value {
-  font-size: 22px;
+  font-size: 23px;
   line-height: 1.1;
 }
 
@@ -119,7 +124,7 @@
   .tournament-dock__seg--satellite
   .tournament-dock__value {
   /* The full seat-status phrase stays readable on two lines in Max mode;
-     ordinary Paid, Rank, Left and Avg figures keep their 22px floor. */
+     ordinary Paid, Rank, Left and Avg figures keep their 23px floor. */
   font-size: 16px;
   white-space: normal;
 }
@@ -517,6 +522,14 @@
     ):not(.table-page--desktop-ui)
     .tournament-dock__standings {
     padding: 0;
+  }
+
+  .table-page--tournament[data-hero='true'][data-seats='9'][data-tdock='expanded']:not(
+      .table-page--desktop-stage
+    ):not(.table-page--desktop-ui)
+    .tournament-dock__seg--blinds {
+    /* Leave ordinary 20px values clear of fractional-width font fitting. */
+    padding-inline: 4px;
   }
 
   .table-page--tournament[data-hero='true'][data-seats='9'][data-tdock='expanded']:not(
