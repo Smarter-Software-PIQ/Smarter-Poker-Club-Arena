@@ -5881,6 +5881,24 @@ export class TournamentManager extends TournamentManagerEliminations {
               const receipt = await this.requestTournamentSeatMoveAtBoundary(input, boundary);
               moved++;
               sourceMoved = true;
+              // Notify the source table room directly (same retained wire contract
+              // as cash seat moves) so `useSeatMoveNavigation` switches the player
+              // to the destination table in ~30ms instead of waiting on a DB poll
+              // or Realtime table_seats propagation (2026-12-15).
+              try {
+                tableStateHub.emitEvent(move.fromTableId, {
+                  type: 'seat_moved',
+                  table_id: move.fromTableId,
+                  seat: receipt.sourceSeatNumber,
+                  user_id: move.playerId,
+                  to_table_id: move.toTableId,
+                  to_seat: receipt.destinationSeatNumber,
+                  tournament_id: this.tournamentId,
+                  replay_until: Date.now() + 60_000,
+                });
+              } catch {
+                /* best-effort WS hint; DB seat row and table_rebalance still authoritative */
+              }
               // The destination may be waiting below its deal minimum on a
               // backed-off roster read; it looks now rather than in a minute.
               this.tableEngines.get(move.toTableId)?.wakeWaitingForPlayers();

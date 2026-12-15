@@ -582,6 +582,47 @@ export function isGatewayReadFailure(error: { code?: unknown } | null | undefine
 /**
  * Process leave-pending players after hand completion
  */
+export type PendingLeaveSeat = {
+  user_id: string;
+  seat_number: number;
+  occupancy_id: string;
+};
+
+/**
+ * Read-only enumeration of seats marked `leave_pending = true` at a table.
+ * Deliberately does NOT select `stack`: cash-out amounts come exclusively from
+ * the locked read inside `atomic_seat_cashout_locked`.
+ */
+export async function readLeavePendingSeats(
+  tableId: string,
+  diagnostic?: LeavePendingOperation
+): Promise<PendingLeaveSeat[]> {
+  diagnostic?.phase('table_seats_query');
+  let pendingSeats: PendingLeaveSeat[] | null = null;
+  let pendingReadError: { message?: string; code?: unknown } | null = null;
+  for (let attempt = 0; ; attempt++) {
+    ({ data: pendingSeats, error: pendingReadError } = await supabase
+      .from('table_seats')
+      .select('user_id, seat_number, occupancy_id')
+      .eq('table_id', tableId)
+      .eq('leave_pending', true)
+      .is('left_at', null));
+    if (
+      !pendingReadError ||
+      attempt >= DEPARTURE_READ_RETRY_MS.length ||
+      !isGatewayReadFailure(pendingReadError)
+    )
+      break;
+    await new Promise((resolve) => setTimeout(resolve, DEPARTURE_READ_RETRY_MS[attempt]));
+  }
+
+  if (pendingReadError) {
+    diagnostic?.fail(pendingReadError, 'returned_error');
+    throw new Error(pendingReadError.message || 'Pending Departure Read Failed');
+  }
+  return pendingSeats ?? [];
+}
+
 export async function processLeavePending(
   tableId: string,
   clubId: string,
@@ -647,41 +688,7 @@ export async function processLeavePending(
      is precisely the shape that invites someone to "save a round-trip" by
      passing it along - and an unlocked stack read handed to a credit is the
      2026-08-27 race. Do not add it back. */
-  diagnostic?.phase('table_seats_query');
-  /* A GATEWAY BLIP IS NOT THE DATABASE ANSWERING (2026-10-15).
-     This enumeration is a plain GET, which PostgREST runs read-only, so asking
-     again can never replay a write. A Cloudflare 502 page (2026-10-14 14:27
-     and 2026-10-15 05:48 UTC, postHandTasks.leave_pending_failed) reached here
-     as a RETURNED error with no SQLSTATE, so the step's retry budget read it
-     as a decision (`non_transient`) and the boundary deferred every pending
-     departure. A returned error that carries no database code, or PostgREST's
-     own pre-execution 503 codes, is asked again inside this boundary; an
-     error the database itself raised (a SQLSTATE, a PGRST answer) is still
-     final and throws exactly as before. Thrown transport errors keep their
-     existing step-level retry. */
-  let pendingSeats: Array<{ user_id: string; seat_number: number; occupancy_id: string }> | null =
-    null;
-  let pendingReadError: { message?: string; code?: unknown } | null = null;
-  for (let attempt = 0; ; attempt++) {
-    ({ data: pendingSeats, error: pendingReadError } = await supabase
-      .from('table_seats')
-      .select('user_id, seat_number, occupancy_id')
-      .eq('table_id', tableId)
-      .eq('leave_pending', true)
-      .is('left_at', null));
-    if (
-      !pendingReadError ||
-      attempt >= DEPARTURE_READ_RETRY_MS.length ||
-      !isGatewayReadFailure(pendingReadError)
-    )
-      break;
-    await new Promise((resolve) => setTimeout(resolve, DEPARTURE_READ_RETRY_MS[attempt]));
-  }
-
-  if (pendingReadError) {
-    diagnostic?.fail(pendingReadError, 'returned_error');
-    throw new Error(pendingReadError.message || 'Pending Departure Read Failed');
-  }
+  const pendingSeats: PendingLeaveSeat[] = await readLeavePendingSeats(tableId, diagnostic);
   diagnostic?.phase('departure_processing');
   const activePendingOccupancies = new Set((pendingSeats ?? []).map((s) => s.occupancy_id));
   pruneAbsentDestinationMissingBackoffs(tableId, activePendingOccupancies);

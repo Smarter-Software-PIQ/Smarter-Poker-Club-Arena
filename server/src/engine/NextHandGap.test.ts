@@ -129,4 +129,22 @@ describe('next-hand outlier diagnosis', () => {
     (first.slowest[0].phases as Record<string, number>).await_post_hand_tasks = 999999;
     expect(r.snapshot().slowest[0].phases.await_post_hand_tasks).toBe(1500);
   });
+
+  it('splits p50, p95, over, and phase percentiles cleanly across cash and tournament modes', () => {
+    const r = new NextHandGapRecorder(1500);
+    r.record(sample(1600, { mode: 'cash', phases: { await_post_hand_tasks: 100 } }));
+    r.record(sample(1700, { mode: 'cash', phases: { await_post_hand_tasks: 200 } }));
+    r.record(sample(3200, { mode: 'tournament', phases: { await_post_hand_tasks: 1700 } }));
+    r.record(sample(4500, { mode: 'tournament', phases: { await_post_hand_tasks: 3000 } }));
+    const s = r.snapshot();
+    expect(s.p95Ms).toBe(4500);
+    expect(s.phaseP95Ms.await_post_hand_tasks).toBe(3000);
+    expect(s.byMode.cash.samples).toBe(2);
+    expect(s.byMode.cash.over).toBe(0);
+    expect(s.byMode.cash.p95Ms).toBe(1700);
+    expect(s.byMode.tournament.samples).toBe(2);
+    expect(s.byMode.tournament.over).toBe(2);
+    expect(s.byMode.tournament.p95Ms).toBe(4500);
+    expect(s.byMode.tournament.phaseP95Ms.await_post_hand_tasks).toBe(3000);
+  });
 });

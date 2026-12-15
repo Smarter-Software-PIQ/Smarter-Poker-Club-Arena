@@ -20,8 +20,12 @@
  * asked for, five seconds long, and counting it would page about a feature.
  */
 
+export type NextHandGapMode = 'cash' | 'tournament';
+
 export interface NextHandGapSample {
   readonly tableId: string;
+  /** Game mode; defaults to 'cash' when omitted by legacy callers/tests. */
+  readonly mode?: NextHandGapMode;
   /** ms from completion to the deal. */
   readonly gapMs: number;
   /** ms spent in each loop phase between completion and the deal. */
@@ -33,11 +37,26 @@ export interface NextHandGapSample {
   readonly at: number;
 }
 
+export interface NextHandGapModeSnapshot {
+  samples: number;
+  p50Ms: number | null;
+  p90Ms: number | null;
+  p95Ms: number | null;
+  maxMs: number | null;
+  over: number;
+  withRebuyPause: number;
+  withClusterHalt: number;
+  phaseP50Ms: Record<string, number>;
+  phaseP90Ms: Record<string, number>;
+  phaseP95Ms: Record<string, number>;
+}
+
 export interface NextHandGapSnapshot {
   samples: number;
   restMs: number;
   p50Ms: number | null;
   p90Ms: number | null;
+  p95Ms: number | null;
   maxMs: number | null;
   /** Samples (without a rebuy pause or cluster halt) whose gap exceeded restMs + slackMs. */
   over: number;
@@ -49,6 +68,10 @@ export interface NextHandGapSnapshot {
   phaseP50Ms: Record<string, number>;
   /** p90 by phase; percentiles from different samples must not be added. */
   phaseP90Ms: Record<string, number>;
+  /** p95 by phase; percentiles from different samples must not be added. */
+  phaseP95Ms: Record<string, number>;
+  /** Mode-split breakdown so tournament and cash lag cannot mask each other. */
+  byMode: Record<NextHandGapMode, NextHandGapModeSnapshot>;
   /** Five slowest live (non-rebuy, non-cluster-halt) gaps over the threshold, with their own phase timings. */
   slowest: NextHandGapSample[];
   windowMs: number;
@@ -78,6 +101,56 @@ function percentile(sorted: number[], p: number): number | null {
   return sorted[i];
 }
 
+function summarizeSamples(
+  samples: readonly NextHandGapSample[],
+  restMs: number
+): NextHandGapModeSnapshot & { plain: NextHandGapSample[] } {
+  let withClusterHalt = 0;
+  let withRebuyPause = 0;
+  const plain: NextHandGapSample[] = [];
+  for (const s of samples) {
+    if (isClusterHaltedSample(s)) {
+      withClusterHalt++;
+    } else if (s.rebuyPaused) {
+      withRebuyPause++;
+    } else {
+      plain.push(s);
+    }
+  }
+  const gaps = plain.map((s) => s.gapMs).sort((a, b) => a - b);
+  const phaseValues = new Map<string, number[]>();
+  for (const s of plain) {
+    for (const [phase, ms] of Object.entries(s.phases)) {
+      const arr = phaseValues.get(phase) ?? [];
+      arr.push(ms);
+      phaseValues.set(phase, arr);
+    }
+  }
+  const phaseP50Ms: Record<string, number> = {};
+  const phaseP90Ms: Record<string, number> = {};
+  const phaseP95Ms: Record<string, number> = {};
+  for (const [phase, arr] of phaseValues) {
+    arr.sort((a, b) => a - b);
+    phaseP50Ms[phase] = Math.round(percentile(arr, 0.5) ?? 0);
+    phaseP90Ms[phase] = Math.round(percentile(arr, 0.9) ?? 0);
+    phaseP95Ms[phase] = Math.round(percentile(arr, 0.95) ?? 0);
+  }
+  return {
+    samples: samples.length,
+    p50Ms: percentile(gaps, 0.5),
+    p90Ms: percentile(gaps, 0.9),
+    p95Ms: percentile(gaps, 0.95),
+    maxMs: gaps.length ? gaps[gaps.length - 1] : null,
+    over: gaps.filter((g) => g > restMs + NEXT_HAND_GAP_SLACK_MS).length,
+    withRebuyPause,
+    withClusterHalt,
+    phaseP50Ms,
+    phaseP90Ms,
+    phaseP95Ms,
+    plain,
+  };
+}
+
 export class NextHandGapRecorder {
   private samples: NextHandGapSample[] = [];
 
@@ -92,47 +165,31 @@ export class NextHandGapRecorder {
   snapshot(now: number = Date.now()): NextHandGapSnapshot {
     const cutoff = now - WINDOW_MS;
     this.samples = this.samples.filter((s) => s.at >= cutoff);
-    let withClusterHalt = 0;
-    let withRebuyPause = 0;
-    const plain: NextHandGapSample[] = [];
+    const all = summarizeSamples(this.samples, this.restMs);
+    const cashSamples: NextHandGapSample[] = [];
+    const tournamentSamples: NextHandGapSample[] = [];
     for (const s of this.samples) {
-      if (isClusterHaltedSample(s)) {
-        withClusterHalt++;
-      } else if (s.rebuyPaused) {
-        withRebuyPause++;
-      } else {
-        plain.push(s);
-      }
+      if (s.mode === 'tournament') tournamentSamples.push(s);
+      else cashSamples.push(s);
     }
-    const gaps = plain.map((s) => s.gapMs).sort((a, b) => a - b);
-    const phaseValues = new Map<string, number[]>();
-    for (const s of plain) {
-      for (const [phase, ms] of Object.entries(s.phases)) {
-        const arr = phaseValues.get(phase) ?? [];
-        arr.push(ms);
-        phaseValues.set(phase, arr);
-      }
-    }
-    const phaseP50Ms: Record<string, number> = {};
-    const phaseP90Ms: Record<string, number> = {};
-    for (const [phase, arr] of phaseValues) {
-      arr.sort((a, b) => a - b);
-      phaseP50Ms[phase] = Math.round(percentile(arr, 0.5) ?? 0);
-      phaseP90Ms[phase] = Math.round(percentile(arr, 0.9) ?? 0);
-    }
+    const { plain: _cashPlain, ...cash } = summarizeSamples(cashSamples, this.restMs);
+    const { plain: _tournPlain, ...tournament } = summarizeSamples(tournamentSamples, this.restMs);
     return {
-      samples: this.samples.length,
+      samples: all.samples,
       restMs: this.restMs,
-      p50Ms: percentile(gaps, 0.5),
-      p90Ms: percentile(gaps, 0.9),
-      maxMs: gaps.length ? gaps[gaps.length - 1] : null,
-      over: gaps.filter((g) => g > this.restMs + NEXT_HAND_GAP_SLACK_MS).length,
+      p50Ms: all.p50Ms,
+      p90Ms: all.p90Ms,
+      p95Ms: all.p95Ms,
+      maxMs: all.maxMs,
+      over: all.over,
       slackMs: NEXT_HAND_GAP_SLACK_MS,
-      withRebuyPause,
-      withClusterHalt,
-      phaseP50Ms,
-      phaseP90Ms,
-      slowest: plain
+      withRebuyPause: all.withRebuyPause,
+      withClusterHalt: all.withClusterHalt,
+      phaseP50Ms: all.phaseP50Ms,
+      phaseP90Ms: all.phaseP90Ms,
+      phaseP95Ms: all.phaseP95Ms,
+      byMode: { cash, tournament },
+      slowest: all.plain
         .filter((s) => s.gapMs > this.restMs + NEXT_HAND_GAP_SLACK_MS)
         .sort((a, b) => b.gapMs - a.gapMs)
         .slice(0, 5)

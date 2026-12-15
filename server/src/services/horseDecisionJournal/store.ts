@@ -2142,6 +2142,7 @@ export class HorseDecisionJournalStore extends LegacyHorseJournalStore {
       minRetentionMs: number;
       retentionBreaches: number;
       catalogBytes: number;
+      freelistBytes: number;
       maxRowid: number;
       maxBytes: number;
       maxSegments: number;
@@ -2214,6 +2215,9 @@ export class HorseDecisionJournalStore extends LegacyHorseJournalStore {
           retentionBreaches: this.retentionBreaches,
           catalogBytes:
             Number(this.catalog.prepare('PRAGMA page_count').get()!.page_count) *
+            CATALOG_PAGE_BYTES,
+          freelistBytes:
+            Number(this.catalog.prepare('PRAGMA freelist_count').get()!.freelist_count) *
             CATALOG_PAGE_BYTES,
           // The rowid b-tree answers max() from its rightmost leaf; no scan.
           maxRowid: Number(

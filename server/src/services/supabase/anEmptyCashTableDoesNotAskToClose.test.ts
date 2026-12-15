@@ -40,9 +40,11 @@ describe('an empty cash table does not ask to close', () => {
     await closeHourlyCashTable(id, id, 'engine', id);
     expect(hourlyCashFloorPolicyEnabledHere()).toBe(true);
     expect(hourlyCashCloseCannotApply(0)).toBe(true);
-    // A seated table always asks.
+    // A horse-only seated table always asks; a table with a seated human skips.
     expect(hourlyCashCloseCannotApply(1)).toBe(false);
     expect(hourlyCashCloseCannotApply(6)).toBe(false);
+    expect(hourlyCashCloseCannotApply(1, true)).toBe(true);
+    expect(hourlyCashCloseCannotApply(6, true)).toBe(true);
   });
 
   it.each(['human_departure_dwell', 'closure_paced'])('%s proves it too', async (reason) => {
@@ -121,16 +123,15 @@ describe('an empty cash table does not ask to close', () => {
     expect(fast).toBeLessThan(cashout);
   });
 
-  it('the engine boundary skips only an empty roster, and never an unknown outcome retry', () => {
+  it('the engine boundary skips empty or human-seated rosters once policy is proven, and never an unknown outcome retry', () => {
     const src = readFileSync(join(repo, 'server/src/engine/ServerTableEngineDealing.ts'), 'utf8');
     const start = src.indexOf('protected async passHourlyCashBoundary()');
-    const gate = src.indexOf(
-      'if (!this.hourlyCashOperationId && hourlyCashCloseCannotApply(this.seatedPlayers.length))',
-      start
-    );
     const call = src.indexOf('await closeHourlyCashTable(', start);
-    expect(gate).toBeGreaterThan(start);
-    expect(gate).toBeLessThan(call);
+    const body = src.slice(start, call);
+    expect(body).toContain('!this.hourlyCashOperationId');
+    expect(body).toContain('hourlyCashCloseCannotApply(');
+    expect(body).toContain('this.seatedPlayers.length');
+    expect(body).toContain('this.humansSeated() > 0');
   });
 
   it('leadership bounce or release clears the proof even when no close RPC fired meanwhile', async () => {

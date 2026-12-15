@@ -179,17 +179,17 @@ function noteFloorPolicyAnswer(data: { closed?: unknown; reason?: unknown } | nu
 }
 
 /**
- * An EMPTY cash table can never be closed by fn_cash_hourly_table_close: its
- * fast path answers `within_cap_or_human` whenever the table holds no live
- * seat. Once this process has seen the policy enabled, the engine's own roster
- * (re-read from the database every wait-loop pass) answering zero seats makes
- * the call a round trip with a known answer. Measured 2026-12-05: empty
- * waiting cash tables sent it on every five-second pass, about 1 call/s of
- * this function's ~31 ms mean. A seat that arrives is in the next pass's
- * roster, and the next boundary calls as before.
+ * An EMPTY cash table or a cash table with a seated HUMAN can never be closed
+ * by fn_cash_hourly_table_close: its SQL fast path answers `within_cap_or_human`
+ * whenever the table holds no live seat or any non-horse seat. Once this
+ * process has seen the policy enabled, the engine's own roster answering zero
+ * seats or a seated human makes the call a round trip with a known answer.
+ * Measured 2026-12-05 (empty tables) and 2026-12-15 (human cash tables: ~124ms
+ * p50 on every between-hand boundary). When a human leaves, the next boundary's
+ * roster has `hasHuman = false` and asks the database as before.
  */
-export function hourlyCashCloseCannotApply(seatedCount: number): boolean {
-  return seatedCount === 0 && floorPolicyEnabledHere;
+export function hourlyCashCloseCannotApply(seatedCount: number, hasHuman = false): boolean {
+  return floorPolicyEnabledHere && (seatedCount === 0 || hasHuman);
 }
 
 /** A repeated unknown outcome always uses the original operation identity. */

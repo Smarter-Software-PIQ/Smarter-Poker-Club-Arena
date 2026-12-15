@@ -289,6 +289,7 @@ import {
   equityWorkerPoolQueueDepth,
   equityWorkerPoolOldestQueuedAgeMs,
   equityWorkerPoolLastCompletionAgeMs,
+  refreshNextHandGapGauges,
   mainEventLoopGovernorSamplerLateMs,
   mainEventLoopGovernorScale,
   leaseRenewalPassesTotal,
@@ -7755,6 +7756,7 @@ export class GameServer {
         equityWorkerPoolQueueDepth.set(equityWorkers.queueDepth);
         equityWorkerPoolOldestQueuedAgeMs.set(equityWorkers.oldestQueuedAgeMs);
         equityWorkerPoolLastCompletionAgeMs.set(equityWorkers.lastCompletionAgeMs ?? -1);
+        refreshNextHandGapGauges(nextHandGap.snapshot());
         return [];
       })(),
       ...alwaysOnPrometheusLines(),

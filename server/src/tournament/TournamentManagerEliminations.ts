@@ -1355,6 +1355,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           const bustHandNumbers = new Map<string, number>();
           const bustStartingStacks = new Map<string, number>();
           const bustOfferTimings = new Map<string, HorseRebuyOfferTiming>();
+          const latestPendingCandidateIdByUser = new Map<string, string>();
           for (let offset = 0; offset < busted.length; offset += bustOrderLookupSize) {
             const userIds = busted
               .slice(offset, offset + bustOrderLookupSize)
@@ -1387,6 +1388,24 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
             for (const [uid, bust] of bindLatestKnockoutCandidates(bustHands ?? [])) {
               bustHandNumbers.set(uid, bust.handNumber);
               bustStartingStacks.set(uid, bust.stackBefore);
+            }
+            // Capture the bound latest pending candidate id per user for batch
+            // PKO evidence prefetching (exact hand_number + highest id tiebreak).
+            for (const row of bustHands ?? []) {
+              const uid = String(row.eliminated_user_id ?? '');
+              const id = String(row.id ?? '').trim();
+              if (
+                !uid ||
+                !id ||
+                row.state !== 'pending' ||
+                Number(row.hand_number) !== bustHandNumbers.get(uid)
+              ) {
+                continue;
+              }
+              const prev = latestPendingCandidateIdByUser.get(uid);
+              if (!prev || id > prev) {
+                latestPendingCandidateIdByUser.set(uid, id);
+              }
             }
             // The bound generation's bust moment and deadline: a horse's
             // answer is due a human think time after the bust (see
@@ -1731,6 +1750,18 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
            * placed; sequential reads were never a consistent snapshot either.
            */
           this.noteEliminationSweepStep('db:tournament_players');
+          // Batch-prefetch bust guards and PKO evidence for multi-bust batches
+          // (bustedOrdered.length > 1), replacing O(N) per-bust PostgREST reads
+          // with one parallel wave overlapped with takenRead/unplacedRead. Single-
+          // bust sweeps already overlap via readBustGuard/prefetchBustEvidence and
+          // keep their exact 5-read bust-stage footprint.
+          const batchPrefetch =
+            bustedOrdered.length > 1
+              ? this.prefetchBustBatch(
+                  bustedOrdered.map((p) => p.user_id),
+                  latestPendingCandidateIdByUser
+                ).catch(() => undefined)
+              : Promise.resolve();
           const [takenRead, unplacedRead] = await Promise.all([
             fetchAllRows<{ id: string; position: number }>(
               (cursor, pageSize) => {
@@ -1757,6 +1788,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               .select('*', { count: 'exact', head: true })
               .eq('tournament_id', this.tournamentId)
               .is('position', null),
+            batchPrefetch,
           ]);
           const takenRows = takenRead.complete ? takenRead.rows : null;
           const takenErr = takenRead.complete ? null : new Error('incomplete taken places');
@@ -3938,6 +3970,313 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     this.bustEvidencePrefetch.set(userId, { evidence, used: false });
   }
 
+  /**
+   * BATCH-PREFETCH BUST GUARDS & PKO EVIDENCE (2026-12-15, Wave 2B).
+   *
+   * Replaces ~120 per-bust PostgREST reads across a 20-bust batch with ONE
+   * parallel wave overlapped with `takenRead` + `unplacedRead`:
+   *   1. `tournaments` pricing row read ONCE (shared by every bust in batch).
+   *   2. `tournament_players(user_id, status)` batch `.in('user_id', batchIds)`.
+   *   3. On bounty events, batch `table_seats`, `hand_atomic_commits`, and
+   *      `hand_history` built from the already-read `latestCandidateRowByUser`.
+   *
+   * Pure read-only prefetch: any missing/ambiguous row or transport refusal is
+   * simply omitted from the prefetch maps so `eliminatePlayer()` falls back to
+   * its exact original `readBustGuard()` / `loadPersistedBountyEvidence()`, and
+   * any stale prefetch still triggers the existing 2-attempt retry loop.
+   */
+  protected async prefetchBustBatch(
+    userIds: readonly string[],
+    latestPendingCandidateIdByUser?: ReadonlyMap<string, string>
+  ): Promise<void> {
+    if (!userIds.length) return;
+    const uniqueIds = [...new Set(userIds.filter((id) => Boolean(id)))];
+    if (!uniqueIds.length) return;
+
+    const isBounty = this.bountyEventFromCache();
+    const candidateIdsToFetch: string[] = [];
+    const candidateUserIdsToFetch: string[] = [];
+    if (isBounty && latestPendingCandidateIdByUser && latestPendingCandidateIdByUser.size > 0) {
+      for (const userId of uniqueIds) {
+        if (this.bustEvidencePrefetch.has(userId)) continue;
+        const cid = latestPendingCandidateIdByUser.get(userId);
+        if (!cid) continue;
+        candidateIdsToFetch.push(cid);
+        candidateUserIdsToFetch.push(userId);
+      }
+    }
+
+    type ValidBatchCandidate = {
+      userId: string;
+      candidateId: string;
+      tableId: string;
+      seatId: string;
+      seatJoinedAt: string;
+      handId: string;
+      handNumber: number;
+    };
+
+    try {
+      const [tournamentRead, statusesRead, candidatesRead, liveSeatsRead] = await Promise.all([
+        supabase
+          .from('tournaments')
+          .select(
+            'format_contract, payout_structure, prize_pool, bubble_protection, buy_in_amount, is_bounty, is_pko, is_mystery_bounty, bounty_amount, mystery_bounty_min, mystery_bounty_max, variant, tournament_type, satellite_target_id, satellite_target, spin_multiplier'
+          )
+          .eq('id', this.tournamentId)
+          .maybeSingle(),
+        supabase
+          .from('tournament_players')
+          .select('user_id, status')
+          .eq('tournament_id', this.tournamentId)
+          .in('user_id', uniqueIds),
+        candidateIdsToFetch.length > 0
+          ? supabase
+              .from('tournament_knockout_candidates')
+              .select(
+                'id, eliminated_user_id, table_id, seat_id, seat_joined_at, hand_id, hand_number, stack_before, stack_after, state'
+              )
+              .eq('tournament_id', this.tournamentId)
+              .in('id', candidateIdsToFetch)
+          : Promise.resolve(null),
+        candidateUserIdsToFetch.length > 0
+          ? supabase
+              .from('table_seats')
+              .select(
+                'id,user_id,table_id,joined_at,stack,tables!table_seats_table_id_fkey!inner(tournament_id)'
+              )
+              .in('user_id', candidateUserIdsToFetch)
+              .eq('tables.tournament_id', this.tournamentId)
+              .is('left_at', null)
+          : Promise.resolve(null),
+      ]);
+
+      // Populate bustGuardPrefetch for every user whose status row arrived cleanly.
+      if (!tournamentRead.error && !statusesRead.error && Array.isArray(statusesRead.data)) {
+        const statusByUser = new Map<string, { status: unknown }>();
+        for (const row of statusesRead.data as Array<{ user_id?: unknown; status?: unknown }>) {
+          const uid = String(row?.user_id ?? '');
+          if (uid) statusByUser.set(uid, { status: row.status });
+        }
+        for (const uid of uniqueIds) {
+          if (this.bustGuardPrefetch.has(uid)) continue;
+          const playerRow = statusByUser.get(uid);
+          if (!playerRow) continue;
+          this.bustGuardPrefetch.set(
+            uid,
+            Promise.resolve([{ data: playerRow, error: null }, tournamentRead] as Awaited<
+              ReturnType<TournamentManagerEliminations['readBustGuard']>
+            >)
+          );
+        }
+      }
+
+      const validCandidates: ValidBatchCandidate[] = [];
+      if (
+        isBounty &&
+        candidatesRead &&
+        !candidatesRead.error &&
+        Array.isArray(candidatesRead.data)
+      ) {
+        for (const row of candidatesRead.data as Array<Record<string, unknown>>) {
+          const userId = String(row.eliminated_user_id ?? '').trim();
+          if (!userId || this.bustEvidencePrefetch.has(userId) || row.state !== 'pending') continue;
+          const candidateId = String(row.id ?? '').trim();
+          const tableId = String(row.table_id ?? '').trim();
+          const seatId = String(row.seat_id ?? '').trim();
+          const seatJoinedAt = String(row.seat_joined_at ?? '').trim();
+          const handId = String(row.hand_id ?? '').trim();
+          const handNumber = Number(row.hand_number);
+          const stackBefore = Number(row.stack_before);
+          const stackAfter = Number(row.stack_after);
+          if (
+            !candidateId ||
+            !tableId ||
+            !seatId ||
+            !seatJoinedAt ||
+            !handId ||
+            !Number.isSafeInteger(handNumber) ||
+            !Number.isFinite(stackBefore) ||
+            stackBefore <= 0 ||
+            !Number.isFinite(stackAfter) ||
+            stackAfter !== 0 ||
+            !Number.isFinite(Date.parse(seatJoinedAt))
+          ) {
+            continue;
+          }
+          validCandidates.push({
+            userId,
+            candidateId,
+            tableId,
+            seatId,
+            seatJoinedAt,
+            handId,
+            handNumber,
+          });
+        }
+      }
+
+      const uniqueHandIds = [...new Set(validCandidates.map((c) => c.handId))];
+      const [atomicsRead, handsRead] =
+        uniqueHandIds.length > 0 &&
+        liveSeatsRead &&
+        !liveSeatsRead.error &&
+        Array.isArray(liveSeatsRead.data)
+          ? await Promise.all([
+              supabase
+                .from('hand_atomic_commits')
+                .select('table_id,hand_id,hand_number,stack_result,committed_at')
+                .in('hand_id', uniqueHandIds),
+              supabase
+                .from('hand_history')
+                .select('id, table_id, hand_number, winners, players, pots')
+                .in('id', uniqueHandIds),
+            ])
+          : [null, null];
+
+      // Populate bustEvidencePrefetch for valid PKO candidates when all 3 batch reads succeeded.
+      if (
+        validCandidates.length > 0 &&
+        liveSeatsRead &&
+        atomicsRead &&
+        handsRead &&
+        !liveSeatsRead.error &&
+        !atomicsRead.error &&
+        !handsRead.error &&
+        Array.isArray(liveSeatsRead.data) &&
+        Array.isArray(atomicsRead.data) &&
+        Array.isArray(handsRead.data)
+      ) {
+        const seatsByUser = new Map<
+          string,
+          Array<{ id?: unknown; table_id?: unknown; joined_at?: unknown; stack?: unknown }>
+        >();
+        for (const s of liveSeatsRead.data as Array<{
+          user_id?: unknown;
+          id?: unknown;
+          table_id?: unknown;
+          joined_at?: unknown;
+          stack?: unknown;
+        }>) {
+          const uid = String(s?.user_id ?? '');
+          if (!uid) continue;
+          const arr = seatsByUser.get(uid) ?? [];
+          arr.push(s);
+          seatsByUser.set(uid, arr);
+        }
+        const atomicByKey = new Map<
+          string,
+          {
+            table_id?: unknown;
+            hand_id?: unknown;
+            hand_number?: unknown;
+            stack_result?: StackSettlementResult;
+            committed_at?: unknown;
+          }
+        >();
+        for (const a of atomicsRead.data as Array<{
+          table_id?: unknown;
+          hand_id?: unknown;
+          hand_number?: unknown;
+          stack_result?: StackSettlementResult;
+          committed_at?: unknown;
+        }>) {
+          const key = `${String(a?.table_id ?? '')}:${Number(a?.hand_number)}:${String(a?.hand_id ?? '')}`;
+          atomicByKey.set(key, a);
+        }
+        const handByKey = new Map<string, any>();
+        for (const h of handsRead.data as Array<any>) {
+          const key = `${String(h?.table_id ?? '')}:${Number(h?.hand_number)}:${String(h?.id ?? '')}`;
+          handByKey.set(key, h);
+        }
+
+        for (const c of validCandidates) {
+          if (this.bustEvidencePrefetch.has(c.userId)) continue;
+          const liveSeats = seatsByUser.get(c.userId) ?? [];
+          if (liveSeats.length > 1) continue;
+          if (liveSeats.length === 1) {
+            const live = liveSeats[0];
+            if (
+              String(live.id ?? '') !== c.seatId ||
+              String(live.table_id ?? '') !== c.tableId ||
+              Date.parse(String(live.joined_at ?? '')) !== Date.parse(c.seatJoinedAt) ||
+              !Number.isFinite(Number(live.stack)) ||
+              Number(live.stack) !== 0
+            ) {
+              continue;
+            }
+          }
+          const key = `${c.tableId}:${c.handNumber}:${c.handId}`;
+          const atomic = atomicByKey.get(key);
+          const hand = handByKey.get(key);
+          if (
+            !atomic ||
+            !hand ||
+            !Number.isFinite(Date.parse(String(atomic.committed_at ?? ''))) ||
+            Date.parse(String(atomic.committed_at ?? '')) < Date.parse(c.seatJoinedAt)
+          ) {
+            continue;
+          }
+          const settlement = atomic.stack_result;
+          const identity = acceptedZeroStackSettlement(settlement, c.userId);
+          if (identity?.tableId !== c.tableId || identity.handNumber !== c.handNumber) continue;
+
+          const victim = Array.isArray(hand.players)
+            ? hand.players.find(
+                (p: { userId?: string; user_id?: string }) => (p?.userId ?? p?.user_id) === c.userId
+              )
+            : undefined;
+          const seat = Number(victim?.seat);
+          const presentation = {
+            eliminatedSeat: Number.isInteger(seat) && seat > 0 ? seat : undefined,
+            eliminatedName: victim?.username,
+          };
+          const ev = persistedKnockoutEvidence(settlement, hand, c.userId);
+          let built: CandidateBackedKnockoutEvidence | null = null;
+          if (!ev.ready) {
+            if (ev.reason !== 'knocker_not_attributable') continue;
+            built = {
+              ready: true,
+              tableId: c.tableId,
+              handId: c.handId,
+              handNumber: c.handNumber,
+              settledAt: String(atomic.committed_at ?? ''),
+              candidateId: c.candidateId,
+              seatId: c.seatId,
+              seatJoinedAt: c.seatJoinedAt,
+              attribution: { knockerUserId: null, claimants: [], basis: 'none', potIndex: null },
+              ...presentation,
+              attributionUnavailable: true,
+            };
+          } else if (ev.handId === c.handId) {
+            built = {
+              ...ev,
+              ...presentation,
+              settledAt: String(atomic.committed_at ?? ''),
+              candidateId: c.candidateId,
+              seatId: c.seatId,
+              seatJoinedAt: c.seatJoinedAt,
+            };
+          }
+          if (built) {
+            this.bountyEvidenceDeferred.delete(c.userId);
+            this.bustEvidencePrefetch.set(c.userId, {
+              evidence: Promise.resolve(built),
+              used: false,
+            });
+          }
+        }
+      }
+    } catch {
+      /* Graceful fallback: eliminatePlayer still runs readBustGuard / loadPersistedBountyEvidence. */
+    }
+
+    // Ensure bust 0 overlaps its bounty evidence read even when candidate batch columns were unavailable.
+    if (isBounty && !this.bustEvidencePrefetch.has(uniqueIds[0])) {
+      this.prefetchBustEvidence(uniqueIds[0]);
+    }
+  }
+
   /** The replay guard and the pricing row: two independent reads, one trip. */
   protected readBustGuard(userId: string) {
     return Promise.all([
@@ -4208,17 +4547,22 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
       // the exact generation-bound record. The local attribution is only a
       // proposal to fn_claim; durable canonical claimants, knocker, placement
       // and mode are the sole authority after that RPC returns.
-      const { data: existing, error: existingErr } = await supabase
-        .from('tournament_bounty_obligations')
-        .select(
-          'id,table_id,hand_id,hand_number,mode,state,knocker_user_id,claimants,position,prize,bubble_refund'
-        )
-        .eq('tournament_id', this.tournamentId)
-        .eq('eliminated_user_id', userId)
-        .eq('table_id', bountyEvidence!.tableId)
-        .eq('hand_number', bountyEvidence!.handNumber)
-        .eq('hand_id', bountyEvidence!.handId)
-        .maybeSingle();
+      // When `bountyHeadNotAttributed` is true (e.g. pre-money Mystery Bounty),
+      // the door explicitly wrote NO obligation row, so skip the wasted 120-200ms
+      // SELECT that always returns null (2026-12-15, Wave 2B).
+      const { data: existing, error: existingErr } = bountyHeadNotAttributed
+        ? { data: null, error: null }
+        : await supabase
+            .from('tournament_bounty_obligations')
+            .select(
+              'id,table_id,hand_id,hand_number,mode,state,knocker_user_id,claimants,position,prize,bubble_refund'
+            )
+            .eq('tournament_id', this.tournamentId)
+            .eq('eliminated_user_id', userId)
+            .eq('table_id', bountyEvidence!.tableId)
+            .eq('hand_number', bountyEvidence!.handNumber)
+            .eq('hand_id', bountyEvidence!.handId)
+            .maybeSingle();
       const row = existing as {
         id?: string;
         table_id?: string;

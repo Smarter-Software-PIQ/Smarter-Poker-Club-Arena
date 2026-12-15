@@ -5017,6 +5017,10 @@ export abstract class ServerTableEngineBase {
          and rebuilt engine honour a conversion that started before it existed,
          and it is why `dealing_halted_at` is in the loadTable select. */
       this.applyDealingHaltFromRow(this.tableInfo, haltReadSeq);
+      if (this.tableInfo?.cluster_id && this.clusterLightningEnabled === null) {
+        const cachedLightning = getClusterLightningEnabled(String(this.tableInfo.cluster_id));
+        if (cachedLightning !== null) this.clusterLightningEnabled = cachedLightning;
+      }
 
       // V22 (2026-08-27, Phase 2): pre-warm the tournament ICM context the
       // moment the engine knows which tournament it serves. The cache used to
@@ -11387,7 +11391,22 @@ export abstract class ServerTableEngineBase {
     if (this.tableFSM.state === 'paused' && !this.isNextHandPaused()) {
       this.tableFSM.transition('running');
     }
+    this.notifyPauseOwnersSnapshot();
     this.releasePendingPauseWait();
+  }
+
+  /** Push updated `pause_owners` immediately when a table parks or unparks
+   *  between hands so clients paint/clear the boundary hold banner right away
+   *  without adding any await to the dealing loop (2026-12-15). */
+  protected notifyPauseOwnersSnapshot(): void {
+    if (
+      !this.handController &&
+      this.tableInfo &&
+      this.hub &&
+      (typeof this.hub.publishLazy === 'function' || typeof this.hub.publish === 'function')
+    ) {
+      void Promise.resolve(this.broadcastCurrentState()).catch(() => {});
+    }
   }
 
   /** Resolve one parked dealing loop and retire its now-obsolete timeout. */
@@ -11605,6 +11624,7 @@ export abstract class ServerTableEngineBase {
     if (this.tableFSM.state === 'running') {
       this.tableFSM.transition('paused');
     }
+    this.notifyPauseOwnersSnapshot();
     console.log(
       `[ServerTableEngine:${this.tableId}] Parked between hands - waiting for the pause to lift...`
     );

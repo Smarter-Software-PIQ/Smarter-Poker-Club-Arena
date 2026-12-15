@@ -226,6 +226,18 @@ function transport(events: Event[], t0: number) {
         const b = e.byUser.get(String(userId))!;
         return { data: { status: b.place === undefined ? 'playing' : 'eliminated' } };
       }
+      if (r.columns === 'user_id, status') {
+        const ids = (filterValue(r, 'user_id', 'in') as string[]) ?? [];
+        return {
+          data: ids
+            .map((id) => e.byUser.get(id))
+            .filter((b): b is Bust => !!b)
+            .map((b) => ({
+              user_id: b.userId,
+              status: b.place === undefined ? 'playing' : 'eliminated',
+            })),
+        };
+      }
       if (r.columns === 'user_id, username')
         return { data: [{ user_id: String(userId ?? ''), username: 'p' }] };
       if (r.columns === 'username, position, prize') {
@@ -419,6 +431,7 @@ function manager(event: Event, scheduler: any, mode: Mode) {
   if (mode === 'previous') {
     // The previous code: no prefetch and every broadcast in front of the next door.
     m.prefetchBustEvidence = () => undefined;
+    m.prefetchBustBatch = async () => undefined;
     m.openBustPresentation = () => undefined;
   }
   m.eliminationSweepCursor.advanceTo(1);
