@@ -38,24 +38,39 @@ export function useMttLobbyEntryCounts(
       inFlight = true;
       try {
         const next = new Map<string, number>();
+        const batches: string[][] = [];
         for (let start = 0; start < ids.length; start += 200) {
-          const batch = ids.slice(start, start + 200);
-          const { data, error } = await runWithRequestDeadline((signal) =>
-            supabase
-              .rpc('fn_mtt_lobby_entry_counts', { p_tournament_ids: batch })
-              .abortSignal(signal)
+          batches.push(ids.slice(start, start + 200));
+        }
+        const CONCURRENCY = 3;
+        for (let i = 0; i < batches.length; i += CONCURRENCY) {
+          const group = batches.slice(i, i + CONCURRENCY);
+          const responses = await Promise.all(
+            group.map((batch) =>
+              runWithRequestDeadline((signal) =>
+                supabase
+                  .rpc('fn_mtt_lobby_entry_counts', { p_tournament_ids: batch })
+                  .abortSignal(signal)
+              ).then((res) => ({ batch, ...res }))
+            )
           );
           if (cancelled) return;
-          if (error) throw error;
-          if (!Array.isArray(data)) throw new Error('Tournament entry counts unavailable');
-          for (const answer of data as { tournament_id: string; entries: number | string }[]) {
-            const count = Number(answer.entries);
-            if (!batch.includes(answer.tournament_id) || !Number.isSafeInteger(count) || count < 0)
-              throw new Error('Invalid tournament entry count');
-            next.set(answer.tournament_id, count);
+          for (const { batch, data, error } of responses) {
+            if (error) throw error;
+            if (!Array.isArray(data)) throw new Error('Tournament entry counts unavailable');
+            for (const answer of data as { tournament_id: string; entries: number | string }[]) {
+              const count = Number(answer.entries);
+              if (
+                !batch.includes(answer.tournament_id) ||
+                !Number.isSafeInteger(count) ||
+                count < 0
+              )
+                throw new Error('Invalid tournament entry count');
+              next.set(answer.tournament_id, count);
+            }
+            if (batch.some((id) => !next.has(id)))
+              throw new Error('Incomplete tournament entry counts');
           }
-          if (batch.some((id) => !next.has(id)))
-            throw new Error('Incomplete tournament entry counts');
         }
         if (!cancelled) {
           setCounts(next);

@@ -433,19 +433,31 @@ class AgentServiceClass {
 
     // Batch-fetch display names for all agent user_ids + parent user_ids
     const allUserIds = new Set(agents.map((agent) => agent.userId));
-    // Fetch parent agents to get their user_ids
+    // Resolve parent agents already present in the loaded roster in memory, and
+    // only query `agents` for parent IDs not already in `agents` (e.g. wallet_only).
+    const loadedAgentById = new Map(agents.map((agent) => [agent.id, agent.userId]));
     const parentIds = [...new Set(agents.flatMap((agent) => agent.parentAgentId || []))];
     const parentMap: Record<string, string> = {};
-    if (parentIds.length > 0) {
+    const missingParentIds: string[] = [];
+    for (const parentId of parentIds) {
+      const loadedUserId = loadedAgentById.get(parentId);
+      if (loadedUserId) {
+        parentMap[parentId] = loadedUserId;
+        allUserIds.add(loadedUserId);
+      } else {
+        missingParentIds.push(parentId);
+      }
+    }
+    if (missingParentIds.length > 0) {
       const { data: parents, error: parentsError } = await supabase
         .from('agents')
         .select('id, user_id, club_id')
-        .in('id', parentIds);
+        .in('id', missingParentIds);
       if (parentsError) throw parentsError;
-      if (!Array.isArray(parents) || parents.length !== parentIds.length) {
+      if (!Array.isArray(parents) || parents.length !== missingParentIds.length) {
         return malformedAgentPayload('parents');
       }
-      const expectedParents = new Set(parentIds);
+      const expectedParents = new Set(missingParentIds);
       for (const [index, value] of parents.entries()) {
         const parent = recordValue(value, `parents[${index}]`);
         const parentId = uuidValue(parent.id, `parents[${index}].id`);
@@ -1090,31 +1102,33 @@ class AgentServiceClass {
     if (error) throw error;
     if (!data || data.length === 0) return [];
 
-    // Batch-fetch profiles for all player user_ids
+    // Batch-fetch profiles and presence in parallel for all player user_ids
     const userIds = data.map((m) => m.user_id);
     const profileMap: Record<string, NameableProfile & { avatar_url?: string }> = {};
-    try {
-      const { data: profiles, error: profilesError } = await supabase
-        .from('profiles')
-        .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
-        .in('id', userIds);
-      if (profilesError) throw profilesError;
-      if (profiles) {
-        for (const p of profiles) profileMap[p.id] = p;
-      }
-    } catch (e) {
-      reportError(e, 'AgentService.map');
-      /* non-critical */
-    }
     /* Online-now is the presence door's answer (the flag AND a heartbeat
        under five minutes old), never the raw is_online flag, which stays true
        long after somebody leaves. Unreadable presence is offline. */
-    let presence = new Map<string, boolean>();
-    try {
-      presence = await readPresence(userIds);
-    } catch (e) {
-      reportError(e, 'AgentService.presence');
-    }
+    const [, presence] = await Promise.all([
+      (async () => {
+        try {
+          const { data: profiles, error: profilesError } = await supabase
+            .from('profiles')
+            .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
+            .in('id', userIds);
+          if (profilesError) throw profilesError;
+          if (profiles) {
+            for (const p of profiles) profileMap[p.id] = p;
+          }
+        } catch (e) {
+          reportError(e, 'AgentService.map');
+          /* non-critical */
+        }
+      })(),
+      readPresence(userIds).catch((e) => {
+        reportError(e, 'AgentService.presence');
+        return new Map<string, boolean>();
+      }),
+    ]);
 
     return data.map((m) => ({
       id: `${m.club_id}:${m.user_id}`,
