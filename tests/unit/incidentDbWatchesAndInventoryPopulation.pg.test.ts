@@ -15,6 +15,12 @@ import { createHash } from 'node:crypto';
 import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
+import {
+  SCRATCH_POSTGRES_PORT,
+  scratchPostgresListenOptions,
+  scratchPostgresSocket,
+  showServerLogWhenStartFails,
+} from '../helpers/scratchPostgres';
 
 const ROOT = resolve(__dirname, '../..');
 const MIG_SQL = readFileSync(
@@ -35,8 +41,8 @@ const PG_BIN = [
   '/usr/bin',
 ].find((dir) => dir && ['initdb', 'pg_ctl', 'psql'].every((n) => existsSync(`${dir}/${n}`)));
 
-const PORT = String(55440 + (process.pid % 500));
 let scratch = '';
+let socketDir = '';
 let started = false;
 const env = { ...process.env, LC_ALL: 'C', LANG: 'C' };
 for (const k of Object.keys(env)) if (k.startsWith('PG')) delete env[k];
@@ -50,9 +56,9 @@ function psql(sql: string) {
       '-v',
       'ON_ERROR_STOP=1',
       '-h',
-      '127.0.0.1',
+      socketDir,
       '-p',
-      PORT,
+      SCRATCH_POSTGRES_PORT,
       '-U',
       'postgres',
       '-d',
@@ -80,6 +86,8 @@ beforeAll(() => {
       'PostgreSQL binaries required for incidentDbWatchesAndInventoryPopulation.pg.test.ts'
     );
   scratch = mkdtempSync(join(tmpdir(), 'ca-db-inc-'));
+  socketDir = scratchPostgresSocket();
+  const serverLog = join(scratch, 'pg.log');
   execFileSync(
     `${PG_BIN}/initdb`,
     ['-D', join(scratch, 'd'), '-U', 'postgres', '-A', 'trust', '--no-locale'],
@@ -88,19 +96,21 @@ beforeAll(() => {
       stdio: 'pipe',
     }
   );
-  execFileSync(
-    `${PG_BIN}/pg_ctl`,
-    [
-      '-D',
-      join(scratch, 'd'),
-      '-l',
-      join(scratch, 'pg.log'),
-      '-o',
-      `-h 127.0.0.1 -p ${PORT} -k ""`,
-      '-w',
-      'start',
-    ],
-    { env, stdio: 'pipe' }
+  showServerLogWhenStartFails(serverLog, () =>
+    execFileSync(
+      `${PG_BIN}/pg_ctl`,
+      [
+        '-D',
+        join(scratch, 'd'),
+        '-l',
+        serverLog,
+        '-o',
+        scratchPostgresListenOptions(socketDir),
+        '-w',
+        'start',
+      ],
+      { env, stdio: 'pipe' }
+    )
   );
   started = true;
 
@@ -188,6 +198,7 @@ afterAll(() => {
     });
   }
   if (scratch) rmSync(scratch, { recursive: true, force: true });
+  if (socketDir) rmSync(socketDir, { recursive: true, force: true });
 });
 
 describe('incident 20261215160638 behavioral PostgreSQL 17 proofs', () => {
@@ -240,7 +251,18 @@ describe('incident 20261215160638 behavioral PostgreSQL 17 proofs', () => {
     // Hold the exact exclusive tick advisory lock from a second session
     const bg = spawn(
       `${PG_BIN}/psql`,
-      ['-X', '-qAt', '-h', '127.0.0.1', '-p', PORT, '-U', 'postgres', '-d', 'postgres'],
+      [
+        '-X',
+        '-qAt',
+        '-h',
+        socketDir,
+        '-p',
+        SCRATCH_POSTGRES_PORT,
+        '-U',
+        'postgres',
+        '-d',
+        'postgres',
+      ],
       { env, stdio: ['pipe', 'pipe', 'pipe'] }
     );
     try {
