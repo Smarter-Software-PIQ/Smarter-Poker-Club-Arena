@@ -118,6 +118,7 @@ import { normaliseTabId, tabsFor } from '../../components/tournament/details/typ
 import { playableLevelSeconds } from '../../utils/tournamentPlayableClock';
 import { blindLevelMinutes } from '../../components/lobby/tournamentFigures';
 import { reportError } from '../../utils/errorReporter';
+import { warmTable } from '../../services/tableWarmup';
 import { platformFrozenMessage } from '../../utils/platformFrozen';
 import { formatBuyIn, lobbyBuyInLabel } from '../../utils/buyIn';
 import { useTournamentRegistration, isLateStatus } from '../../hooks/useTournamentRegistration';
@@ -153,6 +154,7 @@ interface TournamentSnapshotOwner {
   tournamentId: string | undefined;
   userId: string | undefined;
   active: boolean;
+  controller: AbortController;
   pending: boolean;
   inFlight: Promise<void> | null;
   hasSnapshot: boolean;
@@ -430,6 +432,7 @@ export default function TournamentDetails({
       tournamentId,
       userId: user?.id,
       active: true,
+      controller: new AbortController(),
       pending: false,
       inFlight: null,
       hasSnapshot: false,
@@ -453,6 +456,7 @@ export default function TournamentDetails({
     if (tournamentId) void loadTournament();
     return () => {
       owner.active = false;
+      owner.controller.abort();
       owner.pending = false;
       if (lateRegTimerRef.current) {
         clearInterval(lateRegTimerRef.current);
@@ -615,6 +619,7 @@ export default function TournamentDetails({
 
     autoOpenedTableRef.current = true;
     markTournamentEntered(user.id, tournamentId);
+    warmTable(myEntry.table_id);
     navigate(`/table/${myEntry.table_id}`, tournamentSeatNavigationOptions(user.id, tournamentId));
   }, [
     tournamentId,
@@ -1129,15 +1134,20 @@ export default function TournamentDetails({
       owner.tablePatches = null;
       try {
         const readTournamentOnce = () =>
-          runWithRequestDeadline((signal) =>
-            tournamentService.getTournament(tournamentId, { throwOnError: true, signal })
+          runWithRequestDeadline(
+            (signal) =>
+              tournamentService.getTournament(tournamentId, { throwOnError: true, signal }),
+            { signal: owner.controller.signal }
           );
         let result: Tournament | null;
         try {
           result = await readTournamentOnce();
         } catch (err) {
           if (isServerTerminatedRosterTimeout(err) && (!getIsMounted || getIsMounted())) {
-            await waitForTransientReadRetry(computeRosterRetryDelay(0, 350, 1_500));
+            await waitForTransientReadRetry(
+              computeRosterRetryDelay(0, 350, 1_500),
+              owner.controller.signal
+            );
             if (getIsMounted && !getIsMounted()) return;
             result = await readTournamentOnce();
           } else {
@@ -1169,7 +1179,9 @@ export default function TournamentDetails({
           owner.entryPatches = [];
           const { data: playersData, error } = await readTournamentStandings(
             data.id,
-            'id, user_id, username, chips, status, position, prize, bounty_winnings, table_id, registered_at, rebuys, add_on, is_satellite_qualifier, profile:profiles!user_id(player_number, avatar_url:arena_avatar_url)'
+            'id, user_id, username, chips, status, position, prize, bounty_winnings, table_id, registered_at, rebuys, add_on, is_satellite_qualifier, profile:profiles!user_id(player_number, avatar_url:arena_avatar_url)',
+            false,
+            owner.controller.signal
           );
 
           if (getIsMounted && !getIsMounted()) return;
@@ -1639,6 +1651,7 @@ export default function TournamentDetails({
       const qs = params.toString();
       navigate({ search: qs ? `?${qs}` : '' }, { replace: true });
     }
+    warmTable(featuredTableId);
     navigate(`/table/${featuredTableId}`);
   }, [
     featuredTableId,
@@ -2407,6 +2420,7 @@ export default function TournamentDetails({
           type="button"
           onClick={() => {
             if (!seatTableId || entryUnavailable) return;
+            warmTable(seatTableId);
             onClose?.();
             navigate(`/table/${seatTableId}`);
           }}

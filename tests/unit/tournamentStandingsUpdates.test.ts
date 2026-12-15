@@ -1,16 +1,19 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 const fx = vi.hoisted(() => ({
   events: new Map<string, (event: unknown) => void>(),
+  subscribeOpts: new Map<string, unknown>(),
   statuses: new Set<(status: string) => void>(),
-  auth: (_event: any) => {},
+  bus: new Map<string, Set<(event: any) => void>>(),
   stops: vi.fn(),
 }));
 vi.mock('../../src/services/RealtimeChannelService', () => ({
   realtimeChannelService: {
-    subscribeToTournament: (id: string, callbacks: any) => {
+    subscribeToTournament: (id: string, callbacks: any, opts?: unknown) => {
       fx.events.set(id, callbacks.onEvent);
+      fx.subscribeOpts.set(id, opts);
       return () => {
         fx.events.delete(id);
+        fx.subscribeOpts.delete(id);
         fx.stops();
       };
     },
@@ -28,9 +31,13 @@ vi.mock('../../src/services/EngineStateClient', () => ({
 }));
 vi.mock('../../src/core/MasterBus', () => ({
   masterBus: {
-    subscribe: (_name: string, cb: any) => {
-      fx.auth = cb;
-      return () => {};
+    subscribe: (name: string, cb: any) => {
+      const set = fx.bus.get(name) ?? new Set();
+      set.add(cb);
+      fx.bus.set(name, set);
+      return () => {
+        set.delete(cb);
+      };
     },
   },
 }));
@@ -80,9 +87,13 @@ describe('shared committed standings invalidations', () => {
     vi.useFakeTimers();
     const notify = vi.fn();
     const stop = subscribeTournamentStandings('identity', notify);
-    fx.auth({ payload: { isAuthenticated: false } });
+    for (const cb of [...(fx.bus.get('AUTH_STATE_CHANGED') ?? [])]) {
+      cb({ payload: { isAuthenticated: false } });
+    }
     expect(fx.events.size).toBe(0);
-    fx.auth({ payload: { isAuthenticated: true } });
+    for (const cb of [...(fx.bus.get('AUTH_STATE_CHANGED') ?? [])]) {
+      cb({ payload: { isAuthenticated: true } });
+    }
     await vi.advanceTimersByTimeAsync(0);
     expect(fx.events.has('identity')).toBe(true);
     fx.events.get('identity')?.({ type: 'standings_changed' });
@@ -160,5 +171,49 @@ describe('shared committed standings invalidations', () => {
     stop();
     await vi.advanceTimersByTimeAsync(6_000);
     expect(secondary).toHaveBeenCalledTimes(3);
+  });
+
+  it('omits presentationSnapshot, ignores tournament_presentation snapshots, and relays MasterBus urgent lifecycle events past minIntervalMs (2026-12-15 Wave 3A)', async () => {
+    vi.useFakeTimers();
+    const secondary = vi.fn();
+    const stop = subscribeTournamentStandings('bus-urgent', secondary, {
+      minIntervalMs: 5_000,
+    });
+    expect(fx.subscribeOpts.get('bus-urgent')).toBeUndefined();
+
+    // Pure presentation snapshot replay must NOT trigger a read or burn the leading edge.
+    fx.events.get('bus-urgent')?.({ type: 'tournament_presentation' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(secondary).not.toHaveBeenCalled();
+
+    // First real standings mutation still gets the immediate leading edge.
+    fx.events.get('bus-urgent')?.({ type: 'standings_changed' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(secondary).toHaveBeenCalledTimes(1);
+
+    // MasterBus TOURNAMENT_BREAK for ANOTHER tournament is ignored.
+    await vi.advanceTimersByTimeAsync(200);
+    for (const cb of [...(fx.bus.get('TOURNAMENT_BREAK') ?? [])]) {
+      cb({ payload: { tournamentId: 'other-tourn' } });
+    }
+    await vi.advanceTimersByTimeAsync(100);
+    expect(secondary).toHaveBeenCalledTimes(1);
+
+    // MasterBus TOURNAMENT_BREAK for THIS tournament bypasses the 5s window immediately.
+    for (const cb of [...(fx.bus.get('TOURNAMENT_BREAK') ?? [])]) {
+      cb({ payload: { tournamentId: 'bus-urgent' } });
+    }
+    await vi.advanceTimersByTimeAsync(100);
+    expect(secondary).toHaveBeenCalledTimes(2);
+
+    // MasterBus TOURNAMENT_UPDATED (bubble_burst) also bypasses the 5s window immediately.
+    await vi.advanceTimersByTimeAsync(200);
+    for (const cb of [...(fx.bus.get('TOURNAMENT_UPDATED') ?? [])]) {
+      cb({ payload: { tournamentId: 'bus-urgent', status: 'bubble_burst' } });
+    }
+    await vi.advanceTimersByTimeAsync(100);
+    expect(secondary).toHaveBeenCalledTimes(3);
+
+    stop();
   });
 });

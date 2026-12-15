@@ -87,6 +87,7 @@ export function useTournamentEntries(
     }
 
     let cancelled = false;
+    const controller = new AbortController();
     setLoading(true);
 
     const readOnce = async () => {
@@ -98,7 +99,9 @@ export function useTournamentEntries(
        */
       const { data, error, count } = await readTournamentStandings(
         tournamentId,
-        'id, user_id, username, chips, status, position, prize, table_id, registered_at, rebuys, add_on, profile:profiles!user_id(player_number, avatar_url:arena_avatar_url)'
+        'id, user_id, username, chips, status, position, prize, table_id, registered_at, rebuys, add_on, profile:profiles!user_id(player_number, avatar_url:arena_avatar_url)',
+        false,
+        controller.signal
       );
 
       if (cancelled || !isMounted.current) return;
@@ -171,19 +174,10 @@ export function useTournamentEntries(
       minIntervalMs: 5_000,
     });
 
-    const onVisible = () => {
-      if (document.visibilityState === 'visible') void load();
-    };
-    if (typeof document !== 'undefined') {
-      document.addEventListener('visibilitychange', onVisible);
-    }
-
     return () => {
       cancelled = true;
+      controller.abort();
       stopStandings();
-      if (typeof document !== 'undefined') {
-        document.removeEventListener('visibilitychange', onVisible);
-      }
     };
   }, [tournamentId, active, startingChips, nonce, isMounted, refresh]);
 

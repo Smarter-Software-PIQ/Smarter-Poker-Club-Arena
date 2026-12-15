@@ -299,6 +299,7 @@ export default function TournamentAutoSeat() {
         if (enterGame) {
           enteredRef.current.add(entryKey);
           markTournamentEntered(user.id, t.tournament_id);
+          warmTable(tableId);
           navigate(`/table/${tableId}`, navigation);
         }
       }
@@ -413,6 +414,7 @@ export default function TournamentAutoSeat() {
             onClick={() => {
               const id = blocked.tableId;
               setBlocked(null);
+              warmTable(id);
               navigate(`/table/${id}`);
             }}
           >

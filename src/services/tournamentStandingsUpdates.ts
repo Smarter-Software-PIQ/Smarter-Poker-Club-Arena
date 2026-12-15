@@ -27,6 +27,9 @@ export const DEFAULT_URGENT_STANDINGS_EVENTS = [
   'BREAK_END',
   'ADDON_PERIOD_START',
   'ADDON_PERIOD_END',
+  'addon_period_start',
+  'addon_period_end',
+  'late_reg_closed',
   'prize_pool_finalized',
   'tournament_winner',
   'satellite_qualifiers',
@@ -83,14 +86,20 @@ export function subscribeTournamentStandings(
     const owned = feed;
     const scheduleFlush = (event?: TournamentEvent | unknown, forceUrgent = false) => {
       if (feeds.get(tournamentId) !== owned) return;
-      if (forceUrgent) owned.pendingForceUrgent = true;
-      if (
+      const eventType =
         event &&
         typeof event === 'object' &&
         'type' in event &&
         typeof (event as { type?: unknown }).type === 'string'
-      ) {
-        owned.pendingEventTypes.add((event as { type: string }).type);
+          ? (event as { type: string }).type
+          : null;
+      // Ignore pure presentation snapshots (e.g. subscribe replay); they are
+      // not standings mutations and must not trigger a redundant mount read or
+      // burn the leading-edge pacing window.
+      if (!forceUrgent && eventType === 'tournament_presentation') return;
+      if (forceUrgent) owned.pendingForceUrgent = true;
+      if (eventType) {
+        owned.pendingEventTypes.add(eventType);
       }
       if (owned.timer) return;
       // A fixed trailing flush coalesces hands without starving a busy MTT.
@@ -140,13 +149,25 @@ export function subscribeTournamentStandings(
     let stopEvents = () => {};
     const bind = () => {
       stopEvents();
-      stopEvents = realtimeChannelService.subscribeToTournament(
-        tournamentId,
-        { onEvent: (event) => scheduleFlush(event, false) },
-        { presentationSnapshot: true }
-      );
+      stopEvents = realtimeChannelService.subscribeToTournament(tournamentId, {
+        onEvent: (event) => scheduleFlush(event, false),
+      });
     };
     bind();
+    // Wire relayed MasterBus lifecycle events so DEFAULT_URGENT_STANDINGS_EVENTS
+    // actually bypass minIntervalMs pacing for secondary readers (2026-12-15).
+    const stopBreakStart = masterBus.subscribe('TOURNAMENT_BREAK', ({ payload }) => {
+      if (payload?.tournamentId === tournamentId) scheduleFlush({ type: 'BREAK_START' }, false);
+    });
+    const stopBreakEnd = masterBus.subscribe('TOURNAMENT_BREAK_END', ({ payload }) => {
+      if (payload?.tournamentId === tournamentId) scheduleFlush({ type: 'BREAK_END' }, false);
+    });
+    const stopUpdated = masterBus.subscribe('TOURNAMENT_UPDATED', ({ payload }) => {
+      if (payload?.tournamentId !== tournamentId) return;
+      const status = typeof payload?.status === 'string' ? payload.status : '';
+      if (!status || status.startsWith('blind_level_')) return;
+      scheduleFlush({ type: status }, false);
+    });
     const stopIdentity = masterBus.subscribe('AUTH_STATE_CHANGED', ({ payload }) => {
       stopEvents();
       if (payload.isAuthenticated)
@@ -163,6 +184,9 @@ export function subscribeTournamentStandings(
     document.addEventListener('visibilitychange', onVisible);
     owned.stop = () => {
       stopEvents();
+      stopBreakStart();
+      stopBreakEnd();
+      stopUpdated();
       stopIdentity();
       stopStatus();
       document.removeEventListener('visibilitychange', onVisible);
