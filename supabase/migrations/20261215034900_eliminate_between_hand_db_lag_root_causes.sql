@@ -180,6 +180,7 @@ JOIN public.tournaments auth_t
 LEFT JOIN public.ca_closed_player_labels closed ON closed.id = tp.user_id
 WHERE tp.user_id IS DISTINCT FROM (SELECT auth.uid() AS uid);
 
+REVOKE ALL ON public.tournament_players_public FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.tournament_players_public TO anon, authenticated, service_role;
 
 -- 3. Remove the unconditional `public.clubs FOR UPDATE` lock from
