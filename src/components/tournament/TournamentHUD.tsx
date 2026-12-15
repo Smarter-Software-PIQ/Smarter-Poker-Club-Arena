@@ -154,7 +154,10 @@ export interface TournamentHudSnapshot {
   currentSmallBlind: number | null;
   currentBigBlind: number | null;
   currentAnte: number | null;
-  handForHand?: boolean;
+  /** Tri-state from `/ws/channel`: boolean when authoritative, null when not yet received. */
+  handForHand?: boolean | null;
+  /** True only when the tournament row status is `'RUNNING'`. */
+  isRunning?: boolean;
 }
 
 interface TournamentHUDProps {
@@ -470,6 +473,8 @@ class HudFeed {
   private fieldInFlight = false;
   private fieldPending = false;
   private fieldDirty = false;
+  private fieldRead: AbortController | null = null;
+  private fieldReadCount = 0;
   private lastStandingsReadAt = Number.NEGATIVE_INFINITY;
   private leftSeq = 0;
   private leftPatch: { value: number; seq: number } | null = null;
@@ -617,6 +622,7 @@ class HudFeed {
   retire(): void {
     this.active = false;
     this.rowRead?.abort();
+    this.fieldRead?.abort();
     this.patches = null;
     this.stopTimers();
   }
@@ -834,6 +840,12 @@ class HudFeed {
       do {
         this.fieldPending = false;
         this.fieldDirty = false;
+        // Stamp lastStandingsReadAt on post-mount field reads so reconnect/
+        // visibility/elimination refreshes also arm the 5s pacing floor against
+        // immediate duplicate standings_changed reads, while preserving the
+        // first post-mount leading-edge flush.
+        if (this.fieldReadCount > 0) this.lastStandingsReadAt = Date.now();
+        this.fieldReadCount += 1;
         await this.readFieldOnce();
         if (this.fieldPending && this.active && this.live && !this.hidden && !documentHidden()) {
           const elapsed = Date.now() - this.lastStandingsReadAt;
@@ -859,15 +871,20 @@ class HudFeed {
   private async readFieldOnce(): Promise<void> {
     const seqAtStart = this.leftSeq;
     let rows: unknown = null;
+    const controller = new AbortController();
+    this.fieldRead = controller;
     try {
       const { data, error } = await readTournamentStandings(
         this.tournamentId,
         'id, user_id, chips, status',
-        true
+        true,
+        controller.signal
       );
       if (!error) rows = data;
     } catch {
       /* optional enrichment: the last figures stay on screen */
+    } finally {
+      if (this.fieldRead === controller) this.fieldRead = null;
     }
     if (!this.active || !Array.isArray(rows)) return;
     const field = rows as Array<{ user_id: string; chips: number | null }>;
@@ -1174,7 +1191,8 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
         cur?.smallBlind ?? null,
         cur?.bigBlind ?? null,
         cur?.ante ?? null,
-        handForHand === true,
+        handForHand ?? null,
+        row.status === 'RUNNING',
         snapshotEndsAtMs !== null,
       ])
     : '';
@@ -1213,7 +1231,8 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       currentSmallBlind: cur?.smallBlind ?? null,
       currentBigBlind: cur?.bigBlind ?? null,
       currentAnte: cur?.ante ?? null,
-      handForHand: handForHand === true,
+      handForHand: handForHand ?? null,
+      isRunning: row.status === 'RUNNING',
     });
   }, [
     hidden,

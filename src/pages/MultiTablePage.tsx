@@ -1831,7 +1831,7 @@ export default function MultiTablePage() {
           const row = payload.new;
           const newId = row?.table_id;
           if (!newId || row?.left_at || seatReadScopeRef.current.userId !== user.id) return;
-          warmTable(newId);
+          if (!tablesRef.current.some((t) => t.id === newId)) warmTable(newId);
           voluntarilyLeftTablesRef.current.delete(newId);
           seatMembershipRevisionRef.current += 1;
           if (heroSeatMoveBusyRef.current) {
@@ -1961,7 +1961,7 @@ export default function MultiTablePage() {
     // would spawn a rogue tab on the current user's screen.
     const seatUserId = seatReadScopeRef.current.userId;
     if (!seatUserId || seatUserId !== user?.id || (e.userId && e.userId !== seatUserId)) return;
-    warmTable(e.tableId);
+    if (!tablesRef.current.some((t) => t.id === e.tableId)) warmTable(e.tableId);
     voluntarilyLeftTablesRef.current.delete(e.tableId);
     requestSeatResync();
 
@@ -2509,6 +2509,7 @@ export default function MultiTablePage() {
         MAX_TABLES
       );
       if (!result) return;
+      if (!tablesRef.current.some((t) => t.id === destination.id)) warmTable(destination.id);
       const wasActive = tablesRef.current[activeIndexRef.current]?.id === sourceId;
       tablesRef.current = result.tabs;
       activeIndexRef.current = result.activeIndex;

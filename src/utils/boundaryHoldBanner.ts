@@ -26,6 +26,54 @@ export interface BoundaryHoldBanner {
   detail: string;
 }
 
+/**
+ * Give authoritative `/ws/channel` tri-state handForHand precedence when known
+ * (`true` or `false`) so a missed `bubble_burst` broadcast never leaves a stale
+ * "Hand-For-Hand Play" banner stuck on screen. Fall back to the legacy table
+ * broadcast flag only while `/ws/channel` has not yet reported (`null`/`undefined`).
+ */
+export function resolveHandForHandState(
+  authoritativeHandForHand: boolean | null | undefined,
+  fallbackHandForHand: boolean | undefined
+): boolean {
+  if (typeof authoritativeHandForHand === 'boolean') return authoritativeHandForHand;
+  return fallbackHandForHand === true;
+}
+
+/**
+ * True only when hero is genuinely alone at a running non-final-table MTT table
+ * waiting to be balanced to another active table — never on REGISTERING/BAGGED/
+ * COMPLETED events, Spin/SNGs, Final Tables, maintenance/break/add-on holds, or
+ * when a 0-chip opponent is still seated in a rebuy prompt.
+ */
+export function isAwaitingTournamentBalance(input: {
+  isTournament: boolean;
+  isHandInProgress: boolean;
+  breakActive: boolean;
+  maintenanceActive?: boolean;
+  tournamentWinner?: boolean;
+  heroSeat: number;
+  tournamentFormat?: 'spin' | 'sng' | 'mtt' | null;
+  isFinalTable?: boolean;
+  isRunning?: boolean;
+  nonEliminatedSeatedCount: number;
+  playersRemaining: number | null | undefined;
+}): boolean {
+  return Boolean(
+    input.isTournament &&
+    !input.isHandInProgress &&
+    !input.breakActive &&
+    !input.maintenanceActive &&
+    !input.tournamentWinner &&
+    input.heroSeat > 0 &&
+    input.tournamentFormat === 'mtt' &&
+    !input.isFinalTable &&
+    input.isRunning === true &&
+    input.nonEliminatedSeatedCount === 1 &&
+    (input.playersRemaining ?? 0) > 1
+  );
+}
+
 export function selectBoundaryHoldBanner(input: {
   isTournament: boolean;
   isHandInProgress: boolean;

@@ -282,6 +282,20 @@ export function relayTournamentEvent(
       break;
     }
 
+    case 'ADDON_PERIOD_END':
+    case 'prize_pool_finalized':
+    case 'tournament_winner':
+    case 'satellite_qualifiers':
+    case 'satellite_seats_awarded':
+    case 'heads_up':
+    case 'final_table_deal':
+    case 'registration_closed': {
+      if (freshFor(type)) {
+        masterBus.emit('TOURNAMENT_UPDATED', { tournamentId, status: type });
+      }
+      break;
+    }
+
     default:
       // Not a break event. Every page keeps its own switch for the rest.
       break;

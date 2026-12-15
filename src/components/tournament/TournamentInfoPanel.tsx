@@ -186,7 +186,9 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
           ),
           readTournamentStandings(
             tournamentId,
-            'id, user_id, username, chips, status, position, prize, rebuys, bounties_collected, table_id'
+            'id, user_id, username, chips, status, position, prize, rebuys, bounties_collected, table_id',
+            false,
+            owner.controller.signal
           ),
         ]);
 
@@ -242,15 +244,10 @@ export default function TournamentInfoPanel({ tournamentId, heroUserId, onClose 
     const stop = subscribeTournamentStandings(tournamentId, () => void refresh(), {
       minIntervalMs: 5_000,
     });
-    const onVisible = () => {
-      if (!document.hidden) void refresh();
-    };
-    document.addEventListener('visibilitychange', onVisible);
     return () => {
       owner.active = false;
       owner.controller.abort();
       stop();
-      document.removeEventListener('visibilitychange', onVisible);
     };
   }, [load, tournamentId]);
 

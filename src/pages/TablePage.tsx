@@ -380,7 +380,12 @@ import {
   resolveSeatSitOut,
   type EnginePublicPlayer,
 } from '../utils/mapEngineSnapshot';
-import { selectBoundaryHoldBanner } from '../utils/boundaryHoldBanner';
+import {
+  isAwaitingTournamentBalance,
+  resolveHandForHandState,
+  selectBoundaryHoldBanner,
+} from '../utils/boundaryHoldBanner';
+import { useTournamentAddOnBreak } from '../hooks/useTournamentAddOnBreak';
 import {
   foldRevealed,
   hasCommittedSeatFold,
@@ -6805,6 +6810,9 @@ function LiveTablePage({
   // Which tournament family this table belongs to — drives the format word on
   // masthead line 1. null = cash table, which keeps its own layout.
   const [tournamentFormat, setTournamentFormat] = useState<'spin' | 'sng' | 'mtt' | null>(null);
+  const addOnBreakNotice = useTournamentAddOnBreak(
+    tableState.isTournament ? (tableState.tournamentId ?? null) : null
+  );
   /* Dan 2026-10-04: what this tournament costs to enter (buy-in plus fee), for
      the tab pill - "MTT AND BUY IN AMOUNT UNDER IT FOR QUICK REFERENCE".
      undefined until the tournament row has been read. */
@@ -13443,6 +13451,7 @@ function LiveTablePage({
     if (!embeddedTableId) showLobbyNow();
   };
   deadTableFollowRef.current = (destination: string) => {
+    warmTable(destination);
     if (embeddedTableId) {
       onTableInfoUpdate?.({ movedToTableId: destination });
       return;
@@ -21156,8 +21165,11 @@ function LiveTablePage({
        * this only shows it to the one player it is about.
        */
       case 'SEAT_MOVE_PENDING': {
-        const d = evt.data as { user_id?: string; message?: string };
+        const d = evt.data as { user_id?: string; message?: string; to_table_id?: string };
         setClusterRefreshKey((k) => k + 1);
+        if (d?.user_id === userId && d?.to_table_id && d.to_table_id !== tableId) {
+          warmTable(d.to_table_id);
+        }
         if (d?.user_id !== userId || !d?.message) break;
         toast.info(d.message, { vital: true });
         break;
@@ -21190,8 +21202,11 @@ function LiveTablePage({
        * of the deal until the other table finishes its hand.
        */
       case 'SEAT_MOVE_HELD': {
-        const d = evt.data as { user_id?: string; message?: string };
+        const d = evt.data as { user_id?: string; message?: string; to_table_id?: string };
         setClusterRefreshKey((k) => k + 1);
+        if (d?.user_id === userId && d?.to_table_id && d.to_table_id !== tableId) {
+          warmTable(d.to_table_id);
+        }
         if (d?.user_id !== userId || !d?.message) break;
         toast.info(d.message, { vital: true });
         break;
@@ -35558,26 +35573,33 @@ function LiveTablePage({
           tournamentDockSnapshot?.tournamentId === tableState.tournamentId
             ? tournamentDockSnapshot
             : null;
-        const fundedSeatedCount = tableState.players.filter(
-          (p) => Boolean(p) && (p?.stack ?? 0) > 0
-        ).length;
+        const nonEliminatedSeatedCount = tableState.players.filter((p) => Boolean(p)).length;
         const breakActive = Boolean(
-          tournamentBreak.active || dockForThisTournament?.isBreak === true
+          tournamentBreak.active ||
+          dockForThisTournament?.isBreak === true ||
+          maintenanceBreak.active ||
+          addOnPeriod.active ||
+          addOnBreakNotice
         );
-        const awaitingBalance = Boolean(
-          tableState.tournamentId &&
-          !tableState.isHandInProgress &&
-          !breakActive &&
-          !tournamentWinner &&
-          tableState.heroSeat > 0 &&
-          fundedSeatedCount === 1 &&
-          (dockForThisTournament?.playersRemaining ?? 0) > 1
-        );
+        const awaitingBalance = isAwaitingTournamentBalance({
+          isTournament: Boolean(tableState.tournamentId),
+          isHandInProgress: tableState.isHandInProgress,
+          breakActive,
+          maintenanceActive: maintenanceBreak.active,
+          tournamentWinner: Boolean(tournamentWinner),
+          heroSeat: tableState.heroSeat,
+          tournamentFormat,
+          isFinalTable: tableState.isFinalTable,
+          isRunning: dockForThisTournament?.isRunning === true,
+          nonEliminatedSeatedCount,
+          playersRemaining: dockForThisTournament?.playersRemaining,
+        });
         const holdBanner = selectBoundaryHoldBanner({
           isTournament: Boolean(tableState.tournamentId),
           isHandInProgress: tableState.isHandInProgress,
-          handForHand: Boolean(
-            tableState.handForHand || dockForThisTournament?.handForHand === true
+          handForHand: resolveHandForHandState(
+            dockForThisTournament?.handForHand,
+            tableState.handForHand
           ),
           pauseOwners: tableState.pauseOwners,
           breakActive,
@@ -36415,6 +36437,7 @@ function LiveTablePage({
         onCloseShareHand={() => setShowShareHand(false)}
         // Add-On
         addOnPeriod={presentAddOn ? addOnPeriod : { ...addOnPeriod, active: false }}
+        addOnBreakNotice={addOnBreakNotice}
         rebuyProcessing={rebuyProcessing}
         // Returns the outcome. This used to swallow the error and resolve void,
         // so AddOnModal printed "Add-On Accepted -- +N chips added" over a

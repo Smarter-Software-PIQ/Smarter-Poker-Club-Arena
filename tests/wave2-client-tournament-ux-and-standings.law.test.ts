@@ -16,9 +16,14 @@ describe('Wave 2A client tournament UX and standings burst hardening', () => {
     expect(src).toContain('trailingTimer');
     expect(src).toContain("if (status === 'connected') scheduleFlush(undefined, true)");
     expect(src).toContain('if (!document.hidden) scheduleFlush(undefined, true)');
+    expect(src).not.toContain('presentationSnapshot: true');
+    expect(src).toContain("eventType === 'tournament_presentation'");
+    expect(src).toContain("masterBus.subscribe('TOURNAMENT_BREAK'");
+    expect(src).toContain("masterBus.subscribe('TOURNAMENT_BREAK_END'");
+    expect(src).toContain("masterBus.subscribe('TOURNAMENT_UPDATED'");
   });
 
-  it('paces all 11 secondary tournament standings readers so multi-table hand bursts do not fan out PostgREST storms', () => {
+  it('paces all 12 secondary tournament standings readers so multi-table hand bursts do not fan out PostgREST storms', () => {
     const pacedCallers = [
       'src/hooks/useTournamentAddOnBreak.ts',
       'src/components/tournament/details/useSatelliteAwardPlan.ts',
@@ -31,6 +36,7 @@ describe('Wave 2A client tournament UX and standings burst hardening', () => {
       'src/components/table/TournamentHourVpip.tsx',
       'src/components/table/TournamentBreakScreen.tsx',
       'src/components/table/PlayerFollowSubscription.tsx',
+      'src/services/satelliteBustWatch.ts',
     ];
     for (const rel of pacedCallers) {
       const src = read(rel);
@@ -44,8 +50,13 @@ describe('Wave 2A client tournament UX and standings burst hardening', () => {
     const mtp = read('src/pages/MultiTablePage.tsx');
     expect(mtp).toMatch(/import\s*\{\s*warmTable\s*\}\s*from\s*'\.\.\/services\/tableWarmup'/);
     expect(mtp).toContain('for (const dest of movedDestinations) warmTable(dest);');
-    expect(mtp).toContain('warmTable(newId);');
-    expect(mtp).toContain('warmTable(e.tableId);');
+    expect(mtp).toContain('if (!tablesRef.current.some((t) => t.id === newId)) warmTable(newId);');
+    expect(mtp).toContain(
+      'if (!tablesRef.current.some((t) => t.id === e.tableId)) warmTable(e.tableId);'
+    );
+    expect(mtp).toContain(
+      'if (!tablesRef.current.some((t) => t.id === destination.id)) warmTable(destination.id);'
+    );
     expect(mtp).toContain('warmTable(updates.movedToTableId);');
 
     const tp = read('src/pages/TablePage.tsx');
@@ -53,10 +64,28 @@ describe('Wave 2A client tournament UX and standings burst hardening', () => {
       /import\s*\{[^}]*\bwarmTable\b[^}]*\}\s*from\s*'\.\.\/services\/tableWarmup'/
     );
     expect(tp).toContain('warmTable(destination);');
+    expect(tp).toContain('warmTable(d.to_table_id);');
     expect(tp).toContain('if (update.movedToTableId) warmTable(update.movedToTableId);');
+
+    // Wave 3A: follow, auto-seat, registration, details, and rematch/play-again paths pre-warm too.
+    expect(read('src/components/table/PlayerFollowSubscription.tsx')).toContain(
+      'warmTable(table.id);'
+    );
+    expect(read('src/components/tournament/TournamentAutoSeat.tsx')).toContain(
+      'warmTable(tableId);'
+    );
+    expect(read('src/hooks/useTournamentRegistration.ts')).toContain('warmTable(seatTableId);');
+    expect(read('src/pages/tournament/TournamentDetails.tsx')).toContain(
+      'warmTable(myEntry.table_id);'
+    );
+    const rankingHost = read('src/components/tournament/TournamentRankingHost.tsx');
+    expect(rankingHost).toContain("import('../../services/tableWarmup')");
+    expect(rankingHost).not.toContain("from '../../services/tableWarmup'");
+    expect(rankingHost).toContain('warmTable(answer.tableId)');
+    expect(rankingHost).toContain('warmTable(liveTable)');
   });
 
-  it('guards boundaryHoldBanner against active breaks/maintenance, recovers handForHand via TournamentHudSnapshot, and supports final_table_deal + solo balancing', () => {
+  it('guards boundaryHoldBanner against active breaks/maintenance/add-on, recovers tri-state handForHand via TournamentHudSnapshot, wires AbortControllers, and removes duplicate visibility listeners', () => {
     expect(
       selectBoundaryHoldBanner({
         isTournament: true,
@@ -89,12 +118,30 @@ describe('Wave 2A client tournament UX and standings burst hardening', () => {
     ).toMatchObject({ kind: 'awaiting_balance' });
 
     const hud = read('src/components/tournament/TournamentHUD.tsx');
-    expect(hud).toContain('handForHand?: boolean;');
-    expect(hud).toContain('handForHand: handForHand === true,');
+    expect(hud).toContain('handForHand?: boolean | null;');
+    expect(hud).toContain('handForHand: handForHand ?? null,');
+    expect(hud).toContain("isRunning: row.status === 'RUNNING',");
+    expect(hud).toContain('this.fieldRead?.abort();');
 
     const tp = read('src/pages/TablePage.tsx');
-    expect(tp).toContain('dockForThisTournament?.handForHand === true');
+    expect(tp).toContain('resolveHandForHandState(');
+    expect(tp).toContain('isAwaitingTournamentBalance({');
+    expect(tp).toContain('maintenanceBreak.active');
+    expect(tp).toContain('addOnPeriod.active');
+    expect(tp).toContain('addOnBreakNotice');
     expect(tp).toContain('breakActive,');
     expect(tp).toContain('awaitingBalance,');
+
+    const infoPanel = read('src/components/tournament/TournamentInfoPanel.tsx');
+    expect(infoPanel).toContain('owner.controller.signal');
+    expect(infoPanel).not.toContain("addEventListener('visibilitychange'");
+
+    const entriesHook = read('src/hooks/useTournamentEntries.ts');
+    expect(entriesHook).toContain('controller.signal');
+    expect(entriesHook).not.toContain("addEventListener('visibilitychange'");
+
+    const details = read('src/pages/tournament/TournamentDetails.tsx');
+    expect(details).toContain('owner.controller.abort();');
+    expect(details).toContain('owner.controller.signal');
   });
 });

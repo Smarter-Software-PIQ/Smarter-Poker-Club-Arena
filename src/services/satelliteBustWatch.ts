@@ -107,7 +107,9 @@ export function watchSatelliteBust(
       }
     }
   };
-  unsubscribe = subscribeTournamentStandings(tournamentId, () => void check());
+  unsubscribe = subscribeTournamentStandings(tournamentId, () => void check(), {
+    minIntervalMs: 5_000,
+  });
   void check();
   return stop;
 }

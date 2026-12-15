@@ -23,6 +23,7 @@ import {
   tournamentSeatNavigationOptions,
 } from '../utils/tournamentEntryNavigation';
 import { withTournamentRegistrationReadBoundary } from '../services/TournamentRegistrationReadBoundary';
+import { warmTable } from '../services/tableWarmup';
 import {
   MIDWAY_MTT_SERVER_UPDATE_POPUP_MESSAGE,
   readTournamentStartHoldStatus,
@@ -393,6 +394,7 @@ export function useTournamentRegistration(onHold?: () => void) {
           if (lookup.state === 'seated') {
             const seatTableId = lookup.tableId;
             markTournamentEntered(currentUserId, t.id);
+            warmTable(seatTableId);
             navigate(`/table/${seatTableId}`, tournamentSeatNavigationOptions(currentUserId, t.id));
           } else if (lookup.state === 'pending') {
             toast.info('You Are Registered. Your Seat Is Being Assigned.');

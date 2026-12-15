@@ -494,6 +494,8 @@ export interface TableModalsLayerProps {
     endsAtMs: number | null;
     timeRemaining: number;
   };
+  /** Optional hoisted add-on break notice from TablePage (avoids duplicate hook subscription). */
+  addOnBreakNotice?: ReturnType<typeof useTournamentAddOnBreak>;
   rebuyProcessing: boolean;
   /** False means unconfirmed; only the service's checked receipt confirms payment. */
   onAddOnAccept: () => Promise<boolean>;
@@ -806,7 +808,11 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
   } = props;
 
   const toast = useToast();
-  const addOnBreakNotice = useTournamentAddOnBreak(isTournament ? tournamentId : null);
+  const ownAddOnBreakNotice = useTournamentAddOnBreak(
+    props.addOnBreakNotice === undefined && isTournament ? tournamentId : null
+  );
+  const addOnBreakNotice =
+    props.addOnBreakNotice !== undefined ? props.addOnBreakNotice : ownAddOnBreakNotice;
   /* THE GRID THIS TABLE'S TOURNAMENT PAYS ON (2026-09-21), for the two
      overlays below that print a tournament prize. Off the arena this table
      was read with; `null` until it has been, so neither overlay prints a
