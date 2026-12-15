@@ -39,6 +39,7 @@ DECLARE
   ];
   v_sig text;
   v_fn regprocedure;
+  v_kind "char";
   v_service boolean;
 BEGIN
   FOREACH v_sig IN ARRAY v_search_path_sigs LOOP
@@ -47,7 +48,12 @@ BEGIN
       RAISE NOTICE 'search_path target not present, skipped: %', v_sig;
       CONTINUE;
     END IF;
-    EXECUTE format('ALTER FUNCTION %s SET search_path = pg_catalog, public', v_fn);
+    SELECT p.prokind INTO v_kind FROM pg_proc p WHERE p.oid = v_fn;
+    IF v_kind = 'p' THEN
+      EXECUTE format('ALTER PROCEDURE %s SET search_path = pg_catalog, public', v_fn);
+    ELSE
+      EXECUTE format('ALTER FUNCTION %s SET search_path = pg_catalog, public', v_fn);
+    END IF;
   END LOOP;
 
   FOREACH v_sig IN ARRAY v_revoke_sigs LOOP
