@@ -911,4 +911,41 @@ describe('priority queueing for hand-path and seat-move RPCs (1e532243)', () => 
     bulkhead.release(aHigh.permit!, 'ok');
     bulkhead.release(bRebuyBlocked.permit!, 'ok');
   });
+
+  it('exposes parkedByPriority in snapshot() for /health diagnostics (2026-12-15)', async () => {
+    const bulkhead = new EventDatabaseBulkhead({
+      log: () => {},
+      now,
+      maxPerEvent: 1,
+      minPerEvent: 1,
+      maxAllEvents: 1,
+    });
+    expect(bulkhead.snapshot().parkedByPriority).toEqual({
+      high: 0,
+      midhand: 0,
+      normal: 0,
+      rebuy: 0,
+    });
+    const holder = ask(bulkhead, STUCK);
+    const pHigh = ask(bulkhead, STUCK, undefined, 'high');
+    const pMid = ask(bulkhead, STUCK, undefined, 'midhand');
+    const pNorm = ask(bulkhead, STUCK, undefined, 'normal');
+    const pRebuy = ask(bulkhead, STUCK, undefined, 'normal', 'serialized_rebuy');
+    expect(bulkhead.snapshot().parkedByPriority).toEqual({
+      high: 1,
+      midhand: 1,
+      normal: 1,
+      rebuy: 1,
+    });
+    bulkhead.openForShutdown();
+    await vi.advanceTimersByTimeAsync(0);
+    expect([pHigh, pMid, pNorm, pRebuy].every((c) => c.permit !== null)).toBe(true);
+    bulkhead.release(holder.permit!, 'ok');
+    expect(bulkhead.snapshot().parkedByPriority).toEqual({
+      high: 0,
+      midhand: 0,
+      normal: 0,
+      rebuy: 0,
+    });
+  });
 });

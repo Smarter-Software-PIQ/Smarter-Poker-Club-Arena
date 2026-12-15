@@ -21,6 +21,7 @@ import { describe, expect, it } from 'vitest';
 import {
   extractTouchedFunctions,
   findBannedDashLines,
+  findHeavyProbeViolations,
   findReferencingLawTests,
   installBudgetRefusals,
   parseCliArgs,
@@ -175,5 +176,25 @@ COMMIT;
       'utf8'
     );
     expect(ciTest).toContain("from '../../scripts/ci/migration-cost-shape.mjs'");
+  });
+
+  it('refuses DO $probe$ blocks that invoke heavy full-day report/watch functions (2026-12-15)', () => {
+    const heavySql = `BEGIN;
+DO $probe$
+DECLARE v jsonb;
+BEGIN
+  v := public.fn_sp_daily_digest('2026-12-13'::date, false);
+END $probe$;
+COMMIT;`;
+    expect(findHeavyProbeViolations(heavySql)).toEqual(['fn_sp_daily_digest']);
+
+    const commentedOnly = `BEGIN;
+DO $probe$
+BEGIN
+  -- fn_sp_daily_digest is @probe-exempt
+  PERFORM public.fn_sp_original_alert_proof(456083);
+END $probe$;
+COMMIT;`;
+    expect(findHeavyProbeViolations(commentedOnly)).toEqual([]);
   });
 });
