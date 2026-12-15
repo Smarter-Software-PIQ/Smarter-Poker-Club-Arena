@@ -473,7 +473,9 @@ export default function RewardsTab({
         }
       }
     };
-    const unsubscribe = subscribeTournamentStandings(tournamentId, () => void load());
+    const unsubscribe = subscribeTournamentStandings(tournamentId, () => void load(), {
+      minIntervalMs: 5_000,
+    });
     void load();
     return () => {
       cancelled = true;

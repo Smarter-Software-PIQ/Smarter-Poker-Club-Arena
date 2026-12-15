@@ -556,7 +556,7 @@ import { useTableSound } from '../hooks/useTableSound';
 import { useTableSession } from '../hooks/useTableSession';
 import { useLeaveTableNextHand } from '../hooks/useLeaveTableNextHand';
 import { tableService } from '../services/TableService';
-import { peekWarmSeats, warmSeatsPromise, type WarmSeat } from '../services/tableWarmup';
+import { peekWarmSeats, warmSeatsPromise, warmTable, type WarmSeat } from '../services/tableWarmup';
 import { WalletService } from '../services/WalletService';
 import ActionPanel from '../components/table/ActionPanel';
 import { potSizedRaiseTo } from '../components/table/ActionPanel';
@@ -2893,6 +2893,7 @@ function LiveTablePage({
     event: engineLastEvent,
     enabled: !followingPlayer,
     follow: (destination) => {
+      warmTable(destination);
       if (tableId) {
         sessionStatsService.moveSession(tableId, destination, userId);
         followTableHud(userId, tableId, destination);
@@ -16972,8 +16973,17 @@ function LiveTablePage({
         .eq('tournament_id', tournamentId)
         .eq('user_id', playerId)
         .maybeSingle(),
-    onTableInfoUpdate,
-    navigate,
+    onTableInfoUpdate: onTableInfoUpdate
+      ? (update) => {
+          if (update.movedToTableId) warmTable(update.movedToTableId);
+          onTableInfoUpdate(update);
+        }
+      : undefined,
+    navigate: (path, opts) => {
+      const match = /^\/table\/([^/?#]+)/.exec(path);
+      if (match?.[1]) warmTable(match[1]);
+      navigate(path, opts);
+    },
     refresh: () => setTableState((prev) => ({ ...prev, refreshTrigger: Date.now() })),
     report: (error) => reportError(error, 'TablePage.Error_checking_player_table_during_rebal'),
   });
@@ -35544,11 +35554,34 @@ function LiveTablePage({
         }}
       />
       {(() => {
+        const dockForThisTournament =
+          tournamentDockSnapshot?.tournamentId === tableState.tournamentId
+            ? tournamentDockSnapshot
+            : null;
+        const fundedSeatedCount = tableState.players.filter(
+          (p) => Boolean(p) && (p?.stack ?? 0) > 0
+        ).length;
+        const breakActive = Boolean(
+          tournamentBreak.active || dockForThisTournament?.isBreak === true
+        );
+        const awaitingBalance = Boolean(
+          tableState.tournamentId &&
+          !tableState.isHandInProgress &&
+          !breakActive &&
+          !tournamentWinner &&
+          tableState.heroSeat > 0 &&
+          fundedSeatedCount === 1 &&
+          (dockForThisTournament?.playersRemaining ?? 0) > 1
+        );
         const holdBanner = selectBoundaryHoldBanner({
           isTournament: Boolean(tableState.tournamentId),
           isHandInProgress: tableState.isHandInProgress,
-          handForHand: tableState.handForHand,
+          handForHand: Boolean(
+            tableState.handForHand || dockForThisTournament?.handForHand === true
+          ),
           pauseOwners: tableState.pauseOwners,
+          breakActive,
+          awaitingBalance,
         });
         if (!holdBanner) return null;
         return (

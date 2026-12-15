@@ -99,7 +99,9 @@ export default function PlayerFollowSubscription(props: Props) {
     // invalidations, reconnect and visibility recovery for every reader.
     let stop = () => {};
     try {
-      stop = subscribeTournamentStandings(target.tournamentId, () => void refresh());
+      stop = subscribeTournamentStandings(target.tournamentId, () => void refresh(), {
+        minIntervalMs: 2_500,
+      });
       void refresh();
     } catch (error) {
       unavailable(error);

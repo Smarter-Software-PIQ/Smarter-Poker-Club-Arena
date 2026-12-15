@@ -55,4 +55,50 @@ describe('selectBoundaryHoldBanner', () => {
       })
     ).toMatchObject({ kind: 'terminal_closeout', title: 'Finalizing Tournament' });
   });
+
+  it('suppresses false Hand-For-Hand banner during active breaks or maintenance pauses', () => {
+    expect(
+      selectBoundaryHoldBanner({
+        isTournament: true,
+        isHandInProgress: false,
+        handForHand: true,
+        pauseOwners: ['hand_for_hand'],
+        breakActive: true,
+      })
+    ).toBeNull();
+    expect(
+      selectBoundaryHoldBanner({
+        isTournament: true,
+        isHandInProgress: false,
+        pauseOwners: ['hand_for_hand', 'maintenance'],
+      })
+    ).toBeNull();
+  });
+
+  it('shows final_table_deal and solo awaiting_balance banners when parked outside breaks', () => {
+    expect(
+      selectBoundaryHoldBanner({
+        isTournament: true,
+        isHandInProgress: false,
+        pauseOwners: ['final_table_deal'],
+      })
+    ).toMatchObject({ kind: 'final_table_deal', title: 'Final Table Deal' });
+    expect(
+      selectBoundaryHoldBanner({
+        isTournament: true,
+        isHandInProgress: false,
+        pauseOwners: [],
+        awaitingBalance: true,
+      })
+    ).toMatchObject({ kind: 'awaiting_balance', title: 'Balancing Tables' });
+    expect(
+      selectBoundaryHoldBanner({
+        isTournament: true,
+        isHandInProgress: false,
+        pauseOwners: [],
+        breakActive: true,
+        awaitingBalance: true,
+      })
+    ).toBeNull();
+  });
 });

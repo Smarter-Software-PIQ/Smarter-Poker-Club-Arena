@@ -1338,9 +1338,13 @@ export default function TournamentDetails({
     if (!tournamentId) return;
     // The existing snapshot owner serializes reads and drops retired answers.
     // Ordinary settled hands arrive from every table on the tournament channel.
-    return subscribeTournamentStandings(tournamentId, () => {
-      void loadTournament(undefined, { quiet: true });
-    });
+    return subscribeTournamentStandings(
+      tournamentId,
+      () => {
+        void loadTournament(undefined, { quiet: true });
+      },
+      { minIntervalMs: 5_000 }
+    );
   }, [tournamentId, user?.id]);
 
   /**

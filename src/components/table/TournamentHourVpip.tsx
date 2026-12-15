@@ -44,7 +44,9 @@ export function TournamentHourVpip({
       setNow(serverNow());
       setSample({ scope, hands });
     };
-    const stop = subscribeTournamentStandings(tournamentId, () => void read());
+    const stop = subscribeTournamentStandings(tournamentId, () => void read(), {
+      minIntervalMs: 5_000,
+    });
     void read();
     return () => {
       active = false;

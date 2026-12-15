@@ -90,4 +90,75 @@ describe('shared committed standings invalidations', () => {
     await vi.advanceTimersByTimeAsync(100);
     expect(notify).not.toHaveBeenCalled();
   });
+
+  it('paces opt-in secondary listeners with leading+trailing coalescing while keeping unpaced readers at 100ms', async () => {
+    vi.useFakeTimers();
+    const hud = vi.fn();
+    const secondary = vi.fn();
+    const stopHud = subscribeTournamentStandings('paced', hud);
+    const stopSecondary = subscribeTournamentStandings('paced', secondary, {
+      minIntervalMs: 5_000,
+    });
+
+    // Leading edge fires on the normal 100ms coalesced tick for both listeners.
+    fx.events.get('paced')?.({ type: 'standings_changed' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(hud).toHaveBeenCalledTimes(1);
+    expect(secondary).toHaveBeenCalledTimes(1);
+
+    // Burst of 10 ordinary hands over 2 seconds: HUD gets each coalesced tick,
+    // secondary paces to a single trailing notification at 5,000ms.
+    for (let i = 0; i < 10; i++) {
+      await vi.advanceTimersByTimeAsync(200);
+      fx.events.get('paced')?.({ type: 'standings_changed' });
+      await vi.advanceTimersByTimeAsync(100);
+    }
+    expect(hud).toHaveBeenCalledTimes(11);
+    expect(secondary).toHaveBeenCalledTimes(1);
+
+    // Advance remaining pacing window -> trailing notification fires once.
+    await vi.advanceTimersByTimeAsync(2_100);
+    expect(secondary).toHaveBeenCalledTimes(2);
+
+    stopHud();
+    stopSecondary();
+  });
+
+  it('bypasses pacing immediately for urgent lifecycle events and reconnects, and cancels trailing timers on cleanup', async () => {
+    vi.useFakeTimers();
+    const secondary = vi.fn();
+    const stop = subscribeTournamentStandings('urgent', secondary, {
+      minIntervalMs: 5_000,
+    });
+
+    // Leading edge at t=100ms
+    fx.events.get('urgent')?.({ type: 'standings_changed' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(secondary).toHaveBeenCalledTimes(1);
+
+    // Non-urgent event schedules a trailing timer at +5s
+    await vi.advanceTimersByTimeAsync(500);
+    fx.events.get('urgent')?.({ type: 'standings_changed' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(secondary).toHaveBeenCalledTimes(1);
+
+    // Urgent lifecycle event arrives inside the 5s window -> fires immediately at 100ms and clears pending trailing timer
+    fx.events.get('urgent')?.({ type: 'ADDON_PERIOD_START' });
+    await vi.advanceTimersByTimeAsync(100);
+    expect(secondary).toHaveBeenCalledTimes(2);
+
+    // Reconnect also bypasses pacing
+    await vi.advanceTimersByTimeAsync(200);
+    for (const status of fx.statuses) status('connected');
+    await vi.advanceTimersByTimeAsync(100);
+    expect(secondary).toHaveBeenCalledTimes(3);
+
+    // Schedule another trailing timer and unsubscribe before it fires -> must not fire
+    await vi.advanceTimersByTimeAsync(200);
+    fx.events.get('urgent')?.({ type: 'standings_changed' });
+    await vi.advanceTimersByTimeAsync(100);
+    stop();
+    await vi.advanceTimersByTimeAsync(6_000);
+    expect(secondary).toHaveBeenCalledTimes(3);
+  });
 });

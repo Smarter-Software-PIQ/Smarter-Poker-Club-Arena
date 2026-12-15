@@ -16,6 +16,7 @@ import {
 } from '../utils/followTournamentPlayer';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
 import { sessionStatsService } from '../services/SessionStatsService';
+import { warmTable } from '../services/tableWarmup';
 import { setVisiblePokerTable } from '../lib/visiblePokerTable';
 import { arenaDisplayText } from '../lib/arenaDisplay/text';
 /**
@@ -1472,9 +1473,20 @@ export default function MultiTablePage() {
         const tabTournament = (tab: TableInstance) => tab.tournamentId ?? tournamentOfRow(tab.id);
         const chairs = ids.map((id) => ({ tableId: id, tournamentId: tournamentOfRow(id) }));
         // A chair that moved is re-pointed below, not closed: it gets no toast.
+        // Pre-warm destination WS + seat snapshot while removal checks settle.
+        const movedDestinations: string[] = [];
         const movedChairIds = new Set(
-          followTournamentMoves(tablesRef.current, chairs, (tab) => tab, tabTournament).movedFrom
+          followTournamentMoves(
+            tablesRef.current,
+            chairs,
+            (tab, dest) => {
+              movedDestinations.push(dest);
+              return tab;
+            },
+            tabTournament
+          ).movedFrom
         );
+        for (const dest of movedDestinations) warmTable(dest);
         const previousSeatedIds = tablesRef.current
           .filter((tab) => isTableTab(tab) && tab.seated === true && !movedChairIds.has(tab.id))
           .map((tab) => tab.id);
@@ -1819,6 +1831,7 @@ export default function MultiTablePage() {
           const row = payload.new;
           const newId = row?.table_id;
           if (!newId || row?.left_at || seatReadScopeRef.current.userId !== user.id) return;
+          warmTable(newId);
           voluntarilyLeftTablesRef.current.delete(newId);
           seatMembershipRevisionRef.current += 1;
           if (heroSeatMoveBusyRef.current) {
@@ -1948,6 +1961,7 @@ export default function MultiTablePage() {
     // would spawn a rogue tab on the current user's screen.
     const seatUserId = seatReadScopeRef.current.userId;
     if (!seatUserId || seatUserId !== user?.id || (e.userId && e.userId !== seatUserId)) return;
+    warmTable(e.tableId);
     voluntarilyLeftTablesRef.current.delete(e.tableId);
     requestSeatResync();
 
@@ -4472,6 +4486,7 @@ export default function MultiTablePage() {
         if (seatReadPendingRef.current !== 0) requestSeatResync();
       }
       if (updates.movedToTableId && updates.movedToTableId !== tableId) {
+        warmTable(updates.movedToTableId);
         requestSeatResync();
         /* A tournament move is announced from whichever path sees it first
            (see announceTournamentMove). A cash must-move has its own notice on
