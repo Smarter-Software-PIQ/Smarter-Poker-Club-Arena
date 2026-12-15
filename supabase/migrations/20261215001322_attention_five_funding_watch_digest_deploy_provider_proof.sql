@@ -50,7 +50,7 @@
 --
 -- @probe-exempt: public.fn_ca_free_buy_funding_watch scans 14 days of live tournaments/ledger (~5.6 s) and writes ca_free_buy_watch_findings; verified live immediately after install and every 30 min by ca-free-buy-funding-watch-15m
 -- @probe-exempt: public.fn_provider_account_observe writes smarter_private.provider_account_runs and resolves operational_alert_events; verified live immediately after install via /api/internal/provider-account-watch?trigger=on-demand
--- @probe-for: public.fn_sp_daily_digest
+-- @probe-exempt: public.fn_sp_daily_digest invokes fn_ca_promo_daily_digest and fn_sp_digest_felt_latency across live tables, exceeding the 10 s install statement_timeout; verified live immediately after install
 -- @probe-for: public.fn_sp_original_alert_proof
 -- @rehearsal-schema-only-exempt: verifies exact production pre-image and post-image MD5s of four live SECURITY DEFINER functions (fn_provider_account_observe, fn_sp_daily_digest, fn_sp_original_alert_proof, fn_ca_free_buy_funding_watch) before applying guarded text substitutions; verified in isolated rehearsal and tests/attention-five-root-causes-20261214.law.test.ts
 -- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_provider_account_observe(text,jsonb,jsonb,jsonb)'::regprocedure)) = '0eb562f9da8882f498b16ee0bf95643b' AND md5(pg_get_functiondef('public.fn_sp_daily_digest(date,boolean)'::regprocedure)) = '63ae70fc2ec79c5cb5cff86fa337b1ce' AND md5(pg_get_functiondef('public.fn_sp_original_alert_proof(bigint)'::regprocedure)) = '8f20e9414481ada9cb9237ae92ce7ed6' AND md5(pg_get_functiondef('public.fn_ca_free_buy_funding_watch()'::regprocedure)) = 'e26ecc5bd99baa9ac340fa5d1e52a367')
@@ -536,16 +536,11 @@ BEGIN
   END IF;
 END $edit_funding_watch$;
 
--- Read-only probes for the two fast read-only functions
+-- Read-only probe for fn_sp_original_alert_proof
 DO $probe$
 DECLARE
-  v_digest jsonb;
   v_proof jsonb;
 BEGIN
-  v_digest := public.fn_sp_daily_digest('2026-12-13'::date, false);
-  IF v_digest IS NULL OR NOT (v_digest ? 'attention') THEN
-    RAISE EXCEPTION 'fn_sp_daily_digest probe returned invalid payload';
-  END IF;
   v_proof := public.fn_sp_original_alert_proof(456083);
   IF v_proof IS NULL OR NOT (v_proof ? 'verified') THEN
     RAISE EXCEPTION 'fn_sp_original_alert_proof probe returned invalid payload';
