@@ -364,6 +364,8 @@ export interface EventDbBulkheadSnapshot {
   parkedTotal: number;
   parkTimeoutsTotal: number;
   refusedFullTotal: number;
+  /** Current parked calls split by priority tier and rebuy lane for /health diagnostics. */
+  parkedByPriority: { high: number; midhand: number; normal: number; rebuy: number };
   /** The full per-event bound; an event whose `limit` is below it is throttled. */
   maxPerEvent: number;
   /** The bound on every event together. */
@@ -668,12 +670,23 @@ export class EventDatabaseBulkhead {
 
   snapshot(): EventDbBulkheadSnapshot {
     this.sweepRecoveredEvents(this.now());
+    let high = 0;
+    let midhand = 0;
+    let normal = 0;
+    let rebuy = 0;
+    for (const state of this.events.values()) {
+      high += state.highQueue.length;
+      midhand += state.midhandQueue.length;
+      normal += state.normalQueue.length;
+      rebuy += state.rebuyQueue.length;
+    }
     return {
       open: this.open,
       totalInFlight: this.totalInFlight,
       parkedTotal: this.parkedTotal,
       parkTimeoutsTotal: this.parkTimeoutsTotal,
       refusedFullTotal: this.refusedFullTotal,
+      parkedByPriority: { high, midhand, normal, rebuy },
       maxPerEvent: this.maxPerEvent,
       maxAllEvents: this.maxAllEvents,
       events: [...this.events].map(([key, state]) => ({

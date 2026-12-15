@@ -142,6 +142,33 @@ function changedMigrationsAgainstBase(rootDir, baseRef) {
     .filter((s) => s.endsWith('.sql') && existsSync(join(rootDir, s)));
 }
 
+/**
+ * Multi-second full-day report/watch functions that time out (SQLSTATE 57014)
+ * when invoked inside an 8-10s ordinary migration transaction's DO $probe$
+ * block (2026-12-14: 20261215001322 rolled back on fn_sp_daily_digest).
+ * Migrations touching these functions must use `-- @probe-exempt:` + exact
+ * pre/post-image MD5 pins rather than executing them inside DO $probe$.
+ */
+export const HEAVY_PROBE_FORBIDDEN_FUNCTIONS = [
+  'fn_sp_daily_digest',
+  'fn_sp_daily_metrics_snapshot',
+  'fn_ca_free_buy_funding_watch',
+];
+
+export function findHeavyProbeViolations(sql) {
+  const hits = [];
+  const probeBlocks = sql.matchAll(/DO\s+\$probe\$([\s\S]*?)END\s+\$probe\$\s*;/gi);
+  for (const m of probeBlocks) {
+    const body = m[1].replace(/--[^\n]*/g, '');
+    for (const fn of HEAVY_PROBE_FORBIDDEN_FUNCTIONS) {
+      if (new RegExp(`\\b${fn}\\s*\\(`, 'i').test(body)) {
+        hits.push(fn);
+      }
+    }
+  }
+  return [...new Set(hits)];
+}
+
 function main() {
   const rootDir = process.cwd();
   const { dryRun, base, files: explicitFiles } = parseCliArgs(process.argv.slice(2));
@@ -153,6 +180,7 @@ function main() {
   }
 
   const dashViolations = [];
+  const heavyProbeViolations = [];
   const touchedFunctions = new Set();
   const migrations = [];
   for (const rel of files) {
@@ -161,7 +189,22 @@ function main() {
     migrations.push({ file: rel, sql });
     const bad = findBannedDashLines(sql);
     if (bad.length) dashViolations.push({ file: rel, hits: bad });
+    const heavy = findHeavyProbeViolations(sql);
+    if (heavy.length) heavyProbeViolations.push({ file: rel, fns: heavy });
     for (const fn of extractTouchedFunctions(sql)) touchedFunctions.add(fn);
+  }
+
+  if (heavyProbeViolations.length) {
+    console.error(
+      '[new-migration-law-gate] BLOCKED: DO $probe$ invokes a heavy full-day report/watch function that times out inside the ordinary migration transaction budget:'
+    );
+    for (const v of heavyProbeViolations) {
+      console.error(`  ${v.file}: ${v.fns.join(', ')}`);
+    }
+    console.error(
+      '  Use "-- @probe-exempt: public.<fn> ..." with exact pre/post-image MD5 pins instead of executing it in DO $probe$.'
+    );
+    process.exit(1);
   }
 
   if (dashViolations.length) {
