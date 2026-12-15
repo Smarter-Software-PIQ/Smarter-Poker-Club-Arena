@@ -6,7 +6,7 @@
 
 .nav-progress {
   position: fixed;
-  top: 0;
+  top: var(--ca-global-header-height, 0px);
   left: 0;
   right: 0;
   height: 3px;
@@ -38,6 +38,10 @@
 }
 
 @keyframes nav-shimmer {
-  0% { transform: translateX(-80px); }
-  100% { transform: translateX(80px); }
+  0% {
+    transform: translateX(-80px);
+  }
+  100% {
+    transform: translateX(80px);
+  }
 }

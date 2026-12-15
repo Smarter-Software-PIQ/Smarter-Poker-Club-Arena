@@ -54,6 +54,12 @@
   }
 }
 
+/* Inside a MultiTablePage lobby tab, `.multi-table-page__lobby-tab` is already
+   a scrollport starting below GlobalHeader, the ticker, and the action bar. */
+.multi-table-page__lobby-tab .club-home .lobby-sticky-filters {
+  top: 0;
+}
+
 .club-home #lobby-game-section-controls,
 .club-home .lobby-controls__heading {
   scroll-margin-top: calc(

@@ -119,6 +119,20 @@
    MAIN CONTENT - All scrollable content
    ═══════════════════════════════════════════════════════════════════════════════ */
 
+/* In-flow clearance below GlobalHeader for the fixed ticker and pinned table
+   action bar whenever either is active on the standalone HomePage route. */
+.pinnedActionBarClearance {
+  flex: 0 0 var(--mtt-ticker-h, 0px);
+  height: var(--mtt-ticker-h, 0px);
+  width: 100%;
+  pointer-events: none;
+}
+
+:global(body[data-ca-pinned-bar='1']) .pinnedActionBarClearance {
+  flex-basis: var(--ca-pinned-bar-offset, 48px);
+  height: var(--ca-pinned-bar-offset, 48px);
+}
+
 .mainContent {
   width: 100%;
   max-width: 960px;
@@ -1785,7 +1799,7 @@
    and no dot. Its slide-in and its pulse still play every time. */
 .offlineBanner {
   position: fixed;
-  top: 0;
+  top: var(--ca-global-header-height, 0px);
   left: 0;
   right: 0;
   z-index: 2000;

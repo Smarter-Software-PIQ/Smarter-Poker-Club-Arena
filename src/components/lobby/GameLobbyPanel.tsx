@@ -374,26 +374,29 @@ export default function GameLobbyPanel(props: GameLobbyPanelProps) {
   useLayoutEffect(() => {
     if (!isEmbedded) return;
     const backdrop = backdropRef.current;
-    const header = document.querySelector<HTMLElement>(
-      '.multi-table-page__lobby-tab:not([data-lobby-held]) > [data-in-tab="true"]'
+    const lobbyTab = document.querySelector<HTMLElement>(
+      '.multi-table-page__lobby-tab:not([data-lobby-held])'
     );
-    if (!backdrop || !header) return;
-    const placeBelowHeader = () => {
+    if (!backdrop || !lobbyTab) return;
+    const placeBelowChrome = () => {
       backdrop.style.setProperty(
         '--glp-top',
-        Math.max(0, header.getBoundingClientRect().bottom) + 'px'
+        Math.max(0, lobbyTab.getBoundingClientRect().top) + 'px'
       );
     };
-    placeBelowHeader();
-    const observer = new ResizeObserver(placeBelowHeader);
-    observer.observe(header);
-    if (header.parentElement) observer.observe(header.parentElement);
-    window.addEventListener('resize', placeBelowHeader);
-    document.addEventListener('scroll', placeBelowHeader, true);
+    placeBelowChrome();
+    const observer = new ResizeObserver(placeBelowChrome);
+    observer.observe(lobbyTab);
+    const header = document.getElementById('global-header');
+    if (header) observer.observe(header);
+    const tabBar = document.querySelector<HTMLElement>('.multi-table-page__tab-bar-wrapper');
+    if (tabBar) observer.observe(tabBar);
+    window.addEventListener('resize', placeBelowChrome);
+    document.addEventListener('scroll', placeBelowChrome, true);
     return () => {
       observer.disconnect();
-      window.removeEventListener('resize', placeBelowHeader);
-      document.removeEventListener('scroll', placeBelowHeader, true);
+      window.removeEventListener('resize', placeBelowChrome);
+      document.removeEventListener('scroll', placeBelowChrome, true);
       backdrop.style.removeProperty('--glp-top');
     };
   }, [isEmbedded]);

@@ -5278,21 +5278,11 @@ export default function MultiTablePage() {
     /* No provider here any more — the whole container is inside one now (see
        the top-level return). A second, identical provider nested inside the
        first only invites the two to drift apart later. */
-    /**
-     * THE GLOBAL HEADER RIDES INSIDE THE "+" TAB (Dan 2026-09-04).
-     *
-     * On /table/* AppLayout hides the GlobalHeader, so the lobby a player
-     * opened with "+" had no hamburger, no Back and - the one that matters
-     * here - no Hub button. Dan's flow is "open the + tab, go to the lobby,
-     * hit the hub button and go to social, media, trivia, training", which
-     * needs the button to exist there. So the header renders at the top of
-     * the tab, under the strip, in `inTab` mode: its Hub / VIP / Messages taps
-     * become hub tabs in place via InTabLobbyNav.openHub instead of
-     * `window.location`, and it neither claims `#global-header` nor publishes
-     * `--ca-global-header-height`, because both of those describe the REAL
-     * header's place on the page and a copy inside a scroll container must not
-     * speak for it (the ticker and the pinned strip read them).
-     */
+    /* GlobalHeader is hoisted to the very top of `.multi-table-page` — ABOVE
+       TournamentStartingTicker and `.multi-table-page__tab-bar-wrapper` —
+       whenever a page tab (Lobby or Hub) is active (Dan 2026-12-15: nothing
+       ever appears above the global header). Never render a GlobalHeader
+       inside `.multi-table-page__lobby-tab`. */
     return (
       <>
         {top ? (
@@ -5307,7 +5297,6 @@ export default function MultiTablePage() {
             data-lobby-held={heldStyle ? 'true' : undefined}
             onClickCapture={handleLobbyLinkCapture}
           >
-            <GlobalHeader inTab={inTabLobbyNav} />
             {renderTakeSeatBar()}
             {/* `key` on the id so switching events REMOUNTS the details page.
                 Without it React reuses the instance and TournamentDetails'
@@ -5329,7 +5318,6 @@ export default function MultiTablePage() {
             data-lobby-held={heldStyle ? 'true' : undefined}
             onClickCapture={handleLobbyLinkCapture}
           >
-            <GlobalHeader inTab={inTabLobbyNav} />
             {renderTakeSeatBar()}
             {selectedClub ? (
               /* The request's nonce is in the key so a lobby tab that is
@@ -6159,6 +6147,16 @@ export default function MultiTablePage() {
     ? `translateX(calc(${-activeIndex * 100}% + ${swipeOffset}px))`
     : 'none';
 
+  /* Dan 2026-12-15: NOTHING EVER APPEARS ABOVE THE GLOBAL HEADER.
+     Whenever a page tab (Lobby, Tournament Details, or World Hub frame) is the
+     active surface on /table/*, hoist the single GlobalHeader to viewport y=0
+     ABOVE TournamentStartingTicker and `.multi-table-page__tab-bar-wrapper`.
+     Live poker table tabs and tile view keep the compact full-height felt
+     without a global header. */
+  const activeTab = tables[activeIndex];
+  const showInTabGlobalHeader =
+    !hidden && !isTileView && Boolean(activeTab && isPageTab(activeTab));
+
   return (
     /**
      * THE PROVIDER WRAPS THE WHOLE CONTAINER, not just the lobby tab
@@ -6269,6 +6267,7 @@ export default function MultiTablePage() {
         />
       )}
       <div className="multi-table-page" style={hidden ? { display: 'none' } : undefined}>
+        {showInTabGlobalHeader && <GlobalHeader inTab={inTabLobbyNav} />}
         {/* Tab Bar — Dan 2026-08-21: "that box should stay there regardless".
             It renders from the FIRST table on, not from the second: the box
             is the player's home for switching, adding and reading a table,
@@ -6279,6 +6278,8 @@ export default function MultiTablePage() {
           <div
             ref={hidden ? undefined : noticeBar}
             className={`multi-table-page__tab-bar-wrapper${
+              showInTabGlobalHeader ? ' multi-table-page__tab-bar-wrapper--below-header' : ''
+            }${
               (activeClusterId || activeIsTournament) && !isTileView
                 ? ' multi-table-page__tab-bar-wrapper--with-lobby'
                 : ''

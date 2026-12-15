@@ -22,38 +22,55 @@ import { measureTopChromeBottom, TOP_CHROME_SELECTORS } from './topChrome';
  * @returns the y-coordinate the rail should start at, never negative
  */
 export function useTopChromeOffset(routeKey: string): number {
-  const [headerBottom, setHeaderBottom] = useState(0);
+  const [headerBottom, setHeaderBottom] = useState(() =>
+    typeof document === 'undefined'
+      ? 0
+      : measureTopChromeBottom((sel) => document.querySelector(sel))
+  );
 
   useLayoutEffect(() => {
     const measure = () => {
       setHeaderBottom(measureTopChromeBottom((sel) => document.querySelector(sel)));
     };
-    measure();
-    window.addEventListener('resize', measure);
 
     let ro: ResizeObserver | null = null;
     if (typeof ResizeObserver !== 'undefined') {
       ro = new ResizeObserver(measure);
     }
 
-    // A lazy header can mount after the old two-second settling deadline.
-    // Observe that mount event, then let ResizeObserver carry its geometry.
-    let mounts: MutationObserver | null = null;
-    const attach = () => {
-      let found = false;
+    // Track the live set of top-chrome elements across mounts AND unmounts on
+    // the same route (e.g. switching between a poker table tab and a Lobby/Hub
+    // tab on /table/:id without changing location.pathname). Fast-path O(1)
+    // reference comparison avoids layout reads during active hand DOM churn.
+    const observed = new Set<Element>();
+    const sync = (forceMeasure = false) => {
+      const current: Element[] = [];
       for (const sel of TOP_CHROME_SELECTORS) {
         const el = document.querySelector(sel);
-        if (el) {
-          found = true;
+        if (el) current.push(el);
+      }
+      const changed = current.length !== observed.size || current.some((el) => !observed.has(el));
+      if (changed) {
+        ro?.disconnect();
+        observed.clear();
+        for (const el of current) {
+          observed.add(el);
           ro?.observe(el);
         }
       }
-      measure();
-      if (found) mounts?.disconnect();
-      return found;
+      if (changed || forceMeasure) {
+        measure();
+      }
     };
-    if (!attach() && typeof MutationObserver !== 'undefined') {
-      mounts = new MutationObserver(attach);
+
+    sync(true);
+    window.addEventListener('resize', measure);
+    const onHeaderChange = () => sync(true);
+    window.addEventListener('ca-global-header-change', onHeaderChange);
+
+    let mounts: MutationObserver | null = null;
+    if (typeof MutationObserver !== 'undefined') {
+      mounts = new MutationObserver(() => sync(false));
       mounts.observe(document.body, { childList: true, subtree: true });
     }
     // Capture nested lobby scrolls as well as the window scroll. Position can
@@ -62,6 +79,7 @@ export function useTopChromeOffset(routeKey: string): number {
 
     return () => {
       window.removeEventListener('resize', measure);
+      window.removeEventListener('ca-global-header-change', onHeaderChange);
       document.removeEventListener('scroll', measure, true);
       mounts?.disconnect();
       ro?.disconnect();

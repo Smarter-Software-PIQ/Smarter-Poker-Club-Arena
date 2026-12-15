@@ -39,7 +39,7 @@ export function ConnectionStatusBar() {
     <div
       style={{
         position: 'fixed',
-        top: 0,
+        top: 'var(--ca-global-header-height, 0px)',
         left: 0,
         right: 0,
         height: '3px',

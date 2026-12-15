@@ -98,6 +98,40 @@ export interface HubFrameProps {
   onClubArenaTarget: (tabId: string, caPath: string) => void;
 }
 
+/**
+ * MultiTablePage hoists the single GlobalHeader to viewport y = 0 above the
+ * ticker and action bar for every page tab (Lobby and Hub). Suppress the
+ * duplicate UniversalHeader inside the same-origin World Hub frame so a second
+ * global header never appears below the action bar, and zero --sp-header-height
+ * so the framed page's sticky sub-bars sit flush against the frame's top edge.
+ */
+const HUB_FRAME_HEADER_STYLE_ID = 'ca-hub-frame-suppress-header';
+const HUB_FRAME_HEADER_STYLE_CSS = [
+  'header[data-artwork="approved-global-header"],',
+  'header.approved-global-header,',
+  '.approved-global-header__clearance,',
+  '.universal-header {',
+  '  display: none !important;',
+  '}',
+  ':root {',
+  '  --sp-header-height: 0px !important;',
+  '}',
+].join('\n');
+
+function suppressFramedGlobalHeader(doc: Document): void {
+  try {
+    if (!doc.getElementById(HUB_FRAME_HEADER_STYLE_ID)) {
+      const style = doc.createElement('style');
+      style.id = HUB_FRAME_HEADER_STYLE_ID;
+      style.textContent = HUB_FRAME_HEADER_STYLE_CSS;
+      (doc.head ?? doc.documentElement)?.appendChild(style);
+    }
+    doc.documentElement?.style.setProperty('--sp-header-height', '0px');
+  } catch {
+    /* cross-origin or detached document; nothing to style */
+  }
+}
+
 /** Pause everything playing in a document. Exported for the unit test. */
 export function pauseMediaIn(doc: Document): number {
   let paused = 0;
@@ -203,6 +237,8 @@ export function HubFrame({
       }
       if (!doc) return;
 
+      suppressFramedGlobalHeader(doc);
+
       const onStart = (e: TouchEvent) => swipe.current?.start(e);
       const onMove = (e: TouchEvent) => swipe.current?.move(e);
       const onEnd = (e: TouchEvent) => swipe.current?.end(e);
@@ -267,6 +303,11 @@ export function HubFrame({
         return;
       }
       lastPathRef.current = pathAndSearch;
+      try {
+        if (iframe.contentDocument) suppressFramedGlobalHeader(iframe.contentDocument);
+      } catch {
+        /* cross-origin frame */
+      }
       cbRef.current.onLocationChange(tabId, pathAndSearch);
     };
 
