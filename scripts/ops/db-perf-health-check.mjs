@@ -10,20 +10,14 @@
  *
  * With `--gate`, exits non-zero if:
  *   - heap_hit_pct < 95.0
- *   - any table > 100 MB has > 50% dead tuples
+ *   - any table > 100 MB has > 50% dead tuples (unbounded count, never truncated by LIMIT)
  *   - any session has been idle in transaction > 60s
  */
 import { execFileSync } from 'node:child_process';
+import { pathToFileURL } from 'node:url';
 
-const gate = process.argv.includes('--gate');
-const dbUrl = process.env.DATABASE_URL || process.env.SUPABASE_DB_URL;
-
-if (!dbUrl) {
-  console.error('Set DATABASE_URL (read-only Postgres URI) before running db-perf-health-check.mjs.');
-  process.exit(2);
-}
-
-const SQL = `
+export const HEALTH_SQL = `
+SET search_path = public, extensions;
 SELECT json_build_object(
   'cache', (
     SELECT json_build_object(
@@ -31,6 +25,12 @@ SELECT json_build_object(
       'idx_hit_pct', round(100.0 * sum(idx_blks_hit) / nullif(sum(idx_blks_hit + idx_blks_read), 0), 2)
     )
     FROM pg_statio_user_tables
+  ),
+  'severe_bloat_count', (
+    SELECT count(*)::int
+    FROM pg_stat_user_tables
+    WHERE pg_total_relation_size(relid) > 100 * 1024 * 1024
+      AND 100.0 * n_dead_tup / nullif(n_live_tup + n_dead_tup, 0) > 50
   ),
   'bloated_tables', COALESCE((
     SELECT json_agg(t) FROM (
@@ -44,7 +44,10 @@ SELECT json_build_object(
       FROM pg_stat_user_tables
       WHERE pg_total_relation_size(relid) > 100 * 1024 * 1024
         AND (100.0 * n_dead_tup / nullif(n_live_tup + n_dead_tup, 0) > 50 OR last_autovacuum IS NULL)
-      ORDER BY pg_total_relation_size(relid) DESC
+      ORDER BY
+        (100.0 * n_dead_tup / nullif(n_live_tup + n_dead_tup, 0) > 50) DESC NULLS LAST,
+        100.0 * n_dead_tup / nullif(n_live_tup + n_dead_tup, 0) DESC NULLS LAST,
+        pg_total_relation_size(relid) DESC
       LIMIT 10
     ) t
   ), '[]'::json),
@@ -75,27 +78,48 @@ SELECT json_build_object(
 );
 `;
 
-const raw = execFileSync('psql', [dbUrl, '-XqAt', '-v', 'ON_ERROR_STOP=1', '-c', SQL], {
-  encoding: 'utf8',
-}).trim();
-
-const report = JSON.parse(raw);
-console.log(JSON.stringify(report, null, 2));
-
-if (gate) {
+export function evaluateHealthGate(report) {
   const failures = [];
-  if (Number(report.cache?.heap_hit_pct ?? 100) < 95.0) {
-    failures.push(`heap_hit_pct=${report.cache?.heap_hit_pct}% < 95.0%`);
+  if (Number(report?.cache?.heap_hit_pct ?? 100) < 95.0) {
+    failures.push(`heap_hit_pct=${report?.cache?.heap_hit_pct}% < 95.0%`);
   }
-  const severeBloat = (report.bloated_tables ?? []).filter((t) => Number(t.dead_pct ?? 0) > 50);
-  if (severeBloat.length > 0) {
-    failures.push(`bloated tables >50% dead: ${severeBloat.map((t) => t.table_name).join(', ')}`);
+  const severeBloat = (report?.bloated_tables ?? []).filter((t) => Number(t.dead_pct ?? 0) > 50);
+  const severeBloatCount = Number(report?.severe_bloat_count ?? severeBloat.length);
+  if (severeBloatCount > 0) {
+    const names = severeBloat.map((t) => t.table_name).join(', ');
+    failures.push(
+      `bloated tables >50% dead: ${severeBloatCount}${names ? ` (${names})` : ''}`
+    );
   }
-  if ((report.idle_in_tx_over_60s ?? []).length > 0) {
+  if ((report?.idle_in_tx_over_60s ?? []).length > 0) {
     failures.push(`idle_in_transaction > 60s: ${report.idle_in_tx_over_60s.length} session(s)`);
   }
-  if (failures.length > 0) {
-    console.error('PERF GATE FAILED:', failures.join(' | '));
-    process.exit(1);
+  return failures;
+}
+
+if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) {
+  const gate = process.argv.includes('--gate');
+  const dbUrl = process.env.DATABASE_URL || process.env.SUPABASE_DB_URL;
+
+  if (!dbUrl) {
+    console.error(
+      'Set DATABASE_URL (read-only Postgres URI) before running db-perf-health-check.mjs.'
+    );
+    process.exit(2);
+  }
+
+  const raw = execFileSync('psql', [dbUrl, '-XqAt', '-v', 'ON_ERROR_STOP=1', '-c', HEALTH_SQL], {
+    encoding: 'utf8',
+  }).trim();
+
+  const report = JSON.parse(raw);
+  console.log(JSON.stringify(report, null, 2));
+
+  if (gate) {
+    const failures = evaluateHealthGate(report);
+    if (failures.length > 0) {
+      console.error('PERF GATE FAILED:', failures.join(' | '));
+      process.exit(1);
+    }
   }
 }

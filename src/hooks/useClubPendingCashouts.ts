@@ -155,8 +155,7 @@ export function useClubPendingCashoutsRead(
     unavailable: state.scope === scope && scope !== null && state.unavailable,
     reload: () => void load(),
     scheduleReload: () => {
-      if (scheduleReloadRef.current) scheduleReloadRef.current();
-      else void load();
+      scheduleReloadRef.current?.();
     },
   };
 }
