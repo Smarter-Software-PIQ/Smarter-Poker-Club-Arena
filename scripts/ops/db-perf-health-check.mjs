@@ -13,7 +13,8 @@
  *   - any table > 100 MB has > 50% dead tuples (unbounded count, never truncated by LIMIT)
  *   - any session has been idle in transaction > 60s
  *   - any active table has a stranded retained hand submission > 10m old
- *   - any active unpaused cash table with >= 2 seated players has dealt 0 hands in > 15m
+ *   - any active cash table with >= 2 seated players has dealt 0 hands in > 15m
+ *   - any live PGRST200 relationship error occurred in client_error_events in the last 15m
  */
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -130,6 +131,32 @@ SELECT json_build_object(
       ORDER BY t.updated_at ASC NULLS FIRST
       LIMIT 10
     ) ft
+  ), '[]'::json),
+  'pgrst200_count_15m', (
+    SELECT count(*)::int
+    FROM public.client_error_events
+    WHERE received_at > now() - interval '15 minutes'
+      AND COALESCE(automated, false) = false
+      AND (
+        message ILIKE '%Could not find a relationship%'
+        OR message ILIKE '%PGRST200%'
+      )
+  ),
+  'recent_client_errors_15m', COALESCE((
+    SELECT json_agg(ce) FROM (
+      SELECT
+        source,
+        error_name,
+        left(message, 120) AS snippet,
+        sum(occurrences)::int AS total_hits,
+        count(DISTINCT user_id)::int AS users
+      FROM public.client_error_events
+      WHERE received_at > now() - interval '15 minutes'
+        AND COALESCE(automated, false) = false
+      GROUP BY source, error_name, left(message, 120)
+      ORDER BY sum(occurrences) DESC
+      LIMIT 10
+    ) ce
   ), '[]'::json)
 );
 `;
@@ -159,6 +186,10 @@ export function evaluateHealthGate(report) {
   if (frozenTables.length > 0) {
     const tables = frozenTables.map((t) => t.name || t.table_id).join(', ');
     failures.push(`frozen_seated_tables > 15m: ${frozenTables.length} (${tables})`);
+  }
+  const pgrst200Count = Number(report?.pgrst200_count_15m ?? 0);
+  if (pgrst200Count > 0) {
+    failures.push(`pgrst200_count_15m: ${pgrst200Count} live PostgREST relationship error(s)`);
   }
   return failures;
 }
