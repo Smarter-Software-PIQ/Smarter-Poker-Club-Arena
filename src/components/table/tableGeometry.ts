@@ -107,6 +107,12 @@ export interface Pos {
 export interface Size {
   w: number;
   h: number;
+  /** Physical viewport orientation, independent of the felt's available height.
+   * Canonical desktop stages pass false; older callers retain the aspect fallback. */
+  portraitViewport?: boolean;
+  /** Explicit seated tournament presentation; side pods use the phone's
+   * outboard lanes without changing the top or bottom station. */
+  outboardSideLanes?: boolean;
   /** Portrait phones place resting bets directly inside the painted rail. */
   railBets?: boolean;
   /** Zero uses the desktop oval while retaining portrait rail bet placement. */
@@ -538,6 +544,27 @@ export function seatPodPx(
   };
 }
 
+/** A user-expanded dashboard takes vertical room. The seated six-seat phone
+ * table keeps its approved portraits by using the available side lanes. */
+export function tournamentPortraitSideLanes(options: {
+  tournament: boolean;
+  seated: boolean;
+  expanded: boolean;
+  seats: number;
+  viewportWidth: number;
+  portraitViewport: boolean;
+}): boolean {
+  return (
+    options.tournament &&
+    options.seated &&
+    options.expanded &&
+    options.seats === 6 &&
+    options.viewportWidth > 480 &&
+    options.viewportWidth <= 640 &&
+    options.portraitViewport
+  );
+}
+
 /** Keep a widened player pod inside the viewport without changing its chair's
  * vertical position. Every visual consumer uses this same fitted seat ring. */
 export function fitSeatToViewport(
@@ -580,7 +607,8 @@ export function fitSeatToViewport(
   // them over the top of the rail, clear of both side columns.
   // Nine seats on the phone's 600px canvas use three mirrored rail stations.
   // The middle side chair is halfway between the two corner chairs.
-  if (maxPlayers === 9 && viewportWidthPx > 480 && viewportWidthPx <= 640 && canvas.h > canvas.w) {
+  const portraitViewport = canvas.portraitViewport ?? canvas.h > canvas.w;
+  if (maxPlayers === 9 && viewportWidthPx > 480 && viewportWidthPx <= 640 && portraitViewport) {
     const y = seat.y === 58 ? (25 + 82.5) / 2 : seat.y;
     // The viewport is a clipping boundary. Side chairs belong to the
     // painted rail, even when the shorter observer canvas leaves wide gutters.
@@ -590,7 +618,14 @@ export function fitSeatToViewport(
     const x = seat.y >= 20 && seat.y < 100 ? (seat.x < 50 ? rail : 100 - rail) : seat.x;
     return { x: Math.max(minX, Math.min(maxX, x)), y };
   }
-  const portraitPhone = viewportWidthPx <= 480 && canvas.h > canvas.w;
+  const portraitPhone = viewportWidthPx <= 480 && portraitViewport;
+  const outboardSideLanes =
+    portraitPhone ||
+    (canvas.outboardSideLanes === true &&
+      maxPlayers === 6 &&
+      viewportWidthPx > 480 &&
+      viewportWidthPx <= 640 &&
+      portraitViewport);
   // Full-width spectator caps keep their desktop ring positions. The very
   // shortest phones retain the separate compact cap lanes.
   const desktopCaps = portraitPhone && canvas.portraitTaper === 0 && viewportWidthPx > 340;
@@ -601,7 +636,7 @@ export function fitSeatToViewport(
   // The 320px nine-seat ring needs separate cap and side lanes.
   const compactNine = portraitPhone && viewportWidthPx <= 340 && maxPlayers === 9;
   const targetX =
-    portraitPhone && seat.y >= 20 && seat.y < 100
+    outboardSideLanes && seat.y >= 20 && seat.y < 100
       ? seat.x < 50
         ? minX
         : maxX

@@ -34,10 +34,6 @@ const ALLOWED = new Map<string, string>([
     'table page: AppLayout hides the global header; 54px is the 42px tab bar + 12px',
   ],
   [
-    'src/components/tournament/TournamentHUD.css',
-    'table page: AppLayout hides the global header; 54px is the tab bar + clearance',
-  ],
-  [
     'src/pages/MultiTablePage.css',
     'table strip page: the global header is hidden and only appears in-tab with no inset',
   ],

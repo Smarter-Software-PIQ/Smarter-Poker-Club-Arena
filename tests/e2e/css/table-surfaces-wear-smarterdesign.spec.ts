@@ -291,6 +291,103 @@ test('the audit reports a skin-scoped gold, a shared-class uppercase and #4a5462
   expect(kinds('contrast').length, '#4a5462 on navy not reported').toBeGreaterThan(0);
 });
 
+test('the final-rebuy ink exception preserves every other rendered guard', async ({ page }) => {
+  test.setTimeout(60_000);
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.route('**/*', (route) => route.abort());
+  const tabCss = readFileSync(resolve(ROOT, 'src/components/table/TableTabBar.css'), 'utf8');
+  await page.setContent(`<!doctype html><html><head>
+    <meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+    <style>${tabCss}
+    body { margin: 0; }
+    #ink-probe { padding: 24px; background: #0b1a2b; color: #f4f8ff; }
+    .table-tab-bar__rebuy-notice { animation: none; }
+  </style><style id="ink-canary"></style></head><body><div id="ink-probe">
+    <span class="table-tab-bar__rebuy-notice"><span>Last Level</span><span>For Rebuy</span></span>
+  </div></body></html>`);
+  await page.addScriptTag({ content: auditScript });
+  await settle(page);
+  const approved = await audit(page, '#ink-probe');
+  expect(approved.textElements).toBe(2);
+  expect(approved.checked).toBe(2);
+  expect(approved.findings).toEqual([]);
+
+  const notice = (text: string) =>
+    `<span class="table-tab-bar__rebuy-notice"><span>${text}</span></span>`;
+  const cases: Array<{
+    label: string;
+    html: string;
+    css: string;
+    kind: InkFinding['kind'];
+    detail: RegExp;
+  }> = [
+    {
+      label: 'another element',
+      html: '<span class="other">Other</span>',
+      css: '.other { color: #ffe98a; }',
+      kind: 'banned-hue',
+      detail: /^color /,
+    },
+    {
+      label: 'a deeper descendant',
+      html: notice('<em>Nested</em>'),
+      css: '',
+      kind: 'banned-hue',
+      detail: /^color /,
+    },
+    ...[
+      ['another hue', 'color: #ffd700', /^color /],
+      ['translucent ink', 'color: rgb(255 233 138 / 50%)', /^color /],
+      ['a fill', 'background: #ffe98a', /^background-color /],
+      ['a border', 'border: 1px solid #ffe98a', /^border-/],
+      ['a shadow', 'box-shadow: 0 0 3px #ffe98a', /^box-shadow /],
+    ].map(([label, declaration, detail]) => ({
+      label: String(label),
+      html: notice(String(label)),
+      css: `.table-tab-bar__rebuy-notice { ${declaration}; }`,
+      kind: 'banned-hue' as const,
+      detail: detail as RegExp,
+    })),
+    {
+      label: 'pseudo-element ink',
+      html: notice('Pseudo'),
+      css: '.table-tab-bar__rebuy-notice::before { content: "Before"; color: #ffe98a; }',
+      kind: 'banned-hue',
+      detail: /^color /,
+    },
+    {
+      label: 'uppercase text',
+      html: notice('Uppercase'),
+      css: '.table-tab-bar__rebuy-notice { text-transform: uppercase; }',
+      kind: 'uppercase',
+      detail: /uppercase/,
+    },
+    {
+      label: 'insufficient contrast',
+      html: notice('Contrast'),
+      css: '#ink-probe { background: #fff; }',
+      kind: 'contrast',
+      detail: /./,
+    },
+  ];
+  for (const sample of cases) {
+    await page.evaluate(
+      ({ html, css }) => {
+        document.getElementById('ink-probe')!.innerHTML = html;
+        document.getElementById('ink-canary')!.textContent = css;
+      },
+      { html: sample.html, css: sample.css }
+    );
+    await settle(page);
+    const result = await audit(page, '#ink-probe');
+    expect(result.checked, `${sample.label} still gets a contrast check`).toBeGreaterThan(0);
+    expect(
+      result.findings.some((f) => f.kind === sample.kind && sample.detail.test(f.detail)),
+      `${sample.label} escaped the rendered guard: ${JSON.stringify(result.findings)}`
+    ).toBe(true);
+  }
+});
+
 test('a full chat opens with the newest seat notice inside the phone viewport', async ({
   page,
 }) => {

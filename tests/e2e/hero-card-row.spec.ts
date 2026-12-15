@@ -387,6 +387,7 @@ const spinsCss =
   fs.readFileSync('src/styles/club-engine.css', 'utf8').replace(/@import\s+[^;]+;/g, '') +
   buildCss(process.cwd()) +
   [
+    'src/components/tournament/TournamentCobalt.css',
     'src/components/tournament/TournamentHUD.css',
     'src/components/table/TableHUD.css',
     'src/components/table/PreviousHandCard.css',
@@ -410,11 +411,38 @@ for (const width of [320, 375, 393, 430, 768, 1440]) {
       root.setAttribute('data-tdock', 'expanded');
       root.insertAdjacentHTML(
         'beforeend',
-        `<div class="table-hud"><div class="table-hud__upper"></div><div class="table-hud__lower"><div class="table-hud__corner"><div class="hud-bl-row" style="display:flex"><div class="prev-hand-card"></div><div class="tbc-widget"></div></div></div></div></div><div class="tournament-dock"><div class="tournament-dock__art"></div><div class="tournament-dock__line">Tournament Info</div><div class="tournament-dock__row">Level 1 · 10/20 · Prize 500</div></div>`
+        `<div class="table-hud"><div class="table-hud__upper"></div><div class="table-hud__lower"><div class="table-hud__corner"><div class="hud-bl-row" style="display:flex"><div class="prev-hand-card"></div><div class="tbc-widget"></div></div></div></div></div><div class="tournament-dock tournament-cobalt"><div class="tournament-dock__art"></div><div class="tournament-dock__line">Tournament Info</div><div class="tournament-dock__row">Level 1 · 10/20 · Prize 500</div></div>`
       );
       const scaler = document.querySelector('.table-scaler') as HTMLElement;
       scaler.style.setProperty('--table-w', `${scaler.getBoundingClientRect().width}px`);
     });
+    const settle = () =>
+      page.evaluate(async () => {
+        await document.fonts.ready;
+        // Measure the final chrome edge, not the action row's finite entrance
+        // translation. Keep real motion and wait for its own completion.
+        await Promise.all(
+          [...document.querySelectorAll('.action-panel, .seat__cards')]
+            .flatMap((element) => element.getAnimations({ subtree: true }))
+            .filter((animation) => {
+              const timing = animation.effect?.getComputedTiming();
+              return timing && timing.iterations !== Infinity && Number(timing.endTime) <= 1000;
+            })
+            .map((animation) => animation.finished.catch(() => undefined))
+        );
+        await new Promise<void>((done) =>
+          requestAnimationFrame(() => requestAnimationFrame(() => done()))
+        );
+        const scaler = document.querySelector<HTMLElement>('.table-scaler')!;
+        scaler.style.setProperty('--table-w', `${scaler.getBoundingClientRect().width}px`);
+      });
+    const chromeGap = () =>
+      page.evaluate(
+        () =>
+          document.querySelector('.tournament-dock')!.getBoundingClientRect().top -
+          document.querySelector('.action-btn')!.getBoundingClientRect().bottom
+      );
+    await settle();
     const initial = await page.locator('.table-scaler').boundingBox();
     expect(initial).not.toBeNull();
     expect(await page.locator('.table-scaler').evaluate((e) => getComputedStyle(e).marginTop)).toBe(
@@ -431,12 +459,17 @@ for (const width of [320, 375, 393, 430, 768, 1440]) {
         .evaluate((e) => getComputedStyle(e).getPropertyValue('--sp-table-ar-w').trim())
     ).toBe('700');
     if (width <= 480) expect(initial!.width).toBeGreaterThanOrEqual(width - 2);
-    for (const seats of [2, 3])
+    for (const seats of [2, 3]) {
+      await page.evaluate((count) => {
+        document.querySelector('.table-page')!.setAttribute('data-seats', String(count));
+      }, seats);
+      await settle();
+      const handGeometry = await page.locator('.table-scaler').boundingBox();
+      expect(handGeometry).not.toBeNull();
       for (const n of [4, 5, 6])
         for (const revealed of [false, true]) {
           await page.evaluate(
-            ({ seats, n, revealed }) => {
-              document.querySelector('.table-page')!.setAttribute('data-seats', String(seats));
+            ({ n, revealed }) => {
               const row = document.querySelector('.seat--hero .seat__cards--hero')!;
               row.classList.toggle('seat__cards--revealed', revealed);
               row.innerHTML = Array.from(
@@ -445,8 +478,13 @@ for (const width of [320, 375, 393, 430, 768, 1440]) {
                   '<span class="seat__card-pick"><div class="seat__card seat__card--face"></div></span>'
               ).join('');
             },
-            { seats, n, revealed }
+            { n, revealed }
           );
+          await settle();
+          expect(
+            await page.locator('.table-scaler').boundingBox(),
+            `${seats} seats, ${n} cards, revealed=${revealed}: hand state keeps the table geometry`
+          ).toEqual(handGeometry);
           const m = await page.evaluate(() => {
             const rect = (s: string) => {
               const r = document.querySelector(s)!.getBoundingClientRect();
@@ -455,7 +493,7 @@ for (const width of [320, 375, 393, 430, 768, 1440]) {
             return {
               plate: rect('.seat--hero .seat__info'),
               hud: rect('.hud-bl-row'),
-              dock: rect('.tournament-dock__art'),
+              dock: rect('.tournament-dock'),
               button: rect('.action-btn'),
               cards: Array.from(document.querySelectorAll('.seat--hero .seat__card-pick')).map(
                 (e) => {
@@ -473,14 +511,34 @@ for (const width of [320, 375, 393, 430, 768, 1440]) {
             expect(overlaps(card, m.plate)).toBe(false);
           }
           expect(overlaps(m.hud, m.plate), 'utility controls cover the player plate').toBe(false);
-          expect(m.dock.top - m.button.bottom).toBeGreaterThanOrEqual(8);
+          expect(
+            m.dock.top - m.button.bottom,
+            'two pixels between the outer chrome edges'
+          ).toBeCloseTo(2, 1);
           expect(m.dock.bottom).toBeCloseTo(width === 320 ? 667 : 852, 0);
           expect(m.scroll).toBeLessThanOrEqual(m.client);
         }
+    }
     await page.evaluate(() =>
       document.querySelector('.table-page')!.setAttribute('data-tdock', 'collapsed')
     );
-    expect(await page.locator('.table-scaler').boundingBox()).toEqual(initial);
+    await settle();
+    const collapsed = await page.locator('.table-scaler').boundingBox();
+    expect(collapsed).not.toBeNull();
+    expect(
+      collapsed!.width * collapsed!.height,
+      'collapse returns area to the table'
+    ).toBeGreaterThan(initial!.width * initial!.height);
+    expect(await chromeGap(), 'collapsed chrome keeps the two-pixel gap').toBeCloseTo(2, 1);
+    await page.evaluate(() =>
+      document.querySelector('.table-page')!.setAttribute('data-tdock', 'expanded')
+    );
+    await settle();
+    expect(
+      await page.locator('.table-scaler').boundingBox(),
+      'reopening restores the table'
+    ).toEqual(initial);
+    expect(await chromeGap(), 'reopened chrome keeps the two-pixel gap').toBeCloseTo(2, 1);
   });
 }
 

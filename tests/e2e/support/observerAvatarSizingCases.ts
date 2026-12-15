@@ -98,7 +98,7 @@ export function registerObserverAvatarSizingCases(
       topRail
         ? `every top chair stands on the rail: ${topRail.seats}-max ${topRail.spectator === 'true' ? 'spectator' : 'seated'}${topRail.tournament === 'true' ? ' tournament' : ''} at ${topRail.width}x${topRail.height}`
         : mobileArtwork
-          ? `fixed mobile avatar artwork: ${mobileArtwork.seats}-max ${mobileArtwork.cards}-card ${mobileArtwork.spectator === 'true' ? 'spectator' : 'seated'}${mobileArtwork.occupiedSeats ? ' heads-up' : ''}${'shortPhone' in mobileArtwork ? ' short physical phone' : ''}${'layoutHeight' in mobileArtwork ? ' height-bound felt' : ''}${'tournament' in mobileArtwork ? ' tournament' : ''}`
+          ? `fixed mobile avatar artwork: ${mobileArtwork.seats}-max ${mobileArtwork.cards}-card ${mobileArtwork.spectator === 'true' ? 'spectator' : 'seated'}${mobileArtwork.occupiedSeats ? ' heads-up' : ''}${'shortPhone' in mobileArtwork ? (mobileArtwork.screenMode === 'physical' ? ' short physical phone' : ' short reference viewport') : ''}${'layoutHeight' in mobileArtwork ? ' height-bound felt' : ''}${'tournament' in mobileArtwork ? ' tournament' : ''}`
           : `spectators match avatar artwork and retain fixed chairs at ${width}px${emptyBottom ? ' with an empty bottom chair' : ''}`,
       async ({ page, browser }, testInfo) => {
         test.setTimeout(60_000);
@@ -109,9 +109,17 @@ export function registerObserverAvatarSizingCases(
               width: 600,
               height: 'layoutHeight' in mobileArtwork ? mobileArtwork.layoutHeight : 1065,
             },
-            screen: { width: 320, height: 568 },
+            screen:
+              mobileArtwork.screenMode === 'physical'
+                ? { width: 320, height: 568 }
+                : {
+                    width: 600,
+                    height: 'layoutHeight' in mobileArtwork ? mobileArtwork.layoutHeight : 1065,
+                  },
           });
         const root = process.cwd();
+        await page.route('**/*', (route) => route.abort());
+        await page.routeWebSocket('**/*', (socket) => socket.close());
         const { fixtureJs, baseCss } = getObserverFixture(root);
         let interFaceCss = cachedInterFaceCss;
         if (!interFaceCss) {
@@ -174,7 +182,10 @@ export function registerObserverAvatarSizingCases(
             contentType: 'image/webp',
           })
         );
-        await page.setViewportSize({ width, height });
+        // The short-phone context already has its layout viewport and physical
+        // screen. setViewportSize would replace that screen with the viewport
+        // and silently disable the production max-device-width rules.
+        if (!shortPhone) await page.setViewportSize({ width, height });
         await page.route('http://observer.fixture/', (route) =>
           route.fulfill({
             contentType: 'text/html',

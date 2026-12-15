@@ -30,6 +30,8 @@
  * themes and their animations carry their own colours): ARTWORK_FILES below,
  * one reason each. The authentic Arena table (ARENA_TABLE_FILES) is exempt
  * from hue and uppercase by the owner's order; nothing is exempt from :hover.
+ * Dan's approved Cobalt final-rebuy notice (2026-12-14) has one exact text-ink
+ * exception: TableTabBar.css, .table-tab-bar__rebuy-notice, color: #ffe98a.
  *
  * BASELINE. Turning this on found older literals in surfaces the #SmarterDesign
  * passes had not reached (mostly painted-skin rules a `.sc--sd` override now
@@ -196,12 +198,34 @@ export function stripComments(css) {
  * attribute value (`[style*='#ffd700']`, which matches gold in order to
  * REPLACE it) is not ink.
  */
-export function scanStylesheet(css, { artwork = false } = {}) {
+export function scanStylesheet(css, { artwork = false, file = '' } = {}) {
   const text = stripComments(css);
   const findings = [];
   const lineAt = (i) => text.slice(0, i).split('\n').length;
-  // Selectors: everything before a `{`.
-  for (const m of text.matchAll(/([^{};]+)\{/g)) {
+  // Track enclosing rules so the approved ink cannot leak to an adjacent rule,
+  // a grouped selector, or a declaration after a nested rule has closed.
+  // Quoted or escaped punctuation is not a CSS block boundary. Keep offsets
+  // and selector spelling while masking only that structural punctuation.
+  const structure = text.replace(
+    /"(?:\\[\s\S]|[^"\\])*"|'(?:\\[\s\S]|[^'\\])*'|\\[\s\S]/g,
+    (literal) => literal.replace(/[{};]/g, ' ')
+  );
+  const blocks = [];
+  const stack = [];
+  for (const m of structure.matchAll(/([^{};]+)\{|}/g)) {
+    if (m[0] === '}') {
+      const block = stack.pop();
+      if (block) block.end = m.index;
+      continue;
+    }
+    const block = {
+      selector: m[1].trim(),
+      start: m.index + m[0].length,
+      end: text.length,
+      nestedSelector: stack.some((parent) => !parent.selector.startsWith('@')),
+    };
+    blocks.push(block);
+    stack.push(block);
     if (/:hover\b/.test(m[1]) && !/^\s*@/.test(m[1]))
       findings.push({ rule: 'hover', line: lineAt(m.index), detail: m[1].trim().slice(0, 80) });
   }
@@ -213,6 +237,15 @@ export function scanStylesheet(css, { artwork = false } = {}) {
     if (prop === 'text-transform' && /\buppercase\b/i.test(value))
       findings.push({ rule: 'upper', line: lineAt(at), detail: `${prop}: ${value.trim()}` });
     if (artwork) continue;
+    const block = blocks.findLast((rule) => rule.start <= at && at < rule.end);
+    if (
+      file === 'src/components/table/TableTabBar.css' &&
+      block?.selector === '.table-tab-bar__rebuy-notice' &&
+      !block.nestedSelector &&
+      prop === 'color' &&
+      value.trim() === '#ffe98a'
+    )
+      continue;
     for (const [lit, r, g, b] of literalsIn(value)) {
       const band = bannedBand(r, g, b);
       if (band)
@@ -255,6 +288,7 @@ function main() {
     const table = rel in ARENA_TABLE_FILES;
     const findings = scanStylesheet(readFileSync(file, 'utf8'), {
       artwork: table || rel in ARTWORK_FILES,
+      file: rel,
     }).filter((f) => !(table && f.rule === 'upper'));
     const allowed = BASELINE[rel] ?? {};
     for (const rule of ['hue', 'upper', 'hover']) {

@@ -170,6 +170,9 @@ export function registerDesktopAutoFitCases(
                 mode: 'auto',
               });
 
+              // TablePage applies desktop UI to every eligible viewport,
+              // including native 1:1 desktops that need no stage transform.
+              pageEl.classList.toggle('table-page--desktop-ui', fit.eligible);
               if (fit.active) {
                 for (const cls of fit.stageClass.split(' ').filter(Boolean)) {
                   pageEl.classList.add(cls);

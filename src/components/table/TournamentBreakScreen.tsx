@@ -34,6 +34,7 @@ import {
 } from './breakScreenCopy';
 import { hasShareSheet, shareButtonLabel, shareLink, tournamentShareUrl } from '../../lib/share';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
+import '../tournament/TournamentCobalt.css';
 import './TournamentBreakScreen.css';
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -165,6 +166,15 @@ function formatStack(amount: number): string {
 
 function safeWholeChips(value: number | null | undefined): number {
   return typeof value === 'number' && Number.isFinite(value) && value >= 0 ? Math.trunc(value) : 0;
+}
+
+function TournamentBreakBrand() {
+  return (
+    <span className="break-screen__brand" aria-label="Smarter.Poker">
+      <span>Smarter.</span>
+      <span className="break-screen__brand-poker">Poker</span>
+    </span>
+  );
 }
 
 // ═══════════════════════════════════════════════════════════════════════════════
@@ -587,7 +597,10 @@ export function TournamentBreakScreen({
     return Number.isFinite(pct) ? Math.min(100, Math.max(0, pct)) : 0;
   }, [countingDown, displayTime, breakTotalSeconds]);
 
-  const timerColor = countingDown && displayTime <= 10 ? '#e4e7ec' : '#45adff';
+  const timerColor =
+    countingDown && displayTime <= 10
+      ? 'var(--cobalt-text, #f4f7fb)'
+      : 'var(--cobalt-accent, #45adff)';
   const waitingForResume = countingDown && displayTime === 0;
 
   // Expiry retires this presentation only. The engine still owns all play
@@ -604,10 +617,11 @@ export function TournamentBreakScreen({
     const tableAnchor = tableAnchorRef?.current;
     const notice = (
       <div
-        className={`break-screen__minimized break-screen__minimized--notice${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
+        className={`break-screen__minimized tournament-cobalt break-screen__minimized--notice${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
         role="status"
       >
         <span className="break-screen__mini-face">
+          <TournamentBreakBrand />
           <span className="break-screen__mini-badge">
             {addOnNotice ? 'Add-On Period' : 'Tournament Break'}
           </span>
@@ -634,11 +648,12 @@ export function TournamentBreakScreen({
     const button = addOnNotice ? (
       <button
         type="button"
-        className={`break-screen__minimized break-screen__minimized--addon${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
+        className={`break-screen__minimized tournament-cobalt break-screen__minimized--addon${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
         onClick={() => setMinimized(false)}
         aria-label="Open Break Screen"
       >
         <span className="break-screen__mini-face">
+          <TournamentBreakBrand />
           <span className="break-screen__mini-title">Add-On Break</span>
           <span className="break-screen__mini-badge">
             {/* "Last Hand" belongs to the add-on window alone (Dan 2026-11-01). */}
@@ -656,11 +671,12 @@ export function TournamentBreakScreen({
     ) : (
       <button
         type="button"
-        className={`break-screen__minimized${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
+        className={`break-screen__minimized tournament-cobalt${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
         onClick={() => setMinimized(false)}
         aria-label="Open Break Screen"
       >
         <span className="break-screen__mini-face">
+          <TournamentBreakBrand />
           <span className="break-screen__mini-title">
             {breakConsoleTitle(false, extendedForDailyUpdate)}
           </span>
@@ -683,7 +699,7 @@ export function TournamentBreakScreen({
     if (addOnNotice && onAddOn && countingDown) {
       const stack = (
         <div
-          className={`break-screen__minimized-stack${tableAnchor ? ' break-screen__minimized-stack--on-table' : ''}`}
+          className={`break-screen__minimized-stack tournament-cobalt${tableAnchor ? ' break-screen__minimized-stack--on-table' : ''}`}
         >
           {button}
           <button
@@ -702,7 +718,7 @@ export function TournamentBreakScreen({
 
   return (
     <div
-      className="break-screen"
+      className="break-screen tournament-cobalt"
       role="dialog"
       data-popup-chassis="none"
       aria-modal="false"
@@ -713,6 +729,7 @@ export function TournamentBreakScreen({
     >
       <div className="break-screen__frame">
         <div className="break-screen__content">
+          <TournamentBreakBrand />
           <button
             type="button"
             className="break-screen__close"
@@ -957,13 +974,15 @@ export function TournamentBreakScreen({
               <div className="break-screen__my-position">
                 <span className="break-screen__section-title">Your Status</span>
                 <span className="break-screen__my-rank">
-                  #{Number.isFinite(myPlayer.rank) ? Math.trunc(myPlayer.rank) : '--'}{' '}
+                  <span className="break-screen__hero-label">Your Rank</span>#
+                  {Number.isFinite(myPlayer.rank) ? Math.trunc(myPlayer.rank) : '--'}{' '}
                   <small>Of {playersRemaining}</small>
                 </span>
                 <span
                   className="break-screen__my-stack"
                   title={myPlayerStack !== null ? myPlayerStack.toLocaleString('en-US') : undefined}
                 >
+                  <span className="break-screen__hero-label">Your Stack</span>
                   {myPlayerStack !== null ? formatStack(myPlayerStack) : '--'}{' '}
                   <small>
                     {!knownBigBlind
