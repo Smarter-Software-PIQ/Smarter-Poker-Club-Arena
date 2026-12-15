@@ -69,7 +69,7 @@ GRANT EXECUTE ON FUNCTION smarter_private.tournament_rebuy_lane_held(uuid, uuid)
 GRANT USAGE ON SCHEMA smarter_private TO anon, authenticated, service_role;
 
 -- 3. Restore anon SELECT on public.tournament_players_public (dropped by 20261215175600).
-GRANT SELECT ON public.tournament_players_public TO anon, authenticated, service_role;
+GRANT SELECT ON public.tournament_players_public TO anon, authenticated, service_role; -- security-ok: restores pre-20261215175600 definer view SELECT grant gated by fn_ca_can_read_tournament_roster and ca_closed_player_labels
 
 -- In-transaction behavioral and privilege probe (unwinds cleanly before COMMIT).
 DO $probe$
