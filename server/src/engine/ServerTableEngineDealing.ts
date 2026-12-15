@@ -3589,20 +3589,23 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     let unstartedCause: string | null = null;
     try {
       // The roster was selected before the between-hand rest and may now contain
-      // a cashed-out occupancy. Revalidate it while departures cannot run.
+      // a cashed-out, replaced-seat-generation, or unconfirmed-cashout occupancy
+      // quarantined during the rest. Revalidate it while departures cannot run.
       players = players.filter(
         (p) =>
           this.seatedPlayers.some(
             (current) =>
               current.user_id === p.user_id &&
               current.seat_number === p.seat_number &&
-              current.occupancy_id === p.occupancy_id
+              current.occupancy_id === p.occupancy_id &&
+              (current.seat_id ?? null) === (p.seat_id ?? null)
           ) &&
           (this.isTournamentTable() ||
             ((!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
               this.isBlindedOff(p.user_id)) &&
               !this.waitingForBB.has(p.user_id) &&
-              !this.isHeldForSwap(p.user_id)))
+              !this.isHeldForSwap(p.user_id) &&
+              !this.isCashoutOutcomeUnconfirmed(p.occupancy_id)))
       );
       if (players.length < this.minPlayersToDeal()) return;
       if (!this.tableInfo) return;
