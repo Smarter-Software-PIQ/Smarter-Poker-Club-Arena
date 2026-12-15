@@ -485,11 +485,15 @@ export class HorseLifecycleManager {
       if (!canContinue()) return false;
       if (activeSeats && activeSeats.length > 0) {
         const tableIds = Array.from(new Set(activeSeats.map((seat) => seat.table_id)));
-        const tableRead = await selectInChunks<{ id: string; tournament_id: string | null }>(
+        const tableRead = await selectInChunks<{
+          id: string;
+          tournament_id: string | null;
+          cluster_id: string | null;
+        }>(
           tableIds,
           (batch) =>
             canContinue()
-              ? supabase.from('tables').select('id, tournament_id').in('id', batch)
+              ? supabase.from('tables').select('id, tournament_id, cluster_id').in('id', batch)
               : Promise.resolve({
                   data: null,
                   error: { message: 'Lifecycle scan ownership withdrawn' },
@@ -500,13 +504,16 @@ export class HorseLifecycleManager {
         if (
           !tableRead.complete ||
           tableRead.rows.length !== tableIds.length ||
-          tableRead.rows.some((table) => table.tournament_id !== null) ||
+          tableRead.rows.some((table) => table.tournament_id != null || table.cluster_id != null) ||
           tableIds.some((tableId) => this.isTableEngineActive?.(tableId) === true)
         ) {
           return false;
         }
         for (const seat of activeSeats) {
           if (!canContinue()) return false;
+          // Re-check immediately before each cashout so an engine spinning up
+          // during a multi-seat loop never races with forceResetHorse.
+          if (this.isTableEngineActive?.(seat.table_id) === true) return false;
           await atomicCashout(horseId, seat.table_id, seat.seat_number, {
             occupancyId: seat.occupancy_id,
           });
@@ -698,7 +705,9 @@ export class HorseLifecycleManager {
           if (this.isTableEngineActive?.(seat.table_id)) continue;
 
           // Skip tables with recent hand activity — those are live sessions, not orphans.
-          const { data: recentHand } = await supabase
+          // Fail closed on read errors: an unreadable hand_history check is never
+          // proof the table is idle.
+          const { data: recentHand, error: recentHandError } = await supabase
             .from('hand_history')
             .select('id')
             .eq('table_id', seat.table_id)
@@ -706,7 +715,10 @@ export class HorseLifecycleManager {
             .limit(1)
             .maybeSingle();
           if (!canContinue()) return;
-          if (recentHand) continue;
+          if (recentHandError || recentHand) continue;
+          // Re-check after awaiting hand_history so a newly started engine cannot
+          // lose a seat behind its back (TOCTOU closure).
+          if (this.isTableEngineActive?.(seat.table_id)) continue;
 
           /* FIX 208: Use direct atomicCashout instead of RPC.
              AND A FAILED CASH-OUT IS REPORTED (2026-09-09). Without

@@ -114,4 +114,50 @@ describe('engine cashout quarantine, lifecycle active-table guard, and fleet flo
     );
     expect(verifier).toMatch(/return\s+resolveDesignedFleetFloorTables\(\s*rawMin\s*\)\s*;/);
   });
+
+  it('Lightning presence, dealableCount, teardown, and HorseLifecycleManager close all Wave 2 bypasses', () => {
+    const base = read('server/src/engine/ServerTableEngineBase.ts');
+    const dealing = read('server/src/engine/ServerTableEngineDealing.ts');
+    const lp = read('server/src/lightning/LightningPresence.ts');
+    const hlm = read('server/src/services/HorseLifecycleManager.ts');
+
+    // dealableCount() matches ServerTableEngineDealing quarantine filter
+    const dealableStart = base.indexOf('dealableCount(): number {');
+    const dealableEnd = base.indexOf('isTournament(): boolean', dealableStart);
+    expect(base.slice(dealableStart, dealableEnd)).toContain(
+      '!this.isCashoutOutcomeUnconfirmed(p.occupancy_id)'
+    );
+
+    // lightningPresenceReport() threads quarantined veto and LightningPresence forces pDisconnected
+    const reportStart = base.indexOf('lightningPresenceReport(): PresenceTableReport {');
+    const reportEnd = base.indexOf('getLifecycleDiagnosticSnapshot()', reportStart);
+    expect(base.slice(reportStart, reportEnd)).toContain(
+      'const quarantined = this.isCashoutOutcomeUnconfirmed(p.occupancy_id);'
+    );
+    expect(lp).toContain('quarantined?: boolean;');
+    expect(lp).toContain('if (quarantined.has(userId))');
+
+    // reportHorsesTheEngineHeartbeatKeepsHere skips quarantined horses
+    const liveDevStart = dealing.indexOf('async reportHorsesTheEngineHeartbeatKeepsHere(');
+    expect(liveDevStart).toBeGreaterThan(-1);
+    const liveDevEnd = dealing.indexOf('if (reportLightningEngineInputDeviceLive(', liveDevStart);
+    expect(liveDevEnd).toBeGreaterThan(liveDevStart);
+    expect(dealing.slice(liveDevStart, liveDevEnd)).toContain(
+      '!this.isCashoutOutcomeUnconfirmed(p.occupancy_id)'
+    );
+    expect(dealing.slice(liveDevStart, liveDevEnd)).toContain(
+      'this.isCashoutOutcomeUnconfirmed(horse.occupancy_id)'
+    );
+
+    // releaseDepartedSeats clears quarantine immediately
+    const relStart = base.indexOf('protected releaseDepartedSeats(');
+    const relEnd = base.indexOf('protected async sweepQueuedLeaves(', relStart);
+    expect(base.slice(relStart, relEnd)).toContain(
+      'this.clearCashoutOutcomeUnconfirmed(occupancyId);'
+    );
+
+    // HorseLifecycleManager checks cluster_id, fails closed on hand_history error, and closes TOCTOU
+    expect(hlm).toContain("supabase.from('tables').select('id, tournament_id, cluster_id')");
+    expect(hlm).toContain('if (recentHandError || recentHand) continue;');
+  });
 });

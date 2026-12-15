@@ -249,4 +249,72 @@ describe('ServerTableEngine unconfirmed-cashout deal quarantine', () => {
     expect(internal.isCashoutOutcomeUnconfirmed(OCC_A, t0 + 34_999)).toBe(true);
     expect(internal.isCashoutOutcomeUnconfirmed(OCC_A, t0 + 35_000)).toBe(false);
   });
+
+  it('excludes quarantined seats from dealableCount, marks them quarantined in lightningPresenceReport, and clears on releaseDepartedSeats', () => {
+    const { engine, internal } = makeEngine();
+    internal.tableInfo.cluster_id = 'cccccccc-1111-4000-8000-000000000077';
+    expect(engine.dealableCount()).toBe(2);
+
+    internal.markCashoutOutcomeUnconfirmed(OCC_B);
+    expect(engine.dealableCount()).toBe(1);
+
+    const report = engine.lightningPresenceReport();
+    const horseEntry = report.players.find((p) => p.userId === PLAYER_B);
+    const humanEntry = report.players.find((p) => p.userId === PLAYER_A);
+    expect(horseEntry?.quarantined).toBe(true);
+    expect(horseEntry?.presence).toBe('unknown');
+    expect(humanEntry?.quarantined).toBeUndefined();
+
+    (
+      engine as unknown as {
+        releaseDepartedSeats: (
+          departed: Array<{ userId: string; occupancyId: string; seatNumber: number }>
+        ) => void;
+      }
+    ).releaseDepartedSeats([{ userId: PLAYER_B, occupancyId: OCC_B, seatNumber: 2 }]);
+    expect(internal.isCashoutOutcomeUnconfirmed(OCC_B)).toBe(false);
+  });
+
+  it('does NOT falsely quarantine on authoritative LIGHTNING_HAND_IN_PROGRESS or LEAVE_LOCKED in releaseBustedSeat', async () => {
+    const { engine, internal } = makeEngine();
+    const releaseBustedSeat = (
+      engine as unknown as {
+        releaseBustedSeat: (
+          player: { user_id: string; seat_number: number; occupancy_id: string },
+          reason: 'busted_no_rebuy'
+        ) => Promise<boolean>;
+      }
+    ).releaseBustedSeat.bind(engine);
+
+    mocks.cashoutForced.mockImplementationOnce(
+      async (
+        _u: string,
+        _t: string,
+        _s: number,
+        opts?: { onLightningHandInProgress?: () => void }
+      ) => {
+        opts?.onLightningHandInProgress?.();
+        return 0;
+      }
+    );
+    const lightningRefused = await releaseBustedSeat(
+      { user_id: PLAYER_A, seat_number: 1, occupancy_id: OCC_A },
+      'busted_no_rebuy'
+    );
+    expect(lightningRefused).toBe(false);
+    expect(internal.isCashoutOutcomeUnconfirmed(OCC_A)).toBe(false);
+
+    mocks.cashoutForced.mockImplementationOnce(
+      async (_u: string, _t: string, _s: number, opts?: { onLocked?: (ms: number) => void }) => {
+        opts?.onLocked?.(60_000);
+        return 0;
+      }
+    );
+    const lockRefused = await releaseBustedSeat(
+      { user_id: PLAYER_A, seat_number: 1, occupancy_id: OCC_A },
+      'busted_no_rebuy'
+    );
+    expect(lockRefused).toBe(false);
+    expect(internal.isCashoutOutcomeUnconfirmed(OCC_A)).toBe(false);
+  });
 });

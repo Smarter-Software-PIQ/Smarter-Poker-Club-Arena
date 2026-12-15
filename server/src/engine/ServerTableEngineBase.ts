@@ -5980,6 +5980,7 @@ export abstract class ServerTableEngineBase {
     // only game-state transport. TableStateHub.dropTable is called by the
     // discovery / tournament-break paths elsewhere.
     // Bible V8 §3.1: Table FSM — closing → closed (cleanup complete)
+    this.unconfirmedCashoutOccupancies?.clear();
     this.tableFSM.transition('closed');
 
     console.log(
@@ -6038,6 +6039,7 @@ export abstract class ServerTableEngineBase {
     this.currentHandContributions.clear();
     this.currentHandReturnedUncalled.clear();
     this.currentHandCashoutRedirects.clear();
+    this.unconfirmedCashoutOccupancies?.clear();
     this.currentHandActions.length = 0;
     this.currentHandWinners.length = 0;
     this.currentHandWinnersByBoard.length = 0;
@@ -6276,10 +6278,20 @@ export abstract class ServerTableEngineBase {
         // obligation and the game moves it there; the database bounds the wait.
         if (nobodyElse && (await this.owedLeavePlaysOnInGame(userId, seated))) continue;
         if (nobodyElse) {
+          let cashoutRefused = false;
           try {
             await atomicCashout(userId, this.tableId, seated.seat_number, {
               occupancyId: seated.occupancy_id,
+              onLocked: () => {
+                cashoutRefused = true;
+                this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
+              },
+              onLightningHandInProgress: () => {
+                cashoutRefused = true;
+                this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
+              },
             });
+            if (cashoutRefused) continue;
             this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
           } catch (err) {
             this.markCashoutOutcomeUnconfirmed(seated.occupancy_id);
@@ -8106,6 +8118,7 @@ export abstract class ServerTableEngineBase {
     }
     if (announced) this.wakeClusterGame('seat_left');
     for (const { userId: leftUserId, occupancyId } of departed) {
+      this.clearCashoutOutcomeUnconfirmed(occupancyId);
       const current = this.seatedPlayers.find((sp) => sp.user_id === leftUserId);
       if (current && current.occupancy_id !== occupancyId) continue;
       this.disconnectEngine.unregisterPlayer(this.tableId, leftUserId);
@@ -9297,6 +9310,9 @@ export abstract class ServerTableEngineBase {
   dealableCount(): number {
     // Tournament sit-outs are still dealt in (blind-off) — count them, or a
     // table of sat-out players would read idle-by-design and never finish.
+    // Match ServerTableEngineDealing's unconfirmed-cashout quarantine fence so
+    // /livez, tableLivenessSnapshot, and DealRateVerifier never overcount a
+    // quarantined occupancy as dealable.
     return this.seatedPlayers.filter(
       (p) =>
         p.stack > 0 &&
@@ -9305,7 +9321,8 @@ export abstract class ServerTableEngineBase {
         (!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
           this.dealsInWhileSittingOut(p.user_id)) &&
         !this.waitingForBB.has(p.user_id) &&
-        !this.heldForSwap.has(p.user_id)
+        !this.heldForSwap.has(p.user_id) &&
+        !this.isCashoutOutcomeUnconfirmed(p.occupancy_id)
     ).length;
   }
 
@@ -9495,17 +9512,23 @@ export abstract class ServerTableEngineBase {
       players: this.seatedPlayers.map((p) => {
         // HIT AND RUN: a blinded-off seat is this engine's to play (its hand
         // host folds it), so it is present through this device, as a horse is.
+        // An unconfirmed-cashout quarantine vetoes matching even if the seat is
+        // a horse, blinded-off, or has a live Lightning room socket.
         const engineDevice = !!p.is_horse || this.isBlindedOff(p.user_id);
+        const quarantined = this.isCashoutOutcomeUnconfirmed(p.occupancy_id);
         return {
           userId: p.user_id,
-          presence: this.isBlindedOff(p.user_id)
-            ? ('connected' as const)
-            : presenceFromFsm(
-                this.disconnectEngine.getFsmState(this.tableId, p.user_id)?.state ?? null,
-                this.disconnectEngine.isConnected(this.tableId, p.user_id)
-              ),
+          presence: quarantined
+            ? ('unknown' as const)
+            : this.isBlindedOff(p.user_id)
+              ? ('connected' as const)
+              : presenceFromFsm(
+                  this.disconnectEngine.getFsmState(this.tableId, p.user_id)?.state ?? null,
+                  this.disconnectEngine.isConnected(this.tableId, p.user_id)
+                ),
           inputDevice: engineDevice,
           ...(engineDevice ? { platform: ENGINE_INPUT_DEVICE_PLATFORM } : {}),
+          ...(quarantined ? { quarantined: true } : {}),
         };
       }),
     };
@@ -14370,6 +14393,7 @@ export abstract class ServerTableEngineBase {
     player: { user_id: string; seat_number: number; username?: string; occupancy_id?: string },
     reason: 'busted_no_rebuy' | 'busted_insufficient_chips' | 'busted_stop_loss' | 'busted_unfunded'
   ): Promise<boolean> {
+    let cashoutRefused = false;
     try {
       /* atomicCashout, not markSeatAsLeft-by-hand: it takes the seat lock,
          credits any residual stack through atomic_credit_wallet_and_log under
@@ -14382,7 +14406,16 @@ export abstract class ServerTableEngineBase {
           ? { requireUnfunded: true }
           : {}),
         occupancyId: player.occupancy_id,
+        onLocked: () => {
+          cashoutRefused = true;
+          this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
+        },
+        onLightningHandInProgress: () => {
+          cashoutRefused = true;
+          this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
+        },
       });
+      if (cashoutRefused) return false;
       this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
     } catch (err) {
       this.markCashoutOutcomeUnconfirmed(player.occupancy_id);
@@ -14624,10 +14657,20 @@ export abstract class ServerTableEngineBase {
           // BOOTED FOR LOW VPIP = BARRED FOR TWO HOURS (Dan 2026-09-05): the
           // database writes the bar from this leave mode; every other eviction
           // stays a plain system exit.
+          let cashoutRefused = false;
           await atomicCashout(userId, this.tableId, seated.seat_number, {
             occupancyId: seated.occupancy_id,
             ...(nitEvict ? { leaveMode: 'vpip_evicted' as const } : {}),
+            onLocked: () => {
+              cashoutRefused = true;
+              this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
+            },
+            onLightningHandInProgress: () => {
+              cashoutRefused = true;
+              this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
+            },
           });
+          if (cashoutRefused) continue;
           this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
           if (
             this.seatedPlayers.some(
