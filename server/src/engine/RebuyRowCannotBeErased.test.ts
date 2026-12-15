@@ -197,10 +197,17 @@ describe('the busted-seat stand-up keeps a seat with money in flight', () => {
 
     await runWithFakeTimers(engine.standUpBustedCashPlayers());
 
-    expect(atomicCashout).toHaveBeenCalledWith('hero', TABLE, 1, {
-      occupancyId,
-      leaveMode: 'forced',
-    });
+    expect(atomicCashout).toHaveBeenCalledWith(
+      'hero',
+      TABLE,
+      1,
+      expect.objectContaining({
+        occupancyId,
+        leaveMode: 'forced',
+        onLocked: expect.any(Function),
+        onLightningHandInProgress: expect.any(Function),
+      })
+    );
   });
 
   it('stands nobody up on an unreadable ledger (fail open toward the seat)', async () => {
