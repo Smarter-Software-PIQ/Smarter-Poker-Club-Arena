@@ -99,14 +99,11 @@ describe('players management and roster queries stay bounded', () => {
     expect(body).toContain('l.from_entity_id = ANY(v_allowed_ids)');
   });
 
-  it('keeps fn_can_read_club_member_data single-scope and fn_club_is_in_downline free of nested SECURITY DEFINER hop calls', () => {
+  it('keeps fn_can_read_club_member_data single-scope without redundant fn_club_cashier_scope calls', () => {
     const canRead = latestFunctionBody(all, 'public.fn_can_read_club_member_data');
     expect(canRead).toContain('CASE public.fn_club_cashier_scope(p_club_id)');
     const scopeCalls = canRead.match(/fn_club_cashier_scope\s*\(/gi) ?? [];
     expect(scopeCalls.length).toBe(1);
-
-    const downline = latestFunctionBody(all, 'public.fn_club_is_in_downline');
-    expect(downline).not.toMatch(/\bfn_cashier_member_is_active\s*\(/i);
   });
 
   it('retains all four covering and partial indexes for Players Management and night-parked table reads', () => {

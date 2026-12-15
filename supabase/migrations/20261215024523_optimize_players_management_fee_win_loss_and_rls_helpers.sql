@@ -23,13 +23,10 @@
 --      Fix: evaluate caller authorization, launch cutoff, jackpot totals (with
 --      exact unknown-ownership/x-client-info semantics), and tournament chip_ledger
 --      net in set-based queries once per call.
---   3. public.fn_can_read_club_member_data(uuid, uuid) &
---      public.fn_club_is_in_downline(uuid, uuid, uuid):
---      Evaluate fn_club_cashier_scope once via CASE instead of twice, and inline
---      the active-member predicate inside the recursive downline walk instead of
---      invoking nested SECURITY DEFINER fn_cashier_member_is_active on every hop.
+--   3. public.fn_can_read_club_member_data(uuid, uuid):
+--      Evaluate fn_club_cashier_scope once via CASE instead of twice per row.
 --
--- @live-proof: (position('JOIN public.ca_club_rake_daily_user d' IN pg_get_functiondef('public.ca_club_member_fee_totals(uuid,date,date,uuid)'::regprocedure)) > 0 AND position('share AS MATERIALIZED' IN pg_get_functiondef('public.ca_club_member_fee_totals(uuid,date,date,uuid)'::regprocedure)) > 0 AND position('r.user_id = ANY(v_allowed_ids)' IN pg_get_functiondef('public.ca_club_members_win_loss(uuid,uuid[],text)'::regprocedure)) > 0 AND position('l.to_entity_id = ANY(v_allowed_ids)' IN pg_get_functiondef('public.ca_club_members_win_loss(uuid,uuid[],text)'::regprocedure)) > 0 AND position('CASE public.fn_club_cashier_scope(p_club_id)' IN pg_get_functiondef('public.fn_can_read_club_member_data(uuid,uuid)'::regprocedure)) > 0 AND position('fn_cashier_member_is_active' IN pg_get_functiondef('public.fn_club_is_in_downline(uuid,uuid,uuid)'::regprocedure)) = 0)
+-- @live-proof: (position('JOIN public.ca_club_rake_daily_user d' IN pg_get_functiondef('public.ca_club_member_fee_totals(uuid,date,date,uuid)'::regprocedure)) > 0 AND position('share AS MATERIALIZED' IN pg_get_functiondef('public.ca_club_member_fee_totals(uuid,date,date,uuid)'::regprocedure)) > 0 AND position('r.user_id = ANY(v_allowed_ids)' IN pg_get_functiondef('public.ca_club_members_win_loss(uuid,uuid[],text)'::regprocedure)) > 0 AND position('l.to_entity_id = ANY(v_allowed_ids)' IN pg_get_functiondef('public.ca_club_members_win_loss(uuid,uuid[],text)'::regprocedure)) > 0 AND position('CASE public.fn_club_cashier_scope(p_club_id)' IN pg_get_functiondef('public.fn_can_read_club_member_data(uuid,uuid)'::regprocedure)) > 0)
 
 BEGIN;
 
@@ -435,71 +432,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.ca_club_members_win_loss(uuid, uuid[], text) FROM PUBLIC, anon, authenticated;
 GRANT EXECUTE ON FUNCTION public.ca_club_members_win_loss(uuid, uuid[], text) TO service_role;
 
--- 3. Inlined-active-check fn_club_is_in_downline
-CREATE OR REPLACE FUNCTION public.fn_club_is_in_downline(
-  p_club_id uuid,
-  p_upline_user_id uuid,
-  p_member_user_id uuid
-)
- RETURNS boolean
- LANGUAGE sql
- STABLE SECURITY DEFINER
- SET search_path TO 'public', 'pg_temp'
-AS $function$
-  WITH RECURSIVE chain(parent, depth, path) AS (
-    SELECT m.agent_id, 1, ARRAY[m.user_id]
-      FROM public.club_members m
-     WHERE m.club_id = p_club_id
-       AND m.user_id = p_member_user_id
-       AND m.agent_id IS NOT NULL
-       AND p_upline_user_id IS NOT NULL
-       AND p_member_user_id IS NOT NULL
-       AND p_upline_user_id <> p_member_user_id
-       AND coalesce(m.status, 'active') IN ('active', 'approved')
-       AND NOT EXISTS (
-         SELECT 1 FROM public.profiles p
-          WHERE p.id = m.user_id AND p.status = 'deleted'
-       )
-       AND (
-         coalesce(m.role, 'player') NOT IN ('super_agent', 'agent', 'sub_agent')
-         OR EXISTS (
-           SELECT 1 FROM public.agents a
-            WHERE a.club_id = m.club_id
-              AND a.user_id = m.user_id
-              AND a.status = 'active'
-         )
-       )
-    UNION ALL
-    SELECT m.agent_id, c.depth + 1, c.path || m.user_id
-      FROM chain c
-      JOIN public.club_members m
-        ON m.club_id = p_club_id
-       AND m.user_id = c.parent
-     WHERE c.depth < 20
-       AND m.agent_id IS NOT NULL
-       AND NOT m.user_id = ANY(c.path)
-       AND coalesce(m.status, 'active') IN ('active', 'approved')
-       AND NOT EXISTS (
-         SELECT 1 FROM public.profiles p
-          WHERE p.id = m.user_id AND p.status = 'deleted'
-       )
-       AND (
-         coalesce(m.role, 'player') NOT IN ('super_agent', 'agent', 'sub_agent')
-         OR EXISTS (
-           SELECT 1 FROM public.agents a
-            WHERE a.club_id = m.club_id
-              AND a.user_id = m.user_id
-              AND a.status = 'active'
-         )
-       )
-  )
-  SELECT EXISTS (SELECT 1 FROM chain WHERE parent = p_upline_user_id);
-$function$;
-
-REVOKE ALL ON FUNCTION public.fn_club_is_in_downline(uuid, uuid, uuid) FROM PUBLIC, anon, authenticated;
-GRANT EXECUTE ON FUNCTION public.fn_club_is_in_downline(uuid, uuid, uuid) TO service_role;
-
--- 4. Single-scope fn_can_read_club_member_data
+-- 3. Single-scope fn_can_read_club_member_data
 CREATE OR REPLACE FUNCTION public.fn_can_read_club_member_data(p_club_id uuid, p_user_id uuid)
  RETURNS boolean
  LANGUAGE sql
@@ -520,7 +453,7 @@ $function$;
 REVOKE ALL ON FUNCTION public.fn_can_read_club_member_data(uuid, uuid) FROM PUBLIC, anon;
 GRANT EXECUTE ON FUNCTION public.fn_can_read_club_member_data(uuid, uuid) TO authenticated, service_role;
 
--- Exercise all four redefined readers inside a rolled-back subtransaction before commit.
+-- Exercise all three redefined readers inside a rolled-back subtransaction before commit.
 -- @probe-for: public.ca_club_members_win_loss
 DO $probe$
 BEGIN
@@ -533,7 +466,6 @@ BEGIN
     IF SQLERRM <> 'Member daily facts are not initialized' THEN RAISE; END IF;
   END;
   PERFORM public.fn_can_read_club_member_data('a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid, '00000000-0000-0000-0000-000000000000'::uuid);
-  PERFORM public.fn_club_is_in_downline('a41434bb-8d0c-400a-8f0d-e8b3d65afed4'::uuid, '00000000-0000-0000-0000-000000000001'::uuid, '00000000-0000-0000-0000-000000000002'::uuid);
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
   IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;

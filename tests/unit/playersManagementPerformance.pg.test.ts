@@ -221,6 +221,23 @@ describe('Players Management performance migrations (native PostgreSQL)', () => 
           LANGUAGE sql STABLE AS $$
             SELECT u, 100.00::numeric FROM unnest(p_user_ids) u
           $$;
+
+          CREATE FUNCTION public.fn_club_is_in_downline(
+            p_club_id uuid, p_upline_user_id uuid, p_member_user_id uuid
+          ) RETURNS boolean
+          LANGUAGE sql STABLE SECURITY DEFINER SET search_path TO 'public', 'pg_temp' AS $$
+            WITH RECURSIVE chain(parent, depth, path) AS (
+              SELECT m.agent_id, 1, ARRAY[m.user_id]
+                FROM public.club_members m
+               WHERE m.club_id = p_club_id AND m.user_id = p_member_user_id
+                 AND m.agent_id IS NOT NULL AND p_upline_user_id <> p_member_user_id
+              UNION ALL
+              SELECT m.agent_id, c.depth + 1, c.path || m.user_id
+                FROM chain c JOIN public.club_members m ON m.club_id = p_club_id AND m.user_id = c.parent
+               WHERE c.depth < 20 AND m.agent_id IS NOT NULL AND NOT m.user_id = ANY(c.path)
+            )
+            SELECT EXISTS (SELECT 1 FROM chain WHERE parent = p_upline_user_id);
+          $$;
         `);
 
         // Install both migrations cleanly (including @probe-for and @index_is_valid).
