@@ -410,6 +410,27 @@ export function isCongestionSqlstate(code: unknown): boolean {
   );
 }
 
+/**
+ * Expected fast 55P03 per-player advisory-lock refusal inside serialized_rebuy
+ * (`process_tournament_rebuy` raises `TOURNAMENT_PURCHASE_PLAYER_BUSY` when a
+ * player's wallet/bounty key is briefly busy and retries in place). Unlike a
+ * genuine lock timeout on the hand path, this is intentional per-player
+ * contention inside an already-bounded lane and must never halve the whole
+ * tournament's hand-path bulkhead or cool live hand slots.
+ */
+export function isExpectedRebuyPlayerBusy(
+  code: unknown,
+  message: unknown,
+  lane?: EventDbConcurrencyLane
+): boolean {
+  return (
+    lane === 'serialized_rebuy' &&
+    code === '55P03' &&
+    typeof message === 'string' &&
+    message.includes('TOURNAMENT_PURCHASE_PLAYER_BUSY')
+  );
+}
+
 export class EventDatabaseBulkhead {
   private readonly maxPerEvent: number;
   private readonly minPerEvent: number;
@@ -535,6 +556,7 @@ export class EventDatabaseBulkhead {
       throw new Error('supabase_timeout');
     }
     this.parkedTotal++;
+    const effectivePriority: EventDbPriority = isRebuy ? 'normal' : priority;
     const targetQueue = isRebuy
       ? state.rebuyQueue
       : priority === 'high'
@@ -549,7 +571,7 @@ export class EventDatabaseBulkhead {
         resolve,
         reject,
         signal,
-        priority,
+        priority: effectivePriority,
         lane,
         enqueuedAt,
         onAbort: undefined,
@@ -907,6 +929,16 @@ export class EventDatabaseBulkhead {
         bestState.consecutiveMidhandServed = hasAnyNormal
           ? bestState.consecutiveMidhandServed + 1
           : 0;
+      } else if (hasNormal && hasRebuy) {
+        // FIFO fairness between general background reads and serialized rebuys
+        // once a rebuy slot is open, so rebuys cannot starve behind sweeps while
+        // high/midhand hand-path calls still outrank both.
+        waiter =
+          bestState.rebuyQueue[0].enqueuedAt < bestState.normalQueue[0].enqueuedAt
+            ? bestState.rebuyQueue.shift()!
+            : bestState.normalQueue.shift()!;
+        bestState.consecutiveHighServed = 0;
+        bestState.consecutiveMidhandServed = 0;
       } else if (hasNormal) {
         waiter = bestState.normalQueue.shift()!;
         bestState.consecutiveHighServed = 0;
@@ -1047,9 +1079,13 @@ export function eventDbBulkheadPrometheusLines(): string[] {
 export function classifyEventDbOutcome(
   status: number,
   errorCode: unknown,
-  elapsedMs: number
+  elapsedMs: number,
+  options?: { errorMessage?: unknown; lane?: EventDbConcurrencyLane }
 ): EventDbOutcome {
   if (status === 502 || status === 503 || status === 504) return 'congested';
+  if (status >= 400 && isExpectedRebuyPlayerBusy(errorCode, options?.errorMessage, options?.lane)) {
+    return 'neutral';
+  }
   // Whatever status PostgREST gives the SQLSTATE, the SQLSTATE is the evidence.
   if (status >= 400 && isCongestionSqlstate(errorCode)) return 'congested';
   if (elapsedMs >= EVENT_DB_SLOW_CALL_MS) return 'slow';

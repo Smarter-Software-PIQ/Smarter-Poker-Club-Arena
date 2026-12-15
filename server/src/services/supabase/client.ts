@@ -180,16 +180,30 @@ function preserveResponseMetadata(buffered: Response, original: Response): Respo
 
 /** What one answered attempt says about its event's lane. Only an error
  * answer is parsed, and its body is already buffered. Never throws. */
-async function eventOutcomeOf(answered: Response, elapsedMs: number): Promise<EventDbOutcome> {
+async function eventOutcomeOf(
+  answered: Response,
+  elapsedMs: number,
+  lane?: EventDbPermit['lane']
+): Promise<EventDbOutcome> {
   let code: unknown;
+  let message: unknown;
   if (answered.status >= 400) {
     try {
-      code = ((await answered.clone().json()) as { code?: unknown } | null)?.code;
+      const body = (await answered.clone().json()) as {
+        code?: unknown;
+        message?: unknown;
+      } | null;
+      code = body?.code;
+      message = body?.message;
     } catch {
       code = undefined;
+      message = undefined;
     }
   }
-  return classifyEventDbOutcome(answered.status, code, elapsedMs);
+  return classifyEventDbOutcome(answered.status, code, elapsedMs, {
+    errorMessage: message,
+    lane,
+  });
 }
 
 function createBoundedServiceClient(
@@ -394,7 +408,12 @@ function createBoundedServiceClient(
             // The race observes late failures without replaying ambiguous writes.
             try {
               const answered = await Promise.race([operation, boundary]);
-              if (permit) eventOutcome = await eventOutcomeOf(answered, performance.now() - sentAt);
+              if (permit)
+                eventOutcome = await eventOutcomeOf(
+                  answered,
+                  performance.now() - sentAt,
+                  permit.lane
+                );
               return answered;
             } catch (error) {
               // A reply that never arrived is counted for DatabaseRepliesLost

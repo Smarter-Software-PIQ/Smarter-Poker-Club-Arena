@@ -235,6 +235,8 @@ export interface EquityWorkerPoolOptions {
   size?: number;
   maxQueuedJobs?: number;
   maxQueuedBytes?: number;
+  /** Graceful idle-boundary worker recycle ceiling (bytes); defaults to 256 MiB. */
+  maxWorkerHeapUsedBytes?: number;
   disabled?: boolean;
   workerFactory?: () => WorkerLike;
   readyTimeoutMs?: number;
@@ -269,6 +271,7 @@ export class EquityWorkerPool {
   private admissionRejections = 0;
   private readonly maxQueuedJobs: number;
   private readonly maxQueuedBytes: number;
+  private readonly maxWorkerHeapUsedBytes: number;
   private pendingRespawns = 0;
   private hasReachedReady = false;
   private lastCompletedAt: number | null = null;
@@ -300,15 +303,23 @@ export class EquityWorkerPool {
     this.size = Math.max(1, Math.min(workerCapacity, normalizedRequested));
     this.maxQueuedJobs = boundedPositiveInteger(options.maxQueuedJobs, DEFAULT_MAX_QUEUED_JOBS);
     this.maxQueuedBytes = boundedPositiveInteger(options.maxQueuedBytes, DEFAULT_MAX_QUEUED_BYTES);
+    this.maxWorkerHeapUsedBytes = boundedPositiveInteger(
+      options.maxWorkerHeapUsedBytes,
+      256 * 1024 * 1024
+    );
     this.disabled = options.disabled === true || process.env.EQUITY_WORKERS === 'off';
     const sourceExtension = import.meta.url.endsWith('.ts') ? '.ts' : '.js';
     const workerUrl = new URL(`./equityWorker${sourceExtension}`, import.meta.url);
+    const workerExecArgv = process.execArgv.filter(
+      (arg) => !arg.startsWith('--max-old-space-size') && !arg.startsWith('--max_old_space_size')
+    );
     let nextMemoryIndex = 0;
     this.workerFactory =
       options.workerFactory ??
       (() =>
         new Worker(workerUrl, {
           workerData: { equityMemoryIndex: nextMemoryIndex++ },
+          execArgv: workerExecArgv,
           resourceLimits: { maxOldGenerationSizeMb: 256, maxYoungGenerationSizeMb: 32 },
         }));
     this.readyTimeoutMs = Math.max(1, options.readyTimeoutMs ?? DEFAULT_READY_TIMEOUT_MS);
@@ -660,7 +671,26 @@ export class EquityWorkerPool {
         return;
       }
     }
-    if (!slot.down && this.slots.has(slot)) this.idle.push(slot);
+    if (!slot.down && this.slots.has(slot)) {
+      // Active idle-boundary heap high-water recycle (2026-12-15): parent
+      // NODE_OPTIONS=--max-old-space-size=12288 can override V8 resourceLimits
+      // on Worker threads in Node v24. Retiring cleanly at an idle boundary
+      // after resolving the job keeps each worker bounded without failing work
+      // or spending failure respawn budget.
+      if (slot.memory && slot.memory.heapUsedBytes > this.maxWorkerHeapUsedBytes) {
+        this.retireWorker(
+          slot,
+          new Error(
+            `Equity worker recycled after heap high-water (${Math.round(slot.memory.heapUsedBytes / (1024 * 1024))}MB > ${Math.round(this.maxWorkerHeapUsedBytes / (1024 * 1024))}MB)`
+          ),
+          false,
+          true
+        );
+        this.pump();
+        return;
+      }
+      this.idle.push(slot);
+    }
     this.pump();
   }
 
@@ -730,29 +760,34 @@ export class EquityWorkerPool {
     }
   }
 
-  private retireWorker(slot: WorkerSlot, reason: unknown, exited = false): void {
+  private retireWorker(
+    slot: WorkerSlot,
+    reason: unknown,
+    exited = false,
+    plannedRecycle = false
+  ): void {
     if (slot.down) return;
     slot.down = true;
     if (slot.readyTimer) clearTimeout(slot.readyTimer);
     slot.readyTimer = undefined;
-    this.lastError = this.errorMessage(reason);
+    if (!plannedRecycle) this.lastError = this.errorMessage(reason);
     this.slots.delete(slot);
     const idleIndex = this.idle.indexOf(slot);
     if (idleIndex >= 0) this.idle.splice(idleIndex, 1);
     if (slot.job) {
-      this.rejectJob(slot.job, new EquityWorkerUnavailableError(this.lastError));
+      this.rejectJob(slot.job, new EquityWorkerUnavailableError(this.errorMessage(reason)));
       slot.job = undefined;
     }
     if (this.phase !== 'starting') this.phase = 'degraded';
     if (exited) {
       // The Node exit event already proves execution has stopped.
-      this.scheduleRespawn();
+      this.scheduleRespawn(plannedRecycle);
       return;
     }
-    void this.beginTermination(slot);
+    void this.beginTermination(slot, plannedRecycle);
   }
 
-  private beginTermination(slot: WorkerSlot): Promise<void> {
+  private beginTermination(slot: WorkerSlot, plannedRecycle = false): Promise<void> {
     const existing = this.retiring.get(slot);
     if (existing) return existing;
     // terminate() is asynchronous. Removing a slot is not proof that its
@@ -766,7 +801,7 @@ export class EquityWorkerPool {
       .then(() => {
         this.retiring.delete(slot);
         this.retirementRoutingUntil.delete(slot);
-        this.scheduleRespawn();
+        this.scheduleRespawn(plannedRecycle);
       })
       .catch((error) => {
         // Keep failed custody: a later shutdown cannot claim it succeeded.
@@ -780,25 +815,27 @@ export class EquityWorkerPool {
     this.retireWorker(slot, reason, exited);
   }
 
-  private scheduleRespawn(): void {
+  private scheduleRespawn(plannedRecycle = false): void {
     if (this.phase === 'stopping' || this.phase === 'stopped') return;
     if (this.slots.size + this.retiring.size + this.pendingRespawns >= this.size) return;
-    if (this.respawnBudget <= 0) {
-      if (this.hasReachedReady && this.slots.size === 0 && this.pendingRespawns === 0) {
-        this.phase = 'failed';
-        // No worker can exist again before the cooldown ends, so nothing
-        // queued can be answered: fail it now rather than at its deadline.
-        const error = new EquityWorkerUnavailableError(
-          'Equity worker pool spent its respawn budget and is cooling down'
-        );
-        while (this.queue.length) this.rejectJob(this.removeQueuedJob(0), error);
+    if (!plannedRecycle) {
+      if (this.respawnBudget <= 0) {
+        if (this.hasReachedReady && this.slots.size === 0 && this.pendingRespawns === 0) {
+          this.phase = 'failed';
+          // No worker can exist again before the cooldown ends, so nothing
+          // queued can be answered: fail it now rather than at its deadline.
+          const error = new EquityWorkerUnavailableError(
+            'Equity worker pool spent its respawn budget and is cooling down'
+          );
+          while (this.queue.length) this.rejectJob(this.removeQueuedJob(0), error);
+        }
+        // Until 2026-09-11 this was the end of the pool: 'failed' with nothing
+        // left that would ever spawn a worker. Now it is a cooldown.
+        this.scheduleRecovery();
+        return;
       }
-      // Until 2026-09-11 this was the end of the pool: 'failed' with nothing
-      // left that would ever spawn a worker. Now it is a cooldown.
-      this.scheduleRecovery();
-      return;
+      this.respawnBudget -= 1;
     }
-    this.respawnBudget -= 1;
     this.pendingRespawns += 1;
     const timer = setTimeout(() => {
       this.respawnTimers.delete(timer);

@@ -3219,7 +3219,7 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
     priceBoards: () => Array<Promise<number[]>>;
   } | null {
     const equityVariant = this.activeHandVariant() || this.tableInfo?.game_variant || 'nlh';
-    const isShortDeck = equityVariant === 'short_deck';
+    const isShortDeck = isShortDeckVariant(equityVariant);
     const isOmaha = isOmahaVariant(equityVariant);
 
     /* ── NEVER PRICE A HAND NOBODY IS ALLOWED TO HOLD (2026-08-31) ─────────

@@ -87,7 +87,9 @@ export const CLUSTER_HALT_GAP_PHASES: ReadonlySet<string> = new Set([
   'recover_busted_horses_halted',
 ]);
 
-function isClusterHaltedSample(sample: NextHandGapSample): boolean {
+export function isClusterHaltedSample(
+  sample: Pick<NextHandGapSample, 'phases' | 'clusterHalted'>
+): boolean {
   if (sample.clusterHalted === true) return true;
   for (const phase of Object.keys(sample.phases)) {
     if (CLUSTER_HALT_GAP_PHASES.has(phase)) return true;

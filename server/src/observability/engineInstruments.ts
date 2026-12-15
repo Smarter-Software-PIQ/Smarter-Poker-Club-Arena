@@ -24,6 +24,7 @@ import { Tracer, InMemorySpanExporter } from './Tracing.js';
 import { MetricsRegistry as AlwaysOnRegistryCtor } from './Metrics.js';
 import { sampleProcessMemory } from './processMemory.js';
 import { HORSE_DECISION_FALLBACK_REASONS } from '../engine/horseDecision/fallbackReason.js';
+import { isClusterHaltedSample } from '../engine/NextHandGap.js';
 
 /**
  * ALWAYS-ON registry: exposed by /metrics unconditionally, and therefore the
@@ -1376,6 +1377,8 @@ export type NextHandGapMetricMode = (typeof NEXT_HAND_GAP_MODES)[number];
 
 export const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
   'await_post_hand_tasks',
+  'settlement_post_commit_obligations',
+  'allocate_hand_number',
   'next_hand_rest',
   'load_next_hand_inputs',
   'refresh_blinds',
@@ -1424,7 +1427,7 @@ export function observeNextHandGapMetrics(sample: {
   rebuyPaused: boolean;
   clusterHalted?: boolean;
 }): void {
-  if (sample.rebuyPaused || sample.clusterHalted === true) return;
+  if (sample.rebuyPaused || isClusterHaltedSample(sample)) return;
   if (!Number.isFinite(sample.gapMs) || sample.gapMs < 0) return;
   const mode = sample.mode;
   nextHandGapMs.observe(sample.gapMs, { mode });

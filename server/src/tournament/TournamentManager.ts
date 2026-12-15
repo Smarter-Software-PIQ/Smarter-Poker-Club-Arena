@@ -1161,6 +1161,12 @@ export class TournamentManager extends TournamentManagerEliminations {
             receipt.sourceSeatNumber !== member.source_seat_number
           )
             throw new Error('F06 committed source receipt differs from original member');
+          this.emitTournamentSeatMovedEvent(
+            state.source_table_id,
+            member.destination_table_id,
+            member.user_id,
+            receipt
+          );
           this.wakeTournamentBreakArrival(state.break_id, receipt);
         } catch (error) {
           // Durable reconciliation/amendment decides the outcome. Never turn a
@@ -3935,6 +3941,12 @@ export class TournamentManager extends TournamentManagerEliminations {
           true
         );
         this.pendingTournamentSeatMoveOutcomes.delete(requestId);
+        this.emitTournamentSeatMovedEvent(
+          pending.move.fromTableId,
+          pending.move.toTableId,
+          pending.move.playerId,
+          receipt
+        );
         this.tableEngines.get(pending.move.toTableId)?.wakeWaitingForPlayers();
         this.committedSeatShow.moved(pending.move.toTableId);
         console.log(
@@ -4032,6 +4044,12 @@ export class TournamentManager extends TournamentManagerEliminations {
             true
           );
           this.pendingTournamentSeatMoveOutcomes.delete(requestId);
+          this.emitTournamentSeatMovedEvent(
+            item.input.sourceTableId,
+            item.input.destinationTableId,
+            item.input.userId,
+            receipt
+          );
           console.log(
             `[Tournament:${this.tournamentId.slice(0, 8)}] Quarantined move ${receipt.requestId.slice(0, 8)} replay certified before engine release`
           );
@@ -5881,24 +5899,12 @@ export class TournamentManager extends TournamentManagerEliminations {
               const receipt = await this.requestTournamentSeatMoveAtBoundary(input, boundary);
               moved++;
               sourceMoved = true;
-              // Notify the source table room directly (same retained wire contract
-              // as cash seat moves) so `useSeatMoveNavigation` switches the player
-              // to the destination table in ~30ms instead of waiting on a DB poll
-              // or Realtime table_seats propagation (2026-12-15).
-              try {
-                tableStateHub.emitEvent(move.fromTableId, {
-                  type: 'seat_moved',
-                  table_id: move.fromTableId,
-                  seat: receipt.sourceSeatNumber,
-                  user_id: move.playerId,
-                  to_table_id: move.toTableId,
-                  to_seat: receipt.destinationSeatNumber,
-                  tournament_id: this.tournamentId,
-                  replay_until: Date.now() + 60_000,
-                });
-              } catch {
-                /* best-effort WS hint; DB seat row and table_rebalance still authoritative */
-              }
+              this.emitTournamentSeatMovedEvent(
+                move.fromTableId,
+                move.toTableId,
+                move.playerId,
+                receipt
+              );
               // The destination may be waiting below its deal minimum on a
               // backed-off roster read; it looks now rather than in a minute.
               this.tableEngines.get(move.toTableId)?.wakeWaitingForPlayers();
@@ -6521,5 +6527,34 @@ export class TournamentManager extends TournamentManagerEliminations {
     }
     if (remainingDeficit > 0 || !rebalanceComplete) return false;
     return true;
+  }
+
+  /**
+   * Notify the source table room directly on every confirmed tournament seat
+   * move (balance moves, table breaks, replayed outcomes, quarantined moves)
+   * using the retained wire contract so `useSeatMoveNavigation` switches the
+   * player to the destination table in ~30ms instead of waiting on a DB poll
+   * or Realtime `table_seats` propagation (2026-12-15).
+   */
+  protected emitTournamentSeatMovedEvent(
+    fromTableId: string,
+    toTableId: string,
+    userId: string,
+    receipt: { sourceSeatNumber: number; destinationSeatNumber: number }
+  ): void {
+    try {
+      tableStateHub.emitEvent(fromTableId, {
+        type: 'seat_moved',
+        table_id: fromTableId,
+        seat: receipt.sourceSeatNumber,
+        user_id: userId,
+        to_table_id: toTableId,
+        to_seat: receipt.destinationSeatNumber,
+        tournament_id: this.tournamentId,
+        replay_until: Date.now() + 60_000,
+      });
+    } catch {
+      /* best-effort WS hint; DB seat row and table_rebalance still authoritative */
+    }
   }
 }

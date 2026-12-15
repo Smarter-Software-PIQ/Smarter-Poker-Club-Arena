@@ -213,6 +213,7 @@ const HEALTH_STATS_FIELDS = [
   'appliedMaxCatalogBytes',
   'maxCatalogBytes',
   'catalogBytes',
+  'freelistBytes',
   'segments',
   'maxSegments',
   'publishedSegments',
@@ -248,6 +249,8 @@ export interface HorseJournalHealth {
   appliedMaxCatalogBytes: number | null;
   maxCatalogBytes: number | null;
   catalogBytes: number | null;
+  /** Reclaimable SQLite freelist bytes inside the journal catalog(s). */
+  freelistBytes: number | null;
   /** The ring: segments held (published plus unpublished), its length, the
    * published ones the ring may retire, the reserved but unpublished ones it
    * never touches, and what it has retired since the catalog was created. */
@@ -294,6 +297,7 @@ const EMPTY_HEALTH: Pick<HorseJournalHealth, (typeof HEALTH_STATS_FIELDS)[number
     appliedMaxCatalogBytes: null,
     maxCatalogBytes: null,
     catalogBytes: null,
+    freelistBytes: null,
     segments: null,
     maxSegments: null,
     publishedSegments: null,
@@ -1031,6 +1035,7 @@ export class HorseDecisionJournalPublisher {
       appliedMaxCatalogBytes: number('appliedMaxCatalogBytes'),
       maxCatalogBytes: number('maxCatalogBytes'),
       catalogBytes: number('catalogBytes'),
+      freelistBytes: number('freelistBytes'),
       segments: number('segments'),
       maxSegments: number('maxSegments'),
       publishedSegments: number('publishedSegments'),
@@ -1231,12 +1236,18 @@ function combinedRelayedHealth(): HorseJournalHealth {
     .filter((v): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0);
   const totalCatalogBytes =
     catalogByteSamples.length > 0 ? catalogByteSamples.reduce((sum, n) => sum + n, 0) : null;
+  const freelistByteSamples = reports
+    .map((h) => h.freelistBytes)
+    .filter((v): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0);
+  const totalFreelistBytes =
+    freelistByteSamples.length > 0 ? freelistByteSamples.reduce((sum, n) => sum + n, 0) : null;
   const { capture: _capture, ...modeFields } = worst;
   void _capture;
   return withCapture({
     ...modeFields,
     ...stats,
     catalogBytes: totalCatalogBytes,
+    freelistBytes: totalFreelistBytes,
     queued: reports.reduce((n, h) => n + h.queued, 0),
     reportAgeMs: Math.max(...reports.map((h) => h.reportAgeMs ?? 0)),
     publishers: { total: reports.length, byMode },

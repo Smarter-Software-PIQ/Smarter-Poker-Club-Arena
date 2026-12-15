@@ -9775,8 +9775,9 @@ export abstract class ServerTableEngineBase {
     if (opts?.beforeNextHand) this.holdBeforeNextHand = true;
     if (opts?.untilResumed) this.pauseRequiresExplicitResume = true;
     if (this.pausedSinceMs === 0) this.pausedSinceMs = Date.now();
-    if (raisedExplicitResume && this.handForHandResolve !== null) {
-      this.notifyParkedPauseReadyIfDrained();
+    if (this.handForHandResolve !== null) {
+      if (raisedExplicitResume) this.notifyParkedPauseReadyIfDrained();
+      this.notifyPauseOwnersSnapshot();
     }
   }
 
@@ -9819,6 +9820,9 @@ export abstract class ServerTableEngineBase {
       this.pauseMaxWaitMs = Math.max(this.pauseMaxWaitMs ?? 0, maxWaitMs);
     }
     if (this.pausedSinceMs === 0) this.pausedSinceMs = Date.now();
+    if (firstMaintenanceRequest && this.handForHandResolve !== null) {
+      this.notifyPauseOwnersSnapshot();
+    }
   }
 
   /**
@@ -9827,12 +9831,14 @@ export abstract class ServerTableEngineBase {
    * `isParkedForFinalTableDeal()` before moving money.
    */
   pauseForFinalTableDeal(maxWaitMs: number): void {
+    const first = !this.finalTableDealPaused;
     this.finalTableDealPaused = true;
     this.holdBeforeNextHand = true;
     if (maxWaitMs > 0) {
       this.pauseMaxWaitMs = Math.max(this.pauseMaxWaitMs ?? 0, maxWaitMs);
     }
     if (this.pausedSinceMs === 0) this.pausedSinceMs = Date.now();
+    if (first && this.handForHandResolve !== null) this.notifyPauseOwnersSnapshot();
   }
 
   /** Register the one hand whose durable stack boundary is about to begin. */
@@ -9926,9 +9932,11 @@ export abstract class ServerTableEngineBase {
    * armed; elapsed wall time is never authority to start another hand.
    */
   async parkForTerminalCloseout(maxWaitMs: number): Promise<boolean> {
+    const first = !this.terminalCloseoutPaused;
     this.terminalCloseoutPaused = true;
     this.holdBeforeNextHand = true;
     if (this.pausedSinceMs === 0) this.pausedSinceMs = Date.now();
+    if (first && this.handForHandResolve !== null) this.notifyPauseOwnersSnapshot();
     this.notifyBoundaryPauseWaiters();
 
     const deadline = Date.now() + Math.max(0, maxWaitMs);
@@ -10108,6 +10116,7 @@ export abstract class ServerTableEngineBase {
         this.postHandTasksPromise === null
       );
     }
+    const hadTournamentMoveOwners = this.tournamentMovePauseOwners.size > 0;
     this.tournamentMovePauseOwners.add(ownerId);
     if (heldByDurableBreak) {
       // A durable break never expires into a dealer; see the field comment.
@@ -10118,6 +10127,9 @@ export abstract class ServerTableEngineBase {
     }
     this.holdBeforeNextHand = true;
     if (this.pausedSinceMs === 0) this.pausedSinceMs = Date.now();
+    if (!hadTournamentMoveOwners && this.handForHandResolve !== null) {
+      this.notifyPauseOwnersSnapshot();
+    }
     // A quiet source may be sleeping for its next roster read. Wake that
     // existing loop so it reaches the physical pause gate within this probe;
     // only the gate and drained writers below can authorize the move.
@@ -10186,6 +10198,7 @@ export abstract class ServerTableEngineBase {
       this.terminalCloseoutPaused
     ) {
       this.offerExistingPauseReadyEdge();
+      if (this.handForHandResolve !== null) this.notifyPauseOwnersSnapshot();
       return;
     }
     this.releasePauseGate();
@@ -10362,6 +10375,7 @@ export abstract class ServerTableEngineBase {
       this.finalTableDealPaused
     ) {
       this.offerExistingPauseReadyEdge();
+      if (this.handForHandResolve !== null) this.notifyPauseOwnersSnapshot();
       return;
     }
     this.releasePauseGate();
@@ -11103,12 +11117,14 @@ export abstract class ServerTableEngineBase {
     this.weeklyHandTimers.release(owner);
     this.weeklyHandPause.release(owner);
     deadlineScheduler.resumeFromWeeklyPayout(this.tableId, owner, 'timer_countdown:');
-    if (this.weeklyPayoutPauseOwners.size === 0 && this.running)
+    const weeklyPayoutCleared = this.weeklyPayoutPauseOwners.size === 0;
+    if (weeklyPayoutCleared && this.running && this.handController) {
       void this.broadcastCurrentState().catch((error) =>
         reportError(error, 'ServerTableEngine.weekly_payout_resume_state_failed')
       );
+    }
     if (
-      this.weeklyPayoutPauseOwners.size > 0 ||
+      !weeklyPayoutCleared ||
       this.maintenancePaused ||
       this.handForHandPaused ||
       this.finalTableDealPaused ||
@@ -11118,6 +11134,9 @@ export abstract class ServerTableEngineBase {
       // The remaining independent authority starts its own pause-age budget.
       if (this.pausedSinceMs !== 0) this.pausedSinceMs = Date.now();
       this.offerExistingPauseReadyEdge();
+      if (weeklyPayoutCleared && this.running && !this.handController) {
+        this.notifyPauseOwnersSnapshot();
+      }
       return;
     }
     this.releasePauseGate();
@@ -11323,6 +11342,7 @@ export abstract class ServerTableEngineBase {
       if (this.pausedSinceMs !== 0) this.pausedSinceMs = Date.now();
       // The original waiter does not re-enter its gate when this owner exits.
       this.offerExistingPauseReadyEdge();
+      if (this.handForHandResolve !== null) this.notifyPauseOwnersSnapshot();
       return;
     }
     this.releasePauseGate();
@@ -11339,6 +11359,7 @@ export abstract class ServerTableEngineBase {
       this.terminalCloseoutPaused
     ) {
       this.offerExistingPauseReadyEdge();
+      if (this.handForHandResolve !== null) this.notifyPauseOwnersSnapshot();
       return;
     }
     this.releasePauseGate();
@@ -11654,6 +11675,7 @@ export abstract class ServerTableEngineBase {
     // through. See the `maintenancePaused` field.
     if (this.isHandForHandReleaseBlocked()) {
       this.pausedSinceMs = this.pausedSinceMs || Date.now();
+      if (this.handForHandResolve !== null) this.notifyPauseOwnersSnapshot();
       return;
     }
     // Drops the extended pause budget granted for a break, so the next

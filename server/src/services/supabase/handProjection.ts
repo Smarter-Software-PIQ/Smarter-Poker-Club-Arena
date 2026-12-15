@@ -29,6 +29,7 @@
 
 import { AsyncResource } from 'node:async_hooks';
 import { currentTournamentDataAuthority } from './dataActorContext.js';
+import { runWithEventDbPriority } from './eventDatabaseBulkhead.js';
 import { supabase } from './client.js';
 import { reportError, describeError } from '../errorReporter.js';
 
@@ -291,13 +292,15 @@ async function applyHandPostCommitObligations(
       // Reconcile that unknown outcome from the immutable original receipt;
       // never replay a write or accept a different hand's completion.
       try {
-        const { data: receipt, error: readError } = await supabase
-          .from('hand_atomic_commits')
-          .select(
-            'hand_id,hand_number,post_commit_completed_at,post_commit_request_hash,post_commit_payload_hash,post_commit_result'
-          )
-          .eq('hand_id', id)
-          .maybeSingle();
+        const { data: receipt, error: readError } = await runWithEventDbPriority('high', () =>
+          supabase
+            .from('hand_atomic_commits')
+            .select(
+              'hand_id,hand_number,post_commit_completed_at,post_commit_request_hash,post_commit_payload_hash,post_commit_result'
+            )
+            .eq('hand_id', id)
+            .maybeSingle()
+        );
         const result = receipt?.post_commit_result;
         if (
           !readError &&
