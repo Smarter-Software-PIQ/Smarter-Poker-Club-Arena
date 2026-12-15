@@ -1,10 +1,34 @@
 import { supabase } from '../lib/supabase';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
+import {
+  computeRosterRetryDelay,
+  isServerTerminatedRosterTimeout,
+} from '../utils/rosterReadReliability';
 
 export interface ReadTournamentStandingsOptions {
   /** Only request PostgREST's extra COUNT(*) query when explicitly needed; full
    * keyset pagination already yields the exact row count in `rows.length`. */
   includeExactCount?: boolean;
+  /** Optional override for transient statement-timeout retry backoff (tests). */
+  retryDelayMs?: number;
+}
+
+export function waitForTransientReadRetry(ms: number, signal?: AbortSignal): Promise<void> {
+  if (signal?.aborted) {
+    return Promise.reject(new DOMException('The request was aborted.', 'AbortError'));
+  }
+  if (ms <= 0) return Promise.resolve();
+  return new Promise((resolve, reject) => {
+    const timer = setTimeout(() => {
+      signal?.removeEventListener('abort', onAbort);
+      resolve();
+    }, ms);
+    const onAbort = () => {
+      clearTimeout(timer);
+      reject(new DOMException('The request was aborted.', 'AbortError'));
+    };
+    signal?.addEventListener('abort', onAbort, { once: true });
+  });
 }
 
 /** PostgREST caps a single response. Rank requires the complete event, including
@@ -22,7 +46,7 @@ export async function readTournamentStandings(
   const pageSize = 1000;
   let count: number | null = null;
   let cursor: string | null = null;
-  for (;;) {
+  const buildPageQuery = () => {
     // The public view, not the table: it answers a closed person's username
     // with the scrubbed profile's label, and the table hides those rows from
     // ordinary readers, so standings read here keep every placement.
@@ -34,19 +58,48 @@ export async function readTournamentStandings(
       .limit(pageSize);
     if (cursor !== null) query = query.gt('id', cursor);
     if (activeOnly) query = query.in('status', ['playing', 'registered']);
+    return query;
+  };
+  for (;;) {
     let result;
-    try {
-      result = await runWithRequestDeadline((requestSignal) => query.abortSignal(requestSignal), {
-        signal,
-      });
-    } catch (error) {
+    for (let attempt = 0; attempt < 2; attempt += 1) {
+      const query = buildPageQuery();
+      try {
+        result = await runWithRequestDeadline((requestSignal) => query.abortSignal(requestSignal), {
+          signal,
+        });
+      } catch (error) {
+        return {
+          data: null,
+          error: error instanceof Error ? error : new Error(String(error)),
+          count: null,
+        };
+      }
+      if (result.error && attempt === 0 && isServerTerminatedRosterTimeout(result.error)) {
+        const delayMs =
+          typeof options?.retryDelayMs === 'number'
+            ? options.retryDelayMs
+            : computeRosterRetryDelay(0, 350, 1_500);
+        try {
+          await waitForTransientReadRetry(delayMs, signal);
+        } catch (abortErr) {
+          return {
+            data: null,
+            error: abortErr instanceof Error ? abortErr : new Error(String(abortErr)),
+            count: null,
+          };
+        }
+        continue;
+      }
+      break;
+    }
+    if (!result || result.error) {
       return {
         data: null,
-        error: error instanceof Error ? error : new Error(String(error)),
+        error: result?.error ?? new Error('Tournament standings unavailable'),
         count: null,
       };
     }
-    if (result.error) return { data: null, error: result.error, count: null };
     if (!Array.isArray(result.data))
       return { data: null, error: new Error('Tournament standings unavailable'), count: null };
     // A cursor-filtered count is only the remaining suffix, not field size.

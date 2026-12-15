@@ -12,6 +12,8 @@
  *   - heap_hit_pct < 95.0
  *   - any table > 100 MB has > 50% dead tuples (unbounded count, never truncated by LIMIT)
  *   - any session has been idle in transaction > 60s
+ *   - any active table has a stranded retained hand submission > 10m old
+ *   - any active unpaused cash table with >= 2 seated players has dealt 0 hands in > 15m
  */
 import { execFileSync } from 'node:child_process';
 import { pathToFileURL } from 'node:url';
@@ -74,6 +76,61 @@ SELECT json_build_object(
       ORDER BY xact_start ASC
       LIMIT 10
     ) a
+  ), '[]'::json),
+  'stranded_retained_hands', COALESCE((
+    SELECT json_agg(h) FROM (
+      SELECT
+        hs.submission_id,
+        hs.table_id,
+        t.name AS table_name,
+        hs.hand_number,
+        extract(epoch FROM now() - hs.retained_at)::int AS age_s
+      FROM smarter_private.hand_submissions hs
+      JOIN public.tables t ON t.id = hs.table_id
+      WHERE t.status IN ('active', 'running')
+        AND hs.retained_at < now() - interval '10 minutes'
+        AND NOT EXISTS (
+          SELECT 1 FROM public.hand_history hh
+          WHERE hh.table_id = hs.table_id
+            AND hh.hand_number = hs.hand_number
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM smarter_private.hand_submission_disposals d
+          WHERE d.submission_id = hs.submission_id
+        )
+        AND NOT EXISTS (
+          SELECT 1 FROM smarter_private.hand_submission_handoff_results hr
+          WHERE hr.submission_id = hs.submission_id
+            AND hr.result->>'success' = 'true'
+        )
+      ORDER BY hs.retained_at ASC
+      LIMIT 10
+    ) h
+  ), '[]'::json),
+  'frozen_seated_tables', COALESCE((
+    SELECT json_agg(ft) FROM (
+      SELECT
+        t.id AS table_id,
+        t.name,
+        t.current_players,
+        extract(epoch FROM now() - COALESCE(
+          (SELECT max(hh.created_at) FROM public.hand_history hh WHERE hh.table_id = t.id),
+          t.updated_at,
+          t.created_at
+        ))::int AS idle_s
+      FROM public.tables t
+      WHERE t.status IN ('active', 'running')
+        AND t.current_players >= 2
+        AND COALESCE(t.is_paused, false) = false
+        AND t.tournament_id IS NULL
+        AND NOT EXISTS (
+          SELECT 1 FROM public.hand_history hh
+          WHERE hh.table_id = t.id
+            AND hh.created_at > now() - interval '15 minutes'
+        )
+      ORDER BY t.updated_at ASC NULLS FIRST
+      LIMIT 10
+    ) ft
   ), '[]'::json)
 );
 `;
@@ -93,6 +150,16 @@ export function evaluateHealthGate(report) {
   }
   if ((report?.idle_in_tx_over_60s ?? []).length > 0) {
     failures.push(`idle_in_transaction > 60s: ${report.idle_in_tx_over_60s.length} session(s)`);
+  }
+  const strandedHands = report?.stranded_retained_hands ?? [];
+  if (strandedHands.length > 0) {
+    const tables = strandedHands.map((h) => h.table_name || h.table_id).join(', ');
+    failures.push(`stranded_retained_hands > 10m: ${strandedHands.length} (${tables})`);
+  }
+  const frozenTables = report?.frozen_seated_tables ?? [];
+  if (frozenTables.length > 0) {
+    const tables = frozenTables.map((t) => t.name || t.table_id).join(', ');
+    failures.push(`frozen_seated_tables > 15m: ${frozenTables.length} (${tables})`);
   }
   return failures;
 }
