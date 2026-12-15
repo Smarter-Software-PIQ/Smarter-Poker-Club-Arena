@@ -68,7 +68,7 @@ describe('Needs Your Attention (5) Wave 2 systemic hardening (20261215062500)', 
 
   it('LAW 2: fn_sp_original_alert_proof proves ProviderAccountWatchCoverageGap and DailyDigest.break_failed deterministically', () => {
     const latest = newestMigrationMatching(
-      /(?:CREATE OR REPLACE FUNCTION public\.fn_sp_original_alert_proof\(|'public\.fn_sp_original_alert_proof\(bigint\)'::regprocedure)[\s\S]*provider_watch_clean_run/
+      /(?:CREATE OR REPLACE FUNCTION public\.fn_sp_original_alert_proof\(|'public\.fn_sp_original_alert_proof\(bigint\)'::regprocedure)[\s\S]*maintenance_break_recovered_and_hardened/
     );
     expect(latest.sql).toContain("kind:='provider_watch_clean_run'");
     expect(latest.sql).toContain('FROM smarter_private.provider_account_runs r');

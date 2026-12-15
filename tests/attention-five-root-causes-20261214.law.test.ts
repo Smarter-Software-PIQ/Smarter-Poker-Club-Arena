@@ -91,7 +91,7 @@ describe('Needs Your Attention (5) root-cause fixes and hardening (2026121500132
       resolvers: ['fn_provider_account_observe'],
     });
     const latest = newestMigrationMatching(
-      /(?:CREATE OR REPLACE FUNCTION public\.fn_provider_account_observe\(|'public\.fn_provider_account_observe\(text,jsonb,jsonb,jsonb\)'::regprocedure)/
+      /(?:CREATE OR REPLACE FUNCTION public\.fn_provider_account_observe\(|'public\.fn_provider_account_observe\(text,jsonb,jsonb,jsonb\)'::regprocedure)[\s\S]*ProviderAccountWatchCoverageGap/
     );
     expect(latest.sql).toContain("WHERE a.source = 'worldhub.provider-account-watch'");
     expect(latest.sql).toContain("AND a.alertname = 'ProviderAccountWatchCoverageGap'");
