@@ -42,6 +42,7 @@ from datetime import datetime, timezone
 
 MAX_AGE_SECONDS = 5400
 RIG_PATHS = ("server/standby", ".github/workflows/backup-engine.yml")
+STANDBY_PATHS = ("server/standby", "scripts/dr/build-native-export-client.py")
 WORKFLOW = ".github/workflows/backup-engine.yml"
 SHA = re.compile(r"[0-9a-f]{40}")
 
@@ -75,28 +76,40 @@ def decide_age(due, stamp, freeze, now):
 
 
 def decide_rig(due, stamp, freeze, control, workflow_sha, restored_by):
-    restored = restored_epoch(stamp)
-    if due != "false" or freeze == "1" or restored is None:
+    if due != "false" or freeze == "1":
         return due, None, None
-    if SHA.fullmatch(control or ""):
-        changed = git("log", "-1", "--format=%ct", control, "--", *RIG_PATHS)
+    restored = restored_epoch(stamp)
+    if restored is not None and SHA.fullmatch(control or ""):
+        changed = git("log", "-1", "--format=%ct", control, "--", *RIG_PATHS, "scripts/dr/build-native-export-client.py")
         if changed.returncode == 0 and changed.stdout.strip().isdigit() and int(changed.stdout.strip()) > restored:
             return "true", (
                 f"RIG CHANGED: the Backup rig (server/standby or backup-engine.yml) changed at "
                 f"{iso(int(changed.stdout.strip()))}, after this copy was restored ({stamp}); restoring a fresh copy "
                 "so the changed rig is proven before it judges a build."
             ), f"RIG CHANGED after the copy was restored ({stamp}): fresh restore forced."
-    if SHA.fullmatch(workflow_sha or "") and SHA.fullmatch(restored_by or ""):
-        newest = git("log", "-1", "--format=%H", workflow_sha, "--", WORKFLOW)
-        change = newest.stdout.strip()
-        if newest.returncode == 0 and SHA.fullmatch(change):
-            ancestor = git("merge-base", "--is-ancestor", change, restored_by)
-            if ancestor.returncode == 1:
-                return "true", (
-                    f"RIG CHANGED: this copy was restored by a run of {restored_by[:12]}, which does not carry the "
-                    f"Backup workflow change {change[:12]}; restoring a fresh copy so the changed export is proven "
-                    "before it judges a build."
-                ), f"RIG CHANGED: the copy was restored by `{restored_by[:12]}`, before workflow change `{change[:12]}`: fresh restore forced."
+    if SHA.fullmatch(restored_by or ""):
+        if SHA.fullmatch(workflow_sha or ""):
+            newest = git("log", "-1", "--format=%H", workflow_sha, "--", WORKFLOW)
+            change = newest.stdout.strip()
+            if newest.returncode == 0 and SHA.fullmatch(change):
+                ancestor = git("merge-base", "--is-ancestor", change, restored_by)
+                if ancestor.returncode == 1:
+                    return "true", (
+                        f"RIG CHANGED: this copy was restored by a run of {restored_by[:12]}, which does not carry the "
+                        f"Backup workflow change {change[:12]}; restoring a fresh copy so the changed export is proven "
+                        "before it judges a build."
+                    ), f"RIG CHANGED: the copy was restored by `{restored_by[:12]}`, before workflow change `{change[:12]}`: fresh restore forced."
+        if SHA.fullmatch(control or ""):
+            newest = git("log", "-1", "--format=%H", control, "--", *STANDBY_PATHS)
+            change = newest.stdout.strip()
+            if newest.returncode == 0 and SHA.fullmatch(change):
+                ancestor = git("merge-base", "--is-ancestor", change, restored_by)
+                if ancestor.returncode == 1:
+                    return "true", (
+                        f"RIG CHANGED: this copy was restored by a run of {restored_by[:12]}, which does not carry the "
+                        f"Backup standby rig change {change[:12]}; restoring a fresh copy so the changed extractor is proven "
+                        "before it judges a build."
+                    ), f"RIG CHANGED: the copy was restored by `{restored_by[:12]}`, before standby rig change `{change[:12]}`: fresh restore forced."
     return due, None, None
 
 

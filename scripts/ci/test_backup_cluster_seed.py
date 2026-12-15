@@ -982,6 +982,134 @@ class SeedCapacityEarlyWarning(unittest.TestCase):
             Path(folder, 'public.club_members.csv').write_text('club_id,user_id\nclub-1,horse-1\n')
             self.assertEqual(seed.seat_club_memberships(folder), {'checkedSeats': 1, 'clubMembers': 1})
 
+            # Wave 3B: seat with blank table_seats.club_id falls back to public.tables.club_id.
+            Path(folder, 'public.tables.csv').write_text('id,club_id\nt1,club-fallback\n')
+            Path(folder, 'public.table_seats.csv').write_text('id,table_id,user_id,club_id\ns1,t1,horse-1,\n')
+            with self.assertRaisesRegex(seed.SeedConservationError, 'club-fallback'):
+                seed.seat_club_memberships(folder)
+            Path(folder, 'public.club_members.csv').write_text('club_id,user_id\nclub-fallback,horse-1\n')
+            self.assertEqual(seed.seat_club_memberships(folder), {'checkedSeats': 1, 'clubMembers': 1})
+
+    def test_wave3b_joint_club_members_snapshot_host_id_schedules_and_overrides(self):
+        """Wave 3B: club_members exports in the same REPEATABLE READ snapshot as table_seats,
+        accurate joint personFilter metadata is recorded, host_id club-ID tables survive,
+        and human-authored tournament_schedules & ca_promo_profit_overrides survive without
+        copying human profile/auth rows."""
+        source = Path(__file__).resolve().parents[2] / 'server/standby/seed-extract.py'
+        spec = importlib.util.spec_from_file_location('seed_wave3b_regression', source)
+        seed = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(seed)
+        human, horse, club, cluster, table = (
+            '00000000-0000-0000-0000-%012d' % i for i in (11, 12, 13, 14, 15)
+        )
+        together_calls = []
+        playable_sqls = []
+        with sqlite3.connect(':memory:', check_same_thread=False) as db, tempfile.TemporaryDirectory() as folder:
+            db.executescript("""
+                attach ':memory:' as public;
+                attach ':memory:' as auth;
+                create table public.profiles(id text, is_horse boolean, display_name text);
+                create table public.clubs(id text, owner_id text);
+                create table public.club_members(club_id text, user_id text, agent_id text);
+                create table public.cash_games(id text, created_by text);
+                create table public.tables(id text, club_id text, cluster_id text, tournament_id text, status text);
+                create table public.table_seats(id text, table_id text, user_id text, club_id text, left_at text);
+                create table public.stable_hand_beats(id text, host_id text);
+                create table public.tournament_schedules(id text, club_id text, created_by text);
+                create table public.ca_promo_play_through_grants(id text, user_id text, remaining text);
+                create table public.ca_promo_profit_overrides(grant_id text, reviewed_by text, reason text);
+                create table auth.users(id text, aud text, role text, created_at text);
+            """)
+            db.executemany('insert into public.profiles values(?,?,?)', [
+                (human, False, 'Secret Admin'),
+                (horse, True, 'Horse'),
+            ])
+            db.execute('insert into public.clubs values(?,?)', (club, human))
+            db.execute('insert into public.club_members values(?,?,?)', (club, horse, human))
+            db.execute('insert into public.cash_games values(?,?)', (cluster, human))
+            db.execute("insert into public.tables values(?,?,?,null,'running')", (table, club, cluster))
+            db.execute("insert into public.table_seats values('s1',?,?,?,null)", (table, horse, club))
+            db.execute("insert into public.stable_hand_beats values('beat-1',?)", (club,))
+            db.execute("insert into public.tournament_schedules values('sched-1',?,?)", (club, human))
+            db.executemany('insert into public.ca_promo_play_through_grants values(?,?,?)', [
+                ('g-horse', horse, '10'),
+                ('g-human', human, '20'),
+            ])
+            db.executemany('insert into public.ca_promo_profit_overrides values(?,?,?)', [
+                ('g-horse', human, 'approved'),
+                ('g-human', human, 'approved'),
+            ])
+            db.execute("insert into auth.users values(?,'authenticated','authenticated','2026-12-15')", (horse,))
+
+            def query(sql):
+                if 'pg_total_relation_size' in sql:
+                    return [
+                        ['public', tbl, '2', '20000']
+                        for tbl in (
+                            'profiles', 'clubs', 'club_members', 'cash_games', 'tables',
+                            'table_seats', 'stable_hand_beats', 'tournament_schedules',
+                            'ca_promo_play_through_grants', 'ca_promo_profit_overrides',
+                        )
+                    ]
+                if 'from pg_constraint' in sql:
+                    return [
+                        ['public', 'cash_games', 'created_by'],
+                        ['public', 'club_members', 'user_id'],
+                        ['public', 'club_members', 'agent_id'],
+                        ['public', 'table_seats', 'user_id'],
+                        ['public', 'tournament_schedules', 'created_by'],
+                        ['public', 'ca_promo_play_through_grants', 'user_id'],
+                        ['public', 'ca_promo_profit_overrides', 'reviewed_by'],
+                    ]
+                if 'information_schema.columns' in sql:
+                    self.assertNotIn('host_id', sql)
+                    return []
+                if 'fn_ca_house_board_allows_automation' in sql:
+                    playable_sqls.append(sql)
+                    return []
+                return [[str(value) for value in row] for row in db.execute(sql)]
+
+            def export(sql, path):
+                cursor = db.execute(sql)
+                with open(path, 'w', newline='') as output:
+                    writer = csv.writer(output)
+                    writer.writerow([column[0] for column in cursor.description])
+                    writer.writerows(cursor.fetchall())
+
+            def export_together(exports):
+                together_calls.append([Path(path).name for _, path in exports])
+                for sql, path in exports:
+                    export(sql, path)
+
+            with patch.object(seed, 'OUT', folder), patch.object(seed, 'q', side_effect=query), \
+                 patch.object(seed, 'copy_out', side_effect=export), \
+                 patch.object(seed, 'copy_out_together', side_effect=export_together), \
+                 contextlib.redirect_stdout(io.StringIO()):
+                seed.main()
+
+            self.assertEqual(
+                together_calls,
+                [['public.tables.csv', 'public.cash_games.csv', 'public.table_seats.csv', 'public.club_members.csv']],
+            )
+            self.assertTrue(any('s.club_id=club_members.club_id' in sql for sql in playable_sqls))
+
+            def rows(name):
+                with Path(folder, 'public.' + name + '.csv').open(newline='') as data:
+                    return list(csv.DictReader(data))
+
+            self.assertEqual([r['id'] for r in rows('stable_hand_beats')], ['beat-1'])
+            self.assertEqual([r['id'] for r in rows('tournament_schedules')], ['sched-1'])
+            self.assertEqual([r['grant_id'] for r in rows('ca_promo_profit_overrides')], ['g-horse'])
+            for path in Path(folder).glob('*.csv'):
+                self.assertNotIn('Secret Admin', path.read_text())
+
+            manifest = json.loads(Path(folder, 'manifest.json').read_text())
+            by_table = {e['table']: e for e in manifest['copied']}
+            self.assertEqual(by_table['public.tables']['personFilter'], [])
+            self.assertEqual(by_table['public.cash_games']['personFilter'], [])
+            self.assertEqual(by_table['public.table_seats']['personFilter'], ['user_id'])
+            self.assertEqual(by_table['public.club_members']['personFilter'], ['user_id'])
+
 
 if __name__ == '__main__':
     unittest.main()

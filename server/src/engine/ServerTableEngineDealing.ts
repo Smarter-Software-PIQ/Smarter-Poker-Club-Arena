@@ -126,6 +126,7 @@ import {
   reportLightningEngineInputDeviceLive,
 } from '../lightning/LightningEngineInputDevice.js';
 import { nextHandGap } from './nextHandGapRecorder.js';
+import { isClusterHaltedSample } from './NextHandGap.js';
 import {
   cashDealGap,
   CASH_NEXT_HAND_LIMIT_MS,
@@ -2394,6 +2395,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         gapMs,
         phases: this.gapPhaseMs,
         rebuyPaused: this.gapHadRebuyPause,
+        clusterHalted: isClusterHaltedSample({ phases: this.gapPhaseMs }),
         at: now,
       } as const;
       nextHandGap.record(sample);
@@ -3097,6 +3099,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     const pending = this.preparedHandNumber;
     this.preparedHandNumber = null;
     if (!pending) return;
+    // Stamp allocate_hand_number so slow fn_f06_allocate_hand_number awaits are
+    // attributed accurately rather than bleeding into announce_seat_moves.
+    this.setLoopPhase('allocate_hand_number');
     const outcome = await pending;
     // Each settled preparation replaces the last one whole: a newer success
     // is never vetoed by an older failure that no deal attempt took.

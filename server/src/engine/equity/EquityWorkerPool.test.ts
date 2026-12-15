@@ -171,7 +171,7 @@ class ScriptedEquityWorker {
   }
 
   /** Answer a posted operation (the latest by default) with a well-formed result. */
-  answer(id = this.sent.at(-1)!.id): void {
+  answer(id = this.sent.at(-1)!.id, memory?: Record<string, unknown>): void {
     const operation = this.sent.find((message) => message.id === id)!;
     if (operation.type === 'INSURANCE_ALL') {
       this.emit('message', {
@@ -181,9 +181,15 @@ class ScriptedEquityWorker {
           { equity: 82, strictLossPct: 18, pushPct: 0, exact: false, runouts: 6000 },
           { equity: 18, strictLossPct: 82, pushPct: 0, exact: false, runouts: 6000 },
         ],
+        ...(memory ? { memory } : {}),
       });
     } else {
-      this.emit('message', { type: 'EQUITY_RESULT', id, equities: [0.82, 0.18] });
+      this.emit('message', {
+        type: 'EQUITY_RESULT',
+        id,
+        equities: [0.82, 0.18],
+        ...(memory ? { memory } : {}),
+      });
     }
   }
 
@@ -865,5 +871,44 @@ describe('equity queue byte accounting', () => {
     workers[0].answer();
     await first;
     await pool.shutdown();
+  });
+
+  it('recycles a worker at an idle boundary after heapUsedBytes exceeds maxWorkerHeapUsedBytes without failing the job or spending respawnBudget (2026-12-15 Wave 3B)', async () => {
+    vi.useFakeTimers({ now: 1_760_000_000_000 });
+    try {
+      const { pool, workers } = scriptedPool({
+        maxWorkerHeapUsedBytes: 64 * 1024 * 1024,
+        respawnBudget: 3,
+      });
+      const ready = pool.ready();
+      workers[0].ready();
+      await ready;
+
+      const job = pool.estimateEquity(HANDS, []);
+      workers[0].answer(undefined, {
+        source: 'node_v8_heap_statistics',
+        threadId: 1,
+        shardIndex: 0,
+        sampledAtMs: Date.now(),
+        heapUsedBytes: 96 * 1024 * 1024,
+        heapTotalBytes: 128 * 1024 * 1024,
+        heapLimitBytes: 256 * 1024 * 1024,
+      });
+      expect(await job).toEqual([0.82, 0.18]);
+      // Worker terminated and replacement spawned cleanly with intact respawnBudget and null lastError.
+      expect(workers[0].terminateCalls).toBe(1);
+      await vi.advanceTimersByTimeAsync(250);
+      expect(workers).toHaveLength(2);
+      workers[1].ready();
+      expect(pool.status()).toMatchObject({
+        phase: 'ready',
+        readyWorkers: 1,
+        respawnBudgetRemaining: 3,
+        lastError: null,
+      });
+      await pool.shutdown();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

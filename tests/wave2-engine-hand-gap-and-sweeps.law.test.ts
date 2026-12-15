@@ -55,8 +55,9 @@ describe('Wave 2B engine between-hand gap, sweep prefetch, transport, observabil
 
     const mgr = read('server/src/tournament/TournamentManager.ts');
     expect(mgr).toContain("type: 'seat_moved'");
-    expect(mgr).toContain('table_id: move.fromTableId');
-    expect(mgr).toContain('to_table_id: move.toTableId');
+    expect(mgr).toContain('protected emitTournamentSeatMovedEvent(');
+    // All 4 confirmed tournament move commit sites emit seat_moved (balance, table break, replay, quarantine).
+    expect(mgr.split('this.emitTournamentSeatMovedEvent(').length - 1).toBe(4);
 
     const base = read('server/src/engine/ServerTableEngineBase.ts');
     expect(base).toContain('protected notifyPauseOwnersSnapshot(): void');
@@ -65,6 +66,44 @@ describe('Wave 2B engine between-hand gap, sweep prefetch, transport, observabil
     expect(base).toContain(
       'const cachedLightning = getClusterLightningEnabled(String(this.tableInfo.cluster_id))'
     );
+    // Weekly payout resume routes between-hands deferral through notifyPauseOwnersSnapshot (honoring boot guard).
+    expect(base).toContain('if (weeklyPayoutCleared && this.running && !this.handController)');
+  });
+
+  it('hardens Wave 3B engine prefetch safety, rebuy dedup/bulkhead 55P03, phase attribution, short-deck helper, journal freelistBytes, and standby placeholders', () => {
+    const settle = read('server/src/engine/ServerTableEngineSettlement.ts');
+    expect(settle).toContain('tableMovesPlannedGeneration(this.tableId)');
+    expect(settle).toContain('gameWideMovesPlannedGeneration(clusterId)');
+    expect(settle).toContain('movesPlannedGeneration(clusterId)');
+    expect(settle).toContain('override stop(): Promise<void>');
+
+    const elim = read('server/src/tournament/TournamentManagerEliminations.ts');
+    expect(elim).toContain('private horseRebuyResolved?: Map<');
+    expect(elim).toContain('const latestCandidateByUser = new Map<');
+    expect(elim).toContain('tournamentRead.data !== null');
+    expect(elim).toContain('override stop(): Promise<void>');
+
+    const dealing = read('server/src/engine/ServerTableEngineDealing.ts');
+    expect(dealing).toContain("this.setLoopPhase('allocate_hand_number')");
+    expect(dealing).toContain('clusterHalted: isClusterHaltedSample({ phases: this.gapPhaseMs })');
+
+    const proj = read('server/src/services/supabase/handProjection.ts');
+    expect(proj).toContain("runWithEventDbPriority('high', () =>");
+
+    const runout = read('server/src/engine/ServerTableEngineRunout.ts');
+    expect(runout).toContain('const isShortDeck = isShortDeckVariant(equityVariant);');
+    expect(runout).not.toContain("const isShortDeck = equityVariant === 'short_deck';");
+
+    const journal = read('server/src/services/HorseDecisionJournal.ts');
+    expect(journal).toContain("'freelistBytes'");
+    expect(journal).toContain('freelistBytes: totalFreelistBytes');
+
+    const placeholders = read('server/standby/standby-placeholders.sql');
+    expect(placeholders).toContain('pg_catalog.pg_relation_size(c.oid) > 0');
+    expect(placeholders).not.toContain('c.reltuples <> 0');
+    expect(placeholders).toContain("'tournament_schedules'");
+    expect(placeholders).toContain("'ca_promo_profit_overrides'");
+    expect(placeholders).toContain("'ca_promo_integrity_releases'");
   });
 
   it('uses prefix/suffix server_time_ms splice in TableStateHub, avoids double-stringify on anonymous sendToUser, and uses 2-slot SeatAliasBook cache', () => {

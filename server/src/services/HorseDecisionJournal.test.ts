@@ -2026,6 +2026,7 @@ describe('the journal says why it stopped and shows itself to /health', () => {
       appliedMaxCatalogBytes: null,
       maxCatalogBytes: null,
       catalogBytes: null,
+      freelistBytes: null,
       segments: null,
       maxSegments: null,
       publishedSegments: null,
@@ -2199,6 +2200,59 @@ describe('a writer that never said READY never started', () => {
       await p.stop();
     } finally {
       warn.mockRestore();
+    }
+  });
+
+  it('wires freelistBytes through publisher STATS -> health() and sums across relayed shards (2026-12-15 Wave 3B)', async () => {
+    const w = new FakeWorker();
+    const p = new HorseDecisionJournalPublisher(w, () => {});
+    w.emit({ type: 'READY' });
+    p.health();
+    w.emit({
+      type: 'STATS',
+      stats: { archive: { ...STATS_ARCHIVE, freelistBytes: 16_384 } },
+    });
+    expect(p.health().freelistBytes).toBe(16_384);
+    await p.stop();
+
+    const prevDir = process.env.HORSE_DECISION_JOURNAL_DIR;
+    process.env.HORSE_DECISION_JOURNAL_DIR = join(tmpdir(), 'test-journal-freelist');
+    try {
+      relayHorseDecisionJournalHealth(
+        {
+          mode: 'ready',
+          lastFailureReason: null,
+          pausedReason: null,
+          pausedSince: null,
+          failedSince: null,
+          queued: 0,
+          ...STATS_ARCHIVE,
+          freelistBytes: 8_192,
+          statsAgeMs: 10,
+          reportAgeMs: null,
+        },
+        'shard-a'
+      );
+      relayHorseDecisionJournalHealth(
+        {
+          mode: 'ready',
+          lastFailureReason: null,
+          pausedReason: null,
+          pausedSince: null,
+          failedSince: null,
+          queued: 0,
+          ...STATS_ARCHIVE,
+          freelistBytes: 24_576,
+          statsAgeMs: 5,
+          reportAgeMs: null,
+        },
+        'shard-b'
+      );
+      const combined = horseDecisionJournalHealth();
+      expect(combined.freelistBytes).toBe(32_768);
+    } finally {
+      if (prevDir === undefined) delete process.env.HORSE_DECISION_JOURNAL_DIR;
+      else process.env.HORSE_DECISION_JOURNAL_DIR = prevDir;
     }
   });
 });

@@ -242,7 +242,7 @@ def cash_cluster_parents(out):
 
 
 def seat_club_memberships(out):
-    """Prove every exported horse seat carrying a club_id has its public.club_members row.
+    """Prove every exported horse seat carrying a club_id (or inheriting tables.club_id) has its public.club_members row.
 
     2026-12-15: seed-extract.py previously filtered public.club_members on every
     person column including agent_id, dropping ~91% of horse memberships whose
@@ -251,14 +251,20 @@ def seat_club_memberships(out):
     CLUB_CREDIT_DESTINATION_MISSING and left stuck leave_pending seats.
     """
     seats_path = os.path.join(out, "public.table_seats.csv")
+    tables_path = os.path.join(out, "public.tables.csv")
     members_path = os.path.join(out, "public.club_members.csv")
     seats = csv_rows(seats_path) if os.path.exists(seats_path) else []
+    tables = csv_rows(tables_path) if os.path.exists(tables_path) else []
     members = csv_rows(members_path) if os.path.exists(members_path) else []
-    seat_keys = {
-        (r["user_id"], r["club_id"])
-        for r in seats
-        if r.get("user_id") and r.get("club_id")
-    }
+    table_club = {r["id"]: r["club_id"] for r in tables if r.get("id") and r.get("club_id")}
+    seat_keys = set()
+    for r in seats:
+        uid = r.get("user_id")
+        if not uid:
+            continue
+        effective_club = r.get("club_id") or table_club.get(r.get("table_id") or "")
+        if effective_club:
+            seat_keys.add((uid, effective_club))
     member_keys = {
         (r["user_id"], r["club_id"])
         for r in members
@@ -288,7 +294,7 @@ def playable_memberships(where):
       and not exists (select 1 from public.tables t where t.club_id=club_members.club_id
                       and t.status in ('waiting','running','active'))
       and not exists (select 1 from public.table_seats s join public.tables t on t.id=s.table_id
-                      where t.club_id=club_members.club_id and s.left_at is null)"""
+                      where (t.club_id=club_members.club_id or s.club_id=club_members.club_id) and s.left_at is null)"""
     rows = q(f"select club_id,user_id,coalesce(({safe}),false) from public.club_members where {invalid} order by club_id,user_id")
     if any(eligible != 't' for _, _, eligible in rows):
         raise SeedEligibilityError('invalid automation membership is playable, funded, seated, or not retired')
@@ -320,9 +326,13 @@ def main():
     for s, t, col in fks:
         person_cols.setdefault((s, t), []).append(col)
     # Name-based person columns without an FK (user_id, player_id, ...).
+    # Deliberately excludes `host_id` because `host_id` on club-hosted engine
+    # tables (`stable_hand_beats`, `wheel_*`, `diamond_*`) is a club/entity ID,
+    # not a person UUID; any genuine person FK on `host_id` is already covered
+    # by the `pg_constraint` FK query immediately above.
     named = q(f"""select table_schema, table_name, column_name from information_schema.columns
                    where table_schema in ({schemas}) and data_type='uuid'
-                     and column_name ~ '^(user_id|player_id|owner_id|agent_id|profile_id|created_by|host_id|requested_by|seat_user_id|source_user_id|recipient_id|reviewed_by)$'""")
+                     and column_name ~ '^(user_id|player_id|owner_id|agent_id|profile_id|created_by|requested_by|seat_user_id|source_user_id|recipient_id|reviewed_by)$'""")
     for s, t, col in named:
         cols = person_cols.setdefault((s, t), [])
         if col not in cols:
@@ -376,9 +386,32 @@ def main():
                 return None  # exported with its parent, in the parent's snapshot
             if key == ("public", "profiles"):
                 where = "is_horse is true"
-            elif key in (("public", "clubs"), ("public", "unions"), ("public", "union_clubs")):
-                # Platform structure: copied whole; owner ids become id-only placeholders.
+            elif key in (
+                ("public", "clubs"),
+                ("public", "unions"),
+                ("public", "union_clubs"),
+                ("public", "tournament_schedules"),
+                ("public", "club_entry_feature_flags"),
+            ):
+                # Platform structure & configuration: copied whole; referenced
+                # owner/admin/creator ids become id-only placeholders via
+                # standby-placeholders.sql without copying real person data.
                 where = "true"
+            elif key == ("public", "ca_promo_profit_overrides"):
+                # Operator override rows carry a non-null human reviewed_by; filter
+                # by copied horse grants and let standby-placeholders.sql cover reviewed_by.
+                where = f"grant_id in (select id from public.ca_promo_play_through_grants where user_id in {horses})"
+            elif key == ("public", "ca_promo_integrity_releases"):
+                # Operator release rows carry a non-null human reviewed_by; filter
+                # by copied horse integrity cases and let standby-placeholders.sql cover reviewed_by.
+                where = (
+                    f"case_id in (select id from public.ca_promo_integrity_cases "
+                    f"where (source_user_id is null or source_user_id in {horses}) "
+                    f"and (recipient_id is null or recipient_id in {horses}))"
+                )
+            elif key == ("public", "anti_cheat_flags"):
+                # Retain horse flags even when reviewed by a human operator.
+                where = f"(player_id is null or player_id in {horses})"
             elif key == ("public", "cash_games"):
                 # Structural parents of the copied tables. Their owner IDs are
                 # covered by the existing ID-only placeholder pass. Read from
@@ -426,7 +459,19 @@ def main():
                 return ("skipped", {"table": name, "why": "no_playable_memberships", "excludedRows": exclusions, "excludedRowCount": len(exclusions)}) if exclusions else None
             person_filter = (
                 ["is_horse"] if key == ("public", "profiles")
-                else ["user_id"] if key == ("public", "club_members")
+                else [] if key in (
+                    ("public", "clubs"),
+                    ("public", "unions"),
+                    ("public", "union_clubs"),
+                    ("public", "tournament_schedules"),
+                    ("public", "club_entry_feature_flags"),
+                    ("public", "tables"),
+                    ("public", "cash_games"),
+                )
+                else ["user_id"] if key in (("public", "club_members"), ("public", "table_seats"))
+                else ["grant_id"] if key == ("public", "ca_promo_profit_overrides")
+                else ["case_id"] if key == ("public", "ca_promo_integrity_releases")
+                else ["player_id"] if key == ("public", "anti_cheat_flags")
                 else person_cols.get(key, [])
             )
             copied = ("copied", {"table": name, "rows": count, "excludedRows": exclusions, "excludedRowCount": len(exclusions),
@@ -499,13 +544,13 @@ def main():
                         os.remove(stale)
             return ("skipped", {"table": name, "why": "error: " + str(exc)[:160]})
 
-    # Cash tables, their cluster parents, and their horse seats leave production
-    # in ONE repeatable-read snapshot (2026-12-06, run 47613776403: reading
-    # public.tables and public.cash_games in separate autocommit queries raced a
-    # concurrent cash-game deletion between the two reads, leaving an orphan
-    # cluster_id in public.tables.csv without its public.cash_games parent).
+    # Cash tables, their cluster parents, their horse seats, and horse
+    # club_members leave production in ONE repeatable-read snapshot
+    # (2026-12-06 run 47613776403; extended to club_members 2026-12-15 so a
+    # concurrent horse seating/membership change can never race table_seats and
+    # trip seat_club_memberships()).
     ordered = sorted(tables)
-    first = [r for k in ("tables", "cash_games", "table_seats") for r in ordered if (r[0], r[1]) == ("public", k)]
+    first = [r for k in ("tables", "cash_games", "table_seats", "club_members") for r in ordered if (r[0], r[1]) == ("public", k)]
     if ("public", "tables") in present and ("public", "cash_games") in present:
         cg_row = next(r for r in first if (r[0], r[1]) == ("public", "cash_games"))
         cg_est, cg_bytes = int(cg_row[2]), int(cg_row[3])
@@ -513,6 +558,16 @@ def main():
             raise SeedEligibilityError("cash_games exceeds the seed byte budget")
         if ("public", "cash_games") not in person_cols and cg_est > ROW_CAP:
             raise SeedEligibilityError("cash_games exceeds the seed row budget")
+        cm_exclusions = []
+        cm_where = f"user_id in {horses}"
+        if ("public", "club_members") in present:
+            cm_row = next(r for r in first if (r[0], r[1]) == ("public", "club_members"))
+            cm_est, cm_bytes = int(cm_row[2]), int(cm_row[3])
+            if cm_bytes > BYTE_CAP:
+                raise SeedEligibilityError("public.club_members exceeds the seed byte budget")
+            if ("public", "club_members") not in person_cols and cm_est > ROW_CAP:
+                raise SeedEligibilityError("public.club_members exceeds the seed row budget")
+            cm_where, cm_exclusions = playable_memberships(cm_where)
         tables_where = "tournament_id is null and status in ('waiting','running','active')"
         cash_selects = {
             ("public", "tables"): f'select * from "public"."tables" where {tables_where}',
@@ -524,6 +579,13 @@ def main():
                 f'select * from "public"."table_seats" where left_at is null and user_id in {horses} '
                 f'and table_id in (select id from public.tables where {tables_where})'
             ),
+            ("public", "club_members"): f'select * from "public"."club_members" where {cm_where}',
+        }
+        joint_person_filters = {
+            ("public", "tables"): [],
+            ("public", "cash_games"): [],
+            ("public", "table_seats"): ["user_id"],
+            ("public", "club_members"): ["user_id"],
         }
         joint = [((r[0], r[1]), cash_selects[(r[0], r[1])], os.path.join(OUT, f"{r[0]}.{r[1]}.csv")) for r in first]
         try:
@@ -540,16 +602,26 @@ def main():
             exported_rows = csv_rows(out)
             if key == ("public", "cash_games") and len(exported_rows) > ROW_CAP * 4:
                 raise SeedEligibilityError("cash_games exceeds the filtered seed row budget")
+            if key == ("public", "club_members") and len(exported_rows) > ROW_CAP * 4:
+                raise SeedEligibilityError("public.club_members exceeds the filtered seed row budget")
+            exclusions = cm_exclusions if key == ("public", "club_members") else []
             if not exported_rows:
                 if os.path.exists(out):
                     os.remove(out)
+                if key == ("public", "club_members") and exclusions:
+                    results.append(("skipped", {
+                        "table": "public.club_members",
+                        "why": "no_playable_memberships",
+                        "excludedRows": exclusions,
+                        "excludedRowCount": len(exclusions),
+                    }))
                 continue
             results.append(("copied", {
                 "table": f"{key[0]}.{key[1]}",
                 "rows": len(exported_rows),
-                "excludedRows": [],
-                "excludedRowCount": 0,
-                "personFilter": person_cols.get(key, []),
+                "excludedRows": exclusions,
+                "excludedRowCount": len(exclusions),
+                "personFilter": joint_person_filters[key],
             }))
     else:
         results = [one(r) for r in first]

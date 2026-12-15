@@ -16,6 +16,7 @@ import {
   classifyEventDbOutcome,
   classifyEventDbPriority,
   getEventDbPriorityOverride,
+  isExpectedRebuyPlayerBusy,
   runWithEventDbPriority,
   type EventDbConcurrencyLane,
   type EventDbPermit,
@@ -947,5 +948,100 @@ describe('priority queueing for hand-path and seat-move RPCs (1e532243)', () => 
       normal: 0,
       rebuy: 0,
     });
+  });
+
+  it('classifies fast 55P03 TOURNAMENT_PURCHASE_PLAYER_BUSY in serialized_rebuy as neutral without halving or cooling live hand slots (2026-12-15 Wave 3B)', () => {
+    expect(
+      isExpectedRebuyPlayerBusy(
+        '55P03',
+        'TOURNAMENT_PURCHASE_PLAYER_BUSY: wallet busy',
+        'serialized_rebuy'
+      )
+    ).toBe(true);
+    expect(
+      classifyEventDbOutcome(400, '55P03', 18, {
+        errorMessage: 'TOURNAMENT_PURCHASE_PLAYER_BUSY: player lock held',
+        lane: 'serialized_rebuy',
+      })
+    ).toBe('neutral');
+    // Non-rebuy 55P03 or genuine lock_not_available without TOURNAMENT_PURCHASE_PLAYER_BUSY stays congested!
+    expect(
+      classifyEventDbOutcome(400, '55P03', 18, {
+        errorMessage: 'TOURNAMENT_PURCHASE_PLAYER_BUSY: player lock held',
+        lane: 'general',
+      })
+    ).toBe('congested');
+    expect(
+      classifyEventDbOutcome(400, '55P03', 520, {
+        errorMessage: 'could not obtain lock on row in relation "table_seats"',
+        lane: 'serialized_rebuy',
+      })
+    ).toBe('congested');
+
+    // End-to-end on bulkhead: releasing a busy rebuy as 'neutral' while >= 6 calls are in flight
+    // leaves limit at full EVENT_DB_MAX_IN_FLIGHT and cooling at 0.
+    const bulkhead = quiet();
+    const hands = Array.from({ length: 6 }, () => ask(bulkhead, 'mtt-live', undefined, 'high'));
+    const rebuy = ask(bulkhead, 'mtt-live', undefined, 'normal', 'serialized_rebuy');
+    bulkhead.release(
+      rebuy.permit!,
+      classifyEventDbOutcome(400, '55P03', 15, {
+        errorMessage: 'TOURNAMENT_PURCHASE_PLAYER_BUSY',
+        lane: 'serialized_rebuy',
+      })
+    );
+    expect(bulkhead.snapshot().events[0]).toMatchObject({
+      limit: EVENT_DB_MAX_IN_FLIGHT,
+      cooling: 0,
+    });
+    for (const h of hands) bulkhead.release(h.permit!, 'ok');
+  });
+
+  it('orders normalQueue vs rebuyQueue FIFO once a rebuy slot opens and records serialized_rebuy wait under normal priority even under ALS high override (2026-12-15 Wave 3B)', async () => {
+    const bulkhead = new EventDatabaseBulkhead({
+      log: () => {},
+      now,
+      maxPerEvent: 1,
+      minPerEvent: 1,
+      maxAllEvents: 1,
+      maxRebuyPerEvent: 1,
+      maxAllEventsRebuy: 1,
+    });
+    const order: string[] = [];
+    const holder = ask(bulkhead, STUCK);
+
+    // Rebuy parks BEFORE normal background sweep (even if caller had priority='high' override).
+    const r1 = (
+      bulkhead.acquire(STUCK, undefined, 'high', 'serialized_rebuy') as Promise<EventDbPermit>
+    ).then((p) => {
+      order.push('rebuy-1');
+      return p;
+    });
+    await vi.advanceTimersByTimeAsync(20);
+    const n1 = (
+      bulkhead.acquire(STUCK, undefined, 'normal', 'general') as Promise<EventDbPermit>
+    ).then((p) => {
+      order.push('normal-1');
+      return p;
+    });
+    await vi.advanceTimersByTimeAsync(10);
+    const h1 = (
+      bulkhead.acquire(STUCK, undefined, 'high', 'general') as Promise<EventDbPermit>
+    ).then((p) => {
+      order.push('high-1');
+      return p;
+    });
+
+    bulkhead.release(holder.permit!, 'ok');
+    bulkhead.release(await h1, 'ok');
+    bulkhead.release(await r1, 'ok');
+    bulkhead.release(await n1, 'ok');
+
+    // High hand-path call still wins first; between rebuy and normal, older rebuy-1 wins FIFO!
+    expect(order).toEqual(['high-1', 'rebuy-1', 'normal-1']);
+    const prom = bulkhead.toPrometheusLines().join('\n');
+    // Only h1 counted as high priority (1); r1 + n1 counted as normal (2).
+    expect(prom).toContain('poker_event_db_bulkhead_queue_wait_ms_count{priority="high"} 1');
+    expect(prom).toContain('poker_event_db_bulkhead_queue_wait_ms_count{priority="normal"} 2');
   });
 });

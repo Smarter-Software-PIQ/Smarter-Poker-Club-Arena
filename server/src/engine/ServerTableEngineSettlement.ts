@@ -24,6 +24,11 @@ import { assertDiamondAcceptedHand } from '../domain/DiamondCashBoundary.js';
 import { diamondCashJackpotVerdict } from './diamondCashJackpot.js';
 import { diamondCashRakeFactsFor } from './diamondCashRakeFacts.js';
 import { pendingSeatMoves, type PendingSeatMove } from '../services/supabase/seatMoves.js';
+import {
+  gameWideMovesPlannedGeneration,
+  movesPlannedGeneration,
+  tableMovesPlannedGeneration,
+} from '../cluster/seatBoundarySignals.js';
 import { bindToProcessRoot } from '../services/supabase/dataActorContext.js';
 import { runWithEventDbPriority } from '../services/supabase/eventDatabaseBulkhead.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
@@ -180,7 +185,18 @@ export interface OriginalHandFacts {
 
 export abstract class ServerTableEngineSettlement extends ServerTableEngineDealing {
   /** In-flight read-only pending-seat-move read overlapped with chip_continuity for the current hand boundary. */
-  private prefetchedPendingMovesRead: Promise<PendingSeatMove[] | null> | null = null;
+  private prefetchedPendingMovesRead: {
+    promise: Promise<PendingSeatMove[] | null>;
+    clusterId: string;
+    tableGen: number;
+    gameGen: number;
+    planGen: number;
+  } | null = null;
+
+  override stop(): Promise<void> {
+    this.prefetchedPendingMovesRead = null;
+    return super.stop();
+  }
 
   /**
    * Stack and payout values are money authority. JavaScript's NaN/Infinity
@@ -1981,6 +1997,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
        first await can yield, and read ONLY the snapshot from here down. The
        Maps/arrays are copied shallowly: settlement only reads them, and
        nothing else mutates their elements after HAND_COMPLETE. */
+    this.prefetchedPendingMovesRead = null;
     const originalMemoryBlinds = originalHand?.blinds ?? null;
     const snap = {
       publicMemoryDomain: originalMemoryBlinds
@@ -4453,20 +4470,6 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     );
     if (!this.lifecycleCanMutate()) return;
 
-    // Overlap read-only cluster pending-seat-move enumeration with chip_continuity
-    // (2026-12-15): `pendingSeatMoves` is a pure GET that never reads unlocked
-    // stacks or mutates seats, while `processLeavePending` and
-    // `executePendingSeatMoves` still run strictly AFTER `chip_continuity` under
-    // full DB locks.
-    this.prefetchedPendingMovesRead =
-      !isDiamondCash &&
-      !this.isTournamentTable() &&
-      this.lifecycleCanMutate() &&
-      this.tableInfo?.cluster_id
-        ? runWithEventDbPriority('high', () => pendingSeatMoves(this.tableId))
-        : null;
-    this.prefetchedPendingMovesRead?.catch(() => undefined);
-
     // 5.7 CHIP CONTINUITY (Operation Table Stakes, Slice 0): the hand is
     // settled, add-ons and horse rebuys have landed, so every seated player's
     // stack is final for this boundary. Tell the database, which settles each
@@ -4476,6 +4479,22 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     // the post-hand stack, never the pre-hand one.
     await runStep('chip_continuity', false, async () => {
       if (!isDiamondCash && !this.isTournamentTable()) {
+        // Overlap read-only cluster pending-seat-move enumeration strictly with
+        // chip_continuity (AFTER pending_addons/horse_rebuys/horse_top_ups have
+        // actually executed on the seats lane) and stamp move-plan generations so
+        // readCashHandDepartures discards any stale prefetch if a move plan lands
+        // or a horse departs before leave_pending runs (2026-12-15).
+        const clusterId = this.tableInfo?.cluster_id ?? null;
+        if (clusterId && this.lifecycleCanMutate()) {
+          const tableGen = tableMovesPlannedGeneration(this.tableId);
+          const gameGen = gameWideMovesPlannedGeneration(clusterId);
+          const planGen = movesPlannedGeneration(clusterId);
+          const promise = runWithEventDbPriority('high', () => pendingSeatMoves(this.tableId));
+          promise.catch(() => undefined);
+          this.prefetchedPendingMovesRead = { promise, clusterId, tableGen, gameGen, planGen };
+        } else {
+          this.prefetchedPendingMovesRead = null;
+        }
         // HIT AND RUN (owner 2026-11-06): every player dealt into this hand
         // carries its id, and the database advances their ten-hand count once
         // for it (blinded-off seats included: they were dealt in).
@@ -4489,7 +4508,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             }))
           )
         );
-        if (!this.lifecycleCanMutate()) return;
+        if (!this.lifecycleCanMutate()) {
+          this.prefetchedPendingMovesRead = null;
+          return;
+        }
       }
     });
     if (!this.lifecycleCanMutate()) return;
@@ -4749,6 +4771,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       } catch (error) {
         finishLanesTiming('threw');
         throw error;
+      } finally {
+        this.prefetchedPendingMovesRead = null;
       }
       const recount = Promise.all([lanes.record, lanes.seats]).then(() => {
         stageTiming.complete();
@@ -4778,6 +4802,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     } catch (error) {
       finishLanesTiming('threw');
       throw error;
+    } finally {
+      this.prefetchedPendingMovesRead = null;
     }
 
     // Settlement pipeline complete - table unlocked for next hand.
@@ -4958,12 +4984,22 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     /** `null` is a read that FAILED - never an empty list (CLAUDE.md 10.86). */
     pendingMoves: PendingSeatMove[] | null;
   }> {
-    const prefetchedPendingMovesPromise = this.prefetchedPendingMovesRead;
+    const prefetched = this.prefetchedPendingMovesRead;
     this.prefetchedPendingMovesRead = null;
+    const currentClusterId = this.tableInfo?.cluster_id ?? null;
+    const prefetchedPendingMovesPromise =
+      prefetched &&
+      currentClusterId === prefetched.clusterId &&
+      tableMovesPlannedGeneration(this.tableId) === prefetched.tableGen &&
+      gameWideMovesPlannedGeneration(prefetched.clusterId) === prefetched.gameGen &&
+      movesPlannedGeneration(prefetched.clusterId) === prefetched.planGen
+        ? prefetched.promise
+        : null;
     const allowed = this.lifecycleCanMutate();
     this.recordLeavePendingGuard(diagnostic, 'read_departures_entry', allowed);
     if (!allowed) return { cashedOutIds: [], pendingMoves: null };
     diagnostic?.departures.phase('departure_sweep');
+    if (prefetchedPendingMovesPromise) diagnostic?.move_read.phase('move_enumeration_rpc');
     const [leaves, moves] = await runWithEventDbPriority('high', () =>
       Promise.allSettled([
         processLeavePending(

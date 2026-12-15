@@ -7,7 +7,16 @@ beforeEach(() => {
 afterEach(() => {
   vi.restoreAllMocks();
 });
-import { NEXT_HAND_GAP_SLACK_MS, NextHandGapRecorder } from './NextHandGap.js';
+import {
+  isClusterHaltedSample,
+  NEXT_HAND_GAP_SLACK_MS,
+  NextHandGapRecorder,
+} from './NextHandGap.js';
+import {
+  NEXT_HAND_GAP_TRACKED_PHASES,
+  nextHandGapMs,
+  observeNextHandGapMetrics,
+} from '../observability/engineInstruments.js';
 
 const sample = (
   gapMs: number,
@@ -146,5 +155,33 @@ describe('next-hand outlier diagnosis', () => {
     expect(s.byMode.tournament.over).toBe(2);
     expect(s.byMode.tournament.p95Ms).toBe(4500);
     expect(s.byMode.tournament.phaseP95Ms.await_post_hand_tasks).toBe(3000);
+  });
+
+  it('excludes cluster-halted samples from Prometheus poker_next_hand_gap_ms even without explicit clusterHalted flag and tracks settlement_post_commit_obligations and allocate_hand_number (2026-12-15 Wave 3B)', () => {
+    expect(NEXT_HAND_GAP_TRACKED_PHASES.has('settlement_post_commit_obligations')).toBe(true);
+    expect(NEXT_HAND_GAP_TRACKED_PHASES.has('allocate_hand_number')).toBe(true);
+    expect(isClusterHaltedSample({ phases: { cluster_dealing_halted: 60_000 } })).toBe(true);
+    expect(isClusterHaltedSample({ phases: { recover_busted_horses_halted: 45_000 } })).toBe(true);
+    expect(isClusterHaltedSample({ phases: { allocate_hand_number: 250 } })).toBe(false);
+
+    const modeCount = (mode: 'cash' | 'tournament') =>
+      nextHandGapMs.snapshot().find((s) => s.labels.mode === mode)?.count ?? 0;
+    const beforeCashCount = modeCount('cash');
+    const beforeTournCount = modeCount('tournament');
+    observeNextHandGapMetrics({
+      mode: 'cash',
+      gapMs: 240_000,
+      phases: { cluster_dealing_halted: 238_000, next_hand_rest: 2000 },
+      rebuyPaused: false,
+    });
+    expect(modeCount('cash')).toBe(beforeCashCount);
+
+    observeNextHandGapMetrics({
+      mode: 'tournament',
+      gapMs: 1850,
+      phases: { allocate_hand_number: 350, next_hand_rest: 1500 },
+      rebuyPaused: false,
+    });
+    expect(modeCount('tournament')).toBe(beforeTournCount + 1);
   });
 });

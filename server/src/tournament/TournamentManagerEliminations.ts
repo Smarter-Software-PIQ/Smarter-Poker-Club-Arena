@@ -1389,22 +1389,25 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               bustHandNumbers.set(uid, bust.handNumber);
               bustStartingStacks.set(uid, bust.stackBefore);
             }
-            // Capture the bound latest pending candidate id per user for batch
-            // PKO evidence prefetching (exact hand_number + highest id tiebreak).
+            // Capture the bound latest candidate id per user (matching
+            // loadPersistedBountyEvidence: find the highest id across ALL states
+            // for the bound hand_number first, and only prefetch if that newest
+            // candidate is still 'pending').
+            const latestCandidateByUser = new Map<string, { id: string; state: unknown }>();
             for (const row of bustHands ?? []) {
               const uid = String(row.eliminated_user_id ?? '');
               const id = String(row.id ?? '').trim();
-              if (
-                !uid ||
-                !id ||
-                row.state !== 'pending' ||
-                Number(row.hand_number) !== bustHandNumbers.get(uid)
-              ) {
+              if (!uid || !id || Number(row.hand_number) !== bustHandNumbers.get(uid)) {
                 continue;
               }
-              const prev = latestPendingCandidateIdByUser.get(uid);
-              if (!prev || id > prev) {
-                latestPendingCandidateIdByUser.set(uid, id);
+              const prev = latestCandidateByUser.get(uid);
+              if (!prev || id > prev.id) {
+                latestCandidateByUser.set(uid, { id, state: row.state });
+              }
+            }
+            for (const [uid, candidate] of latestCandidateByUser) {
+              if (candidate.state === 'pending') {
+                latestPendingCandidateIdByUser.set(uid, candidate.id);
               }
             }
             // The bound generation's bust moment and deadline: a horse's
@@ -2897,6 +2900,9 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         }
       }
       if (this.eliminationSweepSignal === signal) this.eliminationSweepSignal = null;
+      this.bustEvidencePrefetch.clear();
+      this.bustGuardPrefetch.clear();
+      this.nextBustUserId = undefined;
       this.bustObservationInFlight = null;
       this.eliminationSweepDeadlineAt = 0;
       this.isProcessingEliminations = false;
@@ -3013,7 +3019,9 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     return true;
   }
   /** Retain physical purchases until their responses settle; never cancel an unknown money outcome. */
-  private horseRebuyPending?: Map<string, Promise<void>>;
+  private horseRebuyPending?: Map<string, Promise<'purchased' | 'declined' | 'unresolved'>>;
+  /** Short-lived dedupe cache of settled (userId, bustHandNumber) purchase outcomes so concurrent sweeps or 2s retries never fire duplicate process_tournament_rebuy RPCs. */
+  private horseRebuyResolved?: Map<string, { outcome: 'purchased' | 'declined'; atMs: number }>;
   private horseRebuyDiagnosticSeen?: Set<string>;
   private horseRebuyInputAgain = false;
   private horseRebuyInputTimer: ReturnType<typeof setTimeout> | null = null;
@@ -3023,8 +3031,18 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
   static readonly HORSE_REBUY_INPUT_RETRY_MS = 2_000;
   static readonly HORSE_REBUY_INPUT_MAX_PASSES = 16;
   static readonly HORSE_REBUY_INPUT_CONCURRENCY = 4;
+  static readonly HORSE_REBUY_RESOLVED_TTL_MS = 60_000;
+  static readonly HORSE_REBUY_RESOLVED_MAX_ENTRIES = 512;
   /** In-place retries of a purchase refused 55P03 TOURNAMENT_PURCHASE_PLAYER_BUSY. */
   static readonly HORSE_REBUY_BUSY_RETRIES = 3;
+
+  override stop(): Promise<void> {
+    this.horseRebuyResolved?.clear();
+    this.bustEvidencePrefetch.clear();
+    this.bustGuardPrefetch.clear();
+    this.nextBustUserId = undefined;
+    return super.stop();
+  }
 
   protected override horseRebuyOfferMayHaveOpened(): void {
     this.answerHorseRebuyOffersNow(0);
@@ -3438,11 +3456,36 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           return;
         }
         const pending = (this.horseRebuyPending ??= new Map());
+        const resolved = (this.horseRebuyResolved ??= new Map());
         const key = JSON.stringify([h.id, bustHandNumber]);
+        const nowMs = Date.now();
+        for (const [entryKey, entry] of resolved) {
+          if (nowMs - entry.atMs >= TournamentManagerEliminations.HORSE_REBUY_RESOLVED_TTL_MS) {
+            resolved.delete(entryKey);
+          }
+        }
+        const alreadyResolved = resolved.get(key);
+        if (alreadyResolved) {
+          if (alreadyResolved.outcome === 'purchased') {
+            answered.add(h.id);
+            rebought.add(h.id);
+          } else {
+            answered.add(h.id);
+          }
+          return;
+        }
         const prior = pending.get(key);
         if (prior) {
           diagnostic('purchase_pending');
-          if (waitForPurchases) await prior;
+          if (waitForPurchases) {
+            const priorOutcome = await prior;
+            if (priorOutcome === 'purchased') {
+              answered.add(h.id);
+              rebought.add(h.id);
+            } else if (priorOutcome === 'declined') {
+              answered.add(h.id);
+            }
+          }
           return;
         }
         if (pending.size >= TournamentManagerEliminations.HORSE_REBUY_INPUT_CONCURRENCY) {
@@ -3450,90 +3493,112 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           return;
         }
         let startedAtMs: number | undefined;
-        let purchase!: Promise<void>;
+        const recordResolved = (outcome: 'purchased' | 'declined'): void => {
+          if (resolved.size >= TournamentManagerEliminations.HORSE_REBUY_RESOLVED_MAX_ENTRIES) {
+            const oldestKey = resolved.keys().next().value;
+            if (oldestKey !== undefined) resolved.delete(oldestKey);
+          }
+          resolved.set(key, { outcome, atMs: Date.now() });
+        };
+        let purchase!: Promise<'purchased' | 'declined' | 'unresolved'>;
         purchase = this.trackLifecycleJob(
-          Promise.resolve().then(async () => {
+          Promise.resolve().then(async (): Promise<'purchased' | 'declined' | 'unresolved'> => {
+            const wasAnswered = answered.has(h.id);
+            const wasRebought = rebought.has(h.id);
             try {
-              // State can change between reservation and this queued callback.
-              // service_role is not protected by the ordinary database freeze trigger.
-              if (!mayMutate() || isMaintenanceFrozen()) return;
-              if (
-                timing?.promptUntilMs !== null &&
-                timing?.promptUntilMs !== undefined &&
-                Date.now() >= timing.promptUntilMs
-              ) {
-                diagnostic('expired');
-                return;
-              }
-              startedAtMs = Date.now();
-              diagnostic('purchase_started', undefined, startedAtMs);
-              const request = {
-                p_tournament_id: this.tournamentId,
-                p_user_id: h.id,
-                p_rebuy_type: recoveryType,
-                // null: let the server price it. Passing a client-side quote here
-                // would only risk a spurious 'Price mismatch'.
-                p_cost: null,
-                p_chips: null,
-                p_current_level: this.currentLevel,
-              };
-              let { data, error } = await supabase.rpc('process_tournament_rebuy', request);
-              // 20261119013430: a purchase whose bounty settle waited over its
-              // 500 ms lock bound (or whose player keys were busy) is refused
-              // with 55P03 TOURNAMENT_PURCHASE_PLAYER_BUSY before anything is
-              // written. It is the same idempotent request, so it is sent again
-              // in place, bounded, and only while the freeze gate, the
-              // mutation gate and the decision window still allow a purchase.
-              if (isTournamentPurchasePlayerBusy(error)) {
-                ({ data, error } = await resendBusyTournamentPurchase(
-                  { data, error },
-                  () => supabase.rpc('process_tournament_rebuy', request),
-                  () =>
-                    mayMutate() &&
-                    !isMaintenanceFrozen() &&
-                    !(
-                      timing?.promptUntilMs !== null &&
-                      timing?.promptUntilMs !== undefined &&
-                      Date.now() >= timing.promptUntilMs
-                    ),
-                  TournamentManagerEliminations.HORSE_REBUY_BUSY_RETRIES
-                ));
-              }
-              diagnostic(
-                error || (data as { success?: boolean } | null)?.success !== true
-                  ? 'purchase_unproven'
-                  : 'purchased',
-                error,
-                startedAtMs
-              );
-              if (!mayMutate()) return;
-              if (error || (data as { success?: boolean } | null)?.success !== true) {
-                const message = error?.message ?? 'purchase response unproven';
-                declined.set(message, (declined.get(message) || 0) + 1);
-                // A refusal the same request cannot pass (23514, rolled back,
-                // nothing bought) is the horse's final no, persisted through the
-                // ordinary decline door, exactly as a human who reads the
-                // refusal and does not click again (2026-11-26).
-                if (isFinalTournamentPurchaseRefusal(error)) {
-                  await this.declineHorseRebuyOffer(h.id, mayMutate);
-                  answered.add(h.id);
+              const executePurchase = async (): Promise<void> => {
+                // State can change between reservation and this queued callback.
+                // service_role is not protected by the ordinary database freeze trigger.
+                if (!mayMutate() || isMaintenanceFrozen()) return;
+                if (
+                  timing?.promptUntilMs !== null &&
+                  timing?.promptUntilMs !== undefined &&
+                  Date.now() >= timing.promptUntilMs
+                ) {
+                  diagnostic('expired');
                   return;
                 }
-                // A transport error can follow a committed purchase. Keep the
-                // decision grace open and re-read chips next pass; never eliminate
-                // this horse from a stale pre-rebuy snapshot.
-                this.requestUrgentEliminationSweepAfter(
-                  TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS
+                startedAtMs = Date.now();
+                diagnostic('purchase_started', undefined, startedAtMs);
+                const request = {
+                  p_tournament_id: this.tournamentId,
+                  p_user_id: h.id,
+                  p_rebuy_type: recoveryType,
+                  // null: let the server price it. Passing a client-side quote here
+                  // would only risk a spurious 'Price mismatch'.
+                  p_cost: null,
+                  p_chips: null,
+                  p_current_level: this.currentLevel,
+                };
+                let { data, error } = await supabase.rpc('process_tournament_rebuy', request);
+                // 20261119013430: a purchase whose bounty settle waited over its
+                // 500 ms lock bound (or whose player keys were busy) is refused
+                // with 55P03 TOURNAMENT_PURCHASE_PLAYER_BUSY before anything is
+                // written. It is the same idempotent request, so it is sent again
+                // in place, bounded, and only while the freeze gate, the
+                // mutation gate and the decision window still allow a purchase.
+                if (isTournamentPurchasePlayerBusy(error)) {
+                  ({ data, error } = await resendBusyTournamentPurchase(
+                    { data, error },
+                    () => supabase.rpc('process_tournament_rebuy', request),
+                    () =>
+                      mayMutate() &&
+                      !isMaintenanceFrozen() &&
+                      !(
+                        timing?.promptUntilMs !== null &&
+                        timing?.promptUntilMs !== undefined &&
+                        Date.now() >= timing.promptUntilMs
+                      ),
+                    TournamentManagerEliminations.HORSE_REBUY_BUSY_RETRIES
+                  ));
+                }
+                diagnostic(
+                  error || (data as { success?: boolean } | null)?.success !== true
+                    ? 'purchase_unproven'
+                    : 'purchased',
+                  error,
+                  startedAtMs
                 );
-                return;
+                if (!mayMutate()) return;
+                if (error || (data as { success?: boolean } | null)?.success !== true) {
+                  const message = error?.message ?? 'purchase response unproven';
+                  declined.set(message, (declined.get(message) || 0) + 1);
+                  // A refusal the same request cannot pass (23514, rolled back,
+                  // nothing bought) is the horse's final no, persisted through the
+                  // ordinary decline door, exactly as a human who reads the
+                  // refusal and does not click again (2026-11-26).
+                  if (isFinalTournamentPurchaseRefusal(error)) {
+                    await this.declineHorseRebuyOffer(h.id, mayMutate);
+                    answered.add(h.id);
+                    return;
+                  }
+                  // A transport error can follow a committed purchase. Keep the
+                  // decision grace open and re-read chips next pass; never eliminate
+                  // this horse from a stale pre-rebuy snapshot.
+                  this.requestUrgentEliminationSweepAfter(
+                    TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS
+                  );
+                  return;
+                }
+                answered.add(h.id);
+                rebought.add(h.id);
+              };
+              await executePurchase();
+              if (!wasRebought && rebought.has(h.id)) {
+                recordResolved('purchased');
+                return 'purchased';
               }
-              answered.add(h.id);
-              rebought.add(h.id);
+              if (!wasAnswered && answered.has(h.id)) {
+                recordResolved('declined');
+                return 'declined';
+              }
+              return 'unresolved';
             } catch (error) {
               diagnostic('purchase_unproven', error, startedAtMs);
               this.requestUrgentEliminationSweepAfter(
                 TournamentManagerBase.UNRESOLVED_BUST_RETRY_MS
               );
+              return 'unresolved';
             } finally {
               if (pending.get(key) === purchase) pending.delete(key);
             }
@@ -4051,8 +4116,15 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           : Promise.resolve(null),
       ]);
 
-      // Populate bustGuardPrefetch for every user whose status row arrived cleanly.
-      if (!tournamentRead.error && !statusesRead.error && Array.isArray(statusesRead.data)) {
+      // Populate bustGuardPrefetch for every user whose status row arrived cleanly
+      // and the tournament pricing row itself is non-null (never cache a transient
+      // null tournament read into the guard cache).
+      if (
+        !tournamentRead.error &&
+        tournamentRead.data !== null &&
+        !statusesRead.error &&
+        Array.isArray(statusesRead.data)
+      ) {
         const statusByUser = new Map<string, { status: unknown }>();
         for (const row of statusesRead.data as Array<{ user_id?: unknown; status?: unknown }>) {
           const uid = String(row?.user_id ?? '');
