@@ -124,7 +124,6 @@
     "src/benchmark/HorseLeagueSpotConditioned.ts",
     "src/scripts/featureAblationQualify.ts",
     "src/scripts/horseJournalReview.ts",
-    "src/engine/horseDecision/replay/v56Counterfactual.ts",
     "src/benchmark/JointStrengthLeague.ts",
     "src/benchmark/OmahaVariantPolicyEvidence.ts",
     "src/benchmark/OmahaVariantPolicyProgram.ts",
