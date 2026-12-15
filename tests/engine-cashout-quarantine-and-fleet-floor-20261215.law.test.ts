@@ -30,7 +30,7 @@ describe('engine cashout quarantine, lifecycle active-table guard, and fleet flo
     const base = read('server/src/engine/ServerTableEngineBase.ts');
     expect(base).toContain('UNCONFIRMED_CASHOUT_QUARANTINE_MS = 35_000');
     expect(base).toContain(
-      'protected readonly unconfirmedCashoutOccupancies = new Map<string, number>()'
+      'protected unconfirmedCashoutOccupancies: Map<string, number> = new Map()'
     );
     expect(base).toContain('protected markCashoutOutcomeUnconfirmed(');
     expect(base).toContain('protected clearCashoutOutcomeUnconfirmed(');

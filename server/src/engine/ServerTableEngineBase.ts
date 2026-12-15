@@ -3014,13 +3014,16 @@ export abstract class ServerTableEngineBase {
    * source without ever mutating wallet/seat state speculatively.
    */
   protected static readonly UNCONFIRMED_CASHOUT_QUARANTINE_MS = 35_000;
-  protected readonly unconfirmedCashoutOccupancies = new Map<string, number>();
+  protected unconfirmedCashoutOccupancies: Map<string, number> = new Map();
 
   protected markCashoutOutcomeUnconfirmed(
     occupancyId: string | null | undefined,
     nowMs = Date.now()
   ): void {
     if (!occupancyId) return;
+    if (!this.unconfirmedCashoutOccupancies) {
+      this.unconfirmedCashoutOccupancies = new Map();
+    }
     this.unconfirmedCashoutOccupancies.set(
       occupancyId,
       nowMs + ServerTableEngineBase.UNCONFIRMED_CASHOUT_QUARANTINE_MS
@@ -3028,7 +3031,7 @@ export abstract class ServerTableEngineBase {
   }
 
   protected clearCashoutOutcomeUnconfirmed(occupancyId: string | null | undefined): void {
-    if (!occupancyId) return;
+    if (!occupancyId || !this.unconfirmedCashoutOccupancies) return;
     this.unconfirmedCashoutOccupancies.delete(occupancyId);
   }
 
@@ -3036,7 +3039,7 @@ export abstract class ServerTableEngineBase {
     occupancyId: string | null | undefined,
     nowMs = Date.now()
   ): boolean {
-    if (!occupancyId) return false;
+    if (!occupancyId || !this.unconfirmedCashoutOccupancies) return false;
     const expiresAt = this.unconfirmedCashoutOccupancies.get(occupancyId);
     if (expiresAt === undefined) return false;
     if (nowMs >= expiresAt) {
@@ -3050,7 +3053,8 @@ export abstract class ServerTableEngineBase {
     loadedSeats: ReadonlyArray<Pick<SeatedPlayer, 'occupancy_id'>>,
     nowMs = Date.now()
   ): void {
-    if (this.unconfirmedCashoutOccupancies.size === 0) return;
+    if (!this.unconfirmedCashoutOccupancies || this.unconfirmedCashoutOccupancies.size === 0)
+      return;
     const activeOccupancies = new Set<string>();
     for (const seat of loadedSeats) {
       if (seat.occupancy_id) activeOccupancies.add(seat.occupancy_id);
