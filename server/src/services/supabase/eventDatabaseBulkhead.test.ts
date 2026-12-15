@@ -735,4 +735,59 @@ describe('priority queueing for hand-path and seat-move RPCs (1e532243)', () => 
     expect(shutdownMid.permit?.key).toBeNull();
     bulkhead.release(hold2.permit!, 'ok');
   });
+
+  it('prefers an active event with a ready high-priority waiter over an active event with only normal waiters, while keeping idle events first (2026-12-14)', async () => {
+    const bulkhead = new EventDatabaseBulkhead({
+      log: () => {},
+      now,
+      maxPerEvent: 4,
+      minPerEvent: 2,
+      maxAllEvents: 5,
+    });
+    // Event A (e.g. Prime Time Free Buy) holds 2 slots; Event B (e.g. Nightly 35K) holds 3 slots.
+    // Global cap (5) is saturated.
+    const aHolds = [ask(bulkhead, 'mtt-a'), ask(bulkhead, 'mtt-a')];
+    const bHolds = [ask(bulkhead, 'mtt-b'), ask(bulkhead, 'mtt-b'), ask(bulkhead, 'mtt-b')];
+    expect(aHolds.every((c) => c.permit !== null)).toBe(true);
+    expect(bHolds.every((c) => c.permit !== null)).toBe(true);
+
+    // Event A parks a normal rebuy/sweep call (inFlight=2).
+    // Event B parks a high-priority between-hands call (inFlight=3).
+    const aNormal = ask(bulkhead, 'mtt-a', undefined, 'normal');
+    const bHigh = ask(bulkhead, 'mtt-b', undefined, 'high');
+    expect(aNormal.permit).toBeNull();
+    expect(bHigh.permit).toBeNull();
+
+    // Release 1 slot from Event A (now mtt-a inFlight=1, mtt-b inFlight=3).
+    // Event B's high-priority call MUST win over Event A's normal call.
+    bulkhead.release(aHolds[0].permit!, 'ok');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(bHigh.permit).not.toBeNull();
+    expect(aNormal.permit).toBeNull();
+
+    // Now an idle small tournament (inFlight=0) parks a normal call.
+    // Idle events STILL go first so small tournaments never starve.
+    const smallIdle = ask(bulkhead, 'mtt-small', undefined, 'normal');
+    const bHigh2 = ask(bulkhead, 'mtt-b', undefined, 'high');
+    bulkhead.release(bHolds[0].permit!, 'ok');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(smallIdle.permit).not.toBeNull();
+    expect(bHigh2.permit).toBeNull();
+
+    // Next freed slot goes to Event B's high-priority call before Event A's normal call.
+    bulkhead.release(bHolds[1].permit!, 'ok');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(bHigh2.permit).not.toBeNull();
+    expect(aNormal.permit).toBeNull();
+
+    // Clean up all permits.
+    bulkhead.release(aHolds[1].permit!, 'ok');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(aNormal.permit).not.toBeNull();
+    bulkhead.release(aNormal.permit!, 'ok');
+    bulkhead.release(bHolds[2].permit!, 'ok');
+    bulkhead.release(bHigh.permit!, 'ok');
+    bulkhead.release(bHigh2.permit!, 'ok');
+    bulkhead.release(smallIdle.permit!, 'ok');
+  });
 });

@@ -187,6 +187,7 @@ function harness(sequence, { rootB = false, onSleep, onRpc, retainSequence } = {
     // (2026-12-02); the real helpers, so the VM writes what production writes.
     anonymousHandRoster,
     anonymousSeatName,
+    runWithEventDbPriority: (_priority, fn) => fn(),
   };
   const code = `${retry}\n${hfunctions.join('\n')}\nclass Probe {static isCurrentEngineFor(){return false;} ${methods.join('\n')} ${post}};const ServerTableEngineBase=Probe;globalThis.Probe=Probe;`;
   vm.runInNewContext(

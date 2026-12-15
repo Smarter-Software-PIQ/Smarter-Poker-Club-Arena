@@ -5294,6 +5294,14 @@ export class TournamentManager extends TournamentManagerEliminations {
   }
 
   /**
+   * Maximum time a parked source (running under 'high' bulkhead priority) will
+   * wait for an in-flight 'normal'-priority hold-time preparation read before
+   * falling back to a fresh 'high'-priority balanceAtBoundary read. Prevents
+   * priority inversion behind parked rebuy/sweep traffic (2026-12-14).
+   */
+  private static readonly PREPARED_BOUNDARY_PLAN_JOIN_TIMEOUT_MS = 150;
+
+  /**
    * The board prepared under the hold, when it is still the board. Consumed
    * once. Null means read it fresh at the boundary (the former path).
    */
@@ -5301,9 +5309,23 @@ export class TournamentManager extends TournamentManagerEliminations {
     parked: Map<string, ServerTableEngine>
   ): Promise<{ liveTableIds: string[]; tables: BalancerTable[] | null } | null> {
     const inFlight = this.preparingBoundaryPlan;
-    // Already reading this board since the source settled: finish that read,
-    // it started seconds before a fresh one could.
-    if (inFlight && inFlight.epoch === this.balanceBoardEpoch) await inFlight.promise;
+    // Already reading this board since the source settled: wait briefly for it,
+    // but never let a normal-priority hold-time read block a parked high-priority
+    // boundary behind congested normalQueue traffic.
+    if (inFlight && inFlight.epoch === this.balanceBoardEpoch) {
+      let timer: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await Promise.race([
+          inFlight.promise,
+          new Promise<void>((resolve) => {
+            timer = setTimeout(resolve, TournamentManager.PREPARED_BOUNDARY_PLAN_JOIN_TIMEOUT_MS);
+            (timer as { unref?: () => void }).unref?.();
+          }),
+        ]);
+      } finally {
+        if (timer) clearTimeout(timer);
+      }
+    }
     const plan = this.preparedBoundaryPlan;
     this.preparedBoundaryPlan = null;
     if (!plan) {
