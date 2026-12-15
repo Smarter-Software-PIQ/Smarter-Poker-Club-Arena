@@ -223,7 +223,8 @@ export function warmTable(tableId: string | null | undefined): void {
   entry.startedAt = Date.now();
   entry.seatsFailed = false;
   entry.ttl = setTimeout(() => dropEntry(tableId, entry, true), WARM_TTL_MS);
-  const request = withWarmDeadline(tableService.getSeatedPlayers(tableId), 5_000)
+  const seatRead = Promise.resolve().then(() => tableService.getSeatedPlayers(tableId));
+  const request = withWarmDeadline(seatRead, 5_000)
     .then((seats) => {
       if (entries.get(tableId) === entry && entry.promise === request) {
         entry.seats = seats;
