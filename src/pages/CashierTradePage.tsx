@@ -2809,6 +2809,7 @@ function CashierTradeWorkspace() {
               })
             )
           );
+          if (!live) return;
           for (const { data, error } of responses) {
             if (error) throw error;
             if (!Array.isArray(data)) throw new Error('Recipient Balance Response Missing');
@@ -3040,6 +3041,7 @@ function CashierTradeWorkspace() {
               })
             )
           );
+          if (!live) return;
           for (const { data, error } of responses) {
             if (error) throw error;
             if (!Array.isArray(data)) throw new Error('Recipient Balance Response Missing');
@@ -3125,6 +3127,7 @@ function CashierTradeWorkspace() {
               })
             )
           );
+          if (!live) return;
           for (const { data, error } of responses) {
             if (error) throw error;
             const res = data as {

@@ -524,6 +524,8 @@ function TournamentLobbyBoard() {
 
       // Kick off viewer registration lookup in parallel with the tournament list queries
       // so the board does not wait an extra sequential RTT after the list returns.
+      // Attach a no-op rejection handler immediately so an early abort or list-query
+      // throw before `await registrationsPromise` never emits an unhandledrejection.
       const registrationsPromise = user?.id
         ? read((readSignal) =>
             supabase
@@ -533,6 +535,7 @@ function TournamentLobbyBoard() {
               .abortSignal(readSignal)
           )
         : null;
+      registrationsPromise?.catch(() => undefined);
 
       // Apply status filter
       let data: any[] = [];
