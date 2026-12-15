@@ -25,8 +25,12 @@ import {
   findHeavyProbeViolations,
   findProcedureSetSearchPathViolations,
   findReferencingLawTests,
+  findSmarterPrivateFunctionPublicExecViolations,
+  findSmarterPrivateSchemaRevokeViolations,
+  findTournamentPlayersPublicViolations,
   installBudgetRefusals,
   parseCliArgs,
+  stripSqlComments,
 } from '../scripts/ci/check-new-migration-law-invariants.mjs';
 import { NEXT_HAND_GAP_TRACKED_PHASES } from '../server/src/observability/engineInstruments.ts';
 import { migrationCostRisks } from '../scripts/ci/migration-cost-shape.mjs';
@@ -181,35 +185,62 @@ COMMIT;
     expect(ciTest).toContain("from '../../scripts/ci/migration-cost-shape.mjs'");
   });
 
-  it('refuses DO $probe$ blocks that invoke heavy full-day report/watch functions (2026-12-15)', () => {
+  it('refuses DO blocks and top-level calls invoking heavy full-day report/watch functions (2026-12-15)', () => {
     const heavySql = `BEGIN;
 DO $probe$
 DECLARE v jsonb;
 BEGIN
   v := public.fn_sp_daily_digest('2026-12-13'::date, false);
-END $probe$;
+END;
+$probe$;
 COMMIT;`;
     expect(findHeavyProbeViolations(heavySql)).toEqual(['fn_sp_daily_digest']);
+
+    expect(
+      findHeavyProbeViolations(
+        'BEGIN;\nDO LANGUAGE plpgsql $$ BEGIN PERFORM public.fn_ca_free_buy_funding_watch(); END; $$;\nCOMMIT;'
+      )
+    ).toEqual(['fn_ca_free_buy_funding_watch']);
+
+    expect(
+      findHeavyProbeViolations('BEGIN;\nSELECT public.fn_ca_horse_exposure_watch();\nCOMMIT;')
+    ).toEqual(['fn_ca_horse_exposure_watch']);
 
     const commentedOnly = `BEGIN;
 DO $probe$
 BEGIN
   -- fn_sp_daily_digest is @probe-exempt
   PERFORM public.fn_sp_original_alert_proof(456083);
-END $probe$;
+END;
+$probe$;
 COMMIT;`;
     expect(findHeavyProbeViolations(commentedOnly)).toEqual([]);
   });
 
-  it('refuses direct DML on cron.job and allows cron.alter_job / cron.schedule (2026-12-15)', () => {
+  it('refuses direct DML/DDL on cron.job (including quoted/MERGE/TRUNCATE/search_path) and allows cron.alter_job (2026-12-15)', () => {
     expect(
       findCronJobDirectDmlViolations(
         "BEGIN;\nUPDATE cron.job SET schedule = '13,43 * * * *' WHERE jobname = 'x';\nCOMMIT;"
       )
     ).toEqual(['UPDATE cron.job']);
     expect(
-      findCronJobDirectDmlViolations("BEGIN;\nDELETE FROM cron.job WHERE jobname = 'x';\nCOMMIT;")
+      findCronJobDirectDmlViolations(
+        'BEGIN;\nDELETE FROM "cron" . "job" WHERE jobname = \'x\';\nCOMMIT;'
+      )
     ).toEqual(['DELETE FROM cron.job']);
+    expect(
+      findCronJobDirectDmlViolations(
+        'BEGIN;\nMERGE INTO cron.job USING s ON true WHEN MATCHED THEN DELETE;\nCOMMIT;'
+      )
+    ).toEqual(['MERGE INTO cron.job']);
+    expect(
+      findCronJobDirectDmlViolations('BEGIN;\nTRUNCATE TABLE cron.job_run_details;\nCOMMIT;')
+    ).toEqual(['TRUNCATE TABLE cron.job_run_details']);
+    expect(
+      findCronJobDirectDmlViolations(
+        'BEGIN;\nSET LOCAL search_path = cron, public;\nUPDATE job SET active = false;\nCOMMIT;'
+      )
+    ).toEqual(['UPDATE job (via search_path=cron)']);
     expect(
       findCronJobDirectDmlViolations(
         "BEGIN;\n-- Replaced UPDATE cron.job with cron.alter_job\nPERFORM cron.alter_job(1, schedule := '13,43 * * * *');\nCOMMIT;"
@@ -217,7 +248,16 @@ COMMIT;`;
     ).toEqual([]);
   });
 
-  it('refuses ALTER PROCEDURE ... SET search_path, refuses CREATE PROCEDURE ... SET search_path with COMMIT/ROLLBACK, and enforces across all migrations >= 20261215063000 in CI (2026-12-15)', () => {
+  it('strips nested block comments while preserving string literals containing comment tokens', () => {
+    const sql =
+      "SELECT '/* keep */' AS a; /* outer /* inner */ still comment */ UPDATE cron.job SET active = false;";
+    const stripped = stripSqlComments(sql);
+    expect(stripped).toContain("'/* keep */'");
+    expect(stripped).not.toContain('still comment');
+    expect(findCronJobDirectDmlViolations(sql)).toEqual(['UPDATE cron.job']);
+  });
+
+  it('refuses all PROCEDURE/ROUTINE proconfig SET forms (trailing SET, non-search_path GUCs, ALTER ROUTINE, nested parens, single-quoted bodies) and enforces in CI (2026-12-15)', () => {
     expect(
       findProcedureSetSearchPathViolations(
         'BEGIN;\nALTER PROCEDURE public.sp_drain_daily_challenge_event_outbox(integer, integer, integer) SET search_path = pg_catalog, public;\nCOMMIT;'
@@ -225,12 +265,28 @@ COMMIT;`;
     ).toBe(1);
     expect(
       findProcedureSetSearchPathViolations(
-        "BEGIN;\nEXECUTE format('ALTER PROCEDURE %s SET search_path = pg_catalog, public', v_sig);\nCOMMIT;"
+        "BEGIN;\nALTER ROUTINE public.sp_worker(integer) SET work_mem = '64MB';\nCOMMIT;"
       ).length
     ).toBe(1);
     expect(
       findProcedureSetSearchPathViolations(
-        'BEGIN;\nCREATE OR REPLACE PROCEDURE public.sp_loop_worker() LANGUAGE plpgsql SET search_path TO public, pg_temp AS $p$\nBEGIN\n  COMMIT;\nEND;\n$p$;\nCOMMIT;'
+        'BEGIN;\nEXECUTE format(\'ALTER PROCEDURE %s SET "search_path" = pg_catalog, public\', v_sig);\nCOMMIT;'
+      ).length
+    ).toBe(1);
+    expect(
+      findProcedureSetSearchPathViolations(
+        'BEGIN;\nCREATE OR REPLACE PROCEDURE "public"."sp_loop_worker"(p_amt numeric(18,4) DEFAULT 0) LANGUAGE plpgsql SET statement_timeout = \'30s\' AS $p$\nBEGIN\n  COMMIT;\nEND;\n$p$;\nCOMMIT;'
+      ).length
+    ).toBe(1);
+    // Trailing SET after procedure body + single-quoted body
+    expect(
+      findProcedureSetSearchPathViolations(
+        'BEGIN;\nCREATE OR REPLACE PROCEDURE public.sp_trailing(p_at timestamptz DEFAULT now()) AS $$ BEGIN ROLLBACK; END; $$ LANGUAGE plpgsql SET search_path = pg_catalog, public;\nCOMMIT;'
+      ).length
+    ).toBe(1);
+    expect(
+      findProcedureSetSearchPathViolations(
+        "BEGIN;\nCREATE PROCEDURE public.sp_single_quoted() LANGUAGE plpgsql SET search_path = public AS 'BEGIN COMMIT; END;';\nCOMMIT;"
       ).length
     ).toBe(1);
     expect(
@@ -244,8 +300,8 @@ COMMIT;`;
       )
     ).toEqual([]);
 
-    // Enforce both cron.job direct-DML and PROCEDURE SET search_path bans across
-    // every migration from 20261215063000 onward inside required CI (not only pre-push).
+    // Enforce cron.job direct-DML and PROCEDURE proconfig SET bans across
+    // every migration from 20261215063000 onward inside required CI.
     const migDir = join(ROOT, 'supabase/migrations');
     const files = readdirSync(migDir)
       .filter((f) => /^\d{14}_.+\.sql$/.test(f) && f >= '20261215063000')
@@ -258,9 +314,95 @@ COMMIT;`;
       ).toEqual([]);
       expect(
         findProcedureSetSearchPathViolations(body),
-        `${f}: PROCEDURE proconfig SET search_path breaks COMMIT/ROLLBACK procedures (2D000)`
+        `${f}: PROCEDURE proconfig SET breaks COMMIT/ROLLBACK procedures (2D000)`
       ).toEqual([]);
+      if (f >= '20261215200000') {
+        expect(
+          findHeavyProbeViolations(body),
+          `${f}: invokes heavy report/watch function inside migration install budget`
+        ).toEqual([]);
+        expect(
+          findSmarterPrivateSchemaRevokeViolations(body),
+          `${f}: revokes USAGE on schema smarter_private without restoring anon+authenticated (breaks PostgREST db_pre_request with 42501)`
+        ).toEqual([]);
+        expect(
+          findSmarterPrivateFunctionPublicExecViolations(body),
+          `${f}: defines a smarter_private routine without explicit REVOKE ... FROM PUBLIC`
+        ).toEqual([]);
+        expect(
+          findTournamentPlayersPublicViolations(body),
+          `${f}: violates public.tournament_players_public anon-SELECT or non-UNION PostgREST FK contract`
+        ).toEqual([]);
+      }
     }
+  });
+
+  it('refuses revoking schema smarter_private USAGE or tournament_players_public anon SELECT without restoring them (2026-12-15 Sev-0 hardening)', () => {
+    expect(
+      findSmarterPrivateSchemaRevokeViolations(
+        'BEGIN;\nREVOKE ALL ON SCHEMA smarter_private FROM PUBLIC, anon, authenticated;\nGRANT USAGE ON SCHEMA smarter_private TO service_role;\nCOMMIT;'
+      ).length
+    ).toBe(1);
+    expect(
+      findSmarterPrivateSchemaRevokeViolations(
+        'BEGIN;\nREVOKE ALL ON SCHEMA smarter_private FROM PUBLIC, anon, authenticated;\nGRANT USAGE ON SCHEMA smarter_private TO anon, authenticated, service_role;\nCOMMIT;'
+      )
+    ).toEqual([]);
+
+    expect(
+      findSmarterPrivateFunctionPublicExecViolations(
+        'BEGIN;\nCREATE OR REPLACE FUNCTION smarter_private.new_internal_helper() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\nCOMMIT;'
+      )
+    ).toEqual([
+      'CREATE FUNCTION/PROCEDURE smarter_private.new_internal_helper without REVOKE ... FROM PUBLIC',
+    ]);
+    expect(
+      findSmarterPrivateFunctionPublicExecViolations(
+        'BEGIN;\nCREATE OR REPLACE FUNCTION smarter_private.new_internal_helper() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\nREVOKE ALL ON FUNCTION smarter_private.new_internal_helper() FROM PUBLIC, anon, authenticated;\nCOMMIT;'
+      )
+    ).toEqual([]);
+
+    expect(
+      findTournamentPlayersPublicViolations(
+        'BEGIN;\nREVOKE ALL ON public.tournament_players_public FROM PUBLIC, anon, authenticated, service_role;\nGRANT SELECT ON public.tournament_players_public TO authenticated, service_role;\nCOMMIT;'
+      ).length
+    ).toBe(1);
+    expect(
+      findSmarterPrivateFunctionPublicExecViolations(
+        'BEGIN;\nCREATE OR REPLACE FUNCTION smarter_private.new_internal_helper() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\nCOMMIT;'
+      )
+    ).toEqual([
+      'CREATE FUNCTION/PROCEDURE smarter_private.new_internal_helper without REVOKE ... FROM PUBLIC',
+    ]);
+    expect(
+      findSmarterPrivateFunctionPublicExecViolations(
+        'BEGIN;\nCREATE OR REPLACE FUNCTION smarter_private.new_internal_helper() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\nREVOKE ALL ON FUNCTION smarter_private.new_internal_helper() FROM PUBLIC, anon, authenticated;\nCOMMIT;'
+      )
+    ).toEqual([]);
+
+    expect(
+      findTournamentPlayersPublicViolations(
+        'BEGIN;\nCREATE OR REPLACE VIEW public.tournament_players_public AS SELECT 1 UNION ALL SELECT 2;\nCOMMIT;'
+      ).length
+    ).toBe(1);
+    expect(
+      findSmarterPrivateFunctionPublicExecViolations(
+        'BEGIN;\nCREATE OR REPLACE FUNCTION smarter_private.new_internal_helper() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\nCOMMIT;'
+      )
+    ).toEqual([
+      'CREATE FUNCTION/PROCEDURE smarter_private.new_internal_helper without REVOKE ... FROM PUBLIC',
+    ]);
+    expect(
+      findSmarterPrivateFunctionPublicExecViolations(
+        'BEGIN;\nCREATE OR REPLACE FUNCTION smarter_private.new_internal_helper() RETURNS int LANGUAGE sql AS $$ SELECT 1 $$;\nREVOKE ALL ON FUNCTION smarter_private.new_internal_helper() FROM PUBLIC, anon, authenticated;\nCOMMIT;'
+      )
+    ).toEqual([]);
+
+    expect(
+      findTournamentPlayersPublicViolations(
+        'BEGIN;\nGRANT SELECT ON public.tournament_players_public TO anon, authenticated, service_role;\nCOMMIT;'
+      )
+    ).toEqual([]);
   });
 
   it('tracks both tournament_move_pause and terminal_closeout_pause in NEXT_HAND_GAP_TRACKED_PHASES (2026-12-15)', () => {
