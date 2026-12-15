@@ -20,9 +20,7 @@ const LightningSessionSummaryHost = lazyWithRetry(() =>
     default: m.LightningSessionSummaryHost,
   }))
 );
-const TournamentRankingHost = lazyWithRetry(
-  () => import('./components/tournament/TournamentRankingHost')
-);
+import TournamentRankingHost from './components/tournament/TournamentRankingHost';
 // Seating starts on mount without putting tournament stage parsing in first paint.
 const TournamentAutoSeat = lazyWithRetry(
   () => import('./components/tournament/TournamentAutoSeat')
@@ -32,7 +30,9 @@ import { supabase } from './lib/supabase';
 import { installPlayerSessionRevocationEvents } from './lib/sessionRevoked';
 import { realtimeChannelService } from './services/RealtimeChannelService';
 import { OfflineQueueService } from './services/OfflineQueueService';
-import GlobalWaitlistListener from './components/common/GlobalWaitlistListener';
+const GlobalWaitlistListener = lazyWithRetry(
+  () => import('./components/common/GlobalWaitlistListener')
+);
 // Lazy: the message alerts host (tab title count, alerts ask) is not needed
 // for first paint. Live message pop-ups are the Messenger dock's.
 const MessageAlertsHost = lazyWithRetry(() => import('./components/common/MessageAlertsHost'));
@@ -728,9 +728,7 @@ function FullApp() {
         </Suspense>
         {/* Dan 2026-08-20: the tournament bust card. Same feed as the cash
           summary above, split on payload.tournament — see TournamentRankingHost. */}
-        <Suspense fallback={null}>
-          <TournamentRankingHost />
-        </Suspense>
+        <TournamentRankingHost />
         {/* Dan 2026-08-20: "when a scheduled MTT is about to start... 5 minutes
           left, there should be a scrolling announcement across all active
           club/union cash games and tournaments." It has to reach players where
@@ -772,7 +770,9 @@ function FullApp() {
               <ConsentPrompt />
             </Suspense>
           )}
-          <GlobalWaitlistListener />
+          <Suspense fallback={null}>
+            <GlobalWaitlistListener />
+          </Suspense>
           <Suspense fallback={null}>
             <MessageAlertsHost />
           </Suspense>
