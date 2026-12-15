@@ -75,31 +75,15 @@ export function useTopChromeOffset(routeKey: string): number {
       mounts = new MutationObserver(() => sync(false));
       mounts.observe(document.body, { childList: true, subtree: true });
     }
-    // Capture nested lobby scrolls as well as the window scroll, coalesced to
-    // one animation frame so continuous scrolling never triggers synchronous
-    // layout reads on every scroll tick.
-    let scrollRaf: number | null = null;
-    const onScroll = () => {
-      if (scrollRaf !== null) return;
-      if (typeof requestAnimationFrame !== 'function') {
-        measure();
-        return;
-      }
-      scrollRaf = requestAnimationFrame(() => {
-        scrollRaf = null;
-        measure();
-      });
-    };
-    document.addEventListener('scroll', onScroll, { capture: true, passive: true });
+    // Capture nested lobby scrolls as well as the window scroll. Position can
+    // change without a resize when a sticky header reaches its scroll limit.
+    document.addEventListener('scroll', measure, { capture: true, passive: true });
 
     return () => {
       window.removeEventListener('resize', measure);
       vv?.removeEventListener('resize', measure);
       window.removeEventListener('ca-global-header-change', onHeaderChange);
-      document.removeEventListener('scroll', onScroll, true);
-      if (scrollRaf !== null && typeof cancelAnimationFrame === 'function') {
-        cancelAnimationFrame(scrollRaf);
-      }
+      document.removeEventListener('scroll', measure, true);
       mounts?.disconnect();
       ro?.disconnect();
     };

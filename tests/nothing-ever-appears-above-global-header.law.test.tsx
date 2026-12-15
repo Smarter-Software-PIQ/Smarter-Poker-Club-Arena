@@ -291,7 +291,7 @@ describe('LAW: GlobalHeader always owns y=0 and sits above the action bar and ti
           /\bbottom\s*:\s*0|\binset\s*:\s*0|\bheight\s*:\s*100|z-?[iI]ndex\s*:\s*-?0\b/.test(block)
         )
           continue;
-        violations.push(`${rel}: ${block.replace(/\s+/g, ' ').slice(0, 120)}`);
+        violations.push(`${rel}: ${block.replace(/\s+/g, ' ')}`);
       }
     }
     expect(violations).toEqual([]);
