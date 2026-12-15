@@ -39,6 +39,13 @@
 -- @live-proof: position('vip_signup_promo_qualified' IN pg_get_functiondef('public.fn_ca_signup_bonus(uuid)'::regprocedure)) > 0
 -- @live-proof: position('vip_signup_promo_qualified' IN pg_get_functiondef('public.fn_sp_grant_promo_signup_chips(uuid,text)'::regprocedure)) > 0
 
+
+-- ═══════════════════════════════════════════════════════════════════════
+-- ROLLBACK (write a new migration, in its own BEGIN and COMMIT, that does this)
+-- ═══════════════════════════════════════════════════════════════════════
+-- (the two signup-chip gates are removed by replacing each inserted
+--  VIP_SIGNUP_PROMO_GATE_20261214 block with nothing, DO-block style, as in step 1)
+
 BEGIN;
 SET LOCAL lock_timeout = '3s';
 SET LOCAL statement_timeout = '8s';
@@ -153,11 +160,3 @@ BEGIN
 END $$;
 
 COMMIT;
-
--- ═══════════════════════════════════════════════════════════════════════
--- ROLLBACK (paste as a new migration to undo)
--- ═══════════════════════════════════════════════════════════════════════
--- BEGIN;
--- (the two signup-chip gates are removed by replacing each inserted
---  VIP_SIGNUP_PROMO_GATE_20261214 block with nothing, DO-block style, as in step 1)
--- COMMIT;

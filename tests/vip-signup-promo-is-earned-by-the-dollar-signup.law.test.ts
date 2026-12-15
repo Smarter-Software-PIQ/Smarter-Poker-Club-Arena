@@ -63,6 +63,10 @@ describe('VIP signup promo is earned by the 1 USD signup', () => {
       const body = code(file);
       expect(body).toMatch(/^BEGIN;\nSET LOCAL lock_timeout = '[1-3]s';\nSET LOCAL statement_timeout = '8s';/m);
       expect(body.trimEnd().endsWith('COMMIT;')).toBe(true);
+      // The applier binds its history row to the file's LAST "COMMIT;", read
+      // with comments in place: a trailing commented rollback that ends in
+      // "-- COMMIT;" made production refuse all three files on 2026-12-14.
+      expect(file.trimEnd().endsWith('\nCOMMIT;')).toBe(true);
     }
     expect(GATE_LAW > LAW).toBe(true);
     expect(KINGS_LAW > GATE_LAW).toBe(true);
