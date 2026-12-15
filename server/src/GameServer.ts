@@ -1,4 +1,4 @@
-import { classifyHeldStall, type HeldTableStall } from './engine/heldTableStall.js';
+import { classifyHeldStall, HELD_STALL_MS, type HeldTableStall } from './engine/heldTableStall.js';
 import { onWakeCashTable } from './cluster/cashSeatCommittedSignal.js';
 import {
   SPIN_MAX_TWO_OF_THREE,
@@ -817,7 +817,7 @@ export class GameServer {
    * durable state: the refusal code and when the table may be asked again.
    * Optional so a bare test server needs no setup; created on first hold.
    */
-  private retainedHandHolds?: Map<string, { code: string; until: number }>;
+  private retainedHandHolds?: Map<string, { code: string; until: number; heldSince?: number }>;
   /** One caller-selected protocol-2 generation reused by one causal admission retry. */
   private directTableAdmissionLeaseGenerations = new Map<string, string>();
   /** Exact acquired generations whose local proof expired before admission. */
@@ -2047,7 +2047,12 @@ export class GameServer {
   private holdRetainedHandRefusal(tableId: string, code: string): void {
     const holds = (this.retainedHandHolds ??= new Map());
     const previous = holds.get(tableId);
-    holds.set(tableId, { code, until: Date.now() + RETAINED_HAND_REFUSAL_RECHECK_MS });
+    const now = Date.now();
+    holds.set(tableId, {
+      code,
+      until: now + RETAINED_HAND_REFUSAL_RECHECK_MS,
+      heldSince: previous?.heldSince ?? now,
+    });
     // The horse fleet reads this before it seats anyone (retainedHandHolds.ts).
     markRetainedHandHold(tableId);
     if (previous?.code === code) return;
@@ -2078,7 +2083,7 @@ export class GameServer {
   }
 
   /** Read-only view for /health and tests. */
-  getRetainedHandHolds(): ReadonlyMap<string, { code: string; until: number }> {
+  getRetainedHandHolds(): ReadonlyMap<string, { code: string; until: number; heldSince?: number }> {
     return this.retainedHandHolds ?? new Map();
   }
 
@@ -7970,6 +7975,20 @@ export class GameServer {
       } catch {
         // An engine that cannot be read is not named here; the reapers own it.
       }
+    }
+    const nowMs = Date.now();
+    for (const [tableId, hold] of this.retainedHandHolds ?? []) {
+      if (exclude.has(tableId) || out.some((entry) => entry.tableId === tableId)) continue;
+      const msHeld =
+        hold.heldSince !== undefined ? Math.max(0, nowMs - hold.heldSince) : HELD_STALL_MS + 1;
+      if (msHeld <= HELD_STALL_MS) continue;
+      out.push({
+        tableId,
+        dealable: 0,
+        secsIdle: Math.round(msHeld / 1000),
+        reason: 'held_original_unstarted',
+        heldBy: [`retained_hand_refusal:${hold.code}`],
+      });
     }
     return out.sort((x, y) => y.secsIdle - x.secsIdle);
   }

@@ -703,6 +703,9 @@ const SEED_CYCLE_SEATING_BUDGET_MS = Number(
 );
 
 export class HorseFleetManager {
+  /** Throttle repeated Stable Hand refusal logs for operator-closed cash games. */
+  private operatorClosedOpenRefusalLoggedAt = new Map<string, number>();
+
   /**
    * Lightning Clusters (cash_games.lightning_enabled), read at most once a
    * minute, for the PLO5 Auto Top Up seat flag only: a Lightning Cluster
@@ -6849,11 +6852,17 @@ export class HorseFleetManager {
           continue; // cannot tell whether a human closed it: do not reopen
         }
         if (closedGame) {
-          console.log(
-            `[HorseFleet] Stable Hand open order for ${variant} ${stake.sb}/${stake.bb} on host ` +
-              `${order.hostId.slice(0, 8)} refused: game "${String((closedGame as { name?: string }).name ?? '')}" ` +
-              `is switched off by an operator, and a planner does not switch it back on`
-          );
+          const logKey = `${order.hostId}:${variant}:${stake.sb}:${stake.bb}:${String((closedGame as { id?: string }).id ?? '')}`;
+          const nowMs = Date.now();
+          const lastLogged = this.operatorClosedOpenRefusalLoggedAt.get(logKey) ?? 0;
+          if (nowMs - lastLogged >= 60 * 60_000) {
+            this.operatorClosedOpenRefusalLoggedAt.set(logKey, nowMs);
+            console.log(
+              `[HorseFleet] Stable Hand open order for ${variant} ${stake.sb}/${stake.bb} on host ` +
+                `${order.hostId.slice(0, 8)} refused: game "${String((closedGame as { name?: string }).name ?? '')}" ` +
+                `is switched off by an operator, and a planner does not switch it back on`
+            );
+          }
           continue;
         }
         /* GATE 7 (2026-09-05): the Stable Hand plans GAMES. The order used to

@@ -111,8 +111,6 @@
     "src/benchmark/GtoV31EvaluationConfig.ts",
     "src/benchmark/GtoV31Recheck.ts",
     "src/benchmark/GtoV31ReplayDigest.ts",
-    "src/benchmark/HorseLeagueComputeProcess.ts",
-    "src/benchmark/HorseLeagueComputeWorker.ts",
     "src/benchmark/HorseLeagueSpotConditioned.ts",
     "src/benchmark/JointStrengthLeague.ts",
     "src/benchmark/OmahaVariantPolicyEvidence.ts",
