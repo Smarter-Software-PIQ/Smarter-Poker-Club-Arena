@@ -615,6 +615,43 @@ test.describe('the mobile lobby chrome on production', () => {
     page,
   }, testInfo) => {
     await openLobby(page);
+    // Live post-deploy top-chrome invariant: GlobalHeader owns viewport y = 0
+    // with --ca-global-header-height published and zero sibling/fixed bars above it.
+    const liveTopChrome = await page.evaluate(() => {
+      const header = document.getElementById('global-header');
+      if (!header) return null;
+      const hRect = header.getBoundingClientRect();
+      const cssVar = document.documentElement.style.getPropertyValue('--ca-global-header-height');
+      const spVar = document.documentElement.style.getPropertyValue('--sp-header-height');
+      const ticker = document.querySelector('.mtt-ticker') as HTMLElement | null;
+      const tabBar = document.querySelector(
+        '.multi-table-page__tab-bar-wrapper'
+      ) as HTMLElement | null;
+      return {
+        top: hRect.top,
+        bottom: hRect.bottom,
+        height: hRect.height,
+        cssVar,
+        spVar,
+        tickerTop:
+          ticker && ticker.getClientRects().length > 0 ? ticker.getBoundingClientRect().top : null,
+        tabBarTop:
+          tabBar && tabBar.getClientRects().length > 0 ? tabBar.getBoundingClientRect().top : null,
+      };
+    });
+    expect(liveTopChrome, 'live lobby must mount #global-header').not.toBeNull();
+    expect(liveTopChrome!.top, 'live #global-header must own viewport y = 0').toBeLessThanOrEqual(
+      1
+    );
+    expect(liveTopChrome!.height).toBeGreaterThan(40);
+    expect(liveTopChrome!.cssVar).toMatch(/^\d+(?:\.\d+)?px$/);
+    expect(liveTopChrome!.spVar).toBe(liveTopChrome!.cssVar);
+    if (liveTopChrome!.tickerTop !== null) {
+      expect(liveTopChrome!.tickerTop).toBeGreaterThanOrEqual(liveTopChrome!.bottom - 1);
+    }
+    if (liveTopChrome!.tabBarTop !== null) {
+      expect(liveTopChrome!.tabBarTop).toBeGreaterThanOrEqual(liveTopChrome!.bottom - 1);
+    }
     await openLobbyGameSection(page, 'ALL');
     const allGames = page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true });
     await allGames.click();
@@ -826,6 +863,43 @@ test.describe('the mobile lobby chrome on production', () => {
       })
       .catch(() => null);
     await openLobby(page);
+    // Live post-deploy top-chrome invariant: GlobalHeader owns viewport y = 0
+    // with --ca-global-header-height published and zero sibling/fixed bars above it.
+    const liveTopChrome = await page.evaluate(() => {
+      const header = document.getElementById('global-header');
+      if (!header) return null;
+      const hRect = header.getBoundingClientRect();
+      const cssVar = document.documentElement.style.getPropertyValue('--ca-global-header-height');
+      const spVar = document.documentElement.style.getPropertyValue('--sp-header-height');
+      const ticker = document.querySelector('.mtt-ticker') as HTMLElement | null;
+      const tabBar = document.querySelector(
+        '.multi-table-page__tab-bar-wrapper'
+      ) as HTMLElement | null;
+      return {
+        top: hRect.top,
+        bottom: hRect.bottom,
+        height: hRect.height,
+        cssVar,
+        spVar,
+        tickerTop:
+          ticker && ticker.getClientRects().length > 0 ? ticker.getBoundingClientRect().top : null,
+        tabBarTop:
+          tabBar && tabBar.getClientRects().length > 0 ? tabBar.getBoundingClientRect().top : null,
+      };
+    });
+    expect(liveTopChrome, 'live lobby must mount #global-header').not.toBeNull();
+    expect(liveTopChrome!.top, 'live #global-header must own viewport y = 0').toBeLessThanOrEqual(
+      1
+    );
+    expect(liveTopChrome!.height).toBeGreaterThan(40);
+    expect(liveTopChrome!.cssVar).toMatch(/^\d+(?:\.\d+)?px$/);
+    expect(liveTopChrome!.spVar).toBe(liveTopChrome!.cssVar);
+    if (liveTopChrome!.tickerTop !== null) {
+      expect(liveTopChrome!.tickerTop).toBeGreaterThanOrEqual(liveTopChrome!.bottom - 1);
+    }
+    if (liveTopChrome!.tabBarTop !== null) {
+      expect(liveTopChrome!.tabBarTop).toBeGreaterThanOrEqual(liveTopChrome!.bottom - 1);
+    }
     await openLobbyGameSection(page, 'ALL');
     await page.getByRole('tab', { name: lobbyTabLabel('ALL'), exact: true }).click();
     const cards = page.locator(`${CASH_TABLE_CARD_SELECTOR}:visible`);

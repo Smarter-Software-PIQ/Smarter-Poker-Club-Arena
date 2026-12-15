@@ -255,3 +255,159 @@ test.describe('Club Arena approved Nov 29 leather & chrome global header', () =>
     }
   });
 });
+
+test.describe('GlobalHeader owns viewport y = 0 above ticker, action bar, and overlays across extreme viewports', () => {
+  const stackCss = [
+    'src/styles/design-tokens.css',
+    'src/styles/globals.css',
+    'src/components/common/Toast.css',
+    'src/components/navigation/GlobalHeader.module.css',
+    'src/components/tournament/TournamentStartingTicker.css',
+    'src/components/table/TableTabBar.css',
+    'src/pages/MultiTablePage.css',
+    'src/components/common/NavigationProgress.css',
+    'src/pages/HomePage.module.css',
+  ]
+    .map((rel) => readFileSync(join(ROOT, rel), 'utf8'))
+    .join('\n');
+
+  const EXTREME_VIEWPORTS = [
+    { label: 'narrow-phone-320', width: 320, height: 568, safeTop: 0 },
+    { label: 'notched-iphone-393', width: 393, height: 852, safeTop: 47 },
+    { label: 'zoomed-200pct-640', width: 640, height: 450, safeTop: 0 },
+    { label: 'desktop-1280', width: 1280, height: 900, safeTop: 0 },
+    { label: 'ultrawide-2560', width: 2560, height: 1440, safeTop: 0 },
+  ];
+
+  test('stacks GlobalHeader -> Ticker -> Action Bar -> QuickJoin/SessionAgg/Progress/OfflineBanner with zero overlap at every viewport extreme', async ({
+    page,
+  }) => {
+    for (const vp of EXTREME_VIEWPORTS) {
+      await page.setViewportSize({ width: vp.width, height: vp.height });
+      await page.setContent(`<!doctype html>
+      <html>
+      <head>
+        <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+        <style>
+          html, body { margin: 0; padding: 0; background: #000; }
+          ${stackCss}
+          #global-header { padding-top: ${vp.safeTop}px !important; }
+        </style>
+      </head>
+      <body>
+        <div class="multi-table-page">
+          <header id="global-header" class="header" data-artwork="approved-global-header">
+            <div class="frame" style="${frameVars}" data-membership="vip">
+              <div class="headerLeft">
+                <button type="button" class="artButton" aria-label="Open Menu"><span class="navArt navArtMenu"></span></button>
+              </div>
+              <div class="headerBrand" role="img" aria-label="Smarter.Poker"><span class="brandArt"></span></div>
+              <div class="headerRight">
+                <button type="button" class="artButton" aria-label="My Profile"><span class="profileAvatarSlot"><img src="${PHOTO}" alt="" width="64" height="64" class="profileAvatar" /></span></button>
+              </div>
+            </div>
+          </header>
+          <div class="multi-table-page__tab-bar-wrapper multi-table-page__tab-bar-wrapper--below-header">
+            <div class="table-tab-bar" role="tablist">
+              <button type="button" class="table-tab-bar__tab table-tab-bar__tab--active">Lobby</button>
+            </div>
+          </div>
+          <div class="multi-table-page__lobby-tab">
+            <div style="height: 2000px">Lobby Content</div>
+          </div>
+          <div class="multi-table-page__quickjoin-backdrop"></div>
+          <div class="multi-table-page__quickjoin" role="dialog"><div style="height: 800px">Quick Join</div></div>
+          <div class="multi-table-page__session-agg" role="dialog"><div style="height: 800px">Session Agg</div></div>
+        </div>
+        <div class="mtt-ticker" role="region" aria-label="Tournament Announcements">
+          <span class="mtt-ticker__flag">STARTING SOON</span>
+        </div>
+        <div class="nav-progress"><div class="nav-progress__bar" style="width: 50%"></div></div>
+        <div class="offlineBanner" role="alert">Offline</div>
+      </body>
+      </html>`);
+
+      // Simulate runtime CSS custom property publication performed by
+      // GlobalHeader.tsx, TournamentStartingTicker.tsx, and MultiTablePage.tsx.
+      await page.evaluate(() => {
+        const root = document.documentElement;
+        const header = document.getElementById('global-header')!;
+        const headerH = header.getBoundingClientRect().height;
+        root.style.setProperty('--ca-global-header-height', `${headerH}px`);
+        root.style.setProperty('--sp-header-height', `${headerH}px`);
+
+        const ticker = document.querySelector('.mtt-ticker') as HTMLElement;
+        ticker.style.top = `${headerH}px`;
+        ticker.style.paddingTop = '0px';
+        const tickerH = ticker.offsetHeight;
+        root.style.setProperty('--mtt-ticker-h', `${tickerH}px`);
+
+        const bar = document.querySelector('.multi-table-page__tab-bar-wrapper') as HTMLElement;
+        const barH = bar.getBoundingClientRect().height;
+        root.style.setProperty('--ca-notice-bar-height', `${barH}px`);
+      });
+
+      const rects = await page.evaluate(() => {
+        const box = (sel: string) => {
+          const el = document.querySelector(sel)!;
+          const r = el.getBoundingClientRect();
+          const z = Number(getComputedStyle(el).zIndex || '0');
+          return { top: r.top, bottom: r.bottom, height: r.height, z };
+        };
+        return {
+          header: box('#global-header'),
+          ticker: box('.mtt-ticker'),
+          tabBar: box('.multi-table-page__tab-bar-wrapper'),
+          backdrop: box('.multi-table-page__quickjoin-backdrop'),
+          quickJoin: box('.multi-table-page__quickjoin'),
+          sessionAgg: box('.multi-table-page__session-agg'),
+          navProgress: box('.nav-progress'),
+          offlineBanner: box('.offlineBanner'),
+        };
+      });
+
+      const ctx = `${vp.label} (${vp.width}x${vp.height}, safeTop=${vp.safeTop})`;
+      expect(rects.header.top, `${ctx}: GlobalHeader owns y=0`).toBe(0);
+      expect(rects.header.height, `${ctx}: GlobalHeader includes safe-area`).toBeGreaterThanOrEqual(
+        58 + vp.safeTop
+      );
+      expect(
+        rects.ticker.top,
+        `${ctx}: Ticker starts at/below GlobalHeader`
+      ).toBeGreaterThanOrEqual(rects.header.bottom - 0.5);
+      expect(rects.tabBar.top, `${ctx}: Action Bar starts at/below Ticker`).toBeGreaterThanOrEqual(
+        rects.ticker.bottom - 0.5
+      );
+      expect(
+        rects.backdrop.top,
+        `${ctx}: QuickJoin backdrop never covers GlobalHeader`
+      ).toBeGreaterThanOrEqual(rects.header.bottom - 0.5);
+      expect(rects.backdrop.z, `${ctx}: QuickJoin backdrop layers below GlobalHeader`).toBeLessThan(
+        rects.header.z
+      );
+      expect(rects.quickJoin.top, `${ctx}: QuickJoin sits below Action Bar`).toBeGreaterThanOrEqual(
+        rects.tabBar.bottom - 0.5
+      );
+      expect(
+        rects.quickJoin.bottom,
+        `${ctx}: QuickJoin stays inside viewport (scrolls internally)`
+      ).toBeLessThanOrEqual(vp.height + 1);
+      expect(
+        rects.sessionAgg.top,
+        `${ctx}: SessionAgg sits below Action Bar`
+      ).toBeGreaterThanOrEqual(rects.tabBar.bottom - 0.5);
+      expect(
+        rects.sessionAgg.bottom,
+        `${ctx}: SessionAgg stays inside viewport (scrolls internally)`
+      ).toBeLessThanOrEqual(vp.height + 1);
+      expect(
+        rects.navProgress.top,
+        `${ctx}: NavigationProgress sits below GlobalHeader`
+      ).toBeGreaterThanOrEqual(rects.header.bottom - 0.5);
+      expect(
+        rects.offlineBanner.top,
+        `${ctx}: HomePage offlineBanner sits below GlobalHeader`
+      ).toBeGreaterThanOrEqual(rects.header.bottom - 0.5);
+    }
+  });
+});

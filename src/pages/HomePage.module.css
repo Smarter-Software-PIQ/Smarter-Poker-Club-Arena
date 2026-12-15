@@ -1799,10 +1799,10 @@
    and no dot. Its slide-in and its pulse still play every time. */
 .offlineBanner {
   position: fixed;
-  top: var(--ca-global-header-height, 0px);
+  top: var(--ca-global-header-height, var(--ca-header-fallback, 0px));
   left: 0;
   right: 0;
-  z-index: 2000;
+  z-index: var(--ca-z-offline-banner, 2000);
   display: flex;
   align-items: center;
   justify-content: center;
@@ -1831,12 +1831,14 @@
   }
 }
 
+/* Reveal downward from the banner's own top edge so it never translates upward
+   across GlobalHeader during entrance. */
 @keyframes offlineSlideIn {
   from {
-    transform: translateY(-100%);
+    clip-path: inset(0 0 100% 0);
   }
   to {
-    transform: translateY(0);
+    clip-path: inset(0 0 0 0);
   }
 }
 

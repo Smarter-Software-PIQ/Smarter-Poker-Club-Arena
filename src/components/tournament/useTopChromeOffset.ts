@@ -64,7 +64,9 @@ export function useTopChromeOffset(routeKey: string): number {
     };
 
     sync(true);
-    window.addEventListener('resize', measure);
+    window.addEventListener('resize', measure, { passive: true });
+    const vv = window.visualViewport;
+    vv?.addEventListener('resize', measure, { passive: true });
     const onHeaderChange = () => sync(true);
     window.addEventListener('ca-global-header-change', onHeaderChange);
 
@@ -75,10 +77,11 @@ export function useTopChromeOffset(routeKey: string): number {
     }
     // Capture nested lobby scrolls as well as the window scroll. Position can
     // change without a resize when a sticky header reaches its scroll limit.
-    document.addEventListener('scroll', measure, true);
+    document.addEventListener('scroll', measure, { capture: true, passive: true });
 
     return () => {
       window.removeEventListener('resize', measure);
+      vv?.removeEventListener('resize', measure);
       window.removeEventListener('ca-global-header-change', onHeaderChange);
       document.removeEventListener('scroll', measure, true);
       mounts?.disconnect();
