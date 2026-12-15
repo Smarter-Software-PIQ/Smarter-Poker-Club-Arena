@@ -2,7 +2,7 @@
  * NEEDS YOUR ATTENTION (5) - ROOT-CAUSE FIXES AND HARDENING (2026-12-14)
  *
  * Pins the root-cause fixes across migration
- * `20261215001322_attention_five_funding_watch_digest_deploy_and_provider_proof.sql`,
+ * `20261215001322_attention_five_funding_watch_digest_deploy_provider_proof.sql`,
  * `20261214045424_maintenance_admission_waits_briefly_instead_of_starving.sql`,
  * and `docs/reliability-controller/alert-producer-resolution.json` so none of
  * the five 2026-12-13 digest items can quietly regress:
@@ -33,7 +33,7 @@ import { join, resolve } from 'node:path';
 
 const ROOT = resolve(__dirname, '..');
 const MIG_DIR = join(ROOT, 'supabase/migrations');
-const FIX_FILE = '20261215001322_attention_five_funding_watch_digest_deploy_and_provider_proof.sql';
+const FIX_FILE = '20261215001322_attention_five_funding_watch_digest_deploy_provider_proof.sql';
 const BREAK_FIX_FILE = '20261214045424_maintenance_admission_waits_briefly_instead_of_starving.sql';
 const REGISTRY = join(ROOT, 'docs/reliability-controller/alert-producer-resolution.json');
 const sql = readFileSync(join(MIG_DIR, FIX_FILE), 'utf8');

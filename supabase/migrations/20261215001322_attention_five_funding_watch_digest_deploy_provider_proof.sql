@@ -1,4 +1,4 @@
--- 20261215001322_attention_five_funding_watch_digest_deploy_and_provider_proof.sql
+-- 20261215001322_attention_five_funding_watch_digest_deploy_provider_proof.sql
 --
 -- ROOT-CAUSE FIXES AND HARDENING FOR THE 2026-12-13 NEEDS-YOUR-ATTENTION (5) SET:
 --
