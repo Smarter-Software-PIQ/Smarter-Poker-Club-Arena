@@ -432,6 +432,9 @@ BEGIN
 END;
 $function$;
 
+REVOKE ALL ON FUNCTION public.ca_club_members_win_loss(uuid, uuid[], text) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.ca_club_members_win_loss(uuid, uuid[], text) TO service_role;
+
 -- 3. Inlined-active-check fn_club_is_in_downline
 CREATE OR REPLACE FUNCTION public.fn_club_is_in_downline(
   p_club_id uuid,
@@ -513,6 +516,9 @@ AS $function$
           END
      );
 $function$;
+
+REVOKE ALL ON FUNCTION public.fn_can_read_club_member_data(uuid, uuid) FROM PUBLIC, anon;
+GRANT EXECUTE ON FUNCTION public.fn_can_read_club_member_data(uuid, uuid) TO authenticated, service_role;
 
 -- Exercise all four redefined readers inside a rolled-back subtransaction before commit.
 -- @probe-for: public.ca_club_members_win_loss
