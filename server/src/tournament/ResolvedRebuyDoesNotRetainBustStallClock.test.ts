@@ -347,4 +347,76 @@ describe('resolved rebuys do not manufacture a stalled tournament manager', () =
     expect(manager.requestUrgentEliminationSweepAfter).toHaveBeenCalledWith(5000);
     expect(manager.bustObservationInFlight).toBeNull();
   });
+
+  it('does not rewind bustAwaitingSinceMs behind lastBustProgressAt when a multi-bust batch drains (2026-12-14)', async () => {
+    const users = [
+      'aaaaaaaa-0000-4000-8000-000000000010',
+      'aaaaaaaa-0000-4000-8000-000000000011',
+      'aaaaaaaa-0000-4000-8000-000000000012',
+    ];
+    const manager = setup('concurrent-rebuy', users);
+    fixture.rpc.mockResolvedValue({
+      data: users.map((user_id) => ({ user_id, decision_open: false })),
+      error: null,
+    });
+    let handComplete: ((tableId: string, stacks: Array<{ stack: number }>) => void) | undefined;
+    const engine = {
+      onHandComplete: (callback: typeof handComplete) => {
+        handComplete = callback;
+      },
+      onPauseReady: vi.fn(),
+      onRestartRequired: vi.fn(),
+    };
+    Object.assign(manager, {
+      isCohortSatellite: () => false,
+      mysteryActivationMayOpenOnBust: () => false,
+      declareFieldDecidedIfOneStackRemains: vi.fn(),
+      horseRebuyOfferMayHaveOpened: vi.fn(),
+      eliminatePlayer: vi.fn(),
+    });
+    manager.gameServer.getTableEngine = (id: string) => manager.tableEngines.get(id);
+    manager.tableEngines.set('another-table', engine);
+    manager.wireEliminationWake(engine);
+
+    let call = 0;
+    manager.eliminatePlayer.mockImplementation(async () => {
+      call++;
+      if (call === 1) {
+        // A new bust arrives on another table early in a 135-second 3-bust batch.
+        vi.setSystemTime(132_000);
+        handComplete!('another-table', [{ stack: 0 }, { stack: 2000 }]);
+        vi.setSystemTime(180_000);
+      } else if (call === 2) {
+        vi.setSystemTime(230_000);
+      } else {
+        vi.setSystemTime(265_000);
+      }
+      return true;
+    });
+
+    await manager.runEliminationSweep(new AbortController().signal);
+    expect(manager.eliminatePlayer).toHaveBeenCalledTimes(3);
+    // Must NOT rewind to 132_000 (which would make msBustWaiting = 133_000 >= 120_000!).
+    expect(manager.bustAwaitingSinceMs).toBe(230_000);
+    expect(manager.getStalledEliminationSweep(265_000)).toMatchObject({
+      msInFlight: 0,
+      msBustWaiting: 35_000,
+    });
+  });
+
+  it('advances bustAwaitingSinceMs on partial tryTournamentRebuys progress when some players proceed to elimination (2026-12-14)', async () => {
+    const users = ['aaaaaaaa-0000-4000-8000-000000000020', 'aaaaaaaa-0000-4000-8000-000000000021'];
+    const manager = setup('concurrent-rebuy', users);
+    manager.tryTournamentRebuys.mockResolvedValue({
+      rebought: new Set([users[0]]),
+      deferredUntil: new Map(),
+      answered: new Set(),
+    });
+    // Fail the rebuy decision read for the remaining player so the sweep stops right after tryTournamentRebuys.
+    fixture.rpc.mockResolvedValue({ data: null, error: { message: 'transient' } });
+    await manager.runEliminationSweep(new AbortController().signal);
+    // Partial rebuy progress refreshed the wait clock from 1_000 to 130_000.
+    expect(manager.bustAwaitingSinceMs).toBe(130_000);
+    expect(manager.getStalledEliminationSweep(130_000)).toBeNull();
+  });
 });

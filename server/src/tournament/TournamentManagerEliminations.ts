@@ -1137,9 +1137,22 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         // its length is not a pending-bust count. A newer hand observed while
         // awaiting I/O keeps the exact first new hand's observation time.
         const pendingBustIds = new Set(busted.map((player) => player.user_id));
+        let lastBustProgressAt = 0;
         const recordBustProgress = (): void => {
+          const now = Date.now();
+          if (pendingBustIds.size > 0) {
+            lastBustProgressAt = now;
+            this.bustAwaitingSinceMs = now;
+            return;
+          }
+          // When a multi-bust batch drains its final player after earlier
+          // busts committed in this same pass, never rewind the wait clock
+          // behind the last committed bust — otherwise a new bust observed near
+          // batch start snaps msBustWaiting > 120s and false-triggers a
+          // successor drain while the sweep is actively making progress.
+          const observedAt = bustObservation.firstNewBustAt;
           this.bustAwaitingSinceMs =
-            pendingBustIds.size > 0 ? Date.now() : (bustObservation.firstNewBustAt ?? 0);
+            observedAt !== null ? Math.max(observedAt, lastBustProgressAt) : 0;
         };
 
         this.unresolvedBustsInSweepCycle = (busted?.length ?? 0) > 0;
@@ -1423,13 +1436,15 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           if (rebought.size > 0) {
             for (const userId of rebought) pendingBustIds.delete(userId);
             busted = busted.filter((b) => !rebought.has(b.user_id));
+            // Partial rebuy progress is real bust progress: advance the wait
+            // clock even when remaining players still proceed to elimination.
+            recordBustProgress();
             if (busted.length === 0) {
               // The rebuy transaction owns its exact playable chair and stack.
               // This process consumes only the success receipt; it never scans
               // for a seatless roster or performs a later compensating write.
               // These busts have been resolved, so their old wait cannot
               // trigger a successor. Any untouched batch keeps a fresh clock.
-              recordBustProgress();
               break bustedBatch; // everyone bought back in; continue toward balance
             }
           }

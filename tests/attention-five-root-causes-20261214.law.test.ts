@@ -63,8 +63,9 @@ describe('Needs Your Attention (5) root-cause fixes and hardening (2026121500132
     expect(sql).toMatch(/^-- @live-proof: /m);
     expect(sql).toMatch(/^-- @probe-exempt: public\.fn_ca_free_buy_funding_watch /m);
     expect(sql).toMatch(/^-- @probe-exempt: public\.fn_provider_account_observe /m);
-    expect(sql).toMatch(/^-- @probe-for: public\.fn_sp_daily_digest$/m);
+    expect(sql).toMatch(/^-- @probe-exempt: public\.fn_sp_daily_digest /m);
     expect(sql).toMatch(/^-- @probe-for: public\.fn_sp_original_alert_proof$/m);
+    expect(sql).not.toContain("public.fn_sp_daily_digest('2026-12-13'");
     for (const pre of [
       '6cd2d16f491fb84dfd7e155eb859f27a',
       '593ff831eae0bee9da9a02a9dd5b6200',

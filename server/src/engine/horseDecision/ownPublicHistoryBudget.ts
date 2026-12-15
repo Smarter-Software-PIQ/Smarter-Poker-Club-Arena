@@ -23,7 +23,10 @@ export type HorseHistoryRetentionRefusal =
   | 'retention_capacity';
 
 export class HorseHistoryRetentionBudget {
-  private readonly claims = new Map<object, { bytes: number; evict: () => void }>();
+  private readonly claims = new Map<
+    object,
+    { bytes: number; evict: () => void; preferEvict: boolean }
+  >();
   private retained = 0;
   constructor(
     private readonly maxBytes = HISTORY_AGGREGATE_MAX_BYTES,
@@ -37,6 +40,13 @@ export class HorseHistoryRetentionBudget {
     if (!claim) return;
     this.retained -= claim.bytes;
     this.claims.delete(owner);
+  }
+  /** Mark a retained payload as already acknowledged by its worker shard so
+   * budget pressure reclaims worker-held backup buffers before evicting
+   * unacknowledged or in-flight loads (2026-12-14). */
+  setPreferEvict(owner: object, preferEvict: boolean): void {
+    const claim = this.claims.get(owner);
+    if (claim) claim.preferEvict = preferEvict;
   }
   /** Same-isolate admission for a synchronous representation of an exact retained packet.
    * This does not grow a claim, evict an original or guarantee V8 allocation. */
@@ -101,18 +111,22 @@ export class HorseHistoryRetentionBudget {
       return refuse('heap_headroom');
     while (this.retained - prior + bytes > this.maxBytes) {
       let victim: object | undefined;
-      for (const key of this.claims.keys())
-        if (key !== owner) {
+      for (const [key, claim] of this.claims) {
+        if (key === owner) continue;
+        if (claim.preferEvict) {
           victim = key;
           break;
         }
+        if (victim === undefined) victim = key;
+      }
       if (!victim) return refuse('retention_capacity');
       const callback = this.claims.get(victim)!.evict;
       this.release(victim);
       callback();
     }
+    const existingPreferEvict = this.claims.get(owner)?.preferEvict ?? false;
     this.retained += bytes - prior;
-    this.claims.set(owner, { bytes, evict });
+    this.claims.set(owner, { bytes, evict, preferEvict: existingPreferEvict });
     return true;
   }
   status(): { encodedBytes: number; maxEncodedBytes: number; reservations: number } {

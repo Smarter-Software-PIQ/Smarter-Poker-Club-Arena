@@ -3198,6 +3198,14 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
    * a Horse reads the same number the felt shows. null when there is no
    * honest number to ask for.
    */
+  /** Shared in-flight board-pricing cache for identical all-in equity requests
+   * on the same hand/board/pots (prevents duplicate exact jobs when both felt
+   * broadcastAllInEquity and horse requestHorseRitEquity price the same spot). */
+  private cachedAllInEquityPricing: {
+    key: string;
+    promises: Array<Promise<number[]>>;
+  } | null = null;
+
   protected allInEquityRequest(
     allInPlayers: import('../types.js').SeatPlayer[],
     board: import('../types.js').Card[],
@@ -3269,8 +3277,19 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
     // there pushes the numbers further from the card that caused them. The
     // worker pool is concurrent by construction; ask it for every board at
     // once.
-    const priceBoards = () =>
-      allBoards.map((b, boardIndex) =>
+    const requestCacheKey = [
+      this.handCount,
+      equityVariant,
+      requestedBoardKey,
+      hands.map((hand) => hand.map((card) => `${card.rank}${card.suit}`).join(',')).join(';'),
+      discarded.map((card) => `${card.rank}${card.suit}`).join(','),
+      (equityPots ?? []).map((p) => `${p.amount}:${p.eligible.join(',')}`).join(';'),
+    ].join('#');
+    const priceBoards = () => {
+      if (this.cachedAllInEquityPricing?.key === requestCacheKey) {
+        return this.cachedAllInEquityPricing.promises;
+      }
+      const promises = allBoards.map((b, boardIndex) =>
         getEquityPool().estimateEquity(
           hands,
           b,
@@ -3288,6 +3307,16 @@ export abstract class ServerTableEngineRunout extends ServerTableEngineTurns {
           }
         )
       );
+      const entry = { key: requestCacheKey, promises };
+      this.cachedAllInEquityPricing = entry;
+      // Never retain a failed or timed-out worker computation for later callers.
+      void Promise.all(promises).catch(() => {
+        if (this.cachedAllInEquityPricing === entry) {
+          this.cachedAllInEquityPricing = null;
+        }
+      });
+      return promises;
+    };
     return { controller: equityController, hands, allBoards, requestedBoardKey, priceBoards };
   }
 

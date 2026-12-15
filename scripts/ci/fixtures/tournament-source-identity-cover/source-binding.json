@@ -10,7 +10,7 @@
   "sourceFiles": {
     "docs/changelog/2026-10-29-tournament-source-identity-cover.md": "563c6c15b9e27de6cdf443ba9175e8f1831279f3b5110799f67a0deefc6fcf25",
     "docs/laws.d/tournament-source-identities-keep-narrow-physical-coverage.md": "35e2fed8e6d6de6270568bc1fbe040c285f104400d960fa5ac82d6ccd56b60ae",
-    "scripts/ci/apply-recorded-migration.mjs": "a2b133cd087bff653efc05c3eea7598098059e2ab0aa96bea41a91cb8e475cdf",
+    "scripts/ci/apply-recorded-migration.mjs": "7d2ebf434f2b80423e338cf1f09a8c8c30311e862d5fbaf0f5c5cd9c6aaee0ee",
     "scripts/ci/fixtures/tournament-source-identity-cover/README.md": "69a44db7363317740ec41fa7bd477d8b5930e4794aa67ecf1a26fa18170825db",
     "scripts/ci/fixtures/tournament-source-identity-cover/actual-table-authority.json": "49ec49708441d27f3d37467659953464890439b0d508d04f5280ae35ab1dc648",
     "scripts/ci/fixtures/tournament-source-identity-cover/meaningful-table-contract.json": "62c3fe9a746c851433e3b5c70089448f634e9433326250a21ef569eb6e511f86",
@@ -218,5 +218,11 @@
     "after": "a2b133cd087bff653efc05c3eea7598098059e2ab0aa96bea41a91cb8e475cdf",
     "review": "Reviewed exact 10-line diff. Additions only: one import of runPostCommitLiveProofs from scripts/ci/migration-live-proof-runner.mjs (which reuses check-migrations-are-live.mjs's inlineDeclaredProofs and proofIsRunnable) and a post-COMMIT call placed strictly after atomic history readback and '[apply] APPLIED'. When a migration declares one or more '-- @live-proof:' expressions, each runs inside its own BEGIN READ ONLY ... ROLLBACK transaction on the same connection, logging '[live-proof] PASS' or failing loudly with exit 1 on false/null/error/unrunnable proofs. Zero-proof migrations, --dry-run, ALREADY-APPLIED, concurrent index preambles, cash HASH recovery, settlement/accounting/thaw/window routes, atomic history binding, lock backoff, and transaction_timeout bounds are byte-identical. Unit & end-to-end tests: tests/unit/applyMigrationLiveProof.test.ts. No financial, native-fixture or production qualification is restamped or claimed.",
     "reason": "Audits #346 & #348 P3: check-migrations-are-live.mjs skips @live-proof: expressions when schema_migrations matches by name, so broken @live-proof: assertions went unexecuted on ordinary applies."
+  },
+  "atomicCommitIgnoresTrailingComments20261214": {
+    "path": "scripts/ci/apply-recorded-migration.mjs",
+    "before": "a2b133cd087bff653efc05c3eea7598098059e2ab0aa96bea41a91cb8e475cdf",
+    "after": "7d2ebf434f2b80423e338cf1f09a8c8c30311e862d5fbaf0f5c5cd9c6aaee0ee",
+    "review": "Reviewed exact diff. Only the single atomicSQL COMMIT-binding regex in apply-recorded-migration.mjs changes so it anchors to the final uncommented COMMIT; on its own line and ignores trailing blank lines or `-- ...` comment lines (such as rollback notes ending in `-- COMMIT;`). Previously the regex matched `-- COMMIT;` inside a trailing comment, placing the atomic schema_migrations insert inside the comment so production refused the migration with claim unrecorded (#13398/#13402, 2026-12-14). All concurrent preamble, recovery, admission, budget, and live-proof logic is byte-identical. No financial, native-fixture, or production qualification is restamped or claimed."
   }
 }

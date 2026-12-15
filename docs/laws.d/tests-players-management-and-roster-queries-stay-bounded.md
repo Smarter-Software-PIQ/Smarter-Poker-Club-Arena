@@ -1,0 +1,3 @@
+# tests/players-management-and-roster-queries-stay-bounded.law.test.ts
+
+Guards Players Management, Member Detail, Club Data, and Cash Lobby query bounds: pins ca_club_member_fee_totals to read whole rake-share days from ca_club_rake_daily_user with materialized share CTEs, pins ca_club_members_win_loss to set-based authorization/jackpot/MTT queries without N+1 per-user function loops, pins fn_can_read_club_member_data against redundant per-row fn_club_cashier_scope calls, and retains all four covering/partial indexes (idx_ca_club_rake_daily_user_cover, idx_ca_club_member_tournament_fee_daily_cover, idx_member_record_daily_facts_club_user_cover, idx_tables_club_cash_night_parked).
