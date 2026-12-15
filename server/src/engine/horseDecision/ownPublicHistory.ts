@@ -387,12 +387,6 @@ export interface HorseOwnPublicHistoryCacheStatus {
 type CacheEntry = {
   packet?: HorseOwnPublicHistoryPacket;
   serialized?: { payload: Buffer; digest: string; availableAtMs: number; utf8Bytes: number };
-  /** Preserved when the 512 MiB payload retention budget reclaims `serialized`
-   * from an already-acknowledged entry so subsequent turns on the same worker
-   * shard do not re-query Postgres until the worker actually sends a null ACK
-   * (2026-12-14). */
-  acknowledgedDigest?: string;
-  acknowledgedAvailableAtMs?: number;
   readRefusal?: { cutoffMs: number; reason: HorseHistoryReadReason };
   acknowledged: boolean;
   settled: boolean;
@@ -462,11 +456,7 @@ export class HorseOwnPublicHistoryCache {
     const known = this.entries.get(key);
     if (
       known &&
-      (known.acknowledged ||
-        !known.settled ||
-        known.packet ||
-        known.serialized ||
-        cutoffMs < known.retryAfterMs)
+      (!known.settled || known.packet || known.serialized || cutoffMs < known.retryAfterMs)
     ) {
       delete known.readRefusal;
       if (known.acknowledged) return undefined;
@@ -517,27 +507,7 @@ export class HorseOwnPublicHistoryCache {
       retryAfterMs: cutoffMs + HORSE_HISTORY_RETRY_COOLDOWN_MS,
     };
     const evict = () => {
-      if (this.entries.get(key) === entry) {
-        if (entry.acknowledged) {
-          // Reclaim only the off-heap payload bytes from the 512 MiB retention
-          // budget while preserving the lightweight ACK record (~100 B). The
-          // worker shard still holds this history in worker memory; deleting
-          // the entry here caused an infinite 4.7 calls/s Postgres disk-read
-          // thrashing storm (166 GB / 71% of DB reads on 2026-12-15). A later
-          // worker null ACK clears `acknowledged` and reloads cleanly from DB.
-          if (entry.packet !== undefined) {
-            this.decodedPacketCount--;
-            entry.packet = undefined;
-          }
-          if (entry.serialized !== undefined) {
-            this.serializedPacketCount--;
-            this.retainedSerializedUtf8Bytes -= entry.serialized.utf8Bytes;
-            entry.serialized = undefined;
-          }
-          return;
-        }
-        this.deleteEntry(key);
-      }
+      if (this.entries.get(key) === entry) this.deleteEntry(key);
       entry.packet = undefined;
       entry.serialized = undefined;
     };
@@ -666,9 +636,8 @@ export class HorseOwnPublicHistoryCache {
     if (this.disposed) return 'unavailable';
     const key = horseObserverReadContextKey(context);
     const entry = key ? this.entries.get(key) : undefined;
-    if (entry?.acknowledged) return 'available';
     return entry?.packet || entry?.serialized
-      ? entry.readRefusal !== undefined
+      ? !entry.acknowledged && entry.readRefusal !== undefined
         ? 'unavailable'
         : 'available'
       : entry?.settled
@@ -688,10 +657,7 @@ export class HorseOwnPublicHistoryCache {
       entry && entry.readRefusal !== undefined && !refused && (entry.packet || entry.serialized)
         ? 'available'
         : this.state(context);
-    const availableAt =
-      entry?.packet?.availableAtMs ??
-      entry?.serialized?.availableAtMs ??
-      (entry?.acknowledged ? entry.acknowledgedAvailableAtMs : undefined);
+    const availableAt = entry?.packet?.availableAtMs ?? entry?.serialized?.availableAtMs;
     const reason: HorseHistoryReadReason = this.disposed
       ? 'cache_disposed'
       : availableAt !== undefined
@@ -720,25 +686,8 @@ export class HorseOwnPublicHistoryCache {
     const entry = key ? this.entries.get(key) : undefined;
     if (!entry) return;
     const wasAck = entry.acknowledged;
-    const expectedDigest =
-      entry.packet?.digest ?? entry.serialized?.digest ?? entry.acknowledgedDigest;
-    entry.acknowledged = digest !== null && digest === expectedDigest;
-    if (entry.acknowledged) {
-      entry.acknowledgedDigest = expectedDigest;
-      entry.acknowledgedAvailableAtMs =
-        entry.packet?.availableAtMs ??
-        entry.serialized?.availableAtMs ??
-        entry.acknowledgedAvailableAtMs;
-      this.retentionBudget.setPreferEvict(entry, true);
-    } else if (wasAck) {
-      this.retentionBudget.setPreferEvict(entry, false);
-      // Worker reported a null/mismatched ACK (eviction or restart). If the
-      // main-thread payload was reclaimed under budget pressure, clear cooldown
-      // so the next turn reloads cleanly from DB instead of stalling.
-      if (!entry.packet && !entry.serialized) {
-        entry.retryAfterMs = 0;
-      }
-    }
+    entry.acknowledged =
+      digest !== null && digest === (entry.packet?.digest ?? entry.serialized?.digest);
     if (entry.acknowledged !== wasAck) {
       this.acknowledgedCount += entry.acknowledged ? 1 : -1;
     }

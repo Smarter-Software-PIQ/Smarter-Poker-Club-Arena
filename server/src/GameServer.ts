@@ -11642,19 +11642,11 @@ export class GameServer {
   static readonly STUCK_TOURNAMENT_HANDOFF_SPACING_MS = 10 * 60_000;
   /**
    * An admitted elimination sweep normally settles inside its 5 s work budget
-   * plus one 15 s Supabase attempt. Two minutes stuck in a single step or with
-   * an unrecorded bust waiting means it is stalled and no bust of that event
-   * can be recorded (see
+   * plus one 15 s Supabase attempt. Two minutes in flight means it is stalled
+   * and no bust of that event can be recorded (see
    * TournamentManagerBase.requestSuccessorForStalledEliminationSweep).
    */
   static readonly STALLED_ELIMINATION_SWEEP_MS = 2 * 60_000;
-  /**
-   * Hard upper bound on a single elimination sweep that keeps advancing steps
-   * (keeping `msInStep` and `msBustWaiting` below 2 minutes) yet never finishes
-   * its pass. Catches step-cycling livelocks without interrupting a healthy
-   * 20-bust batch recording smoothly under transient DB contention.
-   */
-  static readonly STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS = 10 * 60_000;
   private stalledSweepLastHandoffAt?: Map<string, number>;
   private stuckTournamentTableSince?: Map<string, number>;
   private stuckTournamentTableHandoffs?: Map<string, number>;
@@ -11800,20 +11792,10 @@ export class GameServer {
     const sweepLastAt$ = (this.stalledSweepLastHandoffAt ??= new Map());
     for (const [tournamentId, manager] of this.tournamentEngines) {
       const stalled = manager.getStalledEliminationSweep?.(now);
-      if (!stalled) continue;
-      // An elimination sweep recording a large bust batch advances
-      // `noteEliminationSweepStep` and resets `bustAwaitingSinceMs` on every
-      // recorded bust. Checking `msInFlight >= 2m` alone falsely triggered
-      // full-tournament successor drains (69-145 s freezes) while `msInStep`
-      // and `msBustWaiting` were 2-8 s (Prime Time Free Buy, 2026-12-15).
-      // Gate the 2-minute trigger on actual step stall (`msInStep` when a
-      // step is tracked, falling back to `msInFlight` when `step === null`)
-      // or `msBustWaiting`, with a 10-minute absolute livelock ceiling.
-      const msInCurrentStep = stalled.step !== null ? stalled.msInStep : stalled.msInFlight;
       if (
-        msInCurrentStep < GameServer.STALLED_ELIMINATION_SWEEP_MS &&
-        stalled.msBustWaiting < GameServer.STALLED_ELIMINATION_SWEEP_MS &&
-        stalled.msInFlight < GameServer.STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS
+        !stalled ||
+        (stalled.msInFlight < GameServer.STALLED_ELIMINATION_SWEEP_MS &&
+          stalled.msBustWaiting < GameServer.STALLED_ELIMINATION_SWEEP_MS)
       )
         continue;
       const last = sweepLastAt$.get(tournamentId) ?? lastAt$.get(tournamentId);

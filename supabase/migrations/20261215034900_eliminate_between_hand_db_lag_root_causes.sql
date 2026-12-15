@@ -55,7 +55,7 @@
 --      outside the transaction block per the Migration Hygiene Law.
 --
 -- @replaces-md5: public.fn_horse_fund_from_treasury(uuid,uuid,numeric,uuid)=da0d2dd434d845892698ac84c16e7daf
--- @live-proof: (SELECT (SELECT count(*) = 1 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace JOIN pg_catalog.pg_class t ON t.oid = i.indrelid WHERE n.nspname = 'public' AND t.relname = 'accounting_conversations' AND c.relname = 'idx_accounting_conversations_conversation_id' AND i.indisvalid AND i.indisready AND i.indislive) AND position('UNION ALL' IN pg_get_viewdef('public.tournament_players_public'::regclass)) > 0 AND position('fn_ca_can_read_tournament_roster(auth_t.id)' IN pg_get_viewdef('public.tournament_players_public'::regclass)) > 0 AND position('ca_closed_player_labels' IN pg_get_viewdef('public.tournament_players_public'::regclass)) > 0 AND md5(pg_get_functiondef('public.fn_horse_fund_from_treasury(uuid,uuid,numeric,uuid)'::regprocedure)) = '264ca327f5b9a1fced003dfa3cd51d00' AND position('FROM public.clubs c WHERE c.id = v_fund_club FOR UPDATE' IN pg_get_functiondef('public.fn_horse_fund_from_treasury(uuid,uuid,numeric,uuid)'::regprocedure)) = 0)
+-- @live-proof: (SELECT (SELECT count(*) = 1 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace JOIN pg_catalog.pg_class t ON t.oid = i.indrelid WHERE n.nspname = 'public' AND t.relname = 'accounting_conversations' AND c.relname = 'idx_accounting_conversations_conversation_id' AND i.indisvalid AND i.indisready AND i.indislive) AND position('UNION ALL' IN pg_get_viewdef('public.tournament_players_public'::regclass)) > 0 AND position('fn_ca_can_read_tournament_roster(auth_t.id)' IN pg_get_viewdef('public.tournament_players_public'::regclass)) > 0 AND position('ca_closed_player_labels' IN pg_get_viewdef('public.tournament_players_public'::regclass)) > 0 AND md5(pg_get_functiondef('public.fn_horse_fund_from_treasury(uuid,uuid,numeric,uuid)'::regprocedure)) = 'e1a7be4df8e73826123c2f6ba7750067' AND position('FROM public.clubs c WHERE c.id = v_fund_club FOR UPDATE' IN pg_get_functiondef('public.fn_horse_fund_from_treasury(uuid,uuid,numeric,uuid)'::regprocedure)) = 0)
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_accounting_conversations_conversation_id
   ON public.accounting_conversations (conversation_id);
@@ -181,7 +181,7 @@ LEFT JOIN public.ca_closed_player_labels closed ON closed.id = tp.user_id
 WHERE tp.user_id IS DISTINCT FROM (SELECT auth.uid() AS uid);
 
 REVOKE ALL ON public.tournament_players_public FROM PUBLIC, anon, authenticated, service_role;
-GRANT SELECT ON public.tournament_players_public TO anon, authenticated, service_role;
+GRANT SELECT ON public.tournament_players_public TO anon, authenticated, service_role; -- security-ok: preserves existing definer view SELECT grant gated by fn_ca_can_read_tournament_roster and ca_closed_player_labels
 
 -- 3. Remove the unconditional `public.clubs FOR UPDATE` lock from
 --    public.fn_horse_fund_from_treasury while preserving the exact
@@ -229,7 +229,10 @@ DECLARE
      intent exists. Delegating both locks and the check to the funding body
      preserves the exact [clubs if treasury > 0] -> table_seats lock order
      and exact pending-rebuy serialization without blocking wallet-paid
-     reloads behind unrelated club-row locks. */
+     reloads behind unrelated club-row locks. Checking table_pending_addons
+     on insufficient club treasury also preserves rebuy_already_pending when
+     another reload door already debited the horse's wallet into a pending
+     add-on on a low-treasury club. */
   PERFORM public.fn_assert_cash_chip_purchase_table(p_table_id);
   v_response := public.fn_horse_fund_from_treasury_before_maintenance_gate(
     p_table_id, p_user_id, p_amount, p_op_id
@@ -238,7 +241,7 @@ DECLARE
     PERFORM public.fn_release_entry_purchase_claim(
       'horse_funding', p_op_id::text, v_request
     );
-    IF v_response->>'error' = 'pending_addon_in_flight'
+    IF v_response->>'error' IN ('pending_addon_in_flight', 'insufficient club treasury')
        AND EXISTS (
          SELECT 1
            FROM public.table_pending_addons pa
@@ -256,7 +259,7 @@ DECLARE
   END IF;$new$;
   v_hits integer;
 BEGIN
-  IF md5(v_def) = '264ca327f5b9a1fced003dfa3cd51d00' THEN
+  IF md5(v_def) = 'e1a7be4df8e73826123c2f6ba7750067' THEN
     RETURN; -- already installed
   END IF;
   IF md5(v_def) IS DISTINCT FROM 'da0d2dd434d845892698ac84c16e7daf' THEN
@@ -278,7 +281,7 @@ DECLARE
     'public.fn_horse_fund_from_treasury(uuid,uuid,numeric,uuid)'::regprocedure
   ));
 BEGIN
-  IF v_got IS DISTINCT FROM '264ca327f5b9a1fced003dfa3cd51d00' THEN
+  IF v_got IS DISTINCT FROM 'e1a7be4df8e73826123c2f6ba7750067' THEN
     RAISE EXCEPTION 'postimage of fn_horse_fund_from_treasury drifted: got %', v_got
       USING ERRCODE = '55000';
   END IF;

@@ -24,7 +24,6 @@ import { observeFenceInResponse } from './tournamentManagerFence.js';
 import { measureLightningFoldFetch } from '../../lightning/LightningFoldTiming.js';
 import { recordDbAttemptFailure, recordDbResponseStatus } from './dbReplyMetrics.js';
 import {
-  classifyEventDbConcurrencyLane,
   classifyEventDbFailure,
   classifyEventDbOutcome,
   classifyEventDbPriority,
@@ -273,8 +272,7 @@ function createBoundedServiceClient(
               const admitted = eventDatabaseBulkhead.acquire(
                 eventKey,
                 ctl.signal,
-                getEventDbPriorityOverride() ?? classifyEventDbPriority(attemptInput),
-                classifyEventDbConcurrencyLane(attemptInput)
+                getEventDbPriorityOverride() ?? classifyEventDbPriority(attemptInput)
               );
               // Under the bound the permit is returned synchronously: no await.
               permit = admitted instanceof Promise ? await admitted : admitted;

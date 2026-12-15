@@ -1,5 +1,4 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { GameServer } from '../GameServer.js';
 import { TournamentManagerBase } from './TournamentManagerBase.js';
 
 /*
@@ -140,85 +139,5 @@ describe('a stalled elimination sweep hands the event to a fresh generation', ()
     expect(m.requestSuccessorForStalledEliminationSweep()).toBe(false);
     expect(a.pauseAfterHand).not.toHaveBeenCalled();
     expect(m.gameServer.handTournamentToSuccessorGeneration).not.toHaveBeenCalled();
-  });
-
-  it('does not trigger a full-tournament successor drain while an elimination sweep is actively making step progress (2026-12-14)', () => {
-    const now = 500_000;
-    const makeServer = (
-      stalled: ReturnType<TournamentManagerBase['getStalledEliminationSweep']>
-    ) => {
-      const requestSuccessorForStalledEliminationSweep = vi.fn(() => true);
-      const server = Object.create(GameServer.prototype) as any;
-      server.tableEngines = new Map();
-      server.tournamentEngines = new Map([
-        [
-          '2260af9e-0000-4000-8000-000000000001',
-          {
-            getTableIds: () => [],
-            getTablesFailingAdmission: () => [],
-            getStalledEliminationSweep: () => stalled,
-            requestSuccessorForStalledEliminationSweep,
-          },
-        ],
-      ]);
-      return { server, requestSuccessorForStalledEliminationSweep };
-    };
-
-    // Exact Prime Time Free Buy false positive: 131 s total sweep time recording a
-    // large bust batch, while both oldest bust wait and current eliminatePlayer step
-    // are only 7 s old. Must NOT freeze the entire tournament for a successor drain.
-    const activeBatch = makeServer({
-      msInFlight: 131_000,
-      msBustWaiting: 7_000,
-      stage: 1,
-      step: 'eliminatePlayer',
-      msInStep: 7_000,
-    });
-    activeBatch.server.escalateStuckTournamentTables(now);
-    expect(activeBatch.requestSuccessorForStalledEliminationSweep).not.toHaveBeenCalled();
-
-    // Truly hung inside a tracked step (>= 2 min): MUST still trigger immediately.
-    const hungStep = makeServer({
-      msInFlight: 131_000,
-      msBustWaiting: 7_000,
-      stage: 1,
-      step: 'eliminatePlayer',
-      msInStep: GameServer.STALLED_ELIMINATION_SWEEP_MS,
-    });
-    hungStep.server.escalateStuckTournamentTables(now);
-    expect(hungStep.requestSuccessorForStalledEliminationSweep).toHaveBeenCalledTimes(1);
-
-    // No step tracked (step === null) with msInFlight >= 2 min: falls back to msInFlight.
-    const untrackedHang = makeServer({
-      msInFlight: GameServer.STALLED_ELIMINATION_SWEEP_MS,
-      msBustWaiting: 0,
-      stage: -1,
-      step: null,
-      msInStep: 0,
-    });
-    untrackedHang.server.escalateStuckTournamentTables(now);
-    expect(untrackedHang.requestSuccessorForStalledEliminationSweep).toHaveBeenCalledTimes(1);
-
-    // Bust waiting >= 2 min even if step keeps advancing: MUST trigger immediately.
-    const bustStarved = makeServer({
-      msInFlight: 10_000,
-      msBustWaiting: GameServer.STALLED_ELIMINATION_SWEEP_MS,
-      stage: 1,
-      step: 'db:tournament_players',
-      msInStep: 5_000,
-    });
-    bustStarved.server.escalateStuckTournamentTables(now);
-    expect(bustStarved.requestSuccessorForStalledEliminationSweep).toHaveBeenCalledTimes(1);
-
-    // Step-cycling livelock past absolute 10-minute ceiling: MUST still trigger.
-    const livelock = makeServer({
-      msInFlight: GameServer.STALLED_ELIMINATION_SWEEP_MAX_IN_FLIGHT_MS,
-      msBustWaiting: 0,
-      stage: 1,
-      step: 'db:tournament_players',
-      msInStep: 3_000,
-    });
-    livelock.server.escalateStuckTournamentTables(now);
-    expect(livelock.requestSuccessorForStalledEliminationSweep).toHaveBeenCalledTimes(1);
   });
 });
