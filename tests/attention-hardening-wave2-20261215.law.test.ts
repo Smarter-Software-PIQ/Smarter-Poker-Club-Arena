@@ -62,7 +62,8 @@ describe('Needs Your Attention (5) Wave 2 systemic hardening (20261215062500)', 
     expect(latest.sql).toContain('gtd_to AS (');
     expect(latest.sql).toContain('gtd_from AS (');
     expect(latest.sql).toContain('gtd_sup AS (');
-    expect(latest.sql).toContain("SET schedule = '13,43 * * * *'");
+    expect(latest.sql).toContain("PERFORM cron.alter_job(v_job_id, schedule := '13,43 * * * *');");
+    expect(latest.sql).not.toMatch(/\bUPDATE\s+cron\.job\b/i);
   });
 
   it('LAW 2: fn_sp_original_alert_proof proves ProviderAccountWatchCoverageGap and DailyDigest.break_failed deterministically', () => {
