@@ -34,6 +34,7 @@ import { readFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
+import { sliceMethod } from './helpers/sourceWindow';
 
 const REPO = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (rel: string) => readFileSync(join(REPO, rel), 'utf8');
@@ -50,9 +51,7 @@ describe('between-hand lag engine and client root causes stay closed', () => {
     expect(elim).toContain('Math.max(observedAt, lastBustProgressAt)');
 
     const mgr = read('server/src/tournament/TournamentManager.ts');
-    const serveIdx = mgr.indexOf('protected override async serveParkedBoundaryBalanceWithinSweep(');
-    expect(serveIdx).toBeGreaterThan(-1);
-    const serveBlock = mgr.slice(serveIdx, serveIdx + 500);
+    const serveBlock = sliceMethod(mgr, 'serveParkedBoundaryBalanceWithinSweep(');
     expect(serveBlock).toContain("this.noteEliminationSweepStep('boundary_balance')");
   });
 
