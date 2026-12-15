@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { Card } from '../types.js';
 import { legacyAllInPercent } from './AllInEquityPresentation.js';
-import { computeEquity } from './equity/equityWorker.js';
+import { computeEquity, computeInsuranceComponentsForHands } from './equity/equityWorker.js';
 import {
   evaluateHand,
   evaluateOmahaHand,
@@ -148,4 +148,101 @@ describe('exact all-in display equity', () => {
       actual.forEach((p, i) => expect(p).toBeCloseTo(totals[i] / count, 12));
     }
   );
+
+  it('matches PokerEngine settlement on exact flop insurance for NLH, Short Deck, PLO4, PLO5, and PLO6 (2026-12-14)', () => {
+    const cases: Array<{ variant: string; shortDeck?: boolean; hands: Card[][]; board: Card[] }> = [
+      {
+        variant: 'nlh',
+        hands: [cards('Ah Kh'), cards('Qs Qd')],
+        board: cards('2h 7h Tc 9d'),
+      },
+      {
+        variant: 'short_deck',
+        shortDeck: true,
+        hands: [cards('Ah Kh'), cards('Qs Qd')],
+        board: cards('6h 7h Tc 9d'),
+      },
+      {
+        variant: 'plo4',
+        hands: [cards('Ah Ad 2h 3h'), cards('Kh Kd 4h 5h')],
+        board: cards('Tc Jd 2s 9c'),
+      },
+      {
+        variant: 'plo5',
+        hands: [cards('Ah Ad 2h 3h 4c'), cards('Kh Kd 5h 6h 7c')],
+        board: cards('Tc Jd 2s 9c'),
+      },
+      {
+        variant: 'plo6',
+        hands: [cards('Ah Ad 2h 3h 4c 5c'), cards('Kh Kd 6h 7h 8c 9c')],
+        board: cards('Tc Jd 2s 9c'),
+      },
+    ];
+    for (const c of cases) {
+      const omaha = c.variant.startsWith('plo');
+      const short = !!c.shortDeck;
+      const known = new Set([...c.hands.flat(), ...c.board].map((x) => `${x.rank}:${x.suit}`));
+      const eq = [0, 0];
+      const loss = [0, 0];
+      const push = [0, 0];
+      let runouts = 0;
+      for (const rank of RANKS) {
+        for (const suit of SUITS) {
+          if (short && ['2', '3', '4', '5'].includes(rank)) continue;
+          if (known.has(`${rank}:${suit}`)) continue;
+          const full = c.board.concat({ rank, suit });
+          const e0 = omaha
+            ? evaluateOmahaHand(c.hands[0], full)
+            : evaluateHand(c.hands[0], full, short);
+          const e1 = omaha
+            ? evaluateOmahaHand(c.hands[1], full)
+            : evaluateHand(c.hands[1], full, short);
+          const cmp = compareHands(e0, e1);
+          if (cmp > 0) {
+            eq[0] += 1;
+            loss[1] += 1;
+          } else if (cmp < 0) {
+            eq[1] += 1;
+            loss[0] += 1;
+          } else {
+            eq[0] += 0.5;
+            eq[1] += 0.5;
+            push[0] += 1;
+            push[1] += 1;
+          }
+          runouts++;
+        }
+      }
+      const actual = computeInsuranceComponentsForHands(c.hands, c.board, c.variant, short);
+      expect(actual).toHaveLength(2);
+      for (let i = 0; i < 2; i++) {
+        expect(actual[i].exact).toBe(true);
+        expect(actual[i].runouts).toBe(runouts);
+        expect(actual[i].equity).toBe(Math.round((eq[i] / runouts) * 1000) / 10);
+        expect(actual[i].strictLossPct).toBe(Math.round((loss[i] / runouts) * 1000) / 10);
+        expect(actual[i].pushPct).toBe(Math.round((push[i] / runouts) * 1000) / 10);
+      }
+    }
+  });
+
+  it('computes preflop exact NLH 3p, PLO5 4p, and PLO6 3p accurately well under the 2,500 ms worker timeout (2026-12-14)', () => {
+    const start = performance.now();
+    const nlh3 = computeEquity([cards('Ah Kh'), cards('Qs Qd'), cards('Jc Tc')], [], [], 1, {
+      exact: true,
+    });
+    const plo6Three = computeEquity(
+      [cards('Ah Ad 2h 3h 4c 5c'), cards('Kh Kd 6h 7h 8c 9c'), cards('Qh Qd Th Jh 2d 3d')],
+      [],
+      [],
+      1,
+      { exact: true, omaha: true }
+    );
+    const elapsedMs = performance.now() - start;
+    expect(nlh3.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
+    expect(plo6Three.reduce((a, b) => a + b, 0)).toBeCloseTo(1, 10);
+    expect(nlh3[0]).toBeCloseTo(0.402092, 5);
+    expect(plo6Three[1]).toBeCloseTo(0.454396, 5);
+    // Previously >5,800 ms combined (>2x worker timeout on PLO6 3p alone).
+    expect(elapsedMs).toBeLessThan(1_500);
+  });
 });

@@ -4985,6 +4985,7 @@ export class TournamentManager extends TournamentManagerEliminations {
     if (!this.isProcessingEliminations || this.boundaryBalanceInFlight || !this.running) return;
     if (isMaintenanceFrozen() || !this.hasParkedGapBalanceSource()) return;
     if (!this.eliminationMutationAllowed()) return;
+    this.noteEliminationSweepStep('boundary_balance');
     try {
       await this.balanceParkedGapSources();
     } catch (error) {

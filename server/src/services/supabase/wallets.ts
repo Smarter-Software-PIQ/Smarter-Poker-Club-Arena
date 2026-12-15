@@ -417,20 +417,20 @@ export async function readHorseTopUpBatch(
       });
     // A full or busted stack cannot need an optional live-stack top-up. The
     // quota still applies, but no wallet/session reads are owed on this hand.
-    if (
-      !seats.some(
-        (seat) =>
-          chosen.has(seat.user_id) &&
-          Number.isFinite(Number(seat.stack)) &&
-          Number(seat.stack) > 0 &&
-          Number(seat.stack) < maxBuyIn &&
-          !seat.is_sitting_out &&
-          !seat.leave_pending
-      )
-    )
-      return out;
-    const userIds = seats.map((s) => s.user_id);
-    const clubs = [...new Set(seats.map((s) => s.club_id).filter((id): id is string => !!id))];
+    const eligibleSeats = seats.filter(
+      (seat) =>
+        chosen.has(seat.user_id) &&
+        Number.isFinite(Number(seat.stack)) &&
+        Number(seat.stack) > 0 &&
+        Number(seat.stack) < maxBuyIn &&
+        !seat.is_sitting_out &&
+        !seat.leave_pending
+    );
+    if (!eligibleSeats.length) return out;
+    const userIds = eligibleSeats.map((s) => s.user_id);
+    const clubs = [
+      ...new Set(eligibleSeats.map((s) => s.club_id).filter((id): id is string => !!id)),
+    ];
     const [sessions, wallets] = await Promise.all([
       maximumCash
         ? Promise.resolve({ data: [], error: null })

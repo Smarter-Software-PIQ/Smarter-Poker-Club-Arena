@@ -1275,4 +1275,32 @@ describe('tournament HUD hot-path optimizations', () => {
     await advance(FIELD_READ_DELAY_MS + 1_000);
     expect(fx.playerReads).toHaveLength(2);
   });
+
+  it('paces sustained multi-table MTT standings_changed bursts to at most once every 5s after the leading flush (2026-12-14)', async () => {
+    await mount();
+    expect(fx.playerReads).toHaveLength(1);
+
+    // Leading edge: first settled hand flushes within 100 ms.
+    await act(async () => {
+      for (const notify of [...fx.presentation]) notify({ type: 'standings_changed', payload: {} });
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(fx.playerReads).toHaveLength(2);
+
+    // 10 more hands settle across 43 tables over the next 4 seconds (every 400 ms).
+    for (let i = 0; i < 10; i++) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(400);
+        for (const notify of [...fx.presentation]) {
+          notify({ type: 'standings_changed', payload: {} });
+        }
+      });
+    }
+    // Must NOT hammer PostgREST during the 5-second cooldown window.
+    expect(fx.playerReads).toHaveLength(2);
+
+    // Once the 5-second cooldown elapses, ONE trailing read runs to paint fresh Rank/Left/Avg.
+    await advance(1_200);
+    expect(fx.playerReads).toHaveLength(3);
+  });
 });

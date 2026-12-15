@@ -1,6 +1,12 @@
 import { supabase } from '../lib/supabase';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
 
+export interface ReadTournamentStandingsOptions {
+  /** Only request PostgREST's extra COUNT(*) query when explicitly needed; full
+   * keyset pagination already yields the exact row count in `rows.length`. */
+  includeExactCount?: boolean;
+}
+
 /** PostgREST caps a single response. Rank requires the complete event, including
  * tables whose players happen to sort beyond the first response page.
  * The projection must include id for stable paging while the field changes. */
@@ -8,8 +14,10 @@ export async function readTournamentStandings(
   tournamentId: string,
   projection: string,
   activeOnly = false,
-  signal?: AbortSignal
+  signal?: AbortSignal,
+  options?: ReadTournamentStandingsOptions
 ) {
+  const includeExactCount = options?.includeExactCount === true;
   const rows: Record<string, unknown>[] = [];
   const pageSize = 1000;
   let count: number | null = null;
@@ -20,7 +28,7 @@ export async function readTournamentStandings(
     // ordinary readers, so standings read here keep every placement.
     let query = supabase
       .from('tournament_players_public')
-      .select(projection, cursor === null ? { count: 'exact' } : undefined)
+      .select(projection, cursor === null && includeExactCount ? { count: 'exact' } : undefined)
       .eq('tournament_id', tournamentId)
       .order('id', { ascending: true })
       .limit(pageSize);
