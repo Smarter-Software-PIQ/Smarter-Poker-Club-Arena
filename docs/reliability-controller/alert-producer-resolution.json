@@ -183,6 +183,12 @@
       "kind": "twin-event",
       "via": "World Hub deploy error poll resolved twin"
     },
+    "worldhub.provider-account-watch": {
+      "kind": "in-function",
+      "resolvers": ["fn_provider_account_observe"],
+      "since": "20261215001322 (Needs Your Attention 5 root-cause fixes)",
+      "condition": "a later provider-account-watch run queries that provider and observes zero responses with that alert's HTTP status (401/403)"
+    },
     "worldhub.push-health": {
       "kind": "twin-event",
       "via": "World Hub push-health resolved twin"
