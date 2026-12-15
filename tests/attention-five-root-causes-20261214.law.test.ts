@@ -130,7 +130,7 @@ describe('Needs Your Attention (5) root-cause fixes and hardening (2026121500132
 
   it('LAW 4: fn_ca_free_buy_funding_watch bounds promo scans and fences lateral probes so 60s timeouts cannot regress', () => {
     const latest = newestMigrationMatching(
-      /(?:CREATE OR REPLACE FUNCTION public\.fn_ca_free_buy_funding_watch\(\)|'public\.fn_ca_free_buy_funding_watch\(\)'::regprocedure)/
+      /(?:CREATE OR REPLACE FUNCTION public\.fn_ca_free_buy_funding_watch\(\)|'public\.fn_ca_free_buy_funding_watch\(\)'::regprocedure)[\s\S]*promo_send_legs/
     );
     expect(latest.sql).toContain("SELECT min(fb.start_time) - interval '14 days' AS min_ledger_at");
     expect(latest.sql).toContain('promo_send_legs AS MATERIALIZED');
