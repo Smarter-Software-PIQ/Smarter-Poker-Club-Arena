@@ -3603,7 +3603,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               current.user_id === p.user_id &&
               current.seat_number === p.seat_number &&
               current.occupancy_id === p.occupancy_id &&
-              (current.seat_id ?? null) === (p.seat_id ?? null)
+              (current.seat_id ?? null) === (p.seat_id ?? null) &&
+              current.stack > 0 &&
+              (current.leave_pending !== true ||
+                (!this.isTournamentTable() && this.isBlindedOff(current.user_id)))
           ) &&
           (this.isTournamentTable() ||
             ((!this.disconnectEngine.isSittingOut(this.tableId, p.user_id) ||
