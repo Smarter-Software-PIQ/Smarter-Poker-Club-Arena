@@ -202,6 +202,11 @@ const BACKOFF_MS = 300_000;
 const REPORT_LIMIT = 2;
 /** Left / Rank / Avg trail the busts that moved them by this much. */
 const FIELD_READ_DELAY_MS = 10_000;
+/** Minimum interval between settled-hand standings reads on a busy multi-table
+ * MTT: the first notification after a quiet window refreshes immediately (100ms
+ * leading edge), while sustained multi-table bursts coalesce into one trailing
+ * read every 5 seconds instead of hammering PostgREST continuously (2026-12-14). */
+const STANDINGS_READ_MIN_INTERVAL_MS = 5_000;
 /**
  * A level, break or start time has passed and no event said so. Read at these
  * offsets after it passed, then stop: four reads, not a poll.
@@ -460,9 +465,11 @@ class HudFeed {
   private levelAsked = -1;
   // The field reader (Left / Rank / Avg).
   private fieldTimer: ReturnType<typeof setTimeout> | null = null;
+  private fieldTimerDeadlineMs = Infinity;
   private fieldInFlight = false;
   private fieldPending = false;
   private fieldDirty = false;
+  private lastStandingsReadAt = Number.NEGATIVE_INFINITY;
   private leftSeq = 0;
   private leftPatch: { value: number; seq: number } | null = null;
   // Catch-up bookkeeping.
@@ -760,10 +767,45 @@ class HudFeed {
     }
     // One trailing read is already on its way; this bust rides it.
     if (this.fieldTimer) return;
+    this.fieldTimerDeadlineMs = Date.now() + FIELD_READ_DELAY_MS;
     this.fieldTimer = setTimeout(() => {
       this.fieldTimer = null;
+      this.fieldTimerDeadlineMs = Infinity;
       this.readField();
     }, FIELD_READ_DELAY_MS);
+  }
+
+  /** Paced settled-hand standings notification: leading edge fires immediately
+   * when quiet, while sustained multi-table bursts coalesce into one trailing
+   * read every STANDINGS_READ_MIN_INTERVAL_MS (2026-12-14). */
+  onStandingsChanged(): void {
+    if (!this.readsField || !this.active || !this.live) return;
+    if (this.hidden || documentHidden()) {
+      this.fieldDirty = true;
+      return;
+    }
+    const now = Date.now();
+    const elapsed = now - this.lastStandingsReadAt;
+    if (!this.fieldInFlight && elapsed >= STANDINGS_READ_MIN_INTERVAL_MS) {
+      this.lastStandingsReadAt = now;
+      this.readField();
+      return;
+    }
+    if (this.fieldInFlight) {
+      this.fieldPending = true;
+      return;
+    }
+    const waitMs = Math.max(100, STANDINGS_READ_MIN_INTERVAL_MS - elapsed);
+    const deadline = now + waitMs;
+    if (this.fieldTimer && this.fieldTimerDeadlineMs <= deadline) return;
+    if (this.fieldTimer) clearTimeout(this.fieldTimer);
+    this.fieldTimerDeadlineMs = deadline;
+    this.fieldTimer = setTimeout(() => {
+      this.fieldTimer = null;
+      this.fieldTimerDeadlineMs = Infinity;
+      this.lastStandingsReadAt = Date.now();
+      this.readField();
+    }, waitMs);
   }
 
   readField(): void {
@@ -775,6 +817,7 @@ class HudFeed {
     if (this.fieldTimer) {
       clearTimeout(this.fieldTimer);
       this.fieldTimer = null;
+      this.fieldTimerDeadlineMs = Infinity;
     }
     if (this.fieldInFlight) {
       this.fieldPending = true;
@@ -785,17 +828,29 @@ class HudFeed {
   }
 
   private async runFieldReads(): Promise<void> {
+    let schedulePacedTrailing = false;
     try {
       do {
         this.fieldPending = false;
         this.fieldDirty = false;
         await this.readFieldOnce();
+        if (this.fieldPending && this.active && this.live && !this.hidden && !documentHidden()) {
+          const elapsed = Date.now() - this.lastStandingsReadAt;
+          if (elapsed < STANDINGS_READ_MIN_INTERVAL_MS) {
+            this.fieldPending = false;
+            schedulePacedTrailing = true;
+            break;
+          }
+        }
       } while (this.fieldPending && this.active && this.live && !this.hidden && !documentHidden());
     } finally {
       this.fieldInFlight = false;
       if (this.fieldPending) {
         this.fieldPending = false;
         this.fieldDirty = true;
+      }
+      if (schedulePacedTrailing && this.active && this.live) {
+        this.onStandingsChanged();
       }
     }
   }
@@ -866,6 +921,7 @@ class HudFeed {
     if (!this.fieldTimer) return;
     clearTimeout(this.fieldTimer);
     this.fieldTimer = null;
+    this.fieldTimerDeadlineMs = Infinity;
     this.fieldDirty = true;
   }
 
@@ -873,6 +929,7 @@ class HudFeed {
     this.clearReadTimer();
     if (this.fieldTimer) clearTimeout(this.fieldTimer);
     this.fieldTimer = null;
+    this.fieldTimerDeadlineMs = Infinity;
   }
 }
 
@@ -967,7 +1024,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   useEffect(() => {
     const feed = feedRef.current;
     if (!feed || !live) return;
-    return subscribeTournamentStandings(tournamentId, () => feed.readField());
+    return subscribeTournamentStandings(tournamentId, () => feed.onStandingsChanged());
   }, [scopeKey, readsField, live]);
 
   // ── On screen or not: starts the feed, parks it, and catches it up ──

@@ -6,6 +6,7 @@ import {
   makeOwnPublicHistoryPacket,
   ownPublicHistoryIsValid,
 } from './ownPublicHistory.js';
+import { horseHistoryReadProvenanceIsValid } from './ownPublicHistoryProvenance.js';
 import {
   decisionRequest,
   heroId,
@@ -640,10 +641,110 @@ it('bounds eight real cache banks by one byte envelope while retaining individua
   );
   nextSecond.forSnapshot(context(), 200);
   expect(budget.status().encodedBytes).toBeLessThanOrEqual(HISTORY_PACKET_MAX_BYTES * 2);
-  expect(caches.some((cache) => cache.status().entries === 0)).toBe(true);
+  // Budget pressure reclaims the off-heap serialized payloads of acknowledged
+  // entries while keeping their lightweight ACK record so the worker shard's
+  // live copy is not forgotten and Postgres is not re-queried (2026-12-14).
+  expect(
+    caches.some(
+      (cache) =>
+        cache.status().serializedPacketCount === 0 &&
+        cache.status().retainedSerializedUtf8Bytes === 0 &&
+        cache.status().acknowledgedCount === 1
+    )
+  ).toBe(true);
   finish(window());
   finishSecond(window());
   await new Promise<void>((resolve) => setImmediate(resolve));
+});
+it('reclaims acknowledged payloads under 512 MiB budget pressure without wiping ACK state or reloading Postgres, yet reloads immediately on a later worker null ACK (2026-12-14)', async () => {
+  const budget = new HorseHistoryRetentionBudget(HISTORY_PACKET_MAX_BYTES * 2, ampleHeap);
+  let now = 200;
+  const loadA = vi.fn(async () => window());
+  const cacheA = new HorseOwnPublicHistoryCache(loadA, () => now, 2048, budget);
+  cacheA.forSnapshot(context(), now);
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  const packetA = cacheA.forSnapshot(context(), now)!;
+  expect(packetA).toBeDefined();
+  cacheA.acknowledge(context(), packetA.digest);
+  expect(cacheA.status()).toMatchObject({
+    entries: 1,
+    serializedPacketCount: 1,
+    acknowledgedCount: 1,
+  });
+  expect(loadA).toHaveBeenCalledTimes(1);
+
+  // Two pending loads fill the 2-packet budget and reclaim cacheA's acknowledged
+  // serialized buffer first while keeping cacheA's lightweight ACK record.
+  let finishB!: (value: unknown) => void;
+  let finishC!: (value: unknown) => void;
+  const cacheB = new HorseOwnPublicHistoryCache(
+    () =>
+      new Promise((r) => {
+        finishB = r;
+      }),
+    () => now,
+    2048,
+    budget
+  );
+  const cacheC = new HorseOwnPublicHistoryCache(
+    () =>
+      new Promise((r) => {
+        finishC = r;
+      }),
+    () => now,
+    2048,
+    budget
+  );
+  cacheB.forSnapshot(context(), now);
+  cacheC.forSnapshot(context(), now);
+
+  expect(budget.status().encodedBytes).toBeLessThanOrEqual(HISTORY_PACKET_MAX_BYTES * 2);
+  expect(cacheA.status()).toMatchObject({
+    entries: 1,
+    serializedPacketCount: 0,
+    retainedSerializedUtf8Bytes: 0,
+    acknowledgedCount: 1,
+  });
+  expect(cacheA.state(context())).toBe('available');
+
+  // Even past the retry cooldown, subsequent turns on the same shard MUST NOT
+  // reload from Postgres while the worker still holds its acknowledged copy.
+  now += 600_000;
+  expect(cacheA.forSnapshot(context(), now)).toBeUndefined();
+  expect(cacheA.provenance(context(), now)).toMatchObject({
+    state: 'available',
+    reason: 'worker_acknowledged',
+  });
+  expect(loadA).toHaveBeenCalledTimes(1);
+
+  // Free pending budget slots, then simulate a worker eviction/restart null ACK:
+  // cacheA must flip acknowledged to false and reload cleanly on the next turn.
+  finishB(window());
+  finishC(window());
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  cacheB.dispose();
+  cacheC.dispose();
+
+  cacheA.acknowledge(context(), null);
+  expect(cacheA.status().acknowledgedCount).toBe(0);
+  expect(cacheA.status().entries).toBe(0);
+  const afterNullAck = cacheA.provenance(context(), now);
+  expect(horseHistoryReadProvenanceIsValid(afterNullAck, context(), afterNullAck.state, now)).toBe(
+    true
+  );
+  expect(afterNullAck).toMatchObject({
+    state: 'pending',
+    reason: 'load_capacity',
+  });
+  expect(cacheA.forSnapshot(context(), now)).toBeUndefined();
+  await new Promise<void>((resolve) => setImmediate(resolve));
+  expect(loadA).toHaveBeenCalledTimes(2);
+  const reloaded = cacheA.forSnapshot(context(), now);
+  expect(reloaded).toBeDefined();
+  expect(reloaded!.availableAtMs).toBe(now);
+  expect(reloaded!.hands).toEqual(packetA.hands);
+  expect(ownPublicHistoryIsValid(reloaded!, context(), now)).toBe(true);
+  cacheA.dispose();
 });
 it('refuses admission with unavailable main heap headroom without loading or changing existing originals', async () => {
   let available = 1024 ** 3;
@@ -1140,5 +1241,47 @@ it('maintains exact O(1) status() counters across load, ack, null-ack, eviction,
   } finally {
     cache.dispose();
     assertExactStatus();
+  }
+});
+
+it('refreshes LRU order on acknowledged cache hits so active horses outlive idle ones at maxEntries (2026-12-14)', async () => {
+  const budget = new HorseHistoryRetentionBudget(HISTORY_PACKET_MAX_BYTES * 8, ampleHeap);
+  const w1 = window();
+  const ctx1 = context();
+  const ctx2 = { ...ctx1, dealtCount: 4 };
+  const ctx3 = { ...ctx1, dealtCount: 3 };
+  const byDealt = new Map<number, unknown>([
+    [ctx1.dealtCount, w1],
+    [4, { ...w1, context: ctx2, hands: [] }],
+    [3, { ...w1, context: ctx3, hands: [] }],
+  ]);
+  const load = vi.fn(async (ctx) => byDealt.get(ctx.dealtCount));
+  const cache = new HorseOwnPublicHistoryCache(load, () => 200, 2, budget);
+  try {
+    cache.forSnapshot(ctx1, 200);
+    cache.forSnapshot(ctx2, 200);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    const p1 = cache.forSnapshot(ctx1, 200)!;
+    const p2 = cache.forSnapshot(ctx2, 200)!;
+    cache.acknowledge(ctx1, p1.digest);
+    cache.acknowledge(ctx2, p2.digest);
+
+    // Touch ctx1 so it becomes MRU while ctx2 becomes LRU.
+    expect(cache.forSnapshot(ctx1, 200)).toBeUndefined();
+
+    // Inserting ctx3 at maxEntries=2 MUST evict idle ctx2, keeping active ctx1 acknowledged.
+    cache.forSnapshot(ctx3, 200);
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    expect(cache.provenance(ctx1, 200)).toMatchObject({
+      state: 'available',
+      reason: 'worker_acknowledged',
+    });
+    expect(cache.provenance(ctx2, 200)).toMatchObject({
+      state: 'pending',
+      reason: 'load_capacity',
+    });
+    expect(load).toHaveBeenCalledTimes(3);
+  } finally {
+    cache.dispose();
   }
 });

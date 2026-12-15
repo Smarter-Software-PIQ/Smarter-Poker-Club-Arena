@@ -2,6 +2,7 @@ import { describe, expect, it, vi, beforeEach, afterEach } from 'vitest';
 const fx = vi.hoisted(() => ({
   rows: [] as any[],
   requests: [] as number[],
+  selectOptions: [] as Array<unknown>,
   fail: -1,
   hang: -1,
   signals: [] as AbortSignal[],
@@ -14,7 +15,10 @@ vi.mock('../../src/lib/supabase', () => ({
       let cursor: string | null = null;
       let limit = 1000;
       const q: any = {
-        select: () => q,
+        select: (_projection: string, opts?: unknown) => {
+          fx.selectOptions.push(opts);
+          return q;
+        },
         abortSignal: (signal: AbortSignal) => {
           fx.signals.push(signal);
           return q;
@@ -56,6 +60,7 @@ vi.mock('../../src/lib/supabase', () => ({
 import { readTournamentStandings } from '../../src/services/readTournamentStandings';
 beforeEach(() => {
   fx.requests = [];
+  fx.selectOptions = [];
   fx.fail = -1;
   fx.hang = -1;
   fx.signals = [];
@@ -137,4 +142,19 @@ it('aborts a retired archive page without returning its partial standings', asyn
   expect(result.error).toMatchObject({ name: 'AbortError' });
   expect(fx.signals.at(-1)?.aborted).toBe(true);
   expect(fx.requests).toEqual([0, 1000]);
+});
+
+describe('standings query cost (2026-12-14)', () => {
+  it('omits extra exact-count PostgREST work by default and opts in only when requested', async () => {
+    fx.rows = [{ id: '00000001', chips: 500 }];
+    const defaultResult = await readTournamentStandings('mtt', 'id, chips', true);
+    expect(defaultResult.count).toBe(1);
+    expect(fx.selectOptions[0]).toBeUndefined();
+
+    const exactResult = await readTournamentStandings('mtt', 'id, chips', true, undefined, {
+      includeExactCount: true,
+    });
+    expect(exactResult.count).toBe(1);
+    expect(fx.selectOptions[1]).toEqual({ count: 'exact' });
+  });
 });

@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ALL_EVENTS_DB_MAX_IN_FLIGHT,
+  ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT,
   DB_POOL_SIZE,
   EVENT_DB_BACKOFF_MAX_MS,
   EVENT_DB_HEALTHY_RECOVERY_MS,
@@ -8,12 +9,15 @@ import {
   EVENT_DB_IDLE_RESET_MS,
   EVENT_DB_MAX_IN_FLIGHT,
   EVENT_DB_MIN_IN_FLIGHT,
+  EVENT_DB_REBUY_MAX_IN_FLIGHT,
   EventDatabaseBulkhead,
+  classifyEventDbConcurrencyLane,
   classifyEventDbFailure,
   classifyEventDbOutcome,
   classifyEventDbPriority,
   getEventDbPriorityOverride,
   runWithEventDbPriority,
+  type EventDbConcurrencyLane,
   type EventDbPermit,
   type EventDbPriority,
 } from './eventDatabaseBulkhead.js';
@@ -28,14 +32,15 @@ function ask(
   bulkhead: EventDatabaseBulkhead,
   key: string,
   signal?: AbortSignal,
-  priority?: EventDbPriority
+  priority?: EventDbPriority,
+  lane?: EventDbConcurrencyLane
 ) {
   const call: { permit: EventDbPermit | null; error: unknown; sync: boolean } = {
     permit: null,
     error: null,
     sync: false,
   };
-  const admitted = bulkhead.acquire(key, signal, priority);
+  const admitted = bulkhead.acquire(key, signal, priority, lane);
   if (admitted instanceof Promise) {
     admitted.then(
       (permit) => {
@@ -765,29 +770,145 @@ describe('priority queueing for hand-path and seat-move RPCs (1e532243)', () => 
     expect(bHigh.permit).not.toBeNull();
     expect(aNormal.permit).toBeNull();
 
-    // Now an idle small tournament (inFlight=0) parks a normal call.
-    // Idle events STILL go first so small tournaments never starve.
-    const smallIdle = ask(bulkhead, 'mtt-small', undefined, 'normal');
+    // Now an idle Event C (inFlight=0) parks a normal call, while Event B parks another high call.
+    const cIdleNormal = ask(bulkhead, 'mtt-c', undefined, 'normal');
     const bHigh2 = ask(bulkhead, 'mtt-b', undefined, 'high');
-    bulkhead.release(bHolds[0].permit!, 'ok');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(smallIdle.permit).not.toBeNull();
+    expect(cIdleNormal.permit).toBeNull();
     expect(bHigh2.permit).toBeNull();
 
-    // Next freed slot goes to Event B's high-priority call before Event A's normal call.
+    // Releasing a slot MUST still serve idle Event C first (no small-event starvation).
+    bulkhead.release(bHolds[0].permit!, 'ok');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(cIdleNormal.permit).not.toBeNull();
+    expect(bHigh2.permit).toBeNull();
+
+    // Next freed slot goes to Event B's high-priority call over Event A's normal call.
     bulkhead.release(bHolds[1].permit!, 'ok');
     await vi.advanceTimersByTimeAsync(0);
     expect(bHigh2.permit).not.toBeNull();
     expect(aNormal.permit).toBeNull();
 
-    // Clean up all permits.
+    // Cleanup
     bulkhead.release(aHolds[1].permit!, 'ok');
-    await vi.advanceTimersByTimeAsync(0);
-    expect(aNormal.permit).not.toBeNull();
-    bulkhead.release(aNormal.permit!, 'ok');
     bulkhead.release(bHolds[2].permit!, 'ok');
     bulkhead.release(bHigh.permit!, 'ok');
     bulkhead.release(bHigh2.permit!, 'ok');
-    bulkhead.release(smallIdle.permit!, 'ok');
+    bulkhead.release(cIdleNormal.permit!, 'ok');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(aNormal.permit).not.toBeNull();
+    bulkhead.release(aNormal.permit!, 'ok');
+  });
+
+  it('bounds serialized process_tournament_rebuy storms per event and globally so live hand-path calls never starve (2026-12-14)', async () => {
+    const base = 'https://example.supabase.co';
+    expect(classifyEventDbConcurrencyLane(`${base}/rest/v1/rpc/process_tournament_rebuy`)).toBe(
+      'serialized_rebuy'
+    );
+    expect(
+      classifyEventDbConcurrencyLane(new Request(`${base}/rest/v1/rpc/process_tournament_rebuy`))
+    ).toBe('serialized_rebuy');
+    expect(classifyEventDbConcurrencyLane(`${base}/rest/v1/rpc/fn_f06_begin_hand`)).toBe('general');
+    expect(
+      classifyEventDbConcurrencyLane(`${base}/rest/v1/rpc/fn_f06_retain_hand_continuation`)
+    ).toBe('general');
+    expect(classifyEventDbPriority(`${base}/rest/v1/rpc/fn_decline_tournament_rebuy`)).toBe('high');
+    // Matches TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY = 3
+    expect(EVENT_DB_REBUY_MAX_IN_FLIGHT).toBe(3);
+    expect(ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT).toBe(9);
+
+    const bulkhead = quiet();
+    // 20 simultaneous process_tournament_rebuy calls hit one tournament (e.g. Prime Time Free Buy).
+    const rebuys = Array.from({ length: 20 }, () =>
+      ask(bulkhead, 'mtt-free-buy', undefined, 'normal', 'serialized_rebuy')
+    );
+    expect(rebuys.filter((r) => r.permit !== null)).toHaveLength(EVENT_DB_REBUY_MAX_IN_FLIGHT);
+    expect(bulkhead.snapshot().events[0].parked).toBe(20 - EVENT_DB_REBUY_MAX_IN_FLIGHT);
+
+    // Despite 17 rebuys parked in rebuyQueue, live high and midhand calls MUST
+    // still acquire the remaining 13/16 per-event slots synchronously (0 ms wait)!
+    const handHigh = ask(bulkhead, 'mtt-free-buy', undefined, 'high', 'general');
+    const actionMid = ask(bulkhead, 'mtt-free-buy', undefined, 'midhand', 'general');
+    expect(handHigh.sync).toBe(true);
+    expect(actionMid.sync).toBe(true);
+    bulkhead.release(handHigh.permit!, 'ok');
+    bulkhead.release(actionMid.permit!, 'ok');
+
+    // Slow (200 OK) serialized rebuys must NOT halve the event's hand-path bound down to 6.
+    bulkhead.release(rebuys[0].permit!, 'slow');
+    await vi.advanceTimersByTimeAsync(0);
+    bulkhead.release(rebuys[1].permit!, 'slow');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(bulkhead.snapshot().events[0].limit).toBe(EVENT_DB_MAX_IN_FLIGHT);
+    // Next two parked rebuys took the freed rebuy slots in FIFO order (3 in flight total: indices 2, 3, 4).
+    expect(rebuys[2].permit).not.toBeNull();
+    expect(rebuys[3].permit).not.toBeNull();
+    expect(rebuys[4].permit).not.toBeNull();
+    expect(rebuys[5].permit).toBeNull();
+
+    // Fleet-wide cap across 4 simultaneous rebuy MTTs never exceeds ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT (9 of 24),
+    // guaranteeing at least 15 of 24 global slots stay open for live gameplay.
+    const otherRebuys = ['mtt-2', 'mtt-3', 'mtt-4'].flatMap((id) =>
+      Array.from({ length: 4 }, () => ask(bulkhead, id, undefined, 'normal', 'serialized_rebuy'))
+    );
+    const totalActiveRebuys =
+      rebuys.filter((r) => r.permit !== null && !r.permit.released).length +
+      otherRebuys.filter((r) => r.permit !== null).length;
+    expect(totalActiveRebuys).toBe(ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT);
+    expect(ALL_EVENTS_DB_MAX_IN_FLIGHT - ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT).toBeGreaterThanOrEqual(
+      15
+    );
+
+    // A 5th tournament's live high-priority call still enters synchronously with 0 ms wait.
+    const fifthHigh = ask(bulkhead, 'mtt-5', undefined, 'high', 'general');
+    expect(fifthHigh.sync).toBe(true);
+
+    // Shutdown cleanly drains all parked rebuy waiters with zero leaked slots.
+    bulkhead.openForShutdown();
+    await vi.advanceTimersByTimeAsync(0);
+    expect(rebuys.every((r) => r.permit !== null)).toBe(true);
+    expect(otherRebuys.every((r) => r.permit !== null)).toBe(true);
+    bulkhead.release(fifthHigh.permit!, 'ok');
+  });
+
+  it('cap-blocked rebuy waiters on an idle/active event never block another event from winning pump() (2026-12-14)', async () => {
+    const bulkhead = new EventDatabaseBulkhead({
+      log: () => {},
+      now,
+      maxPerEvent: 4,
+      minPerEvent: 2,
+      maxAllEvents: 4,
+      maxRebuyPerEvent: 2,
+      maxAllEventsRebuy: 2,
+    });
+    // Event A saturates the global rebuy cap (2/2) plus holds 2 general slots (4/4 global).
+    const r1 = ask(bulkhead, 'mtt-a', undefined, 'normal', 'serialized_rebuy');
+    const r2 = ask(bulkhead, 'mtt-a', undefined, 'normal', 'serialized_rebuy');
+    const g1 = ask(bulkhead, 'mtt-a', undefined, 'normal', 'general');
+    const g2 = ask(bulkhead, 'mtt-a', undefined, 'normal', 'general');
+    expect([r1, r2, g1, g2].every((c) => c.permit !== null)).toBe(true);
+
+    // Idle Event B (inFlight=0) parks a rebuy (cap-blocked because global rebuy 2/2 is full).
+    // Active Event A parks a high-priority hand call.
+    const bRebuyBlocked = ask(bulkhead, 'mtt-b', undefined, 'normal', 'serialized_rebuy');
+    const aHigh = ask(bulkhead, 'mtt-a', undefined, 'high', 'general');
+    expect(bRebuyBlocked.permit).toBeNull();
+    expect(aHigh.permit).toBeNull();
+
+    // Free a general slot: Event B is idle=true but NOT admissible (global rebuy full),
+    // so pump() MUST skip B and immediately admit Event A's high-priority call.
+    bulkhead.release(g1.permit!, 'ok');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(aHigh.permit).not.toBeNull();
+    expect(bRebuyBlocked.permit).toBeNull();
+
+    // Free a rebuy slot: now Event B becomes admissible and takes the slot.
+    bulkhead.release(r1.permit!, 'ok');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(bRebuyBlocked.permit).not.toBeNull();
+
+    bulkhead.release(r2.permit!, 'ok');
+    bulkhead.release(g2.permit!, 'ok');
+    bulkhead.release(aHigh.permit!, 'ok');
+    bulkhead.release(bRebuyBlocked.permit!, 'ok');
   });
 });
