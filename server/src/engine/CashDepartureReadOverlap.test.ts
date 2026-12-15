@@ -48,9 +48,15 @@ describe('cash boundary overlaps candidate reads without moving ahead of departu
       expect.any(Function),
       // 2026-11-15: a seventh, the presentation hold - a seat whose pot is
       // still being pushed is kept until the hold ends.
+      expect.any(Function),
+      // 2026-12-15: an eighth, the unconfirmed-cashout quarantine callback so a
+      // timed-out seat cashout is never dealt into Hand N+1 while Postgres may
+      // still commit left_at.
       expect.any(Function)
     );
     expect(h.leaveCall.mock.calls[0][6]?.('nobody-presented', 'occupancy-x')).toBe(false);
+    h.leaveCall.mock.calls[0][7]?.('failed-seat', 'occupancy-failed');
+    expect(h.engine.isCashoutOutcomeUnconfirmed('occupancy-failed')).toBe(true);
     h.leaveCall.mock.calls[0][5]?.('lightning-deferred', 'occupancy-lightning');
     expect(h.engine.lightningDeferredLeaves.get('lightning-deferred')).toBe('occupancy-lightning');
     h.leaveCall.mock.calls[0][3]?.('departed', 'occupancy-departed');

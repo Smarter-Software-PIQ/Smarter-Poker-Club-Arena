@@ -38,9 +38,24 @@ const FINISHED_TOURNAMENT_WINDOW_MS = 15 * 60 * 1000;
 // HORSE LIFECYCLE MANAGER CLASS
 // ═══════════════════════════════════════════════════════════════════════════════
 
+export interface HorseLifecycleManagerOptions {
+  /**
+   * Returns true when a live `ServerTableEngine` in this process currently owns
+   * `tableId`. Background lifecycle sweeps must never call `atomicCashout`
+   * directly on an active engine-owned table because that races with in-flight
+   * deals and causes `SEAT_NOT_ACTIVE` (`authoritative_hand_semantic_refusal`).
+   */
+  isTableEngineActive?: (tableId: string) => boolean;
+}
+
 export class HorseLifecycleManager {
   private isRunning = false;
   private intervalHandle: ReturnType<typeof setInterval> | null = null;
+  private readonly isTableEngineActive?: (tableId: string) => boolean;
+
+  constructor(options: HorseLifecycleManagerOptions = {}) {
+    this.isTableEngineActive = options.isTableEngineActive;
+  }
   /** Prevents overlapping maintenance cycles when the DB is slow. */
   private cycleRunning: boolean = false;
   /**
@@ -485,7 +500,8 @@ export class HorseLifecycleManager {
         if (
           !tableRead.complete ||
           tableRead.rows.length !== tableIds.length ||
-          tableRead.rows.some((table) => table.tournament_id !== null)
+          tableRead.rows.some((table) => table.tournament_id !== null) ||
+          tableIds.some((tableId) => this.isTableEngineActive?.(tableId) === true)
         ) {
           return false;
         }
@@ -676,6 +692,10 @@ export class HorseLifecycleManager {
           // and was cashed out mid-session. The game moves its own players
           // and breaks its own tables; nothing here is orphaned.
           if (tableRow?.cluster_id) continue;
+          // A table actively owned by a live ServerTableEngine manages its own
+          // departures through the table seat boundary. Never cash out behind
+          // its back (2026-12-15: prevents SEAT_NOT_ACTIVE semantic refusals).
+          if (this.isTableEngineActive?.(seat.table_id)) continue;
 
           // Skip tables with recent hand activity — those are live sessions, not orphans.
           const { data: recentHand } = await supabase

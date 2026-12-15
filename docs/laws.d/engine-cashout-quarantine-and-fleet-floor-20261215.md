@@ -1,0 +1,7 @@
+# tests/engine-cashout-quarantine-and-fleet-floor-20261215.law.test.ts
+
+Pins the 2026-12-15 engine root-cause hardening across `ServerTableEngine`, `HorseLifecycleManager`, `GameServer`, `StableHand`, and `DealRateVerifier`:
+
+1. Every engine cashout door (`leaveTable`, `evictForLightningVpip`, `releaseLeavesHeldByClock`, `cashoutVoluntaryStay`, `releaseBustedSeat`, `evictExpiredSitOuts`, and all `processLeavePending` callbacks) quarantines an `occupancy_id` in `unconfirmedCashoutOccupancies` on unconfirmed transport/timeout failure (`UNCONFIRMED_CASHOUT_QUARANTINE_MS = 35_000`), clears it on confirmed outcome or roster departure in `adoptSeatRoster`, and `ServerTableEngineDealing` excludes quarantined occupancies from deal candidates so a delayed Postgres `left_at` commit cannot cause `SEAT_NOT_ACTIVE` (`authoritative_hand_semantic_refusal`).
+2. `GameServer` wires `isTableEngineActive: (tableId) => this.tableEngines.has(tableId)` into `HorseLifecycleManager`, preventing `forceResetHorse` and `cleanupStaleSeats` from calling `atomicCashout` directly on live engine-owned tables.
+3. `StableHand.resolveDesignedFleetFloorTables` and `DealRateVerifier` honour valid positive integers >= 1 from `public.fn_cash_hourly_table_range` (including `target_min = 1` during 03:00-13:59 Chicago) while keeping fail-closed fallback `2` on error/invalid/0 and keeping `MIN_TABLES_TO_JUDGE = 3` guarding silence restarts.

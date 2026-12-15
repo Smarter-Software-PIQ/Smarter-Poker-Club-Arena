@@ -4970,6 +4970,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           this.tableId,
           this.tableInfo?.club_id || '',
           (lockedUserId, stayRemainingMs, occupancyId) => {
+            this.clearCashoutOutcomeUnconfirmed(occupancyId);
             const callbackAllowed = this.lifecycleCanMutate();
             this.recordLeavePendingGuard(diagnostic, 'departure_locked_callback', callbackAllowed);
             if (callbackAllowed) {
@@ -4978,16 +4979,23 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           },
           // Owed the moment the cash-out commits, so a later seat's timeout or a
           // rejected sibling read cannot take the teardown with it.
-          (departedUserId, occupancyId) => this.rememberDepartedSeat(departedUserId, occupancyId),
+          (departedUserId, occupancyId) => {
+            this.clearCashoutOutcomeUnconfirmed(occupancyId);
+            this.rememberDepartedSeat(departedUserId, occupancyId);
+          },
           diagnostic?.departures,
           // Lightning (2026-09-26): a seat deferred here is retried every pass.
-          (userId, occupancyId) => this.noteLightningDeferredLeave(userId, occupancyId),
+          (userId, occupancyId) => {
+            this.clearCashoutOutcomeUnconfirmed(occupancyId);
+            this.noteLightningDeferredLeave(userId, occupancyId);
+          },
           // 2026-11-15: a seat still in the presentation stays until the push lands.
           (userId, occupancyId) => {
             if (!this.holdsSeatForPresentation(userId)) return false;
             this.noteHeldDeparture(userId, occupancyId);
             return true;
-          }
+          },
+          (_userId, occupancyId) => this.markCashoutOutcomeUnconfirmed(occupancyId)
         ),
         prefetchedPendingMovesPromise
           ? prefetchedPendingMovesPromise

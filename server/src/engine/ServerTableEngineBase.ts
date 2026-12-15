@@ -3000,6 +3000,72 @@ export abstract class ServerTableEngineBase {
    */
   protected terminalCloseoutPaused: boolean = false;
   /**
+   * UNCONFIRMED CASHOUT DEAL QUARANTINE (2026-12-15, incidents 1872dbfe / fa7fa493):
+   *
+   * When an HTTP/PostgREST cashout call (`atomicCashout` or `atomicCashoutVoluntary`)
+   * fails with a transport/timeout/unconfirmed error rather than an authoritative
+   * database refusal (`LEAVE_LOCKED`, `LIGHTNING_HAND_IN_PROGRESS`), Postgres may
+   * still commit `table_seats.left_at = NOW()` seconds after the client timed out.
+   * Dealing that same `occupancy_id` into Hand N+1 while the commit is in flight
+   * guarantees `SEAT_NOT_ACTIVE` (`authoritative_hand_semantic_refusal`) when Hand N+1
+   * commits. Quarantining the occupancy until either the DB confirms departure on a
+   * fresh roster load, a later retry returns a confirmed outcome, or the bounded
+   * window (`UNCONFIRMED_CASHOUT_QUARANTINE_MS`) elapses eliminates the race at the
+   * source without ever mutating wallet/seat state speculatively.
+   */
+  protected static readonly UNCONFIRMED_CASHOUT_QUARANTINE_MS = 35_000;
+  protected unconfirmedCashoutOccupancies: Map<string, number> = new Map();
+
+  protected markCashoutOutcomeUnconfirmed(
+    occupancyId: string | null | undefined,
+    nowMs = Date.now()
+  ): void {
+    if (!occupancyId) return;
+    if (!this.unconfirmedCashoutOccupancies) {
+      this.unconfirmedCashoutOccupancies = new Map();
+    }
+    this.unconfirmedCashoutOccupancies.set(
+      occupancyId,
+      nowMs + ServerTableEngineBase.UNCONFIRMED_CASHOUT_QUARANTINE_MS
+    );
+  }
+
+  protected clearCashoutOutcomeUnconfirmed(occupancyId: string | null | undefined): void {
+    if (!occupancyId || !this.unconfirmedCashoutOccupancies) return;
+    this.unconfirmedCashoutOccupancies.delete(occupancyId);
+  }
+
+  protected isCashoutOutcomeUnconfirmed(
+    occupancyId: string | null | undefined,
+    nowMs = Date.now()
+  ): boolean {
+    if (!occupancyId || !this.unconfirmedCashoutOccupancies) return false;
+    const expiresAt = this.unconfirmedCashoutOccupancies.get(occupancyId);
+    if (expiresAt === undefined) return false;
+    if (nowMs >= expiresAt) {
+      this.unconfirmedCashoutOccupancies.delete(occupancyId);
+      return false;
+    }
+    return true;
+  }
+
+  protected reconcileUnconfirmedCashoutsWithLoadedSeats(
+    loadedSeats: ReadonlyArray<Pick<SeatedPlayer, 'occupancy_id'>>,
+    nowMs = Date.now()
+  ): void {
+    if (!this.unconfirmedCashoutOccupancies || this.unconfirmedCashoutOccupancies.size === 0)
+      return;
+    const activeOccupancies = new Set<string>();
+    for (const seat of loadedSeats) {
+      if (seat.occupancy_id) activeOccupancies.add(seat.occupancy_id);
+    }
+    for (const [occupancyId, expiresAt] of this.unconfirmedCashoutOccupancies) {
+      if (!activeOccupancies.has(occupancyId) || nowMs >= expiresAt) {
+        this.unconfirmedCashoutOccupancies.delete(occupancyId);
+      }
+    }
+  }
+  /**
    * A tournament seat move owns the source felt until its one atomic receipt
    * returns.  The owner is the exact TournamentManager generation, not a
    * boolean: overlapping pause authorities cannot release one another.
@@ -6210,9 +6276,15 @@ export abstract class ServerTableEngineBase {
         // obligation and the game moves it there; the database bounds the wait.
         if (nobodyElse && (await this.owedLeavePlaysOnInGame(userId, seated))) continue;
         if (nobodyElse) {
-          await atomicCashout(userId, this.tableId, seated.seat_number, {
-            occupancyId: seated.occupancy_id,
-          });
+          try {
+            await atomicCashout(userId, this.tableId, seated.seat_number, {
+              occupancyId: seated.occupancy_id,
+            });
+            this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
+          } catch (err) {
+            this.markCashoutOutcomeUnconfirmed(seated.occupancy_id);
+            throw err;
+          }
           if (
             this.seatedPlayers.some((p) => p.user_id === userId && p.occupancy_id === occupancyId)
           ) {
@@ -6249,6 +6321,7 @@ export abstract class ServerTableEngineBase {
         if (this.seatedPlayers.some((p) => p.user_id === userId && p.occupancy_id !== occupancyId))
           continue;
         if (res.ok) {
+          this.clearCashoutOutcomeUnconfirmed(occupancyId);
           this.seatedPlayers = this.seatedPlayers.filter(
             (p) => p.user_id !== userId || p.occupancy_id !== occupancyId
           );
@@ -6271,15 +6344,19 @@ export abstract class ServerTableEngineBase {
           );
           this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
         } else if (res.code === 'LEAVE_LOCKED') {
+          this.clearCashoutOutcomeUnconfirmed(occupancyId);
           this.chipContinuity.noteRefusal(userId, res.stayRemainingMs);
           await this.returnOwedLightningLeaveToPool(userId, seated);
         } else if (res.code === 'LIGHTNING_HAND_IN_PROGRESS') {
+          this.clearCashoutOutcomeUnconfirmed(occupancyId);
           // The seat is in a live Lightning hand: queue the departure behind
           // it (the pool stops matching a seat with a pending cash-out), and
           // the Lightning deferred-leave pass completes it after that hand.
           this.leaveHeldByClock.delete(userId);
           this.chipContinuity.markBlindOff(userId, false);
           await this.deferHeldLightningLeave(userId, seated.seat_number, occupancyId);
+        } else {
+          this.markCashoutOutcomeUnconfirmed(occupancyId);
         }
       }
     } finally {
@@ -6706,7 +6783,22 @@ export abstract class ServerTableEngineBase {
     // owes hands in profit; do not ask the database every hand to hear it.
     if (this.chipContinuity?.leaveLock(user_id, player.stack)?.locked === true)
       return { ok: false, code: 'LEAVE_LOCKED', stayRemainingMs: 0 };
-    const result = await atomicCashoutVoluntary(user_id, this.tableId, seat_number, occupancy_id);
+    let result: Awaited<ReturnType<typeof atomicCashoutVoluntary>>;
+    try {
+      result = await atomicCashoutVoluntary(user_id, this.tableId, seat_number, occupancy_id);
+    } catch (err) {
+      this.markCashoutOutcomeUnconfirmed(occupancy_id);
+      throw err;
+    }
+    if (
+      result.ok ||
+      result.code === 'LEAVE_LOCKED' ||
+      result.code === 'LIGHTNING_HAND_IN_PROGRESS'
+    ) {
+      this.clearCashoutOutcomeUnconfirmed(occupancy_id);
+    } else {
+      this.markCashoutOutcomeUnconfirmed(occupancy_id);
+    }
     // The durable outcome is still retained, but a later stay must not inherit
     // either its refusal clock or the cleanup of its local presence trackers.
     return mayReflect() ? result : null;
@@ -7179,6 +7271,7 @@ export abstract class ServerTableEngineBase {
     if (!this.lifecycleCanMutate()) return [];
     const previous = new Map(this.seatedPlayers.map((p) => [p.user_id, p.occupancy_id]));
     this.seatedPlayers = nextRoster;
+    this.reconcileUnconfirmedCashoutsWithLoadedSeats(nextRoster);
     this.hasLoadedSeatRoster = true;
     this.syncSeatAliases();
     // OPPONENT HUD (2026-11-20, lane OPPONENT-HUD; owner 3:20 PM: "AS SOON AS A PLAYER JOINS A TABLE ... AS WELL AS
@@ -8070,16 +8163,21 @@ export abstract class ServerTableEngineBase {
         this.tableId,
         this.tableInfo?.club_id || '',
         (lockedUserId, stayRemainingMs, occupancyId) => {
+          this.clearCashoutOutcomeUnconfirmed(occupancyId);
           // Now the stay clock's to release, not this sweep's.
           this.lightningDeferredLeaves?.delete(lockedUserId);
           this.onLeaveRefusedAtSettlement(lockedUserId, stayRemainingMs, occupancyId);
         },
         undefined,
         undefined,
-        (userId, occupancyId) => this.noteLightningDeferredLeave(userId, occupancyId),
+        (userId, occupancyId) => {
+          this.clearCashoutOutcomeUnconfirmed(occupancyId);
+          this.noteLightningDeferredLeave(userId, occupancyId);
+        },
         undefined,
-        () => {
+        (_userId, occupancyId) => {
           hadSeatFailure = true;
+          this.markCashoutOutcomeUnconfirmed(occupancyId);
         }
       );
       if (!this.lifecycleCanMutate()) return;
@@ -14285,7 +14383,9 @@ export abstract class ServerTableEngineBase {
           : {}),
         occupancyId: player.occupancy_id,
       });
+      this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
     } catch (err) {
+      this.markCashoutOutcomeUnconfirmed(player.occupancy_id);
       reportError(err, 'ServerTableEngine.' + this.tableId + '.busted_release_cashout', {
         userId: player.user_id,
         seat: player.seat_number,
@@ -14528,6 +14628,7 @@ export abstract class ServerTableEngineBase {
             occupancyId: seated.occupancy_id,
             ...(nitEvict ? { leaveMode: 'vpip_evicted' as const } : {}),
           });
+          this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
           if (
             this.seatedPlayers.some(
               (p) => p.user_id === userId && p.occupancy_id !== seated.occupancy_id
@@ -14558,6 +14659,7 @@ export abstract class ServerTableEngineBase {
           this.leaveHeldByClock.delete(userId);
           this.chipContinuity.forget(userId);
         } catch (err) {
+          this.markCashoutOutcomeUnconfirmed(seated.occupancy_id);
           reportError(err, 'ServerTableEngine.' + this.tableId + '.sitout_evict_cashout');
           // Keep the roster and tracking until the next pass confirms departure.
           // Retrying through a different helper would discard the eviction mode.
