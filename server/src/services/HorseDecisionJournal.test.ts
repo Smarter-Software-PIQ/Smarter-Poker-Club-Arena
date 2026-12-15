@@ -2216,7 +2216,7 @@ describe('a writer that never said READY never started', () => {
     await p.stop();
 
     const prevDir = process.env.HORSE_DECISION_JOURNAL_DIR;
-    process.env.HORSE_DECISION_JOURNAL_DIR = '/tmp/test-journal-freelist';
+    process.env.HORSE_DECISION_JOURNAL_DIR = join(tmpdir(), 'test-journal-freelist');
     try {
       relayHorseDecisionJournalHealth(
         {
