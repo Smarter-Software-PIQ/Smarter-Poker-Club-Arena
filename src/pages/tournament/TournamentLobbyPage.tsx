@@ -522,6 +522,18 @@ function TournamentLobbyBoard() {
       pinnedQuery = applyScope(pinnedQuery).abortSignal(signal);
       completedQuery = applyScope(completedQuery).abortSignal(signal);
 
+      // Kick off viewer registration lookup in parallel with the tournament list queries
+      // so the board does not wait an extra sequential RTT after the list returns.
+      const registrationsPromise = user?.id
+        ? read((readSignal) =>
+            supabase
+              .from('tournament_players')
+              .select('tournament_id')
+              .eq('user_id', user.id)
+              .abortSignal(readSignal)
+          )
+        : null;
+
       // Apply status filter
       let data: any[] = [];
       let error: any = null;
@@ -529,7 +541,9 @@ function TournamentLobbyBoard() {
         const [activeRes, pinnedRes, completedRes] = await Promise.all([
           read((readSignal) => activeQuery.abortSignal(readSignal)),
           read((readSignal) => pinnedQuery.abortSignal(readSignal)),
-          read((readSignal) => completedQuery.abortSignal(readSignal)),
+          statusFilter === 'upcoming'
+            ? Promise.resolve({ data: [] as any[], error: null })
+            : read((readSignal) => completedQuery.abortSignal(readSignal)),
         ]);
         error = activeRes.error || pinnedRes.error || completedRes.error;
         const active = activeRes.data || [];
@@ -594,14 +608,8 @@ function TournamentLobbyBoard() {
            TournamentLobbyCard's `knownRegistration` contract means by "my
            batch query failed, go and look for yourself". */
         let registrations: string[] | null = [];
-        if (user?.id) {
-          const { data: regData, error: regError } = await read((readSignal) =>
-            supabase
-              .from('tournament_players')
-              .select('tournament_id')
-              .eq('user_id', user.id)
-              .abortSignal(readSignal)
-          );
+        if (registrationsPromise) {
+          const { data: regData, error: regError } = await registrationsPromise;
           if (regError) {
             reportError(regError, 'TournamentLobbyPage.registrationsUnreadable');
             registrations = null;

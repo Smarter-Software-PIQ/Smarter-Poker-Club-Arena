@@ -140,16 +140,27 @@ export const handFlagService = {
     const ids = [...new Set((handIds ?? []).filter(Boolean))];
     if (ids.length === 0) return out;
     const CHUNK = 200;
+    const CONCURRENCY = 3;
     try {
+      const offsets: number[] = [];
       for (let i = 0; i < ids.length; i += CHUNK) {
-        const { data, error } = await supabase
-          .from('ca_hand_flags')
-          .select(
-            'id, hand_id, club_id, hand_number, table_id, flagged_by, note, status, operator_note, reviewed_by, reviewed_at, created_at, updated_at'
+        offsets.push(i);
+      }
+      for (let start = 0; start < offsets.length; start += CONCURRENCY) {
+        const responses = await Promise.all(
+          offsets.slice(start, start + CONCURRENCY).map((i) =>
+            supabase
+              .from('ca_hand_flags')
+              .select(
+                'id, hand_id, club_id, hand_number, table_id, flagged_by, note, status, operator_note, reviewed_by, reviewed_at, created_at, updated_at'
+              )
+              .in('hand_id', ids.slice(i, i + CHUNK))
           )
-          .in('hand_id', ids.slice(i, i + CHUNK));
-        if (error) throw error;
-        for (const row of data ?? []) out.set(String(row.hand_id), rowToFlag(row));
+        );
+        for (const { data, error } of responses) {
+          if (error) throw error;
+          for (const row of data ?? []) out.set(String(row.hand_id), rowToFlag(row));
+        }
       }
       return out;
     } catch (error) {
