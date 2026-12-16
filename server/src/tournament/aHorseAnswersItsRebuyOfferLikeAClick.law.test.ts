@@ -681,7 +681,7 @@ describe('a horse answers its rebuy offer like a click', () => {
   });
 
   it('bounds sweep wait on slow process_tournament_rebuy convoys when a balance table is parked and wakes the sweep on settlement (2026-12-16)', async () => {
-    vi.useFakeTimers();
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 16, 4, 0, 0) });
     try {
       const manager = setup({ offers: [willing[0]!] });
       manager.running = true;
