@@ -154,6 +154,26 @@ SELECT json_build_object(
         OR message ILIKE '%PGRST200%'
       )
   ),
+  'slow_load_warnings_1h', (
+    SELECT count(*)::int
+    FROM public.client_error_events
+    WHERE received_at > now() - interval '1 hour'
+      AND COALESCE(automated, false) = false
+      AND (
+        source ILIKE '%.slow_load'
+        OR code = 'SLOW_LOAD'
+      )
+  ),
+  'db_stats', (
+    SELECT json_build_object(
+      'cache_hit_pct', round(100.0 * blks_hit / NULLIF(blks_hit + blks_read, 0), 2),
+      'temp_bytes_mb', round(temp_bytes / (1024.0 * 1024.0), 1),
+      'rollback_pct', round(100.0 * xact_rollback / NULLIF(xact_commit + xact_rollback, 0), 2),
+      'numbackends', numbackends
+    )
+    FROM pg_stat_database
+    WHERE datname = current_database()
+  ),
   'recent_client_errors_15m', COALESCE((
     SELECT json_agg(ce) FROM (
       SELECT

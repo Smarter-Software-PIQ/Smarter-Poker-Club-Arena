@@ -42,6 +42,7 @@ import styles from './TournamentLobbyPage.module.css';
 import { useIsMounted } from '../../hooks/useIsMounted';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
 import { reportError } from '../../utils/errorReporter';
+import { reportSlowLoadIfNeeded } from '../../utils/slowLoadMonitor';
 // Whole-number tournament money (Dan 2026-08-20).
 import { totalBuyIn, formatBuyInShort } from '../../utils/buyIn';
 import { useTournamentRegistration } from '../../hooks/useTournamentRegistration';
@@ -357,6 +358,7 @@ function TournamentLobbyBoard() {
   const loadTournaments = async (opts?: { quiet?: boolean }) => {
     loadTournamentsRef.current = loadTournaments;
     const seq = ++loadSeqRef.current;
+    const loadStartedAtMs = Date.now();
     listAbort.current?.abort();
     const controller = new AbortController();
     listAbort.current = controller;
@@ -721,6 +723,10 @@ function TournamentLobbyBoard() {
         if (seq !== loadSeqRef.current) return;
         setTournaments(mapped);
         setLoadError(false);
+        reportSlowLoadIfNeeded('TournamentLobbyPage.loadTournaments', loadStartedAtMs, undefined, {
+          count: mapped.length,
+          quiet: Boolean(opts?.quiet),
+        });
       }
     } catch (error) {
       if (!isMounted.current || controller.signal.aborted || seq !== loadSeqRef.current) return;
