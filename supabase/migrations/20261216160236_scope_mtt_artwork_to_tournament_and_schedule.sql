@@ -431,7 +431,7 @@ BEGIN
     ELSIF target->>'kind'='event' THEN
       category := 'tournaments';
       SELECT t.mtt_artwork INTO saved FROM public.tournaments t
-        WHERE t.id=entry_id AND t.club_id=p_club AND t.union_id IS NOT DISTINCT FROM p_union FOR UPDATE;
+        WHERE t.id=entry_id AND t.club_id=p_club AND t.union_id IS NOT DISTINCT FROM p_union FOR NO KEY UPDATE;
     ELSE
       RAISE EXCEPTION 'invalid_selection' USING ERRCODE='22023';
     END IF;
