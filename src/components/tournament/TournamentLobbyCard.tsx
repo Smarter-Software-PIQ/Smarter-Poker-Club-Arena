@@ -1,3 +1,4 @@
+import { MttArtwork, mttTitle } from '@/components/tournament/MttArtwork';
 import { useSatelliteDestination } from '../lobby/game-cards/useTournamentCardText';
 import {
   tournamentEntryWindow,
@@ -84,6 +85,7 @@ import { DAY_COMPLETE_LABEL } from '../../utils/multiDaySchedule';
 import { classifyTournamentBadges } from '../../utils/tournamentLobbyFilters';
 
 interface Tournament extends TournamentEntryWindowRow {
+  mtt_artwork?: unknown;
   format_contract?: unknown;
   /* The live late-reg countdown (lateRegCountdown) reads the level clock, the
      structure and the event's own break, exactly as the lobby card does. */
@@ -933,7 +935,7 @@ function TournamentLobbyCardInner({
         /* The recorded format names the card; a format nobody has recorded is
          plainly a Tournament, never a guess. */
         eyebrow={formatKnown ? getTypeLabel(displayType) : 'Tournament'}
-        title={formatTournamentTitle(tournament.name)}
+        title={formatKind === 'mtt' ? mttTitle(tournament) : formatTournamentTitle(tournament.name)}
         subtitle={[guarantee, destination].filter(Boolean).join(' · ') || undefined}
         pill={pill}
         pillInk={pillInk}
@@ -961,6 +963,10 @@ function TournamentLobbyCardInner({
             : undefined
         }
       >
+        {formatKind === 'mtt' &&
+          !tournament.satellite_target_id &&
+          !tournament.satellite_target &&
+          tournament.type !== 'satellite' && <MttArtwork tournament={tournament} variant="card" />}
         {tags.length > 0 && (
           <p className={styles.tags}>
             {tags.map((tag) => (

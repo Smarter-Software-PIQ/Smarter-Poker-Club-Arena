@@ -90,6 +90,7 @@ import './TournamentLobbySmarterDesign.css';
 import '../../components/ops/ArenaOps.css';
 import './TournamentDetailsArena.css';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
+import { MttArtwork } from '@/components/tournament/MttArtwork';
 import { MttEventHeader } from '../../components/tournament/details/MttEventHeader';
 import { TournamentRegisterButton } from '../../components/tournament/TournamentRegisterButton';
 import { useToast } from '../../components/common/Toast';
@@ -1335,6 +1336,8 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     registerMtt(
       {
         id: tournament.id,
+        artworkTournament: tournament,
+        union_id: tournament.union_id ?? null,
         name: tournament.name,
         buy_in_amount: tournament.buy_in_amount,
         buy_in_fee: tournament.buy_in_fee,
@@ -2110,6 +2113,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     );
   }
 
+  const scheduledMtt = !isSeatFirstTournament && !tournamentStartsWhenFull(tournament);
   const shortDescription = tournamentEntryDescription(
     tournament,
     tournamentRowUnitCents(tabProps.tournament)
@@ -2408,6 +2412,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         className="tournament-details console-lobby arena-workspace"
         ref={shellRef}
         data-active-tab={activeTab}
+        data-mtt-showcase={scheduledMtt || undefined}
         data-embedded={isEmbedded}
         data-lobby-tab={inLobbyTab}
       >
@@ -2461,6 +2466,10 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         <MttEventHeader
           name={formatTournamentTitle(tournament.name)}
           format={tournament}
+          artwork={
+            scheduledMtt ? <MttArtwork tournament={tournament} variant="details" /> : undefined
+          }
+          tone={lobbyStatus.tone}
           status={lobbyStatus.label}
           price={
             <p className="tournament-buyin">

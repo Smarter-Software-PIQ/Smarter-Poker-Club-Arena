@@ -541,6 +541,37 @@ describe('Tournament details snapshot recovery', () => {
     }
   );
 
+  it('retains the custom artwork, current price and every standard tab on a scheduled event', async () => {
+    fixture.getTournament.mockResolvedValue(
+      tournament('a', {
+        name: 'Nightly 35K',
+        status: 'REGISTERING',
+        format_contract: 'mtt-v2',
+        guaranteed_prize: 35000,
+        buy_in_amount: 31.5,
+        buy_in_fee: 3.5,
+        mtt_artwork: { theme: 'major' },
+      })
+    );
+    render(<Page />);
+    await flush();
+    const scene = document.querySelector('.mtt-scene--details');
+    expect(scene).toHaveAttribute('data-theme', 'major');
+    expect(scene).toHaveTextContent('Nightly 35K');
+    expect(scene).toHaveTextContent('35,000 Guaranteed');
+    expect(document.querySelector('.mtt-price')).toHaveTextContent('31.50 + 3.50');
+    expect(screen.getAllByRole('tab').map((tab) => tab.textContent)).toEqual([
+      'Details',
+      'Satellites',
+      'Blinds',
+      'Ranking',
+      'Entries',
+      'Unions',
+      'Tables',
+      'Rewards',
+    ]);
+  });
+
   it('disables the lobby action during a pending registration', async () => {
     fixture.isRegistering = true;
     fixture.getTournament.mockResolvedValue(

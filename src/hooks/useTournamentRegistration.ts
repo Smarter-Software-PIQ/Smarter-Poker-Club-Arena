@@ -53,6 +53,8 @@ export function isLateStatus(status?: string | null): boolean {
 export interface RegisterTournamentParams {
   id: string;
   name: string;
+  /** Source row for the same art as the lobby. Never used for charging. */
+  artworkTournament?: object;
   buy_in_amount: number;
   buy_in_fee?: number;
   /* Dan 2026-08-25: the confirmation is now the full Sign Up card rather than a
@@ -109,6 +111,13 @@ export function useTournamentRegistration(onHold?: () => void) {
     };
   }, []);
   const currentUserId = useUserStore((s: any) => s.user?.id);
+  // The global SignUpHost can outlive this lobby or an account change.
+  const promptOwner = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    promptOwner.current = controller;
+    return () => controller.abort();
+  }, [currentUserId]);
   const username = useUserStore((s: any) => s.user?.username) || 'Player';
 
   const register = useCallback(
@@ -127,6 +136,7 @@ export function useTournamentRegistration(onHold?: () => void) {
          time. The ref flips synchronously, before anything is awaited. */
       if (registeringRef.current) return;
       registeringRef.current = true;
+      const signal = promptOwner.current?.signal;
 
       const isLateReg = t.is_late_registration ?? isLateStatus(t.status);
       if (!isLateReg) {
@@ -209,6 +219,8 @@ export function useTournamentRegistration(onHold?: () => void) {
       }
 
       const confirmed = await signUpDialog({
+        signal,
+        artworkTournament: t.artworkTournament,
         name: t.name,
         buyInAmount: t.buy_in_amount,
         buyInFee: t.buy_in_fee ?? 0,
@@ -231,6 +243,11 @@ export function useTournamentRegistration(onHold?: () => void) {
         return;
       }
 
+      if (!aliveRef.current || signal?.aborted) {
+        registeringRef.current = false;
+        if (aliveRef.current) toast.warning('Account changed. Reopen the tournament to register.');
+        return;
+      }
       rememberTournamentLobby(currentUserId, t.id, inTab?.getLobbyTabId?.());
       setIsRegistering(true);
       try {

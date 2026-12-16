@@ -329,6 +329,8 @@ export interface PlayerAction {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 export interface Tournament {
+  mtt_artwork?: import('../lib/mttArtworkDraft').MttArtworkDraft;
+  tournament_type?: string;
   union_id?: string | null;
   format_contract?: unknown;
   id: string;

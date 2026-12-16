@@ -1,0 +1,119 @@
+-- Run only on an empty disposable DB from this directory using psql -X -v ON_ERROR_STOP=1.
+CREATE ROLE authenticated;
+CREATE ROLE service_role;
+CREATE ROLE anon;
+CREATE TABLE public.ca_declared_money_triggers (
+ table_name text, trigger_name text, note text NOT NULL, PRIMARY KEY (table_name,trigger_name)
+);
+CREATE SCHEMA auth;
+CREATE SCHEMA smarter_private;
+CREATE FUNCTION auth.uid() RETURNS uuid LANGUAGE sql AS $$ SELECT current_setting('test.actor',true)::uuid $$;
+CREATE FUNCTION public.fn_caller_session_is_live() RETURNS bool LANGUAGE sql AS $$ SELECT current_setting('test.live')::boolean $$;
+CREATE FUNCTION public.fn_can_create_games(uuid,uuid) RETURNS bool LANGUAGE sql AS $$ SELECT $1=$2 $$;
+CREATE FUNCTION public.fn_can_manage_tournament_schedule(uuid,uuid,uuid) RETURNS bool LANGUAGE sql AS $$
+ SELECT coalesce($1,$2)=$3
+$$;
+CREATE TABLE public.tournament_schedules (id uuid PRIMARY KEY, club_id uuid, union_id uuid, config jsonb);
+CREATE TABLE public.tournaments (id uuid PRIMARY KEY, club_id uuid, union_id uuid, schedule_id uuid,
+ tournament_type text default 'MTT', status text default 'REGISTERING', buy_in_amount numeric default 35);
+CREATE TABLE smarter_private.tournament_create_receipts (tournament_id uuid PRIMARY KEY, club_id uuid, actor_id uuid, payload jsonb);
+INSERT INTO tournaments(id,club_id) VALUES('00000000-0000-0000-0000-000000000003','00000000-0000-0000-0000-000000000001');
+\ir ../../supabase/migrations/20261216160236_scope_mtt_artwork_to_tournament_and_schedule.sql
+SET test.live='true';
+SET test.actor='00000000-0000-0000-0000-000000000001';
+DO $$
+DECLARE
+ club uuid:=auth.uid();
+ league uuid:=gen_random_uuid();
+ event_id uuid:='00000000-0000-0000-0000-000000000003';
+ series uuid:=gen_random_uuid();
+ booking uuid:=gen_random_uuid();
+ fixed uuid:=gen_random_uuid();
+ art jsonb:='{"theme":"nightly","includeGuarantee":true}';
+ changed jsonb:='{"theme":"major"}';
+ image jsonb:=jsonb_build_object('imageUrl','https://kuklfnapbkmacvwxktbh.supabase.co/storage/v1/object/public/club-assets/club-cards/'||club::text||'-banner-'||gen_random_uuid()::text||'.webp');
+BEGIN
+ ASSERT EXISTS (SELECT 1 FROM public.ca_declared_money_triggers
+   WHERE table_name='tournaments' AND trigger_name='guard_mtt_artwork');
+ ASSERT NOT has_function_privilege('anon','public.set_mtt_artwork(uuid,jsonb,jsonb)','execute');
+ ASSERT NOT has_table_privilege('authenticated','smarter_private.mtt_artwork_changes','update');
+ ASSERT (SELECT mtt_artwork='{}' FROM tournaments WHERE id=event_id);
+ INSERT INTO smarter_private.tournament_create_receipts VALUES(event_id,club,club,jsonb_build_object('mttArtwork',art));
+ UPDATE tournaments SET status='ANNOUNCED' WHERE id=event_id;
+ ASSERT public.set_mtt_artwork(event_id,image,art)=image;
+ INSERT INTO tournaments(id,club_id,union_id) VALUES(fixed,club,league);
+ INSERT INTO smarter_private.tournament_create_receipts VALUES(fixed,club,club,jsonb_build_object('mttArtwork',art));
+ ASSERT (SELECT mtt_artwork=art FROM tournaments WHERE id=fixed);
+ BEGIN
+   PERFORM public.set_mtt_artwork(fixed,changed,art);
+   RAISE EXCEPTION 'creation granted permanent rights';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'mtt_artwork_stale_or_unavailable' THEN RAISE; END IF;
+ END;
+ BEGIN
+   PERFORM public.set_mtt_artwork(event_id,changed,art);
+   RAISE EXCEPTION 'stale write';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'mtt_artwork_stale_or_unavailable' THEN RAISE; END IF;
+ END;
+ BEGIN
+   PERFORM public.set_mtt_artwork(event_id,'{"buyIn":0}',image);
+   RAISE EXCEPTION 'financial field accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL;
+ END;
+ BEGIN
+   PERFORM public.set_mtt_artwork(event_id,replace(image::text,club::text,league::text)::jsonb,image);
+   RAISE EXCEPTION 'another club upload';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL;
+ END;
+ BEGIN
+   UPDATE tournaments SET union_id=league WHERE id=event_id;
+   RAISE EXCEPTION 'ownership silently changed';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ BEGIN
+   PERFORM public.set_mtt_artwork(event_id,art||image,image);
+   RAISE EXCEPTION 'conflicting image and theme';
+ EXCEPTION WHEN invalid_parameter_value THEN NULL;
+ END;
+ INSERT INTO tournament_schedules VALUES(series,club,league,'{"buyIn":35}'),(fixed,club,league,'{"type":"fixed_board"}');
+ BEGIN
+   PERFORM public.set_mtt_schedule_artwork(series,art,'{}');
+   RAISE EXCEPTION 'club edited union';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'mtt_artwork_stale_or_unavailable' THEN RAISE; END IF;
+ END;
+ PERFORM set_config('test.actor',league::text,false);
+ BEGIN
+   PERFORM public.set_mtt_schedule_artwork(fixed,art,'{}');
+   RAISE EXCEPTION 'fixed board changed';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'mtt_artwork_stale_or_unavailable' THEN RAISE; END IF;
+ END;
+ ASSERT public.set_mtt_schedule_artwork(series,art,'{}')=art;
+ UPDATE tournament_schedules SET config='{"buyIn":35}' WHERE id=series;
+ INSERT INTO tournaments(id,club_id,union_id,schedule_id,tournament_type) VALUES(booking,club,league,series,'XMTT');
+ ASSERT public.set_mtt_schedule_artwork(series,changed,art)=changed;
+ ASSERT (SELECT mtt_artwork=art FROM tournaments WHERE id=booking);
+ ASSERT (SELECT config->>'buyIn'='35' FROM tournament_schedules WHERE id=series);
+ ASSERT (SELECT buy_in_amount=35 AND mtt_artwork=image FROM tournaments WHERE id=event_id);
+ UPDATE tournaments SET status='COMPLETED' WHERE id=booking;
+ BEGIN
+   PERFORM public.set_mtt_artwork(booking,changed,art);
+   RAISE EXCEPTION 'history rewritten';
+ EXCEPTION WHEN raise_exception THEN IF SQLERRM <> 'mtt_artwork_stale_or_unavailable' THEN RAISE; END IF;
+ END;
+ PERFORM set_config('test.live','false',false);
+ BEGIN
+   PERFORM public.set_mtt_schedule_artwork(series,art,changed);
+   RAISE EXCEPTION 'expired session';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ -- Union expulsion must be able to detach every club event, even with no live editor.
+ BEGIN
+   UPDATE tournament_schedules SET union_id=NULL,config=jsonb_set(config,'{mttArtwork}',art) WHERE id=series;
+   RAISE EXCEPTION 'art changed during detach';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
+ UPDATE tournaments SET union_id=NULL WHERE club_id=club AND union_id=league;
+ UPDATE tournament_schedules SET union_id=NULL WHERE club_id=club AND union_id=league;
+ ASSERT (SELECT union_id IS NULL AND status='COMPLETED' AND mtt_artwork=art FROM tournaments WHERE id=booking);
+ ASSERT (SELECT union_id IS NULL AND config->'mttArtwork'=changed FROM tournament_schedules WHERE id=series);
+ ASSERT (SELECT count(*)=6 FROM smarter_private.mtt_artwork_changes);
+END $$;

@@ -60,7 +60,7 @@ vi.mock('../../src/core/MasterBus', () => ({ masterBus: { emit: mocks.emit } }))
 vi.mock('../../src/lib/supabase', () => ({ supabase: { from: vi.fn() } }));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: mocks.reportError }));
 
-import { SignUpHost } from '../../src/components/tournament/signUpDialog';
+import { signUpDialog, SignUpHost } from '../../src/components/tournament/signUpDialog';
 import { useTournamentRegistration } from '../../src/hooks/useTournamentRegistration';
 import { CHIP_UNIT_CENTS, DIAMOND_UNIT_CENTS } from '../../server/src/tournament/tournamentUnit';
 
@@ -198,5 +198,90 @@ describe('the sign up card speaks the unit the entry is priced in', () => {
     await act(async () => resolveTicket(null));
     const dialog = await screen.findByRole('dialog');
     expect(head(dialog)).toBe('5 Diamonds');
+  });
+});
+
+describe('MTT confirmation isolation', () => {
+  const request = {
+    unitCents: CHIP_UNIT_CENTS,
+    name: 'Nightly 35K',
+    buyInAmount: 31.5,
+    buyInFee: 3.5,
+    userId: 'u1',
+    clubId: 'club',
+    tournamentId: 'night',
+  };
+
+  it('renders the selected art without changing the confirmed entry terms', async () => {
+    const event = {
+      ...bountyEvent,
+      artworkTournament: {
+        ...bountyEvent,
+        mtt_artwork: { theme: 'major' },
+        game_type: 'NLH',
+      },
+    };
+    const dialog = await openCard(CHIP_UNIT_CENTS, event);
+    await waitFor(
+      () =>
+        expect(dialog.querySelector('.mtt-scene--signup')).toHaveAttribute('data-theme', 'major'),
+      { timeout: 8000 }
+    );
+    expect(dialog.textContent).toContain('110 (100 + 10)');
+    expect(mocks.registerPlayer).not.toHaveBeenCalled();
+  });
+
+  it('preserves fractional wallet balances and projects exactly one debit', async () => {
+    mocks.readBalance.mockResolvedValue({ balance: 45.75 });
+    render(<SignUpHost />);
+    act(() => {
+      void signUpDialog(request);
+    });
+    expect(await screen.findByText('45.75 Chips')).toBeInTheDocument();
+    expect(screen.getByText('10.75 Chips')).toBeInTheDocument();
+    expect(screen.getByRole('dialog').textContent).toContain('35 (31.50 + 3.50)');
+    expect(mocks.registerPlayer).not.toHaveBeenCalled();
+  });
+
+  it('declines a duplicate prompt for the same user/event, keeping the original decision', async () => {
+    render(<SignUpHost />);
+    let first!: Promise<boolean>, second!: Promise<boolean>;
+    await act(async () => {
+      first = signUpDialog(request);
+      second = signUpDialog({ ...request, clubId: 'other-lobby' });
+    });
+    fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
+    expect(screen.queryByRole('dialog')).toBeNull();
+    expect(await Promise.all([first, second])).toEqual([true, false]);
+  });
+
+  it('drops an orphaned confirmation before a different lobby can submit it', async () => {
+    mocks.readUnit.mockResolvedValue(CHIP_UNIT_CENTS);
+    render(<SignUpHost />);
+    const hook = renderHook(() => useTournamentRegistration());
+    act(() => {
+      void hook.result.current.register(bountyEvent);
+    });
+    await screen.findByRole('dialog');
+    hook.unmount();
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(mocks.registerPlayer).not.toHaveBeenCalled();
+  });
+
+  it('never shows a previous wallet when the next read is unavailable', async () => {
+    mocks.readBalance
+      .mockResolvedValueOnce({ balance: 100 })
+      .mockResolvedValueOnce({ balance: null });
+    render(<SignUpHost />);
+    act(() => {
+      void signUpDialog(request);
+      void signUpDialog({ ...request, name: 'Sunday', tournamentId: 'sunday' });
+    });
+    await screen.findByText('65 Chips');
+    fireEvent.click(screen.getByRole('button', { name: 'Cancel Sign Up' }));
+    await waitFor(() => expect(mocks.readBalance).toHaveBeenCalledTimes(2));
+    expect(screen.queryByText('After Entry')).toBeNull();
+    expect(screen.queryByText('100 Chips')).toBeNull();
+    expect(screen.getByRole('button', { name: 'Confirm' })).not.toBeDisabled();
   });
 });

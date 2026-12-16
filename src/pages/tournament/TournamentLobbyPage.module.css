@@ -342,3 +342,23 @@
     padding-inline: 16px;
   }
 }
+
+.limitFilters {
+  color: #bcdefb;
+  font-size: 14px;
+  margin-block: 8px;
+}
+.limitFilters summary {
+  cursor: pointer;
+  padding: 10px 2px;
+}
+.limitFilters > div {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(120px, 100%), 1fr));
+  gap: 12px;
+  align-items: end;
+}
+.limitFilters input {
+  min-width: 0;
+  box-sizing: border-box;
+}

@@ -1027,6 +1027,11 @@ export default function DetailOverviewTab({
         : '-'
       : clockText(Math.max(0, (lateRegDeadline - serverNow()) / 1000));
 
+  // The countdown already presents these three figures alongside the blinds.
+  const scheduledCountdown = status === 'REGISTERING' && !startsWhenFull;
+  const visibleStats = scheduledCountdown
+    ? stats.filter(({ key }) => key !== 'level' && key !== 'tables' && key !== 'latereg')
+    : stats;
   const heroTime = clockPaused
     ? pauseLabel === 'Expected Resume In'
       ? clockText(resumeSeconds)
@@ -1169,7 +1174,7 @@ export default function DetailOverviewTab({
             <h3>Results Are Being Finalized</h3>
           </div>
         </section>
-      ) : status === 'REGISTERING' && !startsWhenFull ? (
+      ) : scheduledCountdown ? (
         <section className="console-countdown" aria-label="Tournament Starts In">
           <h3>
             Tournament <span className="dov-hero__eyebrow">{heroEyebrow}</span>
@@ -1217,7 +1222,11 @@ export default function DetailOverviewTab({
                 : []),
               [
                 'Next',
-                blindLevels[1] ? `${blindLevels[1].smallBlind} / ${blindLevels[1].bigBlind}` : '-',
+                blindLevels[1]?.isBreak
+                  ? 'Break'
+                  : level.nextBb > 0
+                    ? `${level.nextSb} / ${level.nextBb}`
+                    : '-',
               ],
               ['Late Reg', lateRegText],
               [
@@ -1320,13 +1329,19 @@ export default function DetailOverviewTab({
               Starting Stack<strong>{chips(Number(tournament.starting_chips) || 0)}</strong>
             </div>
           </div>
-          {/* Decoration: the hero clock above it IS the value. */}
-          {!clockPaused && (
-            <div className="tl-meter dov-hero__meter" aria-hidden="true">
-              <div
-                className={`tl-meter__fill${urgent ? ' tl-meter__fill--under' : ''}`}
-                style={{ width: `${levelProgress}%` }}
-              />
+          {isRunning && !clockPaused && level.duration > 0 && level.amountsKnown && (
+            <div
+              role="progressbar"
+              aria-label={level.isBreak ? 'Break Progress' : 'Level Progress'}
+              aria-valuenow={Math.round(levelProgress)}
+              aria-valuetext={`${clockText(level.remaining)} Remaining`}
+            >
+              <div className="tl-meter dov-hero__meter" aria-hidden="true">
+                <div
+                  className={`tl-meter__fill${urgent ? ' tl-meter__fill--under' : ''}`}
+                  style={{ width: `${levelProgress}%` }}
+                />
+              </div>
             </div>
           )}
         </div>
@@ -1357,7 +1372,7 @@ export default function DetailOverviewTab({
 
       {/* ── BAND 2 — the figures that move ── */}
       <div className="tl-stat-grid dov-stats">
-        {stats.map((tile) => (
+        {visibleStats.map((tile) => (
           <div key={tile.key} className="tl-stat">
             <span className="tl-stat__label">{tile.label}</span>
             <span className={`tl-stat__value${tile.tone ? ` tl-stat__value--${tile.tone}` : ''}`}>

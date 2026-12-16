@@ -28,6 +28,8 @@ import { useToast } from '../common/Toast';
 import { reportError } from '../../utils/errorReporter';
 import { supabase } from '../../lib/supabase';
 import { holdUnsavedWork } from '../../lib/navigationGuard';
+import { MttArtworkEditor } from '../tournament/MttArtworkEditor';
+import { artworkPreview, type MttArtworkDraft } from '../../lib/mttArtworkDraft';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
 import { digitsOnly, isWholeBuyIn, money, rakeRateFor, splitBuyIn } from '../../utils/buyIn';
@@ -324,6 +326,9 @@ export default function CreateTournamentModal({
   // p_config key. ──
   const [hudAllowed, setHudAllowed] = useState(true);
   const [showAdvanced, setShowAdvanced] = useState(false);
+  const [mttArtwork, setMttArtwork] = useState<MttArtworkDraft>({});
+  const [uploadingArt, setUploadingArt] = useState(false);
+  useEffect(() => setMttArtwork({}), [scheduleScope]);
   const [shortDescription, setShortDescription] = useState('');
   const [isVipOnly, setIsVipOnly] = useState(false);
   /* TOURNAMENT CHAT IS OFF BY DEFAULT; SPINS AND SIT N GOS MAY CHAT (Dan,
@@ -886,7 +891,7 @@ export default function CreateTournamentModal({
        change until React re-renders, so two submits in the same tick - a
        double tap, or Enter held down - both got through and created two
        tournaments. The durable request identity also survives a lost reply. */
-    if (submittingRef.current) return;
+    if (submittingRef.current || uploadingArt) return;
     submittingRef.current = true;
     setIsSubmitting(true);
     const generation = submitGeneration.current;
@@ -1143,6 +1148,7 @@ export default function CreateTournamentModal({
             : undefined,
 
         // ── PokerBros parity (2026-08-22) ──
+        mttArtwork: isFixedCategory ? undefined : mttArtwork,
         shortDescription: shortDescription.trim() || undefined,
         isVipOnly,
         banChat,
@@ -1440,7 +1446,8 @@ export default function CreateTournamentModal({
     return true;
   })();
 
-  const canSubmit = coreValid && bountyValid && payoutsValid && blindsValid && !isSubmitting;
+  const canSubmit =
+    coreValid && bountyValid && payoutsValid && blindsValid && !isSubmitting && !uploadingArt;
 
   return (
     /* THE BACKDROP DOES NOT DISCARD A CONFIGURED TOURNAMENT.
@@ -1508,6 +1515,23 @@ export default function CreateTournamentModal({
               />
             </div>
 
+            {!isFixedCategory && (
+              <MttArtworkEditor
+                key={JSON.stringify([clubId, unionId])}
+                tournament={artworkPreview(
+                  { name, gameVariant, type: format, buyIn, guaranteedPrize },
+                  clubId
+                )}
+                value={mttArtwork}
+                onChange={(next) => {
+                  setDraftTouched(true);
+                  setMttArtwork(next);
+                }}
+                onBusy={setUploadingArt}
+                disabled={isSubmitting}
+                series={recurrence !== 'none'}
+              />
+            )}
             {/* THE CATEGORY IS ALWAYS REACHABLE (2026-09-20). This select used to
                 render only when the format was ALREADY a Heads Up, Spin or
                 Satellite, so an Event opened from the tournament page or a

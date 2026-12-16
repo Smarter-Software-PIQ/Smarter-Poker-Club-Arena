@@ -682,7 +682,7 @@ describe('the Union Command page prints the same figures, words and controls', (
         "regions": [
           "dl||Midway Union Live Summary",
         ],
-        "text": "Clubs | 3 | Players | 1,284 | Online | 87 | M | Midway Union | Every Midway Club Under One Network. | 3 | Member Clubs | Lv. | 34 | Major Operator | 1,284 | Total Players | 87 | Online Now | 505.26 | Latest Statement Share | 42 | % To Lv. | 35 | Union Tournaments (XMTT) | Tournaments Open To All Member Clubs | Midway Sunday Major | REGISTERING | Midway Union | 110 | 42 | <date> | Recurring Schedules | Nightly Turbo | ACTIVE | Every Day At <time>erica/Chicago | Daily Board | OFF | Mon At <time> UTC | Fixed Daily Board",
+        "text": "Clubs | 3 | Players | 1,284 | Online | 87 | M | Midway Union | Every Midway Club Under One Network. | 3 | Member Clubs | Lv. | 34 | Major Operator | 1,284 | Total Players | 87 | Online Now | 505.26 | Latest Statement Share | 42 | % To Lv. | 35 | Union Tournaments (XMTT) | Tournaments Open To All Member Clubs | Midway Sunday Major | REGISTERING | Midway Union | 110 | 42 | <date> | Recurring Schedules | Nightly Turbo | ACTIVE | Every Day At <time>erica/Chicago | Artwork · | Automatic | Daily Board | OFF | Mon At <time> UTC | Fixed Daily Board",
       }
     `);
   });

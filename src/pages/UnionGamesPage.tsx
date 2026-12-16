@@ -1,3 +1,4 @@
+import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { formatTournamentTitle } from '../utils/formatGameTitle';
 import { isRetiredTournament, isRetiredTournamentTable } from '../lib/retiredTournamentVisibility';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
@@ -66,6 +67,9 @@ function StatusBadge({ status }: { status: string }) {
 }
 
 interface UnionTournament {
+  mtt_artwork?: unknown;
+  union_id?: string | null;
+  game_type?: string | null;
   format_contract?: unknown;
   id: string;
   name: string;
@@ -222,28 +226,34 @@ export default function UnionGamesPage() {
           Promise.all([
             fetchAllRows<UnionTournament>(
               (from, to) =>
-                supabase
-                  .from('tournaments')
-                  .select(
-                    'id, name, status, format_contract, tournament_type, variant, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, buy_in_amount, buy_in_fee, guaranteed_prize, starting_chips, current_players, max_players, start_time, prize_pool, club_id, is_xmtt, is_bounty, is_pko, is_mystery_bounty, bounty_amount, is_rebuy, is_reentry, add_on_available, clubs(name)'
-                  )
-                  .eq('union_id', targetUnion)
-                  .not('status', 'in', '(COMPLETED,CANCELLED,CANCELED,FAILED)')
-                  .order('start_time', { ascending: true })
-                  .order('id', { ascending: true })
-                  .range(from, to),
+                readMttArtworkProjection<UnionTournament[]>((extra) =>
+                  supabase
+                    .from('tournaments')
+                    .select(
+                      'id, name, status, format_contract, tournament_type, variant, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, buy_in_amount, buy_in_fee, guaranteed_prize, starting_chips, current_players, max_players, start_time, prize_pool, club_id, is_xmtt, is_bounty, is_pko, is_mystery_bounty, bounty_amount, is_rebuy, is_reentry, add_on_available, union_id, game_type, clubs(name)' +
+                        extra
+                    )
+                    .eq('union_id', targetUnion)
+                    .not('status', 'in', '(COMPLETED,CANCELLED,CANCELED,FAILED)')
+                    .order('start_time', { ascending: true })
+                    .order('id', { ascending: true })
+                    .range(from, to)
+                ),
               { label: 'Union Games Tournaments' }
             ),
-            supabase
-              .from('tournaments')
-              .select(
-                'id, name, status, format_contract, tournament_type, variant, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, buy_in_amount, buy_in_fee, guaranteed_prize, starting_chips, current_players, max_players, start_time, prize_pool, club_id, is_xmtt, is_bounty, is_pko, is_mystery_bounty, bounty_amount, is_rebuy, is_reentry, add_on_available, clubs(name)'
-              )
-              .eq('union_id', targetUnion)
-              .in('status', ['COMPLETED', 'CANCELLED', 'CANCELED', 'FAILED'])
-              .order('start_time', { ascending: false })
-              .order('id', { ascending: false })
-              .limit(50),
+            readMttArtworkProjection<UnionTournament[]>((extra) =>
+              supabase
+                .from('tournaments')
+                .select(
+                  'id, name, status, format_contract, tournament_type, variant, min_players, table_size, satellite_seats, satellite_target_id, satellite_target, buy_in_amount, buy_in_fee, guaranteed_prize, starting_chips, current_players, max_players, start_time, prize_pool, club_id, is_xmtt, is_bounty, is_pko, is_mystery_bounty, bounty_amount, is_rebuy, is_reentry, add_on_available, union_id, game_type, clubs(name)' +
+                    extra
+                )
+                .eq('union_id', targetUnion)
+                .in('status', ['COMPLETED', 'CANCELLED', 'CANCELED', 'FAILED'])
+                .order('start_time', { ascending: false })
+                .order('id', { ascending: false })
+                .limit(50)
+            ),
           ]).then(([active, history]) => {
             if (history.error) throw history.error;
             return [...active, ...(history.data || [])];
@@ -415,6 +425,8 @@ export default function UnionGamesPage() {
     await registerMtt(
       {
         id: t.id,
+        artworkTournament: t,
+        union_id: t.union_id ?? null,
         name: t.name,
         buy_in_amount: Number((t as any).buy_in_amount ?? (t as any).buy_in ?? 0),
         buy_in_fee: Number((t as any).buy_in_fee ?? 0),

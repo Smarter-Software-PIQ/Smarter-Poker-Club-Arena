@@ -1,3 +1,8 @@
+import {
+  defaultLobbyLimits,
+  missingMttArtworkColumn,
+  withinLobbyLimits,
+} from '@/utils/mttLobbySelection';
 import { isRetiredTournament } from '../../lib/retiredTournamentVisibility';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
 import type { TournamentEntryWindowRow } from '../../utils/tournamentEntryWindow';
@@ -70,6 +75,7 @@ type TournamentStatus = 'all' | 'upcoming' | 'REGISTERING' | 'RUNNING' | 'COMPLE
 type TournamentTypeFilter = 'all' | 'mtt' | 'sng' | 'spin' | 'bounty' | 'pko' | 'mystery';
 
 interface Tournament extends TournamentEntryWindowRow {
+  mtt_artwork?: unknown;
   format_contract?: unknown;
   id: string;
   name: string;
@@ -194,6 +200,7 @@ function TournamentLobbyBoard() {
     if (currentType) setTypeFilter(currentType);
   }, [searchParams]);
   const [searchQuery, setSearchQuery] = usePlayerPreference('TournamentLobbyPage:search', '');
+  const [limits, setLimits] = usePlayerPreference('TournamentLobbyPage:limits', defaultLobbyLimits);
   const [smartFilter, setSmartFilter] = usePlayerPreference<TournamentSmartFilterId>(
     'TournamentLobbyPage:smartFilter',
     'all'
@@ -354,7 +361,10 @@ function TournamentLobbyBoard() {
     };
   }, [clubId, statusFilter]);
 
-  const loadTournaments = async (opts?: { quiet?: boolean }) => {
+  const loadTournaments = async (opts?: {
+    quiet?: boolean;
+    omitArtwork?: boolean;
+  }): Promise<void> => {
     loadTournamentsRef.current = loadTournaments;
     const seq = ++loadSeqRef.current;
     listAbort.current?.abort();
@@ -376,6 +386,7 @@ function TournamentLobbyBoard() {
          the game is still filling. */
       const fields = `
                     format_contract,
+                    ${opts?.omitArtwork ? '' : 'mtt_artwork,'}
                     id,
                     name,
                     club_id, union_id,
@@ -559,7 +570,10 @@ function TournamentLobbyBoard() {
         // Merge pinned (beyond 72h) with active, deduplicate by id
         const seen = new Set<string>();
         const merged: any[] = [];
-        for (const t of [...pinned, ...active]) {
+        for (const t of [...pinned, ...active] as unknown[]) {
+          if (!t || typeof t !== 'object' || !('id' in t) || typeof t.id !== 'string') {
+            throw new Error('Missing tournament identity in lobby response');
+          }
           if (!seen.has(t.id)) {
             seen.add(t.id);
             merged.push(t);
@@ -601,6 +615,10 @@ function TournamentLobbyBoard() {
         error = res.error;
       }
 
+      if (!opts?.omitArtwork && missingMttArtworkColumn(error)) {
+        if (signal.aborted || seq !== loadSeqRef.current || !isMounted.current) return;
+        return loadTournaments({ ...opts, omitArtwork: true });
+      }
       if (error) throw error;
       if (!error && data) {
         /* WHICH TOURNAMENTS THIS PLAYER IS ALREADY IN - ONE QUERY, AND THE
@@ -634,6 +652,7 @@ function TournamentLobbyBoard() {
         const board: Tournament[] = data.map((t: any) => ({
           id: t.id,
           format_contract: readTournamentFormat(t),
+          mtt_artwork: t.mtt_artwork,
           name: t.name,
           clubId: t.club_id,
           unionId: t.union_id,
@@ -760,6 +779,7 @@ function TournamentLobbyBoard() {
     await registerMtt(
       {
         id: t.id,
+        artworkTournament: t,
         name: t.name,
         // This page's row shape is camelCase and carries the split separately
         // from the rounded total — see `buyInPrize` / `buyInFee` above.
@@ -816,11 +836,13 @@ function TournamentLobbyBoard() {
 
   const filteredTournaments = tournaments
     .filter((t) => {
+      if (!withinLobbyLimits(t, limits)) return false;
       // Text search
       if (searchQuery) {
-        const query = searchQuery.toLowerCase();
+        const query = searchQuery.trim().toLowerCase();
         if (
           !(t.name || '').toLowerCase().includes(query) &&
+          !(t.gameType || '').toLowerCase().includes(query) &&
           !(t.clubName || '').toLowerCase().includes(query)
         ) {
           return false;
@@ -931,6 +953,7 @@ function TournamentLobbyBoard() {
         tournament={{
           id: tournament.id,
           format_contract: tournament.format_contract,
+          mtt_artwork: tournament.mtt_artwork,
           name: tournament.name,
           club_id: tournament.clubId,
           union_id: tournament.unionId ?? null,
@@ -1126,6 +1149,16 @@ function TournamentLobbyBoard() {
         </nav>
 
         <nav className={styles.smartFilters} aria-label="Smart Filters">
+          {user?.id && (
+            <button
+              type="button"
+              aria-pressed={limits.mine}
+              className={`${styles.smartFilterPill} ${limits.mine ? styles.smartFilterPillActive : ''}`}
+              onClick={() => setLimits({ ...limits, mine: !limits.mine })}
+            >
+              My Tournaments
+            </button>
+          )}
           {TOURNAMENT_SMART_FILTERS.map((filter) => {
             const active = activeSmartFilter === filter.id;
             return (
@@ -1142,6 +1175,50 @@ function TournamentLobbyBoard() {
             );
           })}
         </nav>
+        <details className={styles.limitFilters}>
+          <summary>
+            Chip Filters
+            {limits.maxBuyIn || limits.minGuarantee || limits.minStack ? ' · Active' : ''}
+          </summary>
+          <div>
+            {(
+              [
+                ['maxBuyIn', 'Max Buy-In'],
+                ['minGuarantee', 'Min Guarantee'],
+                ['minStack', 'Min Starting Stack'],
+              ] as const
+            ).map(([key, label]) => (
+              <label key={key} className={styles.searchField}>
+                {label}
+                <input
+                  className={styles.searchInput}
+                  type="text"
+                  inputMode="numeric"
+                  maxLength={12}
+                  value={limits[key]}
+                  placeholder="Any"
+                  onChange={(e) => {
+                    if (/^\d*$/.test(e.target.value))
+                      setLimits({ ...limits, [key]: e.target.value });
+                  }}
+                />
+              </label>
+            ))}
+            <button
+              type="button"
+              className={styles.link}
+              onClick={() => setLimits({ ...defaultLobbyLimits, mine: limits.mine })}
+            >
+              Reset Chip Filters
+            </button>
+          </div>
+        </details>
+        {limits.mine && tournaments.some((t) => t.isRegistered === null) && (
+          <p role="status">
+            Some Registrations Could Not Be Verified. Refresh Or Turn Off My Tournaments To See All
+            Events.
+          </p>
+        )}
       </SpadeConsole>
 
       {/* Tournament List */}

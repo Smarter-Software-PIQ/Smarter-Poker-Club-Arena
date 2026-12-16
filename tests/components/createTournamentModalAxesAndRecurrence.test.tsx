@@ -340,6 +340,19 @@ describe('one recurrence control at the foot of the form', () => {
     );
   });
 
+  it('previews the real three placements and persists artwork to daily recurrence', async () => {
+    const rpc = spyScheduleRpc();
+    const { container } = mount();
+    choose(repeat(), 'daily');
+    fireEvent.click(container.querySelector('.mtt-designer summary')!);
+    fireEvent.click(await screen.findByRole('button', { name: 'Royal lion' }));
+    fireEvent.click(screen.getByLabelText('Include Guarantee In Card Title'));
+    expect(container.querySelectorAll('.mtt-scene[data-theme="major"]')).toHaveLength(3);
+    const schedule = await savedSchedule(rpc, container);
+    expect(schedule.config.mttArtwork).toEqual({ theme: 'major', includeGuarantee: true });
+    expect(schedule.config.name).toBe('Synthetic Axes Draft');
+  });
+
   it('Daily saves set times on every day with the daily cadence and no interval', async () => {
     const rpc = spyScheduleRpc();
     const { container } = mount();

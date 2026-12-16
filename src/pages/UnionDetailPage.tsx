@@ -1,3 +1,4 @@
+import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { KINGS_CLUB_UUID } from '../lib/constants';
 import { useKingsClubDisplayTotals } from '../hooks/useKingsClubDisplayTotals';
 import { unionEcoSettingsPatch } from '../utils/unionEco';
@@ -47,6 +48,7 @@ import {
 import styles from './UnionDetailPage.module.css';
 import { useToast } from '../components/common/Toast';
 import ConfirmModal from '../components/common/ConfirmModal';
+import { MttArtworkEditButton, ScheduleArtwork } from '../components/tournament/MttArtworkEditor';
 import CreateTournamentModal from '../components/club/CreateTournamentModal';
 import GameCreationActions from '../components/club/GameCreationActions';
 import { getUnionLevel, getClubLevel } from '../utils/clubLevels';
@@ -96,7 +98,7 @@ interface FinancialSummary {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const UNION_TOURNAMENTS_SELECT =
-  'id, club_id, union_id, name, status, hide_club_name, buy_in_amount, buy_in_fee, current_players, max_players, format_contract, start_time, clubs(name)';
+  'id, club_id, union_id, name, status, hide_club_name, buy_in_amount, buy_in_fee, current_players, max_players, format_contract, start_time, game_type, tournament_type, guaranteed_prize, clubs(name)';
 const UNION_TOURNAMENTS_LIMIT = 200;
 const UNION_RECENT_CLOSED_TOURNAMENTS_LIMIT = 50;
 const UNION_ACTIVE_TOURNAMENT_STATUSES = ['REGISTERING', 'ANNOUNCED', 'RUNNING'] as const;
@@ -126,20 +128,24 @@ export async function fetchUnionTournaments(
   // historical SNG/Spin rows (`start_time IS NULL`) can never push dated
   // REGISTERING/ANNOUNCED/RUNNING MTTs out of the bounded page.
   const [activeRes, closedRes] = await Promise.all([
-    supabase
-      .from('tournaments')
-      .select(UNION_TOURNAMENTS_SELECT)
-      .eq('union_id', unionId)
-      .in('status', [...UNION_ACTIVE_TOURNAMENT_STATUSES])
-      .order('start_time', { ascending: true, nullsFirst: false })
-      .limit(UNION_TOURNAMENTS_LIMIT),
-    supabase
-      .from('tournaments')
-      .select(UNION_TOURNAMENTS_SELECT)
-      .eq('union_id', unionId)
-      .in('status', [...UNION_CLOSED_TOURNAMENT_STATUSES])
-      .order('start_time', { ascending: false, nullsFirst: false })
-      .limit(UNION_RECENT_CLOSED_TOURNAMENTS_LIMIT),
+    readMttArtworkProjection<Tournament[]>((extra) =>
+      supabase
+        .from('tournaments')
+        .select(UNION_TOURNAMENTS_SELECT + extra)
+        .eq('union_id', unionId)
+        .in('status', [...UNION_ACTIVE_TOURNAMENT_STATUSES])
+        .order('start_time', { ascending: true, nullsFirst: false })
+        .limit(UNION_TOURNAMENTS_LIMIT)
+    ),
+    readMttArtworkProjection<Tournament[]>((extra) =>
+      supabase
+        .from('tournaments')
+        .select(UNION_TOURNAMENTS_SELECT + extra)
+        .eq('union_id', unionId)
+        .in('status', [...UNION_CLOSED_TOURNAMENT_STATUSES])
+        .order('start_time', { ascending: false, nullsFirst: false })
+        .limit(UNION_RECENT_CLOSED_TOURNAMENTS_LIMIT)
+    ),
   ]);
 
   if (activeRes.error) reportError(activeRes.error, errorContext);
@@ -1385,6 +1391,11 @@ export default function UnionDetailPage() {
                     <div className="arena-switch arena-ops-keys">
                       <Link to={`/tournaments/${t.id}`}>View Details</Link>
                     </div>
+                    {union?.ownerId === user?.id &&
+                      ['MTT', 'XMTT'].includes(String(t.tournament_type)) &&
+                      ['REGISTERING', 'ANNOUNCED', 'SCHEDULED', 'UPCOMING'].includes(
+                        String(t.status)
+                      ) && <MttArtworkEditButton key={t.id} tournament={t} />}
                   </div>
                 ))}
               </div>
@@ -1429,6 +1440,7 @@ export default function UnionDetailPage() {
                           )}
                         </span>
                       </div>
+                      <ScheduleArtwork row={s} />
                       {/* The hard-coded daily board (2026-10-16) is written by
                           the engine every ten minutes and the database refuses
                           an owner edit of it, so it offers no button that would

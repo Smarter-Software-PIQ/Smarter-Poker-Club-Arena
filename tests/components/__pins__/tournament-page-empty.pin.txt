@@ -5,7 +5,7 @@
     ],
     "hooks": []
   },
-  "text": "Tournaments | 0 | No Tournaments | No Tournaments Match Your Filters | Select A Tournament | Tap A Tournament To View Details And Register.",
+  "text": "Tournaments | 0 | Recurring Tournament Artwork | No Tournaments | No Tournaments Match Your Filters | Select A Tournament | Tap A Tournament To View Details And Register.",
   "regions": [
     "nav||Stake Filters"
   ],

@@ -140,6 +140,15 @@ describe('live tournament tabs share the committed blind amounts', () => {
     };
   }
 
+  it('reports current level progress to assistive technology', () => {
+    render(
+      <DetailOverviewTab {...running({ index: 0, small_blind: 100, big_blind: 200, ante: 0 }, 0)} />
+    );
+    const meter = screen.getByRole('progressbar', { name: 'Level Progress' });
+    expect(meter).toHaveAttribute('aria-valuenow', '13');
+    expect(meter).toHaveAttribute('aria-valuetext', '7:00 Remaining');
+  });
+
   it('shows elapsed running time from actual start and ticks during breaks', async () => {
     const input = running({ index: 0, small_blind: 100, big_blind: 200, ante: 0 }, 0);
     render(
@@ -814,5 +823,35 @@ describe('Details exposes registration and add-on terms', () => {
     expect(value('Add-On')).toBe('No');
     expect(screen.queryByText('Add-On Cost')).toBeNull();
     expect(screen.queryByText('Add-On When')).toBeNull();
+  });
+});
+
+describe('scheduled MTT showcase', () => {
+  afterEach(cleanup);
+  it('shows the actual next break and one copy of the clock stats while registering', () => {
+    const input = props(15000, [level(10), level(5, 0, true)]);
+    const { container } = render(
+      <MemoryRouter>
+        <DetailOverviewTab
+          {...input}
+          tournament={{
+            ...input.tournament,
+            status: 'REGISTERING',
+            start_time: new Date(Date.now() + 3600000).toISOString(),
+          }}
+        />
+      </MemoryRouter>
+    );
+    const countdown = screen.getByRole('region', { name: 'Tournament Starts In' });
+    expect(within(countdown).getByText('Next').querySelector('strong')).toHaveTextContent('Break');
+    expect(within(countdown).getByText('Starting Stack').nextElementSibling).toHaveTextContent(
+      '15,000'
+    );
+    for (const label of ['Tables', 'Level', 'Late Reg']) {
+      expect(within(countdown).getAllByText(label)).toHaveLength(1);
+      expect(
+        within(container.querySelector<HTMLElement>('.dov-stats')!).queryByText(label)
+      ).toBeNull();
+    }
   });
 });

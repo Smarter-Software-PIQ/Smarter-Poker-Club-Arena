@@ -31,6 +31,9 @@ import {
 } from '../lib/tableTemplateRestore';
 import { maxSeatsForVariant, maxSeatsTheDeckAllows } from '../config/tableSeating';
 
+import { MttArtworkEditor } from '../components/tournament/MttArtworkEditor';
+import { artworkPreview, type MttArtworkDraft } from '../lib/mttArtworkDraft';
+import { TOURNAMENT_GAME_VARIANTS } from '../config/tournamentVariants';
 import { tournamentService } from '../services/TournamentService';
 import {
   buildTournamentConfig,
@@ -250,6 +253,7 @@ interface TableConfig {
   nextStepSatellite: boolean;
 
   // MTT Specific
+  mttArtwork?: MttArtworkDraft;
   shortDescription: string;
   acceleratedMtt: boolean;
   allInOrFold: boolean;
@@ -561,6 +565,7 @@ export default function TableConfigPage({
   /* What WE last auto-generated for the name. Anything else in the field was
      typed by the owner and is never overwritten. */
   const autoNameRef = useRef<string>('');
+  const [uploadingArt, setUploadingArt] = useState(false);
   const [saving, setSaving] = useState(false);
   const [starting, setStarting] = useState(false);
   // A failed one-off does not undo the schedule already accepted for this form.
@@ -614,6 +619,7 @@ export default function TableConfigPage({
     setStarting(false);
     setSelectedTemplateId('');
     setSavingTemplate(false);
+    setConfig((current) => (current.mttArtwork ? { ...current, mttArtwork: undefined } : current));
     setHudAllowed(true);
     setAccess(accessPrevalidated ? PREVALIDATED_STANDALONE_ACCESS : null);
   }, [clubId, accessPrevalidated]);
@@ -1573,6 +1579,25 @@ export default function TableConfigPage({
                 onChange={(e) => updateConfig('shortDescription', e.target.value)}
               />
             </div>
+            {config.gameMode === 'mtt' && !config.nextStepSatellite && clubId && (
+              <MttArtworkEditor
+                key={templateScope}
+                tournament={artworkPreview(
+                  {
+                    name: config.name,
+                    gameVariant: TOURNAMENT_GAME_VARIANTS[String(gameType).toLowerCase()],
+                    buyIn: config.buyIn,
+                    guaranteedPrize: config.gtdPrizePool ? config.gtdPrizeAmount : 0,
+                  },
+                  clubId
+                )}
+                value={config.mttArtwork || {}}
+                onChange={(next) => updateConfig('mttArtwork', next)}
+                onBusy={setUploadingArt}
+                disabled={saving || starting || savingTemplate}
+                series={config.tournamentSchedule}
+              />
+            )}
             {/* MTT CHAT IS BANNED BY DEFAULT (owner requirement, 2026-09-20).
                 On the MTT tab the rule is shown locked On, the way the club
                 tournament modal shows it, and buildTournamentConfig sends
@@ -2358,13 +2383,21 @@ export default function TableConfigPage({
       {/* Footer Buttons (tournaments; the cash flow carries its own) */}
       {config.gameMode !== 'regular' && (
         <footer className="config-footer arena-switch arena-ops-keys">
-          <button className="btn-template" onClick={handleSaveAsTemplate} disabled={savingTemplate}>
+          <button
+            className="btn-template"
+            onClick={handleSaveAsTemplate}
+            disabled={savingTemplate || uploadingArt}
+          >
             {savingTemplate ? 'Saving...' : 'Save As Template'}
           </button>
-          <button className="btn-save" onClick={handleSave} disabled={saving}>
+          <button className="btn-save" onClick={handleSave} disabled={saving || uploadingArt}>
             {saving ? 'Saving...' : 'Save'}
           </button>
-          <button className="btn-start active" onClick={handleStart} disabled={starting}>
+          <button
+            className="btn-start active"
+            onClick={handleStart}
+            disabled={starting || uploadingArt}
+          >
             {starting ? 'Starting...' : 'Start'}
           </button>
         </footer>

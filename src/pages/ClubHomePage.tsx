@@ -1,3 +1,4 @@
+import { missingMttArtworkColumn } from '@/utils/mttLobbySelection';
 import { isRetiredTournament, isRetiredTournamentTable } from '../lib/retiredTournamentVisibility';
 import {
   ALL_STATUS_FILTERS,
@@ -448,6 +449,7 @@ interface TableData {
 }
 
 interface TournamentData {
+  mtt_artwork?: unknown;
   format_contract?: unknown;
   id: string;
   name: string;
@@ -3577,6 +3579,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       // read REPLACES the fast path's rows, so is_xmtt and union_id, which only
       // get_club_home carried, vanished from the board here until now.
       const tournamentHorizon = lobbyQueryHorizonIso();
+      let includeArtwork = true;
       const clubTournamentQuery = (after: string | null) => {
         const query = supabase
           .from('tournaments')
@@ -3585,6 +3588,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
            (withDiamondSpinCeilings below). */
           .select(
             'format_contract, id, name, game_type, buy_in_amount, buy_in_fee, guaranteed_prize, start_time, status, current_players, max_players, starting_chips, club_id, tournament_type, satellite_target_id, satellite_target, variant, table_size, min_players, satellite_seats, late_reg_mins, late_reg_levels, rebuy_levels, prize_pool_finalized, started_at, current_level, blind_structure, level_started_at, spin_multiplier, prize_pool, is_bounty, bounty_amount, is_pko, is_mystery_bounty, is_pinned, is_vip_only, label_as_new, hide_club_name, is_rebuy, is_reentry, add_on_available, addon_from_start, addon_period_started_at, addon_period_ends_at, on_break, break_ends_at, synchronized_breaks, is_private, is_xmtt, union_id, blind_speed, ' +
+              (includeArtwork ? 'mtt_artwork, ' : '') +
               TOURNAMENT_ARENA_EMBED,
             { count: 'exact' }
           )
@@ -3633,7 +3637,11 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
         [
           tableQuery,
           readTournamentLobbyWindow(async (after) => {
-            const result = await clubTournamentQuery(after);
+            let result = await clubTournamentQuery(after);
+            if (includeArtwork && missingMttArtworkColumn(result.error)) {
+              includeArtwork = false;
+              result = await clubTournamentQuery(after);
+            }
             // The generated client cannot type the existing arena relationship embed.
             return { ...result, data: result.data as unknown as TournamentData[] | null };
           }),
@@ -5002,6 +5010,8 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       registerMtt(
         {
           id: t.id,
+          artworkTournament: t,
+          union_id: (t as { union_id?: string | null }).union_id ?? null,
           name: t.name,
           buy_in_amount: t.buy_in_amount,
           buy_in_fee: t.buy_in_fee,
