@@ -419,17 +419,10 @@ const settingsReadRevisions = new WeakMap<Promise<SettingsRowResult>, number>();
 const inFlightSettingsReads = new Map<string, Promise<SettingsRowResult>>();
 export const SETTINGS_READ_TIMEOUT_MS = 8_000;
 
-function isTransientSettingsReadFailure(err: unknown): boolean {
+function isTransientPostgresReadError(err: unknown): boolean {
   if (!err || typeof err !== 'object') return false;
   const code = String((err as { code?: unknown }).code ?? '');
-  const msg = String((err as { message?: unknown }).message ?? '').toLowerCase();
-  return (
-    code === '57014' ||
-    code === '55P03' ||
-    msg.includes('timed out') ||
-    msg.includes('statement timeout') ||
-    msg.includes('lock timeout')
-  );
+  return code === '57014' || code === '55P03';
 }
 
 function runSingleSettingsReadAttempt(userId: string): Promise<SettingsRowResult> {
@@ -456,20 +449,12 @@ export function fetchUserTableSettingsRow(userId: string): Promise<SettingsRowRe
   if (existing) return existing;
 
   const p = (async (): Promise<SettingsRowResult> => {
-    try {
-      const first = await runSingleSettingsReadAttempt(userId);
-      if (first?.error && isTransientSettingsReadFailure(first.error)) {
-        await new Promise((r) => setTimeout(r, 250));
-        return await runSingleSettingsReadAttempt(userId);
-      }
-      return first;
-    } catch (err) {
-      if (isTransientSettingsReadFailure(err)) {
-        await new Promise((r) => setTimeout(r, 250));
-        return await runSingleSettingsReadAttempt(userId);
-      }
-      throw err;
+    const first = await runSingleSettingsReadAttempt(userId);
+    if (first?.error && isTransientPostgresReadError(first.error)) {
+      await new Promise((r) => setTimeout(r, 250));
+      return await runSingleSettingsReadAttempt(userId);
     }
+    return first;
   })().then(
     (res) => {
       inFlightSettingsReads.delete(userId);

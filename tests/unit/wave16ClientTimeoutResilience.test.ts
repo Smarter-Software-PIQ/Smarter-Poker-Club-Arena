@@ -15,7 +15,7 @@ describe('Wave 16A: useUserTableSettings abort-on-timeout retry & TournamentStar
 
     expect(slice).toContain('new AbortController()');
     expect(slice).toContain('controller.abort()');
-    expect(slice).toContain('isTransientSettingsReadFailure');
+    expect(slice).toContain('isTransientPostgresReadError');
     expect(src).toContain("code === '57014'");
     expect(src).toContain("code === '55P03'");
   });
