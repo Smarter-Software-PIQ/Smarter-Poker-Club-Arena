@@ -2641,6 +2641,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                 if (this.handForHandActive) {
                   this.handForHandActive = false;
                   this.stopHandForHandSync();
+                  this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
                   if (!this.isOnBreak() && !this.successorDrainRequested) {
                     for (const engine of this.tableEngines.values()) engine.resumeDealing();
                   }
@@ -2736,6 +2737,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
                 if (this.handForHandActive) {
                   this.handForHandActive = false;
                   this.stopHandForHandSync();
+                  this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
                   if (!this.isOnBreak() && !this.successorDrainRequested) {
                     for (const engine of this.tableEngines.values()) engine.resumeDealing();
                   }
@@ -2799,6 +2801,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               : playingNow === payoutCount + 1;
             if (payoutCount > 0 && entersHandForHand && !this.handForHandActive) {
               this.handForHandActive = true;
+              this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
               if (!this.handForHandAnnounced) {
                 this.handForHandAnnounced = true;
                 console.log(
@@ -2831,6 +2834,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
               // Bubble burst — resume normal play
               this.handForHandActive = false;
               this.stopHandForHandSync();
+              this.syncTournamentHudSnapshot?.({ forceField: true, notifyWatchedTables: true });
               console.log(
                 `[Tournament:${this.tournamentId.slice(0, 8)}] BUBBLE BURST - ${playingNow} players ITM`
               );

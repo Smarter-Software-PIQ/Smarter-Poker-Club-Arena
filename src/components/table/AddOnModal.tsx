@@ -280,7 +280,7 @@ export default function AddOnModal({
     onDecline();
   };
 
-  useDialogEscape(isVisible && !processing, handleDecline);
+  useDialogEscape(isVisible, handleDecline, false, processing);
 
   useEffect(() => {
     if (isVisible) recordClockSkewSample('addon');
@@ -308,9 +308,6 @@ export default function AddOnModal({
         role="dialog"
         aria-modal="true"
         aria-labelledby={titleId}
-        onKeyDown={(event) => {
-          if (event.key === 'Escape') handleDecline();
-        }}
       >
         <div className="addon-console__canvas">
           <img
