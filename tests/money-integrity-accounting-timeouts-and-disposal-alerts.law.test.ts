@@ -67,14 +67,14 @@ describe('money-integrity accounting, timeouts, and disposal alerts migration la
     expect(body).toContain("SET LOCAL statement_timeout = '10s';");
   });
 
-  it('pins all 14 functions by pre-image and post-image MD5 and declares guard redefinition', () => {
+  it('pins all 15 functions by pre-image and post-image MD5 and declares guard redefinition', () => {
     const preBlock = SQL.slice(SQL.indexOf('DO $preimage$'), SQL.indexOf('END $preimage$;'));
     const postBlock = SQL.slice(SQL.indexOf('DO $postimage$'), SQL.indexOf('END $postimage$;'));
     const prePairs = [...preBlock.matchAll(/\('([^']+)', '([0-9a-f]{32})'\)/g)];
     const postPairs = [...postBlock.matchAll(/\('([^']+)', '([0-9a-f]{32})'\)/g)];
-    expect(prePairs).toHaveLength(14);
-    expect(postPairs).toHaveLength(14);
-    for (let i = 0; i < 14; i += 1) {
+    expect(prePairs).toHaveLength(15);
+    expect(postPairs).toHaveLength(15);
+    for (let i = 0; i < 15; i += 1) {
       expect(prePairs[i][1]).toBe(postPairs[i][1]);
       expect(prePairs[i][2]).not.toBe(postPairs[i][2]);
     }
@@ -83,11 +83,15 @@ describe('money-integrity accounting, timeouts, and disposal alerts migration la
     );
   });
 
-  it('eliminates full standalone cash scans and loop-2 tournament materialization in fn_process_weekly_accounting_scope', () => {
+  it('eliminates full standalone cash scans and loop-2 tournament materialization in fn_process_weekly_accounting_scope and keeps weekly_payout_eligible_scopes in lockstep', () => {
     expect(SQL).toContain('ORDER BY s.club_id ASC, s.coordinator_union_id ASC, s.earned_at ASC');
     expect(SQL).toContain('public.fn_club_settlement_floor_week(tc.id)');
     expect(SQL).toContain(
       'REVOKE ALL ON FUNCTION public.fn_process_weekly_accounting_scope(uuid, uuid)\n  FROM PUBLIC, anon, authenticated, service_role;'
+    );
+    expect(SQL).toContain('bde248beb85bc06e976176c87d4226b3');
+    expect(SQL).toContain(
+      'REVOKE ALL ON FUNCTION smarter_private.weekly_payout_eligible_scopes(timestamp with time zone, timestamp with time zone)\n  FROM PUBLIC, anon, authenticated, service_role;'
     );
   });
 

@@ -98,6 +98,7 @@
 -- @live-proof: position('exact_original_disposed_zero_chip' in pg_get_functiondef('public.fn_resolve_settled_financial_alerts(boolean,integer)'::regprocedure)) > 0
 -- @live-proof: position('exact seat generation missing or replaced%' in pg_get_functiondef('public.fn_ca_financial_alert_to_incident()'::regprocedure)) > 0
 -- @live-proof: position('ORDER BY s.club_id ASC, s.coordinator_union_id ASC, s.earned_at ASC' in pg_get_functiondef('public.fn_process_weekly_accounting_scope(uuid,uuid)'::regprocedure)) > 0
+-- @live-proof: position('bde248beb85bc06e976176c87d4226b3' in pg_get_functiondef('smarter_private.weekly_payout_eligible_scopes(timestamptz,timestamptz)'::regprocedure)) > 0
 
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_ca_promo_profit_custody_kind_entity_user_cover
   ON public.ca_promo_profit_custody (kind, entity_id, user_id)
@@ -167,7 +168,8 @@ BEGIN
       ('public.fn_request_seat_departure(uuid,uuid,integer,uuid,text)', 'bda3b1de63da242c52c0280eda84abbc'),
       ('public.fn_resolve_settled_financial_alerts(boolean,integer)', '14539479592386716aca39731a6730bd'),
       ('public.sp_prune_horse_hand_review_receipts()', '2edec0d670237828915a3ddc63afe4f7'),
-      ('public.sp_prune_horse_hand_reviews()', 'd7114a63f1e6ebfb1794c319444f0a38')
+      ('public.sp_prune_horse_hand_reviews()', 'd7114a63f1e6ebfb1794c319444f0a38'),
+      ('smarter_private.weekly_payout_eligible_scopes(timestamp with time zone,timestamp with time zone)', 'e51624f516c2e9ef11ce70ceac462e77')
   LOOP
     SELECT md5(pg_get_functiondef(v_sig::regprocedure)) INTO v_actual;
     IF v_actual IS DISTINCT FROM v_expected THEN
@@ -347,6 +349,88 @@ BEGIN
 END $patch_weekly_scope$;
 
 REVOKE ALL ON FUNCTION public.fn_process_weekly_accounting_scope(uuid, uuid)
+  FROM PUBLIC, anon, authenticated, service_role;
+
+-- =============================================================================
+-- 2b. smarter_private.weekly_payout_eligible_scopes(timestamptz, timestamptz):
+--     Keep the sibling weekly-payout discovery helper in lockstep with
+--     fn_process_weekly_accounting_scope (eliminates the same 2M-row cash scan
+--     and advances its pinned fn_process_weekly_accounting_scope MD5).
+-- =============================================================================
+DO $patch_weekly_eligible_scopes$
+DECLARE
+  v_src text;
+  v_new text;
+  v_old_pin text;
+  v_rep_pin text;
+  v_old_cash text;
+  v_rep_cash text;
+BEGIN
+  SELECT pg_get_functiondef('smarter_private.weekly_payout_eligible_scopes(timestamp with time zone,timestamp with time zone)'::regprocedure)
+    INTO v_src;
+
+  v_old_pin := $oldp$IF md5(pg_get_functiondef('public.fn_process_weekly_accounting_scope(uuid,uuid)'::regprocedure))<>'a98e1f9462ebc956279eef816bee3bc6'$oldp$;
+  v_rep_pin := $repp$IF md5(pg_get_functiondef('public.fn_process_weekly_accounting_scope(uuid,uuid)'::regprocedure))<>'bde248beb85bc06e976176c87d4226b3'$repp$;
+
+  IF (length(v_src) - length(replace(v_src, v_old_pin, ''))) / length(v_old_pin) <> 1 THEN
+    RAISE EXCEPTION 'patch_weekly_eligible_scopes pin anchor count <> 1';
+  END IF;
+  v_new := replace(v_src, v_old_pin, v_rep_pin);
+
+  v_old_cash := $oldc$WITH cash_clubs AS MATERIALIZED (
+          SELECT DISTINCT s.club_id FROM public.accounting_cash_rake_sources s
+          WHERE s.coordinator_union_id IS NULL AND s.earned_at<v_to
+        ), cash_cutoffs AS MATERIALIZED (
+          SELECT c.club_id,public.fn_ca_launch_accounting_cutoff('club',c.club_id) AS cutoff FROM cash_clubs c
+        ), standalone_earned AS (
+          SELECT s.club_id,s.earned_at FROM public.accounting_cash_rake_sources s
+          LEFT JOIN cash_cutoffs c ON c.club_id=s.club_id
+          WHERE s.coordinator_union_id IS NULL AND s.earned_at<v_to
+            AND CASE WHEN c.cutoff IS NULL THEN true
+              ELSE s.earned_at IS NOT NULL AND isfinite(s.earned_at) AND s.earned_at>=c.cutoff END$oldc$;
+
+  v_rep_cash := $repc$WITH standalone_earned AS (
+          -- STANDALONE CASH EARNINGS ARE READ PER CLUB BY INDEX-ONLY LIMIT 1 (20261216170723):
+          -- keeps weekly_payout_eligible_scopes in exact lockstep with
+          -- fn_process_weekly_accounting_scope and eliminates the 2M-row cash scan.
+          SELECT cc.id AS club_id, ce.earned_at FROM public.clubs cc
+          CROSS JOIN LATERAL (SELECT public.fn_ca_launch_accounting_cutoff('club', cc.id) AS cutoff OFFSET 0) cf
+          CROSS JOIN LATERAL (
+            SELECT s.earned_at AS m
+              FROM public.accounting_cash_rake_sources s
+             WHERE s.club_id = cc.id
+               AND s.coordinator_union_id IS NULL
+               AND s.earned_at >= COALESCE(cf.cutoff, '-infinity'::timestamptz)
+               AND s.earned_at < v_to
+               AND (cf.cutoff IS NULL OR isfinite(s.earned_at))
+             ORDER BY s.club_id ASC, s.coordinator_union_id ASC, s.earned_at ASC
+             LIMIT 1
+          ) cm
+          CROSS JOIN LATERAL (
+            SELECT cm.m AS earned_at
+            UNION ALL
+            (SELECT s.earned_at
+               FROM public.accounting_cash_rake_sources s
+              WHERE NOT isfinite(cm.m)
+                AND s.club_id = cc.id
+                AND s.coordinator_union_id IS NULL
+                AND s.earned_at > '-infinity'::timestamptz
+                AND s.earned_at < v_to
+                AND isfinite(s.earned_at)
+              ORDER BY s.club_id ASC, s.coordinator_union_id ASC, s.earned_at ASC
+              LIMIT 1)
+          ) ce
+          WHERE cc.is_union IS NOT TRUE$repc$;
+
+  IF (length(v_new) - length(replace(v_new, v_old_cash, ''))) / length(v_old_cash) <> 1 THEN
+    RAISE EXCEPTION 'patch_weekly_eligible_scopes cash anchor count <> 1';
+  END IF;
+  v_new := replace(v_new, v_old_cash, v_rep_cash);
+
+  EXECUTE v_new;
+END $patch_weekly_eligible_scopes$;
+
+REVOKE ALL ON FUNCTION smarter_private.weekly_payout_eligible_scopes(timestamp with time zone, timestamp with time zone)
   FROM PUBLIC, anon, authenticated, service_role;
 
 -- =============================================================================
@@ -924,7 +1008,8 @@ BEGIN
       ('public.fn_request_seat_departure(uuid,uuid,integer,uuid,text)', 'd0b3d3d60ce46b3ce10a62a2befde087'),
       ('public.fn_resolve_settled_financial_alerts(boolean,integer)', '9d9f6db8c66b9cf45017c0148e842b9e'),
       ('public.sp_prune_horse_hand_review_receipts()', '9e7287d88fa18197f788d6b850530682'),
-      ('public.sp_prune_horse_hand_reviews()', 'c0ff6fce77727b17288008d241114b62')
+      ('public.sp_prune_horse_hand_reviews()', 'c0ff6fce77727b17288008d241114b62'),
+      ('smarter_private.weekly_payout_eligible_scopes(timestamp with time zone,timestamp with time zone)', '23783e7577cc0f086678d728f25dd488')
   LOOP
     SELECT md5(pg_get_functiondef(v_sig::regprocedure)) INTO v_actual;
     IF v_actual IS DISTINCT FROM v_expected THEN
@@ -944,6 +1029,24 @@ BEGIN
   v_res := public.fn_resolve_settled_financial_alerts(false, 5);
   IF v_res IS NULL OR NOT (v_res ? 'refused_hand_disposed') OR NOT (v_res ? 'disposed_hand_incident_twins_upgraded') THEN
     RAISE EXCEPTION 'fn_resolve_settled_financial_alerts probe missing Class 4B keys: %', v_res;
+  END IF;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+
+-- @probe-for: smarter_private.weekly_payout_eligible_scopes
+DO $probe$
+DECLARE
+  v_cnt integer;
+BEGIN
+  SELECT count(*) INTO v_cnt
+    FROM smarter_private.weekly_payout_eligible_scopes(
+      '1970-01-01 00:00:00+00'::timestamptz,
+      '1970-01-01 00:00:00+00'::timestamptz
+    );
+  IF v_cnt IS NULL THEN
+    RAISE EXCEPTION 'weekly_payout_eligible_scopes probe returned null count';
   END IF;
   RAISE EXCEPTION 'probe-unwind';
 EXCEPTION WHEN raise_exception THEN
