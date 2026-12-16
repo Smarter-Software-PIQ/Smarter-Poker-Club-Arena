@@ -3540,9 +3540,11 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
             } else if (priorOutcome === 'declined') {
               answered.add(h.id);
             } else if (priorOutcome === 'timed_out') {
-              void prior.then(() => {
-                if (this.running && !isMaintenanceFrozen()) this.requestEliminationSweep();
-              });
+              void prior
+                .then(() => {
+                  if (this.running && !isMaintenanceFrozen()) this.requestEliminationSweep();
+                })
+                .catch(() => {});
             }
           }
           return;
@@ -3672,9 +3674,11 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         if (waitForPurchases) {
           const outcome = await this.awaitHorseRebuyPurchaseWithinSweepBudget(purchase);
           if (outcome === 'timed_out') {
-            void purchase.then(() => {
-              if (this.running && !isMaintenanceFrozen()) this.requestEliminationSweep();
-            });
+            void purchase
+              .then(() => {
+                if (this.running && !isMaintenanceFrozen()) this.requestEliminationSweep();
+              })
+              .catch(() => {});
           }
         }
       };

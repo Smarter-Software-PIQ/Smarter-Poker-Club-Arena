@@ -157,13 +157,13 @@ describe('a move takes a chair that is free when it lands', () => {
     expect(manager.requestUrgentEliminationSweepAfter).toHaveBeenCalled();
   });
 
-  it('defers and schedules redrive cleanly when the door read fails instead of using stale move.toSeat (Wave 4B)', async () => {
+  it('falls back to the planned chair when the door read fails so the DB door stays the authority', async () => {
     const { manager } = harness([new Error('read failed')]);
     moveRpc.mockImplementation(async (input: any) => receipt(input));
-    await expect(manager.executePlayerMoves([move(3)])).resolves.toBe(0);
-    expect(moveRpc).not.toHaveBeenCalled();
+    await expect(manager.executePlayerMoves([move(3)])).resolves.toBe(1);
+    expect(moveRpc).toHaveBeenCalledTimes(1);
+    expect(moveRpc.mock.calls[0][0].destinationSeatNumber).toBe(3);
     expect(reportError).not.toHaveBeenCalled();
-    expect(manager.requestUrgentEliminationSweepAfter).toHaveBeenCalled();
   });
 
   it('allows up to 2 fresh chair re-picks during late-reg seating bursts without noisy reportError (Wave 4B)', async () => {
