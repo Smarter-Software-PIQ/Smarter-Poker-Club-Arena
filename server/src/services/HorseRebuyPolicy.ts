@@ -95,6 +95,10 @@ export interface HorseRebuyRequest {
   maxBuyIn?: number | null;
   /** Reloads already taken this session. Buy-ins committed is this plus one. */
   rebuysTaken: number;
+  /** Optional pre-batched club wallet balance (Wave 4B multi-bust batch optimization). */
+  prefetchedWalletBalance?: number;
+  /** True when the caller already resolved this horse's seat wallet balance in a batch read. */
+  hasPrefetchedWalletBalance?: boolean;
 }
 
 /**
@@ -220,15 +224,19 @@ export async function horseRebuyAmount(req: HorseRebuyRequest): Promise<number> 
   if (!clubId || !userId) return maxB; // unknown club -> fail open
 
   let roll: number | undefined;
-  try {
-    const { readClubChipBalances, readSeatWalletClub } = await import('./supabase/wallets.js');
-    // The seat's wallet club first (a union table's own club has no wallets);
-    // the table's club when the seat cannot say.
-    const walletClub = (req.tableId && (await readSeatWalletClub(req.tableId, userId))) || clubId;
-    const balances = await readClubChipBalances(walletClub, [userId]);
-    roll = balances.get(userId);
-  } catch {
-    return maxB; // a thrown read is an unknown balance, not a poor one
+  if (req.hasPrefetchedWalletBalance) {
+    roll = req.prefetchedWalletBalance;
+  } else {
+    try {
+      const { readClubChipBalances, readSeatWalletClub } = await import('./supabase/wallets.js');
+      // The seat's wallet club first (a union table's own club has no wallets);
+      // the table's club when the seat cannot say.
+      const walletClub = (req.tableId && (await readSeatWalletClub(req.tableId, userId))) || clubId;
+      const balances = await readClubChipBalances(walletClub, [userId]);
+      roll = balances.get(userId);
+    } catch {
+      return maxB; // a thrown read is an unknown balance, not a poor one
+    }
   }
   if (roll === undefined) return maxB; // ABSENT means unread. Fail open.
 

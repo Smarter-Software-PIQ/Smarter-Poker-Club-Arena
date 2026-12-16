@@ -203,6 +203,40 @@ describe('processMemoryHealth', () => {
     expect(largeDiskJournal.horseJournalCatalogMb).toBe(12_000);
     expect(largeDiskJournal.horseJournalCatalogDiskMb).toBe(12_000);
     expect(largeDiskJournal.unattributedNonHeapMb).toBe(6735 - 286 - 1000);
+
+    // Wave 4B: externalBytes on decision workers AND equity worker pool memory (heap + external)
+    // are truthfully attributed so they are never misreported as an unattributed native leak.
+    const withExternalAndEquity = buildMemoryHealthBreakdown(
+      base,
+      [
+        {
+          isolateMemory: {
+            heapTotalBytes: 510_000_000,
+            heapUsedBytes: 380_000_000,
+            externalBytes: 120_000_000,
+          },
+        },
+        {
+          isolateMemory: {
+            heapTotalBytes: 490_000_000,
+            heapUsedBytes: 320_000_000,
+            externalBytes: 80_000_000,
+          },
+        },
+      ],
+      1_375_000_000,
+      [
+        { heapTotalBytes: 300_000_000, heapUsedBytes: 210_000_000, externalBytes: 45_000_000 },
+        { heapTotalBytes: 200_000_000, heapUsedBytes: 150_000_000, externalBytes: 55_000_000 },
+        null,
+      ]
+    );
+    expect(withExternalAndEquity.workerPoolExternalMb).toBe(200);
+    expect(withExternalAndEquity.equityWorkerPoolEstimatedMb).toBe(500);
+    expect(withExternalAndEquity.equityWorkerPoolHeapUsedMb).toBe(360);
+    expect(withExternalAndEquity.equityWorkerPoolExternalMb).toBe(100);
+    expect(withExternalAndEquity.equityWorkerPoolSampledWorkers).toBe(2);
+    expect(withExternalAndEquity.unattributedNonHeapMb).toBe(6735 - 286 - 1000 - 200 - 500 - 100);
   });
 });
 

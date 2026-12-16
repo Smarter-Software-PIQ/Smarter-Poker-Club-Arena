@@ -32,6 +32,7 @@ import {
   refreshClaimedContinuationChairs,
 } from '../services/supabase/handContinuation.js';
 import { getTournamentBrainContextSnapshot } from '../services/TournamentBrainContext.js';
+import { tournamentBlindsFor } from '../tournament/tournamentLevelRegistry.js';
 import { captureHandSeatGenerations } from './handSeatGeneration.js';
 import {
   bindCashHandManifest,
@@ -1396,6 +1397,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         );
         if (!movesKnown) {
           if (!this.lifecycleCanMutate()) return;
+          this.setLoopPhase('seat_move_defer_backoff');
           await this.sleep(3000);
           continue;
         }
@@ -2746,7 +2748,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
         this.preparedLeavePending === null &&
         (this.dealingHaltLock
           ? this.shouldSweepQueuedLeaves()
-          : !this.pendingAddOnSweepNeeded && this.pendingAddOns.size === 0);
+          : !this.pendingAddOnSweepNeeded && this.pendingAddOns.size === 0) &&
+        !this.canSkipRedundantPreDealLeaveSweep();
       let rawSweep: ReturnType<typeof processLeavePending> | null = null;
       let budgetedSweep: ReturnType<typeof processLeavePending> | null = null;
       const haltedSweep = leaveSweepCanRace && Boolean(this.dealingHaltLock);
@@ -2913,6 +2916,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     // Dormant 0-seat table: loadSeatedPlayers just returned zero rows with
     // left_at IS NULL, so no leave_pending seat can exist on this table.
     if (Array.isArray(this.seatedPlayers) && this.seatedPlayers.length === 0) return [];
+    // Wave 4B: skip redundant readLeavePendingSeats when postHandTasks already swept
+    // leave_pending for the just-finished hand, freshly loaded seats have zero
+    // leave_pending=true rows, and no external leave signal arrived since that sweep.
+    if (this.canSkipRedundantPreDealLeaveSweep()) {
+      this.postHandLeaveSweepCleanForNextHand = false;
+      return [];
+    }
     return processLeavePending(
       this.tableId,
       this.tableInfo?.club_id || '',
@@ -3500,9 +3510,15 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
     for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt++) {
       try {
         if (!current()) return;
-        const data = await runWithEventDbPriority('high', () =>
-          loadTournamentBlinds(this.tableId, table.tournament_id!)
-        );
+        // Wave 4B: when the authoritative in-process TournamentManager has published
+        // the current durable blinds for this tournament, read directly without
+        // firing 40 redundant `SELECT small_blind, big_blind, ante FROM tables` queries/sec.
+        const publishedBlinds = tournamentBlindsFor(table.tournament_id);
+        const data =
+          publishedBlinds ??
+          (await runWithEventDbPriority('high', () =>
+            loadTournamentBlinds(this.tableId, table.tournament_id!)
+          ));
         if (!current()) return;
         if (data) {
           /* AND TELL THE FELT (2026-09-09). `TABLE_META_UPDATE` - the message
@@ -3571,6 +3587,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
 
   protected async dealHand(players: SeatedPlayer[]): Promise<void> {
     this.dealAbandonedAtRestEnd = false;
+    this.postHandLeaveSweepCleanForNextHand = false;
     if (this.operatorClosureOnlyId) throw new Error('operator_cash_close_dealing_forbidden');
     // Resume an already-owned cancellation with the same immutable identity.
     // A lost response never permits allocation of a different hand first.
@@ -5886,8 +5903,27 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             recovered?.batch.sequence ?? 0,
             () => controllerForHand.serializeRecoveryState(),
             () => this.captureContinuationEngine(),
-            (batch, controllerMeta) =>
-              this.retainOriginalBatch(original, seats, batch, controllerMeta),
+            (batch, controllerMeta) => {
+              const persistStartMs = performance.now();
+              return this.retainOriginalBatch(original, seats, batch, controllerMeta).finally(
+                () => {
+                  const persistDurationMs = Math.max(
+                    0,
+                    Math.round(performance.now() - persistStartMs)
+                  );
+                  this.lastContinuationPersistMs = persistDurationMs;
+                  this.lastContinuationPersistCompletedAtMs = Date.now();
+                  try {
+                    const fmt = typeof this.tableFormat === 'function' ? this.tableFormat() : 'mtt';
+                    EngineMetrics.handContinuationPersistMs.observe(persistDurationMs, {
+                      format: fmt,
+                    });
+                  } catch {
+                    /* metrics must never affect gameplay */
+                  }
+                }
+              );
+            },
             dispatchOriginalEvent,
             () =>
               this.running &&
@@ -5937,8 +5973,10 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
               ? async () => {
                   await this.awaitNextHandRest();
                   this.handPreparedUnderTheRest = false;
-                  this.snapshotDirty = true;
-                  this.detachTableWork('flushSnapshot', this.flushSnapshot());
+                  if (!this.handContinuation) {
+                    this.snapshotDirty = true;
+                    this.detachTableWork('flushSnapshot', this.flushSnapshot());
+                  }
                 }
               : undefined,
             {
@@ -5973,6 +6011,12 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             attempt.started = true;
             this.weeklyPayoutStartedController = controllerForHand;
             this.retainedPreparedOriginalController = null;
+            // Causal Hand-for-Hand one-hand release (Wave 4B): re-arm pauseAfterHand()
+            // at the exact instant the released hand starts, never via a 500ms timer race.
+            if (this.armPauseOnNextHandStart) {
+              this.armPauseOnNextHandStart = false;
+              if (!this.handForHandPaused) this.pauseAfterHand();
+            }
             openHandContinuation();
             controllerForHand.start();
           };
@@ -6021,7 +6065,9 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
           // FIX 137: Bible V8 §7.17 — Snapshot initial hand state for crash recovery.
           // C15: deliberately NOT coalesced. The hand-start snapshot is the anchor
           // every later delta is read against, so it is worth one guaranteed write.
-          if (!finishRestBeforeFirstDispatch) {
+          // Wave 4B: skip redundant `save_hand_state_snapshot` on F06 tournament hands
+          // because `this.handContinuation` already persists the authoritative F06 capsule.
+          if (!finishRestBeforeFirstDispatch && !this.handContinuation) {
             this.snapshotDirty = true;
             this.detachTableWork('flushSnapshot', this.flushSnapshot());
           }

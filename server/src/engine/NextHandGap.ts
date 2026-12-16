@@ -78,7 +78,7 @@ export interface NextHandGapSnapshot {
 }
 
 const WINDOW_MS = 10 * 60_000;
-const MAX_SAMPLES = 2000;
+const MAX_SAMPLES = 10_000;
 /** How far past the rest a gap may run before it counts as over. */
 export const NEXT_HAND_GAP_SLACK_MS = 500;
 /** Loop phases representing intentional cluster/Lightning dealing halts, not live hand-gap lag. */

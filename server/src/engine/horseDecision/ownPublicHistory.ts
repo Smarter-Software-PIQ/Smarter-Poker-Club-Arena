@@ -14,6 +14,7 @@ import {
 } from './ownPublicHistoryBudget.js';
 import { riverPublicNode } from '../HorseMultiwayRiverRead.js';
 import { noteFire } from '../BrainTelemetry.js';
+import { EngineTelemetry } from '../EngineTelemetry.js';
 import { createHash } from 'node:crypto';
 import {
   horseObserverReadContextIsValid,
@@ -473,6 +474,9 @@ export class HorseOwnPublicHistoryCache {
       // are never evicted ahead of stale busted horses when maxEntries binds.
       this.entries.delete(key);
       this.entries.set(key, known);
+      if (known.acknowledged || known.packet || known.serialized) {
+        EngineTelemetry.recordCacheHit();
+      }
       if (known.acknowledged) return undefined;
       if (known.packet && known.packet.availableAtMs <= cutoffMs) {
         if (
@@ -506,6 +510,7 @@ export class HorseOwnPublicHistoryCache {
       if (known) known.reason = 'retry_load_capacity';
       return undefined;
     }
+    EngineTelemetry.recordCacheMiss();
     if (!known && this.entries.size >= this.maxEntries) {
       const oldest = this.entries.keys().next().value!;
       this.retentionBudget.release(this.entries.get(oldest)!);

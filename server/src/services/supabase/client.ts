@@ -23,6 +23,7 @@ import { bindRealtimeCallbacksToRegistration } from './realtimeCallbackContext.j
 import { observeFenceInResponse } from './tournamentManagerFence.js';
 import { measureLightningFoldFetch } from '../../lightning/LightningFoldTiming.js';
 import { recordDbAttemptFailure, recordDbResponseStatus } from './dbReplyMetrics.js';
+import { recordDbRpcAttempt } from '../../observability/engineInstruments.js';
 import {
   classifyEventDbConcurrencyLane,
   classifyEventDbFailure,
@@ -292,8 +293,8 @@ function createBoundedServiceClient(
               );
               // Under the bound the permit is returned synchronously: no await.
               permit = admitted instanceof Promise ? await admitted : admitted;
-              sentAt = performance.now();
             }
+            sentAt = performance.now();
             const operation = measureLightningFoldFetch(async (timing) => {
               const requestHeaders =
                 typeof Request !== 'undefined' && attemptInput instanceof Request
@@ -408,18 +409,18 @@ function createBoundedServiceClient(
             // The race observes late failures without replaying ambiguous writes.
             try {
               const answered = await Promise.race([operation, boundary]);
+              const attemptDurationMs = performance.now() - sentAt;
+              recordDbRpcAttempt(attemptInput, attemptDurationMs);
               if (permit)
-                eventOutcome = await eventOutcomeOf(
-                  answered,
-                  performance.now() - sentAt,
-                  permit.lane
-                );
+                eventOutcome = await eventOutcomeOf(answered, attemptDurationMs, permit.lane);
               return answered;
             } catch (error) {
+              const attemptDurationMs = performance.now() - sentAt;
+              recordDbRpcAttempt(attemptInput, attemptDurationMs);
               // A reply that never arrived is counted for DatabaseRepliesLost
               // (dbReplyMetrics.ts) and rethrown unchanged.
               recordDbAttemptFailure(error);
-              if (permit) eventOutcome = classifyEventDbFailure(error, performance.now() - sentAt);
+              if (permit) eventOutcome = classifyEventDbFailure(error, attemptDurationMs);
               throw error;
             }
           } finally {

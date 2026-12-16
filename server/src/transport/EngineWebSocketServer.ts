@@ -78,9 +78,13 @@ import {
   renewConnectionToken,
   socketsHeldBy,
   staggeredReauthAt,
+  scaledReauthMaxPerSweep,
+  UserSocketMap,
+  WS_PER_MESSAGE_DEFLATE,
   type TokenVerdict,
   type TokenDenial,
 } from './wsHelpers.js';
+import { EngineTelemetry } from '../engine/EngineTelemetry.js';
 import { noteRefusedCredential } from '../security/decoyCredentials.js';
 import {
   extractDeviceFingerprint,
@@ -192,8 +196,15 @@ export const CLOSE_UPGRADE_REQUIRED = 4426;
  */
 export const REAUTH_INTERVAL_MS = 5 * 60_000;
 
-/** At most this many sockets are re-checked in any one heartbeat sweep. */
+/** At most this many sockets are re-checked in any one heartbeat sweep at baseline scale. */
 export const REAUTH_MAX_PER_SWEEP = 20;
+
+/**
+ * Only emit synchronous `[EngineWS] mux subscription timing` console.info logs
+ * on slow subscribes (>= 500ms) or non-`subscribed` outcomes (errors,
+ * interruptions, refusals) so healthy fast subscribes pay zero stdout I/O.
+ */
+export const MUX_SLOW_SUBSCRIBE_LOG_MS = 500;
 
 /**
  * How many sockets one account may hold at once.
@@ -443,7 +454,7 @@ const TABLE_UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]
  * reconnects to a single call. The JWT's own expiry still applies underneath.
  */
 const TOKEN_CACHE_TTL_MS = 30_000;
-const TOKEN_CACHE_MAX = 5_000;
+const TOKEN_CACHE_MAX = 20_000;
 const tokenCache = new Map<string, { userId: string; verifiedAt: number }>();
 
 export function invalidateTokenCacheForUser(userId: string): void {
@@ -467,6 +478,7 @@ async function defaultVerifyToken(token: string): Promise<TokenVerdict> {
   if (!token) return { denied: 'invalid', code: 'missing' };
   const hit = tokenCache.get(token);
   if (hit && Date.now() - hit.verifiedAt < TOKEN_CACHE_TTL_MS) {
+    EngineTelemetry.recordCacheHit();
     const session = await playerSessionVerdict(hit.userId, token);
     return session === 'alive'
       ? { userId: hit.userId }
@@ -475,6 +487,7 @@ async function defaultVerifyToken(token: string): Promise<TokenVerdict> {
           code: session === 'revoked' ? 'session_not_found' : 'session_check_unavailable',
         };
   }
+  EngineTelemetry.recordCacheMiss();
   if (hit) tokenCache.delete(token);
   // 2026-09-04: the verdict says WHY (see wsHelpers). Only successes are
   // cached, as before - a 30s cache of "invalid" would lock a player out for
@@ -660,7 +673,7 @@ export class EngineWebSocketServer {
   }
 
   private wss: WebSocketServer;
-  private connections: Map<WebSocket, ConnectionState> = new Map();
+  private connections: Map<WebSocket, ConnectionState> = new UserSocketMap();
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private closing = false;
   /** Last time the heartbeat interval actually got CPU time. */
@@ -740,7 +753,11 @@ export class EngineWebSocketServer {
     this.onLatency = opts.onLatency;
     this.onRenderAck = opts.onRenderAck;
     this.onDisconnect = opts.onDisconnect;
-    this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_PAYLOAD_BYTES });
+    this.wss = new WebSocketServer({
+      noServer: true,
+      maxPayload: MAX_FRAME_PAYLOAD_BYTES,
+      perMessageDeflate: WS_PER_MESSAGE_DEFLATE,
+    });
   }
 
   /**
@@ -1813,13 +1830,16 @@ export class EngineWebSocketServer {
       ) {
         timing.outcome = 'interrupted';
       }
-      try {
-        console.info(
-          '[EngineWS] mux subscription timing',
-          JSON.stringify({ ...timing, totalMs: elapsed() })
-        );
-      } catch {
-        // Observing a connection must never change its admission or ownership.
+      const totalMs = elapsed();
+      if (timing.outcome !== 'subscribed' || totalMs >= MUX_SLOW_SUBSCRIBE_LOG_MS) {
+        try {
+          console.info(
+            '[EngineWS] mux subscription timing',
+            JSON.stringify({ ...timing, totalMs })
+          );
+        } catch {
+          // Observing a connection must never change its admission or ownership.
+        }
       }
     }
   }
@@ -2082,12 +2102,26 @@ export class EngineWebSocketServer {
    */
   private notifyDisconnectIfLast(tableId: string, userId: string): void {
     if (!tableId) return;
-    for (const [otherWs, other] of this.connections) {
-      if (other.userId !== userId) continue;
-      if (otherWs.readyState !== WebSocket.OPEN) continue;
-      if (other.tableId === tableId) return; // still connected on another socket
-      const otherSub = other.subs?.get(tableId);
-      if (other.isMux && otherSub && typeof otherSub !== 'symbol') return;
+    if (this.connections instanceof UserSocketMap) {
+      const held = this.connections.socketsForUser(userId);
+      if (held) {
+        for (const otherWs of held) {
+          if (otherWs.readyState !== WebSocket.OPEN) continue;
+          const other = this.connections.get(otherWs);
+          if (!other) continue;
+          if (other.tableId === tableId) return; // still connected on another socket
+          const otherSub = other.subs?.get(tableId);
+          if (other.isMux && otherSub && typeof otherSub !== 'symbol') return;
+        }
+      }
+    } else {
+      for (const [otherWs, other] of this.connections) {
+        if (other.userId !== userId) continue;
+        if (otherWs.readyState !== WebSocket.OPEN) continue;
+        if (other.tableId === tableId) return; // still connected on another socket
+        const otherSub = other.subs?.get(tableId);
+        if (other.isMux && otherSub && typeof otherSub !== 'symbol') return;
+      }
     }
     this.collusionGuard?.releaseSeat(tableId, userId);
     if (!this.onDisconnect) return;
@@ -2162,7 +2196,12 @@ export class EngineWebSocketServer {
         }
       },
       intervalMs: REAUTH_INTERVAL_MS,
-      maxPerSweep: REAUTH_MAX_PER_SWEEP,
+      maxPerSweep: scaledReauthMaxPerSweep(
+        this.connections.size,
+        REAUTH_INTERVAL_MS,
+        HEARTBEAT_INTERVAL_MS,
+        REAUTH_MAX_PER_SWEEP
+      ),
       closeCode: CLOSE_AUTH_FAILED,
       stillValid: (_ws, conn) => this.recheckTableAccess(conn),
     });

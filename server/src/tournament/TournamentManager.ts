@@ -5788,7 +5788,6 @@ export class TournamentManager extends TournamentManagerEliminations {
     move: MoveInstruction,
     tables: BalancerTable[] | null
   ): number | null {
-    // A failed read keeps the planned chair; the door decides.
     if (!tables) return move.toSeat;
     // A complete read without the destination means a pending break holds it
     // (loadBalancerTables leaves out every table a break is moving players
@@ -5884,7 +5883,9 @@ export class TournamentManager extends TournamentManagerEliminations {
         ): Promise<void> => {
           let chair = initialChair;
           let lostTheChair = false;
-          for (let doorAttempt = 0; doorAttempt < 2; doorAttempt++) {
+          // Wave 4B: allow up to 2 fresh chair re-picks (3 total attempts) during
+          // concurrent late-reg seating bursts, suppressing noisy reportError while retrying.
+          for (let doorAttempt = 0; doorAttempt < 3; doorAttempt++) {
             const requestId = randomUUID();
             const input: TournamentSeatMoveInput = {
               requestId,
@@ -5916,7 +5917,7 @@ export class TournamentManager extends TournamentManagerEliminations {
               break;
             } catch (moveErr) {
               if (
-                doorAttempt === 0 &&
+                doorAttempt < 2 &&
                 moveErr instanceof TournamentSeatMoveRefusedError &&
                 isLostChairRefusal(moveErr)
               ) {

@@ -70,6 +70,9 @@ import {
   renewConnectionToken,
   socketsHeldBy,
   staggeredReauthAt,
+  scaledReauthMaxPerSweep,
+  UserSocketMap,
+  WS_PER_MESSAGE_DEFLATE,
   type TokenVerdict,
 } from './wsHelpers.js';
 import { channelHub } from '../hub/ChannelHub.js';
@@ -327,7 +330,7 @@ export class ChannelWebSocketServer {
   }
 
   private wss: WebSocketServer;
-  private connections: Map<WebSocket, ConnectionState> = new Map();
+  private connections: UserSocketMap<WebSocket, ConnectionState> = new UserSocketMap();
   private heartbeatTimer: NodeJS.Timeout | null = null;
   private closing = false;
   // Cancelled reads remain charged until their promise settles. Dropping the
@@ -344,7 +347,11 @@ export class ChannelWebSocketServer {
     /** Connection flood guard (injectable for isolated tests; defaults to shared singleton). */
     private readonly floodGuard: ConnectionFloodGuard = connectionFloodGuard
   ) {
-    this.wss = new WebSocketServer({ noServer: true, maxPayload: MAX_FRAME_PAYLOAD_BYTES });
+    this.wss = new WebSocketServer({
+      noServer: true,
+      maxPayload: MAX_FRAME_PAYLOAD_BYTES,
+      perMessageDeflate: WS_PER_MESSAGE_DEFLATE,
+    });
   }
 
   /**
@@ -1349,7 +1356,12 @@ export class ChannelWebSocketServer {
         }
       },
       intervalMs: REAUTH_INTERVAL_MS,
-      maxPerSweep: REAUTH_MAX_PER_SWEEP,
+      maxPerSweep: scaledReauthMaxPerSweep(
+        this.connections.size,
+        REAUTH_INTERVAL_MS,
+        HEARTBEAT_INTERVAL_MS,
+        REAUTH_MAX_PER_SWEEP
+      ),
       closeCode: CLOSE_AUTH_FAILED,
     });
     for (const [ws, conn] of [...this.connections]) {

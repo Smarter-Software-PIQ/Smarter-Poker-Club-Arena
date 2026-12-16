@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import {
   ALL_EVENTS_DB_MAX_IN_FLIGHT,
+  ALL_EVENTS_DB_NON_HIGH_MAX_IN_FLIGHT,
   ALL_EVENTS_DB_REBUY_MAX_IN_FLIGHT,
   DB_POOL_SIZE,
   EVENT_DB_BACKOFF_MAX_MS,
@@ -9,6 +10,7 @@ import {
   EVENT_DB_IDLE_RESET_MS,
   EVENT_DB_MAX_IN_FLIGHT,
   EVENT_DB_MIN_IN_FLIGHT,
+  EVENT_DB_NON_HIGH_FRACTION,
   EVENT_DB_REBUY_MAX_IN_FLIGHT,
   EventDatabaseBulkhead,
   classifyEventDbConcurrencyLane,
@@ -84,7 +86,7 @@ describe('a healthy event is never delayed', () => {
   it('admits every call under the bound synchronously, with no timer', () => {
     const bulkhead = quiet();
     for (let i = 0; i < EVENT_DB_MAX_IN_FLIGHT; i++) {
-      expect(ask(bulkhead, 'healthy').sync).toBe(true);
+      expect(ask(bulkhead, 'healthy', undefined, 'high').sync).toBe(true);
     }
     expect(vi.getTimerCount()).toBe(0);
   });
@@ -100,7 +102,7 @@ describe('a healthy event is never delayed', () => {
 describe('a stuck event', () => {
   it('never holds more than its bound, however many calls it makes', async () => {
     const bulkhead = quiet();
-    const calls = Array.from({ length: 200 }, () => ask(bulkhead, STUCK));
+    const calls = Array.from({ length: 200 }, () => ask(bulkhead, STUCK, undefined, 'high'));
     await vi.advanceTimersByTimeAsync(0);
     expect(calls.filter((c) => c.permit).length).toBe(EVENT_DB_MAX_IN_FLIGHT);
     const state = bulkhead.snapshot();
@@ -110,16 +112,18 @@ describe('a stuck event', () => {
 
   it('leaves every other event flowing without a wait', async () => {
     const bulkhead = quiet();
-    for (let i = 0; i < 200; i++) ask(bulkhead, STUCK);
+    for (let i = 0; i < 200; i++) ask(bulkhead, STUCK, undefined, 'high');
     // Whatever the stuck event cannot take of the all-events bound is free for the others, at once.
     const room = ALL_EVENTS_DB_MAX_IN_FLIGHT - EVENT_DB_MAX_IN_FLIGHT;
     expect(room).toBeGreaterThanOrEqual(4);
-    for (let i = 0; i < room; i++) expect(ask(bulkhead, `other-${i % 4}`).sync).toBe(true);
+    for (let i = 0; i < room; i++) {
+      expect(ask(bulkhead, `other-${i % 4}`, undefined, 'high').sync).toBe(true);
+    }
   });
 
   it('settles at the floor once its answers come back slow or cancelled', async () => {
     const bulkhead = quiet();
-    const calls = Array.from({ length: 200 }, () => ask(bulkhead, STUCK));
+    const calls = Array.from({ length: 200 }, () => ask(bulkhead, STUCK, undefined, 'high'));
     // Each second, every admitted call times out and the parked ones take over.
     for (let second = 0; second < 8; second++) {
       await vi.advanceTimersByTimeAsync(1_000);
@@ -312,14 +316,14 @@ describe('parked calls', () => {
       minPerEvent: 6,
       maxAllEvents: 48,
     });
-    // Two large MTTs saturate all 48 global slots and park deep queues first.
-    const big1Active = Array.from({ length: 24 }, () => ask(bulkhead, 'mtt-1'));
-    const big2Active = Array.from({ length: 24 }, () => ask(bulkhead, 'mtt-2'));
-    const big1Parked = Array.from({ length: 5 }, () => ask(bulkhead, 'mtt-1'));
-    const big2Parked = Array.from({ length: 5 }, () => ask(bulkhead, 'mtt-2'));
+    // Two large MTTs saturate all 48 global slots (including reserved high headroom) and park deep queues first.
+    const big1Active = Array.from({ length: 24 }, () => ask(bulkhead, 'mtt-1', undefined, 'high'));
+    const big2Active = Array.from({ length: 24 }, () => ask(bulkhead, 'mtt-2', undefined, 'high'));
+    const big1Parked = Array.from({ length: 5 }, () => ask(bulkhead, 'mtt-1', undefined, 'high'));
+    const big2Parked = Array.from({ length: 5 }, () => ask(bulkhead, 'mtt-2', undefined, 'high'));
     // Two small tournaments arrive later with 0 in-flight slots.
-    const smallA = ask(bulkhead, 'small-a');
-    const smallB = ask(bulkhead, 'small-b');
+    const smallA = ask(bulkhead, 'small-a', undefined, 'high');
+    const smallB = ask(bulkhead, 'small-b', undefined, 'high');
     expect(smallA.permit).toBeNull();
     expect(smallB.permit).toBeNull();
 
@@ -1043,5 +1047,83 @@ describe('priority queueing for hand-path and seat-move RPCs (1e532243)', () => 
     // Only h1 counted as high priority (1); r1 + n1 counted as normal (2).
     expect(prom).toContain('poker_event_db_bulkhead_queue_wait_ms_count{priority="high"} 1');
     expect(prom).toContain('poker_event_db_bulkhead_queue_wait_ms_count{priority="normal"} 2');
+  });
+
+  it('hard-reserves per-event and fleet-wide headroom exclusively for high-priority between-hands calls under multi-tournament midhand/normal/rebuy saturation (2026-12-16)', async () => {
+    expect(ALL_EVENTS_DB_NON_HIGH_MAX_IN_FLIGHT).toBe(16);
+    expect(ALL_EVENTS_DB_MAX_IN_FLIGHT - ALL_EVENTS_DB_NON_HIGH_MAX_IN_FLIGHT).toBe(8);
+    expect(EVENT_DB_NON_HIGH_FRACTION).toBe(0.75);
+
+    const bulkhead = quiet();
+    // 7 simultaneous tournaments flood midhand + normal + serialized_rebuy traffic (100+ calls).
+    const nonHighCalls = Array.from({ length: 7 }, (_, i) => {
+      const key = `mtt-${i + 1}`;
+      return [
+        ...Array.from({ length: 6 }, () => ask(bulkhead, key, undefined, 'midhand', 'general')),
+        ...Array.from({ length: 6 }, () => ask(bulkhead, key, undefined, 'normal', 'general')),
+        ...Array.from({ length: 4 }, () =>
+          ask(bulkhead, key, undefined, 'normal', 'serialized_rebuy')
+        ),
+      ];
+    }).flat();
+
+    // Non-high traffic MUST cap at 16/24 globally, never filling all 24 slots!
+    const snap = bulkhead.snapshot();
+    expect(snap.nonHighInFlight).toBe(ALL_EVENTS_DB_NON_HIGH_MAX_IN_FLIGHT);
+    expect(snap.totalInFlight).toBe(ALL_EVENTS_DB_NON_HIGH_MAX_IN_FLIGHT);
+    expect(snap.maxAllEventsNonHigh).toBe(ALL_EVENTS_DB_NON_HIGH_MAX_IN_FLIGHT);
+    expect(snap.parkedByPriority.high).toBe(0);
+    expect(
+      snap.parkedByPriority.midhand + snap.parkedByPriority.normal + snap.parkedByPriority.rebuy
+    ).toBeGreaterThan(0);
+
+    // Every single one of the 8 reserved global slots is IMMEDIATELY available synchronously
+    // (0 ms wait) to high-priority between-hands calls — even on tournaments with deep parked
+    // midhand/normal/rebuy queues!
+    const reservedHighs = Array.from({ length: 8 }, (_, i) =>
+      ask(bulkhead, `mtt-${(i % 7) + 1}`, undefined, 'high', 'general')
+    );
+    expect(reservedHighs.every((h) => h.sync && h.permit !== null)).toBe(true);
+    expect(bulkhead.snapshot().totalInFlight).toBe(ALL_EVENTS_DB_MAX_IN_FLIGHT);
+    expect(bulkhead.snapshot().nonHighInFlight).toBe(ALL_EVENTS_DB_NON_HIGH_MAX_IN_FLIGHT);
+
+    // A 9th high call parks, and releasing ONE high permit admits that waiting high call —
+    // NOT a waiting non-high call (because nonHighInFlight is still at 16/16)!
+    const ninthHigh = ask(bulkhead, 'mtt-1', undefined, 'high', 'general');
+    expect(ninthHigh.permit).toBeNull();
+    bulkhead.release(reservedHighs[0].permit!, 'ok');
+    await vi.advanceTimersByTimeAsync(0);
+    expect(ninthHigh.permit).not.toBeNull();
+    expect(bulkhead.snapshot().nonHighInFlight).toBe(ALL_EVENTS_DB_NON_HIGH_MAX_IN_FLIGHT);
+
+    // Per-event cap: one tournament alone caps non-high at 12/16 (leaving 4 slots for high),
+    // and when throttled to minPerEvent=6 caps non-high at 4/6 (leaving 2 slots for high).
+    const single = quiet();
+    const sNonHigh = Array.from({ length: 20 }, () =>
+      ask(single, 'single-mtt', undefined, 'midhand', 'general')
+    );
+    expect(sNonHigh.filter((c) => c.permit !== null)).toHaveLength(12);
+    const sHighs = Array.from({ length: 4 }, () =>
+      ask(single, 'single-mtt', undefined, 'high', 'general')
+    );
+    expect(sHighs.every((h) => h.sync && h.permit !== null)).toBe(true);
+
+    // Release everything cleanly and confirm zero slot leaks.
+    bulkhead.openForShutdown();
+    await vi.advanceTimersByTimeAsync(0);
+    for (const c of nonHighCalls)
+      if (c.permit && !c.permit.released) bulkhead.release(c.permit, 'ok');
+    for (const h of reservedHighs)
+      if (h.permit && !h.permit.released) bulkhead.release(h.permit, 'ok');
+    if (ninthHigh.permit && !ninthHigh.permit.released) bulkhead.release(ninthHigh.permit, 'ok');
+    expect(bulkhead.snapshot().totalInFlight).toBe(0);
+    expect(bulkhead.snapshot().nonHighInFlight).toBe(0);
+
+    single.openForShutdown();
+    await vi.advanceTimersByTimeAsync(0);
+    for (const c of sNonHigh) if (c.permit && !c.permit.released) single.release(c.permit, 'ok');
+    for (const h of sHighs) if (h.permit && !h.permit.released) single.release(h.permit, 'ok');
+    expect(single.snapshot().totalInFlight).toBe(0);
+    expect(single.snapshot().nonHighInFlight).toBe(0);
   });
 });

@@ -119,7 +119,7 @@ import {
 } from '../HorsePlanEffectReceipt.js';
 import { resolveReleaseIdentity } from '../../releaseIdentity.js';
 import { randomUUID } from 'node:crypto';
-import { performance } from 'node:perf_hooks';
+import { PerformanceObserver, constants as perfConstants, performance } from 'node:perf_hooks';
 import v8 from 'node:v8';
 import {
   startHorseDecisionJournal,
@@ -968,7 +968,172 @@ export interface HorseDecisionGcProfile {
   stop(): { majorGcMs: number; allocatedBytes: number };
 }
 
-/** See HorseDecisionWorkerDependencies.gcProfile. Never throws: null when the runtime has no GCProfiler. */
+/** Snapshot of the single worker-wide PerformanceObserver({ entryTypes: ['gc'] }) ring/counters. */
+export interface WorkerGcObserverSnapshot {
+  installed: boolean;
+  majorGcCount: number;
+  totalMajorGcMs: number;
+  minorGcCount: number;
+  totalMinorGcMs: number;
+}
+
+interface WorkerGcInterval {
+  startMs: number;
+  endMs: number;
+  durationMs: number;
+}
+
+interface PendingDecideGcWindow {
+  startMs: number;
+  endMs: number;
+  onMajorGc: () => void;
+}
+
+const WORKER_GC_MAJOR_RING_MAX = 64;
+const WORKER_GC_PENDING_WINDOWS_MAX = 128;
+const WORKER_GC_WINDOW_TTL_MS = 5_000;
+
+const WORKER_GC_MAJOR_KINDS = new Set<number>([
+  perfConstants.NODE_PERFORMANCE_GC_MAJOR,
+  perfConstants.NODE_PERFORMANCE_GC_INCREMENTAL,
+  perfConstants.NODE_PERFORMANCE_GC_WEAKCB,
+]);
+
+const workerGcState: {
+  attempted: boolean;
+  installed: boolean;
+  observer: PerformanceObserver | null;
+  majorGcCount: number;
+  totalMajorGcMs: number;
+  minorGcCount: number;
+  totalMinorGcMs: number;
+  recentMajor: WorkerGcInterval[];
+  pendingWindows: PendingDecideGcWindow[];
+} = {
+  attempted: false,
+  installed: false,
+  observer: null,
+  majorGcCount: 0,
+  totalMajorGcMs: 0,
+  minorGcCount: 0,
+  totalMinorGcMs: 0,
+  recentMajor: [],
+  pendingWindows: [],
+};
+
+function recordObservedGcEvent(kind: number, startMs: number, durationMs: number): void {
+  if (!Number.isFinite(startMs) || !Number.isFinite(durationMs) || durationMs < 0) return;
+  if (!WORKER_GC_MAJOR_KINDS.has(kind)) {
+    workerGcState.minorGcCount += 1;
+    workerGcState.totalMinorGcMs += durationMs;
+    return;
+  }
+  const endMs = startMs + durationMs;
+  workerGcState.majorGcCount += 1;
+  workerGcState.totalMajorGcMs += durationMs;
+  workerGcState.recentMajor.push({ startMs, endMs, durationMs });
+  if (workerGcState.recentMajor.length > WORKER_GC_MAJOR_RING_MAX) {
+    workerGcState.recentMajor.splice(
+      0,
+      workerGcState.recentMajor.length - WORKER_GC_MAJOR_RING_MAX
+    );
+  }
+  if (workerGcState.pendingWindows.length === 0) return;
+  const cutoffMs = endMs - WORKER_GC_WINDOW_TTL_MS;
+  let writeIdx = 0;
+  for (let i = 0; i < workerGcState.pendingWindows.length; i += 1) {
+    const win = workerGcState.pendingWindows[i]!;
+    if (endMs >= win.startMs && startMs <= win.endMs) {
+      try {
+        win.onMajorGc();
+      } catch {
+        // telemetry callback must never throw inside PerformanceObserver
+      }
+      continue;
+    }
+    if (win.endMs >= cutoffMs) {
+      workerGcState.pendingWindows[writeIdx++] = win;
+    }
+  }
+  workerGcState.pendingWindows.length = writeIdx;
+}
+
+/**
+ * Installs a single long-lived worker-wide PerformanceObserver({ entryTypes: ['gc'] }) once per isolate.
+ * Zero per-decision C++ profiler attach/detach and zero per-decision v8.getHeapStatistics() calls.
+ */
+export function ensureWorkerGcObserver(): boolean {
+  if (workerGcState.attempted) return workerGcState.installed;
+  workerGcState.attempted = true;
+  try {
+    if (typeof PerformanceObserver !== 'function') return false;
+    const obs = new PerformanceObserver((list) => {
+      for (const entry of list.getEntries()) {
+        const detail = (entry as unknown as { detail?: { kind?: unknown } }).detail;
+        const kind = typeof detail?.kind === 'number' ? detail.kind : -1;
+        recordObservedGcEvent(kind, entry.startTime, entry.duration);
+      }
+    });
+    obs.observe({ entryTypes: ['gc'] });
+    workerGcState.observer = obs;
+    workerGcState.installed = true;
+    return true;
+  } catch {
+    workerGcState.installed = false;
+    return false;
+  }
+}
+
+/**
+ * Registers a synchronous fast-decision window `[startMs, endMs]` (in `performance.now()` units)
+ * against the worker-wide GC observer. Fires `onMajorGc()` at most once if a major GC overlapped
+ * the window (either already delivered into the ring or delivered on the next observer tick).
+ */
+export function observeLightweightDecideGcWindow(
+  startMs: number,
+  endMs: number,
+  onMajorGc: () => void
+): boolean {
+  if (!ensureWorkerGcObserver()) return false;
+  if (!Number.isFinite(startMs) || !Number.isFinite(endMs) || endMs < startMs) return false;
+  for (let i = workerGcState.recentMajor.length - 1; i >= 0; i -= 1) {
+    const gc = workerGcState.recentMajor[i]!;
+    if (gc.endMs < startMs) break;
+    if (gc.endMs >= startMs && gc.startMs <= endMs) {
+      try {
+        onMajorGc();
+      } catch {
+        // telemetry callback must never throw
+      }
+      return true;
+    }
+  }
+  workerGcState.pendingWindows.push({ startMs, endMs, onMajorGc });
+  if (workerGcState.pendingWindows.length > WORKER_GC_PENDING_WINDOWS_MAX) {
+    workerGcState.pendingWindows.splice(
+      0,
+      workerGcState.pendingWindows.length - WORKER_GC_PENDING_WINDOWS_MAX
+    );
+  }
+  return true;
+}
+
+/** Read-only snapshot of the worker-wide GC observer counters (for health/diagnostics/tests). */
+export function workerGcObserverSnapshot(): WorkerGcObserverSnapshot {
+  return {
+    installed: workerGcState.installed,
+    majorGcCount: workerGcState.majorGcCount,
+    totalMajorGcMs: workerGcState.totalMajorGcMs,
+    minorGcCount: workerGcState.minorGcCount,
+    totalMinorGcMs: workerGcState.totalMinorGcMs,
+  };
+}
+
+/**
+ * See HorseDecisionWorkerDependencies.gcProfile. Never throws: null when the runtime has no GCProfiler.
+ * Strictly gated to staged shadow-option re-decisions (`optionShadowReceipt(..., stage)`) so live fast
+ * decisions never attach/detach `v8.GCProfiler` or walk V8 heap stats on the hot path.
+ */
 export function liveGcProfile(): HorseDecisionGcProfile | null {
   try {
     const Profiler = (
@@ -3505,10 +3670,22 @@ export class HorseDecisionWorkerRuntime {
       );
       this.deps.restoreRng(rngBefore);
       const startedAt = this.deps.now();
-      // A SLOW RE-DECISION IS A GC PAUSE (2026-12-02): the live rate of major collections inside the acted decide
-      // (a profile a thrown decide left open is stopped here, so none is ever left collecting)
-      if (this.openDecideGc) this.stopGcProfile(this.openDecideGc);
-      const decideGc = (this.openDecideGc = this.startGcProfile());
+      // A SLOW RE-DECISION IS A GC PAUSE (2026-12-02) + CPU KILLER #1 FIX (Wave 4B):
+      // In production (when deps.gcProfile === liveGcProfile), measure acted-decide major GC overlap
+      // via the single long-lived worker-wide PerformanceObserver({ entryTypes: ['gc'] }) ring/counter
+      // with zero per-decision v8.GCProfiler attach/detach and zero v8.getHeapStatistics() heap walks.
+      // Synchronous v8.GCProfiler remains strictly gated to staged shadow-option re-decisions (and custom
+      // test-injected gcProfile mocks).
+      const useLightweightDecideGc = this.deps.gcProfile === liveGcProfile;
+      let decideGc: HorseDecisionGcProfile | null = null;
+      let decideGcStartMs = Number.NaN;
+      if (useLightweightDecideGc) {
+        if (ensureWorkerGcObserver()) decideGcStartMs = performance.now();
+      } else {
+        // (a profile a thrown decide left open is stopped here, so none is ever left collecting)
+        if (this.openDecideGc) this.stopGcProfile(this.openDecideGc);
+        decideGc = this.openDecideGc = this.startGcProfile();
+      }
       const fastStage = request.gameState.stage;
       if (
         (fastStage === 'flop' || fastStage === 'turn' || fastStage === 'river') &&
@@ -4059,7 +4236,20 @@ export class HorseDecisionWorkerRuntime {
       });
       const computeMs = Math.max(0, this.deps.now() - startedAt);
       this.deps.noteDecision(request.gameState.gameVariant || 'nlh', computeMs);
-      this.noteDecideGc(decideGc);
+      if (useLightweightDecideGc) {
+        if (Number.isFinite(decideGcStartMs)) {
+          const decideGcEndMs = performance.now();
+          if (
+            observeLightweightDecideGcWindow(decideGcStartMs, decideGcEndMs, () => {
+              this.deps.noteFeature('decide_major_gc_seen');
+            })
+          ) {
+            this.deps.noteFeature('decide_gc_profiled_seen');
+          }
+        }
+      } else {
+        this.noteDecideGc(decideGc);
+      }
       try {
         const ruleReceipts = decisionRuleReceiptsSoFar();
         const tournamentDecision = horseTournamentDecisionRecord(

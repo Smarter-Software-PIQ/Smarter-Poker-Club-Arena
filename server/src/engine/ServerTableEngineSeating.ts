@@ -2311,6 +2311,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
     code?: 'LEAVE_LOCKED' | 'STALE_OCCUPANCY' | 'LIGHTNING_HAND_IN_PROGRESS';
     stay_remaining_ms?: number;
   }> {
+    this.noteExternalLeaveSignal();
     // A chair shown before the hand boundary is not left behind (SeatArrivalDisplay).
     if (this.seatArrivals.forget(userId)) {
       this.broadcastCurrentState().catch((err) =>

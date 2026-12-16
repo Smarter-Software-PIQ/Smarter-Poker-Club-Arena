@@ -68,6 +68,7 @@ import {
   reconcileTableSeatCount,
   autoRebuyHorse,
   readHorseTopUpBatch,
+  readSeatWalletBalances,
   processLeavePending,
   logBBJCollection,
   logInsuranceSettlement,
@@ -89,7 +90,11 @@ import { queueUnbankedFee } from '../services/FeeReconciler.js';
 import { selectRevealedShowdownResults } from './revealedShowdown.js';
 import { ServerTableEngineDealing } from './ServerTableEngineDealing.js';
 import { ServerTableEngineBase } from './ServerTableEngineBase.js';
-import { atRebuyStopLoss, horseRebuyAmount } from '../services/HorseRebuyPolicy.js';
+import {
+  atRebuyStopLoss,
+  horseRebuyAmount,
+  rebuyStopLossReached,
+} from '../services/HorseRebuyPolicy.js';
 import {
   cappedAutoTopUp,
   horseAutoTopUpWanted,
@@ -4367,6 +4372,25 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     await runStep('horse_rebuys', false, async () => {
       if (!isDiamondCash && !this.isTournamentTable() && !isMaintenanceFrozen()) {
         const bustHorses = players.filter((p) => p.is_horse && p.stack === 0);
+        // Wave 4B: When multiple horses bust in the same hand, batch-prefetch their seat
+        // club wallet balances once instead of N sequential per-horse DB lookups.
+        let prefetchedBustBalances: Map<string, number> | null = null;
+        if (bustHorses.length > 1) {
+          const candidateIds = bustHorses
+            .filter(
+              (h) =>
+                !rebuyStopLossReached(
+                  h.user_id,
+                  this.horseRebuys.get(h.user_id) || 0,
+                  this.tableInfo
+                )
+            )
+            .map((h) => h.user_id);
+          if (candidateIds.length > 1) {
+            prefetchedBustBalances = await readSeatWalletBalances(this.tableId, candidateIds);
+            if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
+          }
+        }
         for (const horse of bustHorses) {
           if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
           const currentRebuys = this.horseRebuys.get(horse.user_id) || 0;
@@ -4402,6 +4426,8 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
            * funding call already took. The chips still come from the club
            * treasury - this changes the answer, not the source.
            */
+          const hasPrefetchedWalletBalance =
+            prefetchedBustBalances !== null && prefetchedBustBalances.has(horse.user_id);
           const rebuyAmount = await horseRebuyAmount({
             clubId: this.tableInfo?.club_id || '',
             tableId: this.tableId,
@@ -4412,6 +4438,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             minBuyIn: this.tableInfo?.min_buy_in as number | null | undefined,
             maxBuyIn: this.tableInfo?.max_buy_in as number | null | undefined,
             rebuysTaken: currentRebuys,
+            ...(hasPrefetchedWalletBalance
+              ? {
+                  hasPrefetchedWalletBalance: true,
+                  prefetchedWalletBalance: prefetchedBustBalances!.get(horse.user_id),
+                }
+              : {}),
           });
           if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
           const funding =
@@ -4684,6 +4716,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         // and then lost when its sweep threw after the money had moved.
         diagnostic?.phase('local_teardown');
         this.tearDownDepartedSeats();
+        const leaveSignalGenAtSweepStart = this.leaveSignalGeneration;
         const { cashedOutIds, pendingMoves } = await this.readCashHandDepartures(diagnostic);
         const afterDepartures = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_departures', afterDepartures);
@@ -4703,6 +4736,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         const afterMirrors = this.lifecycleCanMutate();
         this.recordLeavePendingGuard(diagnostic, 'after_move_mirrors', afterMirrors);
         if (!afterMirrors) return;
+        this.markPostHandLeaveSweepClean(leaveSignalGenAtSweepStart);
       }
     });
     if (!this.lifecycleCanMutate()) return;
