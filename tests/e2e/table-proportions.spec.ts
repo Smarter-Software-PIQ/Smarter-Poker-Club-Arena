@@ -3179,16 +3179,20 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
               nameRange.selectNodeContents(nameText);
               const nameEm = nameRange.getBoundingClientRect();
               const textStyle = getComputedStyle(nameText);
-              nameCanvas.font = `${textStyle.fontStyle} ${textStyle.fontWeight} ${textStyle.fontSize} ${textStyle.fontFamily}`;
+              const rawFontSize = parseFloat(textStyle.fontSize);
+              const measureScale = 10;
+              nameCanvas.font = `${textStyle.fontStyle} ${textStyle.fontWeight} ${rawFontSize * measureScale}px ${textStyle.fontFamily}`;
               const glyph = nameCanvas.measureText(nameText.textContent ?? '');
               const fontHeight = glyph.fontBoundingBoxAscent + glyph.fontBoundingBoxDescent;
               if (!(fontHeight > 0 && Number.isFinite(fontHeight)))
                 throw new Error('The loaded player font must expose measurable glyph bounds');
               // DOM Range includes the whole font em box, even above the
               // actual letters. Keep its strict horizontal fit; use the
-              // browser's font/glyph ascent and descent for painted vertical
-              // bounds. Scaling comes from that same em box, so the desktop
-              // transform and physical-phone viewport are both respected.
+              // browser's font/glyph ascent and descent (measured at 10x so
+              // Linux Skia/FreeType does not integer-quantize both ascent and
+              // descender upward by >1px at 14px) for painted vertical bounds.
+              // Scaling comes from that same em box, so the desktop transform
+              // and physical-phone viewport are both respected.
               const glyphScale = nameEm.height / fontHeight;
               const baseline = nameEm.top + glyph.fontBoundingBoxAscent * glyphScale;
               const nameInk = {

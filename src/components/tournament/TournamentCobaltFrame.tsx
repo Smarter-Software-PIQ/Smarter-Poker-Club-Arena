@@ -1,4 +1,5 @@
 import { memo } from 'react';
+import './TournamentCobalt.css';
 
 // The owner's approved board is retained byte-for-byte. These viewports use
 // only its decorative artwork; tournament names, values and controls remain
