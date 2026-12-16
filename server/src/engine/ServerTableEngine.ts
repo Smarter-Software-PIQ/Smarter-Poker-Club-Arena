@@ -43,6 +43,7 @@ import {
   projectResyncHandState,
   type PostedBlindSeats,
 } from './presentation/projectHandState.js';
+import { tournamentHudSnapshotFor } from '../tournament/tournamentHudRegistry.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // SERVER TABLE ENGINE
@@ -172,6 +173,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
       table_id: this.tableId,
       hand_number: this.handCount,
       ...this.handBlindSnapshotFields(),
+      ...this.tournamentHudSnapshotFields(),
       pot: state.pot ?? 0,
       community_cards: state.communityCards ?? [],
       community_cards2: state.communityCards2 ?? [],
@@ -284,6 +286,41 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
       equipped_frame: '',
       equipped_aura: '',
     };
+  }
+
+  /** Shared public tournament HUD snapshot from TournamentManagerBase (0 bytes on cash tables). */
+  private tournamentHudSnapshotFields(): Record<string, unknown> {
+    const tournamentId = this.tableInfo?.tournament_id;
+    if (!tournamentId) return {};
+    const snap = tournamentHudSnapshotFor(tournamentId);
+    return snap ? { tournament_hud_snapshot: snap } : {};
+  }
+
+  /**
+   * Pure in-memory read of settled seat stacks for TournamentManagerBase's HUD
+   * field aggregate (zero DB queries; returns null before tableInfo loads).
+   */
+  public getLiveRosterStacks(): ReadonlyArray<{ userId: string; stack: number }> | null {
+    if (!this.tableInfo) return null;
+    return this.rosterNotReplacedByArrivals().map((p) => ({
+      userId: p.user_id,
+      stack: this.shownSeatStack(p),
+    }));
+  }
+
+  /**
+   * Pushes an updated shared HUD snapshot to tables that actually have active
+   * WebSocket viewers without disturbing action-to-broadcast latency metrics.
+   */
+  public refreshHudSnapshotBroadcast(): void {
+    if (!this.tableInfo || !this.hub) return;
+    if (typeof this.hub.hasSubscribers === 'function' && !this.hub.hasSubscribers(this.tableId)) {
+      return;
+    }
+    if (this.lastActionAcceptedAtMs > 0) return;
+    void this.broadcastCurrentState().catch((err) =>
+      reportError(err, 'ServerTableEngine.' + this.tableId + '.hud_snapshot_broadcast_failed')
+    );
   }
 
   /** Frozen dealt stakes, never the tournament's asynchronously updated next level. */
@@ -483,6 +520,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
         ...this.killPotSnapshotFields(),
         ...this.anteSnapshotFields(),
         ...this.handBlindSnapshotFields(),
+        ...this.tournamentHudSnapshotFields(),
         dealing_halted_reason: this.dealingHaltLock ? (this.dealingHaltReason ?? null) : null,
       },
       bettingStructure: this.bettingStructureFields(state),
@@ -620,6 +658,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
             ...this.killPotSnapshotFields(),
             ...this.anteSnapshotFields(),
             ...this.handBlindSnapshotFields(),
+            ...this.tournamentHudSnapshotFields(),
             dealing_halted_reason: this.dealingHaltLock ? (this.dealingHaltReason ?? null) : null,
           },
           winnerIds: this.currentHandWinnerIds,
@@ -715,6 +754,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
         ...this.killPotSnapshotFields(),
         ...this.anteSnapshotFields(),
         ...this.handBlindSnapshotFields(),
+        ...this.tournamentHudSnapshotFields(),
         dealing_halted_reason: this.dealingHaltLock ? (this.dealingHaltReason ?? null) : null,
         current_bet: 0,
         current_player: null,

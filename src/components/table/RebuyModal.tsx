@@ -67,7 +67,7 @@ const RebuyModal: React.FC<RebuyModalProps> = ({
     if (isProcessing || purchaseUnconfirmed) return;
     onClose();
   };
-  useDialogEscape(isOpen && !isProcessing && !purchaseUnconfirmed, dismiss);
+  useDialogEscape(isOpen, dismiss, false, isProcessing || purchaseUnconfirmed);
   if (!isOpen) return null;
 
   // The advertised total is whole, but its prize/fee split is cent-accurate.
@@ -95,12 +95,6 @@ const RebuyModal: React.FC<RebuyModalProps> = ({
         className="addon-console"
         ref={dialogRef}
         onClick={(e) => e.stopPropagation()}
-        onKeyDown={(e) => {
-          if (e.key === 'Escape') {
-            e.stopPropagation();
-            dismiss();
-          }
-        }}
         role="dialog"
         aria-modal="true"
         aria-labelledby="rebuy-modal-title"

@@ -11,6 +11,8 @@
  * Unknown (no manager in this process yet) answers null, and a null level
  * grants nothing: a player is never handed a bank for a level nobody named.
  */
+import { forgetTournamentHudSnapshot } from './tournamentHudRegistry.js';
+
 export interface PublishedTournamentBlinds {
   small_blind: number;
   big_blind: number;
@@ -89,4 +91,5 @@ export function tournamentBlindsFor(
 export function forgetTournamentLevel(tournamentId: string): void {
   levels.delete(tournamentId);
   blindsByTournament.delete(tournamentId);
+  forgetTournamentHudSnapshot(tournamentId);
 }
