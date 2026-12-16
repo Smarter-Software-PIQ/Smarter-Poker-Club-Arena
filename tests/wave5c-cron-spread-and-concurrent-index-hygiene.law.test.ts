@@ -270,7 +270,7 @@ export function findConcurrentIndexHygieneViolations(sql: string): string[] {
 
     for (const proof of proofs) {
       if (!proofIsRunnable(proof)) {
-        violations.push(`-- @live-proof: expression is not runnable SQL: ${proof.slice(0, 100)}`);
+        violations.push(`-- @live-proof: expression is not runnable SQL: ${proof.trim()}`);
       }
     }
   }
