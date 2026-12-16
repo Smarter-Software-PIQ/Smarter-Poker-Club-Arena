@@ -40,6 +40,7 @@ import {
   type SealedStagePlanBody,
 } from '../../utils/multiDaySchedule';
 import { verifySealedStagePlan } from '../../services/TournamentStageService';
+import '../tournament/MttArtworkEditor.css';
 import { MttArtworkEditor } from '../tournament/MttArtworkEditor';
 import { artworkPreview, type MttArtworkDraft } from '../../lib/mttArtworkDraft';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
