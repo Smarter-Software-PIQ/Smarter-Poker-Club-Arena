@@ -3,11 +3,12 @@
 -- tournament hand dealt to three or more, everybody before the opener folded, one non-all-in first-in raise, then one
 -- all-in re-raise with nobody else in, then the opener's answer. PUBLIC ACTIONS AND AMOUNTS ONLY: no hole card is read.
 -- __FROM__ / __TO__ are replaced by the runner (6-hour windows).
-with h as (
+with h as materialized (
   select id, big_blind, created_at, actions
   from hand_history
-  where tournament_id is not null and game_variant = 'nlh' and jsonb_array_length(players) >= 3
+  where tournament_id is not null and game_variant = 'nlh'
     and created_at >= '__FROM__'::timestamptz and created_at < '__TO__'::timestamptz
+    and coalesce(horse_exploit_dealt_count, jsonb_array_length(players)) >= 3
 ), a as (
   select h.id, h.big_blind, h.created_at, x.ord, x.v
   from h, jsonb_array_elements(h.actions) with ordinality as x(v, ord)

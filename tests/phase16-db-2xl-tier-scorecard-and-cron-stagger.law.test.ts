@@ -155,7 +155,7 @@ describe('Phase 16 tier-aware 2XL scorecard and heavy audit cron stagger', () =>
 
     const roster = readFileSync(resolve(ROOT, 'docs/attestation/cron-roster.tsv'), 'utf8');
     expect(roster).toContain('spin_unpaid_check\t27 * * * *');
-    expect(roster).toContain('ca-conservation-sweep-hourly\t42 * * * *');
+    expect(roster).toContain('ca-conservation-sweep-hourly\t19 * * * *');
   });
 
   it('upgrades fn_ops_db_headroom_scorecard with tier-aware 2XL/XL evaluation while preserving Phase 3/4/7 keys and Law 10.5', () => {

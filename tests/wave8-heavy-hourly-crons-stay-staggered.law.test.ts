@@ -33,7 +33,7 @@ describe('heavy hourly crons stay staggered for 2XL I/O headroom', () => {
   it('keeps ca-ratchet-watch-hourly separated from spin_unpaid_check (:27) and :35 sweeps', () => {
     const crons = loadCronMap();
     expect(crons.get('spin_unpaid_check')).toBe('27 * * * *');
-    expect(crons.get('ca-ratchet-watch-hourly')).toBe('32 * * * *');
+    expect(crons.get('ca-ratchet-watch-hourly')).toBe('56 * * * *');
   });
 
   it('keeps ca-horse-exposure-watch-hourly and refresh-player-stats-hourly off the :17 pileup', () => {

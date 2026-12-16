@@ -246,6 +246,14 @@
 # 2026-12-14: 190 -> 191 active. horse-decision-records-prune (7,17,27,37,47,57 * * * *)
 # is scheduled by migration 20261214035854 (every Horse decision keeps its record):
 # it deletes ca_horse_decision_records rows past their 30-day retention, 20,000 a run.
+# 2026-12-16: active count unchanged at 191. Wave 5C staggered five heavy jobs
+# off the :32-:46 I/O collision window via cron.alter_job (migration
+# 20261216062008_wave5c_hot_path_indexes_autovacuum_and_cron_stagger):
+# union-integrity-sweep (33 * * * * -> 3 * * * *),
+# rake-bbj-invariant-audit-hourly (38 * * * * -> 6 * * * *),
+# club-tournament-leaderboard-fold (7,37 * * * * -> 11,41 * * * *),
+# ca-ratchet-watch-hourly (32 * * * * -> 56 * * * *), and
+# ca-conservation-sweep-hourly (42 * * * * -> 19 * * * *).
 agent-weekly-statements	15 11-18 * * 1
 bbj-rollup-catchup	45 * * * *
 bus-event-log-retention-daily	41 6 * * *
@@ -262,7 +270,7 @@ ca-cash-pot-conservation-hourly	34 */6 * * *
 ca-cash-seat-occupancy-history-prune-daily	40 5 * * *
 ca-chip-wallet-day-seal	30 * * * *
 ca-collusion-daily	20 4 * * *
-ca-conservation-sweep-hourly	42 * * * *
+ca-conservation-sweep-hourly	19 * * * *
 ca-crash-settle-abandoned-minute	* * * * *
 ca-cron-health-30m	7,37 * * * *
 ca-currency-meter-nightly	20 7 * * *
@@ -314,7 +322,7 @@ ca-payout-guarantee-check-hourly	18 * * * *
 ca-promo-profit-hourly-sweep	*/2 * * * *
 ca-quick-reconcile-5m	*/10 * * * *
 ca-rabbit-hunt-offers-prune	*/10 * * * *
-ca-ratchet-watch-hourly	32 * * * *
+ca-ratchet-watch-hourly	56 * * * *
 ca-resolve-cleared-incidents-hourly	23 * * * *
 ca-resolve-settled-alerts-20m	4,24,44 * * * *
 ca-results-without-a-hand-6h	46 */6 * * *
@@ -336,7 +344,7 @@ cashout-overdue-owner-notify	*/5 * * * *
 cleanup-hole-cards	0 */6 * * *
 client-error-events-prune	16 * * * *
 club-rake-rollup-catchup	25 * * * *
-club-tournament-leaderboard-fold	7,37 * * * *
+club-tournament-leaderboard-fold	11,41 * * * *
 cron-history-retention-daily	35 6 * * *
 daily-missions-outbox-minute	* * * * *
 daily-missions-outbox-minute-s1	* * * * *
@@ -388,7 +396,7 @@ promo-principal-product-expiry	*/15 * * * *
 prune-ca-hand-facts	17 * * * *
 prune_idempotency_keys	0 * * * *
 rake-attribution-drift-audit-hourly	47 * * * *
-rake-bbj-invariant-audit-hourly	38 * * * *
+rake-bbj-invariant-audit-hourly	6 * * * *
 rake-law-adherence-hourly	40 * * * *
 rake-law-wide-daily	50 7 * * *
 rakeback-settler-stranded-source-check-hourly	28 * * * *
@@ -422,7 +430,7 @@ tourney_money_conservation_hourly	12 * * * *
 tourney_payout_sweep_detect_daily	40 2 * * *
 training_leaderboard_refresh_every_5m	*/5 * * * *
 ungated-money-rpc-check	15 4 * * *
-union-integrity-sweep	33 * * * *
+union-integrity-sweep	3 * * * *
 union-law-selftest	20 0 * * *
 union-pnl-inventory-layer-precompute	22 * * * *
 union-rake-rollup-catchup	55 * * * *
