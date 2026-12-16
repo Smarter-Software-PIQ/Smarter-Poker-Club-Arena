@@ -481,7 +481,11 @@ export async function readHorseTopUpBatch(
         if (allKnown) {
           seats = localRows;
           chosen = cachedPlan.chosen;
-          shouldWriteTableFlags = cachedPlan.tablesWithPendingWrites.has(tableId);
+          const hasFlagMismatch = localRows.some(
+            (seat) => (seat.auto_rebuy === true) !== chosen!.has(seat.user_id)
+          );
+          shouldWriteTableFlags =
+            cachedPlan.tablesWithPendingWrites.has(tableId) || hasFlagMismatch;
         } else {
           clusterTopUpPlanCache.delete(clusterKey!);
           cachedPlan = null;

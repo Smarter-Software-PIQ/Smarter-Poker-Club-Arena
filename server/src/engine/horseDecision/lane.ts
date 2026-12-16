@@ -503,6 +503,25 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
         // auto_vacuum=NONE shard catalogs strictly one shard at a time (Wave 5B).
         void orchestrateSequentialJournalAutoVacuum(this.clients, {
           shouldContinue: () => !this.stopping,
+          resolveTarget: async (idx) => {
+            for (let attempt = 0; attempt < 2 && !this.stopping; attempt++) {
+              const client = this.clients[idx];
+              if (!client) return undefined;
+              if (client.status().phase === 'ready') return client;
+              if (client.status().phase === 'starting') {
+                await Promise.race([
+                  client.ready().catch(() => undefined),
+                  new Promise<void>((resolve) => {
+                    const timer = setTimeout(resolve, 15_000);
+                    timer.unref?.();
+                  }),
+                ]);
+                continue;
+              }
+              return client;
+            }
+            return this.clients[idx];
+          },
         }).catch(() => {});
       }
       return readiness;

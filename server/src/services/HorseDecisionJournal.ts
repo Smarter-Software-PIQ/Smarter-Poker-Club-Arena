@@ -511,17 +511,40 @@ export class HorseDecisionJournalPublisher {
       ) {
         this.recover();
       } else if (this.mode === 'vacuuming' && elapsed > HORSE_JOURNAL_VACUUM_WATCHDOG_MS) {
-        this.settleVacuumFailure('failed');
+        // Retire and wait for the worker thread executing SQLite C++ VACUUM to
+        // actually exit BEFORE settling the orchestrator's promise, so shard j+1
+        // can never launch a concurrent VACUUM while shard j's thread is still alive.
+        const pendingVacuum = this.detachVacuumRequest();
+        const modeSnapshot = this.autoVacuumMode ?? 0;
         this.recover();
+        if (pendingVacuum) {
+          const resolveFailed = () => {
+            pendingVacuum.resolve({
+              migrated: false,
+              reason: 'failed',
+              autoVacuumMode: modeSnapshot,
+              freelistBytesBefore: 0,
+              freelistBytesAfter: 0,
+            });
+          };
+          void this.writerGone.then(resolveFailed, resolveFailed).catch(() => {});
+        }
       }
     }, 1000);
     watchdog.unref?.();
     return watchdog;
   }
-  private settleVacuumFailure(reason: HorseJournalAutoVacuumMigrationResult['reason']): void {
+  private detachVacuumRequest(): {
+    minFreelistBytes?: number;
+    resolve: (result: HorseJournalAutoVacuumMigrationResult) => void;
+  } | null {
     const pending = this.vacuumRequest;
     this.vacuumRequest = null;
     this.vacuumPromise = null;
+    return pending;
+  }
+  private settleVacuumFailure(reason: HorseJournalAutoVacuumMigrationResult['reason']): void {
+    const pending = this.detachVacuumRequest();
     if (!pending) return;
     pending.resolve({
       migrated: false,
@@ -572,7 +595,14 @@ export class HorseDecisionJournalPublisher {
     return promise;
   }
   private beginVacuum(): void {
-    if (!this.vacuumRequest || !this.worker || this.mode !== 'ready' || this.inFlight > 0) return;
+    if (
+      this.stopping ||
+      !this.vacuumRequest ||
+      !this.worker ||
+      this.mode !== 'ready' ||
+      this.inFlight > 0
+    )
+      return;
     this.mode = 'vacuuming';
     this.lastProgress = this.now();
     this.clearCoalesce();
@@ -770,6 +800,10 @@ export class HorseDecisionJournalPublisher {
     this.mode = 'paused';
     this.inFlight = 0;
     this.clearCoalesce();
+    // Cancel any queued auto-vacuum request immediately on capacity pause so
+    // the sequential orchestrator neither stalls nor fires an uncoordinated
+    // VACUUM later when capacity clears.
+    this.settleVacuumFailure('failed');
     this.pausedReason = reason;
     this.pausedAt = this.wallNow();
     this.count('capacity_paused');
@@ -957,7 +991,7 @@ export class HorseDecisionJournalPublisher {
   }
   private dispatch(): void {
     if (this.mode !== 'ready' || !this.worker || this.inFlight || this.lockRetryTimer) return;
-    if (this.vacuumRequest) {
+    if (this.vacuumRequest && !this.stopping) {
       this.beginVacuum();
       return;
     }
@@ -990,7 +1024,7 @@ export class HorseDecisionJournalPublisher {
   private dispatchNow(): void {
     this.clearCoalesce();
     if (this.mode !== 'ready' || !this.worker || this.inFlight || this.lockRetryTimer) return;
-    if (this.vacuumRequest) {
+    if (this.vacuumRequest && !this.stopping) {
       this.beginVacuum();
       return;
     }
@@ -1258,8 +1292,11 @@ export class HorseDecisionJournalPublisher {
   stop(): Promise<void> {
     if (this.stopPromise) return this.stopPromise;
     this.stopping = true;
-    // Nothing is started after a stop: a start failure is then final.
+    // Nothing is started after a stop: a start failure is then final, and any
+    // queued auto-vacuum request is cancelled immediately so shutdown never
+    // launches a fresh SQLite VACUUM.
     this.rearming = false;
+    this.settleVacuumFailure('failed');
     this.stopPromise = new Promise((resolve) => {
       const timer = setTimeout(() => {
         this.noteShutdownGap();
@@ -1478,11 +1515,18 @@ export async function orchestrateSequentialJournalAutoVacuum<
   },
 >(
   targets: ReadonlyArray<T>,
-  options?: { minFreelistBytes?: number; shouldContinue?: () => boolean }
+  options?: {
+    minFreelistBytes?: number;
+    shouldContinue?: () => boolean;
+    resolveTarget?: (index: number) => T | undefined | Promise<T | undefined>;
+  }
 ): Promise<HorseJournalAutoVacuumMigrationResult[]> {
   const results: HorseJournalAutoVacuumMigrationResult[] = [];
-  for (const target of targets) {
+  for (let index = 0; index < targets.length; index++) {
     if (options?.shouldContinue && !options.shouldContinue()) break;
+    const target = options?.resolveTarget ? await options.resolveTarget(index) : targets[index];
+    if (options?.shouldContinue && !options.shouldContinue()) break;
+    if (!target) continue;
     const result = await target.requestAutoVacuumMigration(
       options?.minFreelistBytes !== undefined
         ? { minFreelistBytes: options.minFreelistBytes }

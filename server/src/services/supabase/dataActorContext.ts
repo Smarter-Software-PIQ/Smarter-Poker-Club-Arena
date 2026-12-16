@@ -1,4 +1,5 @@
 import { AsyncLocalStorage, AsyncResource } from 'node:async_hooks';
+import { runOutsideBackgroundDbLane } from './backgroundDatabaseBulkhead.js';
 
 /**
  * The server uses one service-role Supabase client.  The database still needs
@@ -71,7 +72,7 @@ export function bindToProcessRoot<Args extends unknown[], Result>(
 ): (...args: Args) => Result {
   return processRootScope.bind((...args: Args) =>
     tournamentManagerActor.run(undefined as unknown as TournamentManagerActorContext, () =>
-      work(...args)
+      runOutsideBackgroundDbLane(() => work(...args))
     )
   ) as (...args: Args) => Result;
 }

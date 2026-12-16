@@ -271,7 +271,13 @@ export async function closeHourlyCashTable(
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
   noteFloorPolicyAnswer(data);
   if (data?.closed === false && typeof data.reason === 'string') {
-    if (data.reason === 'closure_paced' || data.reason === 'not_serving_leader') {
+    if (
+      data.reason === 'closure_paced' ||
+      data.reason === 'not_serving_leader' ||
+      data.reason === 'within_cap_or_human' ||
+      data.reason === 'human_departure_dwell' ||
+      data.reason === 'not_cash'
+    ) {
       invalidateHourlyDrainCandidateCache();
     }
     return data;

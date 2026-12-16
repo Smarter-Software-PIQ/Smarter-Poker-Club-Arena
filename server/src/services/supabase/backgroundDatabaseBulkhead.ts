@@ -70,6 +70,17 @@ export function runInBackgroundDbLane<T>(source: string, fn: () => T): T {
   return backgroundDbLane.run(normalized, fn);
 }
 
+/**
+ * Run `fn` outside the background sweep DB lane (Node 22 safe: uses `.run(undefined, fn)`
+ * rather than `.exit()`, matching `dataActorContext.ts`). Hand-critical table actions
+ * (leaveTable, foldLeaverNow, addChips, sitOut) invoked from background sweeps MUST use
+ * this boundary so live turns, hand completions, and settlements never inherit the 4-slot
+ * background bulkhead.
+ */
+export function runOutsideBackgroundDbLane<T>(fn: () => T): T {
+  return backgroundDbLane.run(undefined as unknown as string, fn);
+}
+
 /** True when the current async chain executes inside a background sweep lane. */
 export function isInBackgroundDbLane(): boolean {
   return backgroundDbLane.getStore() !== undefined;
@@ -192,6 +203,35 @@ export class BackgroundDatabaseBulkhead {
     };
   }
 
+  toPrometheusLines(): string[] {
+    return [
+      '# HELP poker_background_db_bulkhead_open 1 when the background sweep database bulkhead is open for shutdown (bypassing concurrency bounds), 0 during normal operation',
+      '# TYPE poker_background_db_bulkhead_open gauge',
+      `poker_background_db_bulkhead_open ${this.open ? 1 : 0}`,
+      '# HELP poker_background_db_bulkhead_in_flight Current in-flight background sweep database calls',
+      '# TYPE poker_background_db_bulkhead_in_flight gauge',
+      `poker_background_db_bulkhead_in_flight ${this.inFlight}`,
+      '# HELP poker_background_db_bulkhead_max_in_flight Maximum concurrent background sweep database calls permitted',
+      '# TYPE poker_background_db_bulkhead_max_in_flight gauge',
+      `poker_background_db_bulkhead_max_in_flight ${this.maxInFlight}`,
+      '# HELP poker_background_db_bulkhead_parked_current Current background sweep database calls parked waiting for a bulkhead slot',
+      '# TYPE poker_background_db_bulkhead_parked_current gauge',
+      `poker_background_db_bulkhead_parked_current ${this.queue.length}`,
+      '# HELP poker_background_db_bulkhead_admitted_total Cumulative background sweep database calls admitted through the bulkhead',
+      '# TYPE poker_background_db_bulkhead_admitted_total counter',
+      `poker_background_db_bulkhead_admitted_total ${this.admittedTotal}`,
+      '# HELP poker_background_db_bulkhead_parked_total Cumulative background sweep database calls parked by the bulkhead',
+      '# TYPE poker_background_db_bulkhead_parked_total counter',
+      `poker_background_db_bulkhead_parked_total ${this.parkedTotal}`,
+      '# HELP poker_background_db_bulkhead_park_timeouts_total Cumulative parked background sweep database calls whose caller deadline expired before acquiring a slot',
+      '# TYPE poker_background_db_bulkhead_park_timeouts_total counter',
+      `poker_background_db_bulkhead_park_timeouts_total ${this.parkTimeoutsTotal}`,
+      '# HELP poker_background_db_bulkhead_refused_full_total Cumulative background sweep database calls refused because the park queue was full',
+      '# TYPE poker_background_db_bulkhead_refused_full_total counter',
+      `poker_background_db_bulkhead_refused_full_total ${this.refusedFullTotal}`,
+    ];
+  }
+
   private pump(): void {
     while (!this.open && this.inFlight < this.maxInFlight && this.queue.length > 0) {
       const waiter = this.queue.shift()!;
@@ -211,3 +251,8 @@ export class BackgroundDatabaseBulkhead {
 }
 
 export const backgroundDatabaseBulkhead = new BackgroundDatabaseBulkhead();
+
+/** Prometheus exposition lines for the process-wide background sweep database bulkhead. */
+export function backgroundDbBulkheadPrometheusLines(): string[] {
+  return backgroundDatabaseBulkhead.toPrometheusLines();
+}
