@@ -4,6 +4,15 @@ import { artworkDraft } from './mttArtworkDraft';
 import { isValidTimeZone } from '../utils/multiDaySchedule';
 
 export { localStartProblem } from '../utils/multiDaySchedule';
+// Both creator controls allow an explicit zero (close at the start) or
+// one of twenty levels. An empty imported value is not an explicit zero.
+export function registrationDeadlineProblem(value: unknown) {
+  const n = typeof value === 'string' && /^\d+$/.test(value) ? Number(value) : value;
+  return typeof n === 'number' && Number.isSafeInteger(n) && n >= 0 && n <= 20
+    ? null
+    : 'Choose When Registration Closes. Select No Late Registration Or A Cutoff Level From 1 To 20.';
+}
+
 export const VERSION_BYTES = 128 * 1024;
 const choices: Record<string, string[]> = {
   gameMode: ['mtt'],
@@ -137,6 +146,11 @@ export function readCreatorVersion<T extends { name: string }>(
     invalid();
   const d = parsed.draft;
   validateShape(d, shape);
+  if (
+    ('lateRegLevels' in d && registrationDeadlineProblem(d.lateRegLevels)) ||
+    ('lateRegistrationLevel' in d && registrationDeadlineProblem(d.lateRegistrationLevel))
+  )
+    invalid();
   if (
     typeof d.name !== 'string' ||
     !d.name.trim() ||

@@ -1,13 +1,10 @@
+import { festivals, festivalScope } from '../../../services/mttFestivals';
+import { titleCase } from '../../../utils/titleCase';
+import { isUUID } from '../../../utils/clubIdResolver';
 import { useEffect, useState } from 'react';
 import { IconTrophy } from '../../icons/LobbyIcons';
 import { MttArtwork, mttTitle } from '../MttArtwork';
-import {
-  PAGE_SIZE,
-  readSeries,
-  seriesScope,
-  type SeriesScope,
-  type SeriesEvent,
-} from './readSeries';
+import { PAGE_SIZE, readSeries, seriesScope, type ReadScope, type SeriesEvent } from './readSeries';
 import { formatBuyIn, lobbyBuyInLabel } from '../../../utils/buyIn';
 import { moneyWordAtUnit } from '../../../utils/format';
 import { tournamentRowUnitCents } from './types';
@@ -17,23 +14,78 @@ import './SeriesPanel.css';
 type Props = Pick<TournamentTabProps, 'tournament' | 'onOpenEvent' | 'currentUserId'>;
 
 export function SeriesPanel({ tournament, currentUserId, onOpenEvent }: Props) {
-  const scope = seriesScope(tournament);
+  const recurring = seriesScope(tournament);
+  const host = currentUserId && isUUID(currentUserId) ? festivalScope(tournament) : null;
   const date = new Date(tournament.start_time || '');
-  if (!scope || !Number.isFinite(date.getTime())) return null;
-  // Never leave another event or account's results on screen during navigation.
+  if ((!recurring && !host) || !Number.isFinite(date.getTime())) return null;
+  const key = JSON.stringify([
+    currentUserId,
+    tournament.id,
+    tournament.start_time,
+    tournament.status,
+    recurring,
+    host,
+  ]);
+  return (
+    <>
+      {host && (
+        <FestivalPanel
+          key={'festival' + key}
+          club={host.clubId}
+          union={host.unionId ?? null}
+          current={tournament.id}
+          anchor={date}
+          openEvent={onOpenEvent}
+        />
+      )}
+      {recurring && (
+        <SeriesView
+          key={'recurring' + key}
+          scope={recurring}
+          anchor={date}
+          current={tournament.id}
+          openEvent={onOpenEvent}
+        />
+      )}
+    </>
+  );
+}
+
+// Discovery exposes no group metadata. The disclosure reads afresh on
+// every open and leaves the monthly schedule available independently.
+function FestivalPanel({
+  club,
+  union,
+  current,
+  anchor,
+  openEvent,
+}: {
+  club: string;
+  union: string | null;
+  current: string;
+  anchor: Date;
+  openEvent?: Props['onOpenEvent'];
+}) {
+  const [present, setPresent] = useState(false);
+  useEffect(() => {
+    const ctrl = new AbortController();
+    void festivals({ clubId: club, unionId: union }, ctrl.signal, current).then(
+      (rows) => {
+        if (!ctrl.signal.aborted) setPresent(rows.length === 1);
+      },
+      () => {
+        if (!ctrl.signal.aborted) setPresent(false);
+      }
+    );
+    return () => ctrl.abort();
+  }, [club, union, current]);
+  if (!present) return null;
   return (
     <SeriesView
-      key={JSON.stringify([
-        scope,
-        currentUserId,
-        tournament.id,
-        tournament.start_time,
-        tournament.status,
-      ])}
-      scope={scope}
-      anchor={date}
-      current={tournament.id}
-      openEvent={onOpenEvent}
+      scope={{ club_id: club, union_id: union, schedule_id: null, festivalEvent: current }}
+      anchor={anchor}
+      current={current}
+      openEvent={openEvent}
     />
   );
 }
@@ -58,10 +110,11 @@ function seriesCost(e: SeriesEvent) {
   return lobbyBuyInLabel(formatBuyIn(base, fee, e), moneyWordAtUnit(tournamentRowUnitCents(e)));
 }
 
-function eventTime(e: SeriesEvent) {
+function eventTime(e: SeriesEvent, includeYear = false) {
   const date = new Date(e.start_time || '');
   return Number.isFinite(date.getTime())
     ? date.toLocaleString(undefined, {
+        ...(includeYear ? { year: 'numeric' as const } : {}),
         month: 'short',
         day: 'numeric',
         hour: 'numeric',
@@ -77,7 +130,7 @@ function SeriesView({
   current,
   openEvent,
 }: {
-  scope: SeriesScope;
+  scope: ReadScope;
   anchor: Date;
   current: string;
   openEvent?: Props['onOpenEvent'];
@@ -90,33 +143,36 @@ function SeriesView({
   return (
     <details className="mtt-series" onToggle={(e) => setExpanded(e.currentTarget.open)}>
       <summary>
-        <IconTrophy size={18} /> Series Schedule &amp; Results
+        <IconTrophy size={18} />{' '}
+        {scope.schedule_id === null ? 'Festival Schedule & Results' : 'Series Schedule & Results'}
       </summary>
       {expanded && (
         <>
-          <nav aria-label="Series Month">
-            <button
-              type="button"
-              aria-label="Previous Month"
-              onClick={() => {
-                setPage(0);
-                setMonth(month - 1);
-              }}
-            >
-              ‹
-            </button>
-            <strong>{monthLabel}</strong>
-            <button
-              type="button"
-              aria-label="Next Month"
-              onClick={() => {
-                setPage(0);
-                setMonth(month + 1);
-              }}
-            >
-              ›
-            </button>
-          </nav>
+          {scope.schedule_id !== null && (
+            <nav aria-label="Series Month">
+              <button
+                type="button"
+                aria-label="Previous Month"
+                onClick={() => {
+                  setPage(0);
+                  setMonth(month - 1);
+                }}
+              >
+                ‹
+              </button>
+              <strong>{monthLabel}</strong>
+              <button
+                type="button"
+                aria-label="Next Month"
+                onClick={() => {
+                  setPage(0);
+                  setMonth(month + 1);
+                }}
+              >
+                ›
+              </button>
+            </nav>
+          )}
           <SeriesPage
             key={month + ':' + page}
             scope={scope}
@@ -140,7 +196,7 @@ function SeriesPage({
   page,
   setPage,
 }: {
-  scope: SeriesScope;
+  scope: ReadScope;
   current: string;
   openEvent?: Props['onOpenEvent'];
   start: Date;
@@ -156,7 +212,11 @@ function SeriesPage({
     const from = new Date(timestamp);
     const end = new Date(from.getFullYear(), from.getMonth() + 1, 1);
     setSnapshot(undefined);
-    void readSeries({ club_id, union_id, schedule_id }, from, end, page, ctrl.signal).then(
+    const readScope: ReadScope =
+      schedule_id === null
+        ? { club_id, union_id, schedule_id, festivalEvent: current }
+        : { club_id, union_id, schedule_id };
+    void readSeries(readScope, from, end, page, ctrl.signal).then(
       (data) => {
         if (!ctrl.signal.aborted) setSnapshot(data);
       },
@@ -165,7 +225,7 @@ function SeriesPage({
       }
     );
     return () => ctrl.abort();
-  }, [club_id, union_id, schedule_id, timestamp, page, attempt]);
+  }, [club_id, union_id, schedule_id, timestamp, page, attempt, current]);
   const refresh = (
     <button type="button" onClick={() => retry(attempt + 1)}>
       Refresh Series
@@ -173,9 +233,13 @@ function SeriesPage({
   );
   if (snapshot === undefined) return <p role="status">Loading Series…</p>;
   if (!snapshot) return <div role="alert">Series Unavailable. {refresh}</div>;
-  const { results, events, qualifiers, completed } = snapshot;
+  const { results, events, qualifiers, completed, festival, closed } = snapshot;
 
   const leader = results?.standings[0];
+  const champions =
+    festival && closed && leader && results && completed === results.champions.size
+      ? results.standings.filter((p) => p.wins === leader.wins && p.podiums === leader.podiums)
+      : [];
   return (
     <>
       <div className="mtt-series__body">
@@ -183,15 +247,55 @@ function SeriesPage({
           <p>No Public Events Listed For This Month.</p>
         ) : (
           <>
+            {festival && (
+              <>
+                <MttArtwork
+                  variant="card"
+                  tournament={{
+                    id: festival.id,
+                    club_id: festival.clubId,
+                    name: festival.title,
+                    mtt_artwork: festival.art,
+                  }}
+                >
+                  <strong className="mtt-scene-title">{titleCase(festival.title)}</strong>
+                  <span>
+                    {festival.events.length} {festival.events.length === 1 ? 'Event' : 'Events'} ·{' '}
+                    {completed} Completed
+                  </span>
+                </MttArtwork>
+                <h4>
+                  <IconTrophy size={18} /> {titleCase(festival.trophy)}
+                </h4>
+                {champions.length > 0 && (
+                  <p>
+                    {champions.length === 1 ? 'Series Champion' : 'Series Champions'} ·{' '}
+                    {champions.map((p) => p.label).join(' · ')}
+                  </p>
+                )}
+              </>
+            )}
             <h4>Series Rules</h4>
-            <p>
-              Events Share This Recurring Schedule. Times Are Local. Open Each Event For Its Entry
-              Rules. Satellites Link To The Events They Qualify For.
-            </p>
-            <p>
-              Standings Count Recorded Wins, Then Top-Three Finishes, For Completed Events This
-              Month. Equal Records Share A Place.
-            </p>
+            {festival ? (
+              <>
+                <p className="mtt-series__rules">{titleCase(festival.rules)}</p>
+                <p>
+                  Times Are Local. Standings Count Recorded Wins, Then Top-Three Finishes Across The
+                  Festival. Equal Records Share A Place.
+                </p>
+              </>
+            ) : (
+              <>
+                <p>
+                  Events Share This Recurring Schedule. Times Are Local. Open Each Event For Its
+                  Entry Rules. Satellites Link To The Events They Qualify For.
+                </p>
+                <p>
+                  Standings Count Recorded Wins, Then Top-Three Finishes, For Completed Events This
+                  Month. Equal Records Share A Place.
+                </p>
+              </>
+            )}
             <h4>Standings</h4>
             {!results ? (
               <p role="alert">Standings Unavailable.</p>
@@ -225,6 +329,31 @@ function SeriesPage({
                 )}
               </>
             )}
+            {festival && completed > 0 && (
+              <>
+                <h4>Results Archive</h4>
+                {results ? (
+                  <ol className="mtt-series__board">
+                    {festival.events.map((item, index) => {
+                      const winners = results.champions.get(item.id);
+                      return winners ? (
+                        <li key={item.id} value={index + 1}>
+                          <button
+                            type="button"
+                            disabled={!openEvent || item.id === current}
+                            onClick={() => openEvent?.(item.id)}
+                          >
+                            {titleCase(item.name)} · {winners.join(' · ')}
+                          </button>
+                        </li>
+                      ) : null;
+                    })}
+                  </ol>
+                ) : (
+                  <p>Results Unavailable.</p>
+                )}
+              </>
+            )}
             <h4>Events &amp; Qualifiers</h4>
             {!qualifiers ? (
               <p role="alert">Qualifiers Unavailable.</p>
@@ -247,14 +376,15 @@ function SeriesPage({
                     onClick={() => openEvent?.(event.id)}
                   >
                     <MttArtwork tournament={event} variant="card">
+                      {festival && <span>{titleCase(festival.title)}</span>}
                       <strong>
                         #{page * PAGE_SIZE + index + 1} · {title}
                       </strong>
-                      <span>{eventTime(event)}</span>
+                      <span>{eventTime(event, !!festival)}</span>
                       {cost && <span>{cost}</span>}
                       <span>
                         {active ? 'Current Event · ' : ''}
-                        {event.status.replace(/_/g, ' ')}
+                        {titleCase(event.status.replace(/_/g, ' ').toLowerCase())}
                       </span>
                     </MttArtwork>
                   </button>
@@ -273,7 +403,8 @@ function SeriesPage({
                         disabled={!openEvent}
                         onClick={() => openEvent?.(q.id)}
                       >
-                        Qualifier · {mttTitle(q)} · {eventTime(q)} · {q.status.replace(/_/g, ' ')}
+                        Qualifier · {mttTitle(q)} · {eventTime(q, !!festival)} ·{' '}
+                        {titleCase(q.status.replace(/_/g, ' ').toLowerCase())}
                       </button>
                     ))}
                 </article>

@@ -14,7 +14,8 @@ CREATE FUNCTION public.fn_can_manage_tournament_schedule(uuid,uuid,uuid) RETURNS
  SELECT coalesce($1,$2)=$3
 $$;
 CREATE FUNCTION public.fn_is_platform_admin() RETURNS boolean LANGUAGE sql AS $$ SELECT current_setting('test.staff',true)::boolean $$;
-CREATE TABLE public.financial_alerts(source text, resolved boolean, context jsonb);
+CREATE TABLE public.financial_alerts(source text, resolved boolean, context jsonb, id uuid PRIMARY KEY DEFAULT gen_random_uuid());
+CREATE TABLE public.ca_drift_incidents(source text, status text, tournament_id uuid, entity_type text DEFAULT 'tournament',entity_id uuid,club_id uuid,union_id uuid);
 CREATE TABLE public.clubs(id uuid PRIMARY KEY, union_id uuid, is_union boolean);
 CREATE TABLE public.union_clubs(club_id uuid,union_id uuid);
 CREATE TABLE public.tournament_schedules (id uuid PRIMARY KEY, club_id uuid, union_id uuid, config jsonb, active boolean DEFAULT true, name text DEFAULT 'Series',
@@ -139,6 +140,7 @@ DECLARE
  series uuid:=gen_random_uuid();
  booking uuid:=gen_random_uuid();
  staff_event uuid:=gen_random_uuid();
+ non_mtt uuid:=gen_random_uuid();
  other uuid:=gen_random_uuid();
  art jsonb:='{"theme":"library-150","accent":"royal","feature":100,"rotation":"day","light":25,"frame":20,"focal":100,"scale":80,"motion":0,"typeface":15}';
  changed jsonb:='{"theme":"major"}';
@@ -169,7 +171,7 @@ BEGIN
  END;
  INSERT INTO tournaments(id,club_id) VALUES(solo,club);
  ASSERT (SELECT mtt_artwork=art FROM tournaments WHERE id=solo);
- INSERT INTO tournaments(id,club_id,union_id) VALUES(other,club,league);
+ INSERT INTO tournaments(id,club_id,union_id,tournament_type) VALUES(other,club,league,'XMTT'),(non_mtt,club,league,'SNG');
  ASSERT (SELECT mtt_artwork='{}' FROM tournaments WHERE id=other);
  BEGIN
    PERFORM public.manage_mtt_branding(club,league,load_request);
@@ -214,17 +216,53 @@ BEGIN
  INSERT INTO tournaments(id,club_id,union_id,schedule_id,is_private) VALUES(booking,club,league,series,true);
  snapshot:=public.manage_mtt_branding(club,league,load_request);
  ASSERT snapshot->'health'='null'::jsonb;
- INSERT INTO public.financial_alerts VALUES
-    ('fn_uncollected_entry_check',false,jsonb_build_object('tournament_id',booking,'private_data','hidden')),
+ -- Real producer shapes. Mixed scopes and repeated event references must
+ -- never multiply one open alert or expose a foreign count or player detail.
+ INSERT INTO public.financial_alerts(source,resolved,context) VALUES
+    ('fn_uncollected_entry_check',false,jsonb_build_object('worst',jsonb_build_array(
+       jsonb_build_object('tournament_id',solo,'private_data','hidden'),
+       jsonb_build_object('tournament_id',booking),jsonb_build_object('tournament_id',other)))),
+    ('fn_uncollected_entry_check',false,'{"worst":{"tournament_id":"not an array"}}'),
+    ('fn_uncollected_entry_check',false,jsonb_build_object('worst',jsonb_build_array(jsonb_build_object('tournament_id',solo)))),
+    ('FeeReconciler.prize_disbursement',false,jsonb_build_object('rows',jsonb_build_array(
+       jsonb_build_object('tournament_id',booking),jsonb_build_object('tournament_id',booking)))),
+    ('FeeReconciler.double_paid_obligation',false,jsonb_build_object('rows',jsonb_build_array(
+       jsonb_build_object('tournament_id',booking,'private_data','hidden')))),
+    ('FeeReconciler.double_paid_obligation',false,'{"rows":[null,1,{"tournament_id":"bad"}]}'),
+    ('FeeReconciler.double_paid_obligation',true,jsonb_build_object('rows',jsonb_build_array(jsonb_build_object('tournament_id',booking)))),
+    ('FeeReconciler.satellite_conservation',false,jsonb_build_object('satellite_id',booking)),
+    ('FeeReconciler.queue_failed',false,jsonb_build_object('tournamentId',booking)),
+    ('FeeReconciler.queue_failed',false,jsonb_build_object('tournament_id',booking)),
+    ('FeeReconciler.exhausted',false,jsonb_build_object('tournamentId',non_mtt)),
+    ('FeeReconciler.exhausted',false,jsonb_build_object('tournamentId',other)),
+    ('fn_tournament_rake_settlement_check',false,jsonb_build_object('sample_games',jsonb_build_array(solo,booking,'bad'))),
+    ('fn_tournament_rake_settlement_check',false,'{"sample_games":null}'),
+    ('fn_tournament_payout_reconcile',false,jsonb_build_object('tournament_id',booking)),
+    ('Tournament.guarantee_not_met',false,jsonb_build_object('tournament_id',other)),
+    ('fn_tournament_money_conservation',false,jsonb_build_object('tournament_id',booking)),
+    ('HorseOverlayGuard.guarantee_tracking_short',false,jsonb_build_object('tournament_id',other)),
+    ('drift_incident:fn_ca_escrow_balance_drift',false,jsonb_build_object('tournament_id',booking)),
+    ('Tournament.unrelated',false,jsonb_build_object('tournamentId',booking,'sample_games',jsonb_build_array(booking))),
     ('Tournament.alert',true,jsonb_build_object('tournament_id',booking)),
     ('Tournament.alert',false,jsonb_build_object('tournament_id',solo)),
     ('Tournament.alert',false,'{"tournament_id":"malformed"}'),
     ('ScheduledTournaments.occurrence_not_created',false,jsonb_build_object('schedule_id',series));
+ INSERT INTO public.ca_drift_incidents(source,status,tournament_id,entity_id,club_id,union_id) VALUES
+    ('fn_ca_escrow_balance_drift','open',booking,booking,NULL,NULL),
+    ('fn_ca_escrow_vs_counter_check','investigating',other,other,club,league),
+    ('fn_ca_escrow_vs_counter_check','resolved',other,other,club,league),
+    ('fn_ca_escrow_vs_counter_check','open',solo,solo,club,NULL),
+    ('fn_ca_escrow_vs_counter_check','open',booking,solo,club,league),
+    ('fn_ca_escrow_balance_drift','open',booking,booking,league,league),
+    ('financial_alerts:fn_tournament_payout_reconcile','open',booking,booking,club,league);
+ ASSERT public.manage_mtt_branding(club,league,load_request)->'health'='null'::jsonb;
  PERFORM set_config('test.staff','true',false);
+ ASSERT public.manage_mtt_branding(league,league,load_request)->'health' @>
+    '{"openTournamentAlerts":0,"escrowIncidents":0,"missedScheduleAlerts":0}'::jsonb;
  snapshot:=public.manage_mtt_branding(club,league,load_request);
- ASSERT snapshot->'health' @> '{"openTournamentAlerts":1,"missedScheduleAlerts":1}'::jsonb;
+ ASSERT snapshot->'health' @> '{"openTournamentAlerts":12,"missedScheduleAlerts":1}'::jsonb;
  ASSERT snapshot::text NOT LIKE '%private_data%';
- ASSERT snapshot->'health' @> '{"entryAlerts":1,"overlayAlerts":0}'::jsonb;
+ ASSERT snapshot->'health' @> '{"entryAlerts":1,"overlayAlerts":1,"payoutAlerts":5,"feeAlerts":4,"conservationAlerts":1,"escrowIncidents":2}'::jsonb;
  UPDATE tournaments SET variant='satellite',satellite_target_id=solo WHERE id=booking;
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.manage_mtt_branding(club,league,load_request)->'items') r
     WHERE r->>'id'=booking::text AND r->>'satelliteLink'='review' AND r::text NOT LIKE '%'||solo::text||'%');
@@ -317,6 +355,9 @@ END $$;
 -- The private entry door shares the original creation receipt, never the artwork.
 
 CREATE TABLE public.tournament_players(tournament_id uuid, user_id uuid);
+CREATE TABLE public.tournament_stage_plans(tournament_id uuid PRIMARY KEY,capability_id text,rule_version text,
+ time_zone text,stage_count integer,plan jsonb,plan_hash text);
+ALTER TABLE public.tournaments ADD COLUMN is_multi_day boolean;
 CREATE FUNCTION public.fn_ca_house_board_allows_automation(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
 CREATE FUNCTION public.fn_create_tournament_request(p_club_id uuid,p_config jsonb,p_request_id uuid,p_actor_id uuid)
 RETURNS jsonb LANGUAGE plpgsql AS $$

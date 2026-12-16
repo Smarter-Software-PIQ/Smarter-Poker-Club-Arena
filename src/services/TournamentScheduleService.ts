@@ -138,6 +138,13 @@ export function scheduleErrorText(code: string | undefined, serverMessage?: stri
   );
 }
 
+function checkWeeklyReview(error: { code?: string; message?: string }) {
+  if (error.code === '55000' && error.message === 'mtt_week_review_required')
+    throw new Error(
+      'Open Tournament Branding Studio And Choose Duplicate Weekly Schedule To Review The Start Times Before Activation.'
+    );
+}
+
 class TournamentScheduleService {
   /** Create or update a schedule. Returns the schedule id. Throws on refusal. */
   async upsert(draft: TournamentScheduleDraft): Promise<string> {
@@ -180,6 +187,7 @@ class TournamentScheduleService {
           )
         : await supabase.rpc('fn_upsert_tournament_schedule', { p_schedule: payload });
       if (error) {
+        if (draft.id) checkWeeklyReview(error);
         reportError(error, 'TournamentScheduleService.upsert');
         if (data === null && requestId) {
           const reason = mttCreateRefusal('schedule', payload.config, error);
@@ -253,6 +261,7 @@ class TournamentScheduleService {
         p_schedule: { id: scheduleId, active: true },
       });
       if (error) {
+        checkWeeklyReview(error);
         reportError(error, 'TournamentScheduleService.setActive');
         throw new Error('Could not update the schedule.');
       }

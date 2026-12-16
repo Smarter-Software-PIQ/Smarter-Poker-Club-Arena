@@ -32,7 +32,8 @@ import {
 import { maxSeatsForVariant, maxSeatsTheDeckAllows } from '../config/tableSeating';
 
 import { MttCreatorReview } from '../components/tournament/MttCreatorReview';
-import { localStartProblem } from '../lib/mttCreatorVersions';
+import { inspectSchedule, reviewSchedule } from '../utils/mttScheduleReview';
+import { localStartProblem, registrationDeadlineProblem } from '../lib/mttCreatorVersions';
 import { MttArtworkEditor } from '../components/tournament/MttArtworkEditor';
 import { artworkPreview, type MttArtworkDraft } from '../lib/mttArtworkDraft';
 import { TOURNAMENT_GAME_VARIANTS } from '../config/tournamentVariants';
@@ -65,7 +66,7 @@ import {
   type RecurrenceCadence,
   type RepeatChoice,
 } from '../lib/tableConfigRecurrence';
-import { TOURNAMENT_CREATE_ERRORS } from '../lib/tournamentCreationRules';
+import { startTimeIsPast, TOURNAMENT_CREATE_ERRORS } from '../lib/tournamentCreationRules';
 import {
   canRunAsTournament as gameTypeCanRunAsTournament,
   canRunAsSpin as gameTypeCanRunAsSpin,
@@ -1028,10 +1029,11 @@ export default function TableConfigPage({
    * lands the schedule. Returns false when validation refused (already
    * toasted); throws on RPC failure so callers surface the server's reason.
    */
-  const saveTournamentSchedule = async (): Promise<boolean> => {
-    // Daily and Monthly are saved as set times on all seven days, with the
-    // cadence keys the spawner reads. See lib/tableConfigRecurrence.
-    const recurrence = recurrenceForSave({
+
+  // Daily and Monthly are saved as set times on all seven days, with the
+  // cadence keys the spawner reads. See lib/tableConfigRecurrence.
+  const scheduleForSave = () =>
+    recurrenceForSave({
       cadence: config.scheduleCadence,
       dayOfMonth: config.scheduleDayOfMonth,
       schedule: {
@@ -1041,6 +1043,15 @@ export default function TableConfigPage({
         intervalMinutes: config.scheduleIntervalMinutes,
       },
     });
+
+  const scheduleForReview = () =>
+    reviewSchedule(
+      scheduleForSave(),
+      scheduleWriteTimeZone(),
+      savedSchedule.current?.scope === scheduleScope ? savedSchedule.current.id : undefined
+    );
+  const saveTournamentSchedule = async (): Promise<boolean> => {
+    const recurrence = scheduleForSave();
     const scheduleValue = recurrence.schedule;
     const problem = validateWeeklySchedule(scheduleValue);
     if (problem) {
@@ -1180,7 +1191,11 @@ export default function TableConfigPage({
       // A Rebuy or Re-Entry event needs late registration to close: a 0 level
       // is read as no cap at all, so rebuys would never close. Same refusal
       // as the club tournament modal. Shown beside the slider as well.
-      const entryWindowProblem = mttEntryWindowProblem(config);
+      const entryWindowProblem =
+        mttEntryWindowProblem(config) ||
+        (config.gameMode === 'mtt'
+          ? registrationDeadlineProblem(config.lateRegistrationLevel)
+          : null);
       if (entryWindowProblem) {
         toast.error(entryWindowProblem);
         return;
@@ -1264,6 +1279,19 @@ export default function TableConfigPage({
       // tournament would send (minus startTime — the spawner owns that). A
       // one-off is ALSO created only when the owner picked a start time. ──
       const scheduleOn = config.gameMode === 'mtt' && config.tournamentSchedule;
+      if (config.gameMode === 'mtt') {
+        const note = await inspectSchedule(clubId || '', undefined, {
+          name: tournamentConfig.name,
+          start: config.startTime,
+          schedule: scheduleOn ? scheduleForReview() : undefined,
+        });
+        if (!isCurrent()) return;
+        if (note) toast.warning?.(note);
+        if (startTimeIsPast(tournamentConfig.startTime)) {
+          toast.error(TOURNAMENT_CREATE_ERRORS.start_time_in_past);
+          return;
+        }
+      }
       if (scheduleOn) {
         const ok = await saveTournamentSchedule();
         if (!ok) return;
@@ -1711,6 +1739,7 @@ export default function TableConfigPage({
                 preview={previewEvent}
                 restore={restoreVersion}
                 recurring={config.tournamentSchedule}
+                schedule={config.tournamentSchedule ? scheduleForReview() : undefined}
                 levels={mappedPreview?.blindStructure?.length ?? 0}
                 entryWindow={config.lateRegistrationLevel}
                 fee={mappedPreview?.rake ?? 0}

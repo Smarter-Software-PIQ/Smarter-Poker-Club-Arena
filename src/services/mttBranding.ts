@@ -36,6 +36,10 @@ export type BrandingSnapshot = {
   health?: {
     entryAlerts?: number;
     overlayAlerts?: number;
+    payoutAlerts?: number;
+    feeAlerts?: number;
+    conservationAlerts?: number;
+    escrowIncidents?: number;
     openTournamentAlerts: number;
     missedScheduleAlerts: number;
     asOf: string;

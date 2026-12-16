@@ -1,10 +1,15 @@
 import { MttFileDownload } from './MttFileDownload';
 import { useEffect, useRef, useState } from 'react';
 import { useUserStore } from '../../stores/useUserStore';
-import { supabase } from '../../lib/supabase';
+import { inspectSchedule, type ScheduleCheck } from '../../utils/mttScheduleReview';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
-import { runWithRequestDeadline } from '../../utils/requestDeadline';
-import { localStartProblem, readCreatorVersion, VERSION_BYTES } from '../../lib/mttCreatorVersions';
+
+import {
+  registrationDeadlineProblem,
+  localStartProblem,
+  readCreatorVersion,
+  VERSION_BYTES,
+} from '../../lib/mttCreatorVersions';
 import { artworkPreview, type MttArtworkDraft } from '../../lib/mttArtworkDraft';
 import { MttArtwork, artworkImage, MTT_THEMES } from './MttArtwork';
 import styles from './MttCreatorReview.module.css';
@@ -25,52 +30,13 @@ type Props<T extends Draft> = {
   preview: ReturnType<typeof artworkPreview>;
   restore: (draft: T) => void;
   levels: number;
-  entryWindow: number;
+  entryWindow: number | string;
+  schedule?: ScheduleCheck['schedule'];
+  scheduleOnly?: boolean;
   recurring: boolean;
   fee: number;
   issue?: string | null;
 };
-
-async function inspectSchedule(
-  club: string,
-  union: string | undefined,
-  name: string,
-  start: string,
-  recurring: boolean,
-  signal: AbortSignal
-) {
-  const id = await resolveClubUUID(club, signal);
-  if (!id) throw new Error('Missing Club');
-  const messages: string[] = [];
-  if (start) {
-    let query = supabase
-      .from('tournaments')
-      .select('name')
-      .in('status', ['ANNOUNCED', 'REGISTERING', 'RUNNING'])
-      .eq('start_time', new Date(start).toISOString());
-    query = union ? query.eq('union_id', union) : query.eq('club_id', id);
-    const { data, error } = await query.limit(100).abortSignal(signal);
-    if (error || !data) throw error || new Error('Missing Schedule');
-    if (data.some((row) => row.name?.trim().toLowerCase() === name.toLowerCase()))
-      messages.push('A Tournament With This Name Already Has This Start Time.');
-    else if (data.length) messages.push('Other Tournaments Start At This Time.');
-  }
-  if (recurring) {
-    let query = supabase
-      .from('tournament_schedules')
-      .select('id')
-      .eq('active', true)
-      .eq('name', name);
-    query = union ? query.eq('union_id', union) : query.eq('club_id', id);
-    const { data, error } = await query.limit(1).abortSignal(signal);
-    if (error || !data) throw error || new Error('Missing Recurrence');
-    if (data.length)
-      messages.push(
-        'An Active Schedule Uses This Name. Compare Its Days And Times Before Creating Another.'
-      );
-  }
-  return messages.join(' ');
-}
 
 export function MttCreatorReview<T extends Draft>(props: Props<T>) {
   const owner = useUserStore((s) => s.user?.id);
@@ -97,6 +63,8 @@ function ScopedReview<T extends Draft>({
   restore,
   levels,
   entryWindow,
+  schedule,
+  scheduleOnly,
   recurring,
   fee,
   issue,
@@ -114,7 +82,8 @@ function ScopedReview<T extends Draft>({
   const active = useRef(false);
   const locked = useRef(false);
   const name = draft.name.trim();
-  const problem = localStartProblem(start);
+  const problem = localStartProblem(start) || registrationDeadlineProblem(entryWindow);
+  const verification = JSON.stringify({ name, start: scheduleOnly ? '' : start, schedule });
   useEffect(() => {
     active.current = true;
     return () => {
@@ -146,23 +115,14 @@ function ScopedReview<T extends Draft>({
   useEffect(() => {
     setWarning('');
     setChecking(false);
-    if (!name || (!start && !recurring) || problem) return;
+    if (!name || problem || busy) return;
     const c = new AbortController();
     setChecking(true);
     const timer = window.setTimeout(() => {
-      void runWithRequestDeadline(
-        (signal) => inspectSchedule(club, union, name, start, recurring, signal),
-        { signal: c.signal }
-      )
-        .then(
-          (note) => {
-            if (!c.signal.aborted) setWarning(note);
-          },
-          () => {
-            if (!c.signal.aborted)
-              setWarning('Schedule Check Unavailable. Verify The Schedule Before Publishing.');
-          }
-        )
+      void inspectSchedule(club, union, JSON.parse(verification), c.signal)
+        .then((note) => {
+          if (!c.signal.aborted) setWarning(note);
+        })
         .finally(() => {
           if (!c.signal.aborted) setChecking(false);
         });
@@ -171,7 +131,7 @@ function ScopedReview<T extends Draft>({
       window.clearTimeout(timer);
       c.abort();
     };
-  }, [club, union, name, start, recurring, problem]);
+  }, [club, union, name, verification, problem, busy]);
 
   function decode(raw: string) {
     const value = readCreatorVersion(raw, scope, draft);
@@ -246,10 +206,22 @@ function ScopedReview<T extends Draft>({
             <p>
               Entry {Number(draft.buyIn).toLocaleString()} · Fee Included {fee.toLocaleString()} ·
               Stack {Number(draft.startingChips).toLocaleString()} · {levels} Levels ·{' '}
-              {entryWindow > 0
+              {Number(entryWindow) > 0
                 ? 'Late Registration Through Level ' + entryWindow
-                : 'No Late Registration'}
+                : 'Registration Closes At The Start'}
             </p>
+            {recurring && (
+              <p>
+                Timed Repeats Are Compared Over The Next 62 Days. Existing Schedules Use Their Saved
+                Time Zones.
+              </p>
+            )}
+            {Number(entryWindow) > levels && levels > 0 && (
+              <p role="alert">
+                The Registration Cutoff Exceeds The Published Blind Levels. Check The Last Level
+                Before Publishing.
+              </p>
+            )}
             {issue && <p role="alert">{issue}</p>}
             <p>
               Versions Stay On This Device For This Account. Restore A Copy Into The Form To Review

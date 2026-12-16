@@ -1,3 +1,4 @@
+import { MemoryRouter } from 'react-router-dom';
 import * as downloads from '../../src/utils/downloadCsv';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, fireEvent } from '@testing-library/react';
@@ -47,10 +48,11 @@ afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
 });
-async function open() {
+async function open(health?: service.BrandingSnapshot['health']) {
   vi.spyOn(clubs, 'resolveClubUUID').mockResolvedValue(clubId);
   const load = vi.spyOn(service, 'loadBranding').mockResolvedValue({
     history: [],
+    health,
     items: [
       row,
       {
@@ -65,7 +67,11 @@ async function open() {
     ],
   });
   const onSaved = vi.fn();
-  render(<MttBrandingStudio clubId={clubId} unionId={clubId} onSaved={onSaved} />);
+  render(
+    <MemoryRouter>
+      <MttBrandingStudio clubId={clubId} unionId={clubId} onSaved={onSaved} />
+    </MemoryRouter>
+  );
   expect(load).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Tournament Branding Studio'));
   await screen.findByText('Club Default');
@@ -264,4 +270,39 @@ it('hands off both PNG previews and invalidates a pending export when privacy ch
   } finally {
     vi.unstubAllGlobals();
   }
+});
+
+it('keeps overlay forecasts, settlement alerts and escrow incidents distinct, with a guarded review route', async () => {
+  await open({
+    asOf: '2026-12-16T17:35:00Z',
+    openTournamentAlerts: 11,
+    missedScheduleAlerts: 1,
+    entryAlerts: 1,
+    payoutAlerts: 5,
+    feeAlerts: 3,
+    conservationAlerts: 1,
+    overlayAlerts: 1,
+    escrowIncidents: 2,
+  });
+  const review = screen.getByRole('region', { name: 'Financial Review' });
+  expect(review).toHaveTextContent('11 Tournament Alerts');
+  expect(review).toHaveTextContent('Payout Or Guarantee 5');
+  expect(review).toHaveTextContent('Fees Or Rake 3');
+  expect(review).toHaveTextContent('Overlay Warnings 1');
+  expect(review).toHaveTextContent('Separate Escrow Incidents 2');
+  expect(review).toHaveTextContent('Sample Of Games');
+  expect(screen.getByRole('link', { name: 'Review Financial Incidents' })).toHaveAttribute(
+    'href',
+    '/financial-incidents'
+  );
+  expect(screen.getByRole('link', { name: 'Financial Health' })).toHaveAttribute(
+    'href',
+    '/financial-health'
+  );
+});
+it('does not imply zero discrepancies if no financial snapshot is available', async () => {
+  await open(null);
+  expect(screen.getByText('Financial Alerts Unavailable For This Session.')).toBeTruthy();
+  expect(screen.queryByRole('region', { name: 'Financial Review' })).toBeNull();
+  expect(screen.queryByRole('link', { name: 'Review Financial Incidents' })).toBeNull();
 });

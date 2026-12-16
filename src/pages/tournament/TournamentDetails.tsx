@@ -1112,7 +1112,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           const [standingsRes, tablesRes] = await Promise.all([
             readTournamentStandings(
               data.id,
-              'id, user_id, username, chips, status, position, prize, bounty_winnings, table_id, registered_at, rebuys, add_on, is_satellite_qualifier, profile:profiles!user_id(player_number, avatar_url:arena_avatar_url)',
+              'id, user_id, username, chips, status, position, prize, bounty_winnings, table_id, registered_at, eliminated_at, rebuys, add_on, is_satellite_qualifier, profile:profiles!user_id(player_number, avatar_url:arena_avatar_url)',
               false,
               owner.controller.signal
             ),
@@ -1192,6 +1192,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
                    column - so carrying it here now would be a second, weaker
                    copy of a resolution that tab already does properly. */
                   table_id: (e.table_id as string | null) || null,
+                  eliminated_at: typeof e.eliminated_at === 'string' ? e.eliminated_at : null,
                   created_at: (e.registered_at as string | null) ?? null,
                   rebuys: Number(e.rebuys) || 0,
                   add_ons: e.add_on ? 1 : 0,

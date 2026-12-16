@@ -3,10 +3,11 @@ import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 const mocks = vi.hoisted(() => ({
   user: { id: 'viewer-a' } as { id: string } | null,
   read: vi.fn(),
+  navigate: vi.fn(),
   signals: [] as AbortSignal[],
 }));
 vi.mock('../../src/hooks/useAuthUser', () => ({ useAuthUser: () => ({ user: mocks.user }) }));
-vi.mock('../../src/context/InTabLobbyContext', () => ({ useAppNavigate: () => vi.fn() }));
+vi.mock('../../src/context/InTabLobbyContext', () => ({ useAppNavigate: () => mocks.navigate }));
 vi.mock('../../src/components/lobby/game-cards/useTournamentCardText', () => ({
   useSatelliteDestination: () => null,
 }));
@@ -47,6 +48,7 @@ const event = {
 beforeEach(() => {
   mocks.user = { id: 'viewer-a' };
   mocks.read.mockReset();
+  mocks.navigate.mockReset();
   mocks.signals = [];
 });
 afterEach(() => {
@@ -152,4 +154,41 @@ it('aborts an obsolete lookup when the parent supplies confirmed registration', 
   view.rerender(<TournamentLobbyCard tournament={event} knownRegistration />);
   expect(mocks.signals[0]?.aborted).toBe(true);
   expect(screen.getByRole('button', { name: 'Unregister' })).toBeInTheDocument();
+});
+it('returns only the matching viewer to their confirmed live seat and routes re-entry to review', () => {
+  const live = { ...event, status: 'running' as const, on_break: true };
+  const action = { owner: 'viewer-a', tournamentId: event.id, tableId: 'table' };
+  const view = render(
+    <TournamentLobbyCard tournament={live} knownRegistration viewerAction={action} />
+  );
+  expect(screen.getByText('On Break')).toBeTruthy();
+  fireEvent.click(screen.getByRole('button', { name: 'Return To Table' }));
+  expect(mocks.navigate).toHaveBeenCalledWith('/table/table', {
+    state: { tournamentSeat: { tournamentId: 'event', lobbyTabId: null } },
+  });
+  view.rerender(
+    <TournamentLobbyCard
+      tournament={live}
+      knownRegistration
+      viewerAction={{ ...action, tableId: null }}
+    />
+  );
+  fireEvent.click(screen.getByRole('button', { name: 'Check Re-Entry' }));
+  expect(mocks.navigate).toHaveBeenLastCalledWith('/tournaments/event');
+  for (const bad of [{ owner: 'viewer-b' }, { tournamentId: 'other' }]) {
+    view.rerender(
+      <TournamentLobbyCard
+        tournament={live}
+        knownRegistration
+        viewerAction={{ ...action, ...bad }}
+      />
+    );
+    expect(screen.queryByRole('button', { name: 'Return To Table' })).toBeNull();
+  }
+  view.rerender(
+    <TournamentLobbyCard tournament={event} announced knownRegistration viewerAction={action} />
+  );
+  expect(screen.getByText('Scheduled')).toBeTruthy();
+  expect(screen.queryByRole('button', { name: 'Return To Table' })).toBeNull();
+  expect(mocks.read).not.toHaveBeenCalled();
 });

@@ -176,6 +176,7 @@ vi.mock('../../src/core/MasterBus', () => ({
   },
 }));
 
+import { supabase } from '../../src/lib/supabase';
 import UnionDetailPage from '../../src/pages/UnionDetailPage';
 
 const UNION = {
@@ -688,6 +689,31 @@ describe('the Union Command page prints the same figures, words and controls', (
     }
   );
 
+  it('routes a paused weekly copy to Studio without announcing an activation', async () => {
+    fixture.schedules = [{ ...SCHEDULES[0], active: false }];
+    const refusal = vi.spyOn(fixture.toast, 'error');
+    const success = vi.spyOn(fixture.toast, 'success');
+    try {
+      mount();
+      await flush();
+      await open('Tournaments');
+      vi.mocked(supabase.rpc).mockResolvedValueOnce({
+        data: null,
+        error: { code: '55000', message: 'mtt_week_review_required' },
+      } as never);
+      fireEvent.click(screen.getByRole('button', { name: 'Reactivate' }));
+      await flush();
+      expect(refusal).toHaveBeenCalledWith(
+        expect.stringMatching(/Tournament Branding Studio.*Duplicate Weekly Schedule/)
+      );
+      expect(success).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Reactivate' })).toBeTruthy();
+    } finally {
+      refusal.mockRestore();
+      success.mockRestore();
+    }
+  });
+
   it('tournaments', async () => {
     const { container } = mount();
     await flush();
@@ -699,6 +725,7 @@ describe('the Union Command page prints the same figures, words and controls', (
           "a||View Details|",
           "button|button|Create Game|",
           "button|button|Reload Library|",
+          "button|button|Reload Permissions|",
           "button||+ Create XMTT|",
           "button||Clubs|",
           "button||Deactivate|",
@@ -738,8 +765,9 @@ describe('the Union Command page prints the same figures, words and controls', (
         "regions": [
           "dl||Midway Union Live Summary",
           "p|status|",
+          "p|status|",
         ],
-        "text": "Clubs | 3 | Players | 1,284 | Online | 87 | M | Midway Union | Every Midway Club Under One Network. | 3 | Member Clubs | Lv. | 34 | Major Operator | 1,284 | Total Players | 87 | Online Now | 505.26 | Latest Statement Share | 42 | % To Lv. | 35 | Union Tournaments (XMTT) | Tournaments Open To All Member Clubs | Tournament Branding Studio | Midway Sunday Major | REGISTERING | Midway Union | 110 | 42 | <date> | Recurring Schedules | Nightly Turbo | ACTIVE | Every Day At <time>erica/Chicago | Artwork · | Automatic | Daily Board | OFF | Mon At <time> UTC | Fixed Daily Board",
+        "text": "Clubs | 3 | Players | 1,284 | Online | 87 | M | Midway Union | Every Midway Club Under One Network. | 3 | Member Clubs | Lv. | 34 | Major Operator | 1,284 | Total Players | 87 | Online Now | 505.26 | Latest Statement Share | 42 | % To Lv. | 35 | Union Tournaments (XMTT) | Tournaments Open To All Member Clubs | Tournament Permissions And History | Tournament Branding Studio | Midway Sunday Major | REGISTERING | Midway Union | 110 | 42 | <date> | Recurring Schedules | Nightly Turbo | ACTIVE | Every Day At <time>erica/Chicago | Artwork · | Automatic | Daily Board | OFF | Mon At <time> UTC | Fixed Daily Board",
       }
     `);
   });
@@ -1029,6 +1057,7 @@ describe('the Union Command page prints the same figures, words and controls', (
             "a||Table Management|",
             "button|button|Create Game|",
             "button|button|Reload Library|",
+            "button|button|Reload Permissions|",
             "button||+ Create First XMTT|",
             "button||+ Create XMTT|",
             "button||Clubs|",
@@ -1063,8 +1092,9 @@ describe('the Union Command page prints the same figures, words and controls', (
           "regions": [
             "dl||Midway Union Live Summary",
             "p|status|",
+            "p|status|",
           ],
-          "text": "Clubs | 3 | Players | 1,284 | Online | 87 | Midway Union | 3 | Member Clubs | Lv. | 34 | Major Operator | 1,284 | Total Players | 87 | Online Now | 42 | % To Lv. | 35 | Union Tournaments (XMTT) | Tournaments Open To All Member Clubs | Tournament Branding Studio | No Union Wide Tournaments Scheduled",
+          "text": "Clubs | 3 | Players | 1,284 | Online | 87 | Midway Union | 3 | Member Clubs | Lv. | 34 | Major Operator | 1,284 | Total Players | 87 | Online Now | 42 | % To Lv. | 35 | Union Tournaments (XMTT) | Tournaments Open To All Member Clubs | Tournament Permissions And History | Tournament Branding Studio | No Union Wide Tournaments Scheduled",
         }
       `);
     });

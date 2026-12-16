@@ -45,7 +45,7 @@ BEGIN
  BEGIN
   PERFORM public.copy_mtt_week(club,NULL,review);
   RAISE EXCEPTION 'stale version accepted';
- EXCEPTION WHEN serialization_failure THEN ASSERT SQLERRM='schedule_changed'; END;
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN ASSERT SQLERRM='schedule_changed'; END;
  review:=jsonb_build_object('prefix','Fall','sources',public.copy_mtt_week(club,NULL,NULL)->'rules');
  result:=public.copy_mtt_week(club,NULL,review);
  ASSERT jsonb_array_length(result->'copies')=2;
@@ -58,6 +58,12 @@ BEGIN
  EXCEPTION WHEN unique_violation THEN ASSERT SQLERRM='schedule_copy_name_conflict'; END;
  SELECT x INTO candidate FROM jsonb_array_elements(result->'rules') x WHERE x->>'name'='Fall Morning';
  ASSERT candidate->>'canActivate'='true';
+ -- The compact union toggle and old schedule editors also call the upsert.
+ BEGIN
+   PERFORM public.fn_upsert_tournament_schedule(jsonb_build_object('id',candidate->>'id','active',true));
+   RAISE EXCEPTION 'unreviewed schedule activated outside Studio';
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN ASSERT SQLERRM='mtt_week_review_required'; END;
+ ASSERT NOT EXISTS(SELECT FROM tournament_schedules WHERE id=(candidate->>'id')::uuid AND active);
  activation:=jsonb_build_object('action','activate','id',candidate->>'id','version',candidate->>'version','confirmed',true,'times',jsonb_build_array('09:00'));
  INSERT INTO tournament_schedules(id,club_id,name,config,active) VALUES(gen_random_uuid(),club,'Not a copy','{"type":"mtt"}',false);
  SELECT x INTO candidate FROM jsonb_array_elements(public.copy_mtt_week(club,NULL,NULL)->'rules') x WHERE x->>'name'='Not a copy';
@@ -65,7 +71,7 @@ BEGIN
  BEGIN
    PERFORM public.copy_mtt_week(club,NULL,activation||jsonb_build_object('id',candidate->>'id','version',candidate->>'version'));
    RAISE EXCEPTION 'untracked rule activated';
- EXCEPTION WHEN serialization_failure THEN ASSERT SQLERRM='schedule_changed'; END;
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN ASSERT SQLERRM='schedule_changed'; END;
  SELECT x INTO candidate FROM jsonb_array_elements(result->'rules') x WHERE x->>'name'='Fall Morning';
  BEGIN
    PERFORM public.copy_mtt_week(club,NULL,activation-'confirmed');
@@ -83,11 +89,13 @@ BEGIN
    PERFORM public.copy_mtt_week(club,NULL,activation||'{"times":["03:15"]}'::jsonb);
    RAISE EXCEPTION 'upsert refusal ignored';
  EXCEPTION WHEN raise_exception THEN ASSERT SQLERRM='schedule_activation_refused'; END;
+ ASSERT EXISTS(SELECT FROM smarter_private.mtt_week_copies WHERE schedule_id=(candidate->>'id')::uuid
+   AND activated_at IS NULL AND activated_by IS NULL AND active_times IS NULL);
  activation:=activation||'{"times":["17:45"]}'::jsonb;
  BEGIN
    PERFORM public.copy_mtt_week(club,NULL,activation||'{"version":"obsolete"}'::jsonb);
    RAISE EXCEPTION 'stale activation accepted';
- EXCEPTION WHEN serialization_failure THEN ASSERT SQLERRM='schedule_changed'; END;
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN ASSERT SQLERRM='schedule_changed'; END;
  result:=public.copy_mtt_week(club,NULL,activation);
  ASSERT result->>'activated'=candidate->>'id';
  ASSERT EXISTS(SELECT FROM tournament_schedules WHERE id=(candidate->>'id')::uuid AND active AND start_times_utc=ARRAY['17:45']
@@ -97,7 +105,7 @@ BEGIN
  BEGIN
    PERFORM public.copy_mtt_week(club,NULL,activation);
    RAISE EXCEPTION 'activation replay accepted';
- EXCEPTION WHEN serialization_failure THEN ASSERT SQLERRM='schedule_changed'; END;
+ EXCEPTION WHEN object_not_in_prerequisite_state THEN ASSERT SQLERRM='schedule_changed'; END;
  UPDATE tournament_schedules SET name='Morning' WHERE id=b;
  SELECT jsonb_agg(x) INTO original FROM jsonb_array_elements(public.copy_mtt_week(club,NULL,NULL)->'rules') x WHERE x->>'name'='Morning';
  ASSERT jsonb_array_length(original)=2 AND original#>>'{0,copyLabel}'<>original#>>'{1,copyLabel}';

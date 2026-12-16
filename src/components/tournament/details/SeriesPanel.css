@@ -92,3 +92,6 @@
   color: #ade0ff;
   display: block;
 }
+.mtt-series__rules {
+  white-space: pre-line;
+}

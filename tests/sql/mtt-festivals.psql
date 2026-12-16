@@ -1,0 +1,123 @@
+-- Loaded against the same isolated schema, locks and operator policy.
+SET test.live='true';
+DO $case$
+DECLARE
+  host uuid:=gen_random_uuid();
+  other uuid:=gen_random_uuid();
+  league uuid:=gen_random_uuid();
+  affiliate uuid:=gen_random_uuid();
+  boss uuid:=gen_random_uuid();
+  member uuid:=gen_random_uuid();
+  visitor uuid:=gen_random_uuid();
+  staff uuid:=gen_random_uuid();
+  first_id uuid:=gen_random_uuid();
+  last_id uuid:=gen_random_uuid();
+  hidden uuid:=gen_random_uuid();
+  wrong_club uuid:=gen_random_uuid();
+  wrong_union uuid:=gen_random_uuid();
+  feeder uuid:=gen_random_uuid();
+  fixed_id uuid:=gen_random_uuid();
+  mirrored uuid:=gen_random_uuid();
+  unmarked uuid:=gen_random_uuid();
+  cup uuid:=gen_random_uuid();
+  only_id uuid:=gen_random_uuid();
+  candidate uuid;
+  body jsonb;
+  lookup jsonb:=jsonb_build_object('action','event','event',first_id);
+  snap jsonb;
+  before_events jsonb;
+  receipt jsonb;
+BEGIN
+  ASSERT NOT has_table_privilege('authenticated','smarter_private.mtt_festivals','INSERT');
+  ASSERT NOT has_function_privilege('service_role','public.mtt_festivals(uuid,uuid,jsonb)','EXECUTE');
+  INSERT INTO public.clubs(id,owner_id) VALUES(host,boss),(other,visitor);
+  INSERT INTO public.clubs(id,owner_id,is_union,union_id) VALUES(league,boss,true,league),(affiliate,visitor,false,league);
+  INSERT INTO public.unions VALUES(league,boss);
+  INSERT INTO public.club_members VALUES(host,member,'member','active'),(host,staff,'admin','active'),
+    (affiliate,visitor,'member','approved');
+  INSERT INTO public.tournaments(id,club_id,schedule_id,status,start_time) VALUES
+    (first_id,host,gen_random_uuid(),'COMPLETED',now()-interval '60 days'),
+    (last_id,host,gen_random_uuid(),'REGISTERING',now()+interval '1 day');
+  INSERT INTO public.tournaments(id,club_id,union_id,tournament_type,is_private,variant) VALUES
+    (hidden,host,NULL,'MTT',true,NULL),
+    (wrong_club,other,NULL,'MTT',false,NULL),
+    (wrong_union,host,league,'MTT',false,NULL),
+    (feeder,host,NULL,'MTT',false,'satellite'),
+    (fixed_id,host,NULL,'SNG',false,NULL),
+    (mirrored,affiliate,league,'XMTT',false,NULL),
+    (only_id,league,league,'XMTT',false,NULL);
+  UPDATE public.tournaments SET format_contract='mtt-v2'
+    WHERE id IN (first_id,last_id,hidden,wrong_club,wrong_union,feeder,fixed_id,mirrored,only_id);
+  INSERT INTO public.tournaments(id,club_id) VALUES(unmarked,host);
+  SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id) INTO before_events FROM public.tournaments t;
+  body:=jsonb_build_object('action','save','id',cup,'title','Winter Series','trophy','Winter Cup',
+    'rules','Open To Members','art',jsonb_build_object('theme','champion'),'published',false,
+    'version','0','events',jsonb_build_array(last_id,first_id));
+  PERFORM set_config('test.actor',staff::text,true);
+  BEGIN
+    PERFORM public.mtt_festivals(host,NULL,body);
+    RAISE EXCEPTION 'staff edited';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='owner_only'; END;
+  PERFORM set_config('test.actor',boss::text,true);
+  FOREACH candidate IN ARRAY ARRAY[hidden,unmarked,wrong_club,wrong_union,feeder,fixed_id,first_id,NULL::uuid] LOOP
+    BEGIN
+      PERFORM public.mtt_festivals(host,NULL,body||jsonb_build_object('events',jsonb_build_array(first_id,candidate)));
+      RAISE EXCEPTION 'invalid event accepted';
+    EXCEPTION WHEN raise_exception THEN ASSERT SQLERRM='festival_events_changed'; END;
+  END LOOP;
+  BEGIN
+    PERFORM public.mtt_festivals(host,NULL,body||'{"art":{"logoUrl":"https://example.invalid/unscoped.jpg"}}');
+    RAISE EXCEPTION 'foreign logo accepted';
+  EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='invalid_mtt_artwork'; END;
+  receipt:=public.mtt_festivals(host,NULL,body);
+  ASSERT receipt->>'version'='1';
+  ASSERT public.mtt_festivals(host,NULL,lookup)='[]'::jsonb;
+  BEGIN
+    PERFORM public.mtt_festivals(host,NULL,body);
+    RAISE EXCEPTION 'duplicate accepted';
+  EXCEPTION WHEN raise_exception THEN ASSERT SQLERRM='festival_changed'; END;
+  body:=body||'{"published":true,"version":"1"}';
+  receipt:=public.mtt_festivals(host,NULL,body);
+  ASSERT receipt->>'version'='2';
+  ASSERT (SELECT count(*)=2 FROM smarter_private.mtt_operator_actions WHERE target_id=cup AND actor_id=boss);
+  ASSERT EXISTS(SELECT 1 FROM smarter_private.mtt_operator_actions WHERE target_id=cup
+    AND updated->>'published'='true' AND prior->>'published'='false' AND action='recurring,artwork,publish');
+  BEGIN
+    PERFORM public.mtt_festivals(host,NULL,body||jsonb_build_object('id',gen_random_uuid(),'version','0'));
+    RAISE EXCEPTION 'overlap accepted';
+  EXCEPTION WHEN raise_exception THEN ASSERT SQLERRM='event_in_published_festival'; END;
+  ASSERT before_events=(SELECT jsonb_agg(to_jsonb(t) ORDER BY t.id) FROM public.tournaments t);
+  PERFORM set_config('test.actor',member::text,true);
+  snap:=public.mtt_festivals(host,NULL,lookup);
+  ASSERT snap#>>'{0,events,0,id}'=last_id::text AND snap#>>'{0,events,1,id}'=first_id::text;
+  ASSERT snap#>>'{0,title}'='Winter Series' AND NOT snap->0 ? 'actor';
+  UPDATE public.club_members SET status='suspended' WHERE user_id=member;
+  BEGIN
+    PERFORM public.mtt_festivals(host,NULL,lookup);
+    RAISE EXCEPTION 'suspended member read';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='not_authorised'; END;
+  PERFORM set_config('test.actor',boss::text,true);
+  UPDATE public.tournaments SET is_private=true WHERE id=last_id;
+  ASSERT public.mtt_festivals(host,NULL,lookup)='[]'::jsonb;
+  snap:=public.mtt_festivals(host,NULL,'{"action":"list"}');
+  ASSERT snap#>>'{0,unavailable}'='1' AND position(last_id::text in snap::text)=0;
+  UPDATE public.tournaments SET is_private=true WHERE id=first_id;
+  snap:=public.mtt_festivals(host,NULL,'{"action":"list"}');
+  ASSERT snap#>>'{0,unavailable}'='2' AND snap#>'{0,events}'='[]'::jsonb;
+  receipt:=public.mtt_festivals(host,NULL,jsonb_build_object('action','withdraw','version','2','id',cup));
+  ASSERT receipt->>'published'='false';
+  ASSERT receipt->>'version'='3';
+  BEGIN
+    PERFORM public.mtt_festivals(affiliate,league,body||jsonb_build_object('version','0','events',jsonb_build_array(mirrored)));
+    RAISE EXCEPTION 'alias scope accepted';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='not_authorised'; END;
+  receipt:=public.mtt_festivals(league,league,body||jsonb_build_object('id',gen_random_uuid(),'version','0','events',jsonb_build_array(only_id)));
+  PERFORM set_config('test.actor',visitor::text,true);
+  lookup:=jsonb_build_object('action','event','event',only_id);
+  ASSERT public.mtt_festivals(league,league,lookup)#>>'{0,id}'=receipt->>'id';
+  PERFORM set_config('test.live','false',true);
+  BEGIN
+    PERFORM public.mtt_festivals(league,league,lookup);
+    RAISE EXCEPTION 'expired session read';
+  EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='not_authenticated'; END;
+END $case$;

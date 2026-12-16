@@ -1,4 +1,5 @@
 import * as downloads from '../../src/utils/downloadCsv';
+import { inspectSchedule } from '../../src/utils/mttScheduleReview';
 import { MttCreatorReview } from '../../src/components/tournament/MttCreatorReview';
 import { artworkPreview } from '../../src/lib/mttArtworkDraft';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -34,6 +35,7 @@ it('imports only versioned, scoped, structurally valid copies', () => {
     format: 'mtt_freezeout',
     levels: [{ level: 1, smallBlind: 5, bigBlind: 10, ante: 0, durationMinutes: 10 }],
     payoutPercent: 15,
+    lateRegLevels: '0',
   };
   const raw = JSON.stringify({ version: 1, scope: 'test', draft });
   expect(readCreatorVersion(raw, 'test', draft)).toEqual(draft);
@@ -45,6 +47,8 @@ it('imports only versioned, scoped, structurally valid copies', () => {
     { mttArtwork: { buyIn: 100 } },
     { levels: [] },
     { payoutPercent: 25 },
+    { lateRegLevels: '' },
+    { lateRegLevels: '21' },
     { name: [] },
   ]) {
     expect(() =>
@@ -89,6 +93,7 @@ it('restores a local event copy without creating, registering or publishing anyt
 });
 
 it('warns about a matching union event and recurrence without changing the schedule', async () => {
+  const start = '2032-06-01T18:00';
   const query = {
     select: vi.fn().mockReturnThis(),
     eq: vi.fn().mockReturnThis(),
@@ -96,13 +101,26 @@ it('warns about a matching union event and recurrence without changing the sched
     limit: vi.fn().mockReturnThis(),
     abortSignal: vi
       .fn()
-      .mockResolvedValueOnce({ data: [{ name: ' EVENING GAME ' }] })
-      .mockResolvedValueOnce({ data: [{ id: 'schedule' }] }),
+      .mockResolvedValueOnce({
+        count: 1,
+        data: [{ name: ' EVENING GAME ', start_time: new Date(start).toISOString() }],
+      })
+      .mockResolvedValueOnce({
+        count: 1,
+        data: [
+          {
+            id: 'schedule',
+            name: 'Evening Game',
+            days_of_week: [0, 1, 2, 3, 4, 5, 6],
+            start_times_utc: [new Date(start).toISOString().slice(11, 16)],
+            time_zone: null,
+          },
+        ],
+      }),
   };
   const read = vi.spyOn(supabase, 'from').mockReturnValue(query as never);
   const club = '11111111-1111-1111-1111-111111111111';
   const draft = { name: 'Evening Game', buyIn: 10, startingChips: 2000, mttArtwork: {} };
-  const start = '2032-06-01T18:00';
   render(
     <MttCreatorReview
       draft={draft}
@@ -123,7 +141,8 @@ it('warns about a matching union event and recurrence without changing the sched
     await screen.findByText(/A Tournament With This Name Already Has This Start Time/)
   ).toHaveTextContent(/An Active Schedule Uses This Name/);
   expect(read.mock.calls.map(([table]) => table)).toEqual(['tournaments', 'tournament_schedules']);
-  expect(query.eq).toHaveBeenCalledWith('start_time', new Date(start).toISOString());
+  expect(query.select).toHaveBeenCalledWith('name,start_time,schedule_id', { count: 'exact' });
+  expect(screen.getByText(/An Active Schedule Repeats This Name And Start Time/)).toBeVisible();
   expect(
     query.eq.mock.calls.filter(([field, value]) => field === 'union_id' && value === 'union')
   ).toHaveLength(2);
@@ -163,4 +182,35 @@ it('shares a scoped JSON template and reports unavailable or canceled handoffs w
   fireEvent.click(button);
   await screen.findByText('Export Canceled.');
   expect(screen.queryByText('Template Download Requested.')).toBeNull();
+});
+
+it('keeps checking exact starts on a truncated club board and reports a failed recurring read independently', async () => {
+  const club = '11111111-1111-1111-1111-111111111111';
+  const start = '2032-06-01T18:00';
+  const query = {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    is: vi.fn().mockReturnThis(),
+    in: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockReturnThis(),
+    abortSignal: vi
+      .fn()
+      .mockResolvedValueOnce({ data: [], count: 501 })
+      .mockRejectedValueOnce(new Error('schedule offline'))
+      .mockResolvedValueOnce({
+        count: 1,
+        data: [{ name: 'Late Major', start_time: new Date(start).toISOString() }],
+      }),
+  };
+  vi.spyOn(supabase, 'from').mockReturnValue(query as never);
+  const note = await inspectSchedule(club, undefined, { name: 'Late Major', start });
+  expect(note).toContain('Already Has This Start Time');
+  expect(note).toContain('Schedule Check Incomplete');
+  expect(query.eq).toHaveBeenCalledWith('start_time', new Date(start).toISOString());
+  expect(query.eq.mock.calls.filter(([key, id]) => key === 'club_id' && id === club)).toHaveLength(
+    3
+  );
+  expect(query.is.mock.calls.filter(([key, id]) => key === 'union_id' && id === null)).toHaveLength(
+    3
+  );
 });

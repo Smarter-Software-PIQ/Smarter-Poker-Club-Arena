@@ -1,3 +1,5 @@
+import { supabase } from '../../src/lib/supabase';
+import { tournamentService } from '../../src/services/TournamentService';
 import React from 'react';
 import { act, cleanup, render, screen, within } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
@@ -914,4 +916,167 @@ describe('scheduled MTT showcase', () => {
       ).toBeNull();
     }
   });
+});
+
+describe('event timeline and recorded MTT results', () => {
+  const event = () => {
+    const input = props(1500, [level(8), level(9, 0, true)]);
+    return {
+      ...input,
+      currentUserId: 'winner',
+      tournament: {
+        ...input.tournament,
+        format_contract: 'mtt-v2',
+        tournament_type: 'MTT',
+        status: 'COMPLETED',
+        prize_pool: 245.5,
+        prize_pool_finalized: true,
+        started_at: '2026-12-16T18:00:00Z',
+        ended_at: '2026-12-16T19:43:12Z',
+        payout_structure: [{ place: 1, percentage: 100 }],
+      },
+      entries: [
+        {
+          id: 'x',
+          user_id: 'winner',
+          username: 'Winning Player',
+          avatar_url: null,
+          status: 'winner',
+          position: 1,
+          bounty_winnings: 4.25,
+        },
+        {
+          id: 'y',
+          user_id: 'other',
+          username: 'Runner Up',
+          avatar_url: null,
+          status: 'eliminated',
+          position: 2,
+          prize: 11.75,
+          eliminated_at: '2026-12-16T19:41:00Z',
+        },
+        {
+          id: 'z',
+          user_id: 'prior',
+          username: 'Before Merge',
+          avatar_url: null,
+          status: 'eliminated',
+          position: 3,
+          eliminated_at: '2026-12-16T18:03:00Z',
+        },
+      ],
+    } as TournamentTabProps;
+  };
+  it('does not substitute an unpaid ladder estimate for a missing winner payout', () => {
+    const input = event();
+    const view = render(<DetailOverviewTab {...input} />);
+    const winner = view.container.querySelector('.dov-podium__card--p1')!;
+    expect(winner).toHaveTextContent('Champion');
+    expect(winner.querySelector('.dov-podium__prize')).toHaveTextContent('Unconfirmed');
+    expect(winner).toHaveTextContent('4.25 Chips');
+    expect(screen.getByText('Event Timeline').closest('details')).toHaveTextContent('1h 43m 12s');
+    expect(screen.queryByText('Final Table Results')).toBeNull();
+  });
+  it('shows the real hourly break rule instead of structure rows and does not infer a final table by count', () => {
+    const input = event();
+    const tournament = {
+      ...input.tournament,
+      status: 'REGISTERING',
+      started_at: undefined,
+      ended_at: undefined,
+      prize_pool_finalized: false,
+      late_reg_levels: 3,
+      start_time: '2034-12-16T18:00:00Z',
+    };
+    const view = render(<DetailOverviewTab {...input} tournament={tournament} entries={[]} />);
+    const panel = screen.getByText('Event Timeline').closest('details')!;
+    expect(panel).toHaveTextContent('Registration Opens');
+    expect(panel).toHaveTextContent('Hourly At :55');
+    expect(panel).not.toHaveTextContent('Next Planned Break');
+    expect(panel).toHaveTextContent('End Of Level 3');
+    view.rerender(
+      <DetailOverviewTab
+        {...input}
+        isRegistered
+        entries={[{ ...input.entries[0], status: 'eliminated' }]}
+        tournament={{ ...tournament, status: 'RUNNING', synchronized_breaks: false }}
+      />
+    );
+    expect(screen.queryByText('You Are In')).toBeNull();
+    expect(panel).not.toHaveTextContent('Hourly At :55');
+    expect(panel).not.toHaveTextContent('Final Table Reached');
+  });
+  it('shows recorded finished awards in ranking without obsolete live stack comparisons', () => {
+    const input = event();
+    input.entries[0].prize = 23.75;
+    const { container } = render(
+      <MemoryRouter>
+        <RankingTab {...input} />
+      </MemoryRouter>
+    );
+    const hero = container.querySelector('.rk-hero')!;
+    expect(hero).toHaveTextContent('Your Result');
+    expect(hero).toHaveTextContent('23.75 Chips');
+    expect(hero).toHaveTextContent('4.25 Chips');
+    expect(hero).not.toHaveTextContent('Big Blinds');
+    expect(container.querySelector('.rk-row.tl-row--hero')).toHaveTextContent('23.75');
+  });
+
+  it('projects the durable final-table flag for the requested event', async () => {
+    const query = {
+      select: vi.fn().mockReturnThis(),
+      eq: vi.fn().mockReturnThis(),
+      maybeSingle: vi.fn().mockResolvedValue({
+        data: { id: 'structure-event', final_table_triggered: true },
+        error: null,
+      }),
+    };
+    const read = vi.spyOn(supabase, 'from').mockReturnValue(query as never);
+    try {
+      await expect(tournamentService.getTournament('structure-event')).resolves.toMatchObject({
+        final_table_triggered: true,
+      });
+      expect(query.select).toHaveBeenCalledWith(expect.stringContaining('final_table_triggered'));
+      expect(query.eq).toHaveBeenCalledWith('id', 'structure-event');
+    } finally {
+      read.mockRestore();
+    }
+  });
+  it.each([
+    ['structure-event', '2026-12-16T19:30:00Z', true],
+    ['structure-event', '2026-12-17T00:00:00Z', false],
+    ['other-event', '2026-12-16T19:30:00Z', false],
+  ])(
+    'reads only the scoped final-table transition after opening results (%s %s)',
+    async (id, stamp, valid) => {
+      const input = event();
+      input.tournament.final_table_triggered = true;
+      const query = {
+        select: vi.fn().mockReturnThis(),
+        eq: vi.fn().mockReturnThis(),
+        abortSignal: vi.fn().mockReturnThis(),
+        maybeSingle: vi
+          .fn()
+          .mockResolvedValue({ data: { tournament_id: id, reached_at: stamp }, error: null }),
+      };
+      const read = vi.spyOn(supabase, 'from').mockReturnValue(query as never);
+      try {
+        render(<DetailOverviewTab {...input} />);
+        expect(read).not.toHaveBeenCalledWith('tournament_final_table_events');
+        const summary = screen.getByText('Final Table Results');
+        act(() => summary.click());
+        const list = summary.closest('details')!;
+        await within(list).findByText(valid ? 'Runner Up' : /Final Table Time Unavailable/);
+        expect(query.eq).toHaveBeenCalledWith('tournament_id', input.tournament.id);
+        expect(list.textContent).not.toContain('Before Merge');
+        expect(list.textContent).not.toContain('user_id');
+        if (valid) {
+          expect(list.textContent).toContain('Winning Player');
+          expect(list.textContent).toContain('11.75 Chips');
+        } else expect(list.textContent).not.toContain('Winning Player');
+      } finally {
+        read.mockRestore();
+      }
+    }
+  );
 });

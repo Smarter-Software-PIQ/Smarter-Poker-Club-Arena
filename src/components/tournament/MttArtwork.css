@@ -152,11 +152,39 @@
   filter: grayscale(1);
   opacity: 0.52;
 }
+.mtt-scene[data-stage='registering'] {
+  --stage-light: #3bdd95;
+}
+.mtt-scene[data-stage='running'] {
+  --stage-light: #45afff;
+}
+.mtt-scene[data-stage='late_reg'] {
+  --stage-light: #efab59;
+}
+.mtt-scene[data-stage='starting_soon'],
 .mtt-scene[data-stage='completed'],
-.mtt-scene[data-stage='running'],
-.mtt-scene[data-stage='late_reg'],
 .mtt-scene[data-stage='final_table'] {
-  box-shadow: 0 0 8px color-mix(in srgb, var(--scene-tone) 48%, transparent);
+  --stage-light: #ffd680;
+}
+.mtt-scene:is(
+  [data-stage='registering'],
+  [data-stage='running'],
+  [data-stage='late_reg'],
+  [data-stage='starting_soon'],
+  [data-stage='completed'],
+  [data-stage='final_table']
+) {
+  box-shadow: 0 0 8px color-mix(in srgb, var(--stage-light) 48%, transparent);
+  background-image: linear-gradient(
+    var(--scene-bevel, 126deg),
+    #0b1929,
+    var(--stage-light) 19%,
+    #fff 24%,
+    #30475e 38%,
+    var(--stage-light) 65%,
+    #fff 84%,
+    var(--stage-light)
+  );
 }
 .mtt-scene[data-season]:not([data-stage='cancelled']) > img {
   filter: hue-rotate(var(--scene-season));

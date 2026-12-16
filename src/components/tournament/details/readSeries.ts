@@ -1,3 +1,4 @@
+import { festivals, festivalScope, type Festival } from '../../../services/mttFestivals';
 import { TOURNAMENT_ARENA_EMBED } from '../../../services/TournamentService';
 import type { TournamentArenaEmbed } from './types';
 import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
@@ -9,8 +10,14 @@ import { sanitizePostgrestFilterValue } from '../../../utils/postgrestFilter';
 import { runWithRequestDeadline } from '../../../utils/requestDeadline';
 
 export type SeriesScope = { club_id: string; union_id: string | null; schedule_id: string };
-export type SeriesEvent = SeriesScope &
-  TournamentArenaEmbed & {
+export type ReadScope =
+  | SeriesScope
+  | { club_id: string; union_id: string | null; schedule_id: null; festivalEvent: string };
+export type SeriesEvent = {
+  club_id: string;
+  union_id: string | null;
+  schedule_id: string | null;
+} & TournamentArenaEmbed & {
     buy_in_amount?: number;
     buy_in_fee?: number;
     id: string;
@@ -87,7 +94,7 @@ export function summarizeSeries(completed: readonly string[], rows: Finish[]) {
 
 /** Materialized events only. Never infer a relationship from a shared name or banner. */
 export async function readSeries(
-  scope: SeriesScope,
+  scope: ReadScope,
   start: Date,
   end: Date,
   page: number,
@@ -113,28 +120,72 @@ export async function readSeries(
       !isRetiredTournament(e.id.toLowerCase())
     );
   }
-  const { data, error } = await runWithRequestDeadline(
-    (s) =>
-      readMttArtworkProjection<SeriesEvent[]>(
-        (extra) =>
-          scoped(extra)
-            .eq('schedule_id', scope.schedule_id)
-            .in('tournament_type', ['MTT', 'XMTT'])
-            .gte('start_time', start.toISOString())
-            .lt('start_time', end.toISOString())
-            .order('start_time')
-            .order('id')
-            .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
-            .abortSignal(s),
-        s
-      ),
-    { signal }
-  );
-  if (error || !Array.isArray(data)) throw new Error('Series unavailable');
-  const events = data
-    .slice(0, PAGE_SIZE)
-    .filter((e) => visible(e) && e.schedule_id === scope.schedule_id && !isSatelliteEvent(e));
-  let completed = events
+  const host = { clubId: scope.club_id, unionId: scope.union_id };
+  let festival: Festival | undefined;
+  let events: SeriesEvent[];
+  let more: boolean;
+  let ranked: SeriesEvent[];
+  if ('festivalEvent' in scope) {
+    [festival] = await festivals(host, signal, scope.festivalEvent);
+    if (!festival) throw new Error('Festival Unavailable');
+    // Only IDs come from the curated order. Read cards, prices and podiums
+    // with the viewer's own permissions, in bounded PostgREST requests.
+    const ordered = festival.events.map((item) => item.id);
+    ranked = await runWithRequestDeadline(
+      async (s) => {
+        const cards = new Map<string, SeriesEvent>();
+        for (let i = 0; i < ordered.length; i += PAGE_SIZE) {
+          const batch = ordered.slice(i, i + PAGE_SIZE);
+          const { data, error } = await readMttArtworkProjection<SeriesEvent[]>(
+            (extra) => scoped(extra).in('id', batch).abortSignal(s),
+            s
+          );
+          if (error || !Array.isArray(data) || data.length !== batch.length)
+            throw new Error('Incomplete Festival');
+          for (const card of data) {
+            if (
+              !visible(card) ||
+              !festivalScope({ ...card }) ||
+              !batch.includes(card.id) ||
+              cards.has(card.id)
+            )
+              throw new Error('Festival Changed');
+            cards.set(card.id, card);
+          }
+        }
+        return ordered.map((id) => cards.get(id)!);
+      },
+      { signal }
+    );
+    events = ranked.slice(page * PAGE_SIZE, (page + 1) * PAGE_SIZE);
+    more = ranked.length > (page + 1) * PAGE_SIZE;
+  } else {
+    const { data, error } = await runWithRequestDeadline(
+      (s) =>
+        readMttArtworkProjection<SeriesEvent[]>(
+          (extra) =>
+            scoped(extra)
+              .eq('schedule_id', scope.schedule_id)
+              .in('tournament_type', ['MTT', 'XMTT'])
+              .gte('start_time', start.toISOString())
+              .lt('start_time', end.toISOString())
+              .order('start_time')
+              .order('id')
+              .range(page * PAGE_SIZE, (page + 1) * PAGE_SIZE)
+              .abortSignal(s),
+          s
+        ),
+      { signal }
+    );
+    if (error || !Array.isArray(data)) throw new Error('Series unavailable');
+    events = data
+      .slice(0, PAGE_SIZE)
+      .filter((e) => visible(e) && e.schedule_id === scope.schedule_id && !isSatelliteEvent(e));
+
+    more = data.length > PAGE_SIZE;
+    ranked = events;
+  }
+  let completed = ranked
     .filter((e) => e.status === 'COMPLETED')
     .reverse()
     .map((e) => e.id);
@@ -150,7 +201,7 @@ export async function readSeries(
       async (s) => {
         // An event page is a display boundary only. Rank the whole month and
         // refuse incomplete reads instead of issuing a partial leaderboard.
-        if (page > 0 || data!.length > PAGE_SIZE) {
+        if (scope.schedule_id !== null && (page > 0 || more)) {
           const query = supabase
             .from('tournaments')
             .select(
@@ -233,9 +284,19 @@ export async function readSeries(
         )
       : Promise.resolve({ more: false, rows: [] as SeriesEvent[] }),
   ]);
+  // Membership, publication and private flags can change while the
+  // standings are loading. Do not reveal an earlier snapshot on revocation.
+  if (festival && 'festivalEvent' in scope) {
+    const [latest] = await festivals(host, signal, scope.festivalEvent);
+    if (!latest || latest.id !== festival.id || latest.version !== festival.version)
+      throw new Error('Festival Changed');
+  }
   return {
     events,
-    more: data.length > PAGE_SIZE,
+    more,
+    festival,
+    closed:
+      !!festival && ranked.every((e) => ['COMPLETED', 'CANCELLED', 'ABORTED'].includes(e.status)),
     completed: completed.length,
     results: results.status === 'fulfilled' ? results.value : null,
     qualifiers: qualifiers.status === 'fulfilled' ? qualifiers.value : null,

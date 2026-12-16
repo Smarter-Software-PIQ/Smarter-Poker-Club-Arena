@@ -1,3 +1,4 @@
+-- @live-proof: EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.tournament_schedules'::regclass AND tgname='guard_mtt_week_activation' AND tgfoid='smarter_private.guard_mtt_week_activation()'::regprocedure AND tgenabled='O') AND NOT has_function_privilege('authenticated','smarter_private.guard_mtt_week_activation()','EXECUTE')
 -- @live-proof: has_function_privilege('authenticated','public.copy_mtt_week(uuid,uuid,jsonb)','EXECUTE') AND NOT has_function_privilege('anon','public.copy_mtt_week(uuid,uuid,jsonb)','EXECUTE')
 -- @live-proof: (SELECT relrowsecurity FROM pg_class WHERE oid='smarter_private.mtt_week_copies'::regclass) AND NOT has_table_privilege('authenticated','smarter_private.mtt_week_copies','SELECT') AND NOT has_function_privilege('authenticated','smarter_private.mtt_week_eligible(jsonb)','EXECUTE')
 -- A copy is an inactive rule, never a booking. Use the same keyed schedule
@@ -13,6 +14,24 @@ CREATE TABLE smarter_private.mtt_week_copies(
 );
 ALTER TABLE smarter_private.mtt_week_copies ENABLE ROW LEVEL SECURITY;
 REVOKE ALL ON smarter_private.mtt_week_copies FROM PUBLIC,anon,authenticated,service_role;
+
+-- A paused copy still carries its source's start times. The compact
+-- management toggle and legacy editors call the normal upsert directly.
+-- Only copy_mtt_week can record its first reviewed activation. Later
+-- pause/resume and unrelated schedules keep their original authority.
+CREATE FUNCTION smarter_private.guard_mtt_week_activation() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
+BEGIN
+  IF EXISTS (SELECT FROM smarter_private.mtt_week_copies c
+             WHERE c.schedule_id=OLD.id AND c.activated_at IS NULL) THEN
+    RAISE EXCEPTION 'mtt_week_review_required' USING ERRCODE='55000';
+  END IF;
+  RETURN NEW;
+END $fn$;
+REVOKE ALL ON FUNCTION smarter_private.guard_mtt_week_activation() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER guard_mtt_week_activation AFTER UPDATE ON public.tournament_schedules
+ FOR EACH ROW WHEN (OLD.active IS NOT TRUE AND NEW.active IS TRUE)
+ EXECUTE FUNCTION smarter_private.guard_mtt_week_activation();
 
 CREATE FUNCTION smarter_private.mtt_week_eligible(cfg jsonb) RETURNS boolean
 LANGUAGE sql IMMUTABLE SET search_path=pg_catalog,pg_temp AS $fn$
@@ -64,9 +83,9 @@ BEGIN
      WHERE s.id=(p_review->>'id')::uuid AND NOT s.active AND s.club_id=p_club AND s.union_id IS NOT DISTINCT FROM p_union
        AND s.interval_minutes IS NULL AND smarter_private.mtt_week_eligible(s.config)
      FOR UPDATE OF s,c;
-   IF NOT FOUND THEN RAISE EXCEPTION 'schedule_changed' USING ERRCODE='40001'; END IF;
+   IF NOT FOUND THEN RAISE EXCEPTION 'schedule_changed' USING ERRCODE='55000'; END IF;
    prior_version:=encode(sha256(convert_to(to_jsonb(source_row)::text,'UTF8')),'hex');
-   IF p_review->>'version' IS DISTINCT FROM prior_version THEN RAISE EXCEPTION 'schedule_changed' USING ERRCODE='40001'; END IF;
+   IF p_review->>'version' IS DISTINCT FROM prior_version THEN RAISE EXCEPTION 'schedule_changed' USING ERRCODE='55000'; END IF;
    SELECT ARRAY(SELECT jsonb_array_elements_text(p_review->'times')) INTO reviewed_times;
    IF cardinality(reviewed_times) IS DISTINCT FROM cardinality(source_row.start_times_utc)
       OR cardinality(reviewed_times)=0 OR EXISTS(SELECT FROM unnest(reviewed_times) t
@@ -89,15 +108,19 @@ BEGIN
      SELECT FROM starts x JOIN public.tournaments t ON t.club_id=p_club AND t.union_id IS NOT DISTINCT FROM p_union
        AND t.start_time=x.at_utc AND upper(t.status::text) IN ('SCHEDULED','REGISTERING','ANNOUNCED','UPCOMING')
    ) THEN RAISE EXCEPTION 'schedule_start_conflict' USING ERRCODE='23505'; END IF;
+   -- Both rows remain locked. The receipt and activation commit together
+   -- only if the ordinary upsert and the exact stored-state check succeed.
+   activated:=source_row.id;
+   UPDATE smarter_private.mtt_week_copies SET activated_by=actor,activated_at=clock_timestamp(),
+       previous_times=source_row.start_times_utc,active_times=reviewed_times
+     WHERE schedule_id=activated AND activated_at IS NULL AND club_id=p_club AND union_id IS NOT DISTINCT FROM p_union;
+   IF NOT FOUND THEN RAISE EXCEPTION 'schedule_changed' USING ERRCODE='55000'; END IF;
    saved:=public.fn_upsert_tournament_schedule(jsonb_build_object('id',source_row.id,'active',true,'startTimesUtc',reviewed_times));
    IF saved->'ok' IS DISTINCT FROM 'true'::jsonb OR (saved->>'schedule_id')::uuid IS DISTINCT FROM source_row.id
      OR NOT EXISTS(SELECT FROM public.tournament_schedules s WHERE s.id=source_row.id AND s.active
        AND s.start_times_utc=reviewed_times AND (to_jsonb(s)-'updated_at'-'active'-'start_times_utc')=
         (to_jsonb(source_row)-'updated_at'-'active'-'start_times_utc'))
    THEN RAISE EXCEPTION 'schedule_activation_refused'; END IF;
-   activated:=source_row.id;
-   UPDATE smarter_private.mtt_week_copies SET activated_by=actor,activated_at=clock_timestamp(),
-       previous_times=source_row.start_times_utc,active_times=reviewed_times WHERE schedule_id=activated;
  ELSIF p_review IS NOT NULL THEN
    IF (p_review ? 'action' AND p_review->>'action' IS DISTINCT FROM 'copy') OR jsonb_typeof(p_review->'sources') IS DISTINCT FROM 'array'
       OR jsonb_array_length(p_review->'sources') NOT BETWEEN 1 AND 100
@@ -111,14 +134,14 @@ BEGIN
        AND smarter_private.mtt_week_eligible(s.config) AND s.interval_minutes IS NULL AND cardinality(s.start_times_utc)>0
        FOR NO KEY UPDATE;
      IF NOT FOUND OR item->>'version' IS DISTINCT FROM encode(sha256(convert_to(to_jsonb(source_row)::text,'UTF8')),'hex')
-     THEN RAISE EXCEPTION 'schedule_changed' USING ERRCODE='40001'; END IF;
+     THEN RAISE EXCEPTION 'schedule_changed' USING ERRCODE='55000'; END IF;
      source_label:=source_row.name;
      IF EXISTS(SELECT FROM public.tournament_schedules s WHERE s.club_id=p_club AND s.union_id IS NOT DISTINCT FROM p_union
         AND s.active AND s.id<>source_row.id AND lower(s.name)=lower(source_row.name)
         AND smarter_private.mtt_week_eligible(s.config) AND s.interval_minutes IS NULL AND cardinality(s.start_times_utc)>0) THEN
        source_label:=source_label||' '||left(md5(source_row.id::text),8);
      END IF;
-     IF item->>'copyLabel' IS DISTINCT FROM source_label THEN RAISE EXCEPTION 'schedule_changed' USING ERRCODE='40001'; END IF;
+     IF item->>'copyLabel' IS DISTINCT FROM source_label THEN RAISE EXCEPTION 'schedule_changed' USING ERRCODE='55000'; END IF;
      destination:=prefix||' '||source_label;
      IF char_length(destination)>44 OR EXISTS (SELECT FROM public.tournament_schedules s
        WHERE s.club_id=p_club AND s.union_id IS NOT DISTINCT FROM p_union AND lower(s.name)=lower(destination))

@@ -1,0 +1,19 @@
+{
+  "_owner": "Migration 20261216194019. Owner-managed public tournament festival lineups and branding.",
+  "functions": ["mtt_festivals", "smarter_private.mtt_festival_eligible"],
+  "tables": ["smarter_private.mtt_festivals"],
+  "columns": {
+    "smarter_private.mtt_festivals": [
+      "id",
+      "club_id",
+      "union_id",
+      "version",
+      "title",
+      "trophy",
+      "rules",
+      "art",
+      "published",
+      "event_ids"
+    ]
+  }
+}

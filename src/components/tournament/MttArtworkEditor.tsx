@@ -1,3 +1,4 @@
+import { MttGalleryImage, type PreviewCatalog } from './MttGalleryImage';
 import { seasonalDesigns, seasonalDesign, motionLayers } from './mttStyles';
 import { featuredObjects, objectName } from './mttObjects';
 import { useUserStore } from '../../stores/useUserStore';
@@ -68,6 +69,21 @@ export function MttArtworkEditor({
   libraryUnion,
 }: Props) {
   const [opened, setOpened] = useState(false);
+  const [catalog, setCatalog] = useState<PreviewCatalog | null>(null);
+  useEffect(() => {
+    if (!opened || catalog) return;
+    let live = true;
+    void import('./mttGalleryIndex')
+      .then(({ thumbnails }) => {
+        if (live) setCatalog(thumbnails);
+      })
+      .catch(() => {
+        if (live) setCatalog({});
+      });
+    return () => {
+      live = false;
+    };
+  }, [opened, catalog]);
   const [search, setSearch] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
@@ -334,7 +350,15 @@ export function MttArtworkEditor({
                   aria-pressed={theme.id === value.theme}
                   onClick={() => choose(theme.id)}
                 >
-                  <img loading="lazy" src={theme.src} alt="" />
+                  <MttGalleryImage
+                    catalog={catalog}
+                    source={theme.src}
+                    name={
+                      theme.id.startsWith('library-')
+                        ? theme.id
+                        : String(MTT_THEMES.indexOf(theme)).padStart(2, '0')
+                    }
+                  />
                   {theme.name}
                 </button>
               ))}
@@ -387,7 +411,11 @@ export function MttArtworkEditor({
                       aria-pressed={value.feature === i + 1}
                       onClick={() => onChange(artworkDraft({ ...value, feature: i + 1 }))}
                     >
-                      <img src={src} alt="" loading="lazy" decoding="async" />
+                      <MttGalleryImage
+                        catalog={catalog}
+                        source={src}
+                        name={'feature-' + String(i + 1).padStart(3, '0')}
+                      />
                     </button>
                   ))}
                 </div>

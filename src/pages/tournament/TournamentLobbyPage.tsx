@@ -2,7 +2,8 @@ import { MttFileDownload } from '../../components/tournament/MttFileDownload';
 import { publicMttThumbnail } from '../../components/tournament/mttThumbnail';
 import { PreferenceSaveStatus } from '../../components/common/PreferenceSaveStatus';
 import { useMyTournamentBoard, type MyEntry } from './useMyTournamentBoard';
-import { tournamentSeatNavigationOptions } from '../../utils/tournamentEntryNavigation';
+import { IconTrophy } from '../../components/icons/LobbyIcons';
+import { reviewReentry } from './myLiveStandings';
 import { mttTitle, mttCaption } from '../../utils/mttTitle';
 import {
   calendarEntry,
@@ -88,6 +89,8 @@ interface Tournament extends TournamentEntryWindowRow {
   personalEntry?: MyEntry;
   is_private?: boolean | null;
   is_reentry?: boolean;
+  final_table_triggered?: boolean;
+  max_reentries?: number | null;
   mtt_artwork?: unknown;
   format_contract?: unknown;
   id: string;
@@ -129,6 +132,7 @@ interface Tournament extends TournamentEntryWindowRow {
   tournamentType: string;
   spinMultiplier: number | null;
   satellite_target_id?: string | null;
+  satellite_target?: string | null;
   isBounty: boolean;
   isPko: boolean;
   isMysteryBounty: boolean;
@@ -438,6 +442,7 @@ function TournamentLobbyBoard() {
                     tournament_type,
                     spin_multiplier,
                     satellite_target_id,
+                    satellite_target,
                     late_reg_mins,
                     late_reg_levels,
                     rebuy_levels,
@@ -450,6 +455,8 @@ function TournamentLobbyBoard() {
                     break_ends_at,
                     is_rebuy,
                     is_reentry,
+                    final_table_triggered,
+                    max_reentries,
                     addon_levels,
                     add_on_available,
                     addon_from_start,
@@ -577,7 +584,7 @@ function TournamentLobbyBoard() {
         return read((readSignal) =>
           supabase
             .from('tournament_players')
-            .select('tournament_id, status, table_id, position, prize, chips')
+            .select('tournament_id, status, table_id, position, prize, chips, rebuys')
             .eq('user_id', viewerId)
             .order('registered_at', { ascending: false })
             .limit(500)
@@ -603,7 +610,7 @@ function TournamentLobbyBoard() {
             .from('tournaments')
             .select(
               fields +
-                ', tournament_players!inner(user_id, tournament_id, status, table_id, position, prize, chips)'
+                ', tournament_players!inner(user_id, tournament_id, status, table_id, position, prize, chips, rebuys)'
             )
             .eq('tournament_players.user_id', user.id)
             .in('status', statuses)
@@ -751,6 +758,7 @@ function TournamentLobbyBoard() {
           currentPlayers: t.current_players || 0,
           maxPlayers: getTournamentEntryCapacity(t),
           satellite_target_id: t.satellite_target_id,
+          satellite_target: t.satellite_target,
           startingChips: t.starting_chips || 0,
           structureFacts: describeStoredMttStructure(t.blind_structure, t.starting_chips),
           /* `null` (the read failed) is carried through as null rather than
@@ -775,6 +783,8 @@ function TournamentLobbyBoard() {
           on_break: t.on_break ?? null,
           break_ends_at: t.break_ends_at ?? null,
           is_reentry: t.is_reentry || false,
+          final_table_triggered: t.final_table_triggered === true,
+          max_reentries: t.max_reentries,
           addon_levels: t.addon_levels || 1,
           isRebuy: t.is_rebuy || false,
           guaranteedPrize: t.guaranteed_prize || 0,
@@ -956,7 +966,8 @@ function TournamentLobbyBoard() {
         personal === 'live' &&
         (!t.isRegistered ||
           !['LATE_REG', 'RUNNING', 'BAGGED'].includes(t.status) ||
-          t.personalEntry?.status === 'eliminated')
+          (t.personalEntry?.status === 'eliminated' && !reviewReentry(t, Date.now())) ||
+          t.personalEntry?.status === 'finished')
       )
         return false;
       if (!withinLobbyLimits(t, personal === 'browse' ? limits : { ...limits, mine: false }))
@@ -1077,6 +1088,25 @@ function TournamentLobbyBoard() {
     const entry = tournament.personalEntry;
     const table = activeLobbyTableId(tournament.status, entry);
     const seat = table ? mine.seats.get(table) : null;
+    const occupied =
+      table &&
+      seat?.tournamentId === tournament.id &&
+      Number.isSafeInteger(seat.number) &&
+      seat.number >= 0
+        ? seat
+        : null;
+    const inPlay = tournamentInPlay(tournament.status);
+    const finalTable =
+      inPlay &&
+      isUnlimitedTournamentFormat(tournament) &&
+      tournament.final_table_triggered === true;
+    const active = inPlay && entry && ['playing', 'registered'].includes(entry.status);
+    const winners =
+      tournament.status === 'COMPLETED' && tournament.is_private === false
+        ? mine.winners.get(tournament.id)
+        : undefined;
+    const standing = active ? mine.standings.get(tournament.id) : null;
+    const chips = standing?.chips ?? entry?.chips;
     const saved = mine.favorites?.ids.includes(tournament.id);
     const start = new Date(tournament.startTime);
     const canExport =
@@ -1113,7 +1143,16 @@ function TournamentLobbyBoard() {
       </MttFileDownload>
     );
     return (
-      <div key={tournament.id} className={styles.fadeInUp}>
+      <div
+        key={tournament.id}
+        className={styles.fadeInUp}
+        data-final-table={finalTable || undefined}
+      >
+        {finalTable && (
+          <strong className={styles.boardNote}>
+            <IconTrophy size={18} /> Final Table
+          </strong>
+        )}
         {caption && (
           <span className={styles.boardNote} lang={captionLanguage}>
             {caption}
@@ -1125,6 +1164,7 @@ function TournamentLobbyBoard() {
             id: tournament.id,
             format_contract: tournament.format_contract,
             mtt_artwork: tournament.mtt_artwork,
+            final_table_triggered: finalTable,
             name: tournament.name,
             club_id: tournament.clubId,
             union_id: tournament.unionId ?? null,
@@ -1193,6 +1233,7 @@ function TournamentLobbyBoard() {
             isRebuy: tournament.isRebuy,
             guaranteedPrize: tournament.guaranteedPrize,
             satellite_target_id: tournament.satellite_target_id,
+            satellite_target: tournament.satellite_target,
             isBounty: tournament.isBounty,
             isPko: tournament.isPko,
             isMysteryBounty: tournament.isMysteryBounty,
@@ -1220,6 +1261,16 @@ function TournamentLobbyBoard() {
            header says this; the lobby is simply the surface that
            never got wired to it. */
           knownRegistration={tournament.isRegistered}
+          announced={tournament.status === 'ANNOUNCED'}
+          viewerAction={
+            user?.id && (occupied || reviewReentry(tournament, Date.now()))
+              ? {
+                  owner: user.id,
+                  tournamentId: tournament.id,
+                  tableId: occupied ? table : null,
+                }
+              : undefined
+          }
           stageNote={stageNoteFor(tournament.id)}
           onRegister={() => handleRegister(tournament.id)}
         />
@@ -1227,24 +1278,42 @@ function TournamentLobbyBoard() {
           {mine.tickets?.get(tournament.id) && ticketView && (
             <span>{mine.tickets.get(tournament.id)} Ticket Available</span>
           )}
-          {entry && tournament.status === 'COMPLETED' && (
+          {entry?.status === 'registered' &&
+            ['REGISTERING', 'ANNOUNCED'].includes(tournament.status) && <strong>Registered</strong>}
+          {inPlay && entry?.status === 'eliminated' && <strong>Eliminated</strong>}
+          {active && (
             <>
-              {Number(entry.position) > 0 && <span>Place {entry.position}</span>}
-              {entry.prize != null && <span>Prize {Number(entry.prize).toLocaleString()}</span>}
+              <strong>{entry.status === 'registered' ? 'Registered' : 'Playing'}</strong>
+              {occupied && (
+                <span>
+                  {occupied.name && occupied.name + ' · '}Seat {occupied.number}
+                </span>
+              )}
+              {typeof chips === 'number' && Number.isFinite(chips) && chips >= 0 && (
+                <span>Stack {chips.toLocaleString()}</span>
+              )}
+              {standing && (
+                <span>
+                  Chip Rank {standing.rank} · {standing.remaining} Remaining
+                </span>
+              )}
             </>
           )}
-          {table && seat?.tournamentId === tournament.id && seat.number != null && user?.id && (
+          {winners && (
+            <strong>
+              <IconTrophy size={16} /> {winners.length > 1 ? 'Winners' : 'Winner'} ·{' '}
+              {winners.join(' · ')}
+            </strong>
+          )}
+          {entry && tournament.status === 'COMPLETED' && (
             <>
-              <span>
-                {seat.name && seat.name + ' · '}Seat {seat.number}
-              </span>
-              {entry?.chips != null && <span>Stack {Number(entry.chips).toLocaleString()}</span>}
-              <Link
-                to={'/table/' + table}
-                {...tournamentSeatNavigationOptions(user.id, tournament.id)}
-              >
-                Return To Table
-              </Link>
+              {!winners && entry.position === 1 && entry.status === 'winner' && (
+                <strong>
+                  <IconTrophy size={16} /> Winner
+                </strong>
+              )}
+              {Number(entry.position) > 0 && <span>Place {entry.position}</span>}
+              {entry.prize != null && <span>Prize {Number(entry.prize).toLocaleString()}</span>}
             </>
           )}
           {user?.id &&
