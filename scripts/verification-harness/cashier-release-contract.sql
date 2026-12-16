@@ -41,6 +41,7 @@ DECLARE
     || E'  END IF;';
   v_promo_op_lock_installed boolean;
   v_promo_ticket_redeem_installed boolean;
+  v_cashout_timeout_10s_installed boolean;
   v_promo_exit_source text;
   v_funded_return_source text;
 BEGIN
@@ -392,6 +393,22 @@ BEGIN
        AND name = 'enable_promo_wallet_tickets_with_play_through_at_redemption'
   ) THEN
     RAISE EXCEPTION 'cashier promo ticket redeem migration history drift';
+  END IF;
+
+  -- 20261216170723: lowers fn_cashout_operation_receipt_v2 statement_timeout
+  -- from 30s to 10s (strictly below Node's 15s client abort timeout) without
+  -- altering its body, lock_timeout=3s, or search_path=public. Accept its
+  -- post-image only once this migration is recorded.
+  SELECT EXISTS (
+    SELECT 1 FROM supabase_migrations.schema_migrations
+     WHERE version = '20261216170723'
+  ) INTO v_cashout_timeout_10s_installed;
+  IF v_cashout_timeout_10s_installed AND NOT EXISTS (
+    SELECT 1 FROM supabase_migrations.schema_migrations
+     WHERE version = '20261216170723'
+       AND name = 'money_integrity_accounting_timeouts_and_disposal_alerts'
+  ) THEN
+    RAISE EXCEPTION 'cashier cashout timeout alignment migration history drift';
   END IF;
 
   v_contract := jsonb_build_array(
@@ -847,9 +864,11 @@ BEGIN
     jsonb_build_object(
       'signature', 'public.fn_cashout_operation_receipt_v2(uuid,uuid,text,uuid,numeric,uuid,text)',
       -- The cashout v2 receipt reader (CashoutService).
-      -- Its proconfig also carries lock_timeout=3s and statement_timeout=30s;
-      -- the pin is the search_path element, checked by array containment.
-      'hash', 'c9af51f246a9be79c7b79c49b760e9a9',
+      -- 20261216170723 lowers statement_timeout from 30s to 10s (< Node 15s
+      -- abort timeout); lock_timeout=3s and search_path=public are unchanged.
+      'hash', CASE WHEN v_cashout_timeout_10s_installed
+                   THEN 'd137a64011687047343c75bbc35a9340'
+                   ELSE 'c9af51f246a9be79c7b79c49b760e9a9' END,
       'search_path', 'search_path=public'
     ),
     jsonb_build_object(
