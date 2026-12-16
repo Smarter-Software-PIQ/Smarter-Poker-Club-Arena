@@ -3134,6 +3134,9 @@ function LiveTablePage({
       typeof initialTournamentId === 'string' && initialTournamentId.length > 0
         ? initialTournamentId
         : undefined;
+    if (seededTournamentId && tableId) {
+      rememberTableIsTournament(tableId, true);
+    }
     return {
       tableId: tableId || '',
       tableName: init?.tableName || 'Loading...',
@@ -3172,7 +3175,7 @@ function LiveTablePage({
       lastBetAmounts: Array(maxP).fill(0),
       // A re-mount must not paint a tournament table as a cash table before
       // its row loads (Dan 2026-11-02, jam_degen on the felt). See tableKindMemory.
-      isTournament: seededTournamentId ? true : (knownTableIsTournament(tableId) ?? false),
+      isTournament: knownTableIsTournament(tableId) ?? false,
       ...(seededTournamentId ? { tournamentId: seededTournamentId } : {}),
       bountyMap: {},
       isBountyTournament: false,
@@ -17693,10 +17696,10 @@ function LiveTablePage({
         const presentPersistedAddOnOffer = async (
           tournamentRow: Record<string, unknown> | null
         ) => {
-          if (tournamentRow) {
+          if (tournamentRow && !addOnPurchasePendingRef.current) {
             const rowStatus = String(tournamentRow.status ?? '').toUpperCase();
             if (
-              tournamentRow.add_on_available !== true ||
+              ('add_on_available' in tournamentRow && tournamentRow.add_on_available !== true) ||
               tournamentRow.prize_pool_finalized === true ||
               rowStatus === 'COMPLETED' ||
               rowStatus === 'CANCELLED'
