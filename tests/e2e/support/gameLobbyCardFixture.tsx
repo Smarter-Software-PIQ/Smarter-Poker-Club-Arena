@@ -53,7 +53,7 @@ const entry =
           variant: kind,
           format_contract: kind === 'spin' ? 'spin-v1' : kind === 'sng' ? 'sng-v1' : 'mtt-v1',
         } as any,
-        kind as any
+        kind === 'satellite' ? 'mtt' : (kind as any)
       );
 const noop = () => undefined;
 function Fixture() {
