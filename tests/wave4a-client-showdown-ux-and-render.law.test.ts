@@ -29,6 +29,7 @@
 import { describe, expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { POT_FLOAT_TAIL_MS, winningCardAwardResetAt } from '../src/utils/winningCardTiming';
 
 const ROOT = resolve(__dirname, '..');
 const read = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
@@ -37,9 +38,16 @@ const stripComments = (src: string) =>
 
 describe('Wave 4A Client Law: showdown hold, realtime scaling, GPU motion & render hygiene', () => {
   it('1. eliminates showdown hold double-count, aligns bets sweep, and guards completed-hand reset on all tables', () => {
-    const timing = stripComments(read('src/utils/winningCardTiming.ts'));
-    expect(timing).not.toContain('WINNING_CARDS_EXTRA_MS');
-    expect(timing).toContain('awardEndAt + POT_FLOAT_TAIL_MS');
+    expect(POT_FLOAT_TAIL_MS).toBe(400);
+    expect(winningCardAwardResetAt(12_000, { wentToShowdown: true, ritRuns: 1, speed: 1 })).toBe(
+      12_000 + POT_FLOAT_TAIL_MS
+    );
+    expect(winningCardAwardResetAt(12_000, { wentToShowdown: true, ritRuns: 2, speed: 0.75 })).toBe(
+      12_000 + POT_FLOAT_TAIL_MS
+    );
+    expect(winningCardAwardResetAt(12_000, { wentToShowdown: false, ritRuns: 1, speed: 1 })).toBe(
+      12_000 + POT_FLOAT_TAIL_MS
+    );
 
     const tp = stripComments(read('src/pages/TablePage.tsx'));
     expect(tp).toContain('HAND_COMPLETION.BETS_SWEEP_MS * getAnimationSpeed()');

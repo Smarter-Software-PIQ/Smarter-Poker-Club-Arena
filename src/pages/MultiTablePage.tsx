@@ -2922,11 +2922,12 @@ export default function MultiTablePage() {
      sit-out urgency would both have frozen at whatever second the last turn
      ended — which is precisely when a sat-out player has nothing else running.
      The most important clock on the page was the one that stopped. */
+  const nowMs = serverNow();
   const anyTurnLive = tables.some(
     (t) =>
       (t.isMyTurn && t.turnDeadlineMs !== undefined) ||
       // An expired decision is not a live clock (2026-09-04 second sweep).
-      (parseTimed(t.decision)?.at ?? 0) > serverNow() ||
+      (parseTimed(t.decision)?.at ?? 0) > nowMs ||
       !!t.timeBank ||
       t.sitOutDeadlineMs !== undefined
   );
