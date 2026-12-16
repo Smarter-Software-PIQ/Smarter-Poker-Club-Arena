@@ -4652,6 +4652,376 @@ test('Cobalt break screen, BB/8-digit tournament stacks, and folded note-marker 
     .toBe(true);
 });
 
+test('Cobalt Phase 2 lifecycle, PKO cap parity, 9-digit/non-US stacks, 130% zoom, and foldable/ultrawide viewports', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const built = await esbuild({
+    stdin: {
+      resolveDir: ROOT,
+      loader: 'tsx',
+      contents: `
+        import React, { useState } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import TournamentBreakScreen from './src/components/table/TournamentBreakScreen';
+        import AddOnModal from './src/components/table/AddOnModal';
+        import { TournamentCobaltFrame } from './src/components/tournament/TournamentCobaltFrame';
+        import { SeatPlayerName } from './src/components/table/SeatPlayerName';
+        import { SeatStackText } from './src/components/table/SeatStackText';
+
+        const mode = new URLSearchParams(location.search).get('mode') || 'lifecycle';
+        const root = createRoot(document.getElementById('root')!);
+
+        function LifecycleApp() {
+          const [stage, setStage] = useState<'playing' | 'break' | 'resumed'>('playing');
+          const [addOnOpen, setAddOnOpen] = useState(false);
+          const [addedOn, setAddedOn] = useState(false);
+          const [lastDrawer, setLastDrawer] = useState('');
+          const [dockCollapsed, setDockCollapsed] = useState(false);
+
+          return (
+            <div
+              className="table-page table-page--tournament"
+              data-seats="9"
+              data-hero="true"
+              data-tdock={dockCollapsed ? 'collapsed' : 'expanded'}
+              data-stage={stage}
+            >
+              <div className="table-area">
+                <div className="table-scaler">
+                  <div className="table-surface"></div>
+                </div>
+              </div>
+              <div className="action-panel-wrapper">
+                {stage === 'playing' && (
+                  <div className="table-tab-bar__rebuy-notice" data-testid="last-level-for-rebuy">
+                    Last Level For Rebuy
+                  </div>
+                )}
+                <div style={{ display: 'flex', gap: 6, padding: 6 }}>
+                  <button type="button" id="btn-start-break" onClick={() => setStage('break')}>
+                    Start Break
+                  </button>
+                  <button type="button" id="btn-resume" onClick={() => setStage('resumed')}>
+                    Resume Play
+                  </button>
+                  <span id="drawer-readout">{lastDrawer}</span>
+                </div>
+              </div>
+              <div
+                className="tournament-hud-bar tournament-dock tournament-cobalt"
+                data-collapsed={dockCollapsed ? 'true' : 'false'}
+                data-bubble-state="bubble"
+                onClick={() => setDockCollapsed((c) => !c)}
+              >
+                <span className="tournament-dock__art" aria-hidden="true">
+                  <TournamentCobaltFrame />
+                </span>
+                <button
+                  type="button"
+                  className="tournament-dock__line tournament-dock__line--toggle"
+                  aria-expanded={!dockCollapsed}
+                  aria-label={dockCollapsed ? 'Show Tournament Info' : 'Hide Tournament Info'}
+                >
+                  <span className="tournament-dock__status" aria-hidden="true">
+                    {dockCollapsed ? 'Level 14 · 500,000/1,000,000 · Last Hand' : 'On The Bubble'}
+                  </span>
+                  <span className="tournament-dock__chevron" aria-hidden="true">
+                    {dockCollapsed ? '\\u25B4' : '\\u25BE'}
+                  </span>
+                </button>
+                {!dockCollapsed && (
+                  <div className="tournament-dock__row">
+                    <div className="tournament-dock__primary">
+                      <div className="tournament-dock__stakes">
+                        <div className="tournament-dock__seg tournament-dock__seg--level">
+                          <span className="tournament-dock__label">Level</span>
+                          <span className="tournament-dock__value">14</span>
+                        </div>
+                        <div className="tournament-dock__seg tournament-dock__seg--wide tournament-dock__seg--blinds">
+                          <span className="tournament-dock__label">Blinds</span>
+                          <span className="tournament-dock__value">500,000 / 1,000,000</span>
+                        </div>
+                      </div>
+                      <div className="tournament-dock__seg tournament-dock__seg--wide tournament-dock__seg--clock">
+                        <span className="tournament-dock__label">Next</span>
+                        <span
+                          className="tournament-dock__value tournament-dock__value--clock"
+                          data-word-clock="true"
+                        >
+                          Last Hand
+                        </span>
+                      </div>
+                    </div>
+                    <div className="tournament-dock__standings">
+                      <div className="tournament-dock__seg">
+                        <span className="tournament-dock__label">Left</span>
+                        <span className="tournament-dock__value">12</span>
+                      </div>
+                      <div className="tournament-dock__seg">
+                        <span className="tournament-dock__label">Paid</span>
+                        <span className="tournament-dock__value">11</span>
+                      </div>
+                      <div className="tournament-dock__seg tournament-dock__seg--chips">
+                        <span className="tournament-dock__label">Avg</span>
+                        <span className="tournament-dock__value">42.5 BB</span>
+                      </div>
+                    </div>
+                  </div>
+                )}
+              </div>
+              {stage === 'break' && (
+                <TournamentBreakScreen
+                  isVisible={true}
+                  tournamentName="Sunday Deep Stack"
+                  phase="counting_down"
+                  breakTimeRemaining={45}
+                  nextLevel={{ level: 15, smallBlind: 600000, bigBlind: 1200000, ante: 120000 }}
+                  playersRemaining={12}
+                  totalPlayers={120}
+                  averageStack={42500000}
+                  prizePool={50000}
+                  addOnNotice={{ cost: 100, chips: 20000, asset: 'chips' }}
+                  onAddOn={addedOn ? undefined : () => setAddOnOpen(true)}
+                  onOpenTournamentLobby={(tab) => setLastDrawer('lobby:' + tab)}
+                  onOpenHandHistory={() => setLastDrawer('hand-history')}
+                />
+              )}
+              {addOnOpen && (
+                <AddOnModal
+                  isVisible={true}
+                  arenaAsset="chips"
+                  addOnCost={100}
+                  addOnFee={10}
+                  addOnChips={20000}
+                  walletBalance={500}
+                  timeRemaining={40}
+                  onAccept={async () => {
+                    setAddedOn(true);
+                    return true;
+                  }}
+                  onDecline={() => setAddOnOpen(false)}
+                />
+              )}
+            </div>
+          );
+        }
+
+        if (mode === 'pko-and-stacks') {
+          root.render(
+            <div className="table-page table-page--tournament" data-seats="9" data-hero="true">
+              <div
+                className="table-scaler"
+                style={{ '--table-w': '262px', '--table-h': '430px', width: 262, height: 430, position: 'relative' } as React.CSSProperties}
+              >
+                <div className="seat-wrapper seat-wrapper--hero" style={{ left: '50%', top: '82%' }}>
+                  <div className="seat seat--hero">
+                    <div className="seat__avatar-wrap"><div className="seat__avatar"></div></div>
+                    <div className="seat__bounty" id="bounty-hero"><span className="seat__bounty-val">125,000</span></div>
+                    <div className="seat__info" id="plate-hero-9d">
+                      <SeatPlayerName name="DeepRunHero" />
+                      <SeatStackText className="seat__stack notranslate" text="125,000,000" />
+                    </div>
+                  </div>
+                </div>
+                <div className="seat-wrapper seat-wrapper--cap" style={{ left: '34%', top: '12%' }}>
+                  <div className="seat" id="seat-cap-left">
+                    <div className="seat__avatar-wrap"><div className="seat__avatar"></div></div>
+                    <div className="seat__bounty" id="bounty-cap-left"><span className="seat__bounty-val">125,000</span></div>
+                    <div className="seat__info" id="plate-eu">
+                      <SeatPlayerName name="EuroGrinder" />
+                      <SeatStackText className="seat__stack notranslate" text="125.000.000" />
+                    </div>
+                  </div>
+                </div>
+                <div className="seat-wrapper seat-wrapper--cap" style={{ left: '66%', top: '12%' }}>
+                  <div className="seat seat--cards-right" id="seat-cap-right">
+                    <div className="seat__avatar-wrap"><div className="seat__avatar"></div></div>
+                    <div className="seat__bounty" id="bounty-cap-right"><span className="seat__bounty-val">?</span></div>
+                    <div className="seat__info" id="plate-nbsp-bb">
+                      <SeatPlayerName name="NarrowSpace" />
+                      <SeatStackText className="seat__stack notranslate" text="12,345 BB" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        } else {
+          root.render(<LifecycleApp />);
+        }
+      `,
+    },
+    bundle: true,
+    write: false,
+    jsx: 'automatic',
+    format: 'iife',
+    platform: 'browser',
+    loader: { '.css': 'empty' },
+    define: {
+      'import.meta.env': JSON.stringify({
+        VITE_SUPABASE_URL: 'https://dummy.supabase.co',
+        VITE_SUPABASE_ANON_KEY: 'fixture',
+        BASE_URL: '/',
+        DEV: true,
+      }),
+      'process.env.NODE_ENV': '"test"',
+    },
+  });
+
+  const fontFace = cobaltFontCss();
+  const styles =
+    fontFace +
+    css +
+    [
+      'src/components/tournament/TournamentCobalt.css',
+      'src/components/tournament/TournamentHUD.css',
+      'src/components/table/TournamentBreakScreen.css',
+      'src/components/table/AddOnModal.css',
+      'src/components/table/TableTabBar.css',
+    ]
+      .map((file) => readFileSync(resolve(ROOT, file), 'utf8'))
+      .join('\n');
+
+  await page.routeWebSocket('**/*', (socket) => socket.close());
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname === 'cobalt-phase2.fixture' && url.pathname === '/') {
+      return route.fulfill({
+        contentType: 'text/html',
+        body: `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${styles}</style></head><body><div id="root"></div></body></html>`,
+      });
+    }
+    if (url.pathname.startsWith('/assets/club-buttons/')) {
+      const art = resolve(ROOT, 'public', url.pathname.slice(1));
+      return route.fulfill({ status: 200, body: readFileSync(art), contentType: 'image/webp' });
+    }
+    return route.fulfill({ status: 204 });
+  });
+
+  // 1. Full Cobalt Lifecycle: Playing (Last-Rebuy + Bubble + BB Avg) -> Break + Quick Links -> AddOnModal -> Resume
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto('http://cobalt-phase2.fixture/?mode=lifecycle', {
+    waitUntil: 'domcontentloaded',
+  });
+  await page.addScriptTag({ content: built.outputFiles[0].text });
+  await loadCobaltFonts(page);
+  await expect(page.getByTestId('last-level-for-rebuy')).toBeVisible();
+  await expect(page.locator('.tournament-dock__status')).toHaveText('On The Bubble');
+  await expect(page.locator('.tournament-dock__seg--chips .tournament-dock__value')).toHaveText(
+    '42.5 BB'
+  );
+
+  await page.click('#btn-start-break');
+  await expect(page.locator('.break-screen__frame')).toBeVisible();
+  await page.getByRole('button', { name: 'Payouts' }).click();
+  await expect(page.locator('#drawer-readout')).toHaveText('lobby:rewards');
+  await page.getByRole('button', { name: 'Hand History' }).click();
+  await expect(page.locator('#drawer-readout')).toHaveText('hand-history');
+
+  await page.getByRole('button', { name: 'Add On Now' }).click();
+  await expect(page.getByRole('heading', { name: 'Add-On Available' })).toBeVisible();
+  await page.getByRole('button', { name: 'Accept For 110' }).click();
+  await expect(page.getByText(/Add-On Accepted/)).toBeVisible();
+  await page
+    .getByRole('dialog', { name: 'Add-On Available' })
+    .getByRole('button', { name: 'Close', exact: true })
+    .click();
+  await expect(page.getByRole('button', { name: 'Add On Now' })).toHaveCount(0);
+
+  await page.click('#btn-resume');
+  await expect(page.locator('.break-screen__frame')).toHaveCount(0);
+
+  // 2. PKO cap bounty outboard polarity, equal hero/opponent plate height, and 9-digit/non-US stacks at 320x568
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.goto('http://cobalt-phase2.fixture/?mode=pko-and-stacks', {
+    waitUntil: 'domcontentloaded',
+  });
+  await page.addScriptTag({ content: built.outputFiles[0].text });
+  await loadCobaltFonts(page);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const checkSingleLine = (id: string) => {
+          const plate = document.getElementById(id)!;
+          const text = plate.querySelector('.seat__stack-text')!;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+          const pBox = plate.getBoundingClientRect();
+          return (
+            rects.length > 0 &&
+            new Set(rects.map((r) => Math.round(r.top * 2) / 2)).size === 1 &&
+            rects.every((r) => r.left >= pBox.left - 0.5 && r.right <= pBox.right + 0.5)
+          );
+        };
+        const heroH = document.getElementById('plate-hero-9d')!.getBoundingClientRect().height;
+        const capH = document.getElementById('plate-eu')!.getBoundingClientRect().height;
+        const capLeftSeat = document.getElementById('seat-cap-left')!.getBoundingClientRect();
+        const capLeftBounty = document.getElementById('bounty-cap-left')!.getBoundingClientRect();
+        const capRightSeat = document.getElementById('seat-cap-right')!.getBoundingClientRect();
+        const capRightBounty = document.getElementById('bounty-cap-right')!.getBoundingClientRect();
+        return (
+          checkSingleLine('plate-hero-9d') &&
+          checkSingleLine('plate-eu') &&
+          checkSingleLine('plate-nbsp-bb') &&
+          Math.abs(heroH - capH) <= 1 &&
+          capLeftBounty.width <= 96.5 &&
+          capLeftBounty.left < capLeftSeat.left &&
+          capRightBounty.right > capRightSeat.right
+        );
+      })
+    )
+    .toBe(true);
+
+  // 3. Foldable (540x720, 717x512), Ultrawide (2560x1080), and 130% OS root font zoom
+  for (const [vw, vh, zoom] of [
+    [540, 720, '20.8px'],
+    [717, 512, '16px'],
+    [2560, 1080, '16px'],
+  ] as const) {
+    await page.setViewportSize({ width: vw, height: vh });
+    await page.goto('http://cobalt-phase2.fixture/?mode=lifecycle', {
+      waitUntil: 'domcontentloaded',
+    });
+    await page.addScriptTag({ content: built.outputFiles[0].text });
+    await loadCobaltFonts(page);
+    await page.evaluate((fz) => {
+      document.documentElement.style.fontSize = fz;
+    }, zoom);
+    const metrics = await page.evaluate(() => {
+      const dock = document.querySelector('.tournament-dock')!.getBoundingClientRect();
+      const clock = document
+        .querySelector('.tournament-dock__value--clock')!
+        .getBoundingClientRect();
+      const pageEl = document.querySelector('.table-page')!;
+      const scaler = document.querySelector('.table-scaler')!.getBoundingClientRect();
+      return {
+        dockW: dock.width,
+        dockH: dock.height,
+        dockInside:
+          dock.left >= -1 && dock.right <= innerWidth + 1 && dock.bottom <= innerHeight + 1,
+        clockInside:
+          clock.left >= dock.left - 1 &&
+          clock.right <= dock.right + 1 &&
+          clock.top >= dock.top - 1 &&
+          clock.bottom <= dock.bottom + 1,
+        flexDir: getComputedStyle(pageEl).flexDirection,
+        scalerW: scaler.width,
+      };
+    });
+    expect(metrics.dockInside, `${vw}x${vh} dock inside viewport`).toBe(true);
+    expect(metrics.clockInside, `${vw}x${vh} word-clock contained`).toBe(true);
+    if (vw === 717 && vh === 512) {
+      expect(metrics.flexDir).toBe('row');
+      expect(metrics.scalerW).toBeGreaterThanOrEqual(180);
+    }
+    if (vw === 2560) {
+      expect(metrics.dockW).toBeLessThanOrEqual(761);
+    }
+  }
+});
+
 // Dan 2026-11-22: every top chair stands on the rail. These real-component
 // cases are their own bounded group, ahead of the cold observer family below.
 // Inside that family they made its one default-mode group longer than a whole

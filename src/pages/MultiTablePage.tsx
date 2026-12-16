@@ -5912,7 +5912,12 @@ export default function MultiTablePage() {
     if (originIndex >= 0) {
       const existing = prev.find((t) => t.id === routeTableId);
       const admitted: TableInstance = existing
-        ? { ...existing, seated: true }
+        ? {
+            ...existing,
+            seated: true,
+            isTournament: true,
+            tournamentId: existing.tournamentId ?? admission.tournamentId,
+          }
         : {
             id: routeTableId,
             name: 'Your Tournament',
@@ -5921,6 +5926,8 @@ export default function MultiTablePage() {
             pot: 0,
             kind: 'table',
             seated: true,
+            isTournament: true,
+            tournamentId: admission.tournamentId,
           };
       const next = prev.flatMap((t, index) =>
         index === originIndex ? [admitted] : t.id === routeTableId ? [] : [t]
@@ -5948,6 +5955,9 @@ export default function MultiTablePage() {
       isMyTurn: false,
       pot: 0,
       kind: 'table',
+      ...(admission?.tournamentId
+        ? { isTournament: true, tournamentId: admission.tournamentId }
+        : {}),
     };
     // Lobby/Hub pages stay open, but do not consume a game subscription.
     // Three games plus the lobby must still admit the fourth game.
@@ -7075,6 +7085,7 @@ export default function MultiTablePage() {
                             openBuyInOnArrival={table.buyInRequested}
                             onTableInfoUpdate={getTableInfoCb(table.id)}
                             isMultiTable={true}
+                            isMultiTableSession={tables.filter(isTableTab).length > 1}
                             isTiledGrid={true}
                             isActive={idx === activeIndex && !hidden}
                             /* TILE VIEW: every tile is painted, so every tile is
@@ -7384,6 +7395,7 @@ export default function MultiTablePage() {
                           // player into the cashier (isMultiTable true when hidden
                           // so single-table mode is muted too).
                           isMultiTable={tables.length > 1 || hidden}
+                          isMultiTableSession={tables.filter(isTableTab).length > 1}
                           isTiledGrid={false}
                           isActive={idx === activeIndex && !hidden}
                           /* SINGLE VIEW: an inactive slot carries

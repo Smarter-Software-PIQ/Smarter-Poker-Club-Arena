@@ -126,7 +126,7 @@
   appearance: none;
   -webkit-appearance: none;
   cursor: pointer;
-  touch-action: manipulation;
+  touch-action: pan-x;
 }
 .tournament-dock__line--toggle:focus-visible,
 .tournament-dock__close:focus-visible {
@@ -148,6 +148,16 @@
   overflow: hidden;
   text-overflow: ellipsis;
   color: var(--cobalt-accent);
+}
+.tournament-dock[data-bubble-state='itm'] .tournament-dock__status {
+  color: #7ee8a2;
+}
+.tournament-dock[data-bubble-state='bubble'] .tournament-dock__status,
+.tournament-dock[data-syncing='true'] .tournament-dock__status {
+  color: #f6b84c;
+}
+.tournament-dock[data-hand-for-hand='true'] .tournament-dock__status {
+  color: #7be8ff;
 }
 .tournament-dock[data-closable='true'] .tournament-dock__status {
   right: 58px;
@@ -561,6 +571,20 @@
   }
   .tournament-dock[data-collapsed='true'] .tournament-dock__status {
     font-size: 10px;
+  }
+}
+
+@media (min-width: 481px) and (max-width: 768px) {
+  .tournament-dock__value--clock[data-word-clock='true'] {
+    font-size: clamp(11px, 2.2vw, 15px);
+    line-height: 1.05;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .tournament-dock,
+  .tournament-dock * {
+    transition-duration: 1ms !important;
   }
 }
 

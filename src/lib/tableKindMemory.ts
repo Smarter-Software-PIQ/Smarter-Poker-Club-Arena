@@ -15,8 +15,10 @@
  * simply falls back to the row, exactly as before.
  */
 const STORAGE_KEY = 'ca:table-kind:v1';
+const TOURNAMENT_ID_STORAGE_KEY = 'ca:table-tournament-id:v1';
 const MAX_REMEMBERED = 200;
 const memory = new Map<string, boolean>();
+const tournamentIdMemory = new Map<string, string>();
 
 function readStored(): Record<string, boolean> {
   try {
@@ -27,6 +29,42 @@ function readStored(): Record<string, boolean> {
   } catch {
     return {};
   }
+}
+
+function readStoredTournamentIds(): Record<string, string> {
+  try {
+    const raw = globalThis.sessionStorage?.getItem(TOURNAMENT_ID_STORAGE_KEY);
+    if (!raw) return {};
+    const parsed = JSON.parse(raw);
+    return parsed && typeof parsed === 'object' ? (parsed as Record<string, string>) : {};
+  } catch {
+    return {};
+  }
+}
+
+export function rememberTableTournamentId(
+  tableId: string | undefined | null,
+  tournamentId: string | undefined | null
+) {
+  if (!tableId || !tournamentId) return;
+  tournamentIdMemory.set(tableId, tournamentId);
+  try {
+    const stored = readStoredTournamentIds();
+    if (stored[tableId] === tournamentId) return;
+    stored[tableId] = tournamentId;
+    const keys = Object.keys(stored);
+    for (const key of keys.slice(0, Math.max(0, keys.length - MAX_REMEMBERED))) delete stored[key];
+    globalThis.sessionStorage?.setItem(TOURNAMENT_ID_STORAGE_KEY, JSON.stringify(stored));
+  } catch {
+    // Storage unavailable: the in-memory answer still covers a re-mount.
+  }
+}
+
+export function knownTableTournamentId(tableId: string | undefined | null): string | undefined {
+  if (!tableId) return undefined;
+  if (tournamentIdMemory.has(tableId)) return tournamentIdMemory.get(tableId);
+  const stored = readStoredTournamentIds()[tableId];
+  return typeof stored === 'string' && stored.length > 0 ? stored : undefined;
 }
 
 export function rememberTableIsTournament(
@@ -57,8 +95,10 @@ export function knownTableIsTournament(tableId: string | undefined | null): bool
 /** Test seam: forget everything this module remembers. */
 export function forgetTableKindsForTest() {
   memory.clear();
+  tournamentIdMemory.clear();
   try {
     globalThis.sessionStorage?.removeItem(STORAGE_KEY);
+    globalThis.sessionStorage?.removeItem(TOURNAMENT_ID_STORAGE_KEY);
   } catch {
     // ignore
   }
