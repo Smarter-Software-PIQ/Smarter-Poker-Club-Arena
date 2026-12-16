@@ -232,10 +232,6 @@
   font-weight: var(--fw-medium, 500);
   cursor: pointer;
 }
-.audit-log__refresh:hover:not(:disabled) {
-  color: var(--text-primary);
-  border-color: var(--fb-blue);
-}
 .audit-log__refresh:disabled {
   opacity: 0.6;
   cursor: default;
