@@ -304,6 +304,18 @@ export function registerObserverAvatarSizingCases(
           );
         const before = await measure();
         expect(Math.max(...before.heights) - Math.min(...before.heights)).toBeLessThan(0.05);
+        // Dan 2026-12-15: every occupied tournament plate shares identical width
+        // and height across all observer viewports (320, 467, 600, 652).
+        for (const panel of before.panels) {
+          expect(panel[2], `observer tournament plate width parity at ${width}px`).toBeCloseTo(
+            before.panels[0][2],
+            1
+          );
+          expect(panel[3], `observer tournament plate height parity at ${width}px`).toBeCloseTo(
+            before.panels[0][3],
+            1
+          );
+        }
         const footer = await page.locator('.spectator-footer-bar').boundingBox();
         for (const panel of before.panels.filter(
           (p) => p[0] < footer!.x + footer!.width && p[0] + p[2] > footer!.x
@@ -409,6 +421,11 @@ export function registerObserverAvatarSizingCases(
                 const reference = emptyBottom ? seated.artwork.slice(1) : seated.artwork;
                 const plates = emptyBottom ? seated.panels.slice(1) : seated.panels;
                 const heroPlate = seated.panels[0];
+                // Cash opponents MUST keep their compact dense-ring height (strictly
+                // shorter than the hero's full plate by >10px), so a cash regression
+                // cannot mask a tournament height error.
+                const cashOpponents = emptyBottom ? plates : plates.slice(1);
+                if (cashOpponents.some((p) => p[3] >= heroPlate[3] - 10)) return Infinity;
                 // Dan 2026-12-15: every occupied tournament plate matches the
                 // hero plate's width and height while cash opponents keep their
                 // compact dense-ring height. Because seats center on their
@@ -438,6 +455,45 @@ export function registerObserverAvatarSizingCases(
                 timeout: 10000,
                 message:
                   'every occupied portrait, hero-matched tournament nameplate center/size and the rail match the seated view within one layout pixel',
+              }
+            )
+            .toBeLessThanOrEqual(1);
+
+          // Direct Tournament-Observer vs Tournament-Seated 1:1 parity check:
+          // with both tables in tournament mode and dock closed, plateDeltaY is 0px.
+          await page.reload();
+          await page.evaluate(() => {
+            document.documentElement.dataset.tournament = 'true';
+            document.documentElement.dataset.spectator = 'false';
+            document.documentElement.dataset.emptyBottom = 'false';
+            document.documentElement.dataset.tdock = 'closed';
+          });
+          await page.addScriptTag({ content: fixtureJs });
+          await expect(page.locator('.seat--hero')).toHaveCount(1);
+          await expect
+            .poll(
+              async () => {
+                const seatedTournament = await measure();
+                if (seatedTournament.artwork.length !== 9) return Infinity;
+                const reference = emptyBottom
+                  ? seatedTournament.artwork.slice(1)
+                  : seatedTournament.artwork;
+                const plates = emptyBottom
+                  ? seatedTournament.panels.slice(1)
+                  : seatedTournament.panels;
+                return Math.max(
+                  ...before.artwork.flatMap((r, i) =>
+                    r.map((value, axis) => Math.abs(value - reference[i][axis]))
+                  ),
+                  ...before.panels.flatMap((p, i) =>
+                    p.map((value, axis) => Math.abs(value - plates[i][axis]))
+                  )
+                );
+              },
+              {
+                timeout: 10000,
+                message:
+                  'tournament observer and seated tournament share exact 0px-delta portrait and nameplate rectangles',
               }
             )
             .toBeLessThanOrEqual(1);

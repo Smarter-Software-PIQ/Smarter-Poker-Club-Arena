@@ -139,10 +139,13 @@ describe('the user collapse preference reclaims space without following hand sta
 
   it('uses two readable groups and the same painted Cobalt frame as the break screen', () => {
     const breakScreen = strip(read('src/components/table/TournamentBreakScreen.tsx'));
+    const cobaltFrame = strip(read('src/components/tournament/TournamentCobaltFrame.tsx'));
     const cobaltCss = strip(read('src/components/tournament/TournamentCobalt.css'));
     expect(HUD).toContain('tournament-dock__primary');
     expect(HUD).toContain('tournament-dock__standings');
     expect(HUD).toContain("import './TournamentCobalt.css'");
+    expect(HUD).toContain("data-closable={close ? 'true' : undefined}");
+    expect(cobaltFrame).toContain("import './TournamentCobalt.css'");
     expect(HUD).toMatch(
       /import\s*\{\s*TournamentCobaltFrame\s*\}\s*from '\.\/TournamentCobaltFrame'/
     );
@@ -154,6 +157,14 @@ describe('the user collapse preference reclaims space without following hand sta
     expect(chrome).toMatch(/position:\s*absolute/);
     expect(chrome).toMatch(/inset:\s*0/);
     expect(chrome).toMatch(/pointer-events:\s*none/);
+    expect(chrome).toMatch(/z-index:\s*-1/);
+    const dockRule = rule(DOCK_CSS, '.tournament-dock {');
+    expect(dockRule).toMatch(/isolation:\s*isolate/);
+    const closableChevron = rule(
+      DOCK_CSS,
+      ".tournament-dock[data-closable='true'] .tournament-dock__chevron {"
+    );
+    expect(closableChevron).toMatch(/right:\s*46px/);
     expect(DOCK_CSS).toContain('var(--cobalt-text)');
     expect(DOCK_CSS).not.toContain('tournament-rebuy-notice');
   });

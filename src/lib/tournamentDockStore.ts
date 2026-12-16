@@ -55,8 +55,18 @@ export function tournamentDockCollapsed(): boolean {
  * one dock. Installed with the first subscriber and removed with the last.
  */
 function onStorage(e: StorageEvent): void {
+  if (e.key === null) {
+    // localStorage.clear() from another tab resets both cached preferences.
+    const changed = collapsed !== false || closed !== false;
+    collapsed = false;
+    closed = false;
+    if (changed) for (const listener of Array.from(listeners)) listener();
+    return;
+  }
   if (e.key === CLOSED_KEY) {
-    closed = e.newValue === '1';
+    const nextClosed = e.newValue === '1';
+    if (nextClosed === closed) return;
+    closed = nextClosed;
     for (const listener of Array.from(listeners)) listener();
     return;
   }

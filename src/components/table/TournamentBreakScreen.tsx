@@ -10,7 +10,7 @@
  * - Average stack display
  */
 
-import React, { useState, useEffect, useMemo, useRef } from 'react';
+import React, { useState, useEffect, useId, useMemo, useRef } from 'react';
 import { createPortal } from 'react-dom';
 import { useMasterBusBroadcastChannel } from '../../hooks/useMasterBusBroadcastChannel';
 import { serverNow } from '../../utils/serverClock';
@@ -145,7 +145,6 @@ export interface TournamentBreakScreenProps {
   myPlayer?: TournamentPlayer;
   prizePool?: number;
   currency?: string;
-  onDismiss?: () => void;
   /** Tables of this tournament still finishing their last hand (Dan 2026-11-07). */
   tablesFinishing?: number | null;
   /** The break overlaps the daily engine update and ends when it ends. */
@@ -208,14 +207,21 @@ function TournamentBreakScreenImpl({
   myPlayer: myPlayerProp,
   prizePool: prizePoolProp,
   currency = '',
-  onDismiss,
   tablesFinishing = null,
   extendedForDailyUpdate = false,
 }: TournamentBreakScreenProps) {
+  const breakTitleId = useId();
+  const hasAddOnNotice = Boolean(addOnNotice);
   const [minimized, setMinimized] = useState(false);
+  const userToggledRef = useRef<'minimized' | 'expanded' | null>(null);
+  const minimizedBtnRef = useRef<HTMLButtonElement | null>(null);
+  const dialogCloseRef = useRef<HTMLButtonElement | null>(null);
   useEffect(() => {
-    if (isVisible) setMinimized(false);
-  }, [isVisible, tournamentId, !!addOnNotice, breakEndsAtMs]);
+    if (isVisible) {
+      userToggledRef.current = null;
+      setMinimized(false);
+    }
+  }, [isVisible, tournamentId, hasAddOnNotice]);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -226,6 +232,12 @@ function TournamentBreakScreenImpl({
   const sharing = useRef(false);
   const [shareMessage, setShareMessage] = useState('');
   const [shareFallbackUrl, setShareFallbackUrl] = useState('');
+  const [addOnFeedFailed, setAddOnFeedFailed] = useState(false);
+  useEffect(() => {
+    setShareMessage('');
+    setShareFallbackUrl('');
+    setAddOnFeedFailed(false);
+  }, [isVisible, tournamentId, hasAddOnNotice]);
   /* The link carries the sender's club code (2026-11-22), read while the
      break screen is up so the tap goes straight to the share sheet. */
   const shareInviteCode = useTournamentSenderInviteCode({ tournamentId }, heroUserId, isVisible);
@@ -273,9 +285,9 @@ function TournamentBreakScreenImpl({
     topPlayers: TournamentPlayer[];
     myPlayer?: TournamentPlayer;
     heroIsEntrant: boolean;
+    heroAddedOn: boolean;
   } | null>(null);
   const refreshFacts = useRef<(() => void) | null>(null);
-  const [addOnFeedFailed, setAddOnFeedFailed] = useState(false);
   useMasterBusBroadcastChannel({
     channelName:
       isVisible && addOnNotice && tournamentId ? `tournament-purchases:${tournamentId}` : null,
@@ -449,6 +461,11 @@ function TournamentBreakScreenImpl({
             (pRes.data as Array<{ user_id?: string }>).some(
               (r) => String(r.user_id ?? '') === heroUserId
             ),
+          heroAddedOn:
+            !!heroUserId &&
+            (pRes.data as Array<{ user_id?: string; add_on?: boolean | null }>).some(
+              (r) => String(r.user_id ?? '') === heroUserId && r.add_on === true
+            ),
         });
       } catch (err) {
         if (mounted && !pending) {
@@ -529,11 +546,27 @@ function TournamentBreakScreenImpl({
       : 0;
   const hasValidEndTime =
     typeof breakEndsAtMs === 'number' && Number.isFinite(breakEndsAtMs) && breakEndsAtMs > 0;
-  const [displayTime, setDisplayTime] = useState(() =>
-    breakEndsAtMs != null && Number.isFinite(breakEndsAtMs) && breakEndsAtMs > 0
+  // Seed a wall-clock fallback deadline once per relative countdown entry so
+  // `last_hand -> counting_down` never flashes a stale 0s unmount frame and
+  // tab hide/restore subtracts real elapsed time instead of resetting.
+  const fallbackKey = `${tournamentId ?? ''}|${hasAddOnNotice ? 'addon' : 'break'}|${safeBreakTimeRemaining}`;
+  const fallbackEndMsRef = useRef<{ key: string; endsAtMs: number } | null>(null);
+  if (!isVisible || !countingDown || hasValidEndTime) {
+    fallbackEndMsRef.current = null;
+  } else if (fallbackEndMsRef.current === null || fallbackEndMsRef.current.key !== fallbackKey) {
+    fallbackEndMsRef.current = {
+      key: fallbackKey,
+      endsAtMs: serverNow() + safeBreakTimeRemaining * 1000,
+    };
+  }
+  const [, setClockTick] = useState(0);
+  const displayTime = !countingDown
+    ? 0
+    : hasValidEndTime
       ? Math.max(0, Math.round((breakEndsAtMs - serverNow()) / 1000))
-      : safeBreakTimeRemaining
-  );
+      : fallbackEndMsRef.current !== null
+        ? Math.max(0, Math.round((fallbackEndMsRef.current.endsAtMs - serverNow()) / 1000))
+        : 0;
 
   /**
    * Tick against the wall clock, not by subtracting one.
@@ -547,32 +580,15 @@ function TournamentBreakScreenImpl({
    * so the display cannot drift and re-seeding is automatic.
    */
   useEffect(() => {
-    if (!isVisible || !countingDown) {
-      if (!countingDown) setDisplayTime(0);
-      return;
-    }
-    const read = () =>
-      breakEndsAtMs != null && Number.isFinite(breakEndsAtMs) && breakEndsAtMs > 0
-        ? Math.max(0, Math.round((breakEndsAtMs - serverNow()) / 1000))
-        : Math.max(0, safeBreakTimeRemaining);
-    setDisplayTime(read());
-    // Without an absolute end time all we can do is count the seeded value
-    // down, but the seed is re-sent when the countdown truly starts.
-    let fallback = read();
+    if (!isVisible || !countingDown) return;
+    const bump = () => setClockTick((n) => (n + 1) % 1000000);
     const timer = setInterval(() => {
       if (typeof document !== 'undefined' && document.hidden) return;
-      if (hasValidEndTime) {
-        setDisplayTime(read());
-      } else {
-        fallback = Math.max(0, fallback - 1);
-        setDisplayTime(fallback);
-      }
+      bump();
     }, 1000);
 
     const onVisible = () => {
-      if (!document.hidden) {
-        setDisplayTime(read());
-      }
+      if (!document.hidden) bump();
     };
     document.addEventListener('visibilitychange', onVisible);
 
@@ -581,6 +597,49 @@ function TournamentBreakScreenImpl({
       document.removeEventListener('visibilitychange', onVisible);
     };
   }, [isVisible, countingDown, hasValidEndTime, breakEndsAtMs, safeBreakTimeRemaining]);
+
+  const dialogOpen =
+    isVisible &&
+    !(countingDown && displayTime <= 0) &&
+    !(!countingDown && heroHandLive) &&
+    !minimized;
+
+  useEffect(() => {
+    if (!dialogOpen) return;
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key !== 'Escape' || event.defaultPrevented) return;
+      // Do not dismiss the break screen underneath a modal dialog (e.g. AddOnModal).
+      if (document.querySelector('[role="dialog"][aria-modal="true"]')) return;
+      event.preventDefault();
+      userToggledRef.current = 'minimized';
+      setMinimized(true);
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, [dialogOpen]);
+
+  const prevMinimizedRef = useRef(minimized);
+  useEffect(() => {
+    const wasMinimized = prevMinimizedRef.current;
+    prevMinimizedRef.current = minimized;
+    if (!isVisible || (countingDown && displayTime <= 0) || (!countingDown && heroHandLive)) return;
+    if (minimized && !wasMinimized) {
+      userToggledRef.current = null;
+      minimizedBtnRef.current?.focus();
+    } else if (!minimized && wasMinimized && userToggledRef.current === 'expanded') {
+      userToggledRef.current = null;
+      dialogCloseRef.current?.focus();
+    }
+  }, [isVisible, minimized, countingDown, displayTime, heroHandLive]);
+
+  const minimizeScreen = () => {
+    userToggledRef.current = 'minimized';
+    setMinimized(true);
+  };
+  const expandScreen = () => {
+    userToggledRef.current = 'expanded';
+    setMinimized(false);
+  };
 
   /**
    * The ring and the bar are a fraction of THIS BREAK, not of the next blind
@@ -609,7 +668,15 @@ function TournamentBreakScreenImpl({
     countingDown && displayTime <= 10
       ? 'var(--cobalt-text, #f4f7fb)'
       : 'var(--cobalt-accent, #45adff)';
-  const waitingForResume = countingDown && displayTime === 0;
+  const heroAddedOn = currentFacts?.heroAddedOn === true;
+  const heroIsRailSpectator =
+    Boolean(heroUserId) &&
+    currentFacts !== null &&
+    currentFacts.playersRemaining > 0 &&
+    !currentFacts.heroIsEntrant;
+  const canPresentAddOnAction = Boolean(
+    addOnNotice && onAddOn && !heroAddedOn && !heroIsRailSpectator
+  );
 
   // Expiry retires this presentation only. The engine still owns all play
   // and pause authority, including a delayed resume.
@@ -656,9 +723,10 @@ function TournamentBreakScreenImpl({
        the last-hand label nor a growing add-on count can overlap the rim. */
     const button = addOnNotice ? (
       <button
+        ref={minimizedBtnRef}
         type="button"
         className={`break-screen__minimized tournament-cobalt break-screen__minimized--addon${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
-        onClick={() => setMinimized(false)}
+        onClick={expandScreen}
         aria-label="Open Break Screen"
       >
         <TournamentCobaltFrame variant="break" />
@@ -680,9 +748,10 @@ function TournamentBreakScreenImpl({
       </button>
     ) : (
       <button
+        ref={minimizedBtnRef}
         type="button"
         className={`break-screen__minimized tournament-cobalt${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
-        onClick={() => setMinimized(false)}
+        onClick={expandScreen}
         aria-label="Open Break Screen"
       >
         <TournamentCobaltFrame variant="break" />
@@ -707,7 +776,7 @@ function TournamentBreakScreenImpl({
        THE TIMER." While the add-on period is counting down, the minimized
        clock carries an Add On button directly beneath it. It opens the same
        confirmed, price-bound offer modal as the break card's button. */
-    if (addOnNotice && onAddOn && countingDown) {
+    if (canPresentAddOnAction && countingDown) {
       const stack = (
         <div
           className={`break-screen__minimized-stack tournament-cobalt${tableAnchor ? ' break-screen__minimized-stack--on-table' : ''}`}
@@ -734,9 +803,9 @@ function TournamentBreakScreenImpl({
       role="dialog"
       data-popup-chassis="none"
       aria-modal="false"
-      aria-labelledby="break-title"
+      aria-labelledby={breakTitleId}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') setMinimized(true);
+        if (event.key === 'Escape') minimizeScreen();
       }}
     >
       <div className="break-screen__frame">
@@ -744,15 +813,19 @@ function TournamentBreakScreenImpl({
         <div className="break-screen__content">
           <TournamentBreakBrand />
           <button
+            ref={dialogCloseRef}
             type="button"
             className="break-screen__close"
             aria-label="Close"
             onClick={() => setMinimized(true)}
           >
+            <span className="break-screen__close-fallback" aria-hidden="true">
+              ×
+            </span>
             <TournamentCobaltCloseArt />
           </button>
           <header className="break-screen__header">
-            <h1 id="break-title" className="break-screen__title">
+            <h1 id={breakTitleId} className="break-screen__title">
               {breakConsoleTitle(!!addOnNotice, extendedForDailyUpdate)}
             </h1>
             <button
@@ -908,7 +981,7 @@ function TournamentBreakScreenImpl({
               modal the persisted window uses; it is enabled only while the
               60-second period is running, because the purchase window does not
               exist before every table has parked. */}
-            {addOnNotice && onAddOn && (
+            {canPresentAddOnAction && (
               <button
                 type="button"
                 className="break-screen__addon-btn"
@@ -920,18 +993,20 @@ function TournamentBreakScreenImpl({
                 <span>{countingDown ? 'Add On Now' : 'Waiting For All Tables'}</span>
               </button>
             )}
-            {addOnNotice && !onAddOn && (
+            {addOnNotice && !canPresentAddOnAction && (
               <div className="break-screen__waiting">
                 <TournamentCobaltFrame variant="silver" />
-                <span>{countingDown ? 'All Tables Paused' : 'Waiting For All Tables'}</span>
+                <span>
+                  {heroAddedOn
+                    ? 'Add-On Taken'
+                    : countingDown
+                      ? 'All Tables Paused'
+                      : 'Waiting For All Tables'}
+                </span>
               </div>
             )}
             {!addOnNotice && (
-              <button
-                type="button"
-                className="break-screen__view-table"
-                onClick={() => setMinimized(true)}
-              >
+              <button type="button" className="break-screen__view-table" onClick={minimizeScreen}>
                 <TournamentCobaltFrame variant="silver" />
                 View Table
               </button>
@@ -942,9 +1017,7 @@ function TournamentBreakScreenImpl({
                 ? addOnNotice
                   ? '60-Second Add-On Starts When All Tables Finish'
                   : 'Break Starts When Every Table Finishes'
-                : waitingForResume
-                  ? 'Waiting For Play To Resume'
-                  : 'Play Resumes Automatically'}
+                : 'Play Resumes Automatically'}
             </p>
 
             <div className="break-screen__stats">

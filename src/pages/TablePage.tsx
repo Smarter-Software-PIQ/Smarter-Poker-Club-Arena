@@ -6542,8 +6542,11 @@ function LiveTablePage({
    * replayable, so those lifecycle edges must be able to ask the tournament
    * row instead of hoping the original ADDON_PERIOD_START frame survived.
    */
-  const refreshPersistedAddOnOfferRef = useRef<(() => Promise<void>) | null>(null);
+  const refreshPersistedAddOnOfferRef = useRef<
+    (() => Promise<{ opened: boolean; reason?: string }>) | null
+  >(null);
   const addOnOfferRetiredRef = useRef(false);
+  const addOnOpeningRef = useRef(false);
 
   /**
    * Sit out for real.
@@ -12676,7 +12679,8 @@ function LiveTablePage({
 
   // Handle tournament add-on
   const handleTournamentAddOn = async () => {
-    if (!tableState.tournamentId || !userId || rebuyProcessing) return;
+    if (!tableState.tournamentId || !userId || rebuyProcessing || addOnOpeningRef.current) return;
+    addOnOpeningRef.current = true;
     try {
       // This menu action opens the same confirmed, price-bound offer used by
       // the persisted/realtime add-on window. It must never be a second direct
@@ -12692,9 +12696,14 @@ function LiveTablePage({
         toast.error('Add-On Details Are Still Loading');
         return;
       }
-      await refreshOffer();
+      const outcome = await refreshOffer();
+      if (!outcome.opened && outcome.reason) {
+        toast.error(outcome.reason);
+      }
     } catch (err) {
       toast?.error((err as Error).message || 'Could Not Load Add-On Details');
+    } finally {
+      addOnOpeningRef.current = false;
     }
   };
 
@@ -17589,15 +17598,19 @@ function LiveTablePage({
          * essential because Realtime broadcasts are not replayed: a player
          * who refreshed during an open window previously lost the offer even
          * though the server and database still accepted it. */
-        const presentAddOnOffer = async (addonData: Record<string, unknown>) => {
-          if (addOnPurchasePendingRef.current) return;
+        const presentAddOnOffer = async (
+          addonData: Record<string, unknown>
+        ): Promise<{ opened: boolean; reason?: string }> => {
+          if (addOnPurchasePendingRef.current) return { opened: false };
           const presentationEpoch = ++addOnPresentationEpochRef.current;
           try {
             // Tournament broadcasts are visible to rails as well as players.
             // Prove the viewer still owns an eligible result row and a live
             // seat before painting a purchase control. Run all three reads in
             // parallel so reconnect recovery adds no serial network waterfall.
-            if (!userId || userId === 'guest' || !table.tournament_id || !tableId) return;
+            if (!userId || userId === 'guest' || !table.tournament_id || !tableId) {
+              return { opened: false, reason: 'Add-On Is Only Available To Seated Players' };
+            }
             const [balance, playerProof, seatProof] = await Promise.all([
               readTableFundingBalance(userId, { tableId }),
               supabase
@@ -17620,15 +17633,16 @@ function LiveTablePage({
                 'TablePage.addOnEligibility',
                 { userId, tableId, tournamentId: table.tournament_id }
               );
-              return;
+              return {
+                opened: false,
+                reason: 'Could Not Verify Add-On Eligibility. Please Try Again.',
+              };
             }
-            if (
-              !playerProof.data ||
-              playerProof.data.status !== 'playing' ||
-              playerProof.data.add_on === true ||
-              !seatProof.data
-            ) {
-              return;
+            if (playerProof.data?.add_on === true) {
+              return { opened: false, reason: 'Add-On Already Taken' };
+            }
+            if (!playerProof.data || playerProof.data.status !== 'playing' || !seatProof.data) {
+              return { opened: false, reason: 'Add-On Is Only Available To Seated Players' };
             }
             if (balance.balance === null) {
               reportError(
@@ -17659,26 +17673,27 @@ function LiveTablePage({
                 new Error('ADDON_PERIOD_START has no complete authoritative quote'),
                 'TablePage.Addon_period_missing_quote'
               );
-              return;
+              return { opened: false, reason: 'Could Not Load Add-On Details' };
             }
 
             const resolvedEndMs = Date.parse(String(addonData.endsAt ?? ''));
             const remainingSeconds = Number.isFinite(resolvedEndMs)
-              ? Math.max(0, Math.ceil((resolvedEndMs - Date.now()) / 1000))
+              ? Math.max(0, Math.ceil((resolvedEndMs - serverNow()) / 1000))
               : 0;
             if (remainingSeconds <= 0) {
               reportError(
                 new Error('ADDON_PERIOD_START has no live persisted deadline'),
                 'TablePage.Addon_period_missing_deadline'
               );
-              return;
+              return { opened: false, reason: 'Add-On Period Has Ended' };
             }
             if (
               !isMounted ||
               presentationEpoch !== addOnPresentationEpochRef.current ||
               addOnPurchasePendingRef.current
-            )
-              return;
+            ) {
+              return { opened: false };
+            }
             setAddOnPeriod({
               active: true,
               addOnCost: cost,
@@ -17688,14 +17703,16 @@ function LiveTablePage({
               endsAtMs: resolvedEndMs,
               timeRemaining: remainingSeconds,
             });
+            return { opened: true };
           } catch (error) {
             reportError(error, 'TablePage.Addon_period_wallet_fetch_error');
+            return { opened: false, reason: 'Could Not Load Add-On Details' };
           }
         };
 
         const presentPersistedAddOnOffer = async (
           tournamentRow: Record<string, unknown> | null
-        ) => {
+        ): Promise<{ opened: boolean; reason?: string }> => {
           if (tournamentRow && !addOnPurchasePendingRef.current) {
             const rowStatus = String(tournamentRow.status ?? '').toUpperCase();
             if (
@@ -17707,17 +17724,18 @@ function LiveTablePage({
               addOnOfferRetiredRef.current = true;
             }
           }
+          const now = serverNow();
           const startsAt = Date.parse(String(tournamentRow?.addon_period_started_at ?? ''));
           const endsAt = Date.parse(String(tournamentRow?.addon_period_ends_at ?? ''));
           const windowIsOpen =
             tournamentRow?.addon_period_triggered === true &&
             tournamentRow.add_on_available === true &&
             tournamentRow.prize_pool_finalized !== true &&
-            tournamentAddOnEntryBoundaryPassed(tournamentRow, Date.now()) &&
+            tournamentAddOnEntryBoundaryPassed(tournamentRow, now) &&
             Number.isFinite(startsAt) &&
             Number.isFinite(endsAt) &&
-            startsAt <= Date.now() &&
-            endsAt > Date.now();
+            startsAt <= now &&
+            endsAt > now;
 
           if (!windowIsOpen) {
             // Invalidate an affordability/eligibility read already in flight.
@@ -17726,10 +17744,10 @@ function LiveTablePage({
             addOnPresentationEpochRef.current += 1;
             if (isMounted && !addOnPurchasePendingRef.current)
               setAddOnPeriod((prev) => ({ ...prev, active: false }));
-            return;
+            return { opened: false, reason: 'Add-On Period Is Not Open' };
           }
 
-          await presentAddOnOffer({
+          return await presentAddOnOffer({
             addOnCost: tournamentRow?.addon_cost ?? tournamentRow?.buy_in_amount,
             /* What the money core pays: addon_chips (the starting stack on every
                event created or corrected since Dan's 2026-11-01 ruling). */
@@ -17740,8 +17758,13 @@ function LiveTablePage({
           });
         };
 
-        const refreshPersistedAddOnOffer = async () => {
-          if (!table.tournament_id || !isMounted || addOnOfferRetiredRef.current) return;
+        const refreshPersistedAddOnOffer = async (): Promise<{
+          opened: boolean;
+          reason?: string;
+        }> => {
+          if (!table.tournament_id || !isMounted || addOnOfferRetiredRef.current) {
+            return { opened: false, reason: 'Add-On Is Not Available' };
+          }
           const { data, error } = await supabase
             .from('tournaments')
             .select(
@@ -17749,15 +17772,15 @@ function LiveTablePage({
             )
             .eq('id', table.tournament_id)
             .maybeSingle();
-          if (!isMounted) return;
+          if (!isMounted) return { opened: false };
           if (error) {
             reportError(error, 'TablePage.refreshPersistedAddOnOffer', {
               tournamentId: table.tournament_id,
               tableId,
             });
-            return;
+            return { opened: false, reason: 'Could Not Load Add-On Details' };
           }
-          await presentPersistedAddOnOffer((data as Record<string, unknown> | null) ?? null);
+          return await presentPersistedAddOnOffer((data as Record<string, unknown> | null) ?? null);
         };
         refreshPersistedAddOnOfferRef.current = refreshPersistedAddOnOffer;
 
@@ -36115,6 +36138,7 @@ function LiveTablePage({
       <TableModalsLayer
         cashStatsClusterId={lightningRoom?.clusterId}
         isActive={isActive}
+        tableVisible={isVisible}
         /* THE DIAMONDS-TO-CHIPS DOOR (Dan 2026-09-10). The club the player
            came in through, never the union that hosts the table: membership,
            and therefore the games' own admission check, is against that one.

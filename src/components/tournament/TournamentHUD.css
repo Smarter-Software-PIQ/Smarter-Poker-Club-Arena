@@ -37,6 +37,12 @@
 .table-page.table-page--tournament[data-hero='true'] .action-panel-wrapper {
   min-height: calc(var(--sp-bottom-row-h, 96px) + var(--sp-tdock-clearance) + var(--sp-tdock-now));
 }
+.table-page--tournament .action-panel-wrapper > .spectator-footer-bar {
+  padding-bottom: 12px;
+}
+.table-page--tournament .action-panel-wrapper > .footer-action-bar {
+  padding-bottom: 10px;
+}
 .table-page--tournament.ca-raising .action-panel-wrapper {
   height: calc(var(--sp-bottom-row-h, 96px) + var(--sp-tdock-clearance) + var(--sp-tdock-now));
 }
@@ -55,8 +61,17 @@
   --dock-inset-y: 3px;
   --dock-heading-h: clamp(12px, calc(var(--sp-action-btn-h, 70px) * 0.22), 16px);
   --dock-footer-h: clamp(9px, calc(var(--sp-action-btn-h, 70px) * 0.15), 12px);
-  --dock-number-size: clamp(16px, calc(var(--sp-action-btn-h, 70px) * 0.33), 23px);
   --dock-label-size: clamp(9px, calc(var(--sp-action-btn-h, 70px) * 0.18), 13px);
+  --dock-number-size: min(
+    clamp(16px, calc(var(--sp-action-btn-h, 70px) * 0.33), 23px),
+    max(
+      11px,
+      calc(
+        var(--sp-action-btn-h, 70px) - 2 * var(--dock-inset-y) - var(--dock-heading-h) -
+          var(--dock-footer-h) - var(--dock-label-size)
+      )
+    )
+  );
   position: fixed;
   isolation: isolate;
   left: 0;
@@ -122,25 +137,35 @@
   position: absolute;
   top: var(--dock-inset-y);
   left: 64px;
-  right: 44px;
+  right: 28px;
   height: var(--dock-heading-h);
-  display: flex;
-  justify-content: center;
-  align-items: center;
+  display: block;
+  line-height: var(--dock-heading-h);
+  text-align: center;
   font-size: var(--dock-label-size);
   font-weight: 800;
   white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
   color: var(--cobalt-accent);
+}
+.tournament-dock[data-closable='true'] .tournament-dock__status {
+  right: 58px;
 }
 .tournament-dock__chevron {
   position: absolute;
   top: var(--dock-inset-y);
-  right: 29px;
+  right: 14px;
   height: var(--dock-heading-h);
   display: grid;
   place-items: center;
   font-size: 11px;
   color: var(--cobalt-accent);
+}
+/* Keep the collapse chevron strictly outside the 44px close button hit box so
+   tapping the chevron always toggles collapse rather than closing the dock. */
+.tournament-dock[data-closable='true'] .tournament-dock__chevron {
+  right: 46px;
 }
 .tournament-dock__row {
   position: relative;
@@ -246,7 +271,19 @@
   color: var(--cobalt-text);
 }
 .tournament-dock__value--clock {
-  font-size: var(--dock-clock-size, clamp(20px, calc(var(--sp-action-btn-h, 70px) * 0.36), 40px));
+  font-size: var(
+    --dock-clock-size,
+    min(
+      clamp(16px, calc(var(--sp-action-btn-h, 70px) * 0.36), 40px),
+      max(
+        14px,
+        calc(
+          var(--sp-action-btn-h, 70px) - 2 * var(--dock-inset-y) - var(--dock-heading-h) -
+            var(--dock-footer-h)
+        )
+      )
+    )
+  );
   letter-spacing: -0.02em;
 }
 .tournament-dock__seg--satellite .tournament-dock__value {
@@ -263,6 +300,9 @@
   align-items: center;
   justify-content: center;
   min-height: 0;
+  padding-inline: 6px;
+  overflow: hidden;
+  white-space: nowrap;
   color: var(--cobalt-text);
   background: var(--cobalt-header);
   border-top: 1px solid var(--cobalt-line);
@@ -270,6 +310,12 @@
   font-size: 10px;
   font-weight: 600;
   text-align: center;
+}
+.tournament-dock__footer-line {
+  display: block;
+  width: 100%;
+  line-height: 1;
+  overflow: hidden;
 }
 .tournament-dock__fit-zone {
   width: 100%;
@@ -298,9 +344,10 @@
   width: 44px;
   height: 44px;
   z-index: 2;
-  padding: var(--dock-inset-y) 6px 0 21px;
+  padding: var(--dock-inset-y) 8px 0 22px;
   display: flex;
   align-items: flex-start;
+  justify-content: flex-end;
   border: 0;
   background: transparent;
   color: var(--cobalt-text);
@@ -314,10 +361,14 @@
   height: auto;
 }
 .tournament-dock[data-collapsed='true'] .tournament-dock__status {
-  inset: 0 44px 0 12px;
+  inset: 0 30px 0 12px;
   height: 100%;
+  line-height: var(--sp-tdock-collapsed, 44px);
   font-size: 12px;
   color: var(--cobalt-text);
+}
+.tournament-dock[data-collapsed='true'][data-closable='true'] .tournament-dock__status {
+  right: 58px;
 }
 .tournament-dock[data-collapsed='true'] .tournament-dock__chevron {
   top: 0;
@@ -374,6 +425,9 @@
     left: 22px;
     font-size: 13px;
   }
+  .tournament-dock__value--clock[data-word-clock='true'] {
+    font-size: clamp(16px, calc(var(--sp-action-btn-h, 96px) * 0.24), 24px);
+  }
   .tournament-dock__seg--level {
     position: static;
     height: auto;
@@ -409,6 +463,7 @@
   }
   .tournament-dock__seg--satellite .tournament-dock__value {
     font-size: 10px;
+    white-space: nowrap;
   }
   .tournament-dock__footer {
     font-size: 11px;
@@ -454,12 +509,21 @@
   }
   .tournament-dock__status {
     left: 48px;
-    right: 35px;
+    right: 26px;
     font-size: 9px;
   }
+  .tournament-dock[data-closable='true'] .tournament-dock__status {
+    right: 56px;
+  }
   .tournament-dock__chevron {
-    right: 24px;
+    right: 12px;
     font-size: 9px;
+  }
+  .tournament-dock[data-closable='true'] .tournament-dock__chevron {
+    right: 45px;
+  }
+  .tournament-dock[data-collapsed='true'] .tournament-dock__status {
+    font-size: 11px;
   }
   .tournament-dock__standings > .tournament-dock__seg {
     gap: 0;
@@ -476,6 +540,7 @@
   }
   .tournament-dock__seg--satellite .tournament-dock__value {
     font-size: 9px;
+    white-space: nowrap;
   }
   .tournament-dock__footer {
     font-size: 9px;
@@ -484,6 +549,7 @@
 
 @media (max-width: 340px) and (orientation: portrait) {
   .tournament-dock {
+    --dock-label-size: 8px;
     --dock-number-size: 15px;
     --dock-heading-h: 10px;
   }
@@ -492,5 +558,26 @@
   .tournament-dock__seg--level .tournament-dock__label,
   .tournament-dock__seg--level .tournament-dock__value {
     font-size: 8px;
+  }
+  .tournament-dock[data-collapsed='true'] .tournament-dock__status {
+    font-size: 10px;
+  }
+}
+
+@media (forced-colors: active) {
+  .tournament-dock {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .tournament-dock__line::before,
+  .tournament-dock__footer {
+    border-color: CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .tournament-dock__close {
+    border: 1px solid ButtonBorder;
+    color: ButtonText;
   }
 }

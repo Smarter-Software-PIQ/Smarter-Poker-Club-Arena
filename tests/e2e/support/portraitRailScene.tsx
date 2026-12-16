@@ -199,11 +199,12 @@ export function Review({
               action === 'none' ? 'none' : action === 'active' ? 'active' : 'waiting'
             }
             data-tdock={
-              tournament && dockCollapsed !== undefined
+              document.documentElement.dataset.tdock ||
+              (tournament && dockCollapsed !== undefined
                 ? dockCollapsed
                   ? 'collapsed'
                   : 'expanded'
-                : undefined
+                : undefined)
             }
             data-bbj-mini={jackpot === 'mini' ? '1' : '0'}
             data-tournament-side-lanes={outboardTournamentSideLanes ? 'true' : undefined}

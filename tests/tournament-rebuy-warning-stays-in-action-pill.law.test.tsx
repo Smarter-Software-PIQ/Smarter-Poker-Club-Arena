@@ -162,6 +162,22 @@ describe('the existing tournament entry window owns the final-level signal', () 
     expect(isLastRebuyLevel({ ...running, status: 'PAUSED' }, now)).toBe(false);
   });
 
+  it('honors a shorter rebuy_levels cap and suppresses the notice once hero exhausts max_rebuys', () => {
+    const shorterRebuy = { ...running, late_reg_levels: 9, rebuy_levels: 6 };
+    expect(isLastRebuyLevel({ ...shorterRebuy, current_level: 4 }, now)).toBe(false);
+    expect(isLastRebuyLevel({ ...shorterRebuy, current_level: 5 }, now)).toBe(true);
+    expect(isLastRebuyLevel({ ...shorterRebuy, current_level: 6 }, now)).toBe(false);
+    expect(isLastRebuyLevel({ ...shorterRebuy, current_level: 8 }, now)).toBe(false);
+    // Max rebuys exhausted (including explicit 0 cap per SQL process_tournament_rebuy)
+    // suppresses the pill while null / undefined remain unlimited.
+    expect(isLastRebuyLevel({ ...running, max_rebuys: 2 }, now, 1)).toBe(true);
+    expect(isLastRebuyLevel({ ...running, max_rebuys: 2 }, now, 2)).toBe(false);
+    expect(isLastRebuyLevel({ ...running, max_rebuys: 2 }, now, 3)).toBe(false);
+    expect(isLastRebuyLevel({ ...running, max_rebuys: 0 }, now, 0)).toBe(false);
+    expect(isLastRebuyLevel({ ...running, max_rebuys: null }, now, 5)).toBe(true);
+    expect(isLastRebuyLevel({ ...running, max_rebuys: undefined }, now, 5)).toBe(true);
+  });
+
   it('does not invent a final level from missing, malformed, or minutes-only state', () => {
     expect(isLastRebuyLevel(null, now)).toBe(false);
     expect(isLastRebuyLevel(running, Number.NaN)).toBe(false);
@@ -181,8 +197,9 @@ describe('hero participation is not a turn indicator or a card-count guess', () 
     (status) => expect(tournamentHeroInHand({ status }, true, false, false)).toBe(true)
   );
 
-  it('recognizes folding, not being dealt in, hand completion, and a parked break', () => {
+  it('recognizes folding, elimination, not being dealt in, hand completion, and a parked break', () => {
     expect(tournamentHeroInHand({ status: 'folded' }, true, false, false)).toBe(false);
+    expect(tournamentHeroInHand({ status: 'eliminated' }, true, false, false)).toBe(false);
     expect(tournamentHeroInHand({ status: 'sitting_out' }, true, false, false)).toBe(false);
     expect(tournamentHeroInHand({ status: 'active' }, false, false, false)).toBe(false);
     expect(tournamentHeroInHand({ status: 'active' }, true, true, false)).toBe(false);
@@ -215,6 +232,9 @@ it('keeps the approved amber alert contained and readable with reduced motion', 
   expect(notice).toContain('color: #ffe98a');
   expect(notice).toContain('animation: tableTabRebuyFlash');
   expect(notice).not.toMatch(/position:\s*(fixed|absolute)/);
+  expect(css).toMatch(
+    /\.table-tab-bar__tab\.table-tab-bar__tab--folded\.table-tab-bar__tab--rebuy\s*\{\s*opacity:\s*1;\s*filter:\s*none;/
+  );
   expect(css).toMatch(
     /@media \(prefers-reduced-motion: reduce\)\s*\{\s*\.table-tab-bar__rebuy-notice\s*\{\s*animation: none;\s*opacity: 1;/
   );

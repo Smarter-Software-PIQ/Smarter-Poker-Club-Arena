@@ -64,6 +64,34 @@ describe('player plates stay readable across the complete responsive cascade', (
     expect(folded).toMatch(/opacity:\s*1;/);
     expect(folded).toMatch(/filter:\s*none;/);
     expect(folded).not.toMatch(/visibility|display|transform|scale/);
+    // Top-cap compact height never overrides tournament plates; portrait 6-seat
+    // and desktop landscape references remain intact; folded non-bust seats
+    // carrying a player note marker stay above (0,7,0) leaf-dimming specificity.
+    expect(
+      rules(css, ':where(.table-page:not(.table-page--tournament)) .seat-wrapper--top .seat__info')
+        .length
+    ).toBe(1);
+    expect(
+      rules(
+        css,
+        ".table-page--tournament:not(.table-page--desktop-stage)[data-seats='6'] .table-scaler"
+      )[0]
+    ).toContain('--sp-tournament-reference-hero-ratio: 1');
+    expect(
+      rules(css, '.table-page--tournament.table-page--desktop-landscape .table-scaler')[0]
+    ).toContain('--sp-tournament-reference-min-width: clamp(72px');
+    expect(rules(css, '.table-page--tournament .seat__name')[0]).toMatch(/min-block-size:\s*1lh/);
+    expect(rules(css, '.table-page--tournament .seat__stack')[0]).toMatch(/min-block-size:\s*1lh/);
+    expect(rules(css, '.seat__stack')[0]).toMatch(/white-space:\s*nowrap/);
+    expect(rules(css, '.seat__stack-text')[0]).toMatch(
+      /font-size:\s*calc\(1em \* var\(--fit, 1\)\)/
+    );
+    const foldedNoted = rules(
+      css,
+      '.table-page.table-page--tournament\n  .seat-wrapper\n  .seat.seat--folded:not(:has(.seat__avatar--bust)):has(> .seat__avatar-wrap > .seat__note-marker)\n  > .seat__info'
+    )[0];
+    expect(foldedNoted).toMatch(/opacity:\s*1;/);
+    expect(foldedNoted).toMatch(/filter:\s*none;/);
   });
   it('each plate fills its seat so wider names do not silently shrink the box', () => {
     expect(rules(css, '.seat__info')[0]).toMatch(/width:\s*100%/);

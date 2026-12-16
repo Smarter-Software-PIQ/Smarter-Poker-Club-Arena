@@ -16,6 +16,7 @@ import {
 } from './TournamentCreateIntent';
 import { withTournamentRegistrationReadBoundary } from './TournamentRegistrationReadBoundary';
 import { tournamentAddOnEntryBoundaryPassed } from '../utils/tournamentAddOnBoundary';
+import { serverNow } from '../utils/serverClock';
 import { validateMttBlindStructure } from '../../server/src/domain/tournamentBlindContract';
 import {
   isUnlimitedMtt,
@@ -2759,22 +2760,18 @@ class TournamentService {
     if (!tournament) return { allowed: false, reason: 'Tournament not found' };
 
     if (!tournament.add_on_available) return { allowed: false, reason: 'Add-ons not available' };
-    if (
-      !tournamentAddOnEntryBoundaryPassed(
-        tournament as unknown as Record<string, unknown>,
-        Date.now()
-      )
-    )
+    const now = serverNow();
+    if (!tournamentAddOnEntryBoundaryPassed(tournament as unknown as Record<string, unknown>, now))
       return { allowed: false, reason: 'Add-On Period Has Not Begun' };
     if (tournament.prize_pool_finalized)
       return { allowed: false, reason: 'The prize pool is finalized' };
 
     const startsAt = Date.parse(String(tournament.addon_period_started_at || ''));
     const endsAt = Date.parse(String(tournament.addon_period_ends_at || ''));
-    if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt) || Date.now() < startsAt) {
+    if (!Number.isFinite(startsAt) || !Number.isFinite(endsAt) || now < startsAt) {
       return { allowed: false, reason: 'Add-On Period Has Not Begun' };
     }
-    if (Date.now() >= endsAt) return { allowed: false, reason: 'Add-On Period Has Ended' };
+    if (now >= endsAt) return { allowed: false, reason: 'Add-On Period Has Ended' };
 
     return { allowed: true };
   }

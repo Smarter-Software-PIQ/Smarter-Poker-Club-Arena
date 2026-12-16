@@ -85,6 +85,8 @@ import type { KillTableRule } from '../../utils/killPot';
 export interface TableModalsLayerProps {
   /** Keyboard ownership follows the visible table, including off-route tabs. */
   isActive?: boolean;
+  /** True while this table pane is rendered on screen (including multi-table tiles). */
+  tableVisible?: boolean;
   // Core context
   tableId: string | undefined;
   cashStatsClusterId?: string | null;
@@ -777,6 +779,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
     // Tournament Winner
     tournamentWinner,
     isActive = true,
+    tableVisible: tableVisibleProp,
     onDismissTournamentWinner,
     // Hand History
     showHandHistory,
@@ -1526,7 +1529,9 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
       {isTournament && (
         <TournamentBreakScreen
           tableAnchorRef={tableAnchorRef}
-          isVisible={tournamentBreak.active || !!addOnBreakNotice}
+          isVisible={
+            (tournamentBreak.active || !!addOnBreakNotice) && (tableVisibleProp ?? isActive)
+          }
           addOnNotice={
             addOnBreakNotice
               ? { cost: addOnBreakNotice.cost, chips: addOnBreakNotice.chips, asset: arenaAsset }
