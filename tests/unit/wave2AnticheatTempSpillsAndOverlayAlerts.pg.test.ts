@@ -1,6 +1,6 @@
 /**
  * Real PostgreSQL 17 behavioral proofs for Wave 2 migrations:
- *   - 20261216225331_wave2_anticheat_rpcs_stat_index_temp_spills_cron_stagger_and_overlay_alerts.sql
+ *   - 20261216225331_wave2_anticheat_rpcs_stat_index_spills_crons_overlay.sql
  *   - 20261216225505_drop_invalid_hand_atomic_commits_bbj_stubs.sql
  *
  * Proves on a real scratch PostgreSQL 17 instance:
@@ -39,7 +39,7 @@ const ROOT = resolve(__dirname, '../..');
 const WAVE2_SQL = readFileSync(
   join(
     ROOT,
-    'supabase/migrations/20261216225331_wave2_anticheat_rpcs_stat_index_temp_spills_cron_stagger_and_overlay_alerts.sql'
+    'supabase/migrations/20261216225331_wave2_anticheat_rpcs_stat_index_spills_crons_overlay.sql'
   ),
   'utf8'
 );

@@ -2,7 +2,7 @@
  * WAVE 2 SYSTEMIC DB HARDENING LAW (2026-12-16).
  *
  * Permanently guards migrations
- *   - 20261216225331_wave2_anticheat_rpcs_stat_index_temp_spills_cron_stagger_and_overlay_alerts.sql
+ *   - 20261216225331_wave2_anticheat_rpcs_stat_index_spills_crons_overlay.sql
  *   - 20261216225505_drop_invalid_hand_atomic_commits_bbj_stubs.sql
  * and their lockstep docs/attestation/cron-roster.tsv entries:
  *   1. idx_ca_hand_player_stat_user_asset_time built CONCURRENTLY outside BEGIN
@@ -30,8 +30,7 @@ import { join, resolve } from 'node:path';
 
 const ROOT = resolve(__dirname, '..');
 const MIGRATIONS_DIR = join(ROOT, 'supabase', 'migrations');
-const WAVE2_MIG =
-  '20261216225331_wave2_anticheat_rpcs_stat_index_temp_spills_cron_stagger_and_overlay_alerts.sql';
+const WAVE2_MIG = '20261216225331_wave2_anticheat_rpcs_stat_index_spills_crons_overlay.sql';
 const STUBS_MIG = '20261216225505_drop_invalid_hand_atomic_commits_bbj_stubs.sql';
 const WAVE2_SQL = readFileSync(join(MIGRATIONS_DIR, WAVE2_MIG), 'utf8');
 const STUBS_SQL = readFileSync(join(MIGRATIONS_DIR, STUBS_MIG), 'utf8');

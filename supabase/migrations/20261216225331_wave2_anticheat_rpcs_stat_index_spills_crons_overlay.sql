@@ -1,4 +1,4 @@
--- 20261216225331_wave2_anticheat_rpcs_stat_index_temp_spills_cron_stagger_and_overlay_alerts
+-- 20261216225331_wave2_anticheat_rpcs_stat_index_spills_crons_overlay
 --
 -- Reserved by scripts/reserve-migration-version.sh on 2026-12-16 22:53:31 UTC.
 --
@@ -348,15 +348,15 @@ BEGIN
   IF to_regprocedure('public.fn_ca_declare_guard_redefinition(text,text)') IS NOT NULL THEN
     PERFORM public.fn_ca_declare_guard_redefinition(
       'fn_ca_supply_snapshot',
-      'migration 20261216225331_wave2_anticheat_rpcs_stat_index_temp_spills_cron_stagger_and_overlay_alerts'
+      'migration 20261216225331_wave2_anticheat_rpcs_stat_index_spills_crons_overlay'
     );
     PERFORM public.fn_ca_declare_guard_redefinition(
       'fn_ca_burnin_gate_tick',
-      'migration 20261216225331_wave2_anticheat_rpcs_stat_index_temp_spills_cron_stagger_and_overlay_alerts'
+      'migration 20261216225331_wave2_anticheat_rpcs_stat_index_spills_crons_overlay'
     );
     PERFORM public.fn_ca_declare_guard_redefinition(
       'fn_ca_midway_burnin_gate',
-      'migration 20261216225331_wave2_anticheat_rpcs_stat_index_temp_spills_cron_stagger_and_overlay_alerts'
+      'migration 20261216225331_wave2_anticheat_rpcs_stat_index_spills_crons_overlay'
     );
   END IF;
 END $declare_guards$;
