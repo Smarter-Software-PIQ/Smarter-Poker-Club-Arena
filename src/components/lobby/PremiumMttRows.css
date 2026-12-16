@@ -1376,14 +1376,28 @@
   > :is(.compact-lobby__title, .lt-name__line1) {
   display: contents;
 }
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene:has(.mtt-medallion, .mtt-badge) {
+  --mtt-object-clearance: clamp(54px, 26cqi, 108px);
+}
+/* Keep the icon clear even when a long name wraps on a wide card. */
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy {
+  padding-top: max(min(14cqi, 76px), var(--mtt-object-clearance, 0px));
+}
 .has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-icon {
   position: absolute;
-  inset: 4% auto auto 3%;
+  inset: min(2cqi, 10px) auto auto 3%;
   /* The scene height caps on tablet and desktop. Cap the matching emblem
      as well, keeping clear of a two-line title and the free-buy subtitle. */
   width: min(10cqi, 54px);
   height: min(10cqi, 54px);
   margin: 0;
+}
+.has-premium-chassis
+  tr[data-mtt-artwork]
+  .mtt-scene:has(.mtt-badge--logoUrl)
+  .mtt-scene-copy
+  .lt-tournament-icon {
+  left: 22%;
 }
 .has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-heading__name {
   position: static;

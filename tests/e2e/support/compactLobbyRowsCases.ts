@@ -424,6 +424,79 @@ export function registerCompactLobbyRowsCases() {
           }
           await document.fonts.ready;
         });
+        // Illustrated headers stack their copy over the image. Measure their
+        // own frame and note rail independently of the four split-plaque rows.
+        const artwork = table.locator('tr[data-mtt-artwork]');
+        await expect(artwork).toHaveCount(4);
+        // Exercise the optional club badge on one of the actual row layouts.
+        await artwork
+          .first()
+          .locator('.mtt-scene')
+          .evaluate((scene) => {
+            const badge = document.createElement('span');
+            badge.className = 'mtt-badge mtt-badge--logoUrl';
+            scene.append(badge);
+          });
+        for (const image of await artwork.locator('.mtt-scene > img').all()) {
+          await image.scrollIntoViewIfNeeded();
+        }
+        await expect(async () => {
+          const measurements = await artwork.evaluateAll((rows) =>
+            rows.map((row) => {
+              const scene = row.querySelector('.mtt-scene')!;
+              const box = scene.getBoundingClientRect();
+              const icon = scene.querySelector('.lt-tournament-icon')!.getBoundingClientRect();
+              const title = scene.querySelector('.mtt-scene-title')!;
+              const image = scene.querySelector(':scope > img') as HTMLImageElement;
+              const copy = [
+                ...scene.querySelectorAll(
+                  '.mtt-scene-title,.lt-tournament-heading__format,.mtt-scene-gtd,.mtt-scene-meta'
+                ),
+              ];
+              let bottom = box.top;
+              const fits = copy.map((el) => {
+                const r = el.getBoundingClientRect();
+                const valid =
+                  r.height > 0 &&
+                  r.width > 0 &&
+                  r.left >= box.left &&
+                  r.right <= box.right + 1 &&
+                  r.top >= bottom - 1 &&
+                  r.bottom <= box.bottom + 1 &&
+                  el.scrollWidth <= el.clientWidth + 1 &&
+                  (r.left >= icon.right || r.top >= icon.bottom);
+                bottom = r.bottom;
+                return [el.textContent, valid] as const;
+              });
+              return {
+                id: row.getAttribute('data-tournament-heading'),
+                fits,
+                logoClear: [...scene.querySelectorAll('.mtt-badge--logoUrl')].every(
+                  (badge) => badge.getBoundingClientRect().right <= icon.left
+                ),
+                width: box.width,
+                image: image.complete && image.naturalWidth > 0,
+                font: parseFloat(getComputedStyle(title).fontSize),
+                notesClear: [...row.querySelectorAll('.lt-noted,.lt-tagged')].every(
+                  (mark) => mark.getBoundingClientRect().top >= box.bottom - 1
+                ),
+              };
+            })
+          );
+          for (const item of measurements) {
+            expect(item.image, item.id!).toBe(true);
+            expect(item.width).toBeGreaterThanOrEqual(Math.min(300, width - inset * 2));
+            expect(item.font).toBeGreaterThanOrEqual(16);
+            expect(item.logoClear, item.id!).toBe(true);
+            expect(item.notesClear, item.id!).toBe(true);
+            expect(item.fits.length).toBeGreaterThanOrEqual(3);
+            for (const [str, fits] of item.fits)
+              expect(fits, str + JSON.stringify(item)).toBe(true);
+          }
+        }).toPass({ timeout: 5000 });
+        await expect(
+          table.locator('tr[data-tournament-heading]:not([data-mtt-artwork])')
+        ).toHaveCount(4);
         const geometry = () =>
           table.locator('tr[data-tournament-heading]').evaluateAll((rows) => {
             // Range rectangles include unused font ascender and descender space.
