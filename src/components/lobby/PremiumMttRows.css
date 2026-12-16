@@ -1417,12 +1417,12 @@
 
 /* CompactLobbyRows can load after the chassis and reset tbody to a native
    table-row-group. A block heading would then be placed in the first column. */
-.compact-lobby.has-premium-chassis:has([data-mtt-artwork]) {
+.arena-lobby-card-list > .compact-lobby.has-premium-chassis:has([data-mtt-artwork]) {
   display: block;
 }
-.compact-lobby.has-premium-chassis:has([data-mtt-artwork]) > thead {
+.arena-lobby-card-list > .compact-lobby.has-premium-chassis:has([data-mtt-artwork]) > thead {
   display: table;
 }
-.compact-lobby.has-premium-chassis:has([data-mtt-artwork]) > tbody {
+.arena-lobby-card-list > .compact-lobby.has-premium-chassis:has([data-mtt-artwork]) > tbody {
   display: block;
 }
