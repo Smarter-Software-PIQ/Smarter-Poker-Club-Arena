@@ -1,0 +1,23 @@
+{
+  "description": "Byte-exact public production Latin variable-font fixtures for the Cobalt HUD and actual player-plate geometry. No user/account data.",
+  "fontStylesheet": "https://ca-static.smarter.poker/fonts/fonts.css",
+  "copiedOn": "2026-12-15",
+  "fonts": [
+    {
+      "family": "Inter",
+      "file": "inter-latin.woff2",
+      "source": "https://ca-static.smarter.poker/fonts/inter-v21-UcC73FwrK3iLTeHuS_nVMrMxCp50SjIa1ZL7.woff2",
+      "sha256": "7607354f1c7c3affaa83d5efbc70b35528d5f4a9d2976f5537c21a5ffc9caa90",
+      "bytes": 48368,
+      "license": "inter-OFL.txt"
+    },
+    {
+      "family": "Roboto Condensed",
+      "file": "roboto-condensed-latin.woff2",
+      "source": "https://ca-static.smarter.poker/fonts/robotocondensed-v31-ieVl2ZhZI2eCN5jzbjEETS9weq8-19K7DQ.woff2",
+      "sha256": "8d230115e58faa2ed303bee567b91d1a792e0c958a0118998b53648b2ab7c057",
+      "bytes": 51412,
+      "license": "roboto-condensed-OFL.txt"
+    }
+  ]
+}

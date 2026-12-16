@@ -1655,6 +1655,8 @@ export function registerDesktopAutoFitCases(
           pos: parseFloat(getComputedStyle(document.getElementById('pos-badge')!).fontSize),
           posPointerEvents: getComputedStyle(document.getElementById('pos-badge')!).pointerEvents,
           preAction: parseFloat(getComputedStyle(document.getElementById('pa-btn')!).fontSize),
+          actionBtnH: parseFloat(getComputedStyle(document.getElementById('pa-btn')!).minHeight),
+          tdDockH: document.querySelector('.tournament-dock')!.getBoundingClientRect().height,
           tdLabel: parseFloat(getComputedStyle(document.getElementById('td-lbl')!).fontSize),
           tdVal: parseFloat(getComputedStyle(document.getElementById('td-val')!).fontSize),
           tdRowH: document.getElementById('td-row')!.getBoundingClientRect().height,
@@ -1673,9 +1675,13 @@ export function registerDesktopAutoFitCases(
       expect(nativeDesktop.pos).toBeGreaterThanOrEqual(11.5);
       expect(nativeDesktop.posPointerEvents).toBe('none');
       expect(nativeDesktop.preAction).toBeGreaterThanOrEqual(21);
-      expect(nativeDesktop.tdLabel).toBeGreaterThanOrEqual(12.5);
-      expect(nativeDesktop.tdVal).toBeGreaterThanOrEqual(22.5);
-      expect(nativeDesktop.tdRowH).toBeGreaterThanOrEqual(56);
+      // Dan 2026-12-15: the complete painted Cobalt tracker equals --sp-action-btn-h
+      // (57.08px at 1280x618 native desktop, 70px on the canonical desktop stage),
+      // keeping desktop Text Size bounded inside that fixed frame.
+      expect(nativeDesktop.tdDockH).toBeCloseTo(nativeDesktop.actionBtnH, 1);
+      expect(nativeDesktop.tdLabel).toBeGreaterThanOrEqual(10);
+      expect(nativeDesktop.tdVal).toBeGreaterThanOrEqual(18);
+      expect(nativeDesktop.tdRowH).toBeGreaterThanOrEqual(36);
 
       // Compact scaled desktop stage ("the rake"'s constrained laptop/split-screen) compensates upward
       // for Hero cards, chips, and typography while keeping opponent face-down cards compact.
@@ -1691,6 +1697,10 @@ export function registerDesktopAutoFitCases(
       expect(compactStage.bet).toBeGreaterThan(nativeDesktop.bet);
       expect(compactStage.pot).toBeGreaterThan(nativeDesktop.pot);
       expect(compactStage.preAction).toBeGreaterThan(nativeDesktop.preAction);
+      expect(compactStage.tdDockH).toBeCloseTo(70, 1);
+      expect(compactStage.tdLabel).toBeGreaterThanOrEqual(12.5);
+      expect(compactStage.tdVal).toBeGreaterThanOrEqual(22.5);
+      expect(compactStage.tdRowH).toBeGreaterThanOrEqual(46);
 
       // User Extra Large preference boosts further while respecting bounded ceilings
       await page.evaluate(() => {
@@ -1700,6 +1710,8 @@ export function registerDesktopAutoFitCases(
       expect(xlargeStage.heroCardW).toBeGreaterThanOrEqual(compactStage.heroCardW);
       expect(xlargeStage.bet).toBeGreaterThanOrEqual(compactStage.bet);
       expect(xlargeStage.bet).toBeLessThanOrEqual(32.5);
+      expect(xlargeStage.tdDockH).toBeCloseTo(compactStage.tdDockH, 1);
+      expect(xlargeStage.tdVal).toBeGreaterThan(compactStage.tdVal);
 
       // Phone viewport (390x844, no desktop classes) stays untouched at TableVisualHotfix mobile size
       await page.setViewportSize({ width: 390, height: 844 });
