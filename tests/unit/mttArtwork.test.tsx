@@ -123,3 +123,38 @@ it('pairs ten scene effects with distinct highlights and keeps off explicit', ()
     'Lightning'
   );
 });
+it('maps lobby completion and cancellation ahead of stale break flags', () => {
+  for (const [status, stage] of [
+    ['finished', 'completed'],
+    ['COMPLETED', 'completed'],
+    ['CANCELED', 'cancelled'],
+    ['RUNNING', 'break'],
+    ['LATE_REG', 'break'],
+  ]) {
+    expect(
+      renderToStaticMarkup(
+        <MttArtwork variant="card" tournament={{ name: 'Daily', status, on_break: true }} />
+      )
+    ).toContain('data-stage="' + stage + '"');
+  }
+});
+
+import { mttCaption } from '../../src/utils/mttTitle';
+it('adds searchable Spanish and Portuguese captions without changing names or amounts', () => {
+  const t = {
+    name: 'Nightly 35K (NLH)',
+    guaranteed_prize: 50000,
+    mtt_artwork: { includeGuarantee: true },
+  };
+  expect(mttCaption(t, 'es')).toBe('Nocturno 50K');
+  expect(mttCaption(t, 'pt')).toBe('Noturno 50K');
+  expect(mttCaption(t, '')).toBe('');
+  expect(mttCaption({ name: 'Saturday Club Invitational' }, 'pt')).toBe('');
+  expect(mttCaption({ name: 'Satellite Into Sunday 200 Deep Stack' }, 'es')).toBe(
+    'Satélite A Domingo 200 Deep Stack'
+  );
+  expect(mttCaption({ name: '40 Chip Freezeout - 2.5K GTD (NLH)' }, 'pt')).toBe(
+    '40 Fichas Freezeout - 2.5K GTD'
+  );
+  expect(mttTitle(t)).toBe('Nightly 50K');
+});

@@ -15,3 +15,5 @@ The owner may lock a default or restrict design edits to selected existing manag
 Duplicate Weekly Schedule copies eligible daily or weekly start times into paused schedules. Fixed, private, interval and linked satellite schedules are excluded. Each activation requires a separate review of start times and checks the next 400 days against scoped start times. Review existing bookings separately. No registrations, receipts or player balances are copied.
 
 Apply 20261216160236 (artwork), 20261216174519 (access), 20261216175525 (branding policy), and 20261216175850 (weekly schedules) in order. On rollback preserve all history, private access controls, ownership restrictions and schedule receipts. Pausing an active rule does not cancel existing events.
+
+Twelve seasonal presets can be previewed before saving. Optional Spanish and Portuguese captions for recognized event titles appear in the tournament lobby under More Filters. The official name stays visible. A sole confirmed winner can include their own name on a public results graphic. This is off by default and clears when the dialog closes.

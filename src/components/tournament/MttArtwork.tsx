@@ -176,7 +176,15 @@ export function MttArtwork({
   const ref = useRef<HTMLSpanElement>(null);
   const [visible, setVisible] = useState(false);
   const date = eventClock(t);
-  const status = t.on_break ? 'break' : String(t.status ?? '').toLowerCase();
+  const rawStatus = String(t.status ?? '').toLowerCase();
+  const status =
+    rawStatus === 'finished'
+      ? 'completed'
+      : rawStatus === 'canceled'
+        ? 'cancelled'
+        : t.on_break && ['running', 'late_reg'].includes(rawStatus)
+          ? 'break'
+          : rawStatus;
   const motion = ['break', 'cancelled', 'canceled'].includes(status)
     ? 0
     : (art.motion ?? automaticMotion(status, t));

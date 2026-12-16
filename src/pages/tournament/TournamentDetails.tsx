@@ -2618,7 +2618,14 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           >
             {shareButtonLabel()}
           </button>
-          {scheduledMtt && <MttExport key={tournament.id} tournament={tournament} />}
+          {scheduledMtt && (
+            <MttExport
+              key={JSON.stringify([tournament.id, user?.id, tournament.status])}
+              tournament={tournament}
+              entries={entries}
+              viewer={user?.id}
+            />
+          )}
           {tournamentAction('footer')}
         </div>
 

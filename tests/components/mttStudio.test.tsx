@@ -126,3 +126,23 @@ it('preserves a draft while blocking a stale save after a bulk edit', async () =
   fireEvent.click(screen.getByText('Discard'));
   expect(screen.queryByText('Save Artwork')).toBeNull();
 });
+
+import { ownWinnerName } from '../../src/components/tournament/MttExport';
+it('only offers a named graphic to the sole public event winner after settlement', () => {
+  const e = { ...event, status: 'COMPLETED', prize_pool_finalized: true };
+  const winner = { user_id: 'player', username: 'Ace', position: 1, status: 'winner' };
+  expect(ownWinnerName(e, [winner], 'player')).toBe('Ace');
+  for (const patch of [
+    { is_private: true },
+    { is_private: undefined },
+    { password_required: true },
+    { status: 'RUNNING' },
+    { prize_pool_finalized: false },
+    { satellite_target_id: 'other' },
+  ])
+    expect(ownWinnerName({ ...e, ...patch }, [winner], 'player')).toBeUndefined();
+  expect(ownWinnerName(e, [winner], 'other')).toBeUndefined();
+  expect(ownWinnerName(e, [winner, { ...winner, user_id: 'tie' }], 'player')).toBeUndefined();
+  expect(ownWinnerName(e, [{ ...winner, position: 2 }], 'player')).toBeUndefined();
+  expect(ownWinnerName(e, [{ ...winner, status: 'playing' }], 'player')).toBeUndefined();
+});

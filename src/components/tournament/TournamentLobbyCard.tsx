@@ -966,7 +966,16 @@ function TournamentLobbyCardInner({
         {formatKind === 'mtt' &&
           !tournament.satellite_target_id &&
           !tournament.satellite_target &&
-          tournament.type !== 'satellite' && <MttArtwork tournament={tournament} variant="card" />}
+          tournament.type !== 'satellite' && (
+            <MttArtwork
+              tournament={
+                tournament.status === 'running' && hasLateReg && lateRegActive
+                  ? { ...tournament, status: 'late_reg' }
+                  : tournament
+              }
+              variant="card"
+            />
+          )}
         {tags.length > 0 && (
           <p className={styles.tags}>
             {tags.map((tag) => (

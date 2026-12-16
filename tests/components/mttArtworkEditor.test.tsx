@@ -138,3 +138,25 @@ it('can remove every custom layer to inherit the default after a branding refusa
   fireEvent.click(await screen.findByRole('button', { name: 'Clear All Artwork' }));
   expect(onChange).toHaveBeenCalledWith({});
 });
+
+it('offers twelve distinct seasonal presets without replacing the sponsor or title settings', async () => {
+  const onChange = vi.fn();
+  const { container } = render(
+    <MttArtworkEditor
+      tournament={tournament}
+      value={{ imageUrl: 'old', sponsorUrl: 'kept', includeGuarantee: true }}
+      onChange={onChange}
+      onBusy={vi.fn()}
+    />
+  );
+  fireEvent.click(container.querySelector('summary')!);
+  const select = await screen.findByLabelText(/Seasonal Collection/);
+  for (let n = 0; n < 12; n++) fireEvent.change(select, { target: { value: String(n) } });
+  const picks = onChange.mock.calls.map(([draft]) => draft);
+  expect(new Set(picks.map((d) => d.theme)).size).toBe(12);
+  expect(new Set(picks.map((d) => d.feature)).size).toBe(12);
+  for (const d of picks) {
+    expect(d).toMatchObject({ sponsorUrl: 'kept', includeGuarantee: true, rotation: 'fixed' });
+    expect(d.imageUrl).toBeUndefined();
+  }
+});
