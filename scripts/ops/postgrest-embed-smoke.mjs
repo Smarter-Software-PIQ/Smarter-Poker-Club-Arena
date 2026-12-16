@@ -19,6 +19,8 @@ export function buildEmbedProbeHeaders(apiKey) {
   return supabaseServerHeaders(apiKey);
 }
 
+export const PROBE_LATENCY_WARN_MS = 1_500;
+
 export const CRITICAL_EMBED_PROBES = [
   {
     name: 'tournament_players_public -> profiles!user_id',
@@ -26,6 +28,18 @@ export const CRITICAL_EMBED_PROBES = [
     // during query planning in <5 ms instead of scanning millions of rows
     // and hitting Postgres 57014 statement_timeout.
     path: '/rest/v1/tournament_players_public?select=id,profile:profiles!user_id(player_number)&id=eq.00000000-0000-0000-0000-000000000000&limit=1',
+  },
+  {
+    name: 'clubs core read',
+    path: '/rest/v1/clubs?select=id,name&id=eq.00000000-0000-0000-0000-000000000000&limit=1',
+  },
+  {
+    name: 'tables core read',
+    path: '/rest/v1/tables?select=id,status&id=eq.00000000-0000-0000-0000-000000000000&limit=1',
+  },
+  {
+    name: 'tournaments core read',
+    path: '/rest/v1/tournaments?select=id,status&id=eq.00000000-0000-0000-0000-000000000000&limit=1',
   },
 ];
 
@@ -71,17 +85,23 @@ async function main() {
 
   let failed = false;
   for (const probe of CRITICAL_EMBED_PROBES) {
+    const startedAt = Date.now();
     const res = await fetch(`${baseUrl}${probe.path}`, {
       headers: buildEmbedProbeHeaders(apiKey),
       signal: AbortSignal.timeout(15_000),
     });
     const text = await res.text();
+    const elapsedMs = Date.now() - startedAt;
     const verdict = evaluateEmbedProbeResponse(res.status, text);
     if (!verdict.ok) {
-      console.error(`FAIL [${probe.name}]: ${verdict.reason}`);
+      console.error(`FAIL [${probe.name}] (${elapsedMs}ms): ${verdict.reason}`);
       failed = true;
+    } else if (elapsedMs > PROBE_LATENCY_WARN_MS) {
+      console.warn(
+        `WARN [${probe.name}] (${elapsedMs}ms > ${PROBE_LATENCY_WARN_MS}ms): ${verdict.reason}`
+      );
     } else {
-      console.log(`OK [${probe.name}]: ${verdict.reason}`);
+      console.log(`OK [${probe.name}] (${elapsedMs}ms): ${verdict.reason}`);
     }
   }
   if (failed) process.exit(1);
