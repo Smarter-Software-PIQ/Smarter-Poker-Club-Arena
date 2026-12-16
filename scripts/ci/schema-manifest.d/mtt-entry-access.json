@@ -1,0 +1,15 @@
+{
+  "_owner": "Migration 20261216174519. Private entry codes for one-off MTTs.",
+  "tables": ["smarter_private.mtt_entry_keys", "smarter_private.mtt_entry_grants"],
+  "functions": [
+    "create_private_mtt_request",
+    "mtt_entry_access",
+    "smarter_private.seal_mtt_entry_code",
+    "smarter_private.require_mtt_entry_access",
+    "smarter_private.guard_mtt_entry_destination"
+  ],
+  "columns": {
+    "smarter_private.mtt_entry_keys": ["tournament_id", "code_hash", "actor_id", "created_at"],
+    "smarter_private.mtt_entry_grants": ["tournament_id", "user_id", "admitted_at"]
+  }
+}

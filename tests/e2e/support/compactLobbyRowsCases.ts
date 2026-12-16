@@ -385,6 +385,7 @@ export function registerCompactLobbyRowsCases() {
           'src/components/common/PlayerNoteMarker.css',
           'src/components/lobby/LobbyTable.css',
           'src/components/lobby/CompactLobbyRows.css',
+          'src/components/tournament/MttArtwork.css',
           'src/components/lobby/PremiumMttRows.css',
         ]
           .map((file) => readFileSync(file, 'utf8'))
@@ -399,6 +400,12 @@ export function registerCompactLobbyRowsCases() {
         await page.addScriptTag({ content: bundle.outputFiles[0].text });
         const table = page.locator(width <= 900 ? '.compact-lobby' : '.lobby-table');
         await expect(table.locator('tr[data-tournament-heading]')).toHaveCount(8);
+        const scenes = table.locator('tr[data-mtt-artwork] .mtt-scene > img');
+        await expect(scenes).toHaveCount(4);
+        for (const scene of await scenes.all()) {
+          await scene.scrollIntoViewIfNeeded();
+          await scene.evaluate((image: HTMLImageElement) => image.decode());
+        }
         await expect(table.locator('.lt-mine,.lt-flag--new')).toHaveCount(0);
         await expect(table.locator('tr[data-id="free-buy"] .lt-flags')).toHaveCount(0);
         await expect(page.locator('.lobby-table tr[data-id].is-mine')).toHaveCount(dense ? 8 : 1);
@@ -460,7 +467,10 @@ export function registerCompactLobbyRowsCases() {
               const title = row.querySelector('.premium-lobby-title-fit')!;
               const text = glyphs(title);
               const titleBox = title.getBoundingClientRect();
-              const name = row.querySelector('.lt-tournament-heading__name')!;
+              const scene = row.querySelector('.mtt-scene');
+              const name = scene
+                ? row.querySelector('.lt-mtt-context')!
+                : row.querySelector('.lt-tournament-heading__name')!;
               const rule = row.querySelector('.lt-tournament-heading__format');
               const marks = [...name.querySelectorAll('.lt-noted,.lt-tagged')].map((mark) =>
                 mark.getBoundingClientRect()
@@ -473,7 +483,16 @@ export function registerCompactLobbyRowsCases() {
               const plate = row.querySelector('.lt-tournament-heading__guarantee')!;
               const plateBox = plate.getBoundingClientRect();
               const plateInk = glyphs(plate);
-              const fields = [text, ...(rule ? [glyphs(rule)] : []), ...marks];
+              // Full-width MTT artwork stacks the copy below the format emblem.
+              // The satellite and seat-first plaques keep their side-by-side fields.
+              const sceneBox = scene?.getBoundingClientRect();
+              const meta = scene && glyphs(row.querySelector('.mtt-scene-meta')!);
+              const sceneWidth = sceneBox
+                ? sceneBox.width - 2 * parseFloat(getComputedStyle(scene!).paddingLeft)
+                : 0;
+              const ruleInk = rule && glyphs(rule);
+              const copy = [text, ...(ruleInk ? [ruleInk] : [])];
+              const fields = [...copy, ...marks];
               const container = row.closest('.arena-lobby-card-list,.lobby-table-wrap')!;
               const containerStyle = getComputedStyle(container);
               const contentWidth =
@@ -486,7 +505,12 @@ export function registerCompactLobbyRowsCases() {
                 contentWidth,
                 fit: Number(getComputedStyle(title).getPropertyValue('--fit') || 1),
                 wrapped: title.getAttribute('data-fit-wrap') === 'true',
-                targetSize: Math.min(36, Math.max(15, contentWidth * 0.049)),
+                scene: !!scene,
+                targetSize: scene
+                  ? title.textContent!.length <= 16
+                    ? Math.min(46, Math.max(19, sceneWidth * 0.08))
+                    : Math.min(30, Math.max(16, sceneWidth * 0.055))
+                  : Math.min(36, Math.max(15, contentWidth * 0.049)),
                 lines: text.lines,
                 chip: iconElement.hasAttribute('data-chip-icon')
                   ? {
@@ -512,29 +536,57 @@ export function registerCompactLobbyRowsCases() {
                   text.top >= titleBox.top - 1 &&
                   text.bottom <= titleBox.bottom + 1 &&
                   title.scrollWidth <= title.clientWidth + 1,
-                clearance: {
-                  left: Math.min(...fields.map((field) => field.left - icon.right)),
-                  right: Math.min(
-                    ...fields.map((field) => card.left + card.width * 0.652 - field.right)
-                  ),
-                  top: Math.min(
-                    ...fields.map(
-                      (field) => field.top - (card.top + card.height * (0.026 / 0.1434))
-                    )
-                  ),
-                  bottom: Math.min(
-                    ...fields.map(
-                      (field) => card.top + card.height * (0.133 / 0.1434) - field.bottom
-                    )
-                  ),
-                },
-                fieldsFit: fields.every(
-                  (field) =>
-                    field.left >= icon.right + 2 &&
-                    field.right <= card.left + card.width * 0.652 - 2 &&
-                    field.top >= card.top + card.height * (0.026 / 0.1434) + 1 &&
-                    field.bottom <= card.top + card.height * (0.133 / 0.1434) - 1
-                ),
+                clearance:
+                  sceneBox && meta
+                    ? {
+                        left: text.left - sceneBox.left,
+                        right: sceneBox.right - text.right,
+                        top: text.top - icon.bottom,
+                        bottom: sceneBox.bottom - meta.bottom,
+                      }
+                    : {
+                        left: Math.min(...fields.map((field) => field.left - icon.right)),
+                        right: Math.min(
+                          ...fields.map((field) => card.left + card.width * 0.652 - field.right)
+                        ),
+                        top: Math.min(
+                          ...fields.map(
+                            (field) => field.top - (card.top + card.height * (0.026 / 0.1434))
+                          )
+                        ),
+                        bottom: Math.min(
+                          ...fields.map(
+                            (field) => card.top + card.height * (0.133 / 0.1434) - field.bottom
+                          )
+                        ),
+                      },
+                fieldsFit:
+                  sceneBox && meta
+                    ? sceneBox.width >= card.width - 4 &&
+                      text.top >= icon.bottom + 1 &&
+                      plateInk.top >= (ruleInk?.bottom ?? text.bottom) + 1 &&
+                      meta.top >= plateInk.bottom + 1 &&
+                      [...copy, plateInk, meta].every(
+                        (field) =>
+                          field.left >= sceneBox.left + 2 &&
+                          field.right <= sceneBox.right - 2 &&
+                          field.top >= sceneBox.top + 2 &&
+                          field.bottom <= sceneBox.bottom - 2
+                      ) &&
+                      marks.every(
+                        (mark) =>
+                          mark.top >= sceneBox.bottom &&
+                          mark.bottom <= card.bottom + 1 &&
+                          mark.left >= card.left &&
+                          mark.right <= card.right
+                      )
+                    : fields.every(
+                        (field) =>
+                          field.left >= icon.right + 2 &&
+                          field.right <= card.left + card.width * 0.652 - 2 &&
+                          field.top >= card.top + card.height * (0.026 / 0.1434) + 1 &&
+                          field.bottom <= card.top + card.height * (0.133 / 0.1434) - 1
+                      ),
                 rulesClear: !rule || rule.getBoundingClientRect().top >= titleBox.bottom + 1,
                 badgesClear:
                   !marks.length ||
@@ -587,8 +639,8 @@ export function registerCompactLobbyRowsCases() {
               }
             }
           }
-          const short = fields.find((field) => field.id === 'daily-main')!;
-          for (const field of fields) {
+          const short = fields.find((field) => field.id === 'heads-up')!;
+          for (const field of fields.filter((field) => !field.scene)) {
             expect(
               field.size,
               `${width}px ${field.id} matches the two-line title size`

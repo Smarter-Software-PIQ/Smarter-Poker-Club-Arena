@@ -57,6 +57,29 @@ describe('satellite reads distinguish an empty answer from no answer', () => {
       );
     }
   );
+  it('opens the approved destination by click only even without feeders and hides retired links', async () => {
+    const target = '00000000-0000-0000-0000-000000000023';
+    mocks.from.mockReturnValue(query([]));
+    const onOpenEvent = vi.fn();
+    const props = (satellite_target: string) =>
+      ({
+        tournament: {
+          id: 'qualifier',
+          name: 'Nightly 35K',
+          guaranteed_prize: 50000,
+          mtt_artwork: { includeGuarantee: true },
+          satellite_target,
+        },
+        onOpenEvent,
+      }) as unknown as TournamentTabProps;
+    const { rerender } = render(<SatellitesTab {...props(target)} />);
+    expect(await screen.findByText('No Qualifiers Are Scheduled For Nightly 50K.')).toBeVisible();
+    expect(onOpenEvent).not.toHaveBeenCalled();
+    act(() => screen.getByRole('button', { name: 'Destination Tournament' }).click());
+    expect(onOpenEvent).toHaveBeenCalledWith(target);
+    rerender(<SatellitesTab {...props(RETIRED_TOURNAMENT_IDS[0])} />);
+    expect(screen.queryByRole('button', { name: 'Destination Tournament' })).toBeNull();
+  });
   it('does not query satellites for a retired target', () => {
     const { result } = renderHook(() => useSatellites(RETIRED_TOURNAMENT_IDS[0], 'viewer'));
     expect(result.current.cards).toEqual([]);

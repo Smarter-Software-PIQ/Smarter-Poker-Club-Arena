@@ -1,15 +1,16 @@
+import { tournamentRowUnitCents } from './details/types';
+import { moneyWordAtUnit } from '../../utils/format';
+import { artworkDraft } from '../../lib/mttArtworkDraft';
+import { categories, sceneStyle, themedCategory, eventClock, sceneSeed } from './mttStyles';
 import { mttTitle } from '../../utils/mttTitle';
 export { mttTitle };
 import { DEFAULT_SUPABASE_ORIGIN } from '../../lib/storageUrl';
-import { useState, type ReactNode } from 'react';
+import { useState, useEffect, useRef, type ReactNode } from 'react';
 import { totalBuyIn } from '../../utils/buyIn';
 import { gameTypeLabel } from '../../utils/handFormat';
 import './MttArtwork.css';
 
-const files = import.meta.glob('./mtt-art/*.webp', { eager: true, import: 'default' }) as Record<
-  string,
-  string
->;
+import { signatureScenes, libraryScenes } from './mttScenes';
 const themes = [
   ['nightly', 'Night skyline'],
   ['mystery', 'Mystery vault'],
@@ -36,53 +37,111 @@ const themes = [
   ['sunrise-bounty', 'Sunrise belt'],
   ['wednesday-plo-stack', 'Violet stacks'],
 ];
-export const MTT_THEMES = themes.map(([id, name], i) => ({
-  id,
-  name,
-  src: files['./mtt-art/' + String(i).padStart(2, '0') + '.webp'],
-}));
+const library = categories
+  .map((category, i) => {
+    const id = 'library-' + String(i + 1).padStart(3, '0');
+    return {
+      category,
+      id,
+      name:
+        category +
+        ' ' +
+        String(categories.slice(0, i + 1).filter((x) => x === category).length).padStart(2, '0'),
+      src: libraryScenes[i],
+    };
+  })
+  .filter((x) => x.src);
+export const MTT_THEMES = [
+  ...themes.map(([id, name], i) => ({
+    id,
+    name,
+    category: 'Signature',
+    src: signatureScenes[i],
+  })),
+  ...library,
+];
+const indexed = new Map(MTT_THEMES.map((item) => [item.id, item]));
+const buckets = new Map(
+  [...new Set(categories)].map((k) => [k, library.filter((item) => item.category === k)])
+);
 function record(t: unknown): Record<string, unknown> {
   return t && typeof t === 'object' ? (t as Record<string, unknown>) : {};
 }
-function design(t: Record<string, unknown>) {
-  return record(t.mtt_artwork ?? t.mttArtwork);
-}
+const seriesArt: Record<string, number> = {
+  'night owl special': 21,
+  'thursday night pko': 61,
+  'late night pko': 62,
+  'six-card feature': 121,
+  'five-card bounty': 63,
+  'omaha thursday opener': 122,
+  'union grand championship': 43,
+  'evening mystery bounty': 46,
+  'afternoon mystery bounty': 47,
+  'five-card reload': 131,
+  'union pko afternoon': 64,
+  'afternoon bounty': 65,
+  'midday turbo': 81,
+  'union morning classic': 3,
+  'brunch special pko': 66,
+  'mid-morning turbo': 82,
+  'morning grinder': 123,
+  'fixed limit omaha hi-lo freezeout': 124,
+  'plo8 morning stack': 125,
+  'fixed limit hold’em freezeout': 4,
+  "fixed limit hold'em freezeout": 4,
+  'six-card plo last chance': 126,
+  'midweek mystery': 48,
+  'wednesday feature': 5,
+  'midweek bounty': 67,
+  'wednesday reload': 132,
+  'last chance six card plo': 127,
+};
 export function resolveMttTheme(tournament: unknown) {
-  const t = record(tournament);
-  const selected = MTT_THEMES.find((a) => a.id === design(t).theme);
-  if (selected) return selected;
-  const name = String(t.name ?? '').toLowerCase();
-  const kind = [
-    name,
-    t.type,
-    t.format_contract,
-    t.tournament_type,
-    t.variant,
-    t.game_type,
-    t.gameType,
-  ]
-    .join(' ')
+  const t = record(tournament),
+    art = artworkDraft(t.mtt_artwork ?? t.mttArtwork);
+  const selected = indexed.get(art.theme ?? '');
+  const date = eventClock(t);
+  if (selected && (!date || !art.rotation || art.rotation === 'fixed')) return selected;
+  const name = String(t.name ?? '')
+    .trim()
     .toLowerCase();
-  const byId = (id: string) => MTT_THEMES.find((a) => a.id === id);
-  const special = byId(name.split(' (')[0].trim().replace(/ +/g, '-'));
-  if (special) return special;
-  if (name.startsWith('monday knockout')) return MTT_THEMES[10];
-  if (name.startsWith('sunday deep stack satellite 30')) return MTT_THEMES[7];
-  if (t.satellite_target_id || kind.includes('satellite')) return MTT_THEMES[8];
-  if (t.is_mystery_bounty || t.isMysteryBounty || kind.includes('mystery')) return MTT_THEMES[1];
-  if (t.isPko || t.isBounty || t.is_pko || t.is_bounty || /knockout|bounty|\bpko\b/.test(kind))
-    return MTT_THEMES[4];
-  if (/nightly|midnight/.test(name)) return MTT_THEMES[0];
-  if (/sunday|major/.test(name)) return MTT_THEMES[2];
-  if (/free[ -]?(roll|buy)/.test(kind) || t.free_buy) return MTT_THEMES[5];
-  if (/freeze/.test(kind)) return MTT_THEMES[9];
-  if (t.isTurbo || t.is_turbo || /turbo|rush|hyper/.test(kind)) return MTT_THEMES[6];
-  if (/deep|stack/.test(kind)) return MTT_THEMES[3];
-  if (/high roller|diamond/.test(kind)) return MTT_THEMES[11];
-  if (/champion|cup|final/.test(kind)) return MTT_THEMES[7];
-  if (/shark|plo|omaha/.test(kind)) return MTT_THEMES[10];
-  const hash = Array.from(name).reduce((n, c) => (Math.imul(n, 31) + c.charCodeAt(0)) >>> 0, 0);
-  return MTT_THEMES[[0, 2, 3, 7, 10, 11][hash % 6]];
+  const special = indexed.get(name.split(' (')[0].trim().replace(/ +/g, '-'));
+  if (!art.rotation || art.rotation === 'fixed') {
+    if (special) return special;
+    if (name.startsWith('monday knockout')) return MTT_THEMES[10];
+    if (name.startsWith('nightly ')) return MTT_THEMES[0];
+    if (name.startsWith('sunday ') && !name.includes('satellite')) return MTT_THEMES[2];
+    if (name.startsWith('40 chip bounty freezeout')) return MTT_THEMES[4];
+  }
+  const family =
+    selected && selected.category !== 'Signature' ? selected.category : themedCategory(t);
+  const pool = buckets.get(family);
+  if (!pool?.length) return selected ?? special ?? MTT_THEMES[sceneSeed(name) % themes.length];
+  const key = art.theme ?? name;
+  // A series keeps its identity, but independent series should not share a scene.
+  const signature = seriesArt[name.split(' (')[0].trim()];
+  if (signature && !art.rotation && !selected) return library[signature - 1] ?? MTT_THEMES[0];
+  const slot =
+    art.rotation === 'day' && date
+      ? date.getUTCDay()
+      : art.rotation === 'season' && date
+        ? date.getUTCMonth()
+        : sceneSeed(date?.toISOString().slice(0, 16) ?? String(t.id ?? name));
+  return pool[(sceneSeed(key) + slot) % pool.length];
+}
+export function artworkImage(t: Record<string, unknown>, src: unknown) {
+  const club = t.club_id ?? t.clubId;
+  if (typeof src !== 'string' || typeof club !== 'string' || !/^[a-f0-9-]{36}$/.test(club))
+    return null;
+  const prefix =
+    DEFAULT_SUPABASE_ORIGIN +
+    '/storage/v1/object/public/club-assets/club-cards/' +
+    club +
+    '-banner-';
+  return src.startsWith(prefix) &&
+    /^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}\.(webp|jpg|png)$/.test(src.slice(prefix.length))
+    ? src
+    : null;
 }
 const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
 export function MttArtwork({
@@ -97,37 +156,83 @@ export function MttArtwork({
   const t = record(tournament),
     theme = resolveMttTheme(t),
     title = mttTitle(t);
-  const custom = design(t).imageUrl;
+  const art = artworkDraft(t.mtt_artwork ?? t.mttArtwork);
+  const custom = artworkImage(t, art.imageUrl);
   const [failed, setFailed] = useState<string[]>([]);
-  const club = t.club_id ?? t.clubId;
-  const url =
-    typeof custom === 'string' &&
-    custom ===
-      DEFAULT_SUPABASE_ORIGIN +
-        '/storage/v1/object/public/club-assets/club-cards/' +
-        custom.split('/').pop() &&
-    /^[a-f0-9-]{36}-banner-[a-f0-9-]{36}\.(webp|jpg|png)$/.test(custom.split('/').pop() ?? '') &&
-    (!club || custom.endsWith('/' + club + '-banner-' + custom.split('-banner-').pop())) &&
-    !failed.includes(custom)
-      ? custom
-      : theme.src;
+  const fail = (src: string) => setFailed((prev) => (prev.includes(src) ? prev : [...prev, src]));
+  const url = [custom, theme.src, MTT_THEMES[0].src].find(
+    (src): src is string => !!src && !failed.includes(src)
+  );
+  const ref = useRef<HTMLSpanElement>(null);
+  const [visible, setVisible] = useState(false);
+  const date = eventClock(t);
+  const status = t.on_break ? 'break' : String(t.status ?? '').toLowerCase();
+  const motion = art.motion ?? (status === 'running' || status === 'registering' ? 1 : 0);
+  useEffect(() => {
+    const el = ref.current;
+    if (
+      !motion ||
+      !el ||
+      typeof IntersectionObserver === 'undefined' ||
+      navigator.hardwareConcurrency <= 2 ||
+      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+    )
+      return;
+    const observer = new IntersectionObserver(([state]) => setVisible(state.isIntersecting));
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [motion]);
   const guarantee = Number(t.guaranteed_prize ?? t.guaranteedPrize);
   const game = gameTypeLabel(String(t.game_type ?? t.gameType ?? ''));
   const base = t.buy_in_amount ?? t.buy_in;
   const cost =
     base == null ? Number(t.buyIn) : totalBuyIn(Number(base), Number(t.buy_in_fee ?? 0), t);
+  const unit = 'arena' in t ? moneyWordAtUnit(tournamentRowUnitCents(t)) : 'Entry';
   const line = [
     game,
     variant === 'card' && Number.isFinite(cost) && cost >= 0
       ? cost === 0
-        ? '0 Chips'
-        : fmt.format(cost) + ' Chips'
+        ? 'Free Entry'
+        : fmt.format(cost) + ' ' + unit
       : null,
   ]
     .filter(Boolean)
     .join(' · ');
   return (
-    <span className={'mtt-scene mtt-scene--' + variant} data-theme={theme.id}>
+    <span
+      className={'mtt-scene mtt-scene--' + variant}
+      data-theme={theme.id}
+      ref={ref}
+      data-stage={status}
+      style={sceneStyle(art, date, status)}
+      data-motion={
+        motion && visible ? ['glint', 'glow', 'spark'][Math.floor((motion - 1) / 10)] : undefined
+      }
+      data-frame={art.frame ?? (art.accent ? 1 : undefined)}
+      data-light={art.light}
+      data-season={art.rotation === 'season' || undefined}
+    >
+      {(['logoUrl', 'sponsorUrl'] as const).map((field) => {
+        const src = artworkImage(t, art[field]);
+        return src && !failed.includes(src) ? (
+          <span className={'mtt-badge mtt-badge--' + field} key={field}>
+            <img
+              src={src}
+              alt={field === 'logoUrl' ? 'Club Logo' : 'Sponsor Logo'}
+              onError={() => fail(src)}
+              loading="lazy"
+            />
+          </span>
+        ) : null;
+      })}
+      {art.feature && (
+        <span
+          className="mtt-medallion"
+          aria-hidden="true"
+          style={{ backgroundImage: 'url(' + MTT_THEMES[art.feature - 1]?.src + ')' }}
+        />
+      )}
+
       {url && !failed.includes(url) && (
         <img
           key={url}
@@ -136,7 +241,7 @@ export function MttArtwork({
           loading={variant === 'card' ? 'lazy' : 'eager'}
           decoding="async"
           referrerPolicy="no-referrer"
-          onError={() => setFailed((prev) => [...prev, url])}
+          onError={() => fail(url)}
         />
       )}
       <span className="mtt-scene-copy">

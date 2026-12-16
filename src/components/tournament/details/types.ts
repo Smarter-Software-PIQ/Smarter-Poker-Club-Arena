@@ -233,6 +233,8 @@ export interface TournamentTabProps {
 
   /** Switch tabs from inside a tab (Detail sends the ladder link to Rewards). */
   onOpenTab?: (tab: TabId) => void;
+  /** Explicit navigation through the same in-table lobby router as the page. */
+  onOpenEvent?: (id: string) => void;
   /** Actively followed player when the lobby is opened from a spectated table. */
   followedPlayer?: FollowTournamentPlayer | null;
 }

@@ -85,7 +85,7 @@ import { formatBuyIn, money, moneyExact, totalBuyIn } from '../../utils/buyIn';
 import { reportError } from '../../utils/errorReporter';
 import { freeBuyTicketCardValue, type FreeBuyTicketBook } from '../../utils/freeBuyTickets';
 import { formatPrizeAtUnit, moneyWordAtUnit } from '../../utils/format';
-import { CHIP_UNIT_CENTS, normalizeUnitCents } from '../../../server/src/tournament/tournamentUnit';
+import { CHIP_UNIT_CENTS, DIAMOND_UNIT_CENTS } from '../../../server/src/tournament/tournamentUnit';
 // Do not pull the artwork catalogue into the initial app bundle. If the lazy
 // import fails, the exact tournament name still identifies the purchase.
 const MttArtwork = lazy(() =>
@@ -126,8 +126,8 @@ export interface SignUpDialogOptions {
    *     (`insufficient_diamonds`), so no chip figure belongs on its card.
    *
    * `null` is "could not tell": the head shows the card's own unknown mark,
-   * no wallet is read, and the gate fails open to the server, exactly as R7
-   * already does for a balance that could not be read.
+   * no wallet is read and a wallet debit needs a fresh confirmation after
+   * the currency is known. Free entries and exact tickets have no debit.
    */
   unitCents: number | null;
   isPko?: boolean;
@@ -341,9 +341,10 @@ export function SignUpHost() {
   /* A chip wallet belongs on this card only when the entry is priced in chips.
      `undefined` (an options object built without a unit) is treated as the
      unread answer it is. */
-  const unitCents = current?.opts.unitCents ?? null;
-  const pricedInChips = unitCents !== null && normalizeUnitCents(unitCents) === CHIP_UNIT_CENTS;
-  const pricedInDiamonds = unitCents !== null && !pricedInChips;
+  const unit = current?.opts.unitCents;
+  const unitCents = unit === CHIP_UNIT_CENTS || unit === DIAMOND_UNIT_CENTS ? unit : null;
+  const pricedInChips = unitCents === CHIP_UNIT_CENTS;
+  const pricedInDiamonds = unitCents === DIAMOND_UNIT_CENTS;
 
   // Read the balance when a request becomes current, not when the host mounts —
   // a figure fetched at app start would be stale by the time anyone buys in.
@@ -453,6 +454,10 @@ export function SignUpHost() {
   const cost = totalBuyIn(o.buyInAmount, o.buyInFee ?? 0, o);
   const startLabel = o.startsWhenFull ? 'When Full' : formatStart(o.startTime);
   const short = !usesTournamentTicket && balance !== null && balance < cost;
+  const missingCurrency =
+    !usesTournamentTicket &&
+    unitCents === null &&
+    (Number(o.buyInAmount) > 0 || Number(o.buyInFee) > 0);
   /* The head, at the entry's unit. `--` is this card's own unknown mark, the
      one the balance row has always used for a figure it could not read. */
   const headText =
@@ -512,7 +517,7 @@ export function SignUpHost() {
               ink: 'white' as const,
               className: 'btn-confirm',
               onClick: () => settle(id, true),
-              disabled: short,
+              disabled: short || missingCurrency,
             },
           }}
         >
@@ -603,6 +608,11 @@ export function SignUpHost() {
             </div>
           )}
 
+          {missingCurrency && (
+            <p className="signup-note signup-note--error" role="alert">
+              Entry Currency Unavailable. Cancel And Reopen Registration To Check Again.
+            </p>
+          )}
           {short && (
             <p className="signup-note signup-note--error" role="alert">
               Insufficient Balance. Please Add Chips Via Your Cashier.
@@ -620,6 +630,9 @@ export function SignUpHost() {
               one until its clock, and a starts-when-full Sit And Go until its
               field fills and it launches (migration 20261122185915). A late
               registration cannot be unregistered. */}
+          {o.isLateRegistration && (
+            <p className="signup-note">Late Entries Cannot Be Unregistered</p>
+          )}
           {!o.isLateRegistration && !!startLabel && (
             <p className="signup-note">You Can Unregister Any Time Before The Tournament Starts</p>
           )}

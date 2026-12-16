@@ -56,9 +56,36 @@ const changed = () =>
     'The Earlier Schedule Save Is Unconfirmed. Restore Its Settings And Submit Again To Check That Same Request Before Creating Another Schedule.'
   );
 
+// An older XMTT creator used a member club as its host. The saved key
+// contains the actor and union, even when that member has since left.
+// Keep the old host only for a pending receipt. The same fingerprint and
+// web lock still decide whether this explicit submit can recover it.
+export function scheduleCreateScope(scope: Scope): Scope & { expectedRequestId?: string } {
+  if (!scope.unionId || scope.unionId !== scope.clubId) return scope;
+  const start = prefix + scope.userId + ':';
+  const end = ':' + scope.unionId;
+  const hosts = new Set([scope.clubId]);
+  for (const storage of [sessionStorage, localStorage]) {
+    for (let i = 0; i < storage.length; i++) {
+      const key = storage.key(i);
+      if (key?.startsWith(start) && key.endsWith(end))
+        hosts.add(key.slice(start.length, -end.length));
+    }
+  }
+  for (const clubId of hosts) {
+    const candidate = { ...scope, clubId };
+    for (const storage of [sessionStorage, localStorage]) {
+      const original = read(storage.getItem(start + clubId + end), candidate);
+      if (original?.state === 'pending')
+        return { ...candidate, expectedRequestId: original.requestId };
+    }
+  }
+  return scope;
+}
+
 /** Persist before sending; only an explicit submit can replay an unresolved create. */
 export function withTournamentScheduleCreateIntent(
-  scope: Scope,
+  scope: Scope & { expectedRequestId?: string },
   payload: Record<string, unknown>,
   submit: (requestId: string) => Promise<string>
 ): Promise<string> {
@@ -92,6 +119,7 @@ export function withTournamentScheduleCreateIntent(
                   : currentRaw !== invokedRaw
                     ? current
                     : null;
+      if (scope.expectedRequestId && intent?.requestId !== scope.expectedRequestId) throw changed();
       if (intent && fingerprint(intent.payload) !== wanted) {
         if (intent.state === 'pending') throw changed();
         if (intent.state === 'resolved') intent = null; // A completed different request does not consume a new intent.

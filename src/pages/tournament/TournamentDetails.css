@@ -985,3 +985,26 @@
     font-size: 13px;
   }
 }
+
+/* Share and graphic export are secondary controls. Keep the registration
+   plate free to take the remaining width, even inside a narrow lobby tab. */
+.console-lobby[data-mtt-showcase='true']
+  .details-footer:has([aria-label='Export Tournament Graphic']) {
+  gap: 5px;
+  padding-bottom: calc(5px + env(safe-area-inset-bottom, 0px));
+}
+.console-lobby[data-mtt-showcase='true']
+  .details-footer
+  :is(.btn-share, [aria-label='Export Tournament Graphic']) {
+  flex: 0 1 auto;
+  min-width: 60px;
+  max-width: 25%;
+  padding-inline: 5px;
+  font-size: 13px;
+  letter-spacing: normal;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  color: #eff7ff;
+  border-color: #8098b3;
+  background: linear-gradient(#13263b, #06111e 50%, #0c1d30);
+}

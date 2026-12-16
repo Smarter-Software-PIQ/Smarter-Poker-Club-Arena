@@ -1,0 +1,68 @@
+.mtt-studio-body {
+  padding: 12px;
+  display: grid;
+  gap: 10px;
+  grid-template-columns: minmax(0, 1fr);
+  overflow-wrap: anywhere;
+}
+.mtt-studio .mtt-studio-board {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 258px), 1fr));
+  gap: 10px;
+  max-height: 55dvh;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+.mtt-studio-board article {
+  background: #08172a;
+  border: 1px solid #6582a3;
+  border-radius: 10px;
+  padding: 8px;
+  min-width: 0;
+}
+.mtt-studio-board p,
+.mtt-studio-board label {
+  padding: 6px 0;
+}
+.mtt-designer select,
+.mtt-designer input[type='text'],
+.mtt-designer input[type='range'] {
+  display: block;
+  box-sizing: border-box;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  font: inherit;
+  font-size: 16px;
+  border-radius: 7px;
+  color: #f3f8ff;
+  background: #08182e;
+  border: 1px solid #7695b8;
+  padding: 9px 7px;
+}
+.mtt-designer button,
+.mtt-designer select,
+.mtt-designer summary {
+  min-height: 44px;
+  box-sizing: border-box;
+}
+.mtt-studio-body button:disabled {
+  opacity: 0.65;
+  cursor: default;
+}
+.mtt-studio-body h3 {
+  margin: 8px 0 0;
+  font-weight: 800;
+  color: #ecf6ff;
+}
+.mtt-designer .mtt-style-controls {
+  display: grid;
+  gap: 8px;
+  min-width: 0;
+}
+.mtt-designer .mtt-designer__preview:fullscreen {
+  background: #061320;
+  padding: 16px;
+  overflow: auto;
+  max-height: 100dvh;
+}

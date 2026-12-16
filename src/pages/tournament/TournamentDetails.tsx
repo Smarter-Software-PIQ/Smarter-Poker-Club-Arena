@@ -1,3 +1,8 @@
+import {
+  MttEntryAccess,
+  type MttEntryAccessHandle,
+} from '../../components/tournament/MttEntryAccess';
+import { MttExport } from '@/components/tournament/MttExport';
 import { mttTitle } from '../../utils/mttTitle';
 import { formatTournamentTitle } from '../../utils/formatGameTitle';
 import { displayTotalPool, tournamentEntryDescription } from '../../utils/tournamentPrizeFunding';
@@ -17,7 +22,7 @@ import {
   tournamentEntryWindowOpen,
   type TournamentEntryWindowRow,
 } from '../../utils/tournamentEntryWindow';
-import { readClubContextParam } from '../../utils/clubScopedPath';
+import { readClubContextParam, withClubContext } from '../../utils/clubScopedPath';
 import { serverNow } from '../../utils/serverClock';
 import {
   isSeatFirstTournamentFormat,
@@ -247,6 +252,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
   const prevVisibleRef = useRef(isVisible);
   const toast = useToast();
 
+  const entryAccess = useRef<MttEntryAccessHandle>(null);
   const [tournament, setTournament] = useState<Tournament | null>(null);
   /**
    * A `?tab=` deep link is read once, through the normaliser, so a stale
@@ -1331,6 +1337,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
    * player saw before. `isLate` only changes its heading.
    */
   const handleRegister = (isLate = false) => {
+    if (entryAccess.current && !entryAccess.current.allowRegistration()) return;
     if (!tournament || isTournamentEntryUnavailable(tournament, tournament.current_players)) return;
     const t = tournament as unknown as {
       is_bounty?: boolean;
@@ -1798,7 +1805,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     // sanitised and a URL in it never reached the player (2026-11-15,
     // components/common/ShareLinkFallback.tsx).
     else if (outcome === 'failed') setShareFallbackUrl(url);
-  }, [tournament?.id, tournament?.name, toast, shareInviteCode]);
+  }, [tournament, toast, shareInviteCode]);
 
   /* INVITE TO GAME HOLDS A PRIVATE SEAT (2026-11-22). A Spin, Heads Up or
      satellite still taking seats is a game that fills and starts within
@@ -1965,6 +1972,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
             onWatchPlayer: isWatchable ? watchTable : undefined,
             mysteryBounty: isMysteryBountyEvent ? mysteryBounty : null,
             onOpenTab: setActiveTab,
+            onOpenEvent: (id) => navigate(withClubContext('/tournaments/' + id, viewerLinkClub)),
             followedPlayer:
               followedPlayer && followedPlayer.tournamentId === tournament.id
                 ? followedPlayer
@@ -1979,6 +1987,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       blindLevels,
       user?.id,
       viewerLinkClub,
+      navigate,
       isRegistered,
       /* `isWatchable`, not `isRunning`: the BODY reads isWatchable (LATE_REG
          counts as watchable, RUNNING alone does not cover it), so listing the
@@ -2513,6 +2522,19 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           actions={tournamentAction('header')}
         />
 
+        {scheduledMtt &&
+          tournament.is_private === true &&
+          user?.id &&
+          !isRegistered &&
+          !closingStatus &&
+          !isBaggedStatus(tournament.status) &&
+          (!isWatchable || !!lateRegCountdown) && (
+            <MttEntryAccess
+              key={JSON.stringify([tournament.id, user.id])}
+              ref={entryAccess}
+              tournamentId={tournament.id}
+            />
+          )}
         {/* Tabs */}
         {/* A tablist is a ROVING focus widget, not seven tab stops. Declaring
             role="tablist" without implementing that is worse than plain
@@ -2596,6 +2618,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           >
             {shareButtonLabel()}
           </button>
+          {scheduledMtt && <MttExport key={tournament.id} tournament={tournament} />}
           {tournamentAction('footer')}
         </div>
 

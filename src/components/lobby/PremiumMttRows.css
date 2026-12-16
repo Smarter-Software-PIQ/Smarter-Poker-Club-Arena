@@ -1379,8 +1379,10 @@
 .has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-icon {
   position: absolute;
   inset: 4% auto auto 3%;
-  width: 10cqi;
-  height: 10cqi;
+  /* The scene height caps on tablet and desktop. Cap the matching emblem
+     as well, keeping clear of a two-line title and the free-buy subtitle. */
+  width: min(10cqi, 54px);
+  height: min(10cqi, 54px);
   margin: 0;
 }
 .has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-heading__name {
@@ -1401,6 +1403,13 @@
   .mtt-scene-copy
   .premium-lobby-title-fit:not([data-length='short']) {
   font-size: clamp(16px, 5.5cqi, 30px);
+}
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-heading__format {
+  margin-block: 2px;
+  font-size: clamp(12px, 3cqi, 17px);
+  line-height: 1.2;
+  white-space: normal;
+  color: #abdcff;
 }
 .has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-heading__guarantee {
   position: static;

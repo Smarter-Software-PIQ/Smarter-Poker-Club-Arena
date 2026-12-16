@@ -48,7 +48,7 @@ const SEAT_LOOKUP_RETRY_MS = 1200;
  */
 export function isLateStatus(status?: string | null): boolean {
   const s = String(status ?? '').toUpperCase();
-  return s === 'RUNNING' || s === 'LATE_REG' || s === 'LATE_REGISTRATION';
+  return s === 'RUNNING' || s === 'LATE_REG' || s === 'LATE_REGISTRATION' || s === 'IN_PROGRESS';
 }
 
 export interface RegisterTournamentParams {
@@ -220,14 +220,18 @@ export function useTournamentRegistration(onHold?: () => void) {
       }
 
       const displayName = t.startsWhenFull ? t.name : mttTitle(t.artworkTournament, t.name);
+      const confirmedTerms = {
+        buyInAmount: t.buy_in_amount,
+        buyInFee: t.buy_in_fee ?? 0,
+        unitCents: await unitCentsRead,
+        isLateRegistration: t.is_late_registration ?? isLateStatus(t.status),
+      };
       const confirmed = await signUpDialog({
         signal,
         artworkTournament: t.artworkTournament,
         name: displayName,
-        buyInAmount: t.buy_in_amount,
-        buyInFee: t.buy_in_fee ?? 0,
+        ...confirmedTerms,
         bountyAmount: t.bounty_amount ?? 0,
-        unitCents: await unitCentsRead,
         isPko: t.is_pko,
         isMysteryBounty: t.is_mystery_bounty,
         startTime: t.start_time ?? null,
@@ -236,7 +240,6 @@ export function useTournamentRegistration(onHold?: () => void) {
         clubId: t.club_id ?? null,
         unionId: t.union_id ?? null,
         tournamentId: t.id,
-        isLateRegistration: t.is_late_registration ?? isLateStatus(t.status),
         tournamentTicketId: entryTicket?.id ?? null,
         freeBuyTickets: ticketBook?.applies && !ticketBook.usedHere ? ticketBook : null,
       });
@@ -257,7 +260,8 @@ export function useTournamentRegistration(onHold?: () => void) {
           t.id,
           currentUserId,
           username,
-          entryTicket?.id ?? null
+          entryTicket?.id ?? null,
+          confirmedTerms
         );
         /* The count the player is left with, read back from the book the
            redeem just wrote rather than worked out here. */

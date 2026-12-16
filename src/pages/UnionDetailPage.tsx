@@ -1,3 +1,4 @@
+import { MttBrandingStudio } from '../components/tournament/MttBrandingStudio';
 import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { KINGS_CLUB_UUID } from '../lib/constants';
@@ -50,6 +51,7 @@ import styles from './UnionDetailPage.module.css';
 import { useToast } from '../components/common/Toast';
 import ConfirmModal from '../components/common/ConfirmModal';
 import { MttArtworkEditButton, ScheduleArtwork } from '../components/tournament/MttArtworkEditor';
+import { readPendingTournamentCreate } from '../services/TournamentCreateIntent';
 import CreateTournamentModal from '../components/club/CreateTournamentModal';
 import GameCreationActions from '../components/club/GameCreationActions';
 import { getUnionLevel, getClubLevel } from '../utils/clubLevels';
@@ -290,7 +292,35 @@ export default function UnionDetailPage() {
   });
   const [isUpdatingSettings, setIsUpdatingSettings] = useState(false);
   const [ecoSettingsDirty, setEcoSettingsDirty] = useState(false);
-  const [showXmttModal, setShowXmttModal] = useState(false);
+  const [xmttHost, setXmttHost] = useState<{ clubId: string; requestId?: string } | null>(null);
+  const showXmttModal = xmttHost !== null;
+  const canCreateXmtt = Boolean(
+    canManageUnion &&
+    user?.id &&
+    union?.ownerId === user.id &&
+    union.id === unionId &&
+    union.settings.crossClubTournaments
+  );
+  function openXmttCreator() {
+    if (!canCreateXmtt || !user?.id || !unionId) return;
+    // Older builds keyed the durable request by the first member club.
+    // Membership order can change. Only resume this actor's actual XMTT,
+    // never a private club event or a previously resolved request.
+    try {
+      for (const host of new Set([unionId, ...clubs.map((c) => c.clubId)])) {
+        const original = readPendingTournamentCreate(user.id, host)?.requests[0];
+        if (original?.payload.isXmtt === true) {
+          setXmttHost({ clubId: host, requestId: original.requestId });
+          return;
+        }
+      }
+      setXmttHost({ clubId: unionId });
+    } catch {
+      toast.error(
+        'Could Not Verify The Original Tournament Request. Check It Before Creating Another.'
+      );
+    }
+  }
   const [settingsForm, setSettingsForm] = useState({
     eco_cash_enabled: undefined as boolean | undefined,
     eco_cash_rate: undefined as number | undefined,
@@ -314,7 +344,7 @@ export default function UnionDetailPage() {
     setEcoSettingsDirty(false);
     setShowClubSelector(false);
     setConfirmJoin({ show: false, club: null });
-    setShowXmttModal(false);
+    setXmttHost(null);
   }, [unionId, unionRef]);
 
   const hasUnsavedUnionWork = ecoSettingsDirty || isUpdatingSettings || showXmttModal || applying;
@@ -416,7 +446,7 @@ export default function UnionDetailPage() {
     setVisibleClubs(new Set());
     setConfirmJoin({ show: false, club: null });
     setIsUpdatingSettings(false);
-    setShowXmttModal(false);
+    setXmttHost(null);
     setLoadError(null);
     loadingRef.current = false;
   }, [unionId]);
@@ -470,7 +500,7 @@ export default function UnionDetailPage() {
         });
         setTables(sortedTables);
 
-        if (unionData?.settings?.crossClubTournaments && clubsData && clubsData.length > 0) {
+        if (unionData?.settings?.crossClubTournaments) {
           const { tournaments } = await fetchUnionTournaments(
             unionId,
             'UnionDetailPage.clubTournaments'
@@ -1342,18 +1372,35 @@ export default function UnionDetailPage() {
                 <h3 className="arena-section-title">Union Tournaments (XMTT)</h3>
                 <p className="arena-ops-copy">Tournaments Open To All Member Clubs</p>
               </div>
-              {union?.ownerId === user?.id && clubs.length > 0 && (
+              {canCreateXmtt && (
                 <div className="arena-switch arena-ops-keys arena-ops-primary">
-                  <button onClick={() => setShowXmttModal(true)}>+ Create XMTT</button>
+                  <button onClick={openXmttCreator}>+ Create XMTT</button>
                 </div>
               )}
             </div>
+            {canManageUnion && unionId && (
+              <MttBrandingStudio
+                key={unionId}
+                clubId={unionId}
+                unionId={unionId}
+                onSaved={(items) => {
+                  const art = new Map(
+                    items.filter((i) => i.kind === 'event').map((i) => [i.id, i.art])
+                  );
+                  setUnionTournaments((rows) =>
+                    rows.map((row) =>
+                      art.has(row.id) ? { ...row, mtt_artwork: art.get(row.id) } : row
+                    )
+                  );
+                }}
+              />
+            )}
             {unionTournaments.length === 0 ? (
               <div className="union-detail-empty">
                 <p>No Union Wide Tournaments Scheduled</p>
-                {union?.ownerId === user?.id && (
+                {canCreateXmtt && (
                   <div className="arena-switch arena-ops-keys arena-ops-primary">
-                    <button onClick={() => setShowXmttModal(true)}>+ Create First XMTT</button>
+                    <button onClick={openXmttCreator}>+ Create First XMTT</button>
                   </div>
                 )}
               </div>
@@ -1789,15 +1836,16 @@ export default function UnionDetailPage() {
       </section>
 
       {/* XMTT Creation Modal */}
-      {showXmttModal && clubs.length > 0 && unionId && (
+      {xmttHost && canCreateXmtt && unionId && (
         <CreateTournamentModal
-          clubId={clubs[0].clubId}
+          clubId={xmttHost.clubId}
+          originalXmttRequestId={xmttHost.requestId}
           unionId={unionId}
-          onClose={() => setShowXmttModal(false)}
+          onClose={() => setXmttHost(null)}
           onSuccess={() => {
-            setShowXmttModal(false);
+            setXmttHost(null);
             // Reload union tournaments (same active-first bounded projection as initial load)
-            if (union?.settings?.crossClubTournaments && clubs.length > 0) {
+            if (union?.settings?.crossClubTournaments) {
               void fetchUnionTournaments(unionId, 'UnionDetailPage.refreshClubTournaments').then(
                 ({ tournaments, activeError, closedError }) => {
                   if (activeError) return;

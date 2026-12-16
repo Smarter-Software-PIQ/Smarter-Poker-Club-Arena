@@ -63,9 +63,11 @@ function authority(loseReply = true) {
   const accepted = new Map<string, string>();
   const rows = new Map<string, { id: string; club_id: string }>();
   const rpc = vi.spyOn(auth.supabase, 'rpc').mockImplementation((name: string, args: any) => {
-    const key = ['fn_create_tournament_request', 'fn_create_staged_tournament_request'].includes(
-      name
-    )
+    const key = [
+      'fn_create_tournament_request',
+      'fn_create_staged_tournament_request',
+      'create_private_mtt_request',
+    ].includes(name)
       ? args.p_request_id
       : crypto.randomUUID();
     let id = accepted.get(key);
@@ -430,4 +432,47 @@ it('retains stage ownership across a crash before the separate stage record is w
   const resumed = await tournamentService.resumePendingTournamentCreation(club, true);
   expect(resumed?.[0]).toMatchObject({ id: created.id, creationStagePlan: plan });
   expect(db.accepted.size).toBe(1);
+});
+
+it('keeps the original host and receipt for recovery and never turns an old form into a fresh submission', async () => {
+  const db = authority();
+  await expect(tournamentService.createTournament(club, config())).rejects.toThrow();
+  const request = db.rpc.mock.calls[0][1] as { p_request_id: string };
+  const id = request.p_request_id;
+  await expect(
+    tournamentService.resumePendingTournamentCreation(club, false, crypto.randomUUID())
+  ).rejects.toThrow('Request Changed');
+  await tournamentService.resumePendingTournamentCreation(club, false, id);
+  expect(db.rpc.mock.calls[1][1]).toEqual(request);
+  await expect(tournamentService.resumePendingTournamentCreation(club, false, id)).rejects.toThrow(
+    'Request Changed'
+  );
+  await expect(
+    tournamentService.createTournamentWithSatellites(club, config(), [], null, id)
+  ).rejects.toThrow('Request Changed');
+  expect(db.accepted.size).toBe(1);
+  expect(db.rpc).toHaveBeenCalledTimes(2);
+});
+
+it('binds a private code fingerprint to the original keyed request across a lost response', async () => {
+  const db = authority();
+  const event = { ...config(), isPrivate: true, mttEntryHash: 'a'.repeat(64) };
+  await expect(tournamentService.createTournament(club, event)).rejects.toThrow();
+  await tournamentService.createTournament(club, config());
+  expect(db.accepted.size).toBe(1);
+  expect(db.rpc.mock.calls.map((c) => c[0])).toEqual([
+    'create_private_mtt_request',
+    'create_private_mtt_request',
+  ]);
+  expect(db.rpc.mock.calls[0][1]).toEqual(db.rpc.mock.calls[1][1]);
+  expect(db.rpc.mock.calls[0][1]).toMatchObject({
+    p_config: { mttEntryHash: event.mttEntryHash, isPrivate: true },
+  });
+});
+it('refuses incompatible private request terms before any create', async () => {
+  const db = authority(false);
+  await expect(
+    tournamentService.createTournament(club, { ...config(), mttEntryHash: 'a'.repeat(64) })
+  ).rejects.toThrow('Private Entry');
+  expect(db.rpc).not.toHaveBeenCalled();
 });

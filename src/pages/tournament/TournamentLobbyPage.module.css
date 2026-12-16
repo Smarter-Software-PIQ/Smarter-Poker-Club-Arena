@@ -362,3 +362,88 @@
   min-width: 0;
   box-sizing: border-box;
 }
+
+.page .smartFilters .smartFilterPill,
+.limitFilters summary {
+  min-height: 44px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  max-width: 100%;
+}
+.limitFilters > div {
+  grid-template-columns: repeat(auto-fit, minmax(min(190px, 100%), 1fr));
+}
+.limitFilters .searchField,
+.limitFilters select,
+.limitFilters input {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  box-sizing: border-box;
+}
+.limitFilters select,
+.limitFilters input {
+  min-height: 44px;
+  color-scheme: dark;
+  color: #eaf5ff;
+  background: #07182a;
+  font-size: 16px;
+}
+.playerTools,
+.boardNote {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 6px 12px;
+  color: #c4e5ff;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.playerTools:empty {
+  display: none;
+}
+.playerTools button,
+.playerTools a,
+.playerTools summary,
+.boardNote button {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  max-width: 100%;
+  padding: 6px 10px;
+  box-sizing: border-box;
+  background: transparent;
+  border: none;
+  cursor: pointer;
+  font-weight: 700;
+  color: #b5dfff;
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+.playerTools details {
+  min-width: 0;
+  text-align: center;
+}
+.playerTools details[open] {
+  width: 100%;
+}
+.playerTools time {
+  display: block;
+}
+.playerTools button[aria-pressed='true'],
+.playerTools a {
+  background: #104ba7;
+  color: white;
+  border-radius: 8px;
+}
+.playerTools :focus-visible {
+  outline: 2px solid #a5ddff;
+  outline-offset: 2px;
+}
+@media (prefers-reduced-motion: reduce) {
+  .fadeInUp {
+    animation: none;
+  }
+}

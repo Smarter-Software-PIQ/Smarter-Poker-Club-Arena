@@ -31,6 +31,8 @@ import {
 } from '../lib/tableTemplateRestore';
 import { maxSeatsForVariant, maxSeatsTheDeckAllows } from '../config/tableSeating';
 
+import { MttCreatorReview } from '../components/tournament/MttCreatorReview';
+import { localStartProblem } from '../lib/mttCreatorVersions';
 import { MttArtworkEditor } from '../components/tournament/MttArtworkEditor';
 import { artworkPreview, type MttArtworkDraft } from '../lib/mttArtworkDraft';
 import { TOURNAMENT_GAME_VARIANTS } from '../config/tournamentVariants';
@@ -1206,12 +1208,22 @@ export default function TableConfigPage({
         return;
       }
 
+      if (config.gameMode === 'mtt' && config.startTime) {
+        const problem = localStartProblem(config.startTime);
+        if (problem) {
+          toast.error(problem);
+          return;
+        }
+      }
       const tournamentConfig = buildTournamentConfig(config, gameType);
 
       /* The Day Schedule is checked before anything is created, so a plan the
          database would refuse never leaves a one-day event behind it. */
-      const multiDay =
-        config.gameMode === 'mtt' && config.multiDayMtt && multiDayGate === 'available';
+      const multiDay = config.gameMode === 'mtt' && config.multiDayMtt;
+      if (multiDay && multiDayGate !== 'available') {
+        toast.error('Multi-Day Play Is Unavailable. Turn It Off To Continue.');
+        return;
+      }
       let sealedPlan: ReturnType<typeof buildStagePlan> | null = null;
       if (multiDay) {
         if (!intentKey) {
@@ -1405,6 +1417,104 @@ export default function TableConfigPage({
      moment the lock lifts. */
   const prizeStyleLocked = isFreeBuy || config.nextStepSatellite;
   const lateRegProblem = mttEntryWindowProblem(config);
+  const previewEvent = artworkPreview(
+    {
+      name: config.name,
+      gameVariant: TOURNAMENT_GAME_VARIANTS[String(gameType).toLowerCase()],
+      type: prizeStyleLocked || config.prizeStyle === 'regular' ? 'mtt' : config.prizeStyle,
+      buyIn: config.buyIn,
+      startTime: config.startTime,
+      guaranteedPrize: config.gtdPrizePool ? config.gtdPrizeAmount : 0,
+    },
+    clubId || ''
+  );
+  const versionDraft = {
+    name: config.name,
+    gameMode: config.gameMode,
+    isPrivate: config.isPrivate,
+    isVipOnly: config.isVipOnly,
+    banChat: config.banChat,
+    labelAsNew: config.labelAsNew,
+    isFeatured: config.isFeatured,
+    hideClubName: config.hideClubName,
+    actionTimeSeconds: config.actionTimeSeconds,
+    buyIn: config.buyIn,
+    customBuyIn: config.customBuyIn,
+    blindStructure: config.blindStructure,
+    payoutStructure: config.payoutStructure,
+    startingChips: config.startingChips,
+    blindsUpMinutes: config.blindsUpMinutes,
+    nextStepSatellite: config.nextStepSatellite,
+    shortDescription: config.shortDescription,
+    acceleratedMtt: config.acceleratedMtt,
+    allInOrFold: config.allInOrFold,
+    customRebuyReentryCost: config.customRebuyReentryCost,
+    numberOfRebuysReentries: config.numberOfRebuysReentries,
+    addOnMultiplier: config.addOnMultiplier,
+    customAddOn: config.customAddOn,
+    addOnBreakLengthMinutes: config.addOnBreakLengthMinutes,
+    koBounty: config.koBounty,
+    entryRules: config.entryRules,
+    prizeStyle: config.prizeStyle,
+    gtdPrizePool: config.gtdPrizePool,
+    finalTableDeal: config.finalTableDeal,
+    bigBlindAnte: config.bigBlindAnte,
+    authorizedToRegister: config.authorizedToRegister,
+    lateRegistrationLevel: config.lateRegistrationLevel,
+    earlyBirdRegistration: config.earlyBirdRegistration,
+    bubbleProtection: config.bubbleProtection,
+    featuredTournament: config.featuredTournament,
+    minPlayers: config.minPlayers,
+    multiDayMtt: config.multiDayMtt,
+    saveStartTime: config.saveStartTime,
+    startTime: config.startTime,
+    restartTournamentEvery: config.restartTournamentEvery,
+    tournamentSchedule: config.tournamentSchedule,
+    synchronizedBreaks: config.synchronizedBreaks,
+    tableSize: config.tableSize,
+    rebuyReentryCost: config.rebuyReentryCost,
+    customAddOnCost: config.customAddOnCost,
+    gtdPrizeAmount: config.gtdPrizeAmount,
+    earlyBirdChips: config.earlyBirdChips,
+    totalDays: config.totalDays,
+    restartEveryMinutes: config.restartEveryMinutes,
+    satelliteTargetId: config.satelliteTargetId,
+    satelliteSeats: config.satelliteSeats,
+    scheduleDays: config.scheduleDays,
+    scheduleTimes: config.scheduleTimes,
+    scheduleMode: config.scheduleMode,
+    scheduleIntervalMinutes: config.scheduleIntervalMinutes,
+    scheduleCadence: config.scheduleCadence,
+    scheduleDayOfMonth: config.scheduleDayOfMonth,
+    mttArtwork: config.mttArtwork || {},
+    hudAllowed,
+    stagePlan,
+  };
+  const restoreVersion = (draft: typeof versionDraft) => {
+    if (savedSchedule.current || createdStageIntent.current || stageCreateInFlight.current.size)
+      throw new Error('Finish The Current Request Before Restoring A Copy.');
+    if (draft.multiDayMtt && multiDayGate !== 'available')
+      throw new Error('Multi-Day Play Is Unavailable. This Copy Cannot Be Restored Yet.');
+    const { hudAllowed: allowHud, stagePlan: plan, ...fields } = draft;
+    if (fields.tableSize > sngSeatCap)
+      throw new Error('Table Size Exceeds This Game’s Seat Limit.');
+    const next = { ...config, ...fields };
+    buildTournamentConfig(next, gameType);
+    setStagePlan(plan);
+    setHudAllowed(allowHud);
+    setSelectedTemplateId('');
+    setSavedPayoutChoice(next.payoutStructure);
+    autoNameRef.current = '';
+    setConfig(next);
+  };
+  const mappedPreview = useMemo(() => {
+    if (config.gameMode !== 'mtt') return null;
+    try {
+      return buildTournamentConfig(config, gameType);
+    } catch {
+      return null;
+    }
+  }, [config, gameType]);
 
   const content = (
     <div className="table-config-page">
@@ -1581,25 +1691,33 @@ export default function TableConfigPage({
             </div>
             {config.gameMode === 'mtt' && !config.nextStepSatellite && clubId && (
               <MttArtworkEditor
+                libraryUnion={null}
                 key={templateScope}
-                tournament={artworkPreview(
-                  {
-                    name: config.name,
-                    gameVariant: TOURNAMENT_GAME_VARIANTS[String(gameType).toLowerCase()],
-                    type:
-                      prizeStyleLocked || config.prizeStyle === 'regular'
-                        ? 'mtt'
-                        : config.prizeStyle,
-                    buyIn: config.buyIn,
-                    guaranteedPrize: config.gtdPrizePool ? config.gtdPrizeAmount : 0,
-                  },
-                  clubId
-                )}
+                tournament={previewEvent}
                 value={config.mttArtwork || {}}
                 onChange={(next) => updateConfig('mttArtwork', next)}
                 onBusy={setUploadingArt}
                 disabled={saving || starting || savingTemplate}
                 series={config.tournamentSchedule}
+              />
+            )}
+            {config.gameMode === 'mtt' && clubId && (
+              <MttCreatorReview
+                draft={versionDraft}
+                club={clubId}
+                surface={'table-' + gameType}
+                start={config.startTime}
+                busy={saving || starting || savingTemplate || uploadingArt}
+                preview={previewEvent}
+                restore={restoreVersion}
+                recurring={config.tournamentSchedule}
+                levels={mappedPreview?.blindStructure?.length ?? 0}
+                entryWindow={config.lateRegistrationLevel}
+                fee={mappedPreview?.rake ?? 0}
+                issue={
+                  lateRegProblem ||
+                  (!mappedPreview ? 'Check Tournament Settings Before Publishing.' : null)
+                }
               />
             )}
             {/* MTT CHAT IS BANNED BY DEFAULT (owner requirement, 2026-09-20).
@@ -2170,7 +2288,7 @@ export default function TableConfigPage({
                 when the capability registry says the platform runs multi-day
                 events; until then the honest status stays. There is no Total
                 Days field: the number of days is the number of rows. */}
-            {multiDayGate === 'available' ? (
+            {multiDayGate === 'available' || config.multiDayMtt ? (
               <>
                 <Toggle
                   label="Multi-Day MTT"
@@ -2178,7 +2296,7 @@ export default function TableConfigPage({
                   onChange={(v) => updateConfig('multiDayMtt', v)}
                   tooltip="The Event Bags At The End Of A Level And Resumes On A Later Day At The Time You Set"
                 />
-                {config.multiDayMtt && (
+                {config.multiDayMtt && multiDayGate === 'available' && (
                   <DayScheduleEditor
                     value={stagePlan}
                     onChange={setStagePlan}

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
+  calendarEntry,
   defaultLobbyLimits,
   missingMttArtworkColumn,
   withinLobbyLimits,
@@ -38,5 +39,69 @@ describe('MTT lobby selection', () => {
       false
     );
     expect(missingMttArtworkColumn(null)).toBe(false);
+  });
+});
+
+describe('personal schedule and discovery', () => {
+  const row = {
+    isRegistered: true,
+    buyIn: 10,
+    guaranteedPrize: 500,
+    startingChips: 1000,
+    gameType: 'PLO',
+    clubName: 'Club A',
+    unionId: 'u',
+    blind_speed: 'Turbo',
+    is_reentry: true,
+    startTime: '2026-12-17T00:00:59',
+  };
+  it('combines game, club, re-entry, buy-in and local start filters inclusively', () => {
+    const options = {
+      ...defaultLobbyLimits,
+      minBuyIn: '10',
+      game: 'PLO',
+      club: 'union',
+      speed: 'turbo',
+      reentry: 'yes',
+      startsAfter: '2026-12-17T00:00',
+      startsBefore: '2026-12-17T00:00',
+    };
+    expect(withinLobbyLimits(row, options)).toBe(true);
+    for (const change of [
+      { game: 'NLH' },
+      { club: 'club' },
+      { club: 'name:Another' },
+      { speed: 'slow' },
+      { reentry: 'no' },
+      { minBuyIn: '11' },
+      { startsAfter: '2026-12-17T00:01' },
+      { startsBefore: '2026-12-16T23:59' },
+    ]) {
+      expect(withinLobbyLimits(row, { ...options, ...change })).toBe(false);
+    }
+    expect(withinLobbyLimits({ ...row, startTime: '' }, options)).toBe(false);
+    expect(withinLobbyLimits({ ...row, unionId: null }, { ...options, club: 'name:Club A' })).toBe(
+      true
+    );
+  });
+  it('exports UTC starts and only includes alerts after an explicit choice', () => {
+    const now = new Date('2026-12-01T00:00:00Z');
+    const title = 'PLO, final; ' + '🎟️'.repeat(40) + '\r\nATTENDEE:someone';
+    const start = '2026-12-16T20:00:00-06:00';
+    const event = { id: 'evt-1', is_private: false };
+    const file = calendarEntry(event, title, start, false, now)!;
+    expect(file).toContain('DTSTART:20261217T020000Z');
+    expect(file).not.toContain('VALARM');
+    expect(file).toContain('CLASS:PRIVATE');
+    for (const is_private of [true, null, undefined])
+      expect(calendarEntry({ ...event, is_private }, title, start, true, now)).toBeNull();
+    expect(calendarEntry(event, title, '2026-12-01T00:14:59Z', true, now)).toBeNull();
+    expect(file).not.toContain('\r\nATTENDEE:');
+    expect(file).toContain('PLO\\, final\\;');
+    for (const line of file.split('\r\n'))
+      expect(new TextEncoder().encode(line).length).toBeLessThanOrEqual(75);
+    expect(calendarEntry(event, title, start, true, now)).toContain('TRIGGER:-PT15M');
+    expect(calendarEntry(event, title, '', true, now)).toBeNull();
+    expect(calendarEntry(event, title, '2026-11-01', false, now)).toBeNull();
   });
 });

@@ -239,6 +239,8 @@ export async function readTournamentStageView(
   if (data.ok !== true) {
     return { status: 'refused', reason: str(data.reason) ?? 'refused' };
   }
+  if (data.tournament_id !== tournamentId)
+    return { status: 'unknown', reason: 'tournament_mismatch' };
   try {
     return { status: 'ok', view: parseView(data) };
   } catch (e) {

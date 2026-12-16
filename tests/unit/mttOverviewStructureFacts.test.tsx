@@ -140,6 +140,66 @@ describe('live tournament tabs share the committed blind amounts', () => {
     };
   }
 
+  it('distinguishes scheduled and observed milestones, exposes personal state and routes only by explicit click', () => {
+    const event = running({ index: 0, small_blind: 100, big_blind: 200, ante: 0 }, 0);
+    const onOpenTab = vi.fn();
+    const onOpenEvent = vi.fn();
+    const parent = '00000000-0000-0000-0000-000000000002';
+    const tournament = { ...event.tournament, parent_tournament_id: parent, flight_number: 2 };
+    const { rerender } = render(
+      <DetailOverviewTab
+        {...event}
+        tournament={tournament}
+        onOpenTab={onOpenTab}
+        onOpenEvent={onOpenEvent}
+      />
+    );
+    const panel = screen.getByText('Event Timeline').closest('details')!;
+    act(() => panel.querySelector('summary')!.click());
+    expect(panel.textContent).toContain('Actual Start');
+    expect(panel.textContent).toContain('Your Stack');
+    expect(panel.textContent).toContain('Flight 2');
+    expect(onOpenEvent).not.toHaveBeenCalled();
+    act(() => within(panel).getByRole('button', { name: 'Parent Tournament' }).click());
+    expect(onOpenEvent).toHaveBeenCalledWith(parent);
+    act(() => within(panel).getByRole('button', { name: 'Your Ranking' }).click());
+    expect(onOpenTab).toHaveBeenCalledWith('ranking');
+    rerender(
+      <DetailOverviewTab
+        {...event}
+        tournament={{ ...tournament, status: 'CANCELLED', parent_tournament_id: '../bad' }}
+        onOpenEvent={onOpenEvent}
+      />
+    );
+    expect(panel.textContent).not.toContain('Parent Tournament');
+    expect(panel.textContent).not.toContain('Your Stack');
+    expect(panel.textContent).toContain('Cancelled');
+  });
+
+  it('shows a settled winner, separate bounty and results controls without projecting a payout', () => {
+    const event = running(null, 0);
+    render(
+      <DetailOverviewTab
+        {...event}
+        onOpenTab={vi.fn()}
+        tournament={{
+          ...event.tournament,
+          status: 'COMPLETED',
+          ended_at: new Date(epoch).toISOString(),
+        }}
+        entries={[
+          { ...event.entries[0], status: 'winner', position: 1, prize: 45, bounty_winnings: 8 },
+        ]}
+      />
+    );
+    expect(screen.getByText('Final Standings')).toBeInTheDocument();
+    expect(document.querySelector('.dov-podium__card--p1 img')).not.toBeNull();
+    expect(document.querySelector('.dov-podium__card--p1')?.textContent).toContain('Bounties: 8');
+    expect(screen.getByText('Event Timeline').closest('details')?.textContent).toContain(
+      'Finish Time'
+    );
+  });
+
   it('reports current level progress to assistive technology', () => {
     render(
       <DetailOverviewTab {...running({ index: 0, small_blind: 100, big_blind: 200, ante: 0 }, 0)} />

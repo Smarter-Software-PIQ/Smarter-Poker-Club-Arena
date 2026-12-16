@@ -5,15 +5,17 @@
     ],
     "hooks": []
   },
-  "text": "Tournaments | 0 | Recurring Tournament Artwork | No Tournaments | No Tournaments Match Your Filters | Select A Tournament | Tap A Tournament To View Details And Register.",
+  "text": "Tournaments | 0 | Tournament Branding Studio | Recurring Tournament Artwork | No Tournaments | No Tournaments Match Your Filters | Select A Tournament | Tap A Tournament To View Details And Register.",
   "regions": [
-    "nav||Stake Filters"
+    "nav||Stake Filters",
+    "p|status|"
   ],
   "controls": [
     "button|button|All Stakes|aria-pressed=true",
     "button|button|Create Tournament|",
     "button|button|Freerolls|aria-pressed=false",
     "button|button|High Roller|aria-pressed=false",
-    "button|button|Micro|aria-pressed=false"
+    "button|button|Micro|aria-pressed=false",
+    "button|button|Reload Library|"
   ]
 }

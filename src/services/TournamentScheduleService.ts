@@ -21,6 +21,7 @@
 import { supabase, getAuthUser } from '../lib/supabase';
 import {
   withTournamentScheduleCreateIntent,
+  scheduleCreateScope,
   ScheduleCreateRefusedError,
   ScheduleCreateRetiredError,
 } from './TournamentScheduleCreateIntent';
@@ -228,10 +229,14 @@ class TournamentScheduleService {
     if (draft.id) return save();
     const { data: auth, error: authError } = await runWithRequestDeadline(() => getAuthUser());
     if (authError || !auth.user) throw new Error('Sign In Before Creating A Schedule.');
-    return withTournamentScheduleCreateIntent(
-      { userId: auth.user.id, clubId: draft.clubId, unionId: draft.unionId ?? null },
-      payload,
-      (requestId) => save(requestId, auth.user!.id)
+    const scope = scheduleCreateScope({
+      userId: auth.user.id,
+      clubId: draft.clubId,
+      unionId: draft.unionId ?? null,
+    });
+    payload.clubId = scope.clubId;
+    return withTournamentScheduleCreateIntent(scope, payload, (requestId) =>
+      save(requestId, auth.user!.id)
     );
   }
 

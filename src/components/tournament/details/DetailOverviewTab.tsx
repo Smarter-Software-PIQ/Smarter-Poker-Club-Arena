@@ -1,3 +1,6 @@
+import { getAvatarWithFallback, handleAvatarImageError } from '../../../utils/avatarGenerator';
+import { SeriesPanel } from './SeriesPanel';
+import { linkedTournament } from './linkedTournament';
 import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
 import { useTournamentClockResume } from './useTournamentClockResume';
 import { DIAMOND_UNIT_CENTS } from '../../../../server/src/tournament/tournamentUnit';
@@ -208,6 +211,7 @@ export default function DetailOverviewTab({
   isRegistered,
   mysteryBounty,
   onOpenTab,
+  onOpenEvent,
   satelliteAwards: providedAwards,
 }: TournamentTabProps) {
   /* An agent's own players, on the first tab they land on (Dan 2026-11-08). */
@@ -1069,6 +1073,28 @@ export default function DetailOverviewTab({
               ? `${chips(field.entries)} Registered`
               : `${shortDate(tournament.start_time)} - ${chips(field.entries)} Registered`);
 
+  const personalEntry = currentUserId
+    ? aliveList.find((player) => player.user_id === currentUserId)
+    : undefined;
+  const nextBreak = blindLevels?.find(
+    (row, index) => row.isBreak && (!isRunning || index > level.index)
+  );
+  const addOn = info.find((item) => item.key === 'addon-when');
+  const linkedEvent = linkedTournament(tournament, isSatellite);
+  const eventPhase =
+    closingStatus ||
+    (isBagged
+      ? 'Bagged'
+      : isRunning
+        ? clockPaused || level.isBreak
+          ? 'On Break'
+          : lateRegOpen
+            ? 'Late Registration'
+            : 'Running'
+        : status === 'REGISTERING'
+          ? 'Registration Open'
+          : 'Scheduled');
+
   return (
     <section className="dov" aria-label="Tournament Overview">
       {/* Owner-only whitelist manager. Renders null for everyone else. */}
@@ -1131,6 +1157,21 @@ export default function DetailOverviewTab({
                   key={player.user_id}
                   className={`dov-podium__card dov-podium__card--p${player.position}`}
                 >
+                  <img
+                    className="dov-podium__portrait"
+                    width="38"
+                    height="38"
+                    alt=""
+                    loading="lazy"
+                    decoding="async"
+                    src={getAvatarWithFallback(
+                      player.avatar_url,
+                      player.user_id,
+                      player.username || '?',
+                      44
+                    )}
+                    onError={handleAvatarImageError}
+                  />
                   <span className="dov-podium__place">{ordinal(player.position)}</span>
                   <span className="dov-podium__name">{player.username}</span>
                   <span className="dov-podium__prize">
@@ -1145,6 +1186,11 @@ export default function DetailOverviewTab({
                         : podiumPrize(prizeValue)
                       : '-'}
                   </span>
+                  {safePositive(player.bounty_winnings) > 0 && (
+                    <span className="dov-podium__bounty">
+                      Bounties: {podiumPrize(Number(player.bounty_winnings))}
+                    </span>
+                  )}
                 </div>
               ))}
             </div>
@@ -1382,6 +1428,111 @@ export default function DetailOverviewTab({
           </div>
         ))}
       </div>
+
+      {!tournamentStartsWhenFull(tournament) && (
+        <details className="tl-panel dov-path" key={tournament.id}>
+          <summary>
+            <strong>Event Timeline</strong>
+            <span>{eventPhase}</span>
+          </summary>
+          <dl>
+            {Number(tournament.flight_number) > 0 && (
+              <div>
+                <dt>Flight</dt>
+                <dd>Flight {Number(tournament.flight_number)}</dd>
+              </div>
+            )}
+            {tournament.start_time && (
+              <div>
+                <dt>Scheduled Start</dt>
+                <dd>{shortDate(tournament.start_time)}</dd>
+              </div>
+            )}
+            {tournament.started_at && (
+              <div>
+                <dt>Actual Start</dt>
+                <dd>{shortDate(tournament.started_at)}</dd>
+              </div>
+            )}
+            {!closingStatus && !isBagged && (
+              <>
+                <div>
+                  <dt>Late Registration</dt>
+                  <dd>
+                    {lateRegOpen && lateRegDeadline !== null && !clockPaused
+                      ? 'Estimated Close ' + shortDate(new Date(lateRegDeadline).toISOString())
+                      : lateRegText}
+                  </dd>
+                </div>
+                {nextBreak && (
+                  <div>
+                    <dt>Next Planned Break</dt>
+                    <dd>
+                      Level {nextBreak.level}
+                      {nextBreak.duration > 0 ? ' · ' + nextBreak.duration + ' Min' : ''}
+                    </dd>
+                  </div>
+                )}
+                {addOn && (
+                  <div>
+                    <dt>Add-On Window</dt>
+                    <dd>{addOn.value}</dd>
+                  </div>
+                )}
+                {isRunning && handForHand === true && (
+                  <div>
+                    <dt>Bubble Play</dt>
+                    <dd>Hand For Hand Active</dd>
+                  </div>
+                )}
+                {isRunning && tables?.length === 1 && (
+                  <div>
+                    <dt>Tables In Play</dt>
+                    <dd>One Table Remaining</dd>
+                  </div>
+                )}
+                {isRunning && personalEntry && Number.isFinite(personalEntry.chips) && (
+                  <div>
+                    <dt>Your Stack</dt>
+                    <dd>{stackChips(Number(personalEntry.chips))}</dd>
+                  </div>
+                )}
+              </>
+            )}
+            {isCompleted && tournament.ended_at && (
+              <div>
+                <dt>Finish Time</dt>
+                <dd>{shortDate(tournament.ended_at)}</dd>
+              </div>
+            )}
+          </dl>
+          {onOpenTab && !isCancelled && (isCompleted || (isRunning && personalEntry)) && (
+            <button type="button" className="dov-ladder-link" onClick={() => onOpenTab('ranking')}>
+              {isCompleted ? 'Final Standings' : 'Your Ranking'}
+            </button>
+          )}
+          {onOpenTab && isCompleted && (
+            <button type="button" className="dov-ladder-link" onClick={() => onOpenTab('rewards')}>
+              View Rewards
+            </button>
+          )}
+          {onOpenEvent && linkedEvent && (
+            <button
+              type="button"
+              className="dov-ladder-link"
+              onClick={() => onOpenEvent(linkedEvent)}
+            >
+              {isSatellite ? 'Destination Tournament' : 'Parent Tournament'}
+            </button>
+          )}
+        </details>
+      )}
+
+      <SeriesPanel
+        tournament={tournament}
+        currentUserId={currentUserId}
+        onOpenEvent={onOpenEvent}
+      />
 
       {/* ── BAND 3 — rule tags ── */}
       {tags.length > 0 && (

@@ -311,3 +311,32 @@ describe('accepted request whose original schedule was retired', () => {
     expect(rpc).toHaveBeenCalledTimes(1);
   });
 });
+
+it('recovers the exact old member-hosted schedule before using the union for a new one', async () => {
+  const rpc = vi
+    .spyOn(db.supabase, 'rpc')
+    .mockClear()
+    .mockReturnValueOnce(scheduleRpcResponse(Promise.reject(new Error('Lost'))) as never)
+    .mockImplementation(
+      (_name, args: any) =>
+        scheduleRpcResponse({
+          data: { ok: true, schedule_id: 'schedule', request_id: args.p_request_id, user_id: user },
+          error: null,
+        }) as never
+    );
+  const legacy = { ...draft, unionId: 'union' };
+  const fresh = { ...legacy, clubId: 'union' };
+  await expect(tournamentScheduleService.upsert(legacy)).rejects.toThrow('Lost');
+  sessionStorage.clear();
+  await expect(tournamentScheduleService.upsert({ ...fresh, name: 'Other' })).rejects.toThrow(
+    'Earlier Schedule Save Is Unconfirmed'
+  );
+  expect(rpc).toHaveBeenCalledTimes(1);
+  await tournamentScheduleService.upsert(fresh);
+  expect(rpc.mock.calls[1]).toEqual(rpc.mock.calls[0]);
+  await tournamentScheduleService.upsert({ ...fresh, name: 'Other' });
+  expect(rpc.mock.calls[2][1]).toMatchObject({ p_schedule: { clubId: 'union', unionId: 'union' } });
+  expect((rpc.mock.calls[2][1] as any).p_request_id).not.toEqual(
+    (rpc.mock.calls[0][1] as any).p_request_id
+  );
+});

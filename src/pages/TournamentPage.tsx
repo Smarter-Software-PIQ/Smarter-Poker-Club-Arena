@@ -1,3 +1,4 @@
+import { MttBrandingStudio } from '../components/tournament/MttBrandingStudio';
 import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
@@ -1675,6 +1676,25 @@ export default function TournamentPage() {
           ))}
         </nav>
 
+        {isOwner && !isInUnion && clubId && (
+          <MttBrandingStudio
+            key={'studio' + clubId}
+            clubId={clubId}
+            onSaved={(items) => {
+              const art = new Map(
+                items.filter((i) => i.kind === 'event').map((i) => [i.id, i.art])
+              );
+              setTournaments((rows) =>
+                rows.map((row) =>
+                  art.has(row.id) ? { ...row, mtt_artwork: art.get(row.id) } : row
+                )
+              );
+              setSelectedTournament((row) =>
+                row && art.has(row.id) ? { ...row, mtt_artwork: art.get(row.id) } : row
+              );
+            }}
+          />
+        )}
         {isOwner && !isInUnion && clubId && <ClubScheduleArtwork key={clubId} clubId={clubId} />}
         {isOwner && !isInUnion && (
           <div className="arena-switch arena-ops-keys arena-ops-primary tourn-words">

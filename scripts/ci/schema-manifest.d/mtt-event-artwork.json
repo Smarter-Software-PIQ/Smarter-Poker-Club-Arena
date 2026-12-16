@@ -1,12 +1,14 @@
 {
   "_owner": "Migration 20261216160236. Scoped tournament artwork and private audit history, pending protected-main installation.",
-  "tables": ["smarter_private.mtt_artwork_changes"],
+  "tables": ["smarter_private.mtt_artwork_changes", "smarter_private.mtt_designs"],
   "functions": [
+    "manage_mtt_branding",
     "set_mtt_artwork",
     "set_mtt_schedule_artwork",
     "smarter_private.accept_mtt_artwork",
     "smarter_private.check_mtt_artwork",
     "smarter_private.mtt_artwork_write",
+    "smarter_private.mtt_schedule_artwork_allowed",
     "smarter_private.mtt_schedule_artwork_write"
   ],
   "columns": {
@@ -14,6 +16,7 @@
     "smarter_private.mtt_artwork_changes": [
       "id",
       "changed_at",
+      "write_xid",
       "actor_id",
       "club_id",
       "union_id",
@@ -21,6 +24,7 @@
       "entity_id",
       "previous",
       "artwork"
-    ]
+    ],
+    "smarter_private.mtt_designs": ["club_id", "union_id", "kind", "id", "name", "artwork"]
   }
 }

@@ -1,0 +1,118 @@
+import { afterEach, expect, it, vi } from 'vitest';
+import { cleanup, render, screen, fireEvent } from '@testing-library/react';
+import * as clubs from '../../src/utils/clubIdResolver';
+import * as service from '../../src/services/mttBranding';
+import {
+  MttBrandingStudio,
+  studioEvent,
+  studioIssues,
+} from '../../src/components/tournament/MttBrandingStudio';
+import {
+  MttExport,
+  publicSchedule,
+  promoLines,
+  renderPromo,
+  renderSchedule,
+} from '../../src/components/tournament/MttExport';
+import { MttArtworkEditButton } from '../../src/components/tournament/MttArtworkEditor';
+const clubId = '11111111-1111-4111-8111-111111111111';
+const row: service.BrandingItem = {
+  kind: 'event',
+  id: 'first',
+  name: 'Nightly 35K',
+  art: { theme: 'nightly' },
+  version: '1',
+  scheduleId: 'sched',
+  startTime: '2026-12-16T19:00:00',
+  status: 'REGISTERING',
+  isPrivate: false,
+  guaranteedPrize: 50000,
+  buyInAmount: 31.5,
+  buyInFee: 3.5,
+};
+const event = studioEvent(row, clubId);
+afterEach(() => {
+  cleanup();
+  vi.restoreAllMocks();
+});
+async function open() {
+  vi.spyOn(clubs, 'resolveClubUUID').mockResolvedValue(clubId);
+  const load = vi.spyOn(service, 'loadBranding').mockResolvedValue({
+    history: [],
+    items: [
+      row,
+      {
+        ...row,
+        kind: 'schedule',
+        active: true,
+        id: 'sched',
+        daysOfWeek: [3],
+        wallTimes: ['19:00'],
+      },
+      { ...row, kind: 'default', id: 'default', name: 'Club Default', art: { theme: 'major' } },
+    ],
+  });
+  const onSaved = vi.fn();
+  render(<MttBrandingStudio clubId={clubId} unionId={clubId} onSaved={onSaved} />);
+  expect(load).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Tournament Branding Studio'));
+  await screen.findByText('Club Default');
+  expect(load).toHaveBeenCalledWith({ clubId, unionId: clubId });
+  return { load, onSaved };
+}
+it('previews a default and saves only selected records before refreshing the parent', async () => {
+  const apply = vi.spyOn(service, 'applyBranding').mockResolvedValue();
+  const { load, onSaved } = await open();
+  fireEvent.click(screen.getByText('Edit This Event'));
+  fireEvent.click(screen.getByText('Club Default'));
+  expect(apply).not.toHaveBeenCalled();
+  fireEvent.click(screen.getByText('Apply Artwork To 1 Selected'));
+  await screen.findByText('Saved And Reloaded.');
+  expect(apply).toHaveBeenCalledWith({ clubId, unionId: clubId }, [row], { theme: 'major' });
+  expect(load).toHaveBeenCalledTimes(2);
+  expect(onSaved).toHaveBeenCalledTimes(1);
+});
+it('closes stale bulk controls without replaying an uncertain save', async () => {
+  const apply = vi.spyOn(service, 'applyBranding').mockRejectedValue(new Error('stale'));
+  const { onSaved } = await open();
+  fireEvent.click(screen.getByText('Edit This Event'));
+  fireEvent.click(screen.getByText('This And Future (2)'));
+  fireEvent.click(screen.getByText('Apply Artwork To 2 Selected'));
+  await screen.findByText('Save Unverified. Reload Before Trying Again.');
+  expect(screen.queryByText('Edit This Event')).toBeNull();
+  expect(apply).toHaveBeenCalledTimes(1);
+  expect(onSaved).not.toHaveBeenCalled();
+});
+it('warns about conflicting amounts and duplicate slots', () => {
+  expect(studioIssues([row, { ...row, id: 'second' }]).get('event:first')).toEqual(
+    expect.arrayContaining(['Check Title Amount', 'Same Name And Time', 'Shared Image'])
+  );
+  expect(promoLines(event).join(' ')).toMatch(/50,000 Guaranteed.*35 Entry/);
+  expect(promoLines({ ...event, arena: null }).join(' ')).toContain('35 Chip Entry');
+});
+it('filters by local calendar boundaries and fails closed on private, cancelled or unknown visibility', async () => {
+  const later = { ...event, start_time: '2026-12-17T00:00:00' };
+  const excluded = [
+    { ...event, is_private: true },
+    { ...event, is_private: undefined },
+    { ...event, password_required: true },
+    { ...event, status: 'CANCELLED' },
+  ];
+  const events = [later, ...excluded, event, { ...event, start_time: '2026-12-23T00:00:00' }];
+  expect(publicSchedule(events, '2026-12-16', 1)).toEqual([event]);
+  expect(publicSchedule(events, '2026-12-16', 7)).toEqual([event, later]);
+  for (const item of excluded) {
+    expect(render(<MttExport tournament={item} />).container.childElementCount).toBe(0);
+    await expect(renderPromo(item, 'Story')).rejects.toThrow('Public Events Only');
+    await expect(renderSchedule([item], 7, 0)).rejects.toThrow('No Public Events');
+  }
+});
+it('preserves a draft while blocking a stale save after a bulk edit', async () => {
+  const { container, rerender } = render(<MttArtworkEditButton tournament={event} />);
+  fireEvent.click(container.querySelector('summary')!);
+  fireEvent.click(await screen.findByRole('button', { name: 'Royal lion' }));
+  rerender(<MttArtworkEditButton tournament={{ ...event, mtt_artwork: { theme: 'shark' } }} />);
+  expect((screen.getByText('Save Artwork') as HTMLButtonElement).disabled).toBe(true);
+  fireEvent.click(screen.getByText('Discard'));
+  expect(screen.queryByText('Save Artwork')).toBeNull();
+});

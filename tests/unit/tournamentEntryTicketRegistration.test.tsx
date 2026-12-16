@@ -188,7 +188,8 @@ describe('human tournament registration with entry-only tickets', () => {
       'tournament-1',
       'user-1',
       'Player',
-      'ticket-exact-1'
+      'ticket-exact-1',
+      { buyInAmount: 100, buyInFee: 10, unitCents: 1, isLateRegistration: false }
     );
     expect(mocks.emit).not.toHaveBeenCalledWith('BALANCE_UPDATED', expect.anything());
     expect(mocks.navigate).toHaveBeenCalledWith('/table/table-1', {
@@ -234,7 +235,12 @@ describe('human tournament registration with entry-only tickets', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Confirm' }));
     await act(async () => registration);
 
-    expect(mocks.registerPlayer).toHaveBeenCalledWith('tournament-1', 'user-1', 'Player', null);
+    expect(mocks.registerPlayer).toHaveBeenCalledWith('tournament-1', 'user-1', 'Player', null, {
+      buyInAmount: 100,
+      buyInFee: 10,
+      unitCents: 1,
+      isLateRegistration: false,
+    });
     expect(mocks.emit).toHaveBeenCalledWith('BALANCE_UPDATED', {
       source: 'tournament_buy_in',
       userId: 'user-1',

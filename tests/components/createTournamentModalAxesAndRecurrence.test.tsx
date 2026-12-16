@@ -14,17 +14,25 @@ import { installScheduleCreateFixture, scheduleReceipt } from '../helpers/schedu
 installScheduleCreateFixture();
 
 const mocks = vi.hoisted(() => ({
+  gate: vi.fn(),
+  verify: vi.fn(),
+  confirm: vi.fn(),
   create: vi.fn(),
   bundle: vi.fn(),
   resume: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
 }));
+vi.mock('../../src/hooks/usePlatformCapability', () => ({ usePlatformCapability: mocks.gate }));
+vi.mock('../../src/services/TournamentStageService', () => ({
+  verifySealedStagePlan: mocks.verify,
+}));
 vi.mock('../../src/services/TournamentService', async (original) => {
   const actual = await original<typeof import('../../src/services/TournamentService')>();
   return {
     ...actual,
     tournamentService: {
+      confirmTournamentCreationStage: mocks.confirm,
       resumePendingTournamentCreation: mocks.resume,
       createTournament: mocks.create,
       createTournamentWithSatellites: mocks.bundle,
@@ -44,6 +52,7 @@ const CLUB = 'd6000000-0000-4000-8000-000000000001';
 beforeEach(() => {
   vi.clearAllMocks();
   mocks.create.mockResolvedValue({ id: 'synthetic-created-event' });
+  mocks.gate.mockReturnValue('unavailable');
   mocks.resume.mockResolvedValue(null);
 });
 afterEach(() => {
@@ -328,6 +337,19 @@ describe('one recurrence control at the foot of the form', () => {
       (el) => !el.closest('.sc__foot')
     );
     expect(controls.at(-1)).toBe(repeat());
+  });
+
+  it('submits only a private code fingerprint after the operator saves their code', async () => {
+    const { container } = mount();
+    fireEvent.click(screen.getByText('Private Entry · Off'));
+    fireEvent.click(screen.getByText('Generate Entry Code'));
+    const code = (screen.getByLabelText('Private Entry Code') as HTMLInputElement).value;
+    expect(code).toMatch(/^[A-F0-9]{32}$/);
+    fireEvent.click(screen.getByLabelText('I Saved The Code'));
+    const event = await submit(container);
+    expect(event.isPrivate).toBe(true);
+    expect(event.mttEntryHash).toMatch(/^[a-f0-9]{64}$/);
+    expect(JSON.stringify(event)).not.toContain(code);
   });
 
   it('a one-off event saves no schedule', async () => {
@@ -635,4 +657,66 @@ it('checks an original pending request before refusing an elapsed draft date', a
   } finally {
     vi.useRealTimers();
   }
+});
+
+describe('single-flight multi-day creation', () => {
+  it('submits the day plan atomically, then checks the original receipt before success', async () => {
+    mocks.gate.mockReturnValue('available');
+    const { container } = mount();
+    fireEvent.click(screen.getByRole('switch', { name: 'Multi-Day Tournament' }));
+    choose(screen.getByLabelText('Start Time') as HTMLSelectElement, 'scheduled');
+    const date = screen.getByLabelText('Tournament Start Date') as HTMLSelectElement;
+    choose(date, date.options[2].value);
+    choose(screen.getByLabelText('Tournament Start Time') as HTMLSelectElement, '12:00');
+    choose(screen.getByLabelText('Time Zone') as HTMLSelectElement, 'America/Chicago');
+    fireEvent.change(screen.getByLabelText('Day 2 Starts At'), {
+      target: { value: '2035-12-30T09:00' },
+    });
+    mocks.create.mockImplementationOnce(async (_club, _config, creationStagePlan) => ({
+      id: 'original',
+      creationStagePlan,
+    }));
+    mocks.verify.mockResolvedValueOnce(true);
+    const config = await submit(container);
+    expect(config.isMultiDay).toBe(false);
+    const plan = mocks.create.mock.calls[0][2];
+    expect(plan).toMatchObject({
+      time_zone: 'America/Chicago',
+      stages: [
+        { stage_no: 1, end_after_level: 12 },
+        { stage_no: 2, scheduled_start_utc: '2035-12-30T15:00:00Z' },
+      ],
+    });
+    expect(mocks.verify).toHaveBeenCalledWith('original', plan);
+    expect(mocks.confirm).toHaveBeenCalledWith(CLUB, 'original', plan);
+    expect(mocks.success).toHaveBeenCalledTimes(1);
+  });
+
+  it('leaves the original request pending when the plan cannot be verified', async () => {
+    mocks.gate.mockReturnValue('available');
+    mocks.resume.mockResolvedValueOnce([
+      { id: 'original', creationStagePlan: { time_zone: 'UTC', stages: [] } },
+    ]);
+    mocks.verify.mockResolvedValueOnce(false);
+    const { container } = mount();
+    fireEvent.submit(container.querySelector('form')!);
+    await waitFor(() => expect(mocks.error).toHaveBeenCalled());
+    expect(mocks.resume).toHaveBeenCalledWith(CLUB, true);
+    expect(mocks.confirm).not.toHaveBeenCalled();
+    expect(mocks.success).not.toHaveBeenCalled();
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
+
+  it('never substitutes a one-day event if the capability becomes unknown', async () => {
+    mocks.gate.mockReturnValue('available');
+    const { container } = mount();
+    fireEvent.click(screen.getByRole('switch', { name: 'Multi-Day Tournament' }));
+    mocks.gate.mockReturnValue('unknown');
+    choose(prizeStyle(), 'bounty');
+    fireEvent.submit(container.querySelector('form')!);
+    await waitFor(() =>
+      expect(mocks.error).toHaveBeenCalledWith(expect.stringMatching(/multi-day/i))
+    );
+    expect(mocks.create).not.toHaveBeenCalled();
+  });
 });
