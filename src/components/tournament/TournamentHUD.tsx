@@ -94,6 +94,7 @@ import { tournamentPaidPlaces } from '../../lib/tournamentPaidPlaces';
 import { isLastRebuyLevel } from '../../lib/tournamentRebuyNotice';
 import { useFitText } from '../lobby/game-cards/useFitText';
 import './TournamentCobalt.css';
+import { TournamentCobaltFrame } from './TournamentCobaltFrame';
 import './TournamentHUD.css';
 import {
   tournamentEntryWindow,
@@ -132,9 +133,7 @@ const DockFitText = memo(
 const TournamentDockArt = memo(function TournamentDockArt() {
   return (
     <span className="tournament-dock__art" aria-hidden="true">
-      <span className="tournament-dock__art-top" />
-      <span className="tournament-dock__art-middle" />
-      <span className="tournament-dock__art-bottom" />
+      <TournamentCobaltFrame />
     </span>
   );
 });
@@ -1321,7 +1320,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
     cur.ante === cur.bigBlind;
 
   // Urgency color for the countdown (last 60s of a level).
-  const timerColor = remaining <= 60 ? '#ff5b6e' : remaining <= 120 ? '#ffd700' : '#45adff';
+  const timerColor = remaining <= 60 ? '#ff5b6e' : 'var(--cobalt-text)';
   const clockText = !running
     ? '--:--'
     : paused
@@ -1334,7 +1333,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   const clockColor = !running
     ? '#9aa5b3'
     : paused || maintenanceClockFrozen()
-      ? '#ffd700'
+      ? 'var(--cobalt-accent)'
       : timerColor;
 
   const windowBanner = [
@@ -1474,6 +1473,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
               <span className="tournament-dock__label">{paused ? 'Resumes' : 'Next'}</span>
               <span
                 className="tournament-dock__value tournament-dock__value--clock"
+                data-word-clock={clockText === 'Last Hand' ? 'true' : undefined}
                 style={{ color: clockColor }}
                 /* Changes every second; announcing it is noise. The level and
                  blinds beside it carry the information that actually matters. */

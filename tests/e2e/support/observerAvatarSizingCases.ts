@@ -408,18 +408,36 @@ export function registerObserverAvatarSizingCases(
                 if (seated.artwork.length !== 9) return Infinity;
                 const reference = emptyBottom ? seated.artwork.slice(1) : seated.artwork;
                 const plates = emptyBottom ? seated.panels.slice(1) : seated.panels;
+                const heroPlate = seated.panels[0];
+                // Dan 2026-12-15: every occupied tournament plate matches the
+                // hero plate's width and height while cash opponents keep their
+                // compact dense-ring height. Because seats center on their
+                // station, each tournament observer plate keeps the same chair
+                // midpoint and shifts its avatar y by half the plate-height
+                // difference while keeping avatar size, rail and chair 0 exact.
                 return Math.max(
-                  ...before.artwork.flatMap((r, i) =>
-                    r.map((v, j) => Math.abs(v - reference[i][j]))
-                  ),
-                  ...before.panels.flatMap((r, i) => r.map((v, j) => Math.abs(v - plates[i][j]))),
+                  ...before.artwork.flatMap((r, i) => {
+                    const plateDeltaY = (before.panels[i][3] - plates[i][3]) / 2;
+                    return [
+                      Math.abs(r[0] - reference[i][0]),
+                      Math.abs(r[1] - (reference[i][1] - plateDeltaY)),
+                      Math.abs(r[2] - reference[i][2]),
+                      Math.abs(r[3] - reference[i][3]),
+                    ];
+                  }),
+                  ...before.panels.flatMap((p, i) => [
+                    Math.abs(p[2] - heroPlate[2]),
+                    Math.abs(p[3] - heroPlate[3]),
+                    Math.abs(p[0] + p[2] / 2 - (plates[i][0] + plates[i][2] / 2)),
+                    Math.abs(p[1] + p[3] / 2 - (plates[i][1] + plates[i][3] / 2)),
+                  ]),
                   ...before.fixed[0].map((v, j) => Math.abs(v - seated.fixed[0][j]))
                 );
               },
               {
                 timeout: 10000,
                 message:
-                  'every occupied portrait, nameplate and the rail match the seated view within one layout pixel',
+                  'every occupied portrait, hero-matched tournament nameplate center/size and the rail match the seated view within one layout pixel',
               }
             )
             .toBeLessThanOrEqual(1);

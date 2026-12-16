@@ -489,8 +489,49 @@ export function seatPodPx(
   viewportWidthPx: number,
   isHero: boolean,
   canvasWidthPx?: number,
-  ring?: { seats?: number; canvasHeightPx?: number }
+  ring?: {
+    seats?: number;
+    canvasHeightPx?: number;
+    tournament?: boolean;
+    portraitViewport?: boolean;
+    landscape?: boolean;
+  }
 ): Size {
+  const tournamentLandscape = ring?.tournament && ring.landscape;
+  const fullAvatar = tournamentLandscape
+    ? Math.min(
+        86,
+        Math.max(
+          52,
+          Math.min((canvasWidthPx ?? 1040) * 0.084, (ring.canvasHeightPx ?? 650) * 0.132)
+        )
+      )
+    : Math.min(124, Math.max(50, (canvasWidthPx ?? 360) * 0.158));
+  // Tournament plates use the unchanged hero reference at every occupied chair.
+  // The six-seat phone still has its existing equal avatar slots; this only
+  // supplies the matching plate width and readable two-line height.
+  const heroRatio =
+    viewportWidthPx > PHONE_TABLE_MAX_DEVICE_WIDTH_PX &&
+    viewportWidthPx <= 640 &&
+    (ring?.tournament && ring.portraitViewport !== undefined
+      ? ring.portraitViewport
+      : (ring?.canvasHeightPx ?? 0) > (canvasWidthPx ?? 0)) &&
+    ring?.seats === 6
+      ? 1
+      : 4 / 3;
+  const mobile = viewportWidthPx <= 640;
+  const minimumHeight = mobile ? Math.min(48, Math.max(40, (canvasWidthPx ?? 360) * 0.105)) : 54;
+  const nameFont = mobile ? Math.min(14, Math.max(12, (canvasWidthPx ?? 360) * 0.033)) : 14;
+  const stackFont = mobile ? Math.min(16, Math.max(14, (canvasWidthPx ?? 360) * 0.04)) : 16;
+  const padding = mobile ? Math.min(7, Math.max(3, (canvasWidthPx ?? 360) * 0.012)) : 8;
+  // These are the reserved line heights, matching SeatSlot.css after font fitting.
+  const fullPlateHeight = Math.max(minimumHeight, (nameFont + stackFont) * 1.3 + padding * 2 + 3);
+  const fullMinWidth = tournamentLandscape
+    ? Math.min(104, Math.max(72, (ring.canvasHeightPx ?? 650) * 0.155))
+    : Math.min(112, Math.max(66, (canvasWidthPx ?? 360) * 0.235));
+  const tournamentWidth = ring?.tournament
+    ? Math.max(fullMinWidth, fullAvatar * heroRatio * (8 / 7))
+    : undefined;
   /* DENSE RINGS ON A PHONE (Dan 2026-10-22) - mirrors the rule of the same
      name at the foot of SeatSlot.css: a 7-9 max villain pod on a portrait
      phone is sized from the smaller of the felt's width and its height.
@@ -506,10 +547,10 @@ export function seatPodPx(
     const h = ring?.canvasHeightPx && ring.canvasHeightPx > 0 ? ring.canvasHeightPx : 600;
     const avatar = Math.min(52, Math.max(34, Math.min(canvasWidthPx * 0.14, h * 0.085)));
     const minWidth = Math.min(112, Math.max(66, canvasWidthPx * 0.235));
-    // 11px name + 13px stack at 1.3 line height, 2px pads, 1.5px borders.
-    const plateHeight = Math.max(36, (11 + 13) * 1.3 + 4 + 3);
+    // Cash keeps its compact plate. Tournaments use the complete hero plate.
+    const plateHeight = ring?.tournament ? fullPlateHeight : Math.max(36, (11 + 13) * 1.3 + 4 + 3);
     return {
-      w: Math.max(minWidth, avatar * 1.143),
+      w: tournamentWidth ?? Math.max(minWidth, avatar * 1.143),
       h: avatar + plateHeight - Math.max(3, avatar * 0.0714),
     };
   }
@@ -518,29 +559,11 @@ export function seatPodPx(
     SEAT_POD_LADDER[SEAT_POD_LADDER.length - 1];
   const pod = isHero ? rung.hero : rung.villain;
   if (!canvasWidthPx || !Number.isFinite(canvasWidthPx)) return pod;
-  const avatar = Math.min(124, Math.max(50, canvasWidthPx * 0.158));
-  // Six-seat portrait tables use the same hero slot as the other chairs.
-  // Match SeatSlot.css so marker clearance measures the actual player pod.
-  const heroRatio =
-    viewportWidthPx > PHONE_TABLE_MAX_DEVICE_WIDTH_PX &&
-    viewportWidthPx <= 640 &&
-    (ring?.canvasHeightPx ?? 0) > canvasWidthPx &&
-    ring?.seats === 6
-      ? 1
-      : 4 / 3;
-  const proportionalWidth = isHero ? avatar * heroRatio * (8 / 7) : avatar * 1.143;
-  const minWidth = Math.min(112, Math.max(66, canvasWidthPx * 0.235));
-  const mobile = viewportWidthPx <= 640;
-  const minimumHeight = mobile ? Math.min(48, Math.max(40, canvasWidthPx * 0.105)) : 54;
-  const nameFont = mobile ? Math.min(14, Math.max(12, canvasWidthPx * 0.033)) : 14;
-  const stackFont = mobile ? Math.min(16, Math.max(14, canvasWidthPx * 0.04)) : 16;
-  const padding = mobile ? Math.min(7, Math.max(3, canvasWidthPx * 0.012)) : 8;
-  // Two 1.3-line-height lines, both vertical pads and the 1.5px border.
-  const plateHeight = Math.max(minimumHeight, (nameFont + stackFont) * 1.3 + padding * 2 + 3);
-  const slot = isHero ? avatar * heroRatio : avatar;
+  const proportionalWidth = isHero ? fullAvatar * heroRatio * (8 / 7) : fullAvatar * 1.143;
+  const slot = isHero ? fullAvatar * heroRatio : fullAvatar;
   return {
-    w: Math.max(minWidth, proportionalWidth),
-    h: slot + plateHeight - Math.max(3, slot * 0.0714),
+    w: tournamentWidth ?? Math.max(fullMinWidth, proportionalWidth),
+    h: slot + fullPlateHeight - Math.max(3, slot * 0.0714),
   };
 }
 

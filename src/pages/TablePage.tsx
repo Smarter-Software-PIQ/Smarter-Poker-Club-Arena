@@ -25565,6 +25565,7 @@ function LiveTablePage({
       h: scalerSize.h,
       railBets: isPortraitPhone,
       portraitTags: isPortraitCardLane,
+      portraitViewport: isPortraitViewport,
       portraitTaper: tablePerspectiveTaper === 0 ? 0 : undefined,
       landscape: isDesktopLandscapeActive,
       heroAtBottomCenter: preferredVisualSlot === 0,
@@ -25574,6 +25575,7 @@ function LiveTablePage({
     scalerSize.h,
     isPortraitPhone,
     isPortraitCardLane,
+    isPortraitViewport,
     tablePerspectiveTaper,
     isDesktopLandscapeActive,
     preferredVisualSlot,
@@ -25688,13 +25690,25 @@ function LiveTablePage({
           {
             seats: seatRotationMap.length,
             canvasHeightPx: seatCanvasSize.h,
+            tournament: tableState.isTournament,
+            portraitViewport: isPortraitViewport,
+            landscape: isDesktopLandscapeActive,
           }
         ),
         canvasLeft,
         seatRotationMap.length
       )
     );
-  }, [seatRotationMap, seatCanvasSize, seatStageWidth, tableState.heroSeat, canvasLeftPx]);
+  }, [
+    seatRotationMap,
+    seatCanvasSize,
+    seatStageWidth,
+    tableState.heroSeat,
+    tableState.isTournament,
+    isPortraitViewport,
+    isDesktopLandscapeActive,
+    canvasLeftPx,
+  ]);
   // Published for the deferred chip flights; the ref is declared far above
   // (see seatPositionsRef) so the event handlers can read it.
   seatPositionsRef.current = seatPositions;
@@ -32559,6 +32573,7 @@ function LiveTablePage({
             scalerSize={sharedScalerSize}
             stageWidth={seatStageWidth}
             heroVisualIndex={tableState.heroSeat > 0 ? tableState.heroSeat - 1 : undefined}
+            tournament={tableState.isTournament}
           />
 
           {/* Dan 2026-08-15 (item 4) — throwables land ON the villain.
@@ -32966,6 +32981,9 @@ function LiveTablePage({
               {
                 seats: seatPositions.length,
                 canvasHeightPx: scalerSize.h,
+                tournament: tableState.isTournament,
+                portraitViewport: isPortraitViewport,
+                landscape: isDesktopLandscapeActive,
               }
             );
             const dx = 50 - pos.x;

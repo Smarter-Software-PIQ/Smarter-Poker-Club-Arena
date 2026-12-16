@@ -34,6 +34,10 @@
   box-shadow: inset 0 0 0 1px #9baccc88;
 }
 .glp.glp--showcase .glp__scroll {
+  /* A classic scrollbar must reserve its width before details open. Otherwise
+     the container units rescale the entire card in narrow WebKit views. */
+  overflow-y: scroll;
+  scrollbar-gutter: stable;
   display: block;
   padding: 0;
   flex: auto;

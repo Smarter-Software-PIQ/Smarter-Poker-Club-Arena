@@ -6273,29 +6273,6 @@ html.reduced-effects .table-page .seat__info,
     font-size: min(1.75rem, calc(1.24rem * var(--sp-dt-scale, 1)));
   }
 
-  .table-page .tournament-dock__row {
-    width: min(calc(100% - 44px), 700px);
-  }
-
-  .table-page .tournament-dock__seg {
-    max-width: 185px;
-  }
-
-  .table-page .tournament-dock__status,
-  .table-page .tournament-dock[data-collapsed='true'] .tournament-dock__status {
-    font-size: min(21px, calc(15px * var(--sp-dt-scale, 1)));
-  }
-
-  .table-page .tournament-dock__label {
-    font-size: min(17px, calc(13px * var(--sp-dt-scale, 1)));
-    font-weight: 700;
-  }
-
-  .table-page .tournament-dock__value {
-    font-size: min(30px, calc(23px * var(--sp-dt-scale, 1)));
-    line-height: 1.12;
-  }
-
   .table-page .table-brand__line {
     font-size: min(1.25rem, calc(0.92rem * var(--sp-dt-scale, 1)));
   }
@@ -6401,31 +6378,6 @@ html.reduced-effects .table-page .seat__info,
     .action-panel:not([data-controller-color])
     .raise-value__input {
     font-size: min(2.25rem, calc(1.56rem * var(--sp-dt-scale, 1)));
-  }
-
-  .table-page.table-page--desktop-stage .tournament-dock__row {
-    width: min(calc(100% - 44px), 700px);
-  }
-
-  .table-page.table-page--desktop-stage .tournament-dock__seg {
-    max-width: 185px;
-  }
-
-  .table-page.table-page--desktop-stage .tournament-dock__status,
-  .table-page.table-page--desktop-stage
-    .tournament-dock[data-collapsed='true']
-    .tournament-dock__status {
-    font-size: min(21px, calc(15px * var(--sp-dt-scale, 1)));
-  }
-
-  .table-page.table-page--desktop-stage .tournament-dock__label {
-    font-size: min(17px, calc(13px * var(--sp-dt-scale, 1)));
-    font-weight: 700;
-  }
-
-  .table-page.table-page--desktop-stage .tournament-dock__value {
-    font-size: min(30px, calc(23px * var(--sp-dt-scale, 1)));
-    line-height: 1.12;
   }
 
   .table-page.table-page--desktop-stage .table-brand__line {
