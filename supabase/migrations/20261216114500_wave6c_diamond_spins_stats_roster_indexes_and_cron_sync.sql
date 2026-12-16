@@ -632,6 +632,7 @@ WHERE tp.user_id = (SELECT auth.uid())
      )
    );
 
+REVOKE ALL ON public.tournament_players_public FROM PUBLIC, anon, authenticated, service_role;
 GRANT SELECT ON public.tournament_players_public TO anon, authenticated, service_role; -- security-ok: preserves pre-existing definer view SELECT grants gated by set-based tournament roster visibility and ca_closed_player_labels
 
 -- 8. Aggressive autovacuum tuning on high-churn F06 move tables and
