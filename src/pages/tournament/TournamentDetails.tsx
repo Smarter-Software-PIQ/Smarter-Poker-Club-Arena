@@ -1,3 +1,9 @@
+import {
+  MttEntryAccess,
+  type MttEntryAccessHandle,
+} from '../../components/tournament/MttEntryAccess';
+import { MttExport } from '@/components/tournament/MttExport';
+import { mttTitle } from '../../utils/mttTitle';
 import { formatTournamentTitle } from '../../utils/formatGameTitle';
 import { displayTotalPool, tournamentEntryDescription } from '../../utils/tournamentPrizeFunding';
 import {
@@ -16,7 +22,7 @@ import {
   tournamentEntryWindowOpen,
   type TournamentEntryWindowRow,
 } from '../../utils/tournamentEntryWindow';
-import { readClubContextParam } from '../../utils/clubScopedPath';
+import { readClubContextParam, withClubContext } from '../../utils/clubScopedPath';
 import { serverNow } from '../../utils/serverClock';
 import {
   isSeatFirstTournamentFormat,
@@ -90,6 +96,7 @@ import './TournamentLobbySmarterDesign.css';
 import '../../components/ops/ArenaOps.css';
 import './TournamentDetailsArena.css';
 import ArenaWorkspaceHeader from '../../components/lobby/ArenaWorkspaceHeader';
+import { MttArtwork } from '@/components/tournament/MttArtwork';
 import { MttEventHeader } from '../../components/tournament/details/MttEventHeader';
 import { TournamentRegisterButton } from '../../components/tournament/TournamentRegisterButton';
 import { useToast } from '../../components/common/Toast';
@@ -245,6 +252,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
   const prevVisibleRef = useRef(isVisible);
   const toast = useToast();
 
+  const entryAccess = useRef<MttEntryAccessHandle>(null);
   const [tournament, setTournament] = useState<Tournament | null>(null);
   /**
    * A `?tab=` deep link is read once, through the normaliser, so a stale
@@ -1104,7 +1112,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           const [standingsRes, tablesRes] = await Promise.all([
             readTournamentStandings(
               data.id,
-              'id, user_id, username, chips, status, position, prize, bounty_winnings, table_id, registered_at, rebuys, add_on, is_satellite_qualifier, profile:profiles!user_id(player_number, avatar_url:arena_avatar_url)',
+              'id, user_id, username, chips, status, position, prize, bounty_winnings, table_id, registered_at, eliminated_at, rebuys, add_on, is_satellite_qualifier, profile:profiles!user_id(player_number, avatar_url:arena_avatar_url)',
               false,
               owner.controller.signal
             ),
@@ -1184,6 +1192,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
                    column - so carrying it here now would be a second, weaker
                    copy of a resolution that tab already does properly. */
                   table_id: (e.table_id as string | null) || null,
+                  eliminated_at: typeof e.eliminated_at === 'string' ? e.eliminated_at : null,
                   created_at: (e.registered_at as string | null) ?? null,
                   rebuys: Number(e.rebuys) || 0,
                   add_ons: e.add_on ? 1 : 0,
@@ -1329,6 +1338,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
    * player saw before. `isLate` only changes its heading.
    */
   const handleRegister = (isLate = false) => {
+    if (entryAccess.current && !entryAccess.current.allowRegistration()) return;
     if (!tournament || isTournamentEntryUnavailable(tournament, tournament.current_players)) return;
     const t = tournament as unknown as {
       is_bounty?: boolean;
@@ -1341,6 +1351,8 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     registerMtt(
       {
         id: tournament.id,
+        artworkTournament: tournament,
+        union_id: tournament.union_id ?? null,
         name: tournament.name,
         buy_in_amount: tournament.buy_in_amount,
         buy_in_fee: tournament.buy_in_fee,
@@ -1784,8 +1796,8 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     setShareFallbackUrl('');
     const outcome = await shareLink({
       source: 'TournamentDetails.share',
-      title: tournament.name || 'Tournament',
-      text: gameInviteText(tournament.name),
+      title: mttTitle(tournament, tournament.name || 'Tournament'),
+      text: gameInviteText(mttTitle(tournament, tournament.name)),
       url,
     });
     if (outcome === 'copied') toast?.success?.('Tournament Link Copied');
@@ -1794,7 +1806,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     // sanitised and a URL in it never reached the player (2026-11-15,
     // components/common/ShareLinkFallback.tsx).
     else if (outcome === 'failed') setShareFallbackUrl(url);
-  }, [tournament?.id, tournament?.name, toast, shareInviteCode]);
+  }, [tournament, toast, shareInviteCode]);
 
   /* INVITE TO GAME HOLDS A PRIVATE SEAT (2026-11-22). A Spin, Heads Up or
      satellite still taking seats is a game that fills and starts within
@@ -1961,6 +1973,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
             onWatchPlayer: isWatchable ? watchTable : undefined,
             mysteryBounty: isMysteryBountyEvent ? mysteryBounty : null,
             onOpenTab: setActiveTab,
+            onOpenEvent: (id) => navigate(withClubContext('/tournaments/' + id, viewerLinkClub)),
             followedPlayer:
               followedPlayer && followedPlayer.tournamentId === tournament.id
                 ? followedPlayer
@@ -1975,6 +1988,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       blindLevels,
       user?.id,
       viewerLinkClub,
+      navigate,
       isRegistered,
       /* `isWatchable`, not `isRunning`: the BODY reads isWatchable (LATE_REG
          counts as watchable, RUNNING alone does not cover it), so listing the
@@ -2116,6 +2130,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     );
   }
 
+  const scheduledMtt = !isSeatFirstTournament && !tournamentStartsWhenFull(tournament);
   const shortDescription = tournamentEntryDescription(
     tournament,
     tournamentRowUnitCents(tabProps.tournament)
@@ -2414,6 +2429,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
         className="tournament-details console-lobby arena-workspace"
         ref={shellRef}
         data-active-tab={activeTab}
+        data-mtt-showcase={scheduledMtt || undefined}
         data-embedded={isEmbedded}
         data-lobby-tab={inLobbyTab}
       >
@@ -2465,8 +2481,12 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
             badges (Freezeout, Rebuy, Bounty ...) stay in DetailOverviewTab,
             which is the only place they have ever been drawn. */}
         <MttEventHeader
-          name={formatTournamentTitle(tournament.name)}
+          name={formatTournamentTitle(mttTitle(tournament, tournament.name))}
           format={tournament}
+          artwork={
+            scheduledMtt ? <MttArtwork tournament={tournament} variant="details" /> : undefined
+          }
+          tone={lobbyStatus.tone}
           status={lobbyStatus.label}
           price={
             <p className="tournament-buyin">
@@ -2503,6 +2523,19 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           actions={tournamentAction('header')}
         />
 
+        {scheduledMtt &&
+          tournament.is_private === true &&
+          user?.id &&
+          !isRegistered &&
+          !closingStatus &&
+          !isBaggedStatus(tournament.status) &&
+          (!isWatchable || !!lateRegCountdown) && (
+            <MttEntryAccess
+              key={JSON.stringify([tournament.id, user.id])}
+              ref={entryAccess}
+              tournamentId={tournament.id}
+            />
+          )}
         {/* Tabs */}
         {/* A tablist is a ROVING focus widget, not seven tab stops. Declaring
             role="tablist" without implementing that is worse than plain
@@ -2586,6 +2619,14 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           >
             {shareButtonLabel()}
           </button>
+          {scheduledMtt && (
+            <MttExport
+              key={JSON.stringify([tournament.id, user?.id, tournament.status])}
+              tournament={tournament}
+              entries={entries}
+              viewer={user?.id}
+            />
+          )}
           {tournamentAction('footer')}
         </div>
 
@@ -2608,7 +2649,9 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       {tournament.status === 'RUNNING' && tournamentId && (
         <FinalTableOverlay
           tournamentId={tournamentId}
-          tournamentName={formatTournamentTitle(tournament.name) || 'Tournament'}
+          tournamentName={
+            formatTournamentTitle(mttTitle(tournament, tournament.name)) || 'Tournament'
+          }
           prizePool={displayTotalPool(tournament.prize_pool, null, tournament.bounty_pool)}
           /* The pool's unit, off the arena this row was read with - the same
              reading every tab on this page prices through (2026-09-21). */

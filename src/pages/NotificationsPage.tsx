@@ -81,6 +81,7 @@ import { isChatMessageNotificationType } from '../lib/notificationFilters';
 import { buildTableInviteDeepLink } from '../services/NotificationService';
 import JoinNoticeActions from '../components/notifications/JoinNoticeActions';
 import { readJoinNotice, type JoinNoticeState } from '../components/notifications/joinNotice';
+import { notificationTournamentId, useMttNotificationArt } from '../hooks/useMttNotificationArt';
 import { getAvatarWithFallback } from '../utils/avatarGenerator';
 
 /** The WEB path Club Arena lives under. A notification's destination is
@@ -655,6 +656,8 @@ function NotificationFeed({ userId }: { userId: string | null }) {
     () => (filter === 'unread' ? notifications.filter(isUnread) : notifications),
     [filter, notifications]
   );
+
+  const tournamentArt = useMttNotificationArt(userId, visibleNotifications);
 
   /* ── Refresh from the one feed endpoint ──────────────────────────── */
 
@@ -1236,6 +1239,7 @@ function NotificationFeed({ userId }: { userId: string | null }) {
           </div>
         ) : (
           visibleNotifications.map((n, index) => {
+            const thumbnail = tournamentArt?.get(notificationTournamentId(n));
             const unread = isUnread(n);
             const clickable = !!destinationOf(n);
             const joinNotice = readJoinNotice(n.joinNotice);
@@ -1341,6 +1345,20 @@ function NotificationFeed({ userId }: { userId: string | null }) {
                           aria-hidden="true"
                         >
                           <CategoryIcon glyph={glyph} size={22} />
+                          {thumbnail && (
+                            <img
+                              key={thumbnail}
+                              className="ca-notif__avatar"
+                              src={thumbnail}
+                              style={{ position: 'absolute', inset: 0 }}
+                              loading="lazy"
+                              referrerPolicy="no-referrer"
+                              alt=""
+                              onError={(e) => {
+                                e.currentTarget.style.display = 'none';
+                              }}
+                            />
+                          )}
                         </span>
                       )}
                     </div>

@@ -1,3 +1,4 @@
+import { readMttArtworkProjection } from './readMttArtworkProjection';
 import { RETIRED_TOURNAMENT_IDS } from '../lib/retiredTournamentVisibility';
 import { supabase } from '../lib/supabase';
 import { clubGamesOrFilter } from '../utils/unionScope';
@@ -6,6 +7,9 @@ export const XMTT_PAGE_SIZE = 50;
 export type XmttFilter = 'all' | 'registering' | 'running' | 'completed';
 export interface XmttTournament {
   format_contract?: unknown;
+  mtt_artwork?: unknown;
+  union_id?: string | null;
+  game_type?: string | null;
   id: string;
   name: string;
   status: string;
@@ -36,11 +40,12 @@ export async function readXmttLobby(
     throw new Error('Invalid Tournament Page');
   const scope = await clubGamesOrFilter(clubId);
   if (signal.aborted) throw new Error('Tournament Read Cancelled');
-  const query = (selected: XmttFilter, head = false) => {
+  const query = (selected: XmttFilter, head = false, extraColumns = '') => {
     let q = supabase
       .from('tournaments')
       .select(
-        'format_contract, id, name, status, type:tournament_type, buy_in:buy_in_amount, buy_in_fee, max_players, registered_count:current_players, start_time, created_at, prize_pool, guaranteed_prize, bounty_pool, total_rake, prize_pool_finalized, club_id, is_bounty, bounty_amount, is_pko, is_mystery_bounty',
+        'format_contract, id, name, status, type:tournament_type, buy_in:buy_in_amount, buy_in_fee, max_players, registered_count:current_players, start_time, created_at, prize_pool, guaranteed_prize, bounty_pool, total_rake, prize_pool_finalized, club_id, union_id, game_type, is_bounty, bounty_amount, is_pko, is_mystery_bounty' +
+          extraColumns,
         { count: 'exact', head }
       )
       .or(scope)
@@ -62,10 +67,14 @@ export async function readXmttLobby(
     const rows: XmttTournament[] = [];
     let total = 0;
     for (let from = 0; from < visibleLimit; from += XMTT_PAGE_SIZE) {
-      const { data, count, error } = await query(filter)
-        .order('start_time', { ascending: false })
-        .order('id', { ascending: false })
-        .range(from, Math.min(visibleLimit, from + XMTT_PAGE_SIZE) - 1);
+      const { data, count, error } = await readMttArtworkProjection<XmttTournament[]>(
+        (extra) =>
+          query(filter, false, extra)
+            .order('start_time', { ascending: false })
+            .order('id', { ascending: false })
+            .range(from, Math.min(visibleLimit, from + XMTT_PAGE_SIZE) - 1),
+        signal
+      );
       if (error) throw error;
       if (!Array.isArray(data) || !Number.isSafeInteger(count) || count! < 0)
         throw new Error('Tournament List Unavailable');

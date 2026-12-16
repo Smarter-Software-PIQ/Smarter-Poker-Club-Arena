@@ -13,7 +13,7 @@ vi.mock('../../src/services/tableWarmup', () => ({
 }));
 vi.mock('../../src/hooks/useSpinTierAvailability', () => ({ useSpinTierAvailability: () => null }));
 afterEach(cleanup);
-function board(guarantee: number) {
+function board(guarantee: number, custom = false) {
   const entry = {
     ...tournamentEntry(
       {
@@ -27,6 +27,7 @@ function board(guarantee: number) {
         buy_in_amount: 35,
         buy_in_fee: 0,
         guaranteed_prize: guarantee,
+        mtt_artwork: custom ? { theme: 'major', includeGuarantee: true } : {},
         current_players: 12,
         max_players: 100,
       } as LobbyTournamentRow,
@@ -48,7 +49,7 @@ function board(guarantee: number) {
           ...writers,
           waitlistedIds: new Set(),
           seatedIds: new Set(),
-          registeredIds: new Set(),
+          registeredIds: new Set(custom ? [entry.id] : []),
           favoriteIds: new Set(),
         }}
       />
@@ -129,6 +130,18 @@ describe('tournament headers span their whole event frame', () => {
       expect(body.textContent).toContain('12');
     }
     expect(document.querySelectorAll('tr[data-id="full-width"]')).toHaveLength(2);
+  });
+  it('renders custom artwork with the current amount and personal state on both boards', () => {
+    board(50000, true);
+    const headings = document.querySelectorAll('tr[data-mtt-artwork="true"]');
+    expect(headings).toHaveLength(2);
+    for (const heading of headings) {
+      expect(heading.querySelector('.mtt-scene')?.getAttribute('data-theme')).toBe('major');
+      expect(heading.querySelector('.mtt-scene-title')).toHaveTextContent('Nightly 50K');
+      expect(heading.querySelector('.mtt-scene-gtd')).toHaveTextContent('50,000 Guarantee');
+      expect(heading.querySelector('.lt-mtt-context')).toHaveTextContent('Registered');
+      expect(heading.querySelector('.mtt-scene-meta')).toHaveTextContent('NLH · 35 Chips');
+    }
   });
   it('omits a guarantee when none exists and preserves header and Details selection without spending', () => {
     const { entry, onSelect, writers } = board(0);

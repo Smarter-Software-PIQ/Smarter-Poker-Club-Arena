@@ -191,6 +191,10 @@ export function mapSatelliteRowToCard(sat: SatelliteRow) {
     format_contract: readTournamentFormat(sat),
     maxPlayers: getTournamentEntryCapacity(sat),
     registeredPlayers: num(sat.current_players),
+    fieldKnown:
+      sat.current_players != null &&
+      Number.isSafeInteger(Number(sat.current_players)) &&
+      Number(sat.current_players) >= 0,
     startsAt: sat.start_time as string | undefined,
     startsWhenFull: tournamentStartsWhenFull(sat),
     started_at: sat.started_at as string | undefined,

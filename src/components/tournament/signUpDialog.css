@@ -83,7 +83,7 @@
 .signup-modal {
   position: relative;
   width: 100%;
-  max-width: 400px;
+  max-width: 456px;
   /* Never taller than the viewport it is centred in, and scrollable when the
      content wants more. `dvh` rather than `vh` so a mobile URL bar collapsing
      or expanding does not clip the plates. 40px is the overlay's 20px padding
@@ -140,13 +140,17 @@
 }
 
 .signup-label {
-  flex: 0 0 auto;
+  flex: 0 1 auto;
+  max-width: 41%;
+  font-size: max(12px, 3.3cqw);
+  color: #d4e0ef;
 }
 
 .signup-value {
   flex: 1 1 auto;
   min-width: 0;
-  font-size: 3.8cqw;
+  font-size: max(14px, 3.8cqw);
+  font-variant-numeric: tabular-nums;
   font-weight: 800;
   letter-spacing: 0.02em;
   text-align: right;
@@ -156,14 +160,18 @@
 /* The total is the number the player is deciding on, so it is the loudest
    figure on the glass. Type, not a tile. */
 .signup-row.total .signup-value {
-  font-size: 5.2cqw;
+  font-size: max(16px, 4.6cqw);
+}
+
+.signup-unit {
+  font-size: 0.8em;
 }
 
 .signup-note {
   margin: 2.4cqw 0 0;
   color: #8fa0b1;
   font:
-    500 3cqw/1.5 Inter,
+    500 max(12px, 3cqw)/1.5 Inter,
     system-ui,
     sans-serif;
   text-align: center;
@@ -177,8 +185,8 @@
 }
 
 .signup-value--ok {
-  color: #c8ffd2;
-  -webkit-text-fill-color: #c8ffd2;
+  color: #72fadb;
+  -webkit-text-fill-color: #72fadb;
 }
 
 .signup-value--short,

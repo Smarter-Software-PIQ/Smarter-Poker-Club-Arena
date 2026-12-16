@@ -1,0 +1,36 @@
+-- Reuse the isolated branding fixture. Install the actual club context,
+-- eligibility, start-now and receipt adapters in the calling test.
+ALTER TABLE public.clubs ADD COLUMN lifecycle_status text DEFAULT 'active', ADD COLUMN asset text DEFAULT 'chips';
+ALTER TABLE public.tournaments ADD COLUMN max_players integer, ADD COLUMN current_players integer, ADD COLUMN min_players integer,
+ ADD COLUMN starting_chips integer, ADD COLUMN table_size integer, ADD COLUMN short_description text, ADD COLUMN blind_structure text;
+ALTER TABLE public.tournament_schedules ADD COLUMN created_by uuid, ADD COLUMN updated_at timestamptz,
+  ALTER COLUMN id SET DEFAULT gen_random_uuid();
+ALTER TABLE smarter_private.tournament_create_receipts ADD COLUMN request_id uuid UNIQUE, ADD COLUMN receipt jsonb;
+CREATE TABLE public.managed_game_schedules(game_kind text,game_id uuid,status text,execute_at timestamptz);
+CREATE TABLE public.tournament_stage_transitions(tournament_id uuid,stage_no integer,kind text,facts jsonb);
+CREATE FUNCTION public.is_club_admin(uuid,uuid) RETURNS boolean LANGUAGE sql AS $$
+  SELECT EXISTS(SELECT 1 FROM public.clubs WHERE id=$1 AND owner_id=$2)
+    OR EXISTS(SELECT 1 FROM public.club_members WHERE club_id=$1 AND user_id=$2 AND role='admin' AND status='active')
+$$;
+CREATE FUNCTION public.fn_create_tournament(uuid,jsonb) RETURNS jsonb LANGUAGE plpgsql AS $$
+DECLARE event_id uuid:=gen_random_uuid();
+BEGIN
+ INSERT INTO public.tournaments (id,club_id,name,start_time,guaranteed_prize,is_private)
+   VALUES (event_id,$1,$2->>'name',now()+interval '2 days',COALESCE(($2->>'guaranteedPrize')::numeric,0),
+     COALESCE(($2->>'isPrivate')::boolean,false));
+ RETURN jsonb_build_object('success',true,'tournament_id',event_id);
+END $$;
+-- Instrument the explicit refund boundary. No balances are present.
+CREATE TABLE public.fixture_removals (tournament_id uuid,user_id uuid);
+CREATE FUNCTION public.fn_ca_unregister_tournament_player_exact(uuid,uuid,uuid,text,uuid DEFAULT NULL)
+ RETURNS jsonb LANGUAGE plpgsql AS $$
+BEGIN
+ INSERT INTO public.fixture_removals VALUES($1,$2);
+ RETURN jsonb_build_object('ok',true,'replayed',false,'registration_id',gen_random_uuid());
+END $$;
+DROP FUNCTION public.fn_create_tournament_schedule_request(jsonb,uuid,uuid);
+CREATE FUNCTION public.fn_schedule_time_zone_is_known(text) RETURNS bool LANGUAGE sql AS $$SELECT true$$;
+CREATE FUNCTION public.fn_ca_is_new_mtt(jsonb) RETURNS bool LANGUAGE sql AS $$SELECT $1->>'satelliteTargetId' IS NOT NULL$$;
+CREATE FUNCTION public.fn_tournament_config_refusal(jsonb,text) RETURNS text LANGUAGE sql AS $$SELECT NULL::text$$;
+CREATE FUNCTION public.fn_ca_commerce_admit(text,uuid,text,text,text) RETURNS jsonb LANGUAGE sql AS $$SELECT '{"allowed":true}'::jsonb$$;
+DROP FUNCTION public.fn_create_tournament_request(uuid,jsonb,uuid,uuid);

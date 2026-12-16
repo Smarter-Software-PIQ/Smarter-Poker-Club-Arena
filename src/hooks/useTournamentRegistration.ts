@@ -1,3 +1,4 @@
+import { mttTitle } from '../utils/mttTitle';
 import { useState, useCallback, useEffect, useRef } from 'react';
 /* Dan 2026-08-28: the two "seat not confirmed yet" fallbacks below navigate to
    /tournaments/:id up to 3.6s AFTER the tap, from a hook instance that may live
@@ -47,12 +48,14 @@ const SEAT_LOOKUP_RETRY_MS = 1200;
  */
 export function isLateStatus(status?: string | null): boolean {
   const s = String(status ?? '').toUpperCase();
-  return s === 'RUNNING' || s === 'LATE_REG' || s === 'LATE_REGISTRATION';
+  return s === 'RUNNING' || s === 'LATE_REG' || s === 'LATE_REGISTRATION' || s === 'IN_PROGRESS';
 }
 
 export interface RegisterTournamentParams {
   id: string;
   name: string;
+  /** Source row for the same art as the lobby. Never used for charging. */
+  artworkTournament?: object;
   buy_in_amount: number;
   buy_in_fee?: number;
   /* Dan 2026-08-25: the confirmation is now the full Sign Up card rather than a
@@ -109,6 +112,13 @@ export function useTournamentRegistration(onHold?: () => void) {
     };
   }, []);
   const currentUserId = useUserStore((s: any) => s.user?.id);
+  // The global SignUpHost can outlive this lobby or an account change.
+  const promptOwner = useRef<AbortController | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    promptOwner.current = controller;
+    return () => controller.abort();
+  }, [currentUserId]);
   const username = useUserStore((s: any) => s.user?.username) || 'Player';
 
   const register = useCallback(
@@ -127,6 +137,7 @@ export function useTournamentRegistration(onHold?: () => void) {
          time. The ref flips synchronously, before anything is awaited. */
       if (registeringRef.current) return;
       registeringRef.current = true;
+      const signal = promptOwner.current?.signal;
 
       const isLateReg = t.is_late_registration ?? isLateStatus(t.status);
       if (!isLateReg) {
@@ -208,12 +219,19 @@ export function useTournamentRegistration(onHold?: () => void) {
         return;
       }
 
-      const confirmed = await signUpDialog({
-        name: t.name,
+      const displayName = t.startsWhenFull ? t.name : mttTitle(t.artworkTournament, t.name);
+      const confirmedTerms = {
         buyInAmount: t.buy_in_amount,
         buyInFee: t.buy_in_fee ?? 0,
-        bountyAmount: t.bounty_amount ?? 0,
         unitCents: await unitCentsRead,
+        isLateRegistration: t.is_late_registration ?? isLateStatus(t.status),
+      };
+      const confirmed = await signUpDialog({
+        signal,
+        artworkTournament: t.artworkTournament,
+        name: displayName,
+        ...confirmedTerms,
+        bountyAmount: t.bounty_amount ?? 0,
         isPko: t.is_pko,
         isMysteryBounty: t.is_mystery_bounty,
         startTime: t.start_time ?? null,
@@ -222,7 +240,6 @@ export function useTournamentRegistration(onHold?: () => void) {
         clubId: t.club_id ?? null,
         unionId: t.union_id ?? null,
         tournamentId: t.id,
-        isLateRegistration: t.is_late_registration ?? isLateStatus(t.status),
         tournamentTicketId: entryTicket?.id ?? null,
         freeBuyTickets: ticketBook?.applies && !ticketBook.usedHere ? ticketBook : null,
       });
@@ -231,6 +248,11 @@ export function useTournamentRegistration(onHold?: () => void) {
         return;
       }
 
+      if (!aliveRef.current || signal?.aborted) {
+        registeringRef.current = false;
+        if (aliveRef.current) toast.warning('Account changed. Reopen the tournament to register.');
+        return;
+      }
       rememberTournamentLobby(currentUserId, t.id, inTab?.getLobbyTabId?.());
       setIsRegistering(true);
       try {
@@ -238,7 +260,8 @@ export function useTournamentRegistration(onHold?: () => void) {
           t.id,
           currentUserId,
           username,
-          entryTicket?.id ?? null
+          entryTicket?.id ?? null,
+          confirmedTerms
         );
         /* The count the player is left with, read back from the book the
            redeem just wrote rather than worked out here. */
@@ -248,8 +271,8 @@ export function useTournamentRegistration(onHold?: () => void) {
             : null;
         toast.success(
           ticketsAfter?.applies
-            ? `You Are Registered For ${t.name}. ${freeBuyTicketsLeftLine(ticketsAfter)}.`
-            : `You Are Registered For ${t.name}`
+            ? `You Are Registered For ${displayName}. ${freeBuyTicketsLeftLine(ticketsAfter)}.`
+            : `You Are Registered For ${displayName}`
         );
 
         /* 2026-08-25, second audit: chips just left this player's wallet and

@@ -376,6 +376,10 @@ export function registerCompactLobbyRowsCases() {
       test(`tournament titles share one size and centered chips without pills or clipping at ${width}px ${dense ? 'with notes' : 'regular'}`, async ({
         page,
       }, testInfo) => {
+        // Desktop WebKit also captures the full-height illustrated board on CI.
+        if (width === 1024 && testInfo.project.name === 'webkit-footer') {
+          test.setTimeout(90_000);
+        }
         const bundle = await lobbyRowsBundle();
         const fontStylesheet = readFileSync('index.html', 'utf8').match(
           /href="(https:\/\/fonts\.googleapis\.com\/css2[^"]+)"/
@@ -385,6 +389,7 @@ export function registerCompactLobbyRowsCases() {
           'src/components/common/PlayerNoteMarker.css',
           'src/components/lobby/LobbyTable.css',
           'src/components/lobby/CompactLobbyRows.css',
+          'src/components/tournament/MttArtwork.css',
           'src/components/lobby/PremiumMttRows.css',
         ]
           .map((file) => readFileSync(file, 'utf8'))
@@ -399,6 +404,8 @@ export function registerCompactLobbyRowsCases() {
         await page.addScriptTag({ content: bundle.outputFiles[0].text });
         const table = page.locator(width <= 900 ? '.compact-lobby' : '.lobby-table');
         await expect(table.locator('tr[data-tournament-heading]')).toHaveCount(8);
+        const scenes = table.locator('tr[data-mtt-artwork] .mtt-scene > img');
+        await expect(scenes).toHaveCount(4);
         await expect(table.locator('.lt-mine,.lt-flag--new')).toHaveCount(0);
         await expect(table.locator('tr[data-id="free-buy"] .lt-flags')).toHaveCount(0);
         await expect(page.locator('.lobby-table tr[data-id].is-mine')).toHaveCount(dense ? 8 : 1);
@@ -417,6 +424,87 @@ export function registerCompactLobbyRowsCases() {
           }
           await document.fonts.ready;
         });
+        // Illustrated headers stack their copy over the image. Measure their
+        // own frame and note rail independently of the four split-plaque rows.
+        const artwork = table.locator('tr[data-mtt-artwork]');
+        await expect(artwork).toHaveCount(4);
+        // Exercise the optional club badge on one of the actual row layouts.
+        await artwork
+          .first()
+          .locator('.mtt-scene')
+          .evaluate((scene) => {
+            const badge = document.createElement('span');
+            badge.className = 'mtt-badge mtt-badge--logoUrl';
+            scene.append(badge);
+          });
+        // Render all four illustrations for the full-table proof in one paint.
+        // Four sequential WebKit scrolls each force a recapture of the large table.
+        await artwork.locator('.mtt-scene > img').evaluateAll(async (images) => {
+          await Promise.all(
+            images.map((element) => {
+              const image = element as HTMLImageElement;
+              image.loading = 'eager';
+              return image.decode();
+            })
+          );
+        });
+        await expect(async () => {
+          const measurements = await artwork.evaluateAll((rows) =>
+            rows.map((row) => {
+              const scene = row.querySelector('.mtt-scene')!;
+              const box = scene.getBoundingClientRect();
+              const icon = scene.querySelector('.lt-tournament-icon')!.getBoundingClientRect();
+              const title = scene.querySelector('.mtt-scene-title')!;
+              const image = scene.querySelector(':scope > img') as HTMLImageElement;
+              const copy = [
+                ...scene.querySelectorAll(
+                  '.mtt-scene-title,.lt-tournament-heading__format,.mtt-scene-gtd,.mtt-scene-meta'
+                ),
+              ];
+              let bottom = box.top;
+              const fits = copy.map((el) => {
+                const r = el.getBoundingClientRect();
+                const valid =
+                  r.height > 0 &&
+                  r.width > 0 &&
+                  r.left >= box.left &&
+                  r.right <= box.right + 1 &&
+                  r.top >= bottom - 1 &&
+                  r.bottom <= box.bottom + 1 &&
+                  el.scrollWidth <= el.clientWidth + 1 &&
+                  (r.left >= icon.right || r.top >= icon.bottom);
+                bottom = r.bottom;
+                return [el.textContent, valid] as const;
+              });
+              return {
+                id: row.getAttribute('data-tournament-heading'),
+                fits,
+                logoClear: [...scene.querySelectorAll('.mtt-badge--logoUrl')].every(
+                  (badge) => badge.getBoundingClientRect().right <= icon.left
+                ),
+                width: box.width,
+                image: image.complete && image.naturalWidth > 0,
+                font: parseFloat(getComputedStyle(title).fontSize),
+                notesClear: [...row.querySelectorAll('.lt-noted,.lt-tagged')].every(
+                  (mark) => mark.getBoundingClientRect().top >= box.bottom - 1
+                ),
+              };
+            })
+          );
+          for (const item of measurements) {
+            expect(item.image, item.id!).toBe(true);
+            expect(item.width).toBeGreaterThanOrEqual(Math.min(300, width - inset * 2));
+            expect(item.font).toBeGreaterThanOrEqual(16);
+            expect(item.logoClear, item.id!).toBe(true);
+            expect(item.notesClear, item.id!).toBe(true);
+            expect(item.fits.length).toBeGreaterThanOrEqual(3);
+            for (const [str, fits] of item.fits)
+              expect(fits, str + JSON.stringify(item)).toBe(true);
+          }
+        }).toPass({ timeout: 5000 });
+        await expect(
+          table.locator('tr[data-tournament-heading]:not([data-mtt-artwork])')
+        ).toHaveCount(4);
         const geometry = () =>
           table.locator('tr[data-tournament-heading]').evaluateAll((rows) => {
             // Range rectangles include unused font ascender and descender space.
@@ -460,7 +548,10 @@ export function registerCompactLobbyRowsCases() {
               const title = row.querySelector('.premium-lobby-title-fit')!;
               const text = glyphs(title);
               const titleBox = title.getBoundingClientRect();
-              const name = row.querySelector('.lt-tournament-heading__name')!;
+              const scene = row.querySelector('.mtt-scene');
+              const name = scene
+                ? row.querySelector('.lt-mtt-context')!
+                : row.querySelector('.lt-tournament-heading__name')!;
               const rule = row.querySelector('.lt-tournament-heading__format');
               const marks = [...name.querySelectorAll('.lt-noted,.lt-tagged')].map((mark) =>
                 mark.getBoundingClientRect()
@@ -473,7 +564,16 @@ export function registerCompactLobbyRowsCases() {
               const plate = row.querySelector('.lt-tournament-heading__guarantee')!;
               const plateBox = plate.getBoundingClientRect();
               const plateInk = glyphs(plate);
-              const fields = [text, ...(rule ? [glyphs(rule)] : []), ...marks];
+              // Full-width MTT artwork stacks the copy below the format emblem.
+              // The satellite and seat-first plaques keep their side-by-side fields.
+              const sceneBox = scene?.getBoundingClientRect();
+              const meta = scene && glyphs(row.querySelector('.mtt-scene-meta')!);
+              const sceneWidth = sceneBox
+                ? sceneBox.width - 2 * parseFloat(getComputedStyle(scene!).paddingLeft)
+                : 0;
+              const ruleInk = rule && glyphs(rule);
+              const copy = [text, ...(ruleInk ? [ruleInk] : [])];
+              const fields = [...copy, ...marks];
               const container = row.closest('.arena-lobby-card-list,.lobby-table-wrap')!;
               const containerStyle = getComputedStyle(container);
               const contentWidth =
@@ -486,7 +586,12 @@ export function registerCompactLobbyRowsCases() {
                 contentWidth,
                 fit: Number(getComputedStyle(title).getPropertyValue('--fit') || 1),
                 wrapped: title.getAttribute('data-fit-wrap') === 'true',
-                targetSize: Math.min(36, Math.max(15, contentWidth * 0.049)),
+                scene: !!scene,
+                targetSize: scene
+                  ? title.textContent!.length <= 16
+                    ? Math.min(46, Math.max(19, sceneWidth * 0.08))
+                    : Math.min(30, Math.max(16, sceneWidth * 0.055))
+                  : Math.min(36, Math.max(15, contentWidth * 0.049)),
                 lines: text.lines,
                 chip: iconElement.hasAttribute('data-chip-icon')
                   ? {
@@ -512,29 +617,57 @@ export function registerCompactLobbyRowsCases() {
                   text.top >= titleBox.top - 1 &&
                   text.bottom <= titleBox.bottom + 1 &&
                   title.scrollWidth <= title.clientWidth + 1,
-                clearance: {
-                  left: Math.min(...fields.map((field) => field.left - icon.right)),
-                  right: Math.min(
-                    ...fields.map((field) => card.left + card.width * 0.652 - field.right)
-                  ),
-                  top: Math.min(
-                    ...fields.map(
-                      (field) => field.top - (card.top + card.height * (0.026 / 0.1434))
-                    )
-                  ),
-                  bottom: Math.min(
-                    ...fields.map(
-                      (field) => card.top + card.height * (0.133 / 0.1434) - field.bottom
-                    )
-                  ),
-                },
-                fieldsFit: fields.every(
-                  (field) =>
-                    field.left >= icon.right + 2 &&
-                    field.right <= card.left + card.width * 0.652 - 2 &&
-                    field.top >= card.top + card.height * (0.026 / 0.1434) + 1 &&
-                    field.bottom <= card.top + card.height * (0.133 / 0.1434) - 1
-                ),
+                clearance:
+                  sceneBox && meta
+                    ? {
+                        left: text.left - sceneBox.left,
+                        right: sceneBox.right - text.right,
+                        top: text.top - icon.bottom,
+                        bottom: sceneBox.bottom - meta.bottom,
+                      }
+                    : {
+                        left: Math.min(...fields.map((field) => field.left - icon.right)),
+                        right: Math.min(
+                          ...fields.map((field) => card.left + card.width * 0.652 - field.right)
+                        ),
+                        top: Math.min(
+                          ...fields.map(
+                            (field) => field.top - (card.top + card.height * (0.026 / 0.1434))
+                          )
+                        ),
+                        bottom: Math.min(
+                          ...fields.map(
+                            (field) => card.top + card.height * (0.133 / 0.1434) - field.bottom
+                          )
+                        ),
+                      },
+                fieldsFit:
+                  sceneBox && meta
+                    ? sceneBox.width >= card.width - 4 &&
+                      text.top >= icon.bottom + 1 &&
+                      plateInk.top >= (ruleInk?.bottom ?? text.bottom) + 1 &&
+                      meta.top >= plateInk.bottom + 1 &&
+                      [...copy, plateInk, meta].every(
+                        (field) =>
+                          field.left >= sceneBox.left + 2 &&
+                          field.right <= sceneBox.right - 2 &&
+                          field.top >= sceneBox.top + 2 &&
+                          field.bottom <= sceneBox.bottom - 2
+                      ) &&
+                      marks.every(
+                        (mark) =>
+                          mark.top >= sceneBox.bottom &&
+                          mark.bottom <= card.bottom + 1 &&
+                          mark.left >= card.left &&
+                          mark.right <= card.right
+                      )
+                    : fields.every(
+                        (field) =>
+                          field.left >= icon.right + 2 &&
+                          field.right <= card.left + card.width * 0.652 - 2 &&
+                          field.top >= card.top + card.height * (0.026 / 0.1434) + 1 &&
+                          field.bottom <= card.top + card.height * (0.133 / 0.1434) - 1
+                      ),
                 rulesClear: !rule || rule.getBoundingClientRect().top >= titleBox.bottom + 1,
                 badgesClear:
                   !marks.length ||
@@ -587,8 +720,8 @@ export function registerCompactLobbyRowsCases() {
               }
             }
           }
-          const short = fields.find((field) => field.id === 'daily-main')!;
-          for (const field of fields) {
+          const short = fields.find((field) => field.id === 'heads-up')!;
+          for (const field of fields.filter((field) => !field.scene)) {
             expect(
               field.size,
               `${width}px ${field.id} matches the two-line title size`

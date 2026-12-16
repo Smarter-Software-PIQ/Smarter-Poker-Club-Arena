@@ -1,3 +1,9 @@
+/* In WebKit an inset-only backdrop initially excludes the document's
+   scrollbar until the body scroll lock takes effect. Size to the viewport
+   from first paint so opening details cannot resize the card. */
+.glp-backdrop:has(> .glp--showcase) {
+  width: 100dvw;
+}
 .glp.glp.glp--showcase {
   width: min(
     100%,

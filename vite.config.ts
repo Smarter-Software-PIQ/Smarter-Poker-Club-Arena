@@ -1,3 +1,4 @@
+import { mttGalleryPreviews } from './scripts/mtt-gallery-previews';
 import { defineConfig, type Plugin } from 'vite';
 import { cpus } from 'node:os';
 import react from '@vitejs/plugin-react';
@@ -133,6 +134,7 @@ export default defineConfig({
     cssPreloadRetryPlugin(),
     oneImmer(),
     mediaIdentity.plugin,
+    mttGalleryPreviews(),
     runtimeInputPlugin(TEST_ENTRY ? 'diamond' : 'app', __dirname),
 
     /**

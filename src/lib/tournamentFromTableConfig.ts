@@ -171,6 +171,7 @@ export interface TournamentFormInput {
   // callers keep working; every one maps to an fn_create_tournament key. ──
   isPrivate?: boolean;
   isVipOnly?: boolean;
+  mttArtwork?: import('./mttArtworkDraft').MttArtworkDraft;
   shortDescription?: string;
   banChat?: boolean;
   allInOrFold?: boolean;
@@ -455,6 +456,9 @@ export function buildTournamentConfig(
     // MTT-only fields gated so an SNG never sends keys its tab cannot set. ──
     isPrivate: config.isPrivate ?? false,
     isVipOnly: config.isVipOnly ?? false,
+    ...(isMtt && !config.nextStepSatellite && config.mttArtwork
+      ? { mttArtwork: config.mttArtwork }
+      : {}),
     shortDescription: config.shortDescription?.trim() || undefined,
     /* MTT CHAT IS BANNED BY DEFAULT (owner requirement, 2026-09-20). Every
        MTT-family event built here (regular, bounty, satellite) is created with

@@ -92,7 +92,21 @@ vi.mock('../../src/components/union/UnionClubGovernance', () => ({
     <button type="button">Governance For {clubName}</button>
   ),
 }));
-vi.mock('../../src/components/club/CreateTournamentModal', () => ({ default: () => null }));
+vi.mock('../../src/components/club/CreateTournamentModal', () => ({
+  default: ({
+    clubId,
+    unionId,
+    originalXmttRequestId,
+  }: {
+    clubId: string;
+    unionId: string;
+    originalXmttRequestId?: string;
+  }) => (
+    <div role="dialog">
+      {clubId}/{unionId}/{originalXmttRequestId ?? 'new'}
+    </div>
+  ),
+}));
 vi.mock('../../src/utils/errorReporter', () => ({ reportError: vi.fn() }));
 vi.mock('../../src/lib/supabase', () => {
   const query = () => {
@@ -162,6 +176,7 @@ vi.mock('../../src/core/MasterBus', () => ({
   },
 }));
 
+import { supabase } from '../../src/lib/supabase';
 import UnionDetailPage from '../../src/pages/UnionDetailPage';
 
 const UNION = {
@@ -633,6 +648,72 @@ describe('the Union Command page prints the same figures, words and controls', (
     `);
   });
 
+  it.each([true, false])(
+    'hosts new XMTTs on the union with member clubs present: %s',
+    async (members) => {
+      if (!members) fixture.clubs = [];
+      mount();
+      await flush();
+      await open('Tournaments');
+      expect(screen.getByText('Midway Sunday Major')).toBeInTheDocument();
+      await open('+ Create XMTT');
+      expect(screen.getByRole('dialog')).toHaveTextContent('union-1/union-1/new');
+    }
+  );
+
+  it.each([
+    ['pending', true, true],
+    ['resolved', true, false],
+    ['pending', false, false],
+  ] as const)(
+    'preserves only a pending member-hosted XMTT (%s, XMTT %s)',
+    async (state, isXmtt, legacy) => {
+      const key = 'ca:tournament-create:v1:owner-a:club-b';
+      const requestId = '11111111-1111-4111-8111-111111111111';
+      const raw = JSON.stringify({
+        version: 1,
+        actorId: 'owner-a',
+        clubId: 'club-b',
+        state,
+        requests: [{ requestId, payload: { isXmtt } }],
+      });
+      localStorage.setItem(key, raw);
+      mount();
+      await flush();
+      await open('Tournaments');
+      await open('+ Create XMTT');
+      expect(screen.getByRole('dialog')).toHaveTextContent(
+        legacy ? 'club-b/union-1/' + requestId : 'union-1/union-1/new'
+      );
+      expect(localStorage.getItem(key)).toBe(raw);
+    }
+  );
+
+  it('routes a paused weekly copy to Studio without announcing an activation', async () => {
+    fixture.schedules = [{ ...SCHEDULES[0], active: false }];
+    const refusal = vi.spyOn(fixture.toast, 'error');
+    const success = vi.spyOn(fixture.toast, 'success');
+    try {
+      mount();
+      await flush();
+      await open('Tournaments');
+      vi.mocked(supabase.rpc).mockResolvedValueOnce({
+        data: null,
+        error: { code: '55000', message: 'mtt_week_review_required' },
+      } as never);
+      fireEvent.click(screen.getByRole('button', { name: 'Reactivate' }));
+      await flush();
+      expect(refusal).toHaveBeenCalledWith(
+        expect.stringMatching(/Tournament Branding Studio.*Duplicate Weekly Schedule/)
+      );
+      expect(success).not.toHaveBeenCalled();
+      expect(screen.getByRole('button', { name: 'Reactivate' })).toBeTruthy();
+    } finally {
+      refusal.mockRestore();
+      success.mockRestore();
+    }
+  });
+
   it('tournaments', async () => {
     const { container } = mount();
     await flush();
@@ -643,6 +724,8 @@ describe('the Union Command page prints the same figures, words and controls', (
           "a||Table Management|",
           "a||View Details|",
           "button|button|Create Game|",
+          "button|button|Reload Library|",
+          "button|button|Reload Permissions|",
           "button||+ Create XMTT|",
           "button||Clubs|",
           "button||Deactivate|",
@@ -681,8 +764,10 @@ describe('the Union Command page prints the same figures, words and controls', (
         },
         "regions": [
           "dl||Midway Union Live Summary",
+          "p|status|",
+          "p|status|",
         ],
-        "text": "Clubs | 3 | Players | 1,284 | Online | 87 | M | Midway Union | Every Midway Club Under One Network. | 3 | Member Clubs | Lv. | 34 | Major Operator | 1,284 | Total Players | 87 | Online Now | 505.26 | Latest Statement Share | 42 | % To Lv. | 35 | Union Tournaments (XMTT) | Tournaments Open To All Member Clubs | Midway Sunday Major | REGISTERING | Midway Union | 110 | 42 | <date> | Recurring Schedules | Nightly Turbo | ACTIVE | Every Day At <time>erica/Chicago | Daily Board | OFF | Mon At <time> UTC | Fixed Daily Board",
+        "text": "Clubs | 3 | Players | 1,284 | Online | 87 | M | Midway Union | Every Midway Club Under One Network. | 3 | Member Clubs | Lv. | 34 | Major Operator | 1,284 | Total Players | 87 | Online Now | 505.26 | Latest Statement Share | 42 | % To Lv. | 35 | Union Tournaments (XMTT) | Tournaments Open To All Member Clubs | Tournament Permissions And History | Tournament Branding Studio | Midway Sunday Major | REGISTERING | Midway Union | 110 | 42 | <date> | Recurring Schedules | Nightly Turbo | ACTIVE | Every Day At <time>erica/Chicago | Artwork · | Automatic | Daily Board | OFF | Mon At <time> UTC | Fixed Daily Board",
       }
     `);
   });
@@ -971,7 +1056,10 @@ describe('the Union Command page prints the same figures, words and controls', (
           "controls": [
             "a||Table Management|",
             "button|button|Create Game|",
+            "button|button|Reload Library|",
+            "button|button|Reload Permissions|",
             "button||+ Create First XMTT|",
+            "button||+ Create XMTT|",
             "button||Clubs|",
             "button||Financials|",
             "button||Overview|",
@@ -1003,8 +1091,10 @@ describe('the Union Command page prints the same figures, words and controls', (
           },
           "regions": [
             "dl||Midway Union Live Summary",
+            "p|status|",
+            "p|status|",
           ],
-          "text": "Clubs | 3 | Players | 1,284 | Online | 87 | Midway Union | 3 | Member Clubs | Lv. | 34 | Major Operator | 1,284 | Total Players | 87 | Online Now | 42 | % To Lv. | 35 | Union Tournaments (XMTT) | Tournaments Open To All Member Clubs | No Union Wide Tournaments Scheduled",
+          "text": "Clubs | 3 | Players | 1,284 | Online | 87 | Midway Union | 3 | Member Clubs | Lv. | 34 | Major Operator | 1,284 | Total Players | 87 | Online Now | 42 | % To Lv. | 35 | Union Tournaments (XMTT) | Tournaments Open To All Member Clubs | Tournament Permissions And History | Tournament Branding Studio | No Union Wide Tournaments Scheduled",
         }
       `);
     });

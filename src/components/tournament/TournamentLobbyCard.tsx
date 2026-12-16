@@ -1,3 +1,4 @@
+import { MttArtwork, mttTitle } from '@/components/tournament/MttArtwork';
 import { useSatelliteDestination } from '../lobby/game-cards/useTournamentCardText';
 import {
   tournamentEntryWindow,
@@ -57,6 +58,7 @@ import { InviteLinkIcon } from '../table/TableMenuIcons';
    target /tournaments/:id, and every one of them used to drop a seated player
    off /table/* - action bar and all. useAppNavigate keeps them in the tab and
    is plain useNavigate everywhere else. See InTabLobbyContext.tsx. */
+import { tournamentSeatNavigationOptions } from '../../utils/tournamentEntryNavigation';
 import { useAppNavigate } from '../../context/InTabLobbyContext';
 import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
@@ -84,6 +86,7 @@ import { DAY_COMPLETE_LABEL } from '../../utils/multiDaySchedule';
 import { classifyTournamentBadges } from '../../utils/tournamentLobbyFilters';
 
 interface Tournament extends TournamentEntryWindowRow {
+  mtt_artwork?: unknown;
   format_contract?: unknown;
   /* The live late-reg countdown (lateRegCountdown) reads the level clock, the
      structure and the event's own break, exactly as the lobby card does. */
@@ -91,6 +94,7 @@ interface Tournament extends TournamentEntryWindowRow {
   blind_structure?: string | null;
   synchronized_breaks?: boolean | null;
   on_break?: boolean | null;
+  final_table_triggered?: boolean;
   break_ends_at?: string | null;
   id: string;
   name: string;
@@ -188,6 +192,8 @@ interface TournamentLobbyCardProps {
    * and, if that fails too, to the refuses-to-guess branch below.
    */
   knownRegistration?: boolean | null;
+  announced?: boolean;
+  viewerAction?: { owner: string; tournamentId: string; tableId: string | null };
   /**
    * Multi-day only, and only when the caller has read a sealed plan for this
    * event with the capability available: "Day 1 Complete" and "Day 2 Starts
@@ -274,6 +280,8 @@ function TournamentLobbyCardInner({
   tournament,
   onRegister,
   knownRegistration,
+  announced,
+  viewerAction,
   stageNote,
   user,
 }: TournamentLobbyCardProps & { user: ReturnType<typeof useAuthUser>['user'] }) {
@@ -359,8 +367,8 @@ function TournamentLobbyCardInner({
     setInviteFallbackUrl('');
     void shareLink({
       source: 'TournamentLobbyCard.inviteToGame',
-      title: tournament.name || 'Tournament',
-      text: gameInviteText(tournament.name),
+      title: mttTitle(tournament, tournament.name || 'Tournament'),
+      text: gameInviteText(mttTitle(tournament, tournament.name)),
       url,
     }).then((outcome) => {
       if (outcome === 'copied' || outcome === 'shared') {
@@ -394,7 +402,7 @@ function TournamentLobbyCardInner({
       checkRegistration();
     }
     let interval: ReturnType<typeof setInterval> | undefined;
-    if (tournament.startsAt && !startsWhenFull) {
+    if (tournament.status === 'registering' && tournament.startsAt && !startsWhenFull) {
       updateCountdown();
       interval = setInterval(updateCountdown, 1000);
     } else if (startsWhenFull) {
@@ -406,7 +414,14 @@ function TournamentLobbyCardInner({
       registrationAbort.current?.abort();
       if (interval !== undefined) clearInterval(interval);
     };
-  }, [tournament.id, tournament.startsAt, startsWhenFull, knownRegistration, user?.id]);
+  }, [
+    tournament.id,
+    tournament.status,
+    tournament.startsAt,
+    startsWhenFull,
+    knownRegistration,
+    user?.id,
+  ]);
 
   // See lateRegState() above for why these two are not one variable.
   const entryWindow = tournamentEntryWindow({
@@ -799,18 +814,33 @@ function TournamentLobbyCardInner({
     showLateRegBadge;
 
   /* THE PILL SLOT. One short word for the state a player is deciding on. */
-  const pill =
+  const paused = tournament.status === 'running' && tournament.on_break === true;
+  const scheduled = tournament.status === 'registering' && announced;
+  const artworkStage =
     tournament.status === 'running' && hasLateReg && lateRegActive
-      ? 'Late Reg'
-      : tournament.status === 'registering' && isFull
-        ? 'Full'
-        : getStatusLabel(tournament.status);
+      ? 'late_reg'
+      : scheduled
+        ? 'announced'
+        : tournament.status === 'registering' && isCountdownCritical
+          ? 'starting_soon'
+          : tournament.status;
+  const pill = paused
+    ? 'On Break'
+    : scheduled
+      ? 'Scheduled'
+      : tournament.status === 'running' && hasLateReg && lateRegActive
+        ? 'Late Reg'
+        : tournament.status === 'registering' && isFull
+          ? 'Full'
+          : getStatusLabel(tournament.status);
   const pillInk: ConsoleInk =
-    tournament.status === 'running' && hasLateReg && lateRegActive
-      ? 'gold'
-      : tournament.status === 'registering' && isFull
-        ? 'red'
-        : getStatusInk(tournament.status);
+    paused || scheduled
+      ? 'blue'
+      : tournament.status === 'running' && hasLateReg && lateRegActive
+        ? 'gold'
+        : tournament.status === 'registering' && isFull
+          ? 'red'
+          : getStatusInk(tournament.status);
 
   /**
    * THE ACTION, on the blue glass. One branch per state, exactly the branches
@@ -886,6 +916,28 @@ function TournamentLobbyCardInner({
         navigate(`/tournaments/${tournament.id}`);
       },
     };
+  } else if (
+    tournament.status === 'running' &&
+    knownRegistration === true &&
+    viewerAction &&
+    viewerAction.owner === user?.id &&
+    viewerAction.tournamentId === tournament.id
+  ) {
+    // An occupied seat is verified against both viewer and event by the board.
+    // Re-entry always opens the full eligibility and confirmation screen.
+    primary = {
+      label: viewerAction.tableId ? 'Return To Table' : 'Check Re-Entry',
+      ink: 'white',
+      onClick: (e) => {
+        e.stopPropagation();
+        if (viewerAction.tableId)
+          navigate(
+            `/table/${viewerAction.tableId}`,
+            tournamentSeatNavigationOptions(viewerAction.owner, tournament.id)
+          );
+        else navigate('/tournaments/' + tournament.id);
+      },
+    };
   } else if (tournament.status === 'running') {
     /* Dan 2026-08-25 (binding): "when I click on a tournament that's
        RUNNING I should be able to click a button and watch."
@@ -933,7 +985,7 @@ function TournamentLobbyCardInner({
         /* The recorded format names the card; a format nobody has recorded is
          plainly a Tournament, never a guess. */
         eyebrow={formatKnown ? getTypeLabel(displayType) : 'Tournament'}
-        title={formatTournamentTitle(tournament.name)}
+        title={formatKind === 'mtt' ? mttTitle(tournament) : formatTournamentTitle(tournament.name)}
         subtitle={[guarantee, destination].filter(Boolean).join(' · ') || undefined}
         pill={pill}
         pillInk={pillInk}
@@ -961,6 +1013,19 @@ function TournamentLobbyCardInner({
             : undefined
         }
       >
+        {formatKind === 'mtt' &&
+          !tournament.satellite_target_id &&
+          !tournament.satellite_target &&
+          tournament.type !== 'satellite' && (
+            <MttArtwork
+              tournament={
+                artworkStage === tournament.status
+                  ? tournament
+                  : { ...tournament, status: artworkStage }
+              }
+              variant="card"
+            />
+          )}
         {tags.length > 0 && (
           <p className={styles.tags}>
             {tags.map((tag) => (
@@ -1185,7 +1250,7 @@ function TournamentLobbyCardInner({
               <div className={styles.row}>
                 <span className="sc-label sc-ink--blue">Starts In</span>
                 <span
-                  className={`${styles.value} ${isCountdownCritical ? 'sc-ink--red' : 'sc-ink--silver'}`}
+                  className={`${styles.value} ${isCountdownCritical ? 'sc-ink--gold' : 'sc-ink--silver'}`}
                 >
                   {countdown}
                 </span>

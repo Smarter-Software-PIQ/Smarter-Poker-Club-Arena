@@ -66,6 +66,7 @@ vi.mock('../../src/components/common/Toast', () => ({ useToast: () => toast }));
 // The cash flow is never on screen on the MTT tab; keep its dependencies out.
 vi.mock('../../src/components/cash/CashGameCreateFlow', () => ({ default: () => null }));
 
+import * as conflictReview from '../../src/utils/mttScheduleReview';
 import TableConfigPage from '../../src/pages/TableConfigPage';
 import { tournamentService } from '../../src/services/TournamentService';
 import { tournamentScheduleService } from '../../src/services/TournamentScheduleService';
@@ -437,4 +438,34 @@ describe('an accepted schedule belongs to the same creation intent', () => {
     expect(upsert.mock.calls[1][0]).toMatchObject({ id: 's-1', startTimesUtc: ['20:30'] });
     expect(onExit).toHaveBeenCalledTimes(1);
   });
+});
+
+it('rechecks a picked start after review and prevents an elapsed one-off from leaving a new recurring row', async () => {
+  vi.useFakeTimers({ toFake: ['Date'] });
+  vi.setSystemTime(new Date(2031, 9, 15, 14, 59, 59));
+  const review = vi.spyOn(conflictReview, 'inspectSchedule').mockImplementation(async () => {
+    vi.setSystemTime(new Date(2031, 9, 15, 15, 1, 1));
+    return '';
+  });
+  try {
+    await openMttTab();
+    choose('Start Date', '2031-10-15');
+    choose('Start Time', '15:00');
+    choose('Repeat', 'daily');
+    await start();
+    expect(review).toHaveBeenCalledWith(
+      'club-1',
+      undefined,
+      expect.objectContaining({
+        start: '2031-10-15T15:00',
+        schedule: expect.objectContaining({ cadence: 'daily' }),
+      })
+    );
+    expect(toast.error).toHaveBeenCalledWith('Pick A Start Time In The Future.');
+    expect(create).not.toHaveBeenCalled();
+    expect(upsert).not.toHaveBeenCalled();
+  } finally {
+    review.mockRestore();
+    vi.useRealTimers();
+  }
 });

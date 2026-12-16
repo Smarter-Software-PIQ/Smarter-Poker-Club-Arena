@@ -100,19 +100,30 @@ export default function MultiDayStagePanel({
         ))}
       </ol>
 
-      {view.mySeat && (
-        <div className="md-stage__seat">
-          <span className="md-stage__label">
-            Your Day {view.mySeat.dayNo.toLocaleString()} Seat
-          </span>
-          <span className="md-stage__value">
-            {view.mySeat.tableName ?? 'Your Table'}, Seat {view.mySeat.seatNumber.toLocaleString()}
-          </span>
-          <OpenTableButton tableId={view.mySeat.tableId} />
-        </div>
+      {bagged && view.bag && view.bag.stageNo === view.currentStage?.stageNo && (
+        <p className="md-stage__next">
+          {view.bag.players.toLocaleString()} {view.bag.players === 1 ? 'Player' : 'Players'}{' '}
+          Advanced
+        </p>
       )}
 
-      {view.myBag && (
+      {view.status.toUpperCase() === 'RUNNING' &&
+        (view.currentStage?.state === 'running' || view.currentStage?.state === 'day_ending') &&
+        view.mySeat &&
+        view.mySeat.stageNo === view.currentStage.stageNo && (
+          <div className="md-stage__seat">
+            <span className="md-stage__label">
+              Your Day {view.mySeat.dayNo.toLocaleString()} Seat
+            </span>
+            <span className="md-stage__value">
+              {view.mySeat.tableName ?? 'Your Table'}, Seat{' '}
+              {view.mySeat.seatNumber.toLocaleString()}
+            </span>
+            <OpenTableButton tableId={view.mySeat.tableId} />
+          </div>
+        )}
+
+      {bagged && view.myBag && view.myBag.stageNo === view.currentStage?.stageNo && (
         <div className="md-stage__bag" aria-label="Your Bag">
           <span className="md-stage__label">Your Bag</span>
           <span className="md-stage__value">{view.myBag.stack.toLocaleString()} Chips</span>

@@ -1339,3 +1339,113 @@
   width: clamp(9px, 2cqw, 14px) !important;
   height: clamp(9px, 2cqw, 14px) !important;
 }
+
+/* The live artwork sizes itself to its title. Drop the previous fixed-height
+   chassis crop only on rows that actually received an artwork header. */
+.has-premium-chassis tbody tr[data-game-heading][data-mtt-artwork],
+.has-premium-chassis tbody tr[data-game-heading][data-mtt-artwork] > td {
+  height: auto !important;
+}
+.has-premium-chassis tbody tr[data-game-heading][data-mtt-artwork]::before,
+.has-premium-chassis tbody tr[data-game-heading][data-mtt-artwork]::after {
+  display: none !important;
+}
+.has-premium-chassis .lt-mtt-context {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-size: clamp(12px, 2.6cqw, 16px);
+  color: #f6cd81;
+  background: #06111d;
+}
+.has-premium-chassis .lt-mtt-context > strong {
+  color: #77f7c9;
+}
+.has-premium-chassis .lt-mtt-context > .lt-heading-badges {
+  position: static;
+  margin: 0;
+}
+
+/* Retain the board's explicit format emblem and freeroll subtitle, but let
+   the new artwork wrap long names instead of cropping the old plaque. */
+.has-premium-chassis
+  tr[data-mtt-artwork]
+  .mtt-scene-copy
+  > :is(.compact-lobby__title, .lt-name__line1) {
+  display: contents;
+}
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene:has(.mtt-medallion, .mtt-badge) {
+  --mtt-object-clearance: clamp(54px, 26cqi, 108px);
+}
+/* Keep the icon clear even when a long name wraps on a wide card. */
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy {
+  padding-top: max(min(14cqi, 76px), var(--mtt-object-clearance, 0px));
+}
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-icon {
+  position: absolute;
+  inset: min(2cqi, 10px) auto auto 3%;
+  /* The scene height caps on tablet and desktop. Cap the matching emblem
+     as well, keeping clear of a two-line title and the free-buy subtitle. */
+  width: min(10cqi, 54px);
+  height: min(10cqi, 54px);
+  margin: 0;
+}
+.has-premium-chassis
+  tr[data-mtt-artwork]
+  .mtt-scene:has(.mtt-badge--logoUrl)
+  .mtt-scene-copy
+  .lt-tournament-icon {
+  left: 22%;
+}
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-heading__name {
+  position: static;
+  display: contents;
+  text-align: center;
+  text-shadow: none;
+}
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .premium-lobby-title-fit {
+  width: auto;
+  white-space: normal;
+  transform: none;
+  overflow: visible;
+  font-size: clamp(19px, 8cqi, 46px);
+}
+.has-premium-chassis
+  tr[data-mtt-artwork]
+  .mtt-scene-copy
+  .premium-lobby-title-fit:not([data-length='short']) {
+  font-size: clamp(16px, 5.5cqi, 30px);
+}
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-heading__format {
+  margin-block: 2px;
+  font-size: clamp(12px, 3cqi, 17px);
+  line-height: 1.2;
+  white-space: normal;
+  color: #abdcff;
+}
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-heading__guarantee {
+  position: static;
+  display: block;
+  width: auto;
+  height: auto;
+  font:
+    italic 1000 clamp(14px, 5.2cqi, 29px)/1.1 Arial,
+    sans-serif;
+  background: linear-gradient(#fff9d0 15%, #ffd25b 55%, #f9a520 83%);
+  background-clip: text;
+  -webkit-background-clip: text;
+}
+
+/* CompactLobbyRows can load after the chassis and reset tbody to a native
+   table-row-group. A block heading would then be placed in the first column. */
+.arena-lobby-card-list > .compact-lobby.has-premium-chassis:has([data-mtt-artwork]) {
+  display: block;
+}
+.arena-lobby-card-list > .compact-lobby.has-premium-chassis:has([data-mtt-artwork]) > thead {
+  display: table;
+}
+.arena-lobby-card-list > .compact-lobby.has-premium-chassis:has([data-mtt-artwork]) > tbody {
+  display: block;
+}

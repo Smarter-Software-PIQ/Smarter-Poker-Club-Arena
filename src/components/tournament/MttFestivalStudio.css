@@ -1,0 +1,82 @@
+.arena-workspace.mtt-festivals {
+  font-family: Arial, sans-serif;
+  padding: 0;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.arena-workspace.mtt-festivals summary {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 6px;
+  cursor: pointer;
+  min-height: 44px;
+}
+.arena-workspace.mtt-festivals summary::after {
+  content: '+';
+  color: #74dfff;
+  margin-left: auto;
+}
+.arena-workspace.mtt-festivals [open] > summary::after {
+  content: '−';
+}
+.arena-workspace.mtt-festivals .arena-case > * {
+  position: relative;
+  z-index: 2;
+}
+.arena-workspace.mtt-festivals fieldset {
+  border: none;
+  margin: 0;
+  padding: 0;
+  min-width: 0;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 8px;
+}
+.arena-workspace.mtt-festivals label :is(input[type='text'], textarea, select) {
+  width: 100%;
+  box-sizing: border-box;
+  min-height: 44px;
+  padding: 8px;
+  border: 1px solid #476079;
+  border-radius: 0;
+  background: #040d17;
+  color: #f1f5fc;
+  font:
+    16px/1.2 Arial,
+    sans-serif;
+  cursor: text;
+  color-scheme: dark;
+}
+.arena-workspace.mtt-festivals :is(ol, ul) {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  padding: 0;
+  list-style: none;
+  gap: 4px;
+  max-height: 42dvh;
+  overflow-y: auto;
+  margin: 0;
+}
+.arena-workspace.mtt-festivals li {
+  padding: 6px;
+  min-width: 0;
+}
+.arena-workspace.mtt-festivals .arena-switch > .mtt-festivals__publish {
+  color: white;
+  background: linear-gradient(#1678ec, #064da9 52%, #082d60);
+}
+.arena-workspace.mtt-festivals .arena-switch > .mtt-festivals__publish::after {
+  border-image-source: var(--arena-active);
+}
+.arena-workspace.mtt-festivals :focus-visible {
+  outline: 2px solid #9ae5ff;
+  outline-offset: -2px;
+}
+.arena-workspace.mtt-festivals button:active {
+  filter: brightness(0.86);
+}
+.arena-workspace.mtt-festivals button:disabled {
+  opacity: 0.5;
+  cursor: default;
+}

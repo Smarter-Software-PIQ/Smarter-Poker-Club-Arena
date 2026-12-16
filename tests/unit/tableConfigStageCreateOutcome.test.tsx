@@ -17,6 +17,7 @@ const toast = vi.hoisted(() => ({
   info: vi.fn(),
   warning: vi.fn(),
 }));
+const gate = vi.hoisted(() => vi.fn());
 const access = vi.hoisted(() => vi.fn());
 const seal = vi.hoisted(() => vi.fn());
 const verify = vi.hoisted(() => vi.fn());
@@ -24,7 +25,7 @@ vi.mock('../../src/stores/useUserStore', () => ({
   useUserStore: (selector: (state: unknown) => unknown) => selector({ user: { id: 'actor-1' } }),
 }));
 vi.mock('../../src/hooks/usePlatformCapability', () => ({
-  usePlatformCapability: () => 'available',
+  usePlatformCapability: gate,
 }));
 vi.mock('../../src/services/TournamentStageService', async (importActual) => ({
   ...(await importActual<typeof import('../../src/services/TournamentStageService')>()),
@@ -93,6 +94,7 @@ const onExit = vi.fn();
 
 beforeEach(() => {
   vi.clearAllMocks();
+  gate.mockReturnValue('available');
   seal.mockReset();
   verify.mockReset().mockResolvedValue(false);
   sessionStorage.clear();
@@ -339,4 +341,19 @@ it('resumes the original multi-day plan before validating the edited form', asyn
   } finally {
     resume.mockRestore();
   }
+});
+
+it('does not downgrade a staged draft to one day when readiness is lost', async () => {
+  await openMultiDay();
+  gate.mockReturnValue('unknown');
+  choose('Start Time', '19:30');
+  await start();
+  expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/Multi-Day Play Is Unavailable/));
+  expect(create).not.toHaveBeenCalled();
+  expect(upsert).not.toHaveBeenCalled();
+  expect(screen.queryByRole('switch', { name: 'Multi-Day MTT' })).toBeNull();
+  const remove = screen.getByRole('button', { name: 'Remove Multi-Day Plan' });
+  fireEvent.click(remove);
+  expect(screen.queryByRole('button', { name: 'Remove Multi-Day Plan' })).toBeNull();
+  expect(create).not.toHaveBeenCalled();
 });

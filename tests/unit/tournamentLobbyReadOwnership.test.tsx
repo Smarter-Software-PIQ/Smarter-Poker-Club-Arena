@@ -1,3 +1,4 @@
+import * as downloads from '../../src/utils/downloadCsv';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -7,6 +8,8 @@ const state = vi.hoisted(() => ({
   user: 'viewer-a',
   fail: false,
   hang: false,
+  publicCalendar: false,
+  live: false,
   empty: false,
   reads: [] as Array<{ table: string; filters: Record<string, unknown>; signal?: AbortSignal }>,
   memberships: new Map<string, unknown>(),
@@ -40,9 +43,10 @@ vi.mock('../../src/services/diamondSpinCeilings', () => ({
   withDiamondSpinCeilings: async (rows: unknown) => rows,
 }));
 vi.mock('../../src/components/tournament/TournamentLobbyCard', () => ({
-  default: ({ tournament, knownRegistration }: any) => (
+  default: ({ tournament, knownRegistration, viewerAction }: any) => (
     <div data-testid="event">
       {tournament.name}:{String(knownRegistration)}
+      {viewerAction?.tableId}
     </div>
   ),
 }));
@@ -67,12 +71,13 @@ vi.mock('../../src/lib/supabase', () => ({
         signal: undefined as AbortSignal | undefined,
       };
       const builder: any = {};
-      for (const name of ['select', 'order', 'limit', 'lte', 'gt', 'or'])
+      for (const name of ['select', 'order', 'limit', 'lte', 'gt', 'or', 'range'])
         builder[name] = () => builder;
       builder.eq = (key: string, value: unknown) => {
         read.filters[key] = value;
         return builder;
       };
+      builder.is = builder.eq;
       builder.in = (key: string, value: unknown) => {
         read.filters[key] = value;
         return builder;
@@ -87,9 +92,38 @@ vi.mock('../../src/lib/supabase', () => ({
           return Promise.resolve(state.memberships.get(String(read.filters.club_id)) ?? null).then(
             (data) => ({ data, error: null })
           );
+        if (state.live && table === 'table_seats')
+          return Promise.resolve({
+            data: [
+              {
+                table_id: 'table',
+                seat_number: 4,
+                tables: { name: 'Final', tournament_id: 'event' },
+              },
+            ],
+            error: null,
+          });
+        if (state.live && table === 'tournament_players_public')
+          return Promise.resolve({
+            data: [
+              { tournament_id: 'event', user_id: 'viewer-a', chips: 100 },
+              { tournament_id: 'event', user_id: 'rival', chips: 200 },
+              { tournament_id: 'event', user_id: 'equal', chips: 100 },
+            ],
+            count: 3,
+            error: null,
+          });
         if (table === 'tournament_players')
           return Promise.resolve({
-            data: read.filters.user_id === 'viewer-a' ? [{ tournament_id: 'event' }] : [],
+            data:
+              read.filters.user_id === 'viewer-a'
+                ? [
+                    {
+                      tournament_id: 'event',
+                      ...(state.live && { status: 'playing', table_id: 'table', chips: 90 }),
+                    },
+                  ]
+                : [],
             error: null,
           });
         if (state.hang) return new Promise(() => {});
@@ -102,9 +136,13 @@ vi.mock('../../src/lib/supabase', () => ({
                   id: 'event',
                   name: state.club,
                   club_id: state.club,
-                  status: 'REGISTERING',
+                  final_table_triggered: state.live,
+                  status: state.live ? 'RUNNING' : 'REGISTERING',
                   format_contract: 'mtt-v1',
-                  start_time: '2026-11-01T12:00:00Z',
+                  start_time: state.publicCalendar
+                    ? new Date(Date.now() + 3600000).toISOString()
+                    : '2026-11-01T12:00:00Z',
+                  is_private: state.publicCalendar ? false : undefined,
                   buy_in_amount: 10,
                   current_players: 3,
                 },
@@ -134,6 +172,8 @@ beforeEach(() => {
   state.user = 'viewer-a';
   state.fail = false;
   state.hang = false;
+  state.publicCalendar = false;
+  state.live = false;
   state.empty = false;
   state.reads = [];
   state.memberships.clear();
@@ -146,6 +186,10 @@ it('changes the registration batch when the viewer changes', async () => {
   const view = render(<Page />);
   await settle();
   expect(screen.getByTestId('event')).toHaveTextContent('club-a:true');
+  expect(screen.getByRole('link', { name: 'Tournament Reminders' })).toHaveAttribute(
+    'href',
+    '/settings?tab=notifications'
+  );
   state.user = 'viewer-b';
   view.rerender(<Page />);
   await settle();
@@ -239,4 +283,46 @@ it('keeps a confirmed empty board distinct from an unreadable one', async () => 
   await settle();
   expect(screen.getByText('Nothing Scheduled')).toBeTruthy();
   expect(screen.queryByText('Tournament List Unavailable')).toBeNull();
+});
+
+it('exports public calendar bytes with optional reminders and revokes the prior viewer handoff', async () => {
+  state.publicCalendar = true;
+  const handoff = vi.spyOn(downloads, 'downloadBlob').mockReturnValue(true);
+  try {
+    const view = render(<Page />);
+    await settle();
+    fireEvent.click(screen.getByText('Add To Calendar'));
+    fireEvent.click(screen.getByText('Download Calendar File'));
+    fireEvent.click(screen.getByText('Include 15-Minute Reminder'));
+    await settle();
+    expect(handoff.mock.calls).toHaveLength(2);
+    const [name, blob, guard] = handoff.mock.calls[0];
+    expect(name).toBe('tournament-event.ics');
+    expect(handoff.mock.calls[1][0]).toBe('tournament-event-reminder.ics');
+    expect(blob.type).toBe('text/calendar;charset=utf-8');
+    expect(await blob.text()).not.toContain('BEGIN:VALARM');
+    expect(await handoff.mock.calls[1][1].text()).toContain('BEGIN:VALARM');
+    expect(guard()).toBe(true);
+    state.user = 'viewer-b';
+    view.rerender(<Page />);
+    await settle();
+    expect(guard()).toBe(false);
+  } finally {
+    handoff.mockRestore();
+  }
+});
+it('shows a personal competition rank, settled stack and occupied seat only for the current viewer', async () => {
+  state.live = true;
+  const view = render(<Page />);
+  await settle();
+  expect(screen.getByText('Chip Rank 2 · 3 Remaining')).toBeTruthy();
+  expect(screen.getByText('Final Table').closest('[data-final-table]')).toBeTruthy();
+  expect(screen.getByText('Final · Seat 4')).toBeTruthy();
+  expect(screen.getByText('Stack 100')).toBeTruthy();
+  expect(screen.getByTestId('event')).toHaveTextContent('true' + 'table');
+  state.user = 'viewer-b';
+  view.rerender(<Page />);
+  await settle();
+  expect(screen.queryByText(/Chip Rank|Seat 4|Stack 100/)).toBeNull();
+  expect(state.reads.filter((r) => r.table === 'tournament_players_public')).toHaveLength(1);
 });

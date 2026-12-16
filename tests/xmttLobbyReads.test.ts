@@ -6,6 +6,7 @@ const state = vi.hoisted(() => ({
   rows: [] as Array<any>,
   positions: [] as Array<any>,
   failure: null as unknown,
+  missingArt: false,
   count: undefined as number | null | undefined,
 }));
 vi.mock('../src/utils/unionScope', () => ({
@@ -34,6 +35,11 @@ vi.mock('../src/lib/supabase', () => ({
           return builder;
         };
       builder.then = (resolve: (value: any) => unknown) => {
+        if (state.missingArt && call.methods.select[0][0].includes('mtt_artwork'))
+          return Promise.resolve({
+            data: null,
+            error: { code: '42703', message: 'column tournaments.mtt_artwork does not exist' },
+          }).then(resolve);
         if (state.failure)
           return Promise.resolve({ data: null, error: state.failure, count: null }).then(resolve);
         if (table === 'tournament_waitlists') {
@@ -65,6 +71,7 @@ vi.mock('../src/lib/supabase', () => ({
 }));
 beforeEach(() => {
   state.calls = [];
+  state.missingArt = false;
   state.rows = Array.from({ length: 1201 }, (_, i) => ({
     id: `t-${i}`,
     status: i % 2 ? 'COMPLETED' : 'Registering',
@@ -75,6 +82,17 @@ beforeEach(() => {
 });
 const signal = () => new AbortController().signal;
 describe('bounded authoritative XMTT lobby reads', () => {
+  it('selects artwork on rows and retries only a missing art column with the same scope', async () => {
+    state.missingArt = true;
+    const result = await readXmttLobby('club', 'running', 50, signal());
+    expect(result.rows).toEqual([]);
+    const pages = state.calls.filter((c) => c.methods.range);
+    expect(pages).toHaveLength(2);
+    expect(pages[0].methods.select[0][0]).toContain('mtt_artwork');
+    expect(pages[1].methods.select[0][0]).not.toContain('mtt_artwork');
+    for (const method of ['or', 'in', 'not', 'ilike', 'order', 'range'])
+      expect(pages[1].methods[method]).toEqual(pages[0].methods[method]);
+  });
   it('excludes the retired cohort from both rows and exact status counts', async () => {
     state.rows = [
       ...RETIRED_TOURNAMENT_IDS.map((id) => ({ id, status: 'RUNNING' })),

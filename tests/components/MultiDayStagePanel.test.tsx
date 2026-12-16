@@ -173,12 +173,13 @@ describe('the two gates', () => {
 
 describe('a bagged event', () => {
   it('prints the schedule in the plan zone, only the caller bag, and the leaders', async () => {
-    answer([capability('deployed', true)], baggedView);
+    answer([capability('deployed', true)], { ...baggedView, my_seat: resumedView.my_seat });
     mount();
     expect(await screen.findByText('Stage Schedule')).toBeTruthy();
     expect(screen.getByText('Day 1 Complete')).toBeTruthy();
     expect(screen.getByText('Day 2 Starts Sat 12:00 PM CDT')).toBeTruthy();
     expect(screen.getByText('Ends After Level 12')).toBeTruthy();
+    expect(screen.getByText('6 Players Advanced')).toBeTruthy();
     expect(screen.getByText('Your Bag')).toBeTruthy();
     expect(screen.getByText(`${(12000).toLocaleString()} Chips`)).toBeTruthy();
     expect(screen.getByText('Bounty 100')).toBeTruthy();
@@ -194,6 +195,7 @@ describe('the Day 2 seat never moves the player', () => {
     answer([capability('production_verified', true)], resumedView);
     mount('RUNNING');
     expect(await screen.findByText('Your Day 2 Seat')).toBeTruthy();
+    expect(screen.queryByText('Your Bag')).toBeNull();
     expect(screen.getByText('Table 4, Seat 7')).toBeTruthy();
     // Rendering, re-reading and waiting never navigate.
     await Promise.resolve();
@@ -204,4 +206,30 @@ describe('the Day 2 seat never moves the player', () => {
     // The leaders are a between-days list; once Day 2 runs they are gone.
     expect(screen.queryByText('Chip Leaders')).toBeNull();
   });
+});
+
+it('rejects a seat response for another tournament', async () => {
+  answer([capability('deployed', true)], { ...resumedView, tournament_id: 'other' });
+  const { readTournamentStageView } = await import('../../src/services/TournamentStageService');
+  expect(await readTournamentStageView(T)).toEqual({
+    status: 'unknown',
+    reason: 'tournament_mismatch',
+  });
+});
+
+it('keeps the assigned table available during final hands but rejects another day’s seat', async () => {
+  answer([capability('deployed', true)], {
+    ...resumedView,
+    current_stage: { ...resumedView.current_stage, state: 'day_ending' },
+  });
+  mount('RUNNING');
+  expect(await screen.findByText('Open Table')).toBeTruthy();
+  cleanup();
+  answer([capability('deployed', true)], {
+    ...resumedView,
+    my_seat: { ...resumedView.my_seat, stage_no: 1 },
+  });
+  mount('RUNNING');
+  expect(await screen.findByText('Stage Schedule')).toBeTruthy();
+  expect(screen.queryByText('Open Table')).toBeNull();
 });

@@ -1,3 +1,5 @@
+import { mttCreateRefusal } from './mttCreateRefusal';
+import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { tournamentEntryWindowOpen, tournamentInPlay } from '../utils/tournamentEntryWindow';
 import { isRetiredTournament } from '../lib/retiredTournamentVisibility';
 import { levelClockNow, type LevelClockRow } from '../utils/maintenanceLevelClock';
@@ -45,7 +47,12 @@ import { SPIN_TIERS, SPIN_FREQ_DENOMINATOR } from '../config/spinSpec';
 import { supabase, getAuthUser } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
 import { announceTicketsChanged } from '../hooks/useHeldTicketCount';
-import { readTournamentFormat } from '../utils/tournamentPresentation';
+import {
+  readTournamentFormat,
+  isSeatFirstTournamentFormat,
+  tournamentStartsWhenFull,
+} from '../utils/tournamentPresentation';
+import { mttEntryAccess } from './mttEntryAccess';
 import { retryAsync } from '../utils/retryAsync';
 import { freeBuyConfig, isFreeBuyEvent } from '../utils/freeBuy';
 import {
@@ -601,6 +608,7 @@ export const RESTART_MAX_MINUTES = RESTART_WEEKLY_MINUTES;
  */
 
 export interface TournamentConfig {
+  mttArtwork?: import('../lib/mttArtworkDraft').MttArtworkDraft;
   name: string;
   type: TournamentType;
   /**
@@ -681,6 +689,7 @@ export interface TournamentConfig {
   // Private club tournament — visible only inside the club, never union-wide.
   // Forced true for non-XMTT tournaments created by clubs that are in a union.
   isPrivate?: boolean;
+  mttEntryHash?: string;
 
   // ── PokerBros feature parity (2026-08-22) ──────────────────────────────
   // Each key mirrors an fn_create_tournament p_config key of the same name.
@@ -836,25 +845,29 @@ class TournamentService {
     const resolvedId = await resolveClubUUID(clubId);
 
     // Fetch club-specific tournaments
-    const { data: clubTournaments, error } = await supabase
-      .from('tournaments')
-      .select(
-        'id, name, club_id, union_id, game_type, variant, tournament_type, format_contract, buy_in_amount, buy_in_fee, starting_chips, max_players, min_players, current_players, status, prize_pool, guaranteed_prize, prize_pool_finalized, blind_structure, payout_structure, payout_depth_percent, payout_percent, late_reg_levels, late_reg_mins, start_time, started_at, ended_at, is_rebuy, is_reentry, rebuy_cost, rebuy_chips, rebuy_levels, add_on_available, addon_cost, addon_chips, addon_levels, addon_from_start, addon_period_started_at, addon_period_ends_at, is_bounty, bounty_amount, bounty_pool, bounty_pool_paid, is_pko, is_mystery_bounty, mystery_bounty_min, mystery_bounty_max, mystery_bounty_profile, mystery_bounty_activation, mystery_bounty_activation_value, mystery_bounty_pool_percent, mystery_bounty_regular_pool_percent, mystery_bounty_top_percent, is_multi_day, total_days, day_number, flight_number, spin_type, spin_multiplier, is_xmtt, total_rake, created_at, current_level, level_started_at, blind_level_state, short_description, is_vip_only, ban_chat, all_in_or_fold, label_as_new, hide_club_name, action_time_seconds, table_size, accelerated_mtt, addon_break_minutes, big_blind_ante, authorized_to_register, early_bird_enabled, early_bird_chips, bubble_protection, final_table_deal_enabled, restart_every_minutes, synchronized_breaks, on_break, break_started_at, break_ends_at, max_rebuys, max_reentries, is_pinned, satellite_seats, satellite_target_id, satellite_target, ' +
-          TOURNAMENT_ARENA_EMBED
-      )
-      .eq('club_id', resolvedId)
-      // Lobby fix 2026-08-15: this query had NO status filter, so every
-      // tournament the club has EVER created came back -- measured in
-      // production: 6,669 CANCELLED and 1,402 COMPLETED rows against 6
-      // REGISTERING and 2 RUNNING. The lobby rendered them all as joinable
-      // cards (the card template has no dead-state), so a player tapping one
-      // landed on a CANCELLED detail page whose only control is disabled --
-      // the reported "join silently failed". History views query completed
-      // tournaments themselves; the LOBBY is for joining. BAGGED (multi-day,
-      // between days) is listed so a player finds tomorrow's Day 2; every
-      // entry control treats it as closed (isTournamentEntryUnavailable).
-      .in('status', ['REGISTERING', 'RUNNING', 'BAGGED'])
-      .order('created_at', { ascending: false });
+    const { data: clubTournaments, error } = await readMttArtworkProjection<Tournament[]>((extra) =>
+      supabase
+        .from('tournaments')
+        .select(
+          'id, name, club_id, union_id, game_type, variant, tournament_type, format_contract, buy_in_amount, buy_in_fee, starting_chips, max_players, min_players, current_players, status, prize_pool, guaranteed_prize, prize_pool_finalized, blind_structure, payout_structure, payout_depth_percent, payout_percent, late_reg_levels, late_reg_mins, start_time, started_at, ended_at, is_rebuy, is_reentry, rebuy_cost, rebuy_chips, rebuy_levels, add_on_available, addon_cost, addon_chips, addon_levels, addon_from_start, addon_period_started_at, addon_period_ends_at, is_bounty, bounty_amount, bounty_pool, bounty_pool_paid, is_pko, is_mystery_bounty, mystery_bounty_min, mystery_bounty_max, mystery_bounty_profile, mystery_bounty_activation, mystery_bounty_activation_value, mystery_bounty_pool_percent, mystery_bounty_regular_pool_percent, mystery_bounty_top_percent, is_multi_day, total_days, day_number, flight_number, parent_tournament_id, is_private, spin_type, spin_multiplier, is_xmtt, total_rake, created_at, current_level, level_started_at, blind_level_state' +
+            extra +
+            ', short_description, is_vip_only, ban_chat, all_in_or_fold, label_as_new, hide_club_name, action_time_seconds, table_size, accelerated_mtt, addon_break_minutes, big_blind_ante, authorized_to_register, early_bird_enabled, early_bird_chips, bubble_protection, final_table_deal_enabled, restart_every_minutes, synchronized_breaks, on_break, break_started_at, break_ends_at, max_rebuys, max_reentries, is_pinned, satellite_seats, satellite_target_id, satellite_target, ' +
+            TOURNAMENT_ARENA_EMBED
+        )
+        .eq('club_id', resolvedId)
+        // Lobby fix 2026-08-15: this query had NO status filter, so every
+        // tournament the club has EVER created came back -- measured in
+        // production: 6,669 CANCELLED and 1,402 COMPLETED rows against 6
+        // REGISTERING and 2 RUNNING. The lobby rendered them all as joinable
+        // cards (the card template has no dead-state), so a player tapping one
+        // landed on a CANCELLED detail page whose only control is disabled --
+        // the reported "join silently failed". History views query completed
+        // tournaments themselves; the LOBBY is for joining. BAGGED (multi-day,
+        // between days) is listed so a player finds tomorrow's Day 2; every
+        // entry control treats it as closed (isTournamentEntryUnavailable).
+        .in('status', ['REGISTERING', 'RUNNING', 'BAGGED'])
+        .order('created_at', { ascending: false })
+    );
 
     if (error) {
       /* A caller that must tell "no tournaments" from "could not read them"
@@ -969,22 +982,27 @@ class TournamentService {
         }
 
         if (allowCrossClub) {
-          const { data: xmttData, error: xmttErr } = await supabase
-            .from('tournaments')
-            .select(
-              'id, name, club_id, union_id, game_type, variant, tournament_type, format_contract, buy_in_amount, buy_in_fee, starting_chips, max_players, min_players, current_players, status, prize_pool, guaranteed_prize, prize_pool_finalized, blind_structure, payout_structure, payout_depth_percent, payout_percent, late_reg_levels, late_reg_mins, start_time, started_at, ended_at, is_rebuy, is_reentry, rebuy_cost, rebuy_chips, rebuy_levels, add_on_available, addon_cost, addon_chips, addon_levels, addon_from_start, addon_period_started_at, addon_period_ends_at, is_bounty, bounty_amount, bounty_pool, bounty_pool_paid, is_pko, is_mystery_bounty, mystery_bounty_min, mystery_bounty_max, mystery_bounty_profile, mystery_bounty_activation, mystery_bounty_activation_value, mystery_bounty_pool_percent, mystery_bounty_regular_pool_percent, mystery_bounty_top_percent, is_multi_day, total_days, day_number, flight_number, spin_type, spin_multiplier, is_xmtt, total_rake, created_at, current_level, level_started_at, blind_level_state, short_description, is_vip_only, ban_chat, all_in_or_fold, label_as_new, hide_club_name, action_time_seconds, table_size, accelerated_mtt, addon_break_minutes, big_blind_ante, authorized_to_register, early_bird_enabled, early_bird_chips, bubble_protection, final_table_deal_enabled, restart_every_minutes, synchronized_breaks, on_break, break_started_at, break_ends_at, max_rebuys, max_reentries, is_pinned, satellite_seats, satellite_target_id, satellite_target'
-            )
-            .eq('union_id', unionClub.union_id)
-            // 2026-08-19: dropped `.eq('is_xmtt', true)`. Under the union
-            // governance rule EVERY non-private game a union club runs is
-            // union-owned, not just XMTTs, so requiring is_xmtt hid the
-            // majority of the tournaments a union club's players can join.
-            // ClubHomePage was fixed the same day; this service was missed,
-            // which left the two lobbies disagreeing.
-            .neq('club_id', resolvedId) // Avoid duplicates (host club already included above)
-            // Same lobby fix as the club query above, BAGGED included.
-            .in('status', ['REGISTERING', 'RUNNING', 'BAGGED'])
-            .order('created_at', { ascending: false });
+          const { data: xmttData, error: xmttErr } = await readMttArtworkProjection<Tournament[]>(
+            (extra) =>
+              supabase
+                .from('tournaments')
+                .select(
+                  'id, name, club_id, union_id, game_type, variant, tournament_type, format_contract, buy_in_amount, buy_in_fee, starting_chips, max_players, min_players, current_players, status, prize_pool, guaranteed_prize, prize_pool_finalized, blind_structure, payout_structure, payout_depth_percent, payout_percent, late_reg_levels, late_reg_mins, start_time, started_at, ended_at, is_rebuy, is_reentry, rebuy_cost, rebuy_chips, rebuy_levels, add_on_available, addon_cost, addon_chips, addon_levels, addon_from_start, addon_period_started_at, addon_period_ends_at, is_bounty, bounty_amount, bounty_pool, bounty_pool_paid, is_pko, is_mystery_bounty, mystery_bounty_min, mystery_bounty_max, mystery_bounty_profile, mystery_bounty_activation, mystery_bounty_activation_value, mystery_bounty_pool_percent, mystery_bounty_regular_pool_percent, mystery_bounty_top_percent, is_multi_day, total_days, day_number, flight_number, parent_tournament_id, is_private, spin_type, spin_multiplier, is_xmtt, total_rake, created_at, current_level, level_started_at, blind_level_state' +
+                    extra +
+                    ', short_description, is_vip_only, ban_chat, all_in_or_fold, label_as_new, hide_club_name, action_time_seconds, table_size, accelerated_mtt, addon_break_minutes, big_blind_ante, authorized_to_register, early_bird_enabled, early_bird_chips, bubble_protection, final_table_deal_enabled, restart_every_minutes, synchronized_breaks, on_break, break_started_at, break_ends_at, max_rebuys, max_reentries, is_pinned, satellite_seats, satellite_target_id, satellite_target'
+                )
+                .eq('union_id', unionClub.union_id)
+                // 2026-08-19: dropped `.eq('is_xmtt', true)`. Under the union
+                // governance rule EVERY non-private game a union club runs is
+                // union-owned, not just XMTTs, so requiring is_xmtt hid the
+                // majority of the tournaments a union club's players can join.
+                // ClubHomePage was fixed the same day; this service was missed,
+                // which left the two lobbies disagreeing.
+                .neq('club_id', resolvedId) // Avoid duplicates (host club already included above)
+                // Same lobby fix as the club query above, BAGGED included.
+                .in('status', ['REGISTERING', 'RUNNING', 'BAGGED'])
+                .order('created_at', { ascending: false })
+          );
 
           // ROUND 8 (2026-08-29): a failed read here silently emptied the
           // union half of the lobby - the exact "games vanish" symptom this
@@ -1031,15 +1049,19 @@ class TournamentService {
     options?: { throwOnError?: boolean; signal?: AbortSignal }
   ): Promise<TournamentWithArena | null> {
     if (isRetiredTournament(tournamentId)) return null;
-    let query = supabase
-      .from('tournaments')
-      .select(
-        'id, name, club_id, union_id, game_type, variant, tournament_type, format_contract, buy_in_amount, buy_in_fee, starting_chips, max_players, min_players, current_players, status, prize_pool, guaranteed_prize, prize_pool_finalized, blind_structure, blind_speed, payout_structure, payout_depth_percent, payout_percent, late_reg_levels, late_reg_mins, start_time, started_at, ended_at, is_rebuy, is_reentry, rebuy_cost, rebuy_chips, rebuy_levels, add_on_available, addon_cost, addon_chips, addon_levels, addon_from_start, addon_period_started_at, addon_period_ends_at, is_bounty, bounty_amount, bounty_pool, bounty_pool_paid, is_pko, is_mystery_bounty, mystery_bounty_min, mystery_bounty_max, mystery_bounty_profile, mystery_bounty_activation, mystery_bounty_activation_value, mystery_bounty_pool_percent, mystery_bounty_regular_pool_percent, mystery_bounty_top_percent, is_multi_day, total_days, day_number, flight_number, spin_type, spin_multiplier, is_xmtt, total_rake, created_at, current_level, level_started_at, blind_level_state, short_description, is_vip_only, ban_chat, all_in_or_fold, label_as_new, hide_club_name, action_time_seconds, table_size, accelerated_mtt, addon_break_minutes, big_blind_ante, authorized_to_register, early_bird_enabled, early_bird_chips, bubble_protection, final_table_deal_enabled, restart_every_minutes, synchronized_breaks, on_break, break_started_at, break_ends_at, max_rebuys, max_reentries, is_pinned, satellite_seats, satellite_target_id, satellite_target, ' +
-          TOURNAMENT_ARENA_EMBED
-      )
-      .eq('id', tournamentId);
-    if (options?.signal) query = query.abortSignal(options.signal);
-    const { data, error } = await query.maybeSingle();
+    const { data, error } = await readMttArtworkProjection<TournamentWithArena | null>((extra) => {
+      let query = supabase
+        .from('tournaments')
+        .select(
+          'id, name, club_id, union_id, game_type, variant, tournament_type, format_contract, buy_in_amount, buy_in_fee, starting_chips, max_players, min_players, current_players, status, prize_pool, guaranteed_prize, prize_pool_finalized, blind_structure, blind_speed, payout_structure, payout_depth_percent, payout_percent, late_reg_levels, late_reg_mins, start_time, started_at, ended_at, is_rebuy, is_reentry, rebuy_cost, rebuy_chips, rebuy_levels, add_on_available, addon_cost, addon_chips, addon_levels, addon_from_start, addon_period_started_at, addon_period_ends_at, is_bounty, bounty_amount, bounty_pool, bounty_pool_paid, is_pko, is_mystery_bounty, mystery_bounty_min, mystery_bounty_max, mystery_bounty_profile, mystery_bounty_activation, mystery_bounty_activation_value, mystery_bounty_pool_percent, mystery_bounty_regular_pool_percent, mystery_bounty_top_percent, is_multi_day, total_days, day_number, flight_number, parent_tournament_id, schedule_id, is_private, spin_type, spin_multiplier, is_xmtt, total_rake, created_at, current_level, level_started_at, blind_level_state' +
+            extra +
+            ', short_description, is_vip_only, ban_chat, all_in_or_fold, label_as_new, hide_club_name, action_time_seconds, table_size, accelerated_mtt, addon_break_minutes, big_blind_ante, authorized_to_register, early_bird_enabled, early_bird_chips, bubble_protection, final_table_triggered, final_table_deal_enabled, restart_every_minutes, synchronized_breaks, on_break, break_started_at, break_ends_at, max_rebuys, max_reentries, is_pinned, satellite_seats, satellite_target_id, satellite_target, ' +
+            TOURNAMENT_ARENA_EMBED
+        )
+        .eq('id', tournamentId);
+      if (options?.signal) query = query.abortSignal(options.signal);
+      return query.maybeSingle();
+    }, options?.signal);
 
     if (error) {
       if (options?.throwOnError) throw error;
@@ -1192,6 +1214,14 @@ class TournamentService {
       isPrivate: config.isPrivate || false,
     };
 
+    if (
+      config.mttArtwork &&
+      isUnlimitedMtt(config) &&
+      !config.satelliteTarget &&
+      Object.keys(config.mttArtwork).length
+    ) {
+      p.mttArtwork = config.mttArtwork;
+    }
     if (config.payoutPercent !== undefined) p.payoutPercent = config.payoutPercent;
 
     // ── Parity keys: only what the creator set ──
@@ -1282,14 +1312,17 @@ class TournamentService {
 
   async resumePendingTournamentCreation(
     clubId: string,
-    includeStagePlan = false
+    includeStagePlan = false,
+    expectedRequestId?: string
   ): Promise<(Tournament & { creationStagePlan: SealedStagePlanBody | null })[] | null> {
-    if (!hasStoredTournamentCreate()) return null;
+    if (!expectedRequestId && !hasStoredTournamentCreate()) return null;
     const { data, error } = await runWithRequestDeadline(() => getAuthUser());
     if (error || !data.user) throw new Error('Sign In Before Checking A Tournament Request.');
     const actorId = data.user.id;
     const resolved = await runWithRequestDeadline(() => resolveClubUUID(clubId));
     const pending = readPendingTournamentCreate(actorId, resolved);
+    if (expectedRequestId && pending?.requests[0].requestId !== expectedRequestId)
+      throw new Error('The Original Tournament Request Changed. Reopen The Creator.');
     if (!pending || pending.requests.some((request) => request.refused)) return null;
     if (pending.requests[0].stagePlan && !includeStagePlan)
       throw new Error('Finish The Original Multi-Day Request In Its Creation Form.');
@@ -1301,7 +1334,8 @@ class TournamentService {
           'The Original Request Needs Its Corrected Settings Before It Can Continue.'
         );
       },
-      (request, signal) => this.submitTournamentCreate(resolved, actorId, request, signal)
+      (request, signal) => this.submitTournamentCreate(resolved, actorId, request, signal),
+      expectedRequestId
     );
   }
 
@@ -1309,7 +1343,8 @@ class TournamentService {
     clubId: string,
     config: TournamentConfig,
     satellites: TournamentConfig[] = [],
-    stagePlan: SealedStagePlanBody | null = null
+    stagePlan: SealedStagePlanBody | null = null,
+    expectedRequestId?: string
   ): Promise<(Tournament & { creationStagePlan: SealedStagePlanBody | null })[]> {
     const { data, error } = await runWithRequestDeadline(() => getAuthUser());
     if (error || !data.user) throw new Error('Sign In Before Creating A Tournament.');
@@ -1319,6 +1354,10 @@ class TournamentService {
       actorId,
       resolved,
       async () => {
+        // Validate a new intent only. A lost acknowledgement must still
+        // recover the exact original payload, regardless of today's form.
+        if (config.mttEntryHash !== undefined && (stagePlan || satellites.length))
+          throw new Error('Private Entry Requires A One-Time Standalone Club MTT.');
         const main = await this.prepareTournamentCreate(resolved, config);
         const children: PreparedTournamentCreate[] = [];
         for (const child of satellites) {
@@ -1333,7 +1372,8 @@ class TournamentService {
         }
         return [{ ...main, stagePlan }, ...children];
       },
-      (request, signal) => this.submitTournamentCreate(resolved, actorId, request, signal)
+      (request, signal) => this.submitTournamentCreate(resolved, actorId, request, signal),
+      expectedRequestId
     );
   }
 
@@ -1457,6 +1497,19 @@ class TournamentService {
     // run inside buildRpcConfig, the same list every other surface uses and
     // fn_create_tournament applies again. Built once, sent as built.
     const rpcConfig = this.buildRpcConfig(config);
+    if (config.mttEntryHash !== undefined) {
+      if (
+        !config.isPrivate ||
+        config.isXmtt ||
+        config.isMultiDay ||
+        config.satelliteTarget ||
+        config.restartEveryMinutes ||
+        !isUnlimitedMtt(config) ||
+        !/^[a-f0-9]{64}$/.test(config.mttEntryHash)
+      )
+        throw new Error('Private Entry Requires A One-Time Standalone Club MTT.');
+      rpcConfig.mttEntryHash = config.mttEntryHash;
+    }
 
     return {
       payload: rpcConfig,
@@ -1479,7 +1532,11 @@ class TournamentService {
       throw new Error('The Tournament Creator Changed. Sign In To Check The Original Request.');
     const { data: rpcResult, error: rpcError } = await supabase
       .rpc(
-        request.stagePlan ? 'fn_create_staged_tournament_request' : 'fn_create_tournament_request',
+        request.stagePlan
+          ? 'fn_create_staged_tournament_request'
+          : request.payload.mttEntryHash
+            ? 'create_private_mtt_request'
+            : 'fn_create_tournament_request',
         {
           p_club_id: clubId,
           p_config: request.payload,
@@ -1503,6 +1560,11 @@ class TournamentService {
      */
     if (rpcError) {
       reportError(rpcError, 'TournamentService.createTournament_rpc');
+      if (rpcResult === null && !request.tournamentId) {
+        const reason = mttCreateRefusal('event', request.payload, rpcError, !!request.stagePlan);
+        if (reason) throw new TournamentCreateRefusedError(reason);
+      }
+
       if (rpcError.code === 'PGRST202')
         throw new Error(
           'Safe Tournament Creation Is Not Available Yet. The Original Request Is Retained.'
@@ -1727,7 +1789,13 @@ class TournamentService {
     tournamentId: string,
     userId: string,
     username: string,
-    tournamentTicketId?: string | null
+    tournamentTicketId?: string | null,
+    confirmedTerms?: Readonly<{
+      buyInAmount: number;
+      buyInFee: number;
+      unitCents: number | null;
+      isLateRegistration: boolean;
+    }>
   ): Promise<TournamentPlayer> {
     const { data: auth, error: authError } = await getAuthUser();
     if (authError || !auth.user || auth.user.id !== userId) {
@@ -1738,12 +1806,46 @@ class TournamentService {
     );
     if (!tournament) throw new Error('Tournament not found');
 
+    // Compare the split, not just the total. The consent applies to what was
+    // displayed, including whether the entry can still be unregistered.
+    // This uses the existing fresh read, never supplies a price to the RPC
+    // and never replaces the database's locked eligibility and balance checks.
+    if (
+      confirmedTerms &&
+      (tournament.buy_in_amount == null ||
+        !Number.isFinite(Number(confirmedTerms.buyInAmount)) ||
+        !Number.isFinite(Number(confirmedTerms.buyInFee)) ||
+        Number(tournament.buy_in_amount) !== Number(confirmedTerms.buyInAmount) ||
+        Number(tournament.buy_in_fee ?? 0) !== Number(confirmedTerms.buyInFee) ||
+        (confirmedTerms.unitCents == null
+          ? !tournamentTicketId &&
+            (Number(tournament.buy_in_amount) > 0 || Number(tournament.buy_in_fee) > 0)
+          : tournamentRowUnitCents(tournament) !== confirmedTerms.unitCents) ||
+        tournamentInPlay(tournament.status) !== confirmedTerms.isLateRegistration)
+    ) {
+      throw new Error('Entry Terms Changed. Refresh The Tournament And Review The New Terms.');
+    }
+
     // Presence, not truthiness, selects the noncash rail. If a caller says it
     // found a ticket but hands us a malformed id, fail closed instead of
     // silently charging the wallet.
     const usesTournamentTicket = tournamentTicketId !== undefined && tournamentTicketId !== null;
     if (usesTournamentTicket && !tournamentTicketId?.trim()) {
       throw new Error('Could Not Use The Tournament Ticket. No Chips Were Charged.');
+    }
+
+    // Check both payment paths from every entry surface. The database checks
+    // the authenticated player's grant again inside admission.
+    if (
+      tournament.is_private === true &&
+      !isSeatFirstTournamentFormat(tournament) &&
+      !tournamentStartsWhenFull(tournament)
+    ) {
+      const access = await mttEntryAccess(tournamentId);
+      if (access === 'required')
+        throw new Error(
+          'Enter The Tournament Entry Code In Tournament Details Before Registering.'
+        );
     }
 
     /* A SEAT HELD FOR AN INVITED FRIEND IN A SIT & GO (2026-11-23). Asked

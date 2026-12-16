@@ -1,3 +1,6 @@
+import { MttBrandingStudio } from '../components/tournament/MttBrandingStudio';
+import { mttTitle } from '../utils/mttTitle';
+import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { KINGS_CLUB_UUID } from '../lib/constants';
 import { useKingsClubDisplayTotals } from '../hooks/useKingsClubDisplayTotals';
 import { unionEcoSettingsPatch } from '../utils/unionEco';
@@ -47,6 +50,8 @@ import {
 import styles from './UnionDetailPage.module.css';
 import { useToast } from '../components/common/Toast';
 import ConfirmModal from '../components/common/ConfirmModal';
+import { MttArtworkEditButton, ScheduleArtwork } from '../components/tournament/MttArtworkEditor';
+import { readPendingTournamentCreate } from '../services/TournamentCreateIntent';
 import CreateTournamentModal from '../components/club/CreateTournamentModal';
 import GameCreationActions from '../components/club/GameCreationActions';
 import { getUnionLevel, getClubLevel } from '../utils/clubLevels';
@@ -96,7 +101,7 @@ interface FinancialSummary {
 // ═══════════════════════════════════════════════════════════════════════════════
 
 const UNION_TOURNAMENTS_SELECT =
-  'id, club_id, union_id, name, status, hide_club_name, buy_in_amount, buy_in_fee, current_players, max_players, format_contract, start_time, clubs(name)';
+  'id, club_id, union_id, name, status, hide_club_name, buy_in_amount, buy_in_fee, current_players, max_players, format_contract, start_time, game_type, tournament_type, guaranteed_prize, clubs(name)';
 const UNION_TOURNAMENTS_LIMIT = 200;
 const UNION_RECENT_CLOSED_TOURNAMENTS_LIMIT = 50;
 const UNION_ACTIVE_TOURNAMENT_STATUSES = ['REGISTERING', 'ANNOUNCED', 'RUNNING'] as const;
@@ -126,20 +131,24 @@ export async function fetchUnionTournaments(
   // historical SNG/Spin rows (`start_time IS NULL`) can never push dated
   // REGISTERING/ANNOUNCED/RUNNING MTTs out of the bounded page.
   const [activeRes, closedRes] = await Promise.all([
-    supabase
-      .from('tournaments')
-      .select(UNION_TOURNAMENTS_SELECT)
-      .eq('union_id', unionId)
-      .in('status', [...UNION_ACTIVE_TOURNAMENT_STATUSES])
-      .order('start_time', { ascending: true, nullsFirst: false })
-      .limit(UNION_TOURNAMENTS_LIMIT),
-    supabase
-      .from('tournaments')
-      .select(UNION_TOURNAMENTS_SELECT)
-      .eq('union_id', unionId)
-      .in('status', [...UNION_CLOSED_TOURNAMENT_STATUSES])
-      .order('start_time', { ascending: false, nullsFirst: false })
-      .limit(UNION_RECENT_CLOSED_TOURNAMENTS_LIMIT),
+    readMttArtworkProjection<Tournament[]>((extra) =>
+      supabase
+        .from('tournaments')
+        .select(UNION_TOURNAMENTS_SELECT + extra)
+        .eq('union_id', unionId)
+        .in('status', [...UNION_ACTIVE_TOURNAMENT_STATUSES])
+        .order('start_time', { ascending: true, nullsFirst: false })
+        .limit(UNION_TOURNAMENTS_LIMIT)
+    ),
+    readMttArtworkProjection<Tournament[]>((extra) =>
+      supabase
+        .from('tournaments')
+        .select(UNION_TOURNAMENTS_SELECT + extra)
+        .eq('union_id', unionId)
+        .in('status', [...UNION_CLOSED_TOURNAMENT_STATUSES])
+        .order('start_time', { ascending: false, nullsFirst: false })
+        .limit(UNION_RECENT_CLOSED_TOURNAMENTS_LIMIT)
+    ),
   ]);
 
   if (activeRes.error) reportError(activeRes.error, errorContext);
@@ -283,7 +292,35 @@ export default function UnionDetailPage() {
   });
   const [isUpdatingSettings, setIsUpdatingSettings] = useState(false);
   const [ecoSettingsDirty, setEcoSettingsDirty] = useState(false);
-  const [showXmttModal, setShowXmttModal] = useState(false);
+  const [xmttHost, setXmttHost] = useState<{ clubId: string; requestId?: string } | null>(null);
+  const showXmttModal = xmttHost !== null;
+  const canCreateXmtt = Boolean(
+    canManageUnion &&
+    user?.id &&
+    union?.ownerId === user.id &&
+    union.id === unionId &&
+    union.settings.crossClubTournaments
+  );
+  function openXmttCreator() {
+    if (!canCreateXmtt || !user?.id || !unionId) return;
+    // Older builds keyed the durable request by the first member club.
+    // Membership order can change. Only resume this actor's actual XMTT,
+    // never a private club event or a previously resolved request.
+    try {
+      for (const host of new Set([unionId, ...clubs.map((c) => c.clubId)])) {
+        const original = readPendingTournamentCreate(user.id, host)?.requests[0];
+        if (original?.payload.isXmtt === true) {
+          setXmttHost({ clubId: host, requestId: original.requestId });
+          return;
+        }
+      }
+      setXmttHost({ clubId: unionId });
+    } catch {
+      toast.error(
+        'Could Not Verify The Original Tournament Request. Check It Before Creating Another.'
+      );
+    }
+  }
   const [settingsForm, setSettingsForm] = useState({
     eco_cash_enabled: undefined as boolean | undefined,
     eco_cash_rate: undefined as number | undefined,
@@ -307,7 +344,7 @@ export default function UnionDetailPage() {
     setEcoSettingsDirty(false);
     setShowClubSelector(false);
     setConfirmJoin({ show: false, club: null });
-    setShowXmttModal(false);
+    setXmttHost(null);
   }, [unionId, unionRef]);
 
   const hasUnsavedUnionWork = ecoSettingsDirty || isUpdatingSettings || showXmttModal || applying;
@@ -409,7 +446,7 @@ export default function UnionDetailPage() {
     setVisibleClubs(new Set());
     setConfirmJoin({ show: false, club: null });
     setIsUpdatingSettings(false);
-    setShowXmttModal(false);
+    setXmttHost(null);
     setLoadError(null);
     loadingRef.current = false;
   }, [unionId]);
@@ -463,7 +500,7 @@ export default function UnionDetailPage() {
         });
         setTables(sortedTables);
 
-        if (unionData?.settings?.crossClubTournaments && clubsData && clubsData.length > 0) {
+        if (unionData?.settings?.crossClubTournaments) {
           const { tournaments } = await fetchUnionTournaments(
             unionId,
             'UnionDetailPage.clubTournaments'
@@ -1335,18 +1372,35 @@ export default function UnionDetailPage() {
                 <h3 className="arena-section-title">Union Tournaments (XMTT)</h3>
                 <p className="arena-ops-copy">Tournaments Open To All Member Clubs</p>
               </div>
-              {union?.ownerId === user?.id && clubs.length > 0 && (
+              {canCreateXmtt && (
                 <div className="arena-switch arena-ops-keys arena-ops-primary">
-                  <button onClick={() => setShowXmttModal(true)}>+ Create XMTT</button>
+                  <button onClick={openXmttCreator}>+ Create XMTT</button>
                 </div>
               )}
             </div>
+            {canManageUnion && unionId && (
+              <MttBrandingStudio
+                key={unionId}
+                clubId={unionId}
+                unionId={unionId}
+                onSaved={(items) => {
+                  const art = new Map(
+                    items.filter((i) => i.kind === 'event').map((i) => [i.id, i.art])
+                  );
+                  setUnionTournaments((rows) =>
+                    rows.map((row) =>
+                      art.has(row.id) ? { ...row, mtt_artwork: art.get(row.id) } : row
+                    )
+                  );
+                }}
+              />
+            )}
             {unionTournaments.length === 0 ? (
               <div className="union-detail-empty">
                 <p>No Union Wide Tournaments Scheduled</p>
-                {union?.ownerId === user?.id && (
+                {canCreateXmtt && (
                   <div className="arena-switch arena-ops-keys arena-ops-primary">
-                    <button onClick={() => setShowXmttModal(true)}>+ Create First XMTT</button>
+                    <button onClick={openXmttCreator}>+ Create First XMTT</button>
                   </div>
                 )}
               </div>
@@ -1355,7 +1409,7 @@ export default function UnionDetailPage() {
                 {unionTournaments.map((t) => (
                   <div key={t.id} className="arena-ledger-row union-detail-card">
                     <div className="union-detail-card__head">
-                      <h4>{t.name}</h4>
+                      <h4>{mttTitle(t, t.name)}</h4>
                       <span className="union-detail-badge">
                         {titleCase(String(t.status ?? '').replace(/_/g, ' '))}
                       </span>
@@ -1385,6 +1439,21 @@ export default function UnionDetailPage() {
                     <div className="arena-switch arena-ops-keys">
                       <Link to={`/tournaments/${t.id}`}>View Details</Link>
                     </div>
+                    {union?.ownerId === user?.id &&
+                      ['MTT', 'XMTT'].includes(String(t.tournament_type)) &&
+                      ['REGISTERING', 'ANNOUNCED', 'SCHEDULED', 'UPCOMING'].includes(
+                        String(t.status)
+                      ) && (
+                        <MttArtworkEditButton
+                          key={t.id}
+                          tournament={t}
+                          onSaved={(mtt_artwork) =>
+                            setUnionTournaments((prev) =>
+                              prev.map((row) => (row.id === t.id ? { ...row, mtt_artwork } : row))
+                            )
+                          }
+                        />
+                      )}
                   </div>
                 ))}
               </div>
@@ -1429,6 +1498,7 @@ export default function UnionDetailPage() {
                           )}
                         </span>
                       </div>
+                      <ScheduleArtwork row={s} />
                       {/* The hard-coded daily board (2026-10-16) is written by
                           the engine every ten minutes and the database refuses
                           an owner edit of it, so it offers no button that would
@@ -1766,15 +1836,16 @@ export default function UnionDetailPage() {
       </section>
 
       {/* XMTT Creation Modal */}
-      {showXmttModal && clubs.length > 0 && unionId && (
+      {xmttHost && canCreateXmtt && unionId && (
         <CreateTournamentModal
-          clubId={clubs[0].clubId}
+          clubId={xmttHost.clubId}
+          originalXmttRequestId={xmttHost.requestId}
           unionId={unionId}
-          onClose={() => setShowXmttModal(false)}
+          onClose={() => setXmttHost(null)}
           onSuccess={() => {
-            setShowXmttModal(false);
+            setXmttHost(null);
             // Reload union tournaments (same active-first bounded projection as initial load)
-            if (union?.settings?.crossClubTournaments && clubs.length > 0) {
+            if (union?.settings?.crossClubTournaments) {
               void fetchUnionTournaments(unionId, 'UnionDetailPage.refreshClubTournaments').then(
                 ({ tournaments, activeError, closedError }) => {
                   if (activeError) return;
