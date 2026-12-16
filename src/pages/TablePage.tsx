@@ -21083,9 +21083,12 @@ function LiveTablePage({
   // Only keeping state needed by other parts of the component
   // ═══════════════════════════════════════════════════════════════════════════
 
-  // Keep a ref to the latest tableState for use inside event closures
+  // Keep a ref to the latest tableState for use inside event closures and
+  // effects declared earlier in this component (React commits all
+  // useLayoutEffects before any useEffect runs, preventing stale handNumber
+  // reads in earlier effects such as Lightning hole-card recovery).
   const tableStateRef = useRef(tableState);
-  useEffect(() => {
+  useLayoutEffect(() => {
     tableStateRef.current = tableState;
   }, [tableState]);
 

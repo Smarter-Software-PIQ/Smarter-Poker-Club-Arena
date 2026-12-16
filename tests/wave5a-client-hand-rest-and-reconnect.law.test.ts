@@ -112,6 +112,9 @@ describe('Wave 5A Client Law: hand-end REST elimination, hole-card recovery, and
     expect(tp).toContain('initialTournamentId?: string;');
     expect(tp).toContain('const warmedHeroIdx = warmed ? warmed.findIndex((p) => p?.isHero) : -1;');
     expect(tp).toContain('const moveSettleWaitMs =');
+    expect(tp).toMatch(
+      /useLayoutEffect\(\(\)\s*=>\s*\{\s*tableStateRef\.current\s*=\s*tableState;\s*\},\s*\[tableState\]\);/
+    );
 
     const mtp = read('src/pages/MultiTablePage.tsx');
     expect(mtp).toContain('scheduleSeatResync');
