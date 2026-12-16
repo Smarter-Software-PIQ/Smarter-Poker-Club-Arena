@@ -3609,7 +3609,11 @@ function LiveTablePage({
       }
       heroSeatRef.current = 0;
     }
-    setAppliedExitSnapshot({ snapshot: engineSnapshot, tableId, userId });
+    if (leftSeatPendingRef.current && !lightningObserver) {
+      setAppliedExitSnapshot(null);
+    } else {
+      setAppliedExitSnapshot({ snapshot: engineSnapshot, tableId, userId });
+    }
     setTableIsAnonymous(mapped.isAnonymous);
     setTableAnonymity(mapped.isAnonymous === true);
     /* Identity resolution BEFORE the card/status merge below: the engine owns
@@ -27550,7 +27554,7 @@ function LiveTablePage({
 
     const reloadRoster = async () => {
       if (await reloadTournamentRow()) return;
-      if (cancelled) return;
+      if (cancelled || engineSnapshotRef.current !== null) return;
       const { data: seats, error } = await supabase
         .from('table_seats')
         .select('seat_number, user_id, stack, is_sitting_out, joined_at')
@@ -27610,7 +27614,7 @@ function LiveTablePage({
         }
         profileMap = new Map((profiles || []).map((p) => [p.id as string, p]));
       }
-      if (cancelled) return;
+      if (cancelled || engineSnapshotRef.current !== null) return;
 
       setTableState((prev) => {
         /* Sized to the seat rows, not to the width we happened to be drawing
