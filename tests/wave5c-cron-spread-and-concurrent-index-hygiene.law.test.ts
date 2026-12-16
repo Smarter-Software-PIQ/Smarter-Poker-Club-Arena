@@ -10,14 +10,15 @@
  *      30m/15m/10m concurrency ceiling (hourly+30m <= 5, explicit-minute
  *      combined <= 7, and all combined <= 15 on :00/:30, <= 10 on :15,
  *      <= 8 on :20/:45, <= 7 on every other minute).
- *   3. Every migration >= 20261216060000 that alters a pg_cron schedule via
- *      cron.alter_job(..., schedule := ...) keeps docs/attestation/cron-roster.tsv
- *      synchronized with the latest altered schedule for every touched job.
+ *   3. Every migration >= 20261216060000 that alters or schedules a pg_cron job
+ *      via cron.alter_job(...) (named or positional, direct or multi-column VALUES)
+ *      or cron.schedule(...) keeps docs/attestation/cron-roster.tsv synchronized
+ *      with the latest schedule for every touched job.
  *   4. Every migration >= 20261216060000 that creates a concurrent index
  *      (CREATE INDEX CONCURRENTLY IF NOT EXISTS <idx>) verifies indisvalid for
  *      every <idx> inside BEGIN; ... COMMIT; and names every <idx> in
  *      -- @live-proof:, and NEVER issues a blocking non-concurrent CREATE INDEX
- *      on hot production tables.
+ *      on hot production tables (public or smarter_private).
  */
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -54,6 +55,13 @@ export const HOT_PRODUCTION_TABLES = new Set([
   'table_seats',
   'tournament_players',
   'tournaments',
+  'club_members',
+  'profiles',
+  'ca_hand_facts',
+  'ca_hand_player_stat',
+  'hand_atomic_commits',
+  'smarter_private.f06_attempts',
+  'smarter_private.hand_submissions',
 ]);
 
 function stripSqlComments(sql: string): string {
@@ -161,16 +169,116 @@ function expandCronMinuteField(field: string): number[] {
   return [...mins].sort((a, b) => a - b);
 }
 
+function isCronScheduleLiteral(value: string): boolean {
+  const s = value.trim();
+  if (/^(?:[1-9]|[1-5][0-9]) seconds$/.test(s)) return true;
+  const parts = s.split(/\s+/);
+  if (parts.length !== 5) return false;
+  return parts.every((p) => /^[\d*,\-/]+$/.test(p));
+}
+
+/** Read a balanced parenthesised call starting at `openParenIdx` (respecting quotes). */
+function readBalancedParens(
+  src: string,
+  openParenIdx: number
+): { text: string; end: number } | null {
+  if (src[openParenIdx] !== '(') return null;
+  let depth = 0;
+  let i = openParenIdx;
+  while (i < src.length) {
+    const ch = src[i];
+    if (ch === "'") {
+      i += 1;
+      while (i < src.length) {
+        if (src[i] === "'" && src[i + 1] === "'") {
+          i += 2;
+          continue;
+        }
+        if (src[i++] === "'") break;
+      }
+      continue;
+    }
+    if (ch === '$') {
+      const tagM = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(src.slice(i));
+      if (tagM) {
+        const end = src.indexOf(tagM[0], i + tagM[0].length);
+        if (end !== -1) {
+          i = end + tagM[0].length;
+          continue;
+        }
+      }
+    }
+    if (ch === '(') depth += 1;
+    else if (ch === ')') {
+      depth -= 1;
+      if (depth === 0) {
+        return { text: src.slice(openParenIdx + 1, i), end: i + 1 };
+      }
+    }
+    i += 1;
+  }
+  return null;
+}
+
+/** Split top-level comma-separated SQL arguments (ignoring commas inside quotes/parens). */
+function splitSqlArgs(argList: string): string[] {
+  const args: string[] = [];
+  let start = 0;
+  let depth = 0;
+  let i = 0;
+  while (i < argList.length) {
+    const ch = argList[i];
+    if (ch === "'") {
+      i += 1;
+      while (i < argList.length) {
+        if (argList[i] === "'" && argList[i + 1] === "'") {
+          i += 2;
+          continue;
+        }
+        if (argList[i++] === "'") break;
+      }
+      continue;
+    }
+    if (ch === '$') {
+      const tagM = /^\$([A-Za-z_][A-Za-z0-9_]*)?\$/.exec(argList.slice(i));
+      if (tagM) {
+        const end = argList.indexOf(tagM[0], i + tagM[0].length);
+        if (end !== -1) {
+          i = end + tagM[0].length;
+          continue;
+        }
+      }
+    }
+    if (ch === '(') depth += 1;
+    else if (ch === ')') depth -= 1;
+    else if (ch === ',' && depth === 0) {
+      args.push(argList.slice(start, i).trim());
+      start = i + 1;
+    }
+    i += 1;
+  }
+  const tail = argList.slice(start).trim();
+  if (tail) args.push(tail);
+  return args;
+}
+
+function unquoteSqlLiteral(expr: string): string | null {
+  const m = /^'((?:[^']|'')*)'(?:\s*::\s*[a-z_][a-z0-9_\s]*)?$/i.exec(expr.trim());
+  return m ? m[1].replace(/''/g, "'") : null;
+}
+
 /**
- * Extract (jobname, schedule) pairs altered via cron.alter_job(..., schedule := ...)
- * from a migration. Supports both VALUES-loop blocks and direct single-job
- * `WHERE jobname = '<job>' ... cron.alter_job(..., schedule := '<sched>')` blocks.
+ * Extract (jobname, schedule) pairs altered or scheduled via:
+ *   - cron.alter_job(..., schedule := ... / schedule => ...)
+ *   - positional cron.alter_job(job_id, '<schedule>' [, ...])
+ *   - 2-column and multi-column VALUES (...) loops feeding cron.alter_job(...)
+ *   - cron.schedule(...) / cron.schedule_in_database(...) (positional or named)
  */
 export function extractAlteredCronSchedules(
   sql: string
 ): Array<{ jobname: string; schedule: string }> {
   const clean = stripSqlComments(sql);
-  if (!/\bcron\.alter_job\s*\(/i.test(clean)) return [];
+  if (!/\bcron\.(?:alter_job|schedule(?:_in_database)?)\s*\(/i.test(clean)) return [];
 
   const found: Array<{ jobname: string; schedule: string }> = [];
   const seen = new Set<string>();
@@ -182,21 +290,173 @@ export function extractAlteredCronSchedules(
     }
   };
 
-  // Pattern 1: VALUES (('job-a', '3 * * * *'), ...) inside a block calling cron.alter_job(..., schedule := ...)
-  const valuesBlockRe = /\bVALUES\s*((?:\(\s*'[^']+'\s*,\s*'[^']+'\s*\)\s*,?\s*)+)/gi;
-  for (const m of clean.matchAll(valuesBlockRe)) {
-    const after = clean.slice((m.index ?? 0) + m[0].length, (m.index ?? 0) + m[0].length + 1200);
-    if (!/\bcron\.alter_job\s*\([^)]*schedule\s*:=/i.test(after)) continue;
-    for (const row of m[1].matchAll(/\(\s*'([^']+)'\s*,\s*'([^']+)'\s*\)/g)) {
-      add(row[1], row[2]);
+  // Pattern 1: VALUES (...) blocks (2 or more columns) inside a loop calling cron.alter_job(...)
+  const valuesStartRe = /\bVALUES\s*\(/gi;
+  for (const vm of clean.matchAll(valuesStartRe)) {
+    const rows: string[][] = [];
+    let pos = (vm.index ?? 0) + vm[0].length - 1;
+    while (pos < clean.length) {
+      while (pos < clean.length && /\s/.test(clean[pos])) pos += 1;
+      if (clean[pos] !== '(') break;
+      const tup = readBalancedParens(clean, pos);
+      if (!tup) break;
+      rows.push(splitSqlArgs(tup.text));
+      pos = tup.end;
+      while (pos < clean.length && /\s/.test(clean[pos])) pos += 1;
+      if (clean[pos] === ',') {
+        pos += 1;
+        continue;
+      }
+      break;
+    }
+    if (rows.length === 0) continue;
+
+    // Structurally read up to END LOOP; (or enclosing statement semicolon) without a fixed window.
+    const rest = clean.slice(pos);
+    const loopEnd = /\bEND\s+LOOP\s*;/i.exec(rest);
+    const scope = loopEnd ? rest.slice(0, loopEnd.index + loopEnd[0].length) : rest;
+
+    // Locate the first cron.alter_job(...) call inside this loop scope.
+    const alterCallM = /\bcron\.alter_job\s*\(/i.exec(scope);
+    if (!alterCallM) continue;
+    const alterArgs = readBalancedParens(scope, alterCallM.index + alterCallM[0].length - 1);
+    if (!alterArgs) continue;
+    const parsedAlterArgs = splitSqlArgs(alterArgs.text);
+
+    // Optional column alias list: `AS t(jobname, old_schedule, new_schedule)`
+    const aliasM = /^\s*\)?\s*AS\s+[a-z_][a-z0-9_]*\s*\(([^)]+)\)/i.exec(scope);
+    const colNames = aliasM
+      ? aliasM[1].split(',').map((c) => c.trim().replace(/^"|"$/g, '').toLowerCase())
+      : [];
+
+    // Determine which VALUES column feeds schedule (named `schedule := ...` or positional 2nd arg).
+    let schedExpr: string | null = null;
+    for (const arg of parsedAlterArgs) {
+      const named = /^schedule\s*(?::=|=>)\s*([\s\S]+)$/i.exec(arg);
+      if (named) {
+        schedExpr = named[1].trim();
+        break;
+      }
+    }
+    if (
+      !schedExpr &&
+      parsedAlterArgs.length >= 2 &&
+      !/^[a-z_][a-z0-9_]*\s*(?::=|=>)/i.test(parsedAlterArgs[1])
+    ) {
+      schedExpr = parsedAlterArgs[1].trim();
+    }
+    if (!schedExpr) continue;
+
+    let schedColIdx = -1;
+    const schedFieldM = /\.([a-z_][a-z0-9_]*)$/i.exec(schedExpr);
+    if (schedFieldM && colNames.length > 0) {
+      schedColIdx = colNames.indexOf(schedFieldM[1].toLowerCase());
+    }
+
+    let jobColIdx = 0;
+    const jobWhereM = /\bjobname\s*=\s*[a-z_][a-z0-9_]*\.([a-z_][a-z0-9_]*)/i.exec(scope);
+    if (jobWhereM && colNames.length > 0) {
+      const idx = colNames.indexOf(jobWhereM[1].toLowerCase());
+      if (idx >= 0) jobColIdx = idx;
+    }
+
+    for (const row of rows) {
+      const jobLit = row[jobColIdx] !== undefined ? unquoteSqlLiteral(row[jobColIdx]) : null;
+      if (!jobLit) continue;
+
+      let schedLit: string | null = null;
+      if (schedColIdx >= 0 && row[schedColIdx] !== undefined) {
+        schedLit = unquoteSqlLiteral(row[schedColIdx]);
+      } else if (row.length === 2) {
+        schedLit = unquoteSqlLiteral(row[1]);
+      } else {
+        // Fallback when no alias matched: pick the last schedule-shaped literal in the row.
+        for (let c = row.length - 1; c >= 0; c -= 1) {
+          if (c === jobColIdx) continue;
+          const lit = unquoteSqlLiteral(row[c]);
+          if (lit && isCronScheduleLiteral(lit)) {
+            schedLit = lit;
+            break;
+          }
+        }
+      }
+
+      if (schedLit && isCronScheduleLiteral(schedLit)) {
+        add(jobLit, schedLit);
+      }
     }
   }
 
-  // Pattern 2: Direct SELECT ... FROM cron.job WHERE ... jobname = '<name>' ... PERFORM cron.alter_job(..., schedule := '<sched>')
-  const directRe =
-    /\bjobname\s*=\s*'([^']+)'[\s\S]{0,400}?\bcron\.alter_job\s*\([^;]*?\bschedule\s*:=\s*'([^']+)'/gi;
-  for (const m of clean.matchAll(directRe)) {
-    add(m[1], m[2]);
+  // Pattern 2: Direct cron.alter_job(...) calls (named schedule := / => OR positional 2nd arg)
+  const alterRe = /\bcron\.alter_job\s*\(/gi;
+  for (const am of clean.matchAll(alterRe)) {
+    const callStart = am.index ?? 0;
+    const paren = readBalancedParens(clean, callStart + am[0].length - 1);
+    if (!paren) continue;
+    const args = splitSqlArgs(paren.text);
+    if (args.length < 2) continue;
+
+    let schedLit: string | null = null;
+    for (const arg of args) {
+      const named = /^schedule\s*(?::=|=>)\s*([\s\S]+)$/i.exec(arg);
+      if (named) {
+        schedLit = unquoteSqlLiteral(named[1]);
+        break;
+      }
+    }
+    if (!schedLit && !/^[a-z_][a-z0-9_]*\s*(?::=|=>)/i.test(args[1])) {
+      schedLit = unquoteSqlLiteral(args[1]);
+    }
+    if (!schedLit || !isCronScheduleLiteral(schedLit)) continue;
+
+    // Look for jobname inside the first argument subquery first, otherwise the nearest
+    // preceding SELECT ... WHERE jobname = '...' in the same statement/DO block.
+    const inlineJobM = /\bjobname\s*=\s*'([^']+)'/i.exec(args[0]);
+    if (inlineJobM) {
+      add(inlineJobM[1], schedLit);
+      continue;
+    }
+
+    const beforeCall = clean.slice(0, callStart);
+    const lastBlockStart = Math.max(
+      beforeCall.lastIndexOf('BEGIN'),
+      beforeCall.lastIndexOf('DO '),
+      beforeCall.lastIndexOf('DO\n'),
+      0
+    );
+    const precedingScope = beforeCall.slice(lastBlockStart);
+    const jobMatches = [...precedingScope.matchAll(/\bjobname\s*=\s*'([^']+)'/gi)];
+    if (jobMatches.length > 0) {
+      add(jobMatches[jobMatches.length - 1][1], schedLit);
+    }
+  }
+
+  // Pattern 3: cron.schedule(...) / cron.schedule_in_database(...) (positional or named)
+  const schedRe = /\bcron\.schedule(?:_in_database)?\s*\(/gi;
+  for (const sm of clean.matchAll(schedRe)) {
+    const callStart = sm.index ?? 0;
+    const paren = readBalancedParens(clean, callStart + sm[0].length - 1);
+    if (!paren) continue;
+    const args = splitSqlArgs(paren.text);
+    if (args.length < 2) continue;
+
+    let jobLit: string | null = null;
+    let schedLit: string | null = null;
+    for (const arg of args) {
+      const namedJob = /^job_name\s*(?::=|=>)\s*([\s\S]+)$/i.exec(arg);
+      if (namedJob) jobLit = unquoteSqlLiteral(namedJob[1]);
+      const namedSched = /^schedule\s*(?::=|=>)\s*([\s\S]+)$/i.exec(arg);
+      if (namedSched) schedLit = unquoteSqlLiteral(namedSched[1]);
+    }
+    if (!jobLit && !/^[a-z_][a-z0-9_]*\s*(?::=|=>)/i.test(args[0])) {
+      jobLit = unquoteSqlLiteral(args[0]);
+    }
+    if (!schedLit && !/^[a-z_][a-z0-9_]*\s*(?::=|=>)/i.test(args[1])) {
+      schedLit = unquoteSqlLiteral(args[1]);
+    }
+    if (jobLit && schedLit && isCronScheduleLiteral(schedLit)) {
+      add(jobLit, schedLit);
+    }
   }
 
   return found;
@@ -204,7 +464,8 @@ export function extractAlteredCronSchedules(
 
 /**
  * Find any non-concurrent CREATE [UNIQUE] INDEX statements targeting hot
- * production tables (excluding comments and string literals).
+ * production tables (excluding comments and string literals), across both
+ * public and smarter_private schemas.
  */
 export function findNonConcurrentHotTableIndexes(sql: string): string[] {
   const clean = stripSqlComments(sql);
@@ -212,12 +473,17 @@ export function findNonConcurrentHotTableIndexes(sql: string): string[] {
   const noStrings = clean.replace(/'(?:[^']|'')*'/g, "''");
   const hits: string[] = [];
   const re =
-    /\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+(?!CONCURRENTLY\b)(?:IF\s+NOT\s+EXISTS\s+)?(?:(?:"[^"]+"|[a-z_][a-z0-9_]*)\s+)?ON\s+(?:ONLY\s+)?(?:(?:"?public"?)\s*\.\s*)?"?([a-z_][a-z0-9_]*)"?/gi;
+    /\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+(?!CONCURRENTLY\b)(?:IF\s+NOT\s+EXISTS\s+)?(?:(?:"[^"]+"|[a-z_][a-z0-9_]*)\s+)?ON\s+(?:ONLY\s+)?(?:(?:"?(public|smarter_private)"?)\s*\.\s*)?"?([a-z_][a-z0-9_]*)"?/gi;
   for (const m of noStrings.matchAll(re)) {
-    const table = m[1].toLowerCase();
-    if (HOT_PRODUCTION_TABLES.has(table)) {
+    const schema = (m[1] ?? 'public').toLowerCase();
+    const table = m[2].toLowerCase();
+    const qualified = `${schema}.${table}`;
+    if (
+      HOT_PRODUCTION_TABLES.has(qualified) ||
+      (schema === 'public' && HOT_PRODUCTION_TABLES.has(table))
+    ) {
       hits.push(
-        `${m[0].replace(/\s+/g, ' ').trim()} (hot table public.${table} requires CONCURRENTLY)`
+        `${m[0].replace(/\s+/g, ' ').trim()} (hot table ${qualified} requires CONCURRENTLY)`
       );
     }
   }
@@ -401,12 +667,59 @@ describe('LAW: Wave 5C cron spread, roster sync, and concurrent index hygiene', 
       { jobname: 'job-gamma', schedule: '48 * * * *' },
     ]);
 
+    const samplePositionalSql = `
+      BEGIN;
+      DO $$
+      BEGIN
+        SELECT jobid INTO v_id FROM cron.job WHERE jobname = 'job-positional' LIMIT 1;
+        PERFORM cron.alter_job(v_id, '29 * * * *');
+      END $$;
+      COMMIT;
+    `;
+    expect(extractAlteredCronSchedules(samplePositionalSql)).toEqual([
+      { jobname: 'job-positional', schedule: '29 * * * *' },
+    ]);
+
+    const sampleMultiColValuesSql = `
+      BEGIN;
+      DO $$
+      BEGIN
+        FOR r IN SELECT * FROM (VALUES
+          ('job-multi-a', '6 * * * *', '9 * * * *'),
+          ('job-multi-b', '11,41 * * * *', '24,54 * * * *')
+        ) AS t(jobname, old_schedule, new_schedule)
+        LOOP
+          SELECT jobid INTO v_id FROM cron.job WHERE jobname = r.jobname;
+          PERFORM cron.alter_job(v_id, r.new_schedule);
+        END LOOP;
+      END $$;
+      COMMIT;
+    `;
+    expect(extractAlteredCronSchedules(sampleMultiColValuesSql)).toEqual([
+      { jobname: 'job-multi-a', schedule: '9 * * * *' },
+      { jobname: 'job-multi-b', schedule: '24,54 * * * *' },
+    ]);
+
+    const sampleScheduleSql = `
+      BEGIN;
+      SELECT cron.schedule('job-scheduled-pos', '14 * * * *', $$SELECT 1$$);
+      SELECT cron.schedule(job_name => 'job-scheduled-named', schedule => '33 * * * *', command => $$SELECT 1$$);
+      COMMIT;
+    `;
+    expect(extractAlteredCronSchedules(sampleScheduleSql)).toEqual([
+      { jobname: 'job-scheduled-pos', schedule: '14 * * * *' },
+      { jobname: 'job-scheduled-named', schedule: '33 * * * *' },
+    ]);
+
     const blockingHotIndex = `
       BEGIN;
       CREATE INDEX idx_bad_blocking ON public.hand_history (created_at);
+      CREATE INDEX idx_bad_members ON public.club_members (club_id);
+      CREATE INDEX idx_bad_f06 ON smarter_private.f06_attempts (destination_table_id);
+      CREATE INDEX idx_bad_subs ON smarter_private.hand_submissions (table_id);
       COMMIT;
     `;
-    expect(findNonConcurrentHotTableIndexes(blockingHotIndex)).toHaveLength(1);
+    expect(findNonConcurrentHotTableIndexes(blockingHotIndex)).toHaveLength(4);
 
     const missingValidationSql = [
       '-- @live-proof: (SELECT 1) = 1',
