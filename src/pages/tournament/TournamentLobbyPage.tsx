@@ -445,7 +445,8 @@ function TournamentLobbyBoard() {
         .in('status', ['ANNOUNCED', 'REGISTERING', 'RUNNING', 'BAGGED'])
         .lte('start_time', seventyTwoHoursOut)
         .order('is_pinned', { ascending: false })
-        .order('start_time', { ascending: true });
+        .order('start_time', { ascending: true })
+        .limit(200);
 
       // Also fetch pinned tournaments regardless of start_time
       let pinnedQuery = supabase
@@ -454,7 +455,8 @@ function TournamentLobbyBoard() {
         .eq('is_pinned', true)
         .in('status', ['ANNOUNCED', 'REGISTERING', 'RUNNING', 'BAGGED'])
         .gt('start_time', seventyTwoHoursOut)
-        .order('start_time', { ascending: true });
+        .order('start_time', { ascending: true })
+        .limit(50);
 
       let completedQuery = supabase
         .from('tournaments')
@@ -532,6 +534,8 @@ function TournamentLobbyBoard() {
               .from('tournament_players')
               .select('tournament_id')
               .eq('user_id', user.id)
+              .order('registered_at', { ascending: false })
+              .limit(500)
               .abortSignal(readSignal)
           )
         : null;
