@@ -18,11 +18,17 @@ export function reportSlowLoadIfNeeded(
 ): boolean {
   const elapsedMs = Math.round(Date.now() - startedAtMs);
   if (!Number.isFinite(elapsedMs) || elapsedMs < thresholdMs) return false;
-  reportClientWarning(SLOW_LOAD_WARNING_MESSAGE, `${surface}.slow_load`, {
-    code: 'SLOW_LOAD',
-    elapsedMs,
-    thresholdMs,
-    ...extra,
-  });
+  try {
+    if (typeof reportClientWarning === 'function') {
+      reportClientWarning(SLOW_LOAD_WARNING_MESSAGE, `${surface}.slow_load`, {
+        code: 'SLOW_LOAD',
+        elapsedMs,
+        thresholdMs,
+        ...extra,
+      });
+    }
+  } catch {
+    /* telemetry must never disrupt caller control flow */
+  }
   return true;
 }
