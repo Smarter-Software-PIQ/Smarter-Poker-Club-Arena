@@ -1,3 +1,4 @@
+import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { isSatelliteEvent } from '../../server/src/tournament/isSatelliteEvent';
 import { isRetiredTournament } from '../lib/retiredTournamentVisibility';
@@ -243,8 +244,8 @@ export default function TournamentPage() {
     setInviteFallbackUrl('');
     const outcome = await shareLink({
       source: 'TournamentPage.inviteToGame',
-      title: selectedTournament.name || 'Tournament',
-      text: gameInviteText(selectedTournament.name),
+      title: mttTitle(selectedTournament, selectedTournament.name || 'Tournament'),
+      text: gameInviteText(mttTitle(selectedTournament, selectedTournament.name)),
       url,
     });
     if (outcome === 'copied') toast.success('Game Invite Link Copied');
@@ -1699,7 +1700,7 @@ export default function TournamentPage() {
               arena
               className={`tournament-console tournament-card ${selectedTournament?.id === tourn.id ? 'selected' : ''} ${visibleTournaments.has(tourn.id) ? 'fadeInUp' : 'hidden'}`}
               eyebrow={gameLabel(tourn)}
-              title={tourn.name}
+              title={mttTitle(tourn, tourn.name)}
               pill={pill.label}
               pillInk={pill.ink}
               style={
@@ -1773,7 +1774,7 @@ export default function TournamentPage() {
           arena
           className="tournament-console tourn-detail"
           eyebrow={gameLabel(selectedTournament)}
-          title={selectedTournament.name}
+          title={mttTitle(selectedTournament, selectedTournament.name)}
           /* Dan 2026-08-21 (item 3): a RUNNING tournament that is still taking
              entries said "REGISTERING" - next to a live clock and real chip
              counts. That is what "it hasn't started yet" was reading off. Late

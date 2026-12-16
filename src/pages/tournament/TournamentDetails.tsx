@@ -1,3 +1,4 @@
+import { mttTitle } from '../../utils/mttTitle';
 import { formatTournamentTitle } from '../../utils/formatGameTitle';
 import { displayTotalPool, tournamentEntryDescription } from '../../utils/tournamentPrizeFunding';
 import {
@@ -1781,8 +1782,8 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     setShareFallbackUrl('');
     const outcome = await shareLink({
       source: 'TournamentDetails.share',
-      title: tournament.name || 'Tournament',
-      text: gameInviteText(tournament.name),
+      title: mttTitle(tournament, tournament.name || 'Tournament'),
+      text: gameInviteText(mttTitle(tournament, tournament.name)),
       url,
     });
     if (outcome === 'copied') toast?.success?.('Tournament Link Copied');
@@ -2464,7 +2465,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
             badges (Freezeout, Rebuy, Bounty ...) stay in DetailOverviewTab,
             which is the only place they have ever been drawn. */}
         <MttEventHeader
-          name={formatTournamentTitle(tournament.name)}
+          name={formatTournamentTitle(mttTitle(tournament, tournament.name))}
           format={tournament}
           artwork={
             scheduledMtt ? <MttArtwork tournament={tournament} variant="details" /> : undefined
@@ -2611,7 +2612,9 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       {tournament.status === 'RUNNING' && tournamentId && (
         <FinalTableOverlay
           tournamentId={tournamentId}
-          tournamentName={formatTournamentTitle(tournament.name) || 'Tournament'}
+          tournamentName={
+            formatTournamentTitle(mttTitle(tournament, tournament.name)) || 'Tournament'
+          }
           prizePool={displayTotalPool(tournament.prize_pool, null, tournament.bounty_pool)}
           /* The pool's unit, off the arena this row was read with - the same
              reading every tab on this page prices through (2026-09-21). */

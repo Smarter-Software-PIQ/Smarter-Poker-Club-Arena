@@ -1,3 +1,4 @@
+import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { isRetiredTournament } from '../lib/retiredTournamentVisibility';
 import { usePlayerPreference } from '../hooks/usePlayerPreference';
@@ -597,7 +598,7 @@ export default function XMTTPage() {
               arena
               className={`${styles.card} ${selectedTournament === t.id ? styles.cardSelected : ''}`}
               eyebrow="Tournament"
-              title={t.name || 'Tournament'}
+              title={mttTitle(t, t.name || 'Tournament')}
               pill={s.label}
               pillInk={s.ink}
               onClick={() => {

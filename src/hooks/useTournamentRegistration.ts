@@ -1,3 +1,4 @@
+import { mttTitle } from '../utils/mttTitle';
 import { useState, useCallback, useEffect, useRef } from 'react';
 /* Dan 2026-08-28: the two "seat not confirmed yet" fallbacks below navigate to
    /tournaments/:id up to 3.6s AFTER the tap, from a hook instance that may live
@@ -218,10 +219,11 @@ export function useTournamentRegistration(onHold?: () => void) {
         return;
       }
 
+      const displayName = t.startsWhenFull ? t.name : mttTitle(t.artworkTournament, t.name);
       const confirmed = await signUpDialog({
         signal,
         artworkTournament: t.artworkTournament,
-        name: t.name,
+        name: displayName,
         buyInAmount: t.buy_in_amount,
         buyInFee: t.buy_in_fee ?? 0,
         bountyAmount: t.bounty_amount ?? 0,
@@ -265,8 +267,8 @@ export function useTournamentRegistration(onHold?: () => void) {
             : null;
         toast.success(
           ticketsAfter?.applies
-            ? `You Are Registered For ${t.name}. ${freeBuyTicketsLeftLine(ticketsAfter)}.`
-            : `You Are Registered For ${t.name}`
+            ? `You Are Registered For ${displayName}. ${freeBuyTicketsLeftLine(ticketsAfter)}.`
+            : `You Are Registered For ${displayName}`
         );
 
         /* 2026-08-25, second audit: chips just left this player's wallet and

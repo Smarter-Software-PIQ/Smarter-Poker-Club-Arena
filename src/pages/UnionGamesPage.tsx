@@ -1,3 +1,4 @@
+import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { formatTournamentTitle } from '../utils/formatGameTitle';
 import { isRetiredTournament, isRetiredTournamentTable } from '../lib/retiredTournamentVisibility';
@@ -613,7 +614,7 @@ export default function UnionGamesPage() {
                   <div className={styles.tournHeader}>
                     <div>
                       <div className={styles.tournName}>
-                        {formatTournamentTitle(t.name) || 'Tournament'}
+                        {formatTournamentTitle(mttTitle(t, t.name)) || 'Tournament'}
                       </div>
                       <div className={styles.tournClub}>
                         {(Array.isArray(t.clubs) ? t.clubs[0]?.name : t.clubs?.name) || ''}{' '}

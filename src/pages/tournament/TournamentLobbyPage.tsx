@@ -1,3 +1,4 @@
+import { mttTitle } from '../../utils/mttTitle';
 import {
   defaultLobbyLimits,
   missingMttArtworkColumn,
@@ -842,6 +843,7 @@ function TournamentLobbyBoard() {
         const query = searchQuery.trim().toLowerCase();
         if (
           !(t.name || '').toLowerCase().includes(query) &&
+          !mttTitle(t).toLowerCase().includes(query) &&
           !(t.gameType || '').toLowerCase().includes(query) &&
           !(t.clubName || '').toLowerCase().includes(query)
         ) {

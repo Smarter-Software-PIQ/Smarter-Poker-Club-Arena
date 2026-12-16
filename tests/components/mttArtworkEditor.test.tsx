@@ -1,11 +1,18 @@
+import * as clubs from '../../src/utils/clubIdResolver';
+import { DEFAULT_SUPABASE_ORIGIN } from '../../src/lib/storageUrl';
+import * as banners from '../../src/services/ClubBannerService';
 import { afterEach, expect, it, vi } from 'vitest';
-import { cleanup, render, screen, fireEvent } from '@testing-library/react';
-import { MttArtworkEditButton } from '../../src/components/tournament/MttArtworkEditor';
+import { cleanup, render, screen, fireEvent, waitFor } from '@testing-library/react';
+import {
+  MttArtworkEditButton,
+  MttArtworkEditor,
+} from '../../src/components/tournament/MttArtworkEditor';
 import { readMttArtworkProjection } from '../../src/services/readMttArtworkProjection';
 import { supabase } from '../../src/lib/supabase';
 afterEach(() => {
   cleanup();
   vi.restoreAllMocks();
+  vi.unstubAllGlobals();
 });
 const tournament = {
   id: 'test-event',
@@ -48,4 +55,71 @@ it('retries only missing-column reads, never permission failures', async () => {
     .mockResolvedValue({ error: { code: '42501', message: 'permission denied mtt_artwork' } });
   await readMttArtworkProjection(denied);
   expect(denied).toHaveBeenCalledTimes(1);
+});
+it('renders custom artwork for the resolved route club only in all three previews', async () => {
+  const club = '11111111-1111-1111-1111-111111111111';
+  const other = '22222222-2222-2222-2222-222222222222';
+  const imageUrl =
+    DEFAULT_SUPABASE_ORIGIN +
+    '/storage/v1/object/public/club-assets/club-cards/' +
+    club +
+    '-banner-' +
+    other +
+    '.webp';
+  vi.spyOn(clubs, 'resolveClubUUID').mockImplementation(async (key) =>
+    key === 'test-club' ? club : other
+  );
+  const onBusy = vi.fn();
+  const editor = (key: string) => (
+    <MttArtworkEditor
+      tournament={{ ...tournament, club_id: key }}
+      value={{ imageUrl }}
+      onChange={vi.fn()}
+      onBusy={onBusy}
+    />
+  );
+  const { container, rerender } = render(editor('test-club'));
+  fireEvent.click(container.querySelector('summary')!);
+  await screen.findByText('Live Preview');
+  const urls = () =>
+    Array.from(container.querySelectorAll('.mtt-scene img'), (el) => el.getAttribute('src'));
+  await waitFor(() => expect(urls()).toEqual([imageUrl, imageUrl, imageUrl]));
+  rerender(editor('another-club'));
+  expect(urls()).not.toContain(imageUrl);
+  await waitFor(() =>
+    expect(clubs.resolveClubUUID).toHaveBeenCalledWith('another-club', expect.anything())
+  );
+  expect(urls()).not.toContain(imageUrl);
+});
+
+it('uses the verified upload UUID for a club code and keeps the selected art in each preview', async () => {
+  const club = '11111111-1111-1111-1111-111111111111';
+  const imageUrl =
+    DEFAULT_SUPABASE_ORIGIN +
+    '/storage/v1/object/public/club-assets/club-cards/' +
+    club +
+    '-banner-22222222-2222-2222-2222-222222222222.webp';
+  const resolve = vi.spyOn(clubs, 'resolveClubUUID').mockResolvedValue(club);
+  const upload = vi.spyOn(banners, 'uploadClubBannerImage').mockResolvedValue(imageUrl);
+  vi.stubGlobal('createImageBitmap', async () => ({ width: 960, height: 400, close: vi.fn() }));
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
+    drawImage: vi.fn(),
+  } as never);
+  vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((cb) =>
+    cb(new Blob(['converted'], { type: 'image/webp' }))
+  );
+  const { container } = render(
+    <MttArtworkEditButton tournament={{ ...tournament, club_id: '123456' }} />
+  );
+  fireEvent.click(container.querySelector('summary')!);
+  fireEvent.click(await screen.findByRole('checkbox', { name: /I Have Permission/ }));
+  fireEvent.change(screen.getByLabelText(/Upload JPG/), {
+    target: { files: [new File(['input'], 'club.jpg', { type: 'image/jpeg' })] },
+  });
+  await screen.findByRole('button', { name: 'Save Artwork' });
+  expect(upload).toHaveBeenCalledWith(club, expect.objectContaining({ type: 'image/webp' }));
+  expect(resolve).toHaveBeenCalledTimes(1);
+  expect(
+    Array.from(container.querySelectorAll('.mtt-scene img'), (el) => el.getAttribute('src'))
+  ).toEqual([imageUrl, imageUrl, imageUrl]);
 });

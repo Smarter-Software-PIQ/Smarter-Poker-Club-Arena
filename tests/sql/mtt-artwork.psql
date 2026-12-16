@@ -33,6 +33,11 @@ DECLARE
  changed jsonb:='{"theme":"major"}';
  image jsonb:=jsonb_build_object('imageUrl','https://kuklfnapbkmacvwxktbh.supabase.co/storage/v1/object/public/club-assets/club-cards/'||club::text||'-banner-'||gen_random_uuid()::text||'.webp');
 BEGIN
+ -- plpgsql_check resolves OLD/NEW against each trigger's actual row type.
+ -- Sharing a function between these distinct records masked invalid fields.
+ ASSERT (SELECT count(DISTINCT tgfoid)=2 FROM pg_trigger
+   WHERE (tgrelid='public.tournaments'::regclass AND tgname='guard_mtt_artwork')
+      OR (tgrelid='public.tournament_schedules'::regclass AND tgname='guard_mtt_schedule_artwork'));
  ASSERT EXISTS (SELECT 1 FROM public.ca_declared_money_triggers
    WHERE table_name='tournaments' AND trigger_name='guard_mtt_artwork');
  ASSERT NOT has_function_privilege('anon','public.set_mtt_artwork(uuid,jsonb,jsonb)','execute');

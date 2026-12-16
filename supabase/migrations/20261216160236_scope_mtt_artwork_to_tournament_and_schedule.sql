@@ -1,3 +1,6 @@
+-- @live-proof: EXISTS (SELECT 1 FROM pg_attribute WHERE attrelid='public.tournaments'::regclass AND attname='mtt_artwork' AND atttypid='jsonb'::regtype AND attnotnull AND NOT attisdropped) AND (SELECT relrowsecurity FROM pg_class WHERE oid='smarter_private.mtt_artwork_changes'::regclass)
+-- @live-proof: (SELECT count(*)=3 FROM pg_trigger WHERE tgenabled='O' AND (tgrelid,tgfoid) IN (('public.tournaments'::regclass,'smarter_private.mtt_artwork_write()'::regprocedure),('public.tournament_schedules'::regclass,'smarter_private.mtt_schedule_artwork_write()'::regprocedure),('smarter_private.tournament_create_receipts'::regclass,'smarter_private.accept_mtt_artwork()'::regprocedure)))
+-- @live-proof: has_function_privilege('authenticated','public.set_mtt_artwork(uuid,jsonb,jsonb)','EXECUTE') AND has_function_privilege('authenticated','public.set_mtt_schedule_artwork(uuid,jsonb,jsonb)','EXECUTE') AND NOT has_function_privilege('anon','public.set_mtt_artwork(uuid,jsonb,jsonb)','EXECUTE') AND NOT has_function_privilege('anon','public.set_mtt_schedule_artwork(uuid,jsonb,jsonb)','EXECUTE')
 -- Presentation only. No rewrite of existing rows, creator, receipt or funding code.
 -- Blank artwork resolves from event data. A booking snapshots its own schedule's
 -- artwork, so changing the series cannot alter past events.
@@ -35,6 +38,47 @@ BEGIN
 END $fn$;
 REVOKE ALL ON FUNCTION smarter_private.check_mtt_artwork(jsonb,uuid) FROM PUBLIC,anon,authenticated,service_role;
 
+-- Use separate trigger functions so OLD and NEW always have a single row type.
+CREATE FUNCTION smarter_private.mtt_schedule_artwork_write() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
+DECLARE
+  actor uuid := auth.uid();
+  prior jsonb := '{}';
+  art jsonb;
+BEGIN
+  IF TG_OP='UPDATE' THEN
+    prior := COALESCE(OLD.config->'mttArtwork','{}'::jsonb);
+    -- Older editors omit unknown keys. Only an explicit {} resets to auto.
+    IF prior <> '{}' AND NOT COALESCE(NEW.config ? 'mttArtwork',false) THEN
+      NEW.config := jsonb_set(NEW.config,'{mttArtwork}',prior);
+    END IF;
+  END IF;
+  art := COALESCE(NEW.config->'mttArtwork','{}'::jsonb);
+  IF prior = art AND art = '{}' THEN RETURN NEW; END IF;
+  IF prior = art AND TG_OP='UPDATE' AND OLD.club_id IS NOT DISTINCT FROM NEW.club_id
+      -- A governance detach leaves the same club artwork intact, including history.
+      AND (NEW.union_id IS NULL OR OLD.union_id=NEW.union_id) THEN RETURN NEW; END IF;
+  IF NEW.config->>'type'='fixed_board' OR jsonb_typeof(NEW.config->'fixedBoard')='string' THEN
+    RAISE EXCEPTION 'fixed_board_artwork_locked' USING ERRCODE='42501';
+  END IF;
+
+  IF TG_OP='UPDATE' AND prior <> '{}' AND
+    (OLD.club_id IS DISTINCT FROM NEW.club_id OR OLD.union_id IS DISTINCT FROM NEW.union_id) THEN
+    RAISE EXCEPTION 'mtt_artwork_scope_changed' USING ERRCODE='42501';
+  END IF;
+  IF actor IS NULL OR NOT COALESCE(public.fn_caller_session_is_live(),false)
+      OR NOT COALESCE(public.fn_can_manage_tournament_schedule(NEW.union_id,NEW.club_id,actor),false) THEN
+    RAISE EXCEPTION 'not_authorised' USING ERRCODE='42501';
+  END IF;
+  PERFORM smarter_private.check_mtt_artwork(art,NEW.club_id);
+  INSERT INTO smarter_private.mtt_artwork_changes(actor_id,club_id,union_id,entity,entity_id,previous,artwork)
+  VALUES(actor,NEW.club_id,NEW.union_id,TG_TABLE_NAME,NEW.id,prior,art);
+  RETURN NEW;
+END $fn$;
+REVOKE ALL ON FUNCTION smarter_private.mtt_schedule_artwork_write() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER guard_mtt_schedule_artwork BEFORE INSERT OR UPDATE OF config,club_id,union_id ON public.tournament_schedules
+FOR EACH ROW EXECUTE FUNCTION smarter_private.mtt_schedule_artwork_write();
+
 CREATE FUNCTION smarter_private.mtt_artwork_write() RETURNS trigger
 LANGUAGE plpgsql SECURITY DEFINER SET search_path = pg_catalog, pg_temp AS $fn$
 DECLARE
@@ -43,41 +87,23 @@ DECLARE
   art jsonb;
   inherited boolean := false;
 BEGIN
-  IF TG_TABLE_NAME='tournament_schedules' THEN
-    IF TG_OP='UPDATE' THEN
-      prior := COALESCE(OLD.config->'mttArtwork','{}'::jsonb);
-      -- Older editors omit unknown keys. Only an explicit {} resets to auto.
-      IF prior <> '{}' AND NOT COALESCE(NEW.config ? 'mttArtwork',false) THEN
-        NEW.config := jsonb_set(NEW.config,'{mttArtwork}',prior);
-      END IF;
+  IF TG_OP='UPDATE' THEN prior := OLD.mtt_artwork; END IF;
+  IF TG_OP='INSERT' AND NEW.schedule_id IS NOT NULL AND NEW.tournament_type::text IN ('MTT','XMTT')
+     AND NEW.mtt_artwork='{}' THEN
+    SELECT s.config->'mttArtwork' INTO art FROM public.tournament_schedules s
+      WHERE s.id=NEW.schedule_id AND s.club_id=NEW.club_id AND s.union_id IS NOT DISTINCT FROM NEW.union_id;
+    IF art IS NOT NULL THEN
+      NEW.mtt_artwork := art;
+      inherited := true;
     END IF;
-    art := COALESCE(NEW.config->'mttArtwork','{}'::jsonb);
-    IF prior = art AND art = '{}' THEN RETURN NEW; END IF;
-    IF prior = art AND TG_OP='UPDATE' AND OLD.club_id IS NOT DISTINCT FROM NEW.club_id
-        -- A governance detach leaves the same club artwork intact, including history.
-        AND (NEW.union_id IS NULL OR OLD.union_id=NEW.union_id) THEN RETURN NEW; END IF;
-    IF NEW.config->>'type'='fixed_board' OR jsonb_typeof(NEW.config->'fixedBoard')='string' THEN
-      RAISE EXCEPTION 'fixed_board_artwork_locked' USING ERRCODE='42501';
-    END IF;
-  ELSE
-    IF TG_OP='UPDATE' THEN prior := OLD.mtt_artwork; END IF;
-    IF TG_OP='INSERT' AND NEW.schedule_id IS NOT NULL AND NEW.tournament_type::text IN ('MTT','XMTT')
-       AND NEW.mtt_artwork='{}' THEN
-      SELECT s.config->'mttArtwork' INTO art FROM public.tournament_schedules s
-        WHERE s.id=NEW.schedule_id AND s.club_id=NEW.club_id AND s.union_id IS NOT DISTINCT FROM NEW.union_id;
-      IF art IS NOT NULL THEN
-        NEW.mtt_artwork := art;
-        inherited := true;
-      END IF;
-    END IF;
-    art := NEW.mtt_artwork;
-    IF prior = art AND art = '{}' THEN RETURN NEW; END IF;
-    IF prior = art AND TG_OP='UPDATE' AND OLD.club_id IS NOT DISTINCT FROM NEW.club_id
-        -- A governance detach leaves the same club artwork intact, including history.
-        AND (NEW.union_id IS NULL OR OLD.union_id=NEW.union_id) THEN RETURN NEW; END IF;
-    IF COALESCE(NEW.tournament_type::text,'') NOT IN ('MTT','XMTT') OR NEW.status IS NULL OR upper(NEW.status::text) NOT IN ('REGISTERING','ANNOUNCED','SCHEDULED','UPCOMING') THEN
-      RAISE EXCEPTION 'mtt_artwork_locked' USING ERRCODE='42501';
-    END IF;
+  END IF;
+  art := NEW.mtt_artwork;
+  IF prior = art AND art = '{}' THEN RETURN NEW; END IF;
+  IF prior = art AND TG_OP='UPDATE' AND OLD.club_id IS NOT DISTINCT FROM NEW.club_id
+      -- A governance detach leaves the same club artwork intact, including history.
+      AND (NEW.union_id IS NULL OR OLD.union_id=NEW.union_id) THEN RETURN NEW; END IF;
+  IF COALESCE(NEW.tournament_type::text,'') NOT IN ('MTT','XMTT') OR NEW.status IS NULL OR upper(NEW.status::text) NOT IN ('REGISTERING','ANNOUNCED','SCHEDULED','UPCOMING') THEN
+    RAISE EXCEPTION 'mtt_artwork_locked' USING ERRCODE='42501';
   END IF;
 
   IF TG_OP='UPDATE' AND prior <> '{}' AND
@@ -87,7 +113,7 @@ BEGIN
   -- A creator may be club staff without ongoing schedule-edit privileges.
   -- Only the nested insert of this exact actor's immutable creation receipt
   -- can take that narrower route. All later edits need management authority.
-  IF TG_TABLE_NAME='tournaments' AND TG_OP='UPDATE' AND pg_trigger_depth()=2
+  IF TG_OP='UPDATE' AND pg_trigger_depth()=2
      AND prior='{}' AND actor IS NOT NULL THEN
     inherited := EXISTS (
       SELECT 1 FROM smarter_private.tournament_create_receipts r
@@ -106,8 +132,6 @@ BEGIN
   RETURN NEW;
 END $fn$;
 REVOKE ALL ON FUNCTION smarter_private.mtt_artwork_write() FROM PUBLIC,anon,authenticated,service_role;
-CREATE TRIGGER guard_mtt_schedule_artwork BEFORE INSERT OR UPDATE OF config,club_id,union_id ON public.tournament_schedules
-FOR EACH ROW EXECUTE FUNCTION smarter_private.mtt_artwork_write();
 INSERT INTO public.ca_declared_money_triggers (table_name,trigger_name,note)
 VALUES ('tournaments','guard_mtt_artwork',
         'Snapshots and validates scoped MTT presentation artwork and records private audit history. No changes to registration, funding, fees or payouts.');

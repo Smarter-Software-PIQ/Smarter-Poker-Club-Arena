@@ -1,3 +1,4 @@
+import { mttTitle } from '../utils/mttTitle';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { KINGS_CLUB_UUID } from '../lib/constants';
 import { useKingsClubDisplayTotals } from '../hooks/useKingsClubDisplayTotals';
@@ -1361,7 +1362,7 @@ export default function UnionDetailPage() {
                 {unionTournaments.map((t) => (
                   <div key={t.id} className="arena-ledger-row union-detail-card">
                     <div className="union-detail-card__head">
-                      <h4>{t.name}</h4>
+                      <h4>{mttTitle(t, t.name)}</h4>
                       <span className="union-detail-badge">
                         {titleCase(String(t.status ?? '').replace(/_/g, ' '))}
                       </span>
@@ -1395,7 +1396,17 @@ export default function UnionDetailPage() {
                       ['MTT', 'XMTT'].includes(String(t.tournament_type)) &&
                       ['REGISTERING', 'ANNOUNCED', 'SCHEDULED', 'UPCOMING'].includes(
                         String(t.status)
-                      ) && <MttArtworkEditButton key={t.id} tournament={t} />}
+                      ) && (
+                        <MttArtworkEditButton
+                          key={t.id}
+                          tournament={t}
+                          onSaved={(mtt_artwork) =>
+                            setUnionTournaments((prev) =>
+                              prev.map((row) => (row.id === t.id ? { ...row, mtt_artwork } : row))
+                            )
+                          }
+                        />
+                      )}
                   </div>
                 ))}
               </div>

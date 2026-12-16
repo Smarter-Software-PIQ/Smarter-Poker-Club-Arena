@@ -6,7 +6,8 @@
     "set_mtt_schedule_artwork",
     "smarter_private.accept_mtt_artwork",
     "smarter_private.check_mtt_artwork",
-    "smarter_private.mtt_artwork_write"
+    "smarter_private.mtt_artwork_write",
+    "smarter_private.mtt_schedule_artwork_write"
   ],
   "columns": {
     "tournaments": ["mtt_artwork"],

@@ -1586,6 +1586,10 @@ export default function TableConfigPage({
                   {
                     name: config.name,
                     gameVariant: TOURNAMENT_GAME_VARIANTS[String(gameType).toLowerCase()],
+                    type:
+                      prizeStyleLocked || config.prizeStyle === 'regular'
+                        ? 'mtt'
+                        : config.prizeStyle,
                     buyIn: config.buyIn,
                     guaranteedPrize: config.gtdPrizePool ? config.gtdPrizeAmount : 0,
                   },

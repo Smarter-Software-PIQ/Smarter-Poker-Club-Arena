@@ -212,6 +212,32 @@ describe('MTT confirmation isolation', () => {
     tournamentId: 'night',
   };
 
+  it.each([
+    [50000, 'Nightly 50K'],
+    [0, 'Nightly'],
+  ] as const)(
+    'uses the current guarantee %s in every confirmation label',
+    async (guaranteed_prize, title) => {
+      const event = {
+        ...bountyEvent,
+        name: 'Nightly 35K (NLH)',
+        artworkTournament: {
+          name: 'Nightly 35K (NLH)',
+          guaranteed_prize,
+          mtt_artwork: { includeGuarantee: true },
+        },
+      };
+      const dialog = await openCard(CHIP_UNIT_CENTS, event);
+      await waitFor(() => expect(dialog.querySelector('.mtt-scene--signup')).toBeTruthy(), {
+        timeout: 8000,
+      });
+      expect(dialog.textContent).not.toContain('35K');
+      expect(dialog.querySelector('.signup-value.sc-ink--silver')?.textContent).toBe(title);
+      expect(dialog.textContent).toContain('110 (100 + 10)');
+      expect(mocks.registerPlayer).not.toHaveBeenCalled();
+    }
+  );
+
   it('renders the selected art without changing the confirmed entry terms', async () => {
     const event = {
       ...bountyEvent,

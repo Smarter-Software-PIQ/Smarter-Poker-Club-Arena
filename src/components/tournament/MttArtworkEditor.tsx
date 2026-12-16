@@ -49,6 +49,23 @@ export function MttArtworkEditor({ tournament, value, onChange, onBusy, disabled
   const [consent, setConsent] = useState(false);
   const generation = useRef(0);
   const club = tournament.club_id;
+  // The route may contain a club code or slug. Storage always uses the UUID.
+  // Never infer ownership from a URL supplied by a template.
+  const [resolved, setResolved] = useState<{ club: string; id: string } | null>(null);
+  const previewClub = resolved?.club === club ? resolved.id : club;
+  useEffect(() => {
+    if (!opened || !value.imageUrl || !club || resolved?.club === club) return;
+    const controller = new AbortController();
+    void resolveClubUUID(club, controller.signal).then(
+      (id) => {
+        if (!controller.signal.aborted && /^[a-f0-9-]{36}$/i.test(id)) setResolved({ club, id });
+      },
+      () => {
+        if (!controller.signal.aborted) setError('Unable to verify the club for this preview.');
+      }
+    );
+    return () => controller.abort();
+  }, [opened, club, value.imageUrl, resolved]);
   useEffect(
     () => () => {
       generation.current++;
@@ -69,8 +86,10 @@ export function MttArtworkEditor({ tournament, value, onChange, onBusy, disabled
       const image = await prepareImage(file);
       if (request !== generation.current) return;
       const imageUrl = await uploadClubBannerImage(clubId, image);
-      if (request === generation.current)
+      if (request === generation.current) {
+        setResolved({ club, id: clubId });
         onChange(artworkDraft({ imageUrl, includeGuarantee: value.includeGuarantee }));
+      }
     } catch (e) {
       if (request === generation.current)
         setError(
@@ -86,7 +105,7 @@ export function MttArtworkEditor({ tournament, value, onChange, onBusy, disabled
   const options = MTT_THEMES.filter((theme) =>
     theme.name.toLowerCase().includes(search.trim().toLowerCase())
   );
-  const preview = { ...tournament, mtt_artwork: value };
+  const preview = { ...tournament, club_id: previewClub, mtt_artwork: value };
   return (
     <details className="mtt-designer" onToggle={(e) => setOpened(e.currentTarget.open)}>
       <summary>

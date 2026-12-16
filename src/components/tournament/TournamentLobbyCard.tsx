@@ -361,8 +361,8 @@ function TournamentLobbyCardInner({
     setInviteFallbackUrl('');
     void shareLink({
       source: 'TournamentLobbyCard.inviteToGame',
-      title: tournament.name || 'Tournament',
-      text: gameInviteText(tournament.name),
+      title: mttTitle(tournament, tournament.name || 'Tournament'),
+      text: gameInviteText(mttTitle(tournament, tournament.name)),
       url,
     }).then((outcome) => {
       if (outcome === 'copied' || outcome === 'shared') {

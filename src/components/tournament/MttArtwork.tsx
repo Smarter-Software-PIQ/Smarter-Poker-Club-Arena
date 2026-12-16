@@ -1,3 +1,5 @@
+import { mttTitle } from '../../utils/mttTitle';
+export { mttTitle };
 import { DEFAULT_SUPABASE_ORIGIN } from '../../lib/storageUrl';
 import { useState, type ReactNode } from 'react';
 import { totalBuyIn } from '../../utils/buyIn';
@@ -83,24 +85,6 @@ export function resolveMttTheme(tournament: unknown) {
   return MTT_THEMES[[0, 2, 3, 7, 10, 11][hash % 6]];
 }
 const fmt = new Intl.NumberFormat('en-US', { maximumFractionDigits: 2 });
-export function mttTitle(tournament: unknown) {
-  const t = record(tournament),
-    amount = Number(t.guaranteed_prize ?? t.guaranteedPrize);
-  const title =
-    String(t.name ?? '')
-      .trim()
-      .replace(/\s+\((NLH|PLO[4568]?)\)$/i, '') || 'Tournament';
-  if (!design(t).includeGuarantee || !Number.isFinite(amount) || !(amount > 0)) return title;
-  const suffix = amount % 1000 === 0 ? fmt.format(amount / 1000) + 'K' : fmt.format(amount);
-  return (
-    title.replace(
-      /(?:\s+-)?\s+[\d,.]+(?:[km](?:\s*(?:gtd|guaranteed))?|\s*(?:gtd|guaranteed))$/i,
-      ''
-    ) +
-    ' ' +
-    suffix
-  );
-}
 export function MttArtwork({
   tournament,
   variant,
