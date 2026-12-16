@@ -141,9 +141,14 @@ describe('Wave 6B engine audit hardening laws', () => {
     expect(migrate).toContain('Math.max(catalogBytes, liveCatalogBytes * 2) + diskFloorBytes');
 
     const lane = read('server/src/engine/horseDecision/lane.ts');
-    expect(lane).toContain('resolveTarget: async (idx) =>');
+    expect(lane).toContain('resolveTarget: (idx) =>');
     expect(lane).toContain('this.clients[idx]');
     expect(lane).toContain('client.ready()');
+
+    const runtime = read('server/src/engine/horseDecision/workerRuntime.ts');
+    const recv = sliceMethod(runtime, 'receive(message: HorseDecisionWorkerRequest): void');
+    expect(recv).toContain("'JOURNAL_MIGRATE_AUTO_VACUUM'");
+    expect(recv).toContain("'JOURNAL_MIGRATE_AUTO_VACUUM_ACK'");
   });
 
   it('6. enforces P2 fixes across tables, cashHourlyTables, wallets, GameServer metrics/releasePark, and operator-image-read tests', () => {

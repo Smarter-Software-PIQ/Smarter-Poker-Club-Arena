@@ -502,4 +502,27 @@ describe('HorseDecisionJournal Wave 5B legacy auto_vacuum migration and workerMe
     expect(results).toHaveLength(2);
     expect(migratedShards).toEqual(['shard-0', 'shard-1-replacement']);
   });
+
+  it('HorseDecisionWorkerRuntime answers JOURNAL_MIGRATE_AUTO_VACUUM cleanly with no_archive instead of crashing the shard (Wave 6B)', async () => {
+    const { HorseDecisionWorkerRuntime } = await import('../engine/horseDecision/workerRuntime.js');
+    const sent: unknown[] = [];
+    const runtime = new HorseDecisionWorkerRuntime((msg) => sent.push(msg));
+    runtime.receive({
+      type: 'JOURNAL_MIGRATE_AUTO_VACUUM',
+      requestId: 'jvac-unit-1',
+    } as never);
+    expect(sent).toEqual([
+      {
+        type: 'JOURNAL_MIGRATE_AUTO_VACUUM_ACK',
+        requestId: 'jvac-unit-1',
+        result: {
+          migrated: false,
+          reason: 'no_archive',
+          autoVacuumMode: 0,
+          freelistBytesBefore: 0,
+          freelistBytesAfter: 0,
+        },
+      },
+    ]);
+  });
 });
