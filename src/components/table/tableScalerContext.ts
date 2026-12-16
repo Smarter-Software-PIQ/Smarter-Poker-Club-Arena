@@ -18,6 +18,10 @@ export interface TableScalerSize {
   h: number;
   railBets?: boolean;
   portraitTags?: boolean;
+  /** Physical viewport verdict published by TablePage, independent of felt height. */
+  portraitViewport?: boolean;
+  /** Existing Widescreen Landscape Oval mode from the shared geometry owner. */
+  landscape?: boolean;
   portraitTaper?: number;
 }
 

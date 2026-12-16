@@ -126,6 +126,24 @@ describe('mobile avatar paint fitting', () => {
     });
   });
 
+  it('tournament plates keep their shared dimensions instead of per-seat frame enlargement', () => {
+    vi.stubGlobal('matchMedia', () => ({ matches: true }));
+    const page = document.createElement('div');
+    page.className = 'table-page table-page--tournament';
+    page.innerHTML =
+      '<div class="table-surface"></div><div class="table-scaler"><div class="seat seat--hero"><div class="seat__info"></div></div><div class="seat"><div class="seat__info"></div></div></div>';
+    const scaler = page.querySelector<HTMLElement>('.table-scaler')!;
+    const state = createMobilePaintState();
+    const measured = vi.spyOn(scaler, 'getBoundingClientRect');
+    enlargeMobileFrames(scaler, page, new Map(), state);
+    expect(measured).not.toHaveBeenCalled();
+    expect(state.frames.size).toBe(0);
+    for (const info of page.querySelectorAll<HTMLElement>('.seat__info')) {
+      expect(info.style.getPropertyValue('--sp-frame-w')).toBe('');
+      expect(info.style.getPropertyValue('--sp-frame-h')).toBe('');
+    }
+  });
+
   it('enlargeMobileFrames exports --sp-frame-bw, stays idempotent on repeat calls, and clears cleanly on reset', () => {
     vi.stubGlobal('matchMedia', () => ({ matches: true }));
     vi.stubGlobal('innerWidth', 600);

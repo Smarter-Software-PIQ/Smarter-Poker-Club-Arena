@@ -165,6 +165,7 @@ describe('the baseline is a record of work done, not a list of excuses', () => {
     expect(Object.keys(baseline.assets).sort()).toEqual([
       'public/assets/club-buttons/club/club-identity-icon-club-v1.png',
       'public/assets/club-buttons/club/club-identity-icon-player-v1.png',
+      'public/assets/club-buttons/cobalt-dashboard/approved-reference.webp',
       'public/assets/club-buttons/console/spade-console-v1/mid.png',
       'public/assets/club-buttons/console/spade-console-v2/mid.png',
       'public/assets/club-buttons/game-cards/plo/shark-four-bay-v1/live-dot.png',
@@ -192,6 +193,7 @@ describe('the port agrees with the Python the artists run', () => {
     ['public/assets/club-buttons/club-nav-shell-d45f56465bad.png', 0.0],
     ['public/assets/club-buttons/wallet-row-shell-e7964bb1791f.webp', 0.3],
     ['public/assets/club-buttons/club/club-identity-icon-club-v1.png', 7.8],
+    ['public/assets/club-buttons/cobalt-dashboard/approved-reference.webp', 0.5],
     ['public/assets/club-buttons/console/spade-console-v1/mid.png', 4.2],
     ['public/assets/club-buttons/tournament-info-dock-v1/bottom.webp', 4.0],
     ['public/assets/club-buttons/tournament-info-dock-v1/middle.webp', 0.5],

@@ -74,3 +74,57 @@ describe('nine-seat full-game phone canvas', () => {
     expect(hero.w).toBeGreaterThanOrEqual((((500 * 0.158 * 4) / 3) * 8) / 7 - 0.01);
   });
 });
+
+describe('tournament plates have the hero footprint without changing avatar sizes', () => {
+  it.each([
+    [393, 320, 500, 77.0438095238, 83.9455, 77.6655],
+    [600, 500, 720, 120.380952381, 102.2872, 86.4872],
+  ])(
+    '%spx tournament geometry reserves the complete readable opponent plate',
+    (viewport, width, height, expectedWidth, expectedHeight, cashHeight) => {
+      const ring = { seats: 9, canvasHeightPx: height, portraitViewport: true };
+      const cash = seatPodPx(viewport, false, width, ring);
+      const hero = seatPodPx(viewport, true, width, ring);
+      const tournamentHero = seatPodPx(viewport, true, width, { ...ring, tournament: true });
+      const tournamentOpponent = seatPodPx(viewport, false, width, { ...ring, tournament: true });
+      expect(tournamentHero).toEqual(hero);
+      expect(tournamentOpponent.w).toBeCloseTo(expectedWidth, 6);
+      expect(tournamentOpponent.w).toBe(tournamentHero.w);
+      expect(tournamentOpponent.h).toBeCloseTo(expectedHeight, 6);
+      expect(cash.h).toBeCloseTo(cashHeight, 6);
+      // Only the shorter plate is replaced. The opponent avatar and its overlap
+      // are unchanged; the new reservation adds the hero's full plate height.
+      const avatar = Math.min(52, Math.max(34, Math.min(width * 0.14, height * 0.085)));
+      const heroAvatar = Math.min(124, Math.max(50, width * 0.158)) * (4 / 3);
+      const plateHeight = (pod: { h: number }, slot: number) =>
+        pod.h - slot + Math.max(3, slot * 0.0714);
+      expect(plateHeight(tournamentOpponent, avatar)).toBeCloseTo(
+        plateHeight(tournamentHero, heroAvatar),
+        6
+      );
+    }
+  );
+
+  it('uses the existing height-based hero reference on a widescreen tournament', () => {
+    const ring = { seats: 9, canvasHeightPx: 650, tournament: true, landscape: true };
+    const hero = seatPodPx(1440, true, 1040, ring);
+    const opponent = seatPodPx(1440, false, 1040, ring);
+    expect(hero.w).toBeCloseTo(130.742857142857, 6);
+    expect(opponent.w).toBe(hero.w);
+    // Landscape art keeps its existing 85.8px slot (114.4px for hero),
+    // independent of the new shared plate dimensions.
+    expect(hero.h).toBeCloseTo(164.23184, 6);
+    expect(opponent.h).toBeCloseTo(137.67388, 6);
+  });
+
+  it('a shorter tournament felt does not change the six-seat portrait reference', () => {
+    const ring = { seats: 6, canvasHeightPx: 300, tournament: true, portraitViewport: true };
+    const hero = seatPodPx(600, true, 500, ring);
+    const opponent = seatPodPx(600, false, 500, ring);
+    expect(hero).toEqual(opponent);
+    expect(hero.w).toBe(112);
+    expect(hero.h).toBeCloseTo(127.3594, 6);
+    // No tournament flag preserves the existing cash mirror.
+    expect(seatPodPx(600, true, 500, { ...ring, tournament: false }).w).toBeGreaterThan(hero.w);
+  });
+});

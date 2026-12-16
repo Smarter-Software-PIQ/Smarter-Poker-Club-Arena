@@ -13,6 +13,8 @@
  * the top seats. This law keeps it out of that corner for good, and keeps the
  * hand-state stability rule. Dan approved Cobalt on 2026-12-14 and explicitly
  * asked the user collapse control to reclaim table space and lower the actions.
+ * On 2026-12-15 he replaced the tall tracker with action-height artwork,
+ * retaining a two-rendered-pixel gap and keeping safe-area space below the art.
  */
 import { describe, it, expect } from 'vitest';
 import { readFileSync } from 'node:fs';
@@ -58,12 +60,16 @@ describe('the box is not on the felt', () => {
     expect(mount).toMatch(/onToggleCollapsed=\{toggleTournamentDock\}/);
   });
 
-  it('the dock reaches the foot and paints behind the home indicator', () => {
+  it('the expanded artwork matches the action height and leaves the home indicator outside its frame', () => {
+    const base = rule(DOCK_CSS, '.table-page--tournament {');
+    expect(base).toContain(
+      '--sp-tdock-expanded: calc(var(--sp-action-btn-h, 70px) + var(--sp-tdock-safe))'
+    );
     const dock = rule(DOCK_CSS, '.tournament-dock {');
     expect(dock).toMatch(/position:\s*fixed/);
-    expect(dock).toMatch(/bottom:\s*0/);
-    expect(dock).toContain('height: var(--sp-tdock-now, 180px)');
-    expect(dock).toContain('var(--sp-tdock-safe, env(safe-area-inset-bottom, 0px))');
+    expect(dock).toContain('bottom: var(--sp-tdock-safe, env(safe-area-inset-bottom, 0px))');
+    expect(dock).toContain('height: calc(var(--sp-tdock-now, 70px) - var(--sp-tdock-safe, 0px))');
+    expect(dock).toContain('box-sizing: border-box');
     expect(dock).toMatch(/left:\s*0/);
     expect(dock).toMatch(/right:\s*0/);
     expect(dock).not.toMatch(/(^|[\s;{])top:/);
@@ -77,12 +83,14 @@ describe('the box is not on the felt', () => {
     );
   });
 
-  it('keeps two rendered pixels between the action and dock chrome at every desktop scale', () => {
+  it('keeps two rendered pixels between the action and dock chrome through phone zoom and desktop scale', () => {
     const shared = rule(
       DOCK_CSS,
       '.table-page--tournament,\n.table-page--tournament > .table-page__stage {'
     );
-    expect(shared).toContain('--sp-tdock-gap: calc(2px / var(--sp-desktop-fit-scale, 1))');
+    expect(shared).toMatch(
+      /--sp-tdock-gap:\s*calc\(\s*2px\s*\*\s*var\(--sp-table-menu-scale,\s*1\)\s*\/\s*var\(--sp-desktop-fit-scale,\s*1\)\s*\)/
+    );
     expect(shared).toContain('--sp-tdock-clearance: var(--sp-tdock-gap)');
     const closedStage = rule(
       DOCK_CSS,
@@ -109,6 +117,7 @@ describe('the user collapse preference reclaims space without following hand sta
   it('the felt and action bars reserve the same current dock height', () => {
     const base = rule(DOCK_CSS, '.table-page--tournament {');
     expect(base).toContain('--sp-tdock-reserve: var(--sp-tdock-now)');
+    expect(base).toContain('--sp-tdock-collapsed: 44px');
     const shared = rule(
       DOCK_CSS,
       '.table-page--tournament,\n.table-page--tournament > .table-page__stage {'
@@ -118,7 +127,7 @@ describe('the user collapse preference reclaims space without following hand sta
     );
     const collapsed = rule(DOCK_CSS, ".table-page--tournament[data-tdock='collapsed'] {");
     expect(collapsed).toContain(
-      '--sp-tdock-now: calc(var(--sp-tdock-line-h) + var(--sp-tdock-safe) + 4px)'
+      '--sp-tdock-now: calc(var(--sp-tdock-collapsed) + var(--sp-tdock-safe))'
     );
     const closed = rule(DOCK_CSS, ".table-page--tournament[data-tdock='closed'] {");
     expect(closed).toContain('--sp-tdock-now: 0px');
@@ -128,14 +137,23 @@ describe('the user collapse preference reclaims space without following hand sta
     expect(DOCK_CSS.match(/--sp-tdock-reserve:/g)).toHaveLength(1);
   });
 
-  it('uses two readable groups and the same Cobalt tokens as the break screen', () => {
+  it('uses two readable groups and the same painted Cobalt frame as the break screen', () => {
+    const breakScreen = strip(read('src/components/table/TournamentBreakScreen.tsx'));
+    const cobaltCss = strip(read('src/components/tournament/TournamentCobalt.css'));
     expect(HUD).toContain('tournament-dock__primary');
     expect(HUD).toContain('tournament-dock__standings');
     expect(HUD).toContain("import './TournamentCobalt.css'");
-    expect(read('src/components/table/TournamentBreakScreen.tsx')).toContain(
-      'TournamentCobalt.css'
+    expect(HUD).toMatch(
+      /import\s*\{\s*TournamentCobaltFrame\s*\}\s*from '\.\/TournamentCobaltFrame'/
     );
-    expect(DOCK_CSS).toContain('var(--cobalt-surface)');
+    expect(HUD).toContain('<TournamentCobaltFrame />');
+    expect(breakScreen).toContain('TournamentCobalt.css');
+    expect(breakScreen).toContain("from '../tournament/TournamentCobaltFrame'");
+    expect(breakScreen).toContain('<TournamentCobaltFrame variant="break" />');
+    const chrome = rule(cobaltCss, '.tournament-cobalt__chrome {');
+    expect(chrome).toMatch(/position:\s*absolute/);
+    expect(chrome).toMatch(/inset:\s*0/);
+    expect(chrome).toMatch(/pointer-events:\s*none/);
     expect(DOCK_CSS).toContain('var(--cobalt-text)');
     expect(DOCK_CSS).not.toContain('tournament-rebuy-notice');
   });
