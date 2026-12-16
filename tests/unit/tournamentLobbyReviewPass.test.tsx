@@ -544,8 +544,8 @@ describe("10. the register marks the player's own row", () => {
   });
 });
 
-describe('11. the Ranking channel belongs to one mount', () => {
-  it('two mounts of one event do not share a key', () => {
+describe('11. RankingTab does not open dead tournament_players realtime channels', () => {
+  it('two mounts of one event open zero dead ranking-* postgres_changes channels', () => {
     render(
       <>
         <RankingTab {...props()} />
@@ -553,8 +553,7 @@ describe('11. the Ranking channel belongs to one mount', () => {
       </>
     );
     const ranking = channel.keys.filter((k) => k.startsWith('ranking-t-1'));
-    expect(ranking).toHaveLength(2);
-    expect(new Set(ranking).size).toBe(2);
+    expect(ranking).toHaveLength(0);
   });
 });
 
@@ -655,16 +654,15 @@ describe('MTT table identity and current observe destination', () => {
     expect(screen.getAllByText('Tap To Observe Table')).toHaveLength(6);
   });
 
-  it('observes the latest realtime assignment even before parent props catch up', () => {
-    vi.useFakeTimers();
+  it('observes the latest standings assignment when parent entries refresh while dialog is open', () => {
     const onWatchPlayer = vi.fn();
-    render(<RankingTab {...props({ onWatchPlayer })} />);
+    const initial = props({ onWatchPlayer });
+    const { rerender } = render(<RankingTab {...initial} />);
     fireEvent.click(screen.getByRole('button', { name: /^Watch Player4,/ }));
-    act(() => {
-      for (const handler of channel.handlers)
-        handler({ eventType: 'UPDATE', new: { user_id: 'u4', table_id: 'tbl-2' } });
-      vi.advanceTimersByTime(250);
-    });
+    const movedEntries = initial.entries.map((e) =>
+      e.user_id === 'u4' ? { ...e, table_id: 'tbl-2' } : e
+    );
+    rerender(<RankingTab {...initial} entries={movedEntries} />);
     fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
     expect(onWatchPlayer).toHaveBeenCalledWith('tbl-2', 'Table 2', {
       tournamentId: props().tournament.id,
@@ -673,17 +671,13 @@ describe('MTT table identity and current observe destination', () => {
     });
   });
 
-  it('uses a move received before the display batch flushes', () => {
-    vi.useFakeTimers();
+  it('opens zero dead tournament_players realtime handlers while keeping props-driven observation live', () => {
     const onWatchPlayer = vi.fn();
     render(<RankingTab {...props({ onWatchPlayer })} />);
+    expect(channel.handlers).toHaveLength(0);
     fireEvent.click(screen.getByRole('button', { name: /^Watch Player4,/ }));
-    act(() => {
-      for (const handler of channel.handlers)
-        handler({ eventType: 'UPDATE', new: { user_id: 'u4', table_id: 'tbl-2' } });
-    });
     fireEvent.click(screen.getByRole('button', { name: 'Watch' }));
-    expect(onWatchPlayer).toHaveBeenCalledWith('tbl-2', 'Table 2', {
+    expect(onWatchPlayer).toHaveBeenCalledWith('tbl-1', 'Table 1', {
       tournamentId: props().tournament.id,
       userId: 'u4',
       username: 'Player4',

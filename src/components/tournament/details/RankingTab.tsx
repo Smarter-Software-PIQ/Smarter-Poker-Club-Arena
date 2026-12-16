@@ -71,14 +71,12 @@ import {
  * gets it right. Degrades to plain rendering where unsupported.
  */
 
-import React, { useCallback, useEffect, useId, useMemo, useRef, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createPortal } from 'react-dom';
-import { masterBus } from '../../../core/MasterBus';
 import { tournamentChipRanks } from '../../../utils/tournamentChipRanks';
 import { useToast } from '../../common/Toast';
 import { useIsMounted } from '../../../hooks/useIsMounted';
 import { useMasterBusSubscription } from '../../../hooks/useMasterBusSubscription';
-import { reportError } from '../../../utils/errorReporter';
 import { readCommittedTournamentBlinds } from '../../../utils/committedTournamentBlinds';
 import { isRecordedSatelliteQualifier } from '../../../utils/satelliteQualification';
 import { useMyPlayers } from './useMyPlayers';
@@ -588,8 +586,6 @@ function RankingTabForTournament({
   const awardUnitCents = tournamentRowUnitCents(tournament);
   const toast = useToast();
   const isMounted = useIsMounted();
-  /** Distinguishes this mount's realtime channel; see the subscription effect. */
-  const channelInstance = useId();
 
   const [overlay, setOverlay] = useState<Map<string, EntryPatch>>(() => new Map());
   const [pulses, setPulses] = useState<Map<string, Pulse>>(() => new Map());
@@ -604,10 +600,6 @@ function RankingTabForTournament({
   /** One-tap preference: show Chips on top or Big Blinds on top. */
   const [displayMode, setDisplayMode] = useState<RankingDisplayMode>(() =>
     readRankingDisplayMode()
-  );
-  /** Realtime channel health indicator (quiet when live, visible when reconnecting). */
-  const [liveStatus, setLiveStatus] = useState<'connecting' | 'live' | 'reconnecting'>(
-    'connecting'
   );
   /** Temporarily highlights a row scrolled into view by Jump To Me / Jump To Row. */
   const [jumpTargetId, setJumpTargetId] = useState<string | null>(null);
@@ -737,91 +729,9 @@ function RankingTabForTournament({
     };
   }, []);
 
-  // ── realtime: chip movement and eliminations ────────────────────────────────
-  useEffect(() => {
-    if (!tournamentId) return;
-
-    /* ONE CHANNEL PER MOUNT (2026-10-04 review pass). This was
-       `ranking-${tournamentId}`, and MasterBus hands the SAME channel to every
-       holder of a key. The lobby can be mounted twice on one event - the
-       in-game popup stays mounted after it is closed, and a lobby tab or the
-       route can be open beside it - and supabase-js sends postgres_changes
-       bindings in the JOIN: the second mount's `.on()` lands on a channel
-       that has already joined and receives nothing, with no error anywhere.
-       TournamentDetails fixed exactly this for its own channel on 2026-08-30;
-       this tab kept the shared key. */
-    const channelKey = `ranking-${tournamentId}-${channelInstance.replace(/[^a-zA-Z0-9]/g, '')}`;
-    let channel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
-
-    try {
-      channel = masterBus.getOrCreateChannel(channelKey);
-      channel
-        .on(
-          'postgres_changes',
-          {
-            event: '*',
-            schema: 'public',
-            table: 'tournament_players',
-            filter: `tournament_id=eq.${tournamentId}`,
-          },
-          (payload: { eventType: string; new?: Record<string, unknown> }) => {
-            const row = payload?.new as
-              | {
-                  user_id?: string;
-                  chips?: number;
-                  status?: string;
-                  position?: number | null;
-                  table_id?: string | null;
-                }
-              | undefined;
-            if (!row?.user_id) return;
-            if (payload.eventType === 'DELETE') return;
-
-            /* Only fields the payload actually carried. An absent key is never
-               written, so a partial row can NEVER blank a column that the
-               props already hold - the exact way this lobby has broken before. */
-            const patch: EntryPatch = {};
-            if (typeof row.chips === 'number' && Number.isFinite(row.chips))
-              patch.chips = row.chips;
-            if (typeof row.status === 'string')
-              patch.status = row.status as TournamentEntry['status'];
-            if (
-              typeof row.position === 'number' &&
-              Number.isFinite(row.position) &&
-              row.position > 0
-            )
-              patch.position = row.position;
-            if (row.table_id !== undefined) patch.table_id = row.table_id;
-            if (Object.keys(patch).length === 0) return;
-
-            queuePatch(row.user_id, patch);
-          }
-        )
-        .subscribe((status: string, err?: Error) => {
-          if (status === 'SUBSCRIBED') {
-            if (isMounted.current) setLiveStatus('live');
-            return;
-          }
-          if (status === 'CHANNEL_ERROR' || status === 'TIMED_OUT' || status === 'CLOSED') {
-            if (isMounted.current) setLiveStatus('reconnecting');
-          }
-          // A channel that will not connect costs this tab its flashes and
-          // nothing else. Report it; do not put it on the player's screen.
-          if (status === 'CHANNEL_ERROR' && err) {
-            reportError(err?.message || err, 'RankingTab.Realtime_channel_error');
-          }
-        });
-    } catch (err) {
-      if (isMounted.current) setLiveStatus('reconnecting');
-      reportError(err, 'RankingTab.Realtime_subscribe_failed');
-    }
-
-    return () => {
-      if (channel) {
-        masterBus.removeRegisteredChannel(channelKey, channel);
-      }
-    };
-  }, [tournamentId, queuePatch, channelInstance, isMounted]);
+  // tournament_players is not in the supabase_realtime publication; standings
+  // updates arrive through parent TournamentDetails (subscribeTournamentStandings)
+  // and PLAYER_ELIMINATED MasterBus events below without opening a dead channel.
 
   // The engine announces eliminations on the bus faster than Postgres
   // replication delivers them, and this is the one change a ranking board must
@@ -938,11 +848,36 @@ function RankingTabForTournament({
   const downlineIds = myPlayers.downlineIds;
 
   /* The previous stack for every player on the board, refreshed AFTER each
-     render so an incoming patch can still read the value it is replacing. */
+     render. When parent standings props deliver a chip change, trigger the
+     directional chip-delta pulse directly so live updates flash without any
+     dead postgres_changes subscription. */
   useEffect(() => {
     const seen = lastChips.current;
+    const flashes = new Map<string, Pulse>();
+    if (seen.size > 0) {
+      for (const e of merged) {
+        const nextChips = Number(e.chips) || 0;
+        const before = seen.get(e.user_id);
+        if (typeof before === 'number' && nextChips !== before) {
+          const amount = nextChips - before;
+          flashes.set(e.user_id, {
+            dir: amount > 0 ? 1 : -1,
+            amount,
+            rankDelta: 0,
+          });
+          armPulse(e.user_id);
+        }
+      }
+    }
     for (const e of merged) seen.set(e.user_id, Number(e.chips) || 0);
-  }, [merged]);
+    if (flashes.size > 0 && isMounted.current) {
+      setPulses((prev) => {
+        const next = new Map(prev);
+        for (const [id, pulse] of flashes) next.set(id, pulse);
+        return next;
+      });
+    }
+  }, [merged, armPulse, isMounted]);
 
   /* Track rank movements across updates so rows that climbed or dropped show a
      transient ▲ / ▼ indicator without shifting layout. */
@@ -1506,14 +1441,6 @@ function RankingTabForTournament({
             <span className="tl-badge" title="Big Blind Ante">
               {' '}
               BBA
-            </span>
-          )}
-          {!isFinished && liveStatus !== 'connecting' && (
-            <span
-              className={`rk-live-dot${liveStatus === 'reconnecting' ? ' rk-live-dot--warn' : ''}`}
-              role="status"
-            >
-              {liveStatus === 'live' ? 'Live' : 'Reconnecting'}
             </span>
           )}
         </h3>

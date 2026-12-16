@@ -556,6 +556,8 @@ export function DealFlight({
               '--origin-y': `${card.originY}%`,
               '--target-x': `${card.targetX}%`,
               '--target-y': `${card.targetY}%`,
+              '--delta-x': `${card.originX - card.targetX}cqw`,
+              '--delta-y': `${card.originY - card.targetY}cqh`,
               '--delay': `${(card.delay - startOffset) / rate}ms`,
               animationPlayState: paused ? 'paused' : undefined,
             } as React.CSSProperties

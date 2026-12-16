@@ -4,7 +4,11 @@ import { resolve } from 'node:path';
 import ts from 'typescript';
 import { winningCardAwardResetAt } from '../src/utils/winningCardTiming';
 afterEach(() => vi.useRealTimers());
-import { HAND_COMPLETION as H, handCompletionHoldMs } from '../src/config/handCompletionSpec';
+import {
+  HAND_COMPLETION as H,
+  handCompletionHoldMs,
+  showdownDisplayBeatMs,
+} from '../src/config/handCompletionSpec';
 const source = readFileSync(resolve(__dirname, '../src/pages/TablePage.tsx'), 'utf8');
 const handler = (event: string, next: string) =>
   source.slice(
@@ -73,15 +77,24 @@ it('the actual waiting-strip clear is immediate and never restores itself', () =
 });
 
 it.each([1, 2])(
-  'the full extra winning-card read survives a longer pot animation at speed %s',
+  'the full extra winning-card read survives a longer pot animation at speed %s without double-counting after ship',
   (speed) => {
+    // Post Dan 2026-11-06: TablePage adds showdownDisplayBeatMs(...) * speed into
+    // shipDelayMs BEFORE potAwardAnimEndAtRef.current, so awardEndAt already includes
+    // the +1500ms winning-card display beat. winningCardAwardResetAt adds only the
+    // 400ms float tail (POT_PUSH_MS 1100 - 700 chip flight), never a second +1500ms.
+    const preShipBeat = showdownDisplayBeatMs({ wentToShowdown: true }) * speed;
     for (const baseHold of [3500, 5500]) {
-      for (const awardEndAt of [1000, 3600, 4300, 9000]) {
-        const before = Math.max(baseHold * speed, awardEndAt + 400);
-        const after = Math.max(
-          (baseHold + 1500) * speed,
-          winningCardAwardResetAt(awardEndAt, { wentToShowdown: true, ritRuns: 1, speed })
-        );
+      for (const preBeatAwardEndAt of [1000, 3600, 4300, 9000]) {
+        const before = Math.max(baseHold * speed, preBeatAwardEndAt + 400);
+        const actualAwardEndAt = preBeatAwardEndAt + preShipBeat;
+        const resetAt = winningCardAwardResetAt(actualAwardEndAt, {
+          wentToShowdown: true,
+          ritRuns: 1,
+          speed,
+        });
+        expect(resetAt).toBe(actualAwardEndAt + 400);
+        const after = Math.max((baseHold + 1500) * speed, resetAt);
         expect(after - before).toBe(1500 * speed);
       }
     }

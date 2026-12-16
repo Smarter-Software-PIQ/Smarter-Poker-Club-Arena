@@ -54,7 +54,7 @@ import { initMasterBus } from './core/MasterBus';
 import { initIdentityDNA } from './core/IdentityDNA';
 import { initWebVitals } from './core/WebVitals';
 import SystemOffline from './core/SystemOffline';
-import { ErrorBoundary } from './components/common';
+import ErrorBoundary from './components/common/ErrorBoundary';
 import { captureClientError, reportError, reportWarning } from './utils/errorReporter';
 import { hasLocalSession } from './lib/authUtils';
 // One source of truth for where this bundle lives (web sub-path or native

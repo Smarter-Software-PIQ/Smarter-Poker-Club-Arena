@@ -27,7 +27,7 @@
  * sight of every one they collected. The realistic ceiling is the table size.
  */
 
-import { useCallback, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 
 export interface AnimationQueue<T> {
   /** The item currently being shown, or null when idle. */
@@ -36,6 +36,8 @@ export interface AnimationQueue<T> {
   enqueue: (item: T) => void;
   /** The current item finished — advance to the next, if any. */
   complete: () => void;
+  /** Clear any queued items and cancel any pending advance timer. */
+  reset: () => void;
   /** How many are still waiting behind `current`. Useful for a "+2 more" hint. */
   pending: number;
 }
@@ -49,8 +51,28 @@ export function useAnimationQueue<T>(): AnimationQueue<T> {
   // a stale value when two broadcasts land in the same tick — which is the one
   // case this hook exists for.
   const busyRef = useRef(false);
+  const advanceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const mountedRef = useRef(true);
+
+  const clearAdvanceTimer = useCallback(() => {
+    if (advanceTimerRef.current !== null) {
+      clearTimeout(advanceTimerRef.current);
+      advanceTimerRef.current = null;
+    }
+  }, []);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+      clearAdvanceTimer();
+      queueRef.current = [];
+      busyRef.current = false;
+    };
+  }, [clearAdvanceTimer]);
 
   const enqueue = useCallback((item: T) => {
+    if (!mountedRef.current) return;
     if (!busyRef.current) {
       busyRef.current = true;
       setCurrent(item);
@@ -61,6 +83,7 @@ export function useAnimationQueue<T>(): AnimationQueue<T> {
   }, []);
 
   const complete = useCallback(() => {
+    clearAdvanceTimer();
     const next = queueRef.current.shift();
     setPending(queueRef.current.length);
     if (next === undefined) {
@@ -73,8 +96,20 @@ export function useAnimationQueue<T>(): AnimationQueue<T> {
     // entrance animation — the second knockout would inherit the first one's
     // mid-flight state instead of playing from the top.
     setCurrent(null);
-    setTimeout(() => setCurrent(next), 0);
-  }, []);
+    advanceTimerRef.current = setTimeout(() => {
+      advanceTimerRef.current = null;
+      if (!mountedRef.current) return;
+      setCurrent(next);
+    }, 0);
+  }, [clearAdvanceTimer]);
 
-  return { current, enqueue, complete, pending };
+  const reset = useCallback(() => {
+    clearAdvanceTimer();
+    queueRef.current = [];
+    busyRef.current = false;
+    setPending(0);
+    setCurrent(null);
+  }, [clearAdvanceTimer]);
+
+  return { current, enqueue, complete, reset, pending };
 }

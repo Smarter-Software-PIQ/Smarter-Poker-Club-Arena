@@ -44,10 +44,6 @@ const INVENTORY: Record<string, { count: number; why: string }> = {
     count: 1,
     why: 'break countdown display clock',
   },
-  'src/components/tournament/TournamentClock.tsx': {
-    count: 2,
-    why: 'level countdown clock, and a 30 s read because tournament_players is not published, so its channel delivers nothing',
-  },
   'src/core/MasterBus.ts': {
     count: 1,
     why: 'channel health monitor, not a data read',

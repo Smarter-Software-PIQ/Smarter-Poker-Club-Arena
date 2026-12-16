@@ -62,7 +62,7 @@ import {
  * both wrong here.
  */
 
-import { useState, useEffect, useRef, useMemo, useCallback } from 'react';
+import { memo, useState, useEffect, useRef, useMemo, useCallback } from 'react';
 import { useParams, useLocation, Link } from 'react-router-dom';
 /* Dan 2026-08-28: this page renders BOTH as the /tournaments/:id route and
    inside a MultiTablePage lobby tab (tournamentIdOverride). In the tab, a hop
@@ -184,16 +184,7 @@ const detailsOutage = backgroundReadOutage('TournamentDetails.Failed_to_load_tou
  * browse and register for a tournament while their other tables keep dealing.
  * Route usage is unchanged: without the prop the id comes from useParams.
  */
-export default function TournamentDetails({
-  tournamentIdOverride,
-  suppressAutoOpenTable = false,
-  searchOverride,
-  onClose,
-  currentTableId,
-  followedPlayer,
-  inLobbyTab = false,
-  requestedTab,
-}: {
+interface TournamentDetailsProps {
   tournamentIdOverride?: string;
   suppressAutoOpenTable?: boolean;
   searchOverride?: string;
@@ -202,7 +193,26 @@ export default function TournamentDetails({
   followedPlayer?: FollowTournamentPlayer;
   inLobbyTab?: boolean;
   requestedTab?: { tab: string; seq: number };
-} = {}) {
+  /**
+   * When false (e.g. embedded in a background MultiTablePage lobby tab),
+   * background polling and standings auto-refetches pause until the tab
+   * becomes visible again, at which point one quiet refresh catches up.
+   */
+  isVisible?: boolean;
+}
+
+const TournamentDetailsBody = memo(function TournamentDetailsBody({
+  tournamentIdOverride,
+  suppressAutoOpenTable = false,
+  searchOverride,
+  onClose,
+  currentTableId,
+  followedPlayer,
+  inLobbyTab = false,
+  requestedTab,
+  isVisible = true,
+  authUser: user,
+}: TournamentDetailsProps & { authUser: ReturnType<typeof useAuthUser>['user'] }) {
   const mttStartHold = useTournamentStartHold();
   const [showMttUpdateModal, setShowMttUpdateModal] = useState(false);
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration(
@@ -226,7 +236,9 @@ export default function TournamentDetails({
    * a tournament parameter is how the two mounts drift apart.
    */
   const search = searchOverride !== undefined ? searchOverride : location.search;
-  const { user } = useAuthUser();
+  const isVisibleRef = useRef(isVisible);
+  isVisibleRef.current = isVisible;
+  const prevVisibleRef = useRef(isVisible);
   const toast = useToast();
 
   const [tournament, setTournament] = useState<Tournament | null>(null);
@@ -535,8 +547,8 @@ export default function TournamentDetails({
       setLateRegCountdown(`${levelsRemaining} Level${levelsRemaining !== 1 ? 's' : ''} Remaining`);
     };
     tick();
-    // Only arm the interval if the window is still open after the initial check.
-    if (active) {
+    // Only arm the interval while visible and the window is still open.
+    if (active && isVisible) {
       // Every 10 seconds: fast enough for a level flip, cheap enough to ignore.
       lateRegTimerRef.current = setInterval(tick, 10000);
     }
@@ -549,6 +561,7 @@ export default function TournamentDetails({
     };
   }, [
     tournamentId,
+    isVisible,
     tournament?.status,
     (tournament as unknown as { current_level?: number } | null)?.current_level,
     (tournament as unknown as { late_reg_levels?: number } | null)?.late_reg_levels,
@@ -699,151 +712,9 @@ export default function TournamentDetails({
           }
         }
       )
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'tournament_players',
-          filter: `tournament_id=eq.${tournamentId}`,
-        },
-        (payload) => {
-          if (!isCurrent()) return;
-          if (payload.eventType === 'INSERT' && payload.new) {
-            // New player registered.
-            //
-            // The realtime row carries every COLUMN of tournament_players, so
-            // registered_at / rebuys / add_on ride along and the contract
-            // fields stay populated. It cannot carry the profiles embed, so
-            // `avatar_url` and `player_code` are null until the next full
-            // load; both entry and ranking rows use initials until that
-            // owning reload hydrates the joined profile.
-            const newPlayer = payload.new as {
-              id: string;
-              user_id: string;
-              username?: string | null;
-              chips?: number;
-              status: string;
-              position?: number | null;
-              prize?: number | null;
-              bounty_winnings?: number | null;
-              table_id?: string | null;
-              registered_at?: string | null;
-              rebuys?: number | null;
-              add_on?: boolean | null;
-              is_satellite_qualifier?: boolean | null;
-            };
-            patchEntries((prev) => {
-              /**
-               * DE-DUP (added 2026-08-26).
-               *
-               * The register path reloads entries at +50ms and again on
-               * TOURNAMENT_UPDATED (500ms debounce), and this Postgres INSERT
-               * commonly lands AFTER one of those has already put the row in
-               * state. Appending unconditionally put the same `id` in twice,
-               * and downstream that is not merely cosmetic:
-               *   - EntriesTab and RankingTab both key on `entry.id`, so React
-               *     logs "two children with the same key";
-               *   - EntriesTab derives `reentryIds` by spotting a second row
-               *     for one player, so the duplicate drew an **RE** badge on
-               *     somebody who had entered exactly once;
-               *   - the Entries count and the unique-players stat read high
-               *     until the next full load.
-               */
-              if (prev.some((e) => e.id === newPlayer.id)) return prev;
-              return [
-                ...prev,
-                {
-                  id: newPlayer.id,
-                  user_id: newPlayer.user_id,
-                  username: newPlayer.username || 'Player',
-                  avatar_url: null,
-                  player_code: null,
-                  // BUG FIX: do NOT read tournament.starting_chips here - this
-                  // handler is in a closure that captured `tournament` when the
-                  // effect ran (tournamentId dep), which may be null if the
-                  // subscription was set up before loadTournament completed.
-                  // Use newPlayer.chips if present; the next loadTournament()
-                  // call (triggered by TOURNAMENT_UPDATED) hydrates the rest.
-                  chips: newPlayer.chips || 0,
-                  position: newPlayer.position || undefined,
-                  prize:
-                    newPlayer.prize !== null &&
-                    newPlayer.prize !== undefined &&
-                    Number.isFinite(Number(newPlayer.prize))
-                      ? Number(newPlayer.prize)
-                      : undefined,
-                  bounty_winnings: Number(newPlayer.bounty_winnings) || 0,
-                  status: newPlayer.status as TournamentEntry['status'],
-                  table_id: newPlayer.table_id || null,
-                  created_at: newPlayer.registered_at ?? null,
-                  rebuys: Number(newPlayer.rebuys) || 0,
-                  add_ons: newPlayer.add_on ? 1 : 0,
-                  is_satellite_qualifier: Boolean(newPlayer.is_satellite_qualifier),
-                },
-              ];
-            });
-          } else if (payload.eventType === 'UPDATE' && payload.new) {
-            // Player status, chips, rebuy or add-on updated. A rebuy IS an
-            // UPDATE on this row, so carrying the two counters here is what
-            // keeps the Entries tab honest between full loads.
-            const updatedPlayer = payload.new as {
-              id: string;
-              user_id: string;
-              username?: string | null;
-              chips?: number;
-              status: string;
-              position?: number | null;
-              prize?: number | null;
-              bounty_winnings?: number | null;
-              table_id?: string | null;
-              rebuys?: number | null;
-              add_on?: boolean | null;
-              is_satellite_qualifier?: boolean | null;
-            };
-            patchEntries((prev) =>
-              prev.map((e) =>
-                e.id === updatedPlayer.id
-                  ? {
-                      ...e,
-                      chips: updatedPlayer.chips,
-                      status: updatedPlayer.status as TournamentEntry['status'],
-                      position: updatedPlayer.position || undefined,
-                      prize:
-                        updatedPlayer.prize !== undefined && updatedPlayer.prize !== null
-                          ? Number(updatedPlayer.prize)
-                          : e.prize,
-                      bounty_winnings:
-                        updatedPlayer.bounty_winnings != null
-                          ? Number(updatedPlayer.bounty_winnings) || 0
-                          : e.bounty_winnings,
-                      table_id:
-                        updatedPlayer.table_id !== undefined ? updatedPlayer.table_id : e.table_id,
-                      rebuys:
-                        updatedPlayer.rebuys !== undefined && updatedPlayer.rebuys !== null
-                          ? Number(updatedPlayer.rebuys) || 0
-                          : e.rebuys,
-                      is_satellite_qualifier:
-                        updatedPlayer.is_satellite_qualifier !== undefined &&
-                        updatedPlayer.is_satellite_qualifier !== null
-                          ? Boolean(updatedPlayer.is_satellite_qualifier)
-                          : e.is_satellite_qualifier,
-                      add_ons:
-                        updatedPlayer.add_on !== undefined && updatedPlayer.add_on !== null
-                          ? updatedPlayer.add_on
-                            ? 1
-                            : 0
-                          : e.add_ons,
-                    }
-                  : e
-              )
-            );
-          } else if (payload.eventType === 'DELETE' && payload.old) {
-            // Player unregistered or eliminated
-            patchEntries((prev) => prev.filter((e) => e.id !== (payload.old as { id: string }).id));
-          }
-        }
-      )
+      // tournament_players is not in the supabase_realtime publication;
+      // standings changes arrive via subscribeTournamentStandings and
+      // PLAYER_ELIMINATED MasterBus events (which still update via patchEntries).
       .on(
         'postgres_changes',
         {
@@ -1044,7 +915,7 @@ export default function TournamentDetails({
     if (status === 'COMPLETED' || status === 'CANCELLED') return;
 
     const refresh = () => {
-      if (document.hidden) return;
+      if (document.hidden || !isVisibleRef.current) return;
       // A stalled network backs the timer off; a visible tab or `online` wakes it.
       if (!detailsOutage.ready()) return;
       void loadTournament(undefined, { quiet: true });
@@ -1062,11 +933,11 @@ export default function TournamentDetails({
       return 60_000;
     })();
 
-    const timer = setInterval(refresh, intervalMs);
+    const timer = isVisible ? setInterval(refresh, intervalMs) : null;
     /* Coming back to the tab is the single most likely moment for the card to
        be wrong, and the cheapest moment to fix it. */
     const onVisible = () => {
-      if (document.hidden) return;
+      if (document.hidden || !isVisibleRef.current) return;
       detailsOutage.wake();
       refresh();
     };
@@ -1075,14 +946,26 @@ export default function TournamentDetails({
     window.addEventListener('online', onVisible);
 
     return () => {
-      clearInterval(timer);
+      if (timer) clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
       window.removeEventListener('online', onVisible);
     };
     // `start_time` is in the deps because it decides the cadence: an event
     // rescheduled while the card is open must re-arm against its new clock.
-  }, [tournamentId, user?.id, tournament?.status, tournament?.start_time]);
+  }, [tournamentId, user?.id, tournament?.status, tournament?.start_time, isVisible]);
+
+  // Catch up with one quiet refresh when an embedded multi-table lobby tab
+  // returns from hidden (`isVisible: false -> true`).
+  useEffect(() => {
+    const wasVisible = prevVisibleRef.current;
+    prevVisibleRef.current = isVisible;
+    if (!wasVisible && isVisible && tournamentId) {
+      detailsOutage.wake();
+      void loadTournament(undefined, { quiet: true });
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [isVisible, tournamentId]);
 
   /**
    * Registration status, recomputed whenever the entry list moves.
@@ -1130,8 +1013,8 @@ export default function TournamentDetails({
     const readSnapshot = async () => {
       let complete = true;
       owner.tournamentPatches = [];
-      owner.entryPatches = null;
-      owner.tablePatches = null;
+      owner.entryPatches = [];
+      owner.tablePatches = [];
       try {
         const readTournamentOnce = () =>
           runWithRequestDeadline(
@@ -1139,23 +1022,70 @@ export default function TournamentDetails({
               tournamentService.getTournament(tournamentId, { throwOnError: true, signal }),
             { signal: owner.controller.signal }
           );
-        let result: Tournament | null;
-        try {
-          result = await readTournamentOnce();
-        } catch (err) {
-          if (isServerTerminatedRosterTimeout(err) && (!getIsMounted || getIsMounted())) {
-            await waitForTransientReadRetry(
-              computeRosterRetryDelay(0, 350, 1_500),
-              owner.controller.signal
-            );
-            if (getIsMounted && !getIsMounted()) return;
-            result = await readTournamentOnce();
-          } else {
+        const readTournamentWithRetry = async (): Promise<Tournament | null> => {
+          try {
+            return await readTournamentOnce();
+          } catch (err) {
+            if (isServerTerminatedRosterTimeout(err) && (!getIsMounted || getIsMounted())) {
+              await waitForTransientReadRetry(
+                computeRosterRetryDelay(0, 350, 1_500),
+                owner.controller.signal
+              );
+              if (getIsMounted && !getIsMounted()) return null;
+              return await readTournamentOnce();
+            }
             throw err;
           }
-        }
+        };
+        const readStandings = () =>
+          readTournamentStandings(
+            tournamentId,
+            'id, user_id, username, chips, status, position, prize, bounty_winnings, table_id, registered_at, rebuys, add_on, is_satellite_qualifier, profile:profiles!user_id(player_number, avatar_url:arena_avatar_url)',
+            false,
+            owner.controller.signal
+          ).catch((err) => ({ data: null, error: err }));
+        const readTables = () =>
+          runWithRequestDeadline(
+            (signal) =>
+              supabase
+                .from('tables')
+                .select('id, name, status, max_players, current_players, small_blind, big_blind')
+                .eq('tournament_id', tournamentId)
+                /**
+                 * SOFT-DELETED TABLES ARE NOT WATCHABLE (added 2026-08-26).
+                 *
+                 * This query feeds BOTH `featuredTableId` and TablesTab, so a
+                 * deleted row could win the busiest-table sort and the WATCH button
+                 * — and the `?watch=1` intent — would open a felt that no longer
+                 * exists. `featuredTableId`'s `status !== 'closed'` guard does not
+                 * exclude it: a soft-deleted table very often still reads
+                 * `status = 'running'`. TournamentPage was fixed for exactly this
+                 * on 2026-08-25; the details page, which is where Dan's WATCH
+                 * button actually lives, was not.
+                 *
+                 * `.not(..., 'is', true)` rather than `.eq(..., false)` because the
+                 * column is NULLABLE — verified against production, where the split
+                 * is 81,352 false / 43 true / 0 null but the schema still permits
+                 * null, and `.eq(false)` would silently drop any row that acquires
+                 * one.
+                 */
+                .not('is_deleted', 'is', true)
+                .abortSignal(signal),
+            { signal: owner.controller.signal }
+          ).catch((err) => ({ data: null, error: err }));
+
+        // Parallelize tournament header, standings, and tables reads in one RTT
+        // instead of 3 serial REST waterfalls.
+        const [result, standingsResult, tablesResult] = await Promise.all([
+          readTournamentWithRetry(),
+          readStandings(),
+          readTables(),
+        ]);
         if (getIsMounted && !getIsMounted()) return;
-        const data = owner.tournamentPatches.reduce((previous, patch) => patch(previous), result);
+        const data = (owner.tournamentPatches ?? []).reduce(
+          (previous, patch) => patch(previous),
+          result
+        );
         owner.tournamentPatches = null;
         setTournament(data);
 
@@ -1176,15 +1106,7 @@ export default function TournamentDetails({
            * is `add_ons: number`, so it collapses to 0 or 1 here rather than
            * pretending the database records how many.
            */
-          owner.entryPatches = [];
-          const { data: playersData, error } = await readTournamentStandings(
-            data.id,
-            'id, user_id, username, chips, status, position, prize, bounty_winnings, table_id, registered_at, rebuys, add_on, is_satellite_qualifier, profile:profiles!user_id(player_number, avatar_url:arena_avatar_url)',
-            false,
-            owner.controller.signal
-          );
-
-          if (getIsMounted && !getIsMounted()) return;
+          const { data: playersData, error } = standingsResult;
 
           if (!error && playersData) {
             const recoveredEntries = playersData.map(
@@ -1230,7 +1152,7 @@ export default function TournamentDetails({
                 };
               }
             );
-            const currentEntries = owner.entryPatches.reduce(
+            const currentEntries = (owner.entryPatches ?? []).reduce(
               (previous, patch) => patch(previous),
               recoveredEntries
             );
@@ -1252,7 +1174,7 @@ export default function TournamentDetails({
             );
           }
 
-          /* Fetch tournament tables.
+          /* Apply tournament tables when the event is watchable.
            `isLateStatus` as well as RUNNING (2026-08-30): a LATE_REG event has
            players at tables, and reading only RUNNING left `tables` empty for
            it — which meant no featured table, so no WATCH button, and an empty
@@ -1265,35 +1187,7 @@ export default function TournamentDetails({
             ((data.status === 'REGISTERING' || data.status === 'ANNOUNCED') &&
               isSeatFirstTournamentFormat(data))
           ) {
-            owner.tablePatches = [];
-            const { data: tablesData, error: tablesErr } = await runWithRequestDeadline(
-              (signal) =>
-                supabase
-                  .from('tables')
-                  .select('id, name, status, max_players, current_players, small_blind, big_blind')
-                  .eq('tournament_id', data.id)
-                  /**
-                   * SOFT-DELETED TABLES ARE NOT WATCHABLE (added 2026-08-26).
-                   *
-                   * This query feeds BOTH `featuredTableId` and TablesTab, so a
-                   * deleted row could win the busiest-table sort and the WATCH button
-                   * — and the `?watch=1` intent — would open a felt that no longer
-                   * exists. `featuredTableId`'s `status !== 'closed'` guard does not
-                   * exclude it: a soft-deleted table very often still reads
-                   * `status = 'running'`. TournamentPage was fixed for exactly this
-                   * on 2026-08-25; the details page, which is where Dan's WATCH
-                   * button actually lives, was not.
-                   *
-                   * `.not(..., 'is', true)` rather than `.eq(..., false)` because the
-                   * column is NULLABLE — verified against production, where the split
-                   * is 81,352 false / 43 true / 0 null but the schema still permits
-                   * null, and `.eq(false)` would silently drop any row that acquires
-                   * one.
-                   */
-                  .not('is_deleted', 'is', true)
-                  .abortSignal(signal),
-              { signal: owner.controller.signal }
-            );
+            const { data: tablesData, error: tablesErr } = tablesResult;
             // A failed read used to be indistinguishable from "no tables": the
             // error was destructured away, `tablesData` came back null, and the
             // page showed an empty Tables tab and no WATCH button as though the
@@ -1305,7 +1199,7 @@ export default function TournamentDetails({
             }
             if (!tablesErr && (!getIsMounted || getIsMounted())) {
               setTables(
-                owner.tablePatches.reduce(
+                (owner.tablePatches ?? []).reduce(
                   (previous, patch) => patch(previous),
                   (tablesData || []) as TournamentTable[]
                 )
@@ -1375,6 +1269,7 @@ export default function TournamentDetails({
     return subscribeTournamentStandings(
       tournamentId,
       () => {
+        if (!isVisibleRef.current) return;
         void loadTournament(undefined, { quiet: true });
       },
       { minIntervalMs: 5_000 }
@@ -2688,6 +2583,12 @@ export default function TournamentDetails({
       />
     </PageErrorBoundary>
   );
+});
+
+function TournamentDetails(props: TournamentDetailsProps = {}) {
+  const { user } = useAuthUser();
+  return <TournamentDetailsBody {...props} authUser={user} />;
 }
 
+export default TournamentDetails;
 export { TournamentDetails };

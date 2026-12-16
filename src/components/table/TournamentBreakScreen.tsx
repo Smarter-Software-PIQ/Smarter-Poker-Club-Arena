@@ -181,7 +181,7 @@ function TournamentBreakBrand() {
 // COMPONENT
 // ═══════════════════════════════════════════════════════════════════════════════
 
-export function TournamentBreakScreen({
+function TournamentBreakScreenImpl({
   isVisible,
   addOnNotice,
   tableAnchorRef,
@@ -1067,4 +1067,5 @@ export function TournamentBreakScreen({
   );
 }
 
+export const TournamentBreakScreen = React.memo(TournamentBreakScreenImpl);
 export default TournamentBreakScreen;

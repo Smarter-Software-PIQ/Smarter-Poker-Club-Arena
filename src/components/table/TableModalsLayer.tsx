@@ -115,20 +115,6 @@ export interface TableModalsLayerProps {
   rakeCap: number | undefined;
   runItTwice: boolean | undefined;
   isHandInProgress: boolean;
-  /**
-   * ─── ACCEPTED AND IGNORED (audit 2026-08-25) ──────────────────────────────
-   * `boardStage`, `handNumber` and `buyInProcessingRef` below are declared
-   * here, passed by TablePage on every render, and read by NOTHING in this
-   * file — they are not in the destructuring block at the top of the
-   * component. They are left declared rather than deleted because removing a
-   * prop from this interface while TablePage still passes it is a TS2322 at
-   * the call site, and TablePage belongs to another pass. The report for this
-   * audit carries the verbatim removals for both files.
-   * @deprecated unused by this layer
-   */
-  boardStage: string;
-  /** @deprecated unused by this layer — see the note on boardStage */
-  handNumber: number | undefined;
 
   // V8 Settings
   v8Settings: UserTableSettings;
@@ -582,7 +568,9 @@ import { useSenderInviteCode } from '../../hooks/useSenderInviteCode';
 import { useSharedHandShortLink } from '../../hooks/useSharedHandShortLink';
 import { previewFromShareable } from '../../services/SharedHandLinkService';
 
-function TableModalsLayerImpl(props: TableModalsLayerProps) {
+const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
+  props: TableModalsLayerProps
+) {
   const {
     tableId,
     userId,
@@ -1646,6 +1634,31 @@ function TableModalsLayerImpl(props: TableModalsLayerProps) {
       />
     </>
   );
+});
+
+function TableModalsLayerImpl(props: TableModalsLayerProps) {
+  // Ref-forward function props into stable wrappers so React.memo on
+  // TableModalsLayerBody skips reconciling the entire 30+ modal tree on
+  // high-frequency WS/timer ticks even when a caller supplies an inline arrow.
+  const latestRef = React.useRef(props);
+  latestRef.current = props;
+  const stableCallbacksRef = React.useRef<Record<string, (...args: unknown[]) => unknown>>({});
+
+  const stabilizedProps = { ...props } as Record<string, unknown>;
+  for (const key of Object.keys(props) as Array<keyof TableModalsLayerProps>) {
+    if (key === 'safeBB') continue;
+    if (typeof props[key] === 'function') {
+      let wrapper = stableCallbacksRef.current[key];
+      if (!wrapper) {
+        wrapper = (...args: unknown[]) =>
+          (latestRef.current[key] as ((...a: unknown[]) => unknown) | undefined)?.(...args);
+        stableCallbacksRef.current[key] = wrapper;
+      }
+      stabilizedProps[key] = wrapper;
+    }
+  }
+
+  return <TableModalsLayerBody {...(stabilizedProps as unknown as TableModalsLayerProps)} />;
 }
 
 /**

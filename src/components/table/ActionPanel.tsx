@@ -6,7 +6,7 @@ import { useFitText } from '../lobby/game-cards/useFitText';
  * PokerBros specs: 70-80px buttons, 16px radius, premium polish with glows and gradients
  */
 
-import { useState, useEffect, useCallback, useRef, useMemo } from 'react';
+import { memo, useState, useEffect, useCallback, useRef, useMemo } from 'react';
 import { haptic } from '../../services/SoundService';
 import { TapHaptic } from '../haptics/TapHaptic';
 import '../../styles/table-design-tokens.css';
@@ -581,7 +581,7 @@ export function computeRaisePresets(input: RaisePresetInput): RaisePreset[] {
   ];
 }
 
-export default function ActionPanel({
+function ActionPanelImpl({
   controllerSettings,
   maxPlayers = 6,
   canFold,
@@ -2190,4 +2190,6 @@ export default function ActionPanel({
   );
 }
 
+const ActionPanel = memo(ActionPanelImpl);
 export { ActionPanel };
+export default ActionPanel;

@@ -13,6 +13,23 @@ export interface ReadTournamentStandingsOptions {
   retryDelayMs?: number;
 }
 
+type StandingsReadResult = {
+  data: Record<string, unknown>[] | null;
+  error: unknown;
+  count: number | null;
+};
+
+interface InFlightStandingsEntry {
+  promise: Promise<StandingsReadResult>;
+  controller: AbortController;
+  refCount: number;
+  createdAt: number;
+}
+
+/** Max age of an in-flight read that concurrent callers may coalesce onto. */
+const IN_FLIGHT_DEDUP_TTL_MS = 10_000;
+const inFlightStandings = new Map<string, InFlightStandingsEntry>();
+
 export function waitForTransientReadRetry(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) {
     return Promise.reject(new DOMException('The request was aborted.', 'AbortError'));
@@ -31,17 +48,14 @@ export function waitForTransientReadRetry(ms: number, signal?: AbortSignal): Pro
   });
 }
 
-/** PostgREST caps a single response. Rank requires the complete event, including
- * tables whose players happen to sort beyond the first response page.
- * The projection must include id for stable paging while the field changes. */
-export async function readTournamentStandings(
+async function fetchTournamentStandingsPages(
   tournamentId: string,
   projection: string,
-  activeOnly = false,
-  signal?: AbortSignal,
+  activeOnly: boolean,
+  includeExactCount: boolean,
+  signal: AbortSignal,
   options?: ReadTournamentStandingsOptions
-) {
-  const includeExactCount = options?.includeExactCount === true;
+): Promise<StandingsReadResult> {
   const rows: Record<string, unknown>[] = [];
   const pageSize = 1000;
   let count: number | null = null;
@@ -119,4 +133,89 @@ export async function readTournamentStandings(
     }
     cursor = lastId;
   }
+}
+
+/** PostgREST caps a single response. Rank requires the complete event, including
+ * tables whose players happen to sort beyond the first response page.
+ * The projection must include id for stable paging while the field changes.
+ * Concurrent callers with the same key coalesce onto a single in-flight read
+ * while preserving independent per-caller AbortSignal cancellation. */
+export async function readTournamentStandings(
+  tournamentId: string,
+  projection: string,
+  activeOnly = false,
+  signal?: AbortSignal,
+  options?: ReadTournamentStandingsOptions
+): Promise<StandingsReadResult> {
+  if (signal?.aborted) {
+    return {
+      data: null,
+      error: new DOMException('The request was aborted.', 'AbortError'),
+      count: null,
+    };
+  }
+  const includeExactCount = options?.includeExactCount === true;
+  const dedupKey = `${tournamentId}\0${activeOnly ? '1' : '0'}\0${includeExactCount ? '1' : '0'}\0${projection}`;
+  const now = Date.now();
+  let entry = inFlightStandings.get(dedupKey);
+  if (
+    !entry ||
+    entry.controller.signal.aborted ||
+    now - entry.createdAt >= IN_FLIGHT_DEDUP_TTL_MS
+  ) {
+    const controller = new AbortController();
+    const created: InFlightStandingsEntry = {
+      controller,
+      refCount: 0,
+      createdAt: now,
+      promise: fetchTournamentStandingsPages(
+        tournamentId,
+        projection,
+        activeOnly,
+        includeExactCount,
+        controller.signal,
+        options
+      ).finally(() => {
+        if (inFlightStandings.get(dedupKey) === created) {
+          inFlightStandings.delete(dedupKey);
+        }
+      }),
+    };
+    inFlightStandings.set(dedupKey, created);
+    entry = created;
+  }
+  const activeEntry = entry;
+  activeEntry.refCount += 1;
+
+  if (!signal) {
+    const result = await activeEntry.promise;
+    return { ...result, data: result.data ? [...result.data] : null };
+  }
+
+  return new Promise<StandingsReadResult>((resolve) => {
+    let settled = false;
+    const onAbort = () => {
+      if (settled) return;
+      settled = true;
+      activeEntry.refCount = Math.max(0, activeEntry.refCount - 1);
+      if (activeEntry.refCount === 0) {
+        if (inFlightStandings.get(dedupKey) === activeEntry) {
+          inFlightStandings.delete(dedupKey);
+        }
+        activeEntry.controller.abort();
+      }
+      resolve({
+        data: null,
+        error: new DOMException('The request was aborted.', 'AbortError'),
+        count: null,
+      });
+    };
+    signal.addEventListener('abort', onAbort, { once: true });
+    void activeEntry.promise.then((result) => {
+      if (settled) return;
+      settled = true;
+      signal.removeEventListener('abort', onAbort);
+      resolve({ ...result, data: result.data ? [...result.data] : null });
+    });
+  });
 }

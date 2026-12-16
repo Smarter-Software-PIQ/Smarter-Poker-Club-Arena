@@ -618,7 +618,7 @@ describe('Item 10 - busting holds action so the rebuy can be offered', () => {
     const raw = read(TABLE_PAGE);
     const from = raw.indexOf('// Tournament bust / rebuy & elimination watcher');
     expect(from).toBeGreaterThan(-1);
-    const to = raw.indexOf('const rebuyCheck = await tournamentService.canRebuy', from);
+    const to = raw.indexOf('tournamentService.canRebuy(tableState.tournamentId!, userId)', from);
     expect(to).toBeGreaterThan(from);
     const tourneyWatcher = code(raw.slice(from, to));
 

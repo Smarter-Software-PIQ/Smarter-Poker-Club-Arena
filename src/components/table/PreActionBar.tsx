@@ -3,7 +3,7 @@
  * Allows players to queue actions before it's their turn
  */
 
-import { useRef, useCallback, useEffect, type MutableRefObject } from 'react';
+import { memo, useRef, useCallback, useEffect, type MutableRefObject } from 'react';
 import './PreActionBar.css';
 import { TapHaptic } from '../haptics/TapHaptic';
 import { formatBigBlinds, formatTableChips } from '../../utils/format';
@@ -36,7 +36,7 @@ interface PreActionBarProps {
   >;
 }
 
-export default function PreActionBar({
+function PreActionBarImpl({
   canCheck,
   isMyTurn,
   preAction,
@@ -296,4 +296,6 @@ export default function PreActionBar({
   );
 }
 
+const PreActionBar = memo(PreActionBarImpl);
 export { PreActionBar };
+export default PreActionBar;
