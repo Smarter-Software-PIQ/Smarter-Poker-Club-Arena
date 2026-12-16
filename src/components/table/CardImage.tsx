@@ -24,6 +24,88 @@ import { DESKTOP_DISPLAY_REPAIR_EVENT, subscribeMediaQuery } from '../../lib/des
 import { useTableFaceDeck } from './faceDeckContext';
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// SINGLETON VIEWPORT REPAINT HUB — one set of global listeners for all cards
+// ═══════════════════════════════════════════════════════════════════════════════
+
+const HIDDEN_MULTI_TABLE_SLOT_SELECTOR =
+  '.multi-table-page__table-slot:not(.multi-table-page__table-slot--active), .multi-table-page--hidden';
+
+interface ViewportRepaintEntry {
+  canvas: HTMLCanvasElement;
+  repaint: () => void;
+}
+
+const viewportRepaintEntries = new Set<ViewportRepaintEntry>();
+let viewportRepaintHubActive = false;
+let unsubViewportHubDpr: (() => void) | null = null;
+
+function isCanvasInHiddenMultiTableSlot(canvas: HTMLCanvasElement): boolean {
+  return Boolean(canvas.closest?.(HIDDEN_MULTI_TABLE_SLOT_SELECTOR));
+}
+
+function flushViewportRepaintHub(): void {
+  for (const entry of viewportRepaintEntries) {
+    if (!entry.canvas.isConnected || isCanvasInHiddenMultiTableSlot(entry.canvas)) continue;
+    entry.repaint();
+  }
+}
+
+function onViewportHubVisibilityChange(): void {
+  if (document.visibilityState === 'visible') {
+    flushViewportRepaintHub();
+  }
+}
+
+function armViewportHubDpr(): void {
+  if (!viewportRepaintHubActive || typeof window === 'undefined' || !window.matchMedia) return;
+  unsubViewportHubDpr?.();
+  unsubViewportHubDpr = null;
+  const dpr = window.devicePixelRatio || 1;
+  unsubViewportHubDpr = subscribeMediaQuery(window.matchMedia(`(resolution: ${dpr}dppx)`), () => {
+    flushViewportRepaintHub();
+    armViewportHubDpr();
+  });
+}
+
+function attachViewportRepaintHub(): void {
+  if (viewportRepaintHubActive || typeof window === 'undefined') return;
+  viewportRepaintHubActive = true;
+  document.addEventListener('visibilitychange', onViewportHubVisibilityChange);
+  window.addEventListener('pageshow', flushViewportRepaintHub);
+  window.addEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, flushViewportRepaintHub);
+  armViewportHubDpr();
+}
+
+function detachViewportRepaintHub(): void {
+  if (!viewportRepaintHubActive || typeof window === 'undefined') return;
+  viewportRepaintHubActive = false;
+  document.removeEventListener('visibilitychange', onViewportHubVisibilityChange);
+  window.removeEventListener('pageshow', flushViewportRepaintHub);
+  window.removeEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, flushViewportRepaintHub);
+  unsubViewportHubDpr?.();
+  unsubViewportHubDpr = null;
+}
+
+/**
+ * Subscribe a card artwork canvas to the shared module-level viewport repaint
+ * hub (visibilitychange, pageshow, DESKTOP_DISPLAY_REPAIR_EVENT, and DPR
+ * resolution changes). Skips canvases inside hidden multi-table slots.
+ */
+export function subscribeViewportRepaint(canvas: HTMLCanvasElement, cb: () => void): () => void {
+  const entry: ViewportRepaintEntry = { canvas, repaint: cb };
+  viewportRepaintEntries.add(entry);
+  if (viewportRepaintEntries.size === 1) {
+    attachViewportRepaintHub();
+  }
+  return () => {
+    viewportRepaintEntries.delete(entry);
+    if (viewportRepaintEntries.size === 0) {
+      detachViewportRepaintHub();
+    }
+  };
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -312,42 +394,19 @@ export function CardImage({
     };
     const onResizePaint = () => schedulePaint(false);
     const onForceRepaint = () => schedulePaint(true);
-    const onVisibility = () => {
-      if (document.visibilityState === 'visible') schedulePaint(true);
-    };
     paint(false);
     // Table switches and responsive layouts change the actual card resolution.
     const observer =
       typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(onResizePaint);
     observer?.observe(canvas.parentElement ?? canvas);
-    document.addEventListener('visibilitychange', onVisibility);
-    window.addEventListener('pageshow', onForceRepaint);
-    window.addEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, onForceRepaint);
-    // Multi-monitor DPI drag: re-paint eager card canvas at the new monitor's DPR.
-    let unsubDpr: (() => void) | null = null;
-    let disposed = false;
-    const armDpr = () => {
-      if (disposed || typeof window === 'undefined' || !window.matchMedia) return;
-      const dpr = window.devicePixelRatio || 1;
-      unsubDpr = subscribeMediaQuery(window.matchMedia(`(resolution: ${dpr}dppx)`), () => {
-        unsubDpr?.();
-        unsubDpr = null;
-        schedulePaint(true);
-        armDpr();
-      });
-    };
-    armDpr();
+    const unsubViewportRepaint = subscribeViewportRepaint(canvas, onForceRepaint);
     return () => {
-      disposed = true;
-      unsubDpr?.();
+      unsubViewportRepaint();
       if (rafId !== 0) {
         window.cancelAnimationFrame(rafId);
         rafId = 0;
       }
       observer?.disconnect();
-      document.removeEventListener('visibilitychange', onVisibility);
-      window.removeEventListener('pageshow', onForceRepaint);
-      window.removeEventListener(DESKTOP_DISPLAY_REPAIR_EVENT, onForceRepaint);
       delete canvas.dataset.cardArtworkReady;
       delete canvas.dataset.cardArtworkUrl;
       canvas.width = 0;

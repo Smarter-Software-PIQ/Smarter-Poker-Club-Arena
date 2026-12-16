@@ -48,7 +48,12 @@ describe('an all-in tournament showdown never offers the Show Hand button', () =
     const setSite = sliceBetween(TABLE, "eventType === 'all_in_equity'", 'return;');
     expect(setSite).toMatch(/handHadAllInRef\.current = true/);
     // …cleared where the NEW hand clears its predecessor's state.
-    const clearSite = sliceBetween(TABLE, 'setAllInEquities([]);\n        handHadAllInRef', ';');
+    expect(TABLE).toMatch(/const EMPTY_ALL_IN_EQUITIES[^=]*=\s*Object\.freeze\(\s*\[\]\s*\)/);
+    const clearSite = sliceBetween(
+      TABLE,
+      'setAllInEquities((prev) => (prev.length === 0 ? prev : EMPTY_ALL_IN_EQUITIES));\n        handHadAllInRef',
+      ';'
+    );
     expect(clearSite).toMatch(/handHadAllInRef\.current = false/);
   });
 });
@@ -61,7 +66,7 @@ describe('the equity overlay gets half a second after the hand, no more', () => 
       'handCompleteTimerRef.current = window.setTimeout'
     );
     expect(block).toMatch(
-      /setTimeout\(\(\) => \{\s*(?:allInEquitiesClearTimerRef\.current = null;\s*)?if \(stillShowingCompletedHand\(\)\) setAllInEquities\(\[\]\);\s*\}, 500\)/
+      /setTimeout\(\(\) => \{\s*(?:allInEquitiesClearTimerRef\.current = null;\s*)?if \(stillShowingCompletedHand\(\)\) \{\s*setAllInEquities\(\(prev\) => \(prev\.length === 0 \? prev : EMPTY_ALL_IN_EQUITIES\)\);\s*\}\s*\}, 500\)/
     );
   });
 });

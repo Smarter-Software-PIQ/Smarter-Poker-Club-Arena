@@ -80,12 +80,8 @@ import { SpadeConsole } from '../components/console/SpadeConsole';
 import { ButtonImagePreloader } from '../components/table/ButtonImagePreloader';
 import { WaitlistCallToAction } from '../components/table/WaitlistCallToAction';
 import { TournamentLateRegCallToAction } from '../components/table/TournamentLateRegCallToAction';
-import { HeadsUpWaitingModal, type HeadsUpWaitMode } from '../components/table/HeadsUpWaitingModal';
-import { OnlineFriendInvitePicker } from '../components/table/OnlineFriendInvitePicker';
-import {
-  PrivateGameInviteModal,
-  type PrivateGameInviteStep,
-} from '../components/table/PrivateGameInviteModal';
+import type { HeadsUpWaitMode } from '../components/table/HeadsUpWaitingModal';
+import type { PrivateGameInviteStep } from '../components/table/PrivateGameInviteModal';
 import {
   acceptPrivateGameInvite,
   cancelPrivateGameHold,
@@ -465,8 +461,13 @@ import { holeCardCountFor } from '../lib/holeCardCount';
 import { shouldAnnounceBbjHit } from '../lib/bbjHitOnce';
 import { money } from '../utils/handFormat';
 import { type InsuranceOffer } from '../components/table/InsuranceModal';
-import { ThrowAnimationContainer } from '../components/table/ThrowAnimation';
 import type { ThrowEvent } from '../services/ThrowableService';
+import {
+  markHandComplete,
+  markHandStarted,
+  markHeroCardsPainted,
+  consumeRumPiggyback,
+} from '../utils/handGapRum';
 /* Stable identity: a fresh `[]` in the JSX would be a new prop every render
    and defeat ThrowAnimationContainer's memoization while reactions are off. */
 const EMPTY_THROW_EVENTS: ThrowEvent[] = [];
@@ -490,7 +491,6 @@ import {
   subscribeDesktopPreferences,
   updateDesktopPreferences,
 } from '../lib/desktopPreferences';
-import DesktopShortcutSheet from '../components/table/DesktopShortcutSheet';
 import DesktopLeftDock from '../components/table/DesktopLeftDock';
 import {
   landscapeSeatLayoutFor,
@@ -511,7 +511,7 @@ import DisconnectToast from '../components/table/DisconnectToast';
 // Phase 2 T2-02 (spec §5.7): Always-visible timebank counter (bottom-left).
 import TimebankCounter from '../components/table/TimebankCounter';
 // Dan 2026-08-21, item 3: buy more time banks with diamonds (1/10/25/100/500).
-import TimeBankStoreModal from '../components/table/TimeBankStoreModal';
+// TimeBankStoreModal is lazy-loaded at module top level below.
 import { sessionStatsService } from '../services/SessionStatsService';
 import { useSessionHandStats } from '../hooks/useSessionHandStats';
 import {
@@ -726,22 +726,16 @@ import SeatKnockoutLayer, {
   type SeatKnockoutHit,
   SKO_STAMP_AT_MS,
 } from '../components/table/SeatKnockout';
-import MysteryBountyChest, {
+import {
   formatBountyTierLabel,
   parseMysteryChestOffer,
   type MysteryChestChoice,
   type MysteryChestData,
-} from '../components/tournament/MysteryBountyChest';
+} from '../components/tournament/mysteryBountyChestHelpers';
 import { useAnimationQueue } from '../hooks/useAnimationQueue';
-import SpinWheel, {
-  DEFAULT_SPIN_TIERS,
-  parseLockedTiers,
-  type SpinWheelData,
-} from '../components/tournament/SpinWheel';
-import BombPotWheel, {
-  BOMB_WHEEL_MAX_HANDS,
-  BOMB_WHEEL_MIN_HANDS,
-} from '../components/table/BombPotWheel';
+import { DEFAULT_SPIN_TIERS, parseLockedTiers } from '../components/tournament/spinWheelHelpers';
+import type { SpinWheelData } from '../components/tournament/SpinWheel';
+import { BOMB_WHEEL_MAX_HANDS, BOMB_WHEEL_MIN_HANDS } from '../components/table/bombPotWheelBounds';
 import { spinRevealToDealMs, spinRevealTotalMs } from '../config/spinSpec';
 import { useFocusTrap } from '../hooks/useFocusTrap';
 import { useDialogEscape } from '../hooks/useDialogEscape';
@@ -837,18 +831,15 @@ import { TableErrorBoundary } from '../components/common/TableErrorBoundary';
 import { TableReactions } from '../components/table/TableReactions';
 import { useTableKeyboard } from '../hooks/useTableKeyboard';
 
-import { TablePerfMonitor } from '../components/table/TablePerfMonitor';
 // IMPROVEMENT PASS 2026-08-19: PremiumCard, PlayerCard, HoleCardReveal and
 // createChipToPotEvent imports removed — imported for years, never rendered
 // or called (dead weight in the TablePage chunk).
-import IdentityModal from '../components/table/IdentityModal';
 
 import { useIsMounted } from '../hooks/useIsMounted';
 import { useFrameBudgetMonitor } from '../hooks/useFrameBudgetMonitor';
 import { useBombPotCountdown } from '../hooks/useBombPotCountdown';
 // Bible V8 §11: 4-Corner Table HUD Components
 import { TableHUD } from '../components/table/TableHUD';
-import { TournamentLobbyModal } from '../components/table/TournamentLobbyModal';
 import type { FollowTournamentPlayer } from '../utils/followTournamentPlayer';
 import { useCashSeatEntry } from '../components/table/useCashSeatEntry';
 import { cashSeatOfferKey, liveCashSeatOffer } from '../components/common/waitlistSeatOffer';
@@ -862,13 +853,9 @@ import {
   setPreferredBuyInBb,
   setTableActiveHand,
 } from '../lib/waitlistUx';
-import { MustMoveLobbyModal } from '../components/table/MustMoveLobbyModal';
 import { CashClusterHUD } from '../components/table/CashClusterHUD';
-import TournamentInfoPanel from '../components/tournament/TournamentInfoPanel';
-import HeroHubPanel from '../components/table/HeroHubPanel';
 import { CASH_TEMPLATES, cashTemplateKey } from '../config/cashGames';
 import HeroVpipTracker from '../components/table/HeroVpipTracker';
-import HitRunLeaveConfirm from '../components/table/HitRunLeaveConfirm';
 import { useHeroHandCount } from '../hooks/useHeroHandCount';
 import { useActorGapBridge } from '../hooks/useActorGapBridge';
 import HitRunCountPill from '../components/table/HitRunCountPill';
@@ -903,8 +890,133 @@ import {
 } from '../lib/tournamentDockStore';
 import { recordAddOnFunnelEvent } from '../lib/tournamentDiagnostics';
 import { PreviousHandCard } from '../components/table/PreviousHandCard';
-import { HandDetailModal } from '../components/table/HandDetailModal';
 import LogThisHandControl from '../components/handdetail/LogThisHandControl';
+
+// ── Wave 7A: Module top-level lazyWithRetry splits (never inside components) ──
+const TournamentLobbyModal = lazyWithRetry(() =>
+  import('../components/table/TournamentLobbyModal').then((m) => ({
+    default: m.TournamentLobbyModal,
+  }))
+);
+const ThrowAnimationContainer = lazyWithRetry(() =>
+  import('../components/table/ThrowAnimation').then((m) => ({
+    default: m.ThrowAnimationContainer,
+  }))
+);
+const HandDetailModal = lazyWithRetry(() =>
+  import('../components/table/HandDetailModal').then((m) => ({
+    default: m.HandDetailModal,
+  }))
+);
+const MysteryBountyChest = lazyWithRetry(
+  () => import('../components/tournament/MysteryBountyChest')
+);
+const SpinWheel = lazyWithRetry(() => import('../components/tournament/SpinWheel'));
+const BombPotWheel = lazyWithRetry(() => import('../components/table/BombPotWheel'));
+const MustMoveLobbyModal = lazyWithRetry(() =>
+  import('../components/table/MustMoveLobbyModal').then((m) => ({
+    default: m.MustMoveLobbyModal,
+  }))
+);
+const OnlineFriendInvitePicker = lazyWithRetry(() =>
+  import('../components/table/OnlineFriendInvitePicker').then((m) => ({
+    default: m.OnlineFriendInvitePicker,
+  }))
+);
+const HeadsUpWaitingModal = lazyWithRetry(() =>
+  import('../components/table/HeadsUpWaitingModal').then((m) => ({
+    default: m.HeadsUpWaitingModal,
+  }))
+);
+const PrivateGameInviteModal = lazyWithRetry(() =>
+  import('../components/table/PrivateGameInviteModal').then((m) => ({
+    default: m.PrivateGameInviteModal,
+  }))
+);
+const TournamentInfoPanel = lazyWithRetry(
+  () => import('../components/tournament/TournamentInfoPanel')
+);
+const DesktopShortcutSheet = lazyWithRetry(
+  () => import('../components/table/DesktopShortcutSheet')
+);
+const TimeBankStoreModal = lazyWithRetry(() => import('../components/table/TimeBankStoreModal'));
+const IdentityModal = lazyWithRetry(() => import('../components/table/IdentityModal'));
+const HitRunLeaveConfirm = lazyWithRetry(() => import('../components/table/HitRunLeaveConfirm'));
+const TablePerfMonitor = lazyWithRetry(() =>
+  import('../components/table/TablePerfMonitor').then((m) => ({
+    default: m.TablePerfMonitor,
+  }))
+);
+const HeroHubPanel = lazyWithRetry(() => import('../components/table/HeroHubPanel'));
+
+// ── Wave 7A: Frozen empty singletons for zero-allocation HAND_STARTED resets ──
+type WinnerInfoState = {
+  playerIds: string[];
+  handName: string;
+  handDescription: string;
+  lowWinnerLabel: string;
+  cardIndices: number[];
+  holeCardIndices: Record<string, number[]>;
+  handNames: Record<string, string>;
+  amounts: Record<string, number>;
+  boardHandNames?: [string, string] | [string, string, string] | null;
+  boardHandNamesByPlayer?: Array<Record<string, string>> | null;
+  handNumber: number;
+};
+
+type WinnerParticleState = {
+  active: boolean;
+  origin: { x: number; y: number };
+  intensity: number;
+};
+
+type AllInEquityEntry = {
+  userId: string;
+  username: string;
+  equity: number;
+  seat: number;
+  handNumber: number;
+  boardKey: string;
+  exact?: boolean;
+};
+
+const EMPTY_STACK_RELEASED: Record<string, number> = Object.freeze({});
+const EMPTY_RABBIT_CARDS: Card[] = Object.freeze([]) as unknown as Card[];
+const EMPTY_ALL_IN_EQUITIES: AllInEquityEntry[] = Object.freeze(
+  []
+) as unknown as AllInEquityEntry[];
+const EMPTY_SEAT_MASK_9: boolean[] = Object.freeze(Array(9).fill(false)) as unknown as boolean[];
+const EMPTY_WINNER_INFO: WinnerInfoState = Object.freeze({
+  playerIds: Object.freeze([]) as unknown as string[],
+  handName: '',
+  handDescription: '',
+  lowWinnerLabel: '',
+  cardIndices: Object.freeze([]) as unknown as number[],
+  holeCardIndices: Object.freeze({}) as Record<string, number[]>,
+  handNames: Object.freeze({}) as Record<string, string>,
+  amounts: Object.freeze({}) as Record<string, number>,
+  boardHandNames: null,
+  handNumber: 0,
+});
+const INITIAL_WINNER_PARTICLE: WinnerParticleState = Object.freeze({
+  active: false,
+  origin: Object.freeze({ x: 0, y: 0 }),
+  intensity: 1,
+});
+
+function isWinnerInfoEmpty(info: WinnerInfoState): boolean {
+  return (
+    info === EMPTY_WINNER_INFO ||
+    (info.playerIds.length === 0 &&
+      !info.handName &&
+      !info.handDescription &&
+      !info.lowWinnerLabel &&
+      info.cardIndices.length === 0 &&
+      info.handNumber === 0 &&
+      info.boardHandNames == null &&
+      info.boardHandNamesByPlayer == null)
+  );
+}
 import {
   heroSeatIsSittingOut,
   heroSeatIsWaitingForFirstDeal,
@@ -1946,6 +2058,8 @@ function LiveTablePage({
 }: TablePageProps = {}) {
   const followingPlayerRef = useRef(followingPlayer);
   followingPlayerRef.current = followingPlayer;
+  const isVisibleRef = useRef(isVisible);
+  isVisibleRef.current = isVisible;
   const { tableId: routeTableId } = useParams<{ tableId: string }>();
   const requestedTableId = embeddedTableId || routeTableId;
   // Every table effect receives a database ID or no scope. A URL segment
@@ -4670,7 +4784,8 @@ function LiveTablePage({
    * Purely visual, like the boolean: authoritative stacks in tableState are
    * never touched. Reset at HAND_STARTED alongside `stackHoldReleased`.
    */
-  const [stackReleasedByPlayer, setStackReleasedByPlayer] = useState<Record<string, number>>({});
+  const [stackReleasedByPlayer, setStackReleasedByPlayer] =
+    useState<Record<string, number>>(EMPTY_STACK_RELEASED);
   const stackReleaseTimersRef = useRef<number[]>([]);
   /** Purchase continuations are scoped to the account that started them. */
   /**
@@ -5005,12 +5120,14 @@ function LiveTablePage({
            tells the canary to relax about precisely the player it exists to
            notice. */
         const verdictIsCurrent = heartbeatRecoveryGuardRef.current.capture();
+        const rum = consumeRumPiggyback();
         const res = await sendHeartbeat(tableId, {
           turnRendered: heroActionRenderedRef.current,
           // The engine will not stand up a busted seat whose owner is at the
           // cashier (2026-09-04); this is how it knows.
           rebuyPromptOpen: bustRebuyOpenRef.current,
           autoTimeBank: autoTimeBankPreferenceRef.current,
+          ...(rum ? { rum } : {}),
         });
         if (!heartbeatAlive || !verdictIsCurrent()) return;
         if (res?.success) {
@@ -8313,95 +8430,15 @@ function LiveTablePage({
   }, [showRIT]);
 
   // Winner state — tracks winning players, hand names, amounts for highlighting + hand history
-  const [winnerInfo, setWinnerInfo] = useState<{
-    playerIds: string[];
-    handName: string;
-    /**
-     * SHOWDOWN SYSTEM 2026-08-25 (spec section 14): descriptive secondary
-     * line under the hand name above the board — "Kings Full Of Nines".
-     * Generated by the engine's describeHand(), never composed client-side.
-     */
-    handDescription: string;
-    /**
-     * SHOWDOWN POLISH 2026-08-25 (spec 33): on a hi-lo split, the low half's
-     * own line ("Low: 8-6-4-3-2") rendered under the high hand's label.
-     * Empty when no low was awarded.
-     */
-    lowWinnerLabel: string;
-    cardIndices: number[];
-    /**
-     * SHOWDOWN SYSTEM 2026-08-25 (spec section 15): per-winner indices of
-     * their OWN hole cards that participate in the winning five, so the seat
-     * lights exactly those (the board half rides cardIndices).
-     */
-    holeCardIndices: Record<string, number[]>;
-    /**
-     * CHOP PARITY 2026-08-26: per-winner hand names. On a chopped or hi-lo
-     * split pot the winners hold DIFFERENT hands (the low's "Low: 8-6-4-3-2"
-     * is not the high's "Flush") — one shared handName mislabeled every
-     * winner but the first. Each seat reads its own entry, falling back to
-     * the shared name for older payloads.
-     */
-    handNames: Record<string, string>;
-    amounts: Record<string, number>;
-    /**
-     * Round 2 (double board): winning hand name per board — [top, bottom].
-     * TRIPLE-BOARD 2026-08-27: an optional third entry for board 3.
-     */
-    boardHandNames?: [string, string] | [string, string, string] | null;
-    /**
-     * THE SEAT LABEL FOLLOWS THE FEATURED RUN (2026-09-05).
-     *
-     * `handNames` above is ONE name per player for the whole hand. On a
-     * run-it-twice hand that is a mislabel waiting to happen: a player can win
-     * run 1 with Two Pair and run 3 with a Flush, and the seat then shows
-     * whichever name the merge happened to write first — for both runs, while
-     * the board row beside it correctly names the other hand.
-     *
-     * This is the per-run breakdown, indexed by board (0 = run 1), built from
-     * the `winners_by_board` the engine already sends. The seat reads the
-     * entry for the run currently on stage (`ritRevealedRuns`) and falls back
-     * to the merged name, so single-board hands and older payloads are
-     * untouched.
-     */
-    boardHandNamesByPlayer?: Array<Record<string, string>> | null;
-    /**
-     * WHICH HAND THESE WINNERS BELONG TO (Dan 2026-08-27: "cards dim like you
-     * folded even though you are live in a hand").
-     *
-     * The winner display dims every face-up card outside the winning five.
-     * Clearing this state at hand start was the only fence, and a reset
-     * cannot fence an OUT-OF-ORDER event: a POT_WIN for hand N arriving after
-     * hand N+1 has started merged into the fresh hand, and the hero's
-     * brand-new cards rendered dimmed as though they had folded.
-     *
-     * Stamping the hand turns that into something the render can check, so a
-     * late or duplicated broadcast can no longer dim a live hand.
-     */
-    handNumber: number;
-  }>({
-    playerIds: [],
-    handName: '',
-    handDescription: '',
-    lowWinnerLabel: '',
-    cardIndices: [],
-    holeCardIndices: {},
-    handNames: {},
-    amounts: {},
-    boardHandNames: null,
-    handNumber: 0,
-  });
+  const [winnerInfo, setWinnerInfo] = useState<WinnerInfoState>(EMPTY_WINNER_INFO);
   /** Mirror of winnerInfo for the WS event handlers, which close over stale
    *  state. Read by the Share Hand snapshot at HAND_COMPLETE. */
   const winnerInfoRef = useRef(winnerInfo);
   winnerInfoRef.current = winnerInfo;
 
   // Bible V8 §5.1: Winner particle burst emanating from winner's seat position
-  const [winnerParticle, setWinnerParticle] = useState<{
-    active: boolean;
-    origin: { x: number; y: number };
-    intensity: number;
-  }>({ active: false, origin: { x: 0, y: 0 }, intensity: 1 });
+  const [winnerParticle, setWinnerParticle] =
+    useState<WinnerParticleState>(INITIAL_WINNER_PARTICLE);
 
   // Multi-board Run It Twice / Run It 3 Times view model (all rendered directly on the table felt)
   const ritBoardsView = useMemo(() => {
@@ -9630,15 +9667,13 @@ function LiveTablePage({
   // fade out). After the animation completes we clear lastBetAmounts.
   // Using a separate state (not tableState) keeps snapshot sync clean.
   // ─────────────────────────────────────────────────────────────────
-  const [collectingChipSeats, setCollectingChipSeats] = useState<boolean[]>(() =>
-    Array(9).fill(false)
-  );
+  const [collectingChipSeats, setCollectingChipSeats] = useState<boolean[]>(EMPTY_SEAT_MASK_9);
   const collectSeatsTimerRef = useRef<number | null>(null);
   // ANIMATION AUDIT 2026-08-19: mirror of collectingChipSeats readable inside
   // the snapshot-merge effect. A snapshot arriving mid-collect used to zero
   // lastBetAmounts, which unmounted ChipPhysics and killed the cpCollect
   // sweep mid-flight — chips teleported instead of flying to the pot.
-  const collectingChipSeatsRef = useRef<boolean[]>(Array(9).fill(false));
+  const collectingChipSeatsRef = useRef<boolean[]>(EMPTY_SEAT_MASK_9);
   /**
    * AUDIT-2 FIX 2026-08-20: the mirror used to be assigned in a useEffect,
    * which runs AFTER the snapshot-merge effect in the same commit — so a
@@ -9649,8 +9684,11 @@ function LiveTablePage({
    * the render.
    */
   const applyCollectingChipSeats = useCallback((mask: boolean[]) => {
-    collectingChipSeatsRef.current = mask;
-    setCollectingChipSeats(mask);
+    const nextMask = mask.some(Boolean) ? mask : EMPTY_SEAT_MASK_9;
+    collectingChipSeatsRef.current = nextMask;
+    setCollectingChipSeats((prev) =>
+      nextMask === EMPTY_SEAT_MASK_9 && !prev.some(Boolean) ? prev : nextMask
+    );
   }, []);
   // ANIMATION AUDIT 2026-08-19: per-seat bets recorded from the discrete
   // PLAYER_ACTION / BLINDS_POSTED events. The chips-to-pot sweep used to
@@ -9661,13 +9699,13 @@ function LiveTablePage({
   const streetBetsRef = useRef<number[]>(Array(9).fill(0));
   // ANIMATION AUDIT 2026-08-19: showdown losers' cards fly to the muck
   // instead of blinking out of existence at the 3s reset.
-  const [muckingSeats, setMuckingSeats] = useState<boolean[]>(() => Array(9).fill(false));
+  const [muckingSeats, setMuckingSeats] = useState<boolean[]>(EMPTY_SEAT_MASK_9);
   // SHOWDOWN SYSTEM 2026-08-25 (spec section 4): seats whose hand the ENGINE
   // ruled muckable at showdown. Their cards stay private; the seat renders a
   // MUCKED label instead. Set from the showdown event's per-result mucked
   // flags — never inferred client-side. Cleared at HAND_STARTED and at the
   // hand-complete table reset.
-  const [muckedLabelSeats, setMuckedLabelSeats] = useState<boolean[]>(() => Array(9).fill(false));
+  const [muckedLabelSeats, setMuckedLabelSeats] = useState<boolean[]>(EMPTY_SEAT_MASK_9);
   /* Dan 2026-10-24: every tabled hand's name at showdown, by player id. Set
      from the engine's showdown event, cleared at the next deal and at the
      hand-complete reset alongside the MUCKED labels. */
@@ -10002,19 +10040,8 @@ function LiveTablePage({
        * else belongs to whoever owns the hand, and by this point that is the
        * next hand, not this closure.
        */
-      setWinnerInfo({
-        playerIds: [],
-        handName: '',
-        handDescription: '',
-        lowWinnerLabel: '',
-        cardIndices: [],
-        holeCardIndices: {},
-        handNames: {},
-        amounts: {},
-        boardHandNames: null,
-        handNumber: 0,
-      });
-      setWinnerParticle((prev) => ({ ...prev, active: false }));
+      setWinnerInfo((prev) => (isWinnerInfoEmpty(prev) ? prev : EMPTY_WINNER_INFO));
+      setWinnerParticle((prev) => (prev.active ? { ...prev, active: false } : prev));
     }, WINNER_STUCK_TICK_MS);
     return () => window.clearInterval(watchdogId);
   }, [winnerInfo]);
@@ -11031,7 +11058,7 @@ function LiveTablePage({
     rabbitStateViewerRef.current.userId === userId;
   const [isRabbitAvailable, setIsRabbitAvailable] = useState(false);
   const [rabbitCardsAvailable, setRabbitCardsAvailable] = useState(0);
-  const [rabbitRevealedCards, setRabbitRevealedCards] = useState<Card[]>([]);
+  const [rabbitRevealedCards, setRabbitRevealedCards] = useState<Card[]>(EMPTY_RABBIT_CARDS);
   const [rabbitRevealedHandNumber, setRabbitRevealedHandNumber] = useState<number | null>(null);
   /**
    * P1 2026-09-05: the board a reveal was bought against, kept so the felt
@@ -11461,17 +11488,7 @@ function LiveTablePage({
 
   // FIX 89: All-in equity display — shows equity percentages for all all-in players
   // Populated by server's 'all_in_equity' Realtime event, visible to all players/observers
-  const [allInEquities, setAllInEquities] = useState<
-    Array<{
-      userId: string;
-      username: string;
-      equity: number;
-      seat: number;
-      handNumber: number;
-      boardKey: string;
-      exact?: boolean;
-    }>
-  >([]);
+  const [allInEquities, setAllInEquities] = useState<AllInEquityEntry[]>(EMPTY_ALL_IN_EQUITIES);
   /* True from the first all_in_equity broadcast of a hand until the next hand
      starts. Read by the tournament Show Hand suppression (Dan 2026-08-30). */
   const handHadAllInRef = useRef(false);
@@ -11597,16 +11614,26 @@ function LiveTablePage({
      table they muted. */
   emojiEnabledRef.current = !!v8Settings.emoji_enabled;
 
+  /* Sticky latch so ThrowAnimationContainer stays unloaded until a visible
+     table with reactions enabled actually receives its first throw. */
+  const [hasShownThrow, setHasShownThrow] = useState(false);
+  useEffect(() => {
+    if (v8Settings.emoji_enabled && isVisible && activeThrows.length > 0) {
+      setHasShownThrow(true);
+    }
+  }, [v8Settings.emoji_enabled, isVisible, activeThrows.length]);
+
   /* Drain anything the queue was already holding when Emoji Reactions went
-     off. `handleThrowComplete` is the queue's only exit: calling it for each
+     off OR when this table pane went off-screen in a multi-table switcher.
+     `handleThrowComplete` is the queue's only exit: calling it for each
      live event retires that event AND pulls the FIFO backlog forward, so the
      state settles empty instead of frozen. Without this, switching the
-     setting back on would dump every throw that arrived while it was off. */
+     setting back on or returning to the tab would dump every stale throw. */
   useEffect(() => {
-    if (v8Settings.emoji_enabled) return;
+    if (v8Settings.emoji_enabled && isVisible) return;
     if (activeThrows.length === 0) return;
     for (const event of activeThrows) handleThrowComplete(event.id);
-  }, [v8Settings.emoji_enabled, activeThrows, handleThrowComplete]);
+  }, [v8Settings.emoji_enabled, isVisible, activeThrows, handleThrowComplete]);
   useEffect(() => {
     if (
       !tableId ||
@@ -12476,6 +12503,24 @@ function LiveTablePage({
     const cards = visibleShareCards(player.holeCards);
     if (cards.length) visibleHeroCards.current = { hand, user: userId, cards };
   }, [tableState.handNumber, tableState.players, tableState.heroSeat, userId, isActive]);
+
+  // Wave 7A RUM: record double-rAF post-layout paint latency once hero's
+  // holeCards (>= 2) first commit for the current hand.
+  useEffect(() => {
+    if (!tableId || !isVisible) return;
+    const hand = tableState.handNumber;
+    const player = tableState.players[tableState.heroSeat - 1];
+    if (
+      !hand ||
+      !userId ||
+      player?.id !== userId ||
+      heroCardsHandRef.current !== hand ||
+      (player.holeCards?.length ?? 0) < 2
+    ) {
+      return;
+    }
+    markHeroCardsPainted(tableId, hand);
+  }, [tableId, isVisible, tableState.handNumber, tableState.players, tableState.heroSeat, userId]);
   const visibleBoard = useRef<{ hand: number; times: SharedBoardTiming }>({ hand: 0, times: {} });
   const observeSharedBoard = useCallback((hand: string | number, count: number) => {
     const street = boardStreet(count);
@@ -16736,6 +16781,10 @@ function LiveTablePage({
      (Dan 2026-08-28). Distinct from showTournamentInfo, which is the smaller
      four-tab summary now reached only from the hero hub's Stats tab. */
   const [showTournamentLobby, setShowTournamentLobby] = useState(false);
+  const [hasOpenedTournamentLobby, setHasOpenedTournamentLobby] = useState(false);
+  useEffect(() => {
+    if (showTournamentLobby) setHasOpenedTournamentLobby(true);
+  }, [showTournamentLobby]);
   /** A tab the lobby should open on (the "Prizes Are Set" popup asks for Bounties). */
   const [tournamentLobbyTabRequest, setTournamentLobbyTabRequest] = useState<
     { tab: string; seq: number } | undefined
@@ -22140,6 +22189,12 @@ function LiveTablePage({
             break;
           }
         }
+        if (tableId && startedHandNumber > 0) {
+          markHandStarted(tableId, startedHandNumber, {
+            isTournament: Boolean(tableStateRef.current.isTournament),
+            isVisible: isVisibleRef.current,
+          });
+        }
         /* A new hand is taking action again (Dan 2026-09-07, item 5). The
            partner of the flag set at HAND_COMPLETE: cleared HERE rather than
            on a timer, because the start of a hand is an event and a duration
@@ -22212,7 +22267,9 @@ function LiveTablePage({
         // credit a stack that is no longer holding anything.
         for (const t of stackReleaseTimersRef.current) clearTimeout(t);
         stackReleaseTimersRef.current = [];
-        setStackReleasedByPlayer({});
+        setStackReleasedByPlayer((prev) =>
+          Object.keys(prev).length === 0 ? prev : EMPTY_STACK_RELEASED
+        );
         setPotShipView(null);
         // ANIMATION AUDIT 2026-08-19: the previous hand's 3s reset timer was
         // NEVER cancelled here. The server's fold-win inter-hand gap is
@@ -22237,7 +22294,7 @@ function LiveTablePage({
           window.clearTimeout(collectSeatsTimerRef.current);
           collectSeatsTimerRef.current = null;
         }
-        applyCollectingChipSeats(Array(9).fill(false));
+        applyCollectingChipSeats(EMPTY_SEAT_MASK_9);
         streetBetsRef.current = Array(9).fill(0);
         if (muckTimerRef.current) {
           clearTimeout(muckTimerRef.current);
@@ -22259,10 +22316,10 @@ function LiveTablePage({
           scoopBannerClearTimerRef.current = null;
         }
         setScoopBanner(null);
-        setMuckingSeats(Array(9).fill(false));
+        setMuckingSeats((prev) => (prev.some(Boolean) ? EMPTY_SEAT_MASK_9 : prev));
         // SHOWDOWN SYSTEM 2026-08-25 (spec section 39): clear the previous
         // hand's MUCKED labels and reveal stagger before the new deal.
-        setMuckedLabelSeats(Array(9).fill(false));
+        setMuckedLabelSeats((prev) => (prev.some(Boolean) ? EMPTY_SEAT_MASK_9 : prev));
         setShowdownHandNames((prev) => (Object.keys(prev).length === 0 ? prev : {}));
         showdownRevealOrderRef.current = {};
         if (ritResultTimerRef.current) {
@@ -22322,7 +22379,7 @@ function LiveTablePage({
         // the two-second minimum-visible floor before taking the button down,
         // so a fold-win's short inter-hand gap can no longer flash the button
         // and remove it before anyone could reach it.
-        setRabbitRevealedCards([]);
+        setRabbitRevealedCards((prev) => (prev.length === 0 ? prev : EMPTY_RABBIT_CARDS));
         clearRabbitOffer();
         if (rabbitExpiryTimerRef.current) {
           clearTimeout(rabbitExpiryTimerRef.current);
@@ -22463,21 +22520,10 @@ function LiveTablePage({
         // "Three of a Kind" hand-strength label and winner banner cannot
         // bleed into the new hand if the table cycles faster than the 3s
         // HAND_COMPLETE cleanup timeout.
-        setWinnerInfo({
-          playerIds: [],
-          handName: '',
-          handDescription: '',
-          lowWinnerLabel: '',
-          cardIndices: [],
-          holeCardIndices: {},
-          handNames: {},
-          amounts: {},
-          boardHandNames: null,
-          handNumber: 0,
-        });
-        setWinnerParticle((prev) => ({ ...prev, active: false }));
+        setWinnerInfo((prev) => (isWinnerInfoEmpty(prev) ? prev : EMPTY_WINNER_INFO));
+        setWinnerParticle((prev) => (prev.active ? { ...prev, active: false } : prev));
         setIsAllInMode(false);
-        setAllInEquities([]);
+        setAllInEquities((prev) => (prev.length === 0 ? prev : EMPTY_ALL_IN_EQUITIES));
         handHadAllInRef.current = false;
         // THE BUTTON BEAT (Dan 2026-08-27): the puck glides first, then cards
         // fly. Gap recovery uses this exact same timing law. A Lightning
@@ -22900,6 +22946,16 @@ function LiveTablePage({
       }
       case 'HAND_COMPLETE_EVENT':
       case 'HAND_COMPLETE': {
+        {
+          const completedHandNumber =
+            Number(evt.data?.hand_number) || tableStateRef.current.handNumber || 0;
+          if (tableId && completedHandNumber > 0) {
+            markHandComplete(tableId, completedHandNumber, {
+              isTournament: Boolean(tableStateRef.current.isTournament),
+              isVisible: isVisibleRef.current,
+            });
+          }
+        }
         /**
          * DEALER NARRATION — WIRED 2026-08-28.
          *
@@ -23505,27 +23561,16 @@ function LiveTablePage({
             sidePots: [],
           }));
           setIsAllInMode(false);
-          setAllInEquities([]);
-          setWinnerInfo({
-            playerIds: [],
-            handName: '',
-            handDescription: '',
-            lowWinnerLabel: '',
-            cardIndices: [],
-            holeCardIndices: {},
-            handNames: {},
-            amounts: {},
-            boardHandNames: null,
-            handNumber: 0,
-          });
+          setAllInEquities((prev) => (prev.length === 0 ? prev : EMPTY_ALL_IN_EQUITIES));
+          setWinnerInfo((prev) => (isWinnerInfoEmpty(prev) ? prev : EMPTY_WINNER_INFO));
           setRitResult(null);
           clearRitRevealTimers();
           resetRitPanelState();
-          setWinnerParticle((prev) => ({ ...prev, active: false }));
-          setMuckingSeats(Array(9).fill(false));
+          setWinnerParticle((prev) => (prev.active ? { ...prev, active: false } : prev));
+          setMuckingSeats((prev) => (prev.some(Boolean) ? EMPTY_SEAT_MASK_9 : prev));
           // SHOWDOWN SYSTEM 2026-08-25 cleanup (spec section 39): no showdown
           // artifact may leak into the next hand.
-          setMuckedLabelSeats(Array(9).fill(false));
+          setMuckedLabelSeats((prev) => (prev.some(Boolean) ? EMPTY_SEAT_MASK_9 : prev));
           setShowdownHandNames((prev) => (Object.keys(prev).length === 0 ? prev : {}));
           // SHOWDOWN AUDIT 2026-08-25 (spec 21 backstop): a client that
           // joined or reconnected AFTER pot_win never schedules the release
@@ -23539,7 +23584,9 @@ function LiveTablePage({
         }
         allInEquitiesClearTimerRef.current = window.setTimeout(() => {
           allInEquitiesClearTimerRef.current = null;
-          if (stillShowingCompletedHand()) setAllInEquities([]);
+          if (stillShowingCompletedHand()) {
+            setAllInEquities((prev) => (prev.length === 0 ? prev : EMPTY_ALL_IN_EQUITIES));
+          }
         }, 500);
         handCompleteTimerRef.current = window.setTimeout(
           () => handCompleteResetFnRef.current?.(),
@@ -31577,7 +31624,7 @@ function LiveTablePage({
   const handleThrowableClose = useCallback(() => setShowThrowableSelector(false), []);
   const handleConfettiComplete = useCallback(() => setShowConfetti(false), []);
   const handleParticleComplete = useCallback(
-    () => setWinnerParticle((prev) => ({ ...prev, active: false })),
+    () => setWinnerParticle((prev) => (prev.active ? { ...prev, active: false } : prev)),
     []
   );
   const handleDismissLeaveNotice = useCallback(() => setLeaveNotice(null), []);
@@ -32904,11 +32951,15 @@ function LiveTablePage({
               moment the player switched reactions back on, and at
               MAX_ACTIVE_THROWS the backlog would stop accepting new ones.
               The drain effect below empties it instead. */}
-          <ThrowAnimationContainer
-            events={v8Settings.emoji_enabled ? activeThrows : EMPTY_THROW_EVENTS}
-            seatPositions={throwSeatPositions}
-            onEventComplete={handleThrowComplete}
-          />
+          {v8Settings.emoji_enabled && isVisible && (hasShownThrow || activeThrows.length > 0) && (
+            <Suspense fallback={null}>
+              <ThrowAnimationContainer
+                events={v8Settings.emoji_enabled ? activeThrows : EMPTY_THROW_EVENTS}
+                seatPositions={throwSeatPositions}
+                onEventComplete={handleThrowComplete}
+              />
+            </Suspense>
+          )}
 
           {/* ── The knockout, on the chair it happened to (Dan 2026-08-28) ──
               INSIDE .table-scaler, and that placement is the whole design.
@@ -32960,6 +33011,7 @@ function LiveTablePage({
               cardBack={activeCardBack}
               onComplete={handleDealAnimationComplete}
               playSounds={ambientSoundsAllowed}
+              isVisible={isVisible}
             />
           )}
 
@@ -34186,127 +34238,139 @@ function LiveTablePage({
           </div>
         </div>
       )}
-      {seatFirstBuyIn && tableId && (
-        <HeadsUpWaitingModal
-          isOpen={headsUpPromptOpen && isVisible}
-          initialStep={headsUpPromptStep}
-          tableName={tournamentEventName || tableState.tableName || 'Heads Up Sit N Go'}
-          inviteUrl={appendHeadsUpInviteToken(
-            tableShareUrl(tableId, { inviteCode: senderInviteCode }),
-            headsUpInviteToken
-          )}
-          friendInviteTarget={{
-            tableId,
-            tournamentId: tableState.tournamentId,
-            clubId: lobbyClubId ?? (actualClubIdRef.current || null),
-            inviteCode: senderInviteCode,
-            inviteToken: headsUpInviteToken,
-          }}
-          busy={headsUpModeSaving}
-          errorMessage={headsUpModeError}
-          onChooseSpecific={() => persistHeadsUpWaitMode('specific')}
-          onChooseAnyone={() => persistHeadsUpWaitMode('anyone')}
-          onClose={handleCloseHeadsUpPrompt}
-          onNotify={(kind, msg) => {
-            if (kind === 'success') toast?.success?.(msg);
-            else toast?.info?.(msg);
-          }}
-        />
+      {seatFirstBuyIn && tableId && headsUpPromptOpen && isVisible && (
+        <Suspense fallback={null}>
+          <HeadsUpWaitingModal
+            isOpen={headsUpPromptOpen && isVisible}
+            initialStep={headsUpPromptStep}
+            tableName={tournamentEventName || tableState.tableName || 'Heads Up Sit N Go'}
+            inviteUrl={appendHeadsUpInviteToken(
+              tableShareUrl(tableId, { inviteCode: senderInviteCode }),
+              headsUpInviteToken
+            )}
+            friendInviteTarget={{
+              tableId,
+              tournamentId: tableState.tournamentId,
+              clubId: lobbyClubId ?? (actualClubIdRef.current || null),
+              inviteCode: senderInviteCode,
+              inviteToken: headsUpInviteToken,
+            }}
+            busy={headsUpModeSaving}
+            errorMessage={headsUpModeError}
+            onChooseSpecific={() => persistHeadsUpWaitMode('specific')}
+            onChooseAnyone={() => persistHeadsUpWaitMode('anyone')}
+            onClose={handleCloseHeadsUpPrompt}
+            onNotify={(kind, msg) => {
+              if (kind === 'success') toast?.success?.(msg);
+              else toast?.info?.(msg);
+            }}
+          />
+        </Suspense>
       )}
-      {seatFirstBuyIn && tableId && privateStep && (
-        <PrivateGameInviteModal
-          isOpen={isVisible}
-          step={privateStep}
-          formatLabel={
-            seatFirstBuyIn.label === 'Heads Up' ? 'Heads Up Sit N Go' : seatFirstBuyIn.label
-          }
-          tableName={tournamentEventName || tableState.tableName || seatFirstBuyIn.label}
-          costLabel={Number(seatFirstBuyIn.cost || 0).toLocaleString()}
-          maxHoldable={
-            tableState.heroSeat > 0
-              ? Math.max(
-                  1,
-                  Math.min(
-                    privateSeatsHoldable(seatFirstBuyIn.seats),
-                    seatFirstBuyIn.seats - seatFirstOccupiedCount
+      {seatFirstBuyIn && tableId && privateStep && isVisible && (
+        <Suspense fallback={null}>
+          <PrivateGameInviteModal
+            isOpen={isVisible}
+            step={privateStep}
+            formatLabel={
+              seatFirstBuyIn.label === 'Heads Up' ? 'Heads Up Sit N Go' : seatFirstBuyIn.label
+            }
+            tableName={tournamentEventName || tableState.tableName || seatFirstBuyIn.label}
+            costLabel={Number(seatFirstBuyIn.cost || 0).toLocaleString()}
+            maxHoldable={
+              tableState.heroSeat > 0
+                ? Math.max(
+                    1,
+                    Math.min(
+                      privateSeatsHoldable(seatFirstBuyIn.seats),
+                      seatFirstBuyIn.seats - seatFirstOccupiedCount
+                    )
                   )
-                )
-              : privateSeatsHoldable(seatFirstBuyIn.seats)
-          }
-          alreadySeated={tableState.heroSeat > 0}
-          hold={privateHold}
-          inviteUrl={
-            privateHold?.isCreator
-              ? privateGameInviteUrl({
-                  tableId: privateHold.tableId ?? tableId,
-                  tournamentId: privateHold.tournamentId,
-                  inviteToken: privateHold.inviteToken,
-                  inviteCode: senderInviteCode,
-                })
-              : ''
-          }
-          friendInviteTarget={
-            privateHold?.isCreator
-              ? {
-                  tableId: privateHold.tableId ?? tableId,
-                  tournamentId: privateHold.tournamentId,
-                  clubId: lobbyClubId ?? (actualClubIdRef.current || null),
-                  inviteCode: senderInviteCode,
-                  inviteToken: privateHold.inviteToken,
-                }
-              : null
-          }
-          busy={privateBusy}
-          errorMessage={privateError}
-          onStart={(seats) => void handlePrivateStart(seats)}
-          onCancelHold={() => void handlePrivateCancel()}
-          onTakeSeat={handlePrivateTakeSeat}
-          onClose={() => {
-            setPrivateStep(null);
-            setPrivateError(null);
-          }}
-          onNotify={(kind, msg) => {
-            if (kind === 'success') toast?.success?.(msg);
-            else toast?.info?.(msg);
-          }}
-        />
+                : privateSeatsHoldable(seatFirstBuyIn.seats)
+            }
+            alreadySeated={tableState.heroSeat > 0}
+            hold={privateHold}
+            inviteUrl={
+              privateHold?.isCreator
+                ? privateGameInviteUrl({
+                    tableId: privateHold.tableId ?? tableId,
+                    tournamentId: privateHold.tournamentId,
+                    inviteToken: privateHold.inviteToken,
+                    inviteCode: senderInviteCode,
+                  })
+                : ''
+            }
+            friendInviteTarget={
+              privateHold?.isCreator
+                ? {
+                    tableId: privateHold.tableId ?? tableId,
+                    tournamentId: privateHold.tournamentId,
+                    clubId: lobbyClubId ?? (actualClubIdRef.current || null),
+                    inviteCode: senderInviteCode,
+                    inviteToken: privateHold.inviteToken,
+                  }
+                : null
+            }
+            busy={privateBusy}
+            errorMessage={privateError}
+            onStart={(seats) => void handlePrivateStart(seats)}
+            onCancelHold={() => void handlePrivateCancel()}
+            onTakeSeat={handlePrivateTakeSeat}
+            onClose={() => {
+              setPrivateStep(null);
+              setPrivateError(null);
+            }}
+            onNotify={(kind, msg) => {
+              if (kind === 'success') toast?.success?.(msg);
+              else toast?.info?.(msg);
+            }}
+          />
+        </Suspense>
       )}
-      {tableId && (
-        <OnlineFriendInvitePicker
-          mode="modal"
-          isOpen={showFriendInvitePicker && isVisible}
-          onClose={() => setShowFriendInvitePicker(false)}
-          kind={
-            lightningRoom?.clusterId ? 'lightning' : tableState.isTournament ? 'tournament' : 'cash'
-          }
-          /* The in-app invite names the same game the link does
-             (tableInviteTarget): a tournament by its id, never by the table
-             the inviter happens to sit at, unless a Heads Up seat is being
-             held for the invited player. */
-          tableId={
-            lightningRoom?.clusterId || currentInviteTarget().kind === 'tournament' ? null : tableId
-          }
-          tournamentId={tableState.isTournament ? tableState.tournamentId : null}
-          clusterId={
-            lightningRoom?.clusterId ?? (!tableState.isTournament ? tableState.clusterId : null)
-          }
-          clubId={lightningClubId ?? lobbyClubId ?? (actualClubIdRef.current || null)}
-          tableName={
-            (tableState.isTournament ? tournamentEventName : '') ||
-            lightningRoom?.meta?.name ||
-            tableState.tableName ||
-            'Club Arena Game'
-          }
-          inviteCode={senderInviteCode}
-          inviteToken={headsUpWaitMode === 'specific' ? headsUpInviteToken : null}
-          onShareLink={() => {
-            setShowFriendInvitePicker(false);
-            void handleInviteToGame();
-          }}
-          onInviteSent={(contact) => {
-            toast?.success?.(`Invite Sent To ${contact.displayName}`);
-          }}
-        />
+      {tableId && showFriendInvitePicker && isVisible && (
+        <Suspense fallback={null}>
+          <OnlineFriendInvitePicker
+            mode="modal"
+            isOpen={showFriendInvitePicker && isVisible}
+            onClose={() => setShowFriendInvitePicker(false)}
+            kind={
+              lightningRoom?.clusterId
+                ? 'lightning'
+                : tableState.isTournament
+                  ? 'tournament'
+                  : 'cash'
+            }
+            /* The in-app invite names the same game the link does
+               (tableInviteTarget): a tournament by its id, never by the table
+               the inviter happens to sit at, unless a Heads Up seat is being
+               held for the invited player. */
+            tableId={
+              lightningRoom?.clusterId || currentInviteTarget().kind === 'tournament'
+                ? null
+                : tableId
+            }
+            tournamentId={tableState.isTournament ? tableState.tournamentId : null}
+            clusterId={
+              lightningRoom?.clusterId ?? (!tableState.isTournament ? tableState.clusterId : null)
+            }
+            clubId={lightningClubId ?? lobbyClubId ?? (actualClubIdRef.current || null)}
+            tableName={
+              (tableState.isTournament ? tournamentEventName : '') ||
+              lightningRoom?.meta?.name ||
+              tableState.tableName ||
+              'Club Arena Game'
+            }
+            inviteCode={senderInviteCode}
+            inviteToken={headsUpWaitMode === 'specific' ? headsUpInviteToken : null}
+            onShareLink={() => {
+              setShowFriendInvitePicker(false);
+              void handleInviteToGame();
+            }}
+            onInviteSent={(contact) => {
+              toast?.success?.(`Invite Sent To ${contact.displayName}`);
+            }}
+          />
+        </Suspense>
       )}
       {tableInviteFallbackUrl && (
         <div className="table-invite-fallback" role="region" aria-label="Game Invite Link">
@@ -35758,40 +35822,44 @@ function LiveTablePage({
       {/* ── Mystery bounty chest (2026-08-20) ──────────────────────────────
           The opposite case: a takeover, because it is ASKING the winner to
           tap it. Their tap is broadcast so every other seat opens in step. */}
-      <MysteryBountyChest
-        data={mysteryChest}
-        /* THE GRID THE CHEST WAS DRAWN ON (2026-09-21): whole Diamonds at a
-           Diamond table, the chest's own chip figure at a chip one, and no
-           figure at all while this table's arena is still unread. */
-        unitCents={arenaAssetUnitCentsIfRead(tableState.arenaAsset)}
-        viewerUserId={userId}
-        remoteOpened={
-          !!queuedChest &&
-          chestRemoteOpenedAwards.has(queuedChest.awardId || MYSTERY_CHEST_LEGACY_KEY)
-        }
-        onBroadcastOpen={broadcastChestOpen}
-        onOpened={() => setChestOpenedLocally(queuedChest?.awardId ?? null)}
-        /* THE TAP (section 19). Fired once per chest, by the designated
-           revealer's client only, from the tap and the auto-open alike. */
-        onRequestReveal={
-          mysteryChest?.awardId
-            ? (slot?: number) => void revealMysteryBounty(mysteryChest.awardId!, slot)
-            : undefined
-        }
-        queuedBehind={chestQueue.pending}
-        onDone={() => {
-          chestQueue.complete();
-          /* The legacy key is shared by every award-less chest, so it is
-             cleared when one finishes; award keys never need it. */
-          setChestRemoteOpenedAwards((prev) => {
-            if (!prev.has(MYSTERY_CHEST_LEGACY_KEY)) return prev;
-            const next = new Set(prev);
-            next.delete(MYSTERY_CHEST_LEGACY_KEY);
-            return next;
-          });
-        }}
-        playSounds={ambientSoundsAllowed}
-      />
+      {mysteryChest && (
+        <Suspense fallback={null}>
+          <MysteryBountyChest
+            data={mysteryChest}
+            /* THE GRID THE CHEST WAS DRAWN ON (2026-09-21): whole Diamonds at a
+               Diamond table, the chest's own chip figure at a chip one, and no
+               figure at all while this table's arena is still unread. */
+            unitCents={arenaAssetUnitCentsIfRead(tableState.arenaAsset)}
+            viewerUserId={userId}
+            remoteOpened={
+              !!queuedChest &&
+              chestRemoteOpenedAwards.has(queuedChest.awardId || MYSTERY_CHEST_LEGACY_KEY)
+            }
+            onBroadcastOpen={broadcastChestOpen}
+            onOpened={() => setChestOpenedLocally(queuedChest?.awardId ?? null)}
+            /* THE TAP (section 19). Fired once per chest, by the designated
+               revealer's client only, from the tap and the auto-open alike. */
+            onRequestReveal={
+              mysteryChest?.awardId
+                ? (slot?: number) => void revealMysteryBounty(mysteryChest.awardId!, slot)
+                : undefined
+            }
+            queuedBehind={chestQueue.pending}
+            onDone={() => {
+              chestQueue.complete();
+              /* The legacy key is shared by every award-less chest, so it is
+                 cleared when one finishes; award keys never need it. */
+              setChestRemoteOpenedAwards((prev) => {
+                if (!prev.has(MYSTERY_CHEST_LEGACY_KEY)) return prev;
+                const next = new Set(prev);
+                next.delete(MYSTERY_CHEST_LEGACY_KEY);
+                return next;
+              });
+            }}
+            playSounds={ambientSoundsAllowed}
+          />
+        </Suspense>
+      )}
       {/* ── Spin multiplier draw (2026-08-20) ───────────────────────────────
           A takeover, like the chest: it happens before the cards and it is the
           reason the player opened a Spin. Server-decided, identical on every
@@ -35801,26 +35869,34 @@ function LiveTablePage({
           z-index lower, so a real Spins draw always wins if the two coincide.
           `contained` for the reason SpinWheel takes it: a fixed overlay in the
           multi-table grid would dim four felts for one table's bomb. */}
-      <BombPotWheel
-        handsAway={bombWheelHands}
-        contained={isMultiTable}
-        playSounds={ambientSoundsAllowed}
-        onDone={() => setBombWheelHands(null)}
-      />
-      <SpinWheel
-        data={spinDraw}
-        unitCents={arenaAssetUnitCentsIfRead(tableState.arenaAsset)}
-        contained={isMultiTable}
-        onDone={() => {
-          /* D1: the shared sessionStorage key is stamped HERE, at completion,
-             never on arrival. A tab that reloads mid-sequence finds no stamp
-             and replays from wherever the engine's clock says everyone else
-             is; a tab that saw the whole thing does not see it twice. */
-          markSpinRevealPlayed(spinRevealTournamentRef.current);
-          setSpinDraw(null);
-        }}
-        playSounds={ambientSoundsAllowed}
-      />
+      {bombWheelHands !== null && (
+        <Suspense fallback={null}>
+          <BombPotWheel
+            handsAway={bombWheelHands}
+            contained={isMultiTable}
+            playSounds={ambientSoundsAllowed}
+            onDone={() => setBombWheelHands(null)}
+          />
+        </Suspense>
+      )}
+      {spinDraw && (
+        <Suspense fallback={null}>
+          <SpinWheel
+            data={spinDraw}
+            unitCents={arenaAssetUnitCentsIfRead(tableState.arenaAsset)}
+            contained={isMultiTable}
+            onDone={() => {
+              /* D1: the shared sessionStorage key is stamped HERE, at completion,
+                 never on arrival. A tab that reloads mid-sequence finds no stamp
+                 and replays from wherever the engine's clock says everyone else
+                 is; a tab that saw the whole thing does not see it twice. */
+              markSpinRevealPlayed(spinRevealTournamentRef.current);
+              setSpinDraw(null);
+            }}
+            playSounds={ambientSoundsAllowed}
+          />
+        </Suspense>
+      )}
       {spinHeadsUpNote && (
         <div className="spin-heads-up-note" role="status" aria-live="polite">
           Heads Up · Playing For {Math.round(tableState.spinPrizePool ?? 0).toLocaleString()}
@@ -35834,14 +35910,18 @@ function LiveTablePage({
       {/* Dan 2026-08-21, item 3: buy more time banks with diamonds. Opens from
           the alarm-clock counter when the player is out, and from the TimeBank
           panel's extension button. */}
-      <TimeBankStoreModal
-        open={showTimeBankStore && !timeBankUnlimited}
-        onClose={() => setShowTimeBankStore(false)}
-        diamondCost={timeBankDiamondCost}
-        banksRemaining={timeBanksRemaining ?? 0}
-        diamondBalance={diamondBalance}
-        onPurchase={handleBuyTimeBanks}
-      />
+      {showTimeBankStore && !timeBankUnlimited && (
+        <Suspense fallback={null}>
+          <TimeBankStoreModal
+            open={showTimeBankStore && !timeBankUnlimited}
+            onClose={() => setShowTimeBankStore(false)}
+            diamondCost={timeBankDiamondCost}
+            banksRemaining={timeBanksRemaining ?? 0}
+            diamondBalance={diamondBalance}
+            onPurchase={handleBuyTimeBanks}
+          />
+        </Suspense>
+      )}
       {/* Phase 2 T2-02 (spec §5.7): always-visible timebank counter in the
           bottom-left. Only renders during an active hand so it doesn't clutter
           observer/idle views. Tapping it opens the existing TimeBank modal so
@@ -35961,14 +36041,22 @@ function LiveTablePage({
             : undefined
         }
       />
-      <DesktopShortcutSheet
-        isOpen={showDesktopShortcutSheet}
-        onClose={() => setShowDesktopShortcutSheet(false)}
-        userId={desktopPrefUserId}
-        onResetComplete={() => toast?.success?.('Desktop Layout Reset To Auto')}
-      />
+      {showDesktopShortcutSheet && (
+        <Suspense fallback={null}>
+          <DesktopShortcutSheet
+            isOpen={showDesktopShortcutSheet}
+            onClose={() => setShowDesktopShortcutSheet(false)}
+            userId={desktopPrefUserId}
+            onResetComplete={() => toast?.success?.('Desktop Layout Reset To Auto')}
+          />
+        </Suspense>
+      )}
       {/* Performance Monitor — dev-only */}
-      <TablePerfMonitor />
+      {import.meta.env.DEV && (
+        <Suspense fallback={null}>
+          <TablePerfMonitor />
+        </Suspense>
+      )}
       {/* Player Notes, Hand Replay, Settings, Insurance, RIT, BBJ, Throwables,
           Confetti, Leave Notice, Cashier, Buy-In, Rabbit Hunt,
           Leaderboard, Session Summary, Tournament Screens — all modals/overlays.
@@ -35993,95 +36081,101 @@ function LiveTablePage({
           buttons in its header, driving the existing HandReplayPlayer and
           ShareHand modals. */}
       <TableErrorBoundary componentName="HandDetailModal" subPanel>
-        <HandDetailModal
-          /* An anonymous table hides who a seat is; the note post-it would say. */
-          anonymousTable={tableIsAnonymous}
-          currentUserName={username || null}
-          isOpen={showHandDetail}
-          onClose={() => {
-            setShowHandDetail(false);
-            setHandDetailFocusId(null);
-            setPinnedLightningDeal(null);
-            setPinnedLightningDealStatus('pending');
-          }}
-          hands={
-            handHistoryViewerRef.current === userId &&
-            loadedHandHistoryScopeRef.current === handHistoryScopeRef.current
-              ? handHistory
-              : []
-          }
-          heroId={userId || ''}
-          loadState={
-            handHistoryViewerRef.current === userId &&
-            loadedHandHistoryScopeRef.current === handHistoryScopeRef.current
-              ? handHistoryState
-              : 'idle'
-          }
-          initialHandId={handDetailFocusId}
-          onLoadOlder={loadOlderReviewHands}
-          hasOlderHands={hasOlderHands}
-          olderHandsLoading={olderHandsLoading}
-          cardBack={activeCardBack}
-          viewerSeated={
-            tableState.heroSeat > 0 ||
-            heroSeatRef.current > 0 ||
-            Boolean(lightningRoom && !lightningObserver)
-          }
-          tableNameFallback={lightningRoom ? tableState.tableName || null : null}
-          pendingLightningDeal={
-            reviewRoom && pinnedLightningDeal?.scope === JSON.stringify([reviewRoom, userId])
-              ? {
-                  handNumber: pinnedLightningDeal.number,
-                  status: handHistoryState === 'failed' ? 'failed' : pinnedLightningDealStatus,
-                }
-              : null
-          }
-          /* P5 2026-09-05: the rest of the server's ninety seconds. The felt
-           shows the offer for ~2.5s; a player who missed it can buy the same
-           reveal here, through the same charging call. */
-          onRabbitHunt={handleRabbitReveal}
-          rabbitIsVIP={viewerIsVip}
-          rabbitTableId={lightningRoom ? null : (tableId ?? null)}
-          onRabbitHuntReceipt={handleRabbitReceipt}
-          rabbitUserId={userId === 'guest' ? null : userId}
-          /* Take the hand you are LOOKING AT. This was `onReplay={() => {...}}`
-           — no parameter — and the replay modal resolves its own subject from
-           `lastHandId`, which is filled by `getPlayerHands(userId, 1)`: the
-           NEWEST hand. So paging back to hand 3 of 7 and pressing REPLAY
-           replayed hand 7, silently and every time. TypeScript cannot catch
-           this, because a zero-argument function is assignable to a
-           one-argument prop type. Pinned by handHistoryMoneyAgreement. */
-          onReplay={(hand) => {
-            setReplaySubjectId(hand.id);
-            setShowHandDetail(false);
-            setShowHandReplay(true);
-          }}
-          /* Share THE HAND YOU ARE LOOKING AT, built from the record on screen.
-           This used to share `sharedHandData` — a snapshot taken once, at the
-           end of the last LIVE hand — so paging back and pressing SHARE shared
-           the wrong hand. Worse, if you had not played a hand to completion
-           this session there was no snapshot at all, and the button answered
-           "Play a hand to the end, then share it" while you were looking
-           directly at a completed hand. Every field a share link needs is on
-           the record, so it is converted rather than looked up. */
-          onShare={(hand) => {
-            /* The record's presentation comes from the local archive, which the
-             seal writes. Sharing the hand that is still being painted waits
-             for that seal, so both share entries produce the same payload. */
-            offerShareWhenRecorded(Number(hand.handNumber) || 0, () => {
-              try {
-                setSharedHandData(panelHandToShareable(hand, tableState.tableName || 'Club Arena'));
-                /* A stored record: its id is the hand_history row (Share As Video). */
-                setSharedHandId(hand.id || null);
+        {showHandDetail && (
+          <Suspense fallback={null}>
+            <HandDetailModal
+              /* An anonymous table hides who a seat is; the note post-it would say. */
+              anonymousTable={tableIsAnonymous}
+              currentUserName={username || null}
+              isOpen={showHandDetail}
+              onClose={() => {
                 setShowHandDetail(false);
-                setShowShareHand(true);
-              } catch (e) {
-                reportError(e, 'TablePage.shareHandFromDetail');
-                toast?.error?.('Could Not Build A Share Link For That Hand');
+                setHandDetailFocusId(null);
+                setPinnedLightningDeal(null);
+                setPinnedLightningDealStatus('pending');
+              }}
+              hands={
+                handHistoryViewerRef.current === userId &&
+                loadedHandHistoryScopeRef.current === handHistoryScopeRef.current
+                  ? handHistory
+                  : []
               }
-            });
-          }}
-        />
+              heroId={userId || ''}
+              loadState={
+                handHistoryViewerRef.current === userId &&
+                loadedHandHistoryScopeRef.current === handHistoryScopeRef.current
+                  ? handHistoryState
+                  : 'idle'
+              }
+              initialHandId={handDetailFocusId}
+              onLoadOlder={loadOlderReviewHands}
+              hasOlderHands={hasOlderHands}
+              olderHandsLoading={olderHandsLoading}
+              cardBack={activeCardBack}
+              viewerSeated={
+                tableState.heroSeat > 0 ||
+                heroSeatRef.current > 0 ||
+                Boolean(lightningRoom && !lightningObserver)
+              }
+              tableNameFallback={lightningRoom ? tableState.tableName || null : null}
+              pendingLightningDeal={
+                reviewRoom && pinnedLightningDeal?.scope === JSON.stringify([reviewRoom, userId])
+                  ? {
+                      handNumber: pinnedLightningDeal.number,
+                      status: handHistoryState === 'failed' ? 'failed' : pinnedLightningDealStatus,
+                    }
+                  : null
+              }
+              /* P5 2026-09-05: the rest of the server's ninety seconds. The felt
+               shows the offer for ~2.5s; a player who missed it can buy the same
+               reveal here, through the same charging call. */
+              onRabbitHunt={handleRabbitReveal}
+              rabbitIsVIP={viewerIsVip}
+              rabbitTableId={lightningRoom ? null : (tableId ?? null)}
+              onRabbitHuntReceipt={handleRabbitReceipt}
+              rabbitUserId={userId === 'guest' ? null : userId}
+              /* Take the hand you are LOOKING AT. This was `onReplay={() => {...}}`
+               — no parameter — and the replay modal resolves its own subject from
+               `lastHandId`, which is filled by `getPlayerHands(userId, 1)`: the
+               NEWEST hand. So paging back to hand 3 of 7 and pressing REPLAY
+               replayed hand 7, silently and every time. TypeScript cannot catch
+               this, because a zero-argument function is assignable to a
+               one-argument prop type. Pinned by handHistoryMoneyAgreement. */
+              onReplay={(hand) => {
+                setReplaySubjectId(hand.id);
+                setShowHandDetail(false);
+                setShowHandReplay(true);
+              }}
+              /* Share THE HAND YOU ARE LOOKING AT, built from the record on screen.
+               This used to share `sharedHandData` — a snapshot taken once, at the
+               end of the last LIVE hand — so paging back and pressing SHARE shared
+               the wrong hand. Worse, if you had not played a hand to completion
+               this session there was no snapshot at all, and the button answered
+               "Play a hand to the end, then share it" while you were looking
+               directly at a completed hand. Every field a share link needs is on
+               the record, so it is converted rather than looked up. */
+              onShare={(hand) => {
+                /* The record's presentation comes from the local archive, which the
+                 seal writes. Sharing the hand that is still being painted waits
+                 for that seal, so both share entries produce the same payload. */
+                offerShareWhenRecorded(Number(hand.handNumber) || 0, () => {
+                  try {
+                    setSharedHandData(
+                      panelHandToShareable(hand, tableState.tableName || 'Club Arena')
+                    );
+                    /* A stored record: its id is the hand_history row (Share As Video). */
+                    setSharedHandId(hand.id || null);
+                    setShowHandDetail(false);
+                    setShowShareHand(true);
+                  } catch (e) {
+                    reportError(e, 'TablePage.shareHandFromDetail');
+                    toast?.error?.('Could Not Build A Share Link For That Hand');
+                  }
+                });
+              }}
+            />
+          </Suspense>
+        )}
       </TableErrorBoundary>
       {/* The maintenance break overlay (Dan 2026-09-01). Rendered here rather
           than inside TableModalsLayer because it must survive the states that
@@ -36102,27 +36196,31 @@ function LiveTablePage({
         onMinimize={() => setMaintenanceBreakClosed(true)}
       />
       {/* HIT AND RUN (owner 2026-11-06): the full-screen leave confirmation. */}
-      <HitRunLeaveConfirm
-        handsRemaining={lightningLeaveAfterHand.owed ?? hitRunConfirmHands}
-        onStay={() => {
-          if (lightningLeaveAfterHand.owed) {
-            lightningLeaveAfterHand.decide(false);
-            return;
-          }
-          setHitRunConfirmHands(null);
-          hitRunConfirmFromTabRef.current = false;
-        }}
-        onLeave={async () => {
-          if (lightningLeaveAfterHand.owed) {
-            lightningLeaveAfterHand.decide(true);
-            return;
-          }
-          setHitRunConfirmHands(null);
-          hitRunConfirmFromTabRef.current = false;
-          hitRunConfirmedRef.current = true;
-          await handleLeaveTable();
-        }}
-      />
+      {(lightningLeaveAfterHand.owed ?? hitRunConfirmHands ?? 0) > 0 && (
+        <Suspense fallback={null}>
+          <HitRunLeaveConfirm
+            handsRemaining={lightningLeaveAfterHand.owed ?? hitRunConfirmHands}
+            onStay={() => {
+              if (lightningLeaveAfterHand.owed) {
+                lightningLeaveAfterHand.decide(false);
+                return;
+              }
+              setHitRunConfirmHands(null);
+              hitRunConfirmFromTabRef.current = false;
+            }}
+            onLeave={async () => {
+              if (lightningLeaveAfterHand.owed) {
+                lightningLeaveAfterHand.decide(true);
+                return;
+              }
+              setHitRunConfirmHands(null);
+              hitRunConfirmFromTabRef.current = false;
+              hitRunConfirmedRef.current = true;
+              await handleLeaveTable();
+            }}
+          />
+        </Suspense>
+      )}
       {(() => {
         const dockForThisTournament =
           tournamentDockSnapshot?.tournamentId === tableState.tournamentId
@@ -37072,101 +37170,117 @@ function LiveTablePage({
           it layers above the felt, and only while open so it costs nothing on
           a cash table. */}
       {showTournamentInfo && tableState.tournamentId && (
-        <TournamentInfoPanel
-          tournamentId={tableState.tournamentId}
-          heroUserId={userId || undefined}
-          onClose={handleCloseTournamentInfo}
-        />
+        <Suspense fallback={null}>
+          <TournamentInfoPanel
+            tournamentId={tableState.tournamentId}
+            heroUserId={userId || undefined}
+            onClose={handleCloseTournamentInfo}
+          />
+        </Suspense>
       )}
       {/* THE MUST MOVE LOBBY, ON THE FELT (Dan 2026-09-05). Opened by the
           LOBBY button in the action pill row (over the bus, above) and by the
-          SEAT CHANGE / listed / waitlist buttons in the corner. Always mounted;
-          it renders nothing and runs no poll while closed, and it goes to the
-          table the game door names through the same handler the corner uses -
-          the tab is re-pointed when embedded, the page navigates when not.
+          SEAT CHANGE / listed / waitlist buttons in the corner. Lazy-loaded on
+          open so closed tables pay zero bytes for it, and it goes to the table
+          the game door names through the same handler the corner uses - the tab
+          is re-pointed when embedded, the page navigates when not.
           (This comment used to describe the tournament lobby below it.) */}
-      <MustMoveLobbyModal
-        isOpen={showMustMoveLobby}
-        gameId={lightningRoomClusterId ?? tableState.clusterId}
-        lightning={Boolean(lightningRoomClusterId)}
-        seatChangeEnabled={seatChangeEnabled}
-        asset={tableState.arenaAsset}
-        clubId={lightningClubId ?? (actualClubIdLoaded ? actualClubIdRef.current || null : null)}
-        unionId={
-          lightningRoom
-            ? lightningRoom.meta?.unionId
-            : tableId && tableUnionScope?.tableId === tableId
-              ? tableUnionScope.unionId
-              : undefined
-        }
-        readyLightningSessionId={
-          !lightningRoom && !lightningHandoff.joining ? lightningHandoff.readyPoolSessionId : null
-        }
-        onViewLightningGame={() => {
-          setShowMustMoveLobby(false);
-          lightningHandoff.viewReady();
-        }}
-        currentTableId={tableId}
-        onClose={() => setShowMustMoveLobby(false)}
-        onGoToTable={(dest) => {
-          if (dest === tableId) {
-            autoBuyInFiredRef.current = false;
-            setAcceptedChair((count) => count + 1);
-            return;
-          }
-          if (heroSeatedOnTable) {
-            recordWaitlistTransferSource(dest, tableId);
-          }
-          if (embeddedTableId) {
-            onTableInfoUpdate?.({ movedToTableId: dest, buyInRequested: true });
-            return;
-          }
-          navigate(`/table/${dest}?buyin=1`);
-        }}
-      />
+      {showMustMoveLobby && (
+        <Suspense fallback={null}>
+          <MustMoveLobbyModal
+            isOpen={showMustMoveLobby}
+            gameId={lightningRoomClusterId ?? tableState.clusterId}
+            lightning={Boolean(lightningRoomClusterId)}
+            seatChangeEnabled={seatChangeEnabled}
+            asset={tableState.arenaAsset}
+            clubId={
+              lightningClubId ?? (actualClubIdLoaded ? actualClubIdRef.current || null : null)
+            }
+            unionId={
+              lightningRoom
+                ? lightningRoom.meta?.unionId
+                : tableId && tableUnionScope?.tableId === tableId
+                  ? tableUnionScope.unionId
+                  : undefined
+            }
+            readyLightningSessionId={
+              !lightningRoom && !lightningHandoff.joining
+                ? lightningHandoff.readyPoolSessionId
+                : null
+            }
+            onViewLightningGame={() => {
+              setShowMustMoveLobby(false);
+              lightningHandoff.viewReady();
+            }}
+            currentTableId={tableId}
+            onClose={() => setShowMustMoveLobby(false)}
+            onGoToTable={(dest) => {
+              if (dest === tableId) {
+                autoBuyInFiredRef.current = false;
+                setAcceptedChair((count) => count + 1);
+                return;
+              }
+              if (heroSeatedOnTable) {
+                recordWaitlistTransferSource(dest, tableId);
+              }
+              if (embeddedTableId) {
+                onTableInfoUpdate?.({ movedToTableId: dest, buyInRequested: true });
+                return;
+              }
+              navigate(`/table/${dest}?buyin=1`);
+            }}
+          />
+        </Suspense>
+      )}
       {/* THE TOURNAMENT LOBBY, ON THE FELT (Dan 2026-08-28). Opened by the
           upper-right button on every tournament - MTT, Spin, SNG and heads-up
           alike, since `isTournament` is one test covering all of them. Stays
           mounted after first open, so a cash table pays nothing for it initially
           and the lobby's own realtime subscriptions do not exist until somebody asks. */}
-      <TournamentLobbyModal
-        isOpen={showTournamentLobby}
-        tournamentId={tableState.tournamentId}
-        currentTableId={tableId}
-        followedPlayer={followedPlayer}
-        onClose={() => setShowTournamentLobby(false)}
-        requestedTab={tournamentLobbyTabRequest}
-      />
+      {(hasOpenedTournamentLobby || showTournamentLobby) && (
+        <Suspense fallback={null}>
+          <TournamentLobbyModal
+            isOpen={showTournamentLobby}
+            tournamentId={tableState.tournamentId}
+            currentTableId={tableId}
+            followedPlayer={followedPlayer}
+            onClose={() => setShowTournamentLobby(false)}
+            requestedTab={tournamentLobbyTabRequest}
+          />
+        </Suspense>
+      )}
       {/* Dan 2026-08-28: the tabbed HERO HUB behind the hero's own avatar —
           Throwables / Stats / Profile / Table Settings. Replaces the removed
           upper-left cash stats button as the primary stats entry point. */}
       {showHeroHub && userId && (
-        <HeroHubPanel
-          isOpen={showHeroHub}
-          onClose={() => setShowHeroHub(false)}
-          userId={userId}
-          emojiEnabled={!!v8Settings.emoji_enabled}
-          isTournament={!!tableState.isTournament}
-          onThrowableSelect={handleThrowableSelect}
-          onOpenStats={() => setShowSessionStats(true)}
-          onOpenTournamentInfo={() => setShowTournamentInfo(true)}
-          onOpenProfileView={() => setShowProfileModal(true)}
-          onOpenAvatarPicker={() => avatarService.openAvatarSelector()}
-          onOpenIdentity={() => setShowIdentityModal(true)}
-          /* THE NOTES LIBRARY DOOR (2026-11-04): no target means the dialog
-             opens in library mode, every private note this player holds. */
-          onOpenNotesLibrary={() => {
-            setSelectedPlayerForNotes(null);
-            setShowPlayerNotes(true);
-          }}
-          /* 2026-08-29: the hub knows who it belongs to, shows the figures
-             inline instead of one tap away, and hands the felt back the
-             moment the turn arrives (a menu must never time out a hand). */
-          heroName={heroHubName}
-          heroAvatarUrl={heroAvatarUrl || undefined}
-          stats={heroHubStats}
-          isHeroTurn={isHeroTurnContext}
-        />
+        <Suspense fallback={null}>
+          <HeroHubPanel
+            isOpen={showHeroHub}
+            onClose={() => setShowHeroHub(false)}
+            userId={userId}
+            emojiEnabled={!!v8Settings.emoji_enabled}
+            isTournament={!!tableState.isTournament}
+            onThrowableSelect={handleThrowableSelect}
+            onOpenStats={() => setShowSessionStats(true)}
+            onOpenTournamentInfo={() => setShowTournamentInfo(true)}
+            onOpenProfileView={() => setShowProfileModal(true)}
+            onOpenAvatarPicker={() => avatarService.openAvatarSelector()}
+            onOpenIdentity={() => setShowIdentityModal(true)}
+            /* THE NOTES LIBRARY DOOR (2026-11-04): no target means the dialog
+               opens in library mode, every private note this player holds. */
+            onOpenNotesLibrary={() => {
+              setSelectedPlayerForNotes(null);
+              setShowPlayerNotes(true);
+            }}
+            /* 2026-08-29: the hub knows who it belongs to, shows the figures
+               inline instead of one tap away, and hands the felt back the
+               moment the turn arrives (a menu must never time out a hand). */
+            heroName={heroHubName}
+            heroAvatarUrl={heroAvatarUrl || undefined}
+            stats={heroHubStats}
+            isHeroTurn={isHeroTurnContext}
+          />
+        </Suspense>
       )}
       {/* AUDIT 2026-08-25 — A MENU ITEM THAT DID NOTHING.
           The tab-bar menu emits TABLE_MENU_ACTION / 'TOGGLE_ALIAS'
@@ -37182,18 +37296,20 @@ function LiveTablePage({
           have no settings row — useUserTableSettings is passed a null userId
           for them and its writers no-op — so the item is not offered. */}
       {showIdentityModal && userId && userId !== 'guest' && (
-        <IdentityModal
-          isOpen={showIdentityModal}
-          onClose={() => setShowIdentityModal(false)}
-          useAlias={v8Settings.use_alias}
-          tableAlias={v8Settings.table_alias}
-          onToggleAlias={() => {
-            void toggleV8Setting('use_alias');
-          }}
-          onSetAlias={(alias) => {
-            void setV8TableAlias(alias.trim());
-          }}
-        />
+        <Suspense fallback={null}>
+          <IdentityModal
+            isOpen={showIdentityModal}
+            onClose={() => setShowIdentityModal(false)}
+            useAlias={v8Settings.use_alias}
+            tableAlias={v8Settings.table_alias}
+            onToggleAlias={() => {
+              void toggleV8Setting('use_alias');
+            }}
+            onSetAlias={(alias) => {
+              void setV8TableAlias(alias.trim());
+            }}
+          />
+        </Suspense>
       )}
       {/* THE ACTION-CLOCK WARNING WINDOW — sound + haptic in the final three
           seconds of hero's own turn.

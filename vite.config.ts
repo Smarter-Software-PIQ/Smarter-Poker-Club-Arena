@@ -296,6 +296,7 @@ export default defineConfig({
           // creating circular chunk deps (vendor-react ↔ vendor-charts).
           // Let Vite co-locate them naturally with their React dependency.
           if (id.includes('node_modules/framer-motion')) return 'vendor-motion';
+          if (id.includes('node_modules/three')) return 'vendor-three';
           // ── Application code: let Vite handle splitting naturally ──
           // DO NOT manually chunk services, core, hooks, stores, or common components.
           // These layers have bidirectional imports (MasterBus ↔ services, common → core/services)

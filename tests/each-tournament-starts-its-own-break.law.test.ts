@@ -74,7 +74,7 @@ describe('each tournament starts its own break', () => {
       /phase=\{addOnBreakNotice\?\.phase \?\? tournamentBreak\.phase \?\? 'last_hand'\}/
     );
     expect(MODALS).toMatch(
-      /breakEndsAtMs=\{\s*addOnBreakNotice \? addOnBreakNotice\.endsAtMs : \(tournamentBreak\.breakEndsAtMs \?\? null\)\s*\}/
+      /breakEndsAtMs=\{\s*addOnBreakNotice\s+\?\s+addOnBreakNotice\.endsAtMs\s+:\s+\(tournamentBreak\.breakEndsAtMs \?\? null\)\s*\}/
     );
     expect(SCREEN).toContain('? `Break: ${formatTime(displayTime)}`');
     /* "Last Hand" belongs to the add-on window alone (Dan 2026-11-01): a plain

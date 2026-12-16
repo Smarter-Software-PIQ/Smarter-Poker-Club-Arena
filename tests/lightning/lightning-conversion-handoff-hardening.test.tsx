@@ -401,8 +401,8 @@ describe('away-beacon guard during anchor -> Lightning room handoff', () => {
     expect(tablePage).toContain('shouldSuppressTableAwayBeacon({');
     expect(tablePage).toContain('anchorHaltedForLightning:');
     expect(tablePage).toContain("tableState.dealingHaltedReason === 'lightning'");
-    expect(tablePage).toContain(
-      'clubId={lightningClubId ?? (actualClubIdLoaded ? actualClubIdRef.current || null : null)}'
+    expect(tablePage).toMatch(
+      /clubId=\{\s*lightningClubId \?\? \(actualClubIdLoaded \? actualClubIdRef\.current \|\| null : null\)\s*\}/
     );
     expect(tablePage).toContain('title="Lightning Live"');
     expect(tablePage).toContain('pill="Ready"');

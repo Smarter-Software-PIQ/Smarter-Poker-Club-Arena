@@ -1295,51 +1295,38 @@ function AuditLogTab({ clubId }: { clubId: string }) {
     load(page);
   }, [page, load]);
 
-  // ── Realtime: auto-refresh when new audit entries are inserted ──
+  // ── Visibility-gated 30s polling + local ADMIN_ACTION invalidation ──
   const pageRef = useRef(page);
   pageRef.current = page;
   const loadTabRef = useRef(load);
   loadTabRef.current = load;
 
   useEffect(() => {
-    let cancelled = false;
-    let acquiredChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
-    const channelKey = `audit-log-tab-${clubId}`;
-    const setupChannel = async () => {
-      const uuid = await resolveClubUUID(clubId);
-      if (cancelled) return;
-      const channel = masterBus.getOrCreateChannel(channelKey);
-      acquiredChannel = channel;
-      channel
-        .on(
-          'postgres_changes',
-          {
-            event: 'INSERT',
-            schema: 'public',
-            table: 'audit_trail',
-            filter: `club_id=eq.${uuid}`,
-          },
-          () => {
-            // Reload current page to pick up the new entry
-            loadTabRef.current(pageRef.current);
-          }
-        )
-        .subscribe((status: string, err?: Error) => {
-          if (status === 'CHANNEL_ERROR') {
-            if (err) reportError(err?.message || err, 'AdminDashboardPage._Realtime_channel_error');
-          }
-        });
-    };
-    masterBus.registerChannelFactory?.(channelKey, () => {
-      if (!cancelled) void setupChannel();
-    });
-    setupChannel().catch((e) => console.warn('[AuditLogTab] Realtime setup failed:', e));
-    return () => {
-      cancelled = true;
-      masterBus.removeChannelFactory?.(channelKey);
-      if (acquiredChannel) {
-        masterBus.removeRegisteredChannel(channelKey, acquiredChannel);
+    let missedWhileHidden = false;
+    const refreshCurrentPage = () => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        missedWhileHidden = true;
+        return;
       }
+      void loadTabRef.current(pageRef.current);
+    };
+    const onVisibility = () => {
+      if (document.visibilityState !== 'hidden' && missedWhileHidden) {
+        missedWhileHidden = false;
+        refreshCurrentPage();
+      }
+    };
+    const pollTimer = setInterval(refreshCurrentPage, 30_000);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
+    const unsubAdmin = masterBus.subscribe?.('ADMIN_ACTION', refreshCurrentPage);
+    return () => {
+      clearInterval(pollTimer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
+      unsubAdmin?.();
     };
   }, [clubId]);
 
@@ -1373,6 +1360,14 @@ function AuditLogTab({ clubId }: { clubId: string }) {
       <div className="admin-section-title">
         <h3>Security Audit Trail</h3>
         <div style={{ display: 'flex', gap: '8px', alignItems: 'center' }}>
+          <button
+            type="button"
+            onClick={() => void load(page)}
+            className="admin-btn admin-btn-secondary"
+            aria-label="Refresh Security Audit Trail"
+          >
+            ↻ Refresh
+          </button>
           <button
             onClick={async () => {
               try {

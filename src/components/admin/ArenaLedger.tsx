@@ -159,36 +159,16 @@ export default function ArenaLedger({ clubId, maxEntries = 200 }: ArenaLedgerPro
     };
   }, [fetchEntries]);
 
-  // ── Realtime subscriptions ──────────────────────────────────────────────────
+  // ── Realtime for messages + visibility-gated 30s polling for audit_trail ────
+  const fetchEntriesRef = useRef(fetchEntries);
+  fetchEntriesRef.current = fetchEntries;
+
   useEffect(() => {
     if (!clubId || !isLive) return;
 
     const channelKey = `arena-ledger-${clubId}`;
     const channel = masterBus
       .getOrCreateChannel(channelKey)
-      .on(
-        'postgres_changes',
-        {
-          event: 'INSERT',
-          schema: 'public',
-          table: 'audit_trail',
-          filter: `club_id=eq.${clubId}`,
-        },
-        (payload) => {
-          if (!isMounted.current) return;
-          const a = payload.new;
-          const entry: LedgerEntry = {
-            id: `audit-${a.id}`,
-            type: 'audit',
-            action: a.action,
-            userId: a.actor_id,
-            metadata:
-              typeof a.details === 'object' ? (a.details as Record<string, unknown>) : undefined,
-            createdAt: a.created_at,
-          };
-          setEntries((prev) => [entry, ...prev].slice(0, maxEntries));
-        }
-      )
       .on(
         'postgres_changes',
         {
@@ -219,10 +199,40 @@ export default function ArenaLedger({ clubId, maxEntries = 200 }: ArenaLedgerPro
         }
       });
 
+    // audit_trail refreshes via visibility-gated 30s polling + MasterBus
+    // local-mutation invalidation instead of a postgres_changes WAL binding.
+    let missedWhileHidden = false;
+    const pollAudit = () => {
+      if (!isMounted.current) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        missedWhileHidden = true;
+        return;
+      }
+      void fetchEntriesRef.current();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState !== 'hidden' && missedWhileHidden) {
+        missedWhileHidden = false;
+        pollAudit();
+      }
+    };
+    const pollTimer = setInterval(pollAudit, 30_000);
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
+    const unsubAdmin = masterBus.subscribe?.('ADMIN_ACTION', pollAudit);
+    const unsubBalance = masterBus.subscribe?.('BALANCE_UPDATED', pollAudit);
+
     return () => {
+      clearInterval(pollTimer);
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
+      unsubAdmin?.();
+      unsubBalance?.();
       masterBus.removeRegisteredChannel(channelKey, channel);
     };
-  }, [clubId, isLive, maxEntries]);
+  }, [clubId, isLive, maxEntries, isMounted]);
 
   // ── Filtering ───────────────────────────────────────────────────────────────
   const filteredEntries = entries.filter((e) => {
