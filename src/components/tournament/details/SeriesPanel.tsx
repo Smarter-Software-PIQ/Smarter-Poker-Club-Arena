@@ -94,10 +94,10 @@ function SeriesView({
       </summary>
       {expanded && (
         <>
-          <nav aria-label="Series month">
+          <nav aria-label="Series Month">
             <button
               type="button"
-              aria-label="Previous month"
+              aria-label="Previous Month"
               onClick={() => {
                 setPage(0);
                 setMonth(month - 1);
@@ -108,7 +108,7 @@ function SeriesView({
             <strong>{monthLabel}</strong>
             <button
               type="button"
-              aria-label="Next month"
+              aria-label="Next Month"
               onClick={() => {
                 setPage(0);
                 setMonth(month + 1);
@@ -171,8 +171,8 @@ function SeriesPage({
       Refresh Series
     </button>
   );
-  if (snapshot === undefined) return <p role="status">Loading series…</p>;
-  if (!snapshot) return <div role="alert">Series unavailable. {refresh}</div>;
+  if (snapshot === undefined) return <p role="status">Loading Series…</p>;
+  if (!snapshot) return <div role="alert">Series Unavailable. {refresh}</div>;
   const { results, events, qualifiers, completed } = snapshot;
   const hasPages = page > 0 || snapshot.more;
   const leader = results?.standings[0];
@@ -180,26 +180,26 @@ function SeriesPage({
     <>
       <div className="mtt-series__body">
         {!events.length ? (
-          <p>No public events listed for this month.</p>
+          <p>No Public Events Listed For This Month.</p>
         ) : (
           <>
             <h4>Series Rules</h4>
             <p>
-              Events share this recurring schedule. Times are local. Open each event for its entry
-              rules. Satellites link to the events they qualify for.
+              Events Share This Recurring Schedule. Times Are Local. Open Each Event For Its Entry
+              Rules. Satellites Link To The Events They Qualify For.
             </p>
             <p>
-              Standings count recorded wins, then top-three finishes, for completed events shown{' '}
-              {hasPages ? 'on this page' : 'this month'}. Equal records share a place.
+              Standings Count Recorded Wins, Then Top-Three Finishes, For Completed Events Shown{' '}
+              {hasPages ? 'On This Page' : 'This Month'}. Equal Records Share A Place.
             </p>
             <h4>Standings</h4>
             {!results ? (
-              <p role="alert">Standings unavailable.</p>
+              <p role="alert">Standings Unavailable.</p>
             ) : (
               <>
                 {completed > results.champions.size && (
                   <p>
-                    Results available for {results.champions.size} of {completed} completed events.
+                    Results Available For {results.champions.size} Of {completed} Completed Events.
                   </p>
                 )}
                 {leader ? (
@@ -213,24 +213,24 @@ function SeriesPage({
                         <li key={i} value={rank}>
                           <span>{person.label}</span>
                           <span>
-                            {person.wins} {person.wins === 1 ? 'win' : 'wins'} · {person.podiums}{' '}
-                            top three
+                            {person.wins} {person.wins === 1 ? 'Win' : 'Wins'} · {person.podiums}{' '}
+                            Top Three
                           </span>
                         </li>
                       );
                     })}
                   </ol>
                 ) : (
-                  <p>No recorded winners yet.</p>
+                  <p>No Recorded Winners Yet.</p>
                 )}
               </>
             )}
             <h4>Events &amp; Qualifiers</h4>
             {!qualifiers ? (
-              <p role="alert">Qualifiers unavailable.</p>
+              <p role="alert">Qualifiers Unavailable.</p>
             ) : (
               qualifiers.more && (
-                <p>Showing the first 100 qualifiers. Open an event’s Satellites tab for more.</p>
+                <p>Showing The First 100 Qualifiers. Open An Event’s Satellites Tab For More.</p>
               )
             )}
             {events.map((event, index) => {
@@ -253,7 +253,7 @@ function SeriesPage({
                       <span>{eventTime(event)}</span>
                       {cost && <span>{cost}</span>}
                       <span>
-                        {active ? 'Current event · ' : ''}
+                        {active ? 'Current Event · ' : ''}
                         {event.status.replace(/_/g, ' ')}
                       </span>
                     </MttArtwork>

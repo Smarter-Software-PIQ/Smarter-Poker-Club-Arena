@@ -1241,7 +1241,7 @@ function TournamentLobbyBoard() {
               </time>
               <p>Import The File Into Your Calendar. Schedule Changes Require A New Download.</p>
               <button type="button" onClick={() => exportStart(false)}>
-                Download .ics
+                Download Calendar File
               </button>
               {start.getTime() - Date.now() > 900000 && (
                 <button type="button" onClick={() => exportStart(true)}>

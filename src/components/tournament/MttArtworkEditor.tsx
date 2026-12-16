@@ -120,7 +120,7 @@ export function MttArtworkEditor({
         if (!controller.signal.aborted && /^[a-f0-9-]{36}$/i.test(id)) setResolved({ club, id });
       },
       () => {
-        if (!controller.signal.aborted) setError('Unable to verify the club for this preview.');
+        if (!controller.signal.aborted) setError('Unable To Verify The Club For This Preview.');
       }
     );
     return () => controller.abort();
