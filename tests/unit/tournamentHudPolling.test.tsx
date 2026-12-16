@@ -27,7 +27,7 @@
 
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import React from 'react';
-import { render, cleanup, act, screen } from '@testing-library/react';
+import { render, cleanup, act, screen, fireEvent } from '@testing-library/react';
 
 const fx = vi.hoisted(() => ({
   user: { id: 'viewer' } as { id: string } | null,
@@ -1302,5 +1302,96 @@ describe('tournament HUD hot-path optimizations', () => {
     // Once the 5-second cooldown elapses, ONE trailing read runs to paint fresh Rank/Left/Avg.
     await advance(1_200);
     expect(fx.playerReads).toHaveLength(3);
+  });
+
+  it('preserves confirmed lastRebuyLevel in onSnapshot while hidden, suppresses it once max_rebuys is exhausted, and uses fresh callbacks through memoization', async () => {
+    const snapshots: Array<{ tournamentId: string; lastRebuyLevel: boolean } | null> = [];
+    fx.tournamentAnswer = () =>
+      ok(
+        running({
+          current_level: 2,
+          late_reg_levels: 3,
+          rebuy_levels: 3,
+          rebuy_cost: 50,
+          max_rebuys: 2,
+        })
+      );
+    fx.playersAnswer = () =>
+      ok([
+        { id: 'p1', user_id: 'viewer', chips: 5000, status: 'playing', rebuys: 1 },
+        { id: 'p2', user_id: 'u-2', chips: 9000, status: 'playing', rebuys: 0 },
+      ]);
+    let closeCount = 0;
+    const { rerender, unmount } = await mount({
+      onSnapshot: (snap) => snapshots.push(snap),
+      onClose: () => {
+        closeCount += 1;
+      },
+    });
+    expect(snapshots.at(-1)).toMatchObject({ tournamentId: 't1', lastRebuyLevel: true });
+
+    // Background tab (hidden=true) retains its confirmed snapshot so MultiTablePage's
+    // unfocused tab pill keeps showing "Last Level For Rebuy".
+    rerender(
+      <TournamentHUD
+        tournamentId="t1"
+        hidden
+        onSnapshot={(snap) => snapshots.push(snap)}
+        onClose={() => {
+          closeCount += 10;
+        }}
+      />
+    );
+    expect(snapshots.at(-1)).toMatchObject({ tournamentId: 't1', lastRebuyLevel: true });
+
+    // Returning to view with a newer onClose closure invokes the latest closure
+    // even when memoization skips the DOM render.
+    rerender(
+      <TournamentHUD
+        tournamentId="t1"
+        hidden={false}
+        onSnapshot={(snap) => snapshots.push(snap)}
+        onClose={() => {
+          closeCount += 10;
+        }}
+      />
+    );
+    fireEvent.click(screen.getByRole('button', { name: 'Close Tournament Info' }));
+    expect(closeCount).toBe(10);
+
+    // Exhausting max_rebuys suppresses lastRebuyLevel for this hero.
+    fx.playersAnswer = () =>
+      ok([
+        { id: 'p1', user_id: 'viewer', chips: 5000, status: 'playing', rebuys: 2 },
+        { id: 'p2', user_id: 'u-2', chips: 9000, status: 'playing', rebuys: 0 },
+      ]);
+    await act(async () => {
+      for (const notify of [...fx.presentation]) notify({ type: 'standings_changed', payload: {} });
+      await vi.advanceTimersByTimeAsync(100);
+    });
+    expect(snapshots.at(-1)).toMatchObject({ tournamentId: 't1', lastRebuyLevel: false });
+
+    unmount();
+    expect(snapshots.at(-1)).toBeNull();
+  });
+
+  it('syncs tournamentDockStore cleanly on cross-tab localStorage.clear() (StorageEvent.key === null)', async () => {
+    const store = await import('../../src/lib/tournamentDockStore');
+    store.resetTournamentDockStoreForTests();
+    store.toggleTournamentDockCollapsed();
+    store.setTournamentDockClosed(true);
+    expect(store.tournamentDockCollapsed()).toBe(true);
+    expect(store.tournamentDockClosed()).toBe(true);
+    let hits = 0;
+    const unsub = store.subscribeTournamentDock(() => {
+      hits += 1;
+    });
+    localStorage.clear();
+    window.dispatchEvent(new StorageEvent('storage', { key: null, newValue: null }));
+    expect(store.tournamentDockCollapsed()).toBe(false);
+    expect(store.tournamentDockClosed()).toBe(false);
+    expect(hits).toBeGreaterThan(0);
+    unsub();
+    store.resetTournamentDockStoreForTests();
   });
 });

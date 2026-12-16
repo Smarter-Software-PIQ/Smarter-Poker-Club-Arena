@@ -18,7 +18,7 @@ describe('an open add-on window survives client reconnects', () => {
   it('uses one quote and absolute-deadline presenter for bootstrap and Realtime', () => {
     expect(tablePage).toContain('const presentAddOnOffer = async');
     expect(tablePage).toMatch(
-      /const presentPersistedAddOnOffer = async[\s\S]*?addon_period_triggered === true[\s\S]*?endsAt > Date\.now\(\)[\s\S]*?presentAddOnOffer\(\{[\s\S]*?endsAt: tournamentRow\?\.addon_period_ends_at/
+      /const presentPersistedAddOnOffer = async[\s\S]*?const now = serverNow\(\);[\s\S]*?addon_period_triggered === true[\s\S]*?startsAt <= now[\s\S]*?endsAt > now[\s\S]*?presentAddOnOffer\(\{[\s\S]*?endsAt: tournamentRow\?\.addon_period_ends_at/
     );
     expect(tablePage).toMatch(
       /void presentPersistedAddOnOffer\([\s\S]*?tournData as Record<string, unknown>/
@@ -39,12 +39,14 @@ describe('an open add-on window survives client reconnects', () => {
 
   it('presents only to a playing player without an add-on who still owns a live seat', () => {
     expect(tablePage).toMatch(
-      /Promise\.all\(\[[\s\S]*?readPlayerBalance[\s\S]*?\.from\('tournament_players'\)[\s\S]*?\.select\('status, add_on'\)[\s\S]*?\.from\('table_seats'\)[\s\S]*?\.is\('left_at', null\)/
+      /Promise\.all\(\[[\s\S]*?readTableFundingBalance[\s\S]*?\.from\('tournament_players'\)[\s\S]*?\.select\('status, add_on'\)[\s\S]*?\.from\('table_seats'\)[\s\S]*?\.is\('left_at', null\)/
     );
     expect(tablePage).toMatch(
-      /playerProof\.data\.status !== 'playing'[\s\S]*?playerProof\.data\.add_on === true[\s\S]*?!seatProof\.data/
+      /if \(playerProof\.data\?\.add_on === true\)[\s\S]*?opened: false[\s\S]*?if \(!playerProof\.data \|\| playerProof\.data\.status !== 'playing' \|\| !seatProof\.data\)[\s\S]*?opened: false/
     );
-    expect(tablePage).toMatch(/if \(playerProof\.error \|\| seatProof\.error\)[\s\S]*?return;/);
+    expect(tablePage).toMatch(
+      /if \(playerProof\.error \|\| seatProof\.error\)[\s\S]*?opened: false/
+    );
   });
 
   it('does not let stale bootstrap work regress or reopen a newer offer', () => {
@@ -64,8 +66,8 @@ describe('an open add-on window survives client reconnects', () => {
   });
 
   it('re-reads the durable window after maintenance thaw and engine reconnect', () => {
-    expect(tablePage).toContain(
-      'const refreshPersistedAddOnOfferRef = useRef<(() => Promise<void>) | null>(null)'
+    expect(tablePage).toMatch(
+      /const refreshPersistedAddOnOfferRef = useRef<\s*\(\(\) => Promise<\{ opened: boolean; reason\?: string \}>\) \| null\s*>\(null\)/
     );
     expect(tablePage).toMatch(
       /const refreshPersistedAddOnOffer = async[\s\S]*?\.from\('tournaments'\)[\s\S]*?addon_period_ends_at[\s\S]*?presentPersistedAddOnOffer/
@@ -79,7 +81,9 @@ describe('an open add-on window survives client reconnects', () => {
   });
 
   it('requires the completed late-entry boundary even for pre-seated Free Buy players', () => {
-    expect(tablePage).toContain('tournamentAddOnEntryBoundaryPassed(tournamentRow, Date.now())');
+    expect(tablePage).toMatch(
+      /const now = serverNow\(\);[\s\S]*?tournamentAddOnEntryBoundaryPassed\(tournamentRow, now\)/
+    );
     expect(tournamentService).toMatch(
       /async canAddOn\([\s\S]*?tournamentAddOnEntryBoundaryPassed\(/
     );

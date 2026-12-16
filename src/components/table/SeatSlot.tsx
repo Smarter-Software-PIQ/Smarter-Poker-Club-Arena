@@ -46,6 +46,7 @@ import { prefersReducedMotion } from '../../utils/animationSpeed';
 import RiveAvatar from './RiveAvatar';
 import { ActionTimerRing } from './ActionTimerRing';
 import { SeatPlayerName } from './SeatPlayerName';
+import { SeatStackText } from './SeatStackText';
 import AvatarCosmetics from '../avatars/AvatarCosmetics';
 import { startMotionBudget } from '../../utils/motionBudget';
 import { bustArtGain, BUST_ART_GAIN } from './bustArtGain';
@@ -3805,17 +3806,17 @@ export const SeatSlot = memo(
           {isActingNow && <ActionTimerRing key={timerKey} timing={timerStyle} />}
           {/* Full names fit one line within the plate (owner 2026-11-01). */}
           <SeatPlayerName name={player.name?.trim() ?? ''} />
-          <span
+          <SeatStackText
             className={`seat__stack notranslate${stackDelta > 0 ? ' seat__stack--up' : ''} ${player.stackPending ? '' : getStackDepthClass(player.stack, bigBlind)}`}
-            translate="no"
-            aria-busy={!!player.stackPending}
-          >
-            {player.stackPending
-              ? '...'
-              : showStackInBB
-                ? formatStackAsBB(player.stack, bigBlind)
-                : formatStack(player.stack)}
-          </span>
+            pending={player.stackPending}
+            text={
+              player.stackPending
+                ? '...'
+                : showStackInBB
+                  ? formatStackAsBB(player.stack, bigBlind)
+                  : formatStack(player.stack)
+            }
+          />
 
           {/* Armed time bank — the seat-level replacement for the toast that
               used to be the ONLY feedback for a press that spends nothing yet.

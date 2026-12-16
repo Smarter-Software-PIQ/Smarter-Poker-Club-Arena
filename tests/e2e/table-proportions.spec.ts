@@ -3180,12 +3180,34 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
               const nameEm = nameRange.getBoundingClientRect();
               const textStyle = getComputedStyle(nameText);
               const rawFontSize = parseFloat(textStyle.fontSize);
+              if (!(Number.isFinite(rawFontSize) && rawFontSize > 0))
+                throw new Error(`Invalid player name font-size: ${textStyle.fontSize}`);
               const measureScale = 10;
-              nameCanvas.font = `${textStyle.fontStyle} ${textStyle.fontWeight} ${rawFontSize * measureScale}px ${textStyle.fontFamily}`;
-              const glyph = nameCanvas.measureText(nameText.textContent ?? '');
-              const fontHeight = glyph.fontBoundingBoxAscent + glyph.fontBoundingBoxDescent;
-              if (!(fontHeight > 0 && Number.isFinite(fontHeight)))
-                throw new Error('The loaded player font must expose measurable glyph bounds');
+              const measureInk = (el: Element) => {
+                const range = document.createRange();
+                range.selectNodeContents(el);
+                const em = range.getBoundingClientRect();
+                const cs = getComputedStyle(el);
+                const px = parseFloat(cs.fontSize);
+                if (!(Number.isFinite(px) && px > 0))
+                  throw new Error(`Invalid text font-size: ${cs.fontSize}`);
+                nameCanvas.font = `${cs.fontStyle} ${cs.fontWeight} ${px * measureScale}px ${cs.fontFamily}`;
+                const g = nameCanvas.measureText(el.textContent ?? '');
+                const fh = g.fontBoundingBoxAscent + g.fontBoundingBoxDescent;
+                if (!(fh > 0 && Number.isFinite(fh)))
+                  throw new Error('The loaded player font must expose measurable glyph bounds');
+                const gs = em.height / fh;
+                const bl = em.top + g.fontBoundingBoxAscent * gs;
+                return {
+                  em,
+                  ink: {
+                    left: em.left,
+                    right: em.right,
+                    top: bl - g.actualBoundingBoxAscent * gs,
+                    bottom: bl + g.actualBoundingBoxDescent * gs,
+                  },
+                };
+              };
               // DOM Range includes the whole font em box, even above the
               // actual letters. Keep its strict horizontal fit; use the
               // browser's font/glyph ascent and descent (measured at 10x so
@@ -3193,14 +3215,10 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
               // descender upward by >1px at 14px) for painted vertical bounds.
               // Scaling comes from that same em box, so the desktop transform
               // and physical-phone viewport are both respected.
-              const glyphScale = nameEm.height / fontHeight;
-              const baseline = nameEm.top + glyph.fontBoundingBoxAscent * glyphScale;
-              const nameInk = {
-                left: nameEm.left,
-                right: nameEm.right,
-                top: baseline - glyph.actualBoundingBoxAscent * glyphScale,
-                bottom: baseline + glyph.actualBoundingBoxDescent * glyphScale,
-              };
+              const nameMeasured = measureInk(nameText);
+              const nameInk = nameMeasured.ink;
+              const stackText = stack.querySelector('.seat__stack-text') ?? stack;
+              const stackInk = measureInk(stackText).ink;
               const ancestors = [];
               for (
                 let parent: Element | null = plate;
@@ -3229,6 +3247,8 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
                 nameBox: name.getBoundingClientRect().toJSON(),
                 nameEm: nameEm.toJSON(),
                 nameInk,
+                stackInk,
+                nameOverflowY: getComputedStyle(name).overflowY,
                 nameFont: getComputedStyle(name).fontSize,
                 nameLine: getComputedStyle(name).lineHeight,
                 stackFont: getComputedStyle(stack).fontSize,
@@ -3236,9 +3256,27 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
               };
             }
           );
+          const dockChromeEl = document.querySelector<HTMLElement>(
+            '.tournament-dock .tournament-cobalt__chrome'
+          );
+          const dockChromeRect = dockChromeEl?.getBoundingClientRect();
+          const dockChrome =
+            dockChromeEl && dockChromeRect
+              ? {
+                  zIndex: getComputedStyle(dockChromeEl).zIndex,
+                  dockIsolation: getComputedStyle(document.querySelector('.tournament-dock')!)
+                    .isolation,
+                  matchesDock:
+                    Math.abs(dockChromeRect.left - dock.left) <= 1 &&
+                    Math.abs(dockChromeRect.top - dock.top) <= 1 &&
+                    Math.abs(dockChromeRect.width - dock.width) <= 1 &&
+                    Math.abs(dockChromeRect.height - dock.height) <= 1,
+                }
+              : null;
           return {
             headerMetadataOverflow,
             plateReadouts,
+            dockChrome,
             expectedFolded: (document.documentElement.dataset.folded || '')
               .split(',')
               .filter(Boolean)
@@ -3526,7 +3564,31 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
               plate.nameInk.bottom,
               `${plate.name}: glyphs remain inside the plate`
             ).toBeLessThanOrEqual(plate.plate.bottom);
+            expect(plate.nameOverflowY, `${plate.name}: name box never clips vertically`).toBe(
+              'visible'
+            );
+            expect(
+              plate.stackInk.left,
+              `${plate.name}: stack remains inside the plate`
+            ).toBeGreaterThanOrEqual(plate.plate.left - 0.5);
+            expect(
+              plate.stackInk.right,
+              `${plate.name}: stack remains inside the plate`
+            ).toBeLessThanOrEqual(plate.plate.right + 0.5);
+            expect(
+              plate.stackInk.bottom,
+              `${plate.name}: stack remains inside the plate`
+            ).toBeLessThanOrEqual(plate.plate.bottom + 0.5);
+            expect(
+              plate.nameInk.bottom,
+              `${plate.name}: name ink never collides with stack ink`
+            ).toBeLessThanOrEqual(plate.stackInk.top + 0.5);
           }
+          expect(bounds.dockChrome, 'Cobalt chrome paints behind isolated dock').toEqual({
+            zIndex: '-1',
+            dockIsolation: 'isolate',
+            matchesDock: true,
+          });
           expect(
             bounds.opponentControlCollisions,
             'every opponent nameplate and action caption stays clear of actual controls and HUD tools'
@@ -4121,7 +4183,7 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
         function Scene() {
           const [collapsed,setCollapsed] = useState(false);
           return <div className="table-page table-page--tournament" data-hero="true" data-seats="9" data-tdock={collapsed ? 'collapsed' : 'expanded'}>
-            <TournamentHUD tournamentId="cobalt-narrow" playersRemaining={22} averageStack={13000} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(value => !value)} onClose={() => {}} />
+            <TournamentHUD tournamentId="cobalt-narrow" playersRemaining={22} averageStack={13000} collapsed={collapsed} onToggleCollapsed={() => setCollapsed(value => !value)} onClose={() => { (window as any).__cobaltCloseCount = ((window as any).__cobaltCloseCount || 0) + 1; }} />
           </div>;
         }
         createRoot(document.getElementById('root')).render(<ToastProvider><Scene /></ToastProvider>);
@@ -4239,6 +4301,8 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
         Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 &&
         Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
       const close = box('.tournament-dock__close');
+      const chevron = box('.tournament-dock__chevron');
+      const chevronOverlapsCloseHitbox = overlaps(chevron, close);
       const closeGlyph = document.createRange();
       closeGlyph.selectNodeContents(document.querySelector('.tournament-dock__close > span')!);
       const closePaint = closeGlyph.getBoundingClientRect();
@@ -4292,6 +4356,8 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
         dock,
         header,
         close,
+        chevron,
+        chevronOverlapsCloseHitbox,
         text,
         collisions,
         overflow,
@@ -4338,6 +4404,10 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
   expect(expanded.rowHeight).toBeLessThan(expanded.dock.height);
   expect(expanded.close.width).toBe(44);
   expect(expanded.close.height).toBe(44);
+  expect(
+    expanded.chevronOverlapsCloseHitbox,
+    'chevron clears the complete 44x44 close hit target'
+  ).toBe(false);
   expect(expanded.text.find((item) => item.text === 'Last Hand')!.font).toBe(14);
   expect(expanded.blindsFont).toBeGreaterThanOrEqual(15);
   expect(expanded.averageFont).toBeGreaterThanOrEqual(15);
@@ -4349,13 +4419,16 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
   await page
     .locator('.tournament-dock')
     .screenshot({ path: testInfo.outputPath('cobalt-320-long-banner-last-hand.png') });
-  await page.getByRole('button', { name: 'Hide Tournament Info', exact: true }).click();
+  // Clicking the chevron directly toggles collapse and never hits the close button.
+  await page.locator('.tournament-dock__chevron').click();
+  expect(await page.evaluate(() => (window as any).__cobaltCloseCount || 0)).toBe(0);
   const collapsed = await read();
   expect(collapsed.header.height).toBe(44);
   expect(collapsed.rowHeight).toBe(0);
   expect(collapsed.text).toHaveLength(2);
   expect(collapsed.overflow).toEqual([]);
   expect(collapsed.headerOverflow).toEqual([]);
+  expect(collapsed.chevronOverlapsCloseHitbox).toBe(false);
   await page.getByRole('button', { name: 'Show Tournament Info', exact: true }).click();
   const restored = await read();
   expect(restored.rowHeight).toBe(expanded.rowHeight);
@@ -4365,10 +4438,218 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
   expect(restored.headerOverflow).toEqual([]);
   expect(restored.cellOverflow).toEqual([]);
   expect(restored.hiddenFigures).toEqual([]);
+  await page.locator('.tournament-dock__close').click();
+  expect(await page.evaluate(() => (window as any).__cobaltCloseCount || 0)).toBe(1);
   testInfo.annotations.push({
     type: 'cobalt-narrow-typography',
     description: JSON.stringify({ expanded, collapsed, restored }),
   });
+});
+
+test('Cobalt break screen, BB/8-digit tournament stacks, and folded note-marker plates stay clean across viewports', async ({
+  page,
+}) => {
+  test.setTimeout(60_000);
+  const built = await esbuild({
+    stdin: {
+      resolveDir: ROOT,
+      loader: 'tsx',
+      contents: `
+        import React from 'react';
+        import { createRoot } from 'react-dom/client';
+        import TournamentBreakScreen from './src/components/table/TournamentBreakScreen';
+        import { SeatPlayerName } from './src/components/table/SeatPlayerName';
+        import { SeatStackText } from './src/components/table/SeatStackText';
+
+        const mode = new URLSearchParams(location.search).get('mode') || 'regular';
+        const root = createRoot(document.getElementById('root')!);
+        if (mode === 'plates') {
+          root.render(
+            <div className="table-page table-page--tournament" data-seats="9" data-hero="true">
+              <div className="table-scaler" style={{ '--table-w': '320px', '--table-h': '500px', width: 320, height: 500, position: 'relative' } as React.CSSProperties}>
+                <div className="seat-wrapper seat-wrapper--hero" style={{ left: '50%', top: '80%' }}>
+                  <div className="seat seat--hero">
+                    <div className="seat__avatar-wrap"><div className="seat__avatar"></div></div>
+                    <div className="seat__info" id="plate-bb">
+                      <SeatPlayerName name="ChampionshipHero" />
+                      <SeatStackText className="seat__stack notranslate" text="1,250 BB" />
+                    </div>
+                  </div>
+                </div>
+                <div className="seat-wrapper" style={{ left: '20%', top: '40%' }}>
+                  <div className="seat seat--folded">
+                    <div className="seat__avatar-wrap">
+                      <div className="seat__avatar"></div>
+                      <span className="seat__note-marker" aria-hidden="true"></span>
+                    </div>
+                    <div className="seat__info" id="plate-noted-folded">
+                      <SeatPlayerName name="FoldedNotedVillain" />
+                      <SeatStackText className="seat__stack notranslate" text="12,450,000" />
+                    </div>
+                  </div>
+                </div>
+              </div>
+            </div>
+          );
+        } else {
+          root.render(
+            <TournamentBreakScreen
+              isVisible
+              tournamentName="Sunday Deep Stack Championship"
+              phase={mode === 'live' ? 'last_hand' : 'counting_down'}
+              heroHandLive={mode === 'live'}
+              breakTimeRemaining={300}
+              nextLevel={{ level: 6, smallBlind: 300, bigBlind: 600, ante: 60 }}
+              playersRemaining={42}
+              totalPlayers={120}
+              averageStack={28500}
+              prizePool={12000}
+              myPlayer={{ rank: 9, stack: 41200 }}
+              topPlayers={[
+                { name: 'ChipLeaderOne', stack: 94000, rank: 1 },
+                { name: 'RunnerUpTwo', stack: 82500, rank: 2 },
+              ]}
+              addOnNotice={mode === 'addon' ? { cost: 35, chips: 20000, asset: 'chips' } : null}
+              onAddOn={mode === 'addon' ? () => {} : undefined}
+            />
+          );
+        }
+      `,
+    },
+    bundle: true,
+    write: false,
+    jsx: 'automatic',
+    format: 'iife',
+    platform: 'browser',
+    loader: { '.css': 'empty' },
+    define: {
+      'import.meta.env': JSON.stringify({
+        VITE_SUPABASE_URL: 'https://dummy.supabase.co',
+        VITE_SUPABASE_ANON_KEY: 'fixture',
+        BASE_URL: '/',
+        DEV: true,
+      }),
+      'process.env.NODE_ENV': '"test"',
+    },
+  });
+  const fontFace = cobaltFontCss();
+  const styles =
+    fontFace +
+    css +
+    [
+      'src/components/tournament/TournamentCobalt.css',
+      'src/components/table/TournamentBreakScreen.css',
+    ]
+      .map((file) => readFileSync(resolve(ROOT, file), 'utf8'))
+      .join('\n');
+  let artResponses = 0;
+  await page.routeWebSocket('**/*', (socket) => socket.close());
+  await page.route('**/*', (route) => {
+    const url = new URL(route.request().url());
+    if (url.hostname === 'cobalt-break.fixture' && url.pathname === '/') {
+      return route.fulfill({
+        contentType: 'text/html',
+        body: `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${styles}</style></head><body><div id="root"></div></body></html>`,
+      });
+    }
+    if (url.pathname.startsWith('/assets/club-buttons/')) {
+      artResponses += 1;
+      const art = resolve(ROOT, 'public', url.pathname.slice(1));
+      return route.fulfill({ status: 200, body: readFileSync(art), contentType: 'image/webp' });
+    }
+    return route.fulfill({ status: 204 });
+  });
+
+  // 1. Cobalt TournamentBreakScreen across phone, reference phone, and desktop viewports.
+  for (const [vw, vh] of [
+    [320, 568],
+    [393, 852],
+    [600, 1065],
+    [1280, 800],
+  ]) {
+    for (const mode of ['regular', 'addon'] as const) {
+      await page.setViewportSize({ width: vw, height: vh });
+      await page.goto(`http://cobalt-break.fixture/?mode=${mode}`, {
+        waitUntil: 'domcontentloaded',
+      });
+      await page.addScriptTag({ content: built.outputFiles[0].text });
+      await loadCobaltFonts(page);
+      await expect(page.locator('.break-screen__frame')).toBeVisible();
+      const layout = await page.evaluate(() => {
+        const frame = document.querySelector('.break-screen__frame')!.getBoundingClientRect();
+        const close = document.querySelector('.break-screen__close')!.getBoundingClientRect();
+        const share = document.querySelector('.break-screen__share')!.getBoundingClientRect();
+        const chrome = document.querySelector('.break-screen__frame > .tournament-cobalt__chrome')!;
+        const overlaps =
+          Math.min(close.right, share.right) - Math.max(close.left, share.left) > 0.5 &&
+          Math.min(close.bottom, share.bottom) - Math.max(close.top, share.top) > 0.5;
+        return {
+          frameInsideViewport:
+            frame.left >= -1 &&
+            frame.right <= innerWidth + 1 &&
+            frame.top >= -1 &&
+            frame.bottom <= innerHeight + 1,
+          closeInsideFrame:
+            close.left >= frame.left &&
+            close.right <= frame.right + 1 &&
+            close.top >= frame.top &&
+            close.bottom <= frame.bottom,
+          closeOverlapsShare: overlaps,
+          chromeZ: getComputedStyle(chrome).zIndex,
+          frameIsolation: getComputedStyle(document.querySelector('.break-screen__frame')!)
+            .isolation,
+        };
+      });
+      expect(layout.frameInsideViewport, `${vw}x${vh} ${mode} frame inside viewport`).toBe(true);
+      expect(layout.closeInsideFrame, `${vw}x${vh} ${mode} close inside frame`).toBe(true);
+      expect(layout.closeOverlapsShare, `${vw}x${vh} ${mode} close clears share`).toBe(false);
+      expect(layout.chromeZ).toBe('-1');
+      expect(layout.frameIsolation).toBe('isolate');
+    }
+  }
+  expect(artResponses).toBeGreaterThan(0);
+
+  // 2. Hero-live chip renders cleanly on phone without modal backdrop.
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto('http://cobalt-break.fixture/?mode=live', { waitUntil: 'domcontentloaded' });
+  await page.addScriptTag({ content: built.outputFiles[0].text });
+  await expect(page.locator('.break-screen__minimized--notice')).toBeVisible();
+
+  // 3. Tournament BB stack ("1,250 BB"), 8-digit stack ("12,450,000"), and folded
+  // non-bust seat with a player note marker stay single-line and legible on portrait mobile.
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto('http://cobalt-break.fixture/?mode=plates', { waitUntil: 'domcontentloaded' });
+  await page.addScriptTag({ content: built.outputFiles[0].text });
+  await loadCobaltFonts(page);
+  await expect
+    .poll(() =>
+      page.evaluate(() => {
+        const checkStack = (id: string) => {
+          const plate = document.getElementById(id)!;
+          const text = plate.querySelector('.seat__stack-text')!;
+          const range = document.createRange();
+          range.selectNodeContents(text);
+          const rects = [...range.getClientRects()].filter((r) => r.width > 0 && r.height > 0);
+          const pBox = plate.getBoundingClientRect();
+          return (
+            rects.length > 0 &&
+            new Set(rects.map((r) => Math.round(r.top * 2) / 2)).size === 1 &&
+            rects.every((r) => r.left >= pBox.left - 0.5 && r.right <= pBox.right + 0.5)
+          );
+        };
+        const noted = document.getElementById('plate-noted-folded')!;
+        let alpha = 1;
+        for (
+          let el: Element | null = noted;
+          el && !el.classList.contains('table-page');
+          el = el.parentElement
+        ) {
+          alpha *= Number(getComputedStyle(el).opacity);
+        }
+        return checkStack('plate-bb') && checkStack('plate-noted-folded') && alpha >= 0.75;
+      })
+    )
+    .toBe(true);
 });
 
 // Dan 2026-11-22: every top chair stands on the rail. These real-component

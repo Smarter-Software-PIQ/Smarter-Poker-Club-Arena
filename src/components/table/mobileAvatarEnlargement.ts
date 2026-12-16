@@ -638,12 +638,15 @@ function stableObstacles(scaler: HTMLElement, page: HTMLElement) {
     x: parseFloat(e.style.left),
     y: parseFloat(e.style.top),
   }));
+  const isTournament = page.classList.contains('table-page--tournament');
   const scalerSize = {
     w: scaler.offsetWidth,
     h: scaler.offsetHeight,
     railBets: false,
     portraitTags: true,
     portraitTaper: page.dataset.hero === 'false' ? 0 : undefined,
+    portraitViewport: true,
+    landscape: false,
   };
   const dealerSize = ((buttonRadiusWidthPct(scalerSize) * scalerSize.w) / 100) * 2;
   // The puck's preferred spot beside each chair. Chips rest where the marker
@@ -657,6 +660,7 @@ function stableObstacles(scaler: HTMLElement, page: HTMLElement) {
     dealerSize: dealerSize * ratio,
     viewportWidth: innerWidth,
     scalerSize,
+    tournament: isTournament,
   }))
     boxes.push({ box, owner: null, layer: false });
   // These rows are immutable once displayed. At an asset/layout change they
@@ -689,6 +693,8 @@ export type MobilePaintState = {
     /** The ring the size was locked for; a different ring starts over. */
     ring?: string;
     railBust?: string;
+    /** Tournament tables use equal hero-size plates; cash vs tournament refits cleanly. */
+    tournament?: boolean;
     /** The one size every portrait on this table takes, the hero's included. */
     uniform?: number;
   };
@@ -973,9 +979,15 @@ export function enlargeMobileAvatars(
   // a resize, a toolbar, a new hand or a new player reuses them exactly and
   // never searches again. Only a different ring (another capacity, or the
   // viewer sitting down or standing up) starts over.
+  const isTournament = page.classList.contains('table-page--tournament');
   const railBust = page.dataset.seats === '9' ? seatRailBusts(scaler) : '';
-  if (state && (state.locked?.ring !== profileKey || state.locked.railBust !== railBust))
-    state.locked = { ring: profileKey, railBust };
+  if (
+    state &&
+    (state.locked?.ring !== profileKey ||
+      state.locked.railBust !== railBust ||
+      state.locked.tournament !== isTournament)
+  )
+    state.locked = { ring: profileKey, railBust, tournament: isTournament };
   const lock = state?.locked;
   const k = state?.ratio ? ratio / state.ratio : 1;
   // Dan 2026-11-12: every avatar on the table, the hero's included, is the
@@ -1172,6 +1184,8 @@ export function enlargeMobileAvatars(
         railBets: false,
         portraitTags: true,
         portraitTaper: page.dataset.hero === 'false' ? 0 : undefined,
+        portraitViewport: true,
+        landscape: false,
       };
       const spots = dealerSeatReservations({
         canvas: scaler.getBoundingClientRect(),
@@ -1183,6 +1197,7 @@ export function enlargeMobileAvatars(
         dealerSize: ((buttonRadiusWidthPct(scalerSize) * scalerSize.w) / 100) * 2 * ratio,
         viewportWidth: innerWidth,
         scalerSize,
+        tournament: isTournament,
       });
       const per = anchorWrappers.length ? spots.length / anchorWrappers.length : 0;
       if (per >= 1 && Number.isInteger(per))
@@ -1278,7 +1293,16 @@ export function enlargeMobileFrames(
   if (!painted) return;
   // Tournament plates share the hero's fixed dimensions. Per-seat discretionary
   // frame growth would make equal DOM boxes paint at different sizes again.
-  if (page.classList.contains('table-page--tournament')) return;
+  // Clear any residual frame paint if a mount transitions into tournament mode.
+  if (page.classList.contains('table-page--tournament')) {
+    state?.frames.clear();
+    for (const info of scaler.querySelectorAll<HTMLElement>('.seat__info')) {
+      if (info.style.getPropertyValue('--sp-frame-w')) {
+        for (const name of frameProperties) info.style.removeProperty(name);
+      }
+    }
+    return;
+  }
   if (page.classList.contains('table-page--desktop-stage')) return;
   if (!matchMedia('(min-width: 481px) and (max-width: 768px) and (orientation: portrait)').matches)
     return;

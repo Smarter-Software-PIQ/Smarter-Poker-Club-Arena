@@ -216,7 +216,8 @@ describe('universal cross-browser desktop bulletproofing law', () => {
     // HUD owns the complete painted frame; desktop Text Size enlarges its
     // figures only within that fixed body, without reviving TablePage's old
     // wide/narrow dock overrides or changing the action/reserve geometry.
-    expect(tableCss).not.toMatch(/\.tournament-dock(?:__[\w-]+)?\s*[{,]/);
+    const tableCssNoComments = tableCss.replace(/\/\*[\s\S]*?\*\//g, '');
+    expect(tableCssNoComments).not.toMatch(/\.tournament-dock\b/);
     expect(dockCss).toContain('width: min(calc(100% - 12px), 760px)');
     expect(dockCss).toContain(
       '--sp-tdock-expanded: calc(var(--sp-action-btn-h, 70px) + var(--sp-tdock-safe))'

@@ -39,8 +39,8 @@
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  min-height: 9.3cqw;
-  padding-bottom: 3cqw;
+  min-height: max(46px, 9.3cqw);
+  padding: 0 46px 3cqw;
   margin-inline: -2cqw;
 }
 .break-screen__brand .tournament-cobalt__brand {
@@ -303,7 +303,7 @@
   text-align: left;
 }
 .break-screen__details-toggle {
-  min-height: 28px;
+  min-height: 44px;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -443,17 +443,30 @@
 }
 .break-screen__share {
   min-width: 52px;
-  min-height: 36px;
+  min-height: 44px;
   padding-inline: 0;
   color: var(--cobalt-accent, #45adff);
 }
 .break-screen__close {
   position: absolute;
-  top: 2cqw;
-  right: 2cqw;
+  top: 10px;
+  right: 12px;
+  isolation: isolate;
+  display: grid;
+  place-items: center;
   width: 44px;
   height: 44px;
   padding: 0;
+}
+.break-screen__close-fallback {
+  position: absolute;
+  inset: 0;
+  z-index: -1;
+  display: grid;
+  place-items: center;
+  font-size: 22px;
+  line-height: 1;
+  color: var(--cobalt-text, #f4f7fb);
 }
 .break-screen__addon-btn,
 .break-screen__view-table,
@@ -670,5 +683,38 @@
   }
   .break-screen__time-label {
     font-size: 11px;
+  }
+}
+
+@media (forced-colors: active) {
+  .break-screen__frame,
+  .break-screen__minimized,
+  .break-screen__my-position,
+  .break-screen__waiting {
+    border: 1px solid CanvasText;
+    background: Canvas;
+    color: CanvasText;
+  }
+  .break-screen__close,
+  .break-screen__share,
+  .break-screen__addon-btn,
+  .break-screen__view-table {
+    border: 1px solid ButtonBorder;
+    background: ButtonFace;
+    color: ButtonText;
+  }
+  .break-screen__close .tournament-cobalt__close-art {
+    display: none;
+  }
+  .break-screen__close-fallback {
+    z-index: 0;
+    color: ButtonText;
+  }
+  .break-screen__progress-track {
+    stroke: CanvasText;
+    opacity: 0.4;
+  }
+  .break-screen__progress path:last-child {
+    stroke: Highlight !important;
   }
 }

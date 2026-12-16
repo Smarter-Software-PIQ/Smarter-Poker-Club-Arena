@@ -30,6 +30,10 @@ export function registerDesktopAutoFitCases(
   expect: typeof expectType,
   { css, root }: DesktopAutoFitHarness
 ) {
+  const cobaltCss = readFileSync(
+    resolve(root, 'src/components/tournament/TournamentCobalt.css'),
+    'utf8'
+  );
   const tournamentCss = readFileSync(
     resolve(root, 'src/components/tournament/TournamentHUD.css'),
     'utf8'
@@ -60,7 +64,7 @@ export function registerDesktopAutoFitCases(
     'utf8'
   );
   const potDisplayCss = readFileSync(resolve(root, 'src/components/table/PotDisplay.css'), 'utf8');
-  const fullCss = `${css}\n${tournamentCss}`;
+  const fullCss = `${css}\n${cobaltCss}\n${tournamentCss}`;
   const phase2Css = `${chipPhysicsCss}\n${potDisplayCss}\n${preActionCss}\n${fullCss}\n${multiTableCss}\n${tableChatCss}\n${handHistoryCss}\n${leftDockCss}\n${cardImageCss}\n${actionPanelCss}\n${hotfixCss}\n${reducedMotionCss}`;
 
   const bundle = buildSync({
@@ -142,7 +146,7 @@ export function registerDesktopAutoFitCases(
                   </div>
                   ${
                     config.tournament
-                      ? '<div class="tournament-dock" style="height:var(--sp-tdock-now, 80px);"><div class="tournament-dock__strip">Level 10</div></div>'
+                      ? '<div class="tournament-dock tournament-cobalt"><div class="tournament-dock__line"><span class="tournament-dock__status">Level 10</span></div></div>'
                       : ''
                   }
                 </div>
@@ -1045,7 +1049,7 @@ export function registerDesktopAutoFitCases(
                   </div>
                 </div>
               </div>
-              <div class="tournament-dock" style="height:var(--sp-tdock-now, 80px);"><div class="tournament-dock__strip">Level 10</div></div>
+              <div class="tournament-dock tournament-cobalt"><div class="tournament-dock__line"><span class="tournament-dock__status">Level 10</span></div></div>
             </div>
           </div>
         </div>
@@ -1631,36 +1635,59 @@ export function registerDesktopAutoFitCases(
           <div class="pre-action-bar">
             <button id="pa-btn" class="pre-action-btn">Call 4,888</button>
           </div>
-          <div class="tournament-dock">
+          <div class="tournament-dock tournament-cobalt">
+            <div class="tournament-cobalt__chrome tournament-cobalt__chrome--dock" aria-hidden="true"></div>
+            <div class="tournament-dock__line"><span class="tournament-dock__status">Tournament Info</span></div>
             <div id="td-row" class="tournament-dock__row">
-              <div class="tournament-dock__seg">
-                <span id="td-lbl" class="tournament-dock__label">Level</span>
-                <span id="td-val" class="tournament-dock__value">2</span>
+              <div class="tournament-dock__primary">
+                <div class="tournament-dock__stakes">
+                  <div class="tournament-dock__seg">
+                    <span id="td-lbl" class="tournament-dock__label">Level</span>
+                    <span id="td-val" class="tournament-dock__value">2</span>
+                  </div>
+                </div>
+                <div class="tournament-dock__seg tournament-dock__seg--clock">
+                  <span class="tournament-dock__label">Next</span>
+                  <span id="td-clock" class="tournament-dock__value tournament-dock__value--clock">08:42</span>
+                </div>
               </div>
+              <div id="td-footer" class="tournament-dock__footer">Next: 100 / 200</div>
             </div>
           </div>
         </div>
       </body></html>`);
 
       const readSizes = () =>
-        page.evaluate(() => ({
-          heroCardW: document.getElementById('hero-card')!.getBoundingClientRect().width,
-          oppCardH: document.getElementById('opp-card')!.getBoundingClientRect().height,
-          chipW: document.getElementById('chip-disc')!.getBoundingClientRect().width,
-          dealerW: document.getElementById('dealer-btn')!.getBoundingClientRect().width,
-          bet: parseFloat(getComputedStyle(document.getElementById('bet-amt')!).fontSize),
-          pot: parseFloat(getComputedStyle(document.getElementById('pot-amt')!).fontSize),
-          name: parseFloat(getComputedStyle(document.getElementById('seat-name')!).fontSize),
-          stack: parseFloat(getComputedStyle(document.getElementById('seat-stack')!).fontSize),
-          pos: parseFloat(getComputedStyle(document.getElementById('pos-badge')!).fontSize),
-          posPointerEvents: getComputedStyle(document.getElementById('pos-badge')!).pointerEvents,
-          preAction: parseFloat(getComputedStyle(document.getElementById('pa-btn')!).fontSize),
-          actionBtnH: parseFloat(getComputedStyle(document.getElementById('pa-btn')!).minHeight),
-          tdDockH: document.querySelector('.tournament-dock')!.getBoundingClientRect().height,
-          tdLabel: parseFloat(getComputedStyle(document.getElementById('td-lbl')!).fontSize),
-          tdVal: parseFloat(getComputedStyle(document.getElementById('td-val')!).fontSize),
-          tdRowH: document.getElementById('td-row')!.getBoundingClientRect().height,
-        }));
+        page.evaluate(() => {
+          const dockRect = document.querySelector('.tournament-dock')!.getBoundingClientRect();
+          const rowRect = document.getElementById('td-row')!.getBoundingClientRect();
+          const valRect = document.getElementById('td-val')!.getBoundingClientRect();
+          const clockRect = document.getElementById('td-clock')!.getBoundingClientRect();
+          const footerRect = document.getElementById('td-footer')!.getBoundingClientRect();
+          return {
+            heroCardW: document.getElementById('hero-card')!.getBoundingClientRect().width,
+            oppCardH: document.getElementById('opp-card')!.getBoundingClientRect().height,
+            chipW: document.getElementById('chip-disc')!.getBoundingClientRect().width,
+            dealerW: document.getElementById('dealer-btn')!.getBoundingClientRect().width,
+            bet: parseFloat(getComputedStyle(document.getElementById('bet-amt')!).fontSize),
+            pot: parseFloat(getComputedStyle(document.getElementById('pot-amt')!).fontSize),
+            name: parseFloat(getComputedStyle(document.getElementById('seat-name')!).fontSize),
+            stack: parseFloat(getComputedStyle(document.getElementById('seat-stack')!).fontSize),
+            pos: parseFloat(getComputedStyle(document.getElementById('pos-badge')!).fontSize),
+            posPointerEvents: getComputedStyle(document.getElementById('pos-badge')!).pointerEvents,
+            preAction: parseFloat(getComputedStyle(document.getElementById('pa-btn')!).fontSize),
+            actionBtnH: parseFloat(getComputedStyle(document.getElementById('pa-btn')!).minHeight),
+            tdDockH: dockRect.height,
+            tdLabel: parseFloat(getComputedStyle(document.getElementById('td-lbl')!).fontSize),
+            tdVal: parseFloat(getComputedStyle(document.getElementById('td-val')!).fontSize),
+            tdClock: parseFloat(getComputedStyle(document.getElementById('td-clock')!).fontSize),
+            tdRowH: rowRect.height,
+            tdContained:
+              valRect.bottom <= dockRect.bottom + 1 &&
+              clockRect.bottom <= dockRect.bottom + 1 &&
+              footerRect.bottom <= dockRect.bottom + 1,
+          };
+        });
 
       const nativeDesktop = await readSizes();
       expect(nativeDesktop.heroCardW).toBeGreaterThanOrEqual(88);
@@ -1681,7 +1708,9 @@ export function registerDesktopAutoFitCases(
       expect(nativeDesktop.tdDockH).toBeCloseTo(nativeDesktop.actionBtnH, 1);
       expect(nativeDesktop.tdLabel).toBeGreaterThanOrEqual(10);
       expect(nativeDesktop.tdVal).toBeGreaterThanOrEqual(18);
+      expect(nativeDesktop.tdVal).toBeLessThanOrEqual(24);
       expect(nativeDesktop.tdRowH).toBeGreaterThanOrEqual(36);
+      expect(nativeDesktop.tdContained).toBe(true);
 
       // Compact scaled desktop stage ("the rake"'s constrained laptop/split-screen) compensates upward
       // for Hero cards, chips, and typography while keeping opponent face-down cards compact.
@@ -1701,6 +1730,16 @@ export function registerDesktopAutoFitCases(
       expect(compactStage.tdLabel).toBeGreaterThanOrEqual(12.5);
       expect(compactStage.tdVal).toBeGreaterThanOrEqual(22.5);
       expect(compactStage.tdRowH).toBeGreaterThanOrEqual(46);
+      expect(compactStage.tdContained).toBe(true);
+
+      // Large text preference boosts dock figures inside the fixed 70px frame
+      await page.evaluate(() => {
+        document.getElementById('tp')!.setAttribute('data-desktop-font-scale', 'large');
+      });
+      const largeStage = await readSizes();
+      expect(largeStage.tdDockH).toBeCloseTo(compactStage.tdDockH, 1);
+      expect(largeStage.tdVal).toBeGreaterThan(compactStage.tdVal);
+      expect(largeStage.tdContained).toBe(true);
 
       // User Extra Large preference boosts further while respecting bounded ceilings
       await page.evaluate(() => {
@@ -1711,7 +1750,10 @@ export function registerDesktopAutoFitCases(
       expect(xlargeStage.bet).toBeGreaterThanOrEqual(compactStage.bet);
       expect(xlargeStage.bet).toBeLessThanOrEqual(32.5);
       expect(xlargeStage.tdDockH).toBeCloseTo(compactStage.tdDockH, 1);
-      expect(xlargeStage.tdVal).toBeGreaterThan(compactStage.tdVal);
+      expect(xlargeStage.tdVal).toBeGreaterThanOrEqual(largeStage.tdVal);
+      expect(xlargeStage.tdVal).toBeLessThanOrEqual(32);
+      expect(xlargeStage.tdClock).toBeLessThanOrEqual(70 * 0.53);
+      expect(xlargeStage.tdContained).toBe(true);
 
       // Phone viewport (390x844, no desktop classes) stays untouched at TableVisualHotfix mobile size
       await page.setViewportSize({ width: 390, height: 844 });
@@ -1726,6 +1768,10 @@ export function registerDesktopAutoFitCases(
       expect(mobileSizes.bet).toBeLessThan(nativeDesktop.bet);
       expect(mobileSizes.heroCardW).toBeLessThan(nativeDesktop.heroCardW);
       expect(mobileSizes.chipW).toBeLessThan(nativeDesktop.chipW);
+      // Tall phone (390x844, no desktop classes) reverts to its native mobile
+      // action-button height (96px) rather than desktop's 70px / 57px tracker.
+      expect(mobileSizes.tdDockH).toBeCloseTo(96, 1);
+      expect(mobileSizes.tdContained).toBe(true);
     });
   });
 

@@ -537,9 +537,14 @@ export function seatPodPx(
      phone is sized from the smaller of the felt's width and its height.
      Include the production phone's desktop-reference viewport, matching the
      existing portrait card-lane boundary and the CSS media query. */
+  const densePortrait =
+    ring?.portraitViewport !== undefined
+      ? ring.portraitViewport
+      : (ring?.canvasHeightPx ?? 600) > (canvasWidthPx ?? 360);
   if (
     !isHero &&
     viewportWidthPx <= PORTRAIT_CARD_LANE_MAX_VIEWPORT_PX &&
+    densePortrait &&
     canvasWidthPx &&
     Number.isFinite(canvasWidthPx) &&
     (ring?.seats ?? 0) >= 7

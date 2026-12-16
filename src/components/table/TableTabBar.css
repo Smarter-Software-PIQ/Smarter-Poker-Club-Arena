@@ -970,11 +970,17 @@
    ───────────────────────────────────────────────────────────────────────────── */
 
 /* The final rebuy notice belongs to its action pill. Give both lines their
-   width inside the existing scrollable strip instead of floating over +/Lobby. */
+   width inside the existing scrollable strip instead of floating over +/Lobby.
+   Keep full legibility even when the hero folded out of the current hand. */
 .table-tab-bar__tab.table-tab-bar__tab--rebuy {
   min-width: 88px;
   max-width: 128px;
   flex-shrink: 0;
+}
+
+.table-tab-bar__tab.table-tab-bar__tab--folded.table-tab-bar__tab--rebuy {
+  opacity: 1;
+  filter: none;
 }
 
 .table-tab-bar__rebuy-notice {
@@ -999,7 +1005,7 @@
     opacity: 1;
   }
   50% {
-    opacity: 0.55;
+    opacity: 0.72;
   }
 }
 

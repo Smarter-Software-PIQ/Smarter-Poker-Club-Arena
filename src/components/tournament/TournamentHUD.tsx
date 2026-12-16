@@ -22,9 +22,10 @@ import { exactChips } from '../../utils/format';
  * is a separate control in the corner the bar used to occupy (TablePage,
  * `.tournament-lobby-corner-btn`). Do not put this box back on the felt.
  *
- * The geometry is in TournamentHUD.css: the felt reserves the OPEN dock's
- * height on every tournament table whether the dock is open or collapsed, so
- * collapsing it moves the action bar and never resizes the table.
+ * The geometry is in TournamentHUD.css: the felt reserves the current dock
+ * height (`--sp-tdock-reserve: var(--sp-tdock-now)`), so only the player's
+ * explicit collapse/close preference reclaims table space and lowers the
+ * action bar; hand and turn states never resize the table.
  *
  * DESIGN GOALS
  *   • Drop-in: self-fetches by tournamentId. TablePage passes the id and
@@ -509,6 +510,7 @@ interface HudField {
   remaining: number | null;
   avgStack: number | null;
   rank: number | null;
+  heroRebuys?: number | null;
 }
 
 interface HudPaint {
@@ -967,7 +969,7 @@ class HudFeed {
     try {
       const { data, error } = await readTournamentStandings(
         this.tournamentId,
-        'id, user_id, chips, status',
+        'id, user_id, chips, status, rebuys',
         true,
         controller.signal
       );
@@ -978,9 +980,9 @@ class HudFeed {
       if (this.fieldRead === controller) this.fieldRead = null;
     }
     if (!this.active || !Array.isArray(rows)) return;
-    const field = rows as Array<{ user_id: string; chips: number | null }>;
+    const field = rows as Array<{ user_id: string; chips: number | null; rebuys?: number | null }>;
     let totalChips = 0;
-    let hero: { user_id: string; chips: number | null } | undefined;
+    let hero: { user_id: string; chips: number | null; rebuys?: number | null } | undefined;
     for (let i = 0; i < field.length; i += 1) {
       const r = field[i];
       const c = Number(r.chips ?? 0);
@@ -993,7 +995,12 @@ class HudFeed {
        and sorting the entire tournament field on the main thread; for tiny
        fields or tests, tournamentChipRanks agrees identically. */
     let heroRank: number | null = null;
+    let heroRebuys: number | null = null;
     if (hero) {
+      const usedRebuys = Number(hero.rebuys);
+      if (hero.rebuys != null && Number.isFinite(usedRebuys) && usedRebuys >= 0) {
+        heroRebuys = Math.trunc(usedRebuys);
+      }
       if (field.length <= 16) {
         heroRank = tournamentChipRanks(field).get(hero.user_id) ?? null;
       } else {
@@ -1015,6 +1022,7 @@ class HudFeed {
       remaining: bubble ? bubble.value : field.length,
       avgStack: field.length ? Math.trunc(totalChips / field.length) : 0,
       rank: heroRank,
+      heroRebuys,
     });
   }
 
@@ -1093,6 +1101,10 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   const feedRef = useRef<HudFeed | null>(null);
   const onSnapshotRef = useRef(onSnapshot);
   onSnapshotRef.current = onSnapshot;
+  const onToggleCollapsedRef = useRef(onToggleCollapsed);
+  onToggleCollapsedRef.current = onToggleCollapsed;
+  const onCloseRef = useRef(onClose);
+  onCloseRef.current = onClose;
   const lastSnapshotRef = useRef<{ sig: string; endsAtMs: number | null } | null>(null);
 
   // Only this owner's answers are ever drawn: a row read for another event or
@@ -1118,7 +1130,8 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
           prev.key === key &&
           prev.remaining === next.remaining &&
           prev.avgStack === next.avgStack &&
-          prev.rank === next.rank
+          prev.rank === next.rank &&
+          (prev.heroRebuys ?? null) === (next.heroRebuys ?? null)
             ? prev
             : { key, ...next }
         );
@@ -1276,7 +1289,12 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       : `${fmtChips(next.smallBlind)} / ${fmtChips(next.bigBlind)}${next.ante > 0 ? ` Ante ${fmtChips(next.ante)}` : ''}`
     : null;
   const snapshotLevelNumber = levelState ? levelState.levelIndex + 1 : null;
-  const lastRebuyLevel = Boolean(row && !isBreak && isLastRebuyLevel(row, nowMs));
+  const lastRebuyLevel = Boolean(
+    row &&
+    !isBreak &&
+    !maintenanceClockFrozen() &&
+    isLastRebuyLevel(row, nowMs, fieldNow?.heroRebuys ?? null)
+  );
   const snapshotSig = row
     ? JSON.stringify([
         scopeKey,
@@ -1302,13 +1320,17 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   useEffect(() => {
     const cb = onSnapshotRef.current;
     if (!cb) return;
-    if (hidden || !row) {
+    // Keep the last confirmed snapshot alive while this table tab is hidden in
+    // single-view multi-tabling so background action pills retain their
+    // "Last Level For Rebuy" warning instead of extinguishing on tab switch.
+    if (!row) {
       if (lastSnapshotRef.current !== null) {
         lastSnapshotRef.current = null;
         cb(null);
       }
       return;
     }
+    if (hidden) return;
     const prev = lastSnapshotRef.current;
     const endsShifted =
       prev === null ||
@@ -1367,6 +1389,9 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
     []
   );
 
+  const toggle = onToggleCollapsed ? () => onToggleCollapsedRef.current?.() : undefined;
+  const close = onClose ? () => onCloseRef.current?.() : undefined;
+
   if (hidden) return null;
   /* The row has not been read yet (or the read is failing and being retried).
      The page has already reserved the dock's band and stood the action bar on
@@ -1379,33 +1404,45 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
            on screen" to everything that looks for it. */
         className="tournament-dock tournament-dock--loading tournament-cobalt"
         data-collapsed={collapsed ? 'true' : 'false'}
+        data-closable={close ? 'true' : undefined}
         style={closed ? { display: 'none' } : undefined}
         role="group"
         aria-label="Tournament Info"
+        onClick={toggle}
       >
         <TournamentDockArt />
-        {onClose && (
+        {close && (
           <button
             type="button"
             className="tournament-dock__close"
             aria-label="Close Tournament Info"
-            onClick={onClose}
+            onClick={(event) => {
+              event.stopPropagation();
+              close();
+            }}
           >
             <span aria-hidden="true">×</span>
           </button>
         )}
-        <button
-          type="button"
-          className="tournament-dock__line tournament-dock__line--toggle"
-          onClick={onToggleCollapsed}
-          aria-expanded={!collapsed}
-          aria-label={collapsed ? 'Show Tournament Info' : 'Hide Tournament Info'}
-        >
-          <span className="tournament-dock__status">Tournament Info</span>
-          <span className="tournament-dock__chevron" aria-hidden="true">
-            {collapsed ? '\u25B4' : '\u25BE'}
-          </span>
-        </button>
+        {toggle ? (
+          <button
+            type="button"
+            className="tournament-dock__line tournament-dock__line--toggle"
+            aria-expanded={!collapsed}
+            aria-label={collapsed ? 'Show Tournament Info' : 'Hide Tournament Info'}
+          >
+            <span className="tournament-dock__status" aria-hidden="true">
+              Tournament Info
+            </span>
+            <span className="tournament-dock__chevron" aria-hidden="true">
+              {collapsed ? '\u25B4' : '\u25BE'}
+            </span>
+          </button>
+        ) : (
+          <div className="tournament-dock__line">
+            <span className="tournament-dock__status">Tournament Info</span>
+          </div>
+        )}
         {!collapsed && <div className="tournament-dock__loading">Loading Tournament Info</div>}
       </div>
     );
@@ -1476,7 +1513,16 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
         .filter(Boolean)
         .join(' · ')
     : windowBanner || 'Tournament Info';
-  const toggle = onToggleCollapsed;
+  const collapsedAccessibleSummary = [
+    levelText,
+    blindsText !== '-' ? `Blinds ${blindsText}` : null,
+    handForHand === true ? 'Hand For Hand' : null,
+  ]
+    .filter(Boolean)
+    .join(', ');
+  const toggleAriaDescription = collapsed
+    ? collapsedAccessibleSummary || undefined
+    : windowBanner || undefined;
 
   return (
     <div
@@ -1484,6 +1530,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
          uses; `tournament-dock` is where it now lives. */
       className="tournament-hud-bar tournament-dock tournament-cobalt"
       data-collapsed={collapsed ? 'true' : 'false'}
+      data-closable={close ? 'true' : undefined}
       style={closed ? { display: 'none' } : undefined}
       /* NOT `role="status"`. That is an aria-live=polite region, and this
          element re-renders every second for the countdown — so a screen reader
@@ -1500,14 +1547,14 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
       onClick={toggle}
     >
       <TournamentDockArt />
-      {onClose && (
+      {close && (
         <button
           type="button"
           className="tournament-dock__close"
           aria-label="Close Tournament Info"
           onClick={(event) => {
             event.stopPropagation();
-            onClose();
+            close();
           }}
         >
           <span aria-hidden="true">×</span>
@@ -1519,6 +1566,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
           className="tournament-dock__line tournament-dock__line--toggle"
           aria-expanded={!collapsed}
           aria-label={collapsed ? 'Show Tournament Info' : 'Hide Tournament Info'}
+          aria-description={toggleAriaDescription}
           /* No onClick of its own: the click (Enter and Space included)
              bubbles to the dock, so it toggles exactly once. */
         >
@@ -1556,7 +1604,7 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
               <div className="tournament-dock__seg tournament-dock__seg--wide tournament-dock__seg--blinds">
                 <DockFitText
                   className="tournament-dock__label"
-                  fitKey={`blinds-${cur?.ante}-${isCurrentBba ? 'bba' : 'ante'}`}
+                  fitKey={`blinds-${ladderBreak ? 'break' : 'play'}-${cur?.ante}-${isCurrentBba ? 'bba' : 'ante'}`}
                 >
                   Blinds
                   {!ladderBreak && (cur?.ante ?? 0) > 0 && (
@@ -1591,7 +1639,9 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
             {shownRank !== null && (
               <div className="tournament-dock__seg">
                 <span className="tournament-dock__label">Rank</span>
-                <span className="tournament-dock__value">{shownRank}</span>
+                <DockFitText className="tournament-dock__value" fitKey={`rank-${shownRank}`}>
+                  {shownRank}
+                </DockFitText>
               </div>
             )}
 
@@ -1599,7 +1649,9 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
             {shownPlayers !== undefined && (
               <div className="tournament-dock__seg">
                 <span className="tournament-dock__label">Left</span>
-                <span className="tournament-dock__value">{shownPlayers}</span>
+                <DockFitText className="tournament-dock__value" fitKey={`left-${shownPlayers}`}>
+                  {shownPlayers}
+                </DockFitText>
               </div>
             )}
 
@@ -1645,7 +1697,9 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
             {shownPaid !== null && (
               <div className="tournament-dock__seg">
                 <span className="tournament-dock__label">Paid</span>
-                <span className="tournament-dock__value">{shownPaid.toLocaleString()}</span>
+                <DockFitText className="tournament-dock__value" fitKey={`paid-${shownPaid}`}>
+                  {shownPaid.toLocaleString()}
+                </DockFitText>
               </div>
             )}
 
@@ -1661,13 +1715,19 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
               </div>
             )}
           </div>
-          {next && (
-            <div className="tournament-dock__footer">
-              {next.isBreak
+          {next &&
+            (() => {
+              const nextLine = next.isBreak
                 ? 'Next: Break'
-                : `Next: ${fmtChips(next.smallBlind)} / ${fmtChips(next.bigBlind)}${next.ante > 0 ? ` · ${next.ante === next.bigBlind ? 'BBA' : 'Ante'} ${fmtChips(next.ante)}` : ''}`}
-            </div>
-          )}
+                : `Next: ${fmtChips(next.smallBlind)} / ${fmtChips(next.bigBlind)}${next.ante > 0 ? ` · ${next.ante === next.bigBlind ? 'BBA' : 'Ante'} ${fmtChips(next.ante)}` : ''}`;
+              return (
+                <div className="tournament-dock__footer">
+                  <DockFitText className="tournament-dock__footer-line" fitKey={nextLine}>
+                    {nextLine}
+                  </DockFitText>
+                </div>
+              );
+            })()}
         </div>
       )}
     </div>

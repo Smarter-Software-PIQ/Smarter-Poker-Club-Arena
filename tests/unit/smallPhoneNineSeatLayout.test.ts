@@ -1,4 +1,6 @@
 import { describe, expect, it } from 'vitest';
+import { dealerButtonPositionClearOfSeat } from '../../src/components/table/DealerButton';
+import { dealerSeatReservations } from '../../src/components/table/mobileAvatarReservations';
 import { fitSeatToViewport, seatPodPx } from '../../src/components/table/tableGeometry';
 import { seatLayoutFor } from '../../src/lib/tableSeatGeometry';
 
@@ -126,5 +128,70 @@ describe('tournament plates have the hero footprint without changing avatar size
     expect(hero.h).toBeCloseTo(127.3594, 6);
     // No tournament flag preserves the existing cash mirror.
     expect(seatPodPx(600, true, 500, { ...ring, tournament: false }).w).toBeGreaterThan(hero.w);
+  });
+
+  it.each([
+    [320, 262.4, 420],
+    [768, 560, 820],
+    [1280, 620, 900],
+  ])(
+    '%spx tournament pods share the hero width across occupied seats',
+    (viewport, width, height) => {
+      const ring = { seats: 9, canvasHeightPx: height, tournament: true, portraitViewport: true };
+      const hero = seatPodPx(viewport, true, width, ring);
+      const opponent = seatPodPx(viewport, false, width, ring);
+      expect(opponent.w).toBeCloseTo(hero.w, 6);
+    }
+  );
+
+  it('keeps landscape phones <= 768px out of the portrait-only dense-ring clamp', () => {
+    const portrait = seatPodPx(667, false, 360, {
+      seats: 9,
+      canvasHeightPx: 500,
+      portraitViewport: true,
+    });
+    const landscape = seatPodPx(667, false, 500, {
+      seats: 9,
+      canvasHeightPx: 320,
+      portraitViewport: false,
+    });
+    expect(landscape.h).toBeGreaterThan(portrait.h);
+    expect(landscape.w).toBeGreaterThan(portrait.w);
+  });
+
+  it('threads tournament pod dimensions into DealerButton railWagers and mobile dealerSeatReservations', () => {
+    const seats = seatLayoutFor(9);
+    const size = { w: 480, h: 720, railBets: true, portraitTags: true, portraitViewport: true };
+    const cashPos = dealerButtonPositionClearOfSeat(
+      seats[1],
+      size,
+      seatPodPx(600, false, size.w, { seats: 9, canvasHeightPx: size.h, portraitViewport: true }),
+      seats,
+      { tournament: false, stageWidth: 600 }
+    );
+    const tourneyPos = dealerButtonPositionClearOfSeat(
+      seats[1],
+      size,
+      seatPodPx(600, false, size.w, {
+        seats: 9,
+        canvasHeightPx: size.h,
+        tournament: true,
+        portraitViewport: true,
+      }),
+      seats,
+      { tournament: true, stageWidth: 600 }
+    );
+    expect(Number.isFinite(cashPos.x) && Number.isFinite(cashPos.y)).toBe(true);
+    expect(Number.isFinite(tourneyPos.x) && Number.isFinite(tourneyPos.y)).toBe(true);
+    const reservations = dealerSeatReservations({
+      canvas: { left: 60, top: 40, width: 480, height: 720 },
+      scale: 1,
+      anchors: seats,
+      dealerSize: 28,
+      viewportWidth: 600,
+      scalerSize: size,
+      tournament: true,
+    });
+    expect(reservations.length).toBeGreaterThan(0);
   });
 });

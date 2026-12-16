@@ -1041,10 +1041,26 @@
   color: var(--stack-healthy, #f3f4f6);
   font-family: var(--sp-amount-font);
   font-variant-numeric: tabular-nums;
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+  text-align: center;
+  white-space: nowrap;
+  overflow-wrap: normal;
   line-height: 1.3;
   transition:
     color 0.4s ease,
     transform 0.2s ease;
+}
+
+.seat__stack-text {
+  display: block;
+  width: max-content;
+  margin-inline: auto;
+  font-size: calc(1em * var(--fit, 1));
+  white-space: nowrap;
+  overflow-wrap: normal;
 }
 
 /* Stack depth color coding — BB-based thresholds */
@@ -5020,8 +5036,7 @@
 }
 
 /* The top pod clears Mini BBJ and spends less of the centre pot lane. */
-.seat-wrapper--top .seat,
-.table-page--tournament[data-seats='9'][data-hero='false'] .seat-wrapper--cap .seat {
+.seat-wrapper--top .seat {
   --seat-plate-min-width: clamp(62px, calc(var(--table-w, 360px) * 0.2), 96px);
 }
 :where(.table-page:not(.table-page--tournament)) .seat-wrapper--top .seat__info {
@@ -6592,8 +6607,14 @@
   width: var(--sp-tournament-plate-width);
 }
 
-/* Fitting a long player name changes its ink size, never its reserved line. */
+/* Fitting a long player name or stack changes its ink size, never its reserved line. */
 .table-page--tournament .seat__name {
+  min-block-size: 1lh;
+  display: grid;
+  align-items: center;
+}
+
+.table-page--tournament .seat__stack {
   min-block-size: 1lh;
   display: grid;
   align-items: center;
@@ -6603,6 +6624,16 @@
    The identifying readout stays legible; confirmed fold-identity hiding still
    owns visibility and inertness on this same plate. */
 .table-page.table-page--tournament .seat-wrapper .seat.seat--folded > .seat__info {
+  opacity: 1;
+  filter: none;
+}
+
+/* Portrait non-bust seats carrying a player note marker move fold dimming onto
+   leaves at specificity (0,7,0); keep the tournament plate legible above it. */
+.table-page.table-page--tournament
+  .seat-wrapper
+  .seat.seat--folded:not(:has(.seat__avatar--bust)):has(> .seat__avatar-wrap > .seat__note-marker)
+  > .seat__info {
   opacity: 1;
   filter: none;
 }

@@ -253,15 +253,12 @@ describe('the felt reserves stay fixed through hand and action states', () => {
   it('allows only the explicit tournament dock preference to release its own reserve', () => {
     // Dan, 2026-12-14: collapsing the approved Cobalt dashboard must enlarge
     // the table and lower the action controls. Hand and turn states remain
-    // forbidden: only these two user-selected dock states can set its height.
-    const dockCss = read('src/components/tournament/TournamentHUD.css').replace(
-      /\/\*[\s\S]*?\*\//g,
-      ''
-    );
-    expect(declarationsOf('--sp-tdock-reserve', dockCss)).toEqual([
+    // forbidden across EVERY stylesheet in src/: only these user-selected dock
+    // states can set its height or safe-area clearance.
+    expect(declarationsOf('--sp-tdock-reserve', ALL_CSS)).toEqual([
       { selector: '.table-page--tournament', value: 'var(--sp-tdock-now)' },
     ]);
-    expect(declarationsOf('--sp-tdock-now', dockCss)).toEqual([
+    expect(declarationsOf('--sp-tdock-now', ALL_CSS)).toEqual([
       { selector: '.table-page--tournament', value: 'var(--sp-tdock-expanded)' },
       {
         selector: ".table-page--tournament[data-tdock='collapsed']",
@@ -269,7 +266,39 @@ describe('the felt reserves stay fixed through hand and action states', () => {
       },
       { selector: ".table-page--tournament[data-tdock='closed']", value: '0px' },
     ]);
-    expect(jsWrittenProperties().has('--sp-tdock-now')).toBe(false);
+    expect(declarationsOf('--sp-tdock-expanded', ALL_CSS)).toEqual([
+      {
+        selector: '.table-page--tournament',
+        value: 'calc(var(--sp-action-btn-h, 70px) + var(--sp-tdock-safe))',
+      },
+    ]);
+    const allowedDockSelectors = new Set([
+      '.table-page--tournament',
+      '.table-page--tournament, .table-page--tournament > .table-page__stage',
+      ".table-page--tournament[data-tdock='collapsed']",
+      ".table-page--tournament[data-tdock='closed']",
+      ".table-page--tournament[data-tdock='closed'] > .table-page__stage",
+    ]);
+    for (const prop of ['--sp-tdock-clearance', '--sp-tdock-gap']) {
+      const decls = declarationsOf(prop, ALL_CSS);
+      expect(decls.length, prop).toBeGreaterThan(0);
+      for (const decl of decls) {
+        expect(
+          allowedDockSelectors.has(decl.selector),
+          `${prop} declared on unexpected selector "${decl.selector}"`
+        ).toBe(true);
+      }
+    }
+    const written = jsWrittenProperties();
+    for (const prop of [
+      '--sp-tdock-reserve',
+      '--sp-tdock-now',
+      '--sp-tdock-clearance',
+      '--sp-tdock-gap',
+      '--sp-tdock-expanded',
+    ]) {
+      expect(written.has(prop), `${prop} must never be written from JS`).toBe(false);
+    }
   });
 
   /* "NO, THAT SHOULD NEVER HAPPEN, PREVENT IT AND FIX IT. THAT'S A GLITCH, NOT

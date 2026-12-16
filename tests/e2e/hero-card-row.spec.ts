@@ -522,9 +522,10 @@ for (const width of [320, 375, 393, 430, 768, 1440]) {
           expect(m.scroll).toBeLessThanOrEqual(m.client);
         }
     }
-    await page.evaluate(() =>
-      document.querySelector('.table-page')!.setAttribute('data-tdock', 'collapsed')
-    );
+    await page.evaluate(() => {
+      document.querySelector('.table-page')!.setAttribute('data-tdock', 'collapsed');
+      document.querySelector('.tournament-dock')!.setAttribute('data-collapsed', 'true');
+    });
     await settle();
     const collapsed = await page.locator('.table-scaler').boundingBox();
     expect(collapsed).not.toBeNull();
@@ -532,18 +533,122 @@ for (const width of [320, 375, 393, 430, 768, 1440]) {
       collapsed!.width * collapsed!.height,
       'collapse returns area to the table'
     ).toBeGreaterThan(initial!.width * initial!.height);
+    const collapsedDock = await page.locator('.tournament-dock').boundingBox();
+    expect(collapsedDock!.height, 'collapsed dock keeps 44px hit height').toBeCloseTo(44, 0);
+    expect(
+      collapsedDock!.y + collapsedDock!.height,
+      'collapsed dock sits on bottom safe edge'
+    ).toBeCloseTo((width === 320 ? 667 : 852) - 34, 0);
     expect(await chromeGap(), 'collapsed chrome keeps the two-pixel gap').toBeCloseTo(2, 1);
-    await page.evaluate(() =>
-      document.querySelector('.table-page')!.setAttribute('data-tdock', 'expanded')
-    );
+    await page.evaluate(() => {
+      document.querySelector('.table-page')!.setAttribute('data-tdock', 'expanded');
+      document.querySelector('.tournament-dock')!.setAttribute('data-collapsed', 'false');
+    });
     await settle();
     expect(
       await page.locator('.table-scaler').boundingBox(),
       'reopening restores the table'
     ).toEqual(initial);
     expect(await chromeGap(), 'reopened chrome keeps the two-pixel gap').toBeCloseTo(2, 1);
+    await page.evaluate(() => {
+      document.querySelector('.table-page')!.setAttribute('data-tdock', 'closed');
+      (document.querySelector('.tournament-dock') as HTMLElement).style.display = 'none';
+    });
+    await settle();
+    const closedButton = await page.locator('.action-btn').first().boundingBox();
+    expect(
+      closedButton!.y + closedButton!.height,
+      'closed dock lowers action row onto bottom safe edge'
+    ).toBeCloseTo((width === 320 ? 667 : 852) - 34, 0);
   });
 }
+
+test('tournament dock safe-area contract holds across 0px, 24px, 34px, and 59px insets', async ({
+  page,
+}) => {
+  const vpHeight = 852;
+  await page.setViewportSize({ width: 393, height: vpHeight });
+  for (const safePx of [0, 24, 34, 59]) {
+    const cssWithInset = spinsCss.replace(/env\(safe-area-inset-bottom,\s*0px\)/g, `${safePx}px`);
+    await page.setContent(buildHtml(cssWithInset));
+    await page.evaluate(() => {
+      const root = document.querySelector('.table-page')!;
+      root.classList.add('table-page--tournament', 'table-page--short-match');
+      root.setAttribute('data-seats', '3');
+      root.setAttribute('data-tdock', 'expanded');
+      root.insertAdjacentHTML(
+        'beforeend',
+        `<div class="tournament-dock tournament-cobalt" data-collapsed="false"><div class="tournament-dock__line">Tournament Info</div></div>`
+      );
+    });
+    await page.evaluate(async () => {
+      await document.fonts.ready;
+      await Promise.all(
+        [...document.querySelectorAll('.action-panel, .seat__cards')]
+          .flatMap((element) => element.getAnimations({ subtree: true }))
+          .filter((animation) => {
+            const timing = animation.effect?.getComputedTiming();
+            return timing && timing.iterations !== Infinity && Number(timing.endTime) <= 1000;
+          })
+          .map((animation) => animation.finished.catch(() => undefined))
+      );
+      await new Promise<void>((done) =>
+        requestAnimationFrame(() => requestAnimationFrame(() => done()))
+      );
+    });
+    const measure = () =>
+      page.evaluate(() => {
+        const dock = document.querySelector('.tournament-dock')!.getBoundingClientRect();
+        const btn = document.querySelector('.action-btn')!.getBoundingClientRect();
+        return {
+          dockTop: dock.top,
+          dockBottom: dock.bottom,
+          dockHeight: dock.height,
+          btnBottom: btn.bottom,
+          btnHeight: btn.height,
+        };
+      });
+    const expectedInset = Math.max(12, safePx);
+    const expanded = await measure();
+    expect(expanded.dockBottom, `safe=${safePx}px expanded bottom`).toBeCloseTo(
+      vpHeight - expectedInset,
+      0
+    );
+    expect(expanded.dockHeight, `safe=${safePx}px expanded height matches button`).toBeCloseTo(
+      expanded.btnHeight,
+      1
+    );
+    expect(expanded.dockTop - expanded.btnBottom, `safe=${safePx}px expanded gap`).toBeCloseTo(
+      2,
+      1
+    );
+
+    await page.evaluate(() => {
+      document.querySelector('.table-page')!.setAttribute('data-tdock', 'collapsed');
+      document.querySelector('.tournament-dock')!.setAttribute('data-collapsed', 'true');
+    });
+    const collapsed = await measure();
+    expect(collapsed.dockBottom, `safe=${safePx}px collapsed bottom`).toBeCloseTo(
+      vpHeight - expectedInset,
+      0
+    );
+    expect(collapsed.dockHeight, `safe=${safePx}px collapsed height`).toBeCloseTo(44, 0);
+    expect(collapsed.dockTop - collapsed.btnBottom, `safe=${safePx}px collapsed gap`).toBeCloseTo(
+      2,
+      1
+    );
+
+    await page.evaluate(() => {
+      document.querySelector('.table-page')!.setAttribute('data-tdock', 'closed');
+      (document.querySelector('.tournament-dock') as HTMLElement).style.display = 'none';
+    });
+    const closed = await measure();
+    expect(closed.btnBottom, `safe=${safePx}px closed action button bottom`).toBeCloseTo(
+      vpHeight - expectedInset,
+      0
+    );
+  }
+});
 
 test('PLO6 hero cards match the board and fit beside a full-size avatar', async ({ page }) => {
   for (const width of [320, 600]) {

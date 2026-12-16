@@ -1,24 +1,11 @@
 /* Shared by the approved Cobalt tracker and every tournament break state. */
 .tournament-cobalt {
-  --cobalt-surface: linear-gradient(155deg, #082238, #020b14 72%);
-  --cobalt-frame: linear-gradient(
-    120deg,
-    #4e667a 0%,
-    #eff8ff 8%,
-    #738a9f 16%,
-    #21364a 30%,
-    #c7e1f3 48%,
-    #647f97 65%,
-    #eff8ff 90%,
-    #405a70 100%
-  );
   --cobalt-header: linear-gradient(180deg, #0e4563, #042237 45%, #061927 86%);
   --cobalt-text: #f4f7fb;
   --cobalt-muted: #b6c8d6;
   --cobalt-accent: #33daef;
   --cobalt-line: rgb(51 218 239 / 64%);
   --cobalt-silver: #8eabbf;
-  --cobalt-radius: 12px;
 }
 
 /* Approved artwork is the sole frame painter. Only straight rails stretch;
@@ -34,6 +21,9 @@
     calc(var(--cobalt-cap, 10px) * var(--cobalt-bottom-ratio, 0.833333));
   overflow: hidden;
   pointer-events: none;
+  /* Fallback surface stays behind the opaque WebP slices so text remains
+     legible if the artwork is still decoding or fails to load. */
+  background: #03131d;
 }
 
 .tournament-cobalt__chrome--break {
@@ -46,12 +36,14 @@
   --cobalt-cap: 18px;
   --cobalt-top-ratio: 0.5;
   --cobalt-bottom-ratio: 0.5;
+  background: linear-gradient(180deg, #5d7486, #283c4e);
 }
 
 .tournament-cobalt__chrome--status {
   --cobalt-cap: 8px;
   --cobalt-top-ratio: 0.5625;
   --cobalt-bottom-ratio: 0.5625;
+  background: #062a3d;
 }
 
 .tournament-cobalt__slice {
@@ -75,8 +67,12 @@
   background: #03131d;
 }
 
+.tournament-cobalt__chrome--status .tournament-cobalt__surface {
+  background: #062a3d;
+}
+
 .tournament-cobalt__chrome--silver .tournament-cobalt__surface {
-  background: transparent;
+  background: linear-gradient(180deg, #5d7486, #283c4e);
 }
 
 /* Adjacent artwork slices share a half-pixel bleed. Fractional phone scaling
@@ -114,4 +110,11 @@
   right: 0;
   height: 14px;
   pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .tournament-cobalt__chrome,
+  .tournament-cobalt__header-art {
+    display: none;
+  }
 }
