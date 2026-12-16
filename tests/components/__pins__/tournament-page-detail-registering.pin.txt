@@ -34,9 +34,10 @@
       "data-testid=club-tournaments-invite-btn"
     ]
   },
-  "text": "Tournaments | 2 | Tournament Branding Studio | Recurring Tournament Artwork | NLH | Kings Nightly MTT | Open Registration | Buy-In | 110 (100 + 10) | Entries | 12 | Prize Pool | 1,200 | NLH | Mystery Bounty Live | Late Reg Open | Buy-In | 110 (100 + 10) | Entries | 27 | Prize Pool | 26,000 | NLH | Kings Nightly MTT | Open Registration | Buy-In | 110 (100 + 10) | Starting Stack | 10,000 | Entries | 12 | Prize Pool | 1,200 | Bounty | 25 | Chips | Blind Structure | Level | 1 | 25 | / | 50 | 5 | / | 12 | Min | Level | 2 | 50 | / | 100 | 10 | / | 12 | Min | Payouts | 1st | 60 | % | 720 | 2nd | 40 | % | 480",
+  "text": "Tournaments | 2 | Tournament Permissions And History | Tournament Branding Studio | Recurring Tournament Artwork | NLH | Kings Nightly MTT | Open Registration | Buy-In | 110 (100 + 10) | Entries | 12 | Prize Pool | 1,200 | NLH | Mystery Bounty Live | Late Reg Open | Buy-In | 110 (100 + 10) | Entries | 27 | Prize Pool | 26,000 | NLH | Kings Nightly MTT | Open Registration | Buy-In | 110 (100 + 10) | Starting Stack | 10,000 | Entries | 12 | Prize Pool | 1,200 | Bounty | 25 | Chips | Blind Structure | Level | 1 | 25 | / | 50 | 5 | / | 12 | Min | Level | 2 | 50 | / | 100 | 10 | / | 12 | Min | Payouts | 1st | 60 | % | 720 | 2nd | 40 | % | 480",
   "regions": [
     "nav||Stake Filters",
+    "p|status|",
     "p|status|",
     "button||Back To The Tournament List"
   ],
@@ -50,6 +51,7 @@
     "button|button|Invite To Game|",
     "button|button|Micro|aria-pressed=false",
     "button|button|Reload Library|",
+    "button|button|Reload Permissions|",
     "button|button|Start Tournament|"
   ]
 }

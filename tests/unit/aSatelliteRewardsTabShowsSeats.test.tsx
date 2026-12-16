@@ -199,6 +199,8 @@ describe('Rewards on a finished satellite', () => {
     expect(text).not.toContain('63.52%');
     expect(text).not.toContain('36.48%');
     expect(text).not.toContain('515');
+    expect(text).not.toContain('514.51');
+    expect(text).not.toContain('295.49');
     expect(text).not.toContain('295');
     expect(text).not.toContain('Paid Places');
     expect(text).not.toContain('Money Bubble');
@@ -338,6 +340,8 @@ describe('Rewards on a finished satellite', () => {
     expect(text).toContain('This Satellite Awards Tickets Into The Target Event');
     expect(text).not.toContain('63.52%');
     expect(text).not.toContain('515');
+    expect(text).not.toContain('514.51');
+    expect(text).not.toContain('295.49');
     expect(rows(container)).toHaveLength(0);
   });
 });
@@ -439,6 +443,8 @@ describe('Rewards on a satellite that has not finished', () => {
     expect(tiles(container)).toMatchObject({ 'Seats Advertised': '1' });
     expect(text).not.toContain('63.52%');
     expect(text).not.toContain('515');
+    expect(text).not.toContain('514.51');
+    expect(text).not.toContain('295.49');
     expect(text).not.toContain('Money Bubble');
     expect(text).not.toContain('Qualified Players');
     expect(rows(container)).toHaveLength(0);
@@ -461,8 +467,8 @@ describe('Rewards on an ordinary finished event', () => {
     expect(text).toContain('2 Paid Places');
     expect(text).toContain('63.52%');
     expect(text).toContain('36.48%');
-    expect(text).toContain('515');
-    expect(text).toContain('295');
+    expect(text).toContain('514.51');
+    expect(text).toContain('295.49');
     expect(tiles(container)).toMatchObject({ 'Money Bubble': '3rd' });
     expect(text).not.toContain('Qualified Players');
     expect(text).not.toContain('Satellite Awards');

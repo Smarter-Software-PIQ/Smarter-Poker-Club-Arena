@@ -11,9 +11,10 @@
     ],
     "hooks": []
   },
-  "text": "Tournaments | 2 | Tournament Branding Studio | Recurring Tournament Artwork | NLH | Kings Nightly MTT | Open Registration | Buy-In | 110 (100 + 10) | Entries | 12 | Prize Pool | 1,200 | NLH | Mystery Bounty Live | Late Reg Open | Buy-In | 110 (100 + 10) | Entries | 27 | Prize Pool | 26,000 | Select A Tournament | Tap A Tournament To View Details And Register.",
+  "text": "Tournaments | 2 | Tournament Permissions And History | Tournament Branding Studio | Recurring Tournament Artwork | NLH | Kings Nightly MTT | Open Registration | Buy-In | 110 (100 + 10) | Entries | 12 | Prize Pool | 1,200 | NLH | Mystery Bounty Live | Late Reg Open | Buy-In | 110 (100 + 10) | Entries | 27 | Prize Pool | 26,000 | Select A Tournament | Tap A Tournament To View Details And Register.",
   "regions": [
     "nav||Stake Filters",
+    "p|status|",
     "p|status|"
   ],
   "controls": [
@@ -22,6 +23,7 @@
     "button|button|Freerolls|aria-pressed=false",
     "button|button|High Roller|aria-pressed=false",
     "button|button|Micro|aria-pressed=false",
-    "button|button|Reload Library|"
+    "button|button|Reload Library|",
+    "button|button|Reload Permissions|"
   ]
 }
