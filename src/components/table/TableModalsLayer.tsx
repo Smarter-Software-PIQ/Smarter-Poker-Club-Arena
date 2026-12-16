@@ -101,6 +101,8 @@ export interface TableModalsLayerProps {
   tableVisible?: boolean;
   // Core context
   tableId: string | undefined;
+  bombClubId?: string | null;
+  bombGameId?: string | null;
   cashStatsClusterId?: string | null;
   userId: string;
   username: string;
@@ -1249,7 +1251,16 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
       {/* Bomb Pot Overlay */}
       {tableId && (
         <TableErrorBoundary componentName="BombPotOverlay">
-          <BombPotOverlay tableId={tableId} playSounds={ambientSoundsAllowed} />
+          <BombPotOverlay
+            tableId={tableId}
+            clubId={
+              !isTournament && (bombPotRules?.enabled || props.cashStatsClusterId)
+                ? props.bombClubId
+                : null
+            }
+            gameId={props.bombGameId}
+            playSounds={ambientSoundsAllowed}
+          />
         </TableErrorBoundary>
       )}
 
