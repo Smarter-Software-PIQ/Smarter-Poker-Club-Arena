@@ -1332,20 +1332,22 @@ describePg('Wave 7C native PostgreSQL 17 empty-schema rehearsal & behavioral pro
     expect(Number(rows[0].excess)).toBe(35);
   });
 
-  it('5. fn_refresh_player_stats computes VPIP/PFR in a single pass and skips concurrently locked rows via SKIP LOCKED', async () => {
+  it('5. fn_refresh_player_stats computes VPIP/PFR in a single pass with zero temp tables, updates unlocked existing & new rows, and skips concurrently locked rows via SKIP LOCKED', async () => {
     const club = 'c1000000-0000-4000-8000-000000000001';
     const u1 = '21000000-0000-4000-8000-000000000001';
     const u2 = '21000000-0000-4000-8000-000000000002';
+    const u3 = '21000000-0000-4000-8000-000000000003';
     const tbl = '31000000-0000-4000-8000-000000000001';
     psql(`
       INSERT INTO public.tables (id, club_id) VALUES ('${tbl}', '${club}');
       INSERT INTO public.player_stats (user_id, club_id, hands_played, vpip, pfr) VALUES
-        ('${u1}', '${club}', 1, 0, 0);
+        ('${u1}', '${club}', 1, 0, 0),
+        ('${u3}', '${club}', 1, 0, 0);
       INSERT INTO public.hand_history (table_id, players, actions, created_at) VALUES
-        ('${tbl}', '[{"seat":1,"userId":"${u1}"},{"seat":2,"userId":"${u2}"}]'::jsonb,
-         '[{"stage":"preflop","seat":1,"action":"raise"},{"stage":"preflop","seat":2,"action":"call"}]'::jsonb, now() - interval '10 minutes'),
-        ('${tbl}', '[{"seat":1,"userId":"${u1}"},{"seat":2,"userId":"${u2}"}]'::jsonb,
-         '[{"stage":"preflop","seat":1,"action":"fold"},{"stage":"preflop","seat":2,"action":"fold"}]'::jsonb, now() - interval '5 minutes');
+        ('${tbl}', '[{"seat":1,"userId":"${u1}"},{"seat":2,"userId":"${u2}"},{"seat":3,"userId":"${u3}"}]'::jsonb,
+         '[{"stage":"preflop","seat":1,"action":"raise"},{"stage":"preflop","seat":2,"action":"call"},{"stage":"preflop","seat":3,"action":"bet"}]'::jsonb, now() - interval '10 minutes'),
+        ('${tbl}', '[{"seat":1,"userId":"${u1}"},{"seat":2,"userId":"${u2}"},{"seat":3,"userId":"${u3}"}]'::jsonb,
+         '[{"stage":"preflop","seat":1,"action":"fold"},{"stage":"preflop","seat":2,"action":"fold"},{"stage":"preflop","seat":3,"action":"call"}]'::jsonb, now() - interval '5 minutes');
     `);
 
     // Hold FOR UPDATE lock on u1's player_stats row in a second connection
@@ -1356,16 +1358,24 @@ describePg('Wave 7C native PostgreSQL 17 empty-schema rehearsal & behavioral pro
       const res = JSON.parse(
         psql(`SELECT public.fn_refresh_player_stats(now() - interval '1 hour')::text;`)
       );
-      expect(res.users).toBe(2);
-      expect(res.hands_counted).toBe(4);
-      // u2 (new row, unlocked) was written with 2 hands, 50% VPIP, 0% PFR
-      const u2Row = psql(
-        `SELECT hands_played || '|' || vpip || '|' || pfr FROM public.player_stats WHERE user_id = '${u2}';`
+      expect(res.users).toBe(3);
+      expect(res.hands_counted).toBe(6);
+      // u2 (new row, unlocked) was inserted with 2 hands, 50% VPIP, 0% PFR
+      expect(
+        psql(
+          `SELECT hands_played || '|' || vpip || '|' || pfr FROM public.player_stats WHERE user_id = '${u2}';`
+        )
+      ).toBe('2|50.00|0.00');
+      // u3 (existing row, unlocked) was updated via v_locked_keys to 2 hands, 100% VPIP, 50% PFR
+      expect(
+        psql(
+          `SELECT hands_played || '|' || vpip || '|' || pfr FROM public.player_stats WHERE user_id = '${u3}';`
+        )
+      ).toBe('2|100.00|50.00');
+      // u1 (existing row, locked by live hand) was cleanly skipped without blocking!
+      expect(psql(`SELECT hands_played FROM public.player_stats WHERE user_id = '${u1}';`)).toBe(
+        '1'
       );
-      expect(u2Row).toBe('2|50.00|0.00');
-      // u1 (locked by live hand) was cleanly skipped without blocking!
-      const u1Row = psql(`SELECT hands_played FROM public.player_stats WHERE user_id = '${u1}';`);
-      expect(u1Row).toBe('1');
     } finally {
       await holder.release();
     }

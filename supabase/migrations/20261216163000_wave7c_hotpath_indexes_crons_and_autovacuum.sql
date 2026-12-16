@@ -75,7 +75,7 @@
 -- @probe-exempt: public.fn_ca_engine_crash_watch_selfcheck zero-arg engine crash selfcheck mutating watch state and operational alerts; verified via exact pre/post-image MD5s and native PG17 behavioral test
 -- @probe-exempt: public.fn_ca_incident_escalation_tick zero-arg incident escalation watcher with 15s statement_timeout; verified via exact pre/post-image MD5s and native PG17 behavioral test
 -- @probe-exempt: public.fn_ca_operator_floor_hold_watchdog zero-arg floor-hold watchdog with 15s statement_timeout; verified via exact pre/post-image MD5s and native PG17 behavioral test
--- @live-proof: (SELECT (SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND i.indisvalid AND i.indisready AND i.indislive AND c.relname IN ('idx_hand_history_horse_only_created_id','idx_tables_cluster_coalesce_open','idx_cash_cluster_events_feeder_abandoned','idx_cash_seat_moves_pending_to_table','idx_cash_seat_moves_pending_game_expires','idx_cash_seat_moves_done_player_to_exec','idx_table_waitlist_notified_hold','idx_table_pending_addons_table_unresolved','idx_table_seats_active_table_stack_cover','idx_tournaments_id_format_cover','idx_tournament_players_winner_tourn','idx_tournament_players_tournament_table_seat','idx_tournament_obligations_open_tourn_user','idx_tournament_bounty_obligations_unsettled','idx_tournament_capacity_table_receipts_wake')) = 15 AND md5(pg_get_functiondef('smarter_private.weekly_union_books_due()'::regprocedure)) = 'e4dc9073c1950254d5adc8ed6b465a92' AND md5(pg_get_functiondef('public.fn_union_settlement_cascade_due()'::regprocedure)) = '5d6fbfeab272475c6f4d40fcffd8e8ae' AND md5(pg_get_functiondef('public.fn_ca_horse_exposure_watch(timestamp with time zone,boolean)'::regprocedure)) = '9e16813f843d3d59be8dc822cf0fa130' AND md5(pg_get_functiondef(to_regprocedure('public.fn_ca_free_buy_funding_watch()'))) = '6913fba471fea4f37ecb7fa9f6d5b29c' AND md5(pg_get_functiondef('public.fn_spin_unpaid_check(integer)'::regprocedure)) = 'ea4075d287681c7f61b77fc09074c22b' AND md5(pg_get_functiondef('public.fn_ca_prize_overpay_unexplained(interval)'::regprocedure)) = 'b6d00f8ad4ce745a673cda445655c629' AND md5(pg_get_functiondef('public.fn_refresh_player_stats(timestamp with time zone)'::regprocedure)) = 'ddb98f3bc06ddd5cdd068aaa77ca6ce6' AND md5(pg_get_functiondef('smarter_private.fn_ca_horse_exposure_hands(timestamp with time zone,integer)'::regprocedure)) = 'ed5bf1245f55057a1f22fc56c808b78a' AND md5(pg_get_functiondef('public.fn_ca_cron_failure_watch()'::regprocedure)) = 'c36355708aa7d00079e7619543cbe4e1' AND md5(pg_get_functiondef('public.fn_ca_engine_crash_watch_selfcheck()'::regprocedure)) = '4259100ae60bcc3180b2c2a7a7ab7195' AND md5(pg_get_functiondef('public.fn_ca_incident_escalation_tick()'::regprocedure)) = '57cdbb957b1194db3f5f11d36796a2d3' AND md5(pg_get_functiondef('public.fn_ca_operator_floor_hold_watchdog()'::regprocedure)) = 'f588568f96dd3179985de7705b83c898' AND md5(pg_get_functiondef('public.sp_prune_hand_state_snapshots(integer)'::regprocedure)) = '1e16aa2573c3b10ce23017320690b2a8' AND md5(pg_get_functiondef('public.sp_prune_hand_history(integer)'::regprocedure)) = '40c52238439222276791d28055c610a2' AND md5(pg_get_functiondef('public.fn_ca_prune_tournament_manager_wakes(interval,integer)'::regprocedure)) = '7c883af6df9668975c688d1e1e9d7012' AND md5(pg_get_functiondef('public.fn_ca_prune_operational_telemetry(interval,interval,integer)'::regprocedure)) = 'db7e4a6bf4cd56e4caf49acfd957d3f7' AND md5(pg_get_functiondef('public.fn_ca_promo_integrity_accept_hand(uuid,uuid,jsonb,jsonb,jsonb,numeric)'::regprocedure)) = '7aae434d113124793fd9a88b14918560' AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'ca-hand-fact-projection-receipts-retention' AND command NOT LIKE '%fn_ca_prune_hand_fact_projection_receipts(750)%') AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'horse-dealt-hole-cards-prune' AND command NOT LIKE '%prune_horse_dealt_hole_cards(2500)%') AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'ca-horse-claim-due-minute' AND command NOT LIKE '%fn_ca_horse_claim_due(200)%') AND EXISTS (SELECT 1 FROM pg_class WHERE oid = 'public.ca_hand_facts'::regclass AND reloptions @> ARRAY['autovacuum_vacuum_insert_threshold=5000','autovacuum_vacuum_insert_scale_factor=0.0']) AND EXISTS (SELECT 1 FROM pg_class WHERE oid = 'smarter_private.hand_continuations'::regclass AND reloptions @> ARRAY['fillfactor=70','autovacuum_vacuum_threshold=50']) AND EXISTS (SELECT 1 FROM pg_class WHERE oid = 'public.cash_player_session'::regclass AND reloptions @> ARRAY['fillfactor=80','autovacuum_vacuum_scale_factor=0.02']))
+-- @live-proof: (SELECT (SELECT count(*) FROM pg_index i JOIN pg_class c ON c.oid = i.indexrelid JOIN pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND i.indisvalid AND i.indisready AND i.indislive AND c.relname IN ('idx_hand_history_horse_only_created_id','idx_tables_cluster_coalesce_open','idx_cash_cluster_events_feeder_abandoned','idx_cash_seat_moves_pending_to_table','idx_cash_seat_moves_pending_game_expires','idx_cash_seat_moves_done_player_to_exec','idx_table_waitlist_notified_hold','idx_table_pending_addons_table_unresolved','idx_table_seats_active_table_stack_cover','idx_tournaments_id_format_cover','idx_tournament_players_winner_tourn','idx_tournament_players_tournament_table_seat','idx_tournament_obligations_open_tourn_user','idx_tournament_bounty_obligations_unsettled','idx_tournament_capacity_table_receipts_wake')) = 15 AND md5(pg_get_functiondef('smarter_private.weekly_union_books_due()'::regprocedure)) = 'e4dc9073c1950254d5adc8ed6b465a92' AND md5(pg_get_functiondef('public.fn_union_settlement_cascade_due()'::regprocedure)) = '5d6fbfeab272475c6f4d40fcffd8e8ae' AND md5(pg_get_functiondef('public.fn_ca_horse_exposure_watch(timestamp with time zone,boolean)'::regprocedure)) = '9e16813f843d3d59be8dc822cf0fa130' AND md5(pg_get_functiondef(to_regprocedure('public.fn_ca_free_buy_funding_watch()'))) = '6913fba471fea4f37ecb7fa9f6d5b29c' AND md5(pg_get_functiondef('public.fn_spin_unpaid_check(integer)'::regprocedure)) = 'ea4075d287681c7f61b77fc09074c22b' AND md5(pg_get_functiondef('public.fn_ca_prize_overpay_unexplained(interval)'::regprocedure)) = 'b6d00f8ad4ce745a673cda445655c629' AND md5(pg_get_functiondef('public.fn_refresh_player_stats(timestamp with time zone)'::regprocedure)) = '8dce57edb2cb83772bb3280a65c3667f' AND md5(pg_get_functiondef('smarter_private.fn_ca_horse_exposure_hands(timestamp with time zone,integer)'::regprocedure)) = 'ed5bf1245f55057a1f22fc56c808b78a' AND md5(pg_get_functiondef('public.fn_ca_cron_failure_watch()'::regprocedure)) = 'c36355708aa7d00079e7619543cbe4e1' AND md5(pg_get_functiondef('public.fn_ca_engine_crash_watch_selfcheck()'::regprocedure)) = '4259100ae60bcc3180b2c2a7a7ab7195' AND md5(pg_get_functiondef('public.fn_ca_incident_escalation_tick()'::regprocedure)) = '57cdbb957b1194db3f5f11d36796a2d3' AND md5(pg_get_functiondef('public.fn_ca_operator_floor_hold_watchdog()'::regprocedure)) = 'f588568f96dd3179985de7705b83c898' AND md5(pg_get_functiondef('public.sp_prune_hand_state_snapshots(integer)'::regprocedure)) = '1e16aa2573c3b10ce23017320690b2a8' AND md5(pg_get_functiondef('public.sp_prune_hand_history(integer)'::regprocedure)) = '40c52238439222276791d28055c610a2' AND md5(pg_get_functiondef('public.fn_ca_prune_tournament_manager_wakes(interval,integer)'::regprocedure)) = '7c883af6df9668975c688d1e1e9d7012' AND md5(pg_get_functiondef('public.fn_ca_prune_operational_telemetry(interval,interval,integer)'::regprocedure)) = 'db7e4a6bf4cd56e4caf49acfd957d3f7' AND md5(pg_get_functiondef('public.fn_ca_promo_integrity_accept_hand(uuid,uuid,jsonb,jsonb,jsonb,numeric)'::regprocedure)) = '7aae434d113124793fd9a88b14918560' AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'ca-hand-fact-projection-receipts-retention' AND command NOT LIKE '%fn_ca_prune_hand_fact_projection_receipts(750)%') AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'horse-dealt-hole-cards-prune' AND command NOT LIKE '%prune_horse_dealt_hole_cards(2500)%') AND NOT EXISTS (SELECT 1 FROM cron.job WHERE jobname = 'ca-horse-claim-due-minute' AND command NOT LIKE '%fn_ca_horse_claim_due(200)%') AND EXISTS (SELECT 1 FROM pg_class WHERE oid = 'public.ca_hand_facts'::regclass AND reloptions @> ARRAY['autovacuum_vacuum_insert_threshold=5000','autovacuum_vacuum_insert_scale_factor=0.0']) AND EXISTS (SELECT 1 FROM pg_class WHERE oid = 'smarter_private.hand_continuations'::regclass AND reloptions @> ARRAY['fillfactor=70','autovacuum_vacuum_threshold=50']) AND EXISTS (SELECT 1 FROM pg_class WHERE oid = 'public.cash_player_session'::regclass AND reloptions @> ARRAY['fillfactor=80','autovacuum_vacuum_scale_factor=0.02']))
 
 -- ---------------------------------------------------------------------------
 -- PART 1: Concurrent partial & covering hot-path indexes (outside BEGIN)
@@ -529,8 +529,9 @@ GRANT EXECUTE ON FUNCTION public.fn_ca_prize_overpay_unexplained(interval) TO se
 
 -- 3.3 public.fn_refresh_player_stats(timestamp with time zone)
 -- Scoped work_mem = 64MB + single-pass LATERAL extraction over hand_history so
--- wide players/actions JSONB is never materialized twice to temp disk.
--- Preserves exact SKIP LOCKED key-ordered upsert and 3-try deadlock retry loop.
+-- wide players/actions JSONB is never materialized twice to temp disk, and uses
+-- typed PL/pgSQL variables (zero CREATE TEMP TABLE catalog churn) while
+-- preserving exact SKIP LOCKED key-ordered upsert and 3-try deadlock retry loop.
 CREATE OR REPLACE FUNCTION public.fn_refresh_player_stats(p_since timestamp with time zone DEFAULT (now() - '7 days'::interval))
  RETURNS jsonb
  LANGUAGE plpgsql
@@ -538,44 +539,57 @@ CREATE OR REPLACE FUNCTION public.fn_refresh_player_stats(p_since timestamp with
  SET search_path TO 'public', 'pg_temp'
  SET work_mem TO '64MB'
 AS $$
-DECLARE v_users integer := 0; v_hands integer := 0; v_try integer;
+DECLARE
+  v_users integer := 0;
+  v_hands integer := 0;
+  v_try integer;
+  v_stats jsonb := '[]'::jsonb;
+  v_locked_keys text[] := ARRAY[]::text[];
 BEGIN
-  CREATE TEMP TABLE _ps ON COMMIT DROP AS
-  SELECT x.user_id,
-         t.club_id,
-         count(*)::int AS hands,
-         count(*) FILTER (WHERE x.vpip)::int AS vpip_hands,
-         count(*) FILTER (WHERE x.pfr)::int  AS pfr_hands
-    FROM public.hand_history hh
-    JOIN public.tables t ON t.id = hh.table_id
-    CROSS JOIN LATERAL (
-      WITH preflop_acts AS (
-        SELECT (a->>'seat')::int AS seat,
-               bool_or(a->>'action' IN ('call','raise','bet','all_in','allin')) AS vpip,
-               bool_or(a->>'action' IN ('raise','bet','all_in','allin')) AS pfr
-          FROM jsonb_array_elements(
-                 CASE WHEN jsonb_typeof(hh.actions) = 'array' THEN hh.actions ELSE '[]'::jsonb END
-               ) a
-         WHERE lower(COALESCE(a->>'stage','')) = 'preflop'
-           AND a->>'seat' IS NOT NULL
-         GROUP BY 1
-      )
-      SELECT (p->>'userId')::uuid AS user_id,
-             COALESCE(pa.vpip, false) AS vpip,
-             COALESCE(pa.pfr, false)  AS pfr
-        FROM jsonb_array_elements(hh.players) p
-        LEFT JOIN preflop_acts pa ON pa.seat = (p->>'seat')::int
-       WHERE p->>'userId' IS NOT NULL
-         AND p->>'seat' IS NOT NULL
-    ) x
-   WHERE hh.created_at >= p_since
-     AND t.club_id IS NOT NULL
-     AND public.fn_ca_launch_accounting_accepts(t.club_id, hh.created_at)
-     AND hh.players IS NOT NULL
-     AND jsonb_typeof(hh.players) = 'array'
-   GROUP BY x.user_id, t.club_id;
+  WITH agg AS (
+    SELECT x.user_id,
+           t.club_id,
+           count(*)::int AS hands,
+           count(*) FILTER (WHERE x.vpip)::int AS vpip_hands,
+           count(*) FILTER (WHERE x.pfr)::int  AS pfr_hands
+      FROM public.hand_history hh
+      JOIN public.tables t ON t.id = hh.table_id
+      CROSS JOIN LATERAL (
+        WITH preflop_acts AS (
+          SELECT (a->>'seat')::int AS seat,
+                 bool_or(a->>'action' IN ('call','raise','bet','all_in','allin')) AS vpip,
+                 bool_or(a->>'action' IN ('raise','bet','all_in','allin')) AS pfr
+            FROM jsonb_array_elements(
+                   CASE WHEN jsonb_typeof(hh.actions) = 'array' THEN hh.actions ELSE '[]'::jsonb END
+                 ) a
+           WHERE lower(COALESCE(a->>'stage','')) = 'preflop'
+             AND a->>'seat' IS NOT NULL
+           GROUP BY 1
+        )
+        SELECT (pl->>'userId')::uuid AS user_id,
+               COALESCE(pa.vpip, false) AS vpip,
+               COALESCE(pa.pfr, false)  AS pfr
+          FROM jsonb_array_elements(hh.players) pl
+          LEFT JOIN preflop_acts pa ON pa.seat = (pl->>'seat')::int
+         WHERE pl->>'userId' IS NOT NULL
+           AND pl->>'seat' IS NOT NULL
+      ) x
+     WHERE hh.created_at >= p_since
+       AND t.club_id IS NOT NULL
+       AND public.fn_ca_launch_accounting_accepts(t.club_id, hh.created_at)
+       AND hh.players IS NOT NULL
+       AND jsonb_typeof(hh.players) = 'array'
+     GROUP BY x.user_id, t.club_id
+  )
+  SELECT COALESCE(jsonb_agg(to_jsonb(agg)), '[]'::jsonb),
+         count(*)::int,
+         COALESCE(sum(agg.hands), 0)::int
+    INTO v_stats, v_users, v_hands
+    FROM agg;
 
-  SELECT count(*), COALESCE(sum(hands),0) INTO v_users, v_hands FROM _ps;
+  IF v_users = 0 THEN
+    RETURN jsonb_build_object('users', 0, 'hands_counted', 0, 'since', p_since);
+  END IF;
 
   /* A REFRESH STEPS AROUND A LIVE HAND (2026-10-03). The hourly upsert
      wrote every (user, club) row of the last 90 minutes in one statement, in
@@ -594,26 +608,29 @@ BEGIN
      tries again, up to three times, before failing as before. */
   FOR v_try IN 1 .. 3 LOOP
     BEGIN
-      CREATE TEMP TABLE _ps_locked ON COMMIT DROP AS
-        SELECT ps.user_id, ps.club_id
-          FROM player_stats ps
-          JOIN _ps p ON p.user_id = ps.user_id AND p.club_id = ps.club_id
-         ORDER BY ps.user_id, ps.club_id
-           FOR UPDATE OF ps SKIP LOCKED;
+      SELECT COALESCE(array_agg(lk.user_id::text || ':' || lk.club_id::text), ARRAY[]::text[])
+        INTO v_locked_keys
+        FROM (
+          SELECT ps.user_id, ps.club_id
+            FROM public.player_stats ps
+            JOIN jsonb_to_recordset(v_stats) AS rec(user_id uuid, club_id uuid, hands integer, vpip_hands integer, pfr_hands integer)
+              ON rec.user_id = ps.user_id AND rec.club_id = ps.club_id
+           ORDER BY ps.user_id, ps.club_id
+             FOR UPDATE OF ps SKIP LOCKED
+        ) lk;
 
-      INSERT INTO player_stats (user_id, club_id, hands_played, vpip, pfr, updated_at)
-      SELECT p.user_id, p.club_id, p.hands,
-             round((p.vpip_hands::numeric / NULLIF(p.hands,0)) * 100, 2),
-             round((p.pfr_hands::numeric  / NULLIF(p.hands,0)) * 100, 2),
+      INSERT INTO public.player_stats (user_id, club_id, hands_played, vpip, pfr, updated_at)
+      SELECT rec.user_id, rec.club_id, rec.hands,
+             round((rec.vpip_hands::numeric / NULLIF(rec.hands, 0)) * 100, 2),
+             round((rec.pfr_hands::numeric  / NULLIF(rec.hands, 0)) * 100, 2),
              now()
-        FROM _ps p
-       WHERE EXISTS (SELECT 1 FROM _ps_locked l
-                      WHERE l.user_id = p.user_id AND l.club_id = p.club_id)
-          OR NOT EXISTS (SELECT 1 FROM player_stats ps
-                          WHERE ps.user_id = p.user_id AND ps.club_id = p.club_id)
-       ORDER BY p.user_id, p.club_id
+        FROM jsonb_to_recordset(v_stats) AS rec(user_id uuid, club_id uuid, hands integer, vpip_hands integer, pfr_hands integer)
+       WHERE (rec.user_id::text || ':' || rec.club_id::text) = ANY(v_locked_keys)
+          OR NOT EXISTS (SELECT 1 FROM public.player_stats ps
+                          WHERE ps.user_id = rec.user_id AND ps.club_id = rec.club_id)
+       ORDER BY rec.user_id, rec.club_id
       ON CONFLICT (user_id, club_id) DO UPDATE
-         SET hands_played = GREATEST(COALESCE(player_stats.hands_played,0), EXCLUDED.hands_played),
+         SET hands_played = GREATEST(COALESCE(player_stats.hands_played, 0), EXCLUDED.hands_played),
              vpip = EXCLUDED.vpip,
              pfr  = EXCLUDED.pfr,
              updated_at = now();
@@ -1683,7 +1700,7 @@ BEGIN
       ('public.fn_ca_free_buy_funding_watch()', '6913fba471fea4f37ecb7fa9f6d5b29c'),
       ('public.fn_spin_unpaid_check(integer)', 'ea4075d287681c7f61b77fc09074c22b'),
       ('public.fn_ca_prize_overpay_unexplained(interval)', 'b6d00f8ad4ce745a673cda445655c629'),
-      ('public.fn_refresh_player_stats(timestamp with time zone)', 'ddb98f3bc06ddd5cdd068aaa77ca6ce6'),
+      ('public.fn_refresh_player_stats(timestamp with time zone)', '8dce57edb2cb83772bb3280a65c3667f'),
       ('smarter_private.fn_ca_horse_exposure_hands(timestamp with time zone,integer)', 'ed5bf1245f55057a1f22fc56c808b78a'),
       ('public.fn_ca_cron_failure_watch()', 'c36355708aa7d00079e7619543cbe4e1'),
       ('public.fn_ca_engine_crash_watch_selfcheck()', '4259100ae60bcc3180b2c2a7a7ab7195'),
