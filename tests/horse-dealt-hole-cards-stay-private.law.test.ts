@@ -124,8 +124,12 @@ describe("LAW: a Horse's dealt hole cards are kept and never reach a player", ()
         'server/src/services/supabase/handFacts.ts',
         // Retention pruner optimization + cron stagger only (2026-12-15): materializes page CTE and bounds batch size; reads/exposes no hole cards.
         'supabase/migrations/20261215181000_stagger_pruning_crons_and_materialize_hole_card_prune.sql',
+        // Wave 7C cron batch-size bound only (2026-12-16): lowers prune_horse_dealt_hole_cards(5000 -> 2500) via cron.alter_job; reads/exposes no hole cards.
+        'supabase/migrations/20261216163000_wave7c_hotpath_indexes_crons_and_autovacuum.sql',
         'tests/horse-dealt-hole-cards-stay-private.law.test.ts',
         'tests/no-unbatched-deletes-in-pg-cron.law.test.ts',
+        'tests/wave7c-db-hotpaths-bloat-and-crons.law.test.ts',
+        'tests/wave7cDbHotpathsAndCrons.pg.test.ts',
       ].sort()
     );
     const bootstrap = readFileSync(
