@@ -780,6 +780,11 @@ export class HorseFleetManager {
   private cycleClaimedTableIds = new Set<string>();
   /** Per-cycle games designated to stay non-full (20% cash non-full quota). */
   private cycleNonFullGames: ReadonlySet<string> = new Set();
+  /** Wave 7B: Per-cycle cash + tournament booking load shared with `claimOfferedSeats`. */
+  private cycleGameLoad: {
+    horseTables: Map<string, Set<string>>;
+    bookingLoad: ReadonlyMap<string, number>;
+  } | null = null;
 
   constructor(
     opts: {
@@ -1934,13 +1939,6 @@ export class HorseFleetManager {
 
       const doorKey = rejoinPlayerKey(horseId, rejoinTableKey(table));
       if (ctx.rejoin.barred.has(doorKey)) continue;
-      const effectiveFloor = this.effectiveRejoinFloorFor(
-        horseId,
-        arenaTable ? null : seatClub,
-        table,
-        ctx.rejoin.rejoinFloor.get(doorKey),
-        nowMs
-      );
 
       const buyIn = this.computeHorseBuyIn(
         table,
@@ -1948,7 +1946,7 @@ export class HorseFleetManager {
         ctx.bankrolls,
         ctx.bankrollsLoaded,
         seatClub,
-        effectiveFloor
+        ctx.rejoin.rejoinFloor.get(doorKey)
       );
       if (buyIn <= 0) continue;
 
@@ -4314,6 +4312,7 @@ export class HorseFleetManager {
       );
       this.cycleClaimedTableIds = new Set<string>();
       this.cycleNonFullGames = nonFullQuota.designatedGameKeys;
+      this.cycleGameLoad = { horseTables, bookingLoad };
 
       const claimed = cycleWithheld
         ? 0
@@ -4330,8 +4329,7 @@ export class HorseFleetManager {
             disabledGameIds,
             readIsCurrent,
             book,
-            { seatsOnHost, seatCeilings },
-            { horseTables, bookingLoad }
+            { seatsOnHost, seatCeilings }
           );
       seatBudget -= claimed;
       beat.seatsFilled += claimed;
@@ -4407,14 +4405,13 @@ export class HorseFleetManager {
         resolveSeatClub: (t, id) => this.resolveSeatClub(membership, t, id),
         sizeBuyIn: (t, id, club, floor) => {
           const telemetry: BankrollEvent[] = [];
-          const effectiveFloor = this.effectiveRejoinFloorFor(id, club, t, floor, nowMs2);
           const buyIn = this.computeHorseBuyIn(
             t,
             id,
             bankrolls,
             bankrollsLoaded,
             club,
-            effectiveFloor,
+            floor,
             (e) => telemetry.push(e)
           );
           return { buyIn, telemetry };
@@ -6721,6 +6718,7 @@ export class HorseFleetManager {
          publishFleetState - so it cannot replace a real error with its own. */
           await this.publishFleetState(beat, Date.now() - cycleStartedAt);
         } finally {
+          this.cycleGameLoad = null;
           this.overrunTicks = 0;
           this.seeding = false;
         }
@@ -7148,11 +7146,7 @@ export class HorseFleetManager {
     seatGate: {
       seatsOnHost: Map<string, number>;
       seatCeilings: ReadonlyMap<string, number>;
-    } | null = null,
-    gameLoadContext?: {
-      horseTables: Map<string, Set<string>>;
-      bookingLoad: ReadonlyMap<string, number>;
-    }
+    } | null = null
   ): Promise<number> {
     let claimed = 0;
     try {
@@ -7297,11 +7291,11 @@ export class HorseFleetManager {
         if (this.isSeatRefusalBackedOff(String(offer.user_id), String(table.id), dutyNowMs))
           continue;
         if (
-          gameLoadContext &&
+          this.cycleGameLoad &&
           this.isHorseAtConcurrentGameLimit(
             String(offer.user_id),
-            gameLoadContext.horseTables,
-            gameLoadContext.bookingLoad
+            this.cycleGameLoad.horseTables,
+            this.cycleGameLoad.bookingLoad
           )
         ) {
           continue;
@@ -7431,20 +7425,13 @@ export class HorseFleetManager {
            answers with the floor. */
         const offerDoorKey = rejoinPlayerKey(offer.user_id, rejoinTableKey(table));
         if (rejoin.barred.has(offerDoorKey)) continue;
-        const effectiveOfferFloor = this.effectiveRejoinFloorFor(
-          String(offer.user_id),
-          seatClub,
-          table,
-          rejoin.rejoinFloor.get(offerDoorKey),
-          dutyNowMs
-        );
         const buyIn = this.computeHorseBuyIn(
           table,
           offer.user_id,
           bankrolls,
           bankrollsLoaded,
           seatClub,
-          effectiveOfferFloor
+          rejoin.rejoinFloor.get(offerDoorKey)
         );
         if (buyIn <= 0) continue;
 
@@ -7490,11 +7477,11 @@ export class HorseFleetManager {
           }
         );
         if (!ok) continue;
-        if (gameLoadContext) {
+        if (this.cycleGameLoad) {
           const uid = String(offer.user_id);
-          if (!gameLoadContext.horseTables.has(uid))
-            gameLoadContext.horseTables.set(uid, new Set());
-          gameLoadContext.horseTables.get(uid)!.add(String(table.id));
+          if (!this.cycleGameLoad.horseTables.has(uid))
+            this.cycleGameLoad.horseTables.set(uid, new Set());
+          this.cycleGameLoad.horseTables.get(uid)!.add(String(table.id));
         }
 
         if (!stagedOffer) {
@@ -7540,6 +7527,12 @@ export class HorseFleetManager {
        emits nothing and the seat stage emits it once. */
     note: (e: BankrollEvent) => void = bankrollEvent
   ): number {
+    rejoinFloor = this.effectiveRejoinFloorFor(
+      horseId,
+      isDiamondTableRow(table) ? null : seatClub,
+      table,
+      rejoinFloor
+    );
     const minB = horseCashMinimum(table, Number(table.min_buy_in) || table.big_blind * 40);
     /* A LIMIT TABLE WITH NO CONFIGURED MAXIMUM (owner 2026-11-29): 200 big
        blinds is a no-limit default, not that table's setting, so the Horse
@@ -7757,9 +7750,8 @@ export class HorseFleetManager {
           ) {
             reportError(rpcErr, 'HorseFleet.atomic_table_buyin_failed_for_horse');
           }
-          const refusal = classifyBuyInRefusal(msg);
-          this.recordSeatRefusalBackoff(horseId, tableId, refusal);
-          onRefusal?.(refusal);
+          this.recordSeatRefusalBackoff(horseId, tableId, classifyBuyInRefusal(msg));
+          onRefusal?.(classifyBuyInRefusal(msg));
           return false;
         }
 

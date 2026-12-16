@@ -3670,6 +3670,7 @@ cmd_certify() {
   local SWAP_PEAK_DB_CONNECTIONS=null rollback_db_conns=null forward_db_conns=null swap_peak_db_connections=null
   local lifecycle_check='null' hand_gap_check='null' lc_rc hg_rc lc_count soak_started soak_window_min
   local memory_growth_check='null' mg_rc mem_samples='' mem_rss mem_container soak_completed=0
+  local latency_regression_check='null' lr_rc=0 latency_samples=''
   local lightning_invariants_check='null' li_rc=0
   local posture_fast_fail=0
   valid_sha "$sha"
@@ -3812,7 +3813,7 @@ cmd_certify() {
   # (judge_soak_memory_growth; sampled every pass of the loop below).
   local lifecycle_check='null' hand_gap_check='null' lc_rc hg_rc lc_count soak_started soak_window_min
   local memory_growth_check='null' mg_rc mem_samples='' mem_rss mem_container soak_completed=0
-  local latency_regression_check='null' lr_rc=0 latency_samples=''
+  latency_regression_check='null'; lr_rc=0; latency_samples=''
   if [ "$verdict" = pass ]; then
     sleep 60
     soak_started=$(date +%s)
@@ -3882,14 +3883,18 @@ cmd_certify() {
       elif [ "$mg_rc" -ne 0 ]; then
         record 'memory_growth_unreadable'
       fi
-      lr_rc=0
-      latency_regression_check=$(judge_soak_latency_regression "$soak" "$latency_samples" "${STANDBY_LATENCY_GATE_MODE:-enforce}") || lr_rc=$?
-      printf '%s' "$latency_regression_check" | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin), dict)' 2>/dev/null \
-        || { latency_regression_check='{"status": "unreadable", "verdict": "fail", "reason": "judge_failed"}'; [ "$lr_rc" -ne 0 ] || lr_rc=2; }
-      if [ "$lr_rc" -eq 1 ]; then
-        record 'latency_regression_exceeded'
-      elif [ "$lr_rc" -ne 0 ]; then
-        record 'latency_regression_unreadable'
+      if [ "$soak" -le 0 ]; then
+        latency_regression_check='{"status": "not_judged", "verdict": "pass", "reason": "soak_zero"}'
+      else
+        lr_rc=0
+        latency_regression_check=$(judge_soak_latency_regression "$soak" "$latency_samples" "${STANDBY_LATENCY_GATE_MODE:-enforce}") || lr_rc=$?
+        printf '%s' "$latency_regression_check" | python3 -c 'import json,sys; assert isinstance(json.load(sys.stdin), dict)' 2>/dev/null \
+          || { latency_regression_check='{"status": "unreadable", "verdict": "fail", "reason": "judge_failed"}'; [ "$lr_rc" -ne 0 ] || lr_rc=2; }
+        if [ "$lr_rc" -eq 1 ]; then
+          record 'latency_regression_exceeded'
+        elif [ "$lr_rc" -ne 0 ]; then
+          record 'latency_regression_unreadable'
+        fi
       fi
     else
       memory_growth_check='{"status": "not_judged", "reason": "soak_incomplete"}'

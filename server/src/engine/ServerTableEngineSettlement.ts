@@ -1962,27 +1962,29 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     if (qualifying.length === 0 || isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
     const clubId = this.tableInfo?.club_id || '';
     const fundedResults = await Promise.all(
-      qualifying.map(async ({ horse, amount }) => ({
-        horse,
-        amount,
-        funding: await autoRebuyHorse(
+      qualifying.map(async ({ horse, amount }) => {
+        const funding = await autoRebuyHorse(
           this.tableId,
           horse.user_id,
           amount,
           clubId,
           handNumber,
           'topup'
-        ),
-      }))
+        );
+        if (funding.status === 'pending') {
+          if (!this.lifecycleCanMutate()) return null;
+          this.requestPendingAddOnSweep();
+          return null;
+        }
+        if (funding.status !== 'funded') return null; // declined or unknown: no chips moved here
+        return { horse, amount, funding };
+      })
     );
     if (!this.lifecycleCanMutate()) return;
-    for (const { horse, amount, funding } of fundedResults) {
+    for (const item of fundedResults) {
       if (!this.lifecycleCanMutate()) return;
-      if (funding.status === 'pending') {
-        this.requestPendingAddOnSweep();
-        continue;
-      }
-      if (funding.status !== 'funded') continue; // declined or unknown: no chips moved here
+      if (!item) continue;
+      const { horse, amount, funding } = item;
       horse.stack = funding.stack;
       this.hub?.emitEvent(this.tableId, {
         type: 'add_on_applied',
@@ -4466,9 +4468,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
                   }
                 : {}),
             });
-            if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) {
-              return { horse, currentRebuys, rebuyAmount, funding: null };
-            }
+            if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
             const funding =
               rebuyAmount > 0
                 ? await autoRebuyHorse(
@@ -4479,6 +4479,16 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
                     snap.handNumber
                   )
                 : ({ status: 'declined' } as const);
+            // An unreadable response may follow a committed transfer. Preserve the seat.
+            if (funding.status === 'unknown') return;
+            // A rebuy already pending on the ledger is this bust's rebuy: keep the
+            // seat and let the sweep deliver it (2026-11-30, one rebuy per bust).
+            if (funding.status === 'pending') {
+              if (!this.lifecycleCanMutate()) return;
+              horsesReloadedThisHand.add(horse.user_id);
+              this.requestPendingAddOnSweep();
+              return;
+            }
             return { horse, currentRebuys, rebuyAmount, funding };
           })
         );
@@ -4488,18 +4498,10 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           horse: SeatedPlayer;
           reason: 'busted_stop_loss' | 'busted_unfunded';
         }> = stopLossHorses.map((horse) => ({ horse, reason: 'busted_stop_loss' }));
-        for (const { horse, currentRebuys, rebuyAmount, funding } of rebuyOutcomes) {
+        for (const outcome of rebuyOutcomes) {
           if (!this.lifecycleCanMutate()) return;
-          if (!funding) continue;
-          // An unreadable response may follow a committed transfer. Preserve the seat.
-          if (funding.status === 'unknown') continue;
-          // A rebuy already pending on the ledger is this bust's rebuy: keep the
-          // seat and let the sweep deliver it (2026-11-30, one rebuy per bust).
-          if (funding.status === 'pending') {
-            horsesReloadedThisHand.add(horse.user_id);
-            this.requestPendingAddOnSweep();
-            continue;
-          }
+          if (!outcome) continue;
+          const { horse, currentRebuys, rebuyAmount, funding } = outcome;
           if (funding.status === 'funded') {
             horse.stack = funding.stack;
             horsesReloadedThisHand.add(horse.user_id);
@@ -4831,14 +4833,25 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       // updates tables.current_players authoritatively in its own transaction).
       const skipRecountForHeldDepartures =
         !this.isTournamentTable() && Boolean(dealReady) && (this.heldDepartures?.size ?? 0) > 0;
+      if (skipRecountForHeldDepartures) {
+        if (!this.lifecycleCanMutate()) return;
+        const unlockedCount = this.seatedPlayers.length;
+        this.hub?.emitEvent(this.tableId, {
+          type: 'table_unlocked',
+          table_id: this.tableId,
+          hand_number: snap.handNumber,
+          seated_count: unlockedCount,
+          next_state: unlockedCount >= 2 ? 'running' : 'waiting',
+          timestamp: Date.now(),
+        });
+        return;
+      }
       // Fresh authoritative recount, with no update request when the stored
       // summary already agrees. Unavailable reads stay unknown, never zero,
       // and a generation that loses lifecycle authority cannot repair or emit.
-      const finalCount = skipRecountForHeldDepartures
-        ? null
-        : await runWithEventDbPriority('high', () =>
-            reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate())
-          );
+      const finalCount = await runWithEventDbPriority('high', () =>
+        reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate())
+      );
       if (!this.lifecycleCanMutate()) return;
 
       // Phase X5 (2026-04-28): emit table_unlocked event paired with the
