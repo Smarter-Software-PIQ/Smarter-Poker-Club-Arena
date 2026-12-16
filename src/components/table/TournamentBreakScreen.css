@@ -503,12 +503,12 @@
   cursor: default;
 }
 .break-screen__waiting--confirmed {
-  color: #7ee8a2;
+  color: var(--sd-green, #4dc660);
   font-size: clamp(16px, 4.6cqw, 24px);
 }
 .break-screen__time--urgent,
 .break-screen__mini-badge--urgent {
-  color: #f6b84c;
+  color: var(--sd-red, #ff8a93);
 }
 .break-screen__quick-links {
   display: flex;

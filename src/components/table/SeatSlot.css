@@ -3147,7 +3147,8 @@
   font-weight: 800;
   letter-spacing: 0.02em;
   white-space: nowrap;
-  overflow: hidden;
+  overflow-x: clip;
+  overflow-y: visible;
   z-index: 31;
   display: flex;
   align-items: center;
@@ -3189,8 +3190,6 @@
   font-variant-numeric: tabular-nums;
   font-size: 0.72rem;
   line-height: 1;
-  overflow: hidden;
-  text-overflow: ellipsis;
 }
 
 /* Hero and villain use the same close attachment at every viewport. */

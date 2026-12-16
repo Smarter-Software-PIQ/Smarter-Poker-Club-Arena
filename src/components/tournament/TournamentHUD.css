@@ -150,14 +150,16 @@
   color: var(--cobalt-accent);
 }
 .tournament-dock[data-bubble-state='itm'] .tournament-dock__status {
-  color: #7ee8a2;
+  color: var(--sd-green, #4dc660);
 }
-.tournament-dock[data-bubble-state='bubble'] .tournament-dock__status,
+.tournament-dock[data-bubble-state='bubble'] .tournament-dock__status {
+  color: var(--sd-red, #ff8a93);
+}
 .tournament-dock[data-syncing='true'] .tournament-dock__status {
-  color: #f6b84c;
+  color: var(--sd-ice, #86daff);
 }
 .tournament-dock[data-hand-for-hand='true'] .tournament-dock__status {
-  color: #7be8ff;
+  color: var(--sd-ice-strong, #74dfff);
 }
 .tournament-dock[data-closable='true'] .tournament-dock__status {
   right: 58px;
