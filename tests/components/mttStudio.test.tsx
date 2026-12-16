@@ -146,3 +146,41 @@ it('only offers a named graphic to the sole public event winner after settlement
   expect(ownWinnerName(e, [{ ...winner, position: 2 }], 'player')).toBeUndefined();
   expect(ownWinnerName(e, [{ ...winner, status: 'playing' }], 'player')).toBeUndefined();
 });
+
+it('keeps the title legible independently of the rim and exports a winner name only on results', async () => {
+  const lines: { value: string; color: unknown }[] = [];
+  const ctx = {
+    fillStyle: null,
+    createLinearGradient: () => ({ addColorStop: vi.fn() }),
+    drawImage: vi.fn(),
+    strokeRect: vi.fn(),
+    fillRect: vi.fn(),
+    measureText: () => ({ width: 100 }),
+    strokeText: vi.fn(),
+    fillText(value: string) {
+      lines.push({ value, color: this.fillStyle });
+    },
+  };
+  vi.stubGlobal(
+    'Image',
+    class {
+      width = 800;
+      height = 400;
+      decode = async () => {};
+    }
+  );
+  try {
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      ctx as unknown as CanvasRenderingContext2D
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png,preview');
+    await renderPromo(event, 'Square Post', 'Winner Name');
+    expect(lines[1].color).toBe('#f4f9ff');
+    expect(ctx.strokeText).toHaveBeenCalled();
+    expect(lines.some((l) => l.value.includes('Winner Name'))).toBe(false);
+    await renderPromo({ ...event, status: 'COMPLETED' }, 'Results', 'Winner Name');
+    expect(lines.filter((l) => l.value.includes('Winner Name'))).toHaveLength(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
