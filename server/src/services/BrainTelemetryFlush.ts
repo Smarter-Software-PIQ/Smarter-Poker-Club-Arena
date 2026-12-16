@@ -7,6 +7,7 @@
 
 import { isMainThread, parentPort } from 'node:worker_threads';
 import { supabase } from './supabase/client.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { reportError } from './errorReporter.js';
 import { HorseBrainTelemetryPublisher } from './HorseBrainTelemetryPublisher.js';
 import { resolveReleaseIdentity } from '../releaseIdentity.js';
@@ -145,7 +146,7 @@ async function publishBatch(): Promise<
 
 async function flush(generation: number): Promise<void> {
   if (!lifecycleActive || lifecycleGeneration !== generation) return;
-  await publishBatch();
+  await runInBackgroundDbLane('BrainTelemetryFlush', () => publishBatch());
 }
 
 function launchFlush(context: string): void {

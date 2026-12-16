@@ -158,11 +158,74 @@ export function hourlyCashFloorPolicyEnabledHere(): boolean {
   return floorPolicyEnabledHere;
 }
 
+/**
+ * Process-wide TTL for the cached `fn_cash_hourly_table_drain_candidate()` read
+ * (Wave 5B). 99%+ of horse-only cash hands are not the floor's sole drain
+ * candidate; coalescing a single read every 10 s across all cash tables removes
+ * serial 147–185 ms `fn_cash_hourly_table_close` round trips from between-hand
+ * gaps while falling through fail-safe on errors, candidate matches, or
+ * invalidations (table opens, closures, pacing, or leadership changes).
+ */
+export const HOURLY_DRAIN_CANDIDATE_CACHE_TTL_MS = 10_000;
+
+export type HourlyDrainCandidateResult = { ok: true; candidateId: string | null } | { ok: false };
+
+let cachedDrainCandidate: { candidateId: string | null; expiresAtMs: number } | null = null;
+let inFlightDrainCandidate: Promise<HourlyDrainCandidateResult> | null = null;
+let drainCandidateGeneration = 0;
+
+/** Clear the cached hourly drain candidate (table open, closure, pacing, leadership change). */
+export function invalidateHourlyDrainCandidateCache(): void {
+  cachedDrainCandidate = null;
+  inFlightDrainCandidate = null;
+  drainCandidateGeneration++;
+}
+
+/**
+ * Single-flight coalesced read of `fn_cash_hourly_table_drain_candidate()`.
+ * Fail-safe: any RPC error or malformed reply returns `{ ok: false }` without
+ * populating the cache, so callers fall through to `closeHourlyCashTable(...)`.
+ */
+export async function readCachedHourlyDrainCandidate(
+  ttlMs = HOURLY_DRAIN_CANDIDATE_CACHE_TTL_MS
+): Promise<HourlyDrainCandidateResult> {
+  const nowMs = Date.now();
+  if (cachedDrainCandidate && nowMs < cachedDrainCandidate.expiresAtMs) {
+    return { ok: true, candidateId: cachedDrainCandidate.candidateId };
+  }
+  if (inFlightDrainCandidate) return inFlightDrainCandidate;
+  const gen = drainCandidateGeneration;
+  const pending = (async (): Promise<HourlyDrainCandidateResult> => {
+    try {
+      const { data, error } = await supabase.rpc('fn_cash_hourly_table_drain_candidate');
+      if (error) return { ok: false };
+      if (data !== null && typeof data !== 'string') return { ok: false };
+      const candidateId = data;
+      if (drainCandidateGeneration === gen && ttlMs > 0) {
+        cachedDrainCandidate = {
+          candidateId,
+          expiresAtMs: Date.now() + ttlMs,
+        };
+      }
+      return { ok: true, candidateId };
+    } catch {
+      return { ok: false };
+    }
+  })();
+  inFlightDrainCandidate = pending;
+  try {
+    return await pending;
+  } finally {
+    if (inFlightDrainCandidate === pending) inFlightDrainCandidate = null;
+  }
+}
+
 /** Clear the cached floor-policy proof on leadership change or in tests so a
  *  re-elected leader re-stamps `cash_hourly_table_pacing.enabled_instance_id`
  *  even if every waiting cash table is currently empty. */
 export function resetHourlyCashFloorPolicyProof(): void {
   floorPolicyEnabledHere = false;
+  invalidateHourlyDrainCandidateCache();
 }
 
 /** Test seam alias. */
@@ -207,7 +270,12 @@ export async function closeHourlyCashTable(
   });
   if (error) throw Object.assign(new Error(error.message), { code: error.code });
   noteFloorPolicyAnswer(data);
-  if (data?.closed === false && typeof data.reason === 'string') return data;
+  if (data?.closed === false && typeof data.reason === 'string') {
+    if (data.reason === 'closure_paced' || data.reason === 'not_serving_leader') {
+      invalidateHourlyDrainCandidateCache();
+    }
+    return data;
+  }
   if (
     data?.closed !== true ||
     data.table_id !== tableId ||
@@ -234,5 +302,6 @@ export async function closeHourlyCashTable(
     if (receipt.tournament_table) throw new Error('cash_hourly_close_tournament_refused');
     return receipt;
   });
+  invalidateHourlyDrainCandidateCache();
   return { closed: true, departures };
 }

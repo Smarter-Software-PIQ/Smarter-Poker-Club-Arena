@@ -34,6 +34,12 @@ import {
   type EventDbOutcome,
   type EventDbPermit,
 } from './eventDatabaseBulkhead.js';
+import {
+  backgroundDatabaseBulkhead,
+  currentBackgroundDbLaneSource,
+  isInBackgroundDbLane,
+  type BackgroundDbPermit,
+} from './backgroundDatabaseBulkhead.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIGURATION
@@ -151,6 +157,113 @@ export function createSupabaseKeepAliveDispatcher(
 
 let sharedSupabaseDispatcher: unknown | undefined;
 let supabaseDispatcherAttempted = false;
+
+export interface SupabaseKeepAlivePoolStats {
+  connected: number;
+  free: number;
+  pending: number;
+  queued: number;
+  running: number;
+  size: number;
+}
+
+export interface SupabaseKeepAliveStats {
+  active: boolean;
+  keepAliveTimeoutMs: number;
+  keepAliveMaxTimeoutMs: number;
+  maxConnections: number;
+  origins: Record<string, SupabaseKeepAlivePoolStats>;
+  totals: SupabaseKeepAlivePoolStats;
+}
+
+function readPoolStatsLike(value: unknown): SupabaseKeepAlivePoolStats | null {
+  if (!value || typeof value !== 'object') return null;
+  const v = value as Record<string, unknown>;
+  const num = (k: string): number | null =>
+    typeof v[k] === 'number' && Number.isFinite(v[k]) && (v[k] as number) >= 0
+      ? (v[k] as number)
+      : null;
+  const connected = num('connected');
+  const free = num('free');
+  const pending = num('pending');
+  const queued = num('queued');
+  const running = num('running');
+  const size = num('size');
+  if (
+    connected === null &&
+    free === null &&
+    pending === null &&
+    queued === null &&
+    running === null &&
+    size === null
+  ) {
+    return null;
+  }
+  return {
+    connected: connected ?? 0,
+    free: free ?? 0,
+    pending: pending ?? 0,
+    queued: queued ?? 0,
+    running: running ?? 0,
+    size: size ?? 0,
+  };
+}
+
+/**
+ * Safely read live HTTP/TLS keep-alive pool statistics from the shared undici
+ * dispatcher (`dispatcher?.stats`) for `/health` observability. Returns `null`
+ * before the dispatcher is initialized or when the runtime dispatcher exposes
+ * no `.stats` object.
+ */
+export function getSupabaseKeepAliveStats(
+  dispatcherOverride?: unknown
+): SupabaseKeepAliveStats | null {
+  const dispatcher = (
+    dispatcherOverride !== undefined ? dispatcherOverride : sharedSupabaseDispatcher
+  ) as { stats?: unknown } | undefined;
+  if (!dispatcher || typeof dispatcher !== 'object') return null;
+  let raw: unknown;
+  try {
+    raw = dispatcher.stats;
+  } catch {
+    return null;
+  }
+  if (!raw || typeof raw !== 'object') return null;
+  const origins: Record<string, SupabaseKeepAlivePoolStats> = {};
+  const totals: SupabaseKeepAlivePoolStats = {
+    connected: 0,
+    free: 0,
+    pending: 0,
+    queued: 0,
+    running: 0,
+    size: 0,
+  };
+  const direct = readPoolStatsLike(raw);
+  if (direct) {
+    origins.default = direct;
+    Object.assign(totals, direct);
+  } else {
+    for (const [origin, entry] of Object.entries(raw as Record<string, unknown>)) {
+      const parsed = readPoolStatsLike(entry);
+      if (!parsed) continue;
+      origins[origin] = parsed;
+      totals.connected += parsed.connected;
+      totals.free += parsed.free;
+      totals.pending += parsed.pending;
+      totals.queued += parsed.queued;
+      totals.running += parsed.running;
+      totals.size += parsed.size;
+    }
+  }
+  return {
+    active: true,
+    keepAliveTimeoutMs: SUPABASE_KEEP_ALIVE_TIMEOUT_MS,
+    keepAliveMaxTimeoutMs: SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS,
+    maxConnections: SUPABASE_MAX_CONNECTIONS,
+    origins,
+    totals,
+  };
+}
 
 function resolveSupabaseKeepAliveDispatcher(): unknown | undefined {
   if (process.env.VITEST) return undefined;
@@ -278,7 +391,12 @@ function createBoundedServiceClient(
              request ends exactly as a slow one always has. Outside an event's
              authority there is no key and nothing here runs. */
           const eventKey = bounded ? currentTournamentIdOrNull() : null;
+          const backgroundSource =
+            bounded && eventKey === null && isInBackgroundDbLane()
+              ? (currentBackgroundDbLaneSource() ?? 'background')
+              : null;
           let permit: EventDbPermit | null = null;
+          let backgroundPermit: BackgroundDbPermit | null = null;
           let eventOutcome: EventDbOutcome = 'neutral';
           let sentAt = 0;
           try {
@@ -293,6 +411,9 @@ function createBoundedServiceClient(
               );
               // Under the bound the permit is returned synchronously: no await.
               permit = admitted instanceof Promise ? await admitted : admitted;
+            } else if (backgroundSource !== null) {
+              const admitted = backgroundDatabaseBulkhead.acquire(backgroundSource, ctl.signal);
+              backgroundPermit = admitted instanceof Promise ? await admitted : admitted;
             }
             sentAt = performance.now();
             const operation = measureLightningFoldFetch(async (timing) => {
@@ -369,7 +490,7 @@ function createBoundedServiceClient(
                 authoritativeHeaders = stampOwnedDataActorHeaders(headers);
               }
               const dispatcher = resolveSupabaseKeepAliveDispatcher();
-              const response = await fetch(attemptInput, {
+              const req = fetch(attemptInput, {
                 ...init,
                 headers: authoritativeHeaders,
                 signal: ctl.signal,
@@ -380,10 +501,15 @@ function createBoundedServiceClient(
                 sharedSupabaseDispatcher === undefined &&
                 !supabaseDispatcherAttempted
               ) {
+                // Node initializes `undici.globalDispatcher.1` synchronously inside the
+                // first `fetch()` call, before returning its Promise. Construct the shared
+                // keep-alive Agent synchronously BEFORE `await req` so the entire boot burst
+                // shares the keep-alive pool instead of racing on the 4s default dispatcher.
                 const postInit = createSupabaseKeepAliveDispatcher();
                 supabaseDispatcherAttempted = true;
                 if (postInit !== undefined) sharedSupabaseDispatcher = postInit;
               }
+              const response = await req;
               timing.headers(response);
               if (ctl.signal.aborted) {
                 // Late completion cannot become success or start a replay.
@@ -427,6 +553,7 @@ function createBoundedServiceClient(
             clearTimeout(t);
             callerSignal?.removeEventListener('abort', onAbort);
             if (permit) eventDatabaseBulkhead.release(permit, eventOutcome);
+            if (backgroundPermit) backgroundDatabaseBulkhead.release(backgroundPermit);
           }
         };
 

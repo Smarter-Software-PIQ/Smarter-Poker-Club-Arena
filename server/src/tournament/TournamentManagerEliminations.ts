@@ -3263,17 +3263,25 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
    * in `horseRebuyPending` and wakes a fresh sweep on settlement.
    */
   private async awaitHorseRebuyPurchaseWithinSweepBudget(
-    pendingPurchase: Promise<'purchased' | 'declined' | 'unresolved'>
+    pendingPurchase: Promise<'purchased' | 'declined' | 'unresolved'>,
+    sweepStartedAtMs?: number
   ): Promise<'purchased' | 'declined' | 'unresolved' | 'timed_out'> {
     const budgetMs = this.shouldYieldSweepForParkedBoundaryBalance()
       ? TournamentManagerEliminations.HORSE_REBUY_SWEEP_WAIT_PARKED_MS
       : TournamentManagerEliminations.HORSE_REBUY_SWEEP_WAIT_MS;
+    const remainingMs =
+      sweepStartedAtMs === undefined
+        ? budgetMs
+        : Math.max(0, sweepStartedAtMs + budgetMs - Date.now());
+    if (remainingMs <= 0) {
+      return Promise.race([pendingPurchase, Promise.resolve<'timed_out'>('timed_out')]);
+    }
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
       return await Promise.race([
         pendingPurchase,
         new Promise<'timed_out'>((resolve) => {
-          timer = setTimeout(() => resolve('timed_out'), budgetMs);
+          timer = setTimeout(() => resolve('timed_out'), remainingMs);
           (timer as { unref?: () => void }).unref?.();
         }),
       ]);
@@ -3341,6 +3349,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     if (!mayMutate()) return { rebought, answered, horses, deferredUntil };
     const batch = bustedUserIds.slice(0, TournamentManagerBase.SWEEP_MUTATION_BATCH_SIZE);
     if (bustedUserIds.length > batch.length) this.requestEliminationSweep();
+    const sweepWaitStartedAtMs = Date.now();
 
     try {
       // Ask the same policy the purchase door uses, once for this input batch.
@@ -3533,7 +3542,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         if (prior) {
           diagnostic('purchase_pending');
           if (waitForPurchases) {
-            const priorOutcome = await this.awaitHorseRebuyPurchaseWithinSweepBudget(prior);
+            const priorOutcome = await this.awaitHorseRebuyPurchaseWithinSweepBudget(
+              prior,
+              sweepWaitStartedAtMs
+            );
             if (priorOutcome === 'purchased') {
               answered.add(h.id);
               rebought.add(h.id);
@@ -3672,7 +3684,10 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         // so parked gap-balance tables never stall for 10–19 s (2026-12-16);
         // the purchase continues in horseRebuyPending and wakes the sweep on settlement.
         if (waitForPurchases) {
-          const outcome = await this.awaitHorseRebuyPurchaseWithinSweepBudget(purchase);
+          const outcome = await this.awaitHorseRebuyPurchaseWithinSweepBudget(
+            purchase,
+            sweepWaitStartedAtMs
+          );
           if (outcome === 'timed_out') {
             void purchase
               .then(() => {

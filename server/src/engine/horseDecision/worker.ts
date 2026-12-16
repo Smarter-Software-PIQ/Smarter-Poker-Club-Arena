@@ -22,7 +22,10 @@ import {
 } from './workerRuntime.js';
 import { lowerDecisionWorkerPriority } from './workerPriority.js';
 import { horseDecisionShard } from './shard.js';
-import { prespawnHorseDecisionJournalWriter } from '../../services/HorseDecisionJournal.js';
+import {
+  prespawnHorseDecisionJournalWriter,
+  runHorseDecisionJournalAutoVacuumMigration,
+} from '../../services/HorseDecisionJournal.js';
 
 /** This worker's position among its decision-lane peers, from the
  * `workerData` client.ts's defaultWorkerFactory posts at creation; absent
@@ -121,6 +124,39 @@ if (!isMainThread && parentPort) {
   port.on('message', (message: HorseDecisionWorkerRequest) => {
     if (styleSwitchInbox.receive(message)) return;
     if (optionTrialInbox.receive(message)) return;
+    if (
+      message &&
+      typeof message === 'object' &&
+      (message as { type?: unknown }).type === 'JOURNAL_MIGRATE_AUTO_VACUUM'
+    ) {
+      const req = message as unknown as { requestId?: string; minFreelistBytes?: number };
+      void runHorseDecisionJournalAutoVacuumMigration(
+        typeof req.minFreelistBytes === 'number'
+          ? { minFreelistBytes: req.minFreelistBytes }
+          : undefined
+      )
+        .then((result) => {
+          port.postMessage({
+            type: 'JOURNAL_MIGRATE_AUTO_VACUUM_ACK',
+            requestId: req.requestId ?? '',
+            result,
+          });
+        })
+        .catch(() => {
+          port.postMessage({
+            type: 'JOURNAL_MIGRATE_AUTO_VACUUM_ACK',
+            requestId: req.requestId ?? '',
+            result: {
+              migrated: false,
+              reason: 'failed',
+              autoVacuumMode: 0,
+              freelistBytesBefore: 0,
+              freelistBytesAfter: 0,
+            },
+          });
+        });
+      return;
+    }
     if (!control(message)) runtime.receive(message);
   });
   void runtime.start();

@@ -18,6 +18,7 @@ import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 import { fetchAllRows } from './supabase/pagination.js';
 import { reportError } from './errorReporter.js';
 import { selectInChunks } from './supabase/chunkedIn.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIGURATION
@@ -173,26 +174,28 @@ export class HorseLifecycleManager {
   // ─────────────────────────────────────────────────────────────────────────
 
   private async performMaintenanceCycle(generation = this.lifecycleGeneration): Promise<void> {
-    // A cycle already past its timer admission remains owned until its current
-    // request settles, but may not launch the next page, horse or cashout after
-    // shutdown or the maintenance freeze. Never abort an accepted money write.
-    const canContinue = () => this.lifecycleIsCurrent(generation) && !isMaintenanceFrozen();
-    if (!canContinue()) return;
-    try {
-      const now = Date.now();
-      const shouldSweepStaleSeats =
-        this.lastStaleSeatsSweepAtMs === 0 ||
-        now - this.lastStaleSeatsSweepAtMs >= STALE_SEATS_INTERVAL_MS;
-      if (shouldSweepStaleSeats) this.lastStaleSeatsSweepAtMs = now;
-      await Promise.all([
-        this.cleanupFinishedTournaments(canContinue),
-        this.detectStuckHorses(canContinue),
-        this.cleanupStaleSNGs(canContinue),
-        shouldSweepStaleSeats ? this.cleanupStaleSeats(canContinue) : Promise.resolve(),
-      ]);
-    } catch (err) {
-      reportError(err, 'Lifecycle.Maintenance_cycle_error');
-    }
+    return runInBackgroundDbLane('HorseLifecycleManager', async () => {
+      // A cycle already past its timer admission remains owned until its current
+      // request settles, but may not launch the next page, horse or cashout after
+      // shutdown or the maintenance freeze. Never abort an accepted money write.
+      const canContinue = () => this.lifecycleIsCurrent(generation) && !isMaintenanceFrozen();
+      if (!canContinue()) return;
+      try {
+        const now = Date.now();
+        const shouldSweepStaleSeats =
+          this.lastStaleSeatsSweepAtMs === 0 ||
+          now - this.lastStaleSeatsSweepAtMs >= STALE_SEATS_INTERVAL_MS;
+        if (shouldSweepStaleSeats) this.lastStaleSeatsSweepAtMs = now;
+        await Promise.all([
+          this.cleanupFinishedTournaments(canContinue),
+          this.detectStuckHorses(canContinue),
+          this.cleanupStaleSNGs(canContinue),
+          shouldSweepStaleSeats ? this.cleanupStaleSeats(canContinue) : Promise.resolve(),
+        ]);
+      } catch (err) {
+        reportError(err, 'Lifecycle.Maintenance_cycle_error');
+      }
+    });
   }
 
   // ─────────────────────────────────────────────────────────────────────────

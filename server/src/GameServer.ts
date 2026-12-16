@@ -27,7 +27,10 @@ import {
   summarizeHorseActionClamped,
   summarizeHorseUpgradeAuthorities,
 } from './observability/horseTelemetrySummary.js';
-import { horseDecisionJournalHealth } from './services/HorseDecisionJournal.js';
+import {
+  horseDecisionJournalHealth,
+  horseDecisionJournalWorkerMemories,
+} from './services/HorseDecisionJournal.js';
 import { playerExperienceTelemetry } from './observability/PlayerExperienceTelemetry.js';
 import { fleetStallMaxMs } from './fleetStallMax.js';
 import {
@@ -114,6 +117,7 @@ import {
   eventDatabaseBulkhead,
   eventDbBulkheadPrometheusLines,
 } from './services/supabase/eventDatabaseBulkhead.js';
+import { backgroundDatabaseBulkhead } from './services/supabase/backgroundDatabaseBulkhead.js';
 import { gapBalancePrometheusLines } from './observability/gapBalanceMetrics.js';
 import {
   F06DrainedCustodyUnprovenError,
@@ -272,6 +276,11 @@ import {
   equityGovernorSamplerLateMs,
   eventLoopDelayP50,
   eventLoopDelayP99,
+  eventLoopDelayRecentP95,
+  eventLoopDelayRecentP99,
+  eventLoopDelayRecentMax,
+  eventLoopLag,
+  ENGINE_METRICS_ENABLED,
   horseDecisionWorkerActiveJobAgeMs,
   horseDecisionWorkerEventLoopDelayP50,
   horseDecisionWorkerEventLoopDelayP99,
@@ -473,7 +482,10 @@ import {
   type HandoffUnit,
 } from './handoff/RollingHandoffCoordinator.js';
 import { createLeaseHandoffStore } from './handoff/leaseHandoffStore.js';
-import { supabase as rollingHandoffDatabase } from './services/supabase/client.js';
+import {
+  getSupabaseKeepAliveStats,
+  supabase as rollingHandoffDatabase,
+} from './services/supabase/client.js';
 import {
   launchSeatingBudgetMs,
   launchWouldCrossLastHand,
@@ -6798,11 +6810,15 @@ export class GameServer {
     }
     const performance = EngineTelemetry.aggregateFleetPerformance(liveTelemetries);
     let journalCatalogBytes: number | null = null;
+    let journalWorkerMemories: ReturnType<typeof horseDecisionJournalWorkerMemories> = [];
     try {
       journalCatalogBytes = horseDecisionJournalHealth()?.catalogBytes ?? null;
+      journalWorkerMemories = horseDecisionJournalWorkerMemories();
     } catch {
       journalCatalogBytes = null;
+      journalWorkerMemories = [];
     }
+    const eventLoopDelay = snapshotEventLoopDelay();
     const status = {
       // ── Phase 5.1.4: spec-compliant top-level fields (master plan §8.1.4)
       //   status: 'ok' while the dealer loop is running, 'degraded' otherwise
@@ -6933,7 +6949,8 @@ export class GameServer {
         processMemoryHealth(),
         liveHorseDecision.workers,
         journalCatalogBytes,
-        equityWorkers.workerMemory
+        equityWorkers.workerMemory,
+        journalWorkerMemories
       ),
       // Phase 6: what the process is DOING about that memory (soft: no new
       // cash tables + journal ring bounded; hard: controlled hand-off).
@@ -6967,6 +6984,8 @@ export class GameServer {
       nextHandGap: nextHandGap.snapshot(),
       cashNextHandStart: cashDealGap.snapshot(),
       eventDbBulkhead: eventDatabaseBulkhead.snapshot(),
+      backgroundDbBulkhead: backgroundDatabaseBulkhead.snapshot(),
+      supabaseKeepAlive: getSupabaseKeepAliveStats(),
       // Deploy drain gate reads this. A restart voids in-flight hands, so a
       // routine server/ push waits (or is explicitly forced) while real people
       // are seated. Horses are excluded — they do not care.
@@ -7076,7 +7095,8 @@ export class GameServer {
             .reduce((max, t) => Math.max(max, t.msSinceLoopPhase), 0) / 1000
         ),
       },
-      eventLoopDelay: snapshotEventLoopDelay(),
+      eventLoopDelay,
+      eventLoop: eventLoopDelay,
       ...(livenessQuery
         ? { tableLiveness: selectPublicTableLiveness(tableLiveness, livenessQuery) }
         : {}),
@@ -7724,6 +7744,23 @@ export class GameServer {
         // impossible to confuse with the worker core.
         eventLoopDelayP50.set(Number.isFinite(main.p50Ms) ? main.p50Ms : 0);
         eventLoopDelayP99.set(Number.isFinite(main.p99Ms) ? main.p99Ms : 0);
+        const recentEventLoop = snapshotEventLoopDelay().recentWindow;
+        eventLoopDelayRecentP95.set(
+          Number.isFinite(recentEventLoop.p95Ms) ? recentEventLoop.p95Ms : 0
+        );
+        eventLoopDelayRecentP99.set(
+          Number.isFinite(recentEventLoop.p99Ms) ? recentEventLoop.p99Ms : 0
+        );
+        eventLoopDelayRecentMax.set(
+          Number.isFinite(recentEventLoop.maxMs) ? recentEventLoop.maxMs : 0
+        );
+        if (
+          ENGINE_METRICS_ENABLED &&
+          Number.isFinite(recentEventLoop.p95Ms) &&
+          recentEventLoop.sampleCount > 0
+        ) {
+          eventLoopLag.observe(recentEventLoop.p95Ms);
+        }
         mainEventLoopGovernorScale.set(Number.isFinite(main.scale) ? main.scale : 1);
         mainEventLoopGovernorSamplerLateMs.set(
           Number.isFinite(main.timerLateMs) ? main.timerLateMs : 0

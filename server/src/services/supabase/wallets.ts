@@ -283,6 +283,27 @@ export interface HorseTopUpContext {
  */
 export const HORSE_TOP_UP_CLUSTER_TTL_MS = 60_000;
 
+interface ClusterTopUpSeat {
+  id: string;
+  table_id: string;
+  user_id: string;
+  club_id: string | null;
+  stack: number;
+  auto_rebuy: boolean | null;
+  is_sitting_out: boolean;
+  leave_pending: boolean;
+  table?: {
+    cluster_id: string | null;
+    game_variant: unknown;
+    small_blind?: unknown;
+    big_blind?: unknown;
+    tournament_id: string | null;
+    is_deleted: boolean | null;
+    arena: { asset: string } | null;
+    cluster: { lightning_enabled: boolean } | null;
+  } | null;
+}
+
 interface ClusterTopUpPlanCacheEntry {
   expiresAtMs: number;
   chosen: Set<string>;
@@ -290,15 +311,121 @@ interface ClusterTopUpPlanCacheEntry {
   tablesWithPendingWrites: Set<string>;
 }
 
+interface ClusterTopUpScanResult {
+  allSeats: ClusterTopUpSeat[];
+  cohort: ClusterTopUpSeat[];
+  chosen: Set<string>;
+  plan: ClusterTopUpPlanCacheEntry;
+}
+
 const clusterTopUpPlanCache = new Map<string, ClusterTopUpPlanCacheEntry>();
+const inFlightClusterTopUpScans = new Map<string, Promise<ClusterTopUpScanResult | null>>();
+let clusterTopUpCacheGeneration = 0;
 
 export function invalidateHorseTopUpClusterCache(clusterId?: string | null): void {
+  clusterTopUpCacheGeneration++;
   if (!clusterId) {
     clusterTopUpPlanCache.clear();
+    inFlightClusterTopUpScans.clear();
     return;
   }
   clusterTopUpPlanCache.delete(`${clusterId}:plo5`);
   clusterTopUpPlanCache.delete(`${clusterId}:max`);
+  inFlightClusterTopUpScans.delete(`${clusterId}:plo5`);
+  inFlightClusterTopUpScans.delete(`${clusterId}:max`);
+}
+
+function scanClusterHorseTopUp(
+  clusterId: string,
+  clusterKey: string,
+  maximumCash: boolean
+): Promise<ClusterTopUpScanResult | null> {
+  const existing = inFlightClusterTopUpScans.get(clusterKey);
+  if (existing) return existing;
+  const gen = clusterTopUpCacheGeneration;
+  const pending = (async (): Promise<ClusterTopUpScanResult | null> => {
+    const allSeats: ClusterTopUpSeat[] = [];
+    let cursor: string | undefined;
+    let complete = false;
+    for (let page = 0; page < 20; page++) {
+      let query = supabase
+        .from('table_seats')
+        .select(
+          'id,table_id,user_id,club_id,stack,auto_rebuy,is_sitting_out,leave_pending,profile:profiles!fk_table_seats_user_id_profiles!inner(is_horse)' +
+            ',table:tables!table_seats_table_id_fkey!inner(cluster_id,game_variant,small_blind,big_blind,tournament_id,is_deleted,arena:clubs!fk_tables_club_id!inner(asset),cluster:cash_games!cluster_id(lightning_enabled))'
+        )
+        .is('left_at', null)
+        .eq('profile.is_horse', true)
+        .eq('table.cluster_id', clusterId)
+        .order('id', { ascending: true })
+        .limit(500);
+      if (cursor) query = query.gt('id', cursor);
+      const roster = await query;
+      if (roster.error || !roster.data || isMaintenanceFrozen()) return null;
+      const rows = roster.data as unknown as ClusterTopUpSeat[];
+      if (rows.length && cursor && rows[rows.length - 1].id <= cursor) return null;
+      allSeats.push(...rows);
+      if (rows.length < 500) {
+        complete = true;
+        break;
+      }
+      cursor = rows[rows.length - 1].id;
+    }
+    if (!complete) return null;
+    if (
+      !maximumCash &&
+      allSeats.some(
+        (seat) =>
+          !seat.table ||
+          seat.table.cluster_id !== clusterId ||
+          !seat.table.arena ||
+          typeof seat.table.arena.asset !== 'string' ||
+          seat.table.cluster?.lightning_enabled !== false
+      )
+    )
+      return null;
+    const cohort = allSeats.filter(
+      (seat) =>
+        (maximumCash
+          ? isMaximumHorseCashStake(seat.table) &&
+            !!seat.table?.arena &&
+            typeof seat.table.arena.asset === 'string' &&
+            seat.table.cluster_id === clusterId &&
+            seat.table.cluster?.lightning_enabled === false
+          : isPlo5Variant(seat.table!.game_variant)) &&
+        seat.table!.tournament_id === null &&
+        seat.table!.is_deleted !== true &&
+        seat.table!.arena!.asset !== 'diamonds'
+    );
+    const chosen = balancedHorseAutoTopUps(
+      cohort.map((seat) => ({ userId: seat.user_id, autoTopUp: seat.auto_rebuy === true })),
+      maximumCash ? MAXIMUM_CASH_AUTO_TOP_UP_SHARE : undefined
+    );
+    const tablesWithPendingWrites = new Set<string>();
+    const knownUserIds = new Set<string>();
+    for (const s of cohort) {
+      knownUserIds.add(s.user_id);
+      if ((s.auto_rebuy === true) !== chosen.has(s.user_id)) {
+        tablesWithPendingWrites.add(s.table_id);
+      }
+    }
+    const plan: ClusterTopUpPlanCacheEntry = {
+      expiresAtMs: Date.now() + HORSE_TOP_UP_CLUSTER_TTL_MS,
+      chosen,
+      knownUserIds,
+      tablesWithPendingWrites,
+    };
+    if (cohort.length > 0 && clusterTopUpCacheGeneration === gen) {
+      clusterTopUpPlanCache.set(clusterKey, plan);
+    }
+    return { allSeats, cohort, chosen, plan };
+  })();
+  inFlightClusterTopUpScans.set(clusterKey, pending);
+  return pending.finally(() => {
+    if (inFlightClusterTopUpScans.get(clusterKey) === pending) {
+      inFlightClusterTopUpScans.delete(clusterKey);
+    }
+  });
 }
 
 /**
@@ -319,26 +446,7 @@ export async function readHorseTopUpBatch(
   if (!tableId || !canMutate() || isMaintenanceFrozen()) return null;
   return runWithEventDbPriority('high', async () => {
     try {
-      type Seat = {
-        id: string;
-        table_id: string;
-        user_id: string;
-        club_id: string | null;
-        stack: number;
-        auto_rebuy: boolean | null;
-        is_sitting_out: boolean;
-        leave_pending: boolean;
-        table?: {
-          cluster_id: string | null;
-          game_variant: unknown;
-          small_blind?: unknown;
-          big_blind?: unknown;
-          tournament_id: string | null;
-          is_deleted: boolean | null;
-          arena: { asset: string } | null;
-          cluster: { lightning_enabled: boolean } | null;
-        } | null;
-      };
+      type Seat = ClusterTopUpSeat;
       const clusterKey = clusterId ? `${clusterId}:${maximumCash ? 'max' : 'plo5'}` : null;
       const nowMs = Date.now();
       let cachedPlan = clusterKey !== null ? (clusterTopUpPlanCache.get(clusterKey) ?? null) : null;
@@ -381,56 +489,65 @@ export async function readHorseTopUpBatch(
       }
 
       if (!seats || !chosen) {
-        const allSeats: Seat[] = [];
-        let cursor: string | undefined;
-        let complete = false;
-        for (let page = 0; page < 20; page++) {
-          let query = supabase
-            .from('table_seats')
-            .select(
-              'id,table_id,user_id,club_id,stack,auto_rebuy,is_sitting_out,leave_pending,profile:profiles!fk_table_seats_user_id_profiles!inner(is_horse)' +
-                (clusterId || maximumCash
-                  ? ',table:tables!table_seats_table_id_fkey!inner(cluster_id,game_variant,small_blind,big_blind,tournament_id,is_deleted,arena:clubs!fk_tables_club_id!inner(asset),cluster:cash_games!cluster_id(lightning_enabled))'
-                  : '')
-            )
-            .is('left_at', null)
-            .eq('profile.is_horse', true)
-            .order('id', { ascending: true })
-            .limit(500);
-          query = clusterId
-            ? query.eq('table.cluster_id', clusterId)
-            : query.eq('table_id', tableId);
-          if (cursor) query = query.gt('id', cursor);
-          const roster = await query;
-          if (roster.error || !roster.data || !canMutate() || isMaintenanceFrozen()) return null;
-          const rows = roster.data as unknown as Seat[];
-          if (rows.length && cursor && rows[rows.length - 1].id <= cursor) return null;
-          allSeats.push(...rows);
-          if (rows.length < 500) {
-            complete = true;
-            break;
-          }
-          cursor = rows[rows.length - 1].id;
-        }
-        if (!complete) return null;
-        if (
-          !maximumCash &&
-          clusterId &&
-          allSeats.some(
-            (seat) =>
-              !seat.table ||
-              seat.table.cluster_id !== clusterId ||
-              !seat.table.arena ||
-              typeof seat.table.arena.asset !== 'string' ||
-              seat.table.cluster?.lightning_enabled !== false
+        if (clusterKey && clusterId) {
+          // Coalesce concurrent cluster-TTL misses into a single cluster scan
+          // (matching inFlightTournamentBlinds in tables.ts).
+          const scanned = await scanClusterHorseTopUp(clusterId, clusterKey, maximumCash);
+          if (!scanned || !canMutate() || isMaintenanceFrozen()) return null;
+          if (
+            maximumCash &&
+            scanned.allSeats
+              .filter((seat) => seat.table_id === tableId)
+              .some(
+                (seat) =>
+                  !seat.table ||
+                  !isMaximumHorseCashStake(seat.table) ||
+                  seat.table.tournament_id !== null ||
+                  seat.table.is_deleted === true ||
+                  !seat.table.arena ||
+                  seat.table.arena.asset === 'diamonds' ||
+                  (seat.table.cluster_id && seat.table.cluster?.lightning_enabled !== false)
+              )
           )
-        )
-          return null;
-        if (
-          maximumCash &&
-          allSeats
-            .filter((seat) => seat.table_id === tableId)
-            .some(
+            return null;
+          seats = scanned.cohort.filter((seat) => seat.table_id === tableId);
+          if (!seats.length) return new Map<string, HorseTopUpContext>();
+          chosen = scanned.chosen;
+          cachedPlan = scanned.plan;
+        } else {
+          const allSeats: Seat[] = [];
+          let cursor: string | undefined;
+          let complete = false;
+          for (let page = 0; page < 20; page++) {
+            let query = supabase
+              .from('table_seats')
+              .select(
+                'id,table_id,user_id,club_id,stack,auto_rebuy,is_sitting_out,leave_pending,profile:profiles!fk_table_seats_user_id_profiles!inner(is_horse)' +
+                  (maximumCash
+                    ? ',table:tables!table_seats_table_id_fkey!inner(cluster_id,game_variant,small_blind,big_blind,tournament_id,is_deleted,arena:clubs!fk_tables_club_id!inner(asset),cluster:cash_games!cluster_id(lightning_enabled))'
+                    : '')
+              )
+              .is('left_at', null)
+              .eq('profile.is_horse', true)
+              .eq('table_id', tableId)
+              .order('id', { ascending: true })
+              .limit(500);
+            if (cursor) query = query.gt('id', cursor);
+            const roster = await query;
+            if (roster.error || !roster.data || !canMutate() || isMaintenanceFrozen()) return null;
+            const rows = roster.data as unknown as Seat[];
+            if (rows.length && cursor && rows[rows.length - 1].id <= cursor) return null;
+            allSeats.push(...rows);
+            if (rows.length < 500) {
+              complete = true;
+              break;
+            }
+            cursor = rows[rows.length - 1].id;
+          }
+          if (!complete) return null;
+          if (
+            maximumCash &&
+            allSeats.some(
               (seat) =>
                 !seat.table ||
                 !isMaximumHorseCashStake(seat.table) ||
@@ -440,44 +557,14 @@ export async function readHorseTopUpBatch(
                 seat.table.arena.asset === 'diamonds' ||
                 (seat.table.cluster_id && seat.table.cluster?.lightning_enabled !== false)
             )
-        )
-          return null;
-        const cohort = clusterId
-          ? allSeats.filter(
-              (seat) =>
-                (maximumCash
-                  ? isMaximumHorseCashStake(seat.table) &&
-                    !!seat.table?.arena &&
-                    typeof seat.table.arena.asset === 'string' &&
-                    seat.table.cluster_id === clusterId &&
-                    seat.table.cluster?.lightning_enabled === false
-                  : isPlo5Variant(seat.table!.game_variant)) &&
-                seat.table!.tournament_id === null &&
-                seat.table!.is_deleted !== true &&
-                seat.table!.arena!.asset !== 'diamonds'
-            )
-          : allSeats;
-        seats = cohort.filter((seat) => seat.table_id === tableId);
-        if (!seats.length) return new Map<string, HorseTopUpContext>();
-        chosen = balancedHorseAutoTopUps(
-          cohort.map((seat) => ({ userId: seat.user_id, autoTopUp: seat.auto_rebuy === true })),
-          maximumCash ? MAXIMUM_CASH_AUTO_TOP_UP_SHARE : undefined
-        );
-        if (clusterKey) {
-          const tablesWithPendingWrites = new Set<string>();
-          const knownUserIds = new Set<string>();
-          for (const s of cohort) {
-            knownUserIds.add(s.user_id);
-            if (s.table_id !== tableId && (s.auto_rebuy === true) !== chosen.has(s.user_id)) {
-              tablesWithPendingWrites.add(s.table_id);
-            }
-          }
-          clusterTopUpPlanCache.set(clusterKey, {
-            expiresAtMs: Date.now() + HORSE_TOP_UP_CLUSTER_TTL_MS,
-            chosen,
-            knownUserIds,
-            tablesWithPendingWrites,
-          });
+          )
+            return null;
+          seats = allSeats;
+          if (!seats.length) return new Map<string, HorseTopUpContext>();
+          chosen = balancedHorseAutoTopUps(
+            allSeats.map((seat) => ({ userId: seat.user_id, autoTopUp: seat.auto_rebuy === true })),
+            maximumCash ? MAXIMUM_CASH_AUTO_TOP_UP_SHARE : undefined
+          );
         }
       }
 

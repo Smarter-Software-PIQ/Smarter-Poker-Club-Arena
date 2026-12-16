@@ -39,6 +39,8 @@
  *     outright while a break is on (CLAUDE.md 13, rule 6).
  */
 
+import { runInBackgroundDbLane } from '../services/supabase/backgroundDatabaseBulkhead.js';
+
 export interface StatsHealthSnapshot {
   checkedAt: string;
   indexCeil: string | null;
@@ -476,6 +478,10 @@ export class StatsHealthMonitor {
 
   /** One read + one evaluation. Public so a test can drive it without timers. */
   async tick(): Promise<void> {
+    return runInBackgroundDbLane('StatsHealthMonitor', () => this.tickInner());
+  }
+
+  private async tickInner(): Promise<void> {
     if (!this.acceptingTicks) return;
     const releaseLifecycle = this.openLifecycleScope();
     const generation = this.isRunning ? this.lifecycleGeneration : null;

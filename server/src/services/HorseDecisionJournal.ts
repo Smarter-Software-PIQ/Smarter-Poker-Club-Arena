@@ -47,7 +47,11 @@ import {
   type HorseLifecycleRequest,
   type HorseRequestLifecycle,
 } from './horseDecisionJournal/lifecycle.js';
-import type { horseJournalCapacityReason } from './horseDecisionJournal/store.js';
+import type {
+  HorseJournalAutoVacuumMigrationResult,
+  horseJournalCapacityReason,
+} from './horseDecisionJournal/store.js';
+import { isolateMemoryIsValid, type IsolateMemorySample } from '../observability/isolateMemory.js';
 
 export interface HorseJournalWorker {
   postMessage(
@@ -55,6 +59,7 @@ export interface HorseJournalWorker {
       | { type: 'APPEND'; records: HorseJournalRecord[] }
       | { type: 'STATS' }
       | { type: 'PROBE'; records: HorseJournalRecord[] }
+      | { type: 'MIGRATE_AUTO_VACUUM'; minFreelistBytes?: number }
       | { type: 'STOP' }
   ): void;
   on(event: string, callback: (message: any) => void): unknown;
@@ -188,6 +193,8 @@ export const HORSE_JOURNAL_REARM_MS = 60_000;
  * decision worker stops the journal first and its telemetry after it (workerRuntime.ts, stopOwnedServices), so this
  * is part of the worker's shutdown time inside the engine's graceful deadline. */
 export const HORSE_JOURNAL_STOP_TIMEOUT_MS = 5_000;
+/** Watchdog ceiling for a one-shot legacy `auto_vacuum=INCREMENTAL; VACUUM;` pass on one shard. */
+export const HORSE_JOURNAL_VACUUM_WATCHDOG_MS = 180_000;
 const HORSE_JOURNAL_REARMABLE: readonly HorseJournalFailureReason[] = Object.freeze([
   'retry_exhausted',
   'termination_unverified',
@@ -200,6 +207,7 @@ const rearmable = (reason: HorseJournalFailureReason | null): boolean =>
 const HORSE_JOURNAL_MODES = [
   'starting',
   'ready',
+  'vacuuming',
   'paused',
   'recovering',
   'failed',
@@ -251,6 +259,12 @@ export interface HorseJournalHealth {
   catalogBytes: number | null;
   /** Reclaimable SQLite freelist bytes inside the journal catalog(s). */
   freelistBytes: number | null;
+  /** SQLite PRAGMA auto_vacuum mode (0=NONE, 1=FULL, 2=INCREMENTAL) once reported by the writer. */
+  autoVacuumMode?: number | null;
+  /** Latest V8 isolate memory sample from the journal writer worker thread (or freshest shard). */
+  workerMemory?: IsolateMemorySample | null;
+  /** Per-shard V8 isolate memory samples across relayed journal writer workers. */
+  workerMemories?: IsolateMemorySample[];
   /** The ring: segments held (published plus unpublished), its length, the
    * published ones the ring may retire, the reserved but unpublished ones it
    * never touches, and what it has retired since the catalog was created. */
@@ -342,6 +356,8 @@ function horseJournalModeSentence(h: Omit<HorseJournalHealth, 'capture'>): strin
   switch (h.mode) {
     case 'ready':
       return `running: the archive is ${ring}; the oldest published segment outside the evidence hold is retired when a new one needs its room;${counts}`;
+    case 'vacuuming':
+      return `running: converting legacy catalog to incremental auto_vacuum while buffering incoming records;${counts}`;
     case 'paused':
       return h.pausedReason === 'archive_storage_capacity'
         ? `not running: paused since ${h.pausedSince} because the filesystem is out of room; the ring retires only within its own allocation and asks again every minute;${counts}`
@@ -398,7 +414,14 @@ export class HorseDecisionJournalPublisher {
   private readonly queue: Array<{ record: HorseJournalRecord; bytes: number }> = [];
   private queuedBytes = 0;
   private sequence = 0;
-  private mode: 'starting' | 'ready' | 'paused' | 'recovering' | 'failed' | 'stopped' = 'starting';
+  private mode:
+    | 'starting'
+    | 'ready'
+    | 'vacuuming'
+    | 'paused'
+    | 'recovering'
+    | 'failed'
+    | 'stopped' = 'starting';
   private worker: HorseJournalWorker | null = null;
   private readonly seenWorkers = new WeakSet<HorseJournalWorker>();
   private epoch = 0;
@@ -438,6 +461,13 @@ export class HorseDecisionJournalPublisher {
   private stats: Pick<HorseJournalHealth, (typeof HEALTH_STATS_FIELDS)[number]> | null = null;
   private statsAt: number | null = null;
   private statsRequestedAt: number | null = null;
+  private autoVacuumMode: number | null = null;
+  private workerMemory: IsolateMemorySample | null = null;
+  private vacuumRequest: {
+    minFreelistBytes?: number;
+    resolve: (result: HorseJournalAutoVacuumMigrationResult) => void;
+  } | null = null;
+  private vacuumPromise: Promise<HorseJournalAutoVacuumMigrationResult> | null = null;
   constructor(
     worker: HorseJournalWorker,
     private readonly noteFire: (key: string) => void = fireBrainTelemetry,
@@ -474,14 +504,90 @@ export class HorseDecisionJournalPublisher {
   }
   private startWatchdog(): ReturnType<typeof setInterval> {
     const watchdog = setInterval(() => {
+      const elapsed = this.now() - this.lastProgress;
       if (
         (this.mode === 'starting' || (this.mode === 'ready' && this.inFlight > 0)) &&
-        this.now() - this.lastProgress > 5000
-      )
+        elapsed > 5000
+      ) {
         this.recover();
+      } else if (this.mode === 'vacuuming' && elapsed > HORSE_JOURNAL_VACUUM_WATCHDOG_MS) {
+        this.settleVacuumFailure('failed');
+        this.recover();
+      }
     }, 1000);
     watchdog.unref?.();
     return watchdog;
+  }
+  private settleVacuumFailure(reason: HorseJournalAutoVacuumMigrationResult['reason']): void {
+    const pending = this.vacuumRequest;
+    this.vacuumRequest = null;
+    this.vacuumPromise = null;
+    if (!pending) return;
+    pending.resolve({
+      migrated: false,
+      reason,
+      autoVacuumMode: this.autoVacuumMode ?? 0,
+      freelistBytesBefore: 0,
+      freelistBytesAfter: 0,
+    });
+  }
+  /**
+   * Request a one-shot legacy `auto_vacuum=INCREMENTAL; VACUUM;` conversion on
+   * this shard's writer worker. Drains any in-flight `APPEND` to `inFlight === 0`,
+   * enters the dedicated `vacuuming` state (pausing `APPEND` dispatch while
+   * buffering incoming records in the 64 MiB queue under a 180 s vacuum
+   * watchdog), and resumes `dispatch()` immediately on `VACUUM_DONE`.
+   */
+  requestAutoVacuumMigration(options?: {
+    minFreelistBytes?: number;
+  }): Promise<HorseJournalAutoVacuumMigrationResult> {
+    if (this.vacuumPromise) return this.vacuumPromise;
+    if (
+      this.stopping ||
+      !this.worker ||
+      this.mode === 'failed' ||
+      this.mode === 'stopped' ||
+      this.mode === 'paused' ||
+      this.mode === 'recovering'
+    ) {
+      return Promise.resolve({
+        migrated: false,
+        reason: 'failed',
+        autoVacuumMode: this.autoVacuumMode ?? 0,
+        freelistBytesBefore: 0,
+        freelistBytesAfter: 0,
+      });
+    }
+    const promise = new Promise<HorseJournalAutoVacuumMigrationResult>((resolve) => {
+      this.vacuumRequest = {
+        minFreelistBytes: options?.minFreelistBytes,
+        resolve,
+      };
+    });
+    this.vacuumPromise = promise;
+    this.clearCoalesce();
+    if (this.mode === 'ready' && this.inFlight === 0 && !this.lockRetryTimer) {
+      this.beginVacuum();
+    }
+    return promise;
+  }
+  private beginVacuum(): void {
+    if (!this.vacuumRequest || !this.worker || this.mode !== 'ready' || this.inFlight > 0) return;
+    this.mode = 'vacuuming';
+    this.lastProgress = this.now();
+    this.clearCoalesce();
+    this.endLockWait();
+    try {
+      this.worker.postMessage({
+        type: 'MIGRATE_AUTO_VACUUM',
+        ...(this.vacuumRequest.minFreelistBytes !== undefined
+          ? { minFreelistBytes: this.vacuumRequest.minFreelistBytes }
+          : {}),
+      });
+    } catch {
+      this.settleVacuumFailure('failed');
+      this.recover();
+    }
   }
   private now(): number {
     return this.options.now?.() ?? performance.now();
@@ -570,6 +676,7 @@ export class HorseDecisionJournalPublisher {
     this.endPause();
     this.clearCoalesce();
     this.endLockWait();
+    this.settleVacuumFailure('failed');
     this.count('unavailable');
     if (reason === 'start_failed') this.count('start_failed');
     // One line per stop (at most one a minute once re-arming). Until
@@ -747,6 +854,7 @@ export class HorseDecisionJournalPublisher {
     this.endPause();
     this.clearCoalesce();
     this.endLockWait();
+    this.settleVacuumFailure('failed');
     if (!this.options.restart || this.retries >= 2) {
       /* A WRITER THAT NEVER SAID READY NEVER STARTED (2026-09-26). A module
          that cannot load is reported by `new Worker()` ASYNCHRONOUSLY, as an
@@ -849,6 +957,10 @@ export class HorseDecisionJournalPublisher {
   }
   private dispatch(): void {
     if (this.mode !== 'ready' || !this.worker || this.inFlight || this.lockRetryTimer) return;
+    if (this.vacuumRequest) {
+      this.beginVacuum();
+      return;
+    }
     if (!this.queue.length) {
       this.clearCoalesce();
       if (this.stopping && !this.stopSent) this.sendStop();
@@ -878,6 +990,10 @@ export class HorseDecisionJournalPublisher {
   private dispatchNow(): void {
     this.clearCoalesce();
     if (this.mode !== 'ready' || !this.worker || this.inFlight || this.lockRetryTimer) return;
+    if (this.vacuumRequest) {
+      this.beginVacuum();
+      return;
+    }
     if (this.queue.length) {
       this.inFlight = Math.min(16, this.queue.length);
       this.lastProgress = this.now();
@@ -948,7 +1064,38 @@ export class HorseDecisionJournalPublisher {
       return;
     }
     if (message?.type === 'STATS') {
-      this.receiveStats(message.stats);
+      this.receiveStats(message.stats, message.isolateMemory);
+      return;
+    }
+    if (message?.type === 'VACUUM_DONE' && this.mode === 'vacuuming') {
+      if (message.stats !== undefined || message.isolateMemory !== undefined) {
+        this.receiveStats(message.stats, message.isolateMemory);
+      }
+      if (
+        typeof message.autoVacuumMode === 'number' &&
+        Number.isSafeInteger(message.autoVacuumMode) &&
+        message.autoVacuumMode >= 0
+      ) {
+        this.autoVacuumMode = message.autoVacuumMode;
+      }
+      const req = this.vacuumRequest;
+      this.vacuumRequest = null;
+      this.vacuumPromise = null;
+      this.mode = 'ready';
+      this.lastProgress = this.now();
+      req?.resolve({
+        migrated: message.migrated === true,
+        reason: typeof message.reason === 'string' ? message.reason : 'failed',
+        autoVacuumMode:
+          typeof message.autoVacuumMode === 'number' && Number.isSafeInteger(message.autoVacuumMode)
+            ? message.autoVacuumMode
+            : (this.autoVacuumMode ?? 0),
+        freelistBytesBefore:
+          typeof message.freelistBytesBefore === 'number' ? message.freelistBytesBefore : 0,
+        freelistBytesAfter:
+          typeof message.freelistBytesAfter === 'number' ? message.freelistBytesAfter : 0,
+      });
+      this.dispatch();
       return;
     }
     if (message?.type === 'CAPACITY') {
@@ -1026,8 +1173,11 @@ export class HorseDecisionJournalPublisher {
     this.lastProgress = this.now();
     this.dispatch();
   }
-  private receiveStats(stats: unknown): void {
+  private receiveStats(stats: unknown, isolateMemory?: unknown): void {
     this.statsRequestedAt = null;
+    if (isolateMemoryIsValid(isolateMemory)) {
+      this.workerMemory = { ...isolateMemory };
+    }
     const archive = (stats as { archive?: unknown } | null)?.archive as
       | Record<string, unknown>
       | null
@@ -1037,6 +1187,8 @@ export class HorseDecisionJournalPublisher {
       typeof archive[key] === 'number' && Number.isSafeInteger(archive[key])
         ? (archive[key] as number)
         : null;
+    const autoVacuum = number('autoVacuumMode');
+    if (autoVacuum !== null && autoVacuum >= 0) this.autoVacuumMode = autoVacuum;
     this.stats = {
       appliedMaxCatalogBytes: number('appliedMaxCatalogBytes'),
       maxCatalogBytes: number('maxCatalogBytes'),
@@ -1097,6 +1249,8 @@ export class HorseDecisionJournalPublisher {
       queued: this.queue.length,
       ...EMPTY_HEALTH,
       ...(this.stats ?? {}),
+      ...(this.autoVacuumMode !== null ? { autoVacuumMode: this.autoVacuumMode } : {}),
+      ...(this.workerMemory !== null ? { workerMemory: { ...this.workerMemory } } : {}),
       statsAgeMs: this.statsAt === null ? null : Math.max(0, Math.round(now - this.statsAt)),
       reportAgeMs: null,
     });
@@ -1169,6 +1323,7 @@ const MODE_SEVERITY: readonly HorseJournalMode[] = [
   'recovering',
   'paused',
   'starting',
+  'vacuuming',
   'ready',
   'disabled',
 ];
@@ -1201,6 +1356,11 @@ function horseJournalHealthFromReport(value: unknown): HorseJournalHealth | null
     reportAgeMs: null,
   };
   for (const key of HEALTH_STATS_FIELDS) health[key] = count(v[key]);
+  const autoVacuumMode = count(v.autoVacuumMode);
+  if (autoVacuumMode !== null) health.autoVacuumMode = autoVacuumMode;
+  if (isolateMemoryIsValid(v.workerMemory)) {
+    health.workerMemory = { ...v.workerMemory };
+  }
   // The sentence is rebuilt here from those fields, never copied across.
   return withCapture(health);
 }
@@ -1247,6 +1407,13 @@ function combinedRelayedHealth(): HorseJournalHealth {
   const totalFreelistBytes = sumNonNegativeInt((h) => h.freelistBytes);
   const totalMaxCatalogBytes = sumNonNegativeInt((h) => h.maxCatalogBytes);
   const totalAppliedMaxCatalogBytes = sumNonNegativeInt((h) => h.appliedMaxCatalogBytes);
+  const autoVacuumModes = reports
+    .map((h) => h.autoVacuumMode)
+    .filter((v): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0);
+  const workerMemories = reports
+    .map((h) => h.workerMemory)
+    .filter((m): m is IsolateMemorySample => isolateMemoryIsValid(m))
+    .map((m) => ({ ...m }));
   const { capture: _capture, ...modeFields } = worst;
   void _capture;
   return withCapture({
@@ -1256,10 +1423,74 @@ function combinedRelayedHealth(): HorseJournalHealth {
     freelistBytes: totalFreelistBytes,
     maxCatalogBytes: totalMaxCatalogBytes,
     appliedMaxCatalogBytes: totalAppliedMaxCatalogBytes,
+    ...(autoVacuumModes.length > 0 ? { autoVacuumMode: Math.min(...autoVacuumModes) } : {}),
+    ...(workerMemories.length > 0
+      ? {
+          workerMemory: freshest.workerMemory
+            ? { ...freshest.workerMemory }
+            : { ...workerMemories[0]! },
+          workerMemories,
+        }
+      : {}),
     queued: reports.reduce((n, h) => n + h.queued, 0),
     reportAgeMs: Math.max(...reports.map((h) => h.reportAgeMs ?? 0)),
     publishers: { total: reports.length, byMode },
   });
+}
+/** Validated V8 isolate memory samples from all active Horse journal writer worker threads. */
+export function horseDecisionJournalWorkerMemories(): IsolateMemorySample[] {
+  if (publisher) {
+    const sample = publisher.health().workerMemory;
+    return sample && isolateMemoryIsValid(sample) ? [{ ...sample }] : [];
+  }
+  const out: IsolateMemorySample[] = [];
+  for (const { health } of relayed.values()) {
+    if (health.workerMemory && isolateMemoryIsValid(health.workerMemory)) {
+      out.push({ ...health.workerMemory });
+    }
+  }
+  return out;
+}
+/** Run a legacy `auto_vacuum=INCREMENTAL` migration on this thread's publisher (if started). */
+export function runHorseDecisionJournalAutoVacuumMigration(options?: {
+  minFreelistBytes?: number;
+}): Promise<HorseJournalAutoVacuumMigrationResult> {
+  if (!publisher) {
+    return Promise.resolve({
+      migrated: false,
+      reason: 'no_archive',
+      autoVacuumMode: 0,
+      freelistBytesBefore: 0,
+      freelistBytesAfter: 0,
+    });
+  }
+  return publisher.requestAutoVacuumMigration(options);
+}
+/**
+ * Orchestrate legacy `auto_vacuum=INCREMENTAL` migrations strictly one shard
+ * at a time so multi-shard hosts never run concurrent full SQLite `VACUUM`s.
+ */
+export async function orchestrateSequentialJournalAutoVacuum<
+  T extends {
+    requestAutoVacuumMigration(options?: {
+      minFreelistBytes?: number;
+    }): Promise<HorseJournalAutoVacuumMigrationResult>;
+  },
+>(
+  targets: ReadonlyArray<T>,
+  options?: { minFreelistBytes?: number; shouldContinue?: () => boolean }
+): Promise<HorseJournalAutoVacuumMigrationResult[]> {
+  const results: HorseJournalAutoVacuumMigrationResult[] = [];
+  for (const target of targets) {
+    if (options?.shouldContinue && !options.shouldContinue()) break;
+    const result = await target.requestAutoVacuumMigration(
+      options?.minFreelistBytes !== undefined
+        ? { minFreelistBytes: options.minFreelistBytes }
+        : undefined
+    );
+    results.push(result);
+  }
+  return results;
 }
 /** The /health section, in every state: `disabled` without a journal
  * directory, the publisher's own view on the thread that owns it, otherwise
@@ -1307,8 +1538,9 @@ const journalWriterEntry = (): URL =>
   );
 const spawnJournalWriter = (
   directory: string,
-  archive: ReturnType<typeof runtimeHorseJournalArchiveOptions>
-): Worker => new Worker(journalWriterEntry(), { workerData: { directory, archive } });
+  archive: ReturnType<typeof runtimeHorseJournalArchiveOptions>,
+  shardIndex = 0
+): Worker => new Worker(journalWriterEntry(), { workerData: { directory, archive, shardIndex } });
 /** Create this shard's writer thread now, at the calling thread's CURRENT
  * priority, for startHorseDecisionJournal to adopt. Call it before lowering
  * the thread's priority. A no-op without a journal directory, and never
@@ -1324,7 +1556,7 @@ export function prespawnHorseDecisionJournalWriter(shard?: { index: number }): v
     // writer that failed before adoption is replaced by the publisher's own
     // watchdog, exactly as a writer that fails at any other time.
     const onError = () => {};
-    const worker = spawnJournalWriter(directory, archive);
+    const worker = spawnJournalWriter(directory, archive, shard?.index ?? 0);
     worker.on('error', onError);
     prespawned = { worker, directory, archive: JSON.stringify(archive), onError };
   } catch {
@@ -1362,7 +1594,7 @@ export function startHorseDecisionJournal(shard?: { index: number }): void {
   try {
     const archive = runtimeHorseJournalWriterArchiveOptions(directory, process.env, shard);
     const batchCoalesceMs = runtimeHorseJournalBatchCoalesceMs(process.env);
-    const createWriter = () => spawnJournalWriter(directory, archive);
+    const createWriter = () => spawnJournalWriter(directory, archive, shard?.index ?? 0);
     // `lifecycle` says only that construction did not throw. A writer module
     // that cannot load fails later, as an event; the publisher reports that as
     // start_failed and moves the lifecycle with it.

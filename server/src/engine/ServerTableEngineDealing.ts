@@ -3,6 +3,8 @@ import { randomUUID } from 'node:crypto';
 import {
   closeHourlyCashTable,
   hourlyCashCloseCannotApply,
+  hourlyCashFloorPolicyEnabledHere,
+  readCachedHourlyDrainCandidate,
 } from '../services/supabase/cashHourlyTables.js';
 import { horseSavedProfilePresence } from '../services/HorseSavedProfilePresence.js';
 import { publicMemoryDomainFromRules } from './HorsePublicMemoryDomain.js';
@@ -212,6 +214,13 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       if (this.tableInfo?.nit_game === true) {
         this.startPreparedNitStatus((work) => this.timeCashPrepareBranch('nit_status', work));
       }
+      if (
+        hourlyCashFloorPolicyEnabledHere() &&
+        !this.hourlyCashOperationId &&
+        !hourlyCashCloseCannotApply(this.seatedPlayers.length, this.humansSeated() > 0)
+      ) {
+        void readCachedHourlyDrainCandidate().catch(() => {});
+      }
     }
   }
 
@@ -240,6 +249,14 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       hourlyCashCloseCannotApply(this.seatedPlayers.length, this.humansSeated() > 0)
     )
       return false;
+    // Coalesced 10 s floor drain candidate read (Wave 5B): 99%+ of horse-only
+    // cash hands are not the sole drain candidate. Skip the serial close RPC
+    // when the cached read proves another (or no) table is the candidate, and
+    // fall through fail-safe on error or candidate match.
+    if (!this.hourlyCashOperationId && hourlyCashFloorPolicyEnabledHere()) {
+      const drainCandidate = await readCachedHourlyDrainCandidate();
+      if (drainCandidate.ok && drainCandidate.candidateId !== this.tableId) return false;
+    }
     const releaseBoundary = await this.acquireSeatBoundary();
     try {
       if (!this.lifecycleCanMutate() || !this.isBetweenHands() || isMaintenanceFrozen())
@@ -2755,26 +2772,30 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const haltedSweep = leaveSweepCanRace && Boolean(this.dealingHaltLock);
       if (leaveSweepCanRace) {
         if (haltedSweep) this.queuedLeaveProbeDone = true;
-        rawSweep = processLeavePending(
-          this.tableId,
-          this.tableInfo?.club_id || '',
-          (lockedUserId, stayRemainingMs, occupancyId) => {
-            this.clearCashoutOutcomeUnconfirmed(occupancyId);
-            this.lightningDeferredLeaves?.delete(lockedUserId);
-            this.onLeaveRefusedAtSettlement(lockedUserId, stayRemainingMs, occupancyId);
-          },
-          undefined,
-          undefined,
-          (userId, occupancyId) => {
-            this.clearCashoutOutcomeUnconfirmed(occupancyId);
-            this.noteLightningDeferredLeave(userId, occupancyId);
-          },
-          undefined,
-          (_userId, occupancyId) => {
-            if (haltedSweep) this.queuedLeaveProbeDone = false;
-            this.markCashoutOutcomeUnconfirmed(occupancyId);
-          }
-        );
+        const launchedSweep = runWithEventDbPriority('high', () => {
+          rawSweep = processLeavePending(
+            this.tableId,
+            this.tableInfo?.club_id || '',
+            (lockedUserId, stayRemainingMs, occupancyId) => {
+              this.clearCashoutOutcomeUnconfirmed(occupancyId);
+              this.lightningDeferredLeaves?.delete(lockedUserId);
+              this.onLeaveRefusedAtSettlement(lockedUserId, stayRemainingMs, occupancyId);
+            },
+            undefined,
+            undefined,
+            (userId, occupancyId) => {
+              this.clearCashoutOutcomeUnconfirmed(occupancyId);
+              this.noteLightningDeferredLeave(userId, occupancyId);
+            },
+            undefined,
+            (_userId, occupancyId) => {
+              if (haltedSweep) this.queuedLeaveProbeDone = false;
+              this.markCashoutOutcomeUnconfirmed(occupancyId);
+            }
+          );
+          return rawSweep;
+        });
+        rawSweep = launchedSweep;
         if (haltedSweep) {
           rawSweep = rawSweep.catch((err) => {
             this.queuedLeaveProbeDone = false;

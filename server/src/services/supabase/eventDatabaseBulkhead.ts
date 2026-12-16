@@ -232,7 +232,9 @@ export const EVENT_DB_HIGH_PRIORITY_RPCS: ReadonlySet<string> = new Set([
   'fn_ca_resolve_unbound_pending_addons',
   'fn_cash_seat_moves_pending',
   'fn_nit_status',
+  'fn_nit_enforce',
   'fn_cash_hourly_table_close',
+  'fn_cash_hourly_table_drain_candidate',
   'fn_horse_fund_from_treasury',
   'atomic_table_addon',
   'insert_hole_cards',
@@ -471,6 +473,9 @@ export class EventDatabaseBulkhead {
   private totalInFlight = 0;
   private totalNonHighInFlight = 0;
   private totalRebuyInFlight = 0;
+  /** Fleet-wide anti-starvation counter so continuous midhand traffic across other
+   *  tournaments cannot starve a tournament's normal sweep/rebuy-window reads. */
+  private globalConsecutiveMidhandServed = 0;
   private open = false;
   private parkedTotal = 0;
   private parkTimeoutsTotal = 0;
@@ -945,11 +950,30 @@ export class EventDatabaseBulkhead {
    */
   private pump(): void {
     while (this.waiting.size > 0 && this.totalInFlight < this.maxAllEvents) {
+      let anyNormalReady = false;
+      for (const key of this.waiting) {
+        const state = this.events.get(key);
+        if (!state || state.inFlight + state.cooling >= state.limit) continue;
+        if (
+          this.canAdmitNonHigh(state) &&
+          (state.normalQueue.length > 0 || this.canAdmitRebuy(state))
+        ) {
+          anyNormalReady = true;
+          break;
+        }
+      }
+      if (!anyNormalReady) {
+        this.globalConsecutiveMidhandServed = 0;
+      }
+      const forceNormalTurn =
+        anyNormalReady && this.globalConsecutiveMidhandServed >= EVENT_DB_HIGH_PRIORITY_BURST_LIMIT;
+
       let bestKey: string | null = null;
       let bestState: EventState | null = null;
       let bestIdle = false;
-      let bestRank: 0 | 1 | 2 = 2;
+      let bestRank: 0 | 1 | 2 | 3 = 3;
       let bestInFlight = Infinity;
+      let bestEnqueuedAt = Infinity;
       for (const key of [...this.waiting]) {
         const state = this.events.get(key);
         if (!state || this.parkedCount(state) === 0) {
@@ -958,17 +982,49 @@ export class EventDatabaseBulkhead {
         }
         if (state.inFlight + state.cooling >= state.limit) continue;
         if (!this.hasAdmissibleWaiter(state)) continue;
-        const idle = state.inFlight === 0;
-        const rank = this.nextPriorityRank(state);
+        let rank: 0 | 1 | 2 | 3 = this.nextPriorityRank(state);
+        if (forceNormalTurn && rank === 1) {
+          // On a fleet-wide midhand anti-starvation turn, demote midhand (1) behind
+          // normal/rebuy (2) while leaving high (0) strictly untouched.
+          const eventHasNormal =
+            this.canAdmitNonHigh(state) &&
+            (state.normalQueue.length > 0 || this.canAdmitRebuy(state));
+          rank = eventHasNormal ? 2 : 3;
+        }
+        // Tie-break equal-rank events and detect idle general-lane starvation using
+        // general (non-rebuy) in-flight slots for general waiters, so slow
+        // serialized_rebuy convoys on one event never starve its own live hand or
+        // sweep reads behind zero-rebuy events (Wave 5B).
+        const nextIsRebuyOnly =
+          rank === 2 && state.normalQueue.length === 0 && this.canAdmitRebuy(state);
+        const fairInFlight = nextIsRebuyOnly
+          ? state.inFlight
+          : state.inFlight - state.rebuyInFlight;
+        const idle = fairInFlight === 0;
+        const headEnqueuedAt =
+          rank === 0
+            ? (state.highQueue[0]?.enqueuedAt ?? Infinity)
+            : rank === 1 || rank === 3
+              ? (state.midhandQueue[0]?.enqueuedAt ?? Infinity)
+              : Math.min(
+                  state.normalQueue[0]?.enqueuedAt ?? Infinity,
+                  this.canAdmitRebuy(state)
+                    ? (state.rebuyQueue[0]?.enqueuedAt ?? Infinity)
+                    : Infinity
+                );
         const better =
           bestState === null ||
           (idle && !bestIdle) ||
           (idle === bestIdle &&
-            (rank < bestRank || (rank === bestRank && state.inFlight < bestInFlight)));
+            (rank < bestRank ||
+              (rank === bestRank &&
+                (fairInFlight < bestInFlight ||
+                  (fairInFlight === bestInFlight && headEnqueuedAt < bestEnqueuedAt)))));
         if (better) {
           bestIdle = idle;
           bestRank = rank;
-          bestInFlight = state.inFlight;
+          bestInFlight = fairInFlight;
+          bestEnqueuedAt = headEnqueuedAt;
           bestKey = key;
           bestState = state;
         }
@@ -981,6 +1037,7 @@ export class EventDatabaseBulkhead {
       const hasRebuy = this.canAdmitRebuy(bestState);
       const hasAnyNormal = hasNormal || hasRebuy;
       const hasLowerThanHigh = hasMidhand || hasAnyNormal;
+      const midhandAllowedByAntiStarvation = !forceNormalTurn || !hasAnyNormal;
       let waiter: Waiter;
       if (
         hasHigh &&
@@ -992,6 +1049,7 @@ export class EventDatabaseBulkhead {
           : 0;
       } else if (
         hasMidhand &&
+        midhandAllowedByAntiStarvation &&
         (!hasAnyNormal || bestState.consecutiveMidhandServed < EVENT_DB_HIGH_PRIORITY_BURST_LIMIT)
       ) {
         waiter = bestState.midhandQueue.shift()!;
@@ -999,6 +1057,7 @@ export class EventDatabaseBulkhead {
         bestState.consecutiveMidhandServed = hasAnyNormal
           ? bestState.consecutiveMidhandServed + 1
           : 0;
+        if (anyNormalReady) this.globalConsecutiveMidhandServed++;
       } else if (hasNormal && hasRebuy) {
         // FIFO fairness between general background reads and serialized rebuys
         // once a rebuy slot is open, so rebuys cannot starve behind sweeps while
@@ -1009,14 +1068,17 @@ export class EventDatabaseBulkhead {
             : bestState.normalQueue.shift()!;
         bestState.consecutiveHighServed = 0;
         bestState.consecutiveMidhandServed = 0;
+        this.globalConsecutiveMidhandServed = 0;
       } else if (hasNormal) {
         waiter = bestState.normalQueue.shift()!;
         bestState.consecutiveHighServed = 0;
         bestState.consecutiveMidhandServed = 0;
+        this.globalConsecutiveMidhandServed = 0;
       } else {
         waiter = bestState.rebuyQueue.shift()!;
         bestState.consecutiveHighServed = 0;
         bestState.consecutiveMidhandServed = 0;
+        this.globalConsecutiveMidhandServed = 0;
       }
       if (waiter.onAbort) waiter.signal?.removeEventListener('abort', waiter.onAbort);
       const waitedMs = Math.max(0, this.now() - waiter.enqueuedAt);
