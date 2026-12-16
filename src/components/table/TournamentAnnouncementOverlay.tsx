@@ -1,7 +1,9 @@
+import { BubbleFilm } from '../motion/Cinema';
 import React, { useState, useEffect, useRef } from 'react';
 import './TournamentAnnouncementOverlay.css';
 
 interface TournamentAnnouncementProps {
+  active?: boolean;
   type:
     | 'hand_for_hand'
     | 'bubble_burst'
@@ -60,6 +62,7 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
   data,
   eventIdentity,
   onDismiss,
+  active = true,
 }) => {
   const [visible, setVisible] = useState(false);
   // CA-5 BUG FIX: the inner setTimeout(onDismiss, 500) inside the outer auto-dismiss
@@ -266,6 +269,7 @@ const TournamentAnnouncementOverlay: React.FC<TournamentAnnouncementProps> = ({
       role="status"
       aria-live="polite"
     >
+      {type === 'bubble_burst' && <BubbleFilm allowed={active} />}
       <div className="announcementContent">
         <div className="announcementIcon">{c.icon}</div>
         <div className="announcementText">

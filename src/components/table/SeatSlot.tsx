@@ -1,3 +1,4 @@
+import { TableEffect } from '../motion/TableEffect';
 import { SharedSeatObserver } from '../../lib/sharedSeatPresentation';
 import { TableAnimationClock } from './tableAnimationClock';
 import { HudSeatPlate } from '../hud/HudSeatPlate';
@@ -4155,6 +4156,13 @@ export const SeatSlot = memo(
          *  `> 0` gate), so the hand a player most wants explained was the one
          *  the table went quiet on. A true zero still renders nothing, because
          *  "you broke even" needs no animation. */}
+        {isWinner && typeof netWinAmount === 'number' && netWinAmount > 0 && (
+          <TableEffect
+            key={'chips-' + netWinAmount}
+            kind="chips"
+            value={'+' + wagerFmt(netWinAmount)}
+          />
+        )}
         {isWinner && typeof netWinAmount === 'number' && netWinAmount !== 0 && (
           <div
             className={`seat__net-win${netWinAmount < 0 ? ' seat__net-win--loss' : ''}`}

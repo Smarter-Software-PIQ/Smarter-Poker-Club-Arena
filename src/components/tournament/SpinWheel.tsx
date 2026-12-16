@@ -1,3 +1,4 @@
+import { TableEffect } from '../motion/TableEffect';
 /**
  * ═══════════════════════════════════════════════════════════════════════════════
  *  SPIN-IT INTRO — the multiplier draw, PokerBros grammar (2026-08-20, v2)
@@ -702,6 +703,8 @@ export default function SpinWheel({
 
         {(phase === 'chase' || phase === 'result') && (
           <div className="sw__disc-wrap">
+            <TableEffect kind="wheel" />
+            {phase === 'result' && <TableEffect kind="burst" />}
             <div className={`sw__disc${phase === 'result' ? ' sw__disc--settled' : ''}`}>
               {/* Dark carbon, one flat colour. Dan 2026-08-21: "REMOVE THE
                   GRADIENT ON THE OUTSIDE OF THE WHEEL... KEEP IT A SOLID

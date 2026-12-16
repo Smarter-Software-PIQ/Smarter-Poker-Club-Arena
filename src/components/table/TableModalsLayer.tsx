@@ -1282,6 +1282,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
       {/* Final Table Overlay (tournament only) */}
       {tableId && isTournament && tournamentId && (
         <FinalTableOverlay
+          active={isActive}
           tournamentId={tournamentId}
           tournamentName={tableName || 'Tournament'}
           unitCents={tournamentPrizeUnitCents}
@@ -1290,7 +1291,11 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
 
       {/* Heads-Up Overlay (tournament only) */}
       {tableId && isTournament && tournamentId && (
-        <HeadsUpOverlay tournamentId={tournamentId} tournamentName={tableName || 'Tournament'} />
+        <HeadsUpOverlay
+          active={isActive}
+          tournamentId={tournamentId}
+          tournamentName={tableName || 'Tournament'}
+        />
       )}
 
       {/* Throwable Selector */}
@@ -1688,6 +1693,7 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
       {/* Tournament Announcement Overlay */}
       {isTournament && (
         <TournamentAnnouncementOverlay
+          active={isActive}
           type={announcement?.type as any}
           data={announcement?.data}
           eventIdentity={announcement}

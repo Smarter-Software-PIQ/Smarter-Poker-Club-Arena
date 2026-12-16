@@ -1,3 +1,4 @@
+import { Cinema } from '../motion/Cinema';
 import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { soundService } from '../../services/SoundService';
@@ -13,6 +14,7 @@ interface HeadsUpPlayer {
 }
 
 interface HeadsUpOverlayProps {
+  active?: boolean;
   tournamentId: string;
   tournamentName?: string;
 }
@@ -20,6 +22,7 @@ interface HeadsUpOverlayProps {
 export const HeadsUpOverlay: React.FC<HeadsUpOverlayProps> = ({
   tournamentId,
   tournamentName = 'Tournament',
+  active = true,
 }) => {
   const [isVisible, setIsVisible] = useState(false);
   const [player1, setPlayer1] = useState<HeadsUpPlayer | null>(null);
@@ -47,6 +50,12 @@ export const HeadsUpOverlay: React.FC<HeadsUpOverlayProps> = ({
     };
   }, [tournamentId]);
 
+  useEffect(() => {
+    if (!active) {
+      stopAudio.current?.();
+      stopAudio.current = undefined;
+    }
+  }, [active]);
   // Listen for HEADS_UP_SWITCH event
   useMasterBusSubscription('HEADS_UP_SWITCH', (payload) => {
     if (
@@ -59,7 +68,7 @@ export const HeadsUpOverlay: React.FC<HeadsUpOverlayProps> = ({
     seen.current = tournamentId;
 
     stopAudio.current?.();
-    stopAudio.current = soundService.playTournamentHeadsUp();
+    stopAudio.current = active ? soundService.playTournamentHeadsUp() : undefined;
     setPlayer1(payload.player1);
     setPlayer2(payload.player2);
 
@@ -102,6 +111,12 @@ export const HeadsUpOverlay: React.FC<HeadsUpOverlayProps> = ({
   if (!isVisible || !player1 || !player2) return null;
   return (
     <section className={`hu-overlay hu-overlay--${phase}`} aria-label="Heads Up Announcement">
+      <Cinema
+        kind="heads"
+        data={{ tournamentId, players: [player1, player2] }}
+        label={tournamentName + ' Heads Up'}
+        close={handleDismiss}
+      />
       <div className="hu-stage">
         <div className="hu-stage__scenery" aria-hidden="true" />
         <button

@@ -1,3 +1,4 @@
+import { Cinema } from '../motion/Cinema';
 import React, { useState, useEffect, useCallback } from 'react';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { soundService } from '../../services/SoundService';
@@ -17,6 +18,7 @@ export interface FinalTablePlayer {
 }
 
 interface FinalTableOverlayProps {
+  active?: boolean;
   tournamentId: string;
   tournamentName?: string;
   prizePool?: number;
@@ -38,6 +40,7 @@ interface FinalTableOverlayProps {
 export const FinalTableOverlay: React.FC<FinalTableOverlayProps> = ({
   tournamentId,
   tournamentName = 'Tournament',
+  active = true,
   prizePool = 0,
   unitCents,
 }) => {
@@ -66,6 +69,12 @@ export const FinalTableOverlay: React.FC<FinalTableOverlayProps> = ({
   }, [tournamentId]);
 
   // Listen for FINAL_TABLE bus event
+  useEffect(() => {
+    if (!active) {
+      stopAudio.current?.();
+      stopAudio.current = undefined;
+    }
+  }, [active]);
   useMasterBusSubscription('FINAL_TABLE_REACHED', (payload) => {
     if (payload.tournamentId !== tournamentId || seen.current === tournamentId) return;
     seen.current = tournamentId;
@@ -81,7 +90,7 @@ export const FinalTableOverlay: React.FC<FinalTableOverlayProps> = ({
 
     // Cinematic power-chord fanfare for final table reveal
     stopAudio.current?.();
-    stopAudio.current = soundService.playTournamentFinalTable();
+    stopAudio.current = active ? soundService.playTournamentFinalTable() : undefined;
 
     // Clear any previous timers
     timerRefs.current.forEach(clearTimeout);
@@ -133,6 +142,14 @@ export const FinalTableOverlay: React.FC<FinalTableOverlayProps> = ({
 
   return (
     <section className={`ft-overlay ft-overlay--${phase}`} aria-label="Final Table Announcement">
+      {players.length > 0 && players.length <= 9 && (
+        <Cinema
+          kind="final"
+          data={{ tournamentId, players }}
+          label={tournamentName + ' Final Table'}
+          close={handleDismiss}
+        />
+      )}
       <div className="ft-overlay__content">
         <header className="ft-stage">
           <div className="ft-stage__arena" aria-hidden="true" />

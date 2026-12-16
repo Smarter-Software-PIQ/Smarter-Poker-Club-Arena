@@ -1,3 +1,4 @@
+import { TableEffect } from '../motion/TableEffect';
 /**
  * ═══════════════════════════════════════════════════════════════════════════
  *  BOMB POT WHEEL — how many hands until the bomb, drawn rather than told
@@ -226,6 +227,8 @@ export function BombPotWheel({
       <div className="bpw__stage">
         <div className="bpw__title">Bomb Pot Incoming</div>
         <div className="bpw__disc-wrap">
+          <TableEffect kind="wheel" />
+          {phase === 'result' && <TableEffect kind="burst" />}
           <svg
             className="bpw__disc"
             viewBox={`0 0 ${SW_VIEWBOX} ${SW_VIEWBOX}`}

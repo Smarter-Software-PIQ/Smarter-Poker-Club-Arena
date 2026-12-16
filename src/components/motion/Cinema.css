@@ -1,0 +1,36 @@
+.arena-film {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  background: #000718;
+  z-index: 2147483600;
+  object-fit: contain;
+  pointer-events: auto;
+}
+.arena-film[hidden] {
+  display: none;
+}
+.arena-film-screen,
+.arena-film-screen canvas {
+  width: 100%;
+  height: 100%;
+  display: block;
+  object-fit: contain;
+}
+.arena-film-controls {
+  position: absolute;
+  right: max(12px, env(safe-area-inset-right));
+  top: max(9px, env(safe-area-inset-top));
+  display: flex;
+  gap: 8px;
+}
+.arena-film-controls button {
+  border: 1px solid #abcdefaa;
+  background: #041530e6;
+  color: white;
+  border-radius: 20px;
+  padding: 10px 16px;
+  font: bold 14px sans-serif;
+  cursor: pointer;
+}
