@@ -159,7 +159,9 @@ createRoot(document.getElementById('root')!).render(
                 : []
             ),
             favoriteIds: new Set(),
-            onToggleFavorite: () => {},
+            onToggleFavorite: (id) => {
+              document.body.dataset.favorite = id;
+            },
           }}
         />
       </div>

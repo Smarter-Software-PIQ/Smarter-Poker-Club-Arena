@@ -809,6 +809,7 @@ function FavCell({ entry, ctx }: { entry: LobbyEntry; ctx: LobbyRowContext }) {
       aria-label={isFav ? 'Remove From Favorites' : 'Add To Favorites'}
       aria-pressed={isFav}
       title={isFav ? 'Remove From Favorites' : 'Add To Favorites'}
+      onDoubleClick={(event) => event.stopPropagation()}
       onClick={(e) => {
         e.stopPropagation();
         ctx.onToggleFavorite?.(entry.id, !isFav, entry.kind);
@@ -1050,7 +1051,7 @@ function TournamentHeadingRow({
         onClick={() => onSelect(entry)}
         onDoubleClick={() => onActivate(entry)}
       >
-        <td colSpan={colSpan} role="gridcell" title={title}>
+        <td colSpan={colSpan} role="gridcell">
           <MttArtwork tournament={row} variant="card">
             <span className={compact ? 'compact-lobby__title' : 'lt-name__line1'}>
               <TournamentFormatIcon entry={entry} />
@@ -1070,16 +1071,16 @@ function TournamentHeadingRow({
               {entry.guaranteeValue > 0 &&
                 ` · ${entry.buyInLabel}${entry.buyInValue > 0 ? ' Chips' : ''}`}
             </span>
+            <span className="lt-mtt-context">
+              {notedCtx?.registeredIds.has(entry.id) && <strong>Registered</strong>}
+              {notedCtx && (
+                <span className="lt-heading-badges">
+                  <NotedSeatMarks entry={entry} ctx={notedCtx} heading />
+                  <TaggedSeatMark entry={entry} ctx={notedCtx} />
+                </span>
+              )}
+            </span>
           </MttArtwork>
-          <div className="lt-mtt-context">
-            {notedCtx?.registeredIds.has(entry.id) && <strong>Registered</strong>}
-            {notedCtx && (
-              <span className="lt-heading-badges">
-                <NotedSeatMarks entry={entry} ctx={notedCtx} heading />
-                <TaggedSeatMark entry={entry} ctx={notedCtx} />
-              </span>
-            )}
-          </div>
         </td>
       </tr>
     );

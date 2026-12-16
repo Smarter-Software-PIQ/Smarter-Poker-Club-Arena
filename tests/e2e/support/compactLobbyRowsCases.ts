@@ -395,6 +395,15 @@ export function registerCompactLobbyRowsCases() {
           .map((file) => readFileSync(file, 'utf8'))
           .join('\n');
         await page.route('https://fixture.invalid/**', (route) => route.fulfill({ json: null }));
+        await page.route('**/rpc/fn_mtt_lobby_entry_counts', (route) => {
+          const ids: string[] = route.request().postDataJSON().p_tournament_ids;
+          return route.fulfill({
+            json: ids.map((id) => ({
+              tournament_id: id,
+              entries: id === 'daily-main' ? 1598 : 0,
+            })),
+          });
+        });
         await page.setViewportSize({ width, height: 1600 });
         // The live 390px phone leaves a 378px card after its two 6px insets.
         const inset = width === 390 ? 6 : 0;
@@ -486,7 +495,10 @@ export function registerCompactLobbyRowsCases() {
                 image: image.complete && image.naturalWidth > 0,
                 font: parseFloat(getComputedStyle(title).fontSize),
                 notesClear: [...row.querySelectorAll('.lt-noted,.lt-tagged')].every(
-                  (mark) => mark.getBoundingClientRect().top >= box.bottom - 1
+                  (mark) =>
+                    mark.getBoundingClientRect().top >= bottom - 1 &&
+                    mark.getBoundingClientRect().bottom <=
+                      row.nextElementSibling!.getBoundingClientRect().top
                 ),
               };
             })
@@ -505,6 +517,49 @@ export function registerCompactLobbyRowsCases() {
         await expect(
           table.locator('tr[data-tournament-heading]:not([data-mtt-artwork])')
         ).toHaveCount(4);
+        const footers = table.locator('tr[data-mtt-artwork] + tr[data-id]');
+        await expect(footers).toHaveCount(4);
+        for (const footer of await footers.all()) {
+          await expect(footer.locator('[data-label="Buy-In"]')).toBeHidden();
+          const bounds = await footer.evaluate((row) => {
+            const scene = row
+              .previousElementSibling!.querySelector('.mtt-scene')!
+              .getBoundingClientRect();
+            const controls = [
+              '.premium-lobby-start-toggle',
+              '.lt-seats__num',
+              '.lt-status',
+              '.lt-fav',
+            ].map((selector) => row.querySelector(selector)!.getBoundingClientRect());
+            return {
+              clean: ['::before', '::after'].every(
+                (side) => getComputedStyle(row, side).display === 'none'
+              ),
+              inside: controls.every(
+                (box, i) =>
+                  box.width > 0 &&
+                  box.height > 0 &&
+                  box.top >= row.getBoundingClientRect().top &&
+                  box.bottom <= scene.bottom &&
+                  box.left >= (i ? controls[i - 1].right : scene.left) &&
+                  box.right <= scene.right
+              ),
+              touch: [controls[0], controls[3]].every((box) => box.width >= 44 && box.height >= 44),
+            };
+          });
+          expect(bounds).toEqual({ clean: true, inside: true, touch: true });
+        }
+        const main = table.locator('tr[data-id="daily-main"]');
+        await expect(main.locator('.lt-seats__num')).toHaveText('1,598');
+        const toggle = main.locator('.premium-lobby-start-toggle');
+        await toggle.click();
+        await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+        await toggle.click();
+        await main.locator('.lt-fav').click();
+        await expect(page.locator('body')).toHaveAttribute('data-favorite', 'daily-main');
+        await expect(page.locator('body')).not.toHaveAttribute('data-selected', 'true');
+        await main.locator(width <= 900 ? '.compact-lobby__open' : '.lt-status').click();
+        await expect(page.locator('body')).toHaveAttribute('data-selected', 'true');
         const geometry = () =>
           table.locator('tr[data-tournament-heading]').evaluateAll((rows) => {
             // Range rectangles include unused font ascender and descender space.
@@ -656,7 +711,7 @@ export function registerCompactLobbyRowsCases() {
                       ) &&
                       marks.every(
                         (mark) =>
-                          mark.top >= sceneBox.bottom &&
+                          mark.top >= meta!.bottom - 1 &&
                           mark.bottom <= card.bottom + 1 &&
                           mark.left >= card.left &&
                           mark.right <= card.right

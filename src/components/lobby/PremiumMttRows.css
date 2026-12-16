@@ -1449,3 +1449,166 @@
 .arena-lobby-card-list > .compact-lobby.has-premium-chassis:has([data-mtt-artwork]) > tbody {
   display: block;
 }
+
+/* Reserve the foot of the same scene for the live row. Both table layouts
+   retain their sort and action handlers. Seat-first plaques stay separate. */
+.has-premium-chassis {
+  --scene-footer: clamp(58px, 12cqw, 84px);
+  --scene-star: clamp(48px, 11cqw, 80px);
+}
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene {
+  padding-bottom: var(--scene-footer);
+}
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy {
+  padding-bottom: clamp(7px, 1.8cqi, 12px);
+}
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene::after {
+  background:
+    linear-gradient(0deg, #020c1cf5, #031128ce var(--scene-footer), #02081cbc 40%, transparent 88%),
+    radial-gradient(
+      ellipse at var(--scene-x, 30%) var(--scene-y, 35%),
+      color-mix(in srgb, var(--scene-tone, #358bea) 22%, transparent),
+      transparent 55%
+    );
+}
+.has-premium-chassis tr[data-mtt-artwork] .lt-mtt-context {
+  background: transparent;
+  font-weight: 700;
+  text-shadow: 0 1px 3px #000;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] {
+  --premium-card-body-height: var(--scene-footer);
+  grid-template-columns: 34fr 23fr 37fr var(--scene-star);
+  margin-top: calc(-1 * var(--scene-footer));
+  background: linear-gradient(
+      90deg,
+      transparent 3%,
+      #84cbff88 28%,
+      white 50%,
+      #84cbff88 72%,
+      transparent 97%
+    )
+    top center / 100% 1px no-repeat !important;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id]::before,
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id]::after,
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] > td[data-label='Buy-In'],
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] > td[data-label='Status']::before {
+  display: none !important;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id][data-kind='mtt'] > td[data-label] {
+  padding: 0 !important;
+  font:
+    italic 900 clamp(15px, 4.4cqw, 28px)/1.1 Arial,
+    sans-serif;
+  font-variant-numeric: tabular-nums;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] > td[data-label='Entries'] {
+  grid-column: 2;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] > td[data-label='Status'] {
+  grid-column: 3;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] > td.lt-col-fav {
+  grid-column: 4;
+}
+.compact-lobby.has-premium-chassis
+  tbody
+  tr[data-mtt-artwork]
+  + tr[data-id]
+  > td:first-child
+  > .lt-fav {
+  top: 50%;
+  left: auto;
+  right: 0;
+  width: var(--scene-star);
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-fav svg {
+  width: clamp(23px, 5cqw, 33px);
+  height: auto;
+  filter: drop-shadow(0 1px 4px #46adff99);
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-fav.is-on {
+  color: #ffda7b;
+}
+.compact-lobby.has-premium-chassis
+  tbody
+  tr[data-mtt-artwork]
+  + tr[data-id][data-kind='mtt']
+  > td:first-child
+  > .lt-name__meta {
+  position: relative;
+  inset: auto;
+  width: 100%;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-fav,
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .premium-lobby-start-toggle {
+  min-height: 46px;
+  min-width: 46px;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .premium-lobby-start-toggle {
+  font:
+    italic 800 clamp(12px, 3.5cqw, 21px)/1.1 Arial,
+    sans-serif;
+  color: white;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .premium-lobby-clock__label,
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] > td[data-label='Entries']::before {
+  font:
+    700 clamp(11px, 2.7cqw, 16px)/1.1 Arial,
+    sans-serif;
+  text-transform: none;
+  letter-spacing: 0.03em;
+  color: #c2defc;
+  margin: 0 0 3px;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .premium-lobby-clock__value {
+  font:
+    italic 900 clamp(15px, 4.4cqw, 28px)/1.1 Arial,
+    sans-serif;
+  margin: 0;
+  color: #ffdb7d;
+  font-variant-numeric: tabular-nums;
+}
+.has-premium-chassis
+  tbody
+  tr[data-mtt-artwork]
+  + tr[data-id]
+  [aria-pressed='true']
+  .premium-lobby-clock__value {
+  font-size: clamp(11px, 2.9cqw, 20px);
+}
+.club-home
+  .has-premium-chassis
+  tbody
+  tr[data-mtt-artwork]
+  + tr[data-id]
+  > td[data-label='Status']
+  .lt-status {
+  color: #f0f8ff !important;
+  font:
+    italic 800 clamp(12px, 3.35cqw, 23px)/1.12 Arial,
+    sans-serif !important;
+  text-shadow: 0 1px 6px #2789d6;
+  white-space: normal;
+}
+.has-premium-chassis tbody tr[data-mtt-artwork] + tr[data-id] .lt-status::before {
+  content: '';
+  display: inline-block;
+  width: 0.48em;
+  height: 0.48em;
+  margin-right: 0.43em;
+  vertical-align: 0.1em;
+  border-radius: 50%;
+  background: #87d6ff;
+  box-shadow: 0 0 7px currentColor;
+}
+
+/* The illustrated emblem caps at 54px even on large screens. */
+.has-premium-chassis tr[data-mtt-artwork] .lt-rebuy-addon-art {
+  height: 66%;
+}
+.has-premium-chassis tr[data-mtt-artwork] .lt-rebuy-addon-caption {
+  font-size: min(1.75cqi, 9px);
+  white-space: nowrap;
+}
