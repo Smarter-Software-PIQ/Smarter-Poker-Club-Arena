@@ -81,7 +81,7 @@ describe('the socket coming back is handled, not hoped for', () => {
     expect(at).toBeGreaterThan(-1);
     expect(effect).toMatch(/resetEngineCircuitBreaker\(\)/);
     expect(effect).toMatch(/sendHeartbeat\(tableId/);
-    expect(effect).toMatch(/heroCardFetchRef\.current\?\.\(\)/);
+    expect(effect).toMatch(/heroCardFetchRef\.current\?\.\((?:true)?\)/);
     expect(effect).toMatch(/live\.isHandInProgress && blind/);
   });
 
