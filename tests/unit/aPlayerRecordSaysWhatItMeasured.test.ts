@@ -135,7 +135,7 @@ describe('the statistics page', () => {
 
   it('resolves the club strictly and checks the user id before any uuid RPC', () => {
     const load = sliceMethod(STATS, 'const load = useCallback');
-    expect(load).toContain('resolveClubUUIDStrict(clubId)');
+    expect(load).toContain('resolveClubUUIDStrict(clubId, controller.signal)');
     expect(load).toContain('if (!isUUID(userId)) {');
     expect(load).toContain('e instanceof ClubNotFoundError');
     expect(STATS).not.toMatch(/\bresolveClubUUID\(/);
@@ -162,7 +162,7 @@ describe('the statistics page', () => {
 describe('the member record', () => {
   it('resolves strictly and names a missing club or member instead of an outage', () => {
     const load = sliceMethod(MEMBER, 'const loadDetail = useCallback');
-    expect(load).toContain('resolveClubUUIDStrict(clubId)');
+    expect(load).toContain('resolveClubUUIDStrict(clubId, controller.signal)');
     expect(load).toContain('if (!isUUID(userId)) {');
     expect(load).toContain('setNotFound(true)');
     expect(MEMBER).toContain('const found = !notFound && !!identity?.user_id;');
