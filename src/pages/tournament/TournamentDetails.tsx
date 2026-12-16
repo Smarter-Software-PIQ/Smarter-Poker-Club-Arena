@@ -939,7 +939,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       return 60_000;
     })();
 
-    const timer = isVisible ? setInterval(() => refresh(true), intervalMs) : null;
+    const timer = isVisible ? setInterval(refresh, intervalMs) : null;
     /* Coming back to the tab is the single most likely moment for the card to
        be wrong, and the cheapest moment to fix it. */
     const onVisible = () => {

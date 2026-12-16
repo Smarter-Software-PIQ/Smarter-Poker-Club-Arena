@@ -108,8 +108,10 @@ describe('Wave 6A Client Law: audit fixes, wiring repairs & regression hardening
     const waitlist = read('src/components/common/GlobalWaitlistListener.tsx');
     expect(waitlist).toContain('let wakeRecoveryInFlight = false;');
     expect(waitlist).toContain('let wakeRecoveryPending = false;');
-    expect(waitlist).toContain('const handleOnline = () => scheduleWakeRecovery(true);');
-    expect(waitlist).toContain("window.addEventListener('online', handleOnline)");
+    expect(waitlist).toContain(
+      "const handleWakeOrOnline = (evt?: Event) => scheduleWakeRecovery(evt?.type === 'online');"
+    );
+    expect(waitlist).toContain("window.addEventListener('online', handleWakeOrOnline)");
 
     const details = read('src/pages/tournament/TournamentDetails.tsx');
     expect(details).toContain('const onOnline = () => {');

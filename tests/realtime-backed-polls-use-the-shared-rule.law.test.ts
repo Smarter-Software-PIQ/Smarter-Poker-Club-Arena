@@ -59,8 +59,8 @@ const INVENTORY: Record<string, { count: number; why: string }> = {
     why: '20 s occupancy read and 90 s lobby net; tables and tournaments are not published (the waitlist count poll moved to src/lib/gameWaitlistWatch.ts, on the shared rule)',
   },
   'src/pages/MultiTablePage.tsx': {
-    count: 3,
-    why: 'two one-second clocks, and the quick-join spin read; tables and tournaments are not published',
+    count: 2,
+    why: 'one-second clock and the quick-join spin read; tables and tournaments are not published (the active-turn clock moved to src/lib/multiTableClock.ts)',
   },
   'src/pages/TablePage.tsx': {
     count: 14,

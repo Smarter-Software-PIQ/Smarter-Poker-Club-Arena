@@ -893,16 +893,15 @@ export default function GlobalWaitlistListener() {
         void runWakeRecovery(shouldBypass);
       }, WAKE_DEBOUNCE_MS);
     };
-    const handleOnline = () => scheduleWakeRecovery(true);
-    const handleFocus = () => scheduleWakeRecovery(false);
+    const handleWakeOrOnline = (evt?: Event) => scheduleWakeRecovery(evt?.type === 'online');
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
         scheduleWakeRecovery(false);
       }
     };
     if (typeof window !== 'undefined') {
-      window.addEventListener('online', handleOnline);
-      window.addEventListener('focus', handleFocus);
+      window.addEventListener('online', handleWakeOrOnline);
+      window.addEventListener('focus', handleWakeOrOnline);
     }
     if (typeof document !== 'undefined') {
       document.addEventListener('visibilitychange', handleVisibility);
@@ -930,8 +929,8 @@ export default function GlobalWaitlistListener() {
         if (offerBroadcastRef.current === bc) offerBroadcastRef.current = null;
       }
       if (typeof window !== 'undefined') {
-        window.removeEventListener('online', handleOnline);
-        window.removeEventListener('focus', handleFocus);
+        window.removeEventListener('online', handleWakeOrOnline);
+        window.removeEventListener('focus', handleWakeOrOnline);
       }
       if (typeof document !== 'undefined') {
         document.removeEventListener('visibilitychange', handleVisibility);
