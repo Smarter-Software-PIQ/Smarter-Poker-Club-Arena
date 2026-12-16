@@ -195,14 +195,17 @@ export default function TableBombSettingsPage() {
     setScope(null);
     let cancelled = false;
     void (async () => {
+      // Keep the full projection in one literal so the live relationship check
+      // validates exactly the fields sent by the client.
       const { data, error: readErr } = await supabase
         .from('tables')
         .select(
-          'id, club_id, cluster_id, union_id, club:clubs!fk_tables_club_id(id, owner_id, is_union, is_platform, union_id, settings), ' +
-            'name, bomb_pot_enabled, bomb_pot_trigger_mode, bomb_pot_frequency, ' +
-            'bomb_pot_interval_seconds, bomb_pot_board_count, bomb_pot_min_players, ' +
-            'bomb_pot_ante_multiplier, bomb_pot_ante_fixed, bomb_pot_variant, ' +
-            'bomb_pot_button_policy, bomb_pot_announce_seconds'
+          `id, club_id, cluster_id, union_id,
+           club:clubs!fk_tables_club_id(id, owner_id, is_union, is_platform, union_id, settings),
+           name, bomb_pot_enabled, bomb_pot_trigger_mode, bomb_pot_frequency,
+           bomb_pot_interval_seconds, bomb_pot_board_count, bomb_pot_min_players,
+           bomb_pot_ante_multiplier, bomb_pot_ante_fixed, bomb_pot_variant,
+           bomb_pot_button_policy, bomb_pot_announce_seconds`
         )
         .eq('id', tableId)
         .maybeSingle();

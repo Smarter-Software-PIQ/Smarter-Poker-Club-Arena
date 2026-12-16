@@ -1,4 +1,31 @@
 import type { Page } from '@playwright/test';
+import type { TemporaryCustomizationAccount } from './temporaryCustomizationAccount';
+
+/**
+ * Seed the already-authenticated server-issued Supabase session for a
+ * disposable customization account into the shared same-origin SSO key before
+ * navigating, matching `DailyMissionsPage.signIn`. Avoids racing World Hub's
+ * independently deployed `/auth/login` form while leaving device enrollment
+ * (`ca_device_id` / `ca_enrolled_device_id`) completely untouched so real
+ * browser enrollment and pairing run unmodified.
+ */
+export async function seedCustomizationAccountSession(
+  page: Page,
+  account: TemporaryCustomizationAccount
+): Promise<void> {
+  const { data: apiSession } = await account.client.auth.getSession();
+  if (apiSession.session?.user?.id !== account.id) {
+    throw new Error(`Disposable customization account ${account.id} has no matching API session.`);
+  }
+  await page.context().addInitScript(
+    ({ session }) => {
+      if (session) {
+        localStorage.setItem('smarter-poker-auth', JSON.stringify(session));
+      }
+    },
+    { session: apiSession.session }
+  );
+}
 
 /** Reach Arena before asking its server-backed Terms gate for a decision. */
 export async function completeCustomizationSignIn(page: Page, protectedURL: string) {

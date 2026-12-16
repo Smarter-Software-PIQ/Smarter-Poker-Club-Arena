@@ -135,6 +135,10 @@ export interface UseTableKeyboardOptions {
   onToggleCheatSheet?: () => void;
   /** Desktop `Alt+0` emergency display repair without reloading the table (optional). */
   onFixDisplay?: () => void;
+  /** Desktop `Alt+T` toggle for the Cobalt tournament info dock (optional). */
+  onToggleTournamentDock?: () => void;
+  /** Desktop `Alt+B` toggle to minimize or expand an active tournament break screen (optional). */
+  onToggleBreakMinimize?: () => void;
   /** Optional custom desktop hotkey overrides (lowercase single characters). */
   hotkeys?: Partial<{
     fold: string;
@@ -222,20 +226,26 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
       if (typeof e.key !== 'string') return;
       const key = e.key.toLowerCase();
 
+      // ── Open DOM modal check (blocks hotkeys & pre-action disarm behind ANY modal) ──
+      const domModalOpen = Boolean(document.querySelector('[aria-modal="true"], dialog[open]'));
+
       // ── Escape: always works (disarms armed pre-action when no modal/sizing panel is open) ──
-      // Ignore pre-action disarm when Escape was just consumed by the browser to
-      // exit Fullscreen (Firefox/Safari deliver Escape alongside fullscreenchange).
+      // Ignore pre-action disarm when Escape was already consumed by a capture-phase
+      // modal dialog or by the browser exiting Fullscreen.
       if (key === 'escape') {
+        if (e.defaultPrevented) return;
         e.preventDefault();
-        if (!opts.isModalOpen && !opts.isSizingOpen && !wasRecentFullscreenExit()) {
+        if (
+          !opts.isModalOpen &&
+          !domModalOpen &&
+          !opts.isSizingOpen &&
+          !wasRecentFullscreenExit()
+        ) {
           opts.onDisarmPreAction?.();
         }
         opts.onClosePanel?.();
         return;
       }
-
-      // ── Open DOM modal check (blocks Shift+L, Shift+B, Alt+0, and Lightning hotkeys behind ANY modal) ──
-      const domModalOpen = Boolean(document.querySelector('[aria-modal="true"], dialog[open]'));
 
       // ── Alt+0 (Option+0 on macOS): Fix Display & Reset View Without Reloading ──
       if (
@@ -252,6 +262,42 @@ export function useTableKeyboard(options: UseTableKeyboardOptions): void {
       ) {
         e.preventDefault();
         opts.onFixDisplay();
+        return;
+      }
+
+      // ── Alt+T (Option+T on macOS): Toggle Cobalt Tournament Dock ──
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        (e.code === 'KeyT' || key === 't') &&
+        !e.repeat &&
+        !e.isComposing &&
+        !opts.isModalOpen &&
+        !domModalOpen &&
+        opts.onToggleTournamentDock
+      ) {
+        e.preventDefault();
+        opts.onToggleTournamentDock();
+        return;
+      }
+
+      // ── Alt+B (Option+B on macOS): Minimize Or Expand Break Screen ──
+      if (
+        e.altKey &&
+        !e.ctrlKey &&
+        !e.metaKey &&
+        !e.shiftKey &&
+        (e.code === 'KeyB' || key === 'b') &&
+        !e.repeat &&
+        !e.isComposing &&
+        !opts.isModalOpen &&
+        !domModalOpen &&
+        opts.onToggleBreakMinimize
+      ) {
+        e.preventDefault();
+        opts.onToggleBreakMinimize();
         return;
       }
 

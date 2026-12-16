@@ -260,9 +260,11 @@ import { tournamentTabBuyInLabel } from '../lib/tournamentTabLabel';
 import { tournamentHeroInHand } from '../lib/tournamentRebuyNotice';
 import {
   accessRefusalFromClose,
+  extractTournamentEngineHudSnapshot,
   isTournamentTablePausedClose,
   isStillWakeableTableRow,
   shouldRecoverMissedHandStartPresentation,
+  type EngineSnapshot,
 } from '../services/EngineStateClient';
 import { SeatSlot } from '../components/table/SeatSlot';
 import { TableHud, followTableHud } from '../components/hud/TableHud';
@@ -875,7 +877,11 @@ import {
   noteHandsOwedAt,
 } from '../lib/hitAndRun';
 import { TournamentHUD, type TournamentHudSnapshot } from '../components/tournament/TournamentHUD';
-import { preloadTournamentCobaltArt } from '../lib/preloadTournamentCobaltArt';
+import {
+  boostTournamentCobaltArtPriority,
+  preloadTournamentCobaltArt,
+} from '../lib/preloadTournamentCobaltArt';
+import { FitTextPauseContext } from '../components/lobby/game-cards/useFitText';
 import { EquityBadgeLayer, type EquityBadge } from '../components/table/EquityBadgeLayer';
 import type { EquitySpot } from '../lib/equityBadgePlacement';
 import {
@@ -1600,6 +1606,8 @@ interface TablePageProps {
     heroInHand?: boolean;
     /** True only while the owning tournament's final rebuy level is open. */
     lastRebuyLevel?: boolean;
+    /** Background-tab tournament alert ('addon' | 'break' | ''). */
+    tournamentAlert?: 'addon' | 'break' | '';
     /** Hero's last action this street ('fold' | 'check' | 'call' | 'bet' |
      *  'raise' | ...), for the transient badge under the tab. */
     lastAction?: string;
@@ -8703,8 +8711,26 @@ function LiveTablePage({
   );
   const heroLastRebuyLevel =
     tableState.isTournament &&
+    tableState.heroSeat > 0 &&
     tournamentDockSnapshot?.tournamentId === tableState.tournamentId &&
     tournamentDockSnapshot?.lastRebuyLevel === true;
+
+  const heroTournamentAlert: 'addon' | 'break' | '' =
+    tableState.isTournament && tableState.heroSeat > 0
+      ? addOnPeriod.active || Boolean(addOnBreakNotice)
+        ? 'addon'
+        : tournamentBreak.active ||
+            (tournamentDockSnapshot?.tournamentId === tableState.tournamentId &&
+              tournamentDockSnapshot?.isBreak === true)
+          ? 'break'
+          : ''
+      : '';
+
+  useEffect(() => {
+    if (tournamentBreak.active || Boolean(addOnBreakNotice)) {
+      boostTournamentCobaltArtPriority();
+    }
+  }, [tournamentBreak.active, addOnBreakNotice]);
 
   // Roadmap batch 1 (Dan 2026-08-20): folded state for tab dimming.
   const heroTabFolded = useMemo(() => {
@@ -9258,6 +9284,7 @@ function LiveTablePage({
       /* The menu drops its seat-only rows for a spectator (2026-11-14). Asked
          of this page, which owns the seat, not inferred from the tab. */
       heroSeated: tableState.heroSeat > 0,
+      tournamentAlert: heroTournamentAlert,
       gameCode: heroTabGameCode,
       decision: heroTabDecision,
       timeBank: heroTabTimeBank,
@@ -9288,6 +9315,7 @@ function LiveTablePage({
     heroTabCards,
     heroTabInHand,
     heroLastRebuyLevel,
+    heroTournamentAlert,
     heroTabFolded,
     heroTabResult,
     /* BOTH HALVES OF THE SIT-OUT REPORT. `heroTabSittingOut` alone covers the
@@ -16842,6 +16870,7 @@ function LiveTablePage({
     readTournamentDockClosed,
     readTournamentDockClosed
   );
+  const [breakMinimizeToggleSeq, setBreakMinimizeToggleSeq] = useState(0);
   /* THE MUST MOVE LOBBY (Dan 2026-09-05): the cash counterpart, opened from
      the Must Move box in the upper-right corner or the SEAT CHANGE button.
      The refresh key is bumped by every seat-move event so the box re-reads
@@ -18524,6 +18553,10 @@ function LiveTablePage({
             if (!isMounted || exitStarted || cancellationExitStarted) return;
             if (terminalCompletionWitnessed && !terminalCelebrationStarted) return;
             exitStarted = true;
+            setTournamentAutoRebuy(false);
+            setTournamentAutoAddOn(false);
+            setRebuyData(null);
+            setAddOnPeriod((prev) => (prev.active ? { ...prev, active: false } : prev));
 
             const tid = table.tournament_id || tableStateRef.current.tournamentId;
             const resultEnrichment = tid
@@ -19452,6 +19485,17 @@ function LiveTablePage({
                     const isHeroBusted = bustedId === userId;
                     if (isHeroBusted) {
                       heroSeatRef.current = 0;
+                      const canHeroRebuy = Boolean(
+                        (elimData as { canRebuy?: unknown; can_rebuy?: unknown })?.canRebuy ||
+                        (elimData as { canRebuy?: unknown; can_rebuy?: unknown })?.can_rebuy
+                      );
+                      if (!canHeroRebuy) {
+                        setTournamentAutoRebuy(false);
+                        setTournamentAutoAddOn(false);
+                        setRebuyData(null);
+                        setShowRebuyModal(false);
+                        setAddOnPeriod((prev) => (prev.active ? { ...prev, active: false } : prev));
+                      }
                     }
                     setTableState((prev) => {
                       const idx = prev.players.findIndex(
@@ -26243,6 +26287,10 @@ function LiveTablePage({
     safeBB(tableState.blinds, 0)
   );
   const effectiveShowStackInBB = v8Settings.show_stack_in_bb && seatBigBlind > 0;
+  const engineHudSnapshot = useMemo(
+    () => extractTournamentEngineHudSnapshot(engineSnapshot as EngineSnapshot | null),
+    [engineSnapshot]
+  );
   const tournamentDockOptions = useMemo(
     () => ({
       onSetCollapsed: setTournamentDockCollapsedForTable,
@@ -26250,6 +26298,12 @@ function LiveTablePage({
       connectionStale: tournamentDockStale,
       handForHandFallback: tableState.handForHand,
       arrivedByMoveAtMs,
+      breakPhase: tournamentBreak.active ? (tournamentBreak.phase ?? null) : null,
+      breakTablesFinishing: tournamentBreak.active
+        ? (tournamentBreak.tablesFinishing ?? null)
+        : null,
+      tableHandLive: tableState.isHandInProgress,
+      engineHudSnapshot,
     }),
     [
       setTournamentDockCollapsedForTable,
@@ -26257,8 +26311,33 @@ function LiveTablePage({
       tournamentDockStale,
       tableState.handForHand,
       arrivedByMoveAtMs,
+      tournamentBreak.active,
+      tournamentBreak.phase,
+      tournamentBreak.tablesFinishing,
+      tableState.isHandInProgress,
+      engineHudSnapshot,
     ]
   );
+  const breakBountySummary = useMemo(() => {
+    if (!tableState.isTournament) return null;
+    const heroPlayer = tableState.heroSeat > 0 ? tableState.players[tableState.heroSeat - 1] : null;
+    const rawHead =
+      typeof heroPlayer?.bounty === 'number' && Number.isFinite(heroPlayer.bounty)
+        ? heroPlayer.bounty
+        : null;
+    if (!isMysteryBountyTable && (rawHead === null || rawHead <= 0)) return null;
+    return {
+      heroHeadBounty: rawHead,
+      isMysteryBounty: isMysteryBountyTable,
+      unitCents: feltUnitCents,
+    };
+  }, [
+    tableState.isTournament,
+    tableState.heroSeat,
+    tableState.players,
+    isMysteryBountyTable,
+    feltUnitCents,
+  ]);
   /* VARIANT OVERRIDE 2026-08-28 (spec §10.1): the LIVE hand's variant wins —
      a PLO4 bomb hand at an NLH table draws four card-backs per villain, and
      the winner-highlight evaluators below pick the right combination rule. */
@@ -29876,6 +29955,19 @@ function LiveTablePage({
       triggerDesktopDisplayRepair();
       toast?.success?.('Display Refreshed');
     },
+    onToggleTournamentDock: () => {
+      if (!tableState.isTournament || !tableState.tournamentId) return;
+      if (tournamentDockClosed) {
+        setTournamentDockClosed(false);
+      } else {
+        toggleTournamentDock();
+      }
+    },
+    onToggleBreakMinimize: () => {
+      if (!tableState.isTournament) return;
+      if (!tournamentBreak.active && !addOnBreakNotice) return;
+      setBreakMinimizeToggleSeq((n) => n + 1);
+    },
     shouldBlockAction: () => isMultiTable && isTurnFocusGuardActive(focusGuardArmedAtRef.current),
     canPreAct: canPreActRightNow,
     onPreActionFold: () => {
@@ -31414,6 +31506,7 @@ function LiveTablePage({
         tableId: purchase.tableId,
         userId,
         tableName: tableState.tableName,
+        ...(tableState.tournamentId ? { tournamentId: tableState.tournamentId } : {}),
       });
       /* A REBUY IS TAKING A SEAT AGAIN (2026-11-10, MichaelJordan, Monday
          Night Turbo). The bust vacates the physical seat, and both the
@@ -37127,6 +37220,10 @@ function LiveTablePage({
         isFinalTable={tableState.isFinalTable === true}
         onOpenTournamentLobby={handleOpenTournamentLobbyFromBreak}
         onOpenHandHistory={handleOpenHandHistoryFromBreak}
+        breakMinimizeToggleSeq={breakMinimizeToggleSeq}
+        autoRebuyEnabled={canSetTournamentAutoPurchase && tournamentAutoRebuy}
+        autoAddOnEnabled={canSetTournamentAutoPurchase && tournamentAutoAddOn}
+        bountySummary={breakBountySummary}
         // Announcement
         announcement={announcement}
         /* Stable identity — see handleDismissAnnouncement. An inline arrow here
@@ -37356,19 +37453,21 @@ function LiveTablePage({
      (faceDeckContext.ts): the board and the hands name the deck they are
      drawn with, instead of borrowing whichever ancestor carries one. */
   return (
-    <FaceDeckContext.Provider value={v8Theme.faceDeckId}>
-      <TableScalerContext.Provider value={sharedScalerSize}>
-        <TableHud
-          tableId={tableId}
-          userId={userId}
-          heroSeat={tableState.heroSeat}
-          handNumber={tableState.handNumber}
-          active={isActive}
-          connected={engineWsStatus === 'connected'}
-        >
-          {tablePage}
-        </TableHud>
-      </TableScalerContext.Provider>
-    </FaceDeckContext.Provider>
+    <FitTextPauseContext.Provider value={!isVisible}>
+      <FaceDeckContext.Provider value={v8Theme.faceDeckId}>
+        <TableScalerContext.Provider value={sharedScalerSize}>
+          <TableHud
+            tableId={tableId}
+            userId={userId}
+            heroSeat={tableState.heroSeat}
+            handNumber={tableState.handNumber}
+            active={isActive}
+            connected={engineWsStatus === 'connected'}
+          >
+            {tablePage}
+          </TableHud>
+        </TableScalerContext.Provider>
+      </FaceDeckContext.Provider>
+    </FitTextPauseContext.Provider>
   );
 }

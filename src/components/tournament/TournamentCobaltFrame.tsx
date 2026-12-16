@@ -1,4 +1,4 @@
-import { memo } from 'react';
+import { memo, type CSSProperties } from 'react';
 import './TournamentCobalt.css';
 
 // The owner's approved board is retained byte-for-byte. These viewports use
@@ -24,52 +24,96 @@ export const COBALT_ELEMENTS = {
   headerArt: { x: 815, y: 190, width: 499, height: 21 },
 } as const;
 
-function Artwork({ x, y, width, height }: { x: number; y: number; width: number; height: number }) {
-  return (
-    <svg
-      viewBox={`${x} ${y} ${width} ${height}`}
-      preserveAspectRatio="none"
-      focusable="false"
-      aria-hidden="true"
-    >
-      <image href={ART} width={COBALT_ART_WIDTH} height={COBALT_ART_HEIGHT} />
-    </svg>
-  );
+interface ArtRect {
+  x: number;
+  y: number;
+  width: number;
+  height: number;
 }
+
+/**
+ * Map a source crop rect `(x, y, width, height)` inside the `1366x1025` master
+ * WebP to algebraically identical CSS sprite background coordinates. All slices
+ * share one decoded GPU image texture in WebKit/Blink instead of mounting up to
+ * 54 separate `<svg><image>` raster subtrees on multi-table break screens.
+ */
+function buildCobaltSpriteStyle({ x, y, width, height }: ArtRect): CSSProperties {
+  const sizeX = ((COBALT_ART_WIDTH / width) * 100).toFixed(6);
+  const sizeY = ((COBALT_ART_HEIGHT / height) * 100).toFixed(6);
+  const posX = ((x / (COBALT_ART_WIDTH - width)) * 100).toFixed(6);
+  const posY = ((y / (COBALT_ART_HEIGHT - height)) * 100).toFixed(6);
+  return {
+    backgroundImage: `url("${ART}")`,
+    backgroundSize: `${sizeX}% ${sizeY}%`,
+    backgroundPosition: `${posX}% ${posY}%`,
+  };
+}
+
+interface PrecomputedSlice {
+  key: string;
+  isSurface: boolean;
+  style: CSSProperties | null;
+}
+
+const ELEMENT_STYLES = {
+  silverCenter: buildCobaltSpriteStyle(COBALT_ELEMENTS.silverCenter),
+  brand: buildCobaltSpriteStyle(COBALT_ELEMENTS.brand),
+  closeArt: buildCobaltSpriteStyle(COBALT_ELEMENTS.closeArt),
+  headerArt: buildCobaltSpriteStyle(COBALT_ELEMENTS.headerArt),
+} as const;
+
+function precomputeFrameSlices(variant: FrameVariant): readonly PrecomputedSlice[] {
+  const frame = COBALT_FRAMES[variant];
+  const columns = [frame.side, frame.width - 2 * frame.side, frame.side];
+  const rows = [frame.top, frame.height - frame.top - frame.bottom, frame.bottom];
+  const colOffsets = [0, columns[0], columns[0] + columns[1]];
+  const rowOffsets = [0, rows[0], rows[0] + rows[1]];
+  const out: PrecomputedSlice[] = [];
+  for (let row = 0; row < 3; row += 1) {
+    for (let column = 0; column < 3; column += 1) {
+      const isSurface = row === 1 && column === 1;
+      const style = isSurface
+        ? variant === 'silver'
+          ? ELEMENT_STYLES.silverCenter
+          : null
+        : buildCobaltSpriteStyle({
+            x: frame.x + colOffsets[column],
+            y: frame.y + rowOffsets[row],
+            width: columns[column],
+            height: rows[row],
+          });
+      out.push({ key: `${row}-${column}`, isSurface, style });
+    }
+  }
+  return out;
+}
+
+const FRAME_SLICES: Record<FrameVariant, readonly PrecomputedSlice[]> = {
+  dashboard: precomputeFrameSlices('dashboard'),
+  break: precomputeFrameSlices('break'),
+  silver: precomputeFrameSlices('silver'),
+  status: precomputeFrameSlices('status'),
+};
 
 export const TournamentCobaltFrame = memo(function TournamentCobaltFrame({
   variant = 'dashboard',
 }: {
   variant?: FrameVariant;
 }) {
-  const frame = COBALT_FRAMES[variant];
-  const columns = [frame.side, frame.width - 2 * frame.side, frame.side];
-  const rows = [frame.top, frame.height - frame.top - frame.bottom, frame.bottom];
+  const slices = FRAME_SLICES[variant];
   return (
     <span
       className={`tournament-cobalt__chrome tournament-cobalt__chrome--${variant}`}
       aria-hidden="true"
     >
-      {rows.flatMap((height, row) =>
-        columns.map((width, column) => (
-          <span
-            key={`${row}-${column}`}
-            className={`tournament-cobalt__slice${row === 1 && column === 1 ? ' tournament-cobalt__surface' : ''}`}
-          >
-            {row === 1 && column === 1 && variant === 'silver' && (
-              <Artwork {...COBALT_ELEMENTS.silverCenter} />
-            )}
-            {!(row === 1 && column === 1) && (
-              <Artwork
-                x={frame.x + columns.slice(0, column).reduce((sum, value) => sum + value, 0)}
-                y={frame.y + rows.slice(0, row).reduce((sum, value) => sum + value, 0)}
-                width={width}
-                height={height}
-              />
-            )}
-          </span>
-        ))
-      )}
+      {slices.map((slice) => (
+        <span
+          key={slice.key}
+          className={`tournament-cobalt__slice${slice.isSurface ? ' tournament-cobalt__surface' : ''}`}
+        >
+          {slice.style && <span className="tournament-cobalt__art" style={slice.style} />}
+        </span>
+      ))}
     </span>
   );
 });
@@ -77,7 +121,7 @@ export const TournamentCobaltFrame = memo(function TournamentCobaltFrame({
 export const TournamentCobaltBrand = memo(function TournamentCobaltBrand() {
   return (
     <span className="tournament-cobalt__brand" role="img" aria-label="Smarter.Poker">
-      <Artwork {...COBALT_ELEMENTS.brand} />
+      <span className="tournament-cobalt__art" style={ELEMENT_STYLES.brand} />
     </span>
   );
 });
@@ -85,7 +129,7 @@ export const TournamentCobaltBrand = memo(function TournamentCobaltBrand() {
 export const TournamentCobaltCloseArt = memo(function TournamentCobaltCloseArt() {
   return (
     <span className="tournament-cobalt__close-art" aria-hidden="true">
-      <Artwork {...COBALT_ELEMENTS.closeArt} />
+      <span className="tournament-cobalt__art" style={ELEMENT_STYLES.closeArt} />
     </span>
   );
 });
@@ -93,7 +137,7 @@ export const TournamentCobaltCloseArt = memo(function TournamentCobaltCloseArt()
 export const TournamentCobaltHeaderArt = memo(function TournamentCobaltHeaderArt() {
   return (
     <span className="tournament-cobalt__header-art" aria-hidden="true">
-      <Artwork {...COBALT_ELEMENTS.headerArt} />
+      <span className="tournament-cobalt__art" style={ELEMENT_STYLES.headerArt} />
     </span>
   );
 });
