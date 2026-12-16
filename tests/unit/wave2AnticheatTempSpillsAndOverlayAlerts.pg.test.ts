@@ -282,6 +282,11 @@ describe('PostgreSQL 17 behavioral proofs for Wave 2 (20261216225331 + 202612162
       authenticated: false,
       anon: false,
     });
+    expect(
+      psql(
+        "SELECT md5(pg_get_functiondef('public.detect_chip_dump_v1(timestamptz,timestamptz,integer)'::regprocedure))"
+      )
+    ).toBe('244472276ce1211cb1f4e8b47d980fcc');
   });
 
   it('detect_bot_timing_v1 detects robotic <150ms stddev cadence (>=50 deltas) and ignores human variance', () => {
@@ -319,6 +324,11 @@ describe('PostgreSQL 17 behavioral proofs for Wave 2 (20261216225331 + 202612162
       std_ms: 0,
       hands_scanned: 10,
     });
+    expect(
+      psql(
+        "SELECT md5(pg_get_functiondef('public.detect_bot_timing_v1(timestamptz,timestamptz,integer)'::regprocedure))"
+      )
+    ).toBe('155f499fe1f046c0e009e0331a774b61');
   });
 
   it('fn_ca_completed_without_a_champion counts only populated COMPLETED tournaments lacking a winner', () => {
@@ -337,6 +347,11 @@ describe('PostgreSQL 17 behavioral proofs for Wave 2 (20261216225331 + 202612162
       SELECT public.fn_ca_completed_without_a_champion();
     `);
     expect(Number(out)).toBe(1);
+    expect(
+      psql(
+        "SELECT md5(pg_get_functiondef('public.fn_ca_completed_without_a_champion()'::regprocedure))"
+      )
+    ).toBe('3ec6a93277821a6512044ba22591d046');
   });
 
   it('Class 5B (overlay_guard_settled) closes only CANCELLED or receipt+zero-escrow COMPLETED HorseOverlayGuard warnings', () => {
