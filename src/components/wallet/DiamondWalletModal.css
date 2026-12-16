@@ -22,7 +22,7 @@
   --dwc-rule-lit: inset 0 1px 0 rgb(255 255 255 / 8%);
   position: fixed;
   inset: 0;
-  z-index: 9998;
+  z-index: 10010;
   display: flex;
   align-items: flex-start;
   justify-content: center;

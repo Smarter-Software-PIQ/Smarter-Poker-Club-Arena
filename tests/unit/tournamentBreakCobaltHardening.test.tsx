@@ -253,7 +253,7 @@ describe('Cobalt TournamentBreakScreen behavior and hardening', () => {
     );
     await flush();
     expect(screen.queryByRole('button', { name: 'Add On Now' })).toBeNull();
-    expect(screen.getByText('Add-On Taken')).toBeTruthy();
+    expect(screen.getByText('Add-On Confirmed (+20,000 Chips)')).toBeTruthy();
     expect(screen.getByLabelText('Players Who Took Add-On')).toHaveTextContent('2');
 
     // Minimized state also suppresses the redundant Add On CTA while keeping the live tally.

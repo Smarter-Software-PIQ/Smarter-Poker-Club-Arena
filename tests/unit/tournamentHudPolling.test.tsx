@@ -1394,4 +1394,137 @@ describe('tournament HUD hot-path optimizations', () => {
     unsub();
     store.resetTournamentDockStoreForTests();
   });
+
+  it('syncs Avg stack to BB mode, shows MTT bubble/ITM cues, handles Syncing Clock & online catch-up, touch swipe-to-collapse, and balancer move handoff', async () => {
+    const paidRow = running({
+      current_level: 3, // bigBlind = 200
+      prize_pool_finalized: true,
+      payout_structure: Array.from({ length: 10 }, (_, idx) => ({
+        place: idx + 1,
+        percentage: 10,
+      })),
+    });
+    fx.tournamentAnswer = () => ok(paidRow);
+    fx.playersAnswer = () =>
+      ok([
+        { id: 'p1', user_id: 'viewer', chips: 9000, status: 'playing' },
+        { id: 'p2', user_id: 'u-2', chips: 8000, status: 'playing' },
+      ]);
+
+    const onSetCollapsed = vi.fn();
+    const onToggle = vi.fn();
+    const onClose = vi.fn();
+
+    const { rerender, unmount } = await mount({
+      playersRemaining: 11,
+      averageStack: 8500,
+      showStackInBB: true,
+      collapsed: false,
+      onToggleCollapsed: onToggle,
+      onSetCollapsed,
+      onClose,
+    });
+
+    // BB mode sync on Avg (level 4 BB = 200 -> 8500 / 200 = 42.5 BB)
+    expect(
+      screen.getByText('Avg').parentElement?.querySelector('.tournament-dock__value')?.textContent
+    ).toBe('42.5 BB');
+    // MTT bubble cue (11 left, 10 paid -> On The Bubble) while Paid stays exact '10'
+    expect(
+      screen.getByText('Paid').parentElement?.querySelector('.tournament-dock__value')?.textContent
+    ).toBe('10');
+    expect(document.querySelector('.tournament-dock')?.getAttribute('data-bubble-state')).toBe(
+      'bubble'
+    );
+    expect(document.querySelector('.tournament-dock__status')?.textContent).toContain(
+      'On The Bubble'
+    );
+
+    // In The Money when playersRemaining <= paid
+    rerender(
+      <TournamentHUD
+        tournamentId="t1"
+        playersRemaining={10}
+        averageStack={8500}
+        showStackInBB={true}
+        collapsed={false}
+        onToggleCollapsed={onToggle}
+        onSetCollapsed={onSetCollapsed}
+        onClose={onClose}
+      />
+    );
+    expect(document.querySelector('.tournament-dock')?.getAttribute('data-bubble-state')).toBe(
+      'itm'
+    );
+    expect(document.querySelector('.tournament-dock__status')?.textContent).toContain(
+      'In The Money'
+    );
+
+    // Hand-for-hand fallback + Syncing Clock micro-state
+    rerender(
+      <TournamentHUD
+        tournamentId="t1"
+        playersRemaining={11}
+        averageStack={8500}
+        showStackInBB={false}
+        connectionStale={true}
+        handForHandFallback={true}
+        collapsed={false}
+        onToggleCollapsed={onToggle}
+        onSetCollapsed={onSetCollapsed}
+        onClose={onClose}
+      />
+    );
+    expect(document.querySelector('.tournament-dock')?.getAttribute('data-hand-for-hand')).toBe(
+      'true'
+    );
+    expect(document.querySelector('.tournament-dock')?.getAttribute('data-syncing')).toBe('true');
+    expect(document.querySelector('.tournament-dock__status')?.textContent).toContain(
+      'Syncing Clock'
+    );
+    expect(document.querySelector('.tournament-dock__status')?.textContent).toContain(
+      'Hand For Hand'
+    );
+
+    // Touch swipe-down collapses expanded dock and suppresses trailing synthetic click
+    const dock = document.querySelector('.tournament-dock') as HTMLElement;
+    fireEvent.touchStart(dock, { touches: [{ clientX: 100, clientY: 600 }] });
+    fireEvent.touchMove(dock, { touches: [{ clientX: 102, clientY: 640 }] });
+    fireEvent.touchEnd(dock, { changedTouches: [{ clientX: 102, clientY: 645 }] });
+    expect(onSetCollapsed).toHaveBeenCalledWith(true);
+    fireEvent.click(dock);
+    expect(onToggle).not.toHaveBeenCalled();
+
+    // Touch on close button never triggers swipe collapse
+    onSetCollapsed.mockClear();
+    const closeBtn = screen.getByRole('button', { name: 'Close Tournament Info' });
+    fireEvent.touchStart(closeBtn, { touches: [{ clientX: 300, clientY: 600 }] });
+    fireEvent.touchEnd(closeBtn, { changedTouches: [{ clientX: 300, clientY: 650 }] });
+    expect(onSetCollapsed).not.toHaveBeenCalled();
+
+    // window 'online' triggers immediate catch-up read
+    const readsBeforeOnline = fx.tournamentReads.length;
+    await act(async () => {
+      window.dispatchEvent(new Event('online'));
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    expect(fx.tournamentReads.length).toBeGreaterThan(readsBeforeOnline);
+
+    // Balancer move handoff: advance past 30s warm-cache TTL, unmount, remount with fresh arrivedByMoveAtMs
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(35_000);
+    });
+    unmount();
+    render(
+      <TournamentHUD
+        tournamentId="t1"
+        playersRemaining={11}
+        averageStack={8500}
+        arrivedByMoveAtMs={Date.now()}
+      />
+    );
+    // Paints immediately from move handoff instead of flashing "Loading Tournament Info"
+    expect(screen.queryByText('Loading Tournament Info')).toBeNull();
+    expect(document.querySelector('.tournament-hud-bar')).toBeTruthy();
+  });
 });

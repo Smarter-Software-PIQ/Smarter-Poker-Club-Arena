@@ -187,12 +187,13 @@ export function TournamentLobbyModal({
       onTouchStart={stopTouch}
       onTouchMove={stopTouch}
       onTouchEnd={stopTouch}
+      aria-hidden={!isOpen || undefined}
       style={isOpen ? undefined : { display: 'none' }}
     >
       <div
         className="tlm-panel tlm-panel--full"
         role="dialog"
-        aria-modal="true"
+        aria-modal={isOpen ? 'true' : undefined}
         aria-label="Tournament Lobby"
         tabIndex={-1}
         ref={panelRef}

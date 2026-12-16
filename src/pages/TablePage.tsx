@@ -215,7 +215,12 @@ import {
 } from '../services/tournamentResult';
 import { usePlayerNoteDialogStore } from '../stores/usePlayerNoteDialogStore';
 import { sitOutMsRemaining, sitOutBadgeLabel } from '../lib/sitOutDeadline';
-import { knownTableIsTournament, rememberTableIsTournament } from '../lib/tableKindMemory';
+import {
+  knownTableIsTournament,
+  knownTableTournamentId,
+  rememberTableIsTournament,
+  rememberTableTournamentId,
+} from '../lib/tableKindMemory';
 import { heroMayReopenBetting } from '../lib/raiseReopen';
 import { TOURNAMENT_CHAMPION_DISPLAY_MS } from '../utils/tournamentChampion';
 import type { TournamentResultRead } from '../services/tournamentResult';
@@ -883,15 +888,20 @@ import {
   noteHandsOwedAt,
 } from '../lib/hitAndRun';
 import { TournamentHUD, type TournamentHudSnapshot } from '../components/tournament/TournamentHUD';
+import { preloadTournamentCobaltArt } from '../lib/preloadTournamentCobaltArt';
 import { EquityBadgeLayer, type EquityBadge } from '../components/table/EquityBadgeLayer';
 import type { EquitySpot } from '../lib/equityBadgePlacement';
 import {
   subscribeTournamentDock,
+  setTournamentDockCollapsed,
   toggleTournamentDockCollapsed,
+  toggleTournamentDockCollapsedFor,
   tournamentDockCollapsed as readTournamentDockCollapsed,
+  tournamentDockCollapsedMultiTable as readTournamentDockCollapsedMultiTable,
   tournamentDockClosed as readTournamentDockClosed,
   setTournamentDockClosed,
 } from '../lib/tournamentDockStore';
+import { recordAddOnFunnelEvent } from '../lib/tournamentDiagnostics';
 import { PreviousHandCard } from '../components/table/PreviousHandCard';
 import { HandDetailModal } from '../components/table/HandDetailModal';
 import LogThisHandControl from '../components/handdetail/LogThisHandControl';
@@ -1572,6 +1582,8 @@ interface TablePageProps {
   }) => void;
   /** Whether this table is part of a multi-table session (hides own header if tab bar is shown) */
   isMultiTable?: boolean;
+  /** True only when 2+ real poker table tabs are open (never conflated with hidden single-table routes). */
+  isMultiTableSession?: boolean;
   /**
    * Whether this table is the currently-focused/active one in a multi-table session.
    * Inactive tables suppress most ambient sounds (deal/chip/check/fold/etc.) to
@@ -1922,6 +1934,7 @@ function LiveTablePage({
   openBuyInOnArrival = false,
   onTableInfoUpdate,
   isMultiTable = false,
+  isMultiTableSession = false,
   isActive = true,
   isVisible = true,
   arrivedByMoveAtMs,
@@ -3045,11 +3058,12 @@ function LiveTablePage({
     const warmedHeroIdx = warmed ? warmed.findIndex((p) => p?.isHero) : -1;
     const initialHeroSeat = warmedHeroIdx >= 0 ? warmedHeroIdx + 1 : 0;
     const seededTournamentId =
-      typeof initialTournamentId === 'string' && initialTournamentId.length > 0
+      (typeof initialTournamentId === 'string' && initialTournamentId.length > 0
         ? initialTournamentId
-        : undefined;
+        : undefined) ?? knownTableTournamentId(tableId);
     if (seededTournamentId && tableId) {
       rememberTableIsTournament(tableId, true);
+      rememberTableTournamentId(tableId, seededTournamentId);
     }
     return {
       tableId: tableId || '',
@@ -3105,6 +3119,10 @@ function LiveTablePage({
     if (!tableState.tournamentId) return;
     return restoreMysteryBountyState();
   }, [tableState.tournamentId, restoreMysteryBountyState]);
+
+  useEffect(() => {
+    if (tableState.isTournament) preloadTournamentCobaltArt();
+  }, [tableState.isTournament]);
 
   /* Document title, viewport lock, wake lock and the background-tab pause.
      See the note where this call used to sit, above `useTabKeepAlive`. It is
@@ -12607,26 +12625,49 @@ function LiveTablePage({
   const handleTournamentAddOn = async () => {
     if (!tableState.tournamentId || !userId || rebuyProcessing || addOnOpeningRef.current) return;
     addOnOpeningRef.current = true;
+    const tid = tableState.tournamentId;
+    const asset = tableStateRef.current.arenaAsset ?? null;
+    recordAddOnFunnelEvent('clicked', { tournamentId: tid, arenaAsset: asset });
     try {
       // This menu action opens the same confirmed, price-bound offer used by
       // the persisted/realtime add-on window. It must never be a second direct
       // purchase door: the modal is where the player sees the exact charge and
       // explicitly accepts it.
-      const addOnCheck = await tournamentService.canAddOn(tableState.tournamentId);
+      const addOnCheck = await tournamentService.canAddOn(tid);
       if (!addOnCheck.allowed) {
+        recordAddOnFunnelEvent('rejected', {
+          tournamentId: tid,
+          arenaAsset: asset,
+          reason: addOnCheck.reason || 'not_allowed',
+        });
         toast.error(addOnCheck.reason || 'Add-On Is Not Available');
         return;
       }
       const refreshOffer = refreshPersistedAddOnOfferRef.current;
       if (!refreshOffer) {
+        recordAddOnFunnelEvent('rejected', {
+          tournamentId: tid,
+          arenaAsset: asset,
+          reason: 'details_loading',
+        });
         toast.error('Add-On Details Are Still Loading');
         return;
       }
       const outcome = await refreshOffer();
       if (!outcome.opened && outcome.reason) {
+        recordAddOnFunnelEvent('rejected', {
+          tournamentId: tid,
+          arenaAsset: asset,
+          reason: outcome.reason,
+        });
         toast.error(outcome.reason);
       }
     } catch (err) {
+      recordAddOnFunnelEvent('rejected', {
+        tournamentId: tid,
+        arenaAsset: asset,
+        reason: 'load_error',
+      });
       toast?.error((err as Error).message || 'Could Not Load Add-On Details');
     } finally {
       addOnOpeningRef.current = false;
@@ -16707,12 +16748,46 @@ function LiveTablePage({
      others open. This page reads it, not TournamentHUD, because the bottom
      bars stand on the dock and take its height from `data-tdock` on this
      page's root (TournamentHUD.css). */
+  const readDockCollapsedForMode = isMultiTableSession
+    ? readTournamentDockCollapsedMultiTable
+    : readTournamentDockCollapsed;
   const tournamentDockCollapsed = useSyncExternalStore(
     subscribeTournamentDock,
-    readTournamentDockCollapsed,
-    readTournamentDockCollapsed
+    readDockCollapsedForMode,
+    readDockCollapsedForMode
   );
-  const toggleTournamentDock = toggleTournamentDockCollapsed;
+  const toggleTournamentDock = useCallback(
+    () =>
+      isMultiTableSession
+        ? toggleTournamentDockCollapsedFor(true)
+        : toggleTournamentDockCollapsed(),
+    [isMultiTableSession]
+  );
+  const setTournamentDockCollapsedForTable = useCallback(
+    (next: boolean) => setTournamentDockCollapsed(next, Boolean(isMultiTableSession)),
+    [isMultiTableSession]
+  );
+  const handleOpenTournamentLobbyFromBreak = useCallback(
+    (tab?: 'rewards' | 'ranking' | 'blinds') => {
+      if (!tableStateRef.current?.isTournament) return;
+      if (tab) {
+        setTournamentLobbyTabRequest((prev) => ({
+          tab,
+          seq: (prev?.seq ?? 0) + 1,
+        }));
+      }
+      setShowTournamentLobby(true);
+    },
+    []
+  );
+  const handleOpenHandHistoryFromBreak = useCallback(() => {
+    if (isRightWingDockedRef.current) setIsChatCollapsed(true);
+    setShowHandHistory(true);
+  }, [setIsChatCollapsed]);
+  const tournamentDockStale =
+    engineWsStatus === 'reconnecting' ||
+    engineWsStatus === 'failed' ||
+    engineWsStatus === 'auth_failed';
   const tournamentDockClosed = useSyncExternalStore(
     subscribeTournamentDock,
     readTournamentDockClosed,
@@ -17350,6 +17425,9 @@ function LiveTablePage({
           table.id,
           table.game_type === 'tournament' || !!table.tournament_id
         );
+        if (table.tournament_id) {
+          rememberTableTournamentId(table.id, table.tournament_id);
+        }
         setTableState((prev) => {
           if (!isMounted) return prev;
           // Metadata can resolve after the socket has already painted a hand.
@@ -19121,9 +19199,17 @@ function LiveTablePage({
                   extendedForDailyUpdate:
                     p.extendedFor === 'daily_update' ||
                     (prev?.active === true && prev?.extendedForDailyUpdate === true),
+                  breakTitle:
+                    typeof p.breakTitle === 'string'
+                      ? p.breakTitle
+                      : typeof p.breakReason === 'string'
+                        ? p.breakReason
+                        : prev?.active === true
+                          ? (prev?.breakTitle ?? null)
+                          : null,
                   breakEndsAtMs: hasEnd ? endsAtMs : null,
                   timeRemaining: hasEnd
-                    ? Math.max(0, Math.round((endsAtMs - Date.now()) / 1000))
+                    ? Math.max(0, Math.round((endsAtMs - serverNow()) / 1000))
                     : (p.breakDurationMinutes || p.durationMinutes || 5) * 60,
                 }));
               } else if (data?.type === 'break_wait') {
@@ -26110,6 +26196,22 @@ function LiveTablePage({
     safeBB(tableState.blinds, 0)
   );
   const effectiveShowStackInBB = v8Settings.show_stack_in_bb && seatBigBlind > 0;
+  const tournamentDockOptions = useMemo(
+    () => ({
+      onSetCollapsed: setTournamentDockCollapsedForTable,
+      showStackInBB: effectiveShowStackInBB,
+      connectionStale: tournamentDockStale,
+      handForHandFallback: tableState.handForHand,
+      arrivedByMoveAtMs,
+    }),
+    [
+      setTournamentDockCollapsedForTable,
+      effectiveShowStackInBB,
+      tournamentDockStale,
+      tableState.handForHand,
+      arrivedByMoveAtMs,
+    ]
+  );
   /* VARIANT OVERRIDE 2026-08-28 (spec §10.1): the LIVE hand's variant wins —
      a PLO4 bomb hand at an NLH table draws four card-backs per villain, and
      the winner-highlight evaluators below pick the right combination rule. */
@@ -34237,14 +34339,13 @@ function LiveTablePage({
           <TournamentHUD
             tournamentId={tableState.tournamentId}
             spinPrizePool={tournamentFormat === 'spin' ? tableState.spinPrizePool : undefined}
-            /* A background slot stays mounted (PersistentTableLayer), so
-               its dock must know it is off screen and stop asking. */
             hidden={!isVisible}
             collapsed={tournamentDockCollapsed}
             closed={tournamentDockClosed}
             onToggleCollapsed={toggleTournamentDock}
             onClose={handleCloseTournamentDock}
             onSnapshot={setTournamentDockSnapshot}
+            dockOptions={tournamentDockOptions}
           />
         </TableErrorBoundary>
       )}
@@ -36918,6 +37019,9 @@ function LiveTablePage({
         // Tournament Break
         tableAnchorRef={tableScalerRef}
         tournamentBreak={effectiveTournamentBreak}
+        isFinalTable={tableState.isFinalTable === true}
+        onOpenTournamentLobby={handleOpenTournamentLobbyFromBreak}
+        onOpenHandHistory={handleOpenHandHistoryFromBreak}
         // Announcement
         announcement={announcement}
         /* Stable identity — see handleDismissAnnouncement. An inline arrow here

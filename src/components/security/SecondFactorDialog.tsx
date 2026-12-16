@@ -147,11 +147,14 @@ export function SecondFactorDialog({ mfa, purpose, onDone }: SecondFactorDialogP
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape' && !busy) finish(null);
+      // Read busyRef rather than closing over busy state so Escape never hits
+      // a stale listener in the commit-to-passive-effect window after a failed
+      // verify/network call releases busyRef synchronously.
+      if (e.key === 'Escape' && !busyRef.current) finish(null);
     };
     document.addEventListener('keydown', onKey);
     return () => document.removeEventListener('keydown', onKey);
-  }, [busy, finish]);
+  }, [finish]);
 
   useEffect(() => {
     if (stage.kind === 'verify' || stage.kind === 'enrol') codeRef.current?.focus();

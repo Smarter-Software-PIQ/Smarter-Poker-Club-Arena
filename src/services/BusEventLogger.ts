@@ -12,6 +12,7 @@ import { masterBus, type BusEventType } from '../core/MasterBus';
 import { useUserStore } from '../stores/useUserStore';
 import { reportError } from '../utils/errorReporter';
 import { setShareOutcomeSink } from '../lib/share';
+import { setTournamentDiagnosticSink } from '../lib/tournamentDiagnostics';
 
 interface LogEntry {
   event_type: string;
@@ -47,6 +48,7 @@ class BusEventLoggerService {
 
     // Every share and copy button reports its outcome here (src/lib/share.ts).
     setShareOutcomeSink((source, outcome) => this.record('SHARE_OUTCOME', { source, outcome }));
+    setTournamentDiagnosticSink((eventType, payload) => this.record(eventType, payload));
 
     // Subscribe to each critical event
     for (const eventType of CRITICAL_EVENTS) {
