@@ -62,6 +62,30 @@ afterEach(() => {
 });
 
 describe('the tournament break card', () => {
+  it('keeps the phase and next blinds primary while player details open on demand', () => {
+    const view = render(<TournamentBreakScreen {...props} phase="last_hand" />);
+    const details = document.querySelector('details')!;
+    expect(details).not.toHaveAttribute('open');
+    expect(screen.getByRole('timer')).toBeVisible();
+    expect(screen.getByText('Next: Level 25')).toBeVisible();
+    expect(screen.getByText('10,000 / 20,000')).toBeVisible();
+    expect(screen.getByRole('timer').closest('details')).toBeNull();
+    expect(screen.getByRole('region', { name: 'Chip Leaders' })).not.toBeVisible();
+    fireEvent.click(screen.getByText('Player Stats & Chip Leaders'));
+    expect(details).toHaveAttribute('open');
+    expect(screen.getByRole('region', { name: 'Chip Leaders' })).toBeVisible();
+    view.rerender(
+      <TournamentBreakScreen
+        {...props}
+        phase="last_hand"
+        addOnNotice={{ cost: 1, chips: 3000, asset: 'chips' }}
+      />
+    );
+    expect(screen.getByRole('timer')).toHaveTextContent('Last Hand');
+    expect(screen.getByText('Next: Level 25')).toBeVisible();
+    expect(screen.getByLabelText('Add-On Details')).toBeVisible();
+  });
+
   it('does not inflate the actual add-on countdown after a delayed clock-frame burst', () => {
     clock.actual = true;
     const origin = Date.now();
@@ -297,10 +321,11 @@ describe('the tournament break card', () => {
     );
     expect(screen.getByText('292,500')).toHaveAttribute('title', '292,500');
     expect(screen.getByText('5,166')).toHaveAttribute('title', '5,166');
+    fireEvent.click(screen.getByText('Player Stats & Chip Leaders'));
     const leaders = screen.getByRole('region', { name: 'Chip Leaders' });
     expect(within(leaders).getByText('FISH')).toBeVisible();
     expect(within(leaders).getByText('910,719')).toHaveAttribute('title', '910,719');
-    expect(screen.getByText('Your Status')).toBeVisible();
+    expect(screen.getByRole('group', { name: 'Your Status' })).toBeVisible();
   });
 
   it('does not invent zeros while a tournament read is pending or has failed', async () => {
@@ -314,6 +339,7 @@ describe('the tournament break card', () => {
         tournamentId="pending"
       />
     );
+    fireEvent.click(screen.getByText('Player Stats & Chip Leaders'));
     expect(screen.getByText('Loading Standings')).toBeVisible();
     expect(screen.getAllByText('...')).toHaveLength(4);
     expect(document.querySelector('.break-screen__blind-value')).toHaveTextContent('...');
@@ -336,6 +362,7 @@ describe('the tournament break card', () => {
 
   it('renders a real empty field without fake leader rows and renders nothing when hidden', () => {
     const view = render(<TournamentBreakScreen {...props} topPlayers={[]} />);
+    fireEvent.click(screen.getByText('Player Stats & Chip Leaders'));
     expect(screen.getByText('Standings Update During The Break')).toBeVisible();
     view.rerender(<TournamentBreakScreen {...props} isVisible={false} />);
     expect(screen.queryByRole('dialog')).toBeNull();

@@ -138,7 +138,12 @@ export function Review({
         portraitTaper: spectator ? 0 : undefined,
       },
       width,
-      seatPodPx(width, p.y === 100, size.w, { seats: n, canvasHeightPx: size.h }),
+      seatPodPx(width, p.y === 100, size.w, {
+        seats: n,
+        canvasHeightPx: size.h,
+        tournament,
+        portraitViewport,
+      }),
       desktopFit?.fit.active
         ? scalerLayoutLeftPx(ref.current)
         : ref.current?.getBoundingClientRect().left,
@@ -311,6 +316,8 @@ export function Review({
                     const pod = seatPodPx(width, i === 0, size.w, {
                       seats: n,
                       canvasHeightPx: size.h,
+                      tournament,
+                      portraitViewport,
                     });
                     const bet = betChipOffsetPx(p, markerSize, pod);
                     const collect = chipCollectOffsetPx(p, markerSize, pod);
@@ -442,6 +449,7 @@ export function Review({
                     seatPositions={seats}
                     isVisible={true}
                     playSounds={false}
+                    tournament={tournament}
                   />
                 </div>
               </div>

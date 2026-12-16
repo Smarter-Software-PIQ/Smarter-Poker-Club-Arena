@@ -1276,6 +1276,9 @@ export function enlargeMobileFrames(
   state?: MobilePaintState
 ) {
   if (!painted) return;
+  // Tournament plates share the hero's fixed dimensions. Per-seat discretionary
+  // frame growth would make equal DOM boxes paint at different sizes again.
+  if (page.classList.contains('table-page--tournament')) return;
   if (page.classList.contains('table-page--desktop-stage')) return;
   if (!matchMedia('(min-width: 481px) and (max-width: 768px) and (orientation: portrait)').matches)
     return;

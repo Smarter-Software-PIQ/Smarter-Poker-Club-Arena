@@ -515,7 +515,10 @@ for (const width of [320, 375, 393, 430, 768, 1440]) {
             m.dock.top - m.button.bottom,
             'two pixels between the outer chrome edges'
           ).toBeCloseTo(2, 1);
-          expect(m.dock.bottom).toBeCloseTo(width === 320 ? 667 : 852, 0);
+          // Dan 2026-12-15: safe-area space stays outside the painted tracker
+          // frame (TournamentHUD.css sets bottom: var(--sp-tdock-safe)), so
+          // the dock bottom sits directly on the 34px bottom safe edge.
+          expect(m.dock.bottom).toBeCloseTo((width === 320 ? 667 : 852) - 34, 0);
           expect(m.scroll).toBeLessThanOrEqual(m.client);
         }
     }

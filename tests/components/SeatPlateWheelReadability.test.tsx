@@ -30,12 +30,40 @@ describe('player plates stay readable across the complete responsive cascade', (
     const page = read('src/pages/TablePage.css');
     expect(rules(page, '.seat__name')).toEqual([]);
     expect(rules(page, '.seat__stack')).toEqual([]);
-    // A seven to ten handed phone table keeps the same floors (it was 11px and 13px).
-    const dense = css.slice(
-      css.indexOf("[data-seats='10'])\n    .seat-wrapper:not(.seat-wrapper--hero)\n    .seat__name")
+    // Cash dense rings keep their readable floors. Dan's 2026-12-15 tournament
+    // direction supersedes their shorter opponent-only plate: every tournament
+    // chair uses the hero's normal name, stack, padding and line reservations.
+    const denseRules = [...css.matchAll(/([^{}]+)\{([^{}]*)\}/g)].filter(
+      (match) =>
+        /\.seat-wrapper:not\(\.seat-wrapper--hero\)\s+\.seat__(?:info|name|stack)$/.test(
+          match[1].trim()
+        ) && match[1].includes("[data-seats='10']")
     );
-    expect(dense).toMatch(/\.seat__name \{\s*font-size: 0\.875rem;/);
-    expect(dense).toMatch(/\.seat__stack \{\s*font-size: 1rem;/);
+    expect(denseRules).toHaveLength(4);
+    for (const [selector, body] of denseRules.map((match) => [match[1], match[2]])) {
+      expect(selector).toContain('.table-page:where(:not(.table-page--tournament))');
+      if (selector.trim().endsWith('.seat__name')) expect(body).toContain('font-size: 0.875rem;');
+      if (selector.trim().endsWith('.seat__stack')) expect(body).toContain('font-size: 1rem;');
+    }
+  });
+  it('tournament plates share the unchanged hero dimensions and remain readable after folding', () => {
+    const shared = rules(css, '.table-page--tournament .table-scaler')[0];
+    expect(shared).toContain('--sp-tournament-reference-avatar: clamp(50px');
+    expect(shared).toContain('--sp-tournament-reference-hero-ratio: 1.3333');
+    expect(shared).toContain('--sp-tournament-seat-width: max(');
+    expect(shared).toContain('--sp-tournament-plate-width: min(');
+    const seat = '.table-page.table-page--tournament .seat-wrapper .seat:not(.seat--empty)';
+    expect(rules(css, seat)[0]).toMatch(/width:\s*var\(--sp-tournament-seat-width\)/);
+    expect(rules(css, `${seat} > .seat__info`)[0]).toMatch(
+      /width:\s*var\(--sp-tournament-plate-width\)/
+    );
+    const folded = rules(
+      css,
+      '.table-page.table-page--tournament .seat-wrapper .seat.seat--folded > .seat__info'
+    )[0];
+    expect(folded).toMatch(/opacity:\s*1;/);
+    expect(folded).toMatch(/filter:\s*none;/);
+    expect(folded).not.toMatch(/visibility|display|transform|scale/);
   });
   it('each plate fills its seat so wider names do not silently shrink the box', () => {
     expect(rules(css, '.seat__info')[0]).toMatch(/width:\s*100%/);
