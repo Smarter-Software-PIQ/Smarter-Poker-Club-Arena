@@ -1,6 +1,7 @@
 import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
 import { tournamentTableLabel } from '../../../utils/tournamentTableLabel';
-import { moneySuffixAtUnit, formatPrizeAtUnit } from '../../../utils/format';
+import { tournamentClosingStatus } from '../../../utils/tournamentPresentation';
+import { moneyWordAtUnit, moneySuffixAtUnit, formatPrizeAtUnit } from '../../../utils/format';
 import { displayTotalPool } from '../../../utils/tournamentPrizeFunding';
 import {
   useSatelliteAwards,
@@ -202,6 +203,7 @@ interface RankRowProps {
    * opens one is worse than a row that does nothing.
    */
   eventRunning: boolean;
+  awardUnitCents: number;
   awardLabel?: string;
   /** The viewer's note colour on this player; null when there is no note. */
   noteColor: string | null;
@@ -226,6 +228,7 @@ const RankRow = React.memo(function RankRow({
   pulseAmount,
   rankDelta,
   eventRunning,
+  awardUnitCents,
   awardLabel,
   noteColor,
   onPick,
@@ -334,7 +337,10 @@ const RankRow = React.memo(function RankRow({
               held both; it never printed them. */}
           <BuyInMarks rebuys={entry.rebuys} addOn={(entry.add_ons ?? 0) > 0} />
           {bountyWon > 0 && (
-            <span className="tl-badge tl-badge--good rk-bounty">KO {chips(bountyWon)}</span>
+            <span className="tl-badge tl-badge--good rk-bounty">
+              KO {formatPrizeAtUnit(bountyWon, awardUnitCents)}
+              {moneySuffixAtUnit(awardUnitCents)}
+            </span>
           )}
         </span>
         {!out && !champion && (
@@ -358,7 +364,10 @@ const RankRow = React.memo(function RankRow({
         <span className="rk-nums">
           {won > 0 && (
             <>
-              <span className="tl-num tl-num--accent">{awardLabel ?? chips(won)}</span>
+              <span className="tl-num tl-num--accent">
+                {awardLabel ??
+                  formatPrizeAtUnit(won, awardUnitCents) + moneySuffixAtUnit(awardUnitCents)}
+              </span>
               <span className="tl-sub rk-won">Won</span>
             </>
           )}
@@ -1145,7 +1154,7 @@ function RankingTabForTournament({
     : undefined;
 
   const isRegistering = String(tournament.status || '').toUpperCase() === 'REGISTERING';
-  const isFinished = String(tournament.status || '').toUpperCase() === 'COMPLETED';
+  const isFinished = tournamentClosingStatus(tournament.status) === 'Completed';
 
   const pickedTablePeek = useMemo(
     () =>
@@ -1199,8 +1208,20 @@ function RankingTabForTournament({
     tournament.total_rake,
     tournament.prize_pool_finalized === true
   );
-  const finishedPaid =
-    finished.paid > 0 ? finished.paid : (resolvePayoutStructure(tournament) ?? []).length;
+  const finishedPaid = finished.paid;
+  const awardFor = (entry: TournamentEntry) =>
+    isSatellite && isFinished && Number(entry.prize) > 0
+      ? satelliteAwardLabel(
+          awardEvidence.awardFor(entry.user_id, entry.prize, entry.position),
+          Number(entry.prize),
+          (value) => formatPrizeAtUnit(value, awardUnitCents),
+          moneySuffixAtUnit(awardUnitCents)
+        )
+      : undefined;
+  const recordedAmount = (amount?: number) =>
+    amount != null && Number.isFinite(amount) && amount >= 0
+      ? formatPrizeAtUnit(amount, awardUnitCents) + ' ' + moneyWordAtUnit(awardUnitCents)
+      : 'Unconfirmed';
 
   const heroStack = hero ? safePositive(hero.chips) : 0;
   const heroBBInfo = hero ? formatRankingBB(heroStack, bigBlind) : null;
@@ -1310,66 +1331,102 @@ function RankingTabForTournament({
       )}
 
       {/* ── Your position: pinned, and absent entirely when it is not yours ── */}
-      {hero && (
-        <div className={`rk-hero${heroOut ? ' rk-hero--out' : ''}`}>
-          <div className="rk-hero__head">
-            <span className="rk-hero__label">
-              {heroQualified ? 'Your Result' : heroOut ? 'You Finished' : 'Your Current Position'}
-            </span>
-            <span className="rk-hero__head-right">
-              {heroAvgPct && (
-                <span className={`tl-badge${heroAboveAvg ? '' : ' tl-badge--danger'}`}>
-                  {heroAvgPct}
-                </span>
-              )}
+      {hero &&
+        (isFinished &&
+        (heroOut || hero.status === 'winner' || heroQualified || hero.position != null) ? (
+          <div className="rk-hero">
+            <div className="rk-hero__head">
+              <span className="rk-hero__label">Your Result</span>
               <span className="rk-hero__rank">
                 {heroQualified
                   ? 'Qualified'
-                  : heroOut
-                    ? ordinal(hero.position || heroIndex + 1)
-                    : ordinal(activeRanks.get(hero.user_id) ?? heroIndex + 1)}
+                  : hero.position
+                    ? ordinal(hero.position)
+                    : 'Unconfirmed'}
               </span>
-            </span>
-          </div>
-          <div className="rk-hero__figures">
-            <span className="rk-hero__figure">
-              <span className="tl-stat__label">Chips</span>
-              <span className="tl-num tl-num--accent">{chips(heroStack)}</span>
-            </span>
-            <span className="rk-hero__figure">
-              <span className="tl-stat__label">Big Blinds</span>
-              <span className={`tl-num${heroBBInfo?.isShort ? ' rk-bb--short' : ''}`}>
-                {heroBBInfo === null ? '-' : heroBBInfo.text.replace(/ BB$/, '')}
+            </div>
+            <div className="rk-result">
+              <span>
+                {isSatellite ? 'Award' : 'Place Prize'}{' '}
+                <strong>
+                  {awardFor(hero) ?? (heroQualified ? 'Qualified' : recordedAmount(hero.prize))}
+                </strong>
               </span>
-            </span>
-            <span className="rk-hero__figure">
-              {/* The chip-leader gap, which the board could answer and never
-                  did. "Below average" tells a player they are behind; this
-                  tells them by how much, which is the number they act on. */}
-              <span className="tl-stat__label">
-                {heroQualified
-                  ? 'Outcome'
-                  : heroOut
-                    ? 'Versus Average'
-                    : heroLeaderGap === 0
-                      ? 'Chip Lead'
-                      : 'Off The Lead'}
-              </span>
-              {heroQualified ? (
-                <span className="tl-badge tl-badge--good">Qualified</span>
-              ) : heroOut ? (
-                <span className="tl-badge tl-badge--mute">Out</span>
-              ) : heroLeaderGap === 0 ? (
-                <span className="tl-badge tl-badge--good">You Lead</span>
-              ) : (
-                <span className={`tl-num${heroAboveAvg ? '' : ' rk-hero__behind'}`}>
-                  {stackChips(heroLeaderGap)}
+              {Number(hero.bounty_winnings) > 0 && (
+                <span>
+                  Bounties <strong>{recordedAmount(hero.bounty_winnings)}</strong>
                 </span>
               )}
-            </span>
+            </div>
           </div>
-        </div>
-      )}
+        ) : (
+          <div className={`rk-hero${heroOut ? ' rk-hero--out' : ''}`}>
+            <div className="rk-hero__head">
+              <span className="rk-hero__label">
+                {heroQualified
+                  ? 'Your Result'
+                  : heroOut
+                    ? 'You Finished'
+                    : isFinished
+                      ? 'Last Recorded Stack'
+                      : 'Your Current Position'}
+              </span>
+              <span className="rk-hero__head-right">
+                {heroAvgPct && (
+                  <span className={`tl-badge${heroAboveAvg ? '' : ' tl-badge--danger'}`}>
+                    {heroAvgPct}
+                  </span>
+                )}
+                <span className="rk-hero__rank">
+                  {heroQualified
+                    ? 'Qualified'
+                    : heroOut
+                      ? ordinal(hero.position || heroIndex + 1)
+                      : ordinal(activeRanks.get(hero.user_id) ?? heroIndex + 1)}
+                </span>
+              </span>
+            </div>
+            <div className="rk-hero__figures">
+              <span className="rk-hero__figure">
+                <span className="tl-stat__label">Chips</span>
+                <span className="tl-num tl-num--accent">{chips(heroStack)}</span>
+              </span>
+              <span className="rk-hero__figure">
+                <span className="tl-stat__label">Big Blinds</span>
+                <span className={`tl-num${heroBBInfo?.isShort ? ' rk-bb--short' : ''}`}>
+                  {heroBBInfo === null ? '-' : heroBBInfo.text.replace(/ BB$/, '')}
+                </span>
+              </span>
+              <span className="rk-hero__figure">
+                {/* The chip-leader gap, which the board could answer and never
+                  did. "Below average" tells a player they are behind; this
+                  tells them by how much, which is the number they act on. */}
+                <span className="tl-stat__label">
+                  {heroQualified
+                    ? 'Outcome'
+                    : heroOut
+                      ? 'Versus Average'
+                      : heroLeaderGap === 0
+                        ? 'Chip Lead'
+                        : 'Off The Lead'}
+                </span>
+                {heroQualified ? (
+                  <span className="tl-badge tl-badge--good">Qualified</span>
+                ) : heroOut ? (
+                  <span className="tl-badge tl-badge--mute">Out</span>
+                ) : heroLeaderGap === 0 ? (
+                  <span className="tl-badge tl-badge--good">
+                    {isFinished ? 'Last Recorded' : 'You Lead'}
+                  </span>
+                ) : (
+                  <span className={`tl-num${heroAboveAvg ? '' : ' rk-hero__behind'}`}>
+                    {stackChips(heroLeaderGap)}
+                  </span>
+                )}
+              </span>
+            </div>
+          </div>
+        ))}
 
       {/* ── Followed player pin: shown when rail-birding a player from the felt ── */}
       {followedRow && (
@@ -1581,16 +1638,8 @@ function RankingTabForTournament({
                   pulseDir={pulse?.dir ?? 0}
                   pulseAmount={pulse?.amount ?? 0}
                   rankDelta={rankDelta}
-                  awardLabel={
-                    isSatellite && isFinished && Number(entry.prize) > 0
-                      ? satelliteAwardLabel(
-                          awardEvidence.awardFor(entry.user_id, entry.prize, entry.position),
-                          Number(entry.prize),
-                          (value) => formatPrizeAtUnit(value, awardUnitCents),
-                          moneySuffixAtUnit(awardUnitCents)
-                        )
-                      : undefined
-                  }
+                  awardLabel={awardFor(entry)}
+                  awardUnitCents={awardUnitCents}
                   eventRunning={
                     eventRunning && !!entry.table_id && openTableIds.has(entry.table_id)
                   }

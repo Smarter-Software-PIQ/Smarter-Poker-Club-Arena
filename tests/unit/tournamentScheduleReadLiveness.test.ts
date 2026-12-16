@@ -53,6 +53,33 @@ describe('schedule reads preserve unknown outcomes', () => {
   });
 });
 describe('schedule acknowledgements require a positive receipt', () => {
+  it.each(['activate', 'edit'])(
+    'routes unreviewed %s requests to the weekly review',
+    async (action) => {
+      const rpc = vi
+        .spyOn(supabase, 'rpc')
+        .mockClear()
+        .mockReturnValue(
+          scheduleRpcResponse({
+            data: null,
+            error: { code: '55000', message: 'mtt_week_review_required' },
+          }) as never
+        );
+      await expect(
+        action === 'activate'
+          ? tournamentScheduleService.setActive('schedule', true)
+          : tournamentScheduleService.upsert({
+              id: 'schedule',
+              clubId: 'club',
+              name: 'Daily',
+              daysOfWeek: [1],
+              startTimesUtc: ['18:00'],
+              config: { type: 'mtt' },
+            })
+      ).rejects.toThrow(/Tournament Branding Studio.*Duplicate Weekly Schedule/);
+      expect(rpc).toHaveBeenCalledTimes(1);
+    }
+  );
   it.each(['activate', 'deactivate'])('rejects a malformed %s receipt', async (action) => {
     vi.spyOn(supabase, 'rpc').mockReturnValue(
       scheduleRpcResponse({ data: { ok: 'false' }, error: null } as never) as never

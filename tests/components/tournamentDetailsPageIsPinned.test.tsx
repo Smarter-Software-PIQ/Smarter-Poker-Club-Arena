@@ -499,7 +499,8 @@ describe('the tournament details page prints the same figures, words and control
             "1,200",
             "5,000 GTD",
             "0",
-            "Lv 6",
+            "End Of Level 6",
+            "Hourly At :55",
             "110 (100 + 10)",
             "20,000 · 100 BB",
             "7 Min",
@@ -513,6 +514,10 @@ describe('the tournament details page prints the same figures, words and control
             "data-length=short",
             "data-event-tone=open",
             "data-testid=tournament-invite-btn",
+            "data-current=true",
+            "data-current=false",
+            "data-current=false",
+            "data-current=false",
             "data-testid=tournament-footer-invite-btn",
           ],
         },
@@ -547,7 +552,7 @@ describe('the tournament details page prints the same figures, words and control
           "role": null,
           "tab": "detail",
         },
-        "text": "Sunday Major 5,000 Guaranteed NLH Registering 110 Chips · 100 + 10 Invite 20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6 Deep Stack Sunday Event ID: a1b2c3d4 Details Satellites Blinds Ranking Entries Unions Tables Rewards Tournament Starts In <time> <date>, <time> - 0 Registered Buy-In 110 Chips Guaranteed 5,000 Entries 0 Starting Stack 20,000 Level 1 Blinds 100 / 200 Next 150 / 300 Late Reg Lv 6 Levels 7 Min Tables 0 Remaining 0 of 0 entries Avg Stack 20,000 Total Chips 0 Blinds Up - Prize Pool 1,200 5,000 GTD Eliminated 0 Event Timeline Registration Open Scheduled Start <date>, <time> Late Registration Lv 6 Freezeout Tournament Details Game NLH Buy-In 110 (100 + 10) Starting Stack 20,000 · 100 BB Structure Regular Levels 7 Min Rebuy None Late Registration Closes End Of Level 6 Add-On No Starts <date>, <time> Entries 0 Copy Link Graphic Register",
+        "text": "Sunday Major 5,000 Guaranteed NLH Registering 110 Chips · 100 + 10 Invite 20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6 Deep Stack Sunday Event ID: a1b2c3d4 Details Satellites Blinds Ranking Entries Unions Tables Rewards Tournament Starts In <time> <date>, <time> - 0 Registered Buy-In 110 Chips Guaranteed 5,000 Entries 0 Starting Stack 20,000 Level 1 Blinds 100 / 200 Next 150 / 300 Late Reg Lv 6 Levels 7 Min Tables 0 Remaining 0 of 0 entries Avg Stack 20,000 Total Chips 0 Blinds Up - Prize Pool 1,200 5,000 GTD Eliminated 0 Event Timeline Registration Open Registration Opens Open Now Scheduled Start <date>, <time> Late Registration End Of Level 6 Scheduled Breaks Hourly At :55 Final Table Awaiting Confirmation Completion When Play Ends Freezeout Tournament Details Game NLH Buy-In 110 (100 + 10) Starting Stack 20,000 · 100 BB Structure Regular Levels 7 Min Rebuy None Late Registration Closes End Of Level 6 Add-On No Starts <date>, <time> Entries 0 Copy Link Graphic Register",
       }
     `);
   });
@@ -598,7 +603,8 @@ describe('the tournament details page prints the same figures, words and control
             "1,200",
             "5,000 GTD",
             "0",
-            "Lv 6",
+            "End Of Level 6",
+            "Hourly At :55",
             "110 (100 + 10)",
             "20,000 · 100 BB",
             "7 Min",
@@ -612,6 +618,10 @@ describe('the tournament details page prints the same figures, words and control
             "data-length=short",
             "data-event-tone=open",
             "data-testid=tournament-invite-btn",
+            "data-current=true",
+            "data-current=false",
+            "data-current=false",
+            "data-current=false",
             "data-testid=tournament-footer-invite-btn",
           ],
         },
@@ -646,7 +656,7 @@ describe('the tournament details page prints the same figures, words and control
           "role": null,
           "tab": "detail",
         },
-        "text": "Sunday Major 5,000 Guaranteed NLH Registering 110 Chips · 100 + 10 Invite 20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6 Deep Stack Sunday Event ID: a1b2c3d4 Details Satellites Blinds Ranking Entries Unions Tables Rewards Tournament Starts In <time> <date>, <time> - 1 Registered Buy-In 110 Chips Guaranteed 5,000 Entries 1 Starting Stack 20,000 Level 1 Blinds 100 / 200 Next 150 / 300 Late Reg Lv 6 Levels 7 Min Tables 0 Remaining 1 of 1 entries Avg Stack 20,000 Total Chips 20,000 Blinds Up - Prize Pool 1,200 5,000 GTD Eliminated 0 Event Timeline Registration Open Scheduled Start <date>, <time> Late Registration Lv 6 Freezeout You Are In Tournament Details Game NLH Buy-In 110 (100 + 10) Starting Stack 20,000 · 100 BB Structure Regular Levels 7 Min Rebuy None Late Registration Closes End Of Level 6 Add-On No Starts <date>, <time> Entries 1 Copy Link Graphic Unregister",
+        "text": "Sunday Major 5,000 Guaranteed NLH Registering 110 Chips · 100 + 10 Invite 20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6 Deep Stack Sunday Event ID: a1b2c3d4 Details Satellites Blinds Ranking Entries Unions Tables Rewards Tournament Starts In <time> <date>, <time> - 1 Registered Buy-In 110 Chips Guaranteed 5,000 Entries 1 Starting Stack 20,000 Level 1 Blinds 100 / 200 Next 150 / 300 Late Reg Lv 6 Levels 7 Min Tables 0 Remaining 1 of 1 entries Avg Stack 20,000 Total Chips 20,000 Blinds Up - Prize Pool 1,200 5,000 GTD Eliminated 0 Event Timeline Registration Open Registration Opens Open Now Scheduled Start <date>, <time> Late Registration End Of Level 6 Scheduled Breaks Hourly At :55 Final Table Awaiting Confirmation Completion When Play Ends Freezeout You Are In Tournament Details Game NLH Buy-In 110 (100 + 10) Starting Stack 20,000 · 100 BB Structure Regular Levels 7 Min Rebuy None Late Registration Closes End Of Level 6 Add-On No Starts <date>, <time> Entries 1 Copy Link Graphic Unregister",
       }
     `);
   });
@@ -713,6 +723,8 @@ describe('the tournament details page prints the same figures, words and control
             "4,400",
             "5,000 GTD",
             "0",
+            "30 Min After Start · Estimated <date>, <time> <zone>",
+            "Hourly At :55",
             "110 (100 + 10)",
             "20,000 · 100 BB",
             "7 Min",
@@ -728,6 +740,10 @@ describe('the tournament details page prints the same figures, words and control
             "data-length=short",
             "data-event-tone=live",
             "data-testid=tournament-invite-btn",
+            "data-current=false",
+            "data-current=true",
+            "data-current=false",
+            "data-current=false",
             "data-testid=tournament-footer-invite-btn",
           ],
         },
@@ -763,7 +779,7 @@ describe('the tournament details page prints the same figures, words and control
           "role": null,
           "tab": "detail",
         },
-        "text": "Sunday Major 5,000 Guaranteed NLH Late Registration 110 Chips · 100 + 10 Invite 20,000 Starting Stack · 7 Min Levels Deep Stack Sunday Event ID: a1b2c3d4 Late Register 25 Mins Remaining WATCH Details Satellites Blinds Ranking Entries Unions Tables Rewards Late Reg Ends In <time> Running Since <date>, <time> Blinds 150 / 300 No Ante Next - Buy-In 110 Chips Guaranteed 5,000 Entries 0 Starting Stack 20,000 Remaining 0 of 0 entries Avg Stack 20,000 Total Chips 0 Tables 1 Level 2 Blinds Up <time> Late Reg 30m Prize Pool 4,400 5,000 GTD Eliminated 0 Event Timeline Late Registration Scheduled Start <date>, <time> Actual Start <date>, <time> Late Registration Estimated Close <date>, <time> Tables In Play One Table Remaining Freezeout Tournament Details Game NLH Buy-In 110 (100 + 10) Starting Stack 20,000 · 100 BB Structure Regular Levels 7 Min Rebuy None Late Registration Closes 30 Min After Start · Estimated <date>, <time> <zone> Add-On No Started <date>, <time> Entries 0 Running Time 0h 5m 0s Copy Link Graphic Late Register 25 Mins Remaining",
+        "text": "Sunday Major 5,000 Guaranteed NLH Late Registration 110 Chips · 100 + 10 Invite 20,000 Starting Stack · 7 Min Levels Deep Stack Sunday Event ID: a1b2c3d4 Late Register 25 Mins Remaining WATCH Details Satellites Blinds Ranking Entries Unions Tables Rewards Late Reg Ends In <time> Running Since <date>, <time> Blinds 150 / 300 No Ante Next - Buy-In 110 Chips Guaranteed 5,000 Entries 0 Starting Stack 20,000 Remaining 0 of 0 entries Avg Stack 20,000 Total Chips 0 Tables 1 Level 2 Blinds Up <time> Late Reg 30m Prize Pool 4,400 5,000 GTD Eliminated 0 Event Timeline Late Registration Registration Opens Opening Time Not Recorded Scheduled Start <date>, <time> Actual Start <date>, <time> Late Registration 30 Min After Start · Estimated <date>, <time> <zone> Scheduled Breaks Hourly At :55 Final Table Awaiting Confirmation Completion When Play Ends Freezeout Tournament Details Game NLH Buy-In 110 (100 + 10) Starting Stack 20,000 · 100 BB Structure Regular Levels 7 Min Rebuy None Late Registration Closes 30 Min After Start · Estimated <date>, <time> <zone> Add-On No Started <date>, <time> Entries 0 Running Time 0h 5m 0s Copy Link Graphic Late Register 25 Mins Remaining",
       }
     `);
   });
@@ -821,6 +837,8 @@ describe('the tournament details page prints the same figures, words and control
             "4,400",
             "5,000 GTD",
             "0",
+            "Closed · End Of Level 6",
+            "Hourly At :55",
             "31,500",
             "110 (100 + 10)",
             "20,000 · 100 BB",
@@ -837,6 +855,10 @@ describe('the tournament details page prints the same figures, words and control
             "data-event-tone=live",
             "data-testid=tournament-invite-btn",
             "data-discover=true",
+            "data-current=false",
+            "data-current=false",
+            "data-current=false",
+            "data-current=false",
             "data-testid=tournament-footer-invite-btn",
           ],
         },
@@ -869,7 +891,7 @@ describe('the tournament details page prints the same figures, words and control
           "role": null,
           "tab": "detail",
         },
-        "text": "Sunday Major 5,000 Guaranteed NLH Running 110 Chips · 100 + 10 Invite 20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6 Deep Stack Sunday Event ID: a1b2c3d4 TAKE SEAT Details Satellites Blinds Ranking Entries Unions Tables Rewards Registration Closed - Running Since <date>, <time> Blinds - Current Blinds Unavailable Next - Buy-In 110 Chips Guaranteed 5,000 Entries 1 Starting Stack 20,000 Remaining 1 of 1 entries Avg Stack 31,500 Total Chips 31,500 Tables 1 Level 10 Blinds Up <time> Late Reg Closed Prize Pool 4,400 5,000 GTD Eliminated 0 Event Timeline Running Scheduled Start <date>, <time> Actual Start <date>, <time> Late Registration Closed Tables In Play One Table Remaining Your Stack 31,500 Your Ranking Freezeout You Are In Tournament Details Game NLH Buy-In 110 (100 + 10) Starting Stack 20,000 · 100 BB Structure Regular Levels 7 Min Rebuy None Late Registration Closes Closed · End Of Level 6 Add-On No Started <date>, <time> Entries 1 Running Time 1h 30m 0s Copy Link Graphic",
+        "text": "Sunday Major 5,000 Guaranteed NLH Running 110 Chips · 100 + 10 Invite 20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6 Deep Stack Sunday Event ID: a1b2c3d4 TAKE SEAT Details Satellites Blinds Ranking Entries Unions Tables Rewards Registration Closed - Running Since <date>, <time> Blinds - Current Blinds Unavailable Next - Buy-In 110 Chips Guaranteed 5,000 Entries 1 Starting Stack 20,000 Remaining 1 of 1 entries Avg Stack 31,500 Total Chips 31,500 Tables 1 Level 10 Blinds Up <time> Late Reg Closed Prize Pool 4,400 5,000 GTD Eliminated 0 Event Timeline Running Registration Opens Opening Time Not Recorded Scheduled Start <date>, <time> Actual Start <date>, <time> Late Registration Closed · End Of Level 6 Scheduled Breaks Hourly At :55 Final Table Awaiting Confirmation Your Stack 31,500 Completion When Play Ends Your Ranking Freezeout You Are In Tournament Details Game NLH Buy-In 110 (100 + 10) Starting Stack 20,000 · 100 BB Structure Regular Levels 7 Min Rebuy None Late Registration Closes Closed · End Of Level 6 Add-On No Started <date>, <time> Entries 1 Running Time 1h 30m 0s Copy Link Graphic",
       }
     `);
   });
@@ -926,6 +948,8 @@ describe('the tournament details page prints the same figures, words and control
             "4,400",
             "5,000 GTD",
             "1",
+            "Closed · End Of Level 6",
+            "Hourly At :55",
             "110 (100 + 10)",
             "20,000 · 100 BB",
             "7 Min",
@@ -940,6 +964,10 @@ describe('the tournament details page prints the same figures, words and control
             "data-length=short",
             "data-event-tone=live",
             "data-testid=tournament-invite-btn",
+            "data-current=false",
+            "data-current=false",
+            "data-current=false",
+            "data-current=false",
             "data-testid=tournament-footer-invite-btn",
           ],
         },
@@ -972,7 +1000,7 @@ describe('the tournament details page prints the same figures, words and control
           "role": null,
           "tab": "detail",
         },
-        "text": "Sunday Major 5,000 Guaranteed NLH Running 110 Chips · 100 + 10 Invite 20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6 Deep Stack Sunday Event ID: a1b2c3d4 ELIMINATED WATCH Details Satellites Blinds Ranking Entries Unions Tables Rewards Registration Closed - Running Since <date>, <time> Blinds - Current Blinds Unavailable Next - Buy-In 110 Chips Guaranteed 5,000 Entries 1 Starting Stack 20,000 Remaining 0 of 1 entries Avg Stack 20,000 Total Chips 20,000 Tables 1 Level 10 Blinds Up <time> Late Reg Closed Prize Pool 4,400 5,000 GTD Eliminated 1 Event Timeline Running Scheduled Start <date>, <time> Actual Start <date>, <time> Late Registration Closed Tables In Play One Table Remaining Freezeout You Are In Tournament Details Game NLH Buy-In 110 (100 + 10) Starting Stack 20,000 · 100 BB Structure Regular Levels 7 Min Rebuy None Late Registration Closes Closed · End Of Level 6 Add-On No Started <date>, <time> Entries 1 Running Time 1h 30m 0s Copy Link Graphic",
+        "text": "Sunday Major 5,000 Guaranteed NLH Running 110 Chips · 100 + 10 Invite 20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6 Deep Stack Sunday Event ID: a1b2c3d4 ELIMINATED WATCH Details Satellites Blinds Ranking Entries Unions Tables Rewards Registration Closed - Running Since <date>, <time> Blinds - Current Blinds Unavailable Next - Buy-In 110 Chips Guaranteed 5,000 Entries 1 Starting Stack 20,000 Remaining 0 of 1 entries Avg Stack 20,000 Total Chips 20,000 Tables 1 Level 10 Blinds Up <time> Late Reg Closed Prize Pool 4,400 5,000 GTD Eliminated 1 Event Timeline Running Registration Opens Opening Time Not Recorded Scheduled Start <date>, <time> Actual Start <date>, <time> Late Registration Closed · End Of Level 6 Scheduled Breaks Hourly At :55 Final Table Awaiting Confirmation Completion When Play Ends Freezeout Tournament Details Game NLH Buy-In 110 (100 + 10) Starting Stack 20,000 · 100 BB Structure Regular Levels 7 Min Rebuy None Late Registration Closes Closed · End Of Level 6 Add-On No Started <date>, <time> Entries 1 Running Time 1h 30m 0s Copy Link Graphic",
       }
     `);
   });
@@ -1016,6 +1044,9 @@ describe('the tournament details page prints the same figures, words and control
             "0",
             "4,400",
             "5,000 GTD",
+            "Closed · End Of Level 6",
+            "Hourly At :55",
+            "4h 50m 0s",
             "110 (100 + 10)",
             "20,000 · 100 BB",
             "7 Min",
@@ -1030,6 +1061,10 @@ describe('the tournament details page prints the same figures, words and control
             "data-length=short",
             "data-event-tone=done",
             "data-testid=tournament-invite-btn",
+            "data-current=false",
+            "data-current=false",
+            "data-current=false",
+            "data-current=false",
             "data-testid=tournament-footer-invite-btn",
           ],
         },
@@ -1061,7 +1096,7 @@ describe('the tournament details page prints the same figures, words and control
           "role": null,
           "tab": "detail",
         },
-        "text": "Sunday Major 5,000 Guaranteed NLH Completed 110 Chips · 100 + 10 Invite 20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6 Deep Stack Sunday Event ID: a1b2c3d4 Completed Details Satellites Blinds Ranking Entries Unions Tables Rewards Final Results 0 Entries Results Are Being Finalised Check Back In A Moment Entries 0 Prize Pool 4,400 5,000 GTD Places Paid - Event Timeline Completed Scheduled Start <date>, <time> Actual Start <date>, <time> Finish Time <date>, <time> Final Standings View Rewards Freezeout Tournament Details Game NLH Buy-In 110 (100 + 10) Starting Stack 20,000 · 100 BB Structure Regular Levels 7 Min Rebuy None Late Registration Closes Closed · End Of Level 6 Add-On No Ended <date>, <time> Entries 0 Running Time 4h 50m 0s Copy Link Graphic",
+        "text": "Sunday Major 5,000 Guaranteed NLH Completed 110 Chips · 100 + 10 Invite 20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6 Deep Stack Sunday Event ID: a1b2c3d4 Completed Details Satellites Blinds Ranking Entries Unions Tables Rewards Final Results 0 Entries Results Are Being Finalised Check Back In A Moment Entries 0 Prize Pool 4,400 5,000 GTD Places Paid - Event Timeline Completed Registration Opens Opening Time Not Recorded Scheduled Start <date>, <time> Actual Start <date>, <time> Late Registration Closed · End Of Level 6 Scheduled Breaks Hourly At :55 Final Table No Recorded Transition Finish Time <date>, <time> Event Duration 4h 50m 0s Final Standings View Rewards Freezeout Tournament Details Game NLH Buy-In 110 (100 + 10) Starting Stack 20,000 · 100 BB Structure Regular Levels 7 Min Rebuy None Late Registration Closes Closed · End Of Level 6 Add-On No Ended <date>, <time> Entries 0 Running Time 4h 50m 0s Copy Link Graphic",
       }
     `);
   });
@@ -1230,7 +1265,8 @@ describe('the tournament details page prints the same figures, words and control
             "1,200",
             "5,000 GTD",
             "0",
-            "Lv 6",
+            "End Of Level 6",
+            "Hourly At :55",
             "110 (100 + 10)",
             "20,000 · 100 BB",
             "7 Min",
@@ -1244,6 +1280,10 @@ describe('the tournament details page prints the same figures, words and control
             "data-length=short",
             "data-event-tone=open",
             "data-testid=tournament-invite-btn",
+            "data-current=true",
+            "data-current=false",
+            "data-current=false",
+            "data-current=false",
             "data-testid=tournament-footer-invite-btn",
           ],
         },
@@ -1279,7 +1319,7 @@ describe('the tournament details page prints the same figures, words and control
           "role": null,
           "tab": "detail",
         },
-        "text": "Sunday Major 5,000 Guaranteed NLH Registering 110 Chips · 100 + 10 Invite 20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6 Deep Stack Sunday Event ID: a1b2c3d4 Details Satellites Blinds Ranking Entries Unions Tables Rewards Tournament Starts In <time> <date>, <time> - 0 Registered Buy-In 110 Chips Guaranteed 5,000 Entries 0 Starting Stack 20,000 Level 1 Blinds 100 / 200 Next 150 / 300 Late Reg Lv 6 Levels 7 Min Tables 0 Remaining 0 of 0 entries Avg Stack 20,000 Total Chips 0 Blinds Up - Prize Pool 1,200 5,000 GTD Eliminated 0 Event Timeline Registration Open Scheduled Start <date>, <time> Late Registration Lv 6 Freezeout Tournament Details Game NLH Buy-In 110 (100 + 10) Starting Stack 20,000 · 100 BB Structure Regular Levels 7 Min Rebuy None Late Registration Closes End Of Level 6 Add-On No Starts <date>, <time> Entries 0 Copy Link Graphic Register",
+        "text": "Sunday Major 5,000 Guaranteed NLH Registering 110 Chips · 100 + 10 Invite 20,000 Starting Stack · 7 Min Levels · Late Reg Through Lv 6 Deep Stack Sunday Event ID: a1b2c3d4 Details Satellites Blinds Ranking Entries Unions Tables Rewards Tournament Starts In <time> <date>, <time> - 0 Registered Buy-In 110 Chips Guaranteed 5,000 Entries 0 Starting Stack 20,000 Level 1 Blinds 100 / 200 Next 150 / 300 Late Reg Lv 6 Levels 7 Min Tables 0 Remaining 0 of 0 entries Avg Stack 20,000 Total Chips 0 Blinds Up - Prize Pool 1,200 5,000 GTD Eliminated 0 Event Timeline Registration Open Registration Opens Open Now Scheduled Start <date>, <time> Late Registration End Of Level 6 Scheduled Breaks Hourly At :55 Final Table Awaiting Confirmation Completion When Play Ends Freezeout Tournament Details Game NLH Buy-In 110 (100 + 10) Starting Stack 20,000 · 100 BB Structure Regular Levels 7 Min Rebuy None Late Registration Closes End Of Level 6 Add-On No Starts <date>, <time> Entries 0 Copy Link Graphic Register",
       }
     `);
   });

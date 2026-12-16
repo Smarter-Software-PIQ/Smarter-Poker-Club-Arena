@@ -454,6 +454,30 @@ it('keeps the original host and receipt for recovery and never turns an old form
   expect(db.rpc).toHaveBeenCalledTimes(2);
 });
 
+it('refuses a separate stage argument only for fresh coded events, preserving accepted receipts', async () => {
+  const db = authority();
+  const event = { ...config(), isPrivate: true, mttEntryHash: 'a'.repeat(64) };
+  const plan = {
+    time_zone: 'UTC',
+    stages: [
+      { stage_no: 1, scheduled_start_utc: null, end_after_level: 20 },
+      { stage_no: 2, scheduled_start_utc: '2099-12-02T12:00:00Z', end_after_level: null },
+    ],
+  };
+  await expect(tournamentService.createTournament(club, event, plan)).rejects.toThrow(
+    'Private Entry'
+  );
+  await expect(
+    tournamentService.createTournamentWithSatellites(club, event, [config()])
+  ).rejects.toThrow('Private Entry');
+  expect(db.rpc).not.toHaveBeenCalled();
+  await expect(tournamentService.createTournament(club, event)).rejects.toThrow();
+  await tournamentService.createTournament(club, event, plan);
+  expect(db.rpc.mock.calls[0]).toEqual(db.rpc.mock.calls[1]);
+  expect(db.rpc.mock.calls[0][0]).toBe('create_private_mtt_request');
+  expect(db.accepted.size).toBe(1);
+});
+
 it('binds a private code fingerprint to the original keyed request across a lost response', async () => {
   const db = authority();
   const event = { ...config(), isPrivate: true, mttEntryHash: 'a'.repeat(64) };
@@ -485,6 +509,7 @@ it.each([
     'Private Entry Is Unavailable',
   ],
   ['42501', 'branding_default_locked', { mttArtwork: { theme: 'major' } }, 'Clear All Artwork'],
+  ['42501', 'mtt_operator_permission_denied', {}, 'Tournament Permissions'],
   ['42501', 'branding_editor_restricted', { mttArtwork: { theme: 'major' } }, 'Clear All Artwork'],
   ['22023', 'invalid_mtt_artwork', { mttArtwork: { theme: 'major' } }, 'Clear All Artwork'],
   [

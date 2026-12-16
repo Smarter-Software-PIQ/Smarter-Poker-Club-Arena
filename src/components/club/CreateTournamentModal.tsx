@@ -30,7 +30,8 @@ import { reportError } from '../../utils/errorReporter';
 import { supabase } from '../../lib/supabase';
 import { holdUnsavedWork } from '../../lib/navigationGuard';
 import { MttCreatorReview } from '../tournament/MttCreatorReview';
-import { localStartProblem } from '../../lib/mttCreatorVersions';
+import { inspectSchedule, reviewSchedule } from '../../utils/mttScheduleReview';
+import { localStartProblem, registrationDeadlineProblem } from '../../lib/mttCreatorVersions';
 import DayScheduleEditor from '../tournament/DayScheduleEditor';
 import { usePlatformCapability } from '../../hooks/usePlatformCapability';
 import {
@@ -910,6 +911,33 @@ export default function CreateTournamentModal({
     setLateRegLevels('8');
   };
 
+  const scheduleForSave = (): WeeklyScheduleValue =>
+    repeatsWeekly
+      ? {
+          ...schedule,
+          mode: 'times',
+          intervalMinutes: schedule.intervalMinutes,
+          ...weeklySlotFromStart(),
+        }
+      : scheduleCadence === 'weekly'
+        ? schedule
+        : // Daily and Monthly run at set times on every day; the monthly
+          // day filter is the spawner's. An interval can never ride along.
+          { ...schedule, mode: 'times', daysOfWeek: EVERY_DAY_OF_WEEK };
+
+  const scheduleForReview = (value: WeeklyScheduleValue) =>
+    reviewSchedule(
+      {
+        schedule: value,
+        configKeys: {
+          recurrenceCadence: scheduleCadence,
+          recurrenceDayOfMonth: scheduleDayOfMonth,
+        },
+      },
+      scheduleTimeZone,
+      savedSchedule.current?.scope === scheduleScope ? savedSchedule.current.id : undefined
+    );
+
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     /* A REF, BEFORE ANYTHING IS AWAITED. `isSubmitting` is state and does not
@@ -974,6 +1002,13 @@ export default function CreateTournamentModal({
         }
       }
 
+      if (!isFixedCategory && !originalXmttRequestId) {
+        const cutoff = registrationDeadlineProblem(lateRegLevels);
+        if (cutoff) {
+          toast.error(cutoff);
+          return;
+        }
+      }
       // ── Satellite validation: without a target it silently becomes a cash
       // payout, defeating the point (winners should earn seats). ──
       if (
@@ -1080,18 +1115,7 @@ export default function CreateTournamentModal({
       // Repeats Weekly: the slot is the start time's own weekday and hour,
       // read at submit so a start time changed after the box was ticked still
       // wins. The event is spawner-owned (no hand-made first instance).
-      const effectiveSchedule: WeeklyScheduleValue = repeatsWeekly
-        ? {
-            ...schedule,
-            mode: 'times',
-            intervalMinutes: schedule.intervalMinutes,
-            ...weeklySlotFromStart(),
-          }
-        : scheduleCadence === 'weekly'
-          ? schedule
-          : // Daily and Monthly run at set times on every day; the monthly
-            // day filter is the spawner's. An interval can never ride along.
-            { ...schedule, mode: 'times', daysOfWeek: EVERY_DAY_OF_WEEK };
+      const effectiveSchedule = scheduleForSave();
       const effectiveScheduleEnabled = scheduleEnabled || repeatsWeekly;
       const effectiveCadence: 'daily' | 'weekly' | 'monthly' = repeatsWeekly
         ? 'weekly'
@@ -1295,6 +1319,22 @@ export default function CreateTournamentModal({
         });
         if (!result.ok) throw new Error(result.message);
         sealedPlan = result.plan;
+      }
+
+      // Refresh the exact submission after retained requests have been
+      // reconciled, including submits before the preview debounce fires.
+      if (!isFixedCategory && !originalXmttRequestId) {
+        const note = await inspectSchedule(clubId, unionId, {
+          name,
+          start: effectiveStartTimeMode === 'scheduled' ? startTime.toISOString() : '',
+          schedule: effectiveScheduleEnabled ? scheduleForReview(effectiveSchedule) : undefined,
+        });
+        if (!isCurrent()) return;
+        if (note) toast.warning?.(note);
+        if (startTimeMode === 'scheduled' && startTimeIsPast(startTime)) {
+          toast.error(TOURNAMENT_CREATE_ERRORS.start_time_in_past);
+          return;
+        }
       }
 
       // ── Weekly recurring schedule (2026-08-22): save the recurrence with
@@ -1828,8 +1868,14 @@ export default function CreateTournamentModal({
                 preview={previewEvent}
                 restore={restoreVersion}
                 recurring={recurrence !== 'none'}
+                scheduleOnly={repeatsWeekly || startTimeMode === 'schedule_only'}
+                schedule={
+                  scheduleEnabled || repeatsWeekly
+                    ? scheduleForReview(scheduleForSave())
+                    : undefined
+                }
                 levels={effectiveBlinds.length}
-                entryWindow={Number(lateRegLevels)}
+                entryWindow={lateRegLevels}
                 fee={split.fee}
                 issue={canSubmit ? null : 'Check The Required Fields Before Publishing.'}
               />

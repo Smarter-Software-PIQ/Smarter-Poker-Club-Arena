@@ -135,3 +135,12 @@
   height: 100%;
   object-fit: contain;
 }
+
+.mtt-designer__gallery picture,
+.mtt-objects-grid picture {
+  display: block;
+  width: 100%;
+}
+.mtt-objects-grid picture {
+  height: 100%;
+}

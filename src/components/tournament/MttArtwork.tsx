@@ -184,7 +184,9 @@ export function MttArtwork({
         ? 'cancelled'
         : t.on_break && ['running', 'late_reg'].includes(rawStatus)
           ? 'break'
-          : rawStatus;
+          : t.final_table_triggered === true && ['running', 'late_reg'].includes(rawStatus)
+            ? 'final_table'
+            : rawStatus;
   const motion = ['break', 'cancelled', 'canceled'].includes(status)
     ? 0
     : (art.motion ?? automaticMotion(status, t));

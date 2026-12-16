@@ -341,30 +341,34 @@ it('recovers the exact old member-hosted schedule before using the union for a n
   );
 });
 
-it.each(['branding_default_locked', 'branding_editor_restricted', 'fixed_board_artwork_locked'])(
-  'allows correcting schedule artwork after rollback (%s)',
-  async (message) => {
-    const rpc = vi
-      .spyOn(db.supabase, 'rpc')
-      .mockReset()
-      .mockReturnValueOnce(
-        scheduleRpcResponse({ data: null, error: { code: '42501', message } }) as never
-      )
-      .mockImplementationOnce((_name, args) => scheduleReceipt(args, 'schedule') as never);
-    await expect(
-      tournamentScheduleService.upsert({
-        ...draft,
-        config: { ...draft.config, mttArtwork: { theme: 'major' } },
-      })
-    ).rejects.toThrow('Clear All Artwork');
-    sessionStorage.clear();
-    await expect(tournamentScheduleService.upsert(draft)).resolves.toBe('schedule');
-    expect(rpc.mock.calls[1][1]).toMatchObject({
-      p_request_id: (rpc.mock.calls[0][1] as any).p_request_id,
-    });
-    expect((rpc.mock.calls[1][1] as any).p_schedule.config).not.toHaveProperty('mttArtwork');
-  }
-);
+it.each([
+  'branding_default_locked',
+  'branding_editor_restricted',
+  'fixed_board_artwork_locked',
+  'mtt_operator_permission_denied',
+])('allows correcting a schedule after rollback (%s)', async (message) => {
+  const rpc = vi
+    .spyOn(db.supabase, 'rpc')
+    .mockReset()
+    .mockReturnValueOnce(
+      scheduleRpcResponse({ data: null, error: { code: '42501', message } }) as never
+    )
+    .mockImplementationOnce((_name, args) => scheduleReceipt(args, 'schedule') as never);
+  await expect(
+    tournamentScheduleService.upsert({
+      ...draft,
+      config: { ...draft.config, mttArtwork: { theme: 'major' } },
+    })
+  ).rejects.toThrow(
+    message === 'mtt_operator_permission_denied' ? 'Tournament Permissions' : 'Clear All Artwork'
+  );
+  sessionStorage.clear();
+  await expect(tournamentScheduleService.upsert(draft)).resolves.toBe('schedule');
+  expect(rpc.mock.calls[1][1]).toMatchObject({
+    p_request_id: (rpc.mock.calls[0][1] as any).p_request_id,
+  });
+  expect((rpc.mock.calls[1][1] as any).p_schedule.config).not.toHaveProperty('mttArtwork');
+});
 
 it('retains schedule settings after an unrelated permissions error', async () => {
   const rpc = vi

@@ -107,3 +107,26 @@
   margin: 4px 0 12px;
   font-size: 14px;
 }
+
+.mtt-access-list {
+  display: grid;
+  gap: 4px;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 212px), 1fr));
+}
+.mtt-access-list label {
+  display: flex;
+  align-items: center;
+  min-height: 44px;
+  gap: 10px;
+}
+.mtt-access :is(summary, p, pre) {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+  text-transform: none;
+}
+.mtt-access pre {
+  font-size: 14px;
+  padding: 10px;
+  background: #061320;
+  color: #e4f2ff;
+}

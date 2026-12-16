@@ -301,24 +301,75 @@ BEGIN
     -- Aggregate existing linked alerts only. Never expose alert payloads or run
     -- settlement/reconciliation from a presentation request. Non-staff get null.
     IF public.fn_is_platform_admin() IS TRUE THEN
+      -- Some detectors publish only a sample of affected games. Match each
+      -- reference to the authoritative event before counting the alert once.
+      -- Never use the alert's global totals or a submitted club as scope.
+      WITH candidates AS (
+        SELECT a.id,a.source,a.context,
+          CASE
+            WHEN a.source='fn_uncollected_entry_check' THEN a.context->'worst'
+            WHEN a.source='fn_tournament_rake_settlement_check' THEN a.context->'sample_games'
+            WHEN a.source IN ('FeeReconciler.double_paid_obligation','FeeReconciler.prize_disbursement')
+              THEN a.context->'rows'
+          END AS sample_rows
+        FROM public.financial_alerts a
+        WHERE NOT a.resolved AND (a.context ? 'tournament_id' OR a.source IN (
+          'fn_uncollected_entry_check','fn_tournament_rake_settlement_check',
+          'FeeReconciler.double_paid_obligation','FeeReconciler.prize_disbursement',
+          'FeeReconciler.queue_failed','FeeReconciler.exhausted','FeeReconciler.satellite_conservation'))
+          -- Escrow has a durable incident and an optional alert mirror.
+          AND a.source NOT IN ('drift_incident:fn_ca_escrow_balance_drift',
+                               'drift_incident:fn_ca_escrow_vs_counter_check')
+      ), linked AS (
+        SELECT DISTINCT a.id,a.source
+        FROM candidates a
+        CROSS JOIN LATERAL (
+          SELECT CASE
+            WHEN a.source IN ('FeeReconciler.queue_failed','FeeReconciler.exhausted')
+              THEN COALESCE(a.context->>'tournamentId',a.context->>'tournament_id')
+            WHEN a.source='FeeReconciler.satellite_conservation'
+              THEN COALESCE(a.context->>'satellite_id',a.context->>'tournament_id')
+            ELSE a.context->>'tournament_id'
+          END AS ref
+          UNION ALL
+          SELECT CASE WHEN a.source='fn_tournament_rake_settlement_check'
+            THEN r.value #>> '{}' ELSE r.value->>'tournament_id' END
+          FROM jsonb_array_elements(CASE WHEN jsonb_typeof(a.sample_rows)='array'
+            THEN a.sample_rows ELSE '[]'::jsonb END) r
+        ) refs
+        JOIN public.tournaments t ON t.id=CASE
+          WHEN refs.ref ~* '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$' THEN refs.ref::uuid END
+        WHERE t.club_id=p_club AND t.union_id IS NOT DISTINCT FROM p_union
+          AND t.tournament_type::text IN ('MTT','XMTT')
+      )
       SELECT jsonb_build_object('asOf',statement_timestamp(),
-        'openTournamentAlerts',count(t.id),'missedScheduleAlerts',count(s.id),
-        'entryAlerts',count(t.id) FILTER(WHERE a.source ~* '(registration|register|(^|[._:])entry([._:]|$))'),
-        'overlayAlerts',count(t.id) FILTER(WHERE a.source LIKE 'HorseOverlayGuard.%'))
-      INTO health
-      FROM public.financial_alerts a
-      LEFT JOIN public.tournaments t ON t.id=CASE
-        WHEN a.context->>'tournament_id' ~* '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
-          THEN (a.context->>'tournament_id')::uuid END
-        AND t.club_id=p_club AND t.union_id IS NOT DISTINCT FROM p_union
-        AND t.tournament_type::text IN ('MTT','XMTT')
-      LEFT JOIN public.tournament_schedules s ON s.id=CASE
-        WHEN a.context->>'schedule_id' ~* '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
-          THEN (a.context->>'schedule_id')::uuid END
-        AND a.source='ScheduledTournaments.occurrence_not_created'
-        AND s.club_id=p_club AND s.union_id IS NOT DISTINCT FROM p_union
-        AND smarter_private.mtt_schedule_artwork_allowed(s.config)
-      WHERE NOT a.resolved AND (a.context ? 'tournament_id' OR a.source='ScheduledTournaments.occurrence_not_created');
+        'openTournamentAlerts',count(*),
+        'entryAlerts',count(*) FILTER(WHERE a.source ~* '(registration|register|(^|[._:])entry([._:]|$))'),
+        'overlayAlerts',count(*) FILTER(WHERE a.source LIKE 'HorseOverlayGuard.%'),
+        'payoutAlerts',count(*) FILTER(WHERE a.source IN ('fn_tournament_payout_reconcile',
+          'Tournament.guarantee_not_met','FeeReconciler.double_paid_obligation',
+          'FeeReconciler.prize_disbursement','FeeReconciler.satellite_conservation')),
+        'feeAlerts',count(*) FILTER(WHERE a.source IN ('fn_tournament_rake_settlement_check',
+          'FeeReconciler.queue_failed','FeeReconciler.exhausted')),
+        'conservationAlerts',count(*) FILTER(WHERE a.source='fn_tournament_money_conservation'),
+        'escrowIncidents',(
+          SELECT count(*) FROM public.ca_drift_incidents i
+          JOIN public.tournaments t ON t.id=i.tournament_id
+          WHERE i.status<>'resolved' AND i.source IN ('fn_ca_escrow_vs_counter_check','fn_ca_escrow_balance_drift')
+            AND i.entity_type='tournament' AND i.entity_id=t.id
+            AND (i.club_id IS NULL OR i.club_id=t.club_id)
+            AND (i.union_id IS NULL OR i.union_id=t.union_id)
+            AND t.club_id=p_club AND t.union_id IS NOT DISTINCT FROM p_union
+            AND t.tournament_type::text IN ('MTT','XMTT')),
+        'missedScheduleAlerts',(
+          SELECT count(*) FROM public.financial_alerts f
+          JOIN public.tournament_schedules s ON s.id=CASE
+            WHEN f.context->>'schedule_id' ~* '^[a-f0-9]{8}(-[a-f0-9]{4}){3}-[a-f0-9]{12}$'
+              THEN (f.context->>'schedule_id')::uuid END
+          WHERE NOT f.resolved AND f.source='ScheduledTournaments.occurrence_not_created'
+            AND s.club_id=p_club AND s.union_id IS NOT DISTINCT FROM p_union
+            AND smarter_private.mtt_schedule_artwork_allowed(s.config)))
+      INTO health FROM linked a;
     END IF;
     RETURN (
       WITH items(kind,id,name,artwork,schedule_id,start_time,facts) AS (

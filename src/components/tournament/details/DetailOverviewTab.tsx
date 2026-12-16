@@ -1,10 +1,12 @@
+import { IconTrophy } from '../../icons/LobbyIcons';
+import { FinalTableResults } from './FinalTableResults';
 import { getAvatarWithFallback, handleAvatarImageError } from '../../../utils/avatarGenerator';
 import { SeriesPanel } from './SeriesPanel';
 import { linkedTournament } from './linkedTournament';
 import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
 import { useTournamentClockResume } from './useTournamentClockResume';
 import { DIAMOND_UNIT_CENTS } from '../../../../server/src/tournament/tournamentUnit';
-import { tournamentEntryTerms } from './entryTerms';
+import { hourlyBreakSchedule, tournamentEntryTerms } from './entryTerms';
 import { displayTotalPool } from '../../../utils/tournamentPrizeFunding';
 import {
   useSatelliteAwards,
@@ -17,6 +19,7 @@ import { tournamentEntryWindowOpen, tournamentInPlay } from '../../../utils/tour
 import { useTournamentHandForHand } from '../../../hooks/useTournamentHandForHand';
 import {
   readTournamentFormat,
+  isUnlimitedTournamentFormat,
   getTournamentEntryCapacity,
   tournamentClosingStatus,
   tournamentStartsWhenFull,
@@ -67,19 +70,17 @@ import {
  * announces itself once a second is a screen-reader denial-of-service.
  */
 
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { TournamentTabProps, NormalisedBlindLevel } from './types';
 import {
   chips,
   chipsCompact,
   stackChips,
   clockText,
-  effectivePlaceLadderPool,
   finishedFieldSummary,
   isPlayerLive,
   lastPaidPlace,
   ordinal,
-  placePrize,
   resolvePayoutStructure,
   tournamentRowUnitCents,
 } from './types';
@@ -391,12 +392,15 @@ export default function DetailOverviewTab({
      every prize, so a finished Diamond event read as though it had paid its
      winners in chips. Compact chips at a chip event, character for character
      as before; whole Diamonds at a Diamond one; the word follows the unit. */
-  const podiumPrize = (n: number) =>
-    `${
-      normalizeUnitCents(overviewUnitCents) === CHIP_UNIT_CENTS
-        ? chipsCompact(n)
-        : formatPrizeAtUnit(n, overviewUnitCents)
-    } ${moneyWordAtUnit(overviewUnitCents)}`;
+  const podiumPrize = useCallback(
+    (n: number) =>
+      `${
+        normalizeUnitCents(overviewUnitCents) === CHIP_UNIT_CENTS && Number.isInteger(n)
+          ? chipsCompact(n)
+          : formatPrizeAtUnit(n, overviewUnitCents)
+      } ${moneyWordAtUnit(overviewUnitCents)}`,
+    [overviewUnitCents]
+  );
 
   const isBountyEvent = Boolean(
     tournament?.is_bounty || tournament?.is_pko || tournament?.is_mystery_bounty
@@ -431,23 +435,12 @@ export default function DetailOverviewTab({
       ),
       places: safePositive(tournament?.prize_pool),
       bounties: safePositive(tournament?.bounty_pool),
-      ladder: effectivePlaceLadderPool(
-        tournament?.prize_pool,
-        tournament?.guaranteed_prize,
-        payoutStructure,
-        field.entries,
-        tournament?.bubble_protection === true,
-        safePositive(tournament?.buy_in_amount),
-        isSatellite,
-        tournament?.bounty_pool,
-        tournament?.total_rake,
-        tournament?.prize_pool_finalized === true
-      ),
       guarantee: safePositive(tournament?.guaranteed_prize),
     };
-  }, [tournament, field.entries, payoutStructure, isSatellite]);
+  }, [tournament]);
 
   const lateRegText = useMemo(() => {
+    void tick; // Re-evaluate the entry deadline on the clock heartbeat.
     if (isRunning && !tournamentEntryWindowOpen(tournament, serverNow())) return 'Closed';
     const levels = Number(tournament?.late_reg_levels ?? tournament?.rebuy_levels) || 0;
     const mins = Number(tournament?.late_reg_mins) || 0;
@@ -498,7 +491,7 @@ export default function DetailOverviewTab({
           sub: 'Qualified For Target',
         });
       } else {
-        const paid = finished.paid > 0 ? finished.paid : payoutStructure.length;
+        const paid = finished.paid;
         done.push({ key: 'paid', label: 'Places Paid', value: paid > 0 ? chips(paid) : '-' });
       }
       return done;
@@ -589,10 +582,12 @@ export default function DetailOverviewTab({
     isBountyEvent,
     tournament,
     finished,
-    payoutStructure,
   ]);
 
   /* ── Rule tags. One wrapping row; these were six separate paragraphs. ── */
+  const personalEntry = currentUserId
+    ? aliveList.find((player) => player.user_id === currentUserId)
+    : undefined;
   const tags = useMemo(() => {
     const t = tournament || ({} as Record<string, unknown>);
     const out: Array<{ label: string; kind: 'default' | 'action' | 'good' | 'danger' | 'mute' }> =
@@ -623,13 +618,15 @@ export default function DetailOverviewTab({
     if (t.ban_chat) out.push({ label: 'No Chat', kind: 'mute' });
     if (t.early_bird_enabled && Number(t.early_bird_chips) > 0)
       out.push({ label: `Early Bird +${chipsCompact(Number(t.early_bird_chips))}`, kind: 'good' });
-    if (isRegistered) out.push({ label: 'You Are In', kind: 'good' });
+    if (isRegistered && !closingStatus && (!isRunning || personalEntry))
+      out.push({ label: 'You Are In', kind: 'good' });
     return out;
-  }, [tournament, blindLevels, isRegistered, isSatellite]);
+  }, [tournament, blindLevels, isRegistered, isSatellite, closingStatus, isRunning, personalEntry]);
 
   /* ── The former label/value list, minus everything the stat grid already
         answers (prize pool, entries, late reg). ── */
   const info = useMemo<InfoItem[]>(() => {
+    void tick; // Keep time-based entry terms and duration in sync with the clock.
     const t = tournament || ({} as Record<string, unknown>);
     /* THE REBUY WINDOW IS READ, NOT ASSUMED (2026-10-04 review pass). This was
        `late_reg_levels ?? rebuy_levels ?? 8, || 8`: an event that configured
@@ -721,11 +718,7 @@ export default function DetailOverviewTab({
         value: startsWhenFull
           ? 'When Full'
           : shortDate(
-              isRunning || isCompleting
-                ? t.started_at
-                : isCompleted
-                  ? t.ended_at || t.started_at
-                  : t.start_time
+              isRunning || isCompleting ? t.started_at : isCompleted ? t.ended_at : t.start_time
             ),
       },
       { key: 'entries', label: 'Entries', value: chips(field.entries) },
@@ -872,6 +865,7 @@ export default function DetailOverviewTab({
     prize.places,
     prize.bounties,
     satellitePlan,
+    podiumPrize,
     clockPaused,
     maintenanceBreak.active,
     tick,
@@ -880,32 +874,19 @@ export default function DetailOverviewTab({
   /* ── Podium, for a finished event. ── */
   const podium = useMemo(() => {
     if (!isCompleted) return [];
-    /* The EFFECTIVE pool, not the raw one. Rewards prints first place off the
-       guarantee-floored figure; printing the raw `prize_pool` here made the two
-       tabs quote different money for the same finish on any overlay event. */
-    const pool = prize.ladder;
+    // A place ladder cannot establish a payment, especially after a deal.
     return (Array.isArray(entries) ? entries : [])
-      .filter((e) => typeof e.position === 'number' && (e.position as number) <= 3)
-      .sort((a, b) => (a.position || 99) - (b.position || 99))
-      .map((player) => {
-        const row = payoutStructure.find((p) => p.place === player.position);
-        // The whole structure, not one percentage: the last paid place absorbs
-        // the residual, so a place cannot be priced without the others.
-        const recorded = Number(player.prize);
-        return {
-          player,
-          prizeValue: isSatellite
-            ? Number.isFinite(recorded)
-              ? recorded
-              : 0
-            : Number.isFinite(recorded)
-              ? recorded
-              : row && pool !== null
-                ? placePrize(pool, payoutStructure, row.place, overviewUnitCents)
-                : 0,
-        };
-      });
-  }, [isCompleted, entries, payoutStructure, prize.ladder, overviewUnitCents, isSatellite]);
+      .filter(
+        (entry) =>
+          Number.isSafeInteger(entry.position) && entry.position! >= 1 && entry.position! <= 3
+      )
+      .sort((a, b) => a.position! - b.position!)
+      .map((player) => ({ player, prizeValue: player.prize }));
+  }, [isCompleted, entries]);
+  const champion =
+    !isSatellite && podium.filter(({ player }) => player.position === 1).length === 1
+      ? podium.find(({ player }) => player.position === 1 && player.status === 'winner')?.player
+      : undefined;
 
   /**
    * The runners-up list under the podium.
@@ -917,16 +898,9 @@ export default function DetailOverviewTab({
   const finishers = useMemo(() => {
     if (!isCompleted) return [];
     const list = Array.isArray(entries) ? entries : [];
-    /* "In The Money" has to mean it (2026-10-04). This listed the next ten
-       finishing positions whoever they were, so a satellite printed 10th,
-       11th and 12th - who won nothing - under "In The Money Behind Them".
-       Where prizes are recorded per player, only the paid ones are listed.
-       An event settled before prizes were recorded keeps the old list, since
-       there is nothing to tell paid from unpaid by. */
-    const prizesRecorded = list.some((e) => Number(e.prize) > 0);
     return list
       .filter((e) => typeof e.position === 'number' && (e.position as number) > 3)
-      .filter((e) => !prizesRecorded || Number(e.prize) > 0)
+      .filter((e) => Number(e.prize) > 0)
       .sort((a, b) => (a.position || 999) - (b.position || 999))
       .slice(0, 10);
   }, [isCompleted, entries]);
@@ -971,6 +945,14 @@ export default function DetailOverviewTab({
      types.ts: on a structure whose places do not run contiguously from 1, the
      count is a place that is not in the money, and hand-for-hand would start
      at the wrong point. */
+  const registeredAt = useMemo(
+    () =>
+      (entries || []).reduce((first, entry) => {
+        const stamp = Date.parse(entry.created_at || '');
+        return Number.isFinite(stamp) ? Math.min(first, stamp) : first;
+      }, Infinity),
+    [entries]
+  );
   const paidPositions = useMemo(() => lastPaidPlace(payoutStructure), [payoutStructure]);
 
   if (!tournament) {
@@ -1073,12 +1055,15 @@ export default function DetailOverviewTab({
               ? `${chips(field.entries)} Registered`
               : `${shortDate(tournament.start_time)} - ${chips(field.entries)} Registered`);
 
-  const personalEntry = currentUserId
-    ? aliveList.find((player) => player.user_id === currentUserId)
-    : undefined;
-  const nextBreak = blindLevels?.find(
-    (row, index) => row.isBreak && (!isRunning || index > level.index)
-  );
+  const finalTable =
+    isUnlimitedTournamentFormat(tournament) && tournament.final_table_triggered === true;
+  const breakRule = {
+    hourly: 'Hourly At :55',
+    none: 'No Hourly Breaks',
+    unknown: 'Schedule Unavailable',
+  }[hourlyBreakSchedule(tournament)];
+  const closeRule = info.find((item) => item.key === 'late-registration-closes')?.value;
+  const elapsed = info.find((item) => item.key === 'running-time')?.value;
   const addOn = info.find((item) => item.key === 'addon-when');
   const linkedEvent = linkedTournament(tournament, isSatellite);
   const eventPhase =
@@ -1086,7 +1071,7 @@ export default function DetailOverviewTab({
     (isBagged
       ? 'Bagged'
       : isRunning
-        ? clockPaused || level.isBreak
+        ? clockPaused || maintenanceBreak.active
           ? 'On Break'
           : lateRegOpen
             ? 'Late Registration'
@@ -1172,10 +1157,16 @@ export default function DetailOverviewTab({
                     )}
                     onError={handleAvatarImageError}
                   />
+                  {champion === player && (
+                    <strong className="dov-champion">
+                      <IconTrophy size={16} />
+                      Champion
+                    </strong>
+                  )}
                   <span className="dov-podium__place">{ordinal(player.position)}</span>
                   <span className="dov-podium__name">{player.username}</span>
                   <span className="dov-podium__prize">
-                    {prizeValue > 0
+                    {prizeValue != null && Number.isFinite(prizeValue) && prizeValue > 0
                       ? isSatellite
                         ? satelliteAwardLabel(
                             awardEvidence.awardFor(player.user_id, player.prize, player.position),
@@ -1184,7 +1175,9 @@ export default function DetailOverviewTab({
                             moneySuffixAtUnit(overviewUnitCents)
                           )
                         : podiumPrize(prizeValue)
-                      : '-'}
+                      : prizeValue === 0 || isSatellite
+                        ? '-'
+                        : 'Unconfirmed'}
                   </span>
                   {safePositive(player.bounty_winnings) > 0 && (
                     <span className="dov-podium__bounty">
@@ -1194,6 +1187,21 @@ export default function DetailOverviewTab({
                 </div>
               ))}
             </div>
+          )}
+          {finalTable && !isSatellite && (
+            <FinalTableResults
+              key={JSON.stringify([
+                tournament.id,
+                currentUserId,
+                tournament.started_at,
+                tournament.ended_at,
+              ])}
+              id={tournament.id}
+              started={tournament.started_at}
+              ended={tournament.ended_at}
+              entries={entries}
+              unit={overviewUnitCents}
+            />
           )}
           {finishers.length > 0 && (
             <>
@@ -1208,6 +1216,12 @@ export default function DetailOverviewTab({
                   <li key={player.user_id} className="dov-finisher">
                     <span className="dov-finisher__pos">{ordinal(player.position)}</span>
                     <span className="dov-finisher__name">{player.username}</span>
+                    {!isSatellite && (
+                      <span className="dov-finisher__award">
+                        {formatPrizeAtUnit(player.prize, overviewUnitCents)}{' '}
+                        {moneyWordAtUnit(overviewUnitCents)}
+                      </span>
+                    )}
                   </li>
                 ))}
               </ul>
@@ -1442,6 +1456,24 @@ export default function DetailOverviewTab({
                 <dd>Flight {Number(tournament.flight_number)}</dd>
               </div>
             )}
+            {!isCancelled && (
+              <div data-current={status === 'REGISTERING'}>
+                <dt>Registration Opens</dt>
+                <dd>
+                  {status === 'REGISTERING'
+                    ? 'Open Now'
+                    : status === 'ANNOUNCED'
+                      ? 'Time Not Published'
+                      : 'Opening Time Not Recorded'}
+                </dd>
+              </div>
+            )}
+            {Number.isFinite(registeredAt) && (
+              <div>
+                <dt>First Recorded Entry</dt>
+                <dd>{shortDate(new Date(registeredAt).toISOString())}</dd>
+              </div>
+            )}
             {tournament.start_time && (
               <div>
                 <dt>Scheduled Start</dt>
@@ -1454,41 +1486,57 @@ export default function DetailOverviewTab({
                 <dd>{shortDate(tournament.started_at)}</dd>
               </div>
             )}
-            {!closingStatus && !isBagged && (
+            {!isCancelled && (
               <>
-                <div>
+                <div data-current={lateRegOpen && isRunning}>
                   <dt>Late Registration</dt>
+                  <dd>{isBagged ? 'Closed' : closeRule || lateRegText}</dd>
+                </div>
+                <div data-current={clockPaused || (isRunning && maintenanceBreak.active)}>
+                  <dt>Scheduled Breaks</dt>
                   <dd>
-                    {lateRegOpen && lateRegDeadline !== null && !clockPaused
-                      ? 'Estimated Close ' + shortDate(new Date(lateRegDeadline).toISOString())
-                      : lateRegText}
+                    {isRunning && maintenanceBreak.active
+                      ? 'Maintenance Break'
+                      : clockPaused
+                        ? 'Paused'
+                        : breakRule}
                   </dd>
                 </div>
-                {nextBreak && (
-                  <div>
-                    <dt>Next Planned Break</dt>
-                    <dd>
-                      Level {nextBreak.level}
-                      {nextBreak.duration > 0 ? ' · ' + nextBreak.duration + ' Min' : ''}
-                    </dd>
-                  </div>
-                )}
                 {addOn && (
                   <div>
                     <dt>Add-On Window</dt>
                     <dd>{addOn.value}</dd>
                   </div>
                 )}
-                {isRunning && handForHand === true && (
-                  <div>
-                    <dt>Bubble Play</dt>
-                    <dd>Hand For Hand Active</dd>
-                  </div>
-                )}
-                {isRunning && tables?.length === 1 && (
-                  <div>
-                    <dt>Tables In Play</dt>
-                    <dd>One Table Remaining</dd>
+                {!isSatellite &&
+                  (paidPositions > 0 ||
+                    (isRunning && handForHand === true) ||
+                    (isCompleted && finished.paid > 0)) && (
+                    <div data-current={isRunning && handForHand === true}>
+                      <dt>Money Bubble</dt>
+                      <dd>
+                        {isCompleted
+                          ? finished.paid > 0
+                            ? chips(finished.paid) + ' Recorded Payouts'
+                            : 'Payouts Unconfirmed'
+                          : isRunning && handForHand === true
+                            ? 'Hand For Hand Active'
+                            : (tournament.prize_pool_finalized === true
+                                ? 'Payout Line '
+                                : 'Estimated Payout Line ') + ordinal(paidPositions)}
+                      </dd>
+                    </div>
+                  )}
+                {isUnlimitedTournamentFormat(tournament) && !isSatellite && (
+                  <div data-current={finalTable && isRunning}>
+                    <dt>Final Table</dt>
+                    <dd>
+                      {finalTable
+                        ? 'Final Table Reached'
+                        : isCompleted
+                          ? 'No Recorded Transition'
+                          : 'Awaiting Confirmation'}
+                    </dd>
                   </div>
                 )}
                 {isRunning && personalEntry && Number.isFinite(personalEntry.chips) && (
@@ -1497,13 +1545,26 @@ export default function DetailOverviewTab({
                     <dd>{stackChips(Number(personalEntry.chips))}</dd>
                   </div>
                 )}
+                {isCompleted ? (
+                  <>
+                    <div>
+                      <dt>Finish Time</dt>
+                      <dd>
+                        {tournament.ended_at ? shortDate(tournament.ended_at) : 'Unavailable'}
+                      </dd>
+                    </div>
+                    <div>
+                      <dt>Event Duration</dt>
+                      <dd>{elapsed}</dd>
+                    </div>
+                  </>
+                ) : (
+                  <div>
+                    <dt>Completion</dt>
+                    <dd>{isCompleting ? 'Finalizing Results' : 'When Play Ends'}</dd>
+                  </div>
+                )}
               </>
-            )}
-            {isCompleted && tournament.ended_at && (
-              <div>
-                <dt>Finish Time</dt>
-                <dd>{shortDate(tournament.ended_at)}</dd>
-              </div>
             )}
           </dl>
           {onOpenTab && !isCancelled && (isCompleted || (isRunning && personalEntry)) && (

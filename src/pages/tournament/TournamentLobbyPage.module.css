@@ -302,7 +302,18 @@
 }
 
 .fadeInUp {
+  /* Keep keyboard targets and expanded calendar state mounted while skipping offscreen layout. */
+  content-visibility: auto;
+  contain-intrinsic-block-size: auto 520px;
   animation: fadeInUp 0.4s cubic-bezier(0.175, 0.885, 0.32, 1.275) forwards;
+}
+
+.fadeInUp[data-final-table] {
+  border: 2px solid #d7ae5c;
+  border-radius: 12px;
+  box-sizing: border-box;
+  padding: 6px;
+  background: linear-gradient(165deg, #392b12, #07182a 18%);
 }
 
 /* The loading skeleton's grid. Without it the four CardSkeletons stacked in a

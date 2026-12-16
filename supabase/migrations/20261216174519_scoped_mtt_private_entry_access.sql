@@ -1,3 +1,4 @@
+-- @live-proof: EXISTS (SELECT 1 FROM pg_trigger WHERE tgrelid='public.tournament_stage_plans'::regclass AND tgfoid='smarter_private.guard_mtt_entry_stage_plan()'::regprocedure AND tgname='guard_mtt_entry_stage_plan' AND tgenabled='O') AND NOT has_function_privilege('authenticated','smarter_private.guard_mtt_entry_stage_plan()','EXECUTE') AND (SELECT prosrc LIKE '%NEW.payload ? ''stagePlan''%public.tournament_stage_plans%' FROM pg_proc WHERE oid='smarter_private.seal_mtt_entry_code()'::regprocedure)
 -- @live-proof: (SELECT count(*)=2 FROM pg_class WHERE oid IN ('smarter_private.mtt_entry_keys'::regclass,'smarter_private.mtt_entry_grants'::regclass) AND relrowsecurity)
 -- @live-proof: (SELECT count(*)=3 FROM pg_trigger WHERE tgenabled='O' AND (tgrelid,tgfoid) IN (('public.tournament_players'::regclass,'smarter_private.require_mtt_entry_access()'::regprocedure),('public.tournaments'::regclass,'smarter_private.guard_mtt_entry_destination()'::regprocedure),('smarter_private.tournament_create_receipts'::regclass,'smarter_private.seal_mtt_entry_code()'::regprocedure)))
 -- @live-proof: has_function_privilege('authenticated','public.mtt_entry_access(uuid,text)','EXECUTE') AND NOT has_function_privilege('anon','public.mtt_entry_access(uuid,text)','EXECUTE') AND has_function_privilege('authenticated','public.create_private_mtt_request(uuid,jsonb,uuid,uuid)','EXECUTE') AND NOT has_function_privilege('anon','public.create_private_mtt_request(uuid,jsonb,uuid,uuid)','EXECUTE')
@@ -25,10 +26,16 @@ BEGIN
   IF auth.uid() IS NULL OR auth.uid() IS DISTINCT FROM NEW.actor_id OR public.fn_caller_session_is_live() IS NOT TRUE
     OR COALESCE(NEW.payload->>'mttEntryHash','') !~ '^[a-f0-9]{64}$'
     OR public.fn_ca_house_board_allows_automation(NEW.club_id) IS NOT FALSE
-    OR NOT EXISTS (SELECT 1 FROM public.tournaments t
-       WHERE t.id=NEW.tournament_id AND t.club_id=NEW.club_id AND t.is_private IS TRUE
-       AND t.union_id IS NULL AND t.schedule_id IS NULL AND t.tournament_type::text='MTT'
-       AND t.satellite_target_id IS NULL AND t.satellite_target IS NULL)
+    OR NEW.payload ? 'stagePlan'
+    THEN RAISE EXCEPTION 'private_mtt_creation_unavailable' USING ERRCODE='42501'; END IF;
+  -- Only a fresh receipt fires this trigger. Take the event lock before
+  -- checking the reciprocal stage exclusion, as the stage writer does.
+  PERFORM 1 FROM public.tournaments t
+    WHERE t.id=NEW.tournament_id AND t.club_id=NEW.club_id AND t.is_private IS TRUE
+      AND t.union_id IS NULL AND t.schedule_id IS NULL AND t.tournament_type::text='MTT'
+      AND t.is_multi_day IS NOT TRUE AND t.satellite_target_id IS NULL AND t.satellite_target IS NULL
+    FOR NO KEY UPDATE;
+  IF NOT FOUND OR EXISTS(SELECT 1 FROM public.tournament_stage_plans s WHERE s.tournament_id=NEW.tournament_id)
     OR EXISTS(SELECT 1 FROM public.tournament_players p WHERE p.tournament_id=NEW.tournament_id)
     THEN RAISE EXCEPTION 'private_mtt_creation_unavailable' USING ERRCODE='42501'; END IF;
   INSERT INTO smarter_private.mtt_entry_keys(tournament_id,code_hash,actor_id)
@@ -38,6 +45,22 @@ END $fn$;
 REVOKE ALL ON FUNCTION smarter_private.seal_mtt_entry_code() FROM PUBLIC,anon,authenticated,service_role;
 CREATE TRIGGER seal_mtt_entry_code AFTER INSERT ON smarter_private.tournament_create_receipts
 FOR EACH ROW WHEN (NEW.payload ? 'mttEntryHash') EXECUTE FUNCTION smarter_private.seal_mtt_entry_code();
+
+-- The operator can also seal an existing tournament independently of
+-- creation. Match the code writer on the event row, without changing the
+-- stage RPC, capability gate or replay of an already sealed plan.
+CREATE FUNCTION smarter_private.guard_mtt_entry_stage_plan() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER SET search_path=pg_catalog,pg_temp AS $fn$
+BEGIN
+  PERFORM 1 FROM public.tournaments t WHERE t.id=NEW.tournament_id FOR NO KEY UPDATE;
+  IF EXISTS (SELECT 1 FROM smarter_private.mtt_entry_keys k WHERE k.tournament_id=NEW.tournament_id) THEN
+    RAISE EXCEPTION 'private_mtt_cannot_add_stages' USING ERRCODE='22023';
+  END IF;
+  RETURN NEW;
+END $fn$;
+REVOKE ALL ON FUNCTION smarter_private.guard_mtt_entry_stage_plan() FROM PUBLIC,anon,authenticated,service_role;
+CREATE TRIGGER guard_mtt_entry_stage_plan BEFORE INSERT ON public.tournament_stage_plans
+FOR EACH ROW EXECUTE FUNCTION smarter_private.guard_mtt_entry_stage_plan();
 
 -- Separate entry point so a client ahead of the migration cannot silently
 -- publish a tournament that appears to require a password but accepts anyone.

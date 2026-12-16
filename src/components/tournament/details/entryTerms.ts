@@ -1,3 +1,4 @@
+import { mayTakeSynchronizedBreak } from '../../../../server/src/tournament/breakEligibility';
 import type { Tournament } from '../../../types/database.types';
 import type { LobbyTournamentRow } from '../../lobby/lobbyEntries';
 import { lateRegEndMs } from '../../lobby/lateRegWindow';
@@ -77,4 +78,13 @@ export function tournamentEntryTerms(
     timing = 'After The Last Entry Level And Current Hands Finish · 1 Min Break';
   }
   return { lateRegistration, addon: 'Yes', cost, stack, timing };
+}
+
+/** Shared with the blind clock. A malformed format cannot confirm a schedule. */
+export function hourlyBreakSchedule(row: Tournament): 'hourly' | 'none' | 'unknown' {
+  try {
+    return mayTakeSynchronizedBreak(row) ? 'hourly' : 'none';
+  } catch {
+    return 'unknown';
+  }
 }

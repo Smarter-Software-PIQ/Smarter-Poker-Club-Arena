@@ -5,6 +5,7 @@
     "create_private_mtt_request",
     "mtt_entry_access",
     "smarter_private.seal_mtt_entry_code",
+    "smarter_private.guard_mtt_entry_stage_plan",
     "smarter_private.require_mtt_entry_access",
     "smarter_private.guard_mtt_entry_destination"
   ],

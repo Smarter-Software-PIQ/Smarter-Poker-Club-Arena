@@ -22,6 +22,7 @@ const mocks = vi.hoisted(() => ({
   resume: vi.fn(),
   success: vi.fn(),
   error: vi.fn(),
+  warning: vi.fn(),
 }));
 vi.mock('../../src/hooks/usePlatformCapability', () => ({ usePlatformCapability: mocks.gate }));
 vi.mock('../../src/services/TournamentStageService', () => ({
@@ -41,7 +42,7 @@ vi.mock('../../src/services/TournamentService', async (original) => {
   };
 });
 vi.mock('../../src/components/common/Toast', () => ({
-  useToast: () => ({ success: mocks.success, error: mocks.error }),
+  useToast: () => ({ success: mocks.success, error: mocks.error, warning: mocks.warning }),
 }));
 import CreateTournamentModal from '../../src/components/club/CreateTournamentModal';
 import { RESTART_WEEKLY_MINUTES } from '../../src/services/TournamentService';
@@ -49,8 +50,20 @@ import { supabase } from '../../src/lib/supabase';
 
 const CLUB = 'd6000000-0000-4000-8000-000000000001';
 
+function scheduleRead() {
+  return {
+    select: vi.fn().mockReturnThis(),
+    eq: vi.fn().mockReturnThis(),
+    is: vi.fn().mockReturnThis(),
+    in: vi.fn().mockReturnThis(),
+    limit: vi.fn().mockReturnThis(),
+    abortSignal: vi.fn().mockResolvedValue({ data: [], count: 0, error: null }),
+  };
+}
+
 beforeEach(() => {
   vi.clearAllMocks();
+  vi.spyOn(supabase, 'from').mockReturnValue(scheduleRead() as never);
   mocks.create.mockResolvedValue({ id: 'synthetic-created-event' });
   mocks.gate.mockReturnValue('unavailable');
   mocks.resume.mockResolvedValue(null);
@@ -719,4 +732,50 @@ describe('single-flight multi-day creation', () => {
     );
     expect(mocks.create).not.toHaveBeenCalled();
   });
+});
+
+it('checks an immediate union schedule submission before the preview timer, without duplicating the write', async () => {
+  const query = scheduleRead();
+  query.abortSignal.mockResolvedValueOnce({ data: [], count: 0 }).mockResolvedValueOnce({
+    data: [
+      {
+        name: ' SAME  EVENT ',
+        days_of_week: EVERY_DAY,
+        start_times_utc: ['18:00'],
+        time_zone: null,
+      },
+    ],
+    count: 1,
+  });
+  vi.spyOn(supabase, 'from').mockReturnValue(query as never);
+  const rpc = spyScheduleRpc();
+  const { container } = render(
+    <CreateTournamentModal clubId={CLUB} unionId={CLUB} onClose={vi.fn()} onSuccess={vi.fn()} />
+  );
+  fireEvent.change(screen.getByPlaceholderText('E.G. Saturday Night Turbo'), {
+    target: { value: 'Same Event' },
+  });
+  choose(repeat(), 'daily');
+  const saved = await savedSchedule(rpc, container);
+  expect(saved.unionId).toBe(CLUB);
+  expect(query.eq).toHaveBeenCalledWith('union_id', CLUB);
+  expect(mocks.warning).toHaveBeenCalledWith(
+    expect.stringContaining('Repeats This Name And Start Time')
+  );
+  expect(mocks.warning.mock.invocationCallOrder[0]).toBeLessThan(rpc.mock.invocationCallOrder[0]);
+  expect(
+    rpc.mock.calls.filter(([n]) => n === 'fn_create_tournament_schedule_request')
+  ).toHaveLength(1);
+});
+it('finishes a pending tournament receipt before any fresh conflict or deadline check', async () => {
+  const read = scheduleRead();
+  vi.spyOn(supabase, 'from').mockReturnValue(read as never);
+  mocks.resume.mockResolvedValueOnce([{ id: 'event' }]);
+  const { container } = mount();
+  fireEvent.submit(container.querySelector('form')!);
+  await waitFor(() =>
+    expect(mocks.success).toHaveBeenCalledWith('The Original Tournament Request Is Complete.')
+  );
+  expect(read.abortSignal).not.toHaveBeenCalled();
+  expect(mocks.create).not.toHaveBeenCalled();
 });

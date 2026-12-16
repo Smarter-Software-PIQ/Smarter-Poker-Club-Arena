@@ -4,9 +4,14 @@
 export function mttCreateRefusal(
   kind: 'event' | 'schedule',
   payload: Record<string, unknown>,
-  error: { code?: string; message?: string }
+  error: { code?: string; message?: string },
+  staged = false
 ): string | undefined {
   const { code, message } = error;
+  // This refusal is raised on insert, after keyed receipt recovery. A staged
+  // request may also have an unresolved seal, so preserve its intent.
+  if (!staged && code === '42501' && message === 'mtt_operator_permission_denied')
+    return 'Check Tournament Permissions With The Owner Before Trying Again.';
   if (kind === 'event') {
     if (payload.mttEntryHash && code === '42501' && message === 'private_mtt_creation_unavailable')
       return 'Private Entry Is Unavailable For This Event. Choose An Eligible Standalone Club Or Remove The Entry Code.';

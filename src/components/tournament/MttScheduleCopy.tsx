@@ -74,6 +74,14 @@ function ScheduleReview({ scope }: { scope: BrandingScope }) {
           })
           .abortSignal(signal)
       );
+      if (error?.code === '55000' && error.message === 'schedule_changed') {
+        setReviewed(null);
+        setConfirmed(false);
+        setSelected([]);
+        setRows([]);
+        setMessage('Schedule Changed. Reload And Review The Current Schedule.');
+        return;
+      }
       if (activate && error?.message === 'schedule_start_conflict') {
         setConfirmed(false);
         setMessage('An Active Schedule Or Event Uses This Start. Choose Another Time.');

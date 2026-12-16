@@ -1,3 +1,5 @@
+import { readMyLiveStandings, readPublicWinners } from './myLiveStandings';
+import { tournamentInPlay } from '../../utils/tournamentEntryWindow';
 import { TICKETS_CHANGED_EVENT } from '../../hooks/useHeldTicketCount';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
@@ -22,12 +24,14 @@ export type MyEntry = {
   position: number | null;
   prize: number | null;
   chips: number | null;
+  rebuys?: number | null;
 };
 export type TicketEvent = {
   id: string;
   buyIn: number;
   status: string;
   isRegistered: boolean | null;
+  personalEntry?: MyEntry;
 };
 type TicketMatches = Map<string, 'Satellite' | 'Entry'>;
 
@@ -201,6 +205,62 @@ export function useMyTournamentBoard(
     return () => controller.abort();
   }, [owner, ticketKey, revision, ticketRevision]);
 
+  const [winners, setWinners] = useState(new Map<string, string[]>());
+  useEffect(() => {
+    if (!events.some((t) => t.status === 'COMPLETED')) {
+      setWinners((previous) => (previous.size ? new Map() : previous));
+      return;
+    }
+    const controller = new AbortController();
+    void runWithRequestDeadline((signal) => readPublicWinners(events, signal), {
+      signal: controller.signal,
+    }).then(
+      (rows) => {
+        if (!controller.signal.aborted) setWinners(rows);
+      },
+      (error) => {
+        if (!controller.signal.aborted) {
+          reportError(error, 'TournamentLobbyPage.winners');
+          setWinners(new Map());
+        }
+      }
+    );
+    return () => controller.abort();
+  }, [events, revision]);
+
+  const [standings, setStandings] = useState<Awaited<ReturnType<typeof readMyLiveStandings>>>(
+    new Map()
+  );
+  useEffect(() => {
+    const active = events
+      .filter(
+        (t) =>
+          tournamentInPlay(t.status) &&
+          t.personalEntry?.tournament_id === t.id &&
+          ['registered', 'playing'].includes(t.personalEntry.status)
+      )
+      .map((t) => t.id);
+    if (!owner || !active.length) {
+      setStandings((previous) => (previous.size ? new Map() : previous));
+      return;
+    }
+    const controller = new AbortController();
+    void runWithRequestDeadline((signal) => readMyLiveStandings(owner, active, signal), {
+      signal: controller.signal,
+    }).then(
+      (rows) => {
+        if (!controller.signal.aborted) setStandings(rows);
+      },
+      (error) => {
+        if (!controller.signal.aborted) {
+          reportError(error, 'TournamentLobbyPage.standings');
+          setStandings(new Map());
+        }
+      }
+    );
+    return () => controller.abort();
+  }, [owner, events, revision]);
+
   const [seats, setSeats] = useState<
     Map<string, { number: number; name: string; tournamentId: string }>
   >(new Map());
@@ -247,5 +307,17 @@ export function useMyTournamentBoard(
       });
     return () => controller.abort();
   }, [owner, tables, events, revision]);
-  return { favorites, unavailable, saving, toggle, retry, tickets, ticketError, seats, seatError };
+  return {
+    favorites,
+    unavailable,
+    saving,
+    toggle,
+    retry,
+    tickets,
+    ticketError,
+    standings,
+    winners,
+    seats,
+    seatError,
+  };
 }

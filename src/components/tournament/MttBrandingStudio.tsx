@@ -1,3 +1,6 @@
+import { MttFestivalStudio } from './MttFestivalStudio';
+import { Link } from 'react-router-dom';
+import { MttOperatorAccess } from './MttOperatorAccess';
 import { MttScheduleCopy } from './MttScheduleCopy';
 import { MttBrandingPolicy } from './MttBrandingPolicy';
 import type { BrandingPolicy } from '../../services/mttBrandingPolicy';
@@ -30,7 +33,13 @@ type StudioProps = {
 
 export function MttBrandingStudio(props: StudioProps) {
   const viewer = useUserStore((state) => state.user?.id);
-  return <ScopedStudio key={JSON.stringify([props.clubId, props.unionId, viewer])} {...props} />;
+  const identity = JSON.stringify([props.clubId, props.unionId, viewer]);
+  return (
+    <>
+      <MttOperatorAccess key={'access' + identity} clubId={props.clubId} unionId={props.unionId} />
+      <ScopedStudio key={identity} {...props} />
+    </>
+  );
 }
 
 function ScopedStudio({ clubId, unionId, onSaved }: StudioProps) {
@@ -140,6 +149,7 @@ function ScopedStudio({ clubId, unionId, onSaved }: StudioProps) {
               disabled={blocked}
               onChange={setPolicy}
             />
+            {policy?.owner && policy.canEdit && <MttFestivalStudio scope={scope} draft={draft} />}
             <MttScheduleCopy scope={scope} />
             <h3>Schedule Health</h3>
             <ScheduleExport
@@ -188,18 +198,40 @@ function ScopedStudio({ clubId, unionId, onSaved }: StudioProps) {
               </button>
             </section>
             {snapshot.health ? (
-              <p>
-                Linked Open Alerts Only · {snapshot.health.openTournamentAlerts} Tournament ·{' '}
-                {snapshot.health.missedScheduleAlerts} Schedule ·{' '}
-                {snapshot.health.entryAlerts != null && snapshot.health.overlayAlerts != null && (
-                  <>
-                    {snapshot.health.entryAlerts} Entry Or Registration ·{' '}
-                    {snapshot.health.overlayAlerts} Overlay ·{' '}
-                  </>
-                )}
-                {new Date(snapshot.health.asOf).toLocaleString()}. Full Reconciliation Requires The
-                Financial Console.
-              </p>
+              <section className="mtt-studio-inspection" aria-label="Financial Review">
+                <strong>Open Alerts Linked To This Schedule Scope</strong>
+                <p>
+                  {snapshot.health.openTournamentAlerts} Tournament Alerts ·{' '}
+                  {snapshot.health.missedScheduleAlerts} Missed Schedule Alerts ·{' '}
+                  {new Date(snapshot.health.asOf).toLocaleString()}
+                </p>
+                <ul>
+                  {Object.entries({
+                    'Entry Or Registration': snapshot.health.entryAlerts,
+                    'Payout Or Guarantee': snapshot.health.payoutAlerts,
+                    'Fees Or Rake': snapshot.health.feeAlerts,
+                    'Money Conservation': snapshot.health.conservationAlerts,
+                    'Overlay Warnings': snapshot.health.overlayAlerts,
+                    'Separate Escrow Incidents': snapshot.health.escrowIncidents,
+                  }).map(
+                    ([label, count]) =>
+                      count != null && (
+                        <li key={label}>
+                          {label} <strong>{count}</strong>
+                        </li>
+                      )
+                  )}
+                </ul>
+                <p>
+                  Some Alerts List Only A Sample Of Games. Zero Linked Alerts Cannot Confirm
+                  Balanced Accounts. Overlay Warnings Flag Coverage Risk And Do Not Establish An
+                  Unpaid Prize.
+                </p>
+                <p>
+                  <Link to="/financial-incidents">Review Financial Incidents</Link> ·{' '}
+                  <Link to="/financial-health">Financial Health</Link>
+                </p>
+              </section>
             ) : (
               <p>Financial Alerts Unavailable For This Session.</p>
             )}

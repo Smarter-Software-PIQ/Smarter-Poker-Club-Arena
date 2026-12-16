@@ -158,3 +158,21 @@ it('adds searchable Spanish and Portuguese captions without changing names or am
   );
   expect(mttTitle(t)).toBe('Nightly 50K');
 });
+it('uses the confirmed final table only during live play and gives the break clock priority', () => {
+  for (const [status, on_break, stage] of [
+    ['RUNNING', false, 'final_table'],
+    ['late_reg', false, 'final_table'],
+    ['running', true, 'break'],
+    ['finished', false, 'completed'],
+    ['CANCELLED', false, 'cancelled'],
+    ['ANNOUNCED', false, 'announced'],
+  ] as const)
+    expect(
+      renderToStaticMarkup(
+        <MttArtwork
+          variant="details"
+          tournament={{ status, on_break, final_table_triggered: true, name: 'Daily' }}
+        />
+      )
+    ).toContain('data-stage="' + stage + '"');
+});

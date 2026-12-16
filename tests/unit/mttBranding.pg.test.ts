@@ -82,7 +82,87 @@ it('installs the exact migration and proves financial isolation, permissions, ve
     run('psql', [...options, '-f', script]);
     run('psql', [...options, '-f', resolve(__dirname, '../sql/mtt-branding-policy.psql')]);
     run('psql', [...options, '-f', resolve(__dirname, '../sql/mtt-week.psql')]);
+    // Reuse this isolated cluster and the actual receipt adapters for the
+    // administrative controls. The finance and commerce dependencies are inert.
+    const load = (name: string) =>
+      readFileSync(resolve(__dirname, '../../supabase/migrations', name), 'utf8');
+    const routine = (file: string, name: string, delimiter = '$function$') => {
+      const sql = load(file);
+      const start = sql.indexOf('CREATE OR REPLACE FUNCTION public.' + name + '(');
+      const end = sql.indexOf(delimiter + ';', start);
+      if (start < 0 || end < 0) throw new Error('Missing authority ' + name);
+      return sql.slice(start, end + delimiter.length + 1);
+    };
+    const authority = '20261002152925_club_retirement_safe_unwind.sql';
+    const operators = resolve(
+      __dirname,
+      '../../supabase/migrations/20261216193129_restrict_tournament_operator_actions_and_record_administrati.sql'
+    );
+    run('psql', [...options, '-f', resolve(__dirname, '../sql/mtt-operator-fixture.psql')]);
+    run('psql', [
+      ...options,
+      '-c',
+      [
+        routine('20260827_snapshot_game_creation_access_functions.sql', 'fn_club_union_context'),
+        routine('20260831235996_co_owner_counts_as_club_staff.sql', 'fn_club_is_staff', '$$'),
+        routine(authority, 'fn_can_create_games'),
+        routine(authority, 'fn_can_manage_tournament_schedule'),
+        routine('20260827153108_owner_start_tournament_early.sql', 'fn_owner_start_tournament_now'),
+        routine(
+          '20260909165629_satellite_settlement_has_one_atomic_authority.sql',
+          'fn_admin_remove_tournament_player',
+          '$admin_remove_wrapper$'
+        ),
+        'REVOKE ALL ON FUNCTION public.fn_admin_remove_tournament_player(uuid,uuid) FROM PUBLIC,anon,authenticated;',
+        'GRANT EXECUTE ON FUNCTION public.fn_admin_remove_tournament_player(uuid,uuid) TO service_role;',
+        load('20261101031811_tournament_creates_retain_their_original_request.sql')
+          .split('CREATE FUNCTION public.fn_create_tournament_request(')[1]
+          .split('REVOKE ALL ON FUNCTION public.fn_create_tournament_request')[0]
+          .replace(/^/, 'CREATE FUNCTION public.fn_create_tournament_request('),
+        load('20261101021323_schedule_creates_keep_their_request_receipt.sql')
+          .split('END $pre$;')[1]
+          .split('DO $post$')[0],
+      ].join('\n'),
+    ]);
+    run('psql', [...options, '-f', operators]);
+    run('psql', [...options, '-f', resolve(__dirname, '../sql/mtt-operators.psql')]);
+    // Run the installed pre-safety stage writers against isolated rows. No
+    // production capability flag or registry is present in this database.
+    const stageRoutine = (file: string, name: string) => {
+      const sql = load(file);
+      const start = sql.indexOf('CREATE FUNCTION public.' + name + '(');
+      const end = sql.indexOf('$fn$;', start);
+      if (start < 0 || end < 0) throw new Error('Missing stage authority ' + name);
+      return sql.slice(start, end + '$fn$;'.length);
+    };
+    run('psql', [
+      ...options,
+      '-c',
+      [
+        stageRoutine(
+          '20260924043239_multi_day_stage_transitions_are_lease_fenced.sql',
+          'fn_seal_tournament_stage_plan'
+        ),
+        stageRoutine(
+          '20260924063656_multi_day_stage_view_and_operator_doors.sql',
+          'fn_operator_seal_stage_plan'
+        ),
+        stageRoutine(
+          '20261101034459_staged_tournament_creation_seals_its_plan_atomically.sql',
+          'fn_create_staged_tournament_request'
+        ),
+      ].join('\n'),
+    ]);
+    run('psql', [...options, '-f', resolve(__dirname, '../sql/mtt-private-stages.psql')]);
+    const festivals = resolve(
+      __dirname,
+      '../../supabase/migrations/20261216194019_manage_scoped_public_mtt_festivals.sql'
+    );
+    run('psql', [...options, '-f', festivals]);
+    run('psql', [...options, '-f', resolve(__dirname, '../sql/mtt-festivals.psql')]);
     const sources = [
+      festivals,
+      operators,
       resolve(
         __dirname,
         '../../supabase/migrations/20261216175850_duplicate_reviewed_mtt_weekly_schedules_as_paused_copies.sql'

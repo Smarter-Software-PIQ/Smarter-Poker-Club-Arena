@@ -93,3 +93,13 @@ it('sends separate reviewed names for same-name sources and refuses an ambiguous
     sources.map(({ id, version, copyLabel }) => ({ id, version, copyLabel }))
   );
 });
+it('discards stale schedule reviews after a definitive refusal without replay', async () => {
+  await open();
+  fireEvent.click(screen.getByText('Review Activation Of March Game'));
+  fireEvent.click(screen.getByLabelText(/I Confirm/));
+  reply(null, { code: '55000', message: 'schedule_changed' });
+  fireEvent.click(screen.getByText('Activate March Game'));
+  expect(await screen.findByText(/Schedule Changed/)).toBeVisible();
+  expect(screen.queryByText('Activate March Game')).toBeNull();
+  expect(rpc).toHaveBeenCalledTimes(2);
+});

@@ -78,7 +78,7 @@ import { isPlayerLive } from './types';
 import { useCallback, useEffect, useState } from 'react';
 import { levelClockNow } from '../../../utils/maintenanceLevelClock';
 import type { Tournament } from '../../../types/database.types';
-import { mayTakeSynchronizedBreak } from '../../../../server/src/tournament/breakEligibility';
+import { hourlyBreakSchedule } from './entryTerms';
 import { readCommittedTournamentBlinds } from '../../../utils/committedTournamentBlinds';
 import { useMasterBusSubscription } from '../../../hooks/useMasterBusSubscription';
 import { chips, clockText, type NormalisedBlindLevel, type TournamentTabProps } from './types';
@@ -413,12 +413,9 @@ function EventBlindsTab({ tournament, blindLevels, entries }: TournamentTabProps
   // Hourly breaks are independent of blind levels. The engine skips the
   // legacy isBreak rows, so searching them falsely advertised no MTT breaks.
   const nextBreak = (() => {
-    try {
-      if (!mayTakeSynchronizedBreak(row))
-        return { seconds: null, scheduled: false, unknown: false };
-    } catch {
-      return { seconds: null, scheduled: false, unknown: true };
-    }
+    const schedule = hourlyBreakSchedule(row);
+    if (schedule !== 'hourly')
+      return { seconds: null, scheduled: false, unknown: schedule === 'unknown' };
     // A registering tournament cannot take a break before it starts.
     const anchor = !hasStarted && startTimeMs !== null ? Math.max(nowMs, startTimeMs) : nowMs;
     if (!Number.isFinite(anchor) || !Number.isFinite(nowMs)) {
