@@ -78,7 +78,6 @@ describe('Wave 5A Client Law: hand-end REST elimination, hole-card recovery, and
 
   it('5. coalesces mobile/visibility/reconnect bursts and seeds table-move dock & HUD state across client surfaces', () => {
     const details = read('src/pages/tournament/TournamentDetails.tsx');
-    expect(details).toContain('let hasSubscribedOnce = false;');
     expect(details).toContain('PASSIVE_WAKE_COALESCE_MS = 1_500');
     expect(details).toContain('if (opts?.passive)');
 

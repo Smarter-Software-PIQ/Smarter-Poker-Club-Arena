@@ -699,7 +699,6 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
      */
     const channelKey = `tournament-${tournamentId}-${channelInstanceRef.current}`;
 
-    let hasSubscribedOnce = false;
     const channel = masterBus.getOrCreateChannel(channelKey);
     channel
       .on(
@@ -787,10 +786,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       .subscribe((status: string, err?: Error) => {
         if (!isCurrent()) return;
         if (status === 'SUBSCRIBED') {
-          if (hasSubscribedOnce) {
-            void loadTournament(undefined, { quiet: true, passive: true });
-          }
-          hasSubscribedOnce = true;
+          void loadTournament(undefined, { quiet: true });
         }
         if (status === 'CHANNEL_ERROR') {
           if (err) reportError(err?.message || err, 'TournamentDetails._Realtime_channel_error');
@@ -1300,7 +1296,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       tournamentId,
       () => {
         if (!isVisibleRef.current) return;
-        void loadTournament(undefined, { quiet: true, passive: true });
+        void loadTournament(undefined, { quiet: true });
       },
       { minIntervalMs: 5_000 }
     );
