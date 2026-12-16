@@ -142,6 +142,13 @@ window.addEventListener('unhandledrejection', (event) => {
 // failed <img>/<script> load (which does not bubble) is not reported as a
 // script error.
 window.addEventListener('error', (event) => {
+  const msg = String(event.message ?? (event.error as { message?: unknown })?.message ?? '');
+  if (
+    msg.includes('ResizeObserver loop completed with undelivered notifications') ||
+    msg.includes('ResizeObserver loop limit exceeded')
+  ) {
+    return;
+  }
   captureClientError(event.error ?? event.message, 'window.onerror', {
     code: event.error ? undefined : 'UNCAUGHT_ERROR',
     file: event.filename,
