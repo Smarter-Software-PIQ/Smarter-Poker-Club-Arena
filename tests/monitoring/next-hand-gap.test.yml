@@ -1,4 +1,4 @@
-# EngineNextHandGapP95Elevated / EngineNextHandGapPhaseSlow / EngineSettlementStepSlowP95 (Wave 7B).
+# ClubArenaFleetNextHandGapP95Elevated / ClubArenaFleetNextHandGapPhaseSlow / ClubArenaFleetSettlementStepSlowP95 (Wave 7B).
 # Proves: cold boot (-1) and healthy latencies stay quiet, cash (>2000ms) and
 # tournament (>2500ms) elevated p95 fire as warning, intentional wait/rest/pause
 # phases are excluded, low-sample (<10) spikes stay quiet, slow settlement steps
@@ -17,11 +17,11 @@ tests:
       - series: 'poker_maintenance_break_active{job="engine_game_server"}'
         values: '0x60'
     alert_rule_test:
-      - alertname: EngineNextHandGapP95Elevated
+      - alertname: ClubArenaFleetNextHandGapP95Elevated
         eval_time: 12m
         exp_alerts: []
 
-  - name: elevated cash p95 fires EngineNextHandGapP95Elevated after 5m and maintenance break suppresses
+  - name: elevated cash p95 fires ClubArenaFleetNextHandGapP95Elevated after 5m and maintenance break suppresses
     interval: 15s
     input_series:
       - series: 'poker_next_hand_gap_p95_ms{job="engine_game_server",mode="cash"}'
@@ -31,10 +31,10 @@ tests:
       - series: 'poker_maintenance_break_active{job="engine_game_server"}'
         values: '0x44'
     alert_rule_test:
-      - alertname: EngineNextHandGapP95Elevated
+      - alertname: ClubArenaFleetNextHandGapP95Elevated
         eval_time: 5m
         exp_alerts: []
-      - alertname: EngineNextHandGapP95Elevated
+      - alertname: ClubArenaFleetNextHandGapP95Elevated
         eval_time: 6m15s
         exp_alerts:
           - exp_labels:
@@ -51,7 +51,7 @@ tests:
                 /health nextHandGap.slowest to isolate the slow phase.
               runbook: 'docs/runbooks/engine-and-realtime-diagnostics.md'
 
-  - name: maintenance break suppresses EngineNextHandGapP95Elevated
+  - name: maintenance break suppresses ClubArenaFleetNextHandGapP95Elevated
     interval: 15s
     input_series:
       - series: 'poker_next_hand_gap_p95_ms{job="engine_game_server",mode="cash"}'
@@ -61,11 +61,11 @@ tests:
       - series: 'poker_maintenance_break_active{job="engine_game_server"}'
         values: '1x44'
     alert_rule_test:
-      - alertname: EngineNextHandGapP95Elevated
+      - alertname: ClubArenaFleetNextHandGapP95Elevated
         eval_time: 8m
         exp_alerts: []
 
-  - name: slow non-wait loop phase with >=10 samples fires EngineNextHandGapPhaseSlow while intentional rest stays quiet
+  - name: slow non-wait loop phase with >=10 samples fires ClubArenaFleetNextHandGapPhaseSlow while intentional rest stays quiet
     interval: 15s
     input_series:
       - series: 'poker_next_hand_gap_phase_ms_bucket{mode="cash",phase="load_next_hand_inputs",le="1000"}'
@@ -83,7 +83,7 @@ tests:
       - series: 'poker_maintenance_break_active{job="engine_game_server"}'
         values: '0x60'
     alert_rule_test:
-      - alertname: EngineNextHandGapPhaseSlow
+      - alertname: ClubArenaFleetNextHandGapPhaseSlow
         eval_time: 12m
         exp_alerts:
           - exp_labels:
@@ -100,7 +100,7 @@ tests:
                 Inspect /health nextHandGap.slowest and DB/event-loop telemetry.
               runbook: 'docs/runbooks/engine-and-realtime-diagnostics.md'
 
-  - name: slow settlement step with >=10 samples fires EngineSettlementStepSlowP95
+  - name: slow settlement step with >=10 samples fires ClubArenaFleetSettlementStepSlowP95
     interval: 15s
     input_series:
       - series: 'poker_settlement_step_duration_ms_bucket{mode="cash",step="horse_top_ups",le="1000"}'
@@ -114,7 +114,7 @@ tests:
       - series: 'poker_maintenance_break_active{job="engine_game_server"}'
         values: '0x60'
     alert_rule_test:
-      - alertname: EngineSettlementStepSlowP95
+      - alertname: ClubArenaFleetSettlementStepSlowP95
         eval_time: 12m
         exp_alerts:
           - exp_labels:

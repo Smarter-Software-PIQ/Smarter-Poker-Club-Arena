@@ -1774,7 +1774,7 @@
       "verificationCommand": "npx vitest run tests/a-production-domain-is-watched-before-it-lapses.law.test.ts",
       "incidentClass": "monitoring_pipeline"
     },
-    "EngineNextHandGapP95Elevated": {
+    "ClubArenaFleetNextHandGapP95Elevated": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
         "server/src/observability/engineInstruments.ts",
@@ -1782,9 +1782,9 @@
         "infra/monitoring/alert-rules.yml"
       ],
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
-      "incidentClass": "engine_latency"
+      "incidentClass": "table_liveness"
     },
-    "EngineNextHandGapPhaseSlow": {
+    "ClubArenaFleetNextHandGapPhaseSlow": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
         "server/src/observability/engineInstruments.ts",
@@ -1792,9 +1792,9 @@
         "infra/monitoring/alert-rules.yml"
       ],
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
-      "incidentClass": "engine_latency"
+      "incidentClass": "table_liveness"
     },
-    "EngineSettlementStepSlowP95": {
+    "ClubArenaFleetSettlementStepSlowP95": {
       "ownerRepo": "Smarter-Software-PIQ/Smarter-Poker-Club-Arena",
       "sourcePaths": [
         "server/src/observability/engineInstruments.ts",
@@ -1802,7 +1802,7 @@
         "infra/monitoring/alert-rules.yml"
       ],
       "verificationCommand": "node scripts/ci/check-monitoring-drift.mjs",
-      "incidentClass": "engine_latency"
+      "incidentClass": "table_liveness"
     }
   }
 }

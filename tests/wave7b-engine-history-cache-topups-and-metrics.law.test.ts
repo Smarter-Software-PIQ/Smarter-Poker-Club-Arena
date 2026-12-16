@@ -175,9 +175,9 @@ describe('Wave 7B engine history cache, pre-deal parallelism, metrics, and fleet
     const testYml = read('tests/monitoring/next-hand-gap.test.yml');
 
     const expectedAlerts = [
-      'EngineNextHandGapP95Elevated',
-      'EngineNextHandGapPhaseSlow',
-      'EngineSettlementStepSlowP95',
+      'ClubArenaFleetNextHandGapP95Elevated',
+      'ClubArenaFleetNextHandGapPhaseSlow',
+      'ClubArenaFleetSettlementStepSlowP95',
     ];
     for (const alertName of expectedAlerts) {
       expect(rules).toContain(`alert: ${alertName}`);
