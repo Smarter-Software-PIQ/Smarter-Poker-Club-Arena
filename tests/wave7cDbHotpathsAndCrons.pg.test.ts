@@ -796,11 +796,11 @@ describePg('Wave 7C native PostgreSQL 17 empty-schema rehearsal & behavioral pro
         participants jsonb
       );
 
-      -- Messenger & accounting conversation tables
+      -- Messenger & accounting conversation tables (linked_entity_id is text in production!)
       CREATE TABLE public.social_pages (
         id uuid PRIMARY KEY,
         linked_entity_type text,
-        linked_entity_id uuid
+        linked_entity_id text
       );
       CREATE TABLE public.social_conversations (
         id uuid PRIMARY KEY,
@@ -1654,6 +1654,8 @@ describePg('Wave 7C native PostgreSQL 17 empty-schema rehearsal & behavioral pro
     const convLegacy = '92000000-0000-4000-8000-000000000002';
     const convBadAuth = '92000000-0000-4000-8000-000000000003';
     const convHiddenStmt = '92000000-0000-4000-8000-000000000004';
+    const convClubPage = '92000000-0000-4000-8000-000000000005';
+    const pageId = '94000000-0000-4000-8000-000000000001';
     const msgText = '93000000-0000-4000-8000-000000000001';
     const msgLegacyInv = '93000000-0000-4000-8000-000000000002';
     const msgWeeklyDetail = '93000000-0000-4000-8000-000000000003';
@@ -1662,17 +1664,21 @@ describePg('Wave 7C native PostgreSQL 17 empty-schema rehearsal & behavioral pro
       DELETE FROM public._test_legacy_calls;
       INSERT INTO public.club_members (club_id, user_id, is_active, membership_lifecycle_status, status)
       VALUES ('${club}', '${recip}', true, 'active', 'active');
+      INSERT INTO public.social_pages (id, linked_entity_type, linked_entity_id)
+      VALUES ('${pageId}', 'club', '${club}');
       INSERT INTO public.social_conversations (id, is_request) VALUES
         ('${convVisible}', false),
         ('${convLegacy}', false),
         ('${convBadAuth}', false),
-        ('${convHiddenStmt}', false);
-      INSERT INTO public.social_conversation_participants (conversation_id, user_id) VALUES
-        ('${convVisible}', '${sender}'),
-        ('${convVisible}', '${recip}'),
-        ('${convLegacy}', '${recip}'),
-        ('${convBadAuth}', '${recip}'),
-        ('${convHiddenStmt}', '${recip}');
+        ('${convHiddenStmt}', false),
+        ('${convClubPage}', false);
+      INSERT INTO public.social_conversation_participants (conversation_id, user_id, context_entity_id) VALUES
+        ('${convVisible}', '${sender}', NULL),
+        ('${convVisible}', '${recip}', NULL),
+        ('${convLegacy}', '${recip}', NULL),
+        ('${convBadAuth}', '${recip}', NULL),
+        ('${convHiddenStmt}', '${recip}', NULL),
+        ('${convClubPage}', '${recip}', '${pageId}');
       INSERT INTO public.accounting_conversations (conversation_id, scope_id, sender_id, recipient_id) VALUES
         ('${convVisible}',    '${club}', '${sender}', '${recip}'),
         ('${convLegacy}',     '${club}', '${sender}', '${recip}'),
@@ -1739,14 +1745,14 @@ describePg('Wave 7C native PostgreSQL 17 empty-schema rehearsal & behavioral pro
     expect(spoofed.status).not.toBe(0);
     expect(spoofed.stderr).toContain('accounting_threads_not_authorised');
 
-    // Batched continuity read returns both allowed states
+    // Batched continuity read returns both accounting threads + club-linked social_pages thread (text linked_entity_id::uuid)
     const cont = JSON.parse(
       psql(
-        `SELECT public.fn_messenger_continuity_read('${recip}', ARRAY['${convVisible}','${convLegacy}']::uuid[], NULL, NULL)::text;`
+        `SELECT public.fn_messenger_continuity_read('${recip}', ARRAY['${convVisible}','${convLegacy}','${convClubPage}']::uuid[], NULL, NULL)::text;`
       )
     );
     expect(cont.success).toBe(true);
-    expect(Object.keys(cont.states).sort()).toEqual([convVisible, convLegacy]);
+    expect(Object.keys(cont.states).sort()).toEqual([convVisible, convLegacy, convClubPage]);
 
     // Missing authority row in accounting_conversations fails closed with 55000
     const badAuth = psqlRaw(

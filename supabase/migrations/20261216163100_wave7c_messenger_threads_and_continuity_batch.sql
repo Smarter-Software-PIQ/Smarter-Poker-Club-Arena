@@ -23,7 +23,7 @@
 --
 -- @replaces-md5: public.fn_messenger_accounting_threads(uuid,uuid[])=df0eed8e1387b50568502ff1f003407c
 -- @replaces-md5: public.fn_messenger_continuity_read(uuid,uuid[],timestamp with time zone,uuid)=3f98580f2ea6e9f65b3483129872414b
--- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_messenger_accounting_threads(uuid,uuid[])'::regprocedure)) = '643421889ba3046841c9df0c289e9127' AND md5(pg_get_functiondef('public.fn_messenger_continuity_read(uuid,uuid[],timestamp with time zone,uuid)'::regprocedure)) = '2fd1b611326369cfc4f23dda01179418' AND EXISTS (SELECT 1 FROM pg_proc WHERE oid = 'public.fn_messenger_accounting_threads(uuid,uuid[])'::regprocedure AND cardinality(proacl) = 3 AND proacl::text[] @> ARRAY['postgres=X/postgres','service_role=X/postgres','authenticated=X/postgres']) AND EXISTS (SELECT 1 FROM pg_proc WHERE oid = 'public.fn_messenger_continuity_read(uuid,uuid[],timestamp with time zone,uuid)'::regprocedure AND cardinality(proacl) = 2 AND proacl::text[] @> ARRAY['postgres=X/postgres','service_role=X/postgres']))
+-- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_messenger_accounting_threads(uuid,uuid[])'::regprocedure)) = '643421889ba3046841c9df0c289e9127' AND md5(pg_get_functiondef('public.fn_messenger_continuity_read(uuid,uuid[],timestamp with time zone,uuid)'::regprocedure)) = 'b5587b1597f37a3999ab10117cd4765f' AND EXISTS (SELECT 1 FROM pg_proc WHERE oid = 'public.fn_messenger_accounting_threads(uuid,uuid[])'::regprocedure AND cardinality(proacl) = 3 AND proacl::text[] @> ARRAY['postgres=X/postgres','service_role=X/postgres','authenticated=X/postgres']) AND EXISTS (SELECT 1 FROM pg_proc WHERE oid = 'public.fn_messenger_continuity_read(uuid,uuid[],timestamp with time zone,uuid)'::regprocedure AND cardinality(proacl) = 2 AND proacl::text[] @> ARRAY['postgres=X/postgres','service_role=X/postgres']))
 
 BEGIN;
 
@@ -180,8 +180,8 @@ BEGIN
       SELECT req.id,
              CASE
                WHEN ac.conversation_id IS NOT NULL THEN ac.scope_id
-               WHEN p.context_entity_id IS NOT NULL THEN sp.linked_entity_id
-               ELSE NULL
+               WHEN p.context_entity_id IS NOT NULL THEN sp.linked_entity_id::uuid
+               ELSE NULL::uuid
              END AS club_id
         FROM unnest(p_conversation_ids) AS req(id)
         JOIN public.social_conversation_participants p
@@ -261,7 +261,7 @@ BEGIN
   END IF;
 
   v_got := md5(pg_get_functiondef('public.fn_messenger_continuity_read(uuid,uuid[],timestamp with time zone,uuid)'::regprocedure));
-  IF v_got IS DISTINCT FROM '2fd1b611326369cfc4f23dda01179418' THEN
+  IF v_got IS DISTINCT FROM 'b5587b1597f37a3999ab10117cd4765f' THEN
     RAISE EXCEPTION 'post-image mismatch on public.fn_messenger_continuity_read(uuid,uuid[],timestamptz,uuid): got %', v_got
       USING ERRCODE = '55000';
   END IF;
