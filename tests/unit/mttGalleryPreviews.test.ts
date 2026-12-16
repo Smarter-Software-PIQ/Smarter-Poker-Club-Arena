@@ -42,7 +42,10 @@ it.each([
   }
 });
 it('leaves external artwork and unrelated images alone', async () => {
-  for (const path of ['/private/00.webp', '/src/components/tournament/mtt-art/user.webp']) {
+  for (const path of [
+    resolve('tests/fixtures/external-art/00.webp'),
+    resolve(gallery, 'user.webp'),
+  ]) {
     expect(await compile(path + '?mtt-gallery')).toEqual({ source: null, assets: new Map() });
   }
 });

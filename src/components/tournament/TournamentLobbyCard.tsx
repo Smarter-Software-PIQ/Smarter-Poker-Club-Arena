@@ -932,7 +932,7 @@ function TournamentLobbyCardInner({
         e.stopPropagation();
         if (viewerAction.tableId)
           navigate(
-            '/table/' + viewerAction.tableId,
+            `/table/${viewerAction.tableId}`,
             tournamentSeatNavigationOptions(viewerAction.owner, tournament.id)
           );
         else navigate('/tournaments/' + tournament.id);
