@@ -26,8 +26,8 @@ describe('Wave 17A: non-blocking union member count, slow-load telemetry, and Re
   it('ClubHomePage.tsx runs fn_batch_club_realtime_member_counts in parallel inside Promise.all and wires slowLoadMonitor', () => {
     const src = readSrc('src/pages/ClubHomePage.tsx');
     expect(src).toContain('unionMemberCountPromise = supabase');
-    expect(src).toContain(
-      'const [tableResult, clubTournamentResult, bbjResult, unionMemberCountRes] = await Promise.all(['
+    expect(src).toMatch(
+      /const \[\s*tableResult,\s*clubTournamentResult,\s*bbjResult,\s*unionMemberCountRes,?\s*\]\s*=\s*await Promise\.all\(\s*\[/
     );
     expect(src).toContain("reportSlowLoadIfNeeded('ClubHomePage.loadClubData'");
   });
