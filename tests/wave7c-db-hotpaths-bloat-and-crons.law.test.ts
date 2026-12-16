@@ -6,11 +6,15 @@
  * Permanently guards the Wave 7C database migrations:
  *   - supabase/migrations/20261216163000_wave7c_hotpath_indexes_crons_and_autovacuum.sql
  *   - supabase/migrations/20261216163100_wave7c_messenger_threads_and_continuity_batch.sql
+ *   - supabase/migrations/20261216194158_drop_invalid_cash_cluster_events_feeder_abandoned_stub.sql
  *
  * Invariants guarded:
- *   1. All 15 hot-path partial/covering indexes are built CONCURRENTLY IF NOT
- *      EXISTS strictly before BEGIN;, verified indisvalid/indisready/indislive
- *      inside BEGIN; ... COMMIT;, and named in -- @live-proof:.
+ *   1. All 14 bounded-runtime hot-path partial/covering indexes are built
+ *      CONCURRENTLY IF NOT EXISTS strictly before BEGIN;, verified
+ *      indisvalid/indisready/indislive inside BEGIN; ... COMMIT;, and named in
+ *      -- @live-proof:; 42 GB public.cash_cluster_events is never indexed inside
+ *      the 600s default concurrent budget, and its invalid stub is dropped
+ *      fail-closed during daily-maintenance.
  *   2. Scoped work_mem is pinned on the 4 serialized/analytical crons without
  *      altering their bodies, and all 19 touched/new functions pin exact
  *      pre/post-image MD5s and least-privilege ACLs.
@@ -41,13 +45,14 @@ import { declaredProofs, proofIsRunnable } from '../scripts/ci/check-migrations-
 const ROOT = resolve(__dirname, '..');
 const MIG1_NAME = '20261216163000_wave7c_hotpath_indexes_crons_and_autovacuum.sql';
 const MIG2_NAME = '20261216163100_wave7c_messenger_threads_and_continuity_batch.sql';
+const MIG3_NAME = '20261216194158_drop_invalid_cash_cluster_events_feeder_abandoned_stub.sql';
 const MIG1_SQL = readFileSync(join(ROOT, 'supabase/migrations', MIG1_NAME), 'utf8');
 const MIG2_SQL = readFileSync(join(ROOT, 'supabase/migrations', MIG2_NAME), 'utf8');
+const MIG3_SQL = readFileSync(join(ROOT, 'supabase/migrations', MIG3_NAME), 'utf8');
 
 const EXPECTED_INDEXES = [
   'idx_hand_history_horse_only_created_id',
   'idx_tables_cluster_coalesce_open',
-  'idx_cash_cluster_events_feeder_abandoned',
   'idx_cash_seat_moves_pending_to_table',
   'idx_cash_seat_moves_pending_game_expires',
   'idx_cash_seat_moves_done_player_to_exec',
@@ -63,12 +68,16 @@ const EXPECTED_INDEXES = [
 ] as const;
 
 describe('Wave 7C DB hot-path indexes, crons, bloat & messenger batching', () => {
-  it('builds all 15 hot-path indexes CONCURRENTLY before BEGIN and verifies indisvalid/indisready/indislive', () => {
+  it('builds all 14 bounded-runtime hot-path indexes CONCURRENTLY before BEGIN and verifies indisvalid/indisready/indislive', () => {
     const split = splitConcurrentPreamble(MIG1_SQL);
     expect(split.ok, split.reason).toBe(true);
-    expect(split.indexes).toHaveLength(15);
+    expect(split.indexes).toHaveLength(14);
 
     const parsedNames = new Set(split.indexes.map((idx: { name: string }) => idx.name));
+    expect(
+      parsedNames.has('idx_cash_cluster_events_feeder_abandoned'),
+      '42 GB cash_cluster_events must not be indexed inside the 600s default concurrent budget'
+    ).toBe(false);
     for (const idx of EXPECTED_INDEXES) {
       expect(parsedNames.has(idx), `${idx} must be parsed in concurrent preamble`).toBe(true);
       expect(split.body, `${idx} must be verified inside BEGIN; ... COMMIT;`).toContain(idx);
@@ -85,6 +94,25 @@ describe('Wave 7C DB hot-path indexes, crons, bloat & messenger batching', () =>
     const joinedProof = proofs.join('\n');
     for (const idx of EXPECTED_INDEXES) {
       expect(joinedProof, `-- @live-proof: must assert ${idx}`).toContain(idx);
+    }
+    expect(joinedProof).not.toContain('idx_cash_cluster_events_feeder_abandoned');
+  });
+
+  it('drops the invalid cash_cluster_events stub fail-closed only inside daily-maintenance', () => {
+    expect(MIG3_SQL).toMatch(/^-- @install-window: daily-maintenance$/m);
+    expect(MIG3_SQL).toMatch(/^-- @locks: public\.cash_cluster_events$/m);
+    expect(MIG3_SQL).toContain("SET LOCAL lock_timeout = '1s';");
+    expect(MIG3_SQL).toContain("SET LOCAL statement_timeout = '5s';");
+    expect(MIG3_SQL).toContain("to_regclass('public.cash_cluster_events_by_game')");
+    expect(MIG3_SQL).toContain('IF v_rec.indisvalid THEN');
+    expect(MIG3_SQL).toContain(
+      'DROP INDEX IF EXISTS public.idx_cash_cluster_events_feeder_abandoned;'
+    );
+
+    const proofs = declaredProofs(MIG3_SQL);
+    expect(proofs.length).toBeGreaterThanOrEqual(1);
+    for (const p of proofs) {
+      expect(proofIsRunnable(p)).toBe(true);
     }
   });
 
@@ -176,10 +204,11 @@ describe('Wave 7C DB hot-path indexes, crons, bloat & messenger batching', () =>
     }
   });
 
-  it('passes install-budget, function-probe, security-lint, hot-row-lock, and ASCII-dash checks on both migrations', () => {
+  it('passes install-budget, function-probe, security-lint, hot-row-lock, and ASCII-dash checks on all three migrations', () => {
     for (const [name, sql] of [
       [MIG1_NAME, MIG1_SQL],
       [MIG2_NAME, MIG2_SQL],
+      [MIG3_NAME, MIG3_SQL],
     ] as const) {
       expect(migrationCostRisks(name, sql), `${name} install budget risks`).toEqual([]);
       expect(missingProbes(sql), `${name} missing probes`).toEqual([]);
