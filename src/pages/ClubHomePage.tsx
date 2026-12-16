@@ -205,6 +205,7 @@ import GlobalUXIndicators from '../components/common/GlobalUXIndicators';
 import BBJInfoModal from '../components/bbj/BBJInfoModal';
 import { readLocalSession } from '../lib/authUtils';
 import { reportError } from '../utils/errorReporter';
+import { reportSlowLoadIfNeeded } from '../utils/slowLoadMonitor';
 import { DIAMOND_ARENA_CLUB_ID, SHARK_CLUB_ID, QUERY_LIMITS } from '../lib/constants';
 import {
   isRecordedSatelliteTournament,
@@ -3302,7 +3303,9 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       let unionClubIds: string[] = [resolvedId];
       /* What clubData.member_count ends up measured from on THIS load; the
          level-up celebration refuses to compare across a failed read. */
+      const loadStartedAtMs = Date.now();
       let memberCountSource: ClubMemberCountSource = 'row';
+      let unionMemberCountPromise: Promise<{ data: unknown; error: unknown }> | null = null;
       let tournamentScopeConfirmed = false;
       try {
         const { data: ucRow, error: ucErr } = await unionRowPromise;
@@ -3438,37 +3441,19 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
 
                Still summed WITHOUT de-duplication, exactly as specified above:
                the RPC returns one row per club and a player in two clubs is two
-               memberships, which is what unions.member_count holds. */
-            const { data: perClub, error: perClubErr } = await supabase.rpc(
-              'fn_batch_club_realtime_member_counts',
-              {
+               memberships, which is what unions.member_count holds.
+
+               Started here WITHOUT awaiting in series so it runs in parallel
+               inside Promise.all with tableQuery, readTournamentLobbyWindow,
+               and bbjResult below (eliminates a full RTT on union opens). */
+            unionMemberCountPromise = supabase
+              .rpc('fn_batch_club_realtime_member_counts', {
                 p_club_ids: unionClubIds,
-              }
-            );
-            // ROUND 9 (2026-08-29): keeping the previous count on a failed
-            // read is the right fallback; doing it silently is not. The
-            // header quietly showing a stale union total is the exact shape
-            // Dan caught on 2026-08-23.
-            if (perClubErr) {
-              reportError(perClubErr, 'ClubHomePage.union_member_counts_read_failed');
-            }
-            const unionMembers = Array.isArray(perClub)
-              ? perClub.reduce(
-                  (sum: number, row: { member_count: number | string }) =>
-                    sum + Number(row.member_count ?? 0),
-                  0
-                )
-              : null;
-            if (getIsMounted && !getIsMounted()) return;
-            if (unionMembers != null && Number.isFinite(unionMembers)) {
-              setClub((prev) => (prev ? { ...prev, member_count: unionMembers } : prev));
-              // The level badge is derived from clubData further down; keep the
-              // two from disagreeing the way the header and the record did.
-              clubData.member_count = unionMembers;
-              memberCountSource = 'union-total';
-            } else {
-              memberCountSource = 'fallback';
-            }
+              })
+              .then(
+                (r) => r,
+                (error) => ({ data: null, error })
+              );
           }
 
           /**
@@ -3643,47 +3628,86 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       };
 
       const tournamentRevisionAtRead = tournamentRevisionRef.current;
-      const [tableResult, clubTournamentResult, bbjResult] = await Promise.all([
-        tableQuery,
-        readTournamentLobbyWindow(async (after) => {
-          const result = await clubTournamentQuery(after);
-          // The generated client cannot type the existing arena relationship embed.
-          return { ...result, data: result.data as unknown as TournamentData[] | null };
-        }),
-        (async () => {
-          try {
-            /* The third jackpot read. An arena pays no rake and banks no
+      const [tableResult, clubTournamentResult, bbjResult, unionMemberCountRes] = await Promise.all(
+        [
+          tableQuery,
+          readTournamentLobbyWindow(async (after) => {
+            const result = await clubTournamentQuery(after);
+            // The generated client cannot type the existing arena relationship embed.
+            return { ...result, data: result.data as unknown as TournamentData[] | null };
+          }),
+          (async () => {
+            try {
+              /* The third jackpot read. An arena pays no rake and banks no
                pool, so this one asks for a row that cannot exist there;
                the other two were closed on 2026-09-11 and this one was
                missed because it is inlined in a Promise.all rather than
                named like the feeds. */
-            if (automaticMembershipRef.current) return { data: null, error: null };
-            // BUGFIX: resolve the CORRECT BBJ pool. Union clubs contribute to the
-            // UNION pool (that's the one that grows); a club-level pool row may exist
-            // but is stale. Fetch by union_id when in a union, else club_id.
-            const q = supabase.from('bbj_pools').select('id, main_balance');
-            if (unionId) {
-              return await q.eq('union_id', unionId).eq('status', 'active').limit(1).maybeSingle();
-            } else {
-              return await q
-                .eq('club_id', resolvedId)
-                .eq('status', 'active')
-                .limit(1)
-                .maybeSingle();
+              if (automaticMembershipRef.current) return { data: null, error: null };
+              // BUGFIX: resolve the CORRECT BBJ pool. Union clubs contribute to the
+              // UNION pool (that's the one that grows); a club-level pool row may exist
+              // but is stale. Fetch by union_id when in a union, else club_id.
+              const q = supabase.from('bbj_pools').select('id, main_balance');
+              if (unionId) {
+                return await q
+                  .eq('union_id', unionId)
+                  .eq('status', 'active')
+                  .limit(1)
+                  .maybeSingle();
+              } else {
+                return await q
+                  .eq('club_id', resolvedId)
+                  .eq('status', 'active')
+                  .limit(1)
+                  .maybeSingle();
+              }
+            } catch (e) {
+              reportError(e, 'ClubHomePage.async');
+              return { data: null, error: null };
             }
-          } catch (e) {
-            reportError(e, 'ClubHomePage.async');
-            return { data: null, error: null };
-          }
-        })(),
-        // The separate union tournament query is GONE: applyClubScope above
-        // already returns union-owned games and this club's private ones in a
-        // single round trip. Two queries meant two failure modes, and the one
-        // that mattered - the union query timing out - emptied every
-        // tournament tab while the club query quietly succeeded with nothing.
-      ]);
+          })(),
+          unionMemberCountPromise ?? Promise.resolve(null),
+          // The separate union tournament query is GONE: applyClubScope above
+          // already returns union-owned games and this club's private ones in a
+          // single round trip. Two queries meant two failure modes, and the one
+          // that mattered - the union query timing out - emptied every
+          // tournament tab while the club query quietly succeeded with nothing.
+        ]
+      );
 
       if (getIsMounted && !getIsMounted()) return;
+
+      if (unionMemberCountRes) {
+        const { data: perClub, error: perClubErr } = unionMemberCountRes;
+        // ROUND 9 (2026-08-29): keeping the previous count on a failed
+        // read is the right fallback; doing it silently is not. The
+        // header quietly showing a stale union total is the exact shape
+        // Dan caught on 2026-08-23.
+        if (perClubErr) {
+          reportError(perClubErr, 'ClubHomePage.union_member_counts_read_failed');
+        }
+        const unionMembers = Array.isArray(perClub)
+          ? perClub.reduce(
+              (sum: number, row: { member_count: number | string }) =>
+                sum + Number(row.member_count ?? 0),
+              0
+            )
+          : null;
+        if (unionMembers != null && Number.isFinite(unionMembers)) {
+          setClub((prev) => (prev ? { ...prev, member_count: unionMembers } : prev));
+          // The level badge is derived from clubData further down; keep the
+          // two from disagreeing the way the header and the record did.
+          clubData.member_count = unionMembers;
+          memberCountSource = 'union-total';
+        } else {
+          memberCountSource = 'fallback';
+        }
+      }
+
+      reportSlowLoadIfNeeded('ClubHomePage.loadClubData', loadStartedAtMs, undefined, {
+        clubId: resolvedId,
+        isUnion: Boolean(clubData.is_union),
+      });
 
       // From here the authoritative data is in hand; the fast path above must
       // not paint after this point (it would replace fresher rows with the
