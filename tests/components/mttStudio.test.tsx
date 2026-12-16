@@ -67,6 +67,8 @@ async function open() {
   expect(load).not.toHaveBeenCalled();
   fireEvent.click(screen.getByText('Tournament Branding Studio'));
   await screen.findByText('Club Default');
+  // Library data renders before scoped write access has been checked.
+  await screen.findByText('Default Unlocked. Schedule Artwork Can Override The Default.');
   expect(load).toHaveBeenCalledWith({ clubId, unionId: clubId });
   return { load, onSaved };
 }
@@ -76,7 +78,9 @@ it('previews a default and saves only selected records before refreshing the par
   fireEvent.click(screen.getByText('Edit This Event'));
   fireEvent.click(screen.getByText('Club Default'));
   expect(apply).not.toHaveBeenCalled();
-  fireEvent.click(screen.getByText('Apply Artwork To 1 Selected'));
+  const submit = screen.getByText('Apply Artwork To 1 Selected') as HTMLButtonElement;
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(submit);
   await screen.findByText('Saved And Reloaded.');
   expect(apply).toHaveBeenCalledWith({ clubId, unionId: clubId }, [row], { theme: 'major' });
   expect(load).toHaveBeenCalledTimes(2);
@@ -87,7 +91,9 @@ it('closes stale bulk controls without replaying an uncertain save', async () =>
   const { onSaved } = await open();
   fireEvent.click(screen.getByText('Edit This Event'));
   fireEvent.click(screen.getByText('This And Future (2)'));
-  fireEvent.click(screen.getByText('Apply Artwork To 2 Selected'));
+  const submit = screen.getByText('Apply Artwork To 2 Selected') as HTMLButtonElement;
+  expect(submit.disabled).toBe(false);
+  fireEvent.click(submit);
   await screen.findByText('Save Unverified. Reload Before Trying Again.');
   expect(screen.queryByText('Edit This Event')).toBeNull();
   expect(apply).toHaveBeenCalledTimes(1);

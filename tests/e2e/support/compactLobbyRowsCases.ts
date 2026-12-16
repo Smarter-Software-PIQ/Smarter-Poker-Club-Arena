@@ -376,6 +376,10 @@ export function registerCompactLobbyRowsCases() {
       test(`tournament titles share one size and centered chips without pills or clipping at ${width}px ${dense ? 'with notes' : 'regular'}`, async ({
         page,
       }, testInfo) => {
+        // Desktop WebKit also captures the full-height illustrated board on CI.
+        if (width === 1024 && testInfo.project.name === 'webkit-footer') {
+          test.setTimeout(90_000);
+        }
         const bundle = await lobbyRowsBundle();
         const fontStylesheet = readFileSync('index.html', 'utf8').match(
           /href="(https:\/\/fonts\.googleapis\.com\/css2[^"]+)"/
@@ -402,10 +406,6 @@ export function registerCompactLobbyRowsCases() {
         await expect(table.locator('tr[data-tournament-heading]')).toHaveCount(8);
         const scenes = table.locator('tr[data-mtt-artwork] .mtt-scene > img');
         await expect(scenes).toHaveCount(4);
-        for (const scene of await scenes.all()) {
-          await scene.scrollIntoViewIfNeeded();
-          await scene.evaluate((image: HTMLImageElement) => image.decode());
-        }
         await expect(table.locator('.lt-mine,.lt-flag--new')).toHaveCount(0);
         await expect(table.locator('tr[data-id="free-buy"] .lt-flags')).toHaveCount(0);
         await expect(page.locator('.lobby-table tr[data-id].is-mine')).toHaveCount(dense ? 8 : 1);
@@ -437,9 +437,17 @@ export function registerCompactLobbyRowsCases() {
             badge.className = 'mtt-badge mtt-badge--logoUrl';
             scene.append(badge);
           });
-        for (const image of await artwork.locator('.mtt-scene > img').all()) {
-          await image.scrollIntoViewIfNeeded();
-        }
+        // Render all four illustrations for the full-table proof in one paint.
+        // Four sequential WebKit scrolls each force a recapture of the large table.
+        await artwork.locator('.mtt-scene > img').evaluateAll(async (images) => {
+          await Promise.all(
+            images.map((element) => {
+              const image = element as HTMLImageElement;
+              image.loading = 'eager';
+              return image.decode();
+            })
+          );
+        });
         await expect(async () => {
           const measurements = await artwork.evaluateAll((rows) =>
             rows.map((row) => {
