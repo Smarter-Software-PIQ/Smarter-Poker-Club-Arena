@@ -56,45 +56,30 @@ BEGIN
   active AS (
     SELECT r.*
     FROM roster r
-    WHERE r.status IN (
-      'playing'::public.tournament_player_status,
-      'registered'::public.tournament_player_status
-    )
+    WHERE r.status IN ('playing', 'registered')
   ),
   agg AS (
     SELECT
       COUNT(*)::integer AS total_count,
       COUNT(*) FILTER (
-        WHERE r.status IN (
-          'playing'::public.tournament_player_status,
-          'registered'::public.tournament_player_status
-        )
+        WHERE r.status IN ('playing', 'registered')
       )::integer AS active_count,
       COALESCE(
         SUM(r.stack::numeric) FILTER (
-          WHERE r.status IN (
-            'playing'::public.tournament_player_status,
-            'registered'::public.tournament_player_status
-          )
+          WHERE r.status IN ('playing', 'registered')
             AND r.stack > 0
         ),
         0
       ) AS total_active_chips,
       COALESCE(
         MAX(r.stack) FILTER (
-          WHERE r.status IN (
-            'playing'::public.tournament_player_status,
-            'registered'::public.tournament_player_status
-          )
+          WHERE r.status IN ('playing', 'registered')
         ),
         0
       )::bigint AS largest_stack,
       COALESCE(
         MIN(r.stack) FILTER (
-          WHERE r.status IN (
-            'playing'::public.tournament_player_status,
-            'registered'::public.tournament_player_status
-          )
+          WHERE r.status IN ('playing', 'registered')
         ),
         0
       )::bigint AS smallest_stack,
