@@ -7,7 +7,7 @@
  *   1. Worker-wide PerformanceObserver GC window (zero per-decision v8.GCProfiler on fast path)
  *   2. SQLite horseJournal shard /health summation, cached queue byte ACK, single-pass record
  *      creation, auto_vacuum=INCREMENTAL, 16 MiB cache, and zero redundant write-path gunzips
- *   3. Dockerfile MALLOC_ARENA_MAX=4 + worker externalBytes + equityWorkerPool memory attribution
+ *   3. Worker externalBytes + equityWorkerPool memory attribution (MALLOC_ARENA_MAX=4 split to release-control window PR)
  *   4. Cash 60s cluster-TTL top-up cache, batched busted-horse wallet reads, redundant pre-deal
  *      leave/halt sweep skip, seat_move_defer_backoff attribution, distinct-destination seat move
  *      parallelism, chunked HorseLifecycleManager scans / 30m stale-seat cadence / SNG log dedup,
@@ -57,10 +57,7 @@ describe('Wave 4B engine capacity, journal, memory, cash, tournament, WS & obser
     expect(store).toContain('committedSegments');
   });
 
-  it('3. pins MALLOC_ARENA_MAX=4 in server/Dockerfile and attributes worker externalBytes + equity worker pool in memory health', () => {
-    const dockerfile = read('server/Dockerfile');
-    expect(dockerfile).toContain('ENV MALLOC_ARENA_MAX=4');
-
+  it('3. attributes worker externalBytes + equity worker pool in memory health', () => {
     const isolate = read('server/src/observability/isolateMemory.ts');
     expect(isolate).toContain('externalBytes?: number');
     expect(isolate).toContain('heap.external_memory');
@@ -137,11 +134,6 @@ describe('Wave 4B engine capacity, journal, memory, cash, tournament, WS & obser
     expect(elim).toContain('static readonly HORSE_REBUY_SWEEP_WAIT_MS = 1_000;');
     expect(elim).toContain('static readonly HORSE_REBUY_SWEEP_WAIT_PARKED_MS = 350;');
     expect(elim).toContain('private async awaitHorseRebuyPurchaseWithinSweepBudget(');
-
-    const imgArchive = read('server/scripts/engine-image-archive.py');
-    expect(imgArchive).toContain("'MALLOC_ARENA_MAX'");
-    const opImage = read('scripts/ci/read-scoped-operator-image.py');
-    expect(opImage).toContain("'MALLOC_ARENA_MAX'");
 
     const reg = read('server/src/tournament/tournamentLevelRegistry.ts');
     expect(reg).toContain('export function tournamentBlindsFor(');
