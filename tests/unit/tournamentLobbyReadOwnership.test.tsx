@@ -1,3 +1,4 @@
+import * as downloads from '../../src/utils/downloadCsv';
 import React from 'react';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { afterEach, beforeEach, expect, it, vi } from 'vitest';
@@ -7,6 +8,7 @@ const state = vi.hoisted(() => ({
   user: 'viewer-a',
   fail: false,
   hang: false,
+  publicCalendar: false,
   empty: false,
   reads: [] as Array<{ table: string; filters: Record<string, unknown>; signal?: AbortSignal }>,
   memberships: new Map<string, unknown>(),
@@ -104,7 +106,10 @@ vi.mock('../../src/lib/supabase', () => ({
                   club_id: state.club,
                   status: 'REGISTERING',
                   format_contract: 'mtt-v1',
-                  start_time: '2026-11-01T12:00:00Z',
+                  start_time: state.publicCalendar
+                    ? new Date(Date.now() + 3600000).toISOString()
+                    : '2026-11-01T12:00:00Z',
+                  is_private: state.publicCalendar ? false : undefined,
                   buy_in_amount: 10,
                   current_players: 3,
                 },
@@ -134,6 +139,7 @@ beforeEach(() => {
   state.user = 'viewer-a';
   state.fail = false;
   state.hang = false;
+  state.publicCalendar = false;
   state.empty = false;
   state.reads = [];
   state.memberships.clear();
@@ -243,4 +249,31 @@ it('keeps a confirmed empty board distinct from an unreadable one', async () => 
   await settle();
   expect(screen.getByText('Nothing Scheduled')).toBeTruthy();
   expect(screen.queryByText('Tournament List Unavailable')).toBeNull();
+});
+
+it('exports public calendar bytes with optional reminders and revokes the prior viewer handoff', async () => {
+  state.publicCalendar = true;
+  const handoff = vi.spyOn(downloads, 'downloadBlob').mockReturnValue(true);
+  try {
+    const view = render(<Page />);
+    await settle();
+    fireEvent.click(screen.getByText('Add To Calendar'));
+    fireEvent.click(screen.getByText('Download Calendar File'));
+    fireEvent.click(screen.getByText('Include 15-Minute Reminder'));
+    await settle();
+    expect(handoff.mock.calls).toHaveLength(2);
+    const [name, blob, guard] = handoff.mock.calls[0];
+    expect(name).toBe('tournament-event.ics');
+    expect(handoff.mock.calls[1][0]).toBe('tournament-event-reminder.ics');
+    expect(blob.type).toBe('text/calendar;charset=utf-8');
+    expect(await blob.text()).not.toContain('BEGIN:VALARM');
+    expect(await handoff.mock.calls[1][1].text()).toContain('BEGIN:VALARM');
+    expect(guard()).toBe(true);
+    state.user = 'viewer-b';
+    view.rerender(<Page />);
+    await settle();
+    expect(guard()).toBe(false);
+  } finally {
+    handoff.mockRestore();
+  }
 });

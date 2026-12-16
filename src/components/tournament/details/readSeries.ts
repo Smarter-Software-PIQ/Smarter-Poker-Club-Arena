@@ -5,6 +5,7 @@ import { isRetiredTournament } from '../../../lib/retiredTournamentVisibility';
 import { supabase } from '../../../lib/supabase';
 import { readMttArtworkProjection } from '../../../services/readMttArtworkProjection';
 import { isUUID } from '../../../utils/clubIdResolver';
+import { sanitizePostgrestFilterValue } from '../../../utils/postgrestFilter';
 import { runWithRequestDeadline } from '../../../utils/requestDeadline';
 
 export type SeriesScope = { club_id: string; union_id: string | null; schedule_id: string };
@@ -107,6 +108,7 @@ export async function readSeries(
       e.is_private === false &&
       e.club_id === scope.club_id &&
       e.union_id === scope.union_id &&
+      typeof e.id === 'string' &&
       isUUID(e.id) &&
       !isRetiredTournament(e.id.toLowerCase())
     );
@@ -139,7 +141,10 @@ export async function readSeries(
   const targets = events
     .filter((e) => !['CANCELLED', 'ABORTED'].includes(e.status))
     .map((e) => e.id);
-  const ids = targets.join(',');
+  // Validate the whole ID before sanitizing each value. Only the builder
+  // supplies the list separators and the two fixed column names.
+  const ids = targets.map(sanitizePostgrestFilterValue).join(',');
+  const qualifierFilter = `satellite_target_id.in.(${ids}),satellite_target.in.(${ids})`;
   const [results, qualifiers] = await Promise.allSettled([
     runWithRequestDeadline(
       async (s) => {
@@ -204,7 +209,7 @@ export async function readSeries(
             const r = await readMttArtworkProjection<SeriesEvent[]>(
               (extra) =>
                 scoped(extra)
-                  .or('satellite_target_id.in.(' + ids + '),satellite_target.in.(' + ids + ')')
+                  .or(qualifierFilter)
                   .order('start_time')
                   .order('id')
                   .limit(101)

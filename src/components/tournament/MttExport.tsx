@@ -1,3 +1,4 @@
+import { MttFileDownload } from './MttFileDownload';
 import { isSatelliteEvent } from '../../../server/src/tournament/isSatelliteEvent';
 import { featuredObjects } from './mttObjects';
 import { tournamentRowUnitCents } from './details/types';
@@ -189,6 +190,16 @@ export async function renderPromo(t: Event, format: Format, winnerName?: string)
   return canvas.toDataURL('image/png');
 }
 
+// Both renderers produce local canvas PNGs. Share exactly the bytes shown.
+function previewPng(url: string) {
+  const prefix = 'data:image/png;base64,';
+  if (!url.startsWith(prefix) || url.length === prefix.length) throw Error('Invalid Preview');
+  const bytes = atob(url.slice(prefix.length));
+  const png = new Uint8Array(bytes.length);
+  for (let i = 0; i < bytes.length; i++) png[i] = bytes.charCodeAt(i);
+  return new Blob([png], { type: 'image/png' });
+}
+
 export function MttExport({
   tournament,
   entries = [],
@@ -298,9 +309,13 @@ export function MttExport({
             ) : result.url ? (
               <>
                 <img src={result.url} alt={mttTitle(t)} />
-                <a download={'Tournament-' + format + '.png'} href={result.url}>
+                <MttFileDownload
+                  key={JSON.stringify([viewer, key])}
+                  filename={'Tournament-' + format + '.png'}
+                  file={() => previewPng(result.url)}
+                >
                   Download PNG
-                </a>
+                </MttFileDownload>
               </>
             ) : (
               <p role="alert">Graphic Unavailable. Check The Event Images And Try Again.</p>
@@ -485,9 +500,13 @@ export function ScheduleExport({ events }: { events: Event[] }) {
         (preview.url ? (
           <>
             <img style={{ width: '100%' }} src={preview.url} alt="Schedule Preview" />
-            <a download={'Tournaments-' + start + '-' + (page + 1) + '.png'} href={preview.url}>
+            <MttFileDownload
+              key={key}
+              filename={'Tournaments-' + start + '-' + (page + 1) + '.png'}
+              file={() => previewPng(preview.url)}
+            >
               Download Schedule
-            </a>
+            </MttFileDownload>
           </>
         ) : (
           <p role="alert">Check The Schedule Artwork Before Exporting.</p>

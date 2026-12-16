@@ -1,3 +1,4 @@
+import * as downloads from '../../src/utils/downloadCsv';
 import { MttCreatorReview } from '../../src/components/tournament/MttCreatorReview';
 import { artworkPreview } from '../../src/lib/mttArtworkDraft';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
@@ -126,4 +127,40 @@ it('warns about a matching union event and recurrence without changing the sched
   expect(
     query.eq.mock.calls.filter(([field, value]) => field === 'union_id' && value === 'union')
   ).toHaveLength(2);
+});
+
+it('shares a scoped JSON template and reports unavailable or canceled handoffs without false success', async () => {
+  const handoff = vi
+    .spyOn(downloads, 'downloadBlob')
+    .mockReturnValueOnce(false)
+    .mockRejectedValueOnce(new Error('Share canceled'));
+  const club = '11111111-1111-1111-1111-111111111111';
+  const draft = { name: 'Evening Game', buyIn: 10, startingChips: 2000, mttArtwork: {} };
+  render(
+    <MttCreatorReview
+      draft={draft}
+      club={club}
+      start=""
+      surface="modal"
+      recurring={false}
+      busy={false}
+      preview={artworkPreview(draft, club)}
+      restore={vi.fn()}
+      levels={3}
+      entryWindow={1}
+      fee={1}
+    />
+  );
+  fireEvent.click(screen.getByText('Preview As Player And Template Versions'));
+  const button = await screen.findByRole('button', { name: 'Export Template' });
+  fireEvent.click(button);
+  await screen.findByText('File Export Unavailable. Try Again.');
+  const [name, blob, guard] = handoff.mock.calls[0];
+  expect(name).toBe('tournament-template.json');
+  expect(blob.type).toBe('application/json');
+  expect(JSON.parse(await blob.text())).toMatchObject({ version: 1, draft });
+  expect(guard()).toBe(true);
+  fireEvent.click(button);
+  await screen.findByText('Export Canceled.');
+  expect(screen.queryByText('Template Download Requested.')).toBeNull();
 });

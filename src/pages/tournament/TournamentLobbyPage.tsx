@@ -1,3 +1,4 @@
+import { MttFileDownload } from '../../components/tournament/MttFileDownload';
 import { publicMttThumbnail } from '../../components/tournament/mttThumbnail';
 import { PreferenceSaveStatus } from '../../components/common/PreferenceSaveStatus';
 import { useMyTournamentBoard, type MyEntry } from './useMyTournamentBoard';
@@ -1085,25 +1086,32 @@ function TournamentLobbyBoard() {
       start.getTime() > Date.now();
     const title = mttTitle(tournament, tournament.name);
     const caption = mttCaption(tournament, captionLanguage);
-    const exportStart = (reminder: boolean) => {
-      const file = calendarEntry(
-        tournament,
-        title,
-        tournament.startTime,
-        reminder,
-        new Date(),
-        publicMttThumbnail(tournament, true)
-      );
-      if (!file) {
-        toast.error('Refresh To Check The Start Time');
-        return;
-      }
-      const link = document.createElement('a');
-      link.href = URL.createObjectURL(new Blob([file], { type: 'text/calendar;charset=utf-8' }));
-      link.download = 'tournament-' + tournament.id + '.ics';
-      link.click();
-      window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-    };
+    const calendarButton = (reminder: boolean) => (
+      <MttFileDownload
+        key={JSON.stringify([
+          user?.id,
+          clubId,
+          tournament.id,
+          tournament.startTime,
+          title,
+          reminder,
+        ])}
+        filename={'tournament-' + tournament.id + (reminder ? '-reminder.ics' : '.ics')}
+        file={() => {
+          const file = calendarEntry(
+            tournament,
+            title,
+            tournament.startTime,
+            reminder,
+            new Date(),
+            publicMttThumbnail(tournament, true)
+          );
+          return file ? new Blob([file], { type: 'text/calendar;charset=utf-8' }) : null;
+        }}
+      >
+        {reminder ? 'Include 15-Minute Reminder' : 'Download Calendar File'}
+      </MttFileDownload>
+    );
     return (
       <div key={tournament.id} className={styles.fadeInUp}>
         {caption && (
@@ -1259,14 +1267,8 @@ function TournamentLobbyBoard() {
                 {start.toLocaleString()} · {Intl.DateTimeFormat().resolvedOptions().timeZone}
               </time>
               <p>Import The File Into Your Calendar. Schedule Changes Require A New Download.</p>
-              <button type="button" onClick={() => exportStart(false)}>
-                Download Calendar File
-              </button>
-              {start.getTime() - Date.now() > 900000 && (
-                <button type="button" onClick={() => exportStart(true)}>
-                  Include 15-Minute Reminder
-                </button>
-              )}
+              {calendarButton(false)}
+              {start.getTime() - Date.now() > 900000 && calendarButton(true)}
             </details>
           )}
         </div>

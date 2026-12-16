@@ -1,3 +1,4 @@
+import * as downloads from '../../src/utils/downloadCsv';
 import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 import * as clubs from '../../src/utils/clubIdResolver';
@@ -6,6 +7,7 @@ import { MttBrandingStudio } from '../../src/components/tournament/MttBrandingSt
 import { studioEvent, studioIssues } from '../../src/components/tournament/mttStudioInspection';
 import {
   MttExport,
+  ScheduleExport,
   publicSchedule,
   promoLines,
   renderPromo,
@@ -186,6 +188,79 @@ it('keeps the title legible independently of the rim and exports a winner name o
     expect(lines.some((l) => l.value.includes('Winner Name'))).toBe(false);
     await renderPromo({ ...event, status: 'COMPLETED' }, 'Results', 'Winner Name');
     expect(lines.filter((l) => l.value.includes('Winner Name'))).toHaveLength(1);
+  } finally {
+    vi.unstubAllGlobals();
+  }
+});
+
+it('hands off both PNG previews and invalidates a pending export when privacy changes', async () => {
+  const handoff = vi.spyOn(downloads, 'downloadBlob').mockReturnValue(true);
+  vi.stubGlobal(
+    'Image',
+    class {
+      width = 800;
+      height = 400;
+      decode = async () => {};
+    }
+  );
+  try {
+    const ctx = {
+      createLinearGradient: () => ({ addColorStop: vi.fn() }),
+      drawImage: vi.fn(),
+      strokeRect: vi.fn(),
+      fillRect: vi.fn(),
+      measureText: () => ({ width: 100 }),
+      strokeText: vi.fn(),
+      fillText: vi.fn(),
+      save: vi.fn(),
+      restore: vi.fn(),
+      beginPath: vi.fn(),
+      rect: vi.fn(),
+      clip: vi.fn(),
+    };
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue(
+      ctx as unknown as CanvasRenderingContext2D
+    );
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue(
+      'data:image/png;base64,iVBORw0KGgo='
+    );
+    const view = render(
+      <>
+        <MttExport tournament={event} />
+        <ScheduleExport events={[event]} />
+      </>
+    );
+    const dialog = document.querySelector('dialog')!;
+    dialog.showModal = () => {
+      dialog.open = true;
+    };
+    fireEvent.click(screen.getByText('Graphic'));
+    fireEvent.click(await screen.findByText('Download PNG'));
+    fireEvent.click(screen.getByText('Schedule Graphics'));
+    fireEvent.change(view.container.querySelector('input[type=date]')!, {
+      target: { value: '2026-12-16' },
+    });
+    fireEvent.click(screen.getByText('Preview Schedule'));
+    fireEvent.click(await screen.findByText('Download Schedule'));
+    expect(handoff.mock.calls.map((x) => x[0])).toEqual([
+      'Tournament-Portrait Post.png',
+      'Tournaments-2026-12-16-1.png',
+    ]);
+    for (const [, blob, guard] of handoff.mock.calls) {
+      expect(blob.type).toBe('image/png');
+      expect(Array.from(new Uint8Array(await blob.arrayBuffer()))).toEqual([
+        137, 80, 78, 71, 13, 10, 26, 10,
+      ]);
+      expect(guard()).toBe(true);
+    }
+    const privateEvent = { ...event, is_private: true };
+    view.rerender(
+      <>
+        <MttExport tournament={privateEvent} />
+        <ScheduleExport events={[privateEvent]} />
+      </>
+    );
+    expect(handoff.mock.calls.every(([, , guard]) => !guard())).toBe(true);
   } finally {
     vi.unstubAllGlobals();
   }

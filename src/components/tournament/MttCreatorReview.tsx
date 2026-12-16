@@ -1,3 +1,4 @@
+import { MttFileDownload } from './MttFileDownload';
 import { useEffect, useRef, useState } from 'react';
 import { useUserStore } from '../../stores/useUserStore';
 import { supabase } from '../../lib/supabase';
@@ -185,19 +186,10 @@ function ScopedReview<T extends Draft>({
   }
   const version = () =>
     JSON.stringify({ version: 1, scope, saved: new Date().toISOString(), draft });
-  function save(download: boolean) {
+  function save() {
     try {
       const raw = version();
       decode(raw);
-      if (download) {
-        const link = document.createElement('a');
-        link.href = URL.createObjectURL(new Blob([raw], { type: 'application/json' }));
-        link.download = 'tournament-template.json';
-        link.click();
-        window.setTimeout(() => URL.revokeObjectURL(link.href), 30000);
-        setMessage('Template Download Requested.');
-        return;
-      }
       const previous: unknown = JSON.parse(localStorage.getItem(key) || '[]');
       if (!Array.isArray(previous) || previous.some((item) => typeof item !== 'string'))
         throw new Error();
@@ -267,12 +259,20 @@ function ScopedReview<T extends Draft>({
               <p>Sign In To Manage Versions.</p>
             ) : (
               <fieldset disabled={busy || working}>
-                <button type="button" onClick={() => save(false)}>
+                <button type="button" onClick={save}>
                   Save Version
                 </button>
-                <button type="button" onClick={() => save(true)}>
+                <MttFileDownload
+                  key={JSON.stringify(draft)}
+                  filename="tournament-template.json"
+                  file={() => {
+                    const raw = version();
+                    decode(raw);
+                    return new Blob([raw], { type: 'application/json' });
+                  }}
+                >
                   Export Template
-                </button>
+                </MttFileDownload>
                 <label>
                   Import Template
                   <input

@@ -2,7 +2,11 @@ import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/re
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { RETIRED_TOURNAMENT_IDS } from '../../src/lib/retiredTournamentVisibility';
 import { SeriesPanel } from '../../src/components/tournament/details/SeriesPanel';
-import { seriesScope, summarizeSeries } from '../../src/components/tournament/details/readSeries';
+import {
+  readSeries,
+  seriesScope,
+  summarizeSeries,
+} from '../../src/components/tournament/details/readSeries';
 import type { TournamentTabProps } from '../../src/components/tournament/details/types';
 
 const from = vi.hoisted(() => vi.fn());
@@ -61,6 +65,28 @@ describe('recurring event series', () => {
     render(<SeriesPanel tournament={{ ...tournament, is_private: true }} />);
     expect(screen.queryByText(/Series Schedule/)).toBeNull();
     expect(from).not.toHaveBeenCalled();
+  });
+  it('keeps only complete UUID values in both qualifier target lists', async () => {
+    const badIds = [id(5) + '),is_private.eq.true', id(6) + ',' + id(7), id(8) + '*', [id(9)]];
+    const events = answer([
+      tournament,
+      ...badIds.map((value) => ({ ...tournament, id: value })),
+      { ...tournament, id: id(10) },
+    ]);
+    const qualifiers = answer([linked, { ...linked, satellite_target_id: id(8) }]);
+    from.mockReturnValueOnce(events).mockReturnValueOnce(qualifiers);
+    const result = await readSeries(
+      seriesScope(tournament)!,
+      new Date('2026-12-01T00:00:00Z'),
+      new Date('2027-01-01T00:00:00Z'),
+      0,
+      new AbortController().signal
+    );
+    expect(result.events.map((row) => row.id)).toEqual([id(1), id(10)]);
+    expect(qualifiers.or).toHaveBeenCalledWith(
+      `satellite_target_id.in.(${id(1)},${id(10)}),satellite_target.in.(${id(1)},${id(10)})`
+    );
+    expect(result.qualifiers?.rows).toEqual([linked]);
   });
   it('loads only when expanded, keeps club and schedule scope, and opens both event and qualifier links', async () => {
     const open = vi.fn();
