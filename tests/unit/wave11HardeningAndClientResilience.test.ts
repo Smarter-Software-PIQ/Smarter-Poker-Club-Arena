@@ -77,14 +77,13 @@ describe('Wave 11 & Wave 14A: full-stack health gate, PostgREST embed smoke, and
       resolve(import.meta.dirname, '../../src/pages/tournament/TournamentDetails.tsx'),
       'utf8'
     );
-    const tablesReadIdx = src.indexOf(
-      'const { data: tablesData, error: tablesErr } = await runWithRequestDeadline('
-    );
-    expect(tablesReadIdx).toBeGreaterThan(-1);
-    const tablesErrIdx = src.indexOf('if (tablesErr)', tablesReadIdx);
-    expect(tablesErrIdx).toBeGreaterThan(tablesReadIdx);
-    const tablesReadSlice = src.slice(tablesReadIdx, tablesErrIdx);
+    const parallelIdx = src.indexOf('const [standingsRes, tablesRes] = await Promise.all([');
+    expect(parallelIdx).toBeGreaterThan(-1);
+    const tablesErrIdx = src.indexOf('if (tablesErr)', parallelIdx);
+    expect(tablesErrIdx).toBeGreaterThan(parallelIdx);
+    const tablesReadSlice = src.slice(parallelIdx, tablesErrIdx);
     expect(tablesReadSlice).toContain('{ signal: owner.controller.signal }');
+    expect(tablesReadSlice).toContain('.limit(200)');
 
     const completeIdx = src.indexOf('if (complete) {\n          detailsOutage.succeed();');
     expect(completeIdx).toBeGreaterThan(-1);

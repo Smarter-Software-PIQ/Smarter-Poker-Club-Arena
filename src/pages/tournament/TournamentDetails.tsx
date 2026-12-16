@@ -1037,50 +1037,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
             throw err;
           }
         };
-        const readStandings = () =>
-          readTournamentStandings(
-            tournamentId,
-            'id, user_id, username, chips, status, position, prize, bounty_winnings, table_id, registered_at, rebuys, add_on, is_satellite_qualifier, profile:profiles!user_id(player_number, avatar_url:arena_avatar_url)',
-            false,
-            owner.controller.signal
-          ).catch((err) => ({ data: null, error: err }));
-        const readTables = () =>
-          runWithRequestDeadline(
-            (signal) =>
-              supabase
-                .from('tables')
-                .select('id, name, status, max_players, current_players, small_blind, big_blind')
-                .eq('tournament_id', tournamentId)
-                /**
-                 * SOFT-DELETED TABLES ARE NOT WATCHABLE (added 2026-08-26).
-                 *
-                 * This query feeds BOTH `featuredTableId` and TablesTab, so a
-                 * deleted row could win the busiest-table sort and the WATCH button
-                 * — and the `?watch=1` intent — would open a felt that no longer
-                 * exists. `featuredTableId`'s `status !== 'closed'` guard does not
-                 * exclude it: a soft-deleted table very often still reads
-                 * `status = 'running'`. TournamentPage was fixed for exactly this
-                 * on 2026-08-25; the details page, which is where Dan's WATCH
-                 * button actually lives, was not.
-                 *
-                 * `.not(..., 'is', true)` rather than `.eq(..., false)` because the
-                 * column is NULLABLE — verified against production, where the split
-                 * is 81,352 false / 43 true / 0 null but the schema still permits
-                 * null, and `.eq(false)` would silently drop any row that acquires
-                 * one.
-                 */
-                .not('is_deleted', 'is', true)
-                .abortSignal(signal),
-            { signal: owner.controller.signal }
-          ).catch((err) => ({ data: null, error: err }));
-
-        // Parallelize tournament header, standings, and tables reads in one RTT
-        // instead of 3 serial REST waterfalls.
-        const [result, standingsResult, tablesResult] = await Promise.all([
-          readTournamentWithRetry(),
-          readStandings(),
-          readTables(),
-        ]);
+        const result = await readTournamentWithRetry();
         if (getIsMounted && !getIsMounted()) return;
         const data = (owner.tournamentPatches ?? []).reduce(
           (previous, patch) => patch(previous),
@@ -1106,7 +1063,62 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
            * is `add_ons: number`, so it collapses to 0 or 1 here rather than
            * pretending the database records how many.
            */
-          const { data: playersData, error } = standingsResult;
+          const shouldFetchTables =
+            data.status === 'RUNNING' ||
+            isLateStatus(data.status) ||
+            ((data.status === 'REGISTERING' || data.status === 'ANNOUNCED') &&
+              isSeatFirstTournamentFormat(data));
+
+          owner.entryPatches = [];
+          if (shouldFetchTables) {
+            owner.tablePatches = [];
+          }
+
+          const [standingsRes, tablesRes] = await Promise.all([
+            readTournamentStandings(
+              data.id,
+              'id, user_id, username, chips, status, position, prize, bounty_winnings, table_id, registered_at, rebuys, add_on, is_satellite_qualifier, profile:profiles!user_id(player_number, avatar_url:arena_avatar_url)',
+              false,
+              owner.controller.signal
+            ),
+            shouldFetchTables
+              ? runWithRequestDeadline(
+                  (signal) =>
+                    supabase
+                      .from('tables')
+                      .select(
+                        'id, name, status, max_players, current_players, small_blind, big_blind'
+                      )
+                      .eq('tournament_id', data.id)
+                      /**
+                       * SOFT-DELETED TABLES ARE NOT WATCHABLE (added 2026-08-26).
+                       *
+                       * This query feeds BOTH `featuredTableId` and TablesTab, so a
+                       * deleted row could win the busiest-table sort and the WATCH button
+                       * — and the `?watch=1` intent — would open a felt that no longer
+                       * exists. `featuredTableId`'s `status !== 'closed'` guard does not
+                       * exclude it: a soft-deleted table very often still reads
+                       * `status = 'running'`. TournamentPage was fixed for exactly this
+                       * on 2026-08-25; the details page, which is where Dan's WATCH
+                       * button actually lives, was not.
+                       *
+                       * `.not(..., 'is', true)` rather than `.eq(..., false)` because the
+                       * column is NULLABLE — verified against production, where the split
+                       * is 81,352 false / 43 true / 0 null but the schema still permits
+                       * null, and `.eq(false)` would silently drop any row that acquires
+                       * one.
+                       */
+                      .not('is_deleted', 'is', true)
+                      .limit(200)
+                      .abortSignal(signal),
+                  { signal: owner.controller.signal }
+                )
+              : Promise.resolve({ data: null, error: null }),
+          ]);
+
+          const { data: playersData, error } = standingsRes;
+
+          if (getIsMounted && !getIsMounted()) return;
 
           if (!error && playersData) {
             const recoveredEntries = playersData.map(
@@ -1174,20 +1186,15 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
             );
           }
 
-          /* Apply tournament tables when the event is watchable.
+          /* Apply tournament tables fetched in parallel with standings above.
            `isLateStatus` as well as RUNNING (2026-08-30): a LATE_REG event has
            players at tables, and reading only RUNNING left `tables` empty for
            it — which meant no featured table, so no WATCH button, and an empty
            Tables tab on an event that is visibly dealing. The footer already
            uses `isWatchable` for exactly this reason; the query it depends on
            did not. */
-          if (
-            data.status === 'RUNNING' ||
-            isLateStatus(data.status) ||
-            ((data.status === 'REGISTERING' || data.status === 'ANNOUNCED') &&
-              isSeatFirstTournamentFormat(data))
-          ) {
-            const { data: tablesData, error: tablesErr } = tablesResult;
+          if (shouldFetchTables) {
+            const { data: tablesData, error: tablesErr } = tablesRes;
             // A failed read used to be indistinguishable from "no tables": the
             // error was destructured away, `tablesData` came back null, and the
             // page showed an empty Tables tab and no WATCH button as though the

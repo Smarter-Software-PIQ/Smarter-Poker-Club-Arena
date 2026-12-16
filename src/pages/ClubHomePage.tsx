@@ -3370,13 +3370,11 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
           // Remember it: the next load survives a timeout without emptying.
           cacheUnion(ucRow.union_id);
 
-          // Get ALL club IDs in this union + member count in parallel
+          // Get ALL club IDs in this union in parallel with the already-hoisted
+          // liveMemberCountPromise (avoids a duplicate fn_get_club_realtime_member_count RPC).
           const [allUcResult, memberCountResult] = await Promise.all([
-            supabase.from('union_clubs').select('club_id').eq('union_id', unionId),
-            // A CLUB's own count. Unions re-query below. Same RPC as the
-            // standalone path above, for the same two reasons: a direct count
-            // is RLS-filtered (0 for a non-member) and ~370x slower.
-            supabase.rpc('fn_get_club_realtime_member_count', { p_club_id: resolvedId }),
+            supabase.from('union_clubs').select('club_id').eq('union_id', unionId).limit(200),
+            liveMemberCountPromise,
           ]);
 
           // Do NOT throw on allUcResult or memberCountResult error.
