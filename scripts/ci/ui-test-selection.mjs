@@ -2,7 +2,14 @@ import ts from 'typescript';
 import postcss from 'postcss';
 import { gitEnvironmentForCwd, nonRuntimeCandidatePaths } from './classify-ci-changes.mjs';
 import { execFileSync, spawnSync } from 'node:child_process';
-import { readFileSync, readdirSync, existsSync, appendFileSync, lstatSync, statSync } from 'node:fs';
+import {
+  readFileSync,
+  readdirSync,
+  existsSync,
+  appendFileSync,
+  lstatSync,
+  statSync,
+} from 'node:fs';
 import { resolve, dirname, relative, basename, join } from 'node:path';
 import { pathToFileURL } from 'node:url';
 import { declaredContractSelection } from './source-contract-inventory.mjs';
@@ -215,9 +222,12 @@ export function selectionInputs(root, base, head, isolatedStyles = false, toolin
         path.startsWith('/')
       )
         throw Error('Non-modification');
-      const bytesAt = (revision) => execFileSync('git', ['show', `${revision}:${path}`], {
-        cwd: root, env: gitEnvironmentForCwd(), maxBuffer: 64 * 1024 * 1024,
-      });
+      const bytesAt = (revision) =>
+        execFileSync('git', ['show', `${revision}:${path}`], {
+          cwd: root,
+          env: gitEnvironmentForCwd(),
+          maxBuffer: 64 * 1024 * 1024,
+        });
       if (isolatedStyles || toolingOnly) {
         if (!lstatSync(resolve(root, path)).isFile()) throw Error('Non-regular input');
         for (const revision of status === 'A' ? [head] : [ancestor, head])
@@ -233,8 +243,7 @@ export function selectionInputs(root, base, head, isolatedStyles = false, toolin
         if (toolingOnly) {
           // Only these isolated agent tools may omit unchanged simulations.
           // Schema, financial, runtime, fixtures and CI controls are excluded.
-          if (!nonRuntimeCandidatePaths([path]))
-            throw Error('Not an isolated delivery-tool input');
+          if (!nonRuntimeCandidatePaths([path])) throw Error('Not an isolated delivery-tool input');
         } else if (isolatedStyles) {
           if (/^src\/.+\.css$/.test(path)) {
             if (!Buffer.from(before).equals(beforeBytes) || !Buffer.from(after).equals(afterBytes))
@@ -257,7 +266,9 @@ export function selectionInputs(root, base, head, isolatedStyles = false, toolin
     return {
       focused: true,
       changed,
-      reason: toolingOnly ? 'Isolated delivery tools; source contracts, dynamic readers and import consumers retained' : 'Scoped presentation or proved configuration edit; affected consumers retained',
+      reason: toolingOnly
+        ? 'Isolated delivery tools; source contracts, dynamic readers and import consumers retained'
+        : 'Scoped presentation or proved configuration edit; affected consumers retained',
     };
   } catch (error) {
     return { focused: false, changed: [], reason: error.message };
@@ -270,10 +281,12 @@ export function selectionInputs(root, base, head, isolatedStyles = false, toolin
 // retain their original proof; unknown and mixed executable inputs stay broad.
 // A complete diff confined to paths neither simulation reads is the same proof.
 export function isolatedSimulationsUnchanged(root, base, head) {
-  return selectionInputs(root, base, head).focused ||
+  return (
+    selectionInputs(root, base, head).focused ||
     selectionInputs(root, base, head, true).focused ||
     selectionInputs(root, base, head, false, true).focused ||
-    simulationInputsUntouched(root, base, head);
+    simulationInputsUntouched(root, base, head)
+  );
 }
 
 // Owner order 2026-11-19: an ordinary client pull request paid about eleven
@@ -321,8 +334,7 @@ export function simulationInputsUntouched(root, base, head) {
       if (!/^[AMD]$/.test(status) || !outsideSimulationInputs(path)) return false;
       const revisions = status === 'A' ? [head] : status === 'D' ? [ancestor] : [ancestor, head];
       for (const revision of revisions)
-        if (!/^100(?:644|755) blob /.test(git('ls-tree', revision, '--', path)))
-          return false;
+        if (!/^100(?:644|755) blob /.test(git('ls-tree', revision, '--', path))) return false;
     }
     return true;
   } catch {
@@ -531,6 +543,30 @@ export function consumedInputs(root, entry, seen = new Set(), cache = new Map())
             read: fn.body,
           });
       }
+    } else if (
+      ts.isFunctionDeclaration(statement) &&
+      statement.name &&
+      !statement.modifiers?.some((m) => m.kind === ts.SyntaxKind.AsyncKeyword) &&
+      statement.parameters.length === 1 &&
+      ts.isIdentifier(statement.parameters[0].name) &&
+      !statement.parameters[0].initializer &&
+      !statement.parameters[0].dotDotDotToken &&
+      statement.body &&
+      statement.body.statements.length === 1 &&
+      ts.isReturnStatement(statement.body.statements[0]) &&
+      statement.body.statements[0].expression &&
+      ts.isCallExpression(statement.body.statements[0].expression) &&
+      (statement.body.statements[0].expression.arguments.length === 1 ||
+        (statement.body.statements[0].expression.arguments.length === 2 &&
+          ts.isStringLiteralLike(statement.body.statements[0].expression.arguments[1]))) &&
+      /(?:^|\.)readFileSync$/.test(statement.body.statements[0].expression.expression.getText(ast))
+    ) {
+      readers.set(statement.name.text, {
+        declaration: statement,
+        fn: statement,
+        parameter: statement.parameters[0].name.text,
+        read: statement.body.statements[0].expression,
+      });
     }
   }
   const bindingNames = (name) => {
@@ -562,9 +598,36 @@ export function consumedInputs(root, entry, seen = new Set(), cache = new Map())
     /(?:goto\s*\(|fetch\s*\(|request\.|location|addScriptTag|<script|require\s*\(|readFileSync\s+as|readFile\s+as)/.test(
       source
     );
+  const resolveModuleSpec = (spec) => {
+    if (spec.startsWith('.') || spec.startsWith('@/')) {
+      const candidate = spec.startsWith('@/')
+        ? resolve(root, 'src', spec.slice(2))
+        : resolve(dirname(path), spec);
+      const file = ['', '.ts', '.tsx', '.mjs', '.js', '/index.ts', '/index.tsx']
+        .map((e) => candidate + e)
+        .find((p) => existsSync(p) && /\.(?:tsx?|mjs|js)$/.test(p));
+      if (file) {
+        imports.push(relative(root, file));
+      } else if (!/\.(?:css|json)$/.test(spec)) unknown = true;
+      else paths.push(relative(root, candidate));
+      return true;
+    }
+    return false;
+  };
   const value = (n, parameters = new Map()) => {
     if (!n) return undefined;
     if (ts.isStringLiteralLike(n)) return n.text;
+    if (ts.isTemplateExpression(n)) {
+      let out = n.head.text;
+      for (const span of n.templateSpans) {
+        const part = value(span.expression, parameters);
+        if (typeof part !== 'string') return undefined;
+        out += part + span.literal.text;
+      }
+      return out;
+    }
+    if (ts.isPropertyAccessExpression(n) && n.getText(ast) === 'import.meta.dirname')
+      return dirname(path);
     if (ts.isIdentifier(n))
       return parameters.has(n.text)
         ? parameters.get(n.text)
@@ -599,7 +662,11 @@ export function consumedInputs(root, entry, seen = new Set(), cache = new Map())
     return undefined;
   };
   const visit = (n) => {
-    if (ts.isArrowFunction(n) && [...readers.values()].some((reader) => reader.fn === n)) return;
+    if (
+      (ts.isArrowFunction(n) || ts.isFunctionDeclaration(n)) &&
+      [...readers.values()].some((reader) => reader.fn === n)
+    )
+      return;
     if (ts.isIdentifier(n) && readers.has(n.text)) {
       const reader = readers.get(n.text);
       if (
@@ -633,22 +700,21 @@ export function consumedInputs(root, entry, seen = new Set(), cache = new Map())
         if (typeof input !== 'string') unknown = true;
         else paths.push(relative(root, resolve(root, input)));
       }
-      if (n.expression.kind === ts.SyntaxKind.ImportKeyword) unknown = true;
+      if (n.expression.kind === ts.SyntaxKind.ImportKeyword) {
+        if (n.arguments.length === 1 && ts.isStringLiteralLike(n.arguments[0])) {
+          if (!resolveModuleSpec(n.arguments[0].text)) unknown = true;
+        } else {
+          unknown = true;
+        }
+      }
     }
     // A re-export can hide a filesystem reader behind another module. Until
     // its complete closure is proved, retain that test.
     if (ts.isExportDeclaration(n) && n.moduleSpecifier) unknown = true;
     if (ts.isImportDeclaration(n) && ts.isStringLiteralLike(n.moduleSpecifier)) {
       const spec = n.moduleSpecifier.text;
-      if (spec.startsWith('.')) {
-        const candidate = resolve(dirname(path), spec);
-        const file = ['', '.ts', '.tsx', '.mjs', '.js', '/index.ts', '/index.tsx']
-          .map((e) => candidate + e)
-          .find((p) => existsSync(p) && /\.(?:tsx?|mjs|js)$/.test(p));
-        if (file) {
-          imports.push(relative(root, file));
-        } else if (!/\.(?:css|json)$/.test(spec)) unknown = true;
-        else paths.push(relative(root, candidate));
+      if (resolveModuleSpec(spec)) {
+        // resolved relative or @/ alias import
       } else if (
         !/^(?:(?:node:)?(?:fs(?:\/promises)?|path|os|url|assert(?:\/strict)?|util)|vitest|@playwright\/test|react(?:-dom)?(?:\/.*)?|@testing-library\/[^/]+)$/.test(
           spec
@@ -703,8 +769,9 @@ const overlaps = (inputs, changed) =>
 export function contractTests(root, changed) {
   const cache = new Map();
   const registry = resolve(root, 'scripts/ci/source-contract-inputs.json');
-  const declared = existsSync(registry) ? declaredContractSelection(root, changed,
-    JSON.parse(readFileSync(registry, 'utf8'))) : new Map();
+  const declared = existsSync(registry)
+    ? declaredContractSelection(root, changed, JSON.parse(readFileSync(registry, 'utf8')))
+    : new Map();
   return files(root, 'tests')
     .filter((p) => /\.test\.tsx?$/.test(p) && !p.startsWith('tests/_archive/'))
     .filter((p) => {
@@ -788,10 +855,14 @@ export function runSelection(root, args, env = process.env) {
     // SQL replay. Isolated agent tools may prove those inputs unchanged;
     // financial, runtime, fixture, mixed and unknown inputs keep it.
     appendFileSync(env.GITHUB_OUTPUT, `presentation_only=${proof.focused}\n`);
-    appendFileSync(env.GITHUB_OUTPUT,
-      `isolated_simulations_unchanged=${isolatedSimulationsUnchanged(root, env.CI_BASE_SHA, env.CI_HEAD_SHA)}\n`);
+    appendFileSync(
+      env.GITHUB_OUTPUT,
+      `isolated_simulations_unchanged=${isolatedSimulationsUnchanged(root, env.CI_BASE_SHA, env.CI_HEAD_SHA)}\n`
+    );
   } else if (mode === 'unit') {
-    const unitProof = proof.focused ? proof : selectionInputs(root, env.CI_BASE_SHA, env.CI_HEAD_SHA, false, true);
+    const unitProof = proof.focused
+      ? proof
+      : selectionInputs(root, env.CI_BASE_SHA, env.CI_HEAD_SHA, false, true);
     // Name the proof this route actually used: the line above prints only the
     // presentation proof, which reads "No proved source edit" for a
     // changelog-only diff even when the tooling proof below admits it.

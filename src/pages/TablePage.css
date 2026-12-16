@@ -3483,6 +3483,41 @@
   }
 }
 
+/* Unfolded foldable landscape (e.g. 717x512): avoid the 501..560px height /
+   <=768px width dead zone where portrait stacking shrank the felt to ~161px. */
+@media (orientation: landscape) and (max-width: 768px) and (min-height: 501px) and (max-height: 560px) {
+  .table-page {
+    flex-direction: row;
+  }
+
+  .table-area {
+    flex: 1;
+    padding-top: 28px;
+    padding-bottom: var(--sp-tdock-clearance, 0px);
+  }
+
+  .action-panel-wrapper {
+    width: 42%;
+    max-width: 280px;
+    flex-direction: column;
+    justify-content: flex-end;
+    padding-right: env(safe-area-inset-right, 0);
+    padding-bottom: calc(var(--sp-tdock-clearance, 0px) + env(safe-area-inset-bottom, 0px));
+    padding-left: 4px;
+  }
+
+  .table-scaler {
+    --sp-ls-table-w: calc(58vw - 12px);
+    --sp-ls-table-h: calc(
+      100svh - 32px - var(--sp-tdock-clearance, 0px) - env(safe-area-inset-bottom, 0px)
+    );
+    max-width: var(--sp-ls-table-w);
+    max-height: var(--sp-ls-table-h);
+    width: auto;
+    min-width: 180px;
+  }
+}
+
 /* ═══════════════════════════════════════════════════════════════════════════════
    TABLET LAYOUT — Larger table with more room
    ═══════════════════════════════════════════════════════════════════════════════ */

@@ -59,6 +59,7 @@ function bootstrapHarness() {
     formatBlindPair: (small: number, big: number) => `${small}/${big}`,
     createEmptySeats: (width: number) => Array(width).fill(null),
     rememberTableIsTournament: vi.fn(),
+    rememberTableTournamentId: vi.fn(),
   };
   const controller = new Function(...Object.keys(env), script)(...Object.values(env));
   return {
@@ -125,6 +126,7 @@ describe('late table bootstrap cannot erase a live engine roster', () => {
       expect(h.read()[key], key).toBe(live[key]);
     }
     expect(h.env.setShoveOrFoldTable).toHaveBeenCalledWith('table-a');
+    expect(h.env.rememberTableTournamentId).toHaveBeenCalledWith('table-a', 'tournament-a');
     expect(h.read().tableName).toBe('Heads Up');
     expect(h.read().blinds).toBe('150/300');
     expect(h.read().isFinalTable).toBe(true);
