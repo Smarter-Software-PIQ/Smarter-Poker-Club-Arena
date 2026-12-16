@@ -12,7 +12,7 @@ import { viewportPointInFrame, winnerViewportPoint } from '../../lib/chipAwardGe
  * - Supports chip-to-pot and pot-to-winner flows
  */
 
-import { useEffect, useLayoutEffect, useState, useRef } from 'react';
+import { memo, useEffect, useLayoutEffect, useState, useRef } from 'react';
 import {
   breakChips,
   chipDenominationFor,
@@ -389,12 +389,14 @@ interface ChipAnimationManagerProps {
 
 const NO_POT_FLOATS: NonNullable<ChipAnimationManagerProps['floats']> = [];
 
-export function ChipAnimationManager(props: ChipAnimationManagerProps) {
+function ChipAnimationManagerImpl(props: ChipAnimationManagerProps) {
   // Mount measurement and its resize observer only while there is work. The
   // active child stays mounted across overlapping flights, preserving clocks.
   if (props.animations.length === 0 && !props.floats?.length) return null;
   return <ActiveChipAnimationManager {...props} />;
 }
+
+export const ChipAnimationManager = memo(ChipAnimationManagerImpl);
 
 function ActiveChipAnimationManager({
   animations,

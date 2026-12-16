@@ -157,4 +157,36 @@ describe('standings query cost (2026-12-14)', () => {
     expect(exactResult.count).toBe(1);
     expect(fx.selectOptions[1]).toEqual({ count: 'exact' });
   });
+
+  it('deduplicates concurrent identical in-flight reads while isolating per-caller AbortSignals', async () => {
+    fx.rows = [
+      { id: '00000001', chips: 1000 },
+      { id: '00000002', chips: 500 },
+    ];
+    const ac1 = new AbortController();
+    const ac2 = new AbortController();
+
+    // Two simultaneous callers share one underlying query, and aborting caller 1
+    // does not abort the surviving caller 2.
+    const p1 = readTournamentStandings('mtt', 'id, chips', false, ac1.signal);
+    const p2 = readTournamentStandings('mtt', 'id, chips', false, ac2.signal);
+    ac1.abort();
+
+    const [r1, r2] = await Promise.all([p1, p2]);
+    expect(fx.requests).toEqual([0]);
+    expect(r1.data).toBeNull();
+    expect(r1.error).toMatchObject({ name: 'AbortError' });
+    expect(r2.error).toBeNull();
+    expect(r2.data).toHaveLength(2);
+
+    // Concurrent non-aborted callers each receive an independent shallow-cloned array.
+    fx.requests = [];
+    const [a, b] = await Promise.all([
+      readTournamentStandings('mtt', 'id, chips', false),
+      readTournamentStandings('mtt', 'id, chips', false),
+    ]);
+    expect(fx.requests).toEqual([0]);
+    expect(a.data).toEqual(b.data);
+    expect(a.data).not.toBe(b.data);
+  });
 });

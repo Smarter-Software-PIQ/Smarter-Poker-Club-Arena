@@ -2216,6 +2216,11 @@
    SEAT WRAPPER (Positioning)
    ═══════════════════════════════════════════════════════════════════════════════ */
 
+.seat-wrapper,
+.seat-slot {
+  contain: layout style;
+}
+
 .seat-wrapper {
   position: absolute;
   transform: translate(-50%, -50%);
@@ -5649,13 +5654,35 @@ button.post-bb-overlay-button {
   color: #ffffff;
 }
 
-/* Budget Windows laptop GPU optimization: skip 9 per-seat backdrop-filter
-   compositing passes when Enhanced View is disabled or reduced transparency
-   is requested. `.table-room-blur` remains untouched per its binding law. */
+/* Budget Windows laptop & touch/motion-lite GPU optimization: skip per-seat
+   and chrome backdrop-filter compositing passes when Enhanced View is disabled,
+   motion-lite is active, on coarse-pointer touch screens, or when reduced
+   transparency is requested. `.table-room-blur` remains untouched per its
+   binding law. */
 html.reduced-effects .table-page .seat__info,
-.table-page--reduced-effects .seat__info {
+.table-page--reduced-effects .seat__info,
+.motion-lite .table-page .seat__info,
+.motion-lite .table-page .footer-action-bar,
+.motion-lite .table-page .control-strip:not(.control-strip--transparent) {
   backdrop-filter: none;
   -webkit-backdrop-filter: none;
+}
+
+.motion-lite .table-page .seat__info {
+  background: rgba(12, 16, 28, 0.96);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .table-page .seat__info,
+  .table-page .footer-action-bar,
+  .table-page .control-strip:not(.control-strip--transparent) {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+
+  .table-page .seat__info {
+    background: rgba(12, 16, 28, 0.96);
+  }
 }
 
 @media (prefers-reduced-transparency: reduce) {

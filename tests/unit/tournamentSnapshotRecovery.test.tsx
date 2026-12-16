@@ -160,6 +160,8 @@ vi.mock('../../src/components/tournament/details/DetailOverviewTab', async (impo
             entries: entries.map((e: any) => ({
               id: e.id,
               chips: e.chips,
+              status: e.status,
+              position: e.position,
               table: e.table_id,
               bounty: e.bounty_winnings,
             })),
@@ -397,7 +399,7 @@ describe('Tournament details snapshot recovery', () => {
     expect(screen.getByTestId('snapshot')).toBeTruthy();
     expect(screen.getByRole('tabpanel').getAttribute('aria-labelledby')).toBe('tl-tab-detail');
   });
-  it('carries received bounties through initial load, realtime and reconnect', async () => {
+  it('carries received bounties through initial load and reconnect without a dead tournament_players channel', async () => {
     rows('tournament_players_public', {
       data: [entry('entry-a', { bounty_winnings: '12.25' })],
       error: null,
@@ -405,18 +407,11 @@ describe('Tournament details snapshot recovery', () => {
     render(<Page />);
     await flush();
     expect(snapshot().entries[0].bounty).toBe(12.25);
-    const channel = fixture.channels.find((c) =>
-      c.bindings.some((b: any) => b.filter.table === 'tournament_players')
-    );
-    const changed = channel.bindings.find(
-      (b: any) => b.filter.table === 'tournament_players'
-    ).callback;
-    act(() => changed({ eventType: 'UPDATE', new: entry('entry-a', { bounty_winnings: '25.5' }) }));
-    await flush();
-    expect(snapshot().entries[0].bounty).toBe(25.5);
-    act(() => changed({ eventType: 'UPDATE', new: entry('entry-a', { chips: 600 }) }));
-    await flush();
-    expect(snapshot().entries[0].bounty).toBe(25.5);
+    // tournament_players is not in supabase_realtime, so TournamentDetails must not bind to it.
+    const deadBinding = fixture.channels
+      .flatMap((c) => c.bindings)
+      .find((b: any) => b.filter?.table === 'tournament_players');
+    expect(deadBinding).toBeUndefined();
     rows('tournament_players_public', {
       data: [entry('entry-a', { bounty_winnings: '40' })],
       error: null,
@@ -882,7 +877,7 @@ describe('Tournament details snapshot recovery', () => {
     expect(snapshot().level).toBe(1);
   });
 
-  it('does not erase a live entry update with an older in-flight snapshot', async () => {
+  it('does not erase a live elimination patch with an older in-flight snapshot', async () => {
     rows('tournament_players_public', { data: [entry()], error: null });
     render(<Page />);
     await flush();
@@ -890,19 +885,16 @@ describe('Tournament details snapshot recovery', () => {
     rows('tournament_players_public', old.promise);
     act(() => update());
     await flush();
-    rows('tournament_players_public', { data: [entry('entry-a', { chips: 900 })], error: null });
-    act(() =>
-      fixture.channels[0].bindings
-        .find((b: any) => b.filter.table === 'tournament_players')
-        .callback({
-          eventType: 'UPDATE',
-          new: entry('entry-a', { chips: 900 }),
-        })
-    );
+    act(() => {
+      for (const callback of fixture.bus.get('PLAYER_ELIMINATED') ?? []) {
+        callback({ payload: { tournamentId: 'a', userId: 'viewer', position: 4 } });
+      }
+    });
     await flush();
     old.resolve({ data: [entry()], error: null });
     await flush();
-    expect(snapshot().entries[0].chips).toBe(900);
+    expect(snapshot().entries[0].status).toBe('eliminated');
+    expect(snapshot().entries[0].position).toBe(4);
     expect(fixture.getTournament).toHaveBeenCalledTimes(2);
   });
   it('retires an old account read even when the tournament id stays the same', async () => {
@@ -1006,27 +998,28 @@ describe('Tournament details snapshot recovery', () => {
       state: { tournamentSeat: { tournamentId: 'a', lobbyTabId: null } },
     });
   });
-  it('does not replay a patch received before the entry query over newer database rows', async () => {
+  it('preserves live tournament updates received while the parallel snapshot is in flight', async () => {
     rows('tournament_players_public', { data: [entry()], error: null });
     render(<Page />);
     await flush();
     const header = deferred<any>();
     fixture.getTournament.mockReturnValueOnce(header.promise);
+    rows('tournament_players_public', { data: [entry('entry-a', { chips: 700 })], error: null });
     act(() => update());
     await flush();
     act(() =>
       fixture.channels[0].bindings
-        .find((b: any) => b.filter.table === 'tournament_players')
+        .find((b: any) => b.filter.table === 'tournaments')
         .callback({
           eventType: 'UPDATE',
-          new: entry('entry-a', { chips: 600 }),
+          new: tournament('a', { current_level: 5 }),
         })
     );
     await flush();
-    rows('tournament_players_public', { data: [entry('entry-a', { chips: 700 })], error: null });
-    header.resolve(tournament());
+    header.resolve(tournament('a', { current_level: 2 }));
     await flush();
     expect(snapshot().entries[0].chips).toBe(700);
+    expect(snapshot().level).toBe(5);
     expect(fixture.getTournament).toHaveBeenCalledTimes(2);
   });
 });

@@ -124,6 +124,7 @@ describe('Club Arena Realtime Connectors & Lifecycle Hardening', () => {
     expect(clubChat).toContain('masterBus.removeRegisteredChannel(channelKey, channel)');
 
     const tournClock = readSrc('src/components/tournament/TournamentClock.tsx');
-    expect(tournClock).toContain('masterBus.removeRegisteredChannel(channelKey, channel)');
+    expect(tournClock).not.toContain("table: 'tournament_players'");
+    expect(tournClock).not.toContain('getOrCreateChannel');
   });
 });

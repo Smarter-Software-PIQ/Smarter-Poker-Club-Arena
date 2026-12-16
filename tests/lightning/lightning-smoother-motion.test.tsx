@@ -212,8 +212,9 @@ describe('4. cards arrive with the deal, and the slide cue follows it', () => {
 
   it('a held cue is played when the deal lands, or when the deal hold expires', () => {
     expect(PAGE).toMatch(
-      /onComplete=\{\(\) => \{\s*setDealAnimationKey\(0\);\s*endDealHold\(\);\s*settleHeroDealSound\(dealPresentationHandRef\.current\);/
+      /const handleDealAnimationComplete = useCallback\(\(\) => \{\s*setDealAnimationKey\(0\);\s*endDealHold\(\);\s*settleHeroDealSound\(dealPresentationHandRef\.current\);/
     );
+    expect(PAGE).toContain('onComplete={handleDealAnimationComplete}');
     expect(PAGE).toContain('settleHeroDealSoundRef.current?.(heldHeroDealSoundRef.current);');
     const settle = PAGE.slice(
       PAGE.indexOf('const settleHeroDealSound = useCallback('),

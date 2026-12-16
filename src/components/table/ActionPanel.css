@@ -496,6 +496,7 @@
   bottom: 0;
   left: 0;
   right: 0;
+  contain: layout style;
   /* --sp-action-pad-top, not --space-md directly: the row-height sum at the top
      of this file reads the same token, so the padding and the reserve cannot
      drift apart. It resolves to --space-md here and to 5px at <=640px. */
@@ -519,6 +520,22 @@
   -webkit-backdrop-filter: blur(20px) saturate(1.4);
   /* X6.2e: cross-fade entrance when hero's turn starts (300ms per spec §5.4) */
   animation: actionPanelCrossFade 0.3s ease-out both;
+}
+
+/* Mobile / touch / motion-lite GPU fallback: disable expensive full-width
+   backdrop-filter compositing passes while preserving dark glass legibility. */
+.motion-lite .action-panel {
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+  background: linear-gradient(180deg, rgba(14, 17, 24, 0.97) 0%, rgba(8, 10, 16, 0.99) 100%);
+}
+
+@media (hover: none) and (pointer: coarse) {
+  .action-panel {
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+    background: linear-gradient(180deg, rgba(14, 17, 24, 0.97) 0%, rgba(8, 10, 16, 0.99) 100%);
+  }
 }
 
 @keyframes actionPanelCrossFade {
@@ -1692,26 +1709,28 @@
   overflow: hidden;
 }
 
-/* Subtle shimmer on confirm button */
+/* Subtle GPU-composited shimmer on confirm button */
 .raise-confirm::before {
   content: '';
   position: absolute;
   top: 0;
-  left: -120%;
+  left: 0;
   width: 80%;
   height: 100%;
   background: linear-gradient(90deg, transparent, rgba(255, 255, 255, 0.15), transparent);
+  transform: translateX(-150%);
+  will-change: transform;
   animation: confirmShimmer 2.5s ease-in-out infinite;
   pointer-events: none;
 }
 
 @keyframes confirmShimmer {
   0% {
-    left: -120%;
+    transform: translateX(-150%);
   }
   40%,
   100% {
-    left: 120%;
+    transform: translateX(150%);
   }
 }
 

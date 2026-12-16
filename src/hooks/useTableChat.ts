@@ -36,6 +36,8 @@ const REACTION_LIFETIME_MS = 2500;
 const RATE_LIMIT_MS = 1000;
 /** How long a message that failed to send stays visible before it is removed. */
 const FAILED_MESSAGE_LINGER_MS = 4000;
+/** Upper bound on dedup row IDs retained per table session (FIFO eviction). */
+export const MAX_SHOWN_ROW_IDS = 2_000;
 /** Shown only when a sender's public name genuinely cannot be read. */
 const UNREADABLE_SENDER_NAME = 'Player';
 
@@ -293,6 +295,14 @@ export function useTableChat(
      * unread tick, no second chime.
      */
     const shownRowIds = new Set<string>();
+    const rememberShownRowId = (rowId: string) => {
+      shownRowIds.add(rowId);
+      while (shownRowIds.size > MAX_SHOWN_ROW_IDS) {
+        const oldest = shownRowIds.values().next().value;
+        if (oldest === undefined) break;
+        shownRowIds.delete(oldest);
+      }
+    };
 
     const loadMessages = async () => {
       const { data, error } = await supabase
@@ -308,7 +318,7 @@ export function useTableChat(
         return;
       }
       if (data) {
-        for (const m of data as any[]) if (m?.id) shownRowIds.add(String(m.id));
+        for (const m of data as any[]) if (m?.id) rememberShownRowId(String(m.id));
         const formatted = data.reverse().map((m: any) => {
           // No name is frozen here: the seat list may not have arrived yet.
           // resolveChatSenderNames names the line on every read.
@@ -350,7 +360,7 @@ export function useTableChat(
       if (m?.id) {
         const rowId = String(m.id);
         if (shownRowIds.has(rowId)) return;
-        shownRowIds.add(rowId);
+        rememberShownRowId(rowId);
       }
 
       /**
@@ -413,6 +423,7 @@ export function useTableChat(
     return () => {
       isMounted = false;
       unsub();
+      shownRowIds.clear();
       pendingTimersRef.current.forEach(clearTimeout);
       pendingTimersRef.current.clear();
     };

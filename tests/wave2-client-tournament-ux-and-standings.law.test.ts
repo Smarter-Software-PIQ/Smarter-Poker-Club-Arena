@@ -49,7 +49,7 @@ describe('Wave 2A client tournament UX and standings burst hardening', () => {
   it('pre-warms destination tables via warmTable on tournament seat-move paths in MultiTablePage and TablePage', () => {
     const mtp = read('src/pages/MultiTablePage.tsx');
     expect(mtp).toMatch(/import\s*\{\s*warmTable\s*\}\s*from\s*'\.\.\/services\/tableWarmup'/);
-    expect(mtp).toContain('for (const dest of movedDestinations) warmTable(dest);');
+    expect(mtp).toContain('warmTable(dest, { replacingTableId: fromId })');
     expect(mtp).toContain('if (!tablesRef.current.some((t) => t.id === newId)) warmTable(newId);');
     expect(mtp).toContain(
       'if (!tablesRef.current.some((t) => t.id === e.tableId)) warmTable(e.tableId);'
@@ -57,15 +57,15 @@ describe('Wave 2A client tournament UX and standings burst hardening', () => {
     expect(mtp).toContain(
       'if (!tablesRef.current.some((t) => t.id === destination.id)) warmTable(destination.id);'
     );
-    expect(mtp).toContain('warmTable(updates.movedToTableId);');
+    expect(mtp).toContain('warmTable(updates.movedToTableId, { replacingTableId: tableId });');
 
     const tp = read('src/pages/TablePage.tsx');
     expect(tp).toMatch(
       /import\s*\{[^}]*\bwarmTable\b[^}]*\}\s*from\s*'\.\.\/services\/tableWarmup'/
     );
-    expect(tp).toContain('warmTable(destination);');
+    expect(tp).toContain('warmTable(destination, { replacingTableId: tableId });');
     expect(tp).toContain('warmTable(d.to_table_id);');
-    expect(tp).toContain('if (update.movedToTableId) warmTable(update.movedToTableId);');
+    expect(tp).toContain('warmTable(update.movedToTableId, { replacingTableId: tableId });');
 
     // Wave 3A: follow, auto-seat, registration, details, and rematch/play-again paths pre-warm too.
     expect(read('src/components/table/PlayerFollowSubscription.tsx')).toContain(

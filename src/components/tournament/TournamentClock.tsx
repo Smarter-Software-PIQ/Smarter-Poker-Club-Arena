@@ -19,7 +19,6 @@ import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { tournamentTimerService } from '../../services/TournamentTimerService';
 import { tournamentService } from '../../services/TournamentService';
 import { supabase } from '../../lib/supabase';
-import { masterBus } from '../../core/MasterBus';
 import './TournamentClock.css';
 import { reportError } from '../../utils/errorReporter';
 import { exactChips } from '../../utils/format';
@@ -336,50 +335,11 @@ const TournamentClockForEvent: React.FC<TournamentClockProps> = ({
       refreshState();
     }, 30_000);
 
-    // Eliminations and chip movements SHOULD reach the clock immediately rather
-    // than up to 30s later, and this subscription is how that was meant to
-    // happen. It does not happen: tournament_players is not in the
-    // supabase_realtime publication, so this channel joins, reports SUBSCRIBED
-    // and receives nothing. Until a scoped carrier exists, the 30s refresh
-    // above is the ONLY thing moving the field count and average stack, and the
-    // TOURNAMENT_UPDATED handler below only fires for actions taken in THIS
-    // tab - every masterBus emitter of it is local except the
-    // game_management_events bridge, which is unpublished too.
-    //
-    // The subscription is kept rather than deleted because the handler takes no
-    // payload (it just re-runs the authoritative read), so it is correct for
-    // any future carrier without modification.
-    const channelKey = `clock-players-${tournamentId}`;
-    let hasSubscribedOnce = false;
-    const channel = masterBus.getOrCreateChannel(channelKey);
-    channel
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'tournament_players',
-          filter: `tournament_id=eq.${tournamentId}`,
-        },
-        () => {
-          if (!disposed) refreshState();
-        }
-      )
-      .subscribe((status: string, err?: Error) => {
-        if (disposed) return;
-        if (status === 'SUBSCRIBED') {
-          if (hasSubscribedOnce) {
-            refreshState();
-          }
-          hasSubscribedOnce = true;
-        }
-        // The 30s poll above is the backstop, so a dead channel degrades
-        // rather than breaks. Still report it.
-        if (status === 'CHANNEL_ERROR' && err) {
-          reportError(err?.message || err, 'TournamentClock.Realtime_channel_error');
-        }
-      });
-
+    // tournament_players is not in the supabase_realtime publication; a
+    // postgres_changes subscription on it previously opened a dead channel that
+    // never delivered events. The 30s refresh above and TOURNAMENT_UPDATED bus
+    // handler keep field counts and average stack current without wasting a
+    // Realtime channel slot.
     return () => {
       disposed = true;
       ++refreshSequenceRef.current;
@@ -389,7 +349,6 @@ const TournamentClockForEvent: React.FC<TournamentClockProps> = ({
       if (tickRef.current) clearInterval(tickRef.current);
       tickRef.current = null;
       clearInterval(refreshInterval);
-      masterBus.removeRegisteredChannel(channelKey, channel);
     };
   }, [refreshState, tournamentId]);
 

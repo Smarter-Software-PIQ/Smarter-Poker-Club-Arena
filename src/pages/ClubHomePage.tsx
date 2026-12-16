@@ -67,6 +67,7 @@ import {
  */
 
 import {
+  memo,
   Suspense,
   useState,
   useEffect,
@@ -792,6 +793,12 @@ interface ClubHomePageProps {
   clubIdOverride?: string;
   initialGameType?: EmbeddedLobbyList;
   onInitialGameTypeConsumed?: () => void;
+  /**
+   * When false (e.g. embedded in a background MultiTablePage lobby tab),
+   * background 20s occupancy and 90s fallback polls pause until the tab
+   * becomes visible again, at which point one catch-up refresh runs.
+   */
+  isVisible?: boolean;
 }
 
 const UNION_LOOKUP_TTL_MS = 10_000;
@@ -799,10 +806,11 @@ type UnionLookupResult = { data: { union_id?: string | null } | null; error: unk
 const inFlightUnionLookups = new Map<string, Promise<UnionLookupResult>>();
 const recentUnionLookups = new Map<string, { unionId: string | null; expiresAt: number }>();
 
-export default function ClubHomePage({
+const ClubHomePage = memo(function ClubHomePage({
   clubIdOverride,
   initialGameType,
   onInitialGameTypeConsumed,
+  isVisible = true,
 }: ClubHomePageProps = {}) {
   // Routed entry is checked by ClubMemberGuard. Embedded table lobbies need
   // the same boundary because they do not mount that route guard.
@@ -814,20 +822,27 @@ export default function ClubHomePage({
             clubIdOverride={clubIdOverride}
             initialGameType={initialGameType}
             onInitialGameTypeConsumed={onInitialGameTypeConsumed}
+            isVisible={isVisible}
           />
         </ArenaAccessBoundary>
       ) : (
-        <ClubHomePageContent />
+        <ClubHomePageContent isVisible={isVisible} />
       )}
     </PageErrorBoundary>
   );
-}
+});
 
-function ClubHomePageContent({
+export default ClubHomePage;
+
+const ClubHomePageContent = memo(function ClubHomePageContent({
   clubIdOverride,
   initialGameType,
   onInitialGameTypeConsumed,
+  isVisible = true,
 }: ClubHomePageProps = {}) {
+  const isVisibleRef = useRef(isVisible);
+  isVisibleRef.current = isVisible;
+  const prevVisibleRef = useRef(isVisible);
   const mttStartHold = useTournamentStartHold();
   const [showMttUpdateModal, setShowMttUpdateModal] = useState(false);
   const { register: registerMtt, isRegistering: isRegisteringMtt } = useTournamentRegistration(
@@ -2029,7 +2044,7 @@ function ClubHomePageContent({
          per-club setting. */
       let occupancyInFlight = false;
       const pollOccupancy = async () => {
-        if (!isCurrent() || occupancyInFlight) return;
+        if (!isCurrent() || occupancyInFlight || !isVisibleRef.current) return;
         if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
         occupancyInFlight = true;
         try {
@@ -2758,6 +2773,7 @@ function ClubHomePageContent({
     // correct: a player coming back wants current data immediately, not up to
     // 90 seconds later.
     const runFallback = () => {
+      if (!isVisibleRef.current) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       refreshStandaloneWaitlistRef.current?.();
       reload();
@@ -2783,6 +2799,17 @@ function ClubHomePageContent({
   useEffect(() => {
     loadClubDataRef.current = loadClubData;
   });
+
+  // Catch up with one quiet refresh when an embedded multi-table lobby tab
+  // returns from hidden (`isVisible: false -> true`).
+  useEffect(() => {
+    const wasVisible = prevVisibleRef.current;
+    prevVisibleRef.current = isVisible;
+    if (!wasVisible && isVisible && clubId) {
+      refreshStandaloneWaitlistRef.current?.();
+      loadClubDataRef.current?.();
+    }
+  }, [isVisible, clubId]);
 
   const loadClubData = async (getIsMounted?: () => boolean) => {
     if (!clubId || !isMountedRef.current || (getIsMounted && !getIsMounted())) return;
@@ -7236,4 +7263,4 @@ function ClubHomePageContent({
         ))}
     </div>
   );
-}
+});

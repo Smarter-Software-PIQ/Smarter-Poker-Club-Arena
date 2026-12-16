@@ -3527,10 +3527,14 @@
   transition:
     transform 0.26s cubic-bezier(0.2, 0.8, 0.3, 1),
     box-shadow 0.26s cubic-bezier(0.2, 0.8, 0.3, 1);
-  will-change: transform;
 }
 .seat__cards--squeeze[data-peeling] .seat__squeeze-flip {
   transition: none;
+  will-change: transform, clip-path;
+}
+.seat__cards--squeeze[data-peeling] .seat__squeeze-face--cover,
+.seat__cards--squeeze[data-peeling] .seat__squeeze-face--under {
+  will-change: clip-path;
 }
 
 .seat__squeeze-face {
@@ -3575,14 +3579,12 @@
 .seat__squeeze-face--cover {
   z-index: 2;
   clip-path: var(--peel-back-clip, inset(0 0 0 0));
-  will-change: clip-path;
 }
 
 .seat__squeeze-face--under {
   z-index: 1;
   background: #fff;
   clip-path: var(--peel-face-clip, inset(100% 0 0 0));
-  will-change: clip-path;
 }
 
 /* THE CREASE. A card that bends is darkest right at the fold and lightens
