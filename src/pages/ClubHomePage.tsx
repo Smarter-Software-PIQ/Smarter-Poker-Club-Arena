@@ -3305,7 +3305,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
          level-up celebration refuses to compare across a failed read. */
       const loadStartedAtMs = Date.now();
       let memberCountSource: ClubMemberCountSource = 'row';
-      let unionMemberCountPromise: Promise<{ data: unknown; error: unknown }> | null = null;
+      let unionMemberCountPromise: PromiseLike<{ data: unknown; error: unknown }> | null = null;
       let tournamentScopeConfirmed = false;
       try {
         const { data: ucRow, error: ucErr } = await unionRowPromise;
