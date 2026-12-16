@@ -1376,9 +1376,13 @@
   > :is(.compact-lobby__title, .lt-name__line1) {
   display: contents;
 }
+/* Keep the icon clear even when a long name wraps on a wide card. */
+.has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy {
+  padding-top: 14cqi;
+}
 .has-premium-chassis tr[data-mtt-artwork] .mtt-scene-copy .lt-tournament-icon {
   position: absolute;
-  inset: 4% auto auto 3%;
+  inset: 2cqi auto auto 3%;
   width: 10cqi;
   height: 10cqi;
   margin: 0;

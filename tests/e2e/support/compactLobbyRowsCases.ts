@@ -385,6 +385,7 @@ export function registerCompactLobbyRowsCases() {
           'src/components/common/PlayerNoteMarker.css',
           'src/components/lobby/LobbyTable.css',
           'src/components/lobby/CompactLobbyRows.css',
+          'src/components/tournament/MttArtwork.css',
           'src/components/lobby/PremiumMttRows.css',
         ]
           .map((file) => readFileSync(file, 'utf8'))
@@ -417,8 +418,66 @@ export function registerCompactLobbyRowsCases() {
           }
           await document.fonts.ready;
         });
+        // Illustrated headers stack their copy over the image. Measure their
+        // own frame and note rail independently of the four split-plaque rows.
+        const artwork = table.locator('tr[data-mtt-artwork]');
+        await expect(artwork).toHaveCount(4);
+        for (const image of await artwork.locator('.mtt-scene > img').all()) {
+          await image.scrollIntoViewIfNeeded();
+        }
+        await expect(async () => {
+          const measurements = await artwork.evaluateAll((rows) =>
+            rows.map((row) => {
+              const scene = row.querySelector('.mtt-scene')!;
+              const box = scene.getBoundingClientRect();
+              const icon = scene.querySelector('.lt-tournament-icon')!.getBoundingClientRect();
+              const title = scene.querySelector('.mtt-scene-title')!;
+              const image = scene.querySelector('img')!;
+              const copy = [
+                ...scene.querySelectorAll(
+                  '.mtt-scene-title,.lt-tournament-heading__format,.mtt-scene-gtd,.mtt-scene-meta'
+                ),
+              ];
+              let bottom = box.top;
+              const fits = copy.map((el) => {
+                const r = el.getBoundingClientRect();
+                const valid =
+                  r.height > 0 &&
+                  r.width > 0 &&
+                  r.left >= box.left &&
+                  r.right <= box.right + 1 &&
+                  r.top >= bottom - 1 &&
+                  r.bottom <= box.bottom + 1 &&
+                  el.scrollWidth <= el.clientWidth + 1 &&
+                  (r.left >= icon.right || r.top >= icon.bottom);
+                bottom = r.bottom;
+                return [el.textContent, valid] as const;
+              });
+              return {
+                id: row.getAttribute('data-tournament-heading'),
+                fits,
+                width: box.width,
+                image: image.complete && image.naturalWidth > 0,
+                font: parseFloat(getComputedStyle(title).fontSize),
+                notesClear: [...row.querySelectorAll('.lt-noted,.lt-tagged')].every(
+                  (mark) => mark.getBoundingClientRect().top >= box.bottom - 1
+                ),
+              };
+            })
+          );
+          for (const item of measurements) {
+            expect(item.image, item.id!).toBe(true);
+            expect(item.width).toBeGreaterThanOrEqual(Math.min(300, width - inset * 2));
+            expect(item.font).toBeGreaterThanOrEqual(16);
+            expect(item.notesClear, item.id!).toBe(true);
+            expect(item.fits.length).toBeGreaterThanOrEqual(3);
+            for (const [str, fits] of item.fits)
+              expect(fits, str + JSON.stringify(item)).toBe(true);
+          }
+        }).toPass({ timeout: 5000 });
+        const plaques = table.locator('tr[data-tournament-heading]:not([data-mtt-artwork])');
         const geometry = () =>
-          table.locator('tr[data-tournament-heading]').evaluateAll((rows) => {
+          plaques.evaluateAll((rows) => {
             // Range rectangles include unused font ascender and descender space.
             // Painted glyph bounds expose hidden clipping and real frame clearance.
             const glyphs = (el: Element) => {
@@ -587,7 +646,8 @@ export function registerCompactLobbyRowsCases() {
               }
             }
           }
-          const short = fields.find((field) => field.id === 'daily-main')!;
+          expect(fields).toHaveLength(4);
+          const short = fields.find((field) => field.id === 'sng')!;
           for (const field of fields) {
             expect(
               field.size,
