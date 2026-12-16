@@ -45,16 +45,10 @@ import {
 } from '../tournament/SpinWheel';
 import { getAnimationSpeed, prefersReducedMotion } from '../../utils/animationSpeed';
 import { soundService } from '../../services/SoundService';
+import { BOMB_WHEEL_MAX_HANDS, BOMB_WHEEL_MIN_HANDS } from './bombPotWheelBounds';
 import './BombPotWheel.css';
 
-/**
- * The window Dan named: 1 to 5 hands. It is also the engine's own announce
- * window (bomb_pot_announce_seconds resolves the clock into a hand count
- * inside the last three minutes), so a count outside this range means the
- * scheduler is not in its announce phase and there is nothing to reveal.
- */
-export const BOMB_WHEEL_MIN_HANDS = 1;
-export const BOMB_WHEEL_MAX_HANDS = 5;
+export { BOMB_WHEEL_MAX_HANDS, BOMB_WHEEL_MIN_HANDS };
 const SEGMENTS = BOMB_WHEEL_MAX_HANDS - BOMB_WHEEL_MIN_HANDS + 1;
 
 /** Chase length, and the beat the result holds before it fades. */

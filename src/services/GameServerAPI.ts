@@ -18,6 +18,7 @@ import { captureClientError, isClientErrorSinkEnabled, reportError } from '../ut
 import { HEARTBEAT_NOT_DELIVERED, HEARTBEAT_TABLE_NOT_RUNNING } from './heartbeatCodes';
 import { noteRoundTrip, typicalRoundTripMs } from '../utils/serverClock';
 import { PRE_ACTION_REFUSED, PRE_ACTION_TABLE_NOT_RUNNING } from '../lib/preActionSync';
+import type { HandGapRumReport } from '../utils/handGapRum';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // CONFIGURATION
@@ -1042,6 +1043,8 @@ export async function sendHeartbeat(
      *  waits for a player who is at the cashier (2026-09-04). */
     rebuyPromptOpen?: boolean;
     autoTimeBank?: boolean;
+    /** Privacy-safe aggregated between-hand latency RUM (at most once / 5m). */
+    rum?: HandGapRumReport;
   }
 ): Promise<ActionResult> {
   // Circuit breaker: skip if game server is known-unreachable
@@ -1062,6 +1065,7 @@ export async function sendHeartbeat(
         ...(opts?.turnRendered ? { turnRendered: true } : {}),
         ...(opts?.rebuyPromptOpen ? { rebuyPromptOpen: true } : {}),
         ...(typeof opts?.autoTimeBank === 'boolean' ? { autoTimeBank: opts.autoTimeBank } : {}),
+        ...(opts?.rum ? { rum: opts.rum } : {}),
       }),
     });
     if (response.status === 404) {

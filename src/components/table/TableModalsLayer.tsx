@@ -1,3 +1,4 @@
+import React, { Suspense } from 'react';
 import { isFixedLimitVariant } from '../../lib/bettingStructure';
 import { diamondMiniPlateAmount, type DiamondJackpotSnapshot } from '../../lib/diamondJackpotFeed';
 /**
@@ -11,11 +12,8 @@ import { diamondMiniPlateAmount, type DiamondJackpotSnapshot } from '../../lib/d
  * Adding a new modal? Add it here, not to TablePage.tsx.
  */
 
+import { lazyWithRetry } from '../../utils/lazyWithRetry';
 import { useEffectiveRake } from '../../hooks/useEffectiveRake';
-import { PlayerNotesDialog } from '../gameplay/PlayerNotesDialog';
-import HandReplay from '../replay/HandReplay';
-import { GameRulesModal } from './GameRulesModal';
-import { ClubProfileModal } from './ClubProfileModal';
 import SitOutModal from './SitOutModal';
 import WaitListModal from './WaitListModal';
 import { waitlistService } from '../../services/WaitlistService';
@@ -31,12 +29,7 @@ import { getBBJQualifyingInfo, getBBJPayoutPercentForBB } from '../../config/Rak
 import { getBBJMiniQualifyingInfo } from '../../config/bbjMini';
 import { isBbjPlateShown, isBbjCelebrationEligible } from './bbjPlateVisibility';
 import { miniPlateAmount, miniTierForBB, type BbjMiniSnapshot } from '../../lib/bbjMiniFeed';
-import BBJInfoModal from '../bbj/BBJInfoModal';
-import { BBJCelebration } from './BBJCelebration';
-import { ThrowableSelector } from './ThrowableSelector';
 import type { ThrowEvent } from '../../services/ThrowableService';
-import DiamondWalletModal from '../wallet/DiamondWalletModal';
-import { DiamondTopUpModal } from '../vip/DiamondTopUpModal';
 import CashierModal from './CashierModal';
 import BuyInModal, { type BuyInConfirmation } from './BuyInModal';
 import { SecondsUntil } from './SecondsUntil';
@@ -45,22 +38,12 @@ import LeaderboardPanel from './LeaderboardPanel';
 import LeaveTableConfirm from './LeaveTableConfirm';
 import { SessionHUD } from './SessionHUD';
 import RealTimeResultPanel from './RealTimeResultPanel';
-/* Phase 2 2026-08-22: SessionAnalytics (the four-tab PokerCraft panel) was
-   imported by TablePage and never rendered anywhere, which left the
-   "Detailed Analytics" button RealTimeResultPanel supports permanently
-   hidden — the panel's own header comment promised the deeper view was
-   "still reachable" and it was not. It mounts here, behind that button. */
-import SessionAnalytics from './SessionAnalytics';
 import { sessionStatsService } from '../../services/SessionStatsService';
-import SettingsPanel from './SettingsPanel';
-import ShareHand, { encodeHand } from './ShareHand';
 import AddOnModal from './AddOnModal';
 import RebuyModal from './RebuyModal';
-import TournamentBreakScreen from './TournamentBreakScreen';
 import { useTournamentAddOnBreak } from '../../hooks/useTournamentAddOnBreak';
 import TournamentAnnouncementOverlay from './TournamentAnnouncementOverlay';
-import TournamentWinnerOverlay from './TournamentWinnerOverlay';
-import HandHistoryPanel, { type HandRecord, type HandHistoryLoadState } from './HandHistoryPanel';
+import type { HandRecord, HandHistoryLoadState } from './HandHistoryPanel';
 import { ConfettiCanvas } from './ConfettiCanvas';
 import { ParticleSystem } from './ParticleSystem';
 // ChipAnimationManager is inline in TablePage — imported via parent
@@ -79,6 +62,35 @@ import { WalletService } from '../../services/WalletService';
 import { type UserTableSettings } from '../../hooks/useUserTableSettings';
 import type { SeatPlayer } from './SeatSlot';
 import type { KillTableRule } from '../../utils/killPot';
+
+// ─── Lazy-Loaded Heavy Modals (module top level; gated on open booleans) ──────
+const PlayerNotesDialog = lazyWithRetry(() =>
+  import('../gameplay/PlayerNotesDialog').then((m) => ({ default: m.PlayerNotesDialog }))
+);
+const HandReplay = lazyWithRetry(() => import('../replay/HandReplay'));
+const GameRulesModal = lazyWithRetry(() =>
+  import('./GameRulesModal').then((m) => ({ default: m.GameRulesModal }))
+);
+const ClubProfileModal = lazyWithRetry(() =>
+  import('./ClubProfileModal').then((m) => ({ default: m.ClubProfileModal }))
+);
+const BBJInfoModal = lazyWithRetry(() => import('../bbj/BBJInfoModal'));
+const BBJCelebration = lazyWithRetry(() =>
+  import('./BBJCelebration').then((m) => ({ default: m.BBJCelebration }))
+);
+const ThrowableSelector = lazyWithRetry(() =>
+  import('./ThrowableSelector').then((m) => ({ default: m.ThrowableSelector }))
+);
+const DiamondWalletModal = lazyWithRetry(() => import('../wallet/DiamondWalletModal'));
+const DiamondTopUpModal = lazyWithRetry(() =>
+  import('../vip/DiamondTopUpModal').then((m) => ({ default: m.DiamondTopUpModal }))
+);
+const SessionAnalytics = lazyWithRetry(() => import('./SessionAnalytics'));
+const SettingsPanel = lazyWithRetry(() => import('./SettingsPanel'));
+const ShareHand = lazyWithRetry(() => import('./ShareHand'));
+const TournamentBreakScreen = lazyWithRetry(() => import('./TournamentBreakScreen'));
+const TournamentWinnerOverlay = lazyWithRetry(() => import('./TournamentWinnerOverlay'));
+const HandHistoryPanel = lazyWithRetry(() => import('./HandHistoryPanel'));
 
 // ─── Props ────────────────────────────────────────────────────────────────────
 
@@ -564,7 +576,6 @@ export interface TableModalsLayerProps {
 
 // ─── Component ────────────────────────────────────────────────────────────────
 
-import React from 'react';
 import { useToast } from '../common/Toast';
 import { useSenderInviteCode } from '../../hooks/useSenderInviteCode';
 import { useSharedHandShortLink } from '../../hooks/useSharedHandShortLink';
@@ -816,14 +827,38 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
   /* The sender's Share & Invite code for this table's club, read while the
      Share sheet is open so its link can credit them (useSenderInviteCode). */
   const shareInvite = useSenderInviteCode(tableId, userId, !!(showShareHand && sharedHandData));
-  const shareSource = React.useMemo(() => {
-    if (!showShareHand || !sharedHandData) return null;
-    try {
-      return { encoded: encodeHand(sharedHandData), preview: previewFromShareable(sharedHandData) };
-    } catch (error) {
-      reportError(error, 'TableModalsLayer.shareSource');
-      return null;
+  const [shareSource, setShareSource] = React.useState<{
+    encoded: string;
+    preview: ReturnType<typeof previewFromShareable>;
+  } | null>(null);
+  React.useEffect(() => {
+    if (!showShareHand || !sharedHandData) {
+      setShareSource(null);
+      return;
     }
+    let cancelled = false;
+    void import('./ShareHand')
+      .then(({ encodeHand }) => {
+        if (cancelled) return;
+        try {
+          setShareSource({
+            encoded: encodeHand(sharedHandData),
+            preview: previewFromShareable(sharedHandData),
+          });
+        } catch (error) {
+          reportError(error, 'TableModalsLayer.shareSource');
+          setShareSource(null);
+        }
+      })
+      .catch((error) => {
+        if (!cancelled) {
+          reportError(error, 'TableModalsLayer.shareSource');
+          setShareSource(null);
+        }
+      });
+    return () => {
+      cancelled = true;
+    };
   }, [showShareHand, sharedHandData]);
   const shareShort = useSharedHandShortLink(
     shareSource?.encoded ?? null,
@@ -904,11 +939,13 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
       {/* Player Notes Modal */}
       {showPlayerNotes && (
         <TableErrorBoundary componentName="PlayerNotesDialog" subPanel>
-          <PlayerNotesDialog
-            targetUserId={noteTarget?.id}
-            targetName={noteTarget?.name}
-            onClose={onClosePlayerNotes}
-          />
+          <Suspense fallback={null}>
+            <PlayerNotesDialog
+              targetUserId={noteTarget?.id}
+              targetName={noteTarget?.name}
+              onClose={onClosePlayerNotes}
+            />
+          </Suspense>
         </TableErrorBoundary>
       )}
 
@@ -954,11 +991,13 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
             </button>
             {lastHandId ? (
               <TableErrorBoundary componentName="HandReplay" subPanel>
-                <HandReplay
-                  handId={lastHandId}
-                  onClose={onCloseHandReplay}
-                  cardBack={activeCardBack}
-                />
+                <Suspense fallback={null}>
+                  <HandReplay
+                    handId={lastHandId}
+                    onClose={onCloseHandReplay}
+                    cardBack={activeCardBack}
+                  />
+                </Suspense>
               </TableErrorBoundary>
             ) : (
               <div className="no-hand-history">
@@ -972,25 +1011,29 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
       )}
 
       {/* Game Rules Modal */}
-      <GameRulesModal
-        isOpen={showGameRules}
-        onClose={onCloseGameRules}
-        variant={gameType || "No Limit Hold'em"}
-        stakes={blinds || '1/2'}
-        minBuyIn={minBuyIn}
-        maxBuyIn={maxBuyIn}
-        rakePercentage={effectiveRake.rakePercent}
-        rakeCap={effectiveRake.rakeCap}
-        isStraddleEnabled={!isTournament && isStraddleEnabled}
-        isRunItTwiceEnabled={runItTwice ?? true}
-        isCashTable={!isTournament}
-        bombPotRules={bombPotRules}
-        canEditBombSettings={canEditBombSettings}
-        onEditBombSettings={onEditBombSettings}
-        canManualBombPot={canManualBombPot}
-        onManualBombPot={onManualBombPot}
-        killPotRules={isTournament ? null : killPotRules}
-      />
+      {showGameRules && (
+        <Suspense fallback={null}>
+          <GameRulesModal
+            isOpen={showGameRules}
+            onClose={onCloseGameRules}
+            variant={gameType || "No Limit Hold'em"}
+            stakes={blinds || '1/2'}
+            minBuyIn={minBuyIn}
+            maxBuyIn={maxBuyIn}
+            rakePercentage={effectiveRake.rakePercent}
+            rakeCap={effectiveRake.rakeCap}
+            isStraddleEnabled={!isTournament && isStraddleEnabled}
+            isRunItTwiceEnabled={runItTwice ?? true}
+            isCashTable={!isTournament}
+            bombPotRules={bombPotRules}
+            canEditBombSettings={canEditBombSettings}
+            onEditBombSettings={onEditBombSettings}
+            canManualBombPot={canManualBombPot}
+            onManualBombPot={onManualBombPot}
+            killPotRules={isTournament ? null : killPotRules}
+          />
+        </Suspense>
+      )}
 
       {/* Chip Animations - pass-through to parent's ChipAnimationManager */}
       {/* Note: TablePage renders ChipAnimationManager directly before this layer */}
@@ -1147,46 +1190,52 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
         )}
 
       {/* Last 5 jackpots + what this table pays */}
-      <BBJInfoModal
-        tableId={tableId}
-        isOpen={showBBJDetails}
-        onClose={() => setShowBBJDetails(false)}
-        poolId={bbjPoolId ?? null}
-        asset={jackpotAsset}
-        diamond={diamondJackpot}
-        diamondUnavailable={diamondJackpotUnavailable}
-        poolAmount={bbjAmount}
-        gameType={gameType}
-        bigBlind={safeBB(blinds)}
-        currentUserName={bbjHeroName}
-        currentUserId={userId}
-        mini={bbjMini}
-      />
+      {showBBJDetails && (
+        <Suspense fallback={null}>
+          <BBJInfoModal
+            tableId={tableId}
+            isOpen={showBBJDetails}
+            onClose={() => setShowBBJDetails(false)}
+            poolId={bbjPoolId ?? null}
+            asset={jackpotAsset}
+            diamond={diamondJackpot}
+            diamondUnavailable={diamondJackpotUnavailable}
+            poolAmount={bbjAmount}
+            gameType={gameType}
+            bigBlind={safeBB(blinds)}
+            currentUserName={bbjHeroName}
+            currentUserId={userId}
+            mini={bbjMini}
+          />
+        </Suspense>
+      )}
 
       {/* BBJ Celebration Overlay */}
-      {bbjCelebrationData && (
-        <BBJCelebration
-          visible={showBBJCelebration}
-          active={isActive}
-          asset={jackpotAsset}
-          chipDestination={bbjCelebrationData.chipDestination}
-          totalPayout={bbjCelebrationData.totalPayout}
-          loser={bbjCelebrationData.loser}
-          winner={bbjCelebrationData.winner}
-          tableShare={bbjCelebrationData.tableShare}
-          perPlayerShare={bbjCelebrationData.perPlayerShare}
-          tablePlayerCount={bbjCelebrationData.tablePlayerCount}
-          qualifyingLabel={bbjCelebrationData.qualifyingLabel}
-          heroShare={bbjCelebrationData.heroShare}
-          kind={bbjCelebrationData.kind}
-          /* Audit 2026-08-25 (multi-table): a BBJ hit at a BACKGROUND table fired
-             a 10-second fanfare plus a reveal sting over whatever table the
-             player was actually looking at. `display: none` hides the overlay;
-             it does not silence the Web Audio API. Same gate BombPotOverlay
-             already uses. */
-          soundsAllowed={ambientSoundsAllowed}
-          onComplete={onBBJCelebrationComplete}
-        />
+      {showBBJCelebration && bbjCelebrationData && (
+        <Suspense fallback={null}>
+          <BBJCelebration
+            visible={showBBJCelebration}
+            active={isActive}
+            asset={jackpotAsset}
+            chipDestination={bbjCelebrationData.chipDestination}
+            totalPayout={bbjCelebrationData.totalPayout}
+            loser={bbjCelebrationData.loser}
+            winner={bbjCelebrationData.winner}
+            tableShare={bbjCelebrationData.tableShare}
+            perPlayerShare={bbjCelebrationData.perPlayerShare}
+            tablePlayerCount={bbjCelebrationData.tablePlayerCount}
+            qualifyingLabel={bbjCelebrationData.qualifyingLabel}
+            heroShare={bbjCelebrationData.heroShare}
+            kind={bbjCelebrationData.kind}
+            /* Audit 2026-08-25 (multi-table): a BBJ hit at a BACKGROUND table fired
+               a 10-second fanfare plus a reveal sting over whatever table the
+               player was actually looking at. `display: none` hides the overlay;
+               it does not silence the Web Audio API. Same gate BombPotOverlay
+               already uses. */
+            soundsAllowed={ambientSoundsAllowed}
+            onComplete={onBBJCelebrationComplete}
+          />
+        </Suspense>
       )}
 
       {/* Bomb Pot Overlay */}
@@ -1213,20 +1262,22 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
       {/* Throwable Selector */}
       {showThrowableSelector && userId && (v8Settings.emoji_enabled || !isTournament) && (
         <div className="throwable-selector-overlay">
-          <ThrowableSelector
-            userId={userId}
-            throwsEnabled={v8Settings.emoji_enabled}
-            cashTableId={isTournament ? undefined : (props.cashStatsClusterId ?? tableId)}
-            targetName={selectedPlayerForNotes?.name}
-            targetUserId={selectedPlayerForNotes?.id}
-            /* No note target, no note fact: the menu reads the note's text
-               when told one exists, and an anonymous seat must not cause that
-               read (2026-12-02, round two). */
-            hasNote={noteTarget ? selectedPlayerHasNote : false}
-            onOpenNotes={noteTarget ? onOpenPlayerNotes : undefined}
-            onSelect={onThrowableSelect}
-            onClose={onThrowableClose}
-          />
+          <Suspense fallback={null}>
+            <ThrowableSelector
+              userId={userId}
+              throwsEnabled={v8Settings.emoji_enabled}
+              cashTableId={isTournament ? undefined : (props.cashStatsClusterId ?? tableId)}
+              targetName={selectedPlayerForNotes?.name}
+              targetUserId={selectedPlayerForNotes?.id}
+              /* No note target, no note fact: the menu reads the note's text
+                 when told one exists, and an anonymous seat must not cause that
+                 read (2026-12-02, round two). */
+              hasNote={noteTarget ? selectedPlayerHasNote : false}
+              onOpenNotes={noteTarget ? onOpenPlayerNotes : undefined}
+              onSelect={onThrowableSelect}
+              onClose={onThrowableClose}
+            />
+          </Suspense>
         </div>
       )}
 
@@ -1257,15 +1308,23 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
       {/* Leave Table Notice — see the effect above; it is a toast now. */}
 
       {/* Diamond Wallet Modal */}
-      <DiamondWalletModal
-        isOpen={showDiamondWallet}
-        onClose={onCloseDiamondWallet}
-        onBuyClick={() => {
-          onCloseDiamondWallet();
-          setShowDiamondTopUp(true);
-        }}
-      />
-      <DiamondTopUpModal isOpen={showDiamondTopUp} onClose={() => setShowDiamondTopUp(false)} />
+      {showDiamondWallet && (
+        <Suspense fallback={null}>
+          <DiamondWalletModal
+            isOpen={showDiamondWallet}
+            onClose={onCloseDiamondWallet}
+            onBuyClick={() => {
+              onCloseDiamondWallet();
+              setShowDiamondTopUp(true);
+            }}
+          />
+        </Suspense>
+      )}
+      {showDiamondTopUp && (
+        <Suspense fallback={null}>
+          <DiamondTopUpModal isOpen={showDiamondTopUp} onClose={() => setShowDiamondTopUp(false)} />
+        </Suspense>
+      )}
 
       {/* Bust Rebuy Modal */}
 
@@ -1419,69 +1478,77 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
         tableId &&
         showDetailedAnalytics &&
         sessionStatsService.getStats(tableId) && (
-          <SessionAnalytics
-            isOpen={showDetailedAnalytics}
-            refreshRevision={sessionStatsRevision}
-            onClose={() => setShowDetailedAnalytics(false)}
-            stats={sessionStatsService.getStats(tableId)!}
-          />
+          <Suspense fallback={null}>
+            <SessionAnalytics
+              isOpen={showDetailedAnalytics}
+              refreshRevision={sessionStatsRevision}
+              onClose={() => setShowDetailedAnalytics(false)}
+              stats={sessionStatsService.getStats(tableId)!}
+            />
+          </Suspense>
         )}
 
       {/* Settings Panel */}
-      <SettingsPanel
-        isOpen={showSettings}
-        onClose={onCloseSettings}
-        settings={{
-          autoMuckLosers: userSettings.autoMuck,
-          autoMuckWinners: userSettings.autoMuckWinners,
-          autoPostBlinds: userSettings.autoPostBlinds,
-          soundEnabled: isSoundEnabled,
-          soundVolume: userSettings.soundVolume,
-          hapticEnabled: userSettings.isHapticEnabled,
-          showPotOdds: userSettings.showPotOdds,
-          /* Dan 2026-08-28 (settings must read back live): `--animation-speed`
-             is a DURATION MULTIPLIER — bigger is slower. The writer in
-             TablePage maps slow -> 1.5 and fast -> 0.5 (fixed 2026-08-26),
-             but this read-back was still the OLD inverted mapping, so picking
-             "Slow" made the select snap to "Fast" while the table genuinely
-             slowed down. Derived to match the writer exactly. */
-          animationSpeed:
-            userSettings.animationSpeed >= 1.5
-              ? 'slow'
-              : userSettings.animationSpeed <= 0.5
-                ? 'fast'
-                : 'normal',
-          fourColorDeck: userSettings.fourColorDeck,
-          colorBlindDeck: Boolean(userSettings.colorBlindDeck),
-          showStackInBB: v8Settings.show_stack_in_bb,
-          /* Was hardcoded `true`, so the toggle snapped back ON on every
-             render even though the table honoured the stored value. */
-          showBetSizePresets: userSettings.showBetSizePresets,
-          showTicker: userSettings.showTicker,
-          confirmAllIn: userSettings.confirmAllIn,
-          sitOutNextHand,
-        }}
-        onSettingsChange={onSettingsChange}
-        /* Dan 2026-08-28: the panel's avatar row rendered a generated
-           placeholder forever — this prop was simply never passed, so the
-           row could not update when the player changed their avatar. */
-        currentAvatarUrl={heroAvatarUrl}
-        userId={userId}
-      />
+      {showSettings && (
+        <Suspense fallback={null}>
+          <SettingsPanel
+            isOpen={showSettings}
+            onClose={onCloseSettings}
+            settings={{
+              autoMuckLosers: userSettings.autoMuck,
+              autoMuckWinners: userSettings.autoMuckWinners,
+              autoPostBlinds: userSettings.autoPostBlinds,
+              soundEnabled: isSoundEnabled,
+              soundVolume: userSettings.soundVolume,
+              hapticEnabled: userSettings.isHapticEnabled,
+              showPotOdds: userSettings.showPotOdds,
+              /* Dan 2026-08-28 (settings must read back live): `--animation-speed`
+                 is a DURATION MULTIPLIER — bigger is slower. The writer in
+                 TablePage maps slow -> 1.5 and fast -> 0.5 (fixed 2026-08-26),
+                 but this read-back was still the OLD inverted mapping, so picking
+                 "Slow" made the select snap to "Fast" while the table genuinely
+                 slowed down. Derived to match the writer exactly. */
+              animationSpeed:
+                userSettings.animationSpeed >= 1.5
+                  ? 'slow'
+                  : userSettings.animationSpeed <= 0.5
+                    ? 'fast'
+                    : 'normal',
+              fourColorDeck: userSettings.fourColorDeck,
+              colorBlindDeck: Boolean(userSettings.colorBlindDeck),
+              showStackInBB: v8Settings.show_stack_in_bb,
+              /* Was hardcoded `true`, so the toggle snapped back ON on every
+                 render even though the table honoured the stored value. */
+              showBetSizePresets: userSettings.showBetSizePresets,
+              showTicker: userSettings.showTicker,
+              confirmAllIn: userSettings.confirmAllIn,
+              sitOutNextHand,
+            }}
+            onSettingsChange={onSettingsChange}
+            /* Dan 2026-08-28: the panel's avatar row rendered a generated
+               placeholder forever — this prop was simply never passed, so the
+               row could not update when the player changed their avatar. */
+            currentAvatarUrl={heroAvatarUrl}
+            userId={userId}
+          />
+        </Suspense>
+      )}
 
       {/* Share Hand */}
       {showShareHand && sharedHandData && (
         <TableErrorBoundary componentName="ShareHand" subPanel>
-          <ShareHand
-            isOpen={showShareHand}
-            onClose={onCloseShareHand}
-            hand={sharedHandData}
-            handId={sharedHandId}
-            inviteCode={shareInvite}
-            shortUrl={shareShort.url}
-            shortPending={shareShort.pending}
-            onShared={shareShort.markSent}
-          />
+          <Suspense fallback={null}>
+            <ShareHand
+              isOpen={showShareHand}
+              onClose={onCloseShareHand}
+              hand={sharedHandData}
+              handId={sharedHandId}
+              inviteCode={shareInvite}
+              shortUrl={shareShort.url}
+              shortPending={shareShort.pending}
+              onShared={shareShort.markSent}
+            />
+          </Suspense>
         </TableErrorBoundary>
       )}
 
@@ -1526,46 +1593,56 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
           (final sweep 2026-09-08). It used to be handed `currentLevel={0}`,
           `topPlayers={[]}`, `prizePool={0}` and this ONE table's seats as
           "players remaining" - four falsehoods on every break. */}
-      {isTournament && (
-        <TournamentBreakScreen
-          tableAnchorRef={tableAnchorRef}
-          isVisible={
-            (tournamentBreak.active || !!addOnBreakNotice) && (tableVisibleProp ?? isActive)
-          }
-          addOnNotice={
-            addOnBreakNotice
-              ? { cost: addOnBreakNotice.cost, chips: addOnBreakNotice.chips, asset: arenaAsset }
-              : undefined
-          }
-          breakTimeRemaining={addOnBreakNotice ? 60 : tournamentBreak.timeRemaining}
-          /* THE CLOCK DOES NOT RUN UNTIL THIS TOURNAMENT'S LAST HAND IS DONE
-             (Dan 2026-10-25). The phase and the server's end time were set on
-             the page and never handed over, so the screen fell back to its
-             'counting_down' default and counted a local five minutes from :55
-             while the last hand was still being played. Without the phase it
-             now shows "Last Hand" until the server starts this tournament's
-             countdown. */
-          phase={addOnBreakNotice?.phase ?? tournamentBreak.phase ?? 'last_hand'}
-          /* THE CARD WAITS FOR THIS TABLE'S OWN HAND (Dan 2026-11-01): "THE
-             TOURNAMENT BREAK CARD SHOULD NOT POP UP UNTIL THE HAND AT THE
-             CURRENT TABLE IS FINISHED." While this table is still playing the
-             screen renders only the small waiting chip; the full card appears
-             when this table's hand completes and it waits on the field. */
-          heroHandLive={isHandInProgress}
-          onAddOn={onOpenAddOn}
-          breakEndsAtMs={
-            addOnBreakNotice ? addOnBreakNotice.endsAtMs : (tournamentBreak.breakEndsAtMs ?? null)
-          }
-          tournamentName={tableName}
-          tournamentId={tournamentId ?? null}
-          heroUserId={userId ?? null}
-          nextLevel={tournamentBreak.nextLevel}
-          tablesFinishing={addOnBreakNotice ? null : (tournamentBreak.tablesFinishing ?? null)}
-          extendedForDailyUpdate={
-            !addOnBreakNotice && tournamentBreak.extendedForDailyUpdate === true
-          }
-        />
-      )}
+      {isTournament &&
+        (tournamentBreak.active || !!addOnBreakNotice) &&
+        (tableVisibleProp ?? isActive) && (
+          <Suspense fallback={null}>
+            <TournamentBreakScreen
+              tableAnchorRef={tableAnchorRef}
+              isVisible={
+                (tournamentBreak.active || !!addOnBreakNotice) && (tableVisibleProp ?? isActive)
+              }
+              addOnNotice={
+                addOnBreakNotice
+                  ? {
+                      cost: addOnBreakNotice.cost,
+                      chips: addOnBreakNotice.chips,
+                      asset: arenaAsset,
+                    }
+                  : undefined
+              }
+              breakTimeRemaining={addOnBreakNotice ? 60 : tournamentBreak.timeRemaining}
+              /* THE CLOCK DOES NOT RUN UNTIL THIS TOURNAMENT'S LAST HAND IS DONE
+                 (Dan 2026-10-25). The phase and the server's end time were set on
+                 the page and never handed over, so the screen fell back to its
+                 'counting_down' default and counted a local five minutes from :55
+                 while the last hand was still being played. Without the phase it
+                 now shows "Last Hand" until the server starts this tournament's
+                 countdown. */
+              phase={addOnBreakNotice?.phase ?? tournamentBreak.phase ?? 'last_hand'}
+              /* THE CARD WAITS FOR THIS TABLE'S OWN HAND (Dan 2026-11-01): "THE
+                 TOURNAMENT BREAK CARD SHOULD NOT POP UP UNTIL THE HAND AT THE
+                 CURRENT TABLE IS FINISHED." While this table is still playing the
+                 screen renders only the small waiting chip; the full card appears
+                 when this table's hand completes and it waits on the field. */
+              heroHandLive={isHandInProgress}
+              onAddOn={onOpenAddOn}
+              breakEndsAtMs={
+                addOnBreakNotice
+                  ? addOnBreakNotice.endsAtMs
+                  : (tournamentBreak.breakEndsAtMs ?? null)
+              }
+              tournamentName={tableName}
+              tournamentId={tournamentId ?? null}
+              heroUserId={userId ?? null}
+              nextLevel={tournamentBreak.nextLevel}
+              tablesFinishing={addOnBreakNotice ? null : (tournamentBreak.tablesFinishing ?? null)}
+              extendedForDailyUpdate={
+                !addOnBreakNotice && tournamentBreak.extendedForDailyUpdate === true
+              }
+            />
+          </Suspense>
+        )}
 
       {/* Tournament Announcement Overlay */}
       {isTournament && (
@@ -1579,33 +1656,39 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
 
       {/* Tournament Winner Overlay */}
       {isTournament && tournamentWinner && (
-        <TournamentWinnerOverlay
-          isWinner={true}
-          isActive={isActive}
-          prize={tournamentWinner.prize}
-          unitCents={tournamentPrizeUnitCents}
-          tournamentName={tournamentWinner.name}
-          position={tournamentWinner.position}
-          championName={tournamentWinner.championName}
-          qualifiers={tournamentWinner.qualifiers}
-          onDismiss={onDismissTournamentWinner}
-        />
+        <Suspense fallback={null}>
+          <TournamentWinnerOverlay
+            isWinner={true}
+            isActive={isActive}
+            prize={tournamentWinner.prize}
+            unitCents={tournamentPrizeUnitCents}
+            tournamentName={tournamentWinner.name}
+            position={tournamentWinner.position}
+            championName={tournamentWinner.championName}
+            qualifiers={tournamentWinner.qualifiers}
+            onDismiss={onDismissTournamentWinner}
+          />
+        </Suspense>
       )}
 
       {/* Hand History Panel */}
       <TableErrorBoundary componentName="HandHistoryPanel" subPanel>
-        <HandHistoryPanel
-          isOpen={showHandHistory}
-          onClose={onCloseHandHistory}
-          hands={handHistory}
-          heroId={userId || ''}
-          loadState={handHistoryState}
-          viewerSeated={handHistoryViewerSeated}
-          onReplay={onReplay}
-          onOpenDetail={onOpenHandDetail}
-          disableDesktopDock={disableHandHistoryDesktopDock}
-          onSwitchToChat={onSwitchHandHistoryToChat}
-        />
+        {showHandHistory && (
+          <Suspense fallback={null}>
+            <HandHistoryPanel
+              isOpen={showHandHistory}
+              onClose={onCloseHandHistory}
+              hands={handHistory}
+              heroId={userId || ''}
+              loadState={handHistoryState}
+              viewerSeated={handHistoryViewerSeated}
+              onReplay={onReplay}
+              onOpenDetail={onOpenHandDetail}
+              disableDesktopDock={disableHandHistoryDesktopDock}
+              onSwitchToChat={onSwitchHandHistoryToChat}
+            />
+          </Suspense>
+        )}
       </TableErrorBoundary>
 
       {/* Session Summary modal REMOVED (Phase 2 audit 2026-08-22). It could
@@ -1629,14 +1712,18 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
       )}
 
       {/* Club Profile Modal */}
-      <ClubProfileModal
-        isOpen={showProfileModal}
-        onClose={onCloseProfileModal}
-        userId={userId}
-        username={username}
-        avatarUrl={heroAvatarUrl}
-        clubName={clubName}
-      />
+      {showProfileModal && (
+        <Suspense fallback={null}>
+          <ClubProfileModal
+            isOpen={showProfileModal}
+            onClose={onCloseProfileModal}
+            userId={userId}
+            username={username}
+            avatarUrl={heroAvatarUrl}
+            clubName={clubName}
+          />
+        </Suspense>
+      )}
     </>
   );
 });

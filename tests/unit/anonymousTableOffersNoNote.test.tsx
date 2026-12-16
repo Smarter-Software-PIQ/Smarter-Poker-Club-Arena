@@ -244,9 +244,12 @@ async function menuIsOpenWithThrowables() {
   const overlay = document.querySelector('.throwable-selector-overlay');
   expect(overlay).not.toBeNull();
   // The picker's category tabs are there, and a category shows its items.
-  const tab = overlay!.querySelector('.throwable-selector__tabs [data-cat="reactions"]');
-  expect(tab).not.toBeNull();
-  fireEvent.click(tab!);
+  const tab = await waitFor(() => {
+    const found = overlay!.querySelector('.throwable-selector__tabs [data-cat="reactions"]');
+    expect(found).not.toBeNull();
+    return found!;
+  });
+  fireEvent.click(tab);
   await waitFor(() =>
     expect(overlay!.querySelector('[data-throwable-id="tomato"]')).not.toBeNull()
   );
@@ -303,9 +306,9 @@ describe('an anonymous table (seatNotesHidden) offers no note from a seat', () =
     expect(mocks.quickTag).not.toHaveBeenCalled();
   });
 
-  it('the notes dialog, if it opens, carries no seat target', () => {
+  it('the notes dialog, if it opens, carries no seat target', async () => {
     renderLayer({ seatNotesHidden: true, showPlayerNotes: true, selectedPlayerHasNote: true });
-    const dialog = screen.getByRole('dialog', { name: 'Player Notes' });
+    const dialog = await screen.findByRole('dialog', { name: 'Player Notes' });
     expect(dialog.getAttribute('data-target-user-id')).toBe('');
     expect(dialog.getAttribute('data-target-name')).toBe('');
     expect(mocks.dialogProps.length).toBeGreaterThan(0);
@@ -351,9 +354,9 @@ describe('a named table (seatNotesHidden false) offers the note from the seat', 
     expect(screen.getByRole('button', { name: 'Add A Note On This Player' })).toBeTruthy();
   });
 
-  it('the notes dialog carries the tapped seat', () => {
+  it('the notes dialog carries the tapped seat', async () => {
     renderLayer({ seatNotesHidden: false, showPlayerNotes: true });
-    const dialog = screen.getByRole('dialog', { name: 'Player Notes' });
+    const dialog = await screen.findByRole('dialog', { name: 'Player Notes' });
     expect(dialog.getAttribute('data-target-user-id')).toBe(SEAT.id);
     expect(dialog.getAttribute('data-target-name')).toBe(SEAT.name);
   });

@@ -36,6 +36,10 @@ const SRC = join(ROOT, 'src');
    is not a realtime-backed poll. Keep the reasons honest: "the table is not
    published" is checked against pg_publication_tables, not assumed. */
 const INVENTORY: Record<string, { count: number; why: string }> = {
+  'src/components/admin/ArenaLedger.tsx': {
+    count: 1,
+    why: '30 s visibility-gated audit_trail poll beside messages realtime channel (audit_trail migrated off postgres_changes)',
+  },
   'src/components/table/RealTimeResultPanel.tsx': {
     count: 1,
     why: 'one-second display clock while the card is open; its channel is observer presence',
@@ -51,6 +55,10 @@ const INVENTORY: Record<string, { count: number; why: string }> = {
   'src/lib/diamondJackpotFeed.ts': {
     count: 1,
     why: 'already a 60 s safety read beside its channel, no fast cadence to drop',
+  },
+  'src/pages/AdminDashboardPage.tsx': {
+    count: 1,
+    why: '30 s visibility-gated AuditLogTab audit_trail poll beside club_members/cashout_requests channel (audit_trail migrated off postgres_changes)',
   },
   'src/pages/CashierPage.tsx': { count: 1, why: 'three-second button cooldown display' },
   'src/pages/CashierTradePage.tsx': { count: 1, why: 'one-second display clock' },

@@ -73,7 +73,8 @@ describe('Club Arena Realtime Connectors & Lifecycle Hardening', () => {
 
   it('Async resolveClubUUID realtime effects guard removeRegisteredChannel with acquiredChannel', () => {
     const asyncClubFiles = [
-      'src/components/admin/AuditLog.tsx',
+      // AuditLog migrated off audit_trail postgres_changes to visibility-gated
+      // 30 s polling + ADMIN_ACTION MasterBus refresh (Wave 7A).
       'src/components/agent/AgentCashoutPanel.tsx',
       'src/pages/DisputeManagementPage.tsx',
       'src/pages/AdminDashboardPage.tsx',

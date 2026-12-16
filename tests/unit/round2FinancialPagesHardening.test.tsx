@@ -262,7 +262,13 @@ describe('Round 2 Slice 2 — Financial & Settlement Operator Pages Hardening', 
     expect(creditSrc).not.toMatch(/['"]postgres_changes['"][\s\S]{0,160}table:\s*['"]agents['"]/);
 
     const settlementSrc = readFileSync('src/pages/SettlementHistoryPage.tsx', 'utf8');
-    expect(settlementSrc).toContain('filter: `club_id=eq.${scopeClubId}`');
+    // SettlementHistoryPage migrated off settlement_invoices postgres_changes to
+    // club-scoped visibility-gated 30 s polling + MasterBus invalidation (Wave 7A).
+    expect(settlementSrc).not.toMatch(
+      /['"]postgres_changes['"][\s\S]{0,200}table:\s*['"]settlement_invoices['"]/
+    );
+    expect(settlementSrc).toContain("document.visibilityState === 'hidden'");
+    expect(settlementSrc).toContain('clubScoped(');
 
     const hubSrc = readFileSync('src/pages/FinancialAdminHub.tsx', 'utf8');
     expect(hubSrc).toContain('filter: `club_id=eq.${scopeClubId}`');
