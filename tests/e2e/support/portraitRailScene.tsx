@@ -110,8 +110,10 @@ export function Review({
           { rank: '4', suit: 'spades' },
         ]
   ) as Card[];
-  const width = desktopFit?.fit.active ? desktopFit.fit.stageWidthPx : innerWidth;
-  const portraitViewport = !desktopFit?.fit.active && innerHeight > innerWidth;
+  const viewportW = desktopFit?.viewportWidth ?? innerWidth;
+  const viewportH = desktopFit?.viewportHeight ?? innerHeight;
+  const width = desktopFit?.fit.active ? desktopFit.fit.stageWidthPx : viewportW;
+  const portraitViewport = !desktopFit?.fit.active && viewportH > viewportW;
   const portraitPhone = width <= 480 && portraitViewport;
   const outboardTournamentSideLanes = tournamentPortraitSideLanes({
     tournament,

@@ -8,6 +8,7 @@ import {
 } from '@playwright/test';
 
 import { enrollCustomizationBrowser } from './support/customizationBrowserEnrollment';
+import { seedCustomizationAccountSession } from './support/completeCustomizationSignIn';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
 import { ensurePlayableProfile } from './support/ensurePlayableProfile';
 import { pageSaveAccepted } from './support/preferenceSaveProof';
@@ -212,11 +213,13 @@ async function signInTemporaryAccount(
       if (diagnostics.length > 8) diagnostics.shift();
     });
   });
-  // The public landing page deliberately does not redirect signed-out visitors.
-  // These contexts are empty: enter a protected route and require real sign-in.
+  // Seed the already-authenticated server-issued session for this disposable
+  // account (matching DailyMissionsPage.signIn) so certification does not stall
+  // on World Hub's external `/auth/login` form while still running real device
+  // enrollment and pairing on Club Arena.
+  await seedCustomizationAccountSession(page, account);
   const protectedURL = new URL('notifications', baseURL).toString();
   await page.goto(protectedURL, { waitUntil: 'domcontentloaded', timeout: RESPONSE_TIMEOUT });
-  await page.waitForURL((url) => url.pathname.includes('/auth'), { timeout: 20_000 });
 
   if (page.url().includes('/auth')) {
     const email = page.locator('input[type="email"]').first();

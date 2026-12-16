@@ -101,6 +101,8 @@ export interface TableModalsLayerProps {
   tableVisible?: boolean;
   // Core context
   tableId: string | undefined;
+  bombClubId?: string | null;
+  bombGameId?: string | null;
   cashStatsClusterId?: string | null;
   userId: string;
   username: string;
@@ -538,6 +540,16 @@ export interface TableModalsLayerProps {
   isFinalTable?: boolean;
   onOpenTournamentLobby?: (tab?: 'rewards' | 'ranking' | 'blinds') => void;
   onOpenHandHistory?: () => void;
+  breakMinimizeToggleSeq?: number;
+  autoRebuyEnabled?: boolean;
+  autoAddOnEnabled?: boolean;
+  bountySummary?: {
+    heroHeadBounty?: number | null;
+    bountiesWon?: number | null;
+    bountyEarnings?: number | null;
+    isMysteryBounty?: boolean;
+    unitCents?: number;
+  } | null;
 
   // Tournament Announcement
   announcement: { type: string; data?: any } | null;
@@ -792,6 +804,10 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
     isFinalTable = false,
     onOpenTournamentLobby,
     onOpenHandHistory,
+    breakMinimizeToggleSeq = 0,
+    autoRebuyEnabled = false,
+    autoAddOnEnabled = false,
+    bountySummary = null,
     // Announcement
     announcement,
     onDismissAnnouncement,
@@ -1249,7 +1265,16 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
       {/* Bomb Pot Overlay */}
       {tableId && (
         <TableErrorBoundary componentName="BombPotOverlay">
-          <BombPotOverlay tableId={tableId} playSounds={ambientSoundsAllowed} />
+          <BombPotOverlay
+            tableId={tableId}
+            clubId={
+              !isTournament && (bombPotRules?.enabled || props.cashStatsClusterId)
+                ? props.bombClubId
+                : null
+            }
+            gameId={props.bombGameId}
+            playSounds={ambientSoundsAllowed}
+          />
         </TableErrorBoundary>
       )}
 
@@ -1654,6 +1679,11 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
               breakTitle={addOnBreakNotice ? null : (tournamentBreak.breakTitle ?? null)}
               onOpenTournamentLobby={onOpenTournamentLobby}
               onOpenHandHistory={onOpenHandHistory}
+              isActive={isActive}
+              breakMinimizeToggleSeq={breakMinimizeToggleSeq}
+              autoRebuyEnabled={autoRebuyEnabled}
+              autoAddOnEnabled={autoAddOnEnabled}
+              bountySummary={bountySummary}
             />
           </Suspense>
         )}

@@ -35,6 +35,8 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { shareButtonLabel, shareFile, shareLink, tournamentShareUrl } from '../../lib/share';
 import { reportError } from '../../utils/errorReporter';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
+import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { useDialogEscape } from '../../hooks/useDialogEscape';
 import { createPortal } from 'react-dom';
 import { useNavigate } from 'react-router-dom';
 import { supabase } from '../../lib/supabase';
@@ -493,14 +495,10 @@ export default function TournamentRankingCard({
     };
   }, []);
 
-  // Escape dismisses, like every other modal in the app.
-  useEffect(() => {
-    const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') dismiss();
-    };
-    window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [dismiss]);
+  // Capture-phase Escape + focus trap keep dismissal isolated from surviving
+  // multi-table panes underneath this app-root finish card.
+  const dialogRef = useFocusTrap(true);
+  useDialogEscape(true, dismiss);
 
   const qualification = result.satelliteQualification;
   const foldedRemainder = useFoldedSatelliteRemainder(result);
@@ -750,7 +748,13 @@ export default function TournamentRankingCard({
   if (!detailOpen) {
     const fmt = (amount: number) => moneyAtUnit(amount, unitCents) + moneySuffixAtUnit(unitCents);
     return createPortal(
-      <div className="trc2" role="dialog" aria-modal="true" aria-label="Tournament Ranking">
+      <div
+        ref={dialogRef}
+        className="trc2"
+        role="dialog"
+        aria-modal="true"
+        aria-label="Tournament Ranking"
+      >
         <div className="trc2__backdrop" />
         <div className="chip-report-host">
           <ChipStackReport
@@ -821,7 +825,13 @@ export default function TournamentRankingCard({
     );
   }
   return createPortal(
-    <div className="trc2" role="dialog" aria-modal="true" aria-label="Tournament Ranking">
+    <div
+      ref={dialogRef}
+      className="trc2"
+      role="dialog"
+      aria-modal="true"
+      aria-label="Tournament Ranking"
+    >
       {/* Dan 2026-08-30: "USER MUST CLICK THE 'X' TO CLOSE IT." The backdrop
           used to be a third dismiss control; a stray tap while reading the
           result threw the card away. It is scenery now - the X (and Escape,

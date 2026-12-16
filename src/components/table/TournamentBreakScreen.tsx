@@ -15,10 +15,28 @@ import { createPortal } from 'react-dom';
 import { useMasterBusBroadcastChannel } from '../../hooks/useMasterBusBroadcastChannel';
 import { serverNow } from '../../utils/serverClock';
 import { haptic, soundService } from '../../services/SoundService';
-import { recordAddOnFunnelEvent, recordClockSkewSample } from '../../lib/tournamentDiagnostics';
+import {
+  recordAddOnFunnelEvent,
+  recordClockSkewSample,
+  recordTournamentStandingsReadFailure,
+} from '../../lib/tournamentDiagnostics';
+import { boostTournamentCobaltArtPriority } from '../../lib/preloadTournamentCobaltArt';
+import { formatTournamentBounty } from '../../lib/tournamentFormatting';
+import {
+  MysteryBountyService,
+  type MysteryBountyInventory,
+} from '../../services/MysteryBountyService';
+import {
+  clearResolvedAddOnReceipt,
+  readResolvedAddOnReceipt,
+} from '../../services/TournamentPurchaseIntent';
 import { supabase } from '../../lib/supabase';
 import { tournamentChipRanks } from '../../utils/tournamentChipRanks';
 import { readTournamentStandings } from '../../services/readTournamentStandings';
+import {
+  hasWarmTournamentStandingsCache,
+  pickBreakEntryStandingsJitterMs,
+} from '../../services/tournamentStandingsCache';
 import { subscribeTournamentStandings } from '../../services/tournamentStandingsUpdates';
 import { runWithRequestDeadline } from '../../utils/requestDeadline';
 import { reportError } from '../../utils/errorReporter';
@@ -159,6 +177,26 @@ export interface TournamentBreakScreenProps {
   onOpenTournamentLobby?: (tab?: 'rewards' | 'ranking' | 'blinds') => void;
   /** Read-only hand history drawer shortcut without leaving the table. */
   onOpenHandHistory?: () => void;
+  /**
+   * True when this table owns active keyboard focus (single view or focused
+   * multi-table tile). Defaults to `true` for standalone mounts. Background
+   * tiles never hijack Escape or steal focus from another table's active turn.
+   */
+  isActive?: boolean;
+  /** Monotonic sequence incremented by desktop `Alt+B` shortcut to toggle minimize/expand. */
+  breakMinimizeToggleSeq?: number;
+  /** True when the player currently has Auto-Rebuy enabled for this tournament. */
+  autoRebuyEnabled?: boolean;
+  /** True when the player currently has Auto-Add-On enabled for this tournament. */
+  autoAddOnEnabled?: boolean;
+  /** Optional PKO / Mystery Bounty summary surfaced on bounty tournaments only. */
+  bountySummary?: {
+    heroHeadBounty?: number | null;
+    bountiesWon?: number | null;
+    bountyEarnings?: number | null;
+    isMysteryBounty?: boolean;
+    unitCents?: number;
+  } | null;
 }
 
 interface BreakClockStore {
@@ -195,7 +233,9 @@ function isReducedMotionPreferred(): boolean {
 
 function hasVisibleModalDialog(): boolean {
   if (typeof document === 'undefined') return false;
-  const modals = document.querySelectorAll('[role="dialog"][aria-modal="true"]');
+  const modals = document.querySelectorAll(
+    '[role="dialog"][aria-modal="true"], [aria-modal="true"], dialog[open]'
+  );
   for (const el of Array.from(modals)) {
     if (el.closest('[hidden], [aria-hidden="true"]')) continue;
     let hiddenByDisplay = false;
@@ -208,6 +248,27 @@ function hasVisibleModalDialog(): boolean {
       node = node.parentElement;
     }
     if (!hiddenByDisplay) return true;
+  }
+  return false;
+}
+
+function isFocusInsideOtherTableOrInput(ownRoot: HTMLElement | null): boolean {
+  if (typeof document === 'undefined') return false;
+  const active = document.activeElement as HTMLElement | null;
+  if (!active || active === document.body || active === document.documentElement) return false;
+  if (ownRoot && ownRoot.contains(active)) return false;
+  if (
+    active.tagName === 'INPUT' ||
+    active.tagName === 'TEXTAREA' ||
+    active.tagName === 'SELECT' ||
+    active.isContentEditable
+  ) {
+    return true;
+  }
+  const activeTable = active.closest('.table-page, .multitable-slot');
+  if (activeTable) {
+    const ownTable = ownRoot?.closest('.table-page, .multitable-slot') ?? null;
+    if (!ownTable || activeTable !== ownTable) return true;
   }
   return false;
 }
@@ -270,6 +331,8 @@ const BreakCountdownDisplay = React.memo(function BreakCountdownDisplay({
   breakTotalSeconds,
   cueScopeKey,
   isVisible,
+  firedCuesRef,
+  suppressStaleCueRef,
 }: {
   clockStore: BreakClockStore;
   readDisplayTime: () => number;
@@ -279,56 +342,93 @@ const BreakCountdownDisplay = React.memo(function BreakCountdownDisplay({
   breakTotalSeconds: number;
   cueScopeKey: string;
   isVisible: boolean;
+  firedCuesRef: React.MutableRefObject<Set<string>>;
+  suppressStaleCueRef: React.MutableRefObject<boolean>;
 }) {
   useSyncExternalStore(clockStore.subscribe, clockStore.getSnapshot, clockStore.getSnapshot);
   const displayTime = readDisplayTime();
-  const firedCuesRef = useRef<Set<string>>(new Set());
+  const prevDisplayTimeRef = useRef<number | null>(null);
+  const lastTickWallMsRef = useRef<number>(Date.now());
 
   const addOnUrgent = canPresentAddOnAction && countingDown && displayTime > 0 && displayTime <= 60;
   const resumeUrgent = countingDown && displayTime > 0 && displayTime <= 15;
   const isUrgent = addOnUrgent || resumeUrgent;
 
   useEffect(() => {
+    const prevTime = prevDisplayTimeRef.current;
+    prevDisplayTimeRef.current = displayTime;
+    const nowWall = Date.now();
+    const wallGapMs = nowWall - lastTickWallMsRef.current;
+    lastTickWallMsRef.current = nowWall;
+
     if (!isVisible || !countingDown || displayTime <= 0) return;
     if (typeof document !== 'undefined' && document.hidden) return;
+
+    const addOnKey = `${cueScopeKey}:addon60`;
+    const resumeKey = `${cueScopeKey}:resume15`;
+    const wokeFromSuspend = suppressStaleCueRef.current || wallGapMs > 3_000;
+    suppressStaleCueRef.current = false;
+
+    // On wake after phone lock / background suspend (e.g. locked at 4:00,
+    // unlocked at 0:05), suppress already-passed earlier thresholds so we never
+    // double-fire 60s Add-On + 15s Resume chimes on the same wake frame.
+    if (wokeFromSuspend && resumeUrgent && addOnUrgent) {
+      firedCuesRef.current.add(addOnKey);
+    } else if (
+      wokeFromSuspend &&
+      prevTime !== null &&
+      prevTime - displayTime > 5 &&
+      displayTime < 10
+    ) {
+      if (addOnUrgent) firedCuesRef.current.add(addOnKey);
+      if (resumeUrgent) firedCuesRef.current.add(resumeKey);
+      return;
+    }
+
     const reducedMotion = isReducedMotionPreferred();
-    if (addOnUrgent) {
-      const key = `${cueScopeKey}:addon60`;
-      if (!firedCuesRef.current.has(key)) {
-        firedCuesRef.current.add(key);
+    // Enforce at-most-one cue per tick, prioritizing the more urgent 15s resume cue.
+    if (resumeUrgent && !firedCuesRef.current.has(resumeKey)) {
+      firedCuesRef.current.add(resumeKey);
+      if (addOnUrgent) firedCuesRef.current.add(addOnKey);
+      try {
+        if (soundService.isEnabled()) soundService.playTimerWarning();
+      } catch {
+        /* Audio optional */
+      }
+      if (!reducedMotion) {
         try {
-          if (soundService.isEnabled()) soundService.playTurnAlert();
+          haptic.medium();
         } catch {
-          /* Audio optional */
+          /* Haptic optional */
         }
-        if (!reducedMotion) {
-          try {
-            haptic.light();
-          } catch {
-            /* Haptic optional */
-          }
+      }
+      return;
+    }
+    if (addOnUrgent && !firedCuesRef.current.has(addOnKey)) {
+      firedCuesRef.current.add(addOnKey);
+      try {
+        if (soundService.isEnabled()) soundService.playTurnAlert();
+      } catch {
+        /* Audio optional */
+      }
+      if (!reducedMotion) {
+        try {
+          haptic.light();
+        } catch {
+          /* Haptic optional */
         }
       }
     }
-    if (resumeUrgent) {
-      const key = `${cueScopeKey}:resume15`;
-      if (!firedCuesRef.current.has(key)) {
-        firedCuesRef.current.add(key);
-        try {
-          if (soundService.isEnabled()) soundService.playTimerWarning();
-        } catch {
-          /* Audio optional */
-        }
-        if (!reducedMotion) {
-          try {
-            haptic.medium();
-          } catch {
-            /* Haptic optional */
-          }
-        }
-      }
-    }
-  }, [isVisible, countingDown, displayTime, addOnUrgent, resumeUrgent, cueScopeKey]);
+  }, [
+    isVisible,
+    countingDown,
+    displayTime,
+    addOnUrgent,
+    resumeUrgent,
+    cueScopeKey,
+    firedCuesRef,
+    suppressStaleCueRef,
+  ]);
 
   const progressPercent = !countingDown
     ? 100
@@ -340,7 +440,7 @@ const BreakCountdownDisplay = React.memo(function BreakCountdownDisplay({
     countingDown && displayTime <= 10
       ? 'var(--cobalt-text, #f4f7fb)'
       : isUrgent
-        ? '#f6b84c'
+        ? 'var(--sd-red, #ff8a93)'
         : 'var(--cobalt-accent, #45adff)';
 
   return (
@@ -434,19 +534,77 @@ function TournamentBreakScreenImpl({
   breakTitle = null,
   onOpenTournamentLobby,
   onOpenHandHistory,
+  isActive = true,
+  breakMinimizeToggleSeq = 0,
+  autoRebuyEnabled = false,
+  autoAddOnEnabled = false,
+  bountySummary = null,
 }: TournamentBreakScreenProps) {
   const breakTitleId = useId();
   const hasAddOnNotice = Boolean(addOnNotice);
   const [minimized, setMinimized] = useState(false);
+  const [retryingFacts, setRetryingFacts] = useState(false);
+  const [hydratedAddOnReceipt, setHydratedAddOnReceipt] = useState<{
+    tournamentId: string;
+    userId: string;
+    chips: number;
+  } | null>(() => {
+    if (!tournamentId || !heroUserId) return null;
+    const saved = readResolvedAddOnReceipt(tournamentId, heroUserId);
+    return saved ? { tournamentId, userId: heroUserId, chips: saved.chips } : null;
+  });
+  const [mysteryInventory, setMysteryInventory] = useState<{
+    tournamentId: string;
+    inventory: MysteryBountyInventory;
+  } | null>(null);
   const userToggledRef = useRef<'minimized' | 'expanded' | null>(null);
+  const dialogRootRef = useRef<HTMLDivElement | null>(null);
   const minimizedBtnRef = useRef<HTMLButtonElement | null>(null);
   const dialogCloseRef = useRef<HTMLButtonElement | null>(null);
+  const firedCuesRef = useRef<Set<string>>(new Set());
+  const suppressStaleCueRef = useRef(false);
+  const lastToggleSeqRef = useRef(breakMinimizeToggleSeq);
   useEffect(() => {
     if (isVisible) {
       userToggledRef.current = null;
       setMinimized(false);
+      boostTournamentCobaltArtPriority();
     }
   }, [isVisible, tournamentId, hasAddOnNotice]);
+  useEffect(() => {
+    if (!tournamentId || !heroUserId) {
+      setHydratedAddOnReceipt(null);
+      return;
+    }
+    const saved = readResolvedAddOnReceipt(tournamentId, heroUserId);
+    setHydratedAddOnReceipt(
+      saved ? { tournamentId, userId: heroUserId, chips: saved.chips } : null
+    );
+  }, [tournamentId, heroUserId, isVisible]);
+  useEffect(() => {
+    if (breakMinimizeToggleSeq === lastToggleSeqRef.current) return;
+    lastToggleSeqRef.current = breakMinimizeToggleSeq;
+    if (!isActive || !isVisible || hasVisibleModalDialog()) return;
+    setMinimized((prev) => {
+      const next = !prev;
+      userToggledRef.current = next ? 'minimized' : 'expanded';
+      return next;
+    });
+  }, [breakMinimizeToggleSeq, isActive, isVisible]);
+  useEffect(() => {
+    if (!isVisible || !tournamentId || !bountySummary?.isMysteryBounty) return;
+    let cancelled = false;
+    void MysteryBountyService.getInventory(tournamentId)
+      .then((inventory) => {
+        if (!cancelled && inventory) setMysteryInventory({ tournamentId, inventory });
+      })
+      .catch(() => {
+        /* optional mystery bounty break summary */
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [isVisible, tournamentId, bountySummary?.isMysteryBounty]);
   const mountedRef = useRef(true);
   useEffect(() => {
     mountedRef.current = true;
@@ -578,6 +736,7 @@ function TournamentBreakScreenImpl({
         if (tRes.error || pRes.error || !tRes.data || !pRes.data) {
           setFacts(null);
           setFactsFailed(true);
+          recordTournamentStandingsReadFailure('break', tournamentId);
           reportError(
             tRes.error ?? pRes.error ?? new Error('Tournament Standings Unavailable'),
             'TournamentBreakScreen.load',
@@ -696,21 +855,72 @@ function TournamentBreakScreenImpl({
         if (mounted && !pending) {
           setFacts(null);
           setFactsFailed(true);
+          recordTournamentStandingsReadFailure('break', tournamentId);
           reportError(err, 'TournamentBreakScreen.load', { tournamentId });
         }
       } finally {
         inFlight = false;
+        setRetryingFacts(false);
         if (mounted && pending) void load();
       }
     };
-    refreshFacts.current = () => void load();
-    const stop = subscribeTournamentStandings(tournamentId, () => void load(), {
-      minIntervalMs: 5_000,
-    });
-    void load();
+    let jitterTimer: ReturnType<typeof setTimeout> | null = null;
+    refreshFacts.current = () => {
+      if (jitterTimer) {
+        clearTimeout(jitterTimer);
+        jitterTimer = null;
+      }
+      setRetryingFacts(true);
+      void load();
+    };
+    const stop = subscribeTournamentStandings(
+      tournamentId,
+      () => {
+        if (jitterTimer) {
+          clearTimeout(jitterTimer);
+          jitterTimer = null;
+        }
+        void load();
+      },
+      {
+        minIntervalMs: 5_000,
+      }
+    );
+    const onOnline = () => {
+      if (!mounted) return;
+      if (jitterTimer) {
+        clearTimeout(jitterTimer);
+        jitterTimer = null;
+      }
+      void load();
+    };
+    if (typeof window !== 'undefined') {
+      window.addEventListener('online', onOnline);
+    }
+    const alreadyWarm = hasWarmTournamentStandingsCache(
+      tournamentId,
+      'id, user_id, username, chips, status, add_on',
+      false
+    );
+    const jitterMs = alreadyWarm ? 0 : pickBreakEntryStandingsJitterMs();
+    if (jitterMs > 0) {
+      jitterTimer = setTimeout(() => {
+        jitterTimer = null;
+        void load();
+      }, jitterMs);
+    } else {
+      void load();
+    }
     return () => {
       mounted = false;
       refreshFacts.current = null;
+      if (jitterTimer) {
+        clearTimeout(jitterTimer);
+        jitterTimer = null;
+      }
+      if (typeof window !== 'undefined') {
+        window.removeEventListener('online', onOnline);
+      }
       controller.abort();
       stop();
     };
@@ -831,7 +1041,10 @@ function TournamentBreakScreenImpl({
     }, 1000);
 
     const onVisible = () => {
-      if (!document.hidden) bump();
+      if (!document.hidden) {
+        suppressStaleCueRef.current = true;
+        bump();
+      }
     };
     document.addEventListener('visibilitychange', onVisible);
 
@@ -844,7 +1057,7 @@ function TournamentBreakScreenImpl({
   const dialogOpen = isVisible && !isExpiredNow && !(!countingDown && heroHandLive) && !minimized;
 
   useEffect(() => {
-    if (!dialogOpen) return;
+    if (!dialogOpen || !isActive) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key !== 'Escape' || event.defaultPrevented) return;
       // Do not dismiss the break screen underneath a visible modal dialog
@@ -856,13 +1069,15 @@ function TournamentBreakScreenImpl({
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [dialogOpen]);
+  }, [dialogOpen, isActive]);
 
   const prevMinimizedRef = useRef(minimized);
   useEffect(() => {
     const wasMinimized = prevMinimizedRef.current;
     prevMinimizedRef.current = minimized;
-    if (!isVisible || isExpiredNow || (!countingDown && heroHandLive)) return;
+    if (!isActive || !isVisible || isExpiredNow || (!countingDown && heroHandLive)) return;
+    if (hasVisibleModalDialog()) return;
+    if (isFocusInsideOtherTableOrInput(dialogRootRef.current)) return;
     if (minimized && !wasMinimized) {
       userToggledRef.current = null;
       minimizedBtnRef.current?.focus();
@@ -870,7 +1085,7 @@ function TournamentBreakScreenImpl({
       userToggledRef.current = null;
       dialogCloseRef.current?.focus();
     }
-  }, [isVisible, minimized, countingDown, isExpiredNow, heroHandLive]);
+  }, [isActive, isVisible, minimized, countingDown, isExpiredNow, heroHandLive]);
 
   const minimizeScreen = () => {
     userToggledRef.current = 'minimized';
@@ -890,7 +1105,24 @@ function TournamentBreakScreenImpl({
     return seeded > 0 ? seeded : 300;
   }, [safeBreakTimeRemaining]);
 
-  const heroAddedOn = currentFacts?.heroAddedOn === true;
+  const matchingHydratedReceipt =
+    hydratedAddOnReceipt &&
+    hydratedAddOnReceipt.tournamentId === tournamentId &&
+    hydratedAddOnReceipt.userId === heroUserId
+      ? hydratedAddOnReceipt
+      : null;
+
+  // Reconcile optimistic hard-refresh receipt against authoritative server facts.
+  useEffect(() => {
+    if (!currentFacts || !tournamentId || !heroUserId) return;
+    if (currentFacts.heroIsEntrant && !currentFacts.heroAddedOn && matchingHydratedReceipt) {
+      clearResolvedAddOnReceipt(tournamentId, heroUserId);
+      setHydratedAddOnReceipt(null);
+    }
+  }, [currentFacts, tournamentId, heroUserId, matchingHydratedReceipt]);
+
+  const heroAddedOn =
+    currentFacts !== null ? currentFacts.heroAddedOn === true : matchingHydratedReceipt !== null;
   const heroIsRailSpectator =
     Boolean(heroUserId) &&
     currentFacts !== null &&
@@ -1055,13 +1287,17 @@ function TournamentBreakScreenImpl({
 
   return (
     <div
+      ref={dialogRootRef}
       className="break-screen tournament-cobalt"
       role="dialog"
       data-popup-chassis="none"
       aria-modal="false"
       aria-labelledby={breakTitleId}
       onKeyDown={(event) => {
-        if (event.key === 'Escape') minimizeScreen();
+        if (event.key === 'Escape' && isActive && !hasVisibleModalDialog()) {
+          event.stopPropagation();
+          minimizeScreen();
+        }
       }}
     >
       <div className="break-screen__frame">
@@ -1129,6 +1365,8 @@ function TournamentBreakScreenImpl({
                   breakTotalSeconds={breakTotalSeconds}
                   cueScopeKey={cueScopeKey}
                   isVisible={isVisible}
+                  firedCuesRef={firedCuesRef}
+                  suppressStaleCueRef={suppressStaleCueRef}
                 />
               </div>
               <div className="break-screen__next-level">
@@ -1244,11 +1482,21 @@ function TournamentBreakScreenImpl({
                 <TournamentCobaltFrame variant="silver" />
                 <span>
                   {heroAddedOn
-                    ? formatAddOnConfirmedLabel(addOnNotice.chips)
+                    ? formatAddOnConfirmedLabel(addOnNotice.chips || matchingHydratedReceipt?.chips)
                     : countingDown
                       ? 'All Tables Paused'
                       : 'Waiting For All Tables'}
                 </span>
+              </div>
+            )}
+            {!heroIsRailSpectator && (autoAddOnEnabled || autoRebuyEnabled) && (
+              <div className="break-screen__auto-badges" role="status">
+                {autoAddOnEnabled && (
+                  <span className="break-screen__auto-badge">Auto Add-On On</span>
+                )}
+                {autoRebuyEnabled && (
+                  <span className="break-screen__auto-badge">Auto Rebuy On</span>
+                )}
               </div>
             )}
             {!addOnNotice && (
@@ -1412,6 +1660,62 @@ function TournamentBreakScreenImpl({
               {tournamentId && heroUserId && currentFacts?.heroIsEntrant && (
                 <TournamentHourVpip tournamentId={tournamentId} userId={heroUserId} />
               )}
+              {(() => {
+                const inv =
+                  bountySummary?.isMysteryBounty &&
+                  mysteryInventory &&
+                  mysteryInventory.tournamentId === tournamentId
+                    ? mysteryInventory.inventory
+                    : null;
+                let remainingChests = 0;
+                let topRemainingCents = 0;
+                if (inv && Array.isArray(inv.tiers)) {
+                  for (const tier of inv.tiers) {
+                    if (tier.remaining > 0) {
+                      remainingChests += tier.remaining;
+                      if (tier.amountCents > topRemainingCents) {
+                        topRemainingCents = tier.amountCents;
+                      }
+                    }
+                  }
+                }
+                const unitCents = bountySummary?.unitCents;
+                const hasPersonalBounty =
+                  Boolean(currentFacts?.heroIsEntrant) &&
+                  typeof unitCents === 'number' &&
+                  ((bountySummary?.heroHeadBounty ?? 0) > 0 ||
+                    (bountySummary?.bountiesWon ?? 0) > 0 ||
+                    (bountySummary?.bountyEarnings ?? 0) > 0);
+                const hasMysterySummary =
+                  remainingChests > 0 && topRemainingCents > 0 && typeof unitCents === 'number';
+                if (!hasPersonalBounty && !hasMysterySummary) return null;
+                return (
+                  <div className="break-screen__bounty-summary" aria-label="Bounty Summary">
+                    {hasPersonalBounty && (bountySummary?.heroHeadBounty ?? 0) > 0 && (
+                      <span className="break-screen__stat-sub">
+                        Your Bounty:{' '}
+                        <strong>
+                          {formatTournamentBounty(bountySummary!.heroHeadBounty, unitCents!)}
+                        </strong>
+                      </span>
+                    )}
+                    {hasPersonalBounty && (bountySummary?.bountiesWon ?? 0) > 0 && (
+                      <span className="break-screen__stat-sub">
+                        Bounties Won: <strong>{bountySummary!.bountiesWon}</strong>
+                      </span>
+                    )}
+                    {hasMysterySummary && (
+                      <span className="break-screen__stat-sub">
+                        Top Envelope:{' '}
+                        <strong>
+                          {formatTournamentBounty(topRemainingCents / 100, unitCents!)}
+                        </strong>{' '}
+                        ({remainingChests} Left)
+                      </span>
+                    )}
+                  </div>
+                );
+              })()}
 
               <section className="break-screen__leaders" aria-label="Chip Leaders">
                 <div className="break-screen__leader-heading">
@@ -1454,11 +1758,23 @@ function TournamentBreakScreenImpl({
                     ))
                   ) : (
                     <li className="break-screen__leaders-empty" role="status">
-                      {factsFailed
-                        ? 'Standings Unavailable'
-                        : factsPending
-                          ? 'Loading Standings'
-                          : 'Standings Update During The Break'}
+                      {factsFailed ? (
+                        <span className="break-screen__leaders-error">
+                          <span>Standings Unavailable</span>
+                          <button
+                            type="button"
+                            className="break-screen__retry-btn"
+                            onClick={() => refreshFacts.current?.()}
+                            disabled={retryingFacts}
+                          >
+                            {retryingFacts ? 'Retrying...' : 'Retry'}
+                          </button>
+                        </span>
+                      ) : factsPending ? (
+                        'Loading Standings'
+                      ) : (
+                        'Standings Update During The Break'
+                      )}
                     </li>
                   )}
                 </ol>

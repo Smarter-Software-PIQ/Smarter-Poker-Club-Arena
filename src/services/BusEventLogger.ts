@@ -136,6 +136,7 @@ class BusEventLoggerService {
   /** Stop the logger and clean up */
   stop(): void {
     setShareOutcomeSink(null);
+    setTournamentDiagnosticSink(null);
     this.unsubscribes.forEach((fn) => fn());
     this.unsubscribes = [];
     if (this.flushTimer) {
