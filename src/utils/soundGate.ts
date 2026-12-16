@@ -32,6 +32,40 @@
 
 const SETTINGS_KEY = 'club_arena_sounds'; // STORAGE_KEYS.SOUNDS
 const IN_TABLE_KEY = 'ca_sound_enabled'; // useTableSound
+const SOUND_SYNC_CHANNEL = 'ca.soundGate.sync.v1';
+
+const soundGateSenderId =
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `sound-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+
+let soundSyncChannel: BroadcastChannel | null = null;
+
+function ensureSoundSyncChannel(): void {
+  if (soundSyncChannel || typeof BroadcastChannel !== 'function' || typeof window === 'undefined') {
+    return;
+  }
+  try {
+    const ch = new BroadcastChannel(SOUND_SYNC_CHANNEL);
+    ch.addEventListener('message', (event: MessageEvent) => {
+      const msg = event?.data as { senderId?: string; enabled?: unknown } | null | undefined;
+      if (!msg || typeof msg !== 'object' || msg.senderId === soundGateSenderId) return;
+      if (typeof msg.enabled !== 'boolean') return;
+      try {
+        window.dispatchEvent(new Event(SOUND_PREFERENCE_EVENT));
+      } catch {
+        /* ignore */
+      }
+    });
+    soundSyncChannel = ch;
+  } catch {
+    soundSyncChannel = null;
+  }
+}
+
+if (typeof window !== 'undefined') {
+  ensureSoundSyncChannel();
+}
 
 /** True when the player has not switched sound off in either place. */
 export function isSoundAllowed(): boolean {
@@ -59,6 +93,14 @@ export function persistSoundPreference(enabled: boolean): void {
     localStorage.setItem(SETTINGS_KEY, String(enabled));
   } catch {
     /* unavailable */
+  }
+  ensureSoundSyncChannel();
+  if (soundSyncChannel) {
+    try {
+      soundSyncChannel.postMessage({ senderId: soundGateSenderId, enabled });
+    } catch {
+      /* ignore */
+    }
   }
   /* Tell every mounted switch (2026-11-14). The gate was readable and silent:
      a switch that had read it once had no way to learn it had moved, which is

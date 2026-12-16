@@ -2,6 +2,7 @@ import { realtimeChannelService, type TournamentEvent } from './RealtimeChannelS
 import { engineChannelClient } from './EngineStateClient';
 import { masterBus } from '../core/MasterBus';
 import { reportError } from '../utils/errorReporter';
+import { invalidateTournamentStandingsCache } from './tournamentStandingsCache';
 
 type Listener = () => void;
 
@@ -106,6 +107,7 @@ export function subscribeTournamentStandings(
       // A fixed trailing flush coalesces hands without starving a busy MTT.
       owned.timer = setTimeout(() => {
         owned.timer = null;
+        invalidateTournamentStandingsCache(tournamentId);
         const batchTypes = owned.pendingEventTypes;
         const batchForceUrgent = owned.pendingForceUrgent;
         owned.pendingEventTypes = new Set();

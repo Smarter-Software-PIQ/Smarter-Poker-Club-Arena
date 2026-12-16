@@ -5022,6 +5022,471 @@ test('Cobalt Phase 2 lifecycle, PKO cap parity, 9-digit/non-US stacks, 130% zoom
   }
 });
 
+test('Cobalt Phase 3 continuous breakpoint crossing, zero-CLS, CSS sprite zero-SVG, and 1 Hz clock-leaf budget', async ({
+  page,
+}) => {
+  test.setTimeout(90_000);
+  const built = await esbuild({
+    stdin: {
+      resolveDir: ROOT,
+      sourcefile: 'cobalt-phase3-fixture.tsx',
+      loader: 'tsx',
+      contents: `
+        import React, { useEffect, useRef, useState } from 'react';
+        import { createRoot } from 'react-dom/client';
+        import { ToastProvider } from './src/components/common/Toast';
+        import { TournamentCobaltFrame } from './src/components/tournament/TournamentCobaltFrame';
+        import TournamentBreakScreen from './src/components/table/TournamentBreakScreen';
+        import { useDesktopTableFit } from './src/hooks/useDesktopTableFit';
+        import { Review } from './tests/e2e/support/portraitRailScene';
+
+        function CobaltDockMock({ collapsed, clockText, onToggle }: { collapsed: boolean; clockText: string; onToggle: () => void }) {
+          return (
+            <div
+              className="tournament-hud-bar tournament-dock tournament-cobalt"
+              data-collapsed={collapsed ? 'true' : 'false'}
+              role="group"
+              aria-label="Tournament Info"
+            >
+              <span className="tournament-dock__art" aria-hidden="true">
+                <TournamentCobaltFrame />
+              </span>
+              <button
+                type="button"
+                className="tournament-dock__line tournament-dock__line--toggle"
+                aria-expanded={!collapsed}
+                onClick={onToggle}
+              >
+                <span className="tournament-dock__status">
+                  {collapsed ? 'Level 5 · 200 / 400 · ' + clockText : 'On The Bubble'}
+                </span>
+              </button>
+              {!collapsed && (
+                <div className="tournament-dock__row">
+                  <div className="tournament-dock__primary">
+                    <div className="tournament-dock__stakes">
+                      <div className="tournament-dock__seg tournament-dock__seg--level">
+                        <span className="tournament-dock__label">Level</span>
+                        <span className="tournament-dock__value">5</span>
+                      </div>
+                      <div className="tournament-dock__seg tournament-dock__seg--wide tournament-dock__seg--blinds">
+                        <span className="tournament-dock__label">Blinds</span>
+                        <span className="tournament-dock__value">200 / 400</span>
+                      </div>
+                    </div>
+                    <div className="tournament-dock__seg tournament-dock__seg--clock">
+                      <span className="tournament-dock__label">Next</span>
+                      <span className="tournament-dock__value tournament-dock__value--clock">
+                        {clockText}
+                      </span>
+                    </div>
+                  </div>
+                  <div className="tournament-dock__standings">
+                    <div className="tournament-dock__seg">
+                      <span className="tournament-dock__label">Rank</span>
+                      <span className="tournament-dock__value">4</span>
+                    </div>
+                    <div className="tournament-dock__seg">
+                      <span className="tournament-dock__label">Left</span>
+                      <span className="tournament-dock__value">12</span>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </div>
+          );
+        }
+
+        function CobaltPhase3Fixture() {
+          const params = new URLSearchParams(location.search);
+          const mode = params.get('mode') || 'resize';
+          const pageRef = useRef<HTMLDivElement>(null);
+          const [isDesktop, setIsDesktop] = useState(() => innerWidth >= 1024);
+          useEffect(() => {
+            const onResize = () => setIsDesktop(innerWidth >= 1024);
+            window.addEventListener('resize', onResize);
+            return () => window.removeEventListener('resize', onResize);
+          }, []);
+          const desktopFit = useDesktopTableFit(pageRef, !isDesktop);
+          const [collapsed, setCollapsed] = useState(false);
+          const [hydrated, setHydrated] = useState(mode !== 'perf');
+          const [showBreak, setShowBreak] = useState(false);
+          const [clockSec, setClockSec] = useState(480);
+
+          useEffect(() => {
+            if (mode !== 'perf') return;
+            const hydrateTimer = setTimeout(() => setHydrated(true), 80);
+            const clockTimer = setInterval(() => {
+              setClockSec((s) => (s > 0 ? s - 1 : 0));
+            }, 1000);
+            return () => {
+              clearTimeout(hydrateTimer);
+              clearInterval(clockTimer);
+            };
+          }, [mode]);
+
+          const mm = Math.floor(clockSec / 60);
+          const ss = String(clockSec % 60).padStart(2, '0');
+          const clockText = mm + ':' + ss;
+
+          if (mode === 'perf') {
+            return (
+              <div
+                ref={pageRef}
+                className={
+                  'table-page table-page--tournament' +
+                  (desktopFit.fit.eligible ? ' table-page--desktop-ui' : '') +
+                  (desktopFit.fit.active && desktopFit.fit.stageClass
+                    ? ' ' + desktopFit.fit.stageClass
+                    : '')
+                }
+                data-seats="9"
+                data-hero="true"
+                data-tdock={collapsed ? 'collapsed' : 'expanded'}
+              >
+                <div style={{ position: 'fixed', top: 8, left: 8, zIndex: 2000, display: 'flex', gap: 8 }}>
+                  <button type="button" id="perf-toggle-dock" onClick={() => setCollapsed((c) => !c)}>
+                    Toggle Dock
+                  </button>
+                  <button type="button" id="perf-toggle-break" onClick={() => setShowBreak((b) => !b)}>
+                    Toggle Break
+                  </button>
+                </div>
+                <div className="table-area">
+                  <div className="table-scaler" style={{ width: 400, height: 520, margin: 'auto' }} />
+                </div>
+                <div className="action-panel-wrapper" />
+                {!hydrated ? (
+                  <div
+                    className="tournament-dock tournament-dock--loading tournament-cobalt"
+                    data-collapsed={collapsed ? 'true' : 'false'}
+                    role="group"
+                    aria-label="Tournament Info"
+                  >
+                    <span className="tournament-dock__art" aria-hidden="true">
+                      <TournamentCobaltFrame />
+                    </span>
+                    <div className="tournament-dock__line">
+                      <span className="tournament-dock__status">Tournament Info</span>
+                    </div>
+                  </div>
+                ) : (
+                  <CobaltDockMock
+                    collapsed={collapsed}
+                    clockText={clockText}
+                    onToggle={() => setCollapsed((c) => !c)}
+                  />
+                )}
+                {showBreak && (
+                  <TournamentBreakScreen
+                    isVisible={true}
+                    tournamentName="Sunday Deep Stack"
+                    phase="counting_down"
+                    breakTimeRemaining={300}
+                    nextLevel={{ level: 6, smallBlind: 300, bigBlind: 600, ante: 60 }}
+                    playersRemaining={12}
+                    totalPlayers={120}
+                    averageStack={42500}
+                    prizePool={50000}
+                  />
+                )}
+              </div>
+            );
+          }
+
+          return (
+            <Review
+              pageRootRef={pageRef}
+              desktopFit={isDesktop ? desktopFit : undefined}
+              tournamentDockCollapsed={collapsed}
+              tournamentDock={
+                <CobaltDockMock
+                  collapsed={collapsed}
+                  clockText={clockText}
+                  onToggle={() => setCollapsed((c) => !c)}
+                />
+              }
+            />
+          );
+        }
+
+        document.documentElement.dataset.tournament = 'true';
+        document.documentElement.dataset.seats = '9';
+        createRoot(document.getElementById('root')!).render(<ToastProvider><CobaltPhase3Fixture /></ToastProvider>);
+      `,
+    },
+    bundle: true,
+    write: false,
+    metafile: true,
+    jsx: 'automatic',
+    format: 'iife',
+    platform: 'browser',
+    outfile: 'cobalt-phase3-fixture.js',
+    loader: {
+      '.css': 'empty',
+      '.png': 'dataurl',
+      '.webp': 'dataurl',
+      '.svg': 'dataurl',
+      '.jpg': 'dataurl',
+    },
+    define: {
+      'import.meta.env': JSON.stringify({
+        VITE_SUPABASE_URL: 'https://dummy.supabase.co',
+        VITE_SUPABASE_ANON_KEY: 'fixture',
+        BASE_URL: '/',
+        DEV: true,
+      }),
+      'process.env.NODE_ENV': '"test"',
+    },
+  });
+
+  const readStyle = (file: string): string =>
+    readFileSync(resolve(ROOT, file), 'utf8').replace(
+      /^\s*@import\s+(?:url\()?['"]([^'"]+)['"]\)?\s*;/gm,
+      (_, imported: string) => readStyle(resolve(dirname(file), imported))
+    );
+  const sheets = [
+    ...new Set([
+      'src/styles/club-engine.css',
+      'src/styles/animations.css',
+      'src/styles/metallic-popups.css',
+      'src/styles/reducedMotion.css',
+      'src/pages/MultiTablePage.css',
+      'src/components/table/TableTabBar.css',
+      'src/pages/TablePage.css',
+      'src/components/table/TableChat.css',
+      'src/components/tournament/TournamentCobalt.css',
+      'src/components/tournament/TournamentHUD.css',
+      'src/components/table/TournamentBreakScreen.css',
+      ...Object.keys(built.metafile!.inputs).filter((file) => file.endsWith('.css')),
+      'src/components/table/TableVisualHotfix.css',
+    ]),
+  ];
+  const actualCss = cobaltFontCss() + applyInsets(sheets.map(readStyle).join('\n'), 0, 0);
+  const jsFile = built.outputFiles[0];
+  const cobaltWebp = readFileSync(
+    resolve(ROOT, 'public/assets/club-buttons/cobalt-dashboard/approved-reference.webp')
+  );
+  const pageErrors: string[] = [];
+  const loopErrors: string[] = [];
+  page.on('pageerror', (err) => pageErrors.push(err.message));
+  page.on('console', (msg) => {
+    if (/185|Maximum update depth|ResizeObserver loop/i.test(msg.text())) {
+      loopErrors.push(msg.text());
+    }
+  });
+
+  await page.routeWebSocket('**/*', (socket) => socket.close());
+  await page.route('**/*', async (route) => {
+    const url = route.request().url();
+    if (url.includes('approved-reference.webp')) {
+      return route.fulfill({ status: 200, contentType: 'image/webp', body: cobaltWebp });
+    }
+    if (url.startsWith('http://cobalt-phase3.fixture/')) {
+      return route.fulfill({
+        status: 200,
+        contentType: 'text/html',
+        body: `<!doctype html><html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${actualCss}</style><script>
+          window.__cls = 0;
+          window.__clsSupported = typeof PerformanceObserver === 'function' && Array.isArray(PerformanceObserver.supportedEntryTypes) && PerformanceObserver.supportedEntryTypes.includes('layout-shift');
+          if (window.__clsSupported) {
+            new PerformanceObserver(function(list) {
+              for (const entry of list.getEntries()) {
+                if (!entry.hadRecentInput) window.__cls += entry.value;
+              }
+            }).observe({ type: 'layout-shift', buffered: true });
+          }
+        </script></head><body><div id="root"></div></body></html>`,
+      });
+    }
+    return route.fulfill({ status: 204 });
+  });
+
+  // 1. Item #19: Continuous breakpoint crossing without reload (1280x800 -> 507x1024 -> 393x852 -> 717x512 -> 1280x800)
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await page.goto('http://cobalt-phase3.fixture/?mode=resize', { waitUntil: 'domcontentloaded' });
+  await page.addScriptTag({ content: jsFile.text });
+  await loadCobaltFonts(page);
+
+  const settleResize = async () => {
+    await page.waitForTimeout(240);
+    await page.evaluate(
+      () => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r)))
+    );
+  };
+
+  await settleResize();
+  const initialDesktop = await page.evaluate(() => {
+    const pageEl = document.querySelector('.table-page')!;
+    const dock = document.querySelector('.tournament-dock')!.getBoundingClientRect();
+    const chrome = document.querySelector('.tournament-dock .tournament-cobalt__chrome')!;
+    const scaler = document.querySelector('.table-scaler')!.getBoundingClientRect();
+    return {
+      hasDesktopStage: pageEl.classList.contains('table-page--desktop-stage'),
+      dockW: dock.width,
+      dockH: dock.height,
+      dockInside: dock.left >= -1 && dock.right <= innerWidth + 1 && dock.bottom <= innerHeight + 1,
+      chromeZ: getComputedStyle(chrome).zIndex,
+      svgCountInChrome: chrome.querySelectorAll('svg').length,
+      scalerW: scaler.width,
+    };
+  });
+  expect(initialDesktop.dockInside).toBe(true);
+  expect(initialDesktop.chromeZ).toBe('-1');
+  expect(initialDesktop.svgCountInChrome).toBe(0);
+
+  for (const [vw, vh] of [
+    [507, 1024],
+    [393, 852],
+    [717, 512],
+  ] as const) {
+    await page.setViewportSize({ width: vw, height: vh });
+    await settleResize();
+    const step = await page.evaluate(() => {
+      const pageEl = document.querySelector('.table-page')!;
+      const dock = document.querySelector('.tournament-dock')!.getBoundingClientRect();
+      const scaler = document.querySelector('.table-scaler')!.getBoundingClientRect();
+      return {
+        dockInside:
+          dock.left >= -1 && dock.right <= innerWidth + 1 && dock.bottom <= innerHeight + 1,
+        flexDir: getComputedStyle(pageEl).flexDirection,
+        scalerW: scaler.width,
+      };
+    });
+    expect(step.dockInside, `${vw}x${vh} continuous resize dock inside`).toBe(true);
+    if (vw === 717 && vh === 512) {
+      expect(step.flexDir).toBe('row');
+      expect(step.scalerW).toBeGreaterThanOrEqual(180);
+    }
+  }
+
+  await page.setViewportSize({ width: 1280, height: 800 });
+  await settleResize();
+  const returnDesktop = await page.evaluate(() => {
+    const dock = document.querySelector('.tournament-dock')!.getBoundingClientRect();
+    const scaler = document.querySelector('.table-scaler')!.getBoundingClientRect();
+    return {
+      dockW: dock.width,
+      dockH: dock.height,
+      scalerW: scaler.width,
+      dockInside: dock.left >= -1 && dock.right <= innerWidth + 1 && dock.bottom <= innerHeight + 1,
+    };
+  });
+  expect(returnDesktop.dockInside).toBe(true);
+  expect(Math.abs(returnDesktop.dockW - initialDesktop.dockW)).toBeLessThanOrEqual(1);
+  expect(Math.abs(returnDesktop.dockH - initialDesktop.dockH)).toBeLessThanOrEqual(1);
+  expect(Math.abs(returnDesktop.scalerW - initialDesktop.scalerW)).toBeLessThanOrEqual(1);
+
+  // 2. Item #25: Zero-CLS across hydration + 1 Hz clock-leaf MutationObserver budget
+  await page.setViewportSize({ width: 393, height: 852 });
+  await page.goto('http://cobalt-phase3.fixture/?mode=perf', { waitUntil: 'domcontentloaded' });
+  await page.addScriptTag({ content: jsFile.text });
+  await loadCobaltFonts(page);
+  await page.waitForSelector('.tournament-hud-bar');
+  await page.waitForTimeout(150);
+
+  const hudBudget = await page.evaluate(
+    () =>
+      new Promise<{
+        cls: number;
+        clsSupported: boolean;
+        childList: number;
+        attributes: number;
+        characterData: number;
+        outsideClock: number;
+      }>((resolveBudget) => {
+        const root = document.querySelector('.table-page')!;
+        let childList = 0;
+        let attributes = 0;
+        let characterData = 0;
+        let outsideClock = 0;
+        const obs = new MutationObserver((records) => {
+          for (const rec of records) {
+            if (rec.type === 'childList') childList += 1;
+            else if (rec.type === 'attributes') attributes += 1;
+            else if (rec.type === 'characterData') {
+              characterData += 1;
+              const parent = rec.target.parentElement;
+              if (!parent?.closest('.tournament-dock__value--clock')) outsideClock += 1;
+            }
+          }
+        });
+        obs.observe(root, {
+          childList: true,
+          attributes: true,
+          characterData: true,
+          subtree: true,
+        });
+        setTimeout(() => {
+          obs.disconnect();
+          resolveBudget({
+            cls: (window as unknown as { __cls: number }).__cls,
+            clsSupported: (window as unknown as { __clsSupported: boolean }).__clsSupported,
+            childList,
+            attributes,
+            characterData,
+            outsideClock,
+          });
+        }, 2_600);
+      })
+  );
+  if (hudBudget.clsSupported) {
+    expect(hudBudget.cls).toBe(0);
+  }
+  expect(hudBudget.childList).toBe(0);
+  expect(hudBudget.attributes).toBe(0);
+  expect(hudBudget.characterData).toBeGreaterThanOrEqual(2);
+  expect(hudBudget.characterData).toBeLessThanOrEqual(4);
+  expect(hudBudget.outsideClock).toBe(0);
+
+  // Open break screen and verify break 1 Hz mutations stay strictly inside timer container
+  await page.locator('#perf-toggle-break').click();
+  await page.waitForSelector('.break-screen');
+  await page.waitForTimeout(150);
+  const breakBudget = await page.evaluate(
+    () =>
+      new Promise<{
+        childList: number;
+        outsideTimer: number;
+        totalTimerMutations: number;
+        spriteSvgCount: number;
+      }>((resolveBudget) => {
+        const root = document.querySelector('.break-screen')!;
+        const spriteSvgCount = root.querySelectorAll('.tournament-cobalt__chrome svg').length;
+        let childList = 0;
+        let outsideTimer = 0;
+        let totalTimerMutations = 0;
+        const obs = new MutationObserver((records) => {
+          for (const rec of records) {
+            if (rec.type === 'childList') childList += 1;
+            const el =
+              rec.target.nodeType === Node.ELEMENT_NODE
+                ? (rec.target as Element)
+                : rec.target.parentElement;
+            if (!el?.closest('.break-screen__timer-container')) outsideTimer += 1;
+            else totalTimerMutations += 1;
+          }
+        });
+        obs.observe(root, {
+          childList: true,
+          attributes: true,
+          characterData: true,
+          subtree: true,
+        });
+        setTimeout(() => {
+          obs.disconnect();
+          resolveBudget({ childList, outsideTimer, totalTimerMutations, spriteSvgCount });
+        }, 2_600);
+      })
+  );
+  expect(breakBudget.spriteSvgCount).toBe(0);
+  expect(breakBudget.childList).toBe(0);
+  expect(breakBudget.outsideTimer).toBe(0);
+  expect(breakBudget.totalTimerMutations).toBeGreaterThanOrEqual(2);
+  expect(pageErrors).toEqual([]);
+  expect(loopErrors).toEqual([]);
+});
+
 // Dan 2026-11-22: every top chair stands on the rail. These real-component
 // cases are their own bounded group, ahead of the cold observer family below.
 // Inside that family they made its one default-mode group longer than a whole

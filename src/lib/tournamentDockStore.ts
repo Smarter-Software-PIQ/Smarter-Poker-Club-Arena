@@ -1,6 +1,7 @@
 /**
  * The tournament info dock's collapse toggle, ONE value for every table open
- * in this browser tab.
+ * in this browser tab — and synchronized across dual-monitor / multi-window
+ * sessions via BroadcastChannel with automatic `storage` event fallback.
  *
  * Each mounted table page used to read localStorage once and keep its own
  * copy, so collapsing the dock on one tournament tab left every other
@@ -11,8 +12,96 @@
 const KEY = 'ca.tournamentDock.collapsed';
 const MULTI_TABLE_KEY = 'ca.tournamentDock.collapsed.multiTable';
 const CLOSED_KEY = 'ca.tournamentDock.closed';
+const CHANNEL_NAME = 'ca.tournamentDock.sync.v1';
+
+type DockSyncKind = 'collapsed' | 'multiTableCollapsed' | 'closed';
+interface DockSyncMessage {
+  senderId: string;
+  kind: DockSyncKind;
+  value: boolean;
+}
+
+const senderId =
+  typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
+    ? crypto.randomUUID()
+    : `tdock-${Math.random().toString(36).slice(2)}-${Date.now()}`;
+
 let closed: boolean | null = null;
 let multiTableCollapsed: boolean | null = null;
+let collapsed: boolean | null = null;
+let syncChannel: BroadcastChannel | null = null;
+const listeners = new Set<() => void>();
+
+function notifyListeners(): void {
+  for (const listener of Array.from(listeners)) listener();
+}
+
+function handleBroadcastMessage(event: MessageEvent): void {
+  const msg = event?.data as Partial<DockSyncMessage> | null | undefined;
+  if (!msg || typeof msg !== 'object' || msg.senderId === senderId) return;
+  if (typeof msg.value !== 'boolean') return;
+  if (msg.kind === 'closed') {
+    if (msg.value === closed) return;
+    closed = msg.value;
+    notifyListeners();
+    return;
+  }
+  if (msg.kind === 'multiTableCollapsed') {
+    if (msg.value === multiTableCollapsed) return;
+    multiTableCollapsed = msg.value;
+    notifyListeners();
+    return;
+  }
+  if (msg.kind === 'collapsed') {
+    if (msg.value === collapsed) return;
+    collapsed = msg.value;
+    notifyListeners();
+  }
+}
+
+function openBroadcastChannel(): BroadcastChannel | null {
+  if (syncChannel) return syncChannel;
+  if (typeof BroadcastChannel !== 'function') return null;
+  try {
+    const channel = new BroadcastChannel(CHANNEL_NAME);
+    channel.addEventListener('message', handleBroadcastMessage);
+    syncChannel = channel;
+    return channel;
+  } catch {
+    return null;
+  }
+}
+
+function closeBroadcastChannel(): void {
+  if (!syncChannel) return;
+  try {
+    syncChannel.removeEventListener('message', handleBroadcastMessage);
+    syncChannel.close();
+  } catch {
+    /* ignore */
+  }
+  syncChannel = null;
+}
+
+function broadcastDockChange(kind: DockSyncKind, value: boolean): void {
+  const payload: DockSyncMessage = { senderId, kind, value };
+  if (syncChannel) {
+    try {
+      syncChannel.postMessage(payload);
+    } catch {
+      /* ignore */
+    }
+    return;
+  }
+  if (typeof BroadcastChannel !== 'function') return;
+  try {
+    const transient = new BroadcastChannel(CHANNEL_NAME);
+    transient.postMessage(payload);
+    transient.close();
+  } catch {
+    /* ignore */
+  }
+}
 
 export function tournamentDockClosed(): boolean {
   if (closed === null) {
@@ -33,7 +122,8 @@ export function setTournamentDockClosed(value: boolean): void {
   } catch {
     /* Private mode keeps the choice for this visit. */
   }
-  for (const listener of Array.from(listeners)) listener();
+  broadcastDockChange('closed', value);
+  notifyListeners();
 }
 
 function read(): boolean {
@@ -51,9 +141,6 @@ function readMultiTable(): boolean {
     return false;
   }
 }
-
-let collapsed: boolean | null = null;
-const listeners = new Set<() => void>();
 
 export function tournamentDockCollapsed(): boolean {
   if (collapsed === null) collapsed = read();
@@ -80,28 +167,28 @@ function onStorage(e: StorageEvent): void {
     collapsed = false;
     multiTableCollapsed = false;
     closed = false;
-    if (changed) for (const listener of Array.from(listeners)) listener();
+    if (changed) notifyListeners();
     return;
   }
   if (e.key === CLOSED_KEY) {
     const nextClosed = e.newValue === '1';
     if (nextClosed === closed) return;
     closed = nextClosed;
-    for (const listener of Array.from(listeners)) listener();
+    notifyListeners();
     return;
   }
   if (e.key === MULTI_TABLE_KEY) {
     const nextMulti = e.newValue === '1';
     if (nextMulti === multiTableCollapsed) return;
     multiTableCollapsed = nextMulti;
-    for (const listener of Array.from(listeners)) listener();
+    notifyListeners();
     return;
   }
   if (e.key !== KEY) return;
   const next = e.newValue === '1';
   if (next === collapsed) return;
   collapsed = next;
-  for (const listener of Array.from(listeners)) listener();
+  notifyListeners();
 }
 
 export function subscribeTournamentDock(listener: () => void): () => void {
@@ -111,6 +198,7 @@ export function subscribeTournamentDock(listener: () => void): () => void {
     } catch {
       /* No window (prerender): nothing to sync with. */
     }
+    openBroadcastChannel();
   }
   listeners.add(listener);
   return () => {
@@ -121,6 +209,7 @@ export function subscribeTournamentDock(listener: () => void): () => void {
       } catch {
         /* No window (prerender). */
       }
+      closeBroadcastChannel();
     }
   };
 }
@@ -134,7 +223,8 @@ export function setTournamentDockCollapsed(value: boolean, multiTable = false): 
     } catch {
       /* Private mode: the choice simply lasts for this visit. */
     }
-    for (const listener of Array.from(listeners)) listener();
+    broadcastDockChange('multiTableCollapsed', value);
+    notifyListeners();
     return;
   }
   if (value === tournamentDockCollapsed()) return;
@@ -144,7 +234,8 @@ export function setTournamentDockCollapsed(value: boolean, multiTable = false): 
   } catch {
     /* Private mode: the choice simply lasts for this visit. */
   }
-  for (const listener of Array.from(listeners)) listener();
+  broadcastDockChange('collapsed', value);
+  notifyListeners();
 }
 
 export function toggleTournamentDockCollapsed(): void {
@@ -154,7 +245,8 @@ export function toggleTournamentDockCollapsed(): void {
   } catch {
     /* Private mode: the choice simply lasts for this visit. */
   }
-  for (const listener of Array.from(listeners)) listener();
+  broadcastDockChange('collapsed', collapsed);
+  notifyListeners();
 }
 
 export function toggleTournamentDockCollapsedFor(multiTable: boolean): void {
@@ -171,6 +263,7 @@ export function resetTournamentDockStoreForTests(): void {
   multiTableCollapsed = null;
   closed = null;
   listeners.clear();
+  closeBroadcastChannel();
   try {
     window.removeEventListener('storage', onStorage);
   } catch {

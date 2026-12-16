@@ -25,10 +25,75 @@ export type ClockOffsetBucket =
   | 'large_10s_60s'
   | 'extreme_gt_60s';
 
+export type TournamentDiagnosticAlertCode =
+  | 'addon_rejected_burst'
+  | 'clock_skew_extreme'
+  | 'standings_read_failure_burst';
+
+export interface TournamentDiagnosticsRollup {
+  funnelCounts: Record<AddOnFunnelStage, number>;
+  skewBuckets: Record<ClockOffsetBucket, number>;
+  standingsFailures: number;
+  alertsEmitted: TournamentDiagnosticAlertCode[];
+}
+
 type DiagnosticSink = (eventType: string, payload: Record<string, unknown>) => void;
+
+const ADDON_REJECTED_ALERT_THRESHOLD = 3;
+const STANDINGS_FAILURE_ALERT_THRESHOLD = 3;
 
 let diagnosticSink: DiagnosticSink | null = null;
 const reportedSkewSources = new Set<ClockSkewSource>();
+const emittedAlerts = new Set<TournamentDiagnosticAlertCode>();
+
+function createEmptyFunnelCounts(): Record<AddOnFunnelStage, number> {
+  return {
+    cta_shown: 0,
+    clicked: 0,
+    completed: 0,
+    rejected: 0,
+    declined: 0,
+    topup_clicked: 0,
+  };
+}
+
+function createEmptySkewBuckets(): Record<ClockOffsetBucket, number> {
+  return {
+    synced_lt_500ms: 0,
+    minor_500ms_2s: 0,
+    moderate_2s_10s: 0,
+    large_10s_60s: 0,
+    extreme_gt_60s: 0,
+  };
+}
+
+let funnelCounts = createEmptyFunnelCounts();
+let skewBuckets = createEmptySkewBuckets();
+let standingsFailures = 0;
+
+function emitDiagnosticAlertOnce(
+  code: TournamentDiagnosticAlertCode,
+  detail: Record<string, unknown>
+): void {
+  if (emittedAlerts.has(code)) return;
+  emittedAlerts.add(code);
+  try {
+    diagnosticSink?.('TOURNAMENT_DIAGNOSTIC_ALERT', {
+      code,
+      ...detail,
+    });
+    reportClientWarning(
+      `Tournament diagnostic threshold crossed: ${code}`,
+      'TournamentDiagnostics',
+      {
+        code,
+        ...detail,
+      }
+    );
+  } catch {
+    /* Alert recording must never disrupt player actions. */
+  }
+}
 
 export function setTournamentDiagnosticSink(sink: DiagnosticSink | null): void {
   diagnosticSink = sink;
@@ -52,6 +117,7 @@ export function recordAddOnFunnelEvent(
   } = {}
 ): void {
   try {
+    funnelCounts[stage] = (funnelCounts[stage] ?? 0) + 1;
     const offset = clockOffsetMs();
     diagnosticSink?.('TOURNAMENT_ADDON_FUNNEL', {
       stage,
@@ -61,6 +127,12 @@ export function recordAddOnFunnelEvent(
       clockOffsetMs: Number.isFinite(offset) ? Math.round(offset) : 0,
       clockOffsetBucket: bucketClockOffsetMs(offset),
     });
+    if (stage === 'rejected' && funnelCounts.rejected >= ADDON_REJECTED_ALERT_THRESHOLD) {
+      emitDiagnosticAlertOnce('addon_rejected_burst', {
+        rejectedCount: funnelCounts.rejected,
+        lastReason: meta.reason ?? null,
+      });
+    }
   } catch {
     /* Diagnostics must never disrupt player actions. */
   }
@@ -73,6 +145,7 @@ export function recordClockSkewSample(source: ClockSkewSource): void {
     if (!Number.isFinite(offset) || Math.abs(offset) < 2_000) return;
     reportedSkewSources.add(source);
     const offsetBucket = bucketClockOffsetMs(offset);
+    skewBuckets[offsetBucket] = (skewBuckets[offsetBucket] ?? 0) + 1;
     diagnosticSink?.('TOURNAMENT_CLOCK_SKEW', {
       source,
       offsetMs: Math.round(offset),
@@ -87,12 +160,50 @@ export function recordClockSkewSample(source: ClockSkewSource): void {
         offsetBucket,
       }
     );
+    if (offsetBucket === 'extreme_gt_60s') {
+      emitDiagnosticAlertOnce('clock_skew_extreme', {
+        source,
+        offsetBucket,
+        offsetMs: Math.round(offset),
+      });
+    }
   } catch {
     /* Diagnostics must never disrupt countdown rendering. */
   }
 }
 
+export function recordTournamentStandingsReadFailure(
+  source: 'hud' | 'break',
+  tournamentId?: string | null
+): void {
+  try {
+    standingsFailures += 1;
+    if (standingsFailures >= STANDINGS_FAILURE_ALERT_THRESHOLD) {
+      emitDiagnosticAlertOnce('standings_read_failure_burst', {
+        source,
+        tournamentId: tournamentId ?? null,
+        failureCount: standingsFailures,
+      });
+    }
+  } catch {
+    /* Diagnostics must never disrupt standings fallback. */
+  }
+}
+
+export function getTournamentDiagnosticsRollup(): TournamentDiagnosticsRollup {
+  return {
+    funnelCounts: { ...funnelCounts },
+    skewBuckets: { ...skewBuckets },
+    standingsFailures,
+    alertsEmitted: Array.from(emittedAlerts),
+  };
+}
+
 export function __resetTournamentDiagnosticsForTests(): void {
   diagnosticSink = null;
   reportedSkewSources.clear();
+  emittedAlerts.clear();
+  funnelCounts = createEmptyFunnelCounts();
+  skewBuckets = createEmptySkewBuckets();
+  standingsFailures = 0;
 }

@@ -244,6 +244,8 @@ interface TableInstance {
   heroInHand?: boolean;
   /** Final eligible rebuy-level state from the owning tournament HUD. */
   lastRebuyLevel?: boolean;
+  /** Background-tab tournament break/add-on alert ('addon' | 'break' | ''). */
+  tournamentAlert?: 'addon' | 'break' | '';
   /** Live Bad Beat Jackpot pool at this table (0/undefined = no BBJ). */
   jackpot?: number;
   /** Hero folded this hand (tab dims). */
@@ -896,6 +898,7 @@ function buildTabInfos(tables: TableInstance[], nowMs: number): TabInfo[] {
       holeCards: t.holeCards,
       heroInHand: t.heroInHand,
       lastRebuyLevel: t.lastRebuyLevel,
+      tournamentAlert: t.tournamentAlert,
       folded: t.folded,
       handResult: t.handResult,
       sittingOut: t.sittingOut,

@@ -839,9 +839,51 @@ export function useUserTableSettings(userId: string | null | undefined) {
         setSettings(updated);
       }
     });
+    // Dual-monitor / pop-out multi-window sync via BroadcastChannel (user-scoped).
+    let settingsChannel: BroadcastChannel | null = null;
+    const onSettingsBroadcast = (event: MessageEvent) => {
+      const msg = event?.data as
+        | { senderId?: string; userId?: string; setting?: string; value?: unknown }
+        | null
+        | undefined;
+      if (!msg || typeof msg !== 'object') return;
+      if (msg.senderId === originIdRef.current) return;
+      if (!userId || msg.userId !== userId) return;
+      const setting = msg.setting;
+      if (!setting || !Object.prototype.hasOwnProperty.call(DEFAULT_USER_TABLE_SETTINGS, setting)) {
+        return;
+      }
+      const key = setting as keyof UserTableSettings;
+      if (settingsRef.current[key] === msg.value) return;
+      locallyTouchedRef.current.add(key);
+      const updated = { ...settingsRef.current, [key]: msg.value };
+      settingsRef.current = updated;
+      try {
+        localStorage.setItem(cacheKeyForUser(userId), JSON.stringify(updated));
+      } catch {
+        /* */
+      }
+      setSettings(updated);
+    };
+    if (userId && typeof BroadcastChannel === 'function') {
+      try {
+        settingsChannel = new BroadcastChannel('ca.userTableSettings.sync.v1');
+        settingsChannel.addEventListener('message', onSettingsBroadcast);
+      } catch {
+        settingsChannel = null;
+      }
+    }
     return () => {
       mutationUnsub();
       unsub();
+      if (settingsChannel) {
+        try {
+          settingsChannel.removeEventListener('message', onSettingsBroadcast);
+          settingsChannel.close();
+        } catch {
+          /* ignore */
+        }
+      }
     };
   }, [userId]);
 
@@ -885,6 +927,20 @@ export function useUserTableSettings(userId: string | null | undefined) {
         userId,
         origin: originIdRef.current,
       });
+      if (typeof BroadcastChannel === 'function') {
+        try {
+          const ch = new BroadcastChannel('ca.userTableSettings.sync.v1');
+          ch.postMessage({
+            senderId: originIdRef.current,
+            userId,
+            setting: String(key),
+            value: newValue,
+          });
+          ch.close();
+        } catch {
+          /* ignore */
+        }
+      }
 
       // Desktop alerts (2026-08-21): the toggle tap IS the user gesture -
       // this is the one place the app may ask for Notification permission.
