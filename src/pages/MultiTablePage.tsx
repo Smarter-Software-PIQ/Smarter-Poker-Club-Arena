@@ -7239,8 +7239,7 @@ export default function MultiTablePage() {
                               <MultiTableClockConsumer clock={nowMsClock}>
                                 {(nowMs) => (
                                   <span className="multi-table-grid__action-clock">
-                                    {Math.max(0, Math.ceil((table.turnDeadlineMs! - nowMs) / 1000))}
-                                    s
+                                    {`${Math.max(0, Math.ceil((table.turnDeadlineMs! - nowMs) / 1000))}s`}
                                   </span>
                                 )}
                               </MultiTableClockConsumer>
