@@ -151,6 +151,12 @@ export async function renderPromo(t: Event, format: Format, winnerName?: string)
       px -= 2;
       ctx.font = 'italic 900 ' + px + 'px Arial';
     }
+    // The accent gradient includes dark steel stops. Keep it on the frame
+    // and outline the lettering against both bright and dark photographs.
+    ctx.lineJoin = 'round';
+    ctx.strokeStyle = '#030b19';
+    ctx.lineWidth = Math.max(2, px * 0.085);
+    ctx.strokeText(text, width / 2, height * y, width * 0.87);
     ctx.fillStyle = color;
     ctx.fillText(text, width / 2, height * y, width * 0.87);
   };
@@ -176,7 +182,7 @@ export async function renderPromo(t: Event, format: Format, winnerName?: string)
     ctx.drawImage(emblem, (width - size) / 2, height * 0.32 - size / 2, size, size);
   }
   const [name, prize, game, time] = promoLines(t);
-  draw(name.toUpperCase(), 0.55, 0.094, rim);
+  draw(name.toUpperCase(), 0.55, 0.094, '#f4f9ff');
   draw(prize, 0.665, 0.066, '#ffcf67');
   draw(results && winnerName ? 'CHAMPION · ' + winnerName : game, 0.775, 0.044, '#fff');
   draw(time, 0.889, 0.041, '#bfeaff');
