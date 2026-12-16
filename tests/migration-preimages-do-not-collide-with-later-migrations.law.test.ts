@@ -318,6 +318,32 @@ describe('migration pre-image MD5 freshness check', () => {
     expect(findPreimageCollisions(migrations)).toEqual([]);
   });
 
+  it('clears a stale post-image when an intervening migration runs ALTER FUNCTION SET/RESET without pinning a new post-image', () => {
+    const migrations = [
+      {
+        file: 'supabase/migrations/20261119100000_pinned.sql',
+        sql: `-- @live-proof: md5(pg_get_functiondef('public.fn_alter_cfg()'::regprocedure)) = '${MD5_A}'`,
+      },
+      {
+        file: 'supabase/migrations/20261215144351_alter_work_mem.sql',
+        sql: `ALTER FUNCTION public.fn_alter_cfg() SET work_mem = '64MB';`,
+      },
+      {
+        file: 'supabase/migrations/20261216225331_later_live_pin.sql',
+        sql: `
+          DO $pins$
+          BEGIN
+            IF md5(pg_get_functiondef('public.fn_alter_cfg()'::regprocedure)) IS DISTINCT FROM '${MD5_B}' THEN
+              RAISE EXCEPTION 'pre-image drifted';
+            END IF;
+          END $pins$;
+        `,
+      },
+    ];
+
+    expect(findPreimageCollisions(migrations)).toEqual([]);
+  });
+
   it('preserves collision tracking on sibling overloads when a different overload is redefined unpinned', () => {
     const migrations = [
       {
