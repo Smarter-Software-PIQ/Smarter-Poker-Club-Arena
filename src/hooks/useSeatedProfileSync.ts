@@ -203,12 +203,22 @@ export function useSeatedProfileSync(
     const onVisible = () => {
       if (document.visibilityState === 'hidden') return;
       const now = Date.now();
-      if (now - lastWakeAtRef.current < 1_500) return;
+      if (!hadErrorOrDropRef.current && now - lastWakeAtRef.current < 1_500) return;
+      lastWakeAtRef.current = now;
+      void reconcile();
+    };
+    const onOnline = () => {
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      // Share a healthy read that JUST started in the same visibility+online
+      // burst (<150ms, no error/drop); otherwise always bypass the 1.5s
+      // cooldown so offline visibilitychange -> online recovery never stalls.
+      if (!hadErrorOrDropRef.current && reading && now - lastWakeAtRef.current < 150) return;
       lastWakeAtRef.current = now;
       void reconcile();
     };
     document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('online', onVisible);
+    window.addEventListener('online', onOnline);
     void reconcile();
     return () => {
       alive = false;
@@ -218,7 +228,7 @@ export function useSeatedProfileSync(
       mutationOff();
       appearanceOff();
       document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('online', onVisible);
+      window.removeEventListener('online', onOnline);
     };
   }, [tableId, idKey]);
 

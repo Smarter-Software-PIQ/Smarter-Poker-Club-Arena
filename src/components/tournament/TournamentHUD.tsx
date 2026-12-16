@@ -229,8 +229,9 @@ const TOURNAMENT_HUD_CACHE_MAX = 16;
 
 interface CachedTournamentHudEntry {
   row: Tournament | null;
+  rowUpdatedAt: number | null;
   field: HudField | null;
-  updatedAt: number;
+  fieldUpdatedAt: number | null;
 }
 
 const tournamentHudWarmCache = new Map<string, CachedTournamentHudEntry>();
@@ -241,20 +242,40 @@ const hudWarmCacheKeyOf = (tournamentId: string, userId: string | undefined) =>
 function readWarmHudCache(
   tournamentId: string,
   userId: string | undefined
-): CachedTournamentHudEntry | null {
+): { row: Tournament | null; field: HudField | null } | null {
   if (!tournamentId) return null;
   const key = hudWarmCacheKeyOf(tournamentId, userId);
   const entry = tournamentHudWarmCache.get(key);
   if (!entry) return null;
-  if (Date.now() - entry.updatedAt > TOURNAMENT_HUD_CACHE_TTL_MS) {
-    tournamentHudWarmCache.delete(key);
-    return null;
-  }
   if (entry.row && isTerminal(entry.row.status)) {
     tournamentHudWarmCache.delete(key);
     return null;
   }
-  return entry;
+  const now = Date.now();
+  const rowFresh =
+    entry.row !== null &&
+    entry.rowUpdatedAt !== null &&
+    now - entry.rowUpdatedAt <= TOURNAMENT_HUD_CACHE_TTL_MS;
+  const fieldFresh =
+    entry.field !== null &&
+    entry.fieldUpdatedAt !== null &&
+    now - entry.fieldUpdatedAt <= TOURNAMENT_HUD_CACHE_TTL_MS;
+  if (!rowFresh && !fieldFresh) {
+    tournamentHudWarmCache.delete(key);
+    return null;
+  }
+  if (!rowFresh && entry.row !== null) {
+    entry.row = null;
+    entry.rowUpdatedAt = null;
+  }
+  if (!fieldFresh && entry.field !== null) {
+    entry.field = null;
+    entry.fieldUpdatedAt = null;
+  }
+  return {
+    row: rowFresh ? entry.row : null,
+    field: fieldFresh ? entry.field : null,
+  };
 }
 
 function writeWarmHudRow(tournamentId: string, userId: string | undefined, row: Tournament): void {
@@ -264,7 +285,13 @@ function writeWarmHudRow(tournamentId: string, userId: string | undefined, row: 
     tournamentHudWarmCache.delete(key);
     return;
   }
+  const now = Date.now();
   const existing = tournamentHudWarmCache.get(key);
+  const existingFieldFresh =
+    existing !== undefined &&
+    existing.field !== null &&
+    existing.fieldUpdatedAt !== null &&
+    now - existing.fieldUpdatedAt <= TOURNAMENT_HUD_CACHE_TTL_MS;
   tournamentHudWarmCache.delete(key);
   if (tournamentHudWarmCache.size >= TOURNAMENT_HUD_CACHE_MAX) {
     const oldest = tournamentHudWarmCache.keys().next().value;
@@ -272,8 +299,9 @@ function writeWarmHudRow(tournamentId: string, userId: string | undefined, row: 
   }
   tournamentHudWarmCache.set(key, {
     row,
-    field: existing?.field ?? null,
-    updatedAt: Date.now(),
+    rowUpdatedAt: now,
+    field: existingFieldFresh ? existing.field : null,
+    fieldUpdatedAt: existingFieldFresh ? existing.fieldUpdatedAt : null,
   });
 }
 
@@ -289,16 +317,47 @@ function writeWarmHudField(
     tournamentHudWarmCache.delete(key);
     return;
   }
+  const now = Date.now();
+  const existingRowFresh =
+    existing !== undefined &&
+    existing.row !== null &&
+    existing.rowUpdatedAt !== null &&
+    now - existing.rowUpdatedAt <= TOURNAMENT_HUD_CACHE_TTL_MS;
   tournamentHudWarmCache.delete(key);
   if (tournamentHudWarmCache.size >= TOURNAMENT_HUD_CACHE_MAX) {
     const oldest = tournamentHudWarmCache.keys().next().value;
     if (oldest !== undefined) tournamentHudWarmCache.delete(oldest);
   }
   tournamentHudWarmCache.set(key, {
-    row: existing?.row ?? null,
+    row: existingRowFresh ? existing.row : null,
+    rowUpdatedAt: existingRowFresh ? existing.rowUpdatedAt : null,
     field,
-    updatedAt: Date.now(),
+    fieldUpdatedAt: now,
   });
+}
+
+function writeWarmHudRemaining(
+  tournamentId: string,
+  userId: string | undefined,
+  remaining: number
+): void {
+  if (!tournamentId) return;
+  const key = hudWarmCacheKeyOf(tournamentId, userId);
+  const existing = tournamentHudWarmCache.get(key);
+  if (existing?.row && isTerminal(existing.row.status)) {
+    tournamentHudWarmCache.delete(key);
+    return;
+  }
+  const now = Date.now();
+  const existingFieldFresh =
+    existing !== undefined &&
+    existing.field !== null &&
+    existing.fieldUpdatedAt !== null &&
+    now - existing.fieldUpdatedAt <= TOURNAMENT_HUD_CACHE_TTL_MS;
+  const nextField: HudField = existingFieldFresh
+    ? { ...existing.field!, remaining }
+    : { remaining, avgStack: null, rank: null };
+  writeWarmHudField(tournamentId, userId, nextField);
 }
 
 /** Test-only reset for the bounded TournamentHUD warm-snapshot cache. */
@@ -890,7 +949,8 @@ class HudFeed {
       return;
     }
     if (this.fieldInFlight) {
-      if (now - this.fieldStartedAt < PASSIVE_IN_FLIGHT_COALESCE_MS) return;
+      // Never drop a real bust/chip change that arrived while a field read is
+      // already in flight; runFieldReads() paces trailing reads to 5s.
       this.fieldPending = true;
       return;
     }
@@ -941,8 +1001,10 @@ class HudFeed {
         this.fieldReadCount += 1;
         await this.readFieldOnce();
         if (this.fieldPending && this.active && this.live && !this.hidden && !documentHidden()) {
-          const elapsed = Date.now() - this.lastStandingsReadAt;
+          const anchor = Math.max(this.lastStandingsReadAt, this.fieldStartedAt);
+          const elapsed = Date.now() - anchor;
           if (elapsed < STANDINGS_READ_MIN_INTERVAL_MS) {
+            this.lastStandingsReadAt = anchor;
             this.fieldPending = false;
             schedulePacedTrailing = true;
             break;
@@ -1136,14 +1198,16 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
             : { key, ...next }
         );
       },
-      left: (key, remaining) =>
+      left: (key, remaining) => {
+        writeWarmHudRemaining(tournamentId, userId, remaining);
         setField((prev) =>
           prev && prev.key === key
             ? prev.remaining === remaining
               ? prev
               : { ...prev, remaining }
             : { key, remaining, avgStack: null, rank: null }
-        ),
+        );
+      },
     });
     feedRef.current = feed;
     return () => {

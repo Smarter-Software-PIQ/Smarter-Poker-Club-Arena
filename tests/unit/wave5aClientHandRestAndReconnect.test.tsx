@@ -193,8 +193,12 @@ describe('Wave 5A behavioral hardening', () => {
       expect(unlocked2).toEqual([]);
       expect(fx.rpcHandler).not.toHaveBeenCalled();
 
-      // Advancing to 101 skips already-unlocked hands_100 and only updates the 3 remaining tiers
+      // Advancing to 101 is throttled between 25-hand milestone checkpoints (Wave 6A),
+      // while 125 skips already-unlocked hands_100 and updates only the 3 remaining tiers.
       await achievementService.checkHandsPlayed('user-a', 101);
+      expect(fx.rpcHandler).not.toHaveBeenCalled();
+
+      await achievementService.checkHandsPlayed('user-a', 125);
       expect(fx.rpcHandler).toHaveBeenCalledTimes(3);
       expect(fx.rpcHandler.mock.calls.every(([, p]) => p.p_achievement_id !== 'hands_100')).toBe(
         true

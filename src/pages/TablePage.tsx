@@ -1306,6 +1306,7 @@ import {
   type TournamentRebalanceOptions,
 } from '../hooks/useTournamentRebalance';
 import { publicOrigin } from '../lib/appBase';
+import { createTimeBankCache, wireTimeBankCacheBusInvalidators } from '../lib/timeBankCache';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // WINDOW-LEVEL LOCKS — TRUE singletons that survive module reloads, lazy-load
@@ -1880,126 +1881,29 @@ const MYSTERY_CHEST_LEGACY_KEY = '__legacy_chest__';
 // adds zero bytes to first paint while cutting duplicate mount RPCs.
 const TIME_BANK_ALLOWANCE_CACHE_TTL_MS = 30_000;
 const TIME_BANK_ALLOWANCE_CACHE_MAX = 32;
+const TIME_BANK_DIAMOND_COST_CACHE_TTL_MS = 300_000;
 
-interface CachedTimeBankAllowance {
-  unlimited: boolean;
-  secs: number | null;
-  fetchedAt: number;
+const timeBankCache = createTimeBankCache({
+  allowanceTtlMs: TIME_BANK_ALLOWANCE_CACHE_TTL_MS,
+  allowanceMax: TIME_BANK_ALLOWANCE_CACHE_MAX,
+  diamondCostTtlMs: TIME_BANK_DIAMOND_COST_CACHE_TTL_MS,
+});
+const {
+  invalidateAllowance: invalidateCachedTimeBankAllowance,
+  readAllowance: readCachedTimeBankAllowance,
+  readDiamondCost: readCachedTimeBankDiamondCost,
+} = timeBankCache;
+
+// Deferred microtask registration avoids circular ESM TDZ against masterBus
+// during bundle evaluation while still wiring module-level invalidators for VIP
+// upgrades, off-table time-bank purchases, and logout/account switches.
+let timeBankCacheBusWired = false;
+function ensureTimeBankCacheBusInvalidators(): void {
+  if (timeBankCacheBusWired) return;
+  timeBankCacheBusWired = true;
+  wireTimeBankCacheBusInvalidators(timeBankCache, masterBus);
 }
-
-const timeBankAllowanceCache = new Map<string, CachedTimeBankAllowance>();
-const timeBankAllowanceInFlight = new Map<
-  string,
-  Promise<{ unlimited: boolean; secs: number | null } | null>
->();
-
-function invalidateCachedTimeBankAllowance(userId: string | null | undefined): void {
-  if (!userId) return;
-  timeBankAllowanceCache.delete(userId);
-  timeBankAllowanceInFlight.delete(userId);
-}
-
-async function readCachedTimeBankAllowance(
-  requestedUserId: string
-): Promise<{ unlimited: boolean; secs: number | null } | null> {
-  const cached = timeBankAllowanceCache.get(requestedUserId);
-  if (cached && Date.now() - cached.fetchedAt < TIME_BANK_ALLOWANCE_CACHE_TTL_MS) {
-    return { unlimited: cached.unlimited, secs: cached.secs };
-  }
-  const existing = timeBankAllowanceInFlight.get(requestedUserId);
-  if (existing) return existing;
-
-  let request: Promise<{ unlimited: boolean; secs: number | null } | null> | null = null;
-  request = (async () => {
-    try {
-      let response = await supabase.rpc('fn_time_bank_allowance_v2', {
-        p_user_ids: [requestedUserId],
-      });
-      if (response.error) {
-        const code = String((response.error as { code?: string }).code ?? '');
-        const message = String(response.error.message ?? '');
-        const v2Unavailable =
-          code === 'PGRST202' ||
-          code === '42883' ||
-          /fn_time_bank_allowance_v2[\s\S]*(not found|does not exist|schema cache)/i.test(
-            message
-          ) ||
-          /(not found|does not exist|schema cache)[\s\S]*fn_time_bank_allowance_v2/i.test(message);
-        if (!v2Unavailable) return null;
-        response = await supabase.rpc('fn_time_bank_allowance', {
-          p_user_ids: [requestedUserId],
-        });
-      }
-      if (response.error || !response.data) return null;
-      const row = Array.isArray(response.data) ? response.data[0] : response.data;
-      const allowance = row as {
-        is_lifetime?: boolean;
-        unlimited_activations?: boolean;
-        extra_seconds?: number;
-      };
-      const unlimited =
-        allowance?.is_lifetime === true && allowance?.unlimited_activations === true;
-      const rawSecs = Number(allowance?.extra_seconds);
-      const secs = Number.isFinite(rawSecs) ? rawSecs : null;
-      if (timeBankAllowanceInFlight.get(requestedUserId) === request) {
-        timeBankAllowanceCache.delete(requestedUserId);
-        if (timeBankAllowanceCache.size >= TIME_BANK_ALLOWANCE_CACHE_MAX) {
-          const oldest = timeBankAllowanceCache.keys().next().value;
-          if (oldest !== undefined) timeBankAllowanceCache.delete(oldest);
-        }
-        timeBankAllowanceCache.set(requestedUserId, {
-          unlimited,
-          secs,
-          fetchedAt: Date.now(),
-        });
-      }
-      return { unlimited, secs };
-    } catch {
-      return null;
-    } finally {
-      if (timeBankAllowanceInFlight.get(requestedUserId) === request) {
-        timeBankAllowanceInFlight.delete(requestedUserId);
-      }
-    }
-  })();
-
-  timeBankAllowanceInFlight.set(requestedUserId, request);
-  return request;
-}
-
-let cachedTimeBankDiamondCost: number | null = null;
-let inFlightTimeBankDiamondCost: Promise<number | null> | null = null;
-
-async function readCachedTimeBankDiamondCost(): Promise<number | null> {
-  if (cachedTimeBankDiamondCost !== null) return cachedTimeBankDiamondCost;
-  if (inFlightTimeBankDiamondCost) return inFlightTimeBankDiamondCost;
-  let request: Promise<number | null> | null = null;
-  request = (async () => {
-    try {
-      const { data, error } = await supabase
-        .from('feature_pricing')
-        .select('diamond_cost')
-        .eq('feature', 'time_bank_seconds')
-        .maybeSingle();
-      if (error) {
-        reportError(error, 'TablePage.timeBankPricing');
-        return null;
-      }
-      const cost = Number((data as { diamond_cost?: number } | null)?.diamond_cost);
-      if (Number.isFinite(cost) && cost >= 0) {
-        cachedTimeBankDiamondCost = cost;
-        return cost;
-      }
-      return null;
-    } finally {
-      if (inFlightTimeBankDiamondCost === request) {
-        inFlightTimeBankDiamondCost = null;
-      }
-    }
-  })();
-  inFlightTimeBankDiamondCost = request;
-  return request;
-}
+queueMicrotask(ensureTimeBankCacheBusInvalidators);
 
 const TablePage = memo(function TablePage(props: TablePageProps = {}) {
   return (
@@ -2839,7 +2743,10 @@ function LiveTablePage({
       } catch (err) {
         reportError(err, 'TablePage.initUser_auth_failed');
       }
-      if (!user) return;
+      if (!user) {
+        heroProfileUserIdRef.current = null;
+        return;
+      }
       heroProfileUserIdRef.current = user.id;
       if (isMounted.current) setUserId(user.id);
       try {
@@ -2858,7 +2765,7 @@ function LiveTablePage({
           reportError(profileErr, 'TablePage.initUser_profile_read_failed');
           return;
         }
-        if (isMounted.current) {
+        if (isMounted.current && heroProfileUserIdRef.current === user.id) {
           if (profile) setHeroProfile(profile);
           const resolvedName = playerDisplayName(profile);
           setUsername(resolvedName);
@@ -3035,6 +2942,9 @@ function LiveTablePage({
   // Declared before the snapshot effect so advancing to a newer hand cancels any
   // lingering previous-hand reset timer with zero TDZ use-before-declare.
   const handCompleteTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const holeCardsUnavailableRetryTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const allInEquitiesClearTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const rebalanceJitterTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const handCompleteResetAtRef = useRef<number>(0);
   const handCompleteResetFnRef = useRef<(() => void) | null>(null);
   const handCompleteHandNumberRef = useRef<number>(0);
@@ -3046,6 +2956,10 @@ function LiveTablePage({
     event: engineLastEvent,
     enabled: !followingPlayer,
     follow: (destination) => {
+      if (rebalanceJitterTimerRef.current) {
+        clearTimeout(rebalanceJitterTimerRef.current);
+        rebalanceJitterTimerRef.current = null;
+      }
       warmTable(destination, { replacingTableId: tableId });
       if (tableId) {
         sessionStatsService.moveSession(tableId, destination, userId);
@@ -5590,7 +5504,7 @@ function LiveTablePage({
         hero.status !== 'sitting_out' &&
         hero.status !== 'away' &&
         !(hero.holeCards && hero.holeCards.length > 0);
-      if (live.isHandInProgress && blind) heroCardFetchRef.current?.();
+      if (live.isHandInProgress && blind) heroCardFetchRef.current?.(true);
     }
   }, [engineWsStatus, tableId]);
 
@@ -10095,6 +10009,18 @@ function LiveTablePage({
       if (bbjTimerRef.current) clearTimeout(bbjTimerRef.current);
       if (bbjSeatCreditsTimerRef.current) clearTimeout(bbjSeatCreditsTimerRef.current);
       if (handCompleteTimerRef.current) clearTimeout(handCompleteTimerRef.current);
+      if (holeCardsUnavailableRetryTimerRef.current) {
+        clearTimeout(holeCardsUnavailableRetryTimerRef.current);
+        holeCardsUnavailableRetryTimerRef.current = null;
+      }
+      if (allInEquitiesClearTimerRef.current) {
+        window.clearTimeout(allInEquitiesClearTimerRef.current);
+        allInEquitiesClearTimerRef.current = null;
+      }
+      if (rebalanceJitterTimerRef.current) {
+        clearTimeout(rebalanceJitterTimerRef.current);
+        rebalanceJitterTimerRef.current = null;
+      }
       if (rabbitExpiryTimerRef.current) clearTimeout(rabbitExpiryTimerRef.current);
       if (potShipTimerRef.current) clearTimeout(potShipTimerRef.current);
       if (potPushDelayTimerRef.current) clearTimeout(potPushDelayTimerRef.current);
@@ -14856,9 +14782,9 @@ function LiveTablePage({
             }
           );
           /* A refusal means this client does not have the right hand in front
-             of it. Re-arm the recovery read rather than sitting on nothing. */
+             of it. Re-arm the recovery read immediately rather than sitting on nothing. */
           heroCardsRecoveredRef.current = false;
-          heroCardFetchRef.current?.();
+          heroCardFetchRef.current?.(true);
           return;
         }
         /* THE DEAL SWISH PLAYS FOR A DEAL, NOT FOR A RE-DELIVERY (2026-09-09).
@@ -15543,7 +15469,7 @@ function LiveTablePage({
         return { ...prev, players };
       });
       heroCardsRecoveredRef.current = false;
-      heroCardFetchRef.current?.();
+      heroCardFetchRef.current?.(true);
     },
     [tableId]
   );
@@ -17078,23 +17004,27 @@ function LiveTablePage({
 
   // Fallback hero profile fetch only if userId changes after initUser()
   useEffect(() => {
-    if (!userId || userId === 'guest') return;
+    if (!userId || userId === 'guest') {
+      heroProfileUserIdRef.current = null;
+      return;
+    }
     if (heroProfileUserIdRef.current === userId) return;
     heroProfileUserIdRef.current = userId;
     let alive = true;
-    void supabase
-      .from('profiles')
-      .select(PLAYER_NAME_COLUMNS)
-      .eq('id', userId)
-      .maybeSingle()
+    void Promise.resolve(
+      supabase.from('profiles').select(PLAYER_NAME_COLUMNS).eq('id', userId).maybeSingle()
+    )
       .then(({ data, error }) => {
-        if (!alive) return;
+        if (!alive || heroProfileUserIdRef.current !== userId) return;
         if (error) {
-          if (heroProfileUserIdRef.current === userId) heroProfileUserIdRef.current = null;
+          heroProfileUserIdRef.current = null;
           reportError(error, 'TablePage.heroProfile');
           return;
         }
         if (data) setHeroProfile(data);
+      })
+      .catch(() => {
+        if (heroProfileUserIdRef.current === userId) heroProfileUserIdRef.current = null;
       });
     return () => {
       alive = false;
@@ -17229,7 +17159,6 @@ function LiveTablePage({
     let isMounted = true;
     let durableCompletionRetryTimer: ReturnType<typeof setTimeout> | null = null;
     let bountyMapPollTimer: ReturnType<typeof setInterval> | null = null;
-    let rebalanceJitterTimer: ReturnType<typeof setTimeout> | null = null;
     let breakPgChannel: ReturnType<typeof masterBus.getOrCreateChannel> | null = null;
     let breakPgChanKey: string | null = null;
     let durableCompletionRetryCycle = 0;
@@ -19115,20 +19044,21 @@ function LiveTablePage({
                 const action = classifyRebalanceBroadcast(data?.payload, userId, tableId);
                 if (action === 'skip') return;
                 if (action === 'targeted') {
-                  if (rebalanceJitterTimer) {
-                    clearTimeout(rebalanceJitterTimer);
-                    rebalanceJitterTimer = null;
+                  if (rebalanceJitterTimerRef.current) {
+                    clearTimeout(rebalanceJitterTimerRef.current);
+                    rebalanceJitterTimerRef.current = null;
                   }
                   // The production hook owns read/publication authority. The
                   // enclosing subscription supplies its own retained-binding guard.
                   void handleTournamentRebalance(table.tournament_id, () => isMounted);
                   return;
                 }
-                // Aggregate/legacy payload without an explicit moves list: if WS is
-                // connected and hero is seated in the live snapshot on this table,
-                // skip polling DB (direct WS seat_moved delivers moves). Otherwise
-                // deduplicate behind randomized jitter (250-1,500ms) so 200-500
-                // clients never stampede tournament_players simultaneously.
+                // Aggregate/legacy payload without an explicit moves list (e.g.
+                // `reason === 'gap_balance'`): deduplicate behind a single bounded
+                // delayed check. When hero appears live-seated on WS, wait 500ms +
+                // randomized jitter so direct WS `seat_moved` wins cleanly without
+                // a DB read, while never silently discarding if the best-effort
+                // `seat_moved` WS frame dropped.
                 const snapPlayers = (
                   engineSnapshotRef.current as { players?: Array<{ user_id?: string }> } | null
                 )?.players;
@@ -19136,13 +19066,15 @@ function LiveTablePage({
                   engineWsStatusRef.current === 'connected' &&
                   Array.isArray(snapPlayers) &&
                   snapPlayers.some((p) => p?.user_id === userId);
-                if (heroLiveSeated) return;
-                if (rebalanceJitterTimer) return;
-                rebalanceJitterTimer = setTimeout(() => {
-                  rebalanceJitterTimer = null;
+                if (rebalanceJitterTimerRef.current) return;
+                const delayMs = heroLiveSeated
+                  ? 500 + pickRebalanceJitterMs()
+                  : pickRebalanceJitterMs();
+                rebalanceJitterTimerRef.current = setTimeout(() => {
+                  rebalanceJitterTimerRef.current = null;
                   if (!isMounted) return;
                   void handleTournamentRebalance(table.tournament_id, () => isMounted);
-                }, pickRebalanceJitterMs());
+                }, delayMs);
                 return;
               }
               /* Relay the breaks onto MasterBus. TournamentClock (rendered on
@@ -20414,9 +20346,9 @@ function LiveTablePage({
         clearInterval(bountyMapPollTimer);
         bountyMapPollTimer = null;
       }
-      if (rebalanceJitterTimer) {
-        clearTimeout(rebalanceJitterTimer);
-        rebalanceJitterTimer = null;
+      if (rebalanceJitterTimerRef.current) {
+        clearTimeout(rebalanceJitterTimerRef.current);
+        rebalanceJitterTimerRef.current = null;
       }
       if (breakPgChannel && breakPgChanKey) {
         masterBus.removeRegisteredChannel(breakPgChanKey, breakPgChannel);
@@ -22205,6 +22137,14 @@ function LiveTablePage({
           clearTimeout(handCompleteTimerRef.current);
           handCompleteTimerRef.current = null;
         }
+        if (holeCardsUnavailableRetryTimerRef.current) {
+          clearTimeout(holeCardsUnavailableRetryTimerRef.current);
+          holeCardsUnavailableRetryTimerRef.current = null;
+        }
+        if (allInEquitiesClearTimerRef.current) {
+          window.clearTimeout(allInEquitiesClearTimerRef.current);
+          allInEquitiesClearTimerRef.current = null;
+        }
         handCompleteResetAtRef.current = 0;
         handCompleteHandNumberRef.current = 0;
         if (collectSeatsTimerRef.current) {
@@ -22862,8 +22802,14 @@ function LiveTablePage({
           'TablePage.hole_cards_unavailable'
         );
         toast?.error?.('Could not load your cards - retrying. Use your time bank if needed.');
-        heroCardFetchRef.current?.();
-        setTimeout(() => heroCardFetchRef.current?.(), 1200);
+        heroCardFetchRef.current?.(true);
+        if (holeCardsUnavailableRetryTimerRef.current) {
+          clearTimeout(holeCardsUnavailableRetryTimerRef.current);
+        }
+        holeCardsUnavailableRetryTimerRef.current = setTimeout(() => {
+          holeCardsUnavailableRetryTimerRef.current = null;
+          heroCardFetchRef.current?.(true);
+        }, 1200);
         break;
       }
       case 'HAND_COMPLETE_EVENT':
@@ -23409,6 +23355,10 @@ function LiveTablePage({
         );
         // CA-22: track so unmount can cancel — prevents setTableState on dead page
         if (handCompleteTimerRef.current) clearTimeout(handCompleteTimerRef.current);
+        if (holeCardsUnavailableRetryTimerRef.current) {
+          clearTimeout(holeCardsUnavailableRetryTimerRef.current);
+          holeCardsUnavailableRetryTimerRef.current = null;
+        }
         /* Dan 2026-08-30: "ONCE THE HAND IS COMPLETED, THE 0% 100% SHOULD
            DISAPPEAR AFTER HALF A SECOND." The equity overlay used to live
            through the whole post-hand hold; now it gets exactly the half
@@ -23498,7 +23448,11 @@ function LiveTablePage({
           // window itself.
           setStackHoldReleased(true);
         };
-        window.setTimeout(() => {
+        if (allInEquitiesClearTimerRef.current) {
+          window.clearTimeout(allInEquitiesClearTimerRef.current);
+        }
+        allInEquitiesClearTimerRef.current = window.setTimeout(() => {
+          allInEquitiesClearTimerRef.current = null;
           if (stillShowingCompletedHand()) setAllInEquities([]);
         }, 500);
         handCompleteTimerRef.current = window.setTimeout(
@@ -28690,6 +28644,9 @@ function LiveTablePage({
         // their shot clock just expired — a refused time bank left the client
         // showing borrowed time it did not have. Check the result.
         void GameServerAPI.activateTimeBank(tableId, userId, request.decision).then((result) => {
+          if (result?.success || /already running/i.test(result?.error || '')) {
+            invalidateCachedTimeBankAllowance(userId);
+          }
           if (!request.isCurrent()) return;
           if (result?.success) return;
           /* NOT every refusal means "no time left".
@@ -28759,6 +28716,9 @@ function LiveTablePage({
       result = await GameServerAPI.activateTimeBank(tableId, userId, request.decision);
     } finally {
       timeBankInFlightRef.current = false;
+    }
+    if (result?.success) {
+      invalidateCachedTimeBankAllowance(userId);
     }
     if (!request.isCurrent()) return;
     if (!result?.success) {
@@ -28944,8 +28904,23 @@ function LiveTablePage({
   // the exact granted quantity so every mounted table (and every browser tab)
   // updates its counter without waiting for a re-seat or engine reconnect.
   useMasterBusSubscription('ENTITLEMENTS_CHANGED', (payload) => {
-    if (payload.category === 'time_bank') {
+    if (payload.category === 'time_bank' || payload.category === 'vip') {
       invalidateCachedTimeBankAllowance(payload.userId);
+    }
+    if (payload.category === 'vip' && payload.userId === userId && userId && userId !== 'guest') {
+      const expectedUserId = userId;
+      void readCachedTimeBankAllowance(expectedUserId)
+        .then((result) => {
+          if (!isMounted.current || !result || activeTimeBankBuyerRef.current !== expectedUserId) {
+            return;
+          }
+          setTimeBankUnlimitedForUser(result.unlimited, expectedUserId);
+          if (result.secs !== null) {
+            setTimeBanksRemaining((prev) => (prev === null ? Math.floor(result.secs! / 20) : prev));
+          }
+        })
+        .catch(() => {});
+      return;
     }
     if (timeBankUnlimitedRef.current) return;
     if (
@@ -28992,9 +28967,11 @@ function LiveTablePage({
 
   useEffect(() => {
     let alive = true;
-    void readCachedTimeBankDiamondCost().then((cost) => {
-      if (alive && cost !== null) setTimeBankDiamondCost(cost);
-    });
+    void readCachedTimeBankDiamondCost()
+      .then((cost) => {
+        if (alive && cost !== null) setTimeBankDiamondCost(cost);
+      })
+      .catch(() => {});
     return () => {
       alive = false;
     };

@@ -1,6 +1,7 @@
 import { realtimeChannelService, type TournamentEvent } from './RealtimeChannelService';
 import { engineChannelClient } from './EngineStateClient';
 import { masterBus } from '../core/MasterBus';
+import { reportError } from '../utils/errorReporter';
 
 type Listener = () => void;
 
@@ -109,10 +110,17 @@ export function subscribeTournamentStandings(
         const batchForceUrgent = owned.pendingForceUrgent;
         owned.pendingEventTypes = new Set();
         owned.pendingForceUrgent = false;
+        const invokeListenerSafely = (listener: Listener) => {
+          try {
+            listener();
+          } catch (error) {
+            reportError(error, 'tournamentStandingsUpdates.listener');
+          }
+        };
         const now = Date.now();
         for (const entry of [...owned.listeners]) {
           if (entry.minIntervalMs <= 0) {
-            entry.listener();
+            invokeListenerSafely(entry.listener);
             continue;
           }
           let isUrgent = batchForceUrgent;
@@ -131,14 +139,14 @@ export function subscribeTournamentStandings(
               entry.trailingTimer = null;
             }
             entry.lastNotifiedAt = now;
-            entry.listener();
+            invokeListenerSafely(entry.listener);
           } else if (!entry.trailingTimer) {
             entry.trailingTimer = setTimeout(
               () => {
                 entry.trailingTimer = null;
                 if (!owned.listeners.has(entry)) return;
                 entry.lastNotifiedAt = Date.now();
-                entry.listener();
+                invokeListenerSafely(entry.listener);
               },
               Math.max(1, entry.minIntervalMs - elapsed)
             );

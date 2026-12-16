@@ -920,11 +920,11 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     const status = String(tournament?.status ?? '');
     if (status === 'COMPLETED' || status === 'CANCELLED') return;
 
-    const refresh = () => {
+    const refresh = (passive = true) => {
       if (document.hidden || !isVisibleRef.current) return;
       // A stalled network backs the timer off; a visible tab or `online` wakes it.
       if (!detailsOutage.ready()) return;
-      void loadTournament(undefined, { quiet: true, passive: true });
+      void loadTournament(undefined, { quiet: true, passive });
     };
 
     const intervalMs = (() => {
@@ -945,17 +945,24 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     const onVisible = () => {
       if (document.hidden || !isVisibleRef.current) return;
       detailsOutage.wake();
-      refresh();
+      refresh(true);
+    };
+    /* Network restoration bypasses PASSIVE_WAKE_COALESCE_MS and queues a
+       trailing read if an offline request is still in flight. */
+    const onOnline = () => {
+      if (document.hidden || !isVisibleRef.current) return;
+      detailsOutage.wake();
+      refresh(false);
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('focus', onVisible);
-    window.addEventListener('online', onVisible);
+    window.addEventListener('online', onOnline);
 
     return () => {
       if (timer) clearInterval(timer);
       document.removeEventListener('visibilitychange', onVisible);
       window.removeEventListener('focus', onVisible);
-      window.removeEventListener('online', onVisible);
+      window.removeEventListener('online', onOnline);
     };
     // `start_time` is in the deps because it decides the cadence: an event
     // rescheduled while the card is open must re-arm against its new clock.

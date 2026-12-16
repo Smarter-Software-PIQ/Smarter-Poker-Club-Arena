@@ -61,7 +61,7 @@ describe('the equity overlay gets half a second after the hand, no more', () => 
       'handCompleteTimerRef.current = window.setTimeout'
     );
     expect(block).toMatch(
-      /setTimeout\(\(\) => \{\s*if \(stillShowingCompletedHand\(\)\) setAllInEquities\(\[\]\);\s*\}, 500\)/
+      /setTimeout\(\(\) => \{\s*(?:allInEquitiesClearTimerRef\.current = null;\s*)?if \(stillShowingCompletedHand\(\)\) setAllInEquities\(\[\]\);\s*\}, 500\)/
     );
   });
 });

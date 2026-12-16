@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { supabase } from '../lib/supabase';
+import { whenActionLaneClear } from '../lib/actionLane';
 import { useMasterBusSubscription } from './useMasterBusSubscription';
 import { reportError } from '../utils/errorReporter';
 
@@ -56,6 +57,7 @@ export function useSessionHandStats(
   currentKey.current = key;
   const sequence = useRef(0);
   const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const dirtyRef = useRef(false);
   const [result, setResult] = useState<{ key: string; stats: SessionHandStats | null }>({
     key: '',
     stats: null,
@@ -66,8 +68,19 @@ export function useSessionHandStats(
       debounceTimerRef.current = null;
     }
     if (!key || !tableId) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      dirtyRef.current = true;
+      return;
+    }
     const request = ++sequence.current;
     try {
+      await whenActionLaneClear();
+      if (request !== sequence.current || currentKey.current !== key) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        dirtyRef.current = true;
+        return;
+      }
+      dirtyRef.current = false;
       const { getLightningPoolSession } = await import('../lightning/lightningSession');
       if (request !== sequence.current || currentKey.current !== key) return;
       const lightning = !!getLightningPoolSession(tableId);
@@ -102,6 +115,10 @@ export function useSessionHandStats(
 
   const scheduleRefresh = useCallback(() => {
     if (!currentKey.current) return;
+    if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+      dirtyRef.current = true;
+      return;
+    }
     if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
     debounceTimerRef.current = setTimeout(() => {
       debounceTimerRef.current = null;
@@ -110,9 +127,21 @@ export function useSessionHandStats(
   }, [refresh]);
 
   useEffect(() => {
+    dirtyRef.current = false;
     void refresh();
     const visible = () => {
-      if (document.visibilityState === 'visible') scheduleRefresh();
+      if (document.visibilityState === 'hidden') {
+        if (debounceTimerRef.current) {
+          clearTimeout(debounceTimerRef.current);
+          debounceTimerRef.current = null;
+        }
+        dirtyRef.current = true;
+        return;
+      }
+      if (document.visibilityState === 'visible' && dirtyRef.current) {
+        dirtyRef.current = false;
+        scheduleRefresh();
+      }
     };
     const onOnline = () => scheduleRefresh();
     window.addEventListener('online', onOnline);

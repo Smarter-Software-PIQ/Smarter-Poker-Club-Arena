@@ -60,6 +60,12 @@ import { TableTabBar, type TabInfo } from '../components/table/TableTabBar';
 import { SpadeConsole } from '../components/console/SpadeConsole';
 import lobbyButtonArt from '../assets/lobby-button.webp';
 import { serverNow } from '../utils/serverClock';
+import {
+  applyHandCompletedPot,
+  bindMultiTableClock,
+  createMultiTableClockStore,
+  type MultiTableClockStore,
+} from '../lib/multiTableClock';
 import { isSitOutUrgent } from '../lib/sitOutDeadline';
 import { holdLiveTables } from '../lib/liveTableHold';
 import LiveTablesBar from '../components/table/LiveTablesBar';
@@ -848,37 +854,7 @@ const dockStateFor = (
   return { kind: 'return' as const, count: live.length, targetId: preferred.id };
 };
 
-/**
- * Isolated 1 Hz clock store so the per-second turn/sitout/decision countdown
- * only re-renders tiny tab-bar / dock / urgent-queue chrome components — never
- * MultiTablePage itself, hidden ClubHomePage/TournamentDetails lobby tabs, or
- * mounted TablePage instances.
- */
-interface MultiTableClockStore {
-  value: number;
-  subscribe: (cb: () => void) => () => void;
-  getSnapshot: () => number;
-  setNowMs: (next: number) => void;
-}
-
-function createMultiTableClockStore(): MultiTableClockStore {
-  const listeners = new Set<() => void>();
-  const store: MultiTableClockStore = {
-    value: serverNow(),
-    subscribe: (cb: () => void) => {
-      listeners.add(cb);
-      return () => {
-        listeners.delete(cb);
-      };
-    },
-    getSnapshot: () => store.value,
-    setNowMs: (next: number) => {
-      store.value = next;
-      listeners.forEach((cb) => cb());
-    },
-  };
-  return store;
-}
+// MultiTableClockStore and createMultiTableClockStore live in ../lib/multiTableClock.
 
 function buildTabInfos(tables: TableInstance[], nowMs: number): TabInfo[] {
   return tables.map((t) => {
@@ -2864,7 +2840,8 @@ export default function MultiTablePage() {
     (payload: HandPayload) => {
       const e = payload;
       if (e.tableId && typeof e.pot === 'number') {
-        setTables((prev) => prev.map((t) => (t.id === e.tableId ? { ...t, pot: e.pot! } : t)));
+        const nextPot = e.pot;
+        setTables((prev) => applyHandCompletedPot(prev, e.tableId!, nextPot));
       }
     },
     { debounce: 300 }
@@ -3001,13 +2978,17 @@ export default function MultiTablePage() {
   }, [tables, evaluateUrgentAlerts]);
 
   useEffect(() => {
-    if (!anyTurnLive) return;
     const { setNowMs } = nowMsClock;
-    const iv = setInterval(() => {
-      setNowMs(serverNow());
-      evaluateUrgentAlerts(tablesRef.current, nowMsClock.value);
-    }, 1000);
-    return () => clearInterval(iv);
+    return bindMultiTableClock({
+      anyTurnLive,
+      syncNow: () => {
+        setNowMs(serverNow());
+        return nowMsClock.value;
+      },
+      onTick: (now) => {
+        evaluateUrgentAlerts(tablesRef.current, now);
+      },
+    });
   }, [anyTurnLive, nowMsClock, evaluateUrgentAlerts]);
 
   // ─── Soft ping when a turn STARTS on a background table (batch 2) ─────
@@ -4680,11 +4661,7 @@ export default function MultiTablePage() {
           setTimeout(() => {
             moveResyncTimersRef.current.delete(destId);
             const destTab = tablesRef.current.find((t) => t.id === destId);
-            if (
-              destTab &&
-              (destTab.heroSeated === true ||
-                (typeof destTab.handNumber === 'number' && destTab.handNumber > 0))
-            ) {
+            if (destTab && destTab.heroSeated === true) {
               return;
             }
             requestSeatResync();
