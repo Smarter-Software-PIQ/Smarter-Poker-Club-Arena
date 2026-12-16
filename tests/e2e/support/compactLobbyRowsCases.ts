@@ -376,6 +376,10 @@ export function registerCompactLobbyRowsCases() {
       test(`tournament titles share one size and centered chips without pills or clipping at ${width}px ${dense ? 'with notes' : 'regular'}`, async ({
         page,
       }, testInfo) => {
+        // Desktop WebKit also captures the full-height illustrated board on CI.
+        if (width === 1024 && testInfo.project.name === 'webkit-footer') {
+          test.setTimeout(90_000);
+        }
         const bundle = await lobbyRowsBundle();
         const fontStylesheet = readFileSync('index.html', 'utf8').match(
           /href="(https:\/\/fonts\.googleapis\.com\/css2[^"]+)"/
@@ -422,9 +426,17 @@ export function registerCompactLobbyRowsCases() {
         // own frame and note rail independently of the four split-plaque rows.
         const artwork = table.locator('tr[data-mtt-artwork]');
         await expect(artwork).toHaveCount(4);
-        for (const image of await artwork.locator('.mtt-scene > img').all()) {
-          await image.scrollIntoViewIfNeeded();
-        }
+        // Render all four illustrations for the full-table proof in one paint.
+        // Four sequential WebKit scrolls each force a recapture of the large table.
+        await artwork.locator('.mtt-scene > img').evaluateAll(async (images) => {
+          await Promise.all(
+            images.map((element) => {
+              const image = element as HTMLImageElement;
+              image.loading = 'eager';
+              return image.decode();
+            })
+          );
+        });
         await expect(async () => {
           const measurements = await artwork.evaluateAll((rows) =>
             rows.map((row) => {
