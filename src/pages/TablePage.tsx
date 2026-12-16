@@ -28620,38 +28620,34 @@ function LiveTablePage({
         // So on the one path where the player is by definition not watching —
         // their shot clock just expired — a refused time bank left the client
         // showing borrowed time it did not have. Check the result.
-        void GameServerAPI.activateTimeBank(tableId, userId, request.decision)
-          .then((result) => {
-            if (result?.success || /already running/i.test(result?.error || '')) {
-              invalidateCachedTimeBankAllowance(userId);
-            }
-            if (!request.isCurrent()) return;
-            if (result?.success) return;
-            /* NOT every refusal means "no time left".
+        void GameServerAPI.activateTimeBank(tableId, userId, request.decision).then((result) => {
+          if (result?.success || /already running/i.test(result?.error || '')) {
+            invalidateCachedTimeBankAllowance(userId);
+          }
+          if (!request.isCurrent()) return;
+          if (result?.success) return;
+          /* NOT every refusal means "no time left".
 
-               When hero ARMED a bank earlier in the turn, the engine redeems it
-               the instant the primary clock expires. Our RAF hits zero at the
-               same moment and POSTs again, so the engine answers
-               'Your Time Bank Is Already Running' — a refusal that means the
-               opposite of what this branch assumes: the bank was granted and
-               there are ~20 fresh seconds on the clock. The client-side fold
-               that used to follow a refusal burned a hand the player had just
-               paid to keep.
+             When hero ARMED a bank earlier in the turn, the engine redeems it
+             the instant the primary clock expires. Our RAF hits zero at the
+             same moment and POSTs again, so the engine answers
+             'Your Time Bank Is Already Running' — a refusal that means the
+             opposite of what this branch assumes: the bank was granted and
+             there are ~20 fresh seconds on the clock. The client-side fold
+             that used to follow a refusal burned a hand the player had just
+             paid to keep.
 
-               Treat that one answer as success and let the engine's new deadline
-               drive the ring. */
-            if (/already running/i.test(result?.error || '')) {
-              setTimeBankArmed(false);
-              return;
-            }
-            /* Refused for any other reason: there is no bank, so the clock must
-               stop claiming one. That is all. The turn is the engine's to
-               resolve, and by the time a refusal arrives it usually has. */
-            setTimeBankActive(false);
-          })
-          .catch(() => {
-            if (request.isCurrent()) setTimeBankActive(false);
-          });
+             Treat that one answer as success and let the engine's new deadline
+             drive the ring. */
+          if (/already running/i.test(result?.error || '')) {
+            setTimeBankArmed(false);
+            return;
+          }
+          /* Refused for any other reason: there is no bank, so the clock must
+             stop claiming one. That is all. The turn is the engine's to
+             resolve, and by the time a refusal arrives it usually has. */
+          setTimeBankActive(false);
+        });
       }
       // No bank to ask for: nothing to do. The engine resolves the seat.
     },
