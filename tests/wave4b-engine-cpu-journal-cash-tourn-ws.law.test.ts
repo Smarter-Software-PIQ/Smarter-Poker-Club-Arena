@@ -126,7 +126,22 @@ describe('Wave 4B engine capacity, journal, memory, cash, tournament, WS & obser
 
     const tm = read('server/src/tournament/TournamentManager.ts');
     expect(tm).toContain('for (let doorAttempt = 0; doorAttempt < 3; doorAttempt++)');
-    expect(tm).toContain('if (!tables) return null;');
+    expect(tm).toContain('if (!tables) return move.toSeat;');
+
+    const bulkhead = read('server/src/services/supabase/eventDatabaseBulkhead.ts');
+    expect(bulkhead).toContain('export const ALL_EVENTS_DB_NON_HIGH_MAX_IN_FLIGHT =');
+    expect(bulkhead).toContain('export const EVENT_DB_NON_HIGH_FRACTION = 0.75;');
+    expect(bulkhead).toContain('private canAdmitNonHigh(state: EventState): boolean');
+
+    const elim = read('server/src/tournament/TournamentManagerEliminations.ts');
+    expect(elim).toContain('static readonly HORSE_REBUY_SWEEP_WAIT_MS = 1_000;');
+    expect(elim).toContain('static readonly HORSE_REBUY_SWEEP_WAIT_PARKED_MS = 350;');
+    expect(elim).toContain('const awaitPurchaseBounded = async (');
+
+    const imgArchive = read('server/scripts/engine-image-archive.py');
+    expect(imgArchive).toContain("'MALLOC_ARENA_MAX'");
+    const opImage = read('scripts/ci/read-scoped-operator-image.py');
+    expect(opImage).toContain("'MALLOC_ARENA_MAX'");
 
     const reg = read('server/src/tournament/tournamentLevelRegistry.ts');
     expect(reg).toContain('export function tournamentBlindsFor(');

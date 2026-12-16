@@ -7305,9 +7305,10 @@ export abstract class ServerTableEngineBase {
       const nextHorseIds = new Set<string>();
       let changed = false;
       for (const p of nextRoster) {
-        if (!p.is_horse) continue;
-        nextHorseIds.add(p.user_id);
-        if (!this.seatedHorseIds.has(p.user_id)) changed = true;
+        if (p.is_horse) {
+          nextHorseIds.add(p.user_id);
+          if (!this.seatedHorseIds.has(p.user_id)) changed = true;
+        }
       }
       if (changed || nextHorseIds.size !== this.seatedHorseIds.size) {
         this.seatedHorseIds = nextHorseIds;

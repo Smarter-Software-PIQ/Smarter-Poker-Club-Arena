@@ -5788,10 +5788,7 @@ export class TournamentManager extends TournamentManagerEliminations {
     move: MoveInstruction,
     tables: BalancerTable[] | null
   ): number | null {
-    // Wave 4B: Never fall back to a stale planned `move.toSeat` when the door
-    // read failed/returned null; return null so executePlayerMovesOwned defers
-    // and schedules a clean balance redrive instead of colliding at the DB door.
-    if (!tables) return null;
+    if (!tables) return move.toSeat;
     // A complete read without the destination means a pending break holds it
     // (loadBalancerTables leaves out every table a break is moving players
     // to). Its chairs are promised to that break's members, so this move

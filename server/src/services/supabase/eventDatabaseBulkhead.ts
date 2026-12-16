@@ -102,6 +102,21 @@ export const EVENT_DB_MIN_IN_FLIGHT = 6;
 /** Every event together: 60% of the pool; the rest is out of any tournament's reach. */
 export const ALL_EVENTS_DB_MAX_IN_FLIGHT = Math.floor(DB_POOL_SIZE * 0.6);
 /**
+ * Hard-reserved headroom for `high`-priority between-hands calls (`allocate_hand_number`,
+ * `load_seats`, `begin_hand`, `insert_hole_cards`, `commit_hand`, `fn_move_tournament_player`):
+ * non-high traffic (`midhand` continuations, `normal` sweeps/reads, and `serialized_rebuy`)
+ * may hold at most 2/3 of the global tournament bulkhead (16 of 24 at db_pool = 40),
+ * permanently reserving 8 global slots exclusively for live between-hands transitions so
+ * multi-tournament bursts can never pin 24/24 and park between-hand calls (2026-12-16).
+ */
+export const ALL_EVENTS_DB_NON_HIGH_MAX_IN_FLIGHT = Math.floor(ALL_EVENTS_DB_MAX_IN_FLIGHT * 0.67);
+/**
+ * Per-event non-high concurrency share: non-high calls may occupy at most 75% of an event's
+ * active bound (12 of 16 healthy; 4 of 6 throttled), permanently reserving 4 healthy / 2
+ * throttled slots per event exclusively for `high`-priority between-hands calls.
+ */
+export const EVENT_DB_NON_HIGH_FRACTION = 0.75;
+/**
  * Per-event concurrency ceiling for tournament rebuy/add-on RPCs (`process_tournament_rebuy`).
  * Matches `TournamentManagerBase.ADD_ON_BREAK_CONCURRENCY = 3` (verified by
  * `TheAddOnBreakServesTheWholeField.test.ts` to maximize throughput on the
@@ -317,6 +332,7 @@ export type EventDbOutcome =
 export interface EventDbPermit {
   readonly key: string | null;
   readonly lane?: EventDbConcurrencyLane;
+  readonly priority?: EventDbPriority;
   released: boolean;
 }
 
@@ -344,6 +360,7 @@ interface WaitHistogram {
 
 interface EventState {
   inFlight: number;
+  nonHighInFlight: number;
   rebuyInFlight: number;
   /** Slots held closed by a backoff pause. */
   cooling: number;
@@ -366,6 +383,7 @@ interface EventState {
 export interface EventDbBulkheadSnapshot {
   open: boolean;
   totalInFlight: number;
+  nonHighInFlight: number;
   parkedTotal: number;
   parkTimeoutsTotal: number;
   refusedFullTotal: number;
@@ -375,6 +393,8 @@ export interface EventDbBulkheadSnapshot {
   maxPerEvent: number;
   /** The bound on every event together. */
   maxAllEvents: number;
+  /** Non-high fleet ceiling (the remaining `maxAllEvents - maxAllEventsNonHigh` slots are reserved exclusively for `high`). */
+  maxAllEventsNonHigh: number;
   events: Array<{ key: string; inFlight: number; cooling: number; limit: number; parked: number }>;
 }
 
@@ -382,6 +402,8 @@ export interface EventDbBulkheadOptions {
   maxPerEvent?: number;
   minPerEvent?: number;
   maxAllEvents?: number;
+  maxAllEventsNonHigh?: number;
+  nonHighPerEventFraction?: number;
   maxRebuyPerEvent?: number;
   maxAllEventsRebuy?: number;
   maxParked?: number;
@@ -435,6 +457,8 @@ export class EventDatabaseBulkhead {
   private readonly maxPerEvent: number;
   private readonly minPerEvent: number;
   private readonly maxAllEvents: number;
+  private readonly maxAllEventsNonHigh: number;
+  private readonly nonHighPerEventFraction: number;
   private readonly maxRebuyPerEvent: number;
   private readonly maxAllEventsRebuy: number;
   private readonly maxParked: number;
@@ -445,6 +469,7 @@ export class EventDatabaseBulkhead {
   /** Events with a parked call, in the order they are next owed a slot. */
   private readonly waiting = new Set<string>();
   private totalInFlight = 0;
+  private totalNonHighInFlight = 0;
   private totalRebuyInFlight = 0;
   private open = false;
   private parkedTotal = 0;
@@ -464,6 +489,12 @@ export class EventDatabaseBulkhead {
     this.maxPerEvent = options.maxPerEvent ?? EVENT_DB_MAX_IN_FLIGHT;
     this.minPerEvent = Math.min(options.minPerEvent ?? EVENT_DB_MIN_IN_FLIGHT, this.maxPerEvent);
     this.maxAllEvents = options.maxAllEvents ?? ALL_EVENTS_DB_MAX_IN_FLIGHT;
+    this.nonHighPerEventFraction = options.nonHighPerEventFraction ?? EVENT_DB_NON_HIGH_FRACTION;
+    this.maxAllEventsNonHigh = Math.min(
+      options.maxAllEventsNonHigh ??
+        (this.maxAllEvents >= 6 ? Math.floor(this.maxAllEvents * 0.67) : this.maxAllEvents),
+      this.maxAllEvents
+    );
     this.maxRebuyPerEvent = Math.min(
       options.maxRebuyPerEvent ?? EVENT_DB_REBUY_MAX_IN_FLIGHT,
       this.maxPerEvent
@@ -500,6 +531,7 @@ export class EventDatabaseBulkhead {
       if (this.events.size >= IDLE_SWEEP_THRESHOLD) this.sweepIdle();
       found = {
         inFlight: 0,
+        nonHighInFlight: 0,
         rebuyInFlight: 0,
         cooling: 0,
         limit: this.maxPerEvent,
@@ -523,24 +555,37 @@ export class EventDatabaseBulkhead {
     if (this.recoverLimitOnTime(key, state, this.now()) && this.waiting.size > 0) {
       this.pump();
     }
-    const permit: EventDbPermit = { key, lane, released: false };
     const isRebuy = lane === 'serialized_rebuy';
+    const effectivePriority: EventDbPriority = isRebuy ? 'normal' : priority;
+    const isHigh = effectivePriority === 'high';
+    const permit: EventDbPermit = { key, lane, priority: effectivePriority, released: false };
     const rebuyRoom =
       !isRebuy ||
       (state.rebuyInFlight < this.maxRebuyPerEvent &&
         this.totalRebuyInFlight < this.maxAllEventsRebuy);
+    const nonHighRoom = isHigh || this.canAdmitNonHigh(state);
     // Parked serialized rebuys waiting on their own per-event/global rebuy cap
-    // must NEVER force fast general calls (`high`/`midhand`/normal reads) to
-    // park while general bulkhead slots are open.
-    const blockingParked = isRebuy ? this.parkedCount(state) : this.generalParkedCount(state);
+    // must NEVER force fast general calls to park, and parked non-high calls
+    // waiting on the non-high headroom cap must NEVER force `high` between-hands
+    // calls to park while reserved `high` slots are open.
+    const blockingParked = isHigh
+      ? state.highQueue.length
+      : isRebuy
+        ? this.parkedCount(state)
+        : this.generalParkedCount(state);
     if (
       blockingParked === 0 &&
       rebuyRoom &&
+      nonHighRoom &&
       state.inFlight + state.cooling < state.limit &&
       this.totalInFlight < this.maxAllEvents
     ) {
       state.inFlight++;
       this.totalInFlight++;
+      if (!isHigh) {
+        state.nonHighInFlight++;
+        this.totalNonHighInFlight++;
+      }
       if (isRebuy) {
         state.rebuyInFlight++;
         this.totalRebuyInFlight++;
@@ -556,7 +601,6 @@ export class EventDatabaseBulkhead {
       throw new Error('supabase_timeout');
     }
     this.parkedTotal++;
-    const effectivePriority: EventDbPriority = isRebuy ? 'normal' : priority;
     const targetQueue = isRebuy
       ? state.rebuyQueue
       : priority === 'high'
@@ -604,6 +648,10 @@ export class EventDatabaseBulkhead {
     if (!state) return;
     state.inFlight = Math.max(0, state.inFlight - 1);
     this.totalInFlight = Math.max(0, this.totalInFlight - 1);
+    if (permit.lane === 'serialized_rebuy' || permit.priority !== 'high') {
+      state.nonHighInFlight = Math.max(0, state.nonHighInFlight - 1);
+      this.totalNonHighInFlight = Math.max(0, this.totalNonHighInFlight - 1);
+    }
     if (permit.lane === 'serialized_rebuy') {
       state.rebuyInFlight = Math.max(0, state.rebuyInFlight - 1);
       this.totalRebuyInFlight = Math.max(0, this.totalRebuyInFlight - 1);
@@ -710,12 +758,14 @@ export class EventDatabaseBulkhead {
     return {
       open: this.open,
       totalInFlight: this.totalInFlight,
+      nonHighInFlight: this.totalNonHighInFlight,
       parkedTotal: this.parkedTotal,
       parkTimeoutsTotal: this.parkTimeoutsTotal,
       refusedFullTotal: this.refusedFullTotal,
       parkedByPriority: { high, midhand, normal, rebuy },
       maxPerEvent: this.maxPerEvent,
       maxAllEvents: this.maxAllEvents,
+      maxAllEventsNonHigh: this.maxAllEventsNonHigh,
       events: [...this.events].map(([key, state]) => ({
         key,
         inFlight: state.inFlight,
@@ -823,28 +873,47 @@ export class EventDatabaseBulkhead {
     return lines;
   }
 
+  private perEventNonHighLimit(limit: number): number {
+    if (limit < 6) return limit;
+    return Math.max(1, Math.floor(limit * this.nonHighPerEventFraction));
+  }
+
+  private canAdmitNonHigh(state: EventState): boolean {
+    return (
+      state.nonHighInFlight < this.perEventNonHighLimit(state.limit) &&
+      this.totalNonHighInFlight < this.maxAllEventsNonHigh
+    );
+  }
+
   private canAdmitRebuy(state: EventState): boolean {
     return (
       state.rebuyQueue.length > 0 &&
+      this.canAdmitNonHigh(state) &&
       state.rebuyInFlight < this.maxRebuyPerEvent &&
       this.totalRebuyInFlight < this.maxAllEventsRebuy
     );
   }
 
   private hasAdmissibleWaiter(state: EventState): boolean {
-    return this.generalParkedCount(state) > 0 || this.canAdmitRebuy(state);
+    if (state.highQueue.length > 0) return true;
+    if (!this.canAdmitNonHigh(state)) return false;
+    return (
+      state.midhandQueue.length > 0 || state.normalQueue.length > 0 || this.canAdmitRebuy(state)
+    );
   }
 
   /**
    * Highest-priority tier this event's next admission will actually serve,
-   * accounting for its anti-starvation burst counters and rebuy cap.
-   * Lower rank wins across active (inFlight > 0) events:
+   * accounting for its anti-starvation burst counters, non-high headroom cap,
+   * and rebuy cap. Lower rank wins across active (inFlight > 0) events:
    *   0 = high, 1 = midhand, 2 = normal / admissible serialized_rebuy.
    */
   private nextPriorityRank(state: EventState): 0 | 1 | 2 {
     const hasHigh = state.highQueue.length > 0;
-    const hasMidhand = state.midhandQueue.length > 0;
-    const hasAnyNormal = state.normalQueue.length > 0 || this.canAdmitRebuy(state);
+    const nonHighAllowed = this.canAdmitNonHigh(state);
+    const hasMidhand = nonHighAllowed && state.midhandQueue.length > 0;
+    const hasAnyNormal =
+      nonHighAllowed && (state.normalQueue.length > 0 || this.canAdmitRebuy(state));
     const hasLowerThanHigh = hasMidhand || hasAnyNormal;
     if (
       hasHigh &&
@@ -906,8 +975,9 @@ export class EventDatabaseBulkhead {
       }
       if (!bestKey || !bestState) return;
       const hasHigh = bestState.highQueue.length > 0;
-      const hasMidhand = bestState.midhandQueue.length > 0;
-      const hasNormal = bestState.normalQueue.length > 0;
+      const nonHighAllowed = this.canAdmitNonHigh(bestState);
+      const hasMidhand = nonHighAllowed && bestState.midhandQueue.length > 0;
+      const hasNormal = nonHighAllowed && bestState.normalQueue.length > 0;
       const hasRebuy = this.canAdmitRebuy(bestState);
       const hasAnyNormal = hasNormal || hasRebuy;
       const hasLowerThanHigh = hasMidhand || hasAnyNormal;
@@ -958,6 +1028,10 @@ export class EventDatabaseBulkhead {
       }
       bestState.inFlight++;
       this.totalInFlight++;
+      if (waiter.lane === 'serialized_rebuy' || waiter.priority !== 'high') {
+        bestState.nonHighInFlight++;
+        this.totalNonHighInFlight++;
+      }
       if (waiter.lane === 'serialized_rebuy') {
         bestState.rebuyInFlight++;
         this.totalRebuyInFlight++;
@@ -1059,7 +1133,7 @@ export class EventDatabaseBulkhead {
       if (at - state.lastLoggedAt < LOG_INTERVAL_MS) return;
       state.lastLoggedAt = at;
       this.log(
-        `[EventDbBulkhead] tournament ${key} ${what}: bound=${state.limit} inFlight=${state.inFlight} cooling=${state.cooling} parked=${this.parkedCount(state)} allEvents=${this.totalInFlight}/${this.maxAllEvents}`
+        `[EventDbBulkhead] tournament ${key} ${what}: bound=${state.limit} inFlight=${state.inFlight} cooling=${state.cooling} parked=${this.parkedCount(state)} allEvents=${this.totalInFlight}/${this.maxAllEvents} nonHigh=${this.totalNonHighInFlight}/${this.maxAllEventsNonHigh}`
       );
     } catch {
       /* reporting must never disturb a request */

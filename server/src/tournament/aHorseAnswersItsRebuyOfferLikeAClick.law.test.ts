@@ -679,4 +679,71 @@ describe('a horse answers its rebuy offer like a click', () => {
     expect(resB.answered.has(willing[1]!)).toBe(true);
     expect(purchases().filter((id) => id === willing[1])).toHaveLength(1);
   });
+
+  it('bounds sweep wait on slow process_tournament_rebuy convoys when a balance table is parked and wakes the sweep on settlement (2026-12-16)', async () => {
+    vi.useFakeTimers();
+    try {
+      const manager = setup({ offers: [willing[0]!] });
+      manager.running = true;
+      manager.shouldYieldSweepForParkedBoundaryBalance = vi.fn(() => true);
+      const wakeSweep = vi.fn();
+      manager.requestEliminationSweep = wakeSweep;
+
+      let resolveSlowRpc!: () => void;
+      const slowGate = new Promise<void>((r) => {
+        resolveSlowRpc = r;
+      });
+      const prevRpc = fixture.rpc.getMockImplementation();
+      fixture.rpc.mockImplementation(async (name: string, args: Record<string, unknown>) => {
+        if (name === 'process_tournament_rebuy' && args.p_user_id === willing[0]) {
+          await slowGate;
+          return { data: { success: true }, error: null };
+        }
+        return prevRpc!(name, args);
+      });
+
+      const dueTiming = new Map([
+        [
+          willing[0]!,
+          {
+            handNumber: HAND,
+            bustAtMs: 0,
+            promptUntilMs: Number.MAX_SAFE_INTEGER,
+          },
+        ],
+      ]);
+
+      let settled = false;
+      const call = manager
+        .tryTournamentRebuys(
+          [willing[0]!],
+          new Map([[willing[0]!, HAND]]),
+          dueTiming,
+          () => true,
+          true
+        )
+        .then((res: unknown) => {
+          settled = true;
+          return res;
+        });
+
+      // Advance to the parked-balance yield ceiling (350 ms): sweep MUST yield instead of freezing 10–19 s!
+      await vi.advanceTimersByTimeAsync(
+        TournamentManagerEliminations.HORSE_REBUY_SWEEP_WAIT_PARKED_MS + 10
+      );
+      expect(settled).toBe(true);
+      await call;
+      // Purchase stays live in horseRebuyPending (never cancelled or duplicated).
+      expect(manager.horseRebuyPending?.size ?? 0).toBe(1);
+      expect(wakeSweep).not.toHaveBeenCalled();
+
+      // Once Postgres finishes the slow rebuy, the sweep is woken immediately and resolved cache is populated.
+      resolveSlowRpc();
+      await vi.advanceTimersByTimeAsync(0);
+      expect(manager.horseRebuyPending?.size ?? 0).toBe(0);
+      expect(wakeSweep).toHaveBeenCalledOnce();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
 });
