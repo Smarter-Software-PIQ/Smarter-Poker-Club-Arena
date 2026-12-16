@@ -20,6 +20,7 @@ import { money } from '../../utils/buyIn';
 import DiamondsToChipsButton from '../games/DiamondsToChipsButton';
 import { TournamentPurchaseNotSubmittedError } from '../../services/TournamentPurchaseIntent';
 import { PLATFORM_FROZEN_MESSAGE } from '../../utils/platformFrozen';
+import { recordAddOnFunnelEvent, recordClockSkewSample } from '../../lib/tournamentDiagnostics';
 
 interface AddOnModalProps {
   isVisible: boolean;
@@ -54,6 +55,9 @@ interface AddOnModalProps {
    */
   diamondGamesClubId?: string | null;
   onPlayDiamonds?: (path: string) => void;
+  /** Optional club cashier / diamond wallet shortcut when walletBalance < totalCost. */
+  onTopUpAccount?: () => void;
+  tournamentId?: string | null;
 }
 
 function secondsUntilAddOnDeadline(endsAtMs: number): number {
@@ -86,6 +90,8 @@ export default function AddOnModal({
   onDecline,
   diamondGamesClubId,
   onPlayDiamonds,
+  onTopUpAccount,
+  tournamentId,
 }: AddOnModalProps) {
   const titleId = useId();
   const dialogRef = useFocusTrap(isVisible, '.addon-console__title');
@@ -212,7 +218,14 @@ export default function AddOnModal({
       setDecided(true);
       confirmationNeededRef.current = !ok;
       setResult(ok ? 'accepted' : 'unknown');
-      if (!ok) {
+      if (ok) {
+        recordAddOnFunnelEvent('completed', { tournamentId, arenaAsset: arenaAsset ?? null });
+      } else {
+        recordAddOnFunnelEvent('rejected', {
+          tournamentId,
+          arenaAsset: arenaAsset ?? null,
+          reason: 'unconfirmed',
+        });
         setFailureMessage('The Purchase May Have Completed. Retry To Confirm The Same Purchase.');
       }
     } catch (error) {
@@ -221,6 +234,11 @@ export default function AddOnModal({
         decidedRef.current = false;
         setDecided(false);
         setResult(null);
+        recordAddOnFunnelEvent('rejected', {
+          tournamentId,
+          arenaAsset: arenaAsset ?? null,
+          reason: error.message === PLATFORM_FROZEN_MESSAGE ? 'platform_frozen' : 'not_submitted',
+        });
         setFailureMessage(
           // Maintenance break refusal is definitive (2026-10-16).
           error.message === PLATFORM_FROZEN_MESSAGE
@@ -233,6 +251,11 @@ export default function AddOnModal({
       decidedRef.current = true;
       setDecided(true);
       setResult('unknown');
+      recordAddOnFunnelEvent('rejected', {
+        tournamentId,
+        arenaAsset: arenaAsset ?? null,
+        reason: 'error_unconfirmed',
+      });
       setFailureMessage('The Purchase May Have Completed. Retry To Confirm The Same Purchase.');
     } finally {
       processingRef.current = false;
@@ -251,13 +274,22 @@ export default function AddOnModal({
     if (!confirmationNeededRef.current && result !== 'accepted') {
       setDecided(true);
       setResult('declined');
+      recordAddOnFunnelEvent('declined', { tournamentId, arenaAsset: arenaAsset ?? null });
     }
     onDecline();
   };
 
+  useEffect(() => {
+    if (isVisible) recordClockSkewSample('addon');
+  }, [isVisible]);
+
   if (!isVisible) return null;
 
   const unknown = result === 'unknown';
+  const shortfall =
+    priceKnown && walletKnown && !canAfford
+      ? Math.max(0, Math.round((totalCost - walletBalance) * 100) / 100)
+      : 0;
   const primaryLabel = processing
     ? 'Processing...'
     : unknown
@@ -361,8 +393,32 @@ export default function AddOnModal({
             <p role="alert">Wallet Balance Unavailable - Cannot Purchase Right Now</p>
           )}
           {!decided && priceKnown && walletKnown && !canAfford && (
-            <p role="alert">Insufficient Balance - You Need {fundingLabel(totalCost)}</p>
+            <p role="alert">
+              Insufficient Balance - You Need {fundingLabel(totalCost)}
+              {shortfall > 0 && fundingKnown ? ` (${fundingLabel(shortfall)} Short)` : ''}
+            </p>
           )}
+          {!decided &&
+            !processing &&
+            priceKnown &&
+            walletKnown &&
+            !canAfford &&
+            fundingKnown &&
+            onTopUpAccount && (
+              <button
+                type="button"
+                className="addon-console__topup-btn"
+                onClick={() => {
+                  recordAddOnFunnelEvent('topup_clicked', {
+                    tournamentId,
+                    arenaAsset: arenaAsset ?? null,
+                  });
+                  onTopUpAccount();
+                }}
+              >
+                {arenaAsset === 'diamonds' ? 'Get Diamonds' : 'Open Cashier'}
+              </button>
+            )}
           {!decided &&
             priceKnown &&
             walletKnown &&

@@ -376,7 +376,9 @@ export function Review({
                                   stack:
                                     document.documentElement.dataset.allIn === 'true' && i % 3 === 0
                                       ? 0
-                                      : 93.23,
+                                      : document.documentElement.dataset.stack
+                                        ? Number(document.documentElement.dataset.stack)
+                                        : 93.23,
                                   status:
                                     document.documentElement.dataset.allIn === 'true' && i % 3 === 0
                                       ? 'all_in'
@@ -433,7 +435,20 @@ export function Review({
                               ? Number(document.documentElement.dataset.betAmount || 120)
                               : 0
                           }
-                          bigBlind={2}
+                          bigBlind={
+                            document.documentElement.dataset.bigBlind
+                              ? Number(document.documentElement.dataset.bigBlind)
+                              : 2
+                          }
+                          showStackInBB={document.documentElement.dataset.showStackInBb === 'true'}
+                          bountyValue={
+                            document.documentElement.dataset.bounty
+                              ? Number(document.documentElement.dataset.bounty)
+                              : undefined
+                          }
+                          bountyIsMystery={
+                            document.documentElement.dataset.bountyMystery === 'true'
+                          }
                         />
                       </div>
                     );

@@ -525,6 +525,8 @@ export interface TableModalsLayerProps {
     tablesTotal?: number | null;
     /** The break overlaps the daily engine update and ends when it ends. */
     extendedForDailyUpdate?: boolean;
+    /** Optional server-provided break title / reason. */
+    breakTitle?: string | null;
     nextLevel?: {
       level: number;
       smallBlind: number;
@@ -533,6 +535,9 @@ export interface TableModalsLayerProps {
       duration: number;
     } | null;
   };
+  isFinalTable?: boolean;
+  onOpenTournamentLobby?: (tab?: 'rewards' | 'ranking' | 'blinds') => void;
+  onOpenHandHistory?: () => void;
 
   // Tournament Announcement
   announcement: { type: string; data?: any } | null;
@@ -784,6 +789,9 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
     // Tournament Break
     tableAnchorRef,
     tournamentBreak,
+    isFinalTable = false,
+    onOpenTournamentLobby,
+    onOpenHandHistory,
     // Announcement
     announcement,
     onDismissAnnouncement,
@@ -1567,6 +1575,8 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
           onDecline={onAddOnDecline}
           diamondGamesClubId={diamondGamesClubId}
           onPlayDiamonds={onPlayDiamonds}
+          onTopUpAccount={onTopUpAccount}
+          tournamentId={tournamentId ?? null}
         />
       )}
 
@@ -1640,6 +1650,10 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
               extendedForDailyUpdate={
                 !addOnBreakNotice && tournamentBreak.extendedForDailyUpdate === true
               }
+              isFinalTable={isFinalTable}
+              breakTitle={addOnBreakNotice ? null : (tournamentBreak.breakTitle ?? null)}
+              onOpenTournamentLobby={onOpenTournamentLobby}
+              onOpenHandHistory={onOpenHandHistory}
             />
           </Suspense>
         )}
