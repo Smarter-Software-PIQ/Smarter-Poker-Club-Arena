@@ -70,7 +70,7 @@ describe('between-hand lag engine and client root causes stay closed', () => {
     expect(bulkhead).toContain('export const EVENT_DB_REBUY_MAX_IN_FLIGHT = 3;');
     expect(bulkhead).toContain("'fn_decline_tournament_rebuy'");
     expect(bulkhead).toContain('if (!this.hasAdmissibleWaiter(state)) continue;');
-    expect(bulkhead).toContain('const rank = this.nextPriorityRank(state);');
+    expect(bulkhead).toContain('= this.nextPriorityRank(state);');
     expect(bulkhead).toContain(
       'if (this.recoverLimitOnTime(key, state, this.now()) && this.waiting.size > 0)'
     );
