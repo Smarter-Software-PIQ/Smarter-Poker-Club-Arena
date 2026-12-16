@@ -164,6 +164,41 @@ SELECT json_build_object(
         OR code = 'SLOW_LOAD'
       )
   ),
+  'slow_load_by_surface_24h', COALESCE((
+    SELECT json_agg(sl) FROM (
+      SELECT
+        source,
+        sum(occurrences)::int AS total_hits,
+        count(DISTINCT user_id)::int AS users
+      FROM public.client_error_events
+      WHERE received_at > now() - interval '24 hours'
+        AND COALESCE(automated, false) = false
+        AND (
+          source ILIKE '%.slow_load'
+          OR code = 'SLOW_LOAD'
+        )
+      GROUP BY source
+      ORDER BY sum(occurrences) DESC
+      LIMIT 10
+    ) sl
+  ), '[]'::json),
+  'unused_large_indexes', COALESCE((
+    SELECT json_agg(ui) FROM (
+      SELECT
+        s.relname AS table_name,
+        s.indexrelname AS index_name,
+        round(pg_relation_size(s.indexrelid) / (1024.0 * 1024.0), 1) AS size_mb
+      FROM pg_stat_user_indexes s
+      JOIN pg_index i ON i.indexrelid = s.indexrelid
+      WHERE s.schemaname = 'public'
+        AND s.idx_scan = 0
+        AND i.indisunique = false
+        AND i.indisprimary = false
+        AND pg_relation_size(s.indexrelid) > 100 * 1024 * 1024
+      ORDER BY pg_relation_size(s.indexrelid) DESC
+      LIMIT 10
+    ) ui
+  ), '[]'::json),
   'db_stats', (
     SELECT json_build_object(
       'cache_hit_pct', round(100.0 * blks_hit / NULLIF(blks_hit + blks_read, 0), 2),
