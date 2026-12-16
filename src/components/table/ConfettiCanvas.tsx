@@ -129,7 +129,48 @@ export function ConfettiCanvas({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const ctx = canvas.getContext('2d');
+    // Single completion path shared by the rAF loop and the hidden-tab
+    // backstop below — whichever fires first wins, the other is a no-op.
+    let completed = false;
+    let ctx: CanvasRenderingContext2D | null = null;
+    let onVisibilityChange: (() => void) | null = null;
+
+    const finish = () => {
+      if (completed) return;
+      completed = true;
+      if (onVisibilityChange && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        onVisibilityChange = null;
+      }
+      if (animFrameRef.current) {
+        cancelAnimationFrame(animFrameRef.current);
+        animFrameRef.current = 0;
+      }
+      if (ctx) {
+        try {
+          ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        } catch {
+          /* canvas may be gone */
+        }
+      }
+      particlesRef.current = [];
+      onCompleteRef.current?.();
+    };
+
+    // ANIMATION AUDIT 2026-08-27 + Wave 7A (multi-table): check layout visibility
+    // BEFORE allocating a HiDPI GPU canvas backing store or creating particles.
+    // A background table is display:none; skipping allocation avoids GPU churn
+    // while the wall-clock backstop still clears the parent's gating state.
+    const hiddenTable = canvas.getClientRects().length === 0;
+    if (hiddenTable) {
+      const safety = setTimeout(finish, duration + 500);
+      return () => {
+        clearTimeout(safety);
+        completed = true;
+      };
+    }
+
+    ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     // Set canvas size to viewport
@@ -144,31 +185,13 @@ export function ConfettiCanvas({
     particlesRef.current = createParticles(window.innerWidth, window.innerHeight);
     startTimeRef.current = performance.now();
 
-    // Single completion path shared by the rAF loop and the hidden-tab
-    // backstop below — whichever fires first wins, the other is a no-op.
-    let completed = false;
-    const finish = () => {
-      if (completed) return;
-      completed = true;
-      if (animFrameRef.current) {
-        cancelAnimationFrame(animFrameRef.current);
-        animFrameRef.current = 0;
-      }
-      try {
-        ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-      } catch {
-        /* canvas may be gone */
-      }
-      particlesRef.current = [];
-      onCompleteRef.current?.();
-    };
-
     const animate = (now: number) => {
-      if (completed) return;
+      if (completed || !ctx) return;
 
-      // Mobile thermal & battery optimization: pause drawing loop while tab is hidden
+      // Mobile thermal & battery optimization: pause rAF completely while tab is
+      // hidden (resumed via visibilitychange; wall-clock backstop still completes).
       if (typeof document !== 'undefined' && document.hidden) {
-        animFrameRef.current = requestAnimationFrame(animate);
+        animFrameRef.current = 0;
         return;
       }
 
@@ -187,13 +210,13 @@ export function ConfettiCanvas({
         p.opacity = Math.max(0, 1 - fadeProgress);
 
         // Draw
-        ctx.save();
-        ctx.translate(p.x, p.y);
-        ctx.rotate((p.rotation * Math.PI) / 180);
-        ctx.globalAlpha = p.opacity;
-        ctx.fillStyle = p.color;
-        ctx.fillRect(-p.width / 2, -p.height / 2, p.width, p.height);
-        ctx.restore();
+        ctx!.save();
+        ctx!.translate(p.x, p.y);
+        ctx!.rotate((p.rotation * Math.PI) / 180);
+        ctx!.globalAlpha = p.opacity;
+        ctx!.fillStyle = p.color;
+        ctx!.fillRect(-p.width / 2, -p.height / 2, p.width, p.height);
+        ctx!.restore();
       });
 
       if (elapsed < duration) {
@@ -203,14 +226,17 @@ export function ConfettiCanvas({
       }
     };
 
-    // ANIMATION AUDIT 2026-08-27 (multi-table): a background table is
-    // display:none, not unmounted — its canvas can paint nothing, yet the
-    // rAF loop still burned frames for the whole burst on every hidden
-    // table. If the canvas has no client rects (hidden ancestor), skip the
-    // draw loop entirely; the wall-clock backstop below still completes the
-    // burst on schedule so the parent's gating state clears.
-    const hiddenTable = canvas.getClientRects().length === 0;
-    if (!hiddenTable) {
+    onVisibilityChange = () => {
+      if (completed || typeof document === 'undefined' || document.hidden) return;
+      if (animFrameRef.current === 0) {
+        animFrameRef.current = requestAnimationFrame(animate);
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+
+    if (typeof document === 'undefined' || !document.hidden) {
       animFrameRef.current = requestAnimationFrame(animate);
     }
 
@@ -224,8 +250,13 @@ export function ConfettiCanvas({
     return () => {
       clearTimeout(safety);
       completed = true;
+      if (onVisibilityChange && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        onVisibilityChange = null;
+      }
       if (animFrameRef.current) {
         cancelAnimationFrame(animFrameRef.current);
+        animFrameRef.current = 0;
       }
     };
     // onComplete intentionally omitted — stored in ref to prevent animation restart

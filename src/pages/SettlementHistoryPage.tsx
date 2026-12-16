@@ -195,8 +195,9 @@ export default function SettlementHistoryPage() {
   loadHistoryRef.current = loadHistory;
 
   useEffect(() => {
-    // WebSocket: live settlement updates scoped to this exact club, debounced,
-    // and deferred while hidden so weekly batch runs never blank the screen.
+    // Visibility-gated 30s polling + MasterBus invalidation replaces the
+    // settlement_invoices postgres_changes channel so weekly history views
+    // stay fresh without holding a WAL subscription, and hidden tabs do no work.
     if (
       scopeStatus !== 'ready' ||
       !user?.id ||
@@ -224,38 +225,29 @@ export default function SettlementHistoryPage() {
         scheduleBackground();
       }
     };
-    const channelKey = `settlement-history-updates:${scopeClubId}`;
-    const channel = masterBus.getOrCreateChannel(channelKey);
-    channel
-      .on(
-        'postgres_changes',
-        {
-          event: '*',
-          schema: 'public',
-          table: 'settlement_invoices',
-          filter: `club_id=eq.${scopeClubId}`,
-        },
-        (payload: { new?: { invoice_type?: string }; old?: { invoice_type?: string } }) => {
-          const invoiceType = payload?.new?.invoice_type ?? payload?.old?.invoice_type;
-          if (invoiceType && invoiceType !== 'union_to_club') return;
-          scheduleBackground();
-        }
-      )
-      .subscribe((status: string, err?: Error) => {
-        if (status === 'CHANNEL_ERROR') {
-          if (err)
-            reportError(err?.message || err, 'SettlementHistoryPage._Realtime_channel_error');
-        }
-        if (status === 'TIMED_OUT') {
-          console.warn('[SettlementHistoryPage] Realtime channel timed out');
-        }
-      });
+    const pollTimer = setInterval(() => {
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        missedWhileHidden = true;
+        return;
+      }
+      void loadHistoryRef.current({ background: true });
+    }, 30_000);
+    const onBusMutation = (event: { payload?: Record<string, unknown> }) => {
+      const eventClubId =
+        typeof event?.payload?.clubId === 'string' ? event.payload.clubId : undefined;
+      if (eventClubId && eventClubId !== scopeClubId) return;
+      scheduleBackground();
+    };
+    const unsubBalance = masterBus.subscribe?.('BALANCE_UPDATED', onBusMutation);
+    const unsubClub = masterBus.subscribe?.('CLUB_UPDATED', onBusMutation);
     document.addEventListener('visibilitychange', onVisibility);
 
     return () => {
+      clearInterval(pollTimer);
       if (timer) clearTimeout(timer);
+      unsubBalance?.();
+      unsubClub?.();
       document.removeEventListener('visibilitychange', onVisibility);
-      masterBus.removeRegisteredChannel(channelKey, channel);
     };
   }, [scopeStatus, scopeClubId, scopePlatformWide, scope.userId, user?.id]);
 

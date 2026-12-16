@@ -46,129 +46,20 @@ import CoinShower from './CoinShower';
 import { mediaUrl } from '../../utils/mediaBase';
 import { formatPrizeAtUnit, moneySuffixAtUnit } from '../../utils/format';
 import { CHIP_UNIT_CENTS, normalizeUnitCents } from '../../../server/src/tournament/tournamentUnit';
+import {
+  formatBountyTierLabel,
+  parseMysteryChestOffer,
+  type MysteryChestChoice,
+  type MysteryChestData,
+} from './mysteryBountyChestHelpers';
 import './MysteryBountyChest.css';
 
-export interface MysteryChestData {
-  /**
-   * The DESIGNATED REVEALER — the one player who may tap this chest open
-   * (Dan sections 52/53). Everyone else at the table, and every spectator,
-   * watches. On a split knockout the server picks exactly one of the
-   * claimants; the money is still split between all of them.
-   */
-  knockerUserId: string;
-  knockerName: string;
-  eliminatedName: string;
-  /**
-   * The prize, in whole currency units.
-   *
-   * ZERO IS A LEGITIMATE VALUE HERE, and it means "not known yet". Under the
-   * two-phase reveal (section 19) the chest appears BEFORE anyone has seen the
-   * amount: the server's `mystery_bounty_pending` broadcast deliberately
-   * carries no number, and the number only exists once the chest is opened.
-   * `amountPending` says which of the two situations this is.
-   */
-  amount: number;
-  /** The award this chest belongs to. Absent on the legacy one-shot path. */
-  awardId?: string;
-  /** True until the reveal lands. Gates the count-up, never the animation. */
-  amountPending?: boolean;
-  /**
-   * SERVER-SUPPLIED TIER (section 50). `tier` is the inventory's own tier name
-   * ('jackpot', 'mega', 'major', …) and drives the colour; `tierLabel` is what
-   * the player reads. Both come from the chest that was actually drawn.
-   */
-  tier?: string;
-  tierLabel?: string;
-  isJackpot?: boolean;
-  /**
-   * Legacy fallback only. Before the server sent a tier the chest inferred one
-   * from `amount / avgBounty` — see getTier(). Kept so an older engine build
-   * still names its prizes.
-   */
-  avgBounty?: number;
-  currency?: string;
-  /** 1-based position in this table's reveal queue (sections 25/64). */
-  queueIndex?: number;
-  /** How many chests this burst holds in total. 1 or 0 hides the counter. */
-  queueTotal?: number;
-  /**
-   * SECTION 28 — a shared knockout is ONE bounty, split. The chest shows the
-   * full amount first (that is what the pot was worth), then who it divides
-   * between. Absent or single-entry on an ordinary knockout.
-   */
-  recipients?: { userId: string; name: string; amount: number }[];
-  /**
-   * PICK 1 OF 3 (Dan 2026-10-22). How many sealed chests the knockout picks
-   * from. Absent or 1 is the single chest it always was.
-   */
-  offerSlots?: number;
-  /** The slot the revealer picked (1-based), once the server has it. */
-  pickedSlot?: number | null;
-  /**
-   * True when the 5-second pick window ran out and the slot was drawn at
-   * random for the revealer (Dan 2026-10-25). Carried on the revealer's open
-   * broadcast so every seat says the same thing.
-   */
-  autoPicked?: boolean;
-  /**
-   * False when nobody picked and the chest opened by itself: the slot is then
-   * the server's, not a choice. Absent on an older server answer.
-   */
-  chosen?: boolean;
-  /**
-   * Every chest that was on offer, with what it held. Only present once the
-   * award is revealed: the picked one is the prize, the others are real chests
-   * of this event that stay in the pool.
-   */
-  choices?: MysteryChestChoice[];
-}
-
-/** One chest of a pick-1-of-3 offer, after the reveal. */
-export interface MysteryChestChoice {
-  slot: number;
-  /** Whole currency units, like `MysteryChestData.amount`. */
-  amount: number;
-  tier?: string;
-  tierLabel?: string;
-  picked: boolean;
-}
-
-/**
- * Read `fn_mystery_bounty_offer`. Null for anything that is not a well-formed
- * answer, so a caller never shows chests the server did not describe.
- */
-export function parseMysteryChestOffer(raw: unknown): {
-  slots: number;
-  pickedSlot: number | null;
-  chosen?: boolean;
-  revealed?: boolean;
-  choices?: MysteryChestChoice[];
-} | null {
-  const o = (raw ?? {}) as Record<string, unknown>;
-  if (o.ok !== true) return null;
-  const slots = Math.floor(Number(o.slots));
-  if (!Number.isFinite(slots) || slots < 1 || slots > 3) return null;
-  const pick = o.picked_slot == null ? null : Math.floor(Number(o.picked_slot));
-  const pickedSlot = pick != null && pick >= 1 && pick <= slots ? pick : null;
-  const raws = Array.isArray(o.choices) ? (o.choices as Array<Record<string, unknown>>) : [];
-  const choices: MysteryChestChoice[] = raws
-    .map((c) => ({
-      slot: Math.floor(Number(c?.slot)),
-      amount: Math.round(Number(c?.amount_cents)) / 100,
-      tier: typeof c?.tier === 'string' ? c.tier : undefined,
-      tierLabel: formatBountyTierLabel(typeof c?.tier === 'string' ? c.tier : null),
-      picked: c?.picked === true,
-    }))
-    .filter((c) => c.slot >= 1 && c.slot <= slots && Number.isFinite(c.amount) && c.amount > 0)
-    .sort((a, b) => a.slot - b.slot);
-  return {
-    slots,
-    pickedSlot,
-    ...(typeof o.chosen === 'boolean' ? { chosen: o.chosen } : {}),
-    ...(typeof o.revealed === 'boolean' ? { revealed: o.revealed } : {}),
-    choices: choices.length === slots ? choices : undefined,
-  };
-}
+export {
+  formatBountyTierLabel,
+  parseMysteryChestOffer,
+  type MysteryChestChoice,
+  type MysteryChestData,
+};
 
 export interface MysteryBountyChestProps {
   data: MysteryChestData | null;
@@ -338,23 +229,7 @@ const TIER_COLORS: Record<string, string> = {
  *
  * House rule (CLAUDE.md §5.7): First Letter Of Every Word Capitalized.
  */
-const SERVER_TIER_LABELS: Record<string, string> = {
-  jackpot: 'Jackpot',
-  mega: 'Mega Prize',
-  major: 'Major Prize',
-  large: 'Large Prize',
-  medium: 'Medium Prize',
-  small: 'Small Prize',
-  base_plus: 'Bonus Prize',
-  base: 'Standard Prize',
-};
-
-export function formatBountyTierLabel(tier: string | null | undefined): string | undefined {
-  const key = String(tier ?? '')
-    .trim()
-    .toLowerCase();
-  return SERVER_TIER_LABELS[key];
-}
+// formatBountyTierLabel lives in ./mysteryBountyChestHelpers and is re-exported above.
 
 /**
  * Tier from the amount relative to this event's average bounty. Kept identical

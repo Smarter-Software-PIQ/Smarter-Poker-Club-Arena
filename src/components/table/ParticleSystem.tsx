@@ -173,7 +173,46 @@ export function ParticleSystem({
     const canvas = canvasRef.current;
     if (!canvas) return;
 
-    const ctx = canvas.getContext('2d');
+    // Single completion path shared by the rAF loop and the hidden-tab
+    // backstop below (see ConfettiCanvas for the reasoning).
+    let completed = false;
+    let ctx: CanvasRenderingContext2D | null = null;
+    let onVisibilityChange: (() => void) | null = null;
+
+    const finish = () => {
+      if (completed) return;
+      completed = true;
+      if (onVisibilityChange && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        onVisibilityChange = null;
+      }
+      if (animFrameRef.current) {
+        cancelAnimationFrame(animFrameRef.current);
+        animFrameRef.current = 0;
+      }
+      if (ctx) {
+        try {
+          ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
+        } catch {
+          /* canvas may be gone */
+        }
+      }
+      particlesRef.current = [];
+      onCompleteRef.current?.();
+    };
+
+    // ANIMATION AUDIT 2026-08-27 + Wave 7A (multi-table): check layout visibility
+    // BEFORE allocating a HiDPI GPU canvas backing store or creating particles.
+    const hiddenTable = canvas.getClientRects().length === 0;
+    if (hiddenTable) {
+      const safety = setTimeout(finish, duration + 500);
+      return () => {
+        clearTimeout(safety);
+        completed = true;
+      };
+    }
+
+    ctx = canvas.getContext('2d');
     if (!ctx) return;
 
     // HiDPI setup
@@ -188,31 +227,13 @@ export function ParticleSystem({
     startTimeRef.current = performance.now();
     lastTimeRef.current = startTimeRef.current;
 
-    // Single completion path shared by the rAF loop and the hidden-tab
-    // backstop below (see ConfettiCanvas for the reasoning).
-    let completed = false;
-    const finish = () => {
-      if (completed) return;
-      completed = true;
-      if (animFrameRef.current) {
-        cancelAnimationFrame(animFrameRef.current);
-        animFrameRef.current = 0;
-      }
-      try {
-        ctx.clearRect(0, 0, window.innerWidth, window.innerHeight);
-      } catch {
-        /* canvas may be gone */
-      }
-      particlesRef.current = [];
-      onCompleteRef.current?.();
-    };
-
     const animate = (now: number) => {
-      if (completed) return;
+      if (completed || !ctx) return;
 
-      // Mobile thermal & battery optimization: pause drawing loop while tab is hidden
+      // Mobile thermal & battery optimization: pause rAF completely while tab is
+      // hidden (resumed via visibilitychange; wall-clock backstop still completes).
       if (typeof document !== 'undefined' && document.hidden) {
-        animFrameRef.current = requestAnimationFrame(animate);
+        animFrameRef.current = 0;
         return;
       }
 
@@ -245,40 +266,40 @@ export function ParticleSystem({
         // Size shrink for sparks
         const sizeMultiplier = mode === 'sparks' ? Math.max(0.3, 1 - lifeProgress * 0.7) : 1;
 
-        ctx.save();
-        ctx.globalAlpha = p.opacity;
+        ctx!.save();
+        ctx!.globalAlpha = p.opacity;
 
         if (p.glow > 0) {
-          ctx.shadowBlur = p.glow * p.opacity;
-          ctx.shadowColor = p.color;
+          ctx!.shadowBlur = p.glow * p.opacity;
+          ctx!.shadowColor = p.color;
         }
 
-        ctx.fillStyle = p.color;
+        ctx!.fillStyle = p.color;
 
         if (mode === 'sparks') {
           // Draw circle sparkle
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size * sizeMultiplier, 0, Math.PI * 2);
-          ctx.fill();
+          ctx!.beginPath();
+          ctx!.arc(p.x, p.y, p.size * sizeMultiplier, 0, Math.PI * 2);
+          ctx!.fill();
         } else if (mode === 'chips') {
           // Draw circle (chip)
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size, 0, Math.PI * 2);
-          ctx.fill();
+          ctx!.beginPath();
+          ctx!.arc(p.x, p.y, p.size, 0, Math.PI * 2);
+          ctx!.fill();
           // Inner ring
-          ctx.strokeStyle = 'rgba(255,255,255,0.3)';
-          ctx.lineWidth = 1;
-          ctx.beginPath();
-          ctx.arc(p.x, p.y, p.size * 0.6, 0, Math.PI * 2);
-          ctx.stroke();
+          ctx!.strokeStyle = 'rgba(255,255,255,0.3)';
+          ctx!.lineWidth = 1;
+          ctx!.beginPath();
+          ctx!.arc(p.x, p.y, p.size * 0.6, 0, Math.PI * 2);
+          ctx!.stroke();
         } else {
           // Confetti rectangle
-          ctx.translate(p.x, p.y);
-          ctx.rotate(p.life * 0.01 * (p.vx > 0 ? 1 : -1));
-          ctx.fillRect(-p.size / 2, -p.size * 0.3, p.size, p.size * 0.6);
+          ctx!.translate(p.x, p.y);
+          ctx!.rotate(p.life * 0.01 * (p.vx > 0 ? 1 : -1));
+          ctx!.fillRect(-p.size / 2, -p.size * 0.3, p.size, p.size * 0.6);
         }
 
-        ctx.restore();
+        ctx!.restore();
       });
 
       if (elapsed < duration && aliveCount > 0) {
@@ -288,14 +309,18 @@ export function ParticleSystem({
       }
     };
 
-    // ANIMATION AUDIT 2026-08-27 (multi-table): a background table is
-    // display:none, not unmounted — its canvas can paint nothing, yet the
-    // rAF loop still burned frames for the whole burst on every hidden
-    // table. If the canvas has no client rects (hidden ancestor), skip the
-    // draw loop entirely; the wall-clock backstop below still completes the
-    // burst on schedule so the parent's gating state clears.
-    const hiddenTable = canvas.getClientRects().length === 0;
-    if (!hiddenTable) {
+    onVisibilityChange = () => {
+      if (completed || typeof document === 'undefined' || document.hidden) return;
+      if (animFrameRef.current === 0) {
+        lastTimeRef.current = performance.now();
+        animFrameRef.current = requestAnimationFrame(animate);
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibilityChange);
+    }
+
+    if (typeof document === 'undefined' || !document.hidden) {
       animFrameRef.current = requestAnimationFrame(animate);
     }
 
@@ -307,8 +332,13 @@ export function ParticleSystem({
     return () => {
       clearTimeout(safety);
       completed = true;
+      if (onVisibilityChange && typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibilityChange);
+        onVisibilityChange = null;
+      }
       if (animFrameRef.current) {
         cancelAnimationFrame(animFrameRef.current);
+        animFrameRef.current = 0;
       }
     };
     // onComplete/mode intentionally omitted — onComplete lives in a ref and mode

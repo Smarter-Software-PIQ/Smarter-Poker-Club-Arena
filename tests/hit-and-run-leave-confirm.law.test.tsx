@@ -154,9 +154,7 @@ describe('every leave door asks first (TablePage source pins)', () => {
     expect(tab.indexOf('await handsOwedBeforeLeave()')).toBeLessThan(
       tab.indexOf('stopLightningForLeave()')
     );
-    expect(page).toContain(
-      'hitRunConfirmedRef.current = true;\n          await handleLeaveTable();'
-    );
+    expect(page).toMatch(/hitRunConfirmedRef\.current = true;\s+await handleLeaveTable\(\);/);
     expect(page).toContain(
       'const confirmedHandCount = finalChoice?.confirmed ?? hitRunConfirmedRef.current;'
     );
