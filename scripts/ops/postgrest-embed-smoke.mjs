@@ -22,7 +22,10 @@ export function buildEmbedProbeHeaders(apiKey) {
 export const CRITICAL_EMBED_PROBES = [
   {
     name: 'tournament_players_public -> profiles!user_id',
-    path: '/rest/v1/tournament_players_public?select=id,profile:profiles!user_id(player_number)&limit=1',
+    // Filter by an indexed PK sentinel so PostgREST validates the FK embed
+    // during query planning in <5 ms instead of scanning millions of rows
+    // and hitting Postgres 57014 statement_timeout.
+    path: '/rest/v1/tournament_players_public?select=id,profile:profiles!user_id(player_number)&id=eq.00000000-0000-0000-0000-000000000000&limit=1',
   },
 ];
 

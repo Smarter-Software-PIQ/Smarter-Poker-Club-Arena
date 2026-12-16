@@ -167,7 +167,9 @@ export async function readFormerSlugClubId(
   clubIdParam: string,
   signal?: AbortSignal
 ): Promise<string | null> {
+  if (signal?.aborted) return null;
   if ((await hasSignedInSession()) === false) return null;
+  if (signal?.aborted) return null;
   const former = supabase
     .from('club_slug_history')
     .select('club_id')
@@ -175,6 +177,7 @@ export async function readFormerSlugClubId(
   const { data: formerRow, error: formerError } = await (
     signal ? former.abortSignal(signal) : former
   ).maybeSingle();
+  if (signal?.aborted) return null;
   if (formerError) {
     if ((formerError as { code?: string }).code === HISTORY_CLOSED_TO_THIS_CALLER) return null;
     throw formerError;
@@ -319,6 +322,9 @@ export async function resolveClubUUIDStrict(
   signal?: AbortSignal
 ): Promise<string> {
   const resolvedId = await resolveClubUUID(clubIdParam, signal);
+  if (signal?.aborted) {
+    throw signal.reason ?? new DOMException('The operation was aborted.', 'AbortError');
+  }
   if (!isUUID(resolvedId)) {
     throw new Error(`Club identity could not be resolved for "${clubIdParam}".`);
   }
