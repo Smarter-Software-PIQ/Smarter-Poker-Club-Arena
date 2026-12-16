@@ -581,7 +581,7 @@ export default function MemberManagementPage() {
         }
         let resolved: string;
         try {
-          resolved = await resolveClubUUIDStrict(clubId);
+          resolved = await resolveClubUUIDStrict(clubId, controller.signal);
         } catch (e) {
           if (e instanceof ClubNotFoundError) {
             if (live()) {

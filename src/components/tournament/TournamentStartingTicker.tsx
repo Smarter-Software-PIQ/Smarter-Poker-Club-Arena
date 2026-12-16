@@ -484,6 +484,7 @@ function TickerHost() {
       pending = false;
       const controller = new AbortController();
       activeRead = controller;
+      let firstFeedError: unknown = null;
       try {
         await runWithRequestDeadline(
           async (signal) => {
@@ -639,8 +640,10 @@ function TickerHost() {
             const failedKinds = new Set<TickerItem['kind']>();
 
             if (upcomingRes.error || myRegs === null) {
-              if (upcomingRes.error)
+              if (upcomingRes.error && !isCanceledTickerRequest(upcomingRes.error, signal)) {
                 reportError(upcomingRes.error, 'TournamentStartingTicker.fetchUpcoming');
+                firstFeedError ??= upcomingRes.error;
+              }
               failedKinds.add('starting_soon');
             } else {
               for (const t of (upcomingRes.data || []) as Record<string, unknown>[]) {
@@ -667,7 +670,10 @@ function TickerHost() {
             }
 
             if (overlayRes.error) {
-              reportError(overlayRes.error, 'TournamentStartingTicker.fetchOverlays');
+              if (!isCanceledTickerRequest(overlayRes.error, signal)) {
+                reportError(overlayRes.error, 'TournamentStartingTicker.fetchOverlays');
+                firstFeedError ??= overlayRes.error;
+              }
               failedKinds.add('overlays');
             } else {
               for (const announcement of rankOverlayAnnouncements(
@@ -680,10 +686,13 @@ function TickerHost() {
             }
 
             if (opsTournamentRes.error) {
-              reportError(
-                opsTournamentRes.error,
-                'TournamentStartingTicker.fetchOperationalTournaments'
-              );
+              if (!isCanceledTickerRequest(opsTournamentRes.error, signal)) {
+                reportError(
+                  opsTournamentRes.error,
+                  'TournamentStartingTicker.fetchOperationalTournaments'
+                );
+                firstFeedError ??= opsTournamentRes.error;
+              }
               failedKinds.add('registration_closing');
               failedKinds.add('guarantees');
               failedKinds.add('winner_results');
@@ -745,7 +754,10 @@ function TickerHost() {
             }
 
             if (opsTableRes.error) {
-              reportError(opsTableRes.error, 'TournamentStartingTicker.fetchTableOpenings');
+              if (!isCanceledTickerRequest(opsTableRes.error, signal)) {
+                reportError(opsTableRes.error, 'TournamentStartingTicker.fetchTableOpenings');
+                firstFeedError ??= opsTableRes.error;
+              }
               failedKinds.add('table_openings');
             }
             for (const row of (opsTableRes.error ? [] : opsTableRes.data || []) as Record<
@@ -773,7 +785,11 @@ function TickerHost() {
           },
           { signal: controller.signal }
         );
-        feedOutage.succeed();
+        if (firstFeedError) {
+          feedOutage.fail(firstFeedError);
+        } else {
+          feedOutage.succeed();
+        }
       } catch (e) {
         if (
           cancelled ||

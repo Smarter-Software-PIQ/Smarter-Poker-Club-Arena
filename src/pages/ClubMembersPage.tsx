@@ -594,7 +594,8 @@ export default function ClubMembersPage() {
       };
     }
 
-    void resolveClubUUIDStrict(routeClub)
+    const resolveController = new AbortController();
+    void resolveClubUUIDStrict(routeClub, resolveController.signal)
       .then(async (id) => {
         if (!active) return;
         const saved = user?.id ? await loadRosterWorkspace(user.id, id) : null;
@@ -645,6 +646,7 @@ export default function ClubMembersPage() {
         setResolvedClubId(id);
       })
       .catch((error) => {
+        if (!active || resolveController.signal.aborted) return;
         reportError(error, 'ClubMembersPage.resolveClub');
         if (active) {
           if (error instanceof ClubNotFoundError) setNotFound(true);
@@ -656,6 +658,7 @@ export default function ClubMembersPage() {
 
     return () => {
       active = false;
+      resolveController.abort();
     };
     // Each resolved account/club hydrates its own validated workspace.
     // eslint-disable-next-line react-hooks/exhaustive-deps
