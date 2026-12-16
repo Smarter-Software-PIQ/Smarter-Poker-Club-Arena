@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
@@ -91,4 +92,13 @@ describe('Bomb Pot finishes', () => {
     expect(query.update).toHaveBeenCalledTimes(1);
     expect(query.update).toHaveBeenCalledWith({ settings: { other: 1, bomb_pot_finishes: {} } });
   });
+});
+
+it('exposes the complete Bomb Pot projection to the live embed audit', () => {
+  const source = readFileSync('src/pages/club/TableBombSettingsPage.tsx', 'utf8');
+  const projection = source
+    .split(".from('tables')")[1]
+    .match(/\.select\(\s*(['"`])([\s\S]*?)\1/)?.[2];
+  expect(projection).toContain('club:clubs!fk_tables_club_id(');
+  expect(projection?.trim()).toMatch(/bomb_pot_announce_seconds$/);
 });
