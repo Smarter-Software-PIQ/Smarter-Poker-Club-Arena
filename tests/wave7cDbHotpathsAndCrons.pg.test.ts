@@ -2,13 +2,16 @@
  * Native PostgreSQL 17 behavioral & empty-schema rehearsal proof for Wave 7C:
  *   - supabase/migrations/20261216163000_wave7c_hotpath_indexes_crons_and_autovacuum.sql
  *   - supabase/migrations/20261216163100_wave7c_messenger_threads_and_continuity_batch.sql
+ *   - supabase/migrations/20261216194158_drop_invalid_cash_cluster_events_feeder_abandoned_stub.sql
  *
  * Proves natively on PostgreSQL 17:
- *   1. Verbatim empty-schema rehearsal of BOTH migrations (15 concurrent
+ *   1. Verbatim empty-schema rehearsal of ALL three migrations (14 concurrent
  *      indexes outside tx -> atomic BEGIN; ... COMMIT; with exact pre-image
  *      MD5s, post-image MD5s, ACL assertions, watched-guard declarations, and
- *      all 10 unwound DO $probe$ blocks -> both -- @live-proof: return true).
- *   2. All 15 concurrent indexes exist and are indisvalid/indisready/indislive.
+ *      all 10 unwound DO $probe$ blocks -> all -- @live-proof: return true),
+ *      plus fail-closed verification that the daily-maintenance stub drop
+ *      removes an invalid stub and refuses to drop a valid index.
+ *   2. All 14 concurrent indexes exist and are indisvalid/indisready/indislive.
  *   3. Scoped work_mem on the 4 analytical crons and all 13 autovacuum /
  *      fillfactor reloptions (preserving stricter existing settings).
  *   4. Cron batch-size command-only tuning (750 / 2500 / 200) leaves schedules
@@ -58,6 +61,13 @@ const MIG2_SQL = readFileSync(
   join(
     ROOT,
     'supabase/migrations/20261216163100_wave7c_messenger_threads_and_continuity_batch.sql'
+  ),
+  'utf8'
+);
+const MIG3_SQL = readFileSync(
+  join(
+    ROOT,
+    'supabase/migrations/20261216194158_drop_invalid_cash_cluster_events_feeder_abandoned_stub.sql'
   ),
   'utf8'
 );
@@ -317,6 +327,7 @@ describePg('Wave 7C native PostgreSQL 17 empty-schema rehearsal & behavioral pro
         kind text,
         at timestamptz DEFAULT now()
       );
+      CREATE INDEX cash_cluster_events_by_game ON public.cash_cluster_events (game_id, at DESC);
       CREATE TABLE public.cash_seat_moves (
         id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
         game_id uuid,
@@ -1149,10 +1160,10 @@ describePg('Wave 7C native PostgreSQL 17 empty-schema rehearsal & behavioral pro
     if (socketDir) rmSync(socketDir, { recursive: true, force: true });
   });
 
-  it('1. applies both Wave 7C migrations verbatim on an EMPTY schema-only DB (0 rows in every table) and passes both @live-proof checks', () => {
+  it('1. applies all three Wave 7C migrations verbatim on an EMPTY schema-only DB (0 rows in every table) and passes all @live-proof checks', () => {
     const split1 = splitConcurrentPreamble(MIG1_SQL);
     expect(split1.ok, split1.reason).toBe(true);
-    expect(split1.indexes).toHaveLength(15);
+    expect(split1.indexes).toHaveLength(14);
 
     // Run each CONCURRENTLY statement outside any transaction block (exact production applier behavior)
     for (const idx of split1.indexes) {
@@ -1164,10 +1175,25 @@ describePg('Wave 7C native PostgreSQL 17 empty-schema rehearsal & behavioral pro
     // Run Migration 2 BEGIN; ... COMMIT; verbatim (including preimage, post, and both unwound probes!)
     psql(MIG2_SQL);
 
-    // Execute both migrations' -- @live-proof: assertions on the empty DB
+    // Run Migration 3 (daily-maintenance invalid-stub cleanup) verbatim on empty DB where stub is absent
+    psql(MIG3_SQL);
+
+    // Prove Migration 3 fails closed when idx_cash_cluster_events_feeder_abandoned is VALID
+    psql(
+      `CREATE INDEX idx_cash_cluster_events_feeder_abandoned ON public.cash_cluster_events (game_id, at DESC) WHERE kind = 'feeder_abandoned';`
+    );
+    const refuseValid = psqlRaw(MIG3_SQL);
+    expect(refuseValid.status).not.toBe(0);
+    expect(refuseValid.stderr).toContain('refusing_to_drop_valid_index');
+
+    // Clean up test-created valid index via DROP so empty DB stays clean
+    psql(`DROP INDEX public.idx_cash_cluster_events_feeder_abandoned;`);
+
+    // Execute all three migrations' -- @live-proof: assertions on the empty DB
     for (const [label, sql] of [
       ['Migration 1', MIG1_SQL],
       ['Migration 2', MIG2_SQL],
+      ['Migration 3', MIG3_SQL],
     ] as const) {
       const proofs = declaredProofs(sql);
       expect(proofs.length, `${label} must declare @live-proof`).toBeGreaterThanOrEqual(1);
