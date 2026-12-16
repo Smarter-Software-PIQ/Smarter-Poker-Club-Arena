@@ -41,7 +41,57 @@ interface TriggerResult {
 // ════════════════════════════════════════════════════════════════════════════════════
 // SERVICE
 // ════════════════════════════════════════════════════════════════════════════════════
+const MAX_WINS_CACHE_USERS = 256;
+
 class AchievementTriggerServiceClass {
+  /** Per-user promise queue so concurrent multi-table hands never clobber player_stats RMW. */
+  private handCompleteQueueByUser = new Map<string, Promise<void>>();
+  /** Bounded per-user win count seeded from training_user_achievements (wins_10/100/1000). */
+  private winsCountByUser = new Map<string, number>();
+
+  clearSessionCaches(): void {
+    this.winsCountByUser.clear();
+  }
+
+  private cacheUserWins(userId: string, wins: number): void {
+    this.winsCountByUser.delete(userId);
+    if (this.winsCountByUser.size >= MAX_WINS_CACHE_USERS) {
+      const oldest = this.winsCountByUser.keys().next().value;
+      if (oldest !== undefined) this.winsCountByUser.delete(oldest);
+    }
+    this.winsCountByUser.set(userId, wins);
+  }
+
+  /**
+   * Read the player's real cumulative win progress from `training_user_achievements`
+   * once per session (player_stats has no hands_won/total_wins column in Postgres).
+   */
+  private async resolveCurrentWins(userId: string): Promise<{ count: number; ok: boolean }> {
+    const cached = this.winsCountByUser.get(userId);
+    if (cached !== undefined) return { count: cached, ok: true };
+    try {
+      const { data: rows, error } = await supabase
+        .from('training_user_achievements')
+        .select('achievement_id, progress')
+        .eq('user_id', userId)
+        .in('achievement_id', ['wins_10', 'wins_100', 'wins_1000']);
+      if (error) {
+        reportError(error, 'AchievementTriggerService.resolveCurrentWins');
+        return { count: 0, ok: false };
+      }
+      let maxWins = 0;
+      if (Array.isArray(rows)) {
+        for (const row of rows as Array<{ progress?: unknown }>) {
+          const p = Number(row?.progress);
+          if (Number.isFinite(p) && p > maxWins) maxWins = Math.floor(p);
+        }
+      }
+      return { count: maxWins, ok: true };
+    } catch {
+      return { count: 0, ok: false };
+    }
+  }
+
   /**
    * Process a completed hand and check for achievements
    * Called after HAND_COMPLETE (HandPersistenceService was deleted 2026-08-29; the engine owns hand persistence)
@@ -53,6 +103,32 @@ class AchievementTriggerServiceClass {
       potSize: number;
       showdown: boolean;
       /** The club that dealt the hand. `player_stats` is keyed per club. */
+      clubId?: string;
+    }
+  ): Promise<TriggerResult> {
+    const prev = this.handCompleteQueueByUser.get(userId) ?? Promise.resolve();
+    let runResult: TriggerResult = { triggeredAchievements: [], diamondsAwarded: 0 };
+    const current = prev
+      .catch(() => {})
+      .then(async () => {
+        runResult = await this.processHandComplete(userId, handData);
+      });
+    const tail = current.finally(() => {
+      if (this.handCompleteQueueByUser.get(userId) === tail) {
+        this.handCompleteQueueByUser.delete(userId);
+      }
+    });
+    this.handCompleteQueueByUser.set(userId, tail);
+    await current;
+    return runResult;
+  }
+
+  private async processHandComplete(
+    userId: string,
+    handData: {
+      won: boolean;
+      potSize: number;
+      showdown: boolean;
       clubId?: string;
     }
   ): Promise<TriggerResult> {
@@ -80,9 +156,12 @@ class AchievementTriggerServiceClass {
       result.triggeredAchievements.push(ach);
     }
 
-    // 2. If won, check win achievements
+    // 2. If won, check win achievements against real cumulative wins (not hardcoded 0)
     if (handData.won) {
-      const winsResult = await achievementService.checkWins(userId, userProgress.totalWins + 1);
+      const winState = await this.resolveCurrentWins(userId);
+      const nextWins = winState.count + 1;
+      const winsResult = await achievementService.checkWins(userId, nextWins);
+      if (winState.ok) this.cacheUserWins(userId, nextWins);
       for (const ach of winsResult) {
         result.triggeredAchievements.push(ach);
       }
@@ -132,12 +211,17 @@ class AchievementTriggerServiceClass {
     // after hand-history persistence; the browser never writes economy state.
 
     // 6. Bump any active 'hand_grinder' friend challenges (most hands wins).
-    supabase
-      .rpc('fn_bump_friend_challenge_progress', { p_challenge_type: 'hand_grinder', p_amount: 1 })
+    void Promise.resolve(
+      supabase.rpc('fn_bump_friend_challenge_progress', {
+        p_challenge_type: 'hand_grinder',
+        p_amount: 1,
+      })
+    )
       .then(({ error }) => {
         if (error)
           console.debug('[AchievementTrigger] friend-challenge bump failed:', error.message);
-      });
+      })
+      .catch(() => {});
 
     return result;
   }
@@ -464,4 +548,16 @@ class AchievementTriggerServiceClass {
 }
 
 export const achievementTriggerService = new AchievementTriggerServiceClass();
+
+/** Test-only reset for per-user session win caches. */
+export function __resetAchievementTriggerCacheForTests(): void {
+  achievementTriggerService.clearSessionCaches();
+}
+
+if (typeof masterBus?.subscribe === 'function') {
+  masterBus.subscribe('AUTH_STATE_CHANGED', () => {
+    achievementTriggerService.clearSessionCaches();
+  });
+}
+
 export default achievementTriggerService;

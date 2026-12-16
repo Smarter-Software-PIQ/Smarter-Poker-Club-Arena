@@ -1,4 +1,5 @@
 import { supabase } from '../lib/supabase';
+import { masterBus } from '../core/MasterBus';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
 import {
   computeRosterRetryDelay,
@@ -29,6 +30,15 @@ interface InFlightStandingsEntry {
 /** Max age of an in-flight read that concurrent callers may coalesce onto. */
 const IN_FLIGHT_DEDUP_TTL_MS = 10_000;
 const inFlightStandings = new Map<string, InFlightStandingsEntry>();
+
+if (typeof masterBus?.subscribe === 'function') {
+  masterBus.subscribe('AUTH_STATE_CHANGED', () => {
+    for (const entry of inFlightStandings.values()) {
+      entry.controller.abort();
+    }
+    inFlightStandings.clear();
+  });
+}
 
 export function waitForTransientReadRetry(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) {
@@ -77,8 +87,8 @@ async function fetchTournamentStandingsPages(
   for (;;) {
     let result;
     for (let attempt = 0; attempt < 2; attempt += 1) {
-      const query = buildPageQuery();
       try {
+        const query = buildPageQuery();
         result = await runWithRequestDeadline((requestSignal) => query.abortSignal(requestSignal), {
           signal,
         });
@@ -175,11 +185,17 @@ export async function readTournamentStandings(
         includeExactCount,
         controller.signal,
         options
-      ).finally(() => {
-        if (inFlightStandings.get(dedupKey) === created) {
-          inFlightStandings.delete(dedupKey);
-        }
-      }),
+      )
+        .catch((error) => ({
+          data: null,
+          error: error instanceof Error ? error : new Error(String(error)),
+          count: null,
+        }))
+        .finally(() => {
+          if (inFlightStandings.get(dedupKey) === created) {
+            inFlightStandings.delete(dedupKey);
+          }
+        }),
     };
     inFlightStandings.set(dedupKey, created);
     entry = created;
@@ -188,8 +204,16 @@ export async function readTournamentStandings(
   activeEntry.refCount += 1;
 
   if (!signal) {
-    const result = await activeEntry.promise;
-    return { ...result, data: result.data ? [...result.data] : null };
+    try {
+      const result = await activeEntry.promise;
+      return { ...result, data: result.data ? [...result.data] : null };
+    } catch (error) {
+      return {
+        data: null,
+        error: error instanceof Error ? error : new Error(String(error)),
+        count: null,
+      };
+    }
   }
 
   return new Promise<StandingsReadResult>((resolve) => {
@@ -211,11 +235,23 @@ export async function readTournamentStandings(
       });
     };
     signal.addEventListener('abort', onAbort, { once: true });
-    void activeEntry.promise.then((result) => {
-      if (settled) return;
-      settled = true;
-      signal.removeEventListener('abort', onAbort);
-      resolve({ ...result, data: result.data ? [...result.data] : null });
-    });
+    void activeEntry.promise.then(
+      (result) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        resolve({ ...result, data: result.data ? [...result.data] : null });
+      },
+      (error) => {
+        if (settled) return;
+        settled = true;
+        signal.removeEventListener('abort', onAbort);
+        resolve({
+          data: null,
+          error: error instanceof Error ? error : new Error(String(error)),
+          count: null,
+        });
+      }
+    );
   });
 }
