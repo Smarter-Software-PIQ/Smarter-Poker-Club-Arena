@@ -1,3 +1,4 @@
+import { basename } from 'node:path';
 import { isMainThread, parentPort, workerData } from 'node:worker_threads';
 import { HorseDecisionJournalStore, horseJournalCapacityReason } from './store.js';
 import { horseJournalFailureKind } from './failure.js';
@@ -24,12 +25,12 @@ try {
   // Only an enforcing governor (MEMORY_GOVERNOR_MODE=enforce) may bound the
   // ring; observe mode leaves the configured allocation alone.
   const pressureTrimEnabled = journalPressureTrimEnabled(process.env);
-  const shardIndex =
-    typeof workerData?.shardIndex === 'number' &&
-    Number.isSafeInteger(workerData.shardIndex) &&
-    workerData.shardIndex >= 0
-      ? workerData.shardIndex
-      : 0;
+  const archiveBase =
+    typeof workerData?.archive?.directory === 'string'
+      ? basename(workerData.archive.directory)
+      : '';
+  const shardMatch = /^archive-shard-([1-9][0-9]*)$/.exec(archiveBase);
+  const shardIndex = shardMatch ? Number(shardMatch[1]) : 0;
   port.on('message', (message: unknown) => {
     if (message && typeof message === 'object' && 'type' in message && message.type === 'STOP') {
       try {

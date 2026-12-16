@@ -1538,9 +1538,8 @@ const journalWriterEntry = (): URL =>
   );
 const spawnJournalWriter = (
   directory: string,
-  archive: ReturnType<typeof runtimeHorseJournalArchiveOptions>,
-  shardIndex = 0
-): Worker => new Worker(journalWriterEntry(), { workerData: { directory, archive, shardIndex } });
+  archive: ReturnType<typeof runtimeHorseJournalArchiveOptions>
+): Worker => new Worker(journalWriterEntry(), { workerData: { directory, archive } });
 /** Create this shard's writer thread now, at the calling thread's CURRENT
  * priority, for startHorseDecisionJournal to adopt. Call it before lowering
  * the thread's priority. A no-op without a journal directory, and never
@@ -1556,7 +1555,7 @@ export function prespawnHorseDecisionJournalWriter(shard?: { index: number }): v
     // writer that failed before adoption is replaced by the publisher's own
     // watchdog, exactly as a writer that fails at any other time.
     const onError = () => {};
-    const worker = spawnJournalWriter(directory, archive, shard?.index ?? 0);
+    const worker = spawnJournalWriter(directory, archive);
     worker.on('error', onError);
     prespawned = { worker, directory, archive: JSON.stringify(archive), onError };
   } catch {
@@ -1594,7 +1593,7 @@ export function startHorseDecisionJournal(shard?: { index: number }): void {
   try {
     const archive = runtimeHorseJournalWriterArchiveOptions(directory, process.env, shard);
     const batchCoalesceMs = runtimeHorseJournalBatchCoalesceMs(process.env);
-    const createWriter = () => spawnJournalWriter(directory, archive, shard?.index ?? 0);
+    const createWriter = () => spawnJournalWriter(directory, archive);
     // `lifecycle` says only that construction did not throw. A writer module
     // that cannot load fails later, as an event; the publisher reports that as
     // start_failed and moves the lifecycle with it.
