@@ -126,106 +126,6 @@ afterEach(() => {
     Promise.resolve({ data: null, error: null })) as never);
 });
 
-describe('accepted events are independent of new-plan readiness', () => {
-  it.each(['planned', 'tested', 'unknown'])(
-    'keeps the accepted bag visible with registry %s',
-    async (state) => {
-      answer(state === 'unknown' ? null : [capability(state, false)], baggedView);
-      mount();
-      expect(await screen.findByText('Your Bag')).toBeTruthy();
-      expect(screen.getByText('Day 2 Starts Sat 12:00 PM CDT')).toBeTruthy();
-      expect(vi.mocked(supabase.rpc)).toHaveBeenCalledWith('fn_tournament_stage_view', {
-        p_tournament_id: T,
-      });
-      expect(vi.mocked(supabase.rpc)).not.toHaveBeenCalledWith(
-        'fn_operator_seal_stage_plan',
-        expect.anything()
-      );
-      expect(navigateSpy).not.toHaveBeenCalled();
-    }
-  );
-
-  it('shows nothing for an event with no sealed plan, even with the capability on', async () => {
-    answer([capability('deployed', true)], {
-      ok: true,
-      tournament_id: T,
-      status: 'RUNNING',
-      plan: null,
-    });
-    const { container } = mount('RUNNING');
-    await waitFor(() =>
-      expect(vi.mocked(supabase.rpc)).toHaveBeenCalledWith('fn_tournament_stage_view', {
-        p_tournament_id: T,
-      })
-    );
-    await Promise.resolve();
-    expect(container.textContent).toBe('');
-  });
-});
-
-describe('a bagged event', () => {
-  it('prints the schedule in the plan zone, only the caller bag, and the leaders', async () => {
-    answer([capability('deployed', true)], { ...baggedView, my_seat: resumedView.my_seat });
-    mount();
-    expect(await screen.findByText('Stage Schedule')).toBeTruthy();
-    expect(screen.getByText('Day 1 Complete')).toBeTruthy();
-    expect(screen.getByText('Day 2 Starts Sat 12:00 PM CDT')).toBeTruthy();
-    expect(screen.getByText('Ends After Level 12')).toBeTruthy();
-    expect(screen.getByText('6 Players Advanced')).toBeTruthy();
-    expect(screen.getByText('Your Bag')).toBeTruthy();
-    expect(screen.getByText(`${(12000).toLocaleString()} Chips`)).toBeTruthy();
-    expect(screen.getByText('Bounty 100')).toBeTruthy();
-    expect(screen.getByText('Lucky Seven')).toBeTruthy();
-    expect(screen.getByText((20000).toLocaleString())).toBeTruthy();
-    expect(screen.queryByText('Open Table')).toBeNull();
-    expect(document.body.textContent).not.toContain(String.fromCharCode(0x2014));
-  });
-});
-
-describe('the Day 2 seat never moves the player', () => {
-  it('names the chair and navigates only when Open Table is tapped', async () => {
-    answer([capability('production_verified', true)], resumedView);
-    mount('RUNNING');
-    expect(await screen.findByText('Your Day 2 Seat')).toBeTruthy();
-    expect(screen.queryByText('Your Bag')).toBeNull();
-    expect(screen.getByText('Table 4, Seat 7')).toBeTruthy();
-    // Rendering, re-reading and waiting never navigate.
-    await Promise.resolve();
-    expect(navigateSpy).not.toHaveBeenCalled();
-    fireEvent.click(screen.getByRole('button', { name: 'Open Table' }));
-    expect(navigateSpy).toHaveBeenCalledTimes(1);
-    expect(navigateSpy).toHaveBeenCalledWith('/table/d2000000-0000-4000-8000-000000000001');
-    // The leaders are a between-days list; once Day 2 runs they are gone.
-    expect(screen.queryByText('Chip Leaders')).toBeNull();
-  });
-});
-
-it('rejects a seat response for another tournament', async () => {
-  answer([capability('deployed', true)], { ...resumedView, tournament_id: 'other' });
-  const { readTournamentStageView } = await import('../../src/services/TournamentStageService');
-  expect(await readTournamentStageView(T)).toEqual({
-    status: 'unknown',
-    reason: 'tournament_mismatch',
-  });
-});
-
-it('keeps the assigned table available during final hands but rejects another day’s seat', async () => {
-  answer([capability('deployed', true)], {
-    ...resumedView,
-    current_stage: { ...resumedView.current_stage, state: 'day_ending' },
-  });
-  mount('RUNNING');
-  expect(await screen.findByText('Open Table')).toBeTruthy();
-  cleanup();
-  answer([capability('deployed', true)], {
-    ...resumedView,
-    my_seat: { ...resumedView.my_seat, stage_no: 1 },
-  });
-  mount('RUNNING');
-  expect(await screen.findByText('Stage Schedule')).toBeTruthy();
-  expect(screen.queryByText('Open Table')).toBeNull();
-});
-
 const qualifierPage = (offset = 0) => ({
   ok: true,
   tournament_id: T,
@@ -335,4 +235,104 @@ it('discards a delayed page when the disclosure is closed and access is later de
   });
   expect(restriction).toBeVisible();
   expect(screen.queryByText('Player 1')).toBeNull();
+});
+
+describe('accepted events are independent of new-plan readiness', () => {
+  it.each(['planned', 'tested', 'unknown'])(
+    'keeps the accepted bag visible with registry %s',
+    async (state) => {
+      answer(state === 'unknown' ? null : [capability(state, false)], baggedView);
+      mount();
+      expect(await screen.findByText('Your Bag')).toBeTruthy();
+      expect(screen.getByText('Day 2 Starts Sat 12:00 PM CDT')).toBeTruthy();
+      expect(vi.mocked(supabase.rpc)).toHaveBeenCalledWith('fn_tournament_stage_view', {
+        p_tournament_id: T,
+      });
+      expect(vi.mocked(supabase.rpc)).not.toHaveBeenCalledWith(
+        'fn_operator_seal_stage_plan',
+        expect.anything()
+      );
+      expect(navigateSpy).not.toHaveBeenCalled();
+    }
+  );
+
+  it('shows nothing for an event with no sealed plan, even with the capability on', async () => {
+    answer([capability('deployed', true)], {
+      ok: true,
+      tournament_id: T,
+      status: 'RUNNING',
+      plan: null,
+    });
+    const { container } = mount('RUNNING');
+    await waitFor(() =>
+      expect(vi.mocked(supabase.rpc)).toHaveBeenCalledWith('fn_tournament_stage_view', {
+        p_tournament_id: T,
+      })
+    );
+    await Promise.resolve();
+    expect(container.textContent).toBe('');
+  });
+});
+
+describe('a bagged event', () => {
+  it('prints the schedule in the plan zone, only the caller bag, and the leaders', async () => {
+    answer([capability('deployed', true)], { ...baggedView, my_seat: resumedView.my_seat });
+    mount();
+    expect(await screen.findByText('Stage Schedule')).toBeTruthy();
+    expect(screen.getByText('Day 1 Complete')).toBeTruthy();
+    expect(screen.getByText('Day 2 Starts Sat 12:00 PM CDT')).toBeTruthy();
+    expect(screen.getByText('Ends After Level 12')).toBeTruthy();
+    expect(screen.getByText('6 Players Advanced')).toBeTruthy();
+    expect(screen.getByText('Your Bag')).toBeTruthy();
+    expect(screen.getByText(`${(12000).toLocaleString()} Chips`)).toBeTruthy();
+    expect(screen.getByText('Bounty 100')).toBeTruthy();
+    expect(screen.getByText('Lucky Seven')).toBeTruthy();
+    expect(screen.getByText((20000).toLocaleString())).toBeTruthy();
+    expect(screen.queryByText('Open Table')).toBeNull();
+    expect(document.body.textContent).not.toContain(String.fromCharCode(0x2014));
+  });
+});
+
+describe('the Day 2 seat never moves the player', () => {
+  it('names the chair and navigates only when Open Table is tapped', async () => {
+    answer([capability('production_verified', true)], resumedView);
+    mount('RUNNING');
+    expect(await screen.findByText('Your Day 2 Seat')).toBeTruthy();
+    expect(screen.queryByText('Your Bag')).toBeNull();
+    expect(screen.getByText('Table 4, Seat 7')).toBeTruthy();
+    // Rendering, re-reading and waiting never navigate.
+    await Promise.resolve();
+    expect(navigateSpy).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole('button', { name: 'Open Table' }));
+    expect(navigateSpy).toHaveBeenCalledTimes(1);
+    expect(navigateSpy).toHaveBeenCalledWith('/table/d2000000-0000-4000-8000-000000000001');
+    // The leaders are a between-days list; once Day 2 runs they are gone.
+    expect(screen.queryByText('Chip Leaders')).toBeNull();
+  });
+});
+
+it('rejects a seat response for another tournament', async () => {
+  answer([capability('deployed', true)], { ...resumedView, tournament_id: 'other' });
+  const { readTournamentStageView } = await import('../../src/services/TournamentStageService');
+  expect(await readTournamentStageView(T)).toEqual({
+    status: 'unknown',
+    reason: 'tournament_mismatch',
+  });
+});
+
+it('keeps the assigned table available during final hands but rejects another day’s seat', async () => {
+  answer([capability('deployed', true)], {
+    ...resumedView,
+    current_stage: { ...resumedView.current_stage, state: 'day_ending' },
+  });
+  mount('RUNNING');
+  expect(await screen.findByText('Open Table')).toBeTruthy();
+  cleanup();
+  answer([capability('deployed', true)], {
+    ...resumedView,
+    my_seat: { ...resumedView.my_seat, stage_no: 1 },
+  });
+  mount('RUNNING');
+  expect(await screen.findByText('Stage Schedule')).toBeTruthy();
+  expect(screen.queryByText('Open Table')).toBeNull();
 });
