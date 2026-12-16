@@ -6,7 +6,8 @@ production functions loaded from their newest migration, the capability
 registry and the four multi-day foundation migrations are taken from
 scripts/ci/test-multi-day-stage-foundation.py itself (imported, never
 re-typed), so the two harnesses cannot drift apart. On top of that fixture
-this harness installs 20260924063656 and 20261216182322 and proves, as a signed-in browser
+this harness installs 20260924063656, 20261216182322 and 20261216200206,
+then proves, as a signed-in browser
 caller (role authenticated, a JWT subject and a session id):
 
   - who may call: anon and service_role are refused by the grants; a caller
@@ -24,6 +25,8 @@ caller (role authenticated, a JWT subject and a session id):
     own stack and bounty head and no other player's id; the only thing about
     other players is the top-10 chip leaders by display name; a horse reads
     and is read exactly like a human;
+  - the separate names-only qualification list is limited to a visible
+    event's participants and operators, before and after consuming seats;
   - the Day 2 seat: once resumed, the view reports the caller's own live
     chair, and nobody else's.
 
@@ -54,6 +57,8 @@ spec.loader.exec_module(F)
 MIG = F.MIG
 CANDIDATE = '20260924063656_multi_day_stage_view_and_operator_doors.sql'
 SAFETY = '20261216182322_multi_day_accepted_custody_and_stack_evidence.sql'
+QUALIFIERS = '20261216200206_stage_qualifiers_are_visible_only_to_players_and_operators.sql'
+ELIMINATED = 'e1000000-0000-4000-8000-000000000099'
 LEGACY = 'a1000000-0000-4000-8000-0000000000aa'
 T1, T2, T4, CLUB = F.T1, F.T2, F.T4, F.CLUB
 USERS, HORSE, STACKS = F.USERS, F.HORSE, F.STACKS
@@ -108,6 +113,11 @@ def as_user(c, uid, call, session=SESSION, error=None):
 
 def view(c, uid, tournament=T1, session=SESSION):
     return as_user(c, uid, "public.fn_tournament_stage_view('%s')" % tournament, session)
+
+
+def qualifiers(c, uid, stage=1, offset=0, tournament=T1, session=SESSION):
+    return as_user(c, uid, "public.fn_tournament_stage_qualifiers('%s',%d,%d)" % (
+        tournament, stage, offset), session)
 
 
 def seal(c, uid, tournament, plan, session=SESSION, error=None):
@@ -222,6 +232,16 @@ def run_all(c, capability):
         c.psql("SET ROLE %s; SELECT public.fn_can_continue_multi_day('%s');" % (role, LEGACY), error='permission denied')
     ok('continuation_is_private_and_all_installed_proofs_hold', '%d proof(s)' % len(proofs))
 
+    source = (MIG / QUALIFIERS).read_text()
+    c.psql(source)
+    proofs = re.findall(r'^-- @live-proof: (.+?)\s*$', source, re.M)
+    assert proofs
+    for proof in proofs:
+        assert c.val('SELECT (%s)::text' % proof) == 'true', proof
+    for role in ('anon', 'service_role'):
+        c.psql("SET ROLE %s; SELECT public.fn_tournament_stage_qualifiers('%s',1);" % (role, T1),
+               error='permission denied')
+
     c.psql("INSERT INTO auth.sessions VALUES ('%s');" % SESSION)
     c.psql("INSERT INTO public.harness_game_creators VALUES ('%s','%s');" % (CLUB, OPERATOR))
     for uid in USERS + [OPERATOR, RAILBIRD]:
@@ -238,6 +258,11 @@ def run_all(c, capability):
     ok('only_authenticated_may_call_and_the_service_rpcs_stay_closed', 'anon and service_role refused')
 
     # ---- no subject, dead session --------------------------------------------
+    assert qualifiers(c, None)['reason'] == 'not_authenticated'
+    assert qualifiers(c, USERS[0], session=DEAD_SESSION)['reason'] == 'not_authenticated'
+    assert qualifiers(c, OPERATOR, stage=0)['reason'] == 'invalid_request'
+    assert qualifiers(c, OPERATOR, stage=14)['reason'] == 'invalid_request'
+    assert qualifiers(c, OPERATOR, offset=-1)['reason'] == 'invalid_request'
     assert view(c, None) == {'ok': False, 'reason': 'not_authenticated'}
     assert view(c, USERS[0], session=DEAD_SESSION) == {'ok': False, 'reason': 'session_revoked'}
     seal(c, None, T1, PLAN, error='Authentication required')
@@ -330,10 +355,34 @@ def run_all(c, capability):
                                     'accepted': None, 'hand_number': None}], denied
     assert count(c, 'tournament_stage_bags') == '0'
     ok('missing_hand_evidence_refuses_bag_even_for_a_matching_stack')
+    assert qualifiers(c, OPERATOR)['reason'] == 'qualification_unavailable'
     bag = c.rpc(bag_call)
     assert bag['total_chips'] == sum(STACKS)
     assert c.rpc(bag_call)['replay'] is True
     assert bag['ok'] and bag['players'] == 6, bag
+
+    # No railbird, removed member, other tournament, or fabricated bag can
+    # supply authority. Source each name from its exact roster registration.
+    missing = {'ok': False, 'reason': 'tournament_not_found'}
+    assert qualifiers(c, OUTSIDER) == qualifiers(c, RAILBIRD) == missing
+    assert qualifiers(c, USERS[0], tournament=MISSING) == missing
+    assert qualifiers(c, USERS[0], tournament=T2) == missing
+    assert qualifiers(c, ELIMINATED) == missing
+    c.psql("INSERT INTO public.harness_game_readers VALUES ('%s','%s');" % (CLUB, ELIMINATED))
+    operator_list = qualifiers(c, OPERATOR)
+    assert operator_list == {'ok': True, 'tournament_id': T1, 'stage_no': 1,
+                             'target_stage_no': 2, 'total': 6, 'offset': 0,
+                             'qualifiers': [{'display_name': 'player%d' % i, 'is_self': False}
+                                            for i in range(6)]}, operator_list
+    assert qualifiers(c, ELIMINATED) == operator_list
+    assert qualifiers(c, OPERATOR, stage=2)['reason'] == 'qualification_unavailable'
+    for i, uid in enumerate(USERS):
+        expected = [{'display_name': 'player%d' % n, 'is_self': n == i} for n in range(6)]
+        assert qualifiers(c, uid) == {**operator_list, 'qualifiers': expected}
+        for offset in (3, 6):
+            assert qualifiers(c, uid, offset=offset) == {
+                **operator_list, 'offset': offset, 'qualifiers': expected[offset:]}
+    ok('qualifier_names_require_event_access_and_durable_rights', 'no identifiers, chips, ranks, roles or seats')
 
     order = sorted(range(6), key=lambda i: (-STACKS[i], 'player%d' % i))
     expected_leaders = [{'rank': n + 1, 'display_name': 'player%d' % i, 'stack': STACKS[i]} for n, i in enumerate(order)]
@@ -370,9 +419,11 @@ def run_all(c, capability):
         " SELECT '%s', 1, '%s', gen_random_uuid(), gen_random_uuid(), n, 0, '%s', gen_random_uuid(), 9"
         "   FROM generate_series(1, 6) n;"
         " SET LOCAL ROLE authenticated; SET LOCAL request.jwt.claims = '%s';"
+        " SELECT (public.fn_tournament_stage_qualifiers('%s',1))::text;"
         " SELECT (public.fn_tournament_stage_view('%s'))::text; ROLLBACK;"
-        % (T1, T1, bag['bag_id'], F.TABLES[0], claims(USERS[0]), T1))
-    padded = json.loads([line for line in out.splitlines() if line.startswith('{')][-1])
+        % (T1, T1, bag['bag_id'], F.TABLES[0], claims(USERS[0]), T1, T1))
+    durable, padded = [json.loads(line) for line in out.splitlines() if line.startswith('{')][-2:]
+    assert durable == qualifiers(c, USERS[0]), durable
     assert padded['bag']['players'] == 12, padded
     assert len(padded['chip_leaders']) == 10, padded
     assert [l['stack'] for l in padded['chip_leaders'][-4:]] == [6, 5, 4, 3], padded
@@ -437,6 +488,10 @@ def run_all(c, capability):
         for other in USERS:
             if other != uid:
                 assert other not in json.dumps(got)
+    assert qualifiers(c, OPERATOR) == operator_list
+    assert qualifiers(c, HORSE)['qualifiers'][5] == {'display_name': 'player5', 'is_self': True}
+    assert qualifiers(c, RAILBIRD) == missing
+    ok('qualified_names_survive_withdrawal_and_consumed_seats')
     assert view(c, RAILBIRD)['my_seat'] is None
     assert c.val("SELECT sum(stack) = %d FROM public.table_seats WHERE left_at IS NULL" % sum(STACKS)) == 't'
     assert c.val("SELECT public.fn_capability_available('tournament.multi_day.single_flight')") == 'f'

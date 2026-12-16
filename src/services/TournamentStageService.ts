@@ -1,8 +1,9 @@
 /**
- * The three multi-day RPCs a browser may call (migration 20260924063656):
+ * The browser-facing multi-day RPCs:
  *
  *   fn_tournament_stage_view      the day schedule, the caller's own bag and
  *                                 seat, and the post-bag chip leaders
+ *   fn_tournament_stage_qualifiers names only, for participants and operators
  *   fn_operator_seal_stage_plan   seal an event's day plan (operators)
  *   fn_operator_reschedule_stage  move a scheduled day's start (operators)
  *
@@ -12,7 +13,7 @@
  */
 import { supabase } from '../lib/supabase';
 import { runWithRequestDeadline } from '../utils/requestDeadline';
-import type { SealedStagePlanBody } from '../utils/multiDaySchedule';
+import { MAX_DAYS, type SealedStagePlanBody } from '../utils/multiDaySchedule';
 
 export type StageState =
   | 'planned'
@@ -214,6 +215,81 @@ function parseView(raw: Obj): TournamentStageView {
       };
     }),
   };
+}
+
+export const QUALIFIERS_PER_PAGE = 50;
+export type StageQualifiers =
+  | { status: 'ok'; total: number; players: { name: string; self: boolean }[] }
+  | { status: 'restricted' | 'unavailable' };
+
+/** The public top-ten chip leaders are not a qualification list. Use the
+ * caller-scoped entitlement projection, never an unfiltered player query. */
+export async function readStageQualifiers(
+  tournamentId: string,
+  stageNo: number,
+  offset: number,
+  expectedTotal: number | undefined,
+  signal: AbortSignal
+): Promise<StageQualifiers> {
+  const unavailable = { status: 'unavailable' } as const;
+  if (
+    !Number.isSafeInteger(stageNo) ||
+    stageNo < 1 ||
+    stageNo >= MAX_DAYS ||
+    !Number.isSafeInteger(offset) ||
+    offset < 0 ||
+    offset % QUALIFIERS_PER_PAGE !== 0
+  )
+    return unavailable;
+  try {
+    const { data, error } = await runWithRequestDeadline(
+      (s) =>
+        supabase
+          .rpc('fn_tournament_stage_qualifiers', {
+            p_tournament_id: tournamentId,
+            p_stage_no: stageNo,
+            p_offset: offset,
+          })
+          .abortSignal(s),
+      { signal }
+    );
+    if (error || !isObj(data)) return unavailable;
+    if (
+      data.ok === false &&
+      (data.reason === 'not_authenticated' || data.reason === 'tournament_not_found')
+    )
+      return { status: 'restricted' };
+    const total = int(data.total);
+    if (
+      data.ok !== true ||
+      data.tournament_id !== tournamentId ||
+      data.stage_no !== stageNo ||
+      data.target_stage_no !== stageNo + 1 ||
+      data.offset !== offset ||
+      total === null ||
+      !Number.isSafeInteger(total) ||
+      total <= offset ||
+      (expectedTotal !== undefined && total !== expectedTotal) ||
+      !Array.isArray(data.qualifiers) ||
+      data.qualifiers.length !== Math.min(QUALIFIERS_PER_PAGE, total - offset)
+    )
+      return unavailable;
+    const players: { name: string; self: boolean }[] = [];
+    for (const player of data.qualifiers) {
+      if (
+        !isObj(player) ||
+        typeof player.display_name !== 'string' ||
+        !player.display_name.trim() ||
+        typeof player.is_self !== 'boolean' ||
+        (player.is_self && players.some((p) => p.self))
+      )
+        return unavailable;
+      players.push({ name: player.display_name, self: player.is_self });
+    }
+    return { status: 'ok', total, players };
+  } catch {
+    return unavailable;
+  }
 }
 
 export async function readTournamentStageView(

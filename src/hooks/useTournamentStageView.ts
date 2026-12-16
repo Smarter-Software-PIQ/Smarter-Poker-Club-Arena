@@ -11,6 +11,8 @@ import { useCallback, useEffect, useState } from 'react';
 import { useUserStore } from '../stores/useUserStore';
 import {
   readTournamentStageView,
+  readStageQualifiers,
+  type StageQualifiers,
   type TournamentStageView,
 } from '../services/TournamentStageService';
 
@@ -130,4 +132,27 @@ export function useTournamentStageViews(
   }, [viewer, key]);
 
   return answer?.key === key && answer.viewer === viewer ? answer.views : {};
+}
+
+/** A page of names exists only while the caller has opened the disclosure.
+ * Never present another viewer's list during a refresh, navigation or logout. */
+export function useStageQualifiers(tournamentId: string, stageNo: number, total?: number) {
+  const viewer = useUserStore((state) => state.user?.id);
+  const [{ offset, nonce }, setPage] = useState({ offset: 0, nonce: 0 });
+  const key = JSON.stringify([viewer, tournamentId, stageNo, total, offset, nonce]);
+  const [answer, setAnswer] = useState<{ key: string; result: StageQualifiers }>();
+  useEffect(() => {
+    const controller = new AbortController();
+    void readStageQualifiers(tournamentId, stageNo, offset, total, controller.signal).then(
+      (result) => {
+        if (!controller.signal.aborted) setAnswer({ key, result });
+      }
+    );
+    return () => controller.abort();
+  }, [tournamentId, stageNo, offset, total, key]);
+  return {
+    result: answer?.key === key ? answer.result : undefined,
+    offset,
+    change: (next: number) => setPage((prev) => ({ offset: next, nonce: prev.nonce + 1 })),
+  };
 }

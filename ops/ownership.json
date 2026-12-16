@@ -345,6 +345,7 @@
       "paths": [
         "server/src/tournament/**",
         "scripts/tournament-schedules/**",
+        "scripts/ci/schema-manifest.d/multi-day-qualifiers.json",
         "docs/tournament-schedules/**",
         "ops/tournament-monitor/**",
         "scripts/ci/test-spin-cancellation-reporting-postgres.py",

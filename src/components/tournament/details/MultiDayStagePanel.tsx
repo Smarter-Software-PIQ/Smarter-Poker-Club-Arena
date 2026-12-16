@@ -12,9 +12,14 @@
  * Horses and humans read the same view: the leaders list is display names and
  * stacks, with no horse flag in the data to branch on (CLAUDE.md 10.5).
  */
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useTournamentStageView } from '../../../hooks/useTournamentStageView';
-import type { StageRow, StageState } from '../../../services/TournamentStageService';
+import { useTournamentStageView, useStageQualifiers } from '../../../hooks/useTournamentStageView';
+import {
+  QUALIFIERS_PER_PAGE,
+  type StageRow,
+  type StageState,
+} from '../../../services/TournamentStageService';
 import {
   dayCompleteLabel,
   formatStageStart,
@@ -57,6 +62,68 @@ function OpenTableButton({ tableId }: { tableId: string }) {
   );
 }
 
+type QualifierScope = { tournamentId: string; stageNo: number; total?: number };
+
+function QualifierList(scope: QualifierScope) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      className="md-stage__qualifiers"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>Day {scope.stageNo + 1} Qualified Players</summary>
+      {open && <QualifierPages {...scope} />}
+    </details>
+  );
+}
+
+function QualifierPages({ tournamentId, stageNo, total }: QualifierScope) {
+  const { offset, change, result } = useStageQualifiers(tournamentId, stageNo, total);
+  if (!result) return <p role="status">Checking Qualifications…</p>;
+  if (result.status === 'restricted')
+    return <p role="status">Available To Participants And Tournament Operators Only.</p>;
+  if (result.status !== 'ok')
+    return (
+      <>
+        <p role="alert">Qualified Players Unavailable.</p>
+        <button type="button" className="md-stage__open" onClick={() => change(offset)}>
+          Retry List
+        </button>
+      </>
+    );
+  const end = offset + result.players.length;
+  return (
+    <>
+      <p role="status">
+        Alphabetical · {(offset + 1).toLocaleString()} To {end.toLocaleString()} Of{' '}
+        {result.total.toLocaleString()}
+      </p>
+      <ul aria-label="Qualified Players">
+        {result.players.map((player, index) => (
+          <li key={offset + index}>
+            <bdi>{player.name}</bdi>
+            {player.self && <strong>You</strong>}
+          </li>
+        ))}
+      </ul>
+      {offset > 0 && (
+        <button
+          type="button"
+          className="md-stage__open"
+          onClick={() => change(offset - QUALIFIERS_PER_PAGE)}
+        >
+          Previous Players
+        </button>
+      )}
+      {end < result.total && (
+        <button type="button" className="md-stage__open" onClick={() => change(end)}>
+          Next Players
+        </button>
+      )}
+    </>
+  );
+}
+
 export default function MultiDayStagePanel({
   tournamentId,
   status,
@@ -68,6 +135,18 @@ export default function MultiDayStagePanel({
   if (!view || !view.plan) return null;
 
   const zone = view.plan.timeZone;
+  const single = view.plan.ruleVersion === 'multi-day-v1';
+  const sources = single
+    ? view.stages.filter(
+        (stage, index) =>
+          stage.stageNo === index + 1 &&
+          stage.dayNo === stage.stageNo &&
+          stage.stageNo < view.plan!.stageCount &&
+          (stage.state === 'bagged' || stage.state === 'closed') &&
+          stage.endAfterLevel !== null &&
+          view.stages[index + 1]?.stageNo === stage.stageNo + 1
+      )
+    : [];
   const bagged = isBaggedStatus(view.status);
   const next = view.nextStart;
   const headline = bagged
@@ -88,6 +167,11 @@ export default function MultiDayStagePanel({
           {nextLine}
         </p>
       )}
+      {single && (
+        <p className="md-stage__sub">
+          Single Flight · Survive The Final Hands Of Each Day To Carry Your Stack Into The Next Day.
+        </p>
+      )}
       <ol className="md-stage__days">
         {view.stages.map((stage) => (
           <li key={stage.stageNo} className="md-stage__day">
@@ -98,19 +182,30 @@ export default function MultiDayStagePanel({
         ))}
       </ol>
 
-      {view.mySeat && (
-        <div className="md-stage__seat">
-          <span className="md-stage__label">
-            Your Day {view.mySeat.dayNo.toLocaleString()} Seat
-          </span>
-          <span className="md-stage__value">
-            {view.mySeat.tableName ?? 'Your Table'}, Seat {view.mySeat.seatNumber.toLocaleString()}
-          </span>
-          <OpenTableButton tableId={view.mySeat.tableId} />
-        </div>
+      {bagged && view.bag && view.bag.stageNo === view.currentStage?.stageNo && (
+        <p className="md-stage__next">
+          {view.bag.players.toLocaleString()} {view.bag.players === 1 ? 'Player' : 'Players'}{' '}
+          Advanced
+        </p>
       )}
 
-      {view.myBag && (
+      {view.status.toUpperCase() === 'RUNNING' &&
+        (view.currentStage?.state === 'running' || view.currentStage?.state === 'day_ending') &&
+        view.mySeat &&
+        view.mySeat.stageNo === view.currentStage.stageNo && (
+          <div className="md-stage__seat">
+            <span className="md-stage__label">
+              Your Day {view.mySeat.dayNo.toLocaleString()} Seat
+            </span>
+            <span className="md-stage__value">
+              {view.mySeat.tableName ?? 'Your Table'}, Seat{' '}
+              {view.mySeat.seatNumber.toLocaleString()}
+            </span>
+            <OpenTableButton tableId={view.mySeat.tableId} />
+          </div>
+        )}
+
+      {bagged && view.myBag && view.myBag.stageNo === view.currentStage?.stageNo && (
         <div className="md-stage__bag" aria-label="Your Bag">
           <span className="md-stage__label">Your Bag</span>
           <span className="md-stage__value">{view.myBag.stack.toLocaleString()} Chips</span>
@@ -134,6 +229,17 @@ export default function MultiDayStagePanel({
           </ol>
         </div>
       )}
+      {sources.map((stage) => {
+        const total = view.bag?.stageNo === stage.stageNo ? view.bag.players : undefined;
+        return (
+          <QualifierList
+            key={JSON.stringify([view.tournamentId, stage.stageNo, total])}
+            tournamentId={view.tournamentId}
+            stageNo={stage.stageNo}
+            total={total}
+          />
+        );
+      })}
     </section>
   );
 }
