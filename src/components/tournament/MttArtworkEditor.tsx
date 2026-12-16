@@ -1,4 +1,4 @@
-import { motionLayers } from './mttStyles';
+import { seasonalDesigns, seasonalDesign, motionLayers } from './mttStyles';
 import { featuredObjects, objectName } from './mttObjects';
 import { useUserStore } from '../../stores/useUserStore';
 import { mttTitle } from '../../utils/mttTitle';
@@ -347,6 +347,23 @@ export function MttArtworkEditor({
                 onChange={(e) => setConsent(e.target.checked)}
               />{' '}
               I Have Permission To Upload This Artwork Publicly.
+            </label>
+            <label>
+              Seasonal Collection
+              <select
+                value=""
+                onChange={(e) => {
+                  if (e.target.value)
+                    onChange(artworkDraft(seasonalDesign(value, Number(e.target.value))));
+                }}
+              >
+                <option value="">Choose A Design To Preview</option>
+                {seasonalDesigns.map(([name], i) => (
+                  <option key={name} value={i}>
+                    {name}
+                  </option>
+                ))}
+              </select>
             </label>
             <details>
               <summary>Design Layers</summary>

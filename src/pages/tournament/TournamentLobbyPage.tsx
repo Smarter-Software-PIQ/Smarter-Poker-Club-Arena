@@ -2,7 +2,7 @@ import { publicMttThumbnail } from '../../components/tournament/mttThumbnail';
 import { PreferenceSaveStatus } from '../../components/common/PreferenceSaveStatus';
 import { useMyTournamentBoard, type MyEntry } from './useMyTournamentBoard';
 import { tournamentSeatNavigationOptions } from '../../utils/tournamentEntryNavigation';
-import { mttTitle } from '../../utils/mttTitle';
+import { mttTitle, mttCaption } from '../../utils/mttTitle';
 import {
   calendarEntry,
   activeLobbyTableId,
@@ -225,6 +225,10 @@ function TournamentLobbyBoard() {
     const currentType = searchParams.get('type') as TournamentTypeFilter | null;
     if (currentType) setTypeFilter(currentType);
   }, [searchParams]);
+  const [captionLanguage, setCaptionLanguage] = usePlayerPreference(
+    'TournamentLobbyPage:captions',
+    ''
+  );
   const [searchQuery, setSearchQuery] = usePlayerPreference('TournamentLobbyPage:search', '');
   const [limits, setLimits] = usePlayerPreference('TournamentLobbyPage:limits', defaultLobbyLimits);
   const [smartFilter, setSmartFilter] = usePlayerPreference<TournamentSmartFilterId>(
@@ -962,6 +966,7 @@ function TournamentLobbyBoard() {
         if (
           !(t.name || '').toLowerCase().includes(query) &&
           !mttTitle(t).toLowerCase().includes(query) &&
+          !mttCaption(t, captionLanguage).toLowerCase().includes(query) &&
           !(t.gameType || '').toLowerCase().includes(query) &&
           !(t.clubName || '').toLowerCase().includes(query)
         ) {
@@ -1079,6 +1084,7 @@ function TournamentLobbyBoard() {
       !tournamentStartsWhenFull(tournament) &&
       start.getTime() > Date.now();
     const title = mttTitle(tournament, tournament.name);
+    const caption = mttCaption(tournament, captionLanguage);
     const exportStart = (reminder: boolean) => {
       const file = calendarEntry(
         tournament,
@@ -1100,6 +1106,11 @@ function TournamentLobbyBoard() {
     };
     return (
       <div key={tournament.id} className={styles.fadeInUp}>
+        {caption && (
+          <span className={styles.boardNote} lang={captionLanguage}>
+            {caption}
+          </span>
+        )}
         <TournamentLobbyCard
           unframed
           tournament={{
@@ -1454,6 +1465,14 @@ function TournamentLobbyBoard() {
             {Object.entries(limits).some(([k, v]) => k !== 'mine' && v) ? ' · Active' : ''}
           </summary>
           <div>
+            <label className={styles.searchField}>
+              Translated Titles For Known Events
+              <select value={captionLanguage} onChange={(e) => setCaptionLanguage(e.target.value)}>
+                <option value="">Original Only</option>
+                <option value="es">Spanish</option>
+                <option value="pt">Portuguese</option>
+              </select>
+            </label>
             {(
               [
                 ['minBuyIn', 'Min Buy-In'],

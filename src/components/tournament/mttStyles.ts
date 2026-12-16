@@ -132,3 +132,33 @@ export function automaticMotion(status: string, t: Record<string, unknown>) {
       return 1;
   }
 }
+
+// Presets only set display layers. The administrator can change them before saving.
+export const seasonalDesigns = [
+  ['January Ice', 'freeze', 87, 'ice', 9],
+  ['February Hearts', 'happy-hour-bounty', 88, 'ruby', 4],
+  ['March Emerald', 'free', 89, 'emerald', 6],
+  ['April Shower', 'library-003', 99, 'steel', 15],
+  ['May Crown', 'major', 21, 'bronze', 11],
+  ['June Sunshine', 'morning-free-buy', 78, 'gold', 21],
+  ['July Stars', 'library-018', 90, 'royal', 26],
+  ['August Islands', 'afternoon-free-buy', 55, 'ocean', 2],
+  ['September Classic', 'deep', 76, 'navy', 14],
+  ['October Moon', 'nightly', 77, 'midnight', 7],
+  ['November Gold', 'champion', 92, 'pearl', 20],
+  ['December Gifts', 'midnight-free-buy', 91, 'ice', 19],
+] as const;
+export function seasonalDesign(draft: MttArtworkDraft, index: number) {
+  const preset = seasonalDesigns[index];
+  if (!preset) return draft;
+  const [, theme, feature, accent, motion] = preset;
+  return {
+    ...draft,
+    imageUrl: undefined,
+    theme,
+    feature,
+    accent,
+    motion,
+    rotation: 'fixed' as const,
+  };
+}

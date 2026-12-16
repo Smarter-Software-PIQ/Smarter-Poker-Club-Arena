@@ -1,3 +1,4 @@
+import { isSatelliteEvent } from '../../../server/src/tournament/isSatelliteEvent';
 import { featuredObjects } from './mttObjects';
 import { tournamentRowUnitCents } from './details/types';
 import { moneyAdjectiveAtUnit } from '../../utils/format';
@@ -84,7 +85,28 @@ function publicGraphic(t: Event) {
     !['CANCELED', 'CANCELLED'].includes(String(t.status).toUpperCase())
   );
 }
-export async function renderPromo(t: Event, format: Format) {
+type Finish = { user_id: string; username: string; position?: number; status: string };
+export function ownWinnerName(t: Event, entries: readonly Finish[], viewer?: string) {
+  if (
+    !viewer ||
+    !publicGraphic(t) ||
+    t.status !== 'COMPLETED' ||
+    t.prize_pool_finalized !== true ||
+    isSatelliteEvent(t)
+  )
+    return;
+  const first = entries.filter((e) => e.position === 1);
+  const winner = first[0];
+  if (
+    first.length !== 1 ||
+    winner.user_id !== viewer ||
+    winner.status !== 'winner' ||
+    !winner.username.trim()
+  )
+    return;
+  return winner.username.trim();
+}
+export async function renderPromo(t: Event, format: Format, winnerName?: string) {
   if (!publicGraphic(t)) throw Error('Public Events Only');
   const [width, height] = promoFormats[format],
     u = Math.min(width, height);
@@ -146,20 +168,30 @@ export async function renderPromo(t: Event, format: Format) {
       logo.height * k
     );
   }
-  if (design.feature) {
-    const emblem = await loadImage(featuredObjects[design.feature - 1]);
+  const results = format === 'Results' && t.status === 'COMPLETED';
+  const feature = results ? 1 : design.feature;
+  if (feature) {
+    const emblem = await loadImage(featuredObjects[feature - 1]);
     const size = u * 0.27;
     ctx.drawImage(emblem, (width - size) / 2, height * 0.32 - size / 2, size, size);
   }
   const [name, prize, game, time] = promoLines(t);
   draw(name.toUpperCase(), 0.55, 0.094, rim);
   draw(prize, 0.665, 0.066, '#ffcf67');
-  draw(game, 0.775, 0.044, '#fff');
+  draw(results && winnerName ? 'CHAMPION · ' + winnerName : game, 0.775, 0.044, '#fff');
   draw(time, 0.889, 0.041, '#bfeaff');
   return canvas.toDataURL('image/png');
 }
 
-export function MttExport({ tournament }: { tournament: object }) {
+export function MttExport({
+  tournament,
+  entries = [],
+  viewer,
+}: {
+  tournament: object;
+  entries?: readonly Finish[];
+  viewer?: string;
+}) {
   const t = tournament as Event;
   const dialog = useRef<HTMLDialogElement>(null);
   const completed = String(t.status).toUpperCase() === 'COMPLETED';
@@ -167,6 +199,10 @@ export function MttExport({ tournament }: { tournament: object }) {
   const [open, setOpen] = useState(false);
   const [result, setResult] = useState<{ key: string; url: string } | null>(null);
   const allowed = publicGraphic(t);
+  const winner = ownWinnerName(t, entries, viewer);
+  const [optIn, setOptIn] = useState('');
+  const identity = winner && format === 'Results' ? JSON.stringify([t.id, viewer, winner]) : '';
+  const approvedName = identity && optIn === identity ? winner : undefined;
   const key =
     open && allowed
       ? JSON.stringify([
@@ -177,6 +213,7 @@ export function MttExport({ tournament }: { tournament: object }) {
           t.union_id,
           resolveMttTheme(t).id,
           promoLines(t),
+          approvedName,
           format,
         ])
       : '';
@@ -188,7 +225,7 @@ export function MttExport({ tournament }: { tournament: object }) {
       return;
     }
     let current = true;
-    void renderPromo(source.current, format).then(
+    void renderPromo(source.current, format, approvedName).then(
       (url) => {
         if (current) setResult({ key, url });
       },
@@ -199,7 +236,7 @@ export function MttExport({ tournament }: { tournament: object }) {
     return () => {
       current = false;
     };
-  }, [key, format]);
+  }, [key, format, approvedName]);
   if (typeof document === 'undefined' || !allowed) return null;
   return (
     <>
@@ -220,6 +257,7 @@ export function MttExport({ tournament }: { tournament: object }) {
           aria-label="Tournament Graphic"
           onClose={() => {
             setOpen(false);
+            setOptIn('');
             setResult(null);
           }}
         >
@@ -238,6 +276,16 @@ export function MttExport({ tournament }: { tournament: object }) {
                 ))}
             </select>
           </label>
+          {identity && (
+            <label>
+              <input
+                type="checkbox"
+                checked={optIn === identity}
+                onChange={(e) => setOptIn(e.currentTarget.checked ? identity : '')}
+              />{' '}
+              Include My Winner Name ({winner})
+            </label>
+          )}
           {open &&
             (result?.key !== key ? (
               <p role="status">Preparing Preview…</p>
