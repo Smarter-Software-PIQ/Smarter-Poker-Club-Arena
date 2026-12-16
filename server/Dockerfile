@@ -128,6 +128,11 @@ LABEL sp.alert-journal.schema=1
 # 12 + 8 x 3 = 36 GB of V8 on a 64 GB host with 47 GB free at the 12 GB RSS
 # worst case measured 2026-11-05.
 ENV NODE_OPTIONS="--dns-result-order=ipv4first --max-old-space-size=12288"
+# 2026-12-16 (Wave 5D): Cap glibc per-thread malloc arenas at 4 (vs default 8x
+# CPU cores = up to 64 arenas across ~42 worker/libuv/V8 threads), curbing
+# multi-GB fragmented non-heap native RSS (observed 4.53 GB unattributedNonHeapMb
+# on live ca-engine) without shrinking V8 heap capacity.
+ENV MALLOC_ARENA_MAX=4
 EXPOSE 8080
 
 # 2026-08-15 DEPLOY VERIFIABILITY.
