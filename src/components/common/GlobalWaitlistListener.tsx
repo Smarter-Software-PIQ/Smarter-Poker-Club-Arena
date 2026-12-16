@@ -19,6 +19,7 @@ import { supabase } from '../../lib/supabase';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { masterBus } from '../../core/MasterBus';
 import { reportError } from '../../utils/errorReporter';
+import { whenActionLaneClear } from '../../lib/actionLane';
 import type { RealtimeAwarePoll } from '../../lib/realtimeAwarePoll';
 import type { CashSeatOfferDeliverySource } from '../../lib/cashSeatOfferTiming';
 import {
@@ -835,7 +836,18 @@ export default function GlobalWaitlistListener() {
         /* Fail-soft when heartbeat helper cannot load. */
       });
 
-    const handleWakeOrOnline = () => {
+    let wakeDebounceTimer: ReturnType<typeof setTimeout> | null = null;
+    let lastWakeRunAt = 0;
+    const WAKE_DEBOUNCE_MS = 150;
+    const WAKE_COOLDOWN_MS = 2_000;
+
+    const runWakeRecovery = async () => {
+      if (cleanedUpRef.current || activeUserIdRef.current !== user?.id) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastWakeRunAt < WAKE_COOLDOWN_MS) return;
+      lastWakeRunAt = now;
+      await whenActionLaneClear();
       if (cleanedUpRef.current || activeUserIdRef.current !== user?.id) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
       if (retryCountRef.current >= MAX_RETRIES) {
@@ -847,6 +859,16 @@ export default function GlobalWaitlistListener() {
         setupWatchChannel();
       }
       void refreshWatchedTables();
+    };
+
+    const handleWakeOrOnline = () => {
+      if (cleanedUpRef.current || activeUserIdRef.current !== user?.id) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (wakeDebounceTimer) clearTimeout(wakeDebounceTimer);
+      wakeDebounceTimer = setTimeout(() => {
+        wakeDebounceTimer = null;
+        void runWakeRecovery();
+      }, WAKE_DEBOUNCE_MS);
     };
     const handleVisibility = () => {
       if (typeof document !== 'undefined' && document.visibilityState === 'visible') {
@@ -863,6 +885,10 @@ export default function GlobalWaitlistListener() {
 
     return () => {
       cleanedUpRef.current = true;
+      if (wakeDebounceTimer) {
+        clearTimeout(wakeDebounceTimer);
+        wakeDebounceTimer = null;
+      }
       stopFallbackPoll();
       unsubNotif();
       unsubWaitlistChanged();

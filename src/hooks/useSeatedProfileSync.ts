@@ -69,8 +69,15 @@ export function useSeatedProfileSync(
   const [state, setState] = useState<SeatedProfileSyncState>('local');
   const refreshRef = useRef<(() => void) | null>(null);
   const channelLive = useRef(false);
+  const readingRef = useRef(false);
+  const hadErrorOrDropRef = useRef(false);
+  const lastGoodReadAtRef = useRef(0);
+  const lastWakeAtRef = useRef(0);
   useEffect(() => {
     channelLive.current = false;
+    hadErrorOrDropRef.current = false;
+    lastGoodReadAtRef.current = 0;
+    lastWakeAtRef.current = 0;
     pendingMutationsRef.current.clear();
   }, [tableId]);
   const retry = useCallback(() => refreshRef.current?.(), []);
@@ -99,6 +106,9 @@ export function useSeatedProfileSync(
     let pendingRead = false;
     let mutationRevision = 0;
     let controller: AbortController | undefined;
+    readingRef.current = false;
+    lastGoodReadAtRef.current = 0;
+    lastWakeAtRef.current = 0;
     setState('connecting');
     const deliver = (change: SeatedProfileChange | null) => {
       if (!alive || !change || !safeIds.includes(change.userId)) return;
@@ -115,6 +125,7 @@ export function useSeatedProfileSync(
         return;
       }
       reading = true;
+      readingRef.current = true;
       /* THE ACTION LANE (2026-12-06): an appearance read never shares a weak
          connection with the viewer's own decision. See lib/actionLane. */
       await whenActionLaneClear();
@@ -146,18 +157,22 @@ export function useSeatedProfileSync(
           if (change && pendingMutationsRef.current.get(change.userId)?.size) continue;
           deliver(change);
         }
+        hadErrorOrDropRef.current = false;
+        lastGoodReadAtRef.current = Date.now();
         if (channelLive.current) setState('live');
         // No signal exists for this room: the read is the whole sync, so it
         // is neither waiting on a channel nor failing one.
         else if (!appearanceSignalRef.current) setState('local');
       } catch (error) {
         if (alive) {
+          hadErrorOrDropRef.current = true;
           setState('error');
           reportError(error, 'useSeatedProfileSync.reconcile');
         }
       } finally {
         clearTimeout(deadline);
         reading = false;
+        if (alive) readingRef.current = false;
         if (alive && pendingRead) {
           pendingRead = false;
           void reconcile();
@@ -186,13 +201,18 @@ export function useSeatedProfileSync(
       deliver({ userId, avatar, frame, aura });
     });
     const onVisible = () => {
-      if (document.visibilityState !== 'hidden') void reconcile();
+      if (document.visibilityState === 'hidden') return;
+      const now = Date.now();
+      if (now - lastWakeAtRef.current < 1_500) return;
+      lastWakeAtRef.current = now;
+      void reconcile();
     };
     document.addEventListener('visibilitychange', onVisible);
     window.addEventListener('online', onVisible);
     void reconcile();
     return () => {
       alive = false;
+      readingRef.current = false;
       controller?.abort();
       refreshRef.current = null;
       mutationOff();
@@ -212,11 +232,22 @@ export function useSeatedProfileSync(
     },
     onSubscriptionStatus: (status) => {
       channelLive.current = status === 'SUBSCRIBED';
-      if (channelLive.current) retry();
-      else if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status)) setState('error');
+      if (channelLive.current) {
+        const hasRecentGoodRead =
+          lastGoodReadAtRef.current > 0 && Date.now() - lastGoodReadAtRef.current < 2_000;
+        if (!hadErrorOrDropRef.current && (readingRef.current || hasRecentGoodRead)) {
+          if (hasRecentGoodRead) setState('live');
+          return;
+        }
+        retry();
+      } else if (['CHANNEL_ERROR', 'TIMED_OUT', 'CLOSED'].includes(status)) {
+        hadErrorOrDropRef.current = true;
+        setState('error');
+      }
     },
     onSubscriptionError: () => {
       channelLive.current = false;
+      hadErrorOrDropRef.current = true;
       setState('error');
     },
   });

@@ -227,11 +227,22 @@ export function useTableTournament(options?: {
     document.addEventListener('visibilitychange', recover);
     return () => document.removeEventListener('visibilitychange', recover);
   }, [refreshTournamentBreak]);
-  const previousEngineStatus = useRef(engineStatus);
+  const hasConnectedOnceRef = useRef(engineStatus === 'connected');
+  const sawDropRef = useRef(false);
   useEffect(() => {
-    const previous = previousEngineStatus.current;
-    previousEngineStatus.current = engineStatus;
-    if (engineStatus === 'connected' && previous !== 'connected') void refreshTournamentBreak();
+    if (engineStatus === 'connected') {
+      if (sawDropRef.current) {
+        sawDropRef.current = false;
+        void refreshTournamentBreak();
+      }
+      hasConnectedOnceRef.current = true;
+    } else if (
+      engineStatus === 'reconnecting' ||
+      engineStatus === 'failed' ||
+      (hasConnectedOnceRef.current && engineStatus && engineStatus !== 'connected')
+    ) {
+      sawDropRef.current = true;
+    }
   }, [engineStatus, refreshTournamentBreak]);
   const breakChannelRef = useRef<any>(null);
 

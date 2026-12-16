@@ -220,6 +220,90 @@ const ROW_READ_TIMEOUT_MS = DEADLINE_CATCH_UP_MS[1] - DEADLINE_CATCH_UP_MS[0];
 const TICK_MS = 1_000;
 /** While an add-on drain holds the clock, one catch-up read per slot. */
 const ADD_ON_DRAIN_REREAD_MS = 10_000;
+/** Passive catchUp / standings wake signals within 1s of an active in-flight read coalesce onto it. */
+const PASSIVE_IN_FLIGHT_COALESCE_MS = 1_000;
+/** Bounded warm-snapshot cache so table-move remounts paint the dock immediately without a loading flash. */
+const TOURNAMENT_HUD_CACHE_TTL_MS = 30_000;
+const TOURNAMENT_HUD_CACHE_MAX = 16;
+
+interface CachedTournamentHudEntry {
+  row: Tournament | null;
+  field: HudField | null;
+  updatedAt: number;
+}
+
+const tournamentHudWarmCache = new Map<string, CachedTournamentHudEntry>();
+
+const hudWarmCacheKeyOf = (tournamentId: string, userId: string | undefined) =>
+  `${tournamentId}:${userId ?? ''}`;
+
+function readWarmHudCache(
+  tournamentId: string,
+  userId: string | undefined
+): CachedTournamentHudEntry | null {
+  if (!tournamentId) return null;
+  const key = hudWarmCacheKeyOf(tournamentId, userId);
+  const entry = tournamentHudWarmCache.get(key);
+  if (!entry) return null;
+  if (Date.now() - entry.updatedAt > TOURNAMENT_HUD_CACHE_TTL_MS) {
+    tournamentHudWarmCache.delete(key);
+    return null;
+  }
+  if (entry.row && isTerminal(entry.row.status)) {
+    tournamentHudWarmCache.delete(key);
+    return null;
+  }
+  return entry;
+}
+
+function writeWarmHudRow(tournamentId: string, userId: string | undefined, row: Tournament): void {
+  if (!tournamentId) return;
+  const key = hudWarmCacheKeyOf(tournamentId, userId);
+  if (isTerminal(row.status)) {
+    tournamentHudWarmCache.delete(key);
+    return;
+  }
+  const existing = tournamentHudWarmCache.get(key);
+  tournamentHudWarmCache.delete(key);
+  if (tournamentHudWarmCache.size >= TOURNAMENT_HUD_CACHE_MAX) {
+    const oldest = tournamentHudWarmCache.keys().next().value;
+    if (oldest !== undefined) tournamentHudWarmCache.delete(oldest);
+  }
+  tournamentHudWarmCache.set(key, {
+    row,
+    field: existing?.field ?? null,
+    updatedAt: Date.now(),
+  });
+}
+
+function writeWarmHudField(
+  tournamentId: string,
+  userId: string | undefined,
+  field: HudField
+): void {
+  if (!tournamentId) return;
+  const key = hudWarmCacheKeyOf(tournamentId, userId);
+  const existing = tournamentHudWarmCache.get(key);
+  if (existing?.row && isTerminal(existing.row.status)) {
+    tournamentHudWarmCache.delete(key);
+    return;
+  }
+  tournamentHudWarmCache.delete(key);
+  if (tournamentHudWarmCache.size >= TOURNAMENT_HUD_CACHE_MAX) {
+    const oldest = tournamentHudWarmCache.keys().next().value;
+    if (oldest !== undefined) tournamentHudWarmCache.delete(oldest);
+  }
+  tournamentHudWarmCache.set(key, {
+    row: existing?.row ?? null,
+    field,
+    updatedAt: Date.now(),
+  });
+}
+
+/** Test-only reset for the bounded TournamentHUD warm-snapshot cache. */
+export function __resetTournamentHudCacheForTests(): void {
+  tournamentHudWarmCache.clear();
+}
 
 const isTerminal = (status: unknown) => TERMINAL.includes(String(status ?? '').toUpperCase());
 
@@ -456,6 +540,7 @@ class HudFeed {
   private lastGoodAt = 0;
   // The row reader: one read in flight, plus one trailing.
   private inFlight = false;
+  private rowStartedAt = 0;
   private rowRead: AbortController | null = null;
   private pending = false;
   private failures = 0;
@@ -470,6 +555,7 @@ class HudFeed {
   private fieldTimer: ReturnType<typeof setTimeout> | null = null;
   private fieldTimerDeadlineMs = Infinity;
   private fieldInFlight = false;
+  private fieldStartedAt = 0;
   private fieldPending = false;
   private fieldDirty = false;
   private fieldRead: AbortController | null = null;
@@ -539,7 +625,7 @@ class HudFeed {
   }
 
   catchUp(reason: string): void {
-    this.readRow(reason);
+    this.readRow(reason, { passive: true });
     this.requestFieldRead();
   }
 
@@ -628,13 +714,16 @@ class HudFeed {
 
   // ── the row ──────────────────────────────────────────────────────────────
 
-  private readRow(reason: string): void {
+  private readRow(reason: string, options?: { passive?: boolean }): void {
     if (!this.active || !this.live || !this.started) return;
     if (this.hidden || documentHidden()) {
       this.dirty = true;
       return;
     }
     if (this.inFlight) {
+      if (options?.passive && Date.now() - this.rowStartedAt < PASSIVE_IN_FLIGHT_COALESCE_MS) {
+        return;
+      }
       this.pending = true;
       return;
     }
@@ -649,6 +738,7 @@ class HudFeed {
       do {
         this.pending = false;
         this.dirty = false;
+        this.rowStartedAt = Date.now();
         // Any join before this read is covered by it.
         this.joinMarker = tBreakJoinMarker(this.tournamentId, this.channelCache);
         await this.readRowOnce(why);
@@ -798,6 +888,7 @@ class HudFeed {
       return;
     }
     if (this.fieldInFlight) {
+      if (now - this.fieldStartedAt < PASSIVE_IN_FLIGHT_COALESCE_MS) return;
       this.fieldPending = true;
       return;
     }
@@ -839,6 +930,7 @@ class HudFeed {
       do {
         this.fieldPending = false;
         this.fieldDirty = false;
+        this.fieldStartedAt = Date.now();
         // Stamp lastStandingsReadAt on post-mount field reads so reconnect/
         // visibility/elimination refreshes also arm the 5s pacing floor against
         // immediate duplicate standings_changed reads, while preserving the
@@ -989,8 +1081,14 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   // Rank always needs the full field, even when a caller supplies Left / Avg.
   const readsField = true;
   const scopeKey = scopeKeyOf(tournamentId, userId);
-  const [shown, setShown] = useState<{ key: string; row: Tournament } | null>(null);
-  const [field, setField] = useState<(HudField & { key: string }) | null>(null);
+  const [shown, setShown] = useState<{ key: string; row: Tournament } | null>(() => {
+    const warm = readWarmHudCache(tournamentId, userId);
+    return warm?.row ? { key: scopeKey, row: warm.row } : null;
+  });
+  const [field, setField] = useState<(HudField & { key: string }) | null>(() => {
+    const warm = readWarmHudCache(tournamentId, userId);
+    return warm?.field ? { key: scopeKey, ...warm.field } : null;
+  });
   const [, setTick] = useState(0); // forces a 1s re-render for the countdown
   const feedRef = useRef<HudFeed | null>(null);
   const onSnapshotRef = useRef(onSnapshot);
@@ -1009,8 +1107,12 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
   useEffect(() => {
     if (!tournamentId) return;
     const feed = new HudFeed(tournamentId, userId, readsField, {
-      row: (key, next) => setShown({ key, row: next }),
-      field: (key, next) =>
+      row: (key, next) => {
+        writeWarmHudRow(tournamentId, userId, next);
+        setShown({ key, row: next });
+      },
+      field: (key, next) => {
+        writeWarmHudField(tournamentId, userId, next);
         setField((prev) =>
           prev &&
           prev.key === key &&
@@ -1019,7 +1121,8 @@ const TournamentHUDInner = memo(function TournamentHUDInner({
           prev.rank === next.rank
             ? prev
             : { key, ...next }
-        ),
+        );
+      },
       left: (key, remaining) =>
         setField((prev) =>
           prev && prev.key === key

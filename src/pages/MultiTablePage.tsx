@@ -1605,10 +1605,33 @@ export default function MultiTablePage() {
   const deliveredSeatNoticeRef = useRef<typeof seatRebuildNotice>(null);
   const seatMembershipRevisionRef = useRef(0);
   const seatActivityRevisionRef = useRef(0);
+  const seatResyncDebounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const moveResyncTimersRef = useRef<Map<string, ReturnType<typeof setTimeout>>>(new Map());
   const requestSeatResync = useCallback(() => {
     // Invalidate synchronously, before React batches the new read or seat.
     seatMembershipRevisionRef.current += 1;
     setSeatResyncToken((n) => n + 1);
+  }, []);
+  const scheduleSeatResync = useCallback(
+    (run: () => void = requestSeatResync) => {
+      if (seatResyncDebounceTimerRef.current) clearTimeout(seatResyncDebounceTimerRef.current);
+      seatResyncDebounceTimerRef.current = setTimeout(() => {
+        seatResyncDebounceTimerRef.current = null;
+        run();
+      }, 150);
+    },
+    [requestSeatResync]
+  );
+  useEffect(() => {
+    const moveTimers = moveResyncTimersRef.current;
+    return () => {
+      if (seatResyncDebounceTimerRef.current) {
+        clearTimeout(seatResyncDebounceTimerRef.current);
+        seatResyncDebounceTimerRef.current = null;
+      }
+      moveTimers.forEach((timer) => clearTimeout(timer));
+      moveTimers.clear();
+    };
   }, []);
   useMasterBusSubscription('AUTH_STATE_CHANGED', (event) => {
     // A new session for the same account also supersedes old HTTP responses.
@@ -1624,7 +1647,7 @@ export default function MultiTablePage() {
   useEffect(() => {
     if (!user?.id) return;
     const recover = () => {
-      if (document.visibilityState === 'visible') requestSeatResync();
+      if (document.visibilityState === 'visible') scheduleSeatResync();
     };
     window.addEventListener('online', recover);
     document.addEventListener('visibilitychange', recover);
@@ -1632,7 +1655,7 @@ export default function MultiTablePage() {
       window.removeEventListener('online', recover);
       document.removeEventListener('visibilitychange', recover);
     };
-  }, [user?.id, requestSeatResync]);
+  }, [user?.id, scheduleSeatResync]);
   useEffect(() => {
     if (!seatRebuildNotice || deliveredSeatNoticeRef.current === seatRebuildNotice) return;
     deliveredSeatNoticeRef.current = seatRebuildNotice;
@@ -2868,7 +2891,9 @@ export default function MultiTablePage() {
     // Dan 2026-08-28 bug 1: a reconnect is exactly when this client's picture
     // of "which tables am I at" is most likely to be stale — the balancer may
     // have moved the player while the socket was down. Re-read server truth.
-    requestSeatResync();
+    scheduleSeatResync(() => {
+      requestSeatResync();
+    });
   });
 
   // ─── Derived state ───────────────────────────────────────────────────
@@ -4638,9 +4663,33 @@ export default function MultiTablePage() {
         seatActivityRevisionRef.current += 1;
         if (seatReadPendingRef.current !== 0) requestSeatResync();
       }
+      if (updates.heroSeated === true) {
+        const pendingMoveTimer = moveResyncTimersRef.current.get(tableId);
+        if (pendingMoveTimer) {
+          clearTimeout(pendingMoveTimer);
+          moveResyncTimersRef.current.delete(tableId);
+        }
+      }
       if (updates.movedToTableId && updates.movedToTableId !== tableId) {
         warmTable(updates.movedToTableId, { replacingTableId: tableId });
-        requestSeatResync();
+        const destId = updates.movedToTableId;
+        const existingMoveTimer = moveResyncTimersRef.current.get(destId);
+        if (existingMoveTimer) clearTimeout(existingMoveTimer);
+        moveResyncTimersRef.current.set(
+          destId,
+          setTimeout(() => {
+            moveResyncTimersRef.current.delete(destId);
+            const destTab = tablesRef.current.find((t) => t.id === destId);
+            if (
+              destTab &&
+              (destTab.heroSeated === true ||
+                (typeof destTab.handNumber === 'number' && destTab.handNumber > 0))
+            ) {
+              return;
+            }
+            requestSeatResync();
+          }, 1_500)
+        );
         /* A tournament move is announced from whichever path sees it first
            (see announceTournamentMove). A cash must-move has its own notice on
            the felt ("Seat Open On Main 2. Moving After This Hand.") and says
@@ -7060,6 +7109,7 @@ export default function MultiTablePage() {
                             onToggleTableMute={getTableMuteCb(table.id)}
                             focusViaDirectClick={directClickFocusTableId === table.id}
                             arrivedByMoveAtMs={table.arrivedByMoveAt}
+                            initialTournamentId={table.tournamentId}
                           />
                         </TableErrorBoundary>
                       )}
@@ -7366,6 +7416,7 @@ export default function MultiTablePage() {
                           isVisible={shouldRender && !hidden}
                           onToggleTableMute={getTableMuteCb(table.id)}
                           arrivedByMoveAtMs={table.arrivedByMoveAt}
+                          initialTournamentId={table.tournamentId}
                         />
                       </TableErrorBoundary>
                     )}

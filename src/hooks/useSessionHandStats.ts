@@ -55,11 +55,16 @@ export function useSessionHandStats(
   const currentKey = useRef(key);
   currentKey.current = key;
   const sequence = useRef(0);
+  const debounceTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
   const [result, setResult] = useState<{ key: string; stats: SessionHandStats | null }>({
     key: '',
     stats: null,
   });
   const refresh = useCallback(async () => {
+    if (debounceTimerRef.current) {
+      clearTimeout(debounceTimerRef.current);
+      debounceTimerRef.current = null;
+    }
     if (!key || !tableId) return;
     const request = ++sequence.current;
     try {
@@ -95,32 +100,46 @@ export function useSessionHandStats(
     }
   }, [key, tableId, asOf]);
 
+  const scheduleRefresh = useCallback(() => {
+    if (!currentKey.current) return;
+    if (debounceTimerRef.current) clearTimeout(debounceTimerRef.current);
+    debounceTimerRef.current = setTimeout(() => {
+      debounceTimerRef.current = null;
+      void refresh();
+    }, 150);
+  }, [refresh]);
+
   useEffect(() => {
     void refresh();
     const visible = () => {
-      if (document.visibilityState === 'visible') void refresh();
+      if (document.visibilityState === 'visible') scheduleRefresh();
     };
-    window.addEventListener('online', refresh);
+    const onOnline = () => scheduleRefresh();
+    window.addEventListener('online', onOnline);
     document.addEventListener('visibilitychange', visible);
     return () => {
       ++sequence.current;
-      window.removeEventListener('online', refresh);
+      if (debounceTimerRef.current) {
+        clearTimeout(debounceTimerRef.current);
+        debounceTimerRef.current = null;
+      }
+      window.removeEventListener('online', onOnline);
       document.removeEventListener('visibilitychange', visible);
     };
-  }, [refresh, refreshRevision]);
+  }, [refresh, refreshRevision, scheduleRefresh]);
   useMasterBusSubscription('HAND_COMPLETED', (payload) => {
-    if (payload.tableId === tableId) void refresh();
+    if (payload.tableId === tableId) scheduleRefresh();
   });
   // The presentation completion precedes persistence. Unlock follows the
   // original settlement transaction, including a final hand with no successor.
   useMasterBusSubscription('TABLE_UNLOCKED', (payload) => {
-    if ((payload.tableId ?? payload.table_id) === tableId) void refresh();
+    if ((payload.tableId ?? payload.table_id) === tableId) scheduleRefresh();
   });
   useMasterBusSubscription('WS_CONNECTED', () => {
-    void refresh();
+    scheduleRefresh();
   });
   useMasterBusSubscription('SESSION_ENDED', (payload) => {
-    if (payload.tableId === tableId && payload.userId === userId) void refresh();
+    if (payload.tableId === tableId && payload.userId === userId) scheduleRefresh();
   });
   return { stats: key && result.key === key ? result.stats : null, refresh };
 }

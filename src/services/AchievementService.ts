@@ -318,6 +318,44 @@ export const ACHIEVEMENTS: Achievement[] = [
 ];
 
 // ═══════════════════════════════════════════════════════════════════════════════
+// BOUNDED PER-USER SESSION CACHE (Wave 5A)
+// Eliminates repeated no-op reads/RPCs for already-unlocked or unchanged tiers.
+// ═══════════════════════════════════════════════════════════════════════════════
+
+const MAX_SESSION_CACHE_USERS = 256;
+
+interface AchievementUserSessionCache {
+  unlocked: Set<string>;
+  lastProgress: Map<string, number>;
+}
+
+const sessionCacheByUser = new Map<string, AchievementUserSessionCache>();
+
+function getOrCreateUserSessionCache(userId: string): AchievementUserSessionCache {
+  let entry = sessionCacheByUser.get(userId);
+  if (entry) {
+    sessionCacheByUser.delete(userId);
+    sessionCacheByUser.set(userId, entry);
+    return entry;
+  }
+  if (sessionCacheByUser.size >= MAX_SESSION_CACHE_USERS) {
+    const oldest = sessionCacheByUser.keys().next().value;
+    if (oldest !== undefined) sessionCacheByUser.delete(oldest);
+  }
+  entry = {
+    unlocked: new Set<string>(),
+    lastProgress: new Map<string, number>(),
+  };
+  sessionCacheByUser.set(userId, entry);
+  return entry;
+}
+
+/** Test-only reset for the bounded per-user achievement session cache. */
+export function __resetAchievementSessionCacheForTests(): void {
+  sessionCacheByUser.clear();
+}
+
+// ═══════════════════════════════════════════════════════════════════════════════
 // ACHIEVEMENT SERVICE CLASS
 // ═══════════════════════════════════════════════════════════════════════════════
 
@@ -364,6 +402,7 @@ class AchievementServiceClass {
     if (error) throw error;
     if (!Array.isArray(data)) throw new Error('Achievement progress was not returned');
 
+    const userCache = getOrCreateUserSessionCache(userId);
     return data.map((ua) => {
       const progress = Number(ua.progress);
       if (
@@ -376,6 +415,9 @@ class AchievementServiceClass {
       ) {
         throw new Error('Achievement progress was not valid');
       }
+      const prevCached = userCache.lastProgress.get(ua.achievement_id) ?? -1;
+      if (progress > prevCached) userCache.lastProgress.set(ua.achievement_id, progress);
+      if (ua.unlocked_at) userCache.unlocked.add(ua.achievement_id);
       return {
         id: ua.id,
         achievementId: ua.achievement_id,
@@ -437,6 +479,9 @@ class AchievementServiceClass {
     // writes nothing for it), so it is not sent.
     if (!achievement || achievement.serverProved) return { unlocked: false };
 
+    const cached = sessionCacheByUser.get(userId);
+    if (cached?.unlocked.has(achievementId)) return { unlocked: false };
+
     // The read is only to know what to add to. It is NOT the write, so a
     // stale answer here cannot corrupt anything: the RPC clamps with
     // GREATEST against whatever is really stored.
@@ -457,10 +502,26 @@ class AchievementServiceClass {
       return { unlocked: false };
     }
 
-    if (existing?.unlocked_at) return { unlocked: false };
+    const existingProgress = Number(existing?.progress || 0);
+    if (existing?.unlocked_at) {
+      const userCache = getOrCreateUserSessionCache(userId);
+      userCache.unlocked.add(achievementId);
+      userCache.lastProgress.set(
+        achievementId,
+        Math.max(Number.isFinite(existingProgress) ? existingProgress : 0, achievement.requirement)
+      );
+      return { unlocked: false };
+    }
+    if (Number.isFinite(existingProgress) && existingProgress >= 0) {
+      const userCache = getOrCreateUserSessionCache(userId);
+      const prevCached = userCache.lastProgress.get(achievementId) ?? -1;
+      if (existingProgress > prevCached) {
+        userCache.lastProgress.set(achievementId, existingProgress);
+      }
+    }
 
     const target = achievement.requirement;
-    const next = Math.min(Number(existing?.progress || 0) + amount, target);
+    const next = Math.min(existingProgress + amount, target);
 
     return this._record(userId, achievement, next);
   }
@@ -499,6 +560,15 @@ class AchievementServiceClass {
       return { unlocked: false };
     }
 
+    const userCache = getOrCreateUserSessionCache(userId);
+    const prevCached = userCache.lastProgress.get(achievement.id) ?? -1;
+    if (progress > prevCached) {
+      userCache.lastProgress.set(achievement.id, progress);
+    }
+    if (justUnlocked === true || progress >= achievement.requirement) {
+      userCache.unlocked.add(achievement.id);
+    }
+
     // NO REWARD IS PAID FROM HERE (2026-10-19). This called
     // add_to_promo_wallet, which the browser cannot execute and which has
     // refused every caller since 2026-09-03. Rewards are DIAMONDS now, paid by
@@ -528,6 +598,8 @@ class AchievementServiceClass {
     if (this._dbWriteDisabled) return { unlocked: false };
     const achievement = this.getById(achievementId);
     if (!achievement || achievement.serverProved) return { unlocked: false };
+    const cached = sessionCacheByUser.get(userId);
+    if (cached?.unlocked.has(achievementId)) return { unlocked: false };
     return this._record(userId, achievement, Math.min(progress, achievement.requirement));
   }
 
@@ -547,7 +619,11 @@ class AchievementServiceClass {
     if (this._dbWriteDisabled) return;
     const achievement = this.getById(achievementId);
     if (!achievement || achievement.serverProved) return;
-    await this._record(userId, achievement, Math.min(progress, achievement.requirement));
+    const clamped = Math.min(progress, achievement.requirement);
+    const cached = sessionCacheByUser.get(userId);
+    if (cached?.unlocked.has(achievementId)) return;
+    if (cached && clamped <= (cached.lastProgress.get(achievementId) ?? -1)) return;
+    await this._record(userId, achievement, clamped);
   }
 
   /**
@@ -598,8 +674,13 @@ class AchievementServiceClass {
     const handAchievements = ['hands_100', 'hands_1000', 'hands_10000', 'hands_100000'];
 
     for (const id of handAchievements) {
-      const result = await this.incrementProgress(userId, id, 0);
-      await this.setProgress(userId, id, handsPlayed);
+      const achievement = this.getById(id);
+      if (!achievement || achievement.serverProved) continue;
+      const clamped = Math.min(handsPlayed, achievement.requirement);
+      const cached = sessionCacheByUser.get(userId);
+      if (cached?.unlocked.has(id)) continue;
+      if (cached && clamped <= (cached.lastProgress.get(id) ?? -1)) continue;
+      const result = await this.incrementProgressTo(userId, id, clamped);
       if (result.unlocked && result.achievement) {
         unlocked.push(result.achievement);
       }
