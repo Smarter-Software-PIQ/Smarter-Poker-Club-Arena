@@ -96,6 +96,12 @@ BEGIN;
 
 SET LOCAL lock_timeout = '2s';
 SET LOCAL statement_timeout = '8s';
+-- Wave 4C cleared request.jwt.claim.role to '' inside fn_horse_diamond_spins,
+-- which broke 9/11 horse Diamond Spins actions with 42501 under PostgREST.
+-- Restoring role='authenticated' restores the normalized body fingerprint of
+-- the pre-Wave-4C body (paired here with fn_caller_session_is_live()'s new
+-- unforgeable PG_CONTEXT + is_horse gate), so declare the sanctioned rollback.
+SET LOCAL ca.allow_function_rollback = 'public.fn_horse_diamond_spins';
 
 -- 1. Confirm both concurrently built partial indexes are valid, ready, and live.
 DO $verify_indexes$
