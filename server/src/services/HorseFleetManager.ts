@@ -150,6 +150,7 @@ import {
 } from './HorseBuyerAllocation.js';
 import {
   buildBookingLoad,
+  concurrentGameLoad,
   mayEnterAnotherGame,
   refusalReason,
   remainingGameCapacity,
@@ -779,6 +780,11 @@ export class HorseFleetManager {
   private cycleClaimedTableIds = new Set<string>();
   /** Per-cycle games designated to stay non-full (20% cash non-full quota). */
   private cycleNonFullGames: ReadonlySet<string> = new Set();
+  /** Wave 7B: Per-cycle cash + tournament booking load shared with `claimOfferedSeats`. */
+  private cycleGameLoad: {
+    horseTables: Map<string, Set<string>>;
+    bookingLoad: ReadonlyMap<string, number>;
+  } | null = null;
 
   constructor(
     opts: {
@@ -925,8 +931,156 @@ export class HorseFleetManager {
     diamondTableIds: Set<string>;
     diamondArenaId?: string | null;
     cycleWithheld?: string | null;
+    horseTables?: Map<string, Set<string>>;
+    bookingLoad?: Map<string, number>;
   } | null = null;
   private static readonly MAX_NEW_TABLE_TRACK_ENTRIES = 5_000;
+  /** Wave 7B: Bounded 30-min cache of recent horse rejoin floors hit via BUYIN_BELOW_FLOOR. */
+  static readonly RECENT_REJOIN_FLOOR_TTL_MS = 30 * 60_000;
+  static readonly MAX_RECENT_REJOIN_FLOORS = 4_000;
+  /** Wave 7B: Bounded per-(horseId, tableId) backoff on Insufficient club chips / SEAT_RESERVED / TABLE_CLOSING. */
+  static readonly SEAT_REFUSAL_BACKOFF_MS = 90_000;
+  static readonly TABLE_CLOSING_BACKOFF_MS = 60_000;
+  static readonly MAX_SEAT_REFUSAL_BACKOFFS = 4_000;
+  private readonly recentRejoinFloorCache = new Map<
+    string,
+    { floor: number; expiresAtMs: number }
+  >();
+  private readonly seatRefusalBackoff = new Map<
+    string,
+    { reason: BuyInRefusal; untilMs: number }
+  >();
+  private readonly tableClosingBackoff = new Map<string, number>();
+
+  rejoinFloorCacheKey(
+    horseId: string,
+    clubId: string | null | undefined,
+    table: {
+      id?: string | null;
+      cluster_id?: string | null;
+      seat_game_scope?: string | null;
+      small_blind?: unknown;
+      big_blind?: unknown;
+    }
+  ): string {
+    return `${horseId}|${clubId ?? ''}|${rejoinTableKey(table)}|${Number(table.small_blind) || 0}/${Number(table.big_blind) || 0}`;
+  }
+
+  recordRecentRejoinFloor(cacheKey: string, floor: number, nowMs = Date.now()): void {
+    if (!cacheKey || !Number.isFinite(floor) || floor <= 0) return;
+    const existing = this.recentRejoinFloorCache.get(cacheKey);
+    const effective =
+      existing && existing.expiresAtMs > nowMs ? Math.max(existing.floor, floor) : floor;
+    this.recentRejoinFloorCache.delete(cacheKey);
+    while (this.recentRejoinFloorCache.size >= HorseFleetManager.MAX_RECENT_REJOIN_FLOORS) {
+      const oldest = this.recentRejoinFloorCache.keys().next().value;
+      if (oldest === undefined) break;
+      this.recentRejoinFloorCache.delete(oldest);
+    }
+    this.recentRejoinFloorCache.set(cacheKey, {
+      floor: effective,
+      expiresAtMs: nowMs + HorseFleetManager.RECENT_REJOIN_FLOOR_TTL_MS,
+    });
+  }
+
+  getCachedRejoinFloor(cacheKey: string, nowMs = Date.now()): number | undefined {
+    const entry = this.recentRejoinFloorCache.get(cacheKey);
+    if (!entry) return undefined;
+    if (nowMs >= entry.expiresAtMs) {
+      this.recentRejoinFloorCache.delete(cacheKey);
+      return undefined;
+    }
+    return entry.floor;
+  }
+
+  effectiveRejoinFloorFor(
+    horseId: string,
+    clubId: string | null | undefined,
+    table: {
+      id?: string | null;
+      cluster_id?: string | null;
+      seat_game_scope?: string | null;
+      small_blind?: unknown;
+      big_blind?: unknown;
+    },
+    dbFloor: number | undefined,
+    nowMs = Date.now()
+  ): number | undefined {
+    const cached = this.getCachedRejoinFloor(
+      this.rejoinFloorCacheKey(horseId, clubId, table),
+      nowMs
+    );
+    if (cached === undefined) return dbFloor;
+    if (dbFloor === undefined || !Number.isFinite(dbFloor)) return cached;
+    return Math.max(dbFloor, cached);
+  }
+
+  recordSeatRefusalBackoff(
+    horseId: string,
+    tableId: string,
+    reason: BuyInRefusal,
+    nowMs = Date.now()
+  ): void {
+    if (
+      reason !== 'no_chips' &&
+      reason !== 'no_diamonds' &&
+      reason !== 'seat_reserved' &&
+      reason !== 'table_closing'
+    ) {
+      return;
+    }
+    if (reason === 'table_closing' && tableId) {
+      this.tableClosingBackoff.delete(tableId);
+      while (this.tableClosingBackoff.size >= 1_000) {
+        const oldest = this.tableClosingBackoff.keys().next().value;
+        if (oldest === undefined) break;
+        this.tableClosingBackoff.delete(oldest);
+      }
+      this.tableClosingBackoff.set(tableId, nowMs + HorseFleetManager.TABLE_CLOSING_BACKOFF_MS);
+    }
+    if (!horseId || !tableId) return;
+    const key = `${horseId}|${tableId}`;
+    this.seatRefusalBackoff.delete(key);
+    while (this.seatRefusalBackoff.size >= HorseFleetManager.MAX_SEAT_REFUSAL_BACKOFFS) {
+      const oldest = this.seatRefusalBackoff.keys().next().value;
+      if (oldest === undefined) break;
+      this.seatRefusalBackoff.delete(oldest);
+    }
+    this.seatRefusalBackoff.set(key, {
+      reason,
+      untilMs: nowMs + HorseFleetManager.SEAT_REFUSAL_BACKOFF_MS,
+    });
+  }
+
+  isSeatRefusalBackedOff(horseId: string, tableId: string, nowMs = Date.now()): boolean {
+    const tableUntil = this.tableClosingBackoff.get(tableId);
+    if (tableUntil !== undefined) {
+      if (nowMs < tableUntil) return true;
+      this.tableClosingBackoff.delete(tableId);
+    }
+    const key = `${horseId}|${tableId}`;
+    const entry = this.seatRefusalBackoff.get(key);
+    if (!entry) return false;
+    if (nowMs >= entry.untilMs) {
+      this.seatRefusalBackoff.delete(key);
+      return false;
+    }
+    return true;
+  }
+
+  isHorseAtConcurrentGameLimit(
+    horseId: string,
+    horseTables?: ReadonlyMap<string, ReadonlySet<string>>,
+    bookingLoad?: ReadonlyMap<string, number>
+  ): boolean {
+    if (!horseTables && !bookingLoad) return false;
+    return (
+      concurrentGameLoad({
+        seats: horseTables?.get(horseId)?.size ?? 0,
+        bookings: bookingLoad?.get(horseId) ?? 0,
+      }) >= MAX_TABLES_PER_HORSE
+    );
+  }
   private readonly loneHumanRescueTimers = new Map<string, ReturnType<typeof setTimeout>>();
   private readonly loneHumanRescueInFlight = new Set<string>();
   private readonly loneHumanFirstSeenAt = new Map<
@@ -1774,6 +1928,8 @@ export class HorseFleetManager {
       if (seated >= seatsNeeded) break;
       if (!this.lifecycleIsCurrent(generation) || isMaintenanceFrozen()) break;
       if (seatedHere.has(horseId)) continue;
+      if (this.isSeatRefusalBackedOff(horseId, String(table.id), nowMs)) continue;
+      if (this.isHorseAtConcurrentGameLimit(horseId, ctx.horseTables, ctx.bookingLoad)) continue;
       if (!onDuty(horseId, dutyBook?.states.get(horseId), nowMs, weekday, today)) continue;
 
       const seatClub = arenaTable
@@ -1821,12 +1977,21 @@ export class HorseFleetManager {
           diamond: arenaTable,
           autoTopUp: await this.sitsWithAutoTopUp(horseId, table),
           humanPresent: true,
+          rejoinFloorCacheKey: this.rejoinFloorCacheKey(
+            horseId,
+            arenaTable ? null : seatClub,
+            table
+          ),
           ...(stagedRescue ? { onCommitted: finalizeRescueCommit } : {}),
         }
       );
       if (!ok) {
         picker.release(seatNumber);
         continue;
+      }
+      if (ctx.horseTables) {
+        if (!ctx.horseTables.has(horseId)) ctx.horseTables.set(horseId, new Set());
+        ctx.horseTables.get(horseId)!.add(String(table.id));
       }
 
       if (!stagedRescue) {
@@ -4147,6 +4312,7 @@ export class HorseFleetManager {
       );
       this.cycleClaimedTableIds = new Set<string>();
       this.cycleNonFullGames = nonFullQuota.designatedGameKeys;
+      this.cycleGameLoad = { horseTables, bookingLoad };
 
       const claimed = cycleWithheld
         ? 0
@@ -4961,6 +5127,9 @@ export class HorseFleetManager {
                See cappedThisCycle. */
             if (cappedThisCycle.has(h.id)) {
               bookedOutDropped++;
+              return false;
+            }
+            if (this.isSeatRefusalBackedOff(h.id, String(table.id), nowMs2)) {
               return false;
             }
             /* A HORSE PLAYS INSIDE ITS OWN CLUB (Dan 2026-09-02): only a horse
@@ -5784,6 +5953,7 @@ export class HorseFleetManager {
                 diamond: arenaTable,
                 autoTopUp: await this.sitsWithAutoTopUp(horse.id, table),
                 humanPresent: humansAtTable > 0,
+                rejoinFloorCacheKey: this.rejoinFloorCacheKey(horse.id, seatClub ?? null, table),
                 ...(stagedSeed ? { onCommitted: finalizeSeedCommit } : {}),
               }
             );
@@ -6048,6 +6218,8 @@ export class HorseFleetManager {
           diamondTableIds: new Set(diamondTableIds),
           diamondArenaId,
           cycleWithheld,
+          horseTables: new Map([...horseTables].map(([id, set]) => [id, new Set(set)])),
+          bookingLoad: new Map(bookingLoad),
         };
         this.pruneNewTablePacingMemory(new Set(tables.map((t) => String(t.id))), Date.now());
       }
@@ -6546,6 +6718,7 @@ export class HorseFleetManager {
          publishFleetState - so it cannot replace a real error with its own. */
           await this.publishFleetState(beat, Date.now() - cycleStartedAt);
         } finally {
+          this.cycleGameLoad = null;
           this.overrunTicks = 0;
           this.seeding = false;
         }
@@ -7115,6 +7288,18 @@ export class HorseFleetManager {
            now that a horse can genuinely answer an offer, the rule has to be
            written down rather than depended on as an accident. */
         if (table.lifecycle === 'breaking' || table.lifecycle === 'closed') continue;
+        if (this.isSeatRefusalBackedOff(String(offer.user_id), String(table.id), dutyNowMs))
+          continue;
+        if (
+          this.cycleGameLoad &&
+          this.isHorseAtConcurrentGameLimit(
+            String(offer.user_id),
+            this.cycleGameLoad.horseTables,
+            this.cycleGameLoad.bookingLoad
+          )
+        ) {
+          continue;
+        }
         /* NOR AN EMPTY EXTRA TABLE WHILE A PLAN GAME HAS NONE (2026-11-18).
            This path runs before the walk, so without this the head of a full
            game's list took the free start under the hourly cap every time.
@@ -7283,10 +7468,21 @@ export class HorseFleetManager {
           {
             autoTopUp: await this.sitsWithAutoTopUp(offer.user_id, table),
             humanPresent: offerHadHumans,
+            rejoinFloorCacheKey: this.rejoinFloorCacheKey(
+              String(offer.user_id),
+              seatClub ?? null,
+              table
+            ),
             ...(stagedOffer ? { onCommitted: markOfferSeated } : {}),
           }
         );
         if (!ok) continue;
+        if (this.cycleGameLoad) {
+          const uid = String(offer.user_id);
+          if (!this.cycleGameLoad.horseTables.has(uid))
+            this.cycleGameLoad.horseTables.set(uid, new Set());
+          this.cycleGameLoad.horseTables.get(uid)!.add(String(table.id));
+        }
 
         if (!stagedOffer) {
           await markOfferSeated();
@@ -7331,6 +7527,12 @@ export class HorseFleetManager {
        emits nothing and the seat stage emits it once. */
     note: (e: BankrollEvent) => void = bankrollEvent
   ): number {
+    rejoinFloor = this.effectiveRejoinFloorFor(
+      horseId,
+      isDiamondTableRow(table) ? null : seatClub,
+      table,
+      rejoinFloor
+    );
     const minB = horseCashMinimum(table, Number(table.min_buy_in) || table.big_blind * 40);
     /* A LIMIT TABLE WITH NO CONFIGURED MAXIMUM (owner 2026-11-29): 200 big
        blinds is a no-limit default, not that table's setting, so the Horse
@@ -7443,6 +7645,7 @@ export class HorseFleetManager {
       diamond?: boolean;
       autoTopUp?: boolean;
       humanPresent?: boolean;
+      rejoinFloorCacheKey?: string;
       onCommitted?: () => void | Promise<void>;
     }
   ): Promise<boolean> {
@@ -7493,6 +7696,9 @@ export class HorseFleetManager {
         );
         if (rpcErr && floorMatch) {
           const required = Number(floorMatch[1]);
+          if (Number.isFinite(required) && required > 0 && opts?.rejoinFloorCacheKey) {
+            this.recordRecentRejoinFloor(opts.rejoinFloorCacheKey, required);
+          }
           if (Number.isFinite(required) && required > buyIn) {
             ({ error: rpcErr } = await seedingSupabase.rpc('atomic_table_buyin', {
               p_user_id: horseId,
@@ -7544,6 +7750,7 @@ export class HorseFleetManager {
           ) {
             reportError(rpcErr, 'HorseFleet.atomic_table_buyin_failed_for_horse');
           }
+          this.recordSeatRefusalBackoff(horseId, tableId, classifyBuyInRefusal(msg));
           onRefusal?.(classifyBuyInRefusal(msg));
           return false;
         }

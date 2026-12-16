@@ -1550,6 +1550,14 @@ export const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
   'parked_for_pause',
   'tournament_move_pause',
   'terminal_closeout_pause',
+  'apply_arrival_sitout_intents',
+  'rebuy_pause',
+  'mystery_bounty_hold',
+  'spin_reveal_hold',
+  'recover_busted_horses',
+  'post_hand_hold',
+  'idle_not_enough_players',
+  'seat_move_planned_under_rest',
 ]);
 
 export const nextHandGapMs: Histogram = alwaysOnRegistry.histogram(
@@ -1609,5 +1617,172 @@ export function refreshNextHandGapGauges(snapshot: {
     nextHandGapP50Ms.set(s?.p50Ms ?? -1, { mode });
     nextHandGapP95Ms.set(s?.p95Ms ?? -1, { mode });
     nextHandGapOverCount.set(s?.over ?? 0, { mode });
+  }
+}
+
+/**
+ * PER-STEP SETTLEMENT HISTOGRAM (Wave 7B, 2026-12-16).
+ *
+ * Bounded `(mode, step)` histogram complementing the cumulative counters above
+ * so Prometheus can compute per-step p95 latency across cash and tournament
+ * settlements without table/user cardinality.
+ */
+export const SETTLEMENT_STEP_HISTOGRAM_STEPS = [
+  'hand_history',
+  'post_commit_obligations',
+  'horse_rebuys',
+  'horse_top_ups',
+  'chip_continuity',
+  'leave_pending',
+  'pending_addons',
+  'table_unlock',
+  'tournament_eliminations',
+  'other',
+] as const;
+export type SettlementStepHistogramStep = (typeof SETTLEMENT_STEP_HISTOGRAM_STEPS)[number];
+const SETTLEMENT_STEP_HISTOGRAM_STEP_SET: ReadonlySet<string> = new Set(
+  SETTLEMENT_STEP_HISTOGRAM_STEPS
+);
+
+export const settlementStepDurationMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_settlement_step_duration_ms',
+  'Settlement step duration distribution (ms), bounded by mode=cash|tournament and step',
+  [25, 50, 100, 250, 500, 1000, 2000, 4000, 8000, 15000]
+);
+
+export function observeSettlementStepDuration(
+  mode: NextHandGapMetricMode,
+  step: string,
+  durationMs: number
+): void {
+  if (!Number.isFinite(durationMs) || durationMs < 0) return;
+  const boundedStep: SettlementStepHistogramStep = SETTLEMENT_STEP_HISTOGRAM_STEP_SET.has(step)
+    ? (step as SettlementStepHistogramStep)
+    : 'other';
+  settlementStepDurationMs.observe(durationMs, { mode, step: boundedStep });
+}
+
+/**
+ * PRIVACY-SAFE CLIENT BETWEEN-HAND GAP RUM TELEMETRY (Wave 7B, 2026-12-16).
+ *
+ * Optional `rum` payload on `POST /heartbeat`: `{ v: 1, b: { cm?, cd?, tm?, td? } }`
+ * where each bucket (`cash mobile`, `cash desktop`, `tournament mobile`,
+ * `tournament desktop`) carries bounded integer percentiles `{ n, p50, p95, p99 }`
+ * in `0..30000` ms. Never stores table IDs, user IDs, or raw timings.
+ * Seeded at boot (`-1` gauges, `0` counters) so scrape consumers never see absent series.
+ */
+export const CLIENT_HAND_GAP_BUCKETS = ['cm', 'cd', 'tm', 'td'] as const;
+export type ClientHandGapBucket = (typeof CLIENT_HAND_GAP_BUCKETS)[number];
+
+export const clientHandGapP50Ms: Gauge = alwaysOnRegistry.gauge(
+  'poker_client_hand_gap_p50_ms',
+  'Client-reported between-hand gap p50 (ms) by bucket=cm|cd|tm|td; -1 until sampled'
+);
+export const clientHandGapP95Ms: Gauge = alwaysOnRegistry.gauge(
+  'poker_client_hand_gap_p95_ms',
+  'Client-reported between-hand gap p95 (ms) by bucket=cm|cd|tm|td; -1 until sampled'
+);
+export const clientHandGapP99Ms: Gauge = alwaysOnRegistry.gauge(
+  'poker_client_hand_gap_p99_ms',
+  'Client-reported between-hand gap p99 (ms) by bucket=cm|cd|tm|td; -1 until sampled'
+);
+export const clientHandGapReportsTotal: Counter = alwaysOnRegistry.counter(
+  'poker_client_hand_gap_reports_total',
+  'Accepted client between-hand gap RUM reports by bucket=cm|cd|tm|td'
+);
+
+interface ClientRumWindowEntry {
+  atMs: number;
+  p50: number;
+  p95: number;
+  p99: number;
+}
+const CLIENT_RUM_WINDOW_MS = 10 * 60_000;
+const CLIENT_RUM_MAX_ENTRIES_PER_BUCKET = 200;
+const CLIENT_RUM_MAX_GAP_MS = 30_000;
+const CLIENT_RUM_MAX_SAMPLE_N = 10_000;
+const clientRumWindows = new Map<ClientHandGapBucket, ClientRumWindowEntry[]>();
+
+function seedClientHandGapRumSeries(): void {
+  for (const bucket of CLIENT_HAND_GAP_BUCKETS) {
+    clientHandGapP50Ms.set(-1, { bucket });
+    clientHandGapP95Ms.set(-1, { bucket });
+    clientHandGapP99Ms.set(-1, { bucket });
+    clientHandGapReportsTotal.inc(0, { bucket });
+    clientRumWindows.set(bucket, []);
+  }
+}
+seedClientHandGapRumSeries();
+
+function medianInt(values: number[]): number {
+  const sorted = [...values].sort((a, b) => a - b);
+  return sorted[Math.floor(sorted.length / 2)];
+}
+
+function isValidClientRumGapMs(value: unknown): value is number {
+  return (
+    typeof value === 'number' &&
+    Number.isInteger(value) &&
+    value >= 0 &&
+    value <= CLIENT_RUM_MAX_GAP_MS
+  );
+}
+
+/** Ingest an optional `{ v: 1, b: { cm?, cd?, tm?, td? } }` client RUM payload. Never throws. */
+export function ingestClientHandGapRum(rum: unknown, nowMs = Date.now()): number {
+  try {
+    if (!rum || typeof rum !== 'object' || Array.isArray(rum)) return 0;
+    const obj = rum as { v?: unknown; b?: unknown };
+    if (obj.v !== 1 || !obj.b || typeof obj.b !== 'object' || Array.isArray(obj.b)) return 0;
+    const buckets = obj.b as Record<string, unknown>;
+    let accepted = 0;
+    for (const bucket of CLIENT_HAND_GAP_BUCKETS) {
+      const raw = buckets[bucket];
+      if (raw === undefined || raw === null) continue;
+      if (typeof raw !== 'object' || Array.isArray(raw)) continue;
+      const entry = raw as { n?: unknown; p50?: unknown; p95?: unknown; p99?: unknown };
+      if (
+        typeof entry.n !== 'number' ||
+        !Number.isInteger(entry.n) ||
+        entry.n < 1 ||
+        entry.n > CLIENT_RUM_MAX_SAMPLE_N
+      ) {
+        continue;
+      }
+      if (
+        !isValidClientRumGapMs(entry.p50) ||
+        !isValidClientRumGapMs(entry.p95) ||
+        !isValidClientRumGapMs(entry.p99)
+      ) {
+        continue;
+      }
+      if (entry.p50 > entry.p95 || entry.p95 > entry.p99) continue;
+
+      const win = clientRumWindows.get(bucket) ?? [];
+      const cutoff = nowMs - CLIENT_RUM_WINDOW_MS;
+      while (win.length > 0 && win[0].atMs < cutoff) win.shift();
+      win.push({ atMs: nowMs, p50: entry.p50, p95: entry.p95, p99: entry.p99 });
+      while (win.length > CLIENT_RUM_MAX_ENTRIES_PER_BUCKET) win.shift();
+      clientRumWindows.set(bucket, win);
+
+      clientHandGapP50Ms.set(medianInt(win.map((w) => w.p50)), { bucket });
+      clientHandGapP95Ms.set(medianInt(win.map((w) => w.p95)), { bucket });
+      clientHandGapP99Ms.set(medianInt(win.map((w) => w.p99)), { bucket });
+      clientHandGapReportsTotal.inc(1, { bucket });
+      accepted += 1;
+    }
+    return accepted;
+  } catch {
+    return 0;
+  }
+}
+
+/** Reset rolling RUM windows and gauge values to boot defaults (tests). */
+export function resetClientHandGapRumForTest(): void {
+  for (const bucket of CLIENT_HAND_GAP_BUCKETS) {
+    clientHandGapP50Ms.set(-1, { bucket });
+    clientHandGapP95Ms.set(-1, { bucket });
+    clientHandGapP99Ms.set(-1, { bucket });
+    clientRumWindows.set(bucket, []);
   }
 }

@@ -364,4 +364,88 @@ describe('a whole table shares bounded reads and exact seat choices', () => {
     expect(patches.length).toBeGreaterThanOrEqual(1);
     expect(chosenSeat.auto_rebuy).toBe(true);
   });
+
+  it('updates cachedPlan incrementally when a new horse joins within the 60s cluster TTL without firing a cluster JOIN scan (Wave 7B)', async () => {
+    wholeGame(18);
+    wallets.invalidateHorseTopUpClusterCache('game');
+    const first = await wallets.readHorseTopUpBatch('table-0', () => true, 200, 'game');
+    expect(first?.size).toBe(6);
+
+    // A brand-new horse sits at table-1 within the 60s TTL (18 -> 19 horses: round(19 * 0.3) = 6).
+    seats.push({
+      ...seats[0],
+      id: 'seat-99999',
+      user_id: 'horse-new-18',
+      table_id: 'table-1',
+      auto_rebuy: false,
+      stack: 100,
+    });
+    requests.length = 0;
+
+    const second = await wallets.readHorseTopUpBatch('table-1', () => true, 200, 'game');
+    expect(second?.size).toBe(7);
+    expect(second?.get('horse-new-18')?.autoTopUp).toBe(true);
+    // ZERO cluster JOIN scans fired; only a local table_id read ran.
+    const clusterGets = requests.filter(
+      (r) =>
+        r.method === 'GET' &&
+        r.url.pathname.endsWith('table_seats') &&
+        r.url.searchParams.get('table.cluster_id') === 'eq.game'
+    );
+    expect(clusterGets).toHaveLength(0);
+    // And the new horse's table_seats.auto_rebuy flag was synced cleanly on table-1.
+    expect(seats.find((s) => s.user_id === 'horse-new-18')?.auto_rebuy).toBe(true);
+  });
+
+  it('dispatches [false, true] table_seats flag PATCHes concurrently via Promise.all (Wave 7B)', async () => {
+    // Populate cached cluster plan so `chosen` is fixed, then drift one chosen seat to false
+    // and one unchosen seat to true on table-0 so BOTH [false, true] PATCHes are needed.
+    wholeGame(18);
+    wallets.invalidateHorseTopUpClusterCache('game');
+    const initial = await wallets.readHorseTopUpBatch('table-0', () => true, 200, 'game');
+    const table0Seats = seats.filter((s) => s.table_id === 'table-0');
+    const chosenSeat = table0Seats.find((s) => initial!.get(s.user_id)?.autoTopUp === true);
+    const unchosenSeat = table0Seats.find((s) => initial!.get(s.user_id)?.autoTopUp === false);
+    expect(chosenSeat).toBeDefined();
+    expect(unchosenSeat).toBeDefined();
+    chosenSeat.auto_rebuy = false;
+    unchosenSeat.auto_rebuy = true;
+
+    const origImpl = wire.fetch.getMockImplementation()!;
+    const patchResolvers: Array<() => void> = [];
+    const patchValues: boolean[] = [];
+    wire.fetch.mockImplementation(async (input: any, init: any = {}) => {
+      const url = new URL(String(input));
+      if ((init.method ?? 'GET') === 'PATCH' && url.pathname.endsWith('table_seats')) {
+        const body = init.body ? JSON.parse(init.body) : {};
+        patchValues.push(Boolean(body.auto_rebuy));
+        await new Promise<void>((resolve) => {
+          patchResolvers.push(resolve);
+        });
+      }
+      return origImpl(input, init);
+    });
+
+    const pending = wallets.readHorseTopUpBatch('table-0', () => true, 200, 'game');
+    await new Promise<void>((resolve) => setImmediate(resolve));
+    // Both PATCHes must be in flight concurrently before either resolves.
+    expect(patchValues).toHaveLength(2);
+    expect(new Set(patchValues)).toEqual(new Set([false, true]));
+    expect(patchResolvers).toHaveLength(2);
+    patchResolvers.forEach((r) => r());
+    const result = await pending;
+    expect(result?.size).toBe(6);
+    expect(chosenSeat.auto_rebuy).toBe(true);
+    expect(unchosenSeat.auto_rebuy).toBe(false);
+  });
+
+  it('skips club_members and cash_player_session queries when all chosen horses are sitting out or leaving (Wave 7B)', async () => {
+    seats.forEach((s) => {
+      s.is_sitting_out = s.auto_rebuy;
+    });
+    const batch = await wallets.readHorseTopUpBatch('table', () => true, 200);
+    expect(batch?.size).toBe(10);
+    expect(requests.some((r) => r.url.pathname.endsWith('club_members'))).toBe(false);
+    expect(requests.some((r) => r.url.pathname.endsWith('cash_player_session'))).toBe(false);
+  });
 });

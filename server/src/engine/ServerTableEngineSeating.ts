@@ -2010,8 +2010,10 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
   protected beginCompletionPresentation(dealt: Array<{ user_id: string }>): void {
     // A held occupancy that is no longer seated has left by whatever path.
     for (const occupancyId of [...this.heldDepartures.keys()]) {
-      if (!this.seatedPlayers.some((p) => p.occupancy_id === occupancyId))
+      if (!this.seatedPlayers.some((p) => p.occupancy_id === occupancyId)) {
         this.heldDepartures.delete(occupancyId);
+        this.confirmedHeldLeavePending?.delete(occupancyId);
+      }
     }
     this.completionPresentation = {
       players: new Set(dealt.map((p) => p.user_id)),
@@ -2869,6 +2871,7 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
               return stale();
             }
             player.leave_pending = true;
+            this.confirmedHeldLeavePending?.add(player.occupancy_id);
             const entry = presentation?.deferred.get(userId);
             if (entry) entry.written = true;
             if (this.completionPresentation !== presentation || !presentation) {
