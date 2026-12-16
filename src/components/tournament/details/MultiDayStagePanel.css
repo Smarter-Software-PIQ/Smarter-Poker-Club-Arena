@@ -169,3 +169,37 @@
   font-variant-numeric: tabular-nums;
   color: var(--tl-text-dim);
 }
+
+.md-stage__qualifiers {
+  border-top: 1px solid var(--tl-hairline-soft);
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.md-stage__qualifiers summary {
+  padding-block: 12px;
+  min-height: 44px;
+  color: var(--tl-accent);
+  cursor: pointer;
+  font-weight: 700;
+}
+.md-stage__qualifiers ul {
+  max-height: 36dvh;
+  overflow-y: auto;
+  list-style: none;
+  margin: 6px 0;
+  padding: 0;
+}
+.md-stage__qualifiers li {
+  display: flex;
+  gap: 8px;
+  padding: 6px 0;
+  border-bottom: 1px solid var(--tl-hairline-soft);
+}
+.md-stage__qualifiers strong {
+  color: var(--tl-accent);
+}
+.md-stage__qualifiers button {
+  margin-inline-end: 12px;
+  text-transform: none;
+  letter-spacing: normal;
+}

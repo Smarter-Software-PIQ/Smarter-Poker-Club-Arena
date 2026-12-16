@@ -75,6 +75,31 @@ describe('the original stage seal has a bounded, verified outcome', () => {
       });
     }
   });
+  it('verifies the immutable seal after a later scheduled day was legitimately moved', async () => {
+    const original = reply().stages[1].scheduled_start_utc;
+    const moved = {
+      ...reply().stages[1],
+      schedule_generation: 2,
+      original_start_utc: original,
+      scheduled_start_utc: '2026-11-05T01:00:00Z',
+    };
+    const verify = (stage: unknown) => {
+      respond({ ...reply(), stages: [reply().stages[0], stage] });
+      return verifySealedStagePlan('event-1', plan);
+    };
+    expect(await verify(moved)).toBe(true);
+    expect(await verify({ ...moved, schedule_generation: 3 })).toBe(true);
+    for (const bad of [
+      { ...moved, schedule_generation: 1 },
+      { ...moved, schedule_generation: null },
+      { ...moved, original_start_utc: undefined },
+      { ...moved, original_start_utc: '2026-10-27T01:00:00Z' },
+      { ...moved, original_start_utc: moved.scheduled_start_utc, scheduled_start_utc: original },
+      { ...moved, scheduled_start_utc: 'invalid' },
+      { ...moved, end_after_level: 42 },
+    ])
+      expect(await verify(bad)).toBe(false);
+  });
   it('verifies persisted stage values independently after any acknowledgement', async () => {
     respond(reply());
     expect(await verifySealedStagePlan('event-1', plan)).toBe(true);

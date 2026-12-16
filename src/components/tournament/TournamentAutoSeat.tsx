@@ -37,8 +37,7 @@ import { masterBus } from '../../core/MasterBus';
 import { useAuthUser } from '../../hooks/useAuthUser';
 import { useMasterBusSubscription } from '../../hooks/useMasterBusSubscription';
 import { reportError } from '../../utils/errorReporter';
-import { usePlatformCapability } from '../../hooks/usePlatformCapability';
-import { MULTI_DAY_CAPABILITY } from '../../utils/multiDaySchedule';
+import { isBaggedStatus } from '../../utils/multiDaySchedule';
 import { readTournamentStageView } from '../../services/TournamentStageService';
 import {
   markTournamentEntered,
@@ -136,7 +135,6 @@ function renderTwoLineTitle(raw: string): ReactNode {
 
 export default function TournamentAutoSeat() {
   const { user } = useAuthUser();
-  const stageGate = usePlatformCapability(MULTI_DAY_CAPABILITY);
   const navigate = useNavigate();
   const location = useLocation();
   const activePokerTableId = useVisiblePokerTable();
@@ -261,18 +259,19 @@ export default function TournamentAutoSeat() {
           /* The in-memory guard still applies. */
         }
         if (enterGame) {
-          if (stageGate === 'loading' || stageGate === 'unknown') continue;
-          if (stageGate === 'available') {
-            const stage = await readTournamentStageView(t.tournament_id);
-            if (epoch !== checkEpochRef.current) return;
-            if (stage.status !== 'ok') {
-              reportError(new Error(stage.reason), 'TournamentAutoSeat.stage', {
-                tournamentId: t.tournament_id,
-              });
-              continue;
-            }
-            enterGame = (stage.view.currentStage?.stageNo ?? 1) <= 1;
+          // A withdrawn creation capability tells us nothing about this seat.
+          // A bagged event can already have its next seats before resume commits.
+          const stage = await readTournamentStageView(t.tournament_id);
+          if (epoch !== checkEpochRef.current) return;
+          if (stage.status !== 'ok') {
+            reportError(new Error(stage.reason), 'TournamentAutoSeat.stage', {
+              tournamentId: t.tournament_id,
+            });
+            continue;
           }
+          enterGame =
+            !isBaggedStatus(stage.view.status) &&
+            (stage.view.plan === null || stage.view.currentStage?.stageNo === 1);
         }
 
         seenRef.current.add(tableId);
@@ -307,7 +306,7 @@ export default function TournamentAutoSeat() {
     } catch (e) {
       reportError(e, 'TournamentAutoSeat.check');
     }
-  }, [user?.id, visibleTableId, navigate, stageGate]);
+  }, [user?.id, visibleTableId, navigate]);
 
   useEffect(() => {
     if (!user?.id) return undefined;

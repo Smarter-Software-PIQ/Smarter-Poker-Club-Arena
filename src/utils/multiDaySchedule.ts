@@ -18,9 +18,8 @@
 import type { PlatformCapabilityId } from '../config/platformCapabilities';
 
 /**
- * The registry capability every multi-day surface asks
- * `usePlatformCapability` about. Kept here, with the feature, not in the
- * shared hook.
+ * The creation capability. Existing schedules are read through the event's
+ * own stage view even if creation is later withdrawn.
  */
 export const MULTI_DAY_CAPABILITY: PlatformCapabilityId = 'tournament.multi_day.single_flight';
 

@@ -1,10 +1,8 @@
 /**
  * MULTI-DAY: STAGE SCHEDULE, YOUR BAG, CHIP LEADERS, YOUR DAY 2 SEAT.
  *
- * Shown on the tournament Overview only when BOTH gates say so: the platform
- * capability `tournament.multi_day.single_flight` is available, and
- * fn_tournament_stage_view reports a sealed plan for this event. Either one
- * missing, this renders nothing at all.
+ * The caller-scoped fn_tournament_stage_view must report a sealed plan.
+ * A change in creation readiness cannot erase a schedule or a bag.
  *
  * NEVER MOVES THE PLAYER (CLAUDE.md 10.6). "Your Day 2 Seat" is information
  * with an Open Table button; the only navigation in this file is that button's
@@ -14,9 +12,14 @@
  * Horses and humans read the same view: the leaders list is display names and
  * stacks, with no horse flag in the data to branch on (CLAUDE.md 10.5).
  */
+import { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { useTournamentStageView } from '../../../hooks/useTournamentStageView';
-import type { StageRow, StageState } from '../../../services/TournamentStageService';
+import { useTournamentStageView, useStageQualifiers } from '../../../hooks/useTournamentStageView';
+import {
+  QUALIFIERS_PER_PAGE,
+  type StageRow,
+  type StageState,
+} from '../../../services/TournamentStageService';
 import {
   dayCompleteLabel,
   formatStageStart,
@@ -59,6 +62,68 @@ function OpenTableButton({ tableId }: { tableId: string }) {
   );
 }
 
+type QualifierScope = { tournamentId: string; stageNo: number; total?: number };
+
+function QualifierList(scope: QualifierScope) {
+  const [open, setOpen] = useState(false);
+  return (
+    <details
+      className="md-stage__qualifiers"
+      onToggle={(event) => setOpen(event.currentTarget.open)}
+    >
+      <summary>Day {scope.stageNo + 1} Qualified Players</summary>
+      {open && <QualifierPages {...scope} />}
+    </details>
+  );
+}
+
+function QualifierPages({ tournamentId, stageNo, total }: QualifierScope) {
+  const { offset, change, result } = useStageQualifiers(tournamentId, stageNo, total);
+  if (!result) return <p role="status">Checking Qualifications…</p>;
+  if (result.status === 'restricted')
+    return <p role="status">Available To Participants And Tournament Operators Only.</p>;
+  if (result.status !== 'ok')
+    return (
+      <>
+        <p role="alert">Qualified Players Unavailable.</p>
+        <button type="button" className="md-stage__open" onClick={() => change(offset)}>
+          Retry List
+        </button>
+      </>
+    );
+  const end = offset + result.players.length;
+  return (
+    <>
+      <p role="status">
+        Alphabetical · {(offset + 1).toLocaleString()} To {end.toLocaleString()} Of{' '}
+        {result.total.toLocaleString()}
+      </p>
+      <ul aria-label="Qualified Players">
+        {result.players.map((player, index) => (
+          <li key={offset + index}>
+            <bdi>{player.name}</bdi>
+            {player.self && <strong>You</strong>}
+          </li>
+        ))}
+      </ul>
+      {offset > 0 && (
+        <button
+          type="button"
+          className="md-stage__open"
+          onClick={() => change(offset - QUALIFIERS_PER_PAGE)}
+        >
+          Previous Players
+        </button>
+      )}
+      {end < result.total && (
+        <button type="button" className="md-stage__open" onClick={() => change(end)}>
+          Next Players
+        </button>
+      )}
+    </>
+  );
+}
+
 export default function MultiDayStagePanel({
   tournamentId,
   status,
@@ -70,6 +135,18 @@ export default function MultiDayStagePanel({
   if (!view || !view.plan) return null;
 
   const zone = view.plan.timeZone;
+  const single = view.plan.ruleVersion === 'multi-day-v1';
+  const sources = single
+    ? view.stages.filter(
+        (stage, index) =>
+          stage.stageNo === index + 1 &&
+          stage.dayNo === stage.stageNo &&
+          stage.stageNo < view.plan!.stageCount &&
+          (stage.state === 'bagged' || stage.state === 'closed') &&
+          stage.endAfterLevel !== null &&
+          view.stages[index + 1]?.stageNo === stage.stageNo + 1
+      )
+    : [];
   const bagged = isBaggedStatus(view.status);
   const next = view.nextStart;
   const headline = bagged
@@ -88,6 +165,11 @@ export default function MultiDayStagePanel({
       {nextLine && (
         <p className="md-stage__next" role="status">
           {nextLine}
+        </p>
+      )}
+      {single && (
+        <p className="md-stage__sub">
+          Single Flight · Survive The Final Hands Of Each Day To Carry Your Stack Into The Next Day.
         </p>
       )}
       <ol className="md-stage__days">
@@ -147,6 +229,17 @@ export default function MultiDayStagePanel({
           </ol>
         </div>
       )}
+      {sources.map((stage) => {
+        const total = view.bag?.stageNo === stage.stageNo ? view.bag.players : undefined;
+        return (
+          <QualifierList
+            key={JSON.stringify([view.tournamentId, stage.stageNo, total])}
+            tournamentId={view.tournamentId}
+            stageNo={stage.stageNo}
+            total={total}
+          />
+        );
+      })}
     </section>
   );
 }

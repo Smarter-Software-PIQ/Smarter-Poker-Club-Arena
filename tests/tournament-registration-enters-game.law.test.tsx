@@ -47,6 +47,7 @@ beforeEach(() => {
   sessionStorage.clear();
   m.rows = [];
   m.gate = 'unavailable';
+  m.stage.mockResolvedValue({ status: 'ok', view: { plan: null, currentStage: null } });
   m.route = null;
 });
 afterEach(cleanup);
@@ -95,14 +96,37 @@ it('does not select another table for the same admitted tournament', async () =>
   });
   expect(m.navigate).toHaveBeenCalledTimes(1);
 });
-it('keeps later-day resumes in the background', async () => {
-  m.gate = 'available';
-  m.stage.mockResolvedValue({ status: 'ok', view: { currentStage: { stageNo: 2 } } });
-  m.rows = [seat('day-two')];
+it.each(['available', 'unavailable', 'unknown'])(
+  'keeps later-day resumes in the background with creation %s',
+  async (gate) => {
+    m.gate = gate;
+    m.stage.mockResolvedValue({
+      status: 'ok',
+      view: { plan: { stageCount: 2 }, currentStage: { stageNo: 2 } },
+    });
+    m.rows = [seat('day-two')];
+    render(<TournamentAutoSeat />);
+    await waitFor(() =>
+      expect(m.emit).toHaveBeenCalledWith('TABLE_SEATED', {
+        tableId: 'day-two',
+        seat: 0,
+        tournamentId: 'event',
+      })
+    );
+    expect(m.navigate).not.toHaveBeenCalled();
+  }
+);
+
+it('never selects a fresh Day 2 seat while the previous day is still bagged', async () => {
+  m.stage.mockResolvedValue({
+    status: 'ok',
+    view: { status: 'BAGGED', plan: { stageCount: 2 }, currentStage: { stageNo: 1 } },
+  });
+  m.rows = [seat('resuming')];
   render(<TournamentAutoSeat />);
   await waitFor(() =>
     expect(m.emit).toHaveBeenCalledWith('TABLE_SEATED', {
-      tableId: 'day-two',
+      tableId: 'resuming',
       seat: 0,
       tournamentId: 'event',
     })

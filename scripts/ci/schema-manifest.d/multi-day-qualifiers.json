@@ -1,0 +1,6 @@
+{
+  "_owner": "20261216200206. Restricted stage qualification names without player identifiers or stack rankings.",
+  "tables": [],
+  "functions": ["fn_tournament_stage_qualifiers"],
+  "columns": {}
+}

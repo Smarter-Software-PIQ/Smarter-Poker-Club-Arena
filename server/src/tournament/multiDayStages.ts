@@ -8,13 +8,10 @@
  * supabase/migrations/20260924043239_multi_day_stage_transitions_are_lease_fenced.sql;
  * every call here is one of its RPCs, with its exact argument names.
  *
- * INERT UNLESS BOTH ARE TRUE: a sealed stage plan exists for the tournament,
- * AND `fn_capability_available('tournament.multi_day.single_flight')` answers
- * true. A missing table or function (42P01, 42883, PGRST202, PGRST205) reads
- * as "no multi-day" during plan/capability discovery, so this engine is safe
- * before installation. Once both exist, every stage-read failure is UNKNOWN.
- * Other discovery failures are also UNKNOWN and reported as such - each is
- * never folded into "no plan" (CLAUDE.md 10.86 rule 2).
+ * A sealed plan is an event contract. Withdrawal of the creation capability
+ * requires the database's accepted-event continuation proof. The plan relation
+ * is required before deployment. A missing schema-cache entry cannot
+ * authorize ordinary single-day play, even on a retry.
  *
  * Only a format the seal accepts is ever asked: an MTT that is not a Spin or
  * a Sit and Go (`fn_seal_tournament_stage_plan` refuses every other format
@@ -32,14 +29,6 @@ import { fetchAllRows } from '../services/supabase/pagination.js';
 import { maxSeatsFor as maxSeatsTheDeckAllows } from '../engine/VariantRules.js';
 
 export const MULTI_DAY_CAPABILITY = 'tournament.multi_day.single_flight';
-
-/** The codes a database without the multi-day migrations answers with. */
-const MISSING_SCHEMA_CODES = new Set(['42P01', '42883', 'PGRST202', 'PGRST205']);
-
-export function isMissingMultiDaySchema(error: unknown): boolean {
-  const code = (error as { code?: unknown } | null)?.code;
-  return typeof code === 'string' && MISSING_SCHEMA_CODES.has(code);
-}
 
 /** The exact format rule the seal enforces. */
 export function mayCarryMultiDayPlan(row: unknown): boolean {
@@ -107,31 +96,34 @@ export async function readMultiDayStagePlan(tournamentId: string): Promise<Multi
       .select('tournament_id, time_zone, stage_count')
       .eq('tournament_id', tournamentId)
       .maybeSingle();
-    if (plan.error) {
-      return isMissingMultiDaySchema(plan.error)
-        ? { kind: 'none' }
-        : { kind: 'unknown', error: plan.error };
-    }
-    if (!plan.data) return { kind: 'none' };
+    if (plan.error) return { kind: 'unknown', error: plan.error };
+    if (plan.data === null) return { kind: 'none' };
     const planRow = plan.data as {
       tournament_id?: unknown;
       time_zone?: unknown;
       stage_count?: unknown;
     };
-    if (planRow.tournament_id !== tournamentId || typeof planRow.time_zone !== 'string') {
+    if (planRow?.tournament_id !== tournamentId || typeof planRow.time_zone !== 'string') {
       return { kind: 'unknown', error: new Error('stage plan row did not identify this event') };
     }
 
     const capability = await supabase.rpc('fn_capability_available', {
       p_capability_id: MULTI_DAY_CAPABILITY,
     });
-    if (capability.error) {
-      return isMissingMultiDaySchema(capability.error)
-        ? { kind: 'none' }
-        : { kind: 'unknown', error: capability.error };
-    }
-    if (capability.data === false) return { kind: 'none' };
-    if (capability.data !== true) {
+    if (capability.error) return { kind: 'unknown', error: capability.error };
+    if (capability.data === false) {
+      // Service-only, scoped to this existing seal. All writes still go through
+      // their normal lease, schedule generation and entitlement checks.
+      const continuation = await supabase.rpc('fn_can_continue_multi_day', {
+        p_tournament_id: tournamentId,
+      });
+      if (continuation.error || continuation.data !== true) {
+        return {
+          kind: 'unknown',
+          error: continuation.error ?? new Error('sealed plan continuation was not confirmed'),
+        };
+      }
+    } else if (capability.data !== true) {
       return { kind: 'unknown', error: new Error('capability answer was not a boolean') };
     }
 
@@ -141,7 +133,7 @@ export async function readMultiDayStagePlan(tournamentId: string): Promise<Multi
       .eq('tournament_id', tournamentId)
       .order('stage_no', { ascending: true });
     if (stages.error) {
-      // The sealed plan and enabled capability already establish this event's
+      // The sealed plan and continuation authority establish this event's
       // contract. A missing stage relation/cache cannot erase its day boundary.
       return { kind: 'unknown', error: stages.error };
     }

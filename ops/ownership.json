@@ -380,6 +380,7 @@
         "tests/unit/mtt*",
         "tests/sql/mtt-artwork.psql",
         "scripts/tournament-schedules/**",
+        "scripts/ci/schema-manifest.d/multi-day-qualifiers.json",
         "docs/tournament-schedules/**",
         "ops/tournament-monitor/**",
         "scripts/ci/test-spin-cancellation-reporting-postgres.py",
@@ -403,6 +404,7 @@
         "fn_ca_midway_*",
         "fn_settle_tournament_*",
         "fn_complete_tournament_*",
+        "fn_can_continue_multi_day",
         "fn_register_for_tournament*",
         "*tournament*"
       ]
