@@ -1,10 +1,8 @@
 /**
  * The multi-day stage panel on the tournament Overview (design section 7).
  *
- * Two gates, both required: the capability registry says
- * tournament.multi_day.single_flight is available, AND fn_tournament_stage_view
- * reports a sealed plan for this event. Either missing, nothing multi-day
- * renders. With both: the schedule in the plan's zone, the caller's OWN bag,
+ * The event-specific view keeps a sealed plan visible even after the registry
+ * closes creation. It shows the plan schedule, the caller's OWN bag,
  * the post-bag chip leaders, and after the resume "Your Day 2 Seat" with an
  * Open Table button that navigates only when tapped (CLAUDE.md 10.6).
  */
@@ -128,30 +126,24 @@ afterEach(() => {
     Promise.resolve({ data: null, error: null })) as never);
 });
 
-describe('the two gates', () => {
-  it('shows nothing while the capability is below deployed, and never asks for the view', async () => {
-    answer([capability('tested', false)], baggedView);
-    const { container } = mount();
-    await waitFor(() =>
-      expect(vi.mocked(supabase.rpc)).toHaveBeenCalledWith('fn_platform_capabilities')
-    );
-    await Promise.resolve();
-    expect(container.textContent).toBe('');
-    expect(vi.mocked(supabase.rpc)).not.toHaveBeenCalledWith(
-      'fn_tournament_stage_view',
-      expect.anything()
-    );
-  });
-
-  it('shows nothing when the registry could not be read', async () => {
-    answer(null, baggedView);
-    const { container } = mount();
-    await waitFor(() =>
-      expect(vi.mocked(supabase.rpc)).toHaveBeenCalledWith('fn_platform_capabilities')
-    );
-    await Promise.resolve();
-    expect(container.textContent).toBe('');
-  });
+describe('accepted events are independent of new-plan readiness', () => {
+  it.each(['planned', 'tested', 'unknown'])(
+    'keeps the accepted bag visible with registry %s',
+    async (state) => {
+      answer(state === 'unknown' ? null : [capability(state, false)], baggedView);
+      mount();
+      expect(await screen.findByText('Your Bag')).toBeTruthy();
+      expect(screen.getByText('Day 2 Starts Sat 12:00 PM CDT')).toBeTruthy();
+      expect(vi.mocked(supabase.rpc)).toHaveBeenCalledWith('fn_tournament_stage_view', {
+        p_tournament_id: T,
+      });
+      expect(vi.mocked(supabase.rpc)).not.toHaveBeenCalledWith(
+        'fn_operator_seal_stage_plan',
+        expect.anything()
+      );
+      expect(navigateSpy).not.toHaveBeenCalled();
+    }
+  );
 
   it('shows nothing for an event with no sealed plan, even with the capability on', async () => {
     answer([capability('deployed', true)], {

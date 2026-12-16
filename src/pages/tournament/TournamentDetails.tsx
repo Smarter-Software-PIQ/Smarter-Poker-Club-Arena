@@ -623,7 +623,9 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
      * trying to infer where it is being rendered. */
     if (suppressAutoOpenTable) return;
     if (laterDay || stageViewLoading) return;
-    if (stageViewUnknown) return;
+    // During resume the stage view may still be BAGGED while the parallel
+    // event snapshot already says RUNNING and shows a freshly assigned seat.
+    if (stageViewUnknown || isBaggedStatus(stageView?.status)) return;
     if (tournament?.status !== 'RUNNING') return;
     if (!user?.id) return;
     if (autoOpenedTableRef.current) return;
@@ -650,6 +652,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     laterDay,
     stageViewLoading,
     stageViewUnknown,
+    stageView?.status,
   ]);
 
   // ── Realtime subscription: live tournament updates ──

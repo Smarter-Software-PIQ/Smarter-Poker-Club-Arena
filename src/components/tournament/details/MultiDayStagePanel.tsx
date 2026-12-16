@@ -1,10 +1,8 @@
 /**
  * MULTI-DAY: STAGE SCHEDULE, YOUR BAG, CHIP LEADERS, YOUR DAY 2 SEAT.
  *
- * Shown on the tournament Overview only when BOTH gates say so: the platform
- * capability `tournament.multi_day.single_flight` is available, and
- * fn_tournament_stage_view reports a sealed plan for this event. Either one
- * missing, this renders nothing at all.
+ * The caller-scoped fn_tournament_stage_view must report a sealed plan.
+ * A change in creation readiness cannot erase a schedule or a bag.
  *
  * NEVER MOVES THE PLAYER (CLAUDE.md 10.6). "Your Day 2 Seat" is information
  * with an Open Table button; the only navigation in this file is that button's

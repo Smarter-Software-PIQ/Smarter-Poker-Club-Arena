@@ -1,0 +1,6 @@
+{
+  "_owner": "20261216182322. Engine-only continuation of an accepted single-flight tournament. Exercised by scripts/ci/test-multi-day-stage-view.py.",
+  "tables": [],
+  "functions": ["fn_can_continue_multi_day"],
+  "columns": {}
+}

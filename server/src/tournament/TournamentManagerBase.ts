@@ -1142,10 +1142,8 @@ export abstract class TournamentManagerBase {
    * ═════════════════════════════════════════════════════════════════════════
    *
    * `multiDayPlan` is null until this manager has asked, `none` for every
-   * event that is not a sealed multi-day plan with the capability available
-   * (which is every event today, and the engine then behaves exactly as it
-   * did before this existed), `unknown` when the question could not be
-   * answered, and `active` with the stage rows it read.
+   * event without a sealed plan, `unknown` when the plan or its continuation
+   * cannot be verified, and `active` with the authorized stage rows it read.
    *
    * `stageEndPause` is set only AFTER fn_begin_stage_end committed the day-end
    * intent, so a restart always finds the intent it is holding for. It is
@@ -10424,12 +10422,8 @@ export abstract class TournamentManagerBase {
       });
       return 'hold';
     }
-    if (outcome.kind === 'refused' && outcome.reason === 'capability_unavailable') {
-      // The capability was withdrawn: the engine reads that as "no multi-day"
-      // and the database refuses every stage door, so the event plays on.
-      this.multiDayPlan = { kind: 'none' };
-      return 'publish';
-    }
+    // Even a registry withdrawal during this call cannot cancel the sealed
+    // level boundary. A refusal follows the same blocked path as any other.
     if (outcome.kind === 'refused' && outcome.reason === 'lease_lost') {
       this.standDownForDatabaseFence();
       return 'blocked';

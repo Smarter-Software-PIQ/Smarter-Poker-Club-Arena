@@ -266,7 +266,13 @@ beforeEach(() => {
   fixture.user = { id: 'viewer' };
   fixture.realOverview = false;
   fixture.stageGate = 'unavailable';
-  fixture.stageRpc.mockReset();
+  fixture.stageRpc.mockReset().mockImplementation((_fn, args) => {
+    const response = Promise.resolve({
+      data: { ok: true, tournament_id: args.p_tournament_id, status: 'RUNNING', plan: null },
+      error: null,
+    });
+    return Object.assign(response, { abortSignal: () => response });
+  });
   fixture.health.mockReset().mockResolvedValue(null);
   fixture.channels.length = 0;
   fixture.tournamentEvents.clear();
@@ -925,10 +931,15 @@ describe('Tournament details snapshot recovery', () => {
     expect(screen.queryByRole('alert')).toBeNull();
   });
 
-  it.each(['ordinary', 'later-day', 'refused', 'capability-unknown'])(
+  it.each(['ordinary', 'later-day', 'refused', 'capability-unknown', 'withdrawn', 'bagged-race'])(
     'preserves the seat-opening authority for %s stage truth',
     async (mode) => {
-      fixture.stageGate = mode === 'capability-unknown' ? 'unknown' : 'available';
+      fixture.stageGate =
+        mode === 'capability-unknown'
+          ? 'unknown'
+          : mode === 'withdrawn'
+            ? 'unavailable'
+            : 'available';
       const response = Promise.resolve({
         data:
           mode === 'refused'
@@ -936,7 +947,7 @@ describe('Tournament details snapshot recovery', () => {
             : {
                 ok: true,
                 tournament_id: 'a',
-                status: 'RUNNING',
+                status: mode === 'bagged-race' ? 'BAGGED' : 'RUNNING',
                 plan:
                   mode === 'ordinary'
                     ? null
@@ -946,7 +957,10 @@ describe('Tournament details snapshot recovery', () => {
                         stage_count: 2,
                       },
                 stages: [],
-                current_stage: { stage_no: 2, day_no: 2, state: 'running' },
+                current_stage:
+                  mode === 'bagged-race'
+                    ? { stage_no: 1, day_no: 1, state: 'bagged' }
+                    : { stage_no: 2, day_no: 2, state: 'running' },
               },
         error: null,
       });

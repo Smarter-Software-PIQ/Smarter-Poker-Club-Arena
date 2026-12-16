@@ -360,6 +360,7 @@
         "fn_ca_midway_*",
         "fn_settle_tournament_*",
         "fn_complete_tournament_*",
+        "fn_can_continue_multi_day",
         "fn_register_for_tournament*",
         "*tournament*"
       ]
