@@ -36313,6 +36313,13 @@ function LiveTablePage({
       )}
       <TableModalsLayer
         cashStatsClusterId={lightningRoom?.clusterId}
+        bombClubId={
+          lightningClubId ??
+          (tableUnionScope?.tableId === tableId && tableUnionScope?.unionId === null
+            ? actualClubIdRef.current
+            : null)
+        }
+        bombGameId={lightningRoom?.clusterId ?? tableState.clusterId ?? tableId}
         isActive={isActive}
         tableVisible={isVisible}
         /* THE DIAMONDS-TO-CHIPS DOOR (Dan 2026-09-10). The club the player
