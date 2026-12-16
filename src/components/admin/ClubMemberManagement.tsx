@@ -18,6 +18,7 @@ import { liveSeatTableIds } from '../../services/IntegrityActionService';
 import { confirmDialog } from '../common/confirmDialog';
 import './ClubMemberManagement.css';
 import { reportError } from '../../utils/errorReporter';
+import { reportSlowLoadIfNeeded } from '../../utils/slowLoadMonitor';
 import { getAvatarWithFallback } from '../../utils/avatarGenerator';
 import { safeErrorMessage } from '../../utils/safeErrorMessage';
 
@@ -124,8 +125,9 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
 
     setLoading(true);
     setLoadError(false);
+    const loadStartedAtMs = Date.now();
     try {
-      const resolvedId = await resolveClubUUID(clubId);
+      const resolvedId = await resolveClubUUID(clubId, signal);
       if (signal.aborted || !isMounted.current) return;
       const { data, error } = await supabase
         .from('club_members')
@@ -182,6 +184,10 @@ export function ClubMemberManagement({ clubId, isAdmin }: ClubMemberManagementPr
           };
         })
       );
+      reportSlowLoadIfNeeded('ClubMemberManagement.loadMembers', loadStartedAtMs, undefined, {
+        clubId: resolvedId,
+        memberCount: data.length,
+      });
     } catch (err) {
       if (signal.aborted) return;
       reportError(err, 'ClubMemberManagement.loadMembers');

@@ -55,7 +55,12 @@ import { initIdentityDNA } from './core/IdentityDNA';
 import { initWebVitals } from './core/WebVitals';
 import SystemOffline from './core/SystemOffline';
 import ErrorBoundary from './components/common/ErrorBoundary';
-import { captureClientError, reportError, reportWarning } from './utils/errorReporter';
+import {
+  captureClientError,
+  isBenignResizeObserverMessage,
+  reportError,
+  reportWarning,
+} from './utils/errorReporter';
 import { hasLocalSession } from './lib/authUtils';
 // One source of truth for where this bundle lives (web sub-path or native
 // root). A basename that does not match the URL is a white screen, not a 404.
@@ -142,11 +147,8 @@ window.addEventListener('unhandledrejection', (event) => {
 // failed <img>/<script> load (which does not bubble) is not reported as a
 // script error.
 window.addEventListener('error', (event) => {
-  const msg = String(event.message ?? (event.error as { message?: unknown })?.message ?? '');
-  if (
-    msg.includes('ResizeObserver loop completed with undelivered notifications') ||
-    msg.includes('ResizeObserver loop limit exceeded')
-  ) {
+  const msg = event.message || String((event.error as { message?: unknown })?.message ?? '');
+  if (isBenignResizeObserverMessage(msg)) {
     return;
   }
   captureClientError(event.error ?? event.message, 'window.onerror', {

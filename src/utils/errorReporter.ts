@@ -454,3 +454,16 @@ export function reportWarning(message: string, context: string, data?: Record<st
     // Reporting must not replace the caller's control flow.
   }
 }
+
+/**
+ * Benign browser ResizeObserver notifications are spec-mandated layout hints,
+ * not application crashes. Filtering them consistently in both `main.tsx` and
+ * `HorseBugReporter.ts` keeps live error telemetry free of browser layout noise.
+ */
+export function isBenignResizeObserverMessage(message: unknown): boolean {
+  const text = typeof message === 'string' ? message : String(message ?? '');
+  return (
+    text.includes('ResizeObserver loop completed with undelivered notifications') ||
+    text.includes('ResizeObserver loop limit exceeded')
+  );
+}
