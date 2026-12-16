@@ -7197,9 +7197,11 @@ export abstract class ServerTableEngineBase {
     if (candidates.length === 0) return true;
     let arrivals: CashMoveArrival[];
     try {
-      arrivals = await readCashMoveArrivals(
-        this.tableId,
-        candidates.map((p) => p.occupancyId ?? '')
+      arrivals = await runWithEventDbPriority('high', () =>
+        readCashMoveArrivals(
+          this.tableId,
+          candidates.map((p) => p.occupancyId ?? '')
+        )
       );
     } catch (error) {
       reportError(error, 'ServerTableEngine.seat_move_arrival_unreadable', {
@@ -14645,6 +14647,7 @@ export abstract class ServerTableEngineBase {
       // eviction reasons live — including the start-up wait loop.
       const nitEvictable: string[] = [];
       if (!opts.sitOutOnly && this.tableInfo?.nit_game === true) {
+        this.setLoopPhase('sit_out_eviction');
         // The board every seat is judged on, kept for the brain (Dan
         // 2026-09-04). Read beside the eviction, at the same boundary, from the
         // same rows, so what a horse steers by is what it is stood up on.
@@ -14684,6 +14687,7 @@ export abstract class ServerTableEngineBase {
         new Set([...sitOutEvictable, ...blindEvictable, ...nitEvictable, ...abandonedEvictable])
       ).filter((id) => !this.isBlindedOff(id));
       if (evictable.length === 0) return;
+      this.setLoopPhase('sit_out_eviction');
 
       // Dan 2026-08-26, binding: "a player can never leave the table while they
       // are all in. they must wait for the hand to be finished." An eviction is

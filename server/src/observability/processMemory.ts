@@ -221,6 +221,14 @@ export interface ProcessMemoryHealthBreakdown extends ProcessMemoryHealth {
   equityWorkerPoolExternalMb: number | null;
   /** Number of equity workers contributing valid isolateMemory samples. */
   equityWorkerPoolSampledWorkers: number;
+  /** Sum of V8 isolate heapTotalBytes reported by live Horse journal writer worker shards (MB). */
+  journalWorkerPoolEstimatedMb: number | null;
+  /** Sum of V8 isolate heapUsedBytes reported by live Horse journal writer worker shards (MB). */
+  journalWorkerPoolHeapUsedMb: number | null;
+  /** Sum of V8 isolate externalBytes reported by live Horse journal writer worker shards (MB). */
+  journalWorkerPoolExternalMb: number | null;
+  /** Number of Horse journal writer workers contributing valid isolateMemory samples. */
+  journalWorkerPoolSampledWorkers: number;
   /**
    * Informational on-disk Horse decision journal SQLite catalog size (MB), when enabled.
    * Retained for backwards compatibility; NOT resident RAM and never subtracted from
@@ -229,7 +237,7 @@ export interface ProcessMemoryHealthBreakdown extends ProcessMemoryHealth {
   horseJournalCatalogMb: number | null;
   /** Explicit alias for `horseJournalCatalogMb` clarifying on-disk storage (not RSS). */
   horseJournalCatalogDiskMb: number | null;
-  /** Remaining non-heap RSS after resident/estimated RAM (main external, decision workers, equity workers) (MB). */
+  /** Remaining non-heap RSS after resident/estimated RAM (main external, decision workers, equity workers, journal workers) (MB). */
   unattributedNonHeapMb: number;
 }
 
@@ -324,13 +332,17 @@ export function buildMemoryHealthBreakdown(
     | null
     | undefined,
   journalCatalogBytes: number | null | undefined,
-  equityWorkerMemories?: ReadonlyArray<WorkerIsolateMemoryLike | null> | null
+  equityWorkerMemories?: ReadonlyArray<WorkerIsolateMemoryLike | null> | null,
+  journalWorkerMemories?: ReadonlyArray<WorkerIsolateMemoryLike | null> | null
 ): ProcessMemoryHealthBreakdown {
   const decisionPool = summarizeIsolateMemories(
     Array.isArray(workers) ? workers.map((w) => w?.isolateMemory ?? null) : []
   );
   const equityPool = summarizeIsolateMemories(
     Array.isArray(equityWorkerMemories) ? equityWorkerMemories : []
+  );
+  const journalPool = summarizeIsolateMemories(
+    Array.isArray(journalWorkerMemories) ? journalWorkerMemories : []
   );
   const horseJournalCatalogMb =
     typeof journalCatalogBytes === 'number' &&
@@ -340,9 +352,10 @@ export function buildMemoryHealthBreakdown(
       : null;
   // On-disk SQLite catalog bytes reside on disk (and OS page cache), not in
   // process RSS. Subtract only resident/estimated process RAM (main external,
-  // decision worker heaps+external, equity worker heaps+external) so multi-GB
-  // journal files never clamp `unattributedNonHeapMb` to 0 and hide real leaks,
-  // while equity/external worker buffers are truthfully attributed.
+  // decision worker heaps+external, equity worker heaps+external, journal writer
+  // worker heaps+external) so multi-GB journal files never clamp
+  // `unattributedNonHeapMb` to 0 and hide real leaks, while all worker pools
+  // are truthfully attributed.
   const unattributedNonHeapMb = Math.max(
     0,
     base.nonHeapRssMb -
@@ -350,7 +363,9 @@ export function buildMemoryHealthBreakdown(
       (decisionPool.estimatedMb ?? 0) -
       (decisionPool.externalMb ?? 0) -
       (equityPool.estimatedMb ?? 0) -
-      (equityPool.externalMb ?? 0)
+      (equityPool.externalMb ?? 0) -
+      (journalPool.estimatedMb ?? 0) -
+      (journalPool.externalMb ?? 0)
   );
   return {
     ...base,
@@ -362,6 +377,10 @@ export function buildMemoryHealthBreakdown(
     equityWorkerPoolHeapUsedMb: equityPool.heapUsedMb,
     equityWorkerPoolExternalMb: equityPool.externalMb,
     equityWorkerPoolSampledWorkers: equityPool.sampledCount,
+    journalWorkerPoolEstimatedMb: journalPool.estimatedMb,
+    journalWorkerPoolHeapUsedMb: journalPool.heapUsedMb,
+    journalWorkerPoolExternalMb: journalPool.externalMb,
+    journalWorkerPoolSampledWorkers: journalPool.sampledCount,
     horseJournalCatalogMb,
     horseJournalCatalogDiskMb: horseJournalCatalogMb,
     unattributedNonHeapMb,

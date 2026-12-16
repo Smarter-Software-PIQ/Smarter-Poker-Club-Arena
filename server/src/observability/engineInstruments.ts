@@ -120,8 +120,10 @@ const WALLET_SEAT_RPCS = new Set([
   'fn_time_bank_allowance',
   'fn_consume_time_bank',
   'fn_nit_status',
+  'fn_nit_enforce',
   'fn_ca_operator_floor_state',
   'fn_cash_hourly_table_close',
+  'fn_cash_hourly_table_drain_candidate',
 ]);
 
 /** Classify a Supabase/PostgREST fetch target into a bounded `rpc_group` label. */
@@ -460,6 +462,21 @@ export const eventLoopDelayP99: Gauge = alwaysOnRegistry.gauge(
   'poker_event_loop_delay_p99_ms',
   'Event-loop delay p99 over the last second (ms).'
 );
+export const eventLoopDelayRecentP95: Gauge = alwaysOnRegistry.gauge(
+  'poker_event_loop_delay_recent_p95_ms',
+  'Main realtime event-loop delay p95 over the rolling 60-second recent window (ms).'
+);
+export const eventLoopDelayRecentP99: Gauge = alwaysOnRegistry.gauge(
+  'poker_event_loop_delay_recent_p99_ms',
+  'Main realtime event-loop delay p99 over the rolling 60-second recent window (ms).'
+);
+export const eventLoopDelayRecentMax: Gauge = alwaysOnRegistry.gauge(
+  'poker_event_loop_delay_recent_max_ms',
+  'Main realtime event-loop delay max over the rolling 60-second recent window (ms).'
+);
+eventLoopDelayRecentP95.set(0);
+eventLoopDelayRecentP99.set(0);
+eventLoopDelayRecentMax.set(0);
 export const equityGovernorScale: Gauge = alwaysOnRegistry.gauge(
   'poker_equity_governor_scale',
   'Horse Monte Carlo iteration scale the live decision worker governor is applying (1 = full precision). Below 1 means the worker core is shedding load.'
@@ -1526,6 +1543,7 @@ export const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
   'operator_floor_boundary',
   'announce_seat_moves',
   'seat_move_defer_backoff',
+  'sit_out_eviction',
   'nit_boundary',
   'dealing',
   'waiting_for_players',

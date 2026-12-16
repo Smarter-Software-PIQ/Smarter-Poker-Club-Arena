@@ -3,9 +3,12 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { supabase } from './client.js';
 import {
+  HOURLY_DRAIN_CANDIDATE_CACHE_TTL_MS,
   closeHourlyCashTable,
   hourlyCashCloseCannotApply,
   hourlyCashFloorPolicyEnabledHere,
+  invalidateHourlyDrainCandidateCache,
+  readCachedHourlyDrainCandidate,
   resetHourlyCashFloorPolicyProofForTests,
 } from './cashHourlyTables.js';
 import {
@@ -170,6 +173,69 @@ describe('an empty cash table does not ask to close', () => {
     } finally {
       unreg();
       __resetLeadership();
+    }
+  });
+
+  it('coalesces concurrent fn_cash_hourly_table_drain_candidate reads within TTL, fails safe on error, and invalidates on closure/pacing/open', async () => {
+    vi.useFakeTimers({ now: Date.UTC(2026, 11, 16, 4, 0, 0) });
+    try {
+      const otherTable = '22222222-2222-4222-8222-222222222222';
+      let releaseRpc!: (v: unknown) => void;
+      const rpc = vi.spyOn(supabase, 'rpc').mockImplementation(
+        () =>
+          new Promise((resolve) => {
+            releaseRpc = resolve;
+          }) as any
+      );
+
+      // Concurrent callers share one single-flight RPC.
+      const p1 = readCachedHourlyDrainCandidate();
+      const p2 = readCachedHourlyDrainCandidate();
+      const p3 = readCachedHourlyDrainCandidate();
+      expect(rpc).toHaveBeenCalledTimes(1);
+      expect(rpc).toHaveBeenCalledWith('fn_cash_hourly_table_drain_candidate');
+
+      releaseRpc({ data: otherTable, error: null });
+      const [r1, r2, r3] = await Promise.all([p1, p2, p3]);
+      expect(r1).toEqual({ ok: true, candidateId: otherTable });
+      expect(r2).toEqual({ ok: true, candidateId: otherTable });
+      expect(r3).toEqual({ ok: true, candidateId: otherTable });
+
+      // Within the 10s TTL, subsequent calls hit the cache with 0 RPCs.
+      vi.advanceTimersByTime(HOURLY_DRAIN_CANDIDATE_CACHE_TTL_MS - 1);
+      expect(await readCachedHourlyDrainCandidate()).toEqual({ ok: true, candidateId: otherTable });
+      expect(rpc).toHaveBeenCalledTimes(1);
+
+      // Past TTL, a fresh read fires.
+      vi.advanceTimersByTime(1);
+      rpc.mockResolvedValueOnce({ data: null, error: null } as any);
+      expect(await readCachedHourlyDrainCandidate()).toEqual({ ok: true, candidateId: null });
+      expect(rpc).toHaveBeenCalledTimes(2);
+
+      // Explicit invalidation (e.g. HorseFleetManager opening a new cash table) forces a fresh read.
+      invalidateHourlyDrainCandidateCache();
+      rpc.mockResolvedValueOnce({ data: id, error: null } as any);
+      expect(await readCachedHourlyDrainCandidate()).toEqual({ ok: true, candidateId: id });
+      expect(rpc).toHaveBeenCalledTimes(3);
+
+      // closure_paced invalidates the cache so the next boundary re-reads fresh.
+      rpc.mockResolvedValueOnce({
+        data: { closed: false, reason: 'closure_paced' },
+        error: null,
+      } as any);
+      await closeHourlyCashTable(id, id, 'engine', id);
+      rpc.mockResolvedValueOnce({ data: null, error: null } as any);
+      expect(await readCachedHourlyDrainCandidate()).toEqual({ ok: true, candidateId: null });
+      expect(rpc).toHaveBeenCalledTimes(5);
+
+      // RPC error returns { ok: false } fail-safe without poisoning cache.
+      invalidateHourlyDrainCandidateCache();
+      rpc.mockResolvedValueOnce({ data: null, error: { message: 'timeout' } } as any);
+      expect(await readCachedHourlyDrainCandidate()).toEqual({ ok: false });
+      rpc.mockResolvedValueOnce({ data: otherTable, error: null } as any);
+      expect(await readCachedHourlyDrainCandidate()).toEqual({ ok: true, candidateId: otherTable });
+    } finally {
+      vi.useRealTimers();
     }
   });
 });

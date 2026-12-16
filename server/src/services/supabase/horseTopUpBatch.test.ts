@@ -291,4 +291,44 @@ describe('a whole table shares bounded reads and exact seat choices', () => {
     expect(afterInvalidate).toHaveLength(1);
     expect(afterInvalidate[0].url.searchParams.get('table.cluster_id')).toBe('eq.game');
   });
+
+  it('coalesces concurrent cluster-TTL misses across tables into a single cluster scan (Wave 5B)', async () => {
+    wholeGame(24);
+    wallets.invalidateHorseTopUpClusterCache('game');
+    requests.length = 0;
+
+    // Defer the first cluster GET so all 4 tables miss the cache simultaneously.
+    const origImpl = wire.fetch.getMockImplementation()!;
+    let releaseClusterScan!: () => void;
+    const gate = new Promise<void>((resolve) => {
+      releaseClusterScan = resolve;
+    });
+    wire.fetch.mockImplementation(async (input: any, init: any = {}) => {
+      const url = new URL(String(input));
+      if (
+        (init.method ?? 'GET') === 'GET' &&
+        url.pathname.endsWith('table_seats') &&
+        url.searchParams.get('table.cluster_id') === 'eq.game'
+      ) {
+        await gate;
+      }
+      return origImpl(input, init);
+    });
+
+    const p0 = wallets.readHorseTopUpBatch('table-0', () => true, 200, 'game');
+    const p1 = wallets.readHorseTopUpBatch('table-1', () => true, 200, 'game');
+    const p2 = wallets.readHorseTopUpBatch('table-2', () => true, 200, 'game');
+    const p3 = wallets.readHorseTopUpBatch('table-3', () => true, 200, 'game');
+    releaseClusterScan();
+    const results = await Promise.all([p0, p1, p2, p3]);
+
+    for (const r of results) expect(r?.size).toBe(6);
+    const clusterGets = requests.filter(
+      (r) =>
+        r.method === 'GET' &&
+        r.url.pathname.endsWith('table_seats') &&
+        r.url.searchParams.get('table.cluster_id') === 'eq.game'
+    );
+    expect(clusterGets).toHaveLength(1);
+  });
 });

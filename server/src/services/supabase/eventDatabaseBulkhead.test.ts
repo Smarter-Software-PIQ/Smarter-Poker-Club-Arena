@@ -1126,4 +1126,63 @@ describe('priority queueing for hand-path and seat-move RPCs (1e532243)', () => 
     expect(single.snapshot().totalInFlight).toBe(0);
     expect(single.snapshot().nonHighInFlight).toBe(0);
   });
+
+  it('classifies fn_cash_hourly_table_drain_candidate and fn_nit_enforce as high priority and prevents cross-event midhand/rebuy starvation (Wave 5B)', async () => {
+    const base = 'https://example.supabase.co';
+    expect(
+      classifyEventDbPriority(`${base}/rest/v1/rpc/fn_cash_hourly_table_drain_candidate`)
+    ).toBe('high');
+    expect(classifyEventDbPriority(`${base}/rest/v1/rpc/fn_nit_enforce`)).toBe('high');
+
+    // Event A holds 2 slow serialized_rebuy slots (0 general in flight); Event B holds 2 general
+    // slots (total non-high cap = 4 saturated). Both park waiters: Event A parks a normal read,
+    // Event B parks a burst of midhand calls. Fleet-wide midhand anti-starvation + general-lane
+    // fairInFlight MUST admit Event A's normal call after <= EVENT_DB_HIGH_PRIORITY_BURST_LIMIT
+    // midhand admissions instead of starving it behind Event B's continuous midhand stream.
+    const bulkhead = new EventDatabaseBulkhead({
+      log: () => {},
+      now,
+      maxPerEvent: 6,
+      minPerEvent: 2,
+      maxAllEvents: 6,
+      maxAllEventsNonHigh: 4,
+      maxRebuyPerEvent: 2,
+      maxAllEventsRebuy: 2,
+    });
+    const aRebuy1 = ask(bulkhead, 'mtt-a', undefined, 'normal', 'serialized_rebuy');
+    const aRebuy2 = ask(bulkhead, 'mtt-a', undefined, 'normal', 'serialized_rebuy');
+    const bGen1 = ask(bulkhead, 'mtt-b', undefined, 'midhand', 'general');
+    const bGen2 = ask(bulkhead, 'mtt-b', undefined, 'midhand', 'general');
+    expect([aRebuy1, aRebuy2, bGen1, bGen2].every((c) => c.permit !== null)).toBe(true);
+
+    const aNormal = ask(bulkhead, 'mtt-a', undefined, 'normal', 'general');
+    const bMids = Array.from({ length: EVENT_DB_HIGH_PRIORITY_BURST_LIMIT + 2 }, () =>
+      ask(bulkhead, 'mtt-b', undefined, 'midhand', 'general')
+    );
+    expect(aNormal.permit).toBeNull();
+
+    // Release Event B's general slots one at a time while Event B continuously refills midhand:
+    // Event A (0 general in flight!) MUST be admitted within EVENT_DB_HIGH_PRIORITY_BURST_LIMIT + 1 releases.
+    const toRelease: EventDbPermit[] = [bGen1.permit!, bGen2.permit!];
+    for (let i = 0; i <= EVENT_DB_HIGH_PRIORITY_BURST_LIMIT; i++) {
+      const next = toRelease.shift();
+      if (!next) break;
+      bulkhead.release(next, 'ok');
+      await vi.advanceTimersByTimeAsync(0);
+      for (const m of bMids) {
+        if (m.permit && !m.permit.released && !toRelease.includes(m.permit)) {
+          toRelease.push(m.permit);
+        }
+      }
+      if (aNormal.permit) break;
+    }
+    expect(aNormal.permit).not.toBeNull();
+
+    bulkhead.openForShutdown();
+    await vi.advanceTimersByTimeAsync(0);
+    for (const c of [aRebuy1, aRebuy2, bGen1, bGen2, aNormal, ...bMids]) {
+      if (c.permit && !c.permit.released) bulkhead.release(c.permit, 'ok');
+    }
+    expect(bulkhead.snapshot().totalInFlight).toBe(0);
+  });
 });

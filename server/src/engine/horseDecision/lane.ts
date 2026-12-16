@@ -61,6 +61,10 @@ import {
   horseJournalShardCapacity,
   horseJournalShardCapacityMeasured,
 } from '../../services/horseDecisionJournal/config.js';
+import {
+  horseDecisionJournalConfigured,
+  orchestrateSequentialJournalAutoVacuum,
+} from '../../services/HorseDecisionJournal.js';
 import type { HorsePlanAcceptance } from '../HorsePlanEffectReceipt.js';
 
 /**
@@ -494,6 +498,13 @@ export class LiveHorseDecisionWorkerPool implements LiveHorseDecisionLane {
     this.clients = Array.from({ length: count }, (_, index) => this.spawnShardClient(index, count));
     this.readyPromise = this.awaitAllReady().then((readiness) => {
       this.booted = readiness;
+      if (!this.stopping && horseDecisionJournalConfigured()) {
+        // After all shards are READY, sequentially migrate any legacy
+        // auto_vacuum=NONE shard catalogs strictly one shard at a time (Wave 5B).
+        void orchestrateSequentialJournalAutoVacuum(this.clients, {
+          shouldContinue: () => !this.stopping,
+        }).catch(() => {});
+      }
       return readiness;
     });
     void this.readyPromise.catch(() => undefined);

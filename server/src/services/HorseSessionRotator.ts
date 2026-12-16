@@ -54,6 +54,7 @@ import {
  */
 
 import { supabase } from './supabase.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { isMaintenanceFrozen } from '../maintenance/freezeState.js';
 import { reportError } from './errorReporter.js';
 import { IN_LIST_CHUNK, selectInChunks } from './supabase/chunkedIn.js';
@@ -489,7 +490,7 @@ export class HorseSessionRotator {
     if (!this.lifecycleIsCurrent(generation) || this.inFlightRotations.size > 0) return;
 
     let tracked!: Promise<void>;
-    tracked = this.rotate(generation)
+    tracked = runInBackgroundDbLane('HorseSessionRotator', () => this.rotate(generation))
       .catch((err) => reportError(err, 'HorseSessionRotator.cycle'))
       .finally(() => this.inFlightRotations.delete(tracked));
     this.inFlightRotations.add(tracked);

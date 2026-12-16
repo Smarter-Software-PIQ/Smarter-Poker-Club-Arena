@@ -33,6 +33,7 @@ import {
 
 import { supabase } from './supabase.js';
 import { bindToProcessRoot } from './supabase/dataActorContext.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import { reportError } from './errorReporter.js';
 import { resolvePayoutStructure, type PayoutSubject } from '../tournament/payoutStructure.js';
 import {
@@ -1922,89 +1923,40 @@ async function refresh(
   generation: number,
   readStartedAtMs: number
 ): Promise<void> {
-  const ownsEntry = (): boolean => cache.get(tournamentId) === e && e.generation === generation;
-  const publishFailure = (issue: string): void => {
-    if (ownsEntry()) e.lastFailureIssue = issue;
-  };
+  return runInBackgroundDbLane('TournamentBrainContext', async () => {
+    const ownsEntry = (): boolean => cache.get(tournamentId) === e && e.generation === generation;
+    const publishFailure = (issue: string): void => {
+      if (ownsEntry()) e.lastFailureIssue = issue;
+    };
 
-  try {
-    // Core tournament truth and per-player wallet truth have separate failure
-    // domains. A wallet timeout must invalidate affordability immediately,
-    // but it must not discard a fresh field/payout/blind snapshot and thereby
-    // disable every unrelated tournament layer. Generation fencing prevents
-    // either timed-out request from publishing over a newer refresh.
-    // On repeat refreshes where format is already known, skip mystery-chest and
-    // satellite-entitlement side-table reads for non-mystery/non-satellite MTTs,
-    // with a fail-closed fallback below if the tournament row reports otherwise.
-    const readChests = !e.knownFormat || e.knownFormat.isMysteryBounty;
-    const readSatellites = !e.knownFormat || e.knownFormat.isSatellite;
-    const [tRes, pRes, cRes, entitlementRes] = await withRefreshTimeout(
-      Promise.all([
-        supabase
-          .from('tournaments')
-          .select(
-            'payout_club:clubs!tournaments_club_id_fkey(asset, is_platform, union_id), club_id, union_id, bubble_protection, format_contract, tournament_type, status, game_type, variant, free_buy, max_players, table_size, payout_structure, spin_multiplier, prize_pool, prize_pool_finalized, guaranteed_prize, bounty_pool, buy_in_amount, buy_in_fee, starting_chips, rebuy_cost, rebuy_chips, bounty_amount, is_pko, is_bounty, is_mystery_bounty, mystery_bounty_stage, blind_structure, current_level, level_started_at, started_at, late_reg_mins, late_reg_levels, is_reentry, max_reentries, is_rebuy, rebuy_levels, max_rebuys, add_on_available, addon_cost, addon_chips, addon_levels, addon_period_triggered, addon_period_started_at, addon_period_ends_at, on_break, break_started_at, break_ends_at, accelerated_mtt, big_blind_ante, authorized_to_register, satellite_seats, satellite_target_id, satellite_target'
-          )
-          .eq('id', tournamentId)
-          .maybeSingle(),
-        readTournamentContextRows<TournamentPlayerContextRow>(
-          tournamentId,
-          'tournament_players',
-          'user_id, club_id, chips, status, current_bounty, rebuys, add_on, rebuy_prompt_until',
-          'id',
-          () => ownsEntry() && e.inFlight
-        ),
-        readChests
-          ? readTournamentContextRows<ChestRow>(
-              tournamentId,
-              'tournament_bounty_chests',
-              'status, amount_cents',
-              'id',
-              () => ownsEntry() && e.inFlight
-            )
-          : Promise.resolve({ data: [] as ChestRow[], error: null }),
-        readSatellites
-          ? readTournamentContextRows<SatelliteEntitlementRow>(
-              tournamentId,
-              'tournament_satellite_entitlements',
-              'award_kind, ticket_value, remainder_value',
-              'position',
-              () => ownsEntry() && e.inFlight
-            )
-          : Promise.resolve({ data: [] as SatelliteEntitlementRow[], error: null }),
-      ])
-    );
-
-    if (tRes.error) throw new Error(`tournament read failed: ${tRes.error.message}`);
-    if (pRes.error) throw new Error(`tournament players read failed: ${pRes.error.message}`);
-    if (!tRes.data) {
-      reportError(
-        new Error(`tournament ${tournamentId} read returned no row`),
-        'TournamentBrainContext.missing'
-      );
-      publishFailure('tournament_context_missing');
-      return;
-    }
-
-    const actualNeedsChests = tournamentNeedsChestInventory(tRes.data as TournamentRowLite);
-    const actualNeedsSatellites = tournamentNeedsSatelliteEntitlements(
-      tRes.data as TournamentRowLite
-    );
-    if (ownsEntry()) {
-      e.knownFormat = {
-        isMysteryBounty: actualNeedsChests,
-        isSatellite: actualNeedsSatellites,
-      };
-    }
-
-    let finalCRes = cRes;
-    let finalEntitlementRes = entitlementRes;
-    const missingChests = !readChests && actualNeedsChests;
-    const missingSatellites = !readSatellites && actualNeedsSatellites;
-    if (missingChests || missingSatellites) {
-      const [lateCRes, lateEntitlementRes] = await withRefreshTimeout(
+    try {
+      // Core tournament truth and per-player wallet truth have separate failure
+      // domains. A wallet timeout must invalidate affordability immediately,
+      // but it must not discard a fresh field/payout/blind snapshot and thereby
+      // disable every unrelated tournament layer. Generation fencing prevents
+      // either timed-out request from publishing over a newer refresh.
+      // On repeat refreshes where format is already known, skip mystery-chest and
+      // satellite-entitlement side-table reads for non-mystery/non-satellite MTTs,
+      // with a fail-closed fallback below if the tournament row reports otherwise.
+      const readChests = !e.knownFormat || e.knownFormat.isMysteryBounty;
+      const readSatellites = !e.knownFormat || e.knownFormat.isSatellite;
+      const [tRes, pRes, cRes, entitlementRes] = await withRefreshTimeout(
         Promise.all([
-          missingChests
+          supabase
+            .from('tournaments')
+            .select(
+              'payout_club:clubs!tournaments_club_id_fkey(asset, is_platform, union_id), club_id, union_id, bubble_protection, format_contract, tournament_type, status, game_type, variant, free_buy, max_players, table_size, payout_structure, spin_multiplier, prize_pool, prize_pool_finalized, guaranteed_prize, bounty_pool, buy_in_amount, buy_in_fee, starting_chips, rebuy_cost, rebuy_chips, bounty_amount, is_pko, is_bounty, is_mystery_bounty, mystery_bounty_stage, blind_structure, current_level, level_started_at, started_at, late_reg_mins, late_reg_levels, is_reentry, max_reentries, is_rebuy, rebuy_levels, max_rebuys, add_on_available, addon_cost, addon_chips, addon_levels, addon_period_triggered, addon_period_started_at, addon_period_ends_at, on_break, break_started_at, break_ends_at, accelerated_mtt, big_blind_ante, authorized_to_register, satellite_seats, satellite_target_id, satellite_target'
+            )
+            .eq('id', tournamentId)
+            .maybeSingle(),
+          readTournamentContextRows<TournamentPlayerContextRow>(
+            tournamentId,
+            'tournament_players',
+            'user_id, club_id, chips, status, current_bounty, rebuys, add_on, rebuy_prompt_until',
+            'id',
+            () => ownsEntry() && e.inFlight
+          ),
+          readChests
             ? readTournamentContextRows<ChestRow>(
                 tournamentId,
                 'tournament_bounty_chests',
@@ -2012,8 +1964,8 @@ async function refresh(
                 'id',
                 () => ownsEntry() && e.inFlight
               )
-            : Promise.resolve(finalCRes),
-          missingSatellites
+            : Promise.resolve({ data: [] as ChestRow[], error: null }),
+          readSatellites
             ? readTournamentContextRows<SatelliteEntitlementRow>(
                 tournamentId,
                 'tournament_satellite_entitlements',
@@ -2021,238 +1973,289 @@ async function refresh(
                 'position',
                 () => ownsEntry() && e.inFlight
               )
-            : Promise.resolve(finalEntitlementRes),
+            : Promise.resolve({ data: [] as SatelliteEntitlementRow[], error: null }),
         ])
       );
-      finalCRes = lateCRes;
-      finalEntitlementRes = lateEntitlementRes;
-    }
 
-    const rows = (pRes.data ?? []) as TournamentPlayerContextRow[];
-    const [tournament] = (await withRefreshTimeout(
-      projectTournamentAdmission([{ ...tRes.data, id: tournamentId }])
-    )) as Array<TournamentRowLite & { id: string }>;
-    const needsFunding =
-      tournament.is_rebuy === true ||
-      tournament.is_reentry === true ||
-      tournament.add_on_available === true;
-    let fundingRes: Awaited<ReturnType<typeof readTournamentFunding>> = {
-      complete: true,
-      rebuyAffordableByUser: {},
-      addOnAffordableByUser: {},
-    };
-    if (needsFunding) {
-      try {
-        fundingRes = await withRefreshTimeout(readTournamentFunding(rows, tournament));
-      } catch (error) {
-        reportError(error, 'TournamentBrainContext.recovery_funding_unavailable');
-        fundingRes = {
-          complete: false,
-          rebuyAffordableByUser: {},
-          addOnAffordableByUser: {},
+      if (tRes.error) throw new Error(`tournament read failed: ${tRes.error.message}`);
+      if (pRes.error) throw new Error(`tournament players read failed: ${pRes.error.message}`);
+      if (!tRes.data) {
+        reportError(
+          new Error(`tournament ${tournamentId} read returned no row`),
+          'TournamentBrainContext.missing'
+        );
+        publishFailure('tournament_context_missing');
+        return;
+      }
+
+      const actualNeedsChests = tournamentNeedsChestInventory(tRes.data as TournamentRowLite);
+      const actualNeedsSatellites = tournamentNeedsSatelliteEntitlements(
+        tRes.data as TournamentRowLite
+      );
+      if (ownsEntry()) {
+        e.knownFormat = {
+          isMysteryBounty: actualNeedsChests,
+          isSatellite: actualNeedsSatellites,
         };
       }
-      if (!fundingRes.complete) {
-        reportError(
-          new Error('tournament recovery funding read was incomplete'),
-          'TournamentBrainContext.recovery_funding_unavailable'
+
+      let finalCRes = cRes;
+      let finalEntitlementRes = entitlementRes;
+      const missingChests = !readChests && actualNeedsChests;
+      const missingSatellites = !readSatellites && actualNeedsSatellites;
+      if (missingChests || missingSatellites) {
+        const [lateCRes, lateEntitlementRes] = await withRefreshTimeout(
+          Promise.all([
+            missingChests
+              ? readTournamentContextRows<ChestRow>(
+                  tournamentId,
+                  'tournament_bounty_chests',
+                  'status, amount_cents',
+                  'id',
+                  () => ownsEntry() && e.inFlight
+                )
+              : Promise.resolve(finalCRes),
+            missingSatellites
+              ? readTournamentContextRows<SatelliteEntitlementRow>(
+                  tournamentId,
+                  'tournament_satellite_entitlements',
+                  'award_kind, ticket_value, remainder_value',
+                  'position',
+                  () => ownsEntry() && e.inFlight
+                )
+              : Promise.resolve(finalEntitlementRes),
+          ])
         );
+        finalCRes = lateCRes;
+        finalEntitlementRes = lateEntitlementRes;
       }
-    }
 
-    const fidelity: TournamentContextFidelity = {
-      mysteryInventory: finalCRes?.error ? 'read_failed' : 'known',
-      satelliteEntitlements: finalEntitlementRes?.error ? 'read_failed' : 'known',
-      entitlementRows: finalEntitlementRes?.error
-        ? []
-        : ((finalEntitlementRes?.data ?? []) as SatelliteEntitlementRow[]),
-    };
-    const chestRows = finalCRes?.error ? [] : ((finalCRes?.data ?? []) as ChestRow[]);
-    if (finalCRes?.error) {
-      reportError(
-        new Error(`chest inventory read failed: ${finalCRes.error.message}`),
-        'TournamentBrainContext.chests_unavailable'
-      );
-    }
-    if (finalEntitlementRes?.error) {
-      reportError(
-        new Error(`satellite entitlement read failed: ${finalEntitlementRes.error.message}`),
-        'TournamentBrainContext.satellite_entitlements_unavailable'
-      );
-    }
-
-    const liveBounties: number[] = [];
-    const bountyByUser: Record<string, number> = {};
-    const stackByUser: Record<string, number> = {};
-    const reloadsByUser: Record<string, number> = {};
-    const horseRebuyCapByUser: Record<string, number> = {};
-    const addOnTakenByUser: Record<string, boolean> = {};
-    const entrants = rows.length;
-    const observedAtMs = Date.now();
-    let playersLeft = 0;
-    let pendingRecoveryPlayers = 0;
-    let chipSum = 0;
-    const liveStacks: number[] = [];
-    for (const row of rows) {
-      if (typeof row.user_id === 'string' && row.user_id) {
-        reloadsByUser[row.user_id] = Math.max(0, Math.floor(Number(row.rebuys) || 0));
-        if (tournament.free_buy === true) {
-          const policyCap = horseRebuyAllowance(
-            row.user_id,
-            tournamentId,
-            tournament as unknown as Record<string, unknown>
+      const rows = (pRes.data ?? []) as TournamentPlayerContextRow[];
+      const [tournament] = (await withRefreshTimeout(
+        projectTournamentAdmission([{ ...tRes.data, id: tournamentId }])
+      )) as Array<TournamentRowLite & { id: string }>;
+      const needsFunding =
+        tournament.is_rebuy === true ||
+        tournament.is_reentry === true ||
+        tournament.add_on_available === true;
+      let fundingRes: Awaited<ReturnType<typeof readTournamentFunding>> = {
+        complete: true,
+        rebuyAffordableByUser: {},
+        addOnAffordableByUser: {},
+      };
+      if (needsFunding) {
+        try {
+          fundingRes = await withRefreshTimeout(readTournamentFunding(rows, tournament));
+        } catch (error) {
+          reportError(error, 'TournamentBrainContext.recovery_funding_unavailable');
+          fundingRes = {
+            complete: false,
+            rebuyAffordableByUser: {},
+            addOnAffordableByUser: {},
+          };
+        }
+        if (!fundingRes.complete) {
+          reportError(
+            new Error('tournament recovery funding read was incomplete'),
+            'TournamentBrainContext.recovery_funding_unavailable'
           );
-          const configuredCap = tournament.is_rebuy
-            ? tournament.max_rebuys
-            : tournament.max_reentries;
-          const databaseCap =
-            configuredCap == null
-              ? policyCap
-              : Math.min(policyCap, Math.max(0, Math.floor(Number(configuredCap) || 0)));
-          horseRebuyCapByUser[row.user_id] = databaseCap;
         }
-        addOnTakenByUser[row.user_id] = row.add_on === true;
-      }
-      const playerStatus = (row.status || '').toLowerCase();
-      if (
-        playerStatus === 'eliminated' ||
-        playerStatus === 'busted' ||
-        playerStatus === 'unregistered'
-      ) {
-        continue;
-      }
-      const chips = Number(row.chips) || 0;
-      // The atomic hand settlement writes the busted stack before the
-      // elimination sweep advances tournament_players.status. Under load that
-      // status hand-off can lag for many sweeps, so `status = playing` alone is
-      // not proof that a player still belongs in the active ICM stack vector.
-      // An unexpired database-owned recovery prompt is different: that player
-      // is not eliminated yet, so preserve the lifecycle count and mark the
-      // context incomplete below. Once the prompt expires, the zero stack is a
-      // completed bust for decision purposes even if the status sweep lags.
-      if (chips <= 0) {
-        const promptUntilMs = row.rebuy_prompt_until
-          ? Date.parse(row.rebuy_prompt_until)
-          : Number.NaN;
-        if (Number.isFinite(promptUntilMs) && promptUntilMs > observedAtMs) {
-          playersLeft += 1;
-          pendingRecoveryPlayers += 1;
-        }
-        continue;
-      }
-      playersLeft += 1;
-      chipSum += chips;
-      liveStacks.push(chips);
-      if (typeof row.user_id === 'string' && row.user_id) {
-        stackByUser[row.user_id] = chips;
       }
 
-      // tournament_players.current_bounty is stored in whole currency units;
-      // the Horse Brain contract is cents throughout.
-      const bountyCents = Math.round(Math.max(0, Number(row.current_bounty) || 0) * 100);
-      if (bountyCents > 0) {
-        liveBounties.push(bountyCents);
-        if (typeof row.user_id === 'string' && row.user_id) {
-          bountyByUser[row.user_id] = bountyCents;
-        }
-      }
-    }
-
-    // satelliteSeatEquityDecidesBeforeChips (PLO lead-17 nlh-sat 2026-12-10): before entry closes a satellite has no
-    // frozen award plan; the ticket value frozen at its start lets the context carry the plan the pool funds now
-    // (satelliteProvisional, data only). One row, read only for a satellite whose plan is not frozen yet; a failed
-    // read leaves the provisional plan out and changes nothing else.
-    let satelliteTicketValue = 0;
-    if (
-      actualNeedsSatellites &&
-      !finalEntitlementRes?.error &&
-      (finalEntitlementRes?.data ?? []).length === 0
-    ) {
-      try {
-        const econ = await withRefreshTimeout(
-          supabase
-            .from('tournament_satellite_economic_snapshots')
-            .select('ticket_value, configured_seats')
-            .eq('tournament_id', tournamentId)
-            .maybeSingle()
+      const fidelity: TournamentContextFidelity = {
+        mysteryInventory: finalCRes?.error ? 'read_failed' : 'known',
+        satelliteEntitlements: finalEntitlementRes?.error ? 'read_failed' : 'known',
+        entitlementRows: finalEntitlementRes?.error
+          ? []
+          : ((finalEntitlementRes?.data ?? []) as SatelliteEntitlementRow[]),
+      };
+      const chestRows = finalCRes?.error ? [] : ((finalCRes?.data ?? []) as ChestRow[]);
+      if (finalCRes?.error) {
+        reportError(
+          new Error(`chest inventory read failed: ${finalCRes.error.message}`),
+          'TournamentBrainContext.chests_unavailable'
         );
-        const econRow = (econ?.data ?? null) as {
-          ticket_value?: number | string | null;
-          configured_seats?: number | null;
-        } | null;
-        if (
-          !econ?.error &&
-          econRow &&
-          Math.floor(Number(econRow.configured_seats) || 0) ===
-            Math.max(0, Math.floor(Number(tournament.satellite_seats) || 0))
-        )
-          satelliteTicketValue = Math.max(0, Number(econRow.ticket_value) || 0);
-      } catch {
-        satelliteTicketValue = 0;
       }
-    }
+      if (finalEntitlementRes?.error) {
+        reportError(
+          new Error(`satellite entitlement read failed: ${finalEntitlementRes.error.message}`),
+          'TournamentBrainContext.satellite_entitlements_unavailable'
+        );
+      }
 
-    const nextContext = deriveContext(
-      tournament,
-      playersLeft,
-      entrants,
-      chipSum,
-      liveStacks,
-      chestRows,
-      liveBounties,
-      satelliteTicketValue,
-      bountyByUser,
-      observedAtMs,
-      fidelity,
-      {
-        stackByUser,
-        reloadsByUser,
-        horseRebuyCapByUser,
-        addOnTakenByUser,
-        rebuyAffordableByUser: fundingRes.rebuyAffordableByUser,
-        addOnAffordableByUser: fundingRes.addOnAffordableByUser,
-        pendingRecoveryPlayers,
+      const liveBounties: number[] = [];
+      const bountyByUser: Record<string, number> = {};
+      const stackByUser: Record<string, number> = {};
+      const reloadsByUser: Record<string, number> = {};
+      const horseRebuyCapByUser: Record<string, number> = {};
+      const addOnTakenByUser: Record<string, boolean> = {};
+      const entrants = rows.length;
+      const observedAtMs = Date.now();
+      let playersLeft = 0;
+      let pendingRecoveryPlayers = 0;
+      let chipSum = 0;
+      const liveStacks: number[] = [];
+      for (const row of rows) {
+        if (typeof row.user_id === 'string' && row.user_id) {
+          reloadsByUser[row.user_id] = Math.max(0, Math.floor(Number(row.rebuys) || 0));
+          if (tournament.free_buy === true) {
+            const policyCap = horseRebuyAllowance(
+              row.user_id,
+              tournamentId,
+              tournament as unknown as Record<string, unknown>
+            );
+            const configuredCap = tournament.is_rebuy
+              ? tournament.max_rebuys
+              : tournament.max_reentries;
+            const databaseCap =
+              configuredCap == null
+                ? policyCap
+                : Math.min(policyCap, Math.max(0, Math.floor(Number(configuredCap) || 0)));
+            horseRebuyCapByUser[row.user_id] = databaseCap;
+          }
+          addOnTakenByUser[row.user_id] = row.add_on === true;
+        }
+        const playerStatus = (row.status || '').toLowerCase();
+        if (
+          playerStatus === 'eliminated' ||
+          playerStatus === 'busted' ||
+          playerStatus === 'unregistered'
+        ) {
+          continue;
+        }
+        const chips = Number(row.chips) || 0;
+        // The atomic hand settlement writes the busted stack before the
+        // elimination sweep advances tournament_players.status. Under load that
+        // status hand-off can lag for many sweeps, so `status = playing` alone is
+        // not proof that a player still belongs in the active ICM stack vector.
+        // An unexpired database-owned recovery prompt is different: that player
+        // is not eliminated yet, so preserve the lifecycle count and mark the
+        // context incomplete below. Once the prompt expires, the zero stack is a
+        // completed bust for decision purposes even if the status sweep lags.
+        if (chips <= 0) {
+          const promptUntilMs = row.rebuy_prompt_until
+            ? Date.parse(row.rebuy_prompt_until)
+            : Number.NaN;
+          if (Number.isFinite(promptUntilMs) && promptUntilMs > observedAtMs) {
+            playersLeft += 1;
+            pendingRecoveryPlayers += 1;
+          }
+          continue;
+        }
+        playersLeft += 1;
+        chipSum += chips;
+        liveStacks.push(chips);
+        if (typeof row.user_id === 'string' && row.user_id) {
+          stackByUser[row.user_id] = chips;
+        }
+
+        // tournament_players.current_bounty is stored in whole currency units;
+        // the Horse Brain contract is cents throughout.
+        const bountyCents = Math.round(Math.max(0, Number(row.current_bounty) || 0) * 100);
+        if (bountyCents > 0) {
+          liveBounties.push(bountyCents);
+          if (typeof row.user_id === 'string' && row.user_id) {
+            bountyByUser[row.user_id] = bountyCents;
+          }
+        }
       }
-    );
-    if (!ownsEntry()) return;
-    const publishedContext = freezeContextValue(structuredClone(nextContext));
-    const contextDigest = createHash('sha256')
-      .update(JSON.stringify(publishedContext))
-      .digest('hex');
-    const readCompletedAtMs = Date.now();
-    // This interval encloses multiple independent source reads and projections;
-    // it is not a PostgreSQL snapshot timestamp or a source-authority receipt.
-    const source: HorseTournamentContextSource = freezeContextValue({
-      version: 1,
-      tournamentId,
-      cacheId: e.cacheId,
-      generation,
-      readStartedAtMs,
-      readCompletedAtMs,
-      contextDigest,
-      ...(tournament.format_contract === 'mtt-v1' || tournament.format_contract === 'mtt-v2'
-        ? { mttFormatContract: tournament.format_contract }
-        : {}),
-      contextStatus: publishedContext.contextStatus,
-      contextIssues: [...publishedContext.contextIssues],
-    });
-    e.ctx = publishedContext;
-    e.source = source;
-    e.lastSuccessAt = readCompletedAtMs;
-    e.lastFailureIssue = null;
-    e.timeoutStreak = 0;
-  } catch (error) {
-    const timedOut = error instanceof Error && error.message.includes('timed out');
-    noteTournamentContextRefreshFailure(error, tournamentId);
-    if (ownsEntry()) e.timeoutStreak = timedOut ? (e.timeoutStreak ?? 0) + 1 : 0;
-    publishFailure(
-      timedOut ? 'tournament_context_refresh_timed_out' : 'tournament_context_refresh_failed'
-    );
-    // Keep the last known context. The snapshot labels it stale once its
-    // freshness boundary is crossed; a failed first read remains incomplete.
-  } finally {
-    if (ownsEntry()) {
-      e.inFlight = false;
+
+      // satelliteSeatEquityDecidesBeforeChips (PLO lead-17 nlh-sat 2026-12-10): before entry closes a satellite has no
+      // frozen award plan; the ticket value frozen at its start lets the context carry the plan the pool funds now
+      // (satelliteProvisional, data only). One row, read only for a satellite whose plan is not frozen yet; a failed
+      // read leaves the provisional plan out and changes nothing else.
+      let satelliteTicketValue = 0;
+      if (
+        actualNeedsSatellites &&
+        !finalEntitlementRes?.error &&
+        (finalEntitlementRes?.data ?? []).length === 0
+      ) {
+        try {
+          const econ = await withRefreshTimeout(
+            supabase
+              .from('tournament_satellite_economic_snapshots')
+              .select('ticket_value, configured_seats')
+              .eq('tournament_id', tournamentId)
+              .maybeSingle()
+          );
+          const econRow = (econ?.data ?? null) as {
+            ticket_value?: number | string | null;
+            configured_seats?: number | null;
+          } | null;
+          if (
+            !econ?.error &&
+            econRow &&
+            Math.floor(Number(econRow.configured_seats) || 0) ===
+              Math.max(0, Math.floor(Number(tournament.satellite_seats) || 0))
+          )
+            satelliteTicketValue = Math.max(0, Number(econRow.ticket_value) || 0);
+        } catch {
+          satelliteTicketValue = 0;
+        }
+      }
+
+      const nextContext = deriveContext(
+        tournament,
+        playersLeft,
+        entrants,
+        chipSum,
+        liveStacks,
+        chestRows,
+        liveBounties,
+        satelliteTicketValue,
+        bountyByUser,
+        observedAtMs,
+        fidelity,
+        {
+          stackByUser,
+          reloadsByUser,
+          horseRebuyCapByUser,
+          addOnTakenByUser,
+          rebuyAffordableByUser: fundingRes.rebuyAffordableByUser,
+          addOnAffordableByUser: fundingRes.addOnAffordableByUser,
+          pendingRecoveryPlayers,
+        }
+      );
+      if (!ownsEntry()) return;
+      const publishedContext = freezeContextValue(structuredClone(nextContext));
+      const contextDigest = createHash('sha256')
+        .update(JSON.stringify(publishedContext))
+        .digest('hex');
+      const readCompletedAtMs = Date.now();
+      // This interval encloses multiple independent source reads and projections;
+      // it is not a PostgreSQL snapshot timestamp or a source-authority receipt.
+      const source: HorseTournamentContextSource = freezeContextValue({
+        version: 1,
+        tournamentId,
+        cacheId: e.cacheId,
+        generation,
+        readStartedAtMs,
+        readCompletedAtMs,
+        contextDigest,
+        ...(tournament.format_contract === 'mtt-v1' || tournament.format_contract === 'mtt-v2'
+          ? { mttFormatContract: tournament.format_contract }
+          : {}),
+        contextStatus: publishedContext.contextStatus,
+        contextIssues: [...publishedContext.contextIssues],
+      });
+      e.ctx = publishedContext;
+      e.source = source;
+      e.lastSuccessAt = readCompletedAtMs;
+      e.lastFailureIssue = null;
+      e.timeoutStreak = 0;
+    } catch (error) {
+      const timedOut = error instanceof Error && error.message.includes('timed out');
+      noteTournamentContextRefreshFailure(error, tournamentId);
+      if (ownsEntry()) e.timeoutStreak = timedOut ? (e.timeoutStreak ?? 0) + 1 : 0;
+      publishFailure(
+        timedOut ? 'tournament_context_refresh_timed_out' : 'tournament_context_refresh_failed'
+      );
+      // Keep the last known context. The snapshot labels it stale once its
+      // freshness boundary is crossed; a failed first read remains incomplete.
+    } finally {
+      if (ownsEntry()) {
+        e.inFlight = false;
+      }
     }
-  }
+  });
 }

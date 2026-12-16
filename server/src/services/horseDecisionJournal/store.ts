@@ -24,6 +24,7 @@ import {
   type Stats,
 } from 'node:fs';
 import { createHash } from 'node:crypto';
+import { tmpdir } from 'node:os';
 import { gzipSync, gunzipSync } from 'node:zlib';
 import {
   HORSE_JOURNAL_ARCHIVE_CATALOG_BYTES,
@@ -612,6 +613,23 @@ function bootstrapLegacyJournalOnce(
     throw Error('Horse archive legacy bootstrap timed out');
 }
 
+export const HORSE_JOURNAL_LEGACY_VACUUM_MIN_FREELIST_BYTES = 64 * 1024 * 1024;
+
+export interface HorseJournalAutoVacuumMigrationResult {
+  migrated: boolean;
+  reason:
+    | 'migrated'
+    | 'no_archive'
+    | 'read_only'
+    | 'already_incremental'
+    | 'below_freelist_threshold'
+    | 'insufficient_disk_headroom'
+    | 'failed';
+  autoVacuumMode: number;
+  freelistBytesBefore: number;
+  freelistBytesAfter: number;
+}
+
 /** Archive records retain the original v1 envelope. The legacy database is
  * immutable in this mode; quota reservation precedes file creation. At most one
  * pending batch is completed by startup/append, never a timer or directory scan.
@@ -785,7 +803,7 @@ export class HorseDecisionJournalStore extends LegacyHorseJournalStore {
         readOnly: this.archiveReadOnly,
       }));
       db.exec(
-        'PRAGMA busy_timeout=250; PRAGMA trusted_schema=OFF; PRAGMA cache_size=-16384; PRAGMA temp_store=FILE;'
+        'PRAGMA busy_timeout=250; PRAGMA trusted_schema=OFF; PRAGMA cache_size=-16384; PRAGMA temp_store=FILE; PRAGMA mmap_size=0;'
       );
       const version = db.prepare('PRAGMA user_version').get()!.user_version;
       if (
@@ -1827,6 +1845,123 @@ export class HorseDecisionJournalStore extends LegacyHorseJournalStore {
         /* best-effort freelist reclamation must never fail journal appends */
       }
     }
+    try {
+      db.exec('PRAGMA shrink_memory;');
+    } catch {
+      /* best-effort cache trim must never fail journal appends */
+    }
+  }
+  /**
+   * Convert a legacy `auto_vacuum=NONE` (0) archive catalog with accumulated
+   * dead freelist pages (`>= 64 MiB` by default) to `auto_vacuum=INCREMENTAL` (2)
+   * via a single guarded `VACUUM` + `PRAGMA shrink_memory`. Never called inside
+   * the constructor so startup stays <50 ms; orchestrated sequentially one shard
+   * at a time after all shards are READY (Wave 5B).
+   */
+  migrateLegacyAutoVacuumIfNeeded(options?: {
+    minFreelistBytes?: number;
+  }): HorseJournalAutoVacuumMigrationResult {
+    if (!this.archive || !this.catalog) {
+      return {
+        migrated: false,
+        reason: 'no_archive',
+        autoVacuumMode: 0,
+        freelistBytesBefore: 0,
+        freelistBytesAfter: 0,
+      };
+    }
+    if (this.archiveReadOnly) {
+      return {
+        migrated: false,
+        reason: 'read_only',
+        autoVacuumMode: 0,
+        freelistBytesBefore: 0,
+        freelistBytesAfter: 0,
+      };
+    }
+    const db = this.catalog;
+    const autoVacuumMode = Number(
+      (db.prepare('PRAGMA auto_vacuum').get() as { auto_vacuum?: number } | undefined)
+        ?.auto_vacuum ?? 0
+    );
+    const pageCount = Number(
+      (db.prepare('PRAGMA page_count').get() as { page_count?: number } | undefined)?.page_count ??
+        0
+    );
+    const freelistCount = Number(
+      (db.prepare('PRAGMA freelist_count').get() as { freelist_count?: number } | undefined)
+        ?.freelist_count ?? 0
+    );
+    const catalogBytes = pageCount * CATALOG_PAGE_BYTES;
+    const freelistBytesBefore = freelistCount * CATALOG_PAGE_BYTES;
+    const minFreelistBytes =
+      options?.minFreelistBytes ?? HORSE_JOURNAL_LEGACY_VACUUM_MIN_FREELIST_BYTES;
+    if (autoVacuumMode !== 0) {
+      return {
+        migrated: false,
+        reason: 'already_incremental',
+        autoVacuumMode,
+        freelistBytesBefore,
+        freelistBytesAfter: freelistBytesBefore,
+      };
+    }
+    if (freelistBytesBefore < minFreelistBytes) {
+      return {
+        migrated: false,
+        reason: 'below_freelist_threshold',
+        autoVacuumMode,
+        freelistBytesBefore,
+        freelistBytesAfter: freelistBytesBefore,
+      };
+    }
+    const liveCatalogBytes = Math.max(0, catalogBytes - freelistBytesBefore);
+    const diskFloorBytes = this.archive.diskFloorBytes ?? 0;
+    const requiredFreeBytes = liveCatalogBytes * 2 + diskFloorBytes;
+    const freeBytesAt = (dir: string): number => {
+      const fs = statfsSync(dir);
+      const bytes = Number(fs.bavail) * Number(fs.bsize);
+      return Number.isFinite(bytes) && bytes >= 0 ? bytes : -1;
+    };
+    let archiveFree = -1;
+    let tmpFree = -1;
+    try {
+      archiveFree = freeBytesAt(this.archive.directory);
+      tmpFree = freeBytesAt(tmpdir());
+    } catch {
+      return {
+        migrated: false,
+        reason: 'insufficient_disk_headroom',
+        autoVacuumMode,
+        freelistBytesBefore,
+        freelistBytesAfter: freelistBytesBefore,
+      };
+    }
+    if (archiveFree < requiredFreeBytes || tmpFree < requiredFreeBytes) {
+      return {
+        migrated: false,
+        reason: 'insufficient_disk_headroom',
+        autoVacuumMode,
+        freelistBytesBefore,
+        freelistBytesAfter: freelistBytesBefore,
+      };
+    }
+    db.exec('PRAGMA auto_vacuum=INCREMENTAL; VACUUM; PRAGMA shrink_memory;');
+    const autoVacuumModeAfter = Number(
+      (db.prepare('PRAGMA auto_vacuum').get() as { auto_vacuum?: number } | undefined)
+        ?.auto_vacuum ?? 0
+    );
+    const freelistBytesAfter =
+      Number(
+        (db.prepare('PRAGMA freelist_count').get() as { freelist_count?: number } | undefined)
+          ?.freelist_count ?? 0
+      ) * CATALOG_PAGE_BYTES;
+    return {
+      migrated: autoVacuumModeAfter === 2,
+      reason: autoVacuumModeAfter === 2 ? 'migrated' : 'failed',
+      autoVacuumMode: autoVacuumModeAfter,
+      freelistBytesBefore,
+      freelistBytesAfter,
+    };
   }
   /** Whether the ring could make room for this batch by retiring published
    * segments: the batch fits an empty archive and at least one published
@@ -2223,6 +2358,7 @@ export class HorseDecisionJournalStore extends LegacyHorseJournalStore {
       retentionBreaches: number;
       catalogBytes: number;
       freelistBytes: number;
+      autoVacuumMode: number;
       maxRowid: number;
       maxBytes: number;
       maxSegments: number;
@@ -2299,6 +2435,13 @@ export class HorseDecisionJournalStore extends LegacyHorseJournalStore {
           freelistBytes:
             Number(this.catalog.prepare('PRAGMA freelist_count').get()!.freelist_count) *
             CATALOG_PAGE_BYTES,
+          autoVacuumMode: Number(
+            (
+              this.catalog.prepare('PRAGMA auto_vacuum').get() as
+                | { auto_vacuum?: number }
+                | undefined
+            )?.auto_vacuum ?? 0
+          ),
           // The rowid b-tree answers max() from its rightmost leaf; no scan.
           maxRowid: Number(
             this.catalog.prepare('SELECT coalesce(max(rowid),0) AS n FROM archive_events').get()!.n

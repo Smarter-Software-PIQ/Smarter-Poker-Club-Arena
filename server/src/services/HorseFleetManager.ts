@@ -1,10 +1,12 @@
 import { readPloLightningDemand } from './PloLightningDemandRead.js';
 import { horseCashGameAllowed } from './HorseCashSchedule.js';
 import {
+  invalidateHourlyDrainCandidateCache,
   readHandsOwedByTable,
   readHourlyCashAdmissions,
   readHourlyCashRoom,
 } from './supabase/cashHourlyTables.js';
+import { runInBackgroundDbLane } from './supabase/backgroundDatabaseBulkhead.js';
 import {
   HORSE_STARTED_CASH_GAMES,
   LIGHTNING_HORSE_SEEDED,
@@ -1012,7 +1014,9 @@ export class HorseFleetManager {
 
   private launchSeedCycle(generation: number, context: string, successMessage?: string): void {
     if (!this.lifecycleIsCurrent(generation)) return;
-    void this.trackLifecycleJob(this.seedAllTables(generation))
+    void this.trackLifecycleJob(
+      runInBackgroundDbLane('HorseFleetManager', () => this.seedAllTables(generation))
+    )
       .then(() => {
         if (successMessage) console.log(successMessage);
       })
@@ -5791,6 +5795,7 @@ export class HorseFleetManager {
             if (hourly.startsGame) {
               hourlyAutonomousStarted = true;
               varietyStartedHere = true;
+              invalidateHourlyDrainCandidateCache();
             }
             seated++;
             totalSeated++;

@@ -237,6 +237,34 @@ describe('processMemoryHealth', () => {
     expect(withExternalAndEquity.equityWorkerPoolExternalMb).toBe(100);
     expect(withExternalAndEquity.equityWorkerPoolSampledWorkers).toBe(2);
     expect(withExternalAndEquity.unattributedNonHeapMb).toBe(6735 - 286 - 1000 - 200 - 500 - 100);
+
+    // Wave 5B: Horse journal writer worker isolate memory (heap + external) is
+    // attributed and deducted from unattributedNonHeapMb alongside decision/equity workers.
+    const withJournalWorkers = buildMemoryHealthBreakdown(
+      base,
+      [
+        {
+          isolateMemory: {
+            heapTotalBytes: 510_000_000,
+            heapUsedBytes: 380_000_000,
+            externalBytes: 120_000_000,
+          },
+        },
+      ],
+      1_375_000_000,
+      [{ heapTotalBytes: 200_000_000, heapUsedBytes: 150_000_000, externalBytes: 50_000_000 }],
+      [
+        { heapTotalBytes: 90_000_000, heapUsedBytes: 60_000_000, externalBytes: 15_000_000 },
+        { heapTotalBytes: 110_000_000, heapUsedBytes: 70_000_000, externalBytes: 25_000_000 },
+      ]
+    );
+    expect(withJournalWorkers.journalWorkerPoolEstimatedMb).toBe(200);
+    expect(withJournalWorkers.journalWorkerPoolHeapUsedMb).toBe(130);
+    expect(withJournalWorkers.journalWorkerPoolExternalMb).toBe(40);
+    expect(withJournalWorkers.journalWorkerPoolSampledWorkers).toBe(2);
+    expect(withJournalWorkers.unattributedNonHeapMb).toBe(
+      6735 - 286 - 510 - 120 - 200 - 50 - 200 - 40
+    );
   });
 });
 
