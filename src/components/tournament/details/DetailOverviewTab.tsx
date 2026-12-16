@@ -2,6 +2,7 @@ import { IconTrophy } from '../../icons/LobbyIcons';
 import { FinalTableResults } from './FinalTableResults';
 import { getAvatarWithFallback, handleAvatarImageError } from '../../../utils/avatarGenerator';
 import { SeriesPanel } from './SeriesPanel';
+import { extractFlightLabel } from '../../../utils/tournamentLobbyFilters';
 import { linkedTournament } from './linkedTournament';
 import { isSatelliteEvent } from '../../../../server/src/tournament/isSatelliteEvent';
 import { useTournamentClockResume } from './useTournamentClockResume';
@@ -1066,6 +1067,17 @@ export default function DetailOverviewTab({
   const elapsed = info.find((item) => item.key === 'running-time')?.value;
   const addOn = info.find((item) => item.key === 'addon-when');
   const linkedEvent = linkedTournament(tournament, isSatellite);
+  const flightNumber = Number(tournament.flight_number);
+  const linkedFlight =
+    linkedEvent && !isSatellite && Number.isSafeInteger(flightNumber) && flightNumber > 0
+      ? Number(tournament.day_number) === 1
+        ? extractFlightLabel({
+            day_number: 1,
+            flight_number: flightNumber,
+            parent_tournament_id: linkedEvent,
+          })
+        : 'Flight ' + flightNumber
+      : null;
   const eventPhase =
     closingStatus ||
     (isBagged
@@ -1418,7 +1430,7 @@ export default function DetailOverviewTab({
       )}
 
       {/* Multi-day schedule, bag, leaders and Day 2 seat. Renders null unless
-          the multi-day capability is available and this event has a plan. */}
+          this event already has a sealed plan. */}
       <MultiDayStagePanel tournamentId={tournament.id} status={tournament.status} />
 
       {/* Bubble play. Renders null unless hand-for-hand is actually on. */}
@@ -1450,10 +1462,10 @@ export default function DetailOverviewTab({
             <span>{eventPhase}</span>
           </summary>
           <dl>
-            {Number(tournament.flight_number) > 0 && (
+            {linkedFlight && (
               <div>
                 <dt>Flight</dt>
-                <dd>Flight {Number(tournament.flight_number)}</dd>
+                <dd>{linkedFlight}</dd>
               </div>
             )}
             {!isCancelled && (

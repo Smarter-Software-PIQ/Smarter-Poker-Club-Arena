@@ -142,6 +142,27 @@ describe('live tournament tabs share the committed blind amounts', () => {
     };
   }
 
+  it('keeps a database default flight number off ordinary events and shows recorded linked flights', () => {
+    const input = running(undefined, 0);
+    const base = {
+      ...input.tournament,
+      day_number: 1,
+      total_days: 1,
+      flight_number: 1,
+      is_multi_day: false,
+    };
+    const view = render(<DetailOverviewTab {...input} tournament={base} />);
+    const timeline = screen.getByText('Event Timeline').closest('details')!;
+    expect(timeline).not.toHaveTextContent('Flight 1');
+    view.rerender(
+      <DetailOverviewTab
+        {...input}
+        tournament={{ ...base, parent_tournament_id: '00000000-0000-0000-0000-000000000003' }}
+      />
+    );
+    expect(timeline).toHaveTextContent('Day 1A');
+  });
+
   it('distinguishes scheduled and observed milestones, exposes personal state and routes only by explicit click', () => {
     const event = running({ index: 0, small_blind: 100, big_blind: 200, ante: 0 }, 0);
     const onOpenTab = vi.fn();

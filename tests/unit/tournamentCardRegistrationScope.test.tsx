@@ -192,3 +192,34 @@ it('returns only the matching viewer to their confirmed live seat and routes re-
   expect(screen.queryByRole('button', { name: 'Return To Table' })).toBeNull();
   expect(mocks.read).not.toHaveBeenCalled();
 });
+
+it('keeps linked flight artwork, recorded day labels and click destinations on the same card', () => {
+  const parent = '11111111-1111-4111-8111-111111111111';
+  const rows = ['nightly', 'major', 'champion'].map((theme, index) => ({
+    ...event,
+    id: parent.slice(0, -1) + (index + 2),
+    parent_tournament_id: parent,
+    day_number: 1,
+    flight_number: index + 1,
+    name: 'Winter Classic',
+    mtt_artwork: { theme },
+  }));
+  const rendered = render(
+    <>
+      {rows.map((row) => (
+        <TournamentLobbyCard key={row.id} tournament={row} knownRegistration={false} />
+      ))}
+    </>
+  );
+  expect(mocks.navigate).not.toHaveBeenCalled();
+  expect(screen.getAllByTestId('tournament-badge-flight').map((e) => e.textContent)).toEqual([
+    'Day 1A',
+    'Day 1B',
+    'Day 1C',
+  ]);
+  const art = Array.from(rendered.container.querySelectorAll('.mtt-scene'));
+  expect(art.map((e) => e.getAttribute('data-theme'))).toEqual(['nightly', 'major', 'champion']);
+  for (const scene of art) fireEvent.click(scene);
+  expect(mocks.navigate.mock.calls).toEqual(rows.map((row) => ['/tournaments/' + row.id]));
+  expect(mocks.read).not.toHaveBeenCalled();
+});

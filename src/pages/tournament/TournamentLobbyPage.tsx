@@ -71,6 +71,7 @@ import { tournamentLobbyTimeGroup } from '../../utils/tournamentLobbyTimeGroup';
 import {
   TOURNAMENT_SMART_FILTERS,
   groupMultiFlightSeries,
+  flightGroupLabel,
   matchesSmartFilter,
   type TournamentSeriesEntry,
   type TournamentSmartFilterId,
@@ -1744,7 +1745,7 @@ function TournamentLobbyBoard() {
                         {entry.seriesName}
                       </h3>
                       <span className={`${styles.seriesMeta} sc-label sc-ink--blue`}>
-                        {`${entry.tournaments.length} Flights`}
+                        {flightGroupLabel(entry.tournaments)}
                       </span>
                     </div>
                     <div className={styles.seriesFlights}>
