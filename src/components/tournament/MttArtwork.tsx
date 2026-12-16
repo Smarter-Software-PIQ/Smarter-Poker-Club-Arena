@@ -4,41 +4,57 @@ import { totalBuyIn } from '../../utils/buyIn';
 import { gameTypeLabel } from '../../utils/handFormat';
 import './MttArtwork.css';
 
-const files = import.meta.glob('./mtt-art/*.webp', { eager: true, import: 'default' }) as Record<
-  string,
-  string
->;
-const themes = [
-  ['nightly', 'Night skyline'],
-  ['mystery', 'Mystery vault'],
-  ['major', 'Royal lion'],
-  ['deep', 'Deep stack'],
-  ['bounty', 'Knockout belt'],
-  ['free', 'Emerald treasure'],
-  ['turbo', 'Velocity'],
-  ['champion', 'Championship cup'],
-  ['satellite', 'Golden ticket'],
-  ['freeze', 'Glacier'],
-  ['shark', 'Shark strike'],
-  ['diamond', 'High roller'],
-  ['afternoon-deep-stack', 'Rooftop stacks'],
-  ['afternoon-free-buy', 'Island treasure'],
-  ['dinner-break-plo', 'Dinner break'],
-  ['happy-hour-bounty', 'Happy hour'],
-  ['last-chance-six-card-plo', 'Last chance'],
-  ['lunch-rush', 'Lunch express'],
-  ['midday-free-buy', 'Midday gift'],
-  ['midnight-free-buy', 'Midnight gift'],
-  ['morning-free-buy', 'Morning treasure'],
-  ['prime-time-free-buy', 'Prime time'],
-  ['sunrise-bounty', 'Sunrise belt'],
-  ['wednesday-plo-stack', 'Violet stacks'],
+import art0 from './mtt-art/00.webp';
+import art1 from './mtt-art/01.webp';
+import art2 from './mtt-art/02.webp';
+import art3 from './mtt-art/03.webp';
+import art4 from './mtt-art/04.webp';
+import art5 from './mtt-art/05.webp';
+import art6 from './mtt-art/06.webp';
+import art7 from './mtt-art/07.webp';
+import art8 from './mtt-art/08.webp';
+import art9 from './mtt-art/09.webp';
+import art10 from './mtt-art/10.webp';
+import art11 from './mtt-art/11.webp';
+import art12 from './mtt-art/12.webp';
+import art13 from './mtt-art/13.webp';
+import art14 from './mtt-art/14.webp';
+import art15 from './mtt-art/15.webp';
+import art16 from './mtt-art/16.webp';
+import art17 from './mtt-art/17.webp';
+import art18 from './mtt-art/18.webp';
+import art19 from './mtt-art/19.webp';
+import art20 from './mtt-art/20.webp';
+import art21 from './mtt-art/21.webp';
+import art22 from './mtt-art/22.webp';
+import art23 from './mtt-art/23.webp';
+
+export const MTT_THEMES = [
+  { id: 'nightly', name: 'Night skyline', src: art0 },
+  { id: 'mystery', name: 'Mystery vault', src: art1 },
+  { id: 'major', name: 'Royal lion', src: art2 },
+  { id: 'deep', name: 'Deep stack', src: art3 },
+  { id: 'bounty', name: 'Knockout belt', src: art4 },
+  { id: 'free', name: 'Emerald treasure', src: art5 },
+  { id: 'turbo', name: 'Velocity', src: art6 },
+  { id: 'champion', name: 'Championship cup', src: art7 },
+  { id: 'satellite', name: 'Golden ticket', src: art8 },
+  { id: 'freeze', name: 'Glacier', src: art9 },
+  { id: 'shark', name: 'Shark strike', src: art10 },
+  { id: 'diamond', name: 'High roller', src: art11 },
+  { id: 'afternoon-deep-stack', name: 'Rooftop stacks', src: art12 },
+  { id: 'afternoon-free-buy', name: 'Island treasure', src: art13 },
+  { id: 'dinner-break-plo', name: 'Dinner break', src: art14 },
+  { id: 'happy-hour-bounty', name: 'Happy hour', src: art15 },
+  { id: 'last-chance-six-card-plo', name: 'Last chance', src: art16 },
+  { id: 'lunch-rush', name: 'Lunch express', src: art17 },
+  { id: 'midday-free-buy', name: 'Midday gift', src: art18 },
+  { id: 'midnight-free-buy', name: 'Midnight gift', src: art19 },
+  { id: 'morning-free-buy', name: 'Morning treasure', src: art20 },
+  { id: 'prime-time-free-buy', name: 'Prime time', src: art21 },
+  { id: 'sunrise-bounty', name: 'Sunrise belt', src: art22 },
+  { id: 'wednesday-plo-stack', name: 'Violet stacks', src: art23 },
 ];
-export const MTT_THEMES = themes.map(([id, name], i) => ({
-  id,
-  name,
-  src: files['./mtt-art/' + String(i).padStart(2, '0') + '.webp'],
-}));
 function record(t: unknown): Record<string, unknown> {
   return t && typeof t === 'object' ? (t as Record<string, unknown>) : {};
 }
