@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { masterBus } from '../core/MasterBus';
 import { supabase } from '../lib/supabase';
 import { reportError } from '../utils/errorReporter';
+import { ownTurnActive, whenActionLaneClear } from '../lib/actionLane';
 
 export interface ServerCashSessionProfit {
   startedAt: number;
@@ -88,6 +89,8 @@ export async function readServerCashSessionProfit(
 
 const COVERAGE_RETRIES = 2;
 const COVERAGE_RETRY_MS = 1000;
+const HAND_COMPLETED_SETTLE_MS = 450;
+const WAKE_COALESCE_MS = 150;
 
 /** Initial/reconnect reconciliation plus discrete settled-hand updates. No
  * polling, browser-lifetime baseline, storage expiry or historical write. */
@@ -106,12 +109,28 @@ export function useServerCashSessionProfit(
     let active = true;
     const ids = new Set(tableKey.split('|'));
     const reads = new Map<string, number>();
+    const settleTimers = new Map<string, ReturnType<typeof setTimeout>>();
+    let wakeTimer: ReturnType<typeof setTimeout> | null = null;
+    const clearSettleTimer = (id: string) => {
+      const existing = settleTimers.get(id);
+      if (existing) {
+        clearTimeout(existing);
+        settleTimers.delete(id);
+      }
+    };
     const refresh = async (id: string) => {
-      if (!ids.has(id)) return;
+      if (!active || !ids.has(id)) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      clearSettleTimer(id);
       const version = (reads.get(id) ?? 0) + 1;
       reads.set(id, version);
       const current = () => active && reads.get(id) === version;
       try {
+        if (ownTurnActive()) {
+          await whenActionLaneClear();
+          if (!current()) return;
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+        }
         let row: ServerCashSessionProfit | null = null;
         for (let attempt = 0; ; attempt++) {
           try {
@@ -144,16 +163,42 @@ export function useServerCashSessionProfit(
         }));
       }
     };
-    const refreshAll = () => ids.forEach((id) => void refresh(id));
+    const refreshAll = () => {
+      if (!active) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      ids.forEach((id) => void refresh(id));
+    };
+    const scheduleWakeRefreshAll = () => {
+      if (!active) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (wakeTimer) clearTimeout(wakeTimer);
+      wakeTimer = setTimeout(() => {
+        wakeTimer = null;
+        refreshAll();
+      }, WAKE_COALESCE_MS);
+    };
     const refreshTable = (event: { payload: { tableId: string } }) =>
       void refresh(event.payload.tableId);
+    const scheduleHandCompleted = (event: { payload: { tableId: string } }) => {
+      const id = event.payload.tableId;
+      if (!active || !ids.has(id)) return;
+      clearSettleTimer(id);
+      settleTimers.set(
+        id,
+        setTimeout(() => {
+          settleTimers.delete(id);
+          if (active) void refresh(id);
+        }, HAND_COMPLETED_SETTLE_MS)
+      );
+    };
     const unsubscribers = [
-      masterBus.subscribe('HAND_COMPLETED', refreshTable),
+      masterBus.subscribe('HAND_COMPLETED', scheduleHandCompleted),
       masterBus.subscribe('TABLE_SEATED', refreshTable),
       masterBus.subscribe('CHIPS_ADDED', refreshTable),
-      masterBus.subscribe('WS_CONNECTED', refreshAll),
+      masterBus.subscribe('WS_CONNECTED', scheduleWakeRefreshAll),
       masterBus.subscribe('SESSION_ENDED', ({ payload }) => {
         if (!ids.has(payload.tableId)) return;
+        clearSettleTimer(payload.tableId);
         reads.set(payload.tableId, (reads.get(payload.tableId) ?? 0) + 1);
         setSnapshot((old) => ({
           scope,
@@ -162,16 +207,22 @@ export function useServerCashSessionProfit(
       }),
     ];
     const onVisible = () => {
-      if (document.visibilityState === 'visible') refreshAll();
+      if (document.visibilityState === 'visible') scheduleWakeRefreshAll();
     };
     document.addEventListener('visibilitychange', onVisible);
-    window.addEventListener('focus', refreshAll);
+    window.addEventListener('focus', scheduleWakeRefreshAll);
     refreshAll();
     return () => {
       active = false;
+      if (wakeTimer) {
+        clearTimeout(wakeTimer);
+        wakeTimer = null;
+      }
+      settleTimers.forEach((timer) => clearTimeout(timer));
+      settleTimers.clear();
       unsubscribers.forEach((unsubscribe) => unsubscribe());
       document.removeEventListener('visibilitychange', onVisible);
-      window.removeEventListener('focus', refreshAll);
+      window.removeEventListener('focus', scheduleWakeRefreshAll);
     };
   }, [enabled, scope, tableKey, userId]);
   return snapshot.scope === scope ? snapshot.rows : {};

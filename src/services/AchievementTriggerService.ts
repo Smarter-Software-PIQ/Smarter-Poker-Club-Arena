@@ -12,6 +12,7 @@ import { supabase } from '../lib/supabase';
 import { achievementService, type Achievement } from './AchievementService';
 import { masterBus } from '../core/MasterBus';
 import { reportError } from '../utils/errorReporter';
+import { whenActionLaneClear } from '../lib/actionLane';
 
 // ════════════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -60,6 +61,9 @@ class AchievementTriggerServiceClass {
       diamondsAwarded: 0,
     };
 
+    // Never contend with the viewer's active decision on another table.
+    await whenActionLaneClear();
+
     // 1. Increment hands played
     const handsResult = await achievementService.incrementProgress(userId, 'hands_100');
     if (handsResult.unlocked && handsResult.achievement) {
@@ -90,13 +94,19 @@ class AchievementTriggerServiceClass {
     //    (trg_hand_history_royal_flush_achievement, trg_hand_history_straight_flush_quads_achievements).
 
     // 4. Update user stats, against the club whose table dealt the hand.
+    // Reuse the per-club row already read by getUserStats() to avoid a duplicate SELECT.
+    const prefetchedClubStats =
+      handData.clubId && !userProgress.readFailed
+        ? (userProgress.clubRows.get(handData.clubId) ?? null)
+        : undefined;
     await this.updateUserStats(
       userId,
       {
         handsPlayed: 1,
         wins: handData.won ? 1 : 0,
       },
-      handData.clubId
+      handData.clubId,
+      prefetchedClubStats
     );
 
     // 5. Announce unlocked achievements.
@@ -282,6 +292,11 @@ class AchievementTriggerServiceClass {
     tournamentsPlayed: number;
     tournamentWins: number;
     friendsCount: number;
+    clubRows: Map<
+      string,
+      { hands_played: number; tournaments_played: number; tournaments_won: number }
+    >;
+    readFailed: boolean;
   }> {
     // NOTE: player_stats has no total_wins column (win count is not tracked) and
     // friends_count lives on `profiles`, not here. tournament_wins is aliased from
@@ -308,14 +323,30 @@ class AchievementTriggerServiceClass {
      */
     const { data: rows, error } = await supabase
       .from('player_stats')
-      .select('hands_played, tournaments_played, tournaments_won')
+      .select('club_id, hands_played, tournaments_played, tournaments_won')
       .eq('user_id', userId);
+    const clubRows = new Map<
+      string,
+      { hands_played: number; tournaments_played: number; tournaments_won: number }
+    >();
     const data = (rows || []).reduce(
-      (acc, row) => ({
-        hands_played: acc.hands_played + (Number(row.hands_played) || 0),
-        tournaments_played: acc.tournaments_played + (Number(row.tournaments_played) || 0),
-        tournament_wins: acc.tournament_wins + (Number(row.tournaments_won) || 0),
-      }),
+      (acc, row) => {
+        const hands = Number(row.hands_played) || 0;
+        const tPlayed = Number(row.tournaments_played) || 0;
+        const tWon = Number(row.tournaments_won) || 0;
+        if (typeof row.club_id === 'string' && row.club_id) {
+          clubRows.set(row.club_id, {
+            hands_played: hands,
+            tournaments_played: tPlayed,
+            tournaments_won: tWon,
+          });
+        }
+        return {
+          hands_played: acc.hands_played + hands,
+          tournaments_played: acc.tournaments_played + tPlayed,
+          tournament_wins: acc.tournament_wins + tWon,
+        };
+      },
       { hands_played: 0, tournaments_played: 0, tournament_wins: 0 }
     );
 
@@ -339,6 +370,8 @@ class AchievementTriggerServiceClass {
       tournamentsPlayed: data?.tournaments_played || 0,
       tournamentWins: data?.tournament_wins || 0,
       friendsCount: 0,
+      clubRows,
+      readFailed: Boolean(error),
     };
   }
 
@@ -354,7 +387,13 @@ class AchievementTriggerServiceClass {
       tournamentWins?: number;
     },
     /** The club whose table produced these hands. `player_stats` is per club. */
-    clubId?: string
+    clubId?: string,
+    /** Pre-fetched club stats row from getUserStats() (`null` = verified absent). */
+    prefetchedExisting?: {
+      hands_played?: number | null;
+      tournaments_played?: number | null;
+      tournaments_won?: number | null;
+    } | null
   ): Promise<void> {
     // FIX: Previous check-then-act pattern had a race condition — two concurrent
     // hands could both read the same stats, compute incremented values locally,
@@ -392,15 +431,19 @@ class AchievementTriggerServiceClass {
         return;
       }
 
-      const { data: existing, error: readErr } = await supabase
-        .from('player_stats')
-        .select('hands_played, tournaments_played, tournaments_won')
-        .eq('user_id', userId)
-        .eq('club_id', clubId)
-        .maybeSingle();
-      if (readErr) {
-        reportError(readErr, 'AchievementTriggerService.Stats_read_failed');
-        return;
+      let existing = prefetchedExisting;
+      if (existing === undefined) {
+        const { data: queried, error: readErr } = await supabase
+          .from('player_stats')
+          .select('hands_played, tournaments_played, tournaments_won')
+          .eq('user_id', userId)
+          .eq('club_id', clubId)
+          .maybeSingle();
+        if (readErr) {
+          reportError(readErr, 'AchievementTriggerService.Stats_read_failed');
+          return;
+        }
+        existing = queried;
       }
 
       const { error: writeErr } = await supabase.from('player_stats').upsert(

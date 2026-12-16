@@ -4,6 +4,7 @@ import { supabase } from '../lib/supabase';
 import { subscribeTournamentStandings } from '../services/tournamentStandingsUpdates';
 import { reportError } from '../utils/errorReporter';
 import { serverNow } from '../utils/serverClock';
+import { ownTurnActive, whenActionLaneClear } from '../lib/actionLane';
 
 export interface TournamentAddOnBreak {
   phase: 'last_hand' | 'counting_down';
@@ -27,9 +28,16 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
     let active = true;
     let reading = false;
     let pending = false;
+    let retired = false;
+    let dirty = false;
+    let liveCountdown = false;
     let boundary: ReturnType<typeof setTimeout> | undefined;
     const load = async () => {
-      if (!active) return;
+      if (!active || retired) return;
+      if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+        dirty = true;
+        return;
+      }
       if (reading) {
         pending = true;
         return;
@@ -37,6 +45,14 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
       reading = true;
       pending = false;
       try {
+        if (!liveCountdown && ownTurnActive()) {
+          await whenActionLaneClear();
+          if (!active || retired) return;
+          if (typeof document !== 'undefined' && document.visibilityState === 'hidden') {
+            dirty = true;
+            return;
+          }
+        }
         const { data: row, error } = await supabase
           .from('tournaments')
           .select(
@@ -52,6 +68,33 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
         if (error) throw error;
         const start = Date.parse(String(row?.addon_period_started_at ?? ''));
         const end = Date.parse(String(row?.addon_period_ends_at ?? ''));
+        const isEarlyFreeBuyWindow =
+          row?.addon_from_start === true &&
+          Number.isFinite(start) &&
+          Number.isFinite(end) &&
+          end - start > 60_000;
+        const breakExpired =
+          row?.addon_period_triggered === true &&
+          !isEarlyFreeBuyWindow &&
+          Number.isFinite(start) &&
+          Number.isFinite(end) &&
+          end > start &&
+          serverNow() >= end;
+        if (
+          row &&
+          (row.add_on_available !== true ||
+            row.prize_pool_finalized === true ||
+            row.status === 'COMPLETED' ||
+            row.status === 'CANCELLED' ||
+            breakExpired)
+        ) {
+          retired = true;
+          pending = false;
+          dirty = false;
+          liveCountdown = false;
+          setShown(null);
+          return;
+        }
         const cost = Number(row?.addon_cost || row?.buy_in_amount);
         /* AN ADD-ON PAYS THE STARTING STACK, EXACTLY (Dan 2026-11-01): "THE
            ADD ON SHOULD BE THE SAME AMOUNT OF CHIPS THAT YOU START WITH IN THE
@@ -95,19 +138,33 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
             Number.isFinite(chips) &&
             chips > 0
           ) {
+            liveCountdown = true;
             setShown({ tournamentId, phase: 'last_hand', endsAtMs: null, cost, chips });
             return;
           }
           if (!eligible || now >= end) {
+            liveCountdown = false;
+            if (
+              eligible &&
+              now >= end &&
+              row?.addon_period_triggered === true &&
+              !isEarlyFreeBuyWindow
+            ) {
+              retired = true;
+              pending = false;
+              dirty = false;
+            }
             setShown(null);
             return;
           }
           const noticeStarts = Math.max(start, end - 60_000);
           if (now < noticeStarts) {
+            liveCountdown = false;
             setShown(null);
             boundary = setTimeout(paint, noticeStarts - now);
             return;
           }
+          liveCountdown = true;
           setShown({ tournamentId, phase: 'counting_down', endsAtMs: end, cost, chips });
           boundary = setTimeout(paint, end - now);
         };
@@ -116,14 +173,25 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
         if (active && !pending) {
           if (boundary) clearTimeout(boundary);
           boundary = undefined;
+          liveCountdown = false;
           setShown(null);
           reportError(error, 'useTournamentAddOnBreak.load', { tournamentId });
         }
       } finally {
         reading = false;
-        if (active && pending) void load();
+        if (active && pending && !retired) void load();
       }
     };
+    const onVisibility = () => {
+      if (!active || retired) return;
+      if (typeof document !== 'undefined' && document.visibilityState !== 'hidden' && dirty) {
+        dirty = false;
+        void load();
+      }
+    };
+    if (typeof document !== 'undefined') {
+      document.addEventListener('visibilitychange', onVisibility);
+    }
     const stop = subscribeTournamentStandings(tournamentId, () => void load(), {
       minIntervalMs: 5_000,
     });
@@ -131,6 +199,9 @@ export function useTournamentAddOnBreak(tournamentId: string | null | undefined)
     return () => {
       active = false;
       stop();
+      if (typeof document !== 'undefined') {
+        document.removeEventListener('visibilitychange', onVisibility);
+      }
       if (boundary) clearTimeout(boundary);
     };
   }, [tournamentId]);

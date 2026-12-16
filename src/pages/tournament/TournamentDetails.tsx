@@ -157,11 +157,14 @@ interface TournamentSnapshotOwner {
   controller: AbortController;
   pending: boolean;
   inFlight: Promise<void> | null;
+  lastReadStartedAt: number;
   hasSnapshot: boolean;
   tournamentPatches: Array<(previous: Tournament | null) => Tournament | null> | null;
   entryPatches: Array<(previous: TournamentEntry[]) => TournamentEntry[]> | null;
   tablePatches: Array<(previous: TournamentTable[]) => TournamentTable[]> | null;
 }
+
+const PASSIVE_WAKE_COALESCE_MS = 1_500;
 
 /** Stable identity for "this event has no tables", so tab props do not churn. */
 const NO_TABLES: TournamentTable[] = [];
@@ -447,6 +450,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       controller: new AbortController(),
       pending: false,
       inFlight: null,
+      lastReadStartedAt: 0,
       hasSnapshot: false,
       tournamentPatches: null,
       entryPatches: null,
@@ -695,6 +699,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
      */
     const channelKey = `tournament-${tournamentId}-${channelInstanceRef.current}`;
 
+    let hasSubscribedOnce = false;
     const channel = masterBus.getOrCreateChannel(channelKey);
     channel
       .on(
@@ -781,7 +786,12 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       )
       .subscribe((status: string, err?: Error) => {
         if (!isCurrent()) return;
-        if (status === 'SUBSCRIBED') void loadTournament(undefined, { quiet: true });
+        if (status === 'SUBSCRIBED') {
+          if (hasSubscribedOnce) {
+            void loadTournament(undefined, { quiet: true, passive: true });
+          }
+          hasSubscribedOnce = true;
+        }
         if (status === 'CHANNEL_ERROR') {
           if (err) reportError(err?.message || err, 'TournamentDetails._Realtime_channel_error');
         }
@@ -918,7 +928,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       if (document.hidden || !isVisibleRef.current) return;
       // A stalled network backs the timer off; a visible tab or `online` wakes it.
       if (!detailsOutage.ready()) return;
-      void loadTournament(undefined, { quiet: true });
+      void loadTournament(undefined, { quiet: true, passive: true });
     };
 
     const intervalMs = (() => {
@@ -962,7 +972,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     prevVisibleRef.current = isVisible;
     if (!wasVisible && isVisible && tournamentId) {
       detailsOutage.wake();
-      void loadTournament(undefined, { quiet: true });
+      void loadTournament(undefined, { quiet: true, passive: true });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [isVisible, tournamentId]);
@@ -991,7 +1001,10 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
    * page back to its full-screen "Loading tournament..." state every few
    * seconds, which is what an unconditional `setIsLoading(true)` would do.
    */
-  const loadTournament = async (getIsMounted?: () => boolean, opts?: { quiet?: boolean }) => {
+  const loadTournament = async (
+    getIsMounted?: () => boolean,
+    opts?: { quiet?: boolean; passive?: boolean }
+  ) => {
     const owner = snapshotOwnerRef.current;
     if (
       !tournamentId ||
@@ -1002,6 +1015,15 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     )
       return;
     const isOwner = () => owner.active && snapshotOwnerRef.current === owner;
+    if (opts?.passive) {
+      if (owner.inFlight) return owner.inFlight;
+      if (
+        owner.lastReadStartedAt > 0 &&
+        Date.now() - owner.lastReadStartedAt < PASSIVE_WAKE_COALESCE_MS
+      ) {
+        return;
+      }
+    }
     if (owner.inFlight) {
       owner.pending = true;
       return owner.inFlight;
@@ -1257,6 +1279,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       try {
         do {
           owner.pending = false;
+          owner.lastReadStartedAt = Date.now();
           await readSnapshot();
           owner.tournamentPatches = null;
           owner.entryPatches = null;
@@ -1277,7 +1300,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
       tournamentId,
       () => {
         if (!isVisibleRef.current) return;
-        void loadTournament(undefined, { quiet: true });
+        void loadTournament(undefined, { quiet: true, passive: true });
       },
       { minIntervalMs: 5_000 }
     );

@@ -1611,6 +1611,8 @@ interface TablePageProps {
   onToggleTableMute?: () => void;
   /** True when the user focused this visible side-by-side pane via direct mouse click (bypasses 250ms click-guard on deliberate first clicks). */
   focusViaDirectClick?: boolean;
+  /** Tournament ID already known by MultiTablePage so the bottom dock never collapses on table move. */
+  initialTournamentId?: string;
 }
 
 /* MastheadLevelClock removed 2026-08-30: the round-end countdown left the
@@ -1871,6 +1873,134 @@ function warmSeatsToPlayers(
 /** The remote-open key for a chest that carries no award id (legacy path). */
 const MYSTERY_CHEST_LEGACY_KEY = '__legacy_chest__';
 
+// ── Bounded module-level caches for lazy TablePage mount reads (Wave 5A) ──
+// TablePage lives in its own lazy route chunk (never in the entry chunk), so
+// sharing session-cached `feature_pricing` and 30s-TTL deduplicated
+// `fn_time_bank_allowance_v2` reads across multi-table mounts and table moves
+// adds zero bytes to first paint while cutting duplicate mount RPCs.
+const TIME_BANK_ALLOWANCE_CACHE_TTL_MS = 30_000;
+const TIME_BANK_ALLOWANCE_CACHE_MAX = 32;
+
+interface CachedTimeBankAllowance {
+  unlimited: boolean;
+  secs: number | null;
+  fetchedAt: number;
+}
+
+const timeBankAllowanceCache = new Map<string, CachedTimeBankAllowance>();
+const timeBankAllowanceInFlight = new Map<
+  string,
+  Promise<{ unlimited: boolean; secs: number | null } | null>
+>();
+
+function invalidateCachedTimeBankAllowance(userId: string | null | undefined): void {
+  if (!userId) return;
+  timeBankAllowanceCache.delete(userId);
+  timeBankAllowanceInFlight.delete(userId);
+}
+
+async function readCachedTimeBankAllowance(
+  requestedUserId: string
+): Promise<{ unlimited: boolean; secs: number | null } | null> {
+  const cached = timeBankAllowanceCache.get(requestedUserId);
+  if (cached && Date.now() - cached.fetchedAt < TIME_BANK_ALLOWANCE_CACHE_TTL_MS) {
+    return { unlimited: cached.unlimited, secs: cached.secs };
+  }
+  const existing = timeBankAllowanceInFlight.get(requestedUserId);
+  if (existing) return existing;
+
+  let request: Promise<{ unlimited: boolean; secs: number | null } | null> | null = null;
+  request = (async () => {
+    try {
+      let response = await supabase.rpc('fn_time_bank_allowance_v2', {
+        p_user_ids: [requestedUserId],
+      });
+      if (response.error) {
+        const code = String((response.error as { code?: string }).code ?? '');
+        const message = String(response.error.message ?? '');
+        const v2Unavailable =
+          code === 'PGRST202' ||
+          code === '42883' ||
+          /fn_time_bank_allowance_v2[\s\S]*(not found|does not exist|schema cache)/i.test(
+            message
+          ) ||
+          /(not found|does not exist|schema cache)[\s\S]*fn_time_bank_allowance_v2/i.test(message);
+        if (!v2Unavailable) return null;
+        response = await supabase.rpc('fn_time_bank_allowance', {
+          p_user_ids: [requestedUserId],
+        });
+      }
+      if (response.error || !response.data) return null;
+      const row = Array.isArray(response.data) ? response.data[0] : response.data;
+      const allowance = row as {
+        is_lifetime?: boolean;
+        unlimited_activations?: boolean;
+        extra_seconds?: number;
+      };
+      const unlimited =
+        allowance?.is_lifetime === true && allowance?.unlimited_activations === true;
+      const rawSecs = Number(allowance?.extra_seconds);
+      const secs = Number.isFinite(rawSecs) ? rawSecs : null;
+      if (timeBankAllowanceInFlight.get(requestedUserId) === request) {
+        timeBankAllowanceCache.delete(requestedUserId);
+        if (timeBankAllowanceCache.size >= TIME_BANK_ALLOWANCE_CACHE_MAX) {
+          const oldest = timeBankAllowanceCache.keys().next().value;
+          if (oldest !== undefined) timeBankAllowanceCache.delete(oldest);
+        }
+        timeBankAllowanceCache.set(requestedUserId, {
+          unlimited,
+          secs,
+          fetchedAt: Date.now(),
+        });
+      }
+      return { unlimited, secs };
+    } catch {
+      return null;
+    } finally {
+      if (timeBankAllowanceInFlight.get(requestedUserId) === request) {
+        timeBankAllowanceInFlight.delete(requestedUserId);
+      }
+    }
+  })();
+
+  timeBankAllowanceInFlight.set(requestedUserId, request);
+  return request;
+}
+
+let cachedTimeBankDiamondCost: number | null = null;
+let inFlightTimeBankDiamondCost: Promise<number | null> | null = null;
+
+async function readCachedTimeBankDiamondCost(): Promise<number | null> {
+  if (cachedTimeBankDiamondCost !== null) return cachedTimeBankDiamondCost;
+  if (inFlightTimeBankDiamondCost) return inFlightTimeBankDiamondCost;
+  let request: Promise<number | null> | null = null;
+  request = (async () => {
+    try {
+      const { data, error } = await supabase
+        .from('feature_pricing')
+        .select('diamond_cost')
+        .eq('feature', 'time_bank_seconds')
+        .maybeSingle();
+      if (error) {
+        reportError(error, 'TablePage.timeBankPricing');
+        return null;
+      }
+      const cost = Number((data as { diamond_cost?: number } | null)?.diamond_cost);
+      if (Number.isFinite(cost) && cost >= 0) {
+        cachedTimeBankDiamondCost = cost;
+        return cost;
+      }
+      return null;
+    } finally {
+      if (inFlightTimeBankDiamondCost === request) {
+        inFlightTimeBankDiamondCost = null;
+      }
+    }
+  })();
+  inFlightTimeBankDiamondCost = request;
+  return request;
+}
+
 const TablePage = memo(function TablePage(props: TablePageProps = {}) {
   return (
     <TableRouteBoundary embeddedTableId={props.embeddedTableId}>
@@ -1895,6 +2025,7 @@ function LiveTablePage({
   isTiledGrid = false,
   onToggleTableMute,
   focusViaDirectClick = false,
+  initialTournamentId,
 }: TablePageProps = {}) {
   const followingPlayerRef = useRef(followingPlayer);
   followingPlayerRef.current = followingPlayer;
@@ -2647,6 +2778,8 @@ function LiveTablePage({
   const [heroAvatarUrl, setHeroAvatarUrl] = useState<string>(
     () => hydrateIdentity(cachedAuthUserId()).avatarUrl || ''
   );
+  const [heroProfile, setHeroProfile] = useState<NameableProfile | null>(null);
+  const heroProfileUserIdRef = useRef<string | null>(cachedAuthUserId());
   /* AN AVATAR CHANGE STAYS CHANGED (Dan 2026-09-07). The engine republishes
      the identity it read at the top of the hand on every broadcast; the live
      profile sync delivers the database's newer value the moment it changes.
@@ -2707,6 +2840,7 @@ function LiveTablePage({
         reportError(err, 'TablePage.initUser_auth_failed');
       }
       if (!user) return;
+      heroProfileUserIdRef.current = user.id;
       if (isMounted.current) setUserId(user.id);
       try {
         const { data: profile, error: profileErr } = await supabase
@@ -2720,10 +2854,12 @@ function LiveTablePage({
            propagated to the NEXT table open too. A failed read now keeps
            whatever identity the cache already painted. */
         if (profileErr) {
+          if (heroProfileUserIdRef.current === user.id) heroProfileUserIdRef.current = null;
           reportError(profileErr, 'TablePage.initUser_profile_read_failed');
           return;
         }
         if (isMounted.current) {
+          if (profile) setHeroProfile(profile);
           const resolvedName = playerDisplayName(profile);
           setUsername(resolvedName);
           setHeroAvatarUrl(profile?.avatar_url || '');
@@ -2735,6 +2871,7 @@ function LiveTablePage({
           });
         }
       } catch (err) {
+        if (heroProfileUserIdRef.current === user.id) heroProfileUserIdRef.current = null;
         reportError(err, 'TablePage.initUser_profile_failed');
       }
     }
@@ -2991,6 +3128,12 @@ function LiveTablePage({
        no waiting for the socket. Nothing fresh -> the empty ring exactly as
        before; the prefetch and the engine snapshot still follow either way. */
     const warmed = warmSeatsToPlayers(peekWarmSeats(tableId), cachedAuthUserId() ?? '', maxP);
+    const warmedHeroIdx = warmed ? warmed.findIndex((p) => p?.isHero) : -1;
+    const initialHeroSeat = warmedHeroIdx >= 0 ? warmedHeroIdx + 1 : 0;
+    const seededTournamentId =
+      typeof initialTournamentId === 'string' && initialTournamentId.length > 0
+        ? initialTournamentId
+        : undefined;
     return {
       tableId: tableId || '',
       tableName: init?.tableName || 'Loading...',
@@ -3020,7 +3163,7 @@ function LiveTablePage({
       engineStage: 'preflop',
       dealerSeat: 0,
       currentPlayerSeat: 0,
-      heroSeat: 0,
+      heroSeat: initialHeroSeat,
       players: warmed ?? createEmptySeats(maxP),
       jackpotAmount: 0,
       isHandInProgress: false,
@@ -3029,7 +3172,8 @@ function LiveTablePage({
       lastBetAmounts: Array(maxP).fill(0),
       // A re-mount must not paint a tournament table as a cash table before
       // its row loads (Dan 2026-11-02, jam_degen on the felt). See tableKindMemory.
-      isTournament: knownTableIsTournament(tableId) ?? false,
+      isTournament: seededTournamentId ? true : (knownTableIsTournament(tableId) ?? false),
+      ...(seededTournamentId ? { tournamentId: seededTournamentId } : {}),
       bountyMap: {},
       isBountyTournament: false,
     };
@@ -3112,6 +3256,9 @@ function LiveTablePage({
     desktopFit.zoomHint.reason,
   ]);
 
+  // Seat-exit state precedes every snapshot, prefetch and removal consumer.
+  const leftSeatPendingRef = useRef(false);
+
   // REST fetch for initial seats while WS connects (3-5s speedup)
   //
   /* ── A FAILED PREFETCH USED TO MEAN AN EMPTY TABLE (2026-08-26) ──────────
@@ -3175,7 +3322,20 @@ function LiveTablePage({
         });
         // The ring must be able to draw the seats we just added, or the rows
         // exist in state and render nowhere — which is the original bug.
-        return { ...prev, players: p, maxPlayers: Math.max(prev.maxPlayers, p.length) };
+        let nextHeroSeat = prev.heroSeat;
+        if (prev.heroSeat === 0 && !leftSeatPendingRef.current) {
+          const heroIdx = p.findIndex((pl) => pl?.isHero);
+          if (heroIdx >= 0) {
+            nextHeroSeat = heroIdx + 1;
+            heroSeatRef.current = nextHeroSeat;
+          }
+        }
+        return {
+          ...prev,
+          players: p,
+          heroSeat: nextHeroSeat,
+          maxPlayers: Math.max(prev.maxPlayers, p.length),
+        };
       });
     };
 
@@ -3214,8 +3374,6 @@ function LiveTablePage({
     };
   }, [tableId, userId]);
 
-  // Seat-exit state precedes every snapshot and removal consumer.
-  const leftSeatPendingRef = useRef(false);
   const leaveRequestActiveRef = useRef(false);
   const [leaveAttentionSuppressed, setLeaveAttentionSuppressedState] = useState(false);
   const leaveAttentionSuppressedRef = useRef(false);
@@ -6382,6 +6540,7 @@ function LiveTablePage({
    * row instead of hoping the original ADDON_PERIOD_START frame survived.
    */
   const refreshPersistedAddOnOfferRef = useRef<(() => Promise<void>) | null>(null);
+  const addOnOfferRetiredRef = useRef(false);
 
   /**
    * Sit out for real.
@@ -6721,7 +6880,7 @@ function LiveTablePage({
   buyInScopeRef.current = `${userId}:${tableId}`;
   // FIX 132: Persistent hero seat ref — set IMMEDIATELY on buy-in, never stale
   // Prevents race condition where tableState.heroSeat is 0 during DB query but user tries to sit again
-  const heroSeatRef = useRef(0);
+  const heroSeatRef = useRef(tableState.heroSeat);
   /* LIGHTNING: A ROOM OPENED BETWEEN HANDS STILL HAS ITS PLAYER (2026-10-24).
      `heroSeat` is only learned from a dealt roster, and a Lightning room has no
      seat row to restore it from. A fresh join or a reload that lands in the
@@ -7717,12 +7876,14 @@ function LiveTablePage({
       setCanChatAsObserver(true); // Seated players can always chat
       return;
     }
+    let cancelled = false;
+    let settleTimer: ReturnType<typeof setTimeout> | null = null;
     // Check if observer has admin/owner role in this club or union
     const checkObserverChatPermission = async () => {
       try {
         const clubId = actualClubIdRef.current;
         if (!clubId) {
-          setCanChatAsObserver(false);
+          if (!cancelled) setCanChatAsObserver(false);
           return;
         }
         // PERF 2026-08-24: these three lookups - the club role, the club's
@@ -7751,6 +7912,7 @@ function LiveTablePage({
           supabase.from('clubs').select('union_id').eq('id', clubId).maybeSingle(),
           supabase.from('profiles').select('is_admin').eq('id', userId).maybeSingle(),
         ]);
+        if (cancelled) return;
         if (membershipErr) reportError(membershipErr, 'TablePage.observerChat.membership');
         if (clubErr) reportError(clubErr, 'TablePage.observerChat.club');
         if (profileErr) reportError(profileErr, 'TablePage.observerChat.profile');
@@ -7759,7 +7921,7 @@ function LiveTablePage({
           const role = membership.role?.toLowerCase() || '';
           // Club Owner, Club Admin, Super Agent can chat as observer
           if (['owner', 'co_owner', 'admin', 'super_agent'].includes(role)) {
-            setCanChatAsObserver(true);
+            if (!cancelled) setCanChatAsObserver(true);
             return;
           }
         }
@@ -7778,12 +7940,13 @@ function LiveTablePage({
                 .eq('user_id', userId)
                 .maybeSingle(),
             ]);
+          if (cancelled) return;
           if (unionErr) reportError(unionErr, 'TablePage.observerChat.union');
           if (unionAdminErr) reportError(unionAdminErr, 'TablePage.observerChat.unionAdmin');
 
           const unionRole = unionAdmin?.role?.toLowerCase() || '';
           if (unionRow?.owner_id === userId || ['owner', 'co_owner', 'admin'].includes(unionRole)) {
-            setCanChatAsObserver(true);
+            if (!cancelled) setCanChatAsObserver(true);
             return;
           }
         }
@@ -7791,18 +7954,36 @@ function LiveTablePage({
         // Check smarter.poker admin status - `profile` came from the parallel
         // batch above.
         if (profile?.is_admin) {
-          setCanChatAsObserver(true);
+          if (!cancelled) setCanChatAsObserver(true);
           return;
         }
 
-        setCanChatAsObserver(false);
+        if (!cancelled) setCanChatAsObserver(false);
       } catch (err) {
         console.warn('[TablePage] Observer chat permission check failed:', err);
-        setCanChatAsObserver(false);
+        if (!cancelled) setCanChatAsObserver(false);
       }
     };
-    checkObserverChatPermission();
-  }, [userId, tableState.heroSeat, actualClubIdLoaded]);
+    // During a fresh tournament table move, defer the 3-5 query observer-role
+    // lookup briefly so the incoming hero seat from warmup/prefetch/WS settles
+    // first instead of firing wasted observer queries.
+    const moveSettleWaitMs =
+      typeof arrivedByMoveAtMs === 'number' && !followingPlayer
+        ? Math.max(0, 2_500 - (Date.now() - arrivedByMoveAtMs))
+        : 0;
+    if (moveSettleWaitMs > 0) {
+      settleTimer = setTimeout(() => {
+        settleTimer = null;
+        if (!cancelled) void checkObserverChatPermission();
+      }, moveSettleWaitMs);
+    } else {
+      void checkObserverChatPermission();
+    }
+    return () => {
+      cancelled = true;
+      if (settleTimer) clearTimeout(settleTimer);
+    };
+  }, [userId, tableState.heroSeat, actualClubIdLoaded, arrivedByMoveAtMs, followingPlayer]);
 
   // Reaction picker state
   const [isReactionPickerOpen, setIsReactionPickerOpen] = useState(false);
@@ -9744,7 +9925,7 @@ function LiveTablePage({
       handCompleteHandNumberRef.current = 0;
     }
   }, [tableState.handNumber]);
-  const heroCardFetchRef = useRef<(() => void) | null>(null);
+  const heroCardFetchRef = useRef<((immediate?: boolean) => void) | null>(null);
   // Achievement/challenge wiring: accumulate the hero's outcome across a hand's
   // server events (dealt-in at card populate, showdown, per-pot win) and fire
   // achievementTriggerService.onHandComplete ONCE at HAND_COMPLETE. Without this
@@ -14745,7 +14926,10 @@ function LiveTablePage({
               showCards: true,
             };
             // Hero was dealt into this hand → counts toward hands-played achievements.
-            if (formattedCards.length >= 2) heroHandOutcomeRef.current.dealtIn = true;
+            if (formattedCards.length >= 2) {
+              heroHandOutcomeRef.current.dealtIn = true;
+              heroCardsRecoveredRef.current = true;
+            }
           } else {
             // Keep the player's own delivery until the public roster catches
             // up. Replaying through this handler retains every identity,
@@ -15162,12 +15346,12 @@ function LiveTablePage({
       earlyTimers.forEach(clearTimeout);
       earlyTimers = [];
     };
-    const startPolling = () => {
+    const startPolling = (immediate = true) => {
       if (retryTimer) clearTimeout(retryTimer);
       if (pollTimer) clearInterval(pollTimer);
       clearEarlyTimers();
       pollAttempts = 0;
-      fetchExistingHand();
+      if (immediate) fetchExistingHand();
       /* ═══ THE FIRST SECOND IS THE ONE THAT MATTERS (2026-08-31) ══════════
          The action clock is 15s. The old ladder was 0s, 2s, then every 5s -
          and the 0s attempt is always too early (the engine writes the row
@@ -15227,12 +15411,13 @@ function LiveTablePage({
       }, 5000);
     };
     startPolling();
-    // Expose so HAND_STARTED can re-arm the fetch for the new hand.
-    heroCardFetchRef.current = () => {
+    // Expose so HAND_STARTED can re-arm the fetch for the new hand without
+    // firing the guaranteed-too-early t=0ms DB read (starts at 600ms ladder).
+    heroCardFetchRef.current = (immediate = false) => {
       if (!cancelled) {
         // New hand: re-arm recovery so the bounded poll runs again.
         heroCardsRecoveredRef.current = false;
-        startPolling();
+        startPolling(immediate);
       }
     };
     return () => {
@@ -16668,7 +16853,6 @@ function LiveTablePage({
   const [useRealName, setUseRealName] = useState(() => {
     return localStorage.getItem(STORAGE_KEYS.USE_REAL_NAME) === 'true';
   });
-  const [heroProfile, setHeroProfile] = useState<NameableProfile | null>(null);
 
   // Sync settings when changed from other components (like TableMenu)
   useMasterBusSubscription('TABLE_MENU_ACTION', (event) => {
@@ -16880,22 +17064,29 @@ function LiveTablePage({
     }
   });
 
-  // Fetch Hero profile just once if needed
+  // Fallback hero profile fetch only if userId changes after initUser()
   useEffect(() => {
-    if (userId && userId !== 'guest') {
-      supabase
-        .from('profiles')
-        .select(PLAYER_NAME_COLUMNS)
-        .eq('id', userId)
-        .maybeSingle()
-        .then(({ data, error }) => {
-          if (error) {
-            reportError(error, 'TablePage.heroProfile');
-            return;
-          }
-          if (data) setHeroProfile(data);
-        });
-    }
+    if (!userId || userId === 'guest') return;
+    if (heroProfileUserIdRef.current === userId) return;
+    heroProfileUserIdRef.current = userId;
+    let alive = true;
+    void supabase
+      .from('profiles')
+      .select(PLAYER_NAME_COLUMNS)
+      .eq('id', userId)
+      .maybeSingle()
+      .then(({ data, error }) => {
+        if (!alive) return;
+        if (error) {
+          if (heroProfileUserIdRef.current === userId) heroProfileUserIdRef.current = null;
+          reportError(error, 'TablePage.heroProfile');
+          return;
+        }
+        if (data) setHeroProfile(data);
+      });
+    return () => {
+      alive = false;
+    };
   }, [userId]);
 
   /* AUDIT 2026-08-25: 'missing' = the database gave a clean answer and there
@@ -17031,6 +17222,7 @@ function LiveTablePage({
     let breakPgChanKey: string | null = null;
     let durableCompletionRetryCycle = 0;
     let durableCompletionFailureReported = false;
+    addOnOfferRetiredRef.current = false;
     async function loadTableInfo() {
       if (!tableId) return;
       const bootstrapBlinds = tableStateRef.current.blinds;
@@ -17501,6 +17693,17 @@ function LiveTablePage({
         const presentPersistedAddOnOffer = async (
           tournamentRow: Record<string, unknown> | null
         ) => {
+          if (tournamentRow) {
+            const rowStatus = String(tournamentRow.status ?? '').toUpperCase();
+            if (
+              tournamentRow.add_on_available !== true ||
+              tournamentRow.prize_pool_finalized === true ||
+              rowStatus === 'COMPLETED' ||
+              rowStatus === 'CANCELLED'
+            ) {
+              addOnOfferRetiredRef.current = true;
+            }
+          }
           const startsAt = Date.parse(String(tournamentRow?.addon_period_started_at ?? ''));
           const endsAt = Date.parse(String(tournamentRow?.addon_period_ends_at ?? ''));
           const windowIsOpen =
@@ -17535,7 +17738,7 @@ function LiveTablePage({
         };
 
         const refreshPersistedAddOnOffer = async () => {
-          if (!table.tournament_id || !isMounted) return;
+          if (!table.tournament_id || !isMounted || addOnOfferRetiredRef.current) return;
           const { data, error } = await supabase
             .from('tournaments')
             .select(
@@ -19961,187 +20164,198 @@ function LiveTablePage({
         }
 
         if (existingSeats && existingSeats.length > 0) {
-          // Fetch display names for seated players
-          const userIds = existingSeats.map((s) => s.user_id).filter(Boolean);
-          /* No is_horse / horse_profile: `authenticated` cannot read either
-             (platform lockdown + horse-name law), so naming them made the
-             WHOLE read 403 and every restored seat degraded to "Player" with
-             no avatar. The engine snapshot carries the resolved name. (No
-             horse_id either: a browser may not learn which seat is a horse.) */
-          const { data: profiles, error: seatProfilesErr } = await supabase
-            .from('profiles')
-            .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
-            .in('id', userIds);
+          if (engineSnapshotRef.current?.table_id === table.id) {
+            setLightningAnchorFunded(
+              existingSeats.some(
+                (seat) =>
+                  seat.user_id === userId &&
+                  Number(seat.stack) > 0 &&
+                  !(seat as { leave_pending?: boolean }).leave_pending
+              )
+            );
+          } else {
+            // Fetch display names for seated players
+            const userIds = existingSeats.map((s) => s.user_id).filter(Boolean);
+            /* No is_horse / horse_profile: `authenticated` cannot read either
+               (platform lockdown + horse-name law), so naming them made the
+               WHOLE read 403 and every restored seat degraded to "Player" with
+               no avatar. The engine snapshot carries the resolved name. (No
+               horse_id either: a browser may not learn which seat is a horse.) */
+            const { data: profiles, error: seatProfilesErr } = await supabase
+              .from('profiles')
+              .select(`id, ${PLAYER_NAME_COLUMNS}, avatar_url:arena_avatar_url`)
+              .in('id', userIds);
 
-          // ROUND 9 (2026-08-29): every seat degrading to 'Player' with no
-          // trace. The fallback stands; the failure reports.
-          if (seatProfilesErr) {
-            reportError(seatProfilesErr, 'TablePage.seat_profiles_read_failed', {
-              tableId: table.id,
-            });
-          }
-          if (!isMounted) return;
-          setLightningAnchorFunded(
-            existingSeats.some(
-              (seat) =>
-                seat.user_id === userId &&
-                Number(seat.stack) > 0 &&
-                !(seat as { leave_pending?: boolean }).leave_pending
-            )
-          );
-          const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
+            // ROUND 9 (2026-08-29): every seat degrading to 'Player' with no
+            // trace. The fallback stands; the failure reports.
+            if (seatProfilesErr) {
+              reportError(seatProfilesErr, 'TablePage.seat_profiles_read_failed', {
+                tableId: table.id,
+              });
+            }
+            if (!isMounted) return;
+            setLightningAnchorFunded(
+              existingSeats.some(
+                (seat) =>
+                  seat.user_id === userId &&
+                  Number(seat.stack) > 0 &&
+                  !(seat as { leave_pending?: boolean }).leave_pending
+              )
+            );
+            const profileMap = new Map((profiles || []).map((p) => [p.id, p]));
 
-          setTableState((prev) => {
-            // A late database bootstrap cannot replace newer live seats,
-            // stacks, cards or hero ownership supplied by the engine.
-            if (!isMounted || (prev.tableId === table.id && engineSnapshotRef.current !== null))
-              return prev;
-            // FIX: Start from CLEAN slate — DB is the source of truth for seated players.
-            // This prevents ghost players from stale engine broadcasts or failed buy-ins.
-            /* SIZED TO THE SEAT ROWS, NOT TO WHAT WE ALREADY DREW
-               (Dan 2026-08-31, phase 1 audit). This was
-               `Array(prev.players.length)` with a `seatIdx >= length continue`
-               below, so a DB rebuild inherited whatever width the client had
-               guessed — and this path can run BEFORE the first engine snapshot,
-               when that guess is still the default 6. Every seat above it was
-               dropped, hero included: the same defect that cost seat 7 a
-               ten-minute erasure, on a third code path. The rows we are
-               rebuilding FROM say how wide the table is. */
-            const widestSeat = existingSeats.reduce((m: number, s: { seat_number?: number }) => {
-              const n = Number(s?.seat_number);
-              return Number.isInteger(n) && n > m && n <= MAX_SUPPORTED_SEATS ? n : m;
-            }, prev.players.length);
-            const updatedPlayers: ((typeof prev.players)[0] | null)[] = Array(widestSeat).fill(
-              null
-            ) as any;
-            let resolvedHeroSeat = 0; // Reset — only set if hero is in DB
+            setTableState((prev) => {
+              // A late database bootstrap cannot replace newer live seats,
+              // stacks, cards or hero ownership supplied by the engine.
+              if (!isMounted || (prev.tableId === table.id && engineSnapshotRef.current !== null))
+                return prev;
+              // FIX: Start from CLEAN slate — DB is the source of truth for seated players.
+              // This prevents ghost players from stale engine broadcasts or failed buy-ins.
+              /* SIZED TO THE SEAT ROWS, NOT TO WHAT WE ALREADY DREW
+                 (Dan 2026-08-31, phase 1 audit). This was
+                 `Array(prev.players.length)` with a `seatIdx >= length continue`
+                 below, so a DB rebuild inherited whatever width the client had
+                 guessed — and this path can run BEFORE the first engine snapshot,
+                 when that guess is still the default 6. Every seat above it was
+                 dropped, hero included: the same defect that cost seat 7 a
+                 ten-minute erasure, on a third code path. The rows we are
+                 rebuilding FROM say how wide the table is. */
+              const widestSeat = existingSeats.reduce((m: number, s: { seat_number?: number }) => {
+                const n = Number(s?.seat_number);
+                return Number.isInteger(n) && n > m && n <= MAX_SUPPORTED_SEATS ? n : m;
+              }, prev.players.length);
+              const updatedPlayers: ((typeof prev.players)[0] | null)[] = Array(widestSeat).fill(
+                null
+              ) as any;
+              let resolvedHeroSeat = 0; // Reset — only set if hero is in DB
 
-            // Build a set of DB seat numbers for validation
-            const dbSeatNums = new Set(existingSeats.map((s) => s.seat_number));
+              // Build a set of DB seat numbers for validation
+              const dbSeatNums = new Set(existingSeats.map((s) => s.seat_number));
 
-            for (const seat of existingSeats) {
-              if (leftSeatPendingRef.current && seat.user_id === userId) continue;
-              const seatIdx = seat.seat_number - 1;
-              if (seatIdx < 0 || seatIdx >= updatedPlayers.length) continue;
-              // Seed the authoritative sit-out set from the seat rows.
-              // Dan 2026-08-26 mobile pass, item 9: "the AWAY tag should only
-              // be applied when you click Sit Out, not when you just sit down
-              // at a table." A stale is_sitting_out=true on the hero's OWN
-              // freshly-acquired seat (pre-heartbeat race, or a row written
-              // before migration 20260826100000 forced inserts clean) must not
-              // paint the hero AWAY the moment they buy in. The grace window
-              // only ignores SERVER staleness on the hero's fresh join.
-              //
-              // CORRECTED 2026-08-29. The sentence that used to end this note
-              // said "an explicit Sit Out tap goes through handleSitOut, which
-              // adds the hero to this set directly and is unaffected". It does
-              // not: `handleSitOut` sets `sitOutSince` and opens the modal, and
-              // the seat ROW is what puts the hero in here on the next poll. So
-              // an explicit tap IS covered by this grace — which is exactly why
-              // the window is 15 seconds and not longer.
-              const heroFreshJoin =
-                seat.user_id === userId &&
-                seatAcquiredAtRef.current != null &&
-                Date.now() - seatAcquiredAtRef.current < 15_000;
-              if (seat.is_sitting_out && !heroFreshJoin) {
-                sittingOutIdsRef.current.add(seat.user_id);
-              } else sittingOutIdsRef.current.delete(seat.user_id);
-              const profile = profileMap.get(seat.user_id);
-              // The database's partial unique index owns one active seat per
-              // user and table. The client renders that row; it never repairs
-              // seat ownership with a raw write during bootstrap.
-              const isHero = seat.user_id === userId;
+              for (const seat of existingSeats) {
+                if (leftSeatPendingRef.current && seat.user_id === userId) continue;
+                const seatIdx = seat.seat_number - 1;
+                if (seatIdx < 0 || seatIdx >= updatedPlayers.length) continue;
+                // Seed the authoritative sit-out set from the seat rows.
+                // Dan 2026-08-26 mobile pass, item 9: "the AWAY tag should only
+                // be applied when you click Sit Out, not when you just sit down
+                // at a table." A stale is_sitting_out=true on the hero's OWN
+                // freshly-acquired seat (pre-heartbeat race, or a row written
+                // before migration 20260826100000 forced inserts clean) must not
+                // paint the hero AWAY the moment they buy in. The grace window
+                // only ignores SERVER staleness on the hero's fresh join.
+                //
+                // CORRECTED 2026-08-29. The sentence that used to end this note
+                // said "an explicit Sit Out tap goes through handleSitOut, which
+                // adds the hero to this set directly and is unaffected". It does
+                // not: `handleSitOut` sets `sitOutSince` and opens the modal, and
+                // the seat ROW is what puts the hero in here on the next poll. So
+                // an explicit tap IS covered by this grace — which is exactly why
+                // the window is 15 seconds and not longer.
+                const heroFreshJoin =
+                  seat.user_id === userId &&
+                  seatAcquiredAtRef.current != null &&
+                  Date.now() - seatAcquiredAtRef.current < 15_000;
+                if (seat.is_sitting_out && !heroFreshJoin) {
+                  sittingOutIdsRef.current.add(seat.user_id);
+                } else sittingOutIdsRef.current.delete(seat.user_id);
+                const profile = profileMap.get(seat.user_id);
+                // The database's partial unique index owns one active seat per
+                // user and table. The client renders that row; it never repairs
+                // seat ownership with a raw write during bootstrap.
+                const isHero = seat.user_id === userId;
 
-              updatedPlayers[seatIdx] = {
-                id: seat.user_id,
-                name: playerDisplayName(profile),
-                avatar: profile?.avatar_url || '',
-                ...standInStack({ rowStack: seat.stack }),
-                status:
-                  seat.is_sitting_out && !heroFreshJoin
-                    ? ('sitting_out' as const)
-                    : ('active' as const),
-                isHero,
-                showCards: isHero,
-                horseProfile: undefined,
-              } as any;
+                updatedPlayers[seatIdx] = {
+                  id: seat.user_id,
+                  name: playerDisplayName(profile),
+                  avatar: profile?.avatar_url || '',
+                  ...standInStack({ rowStack: seat.stack }),
+                  status:
+                    seat.is_sitting_out && !heroFreshJoin
+                      ? ('sitting_out' as const)
+                      : ('active' as const),
+                  isHero,
+                  showCards: isHero,
+                  horseProfile: undefined,
+                } as any;
 
-              // Restore hero seat for the current user.
-              //
-              // BUG 027 FIX 2026-04-17: previously auto-released hero seats with
-              // stack=0 on mount (calling it a "stuck-bust row"). That kicked
-              // legitimately-busted users off the table BEFORE the bust-rebuy
-              // useEffect had a chance to pop the RebuyModal, so the user was
-              // booted with no chance to top up. New policy: keep the hero
-              // seated with stack=0. The bust-rebuy useEffect watches for
-              // stack=0 + !isHandInProgress and pops the RebuyModal; if they
-              // rebuy, atomic_table_rebuy refills the stack and play resumes.
-              // Dismissing the prompt (2026-08-26) just closes it — leaving
-              // is explicit via the Leave button, and an abandoned 0-stack
-              // seat is cleaned up by the engine's sit-out sweep.
-              if (isHero) {
-                const heroStack = Number(seat.stack || 0);
-                /* A SEAT ON ITS WAY OUT IS NOT A SEAT YOU HOLD (Dan 2026-09-05).
-                   `left_at` is stamped only when the cash-out lands, so a seat
-                   the player has already left — one carrying `leave_pending`
-                   while its hand finishes — still reads as live here. Adopting
-                   it set `heroSeat`, and `heroSeat > 0` is the single predicate
-                   behind the fabricated "0.00 / SITTING OUT" hero and the
-                   "Seat Reserved, You'll Be Dealt In Next Hand" footer. That is
-                   the whole of what Dan's phone was showing after he left the
-                   game on his desktop. The row is still rendered — the seat IS
-                   occupied until settlement — it is simply no longer treated as
-                   this device's own seat. */
-                if ((seat as { leave_pending?: boolean }).leave_pending) {
-                  /* Record it, do not merely skip it. Skipping only holds until
-                     the next render: the players[]/heroSeat invariant would find
-                     this same row and adopt the seat straight back. */
-                  leftSeatPendingRef.current = true;
-                  console.debug(
-                    '[Seat] Hero seat at',
-                    seat.seat_number,
-                    'is leave_pending - not claiming it; the leave is already in flight'
-                  );
-                } else {
-                  resolvedHeroSeat = seat.seat_number;
-                  if (heroStack <= 0) {
-                    console.warn(
+                // Restore hero seat for the current user.
+                //
+                // BUG 027 FIX 2026-04-17: previously auto-released hero seats with
+                // stack=0 on mount (calling it a "stuck-bust row"). That kicked
+                // legitimately-busted users off the table BEFORE the bust-rebuy
+                // useEffect had a chance to pop the RebuyModal, so the user was
+                // booted with no chance to top up. New policy: keep the hero
+                // seated with stack=0. The bust-rebuy useEffect watches for
+                // stack=0 + !isHandInProgress and pops the RebuyModal; if they
+                // rebuy, atomic_table_rebuy refills the stack and play resumes.
+                // Dismissing the prompt (2026-08-26) just closes it — leaving
+                // is explicit via the Leave button, and an abandoned 0-stack
+                // seat is cleaned up by the engine's sit-out sweep.
+                if (isHero) {
+                  const heroStack = Number(seat.stack || 0);
+                  /* A SEAT ON ITS WAY OUT IS NOT A SEAT YOU HOLD (Dan 2026-09-05).
+                     `left_at` is stamped only when the cash-out lands, so a seat
+                     the player has already left — one carrying `leave_pending`
+                     while its hand finishes — still reads as live here. Adopting
+                     it set `heroSeat`, and `heroSeat > 0` is the single predicate
+                     behind the fabricated "0.00 / SITTING OUT" hero and the
+                     "Seat Reserved, You'll Be Dealt In Next Hand" footer. That is
+                     the whole of what Dan's phone was showing after he left the
+                     game on his desktop. The row is still rendered — the seat IS
+                     occupied until settlement — it is simply no longer treated as
+                     this device's own seat. */
+                  if ((seat as { leave_pending?: boolean }).leave_pending) {
+                    /* Record it, do not merely skip it. Skipping only holds until
+                       the next render: the players[]/heroSeat invariant would find
+                       this same row and adopt the seat straight back. */
+                    leftSeatPendingRef.current = true;
+                    console.debug(
                       '[Seat] Hero seat at',
                       seat.seat_number,
-                      'has stack=0 - bust-rebuy flow will prompt rebuy or clean up on decline'
+                      'is leave_pending - not claiming it; the leave is already in flight'
                     );
+                  } else {
+                    resolvedHeroSeat = seat.seat_number;
+                    if (heroStack <= 0) {
+                      console.warn(
+                        '[Seat] Hero seat at',
+                        seat.seat_number,
+                        'has stack=0 - bust-rebuy flow will prompt rebuy or clean up on decline'
+                      );
+                    }
                   }
                 }
               }
-            }
 
-            // Log any ghost seats that were cleared
-            for (let i = 0; i < prev.players.length; i++) {
-              if (prev.players[i] && !dbSeatNums.has(i + 1)) {
-                console.debug(
-                  '[Seat] Cleared ghost player from seat',
-                  i + 1,
-                  '- not in DB:',
-                  prev.players[i]?.id
-                );
+              // Log any ghost seats that were cleared
+              for (let i = 0; i < prev.players.length; i++) {
+                if (prev.players[i] && !dbSeatNums.has(i + 1)) {
+                  console.debug(
+                    '[Seat] Cleared ghost player from seat',
+                    i + 1,
+                    '- not in DB:',
+                    prev.players[i]?.id
+                  );
+                }
               }
-            }
 
-            // FIX 132: Set heroSeatRef immediately so duplicate-seat guard works
-            if (resolvedHeroSeat > 0) {
-              heroSeatRef.current = resolvedHeroSeat;
-            } else {
-              heroSeatRef.current = 0; // Hero not seated — ensure ref is clean
-            }
-            return {
-              ...prev,
-              players: updatedPlayers as typeof prev.players,
-              heroSeat: resolvedHeroSeat,
-              // The ring must be able to draw every row we just built, or the
-              // seats exist in state and render nowhere (2026-08-31 audit).
-              maxPlayers: Math.max(prev.maxPlayers, updatedPlayers.length),
-            };
-          });
+              // FIX 132: Set heroSeatRef immediately so duplicate-seat guard works
+              if (resolvedHeroSeat > 0) {
+                heroSeatRef.current = resolvedHeroSeat;
+              } else {
+                heroSeatRef.current = 0; // Hero not seated — ensure ref is clean
+              }
+              return {
+                ...prev,
+                players: updatedPlayers as typeof prev.players,
+                heroSeat: resolvedHeroSeat,
+                // The ring must be able to draw every row we just built, or the
+                // seats exist in state and render nowhere (2026-08-31 audit).
+                maxPlayers: Math.max(prev.maxPlayers, updatedPlayers.length),
+              };
+            });
+          }
           // heroSeat already set inside the setTableState callback above (L1796)
           // No second setTableState needed — avoids unnecessary re-render
         }
@@ -20262,9 +20476,18 @@ function LiveTablePage({
   // The engine socket is replaceable. Its broadcasts are not. Whenever a
   // replacement becomes authoritative, recover any still-open add-on window
   // from the tournament row. Initial load already performs the same recovery;
-  // this effect owns subsequent reconnects.
+  // this effect owns subsequent reconnects only (not the first connect).
+  const addOnWsConnectedOnceRef = useRef(false);
+  const prevAddOnWsStatusRef = useRef(engineWsStatus);
   useEffect(() => {
+    const previousWsStatus = prevAddOnWsStatusRef.current;
+    prevAddOnWsStatusRef.current = engineWsStatus;
     if (engineWsStatus !== 'connected') return;
+    if (!addOnWsConnectedOnceRef.current) {
+      addOnWsConnectedOnceRef.current = true;
+      return;
+    }
+    if (previousWsStatus === 'connected' || addOnOfferRetiredRef.current) return;
     void refreshPersistedAddOnOfferRef.current?.();
   }, [engineWsStatus]);
 
@@ -22181,7 +22404,6 @@ function LiveTablePage({
         }
         // Re-fetch the hero's cards for the new hand (recovers a dropped insert).
         heroCardFetchRef.current?.();
-        setTimeout(() => heroCardFetchRef.current?.(), 1500);
         // BUG 030 fix: clear prior hand's winner state IMMEDIATELY so the
         // "Three of a Kind" hand-strength label and winner banner cannot
         // bleed into the new hand if the table cycles faster than the 3s
@@ -27656,6 +27878,7 @@ function LiveTablePage({
         }
 
         paint(new Set(sittingOutIdsRef.current));
+        return true;
       } catch (err) {
         /* A failed read leaves the last known state alone — never guess someone
            back into the game. But SAY SO. This is the read that owns the
@@ -27666,13 +27889,21 @@ function LiveTablePage({
            explaining why silence there was wrong. If this one fails for every
            user, nothing anywhere would say so. */
         reportError(err, 'TablePage.seat_sitout_poll_failed');
+        return false;
+      }
+    };
+
+    let lastReloadSuccessAt = 0;
+    const runReload = async () => {
+      if (await reload()) {
+        lastReloadSuccessAt = Date.now();
       }
     };
 
     let debounce: number | undefined;
     const schedule = () => {
       if (debounce) window.clearTimeout(debounce);
-      debounce = window.setTimeout(() => void reload(), 200);
+      debounce = window.setTimeout(() => void runReload(), 200);
     };
 
     const instanceSuffix = Math.random().toString(36).slice(2, 10);
@@ -27694,7 +27925,7 @@ function LiveTablePage({
         }
       });
 
-    void reload();
+    void runReload();
     // Realtime drops silently. A slow poll bounds how stale the tag can get
     // when the engine WebSocket is disconnected — when WS is connected and the
     // hero is either not seated or live-seated with positive chips in the WS
@@ -27723,11 +27954,14 @@ function LiveTablePage({
           return;
         }
       }
-      void reload();
+      void runReload();
     }, 10_000);
     const onWakeOrOnline = () => {
       if (cancelled) return;
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
+      if (engineWsStatusRef.current === 'connected' && Date.now() - lastReloadSuccessAt < 5_000) {
+        return;
+      }
       schedule();
     };
     window.addEventListener('online', onWakeOrOnline);
@@ -28645,41 +28879,11 @@ function LiveTablePage({
 
     void (async () => {
       try {
-        let response = await supabase.rpc('fn_time_bank_allowance_v2', {
-          p_user_ids: [requestedUserId],
-        });
-        if (!isCurrentRequest()) return;
-
-        if (response.error) {
-          const code = String((response.error as { code?: string }).code ?? '');
-          const message = String(response.error.message ?? '');
-          const v2Unavailable =
-            code === 'PGRST202' ||
-            code === '42883' ||
-            /fn_time_bank_allowance_v2[\s\S]*(not found|does not exist|schema cache)/i.test(
-              message
-            ) ||
-            /(not found|does not exist|schema cache)[\s\S]*fn_time_bank_allowance_v2/i.test(
-              message
-            );
-          if (!v2Unavailable) return;
-          response = await supabase.rpc('fn_time_bank_allowance', {
-            p_user_ids: [requestedUserId],
-          });
-        }
-
-        if (!isCurrentRequest() || response.error || !response.data) return;
-        const row = Array.isArray(response.data) ? response.data[0] : response.data;
-        const allowance = row as {
-          is_lifetime?: boolean;
-          unlimited_activations?: boolean;
-          extra_seconds?: number;
-        };
-        const unlimited =
-          allowance?.is_lifetime === true && allowance?.unlimited_activations === true;
+        const result = await readCachedTimeBankAllowance(requestedUserId);
+        if (!isCurrentRequest() || !result) return;
+        const { unlimited, secs } = result;
         setTimeBankUnlimitedForUser(unlimited, requestedUserId);
-        const secs = Number(allowance?.extra_seconds);
-        if (!Number.isFinite(secs)) return;
+        if (secs === null) return;
         setTimeBanksRemaining((prev) => (prev === null ? Math.floor(secs / 20) : prev));
       } catch {
         /* The tile falls back to the engine's number; never fatal. */
@@ -28697,6 +28901,9 @@ function LiveTablePage({
   // the exact granted quantity so every mounted table (and every browser tab)
   // updates its counter without waiting for a re-seat or engine reconnect.
   useMasterBusSubscription('ENTITLEMENTS_CHANGED', (payload) => {
+    if (payload.category === 'time_bank') {
+      invalidateCachedTimeBankAllowance(payload.userId);
+    }
     if (timeBankUnlimitedRef.current) return;
     if (
       payload.userId !== userId ||
@@ -28742,19 +28949,9 @@ function LiveTablePage({
 
   useEffect(() => {
     let alive = true;
-    void supabase
-      .from('feature_pricing')
-      .select('diamond_cost')
-      .eq('feature', 'time_bank_seconds')
-      .maybeSingle()
-      .then(({ data, error }) => {
-        if (error) {
-          reportError(error, 'TablePage.timeBankPricing');
-          return;
-        }
-        const cost = Number((data as { diamond_cost?: number } | null)?.diamond_cost);
-        if (alive && Number.isFinite(cost) && cost >= 0) setTimeBankDiamondCost(cost);
-      });
+    void readCachedTimeBankDiamondCost().then((cost) => {
+      if (alive && cost !== null) setTimeBankDiamondCost(cost);
+    });
     return () => {
       alive = false;
     };
@@ -28849,6 +29046,7 @@ function LiveTablePage({
           return false;
         }
         if (result.included === true && result.unlimited === true) {
+          invalidateCachedTimeBankAllowance(requestedUserId);
           setTimeBankUnlimitedForUser(true, requestedUserId);
           setTimeBanksRemaining(null);
           setShowTimeBankStore(false);
@@ -28862,6 +29060,7 @@ function LiveTablePage({
           return true;
         }
         const bought = result.quantity ?? quantity;
+        invalidateCachedTimeBankAllowance(requestedUserId);
         /* `?? 0` because the count is null until the true balance loads —
            a purchase landing in that window must not turn it into NaN. */
         masterBus.emit('ENTITLEMENTS_CHANGED', {
