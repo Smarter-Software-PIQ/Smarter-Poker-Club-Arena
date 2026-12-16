@@ -70,12 +70,89 @@ async function tokenForConnection(
 
 // ─── Protocol types — mirror server/src/transport/TableStateHub.ts ────────────
 
+/**
+ * Optional tournament-shared HUD snapshot pushed over the existing Engine
+ * WebSocket when supported by the serving engine. Never contains per-player
+ * private fields (such as hero rank/rebuys on anonymous tables).
+ */
+export interface TournamentEngineHudSnapshot {
+  tournamentId?: string;
+  levelNumber?: number;
+  smallBlind?: number;
+  bigBlind?: number;
+  ante?: number;
+  levelEndsAtMs?: number | null;
+  isBreak?: boolean;
+  breakEndsAtMs?: number | null;
+  isClockPaused?: boolean;
+  playersRemaining?: number;
+  averageStack?: number;
+  handForHand?: boolean;
+  paidPlaces?: number;
+  isAddOnPeriod?: boolean;
+}
+
 export type EngineSnapshot = Record<string, unknown> & {
   /** Public virtual hand projected onto a physical Lightning anchor. */
   lightning_observer?: boolean;
   /** Table halt reason when projected by the engine (e.g. 'lightning'). */
   dealing_halted_reason?: string | null;
+  /** Optional shared tournament HUD snapshot pushed by the engine. */
+  tournament_hud_snapshot?: TournamentEngineHudSnapshot | null;
+  tournamentHudSnapshot?: TournamentEngineHudSnapshot | null;
 };
+
+/**
+ * Safely extract an optional shared `TournamentEngineHudSnapshot` from a raw
+ * engine snapshot. Returns `null` when absent or malformed so callers fall back
+ * cleanly to coalesced REST standings reads.
+ */
+export function extractTournamentEngineHudSnapshot(
+  snapshot: EngineSnapshot | null | undefined
+): TournamentEngineHudSnapshot | null {
+  if (!snapshot || typeof snapshot !== 'object') return null;
+  const raw = (snapshot.tournament_hud_snapshot ??
+    snapshot.tournamentHudSnapshot ??
+    null) as Record<string, unknown> | null;
+  if (!raw || typeof raw !== 'object') return null;
+  const num = (v: unknown): number | undefined =>
+    typeof v === 'number' && Number.isFinite(v) ? v : undefined;
+  const bool = (v: unknown): boolean | undefined => (typeof v === 'boolean' ? v : undefined);
+  const out: TournamentEngineHudSnapshot = {};
+  if (typeof raw.tournamentId === 'string' && raw.tournamentId) out.tournamentId = raw.tournamentId;
+  else if (typeof raw.tournament_id === 'string' && raw.tournament_id)
+    out.tournamentId = raw.tournament_id;
+  const levelNumber = num(raw.levelNumber ?? raw.level_number);
+  if (levelNumber !== undefined) out.levelNumber = Math.trunc(levelNumber);
+  const smallBlind = num(raw.smallBlind ?? raw.small_blind);
+  if (smallBlind !== undefined) out.smallBlind = smallBlind;
+  const bigBlind = num(raw.bigBlind ?? raw.big_blind);
+  if (bigBlind !== undefined) out.bigBlind = bigBlind;
+  const ante = num(raw.ante);
+  if (ante !== undefined) out.ante = ante;
+  const levelEndsAtMs = num(raw.levelEndsAtMs ?? raw.level_ends_at_ms);
+  if (levelEndsAtMs !== undefined) out.levelEndsAtMs = levelEndsAtMs;
+  else if (raw.levelEndsAtMs === null || raw.level_ends_at_ms === null) out.levelEndsAtMs = null;
+  const isBreak = bool(raw.isBreak ?? raw.is_break);
+  if (isBreak !== undefined) out.isBreak = isBreak;
+  const breakEndsAtMs = num(raw.breakEndsAtMs ?? raw.break_ends_at_ms);
+  if (breakEndsAtMs !== undefined) out.breakEndsAtMs = breakEndsAtMs;
+  else if (raw.breakEndsAtMs === null || raw.break_ends_at_ms === null) out.breakEndsAtMs = null;
+  const isClockPaused = bool(raw.isClockPaused ?? raw.is_clock_paused);
+  if (isClockPaused !== undefined) out.isClockPaused = isClockPaused;
+  const playersRemaining = num(raw.playersRemaining ?? raw.players_remaining);
+  if (playersRemaining !== undefined)
+    out.playersRemaining = Math.max(0, Math.trunc(playersRemaining));
+  const averageStack = num(raw.averageStack ?? raw.average_stack);
+  if (averageStack !== undefined) out.averageStack = Math.max(0, Math.trunc(averageStack));
+  const handForHand = bool(raw.handForHand ?? raw.hand_for_hand);
+  if (handForHand !== undefined) out.handForHand = handForHand;
+  const paidPlaces = num(raw.paidPlaces ?? raw.paid_places);
+  if (paidPlaces !== undefined) out.paidPlaces = Math.max(0, Math.trunc(paidPlaces));
+  const isAddOnPeriod = bool(raw.isAddOnPeriod ?? raw.is_addon_period);
+  if (isAddOnPeriod !== undefined) out.isAddOnPeriod = isAddOnPeriod;
+  return Object.keys(out).length > 0 ? out : null;
+}
 
 export interface ServerSnapshotMessage {
   type: 'SNAPSHOT';

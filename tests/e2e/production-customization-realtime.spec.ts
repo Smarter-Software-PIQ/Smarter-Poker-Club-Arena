@@ -14,6 +14,7 @@ import { walletPlayableAmount } from './support/walletPlayableAmount';
 import { expectedWalletChipDisplay } from './support/walletExpectedDisplay';
 
 import { enrollCustomizationBrowser } from './support/customizationBrowserEnrollment';
+import { seedCustomizationAccountSession } from './support/completeCustomizationSignIn';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
 import { ensurePlayableProfile } from './support/ensurePlayableProfile';
 import { observeAccountRealtime } from './support/accountRealtimeObservation';
@@ -447,11 +448,13 @@ async function signIn(
     if (isOwnSettingsRead(request)) reads.failed += 1;
   });
   observeAccountSignal(page, account.id);
-  // The public landing page deliberately does not redirect signed-out visitors.
-  // These contexts are empty: enter a protected route and require real sign-in.
+  // Seed the already-authenticated server-issued session for this disposable
+  // account (matching DailyMissionsPage.signIn) so certification does not stall
+  // on World Hub's external `/auth/login` form while still running real device
+  // enrollment and pairing on Club Arena.
+  await seedCustomizationAccountSession(page, account);
   const protectedURL = new URL('notifications', baseURL).toString();
   await page.goto(protectedURL, { waitUntil: 'domcontentloaded', timeout: 60_000 });
-  await page.waitForURL((url) => url.pathname.includes('/auth'), { timeout: 20_000 });
   if (page.url().includes('/auth')) {
     const emailInput = page.locator('input[type="email"]').first();
     const passwordInput = page.locator('input[type="password"]').first();

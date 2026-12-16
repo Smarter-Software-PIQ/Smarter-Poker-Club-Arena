@@ -53,14 +53,11 @@
   overflow: hidden;
 }
 
-.tournament-cobalt__slice svg,
-.tournament-cobalt__brand svg,
-.tournament-cobalt__close-art svg,
-.tournament-cobalt__header-art svg {
+.tournament-cobalt__art {
   display: block;
   width: 100%;
   height: 100%;
-  overflow: hidden;
+  background-repeat: no-repeat;
 }
 
 .tournament-cobalt__surface {
@@ -81,7 +78,7 @@
   overflow: visible;
 }
 
-.tournament-cobalt__chrome--silver .tournament-cobalt__slice svg {
+.tournament-cobalt__chrome--silver .tournament-cobalt__slice .tournament-cobalt__art {
   position: relative;
   left: -0.5px;
   top: -0.5px;
@@ -116,5 +113,8 @@
   .tournament-cobalt__chrome,
   .tournament-cobalt__header-art {
     display: none;
+  }
+  .tournament-cobalt__brand .tournament-cobalt__art {
+    forced-color-adjust: none;
   }
 }

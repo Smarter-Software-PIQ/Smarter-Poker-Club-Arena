@@ -10,6 +10,7 @@
 
 import { useState, useEffect, useId, useRef } from 'react';
 import { useFocusTrap } from '../../hooks/useFocusTrap';
+import { useDialogEscape } from '../../hooks/useDialogEscape';
 import { serverNow } from '../../utils/serverClock';
 import { useFitText } from '../lobby/game-cards/useFitText';
 import './AddOnModal.css';
@@ -278,6 +279,8 @@ export default function AddOnModal({
     }
     onDecline();
   };
+
+  useDialogEscape(isVisible && !processing, handleDecline);
 
   useEffect(() => {
     if (isVisible) recordClockSkewSample('addon');

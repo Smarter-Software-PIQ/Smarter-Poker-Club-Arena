@@ -26,7 +26,10 @@ import {
   projectThemeBucketEvidence,
 } from './support/appearanceRealtimeObservation';
 import { GAMEPLAY_CERTIFICATE_BOARD } from './support/gameplayCertificateBoard';
-import { completeCustomizationSignIn } from './support/completeCustomizationSignIn';
+import {
+  completeCustomizationSignIn,
+  seedCustomizationAccountSession,
+} from './support/completeCustomizationSignIn';
 import { enrollCustomizationBrowser } from './support/customizationBrowserEnrollment';
 import { ensureAcceptedTerms } from './support/ensureAcceptedTerms';
 import { ensurePlayableProfile } from './support/ensurePlayableProfile';
@@ -541,19 +544,21 @@ async function signIn(
   account: TemporaryCustomizationAccount,
   enrollment?: { approvedBy?: Page }
 ) {
+  await seedCustomizationAccountSession(page, account);
   const protectedURL = new URL('notifications', baseURL).toString();
   await page.goto(protectedURL, { waitUntil: 'domcontentloaded', timeout: RESPONSE_TIMEOUT });
-  await page.waitForURL((url) => url.pathname.includes('/auth'), { timeout: 20_000 });
-  const email = page.locator('input[type="email"]').first();
-  const password = page.locator('input[type="password"]').first();
-  await expect(email).toBeVisible({ timeout: 30_000 });
-  await email.fill(account.email);
-  await password.fill(account.password);
-  const titled = page.locator('button[type="submit"][title="Sign In"]').first();
-  const submit = (await titled.count())
-    ? titled
-    : page.locator('form button[type="submit"], button[type="submit"]').first();
-  await submit.click();
+  if (page.url().includes('/auth')) {
+    const email = page.locator('input[type="email"]').first();
+    const password = page.locator('input[type="password"]').first();
+    await expect(email).toBeVisible({ timeout: 30_000 });
+    await email.fill(account.email);
+    await password.fill(account.password);
+    const titled = page.locator('button[type="submit"][title="Sign In"]').first();
+    const submit = (await titled.count())
+      ? titled
+      : page.locator('form button[type="submit"], button[type="submit"]').first();
+    await submit.click();
+  }
   await completeCustomizationSignIn(page, protectedURL);
   await page.evaluate(() => localStorage.setItem('club_arena_welcome_accepted', 'true'));
   if (enrollment) await enrollCustomizationBrowser(page, account, enrollment.approvedBy);

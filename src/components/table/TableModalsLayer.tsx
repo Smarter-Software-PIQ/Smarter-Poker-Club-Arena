@@ -538,6 +538,16 @@ export interface TableModalsLayerProps {
   isFinalTable?: boolean;
   onOpenTournamentLobby?: (tab?: 'rewards' | 'ranking' | 'blinds') => void;
   onOpenHandHistory?: () => void;
+  breakMinimizeToggleSeq?: number;
+  autoRebuyEnabled?: boolean;
+  autoAddOnEnabled?: boolean;
+  bountySummary?: {
+    heroHeadBounty?: number | null;
+    bountiesWon?: number | null;
+    bountyEarnings?: number | null;
+    isMysteryBounty?: boolean;
+    unitCents?: number;
+  } | null;
 
   // Tournament Announcement
   announcement: { type: string; data?: any } | null;
@@ -792,6 +802,10 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
     isFinalTable = false,
     onOpenTournamentLobby,
     onOpenHandHistory,
+    breakMinimizeToggleSeq = 0,
+    autoRebuyEnabled = false,
+    autoAddOnEnabled = false,
+    bountySummary = null,
     // Announcement
     announcement,
     onDismissAnnouncement,
@@ -1654,6 +1668,11 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
               breakTitle={addOnBreakNotice ? null : (tournamentBreak.breakTitle ?? null)}
               onOpenTournamentLobby={onOpenTournamentLobby}
               onOpenHandHistory={onOpenHandHistory}
+              isActive={isActive}
+              breakMinimizeToggleSeq={breakMinimizeToggleSeq}
+              autoRebuyEnabled={autoRebuyEnabled}
+              autoAddOnEnabled={autoAddOnEnabled}
+              bountySummary={bountySummary}
             />
           </Suspense>
         )}
