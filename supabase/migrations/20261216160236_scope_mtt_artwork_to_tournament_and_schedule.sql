@@ -1,3 +1,7 @@
+-- @live-proof: EXISTS (SELECT 1 FROM pg_catalog.pg_attribute WHERE attrelid='public.tournaments'::regclass AND attname='mtt_artwork' AND atttypid='jsonb'::regtype AND attnotnull AND NOT attisdropped)
+-- @live-proof: (SELECT relrowsecurity FROM pg_catalog.pg_class WHERE oid='smarter_private.mtt_artwork_changes'::regclass) AND NOT has_table_privilege('authenticated','smarter_private.mtt_artwork_changes','SELECT')
+-- @live-proof: (SELECT count(*)=3 FROM pg_catalog.pg_trigger WHERE tgenabled IN ('O','A') AND (tgrelid,tgname) IN (('public.tournaments'::regclass,'guard_mtt_artwork'),('public.tournament_schedules'::regclass,'guard_mtt_schedule_artwork'),('smarter_private.tournament_create_receipts'::regclass,'accept_mtt_artwork')))
+-- @live-proof: (SELECT count(*)=2 FROM pg_catalog.pg_proc WHERE oid IN ('public.set_mtt_artwork(uuid,jsonb,jsonb)'::regprocedure,'public.set_mtt_schedule_artwork(uuid,jsonb,jsonb)'::regprocedure) AND prosecdef AND has_function_privilege('authenticated',oid,'EXECUTE') AND NOT has_function_privilege('anon',oid,'EXECUTE'))
 -- Presentation only. No rewrite of existing rows, creator, receipt or funding code.
 -- Blank artwork resolves from event data. A booking snapshots its own schedule's
 -- artwork, so changing the series cannot alter past events.
