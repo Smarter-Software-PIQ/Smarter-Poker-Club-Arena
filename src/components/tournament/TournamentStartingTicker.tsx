@@ -262,7 +262,7 @@ function TickerHost() {
              same 22P02 the table branch below used to raise, from the branch
              that looks guarded. Check the value that is about to be used, not
              the function that produced it. */
-              const resolved = await resolveClubUUID(clubMatch[1]);
+              const resolved = await resolveClubUUID(clubMatch[1], signal);
               if (signal.aborted) return;
               if (isUUID(resolved)) {
                 clubUuid = resolved;
