@@ -97,7 +97,14 @@ function broadcastDockChange(kind: DockSyncKind, value: boolean): void {
   try {
     const transient = new BroadcastChannel(CHANNEL_NAME);
     transient.postMessage(payload);
-    transient.close();
+    // Defer closing to the next macrotask so WebKit flushes the queued IPC message.
+    setTimeout(() => {
+      try {
+        transient.close();
+      } catch {
+        /* ignore */
+      }
+    }, 0);
   } catch {
     /* ignore */
   }

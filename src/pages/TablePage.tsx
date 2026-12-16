@@ -749,7 +749,10 @@ import {
   tournamentUnregisterSuccessText,
   tournamentUnregisterWasAlreadyStarted,
 } from '../services/TournamentService';
-import { TournamentPurchaseNotSubmittedError } from '../services/TournamentPurchaseIntent';
+import {
+  readResolvedAddOnReceipt,
+  TournamentPurchaseNotSubmittedError,
+} from '../services/TournamentPurchaseIntent';
 // [MIGRATION] All engine imports removed — server-authoritative (Steps 1-7 complete)
 import { handHistoryService } from '../services/HandHistoryService';
 // Dan 2026-08-15: the real rake schedule (byte-identical mirror of the
@@ -8719,11 +8722,19 @@ function LiveTablePage({
     tournamentDockSnapshot?.tournamentId === tableState.tournamentId &&
     tournamentDockSnapshot?.lastRebuyLevel === true;
 
+  const heroPurchasedAddOn = Boolean(
+    tableState.isTournament &&
+    tableState.tournamentId &&
+    userId &&
+    (addOnOfferRetiredRef.current ||
+      readResolvedAddOnReceipt(tableState.tournamentId, userId) !== null)
+  );
   const heroTournamentAlert: 'addon' | 'break' | '' =
     tableState.isTournament && tableState.heroSeat > 0
-      ? addOnPeriod.active || Boolean(addOnBreakNotice)
+      ? (addOnPeriod.active || addOnBreakNotice?.phase === 'counting_down') && !heroPurchasedAddOn
         ? 'addon'
-        : tournamentBreak.active ||
+        : Boolean(addOnBreakNotice) ||
+            tournamentBreak.active ||
             (tournamentDockSnapshot?.tournamentId === tableState.tournamentId &&
               tournamentDockSnapshot?.isBreak === true)
           ? 'break'
@@ -26302,7 +26313,9 @@ function LiveTablePage({
       connectionStale: tournamentDockStale,
       handForHandFallback: tableState.handForHand,
       arrivedByMoveAtMs,
-      breakPhase: tournamentBreak.active ? (tournamentBreak.phase ?? null) : null,
+      breakPhase:
+        addOnBreakNotice?.phase ??
+        (tournamentBreak.active ? (tournamentBreak.phase ?? null) : null),
       breakTablesFinishing: tournamentBreak.active
         ? (tournamentBreak.tablesFinishing ?? null)
         : null,
@@ -26315,6 +26328,7 @@ function LiveTablePage({
       tournamentDockStale,
       tableState.handForHand,
       arrivedByMoveAtMs,
+      addOnBreakNotice?.phase,
       tournamentBreak.active,
       tournamentBreak.phase,
       tournamentBreak.tablesFinishing,
@@ -26325,21 +26339,49 @@ function LiveTablePage({
   const breakBountySummary = useMemo(() => {
     if (!tableState.isTournament) return null;
     const heroPlayer = tableState.heroSeat > 0 ? tableState.players[tableState.heroSeat - 1] : null;
+    const mapHead = userId ? tableState.bountyMap?.[userId] : undefined;
     const rawHead =
-      typeof heroPlayer?.bounty === 'number' && Number.isFinite(heroPlayer.bounty)
+      typeof heroPlayer?.bounty === 'number' &&
+      Number.isFinite(heroPlayer.bounty) &&
+      heroPlayer.bounty > 0
         ? heroPlayer.bounty
+        : typeof mapHead === 'number' && Number.isFinite(mapHead) && mapHead > 0
+          ? mapHead
+          : null;
+    const matchingSnap =
+      tournamentDockSnapshot?.tournamentId === tableState.tournamentId
+        ? tournamentDockSnapshot
         : null;
-    if (!isMysteryBountyTable && (rawHead === null || rawHead <= 0)) return null;
+    const bountiesWon = matchingSnap?.heroBountiesWon ?? null;
+    const bountyEarnings = matchingSnap?.heroBountyEarnings ?? null;
+    const hideFlatHeadBounty = mysteryChestsLive || mysteryChestsOnly;
+    if (
+      !isMysteryBountyTable &&
+      (rawHead === null || rawHead <= 0) &&
+      !(bountiesWon && bountiesWon > 0) &&
+      !(bountyEarnings && bountyEarnings > 0)
+    ) {
+      return null;
+    }
     return {
-      heroHeadBounty: rawHead,
+      heroHeadBounty: hideFlatHeadBounty ? null : rawHead,
+      bountiesWon,
+      bountyEarnings,
       isMysteryBounty: isMysteryBountyTable,
+      hideFlatHeadBounty,
       unitCents: feltUnitCents,
     };
   }, [
     tableState.isTournament,
+    tableState.tournamentId,
     tableState.heroSeat,
     tableState.players,
+    tableState.bountyMap,
+    userId,
+    tournamentDockSnapshot,
     isMysteryBountyTable,
+    mysteryChestsLive,
+    mysteryChestsOnly,
     feltUnitCents,
   ]);
   /* VARIANT OVERRIDE 2026-08-28 (spec §10.1): the LIVE hand's variant wins —

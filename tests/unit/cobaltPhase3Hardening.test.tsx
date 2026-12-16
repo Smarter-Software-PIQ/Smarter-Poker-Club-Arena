@@ -304,6 +304,7 @@ describe('Cobalt Phase 3 hardening — sprites, FitText pause, preload, formatti
       } as Record<string, unknown>)
     ).toEqual({
       tournamentId: 't-1',
+      levelIndex: 5,
       levelNumber: 6,
       smallBlind: 300,
       bigBlind: 600,

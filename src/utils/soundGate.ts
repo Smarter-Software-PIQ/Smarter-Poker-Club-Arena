@@ -40,6 +40,7 @@ const soundGateSenderId =
     : `sound-${Math.random().toString(36).slice(2)}-${Date.now()}`;
 
 let soundSyncChannel: BroadcastChannel | null = null;
+let fallbackBroadcastSoundAllowed: boolean | null = null;
 
 function ensureSoundSyncChannel(): void {
   if (soundSyncChannel || typeof BroadcastChannel !== 'function' || typeof window === 'undefined') {
@@ -51,6 +52,7 @@ function ensureSoundSyncChannel(): void {
       const msg = event?.data as { senderId?: string; enabled?: unknown } | null | undefined;
       if (!msg || typeof msg !== 'object' || msg.senderId === soundGateSenderId) return;
       if (typeof msg.enabled !== 'boolean') return;
+      fallbackBroadcastSoundAllowed = msg.enabled;
       try {
         window.dispatchEvent(new Event(SOUND_PREFERENCE_EVENT));
       } catch {
@@ -70,13 +72,18 @@ if (typeof window !== 'undefined') {
 /** True when the player has not switched sound off in either place. */
 export function isSoundAllowed(): boolean {
   try {
-    if (localStorage.getItem(IN_TABLE_KEY) === 'false') return false;
-    if (localStorage.getItem(SETTINGS_KEY) === 'false') return false;
+    const inTable = localStorage.getItem(IN_TABLE_KEY);
+    const settings = localStorage.getItem(SETTINGS_KEY);
+    if (inTable === 'false') return false;
+    if (settings === 'false') return false;
+    if (inTable === null && settings === null && fallbackBroadcastSoundAllowed !== null) {
+      return fallbackBroadcastSoundAllowed;
+    }
     return true;
   } catch {
-    // localStorage unavailable (private mode, embedded webview): no readable
-    // preference, so default to audible.
-    return true;
+    // localStorage unavailable (private mode, embedded webview): honor last
+    // BroadcastChannel sync state if received, else default to audible.
+    return fallbackBroadcastSoundAllowed ?? true;
   }
 }
 

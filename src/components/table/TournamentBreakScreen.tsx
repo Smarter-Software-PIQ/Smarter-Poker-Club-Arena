@@ -43,7 +43,7 @@ import { reportError } from '../../utils/errorReporter';
 import { TournamentHourVpip } from './TournamentHourVpip';
 import { readCommittedTournamentBlinds } from '../../utils/committedTournamentBlinds';
 import { parseJsonCached } from '../../utils/parseJsonCached';
-import { compactChips } from '../../utils/format';
+import { compactChips, formatPrizeCentsAtUnit, moneySuffixAtUnit } from '../../utils/format';
 import { displayTotalPool } from '../../utils/tournamentPrizeFunding';
 import { titleCase } from '../../utils/titleCase';
 import {
@@ -195,8 +195,29 @@ export interface TournamentBreakScreenProps {
     bountiesWon?: number | null;
     bountyEarnings?: number | null;
     isMysteryBounty?: boolean;
+    /** True once Mystery Bounty chests are live/chests-only so flat head is hidden. */
+    hideFlatHeadBounty?: boolean;
     unitCents?: number;
   } | null;
+}
+
+const MAX_BREAK_CUE_HISTORY = 32;
+const firedBreakCues = new Set<string>();
+const recordedCtaShownKeys = new Set<string>();
+
+function recordBoundedCueKey(set: Set<string>, key: string): void {
+  set.add(key);
+  while (set.size > MAX_BREAK_CUE_HISTORY) {
+    const oldest = set.values().next().value;
+    if (oldest === undefined) break;
+    set.delete(oldest);
+  }
+}
+
+/** Test-only seam to reset cross-mount break cue/CTA deduplication history. */
+export function __resetBreakScreenCueHistoryForTests(): void {
+  firedBreakCues.clear();
+  recordedCtaShownKeys.clear();
 }
 
 interface BreakClockStore {
@@ -370,26 +391,37 @@ const BreakCountdownDisplay = React.memo(function BreakCountdownDisplay({
     suppressStaleCueRef.current = false;
 
     // On wake after phone lock / background suspend (e.g. locked at 4:00,
-    // unlocked at 0:05), suppress already-passed earlier thresholds so we never
-    // double-fire 60s Add-On + 15s Resume chimes on the same wake frame.
+    // unlocked at 0:05), evaluate stale <10s suppression FIRST so both regular
+    // and Add-On breaks stay silent on expired wakes; also suppress surprise
+    // chimes on a fresh mount already under 10s (e.g. expanding a minimized card).
+    if (
+      (wokeFromSuspend && prevTime !== null && prevTime - displayTime > 5 && displayTime < 10) ||
+      (prevTime === null && displayTime < 10)
+    ) {
+      if (addOnUrgent) {
+        firedCuesRef.current.add(addOnKey);
+        recordBoundedCueKey(firedBreakCues, addOnKey);
+      }
+      if (resumeUrgent) {
+        firedCuesRef.current.add(resumeKey);
+        recordBoundedCueKey(firedBreakCues, resumeKey);
+      }
+      return;
+    }
     if (wokeFromSuspend && resumeUrgent && addOnUrgent) {
       firedCuesRef.current.add(addOnKey);
-    } else if (
-      wokeFromSuspend &&
-      prevTime !== null &&
-      prevTime - displayTime > 5 &&
-      displayTime < 10
-    ) {
-      if (addOnUrgent) firedCuesRef.current.add(addOnKey);
-      if (resumeUrgent) firedCuesRef.current.add(resumeKey);
-      return;
+      recordBoundedCueKey(firedBreakCues, addOnKey);
     }
 
     const reducedMotion = isReducedMotionPreferred();
     // Enforce at-most-one cue per tick, prioritizing the more urgent 15s resume cue.
-    if (resumeUrgent && !firedCuesRef.current.has(resumeKey)) {
+    if (resumeUrgent && !firedCuesRef.current.has(resumeKey) && !firedBreakCues.has(resumeKey)) {
       firedCuesRef.current.add(resumeKey);
-      if (addOnUrgent) firedCuesRef.current.add(addOnKey);
+      recordBoundedCueKey(firedBreakCues, resumeKey);
+      if (addOnUrgent) {
+        firedCuesRef.current.add(addOnKey);
+        recordBoundedCueKey(firedBreakCues, addOnKey);
+      }
       try {
         if (soundService.isEnabled()) soundService.playTimerWarning();
       } catch {
@@ -404,8 +436,9 @@ const BreakCountdownDisplay = React.memo(function BreakCountdownDisplay({
       }
       return;
     }
-    if (addOnUrgent && !firedCuesRef.current.has(addOnKey)) {
+    if (addOnUrgent && !firedCuesRef.current.has(addOnKey) && !firedBreakCues.has(addOnKey)) {
       firedCuesRef.current.add(addOnKey);
+      recordBoundedCueKey(firedBreakCues, addOnKey);
       try {
         if (soundService.isEnabled()) soundService.playTurnAlert();
       } catch {
@@ -564,13 +597,20 @@ function TournamentBreakScreenImpl({
   const firedCuesRef = useRef<Set<string>>(new Set());
   const suppressStaleCueRef = useRef(false);
   const lastToggleSeqRef = useRef(breakMinimizeToggleSeq);
+  // Key auto-expand strictly on break identity (not `isVisible`) so multi-table
+  // tab switches preserve the player's explicit minimized choice while a new
+  // break or add-on window opens expanded.
+  const breakInstanceKey = `${tournamentId ?? ''}|${hasAddOnNotice ? 'addon' : 'break'}|${breakEndsAtMs ?? ''}`;
+  const lastExpandedBreakKeyRef = useRef<string | null>(null);
   useEffect(() => {
-    if (isVisible) {
+    if (!isVisible) return;
+    boostTournamentCobaltArtPriority();
+    if (lastExpandedBreakKeyRef.current !== breakInstanceKey) {
+      lastExpandedBreakKeyRef.current = breakInstanceKey;
       userToggledRef.current = null;
       setMinimized(false);
-      boostTournamentCobaltArtPriority();
     }
-  }, [isVisible, tournamentId, hasAddOnNotice]);
+  }, [isVisible, breakInstanceKey]);
   useEffect(() => {
     if (!tournamentId || !heroUserId) {
       setHydratedAddOnReceipt(null);
@@ -685,6 +725,9 @@ function TournamentBreakScreenImpl({
     },
     onSubscriptionError: () => setAddOnFeedFailed(true),
   });
+  const manualRetryFactsRef = useRef<(() => void) | null>(null);
+  const factsIdentity = JSON.stringify([tournamentId, heroUserId]);
+  const prevFactsIdentityRef = useRef(factsIdentity);
   const factsScope = JSON.stringify([
     tournamentId,
     heroUserId,
@@ -697,7 +740,12 @@ function TournamentBreakScreenImpl({
     if (!isVisible || !tournamentId) return;
     let mounted = true;
     const controller = new AbortController();
-    setFacts(null);
+    // Preserve loaded standings across `last_hand -> counting_down` transitions
+    // for the same tournament+hero; clear immediately only on tournament/hero switch.
+    if (prevFactsIdentityRef.current !== factsIdentity) {
+      prevFactsIdentityRef.current = factsIdentity;
+      setFacts(null);
+    }
     setFactsFailed(false);
     let inFlight = false;
     let pending = false;
@@ -870,6 +918,13 @@ function TournamentBreakScreenImpl({
         clearTimeout(jitterTimer);
         jitterTimer = null;
       }
+      void load();
+    };
+    manualRetryFactsRef.current = () => {
+      if (jitterTimer) {
+        clearTimeout(jitterTimer);
+        jitterTimer = null;
+      }
       setRetryingFacts(true);
       void load();
     };
@@ -914,6 +969,7 @@ function TournamentBreakScreenImpl({
     return () => {
       mounted = false;
       refreshFacts.current = null;
+      manualRetryFactsRef.current = null;
       if (jitterTimer) {
         clearTimeout(jitterTimer);
         jitterTimer = null;
@@ -924,7 +980,7 @@ function TournamentBreakScreenImpl({
       controller.abort();
       stop();
     };
-  }, [isVisible, tournamentId, heroUserId, phase, factsScope]);
+  }, [isVisible, tournamentId, heroUserId, phase, factsScope, factsIdentity]);
 
   const currentFacts = facts?.scope === factsScope ? facts : null;
   const currentLevel = tournamentId ? currentFacts?.currentLevel : currentLevelProp;
@@ -986,9 +1042,12 @@ function TournamentBreakScreenImpl({
   // tab hide/restore subtracts real elapsed time instead of resetting.
   const fallbackKey = `${tournamentId ?? ''}|${hasAddOnNotice ? 'addon' : 'break'}|${safeBreakTimeRemaining}`;
   const fallbackEndMsRef = useRef<{ key: string; endsAtMs: number } | null>(null);
-  if (!isVisible || !countingDown || hasValidEndTime) {
+  if (!countingDown || hasValidEndTime) {
     fallbackEndMsRef.current = null;
-  } else if (fallbackEndMsRef.current === null || fallbackEndMsRef.current.key !== fallbackKey) {
+  } else if (
+    isVisible &&
+    (fallbackEndMsRef.current === null || fallbackEndMsRef.current.key !== fallbackKey)
+  ) {
     fallbackEndMsRef.current = {
       key: fallbackKey,
       endsAtMs: serverNow() + safeBreakTimeRemaining * 1000,
@@ -1135,8 +1194,9 @@ function TournamentBreakScreenImpl({
   useEffect(() => {
     if (!isVisible || !countingDown || !canPresentAddOnAction || isExpiredNow) return;
     const key = `${tournamentId ?? ''}|${breakEndsAtMs ?? fallbackEndMsRef.current?.endsAtMs ?? 0}`;
-    if (ctaShownKeyRef.current === key) return;
+    if (ctaShownKeyRef.current === key || recordedCtaShownKeys.has(key)) return;
     ctaShownKeyRef.current = key;
+    recordBoundedCueKey(recordedCtaShownKeys, key);
     recordAddOnFunnelEvent('cta_shown', {
       tournamentId: tournamentId ?? null,
       arenaAsset: addOnNotice?.asset ?? null,
@@ -1680,35 +1740,54 @@ function TournamentBreakScreenImpl({
                   }
                 }
                 const unitCents = bountySummary?.unitCents;
-                const hasPersonalBounty =
+                const unitSuffix =
+                  typeof unitCents === 'number' ? moneySuffixAtUnit(unitCents) : '';
+                const showHeadBounty =
                   Boolean(currentFacts?.heroIsEntrant) &&
                   typeof unitCents === 'number' &&
-                  ((bountySummary?.heroHeadBounty ?? 0) > 0 ||
-                    (bountySummary?.bountiesWon ?? 0) > 0 ||
-                    (bountySummary?.bountyEarnings ?? 0) > 0);
+                  bountySummary?.hideFlatHeadBounty !== true &&
+                  (bountySummary?.heroHeadBounty ?? 0) > 0;
+                const showBountiesWon =
+                  Boolean(currentFacts?.heroIsEntrant) && (bountySummary?.bountiesWon ?? 0) > 0;
+                const showBountyEarnings =
+                  Boolean(currentFacts?.heroIsEntrant) &&
+                  typeof unitCents === 'number' &&
+                  (bountySummary?.bountyEarnings ?? 0) > 0;
+                const hasPersonalBounty = showHeadBounty || showBountiesWon || showBountyEarnings;
                 const hasMysterySummary =
                   remainingChests > 0 && topRemainingCents > 0 && typeof unitCents === 'number';
                 if (!hasPersonalBounty && !hasMysterySummary) return null;
                 return (
                   <div className="break-screen__bounty-summary" aria-label="Bounty Summary">
-                    {hasPersonalBounty && (bountySummary?.heroHeadBounty ?? 0) > 0 && (
+                    {showHeadBounty && (
                       <span className="break-screen__stat-sub">
                         Your Bounty:{' '}
                         <strong>
                           {formatTournamentBounty(bountySummary!.heroHeadBounty, unitCents!)}
+                          {unitSuffix}
                         </strong>
                       </span>
                     )}
-                    {hasPersonalBounty && (bountySummary?.bountiesWon ?? 0) > 0 && (
+                    {showBountiesWon && (
                       <span className="break-screen__stat-sub">
                         Bounties Won: <strong>{bountySummary!.bountiesWon}</strong>
+                      </span>
+                    )}
+                    {showBountyEarnings && (
+                      <span className="break-screen__stat-sub">
+                        Bounty Earnings:{' '}
+                        <strong>
+                          {formatTournamentBounty(bountySummary!.bountyEarnings, unitCents!)}
+                          {unitSuffix}
+                        </strong>
                       </span>
                     )}
                     {hasMysterySummary && (
                       <span className="break-screen__stat-sub">
                         Top Envelope:{' '}
                         <strong>
-                          {formatTournamentBounty(topRemainingCents / 100, unitCents!)}
+                          {formatPrizeCentsAtUnit(topRemainingCents, unitCents!)}
+                          {unitSuffix}
                         </strong>{' '}
                         ({remainingChests} Left)
                       </span>
@@ -1764,7 +1843,7 @@ function TournamentBreakScreenImpl({
                           <button
                             type="button"
                             className="break-screen__retry-btn"
-                            onClick={() => refreshFacts.current?.()}
+                            onClick={() => manualRetryFactsRef.current?.()}
                             disabled={retryingFacts}
                           >
                             {retryingFacts ? 'Retrying...' : 'Retry'}

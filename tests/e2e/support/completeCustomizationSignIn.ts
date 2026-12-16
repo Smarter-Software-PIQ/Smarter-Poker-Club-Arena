@@ -19,7 +19,7 @@ export async function seedCustomizationAccountSession(
   }
   await page.context().addInitScript(
     ({ session }) => {
-      if (session) {
+      if (session && !localStorage.getItem('smarter-poker-auth')) {
         localStorage.setItem('smarter-poker-auth', JSON.stringify(session));
       }
     },

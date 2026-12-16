@@ -548,6 +548,7 @@ export interface TableModalsLayerProps {
     bountiesWon?: number | null;
     bountyEarnings?: number | null;
     isMysteryBounty?: boolean;
+    hideFlatHeadBounty?: boolean;
     unitCents?: number;
   } | null;
 
@@ -1628,65 +1629,61 @@ const TableModalsLayerBody = React.memo(function TableModalsLayerBody(
           (final sweep 2026-09-08). It used to be handed `currentLevel={0}`,
           `topPlayers={[]}`, `prizePool={0}` and this ONE table's seats as
           "players remaining" - four falsehoods on every break. */}
-      {isTournament &&
-        (tournamentBreak.active || !!addOnBreakNotice) &&
-        (tableVisibleProp ?? isActive) && (
-          <Suspense fallback={null}>
-            <TournamentBreakScreen
-              tableAnchorRef={tableAnchorRef}
-              isVisible={
-                (tournamentBreak.active || !!addOnBreakNotice) && (tableVisibleProp ?? isActive)
-              }
-              addOnNotice={
-                addOnBreakNotice
-                  ? {
-                      cost: addOnBreakNotice.cost,
-                      chips: addOnBreakNotice.chips,
-                      asset: arenaAsset,
-                    }
-                  : undefined
-              }
-              breakTimeRemaining={addOnBreakNotice ? 60 : tournamentBreak.timeRemaining}
-              /* THE CLOCK DOES NOT RUN UNTIL THIS TOURNAMENT'S LAST HAND IS DONE
+      {isTournament && (tournamentBreak.active || !!addOnBreakNotice) && (
+        <Suspense fallback={null}>
+          <TournamentBreakScreen
+            tableAnchorRef={tableAnchorRef}
+            isVisible={
+              (tournamentBreak.active || !!addOnBreakNotice) && (tableVisibleProp ?? isActive)
+            }
+            addOnNotice={
+              addOnBreakNotice
+                ? {
+                    cost: addOnBreakNotice.cost,
+                    chips: addOnBreakNotice.chips,
+                    asset: arenaAsset,
+                  }
+                : undefined
+            }
+            breakTimeRemaining={addOnBreakNotice ? 60 : tournamentBreak.timeRemaining}
+            /* THE CLOCK DOES NOT RUN UNTIL THIS TOURNAMENT'S LAST HAND IS DONE
                  (Dan 2026-10-25). The phase and the server's end time were set on
                  the page and never handed over, so the screen fell back to its
                  'counting_down' default and counted a local five minutes from :55
                  while the last hand was still being played. Without the phase it
                  now shows "Last Hand" until the server starts this tournament's
                  countdown. */
-              phase={addOnBreakNotice?.phase ?? tournamentBreak.phase ?? 'last_hand'}
-              /* THE CARD WAITS FOR THIS TABLE'S OWN HAND (Dan 2026-11-01): "THE
+            phase={addOnBreakNotice?.phase ?? tournamentBreak.phase ?? 'last_hand'}
+            /* THE CARD WAITS FOR THIS TABLE'S OWN HAND (Dan 2026-11-01): "THE
                  TOURNAMENT BREAK CARD SHOULD NOT POP UP UNTIL THE HAND AT THE
                  CURRENT TABLE IS FINISHED." While this table is still playing the
                  screen renders only the small waiting chip; the full card appears
                  when this table's hand completes and it waits on the field. */
-              heroHandLive={isHandInProgress}
-              onAddOn={onOpenAddOn}
-              breakEndsAtMs={
-                addOnBreakNotice
-                  ? addOnBreakNotice.endsAtMs
-                  : (tournamentBreak.breakEndsAtMs ?? null)
-              }
-              tournamentName={tableName}
-              tournamentId={tournamentId ?? null}
-              heroUserId={userId ?? null}
-              nextLevel={tournamentBreak.nextLevel}
-              tablesFinishing={addOnBreakNotice ? null : (tournamentBreak.tablesFinishing ?? null)}
-              extendedForDailyUpdate={
-                !addOnBreakNotice && tournamentBreak.extendedForDailyUpdate === true
-              }
-              isFinalTable={isFinalTable}
-              breakTitle={addOnBreakNotice ? null : (tournamentBreak.breakTitle ?? null)}
-              onOpenTournamentLobby={onOpenTournamentLobby}
-              onOpenHandHistory={onOpenHandHistory}
-              isActive={isActive}
-              breakMinimizeToggleSeq={breakMinimizeToggleSeq}
-              autoRebuyEnabled={autoRebuyEnabled}
-              autoAddOnEnabled={autoAddOnEnabled}
-              bountySummary={bountySummary}
-            />
-          </Suspense>
-        )}
+            heroHandLive={isHandInProgress}
+            onAddOn={onOpenAddOn}
+            breakEndsAtMs={
+              addOnBreakNotice ? addOnBreakNotice.endsAtMs : (tournamentBreak.breakEndsAtMs ?? null)
+            }
+            tournamentName={tableName}
+            tournamentId={tournamentId ?? null}
+            heroUserId={userId ?? null}
+            nextLevel={tournamentBreak.nextLevel}
+            tablesFinishing={addOnBreakNotice ? null : (tournamentBreak.tablesFinishing ?? null)}
+            extendedForDailyUpdate={
+              !addOnBreakNotice && tournamentBreak.extendedForDailyUpdate === true
+            }
+            isFinalTable={isFinalTable}
+            breakTitle={addOnBreakNotice ? null : (tournamentBreak.breakTitle ?? null)}
+            onOpenTournamentLobby={onOpenTournamentLobby}
+            onOpenHandHistory={onOpenHandHistory}
+            isActive={isActive}
+            breakMinimizeToggleSeq={breakMinimizeToggleSeq}
+            autoRebuyEnabled={autoRebuyEnabled}
+            autoAddOnEnabled={autoAddOnEnabled}
+            bountySummary={bountySummary}
+          />
+        </Suspense>
+      )}
 
       {/* Tournament Announcement Overlay */}
       {isTournament && (
