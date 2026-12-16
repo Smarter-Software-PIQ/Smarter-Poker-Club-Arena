@@ -177,7 +177,8 @@ describe('Wave 4A Client Law: showdown hold, realtime scaling, GPU motion & rend
     expect(details).toContain('await Promise.all([');
 
     const tp = read('src/pages/TablePage.tsx');
-    expect(tp).toContain("if (engineWsStatusRef.current === 'connected') return;");
+    expect(tp).toContain("if (engineWsStatusRef.current === 'connected') {");
+    expect(tp).toContain('if (!heroLocallySeated || heroSeatedWithChipsInSnap)');
     expect(tp).toContain('window.addEventListener(NATIVE_PAUSE_EVENT, stopHeartbeat);');
     expect(tp).toContain('if (beatMs <= 0) {');
     expect(tp).toContain("bountyQuery.in('user_id', seatedIds)");

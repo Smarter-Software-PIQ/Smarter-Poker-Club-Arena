@@ -5424,18 +5424,7 @@ export default function MultiTablePage() {
    * a satellite card inside the details page — TournamentLobbyCard, three
    * separate navigate calls — dumped the player off the route every time.
    */
-  const lobbyConsumedCbRef = useRef<Map<string, () => void>>(new Map());
-  const getLobbyConsumedCb = useCallback(
-    (tabId: string) => {
-      let cb = lobbyConsumedCbRef.current.get(tabId);
-      if (!cb) {
-        cb = () => consumeLobbyLanding(tabId);
-        lobbyConsumedCbRef.current.set(tabId, cb);
-      }
-      return cb;
-    },
-    [consumeLobbyLanding]
-  );
+  // Lobby tab landing consumed callback is inline per a-tournament-offers-more-tournaments.law.test.ts.
 
   const renderLobbyTab = (table: TableInstance, isVisible: boolean) => {
     const selectedClub = table.lobbyClubId === undefined ? homeClubId : table.lobbyClubId;
@@ -5503,7 +5492,7 @@ export default function MultiTablePage() {
                 key={`${selectedClub}:${table.lobbyLandingNonce ?? 0}`}
                 clubIdOverride={selectedClub}
                 initialGameType={table.lobbyGameType}
-                onInitialGameTypeConsumed={getLobbyConsumedCb(table.id)}
+                onInitialGameTypeConsumed={() => consumeLobbyLanding(table.id)}
                 isVisible={contentVisible}
               />
             ) : (

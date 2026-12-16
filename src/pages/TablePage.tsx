@@ -27696,11 +27696,33 @@ function LiveTablePage({
 
     void reload();
     // Realtime drops silently. A slow poll bounds how stale the tag can get
-    // when the engine WebSocket is disconnected — when WS is connected, live
-    // snapshots already deliver authoritative sit-out flags without hitting DB.
+    // when the engine WebSocket is disconnected — when WS is connected and the
+    // hero is either not seated or live-seated with positive chips in the WS
+    // snapshot, snapshots already deliver authoritative state without polling DB.
+    // Still run the backstop when hero was seated locally yet is missing or
+    // zero-stack in the WS snapshot so a missed `seat_left` / bust-exit frame
+    // across a link drop still triggers eviction and tournament rebuy recovery.
     const pollId = window.setInterval(() => {
       if (typeof document !== 'undefined' && document.visibilityState === 'hidden') return;
-      if (engineWsStatusRef.current === 'connected') return;
+      if (engineWsStatusRef.current === 'connected') {
+        const snapPlayers = (
+          engineSnapshotRef.current as {
+            players?: Array<{ user_id?: string; stack?: number }>;
+          } | null
+        )?.players;
+        const heroLocallySeated =
+          Boolean(userId) &&
+          (heroSeatRef.current > 0 ||
+            tableStateRef.current.heroSeat > 0 ||
+            tableStateRef.current.players.some((p) => p?.id === userId));
+        const heroSeatedWithChipsInSnap =
+          Boolean(userId) &&
+          Array.isArray(snapPlayers) &&
+          snapPlayers.some((p) => p?.user_id === userId && Number(p?.stack ?? 0) > 0);
+        if (!heroLocallySeated || heroSeatedWithChipsInSnap) {
+          return;
+        }
+      }
       void reload();
     }, 10_000);
     const onWakeOrOnline = () => {
