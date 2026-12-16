@@ -1,3 +1,4 @@
+import { DEFAULT_SUPABASE_ORIGIN } from '../lib/storageUrl';
 import { tournamentInPlay } from './tournamentEntryWindow';
 
 export function activeLobbyTableId(
@@ -85,7 +86,8 @@ export function calendarEntry(
   title: string,
   start: string,
   reminder: boolean,
-  now = new Date()
+  now = new Date(),
+  thumbnail?: string | null
 ) {
   // An imported calendar can be shared. Never include a private or
   // unverified event's name, identifier or alert in the file.
@@ -114,6 +116,15 @@ export function calendarEntry(
     }
     return out;
   };
+  const publicBanners =
+    DEFAULT_SUPABASE_ORIGIN + '/storage/v1/object/public/club-assets/club-cards/';
+  const includeImage =
+    thumbnail &&
+    (/^https:\/\/smarter\.poker\/hub\/club-arena\/assets\/[a-z0-9_-]+\.webp$/i.test(thumbnail) ||
+      (thumbnail.startsWith(publicBanners) &&
+        /^[a-f0-9-]{36}-banner-[a-f0-9-]{36}\.(webp|png|jpg)$/.test(
+          thumbnail.slice(publicBanners.length)
+        )));
   return [
     'BEGIN:VCALENDAR',
     'VERSION:2.0',
@@ -124,6 +135,8 @@ export function calendarEntry(
     'DTSTAMP:' + stamp(now),
     'DTSTART:' + stamp(time),
     'SUMMARY:' + escape(title),
+    'URL:https://smarter.poker/hub/club-arena/tournaments/' + id,
+    ...(includeImage ? ['IMAGE;VALUE=URI;DISPLAY=THUMBNAIL:' + thumbnail] : []),
     ...(reminder
       ? [
           'BEGIN:VALARM',

@@ -1,3 +1,4 @@
+import { TICKETS_CHANGED_EVENT } from '../../hooks/useHeldTicketCount';
 import { useEffect, useState, useCallback, useRef } from 'react';
 import { supabase } from '../../lib/supabase';
 import {
@@ -159,6 +160,17 @@ export function useMyTournamentBoard(
 
   const [tickets, setTickets] = useState<TicketMatches | null>(null);
   const [ticketError, setTicketError] = useState(false);
+  const [ticketRevision, setTicketRevision] = useState(0);
+  useEffect(() => {
+    if (!owner || !checkTickets) return;
+    const refresh = () => setTicketRevision((previous) => previous + 1);
+    window.addEventListener(TICKETS_CHANGED_EVENT, refresh);
+    const off = onResume(refresh);
+    return () => {
+      off();
+      window.removeEventListener(TICKETS_CHANGED_EVENT, refresh);
+    };
+  }, [owner, checkTickets]);
   // Quiet lobby updates change clocks and counts every 20s. Recheck only
   // when the actual candidate set, entry price, or registration state changes.
   const ticketKey =
@@ -187,7 +199,7 @@ export function useMyTournamentBoard(
       }
     );
     return () => controller.abort();
-  }, [owner, ticketKey, revision]);
+  }, [owner, ticketKey, revision, ticketRevision]);
 
   const [seats, setSeats] = useState<
     Map<string, { number: number; name: string; tournamentId: string }>

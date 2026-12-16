@@ -526,6 +526,19 @@ export default function SettingsPage() {
     if (!authUser?.id) return;
     let mounted = true;
     const ownerId = authUser.id;
+    // The push gate requires BOTH the legacy and per-type switches. Keep a
+    // delayed profile read or stale GET from undoing a more recent opt-out.
+    const revision = formEditRevisionRef.current;
+    const livePrefs = new Map<string, boolean>();
+    let mutedStarts = false;
+    const cacheReminder = (enabled: boolean) => {
+      const saved = readSettingsPageCache(ownerId);
+      if (saved) writeSettingsPageCache(ownerId, { ...saved, tournamentReminders: enabled });
+    };
+    const canHydrate = () =>
+      revision === formEditRevisionRef.current &&
+      !hasChangesRef.current &&
+      !readTableSettingIntent(ownerId, 'account-form');
     Promise.all([
       supabase.from('profiles').select('settings').eq('id', ownerId).maybeSingle(),
       supabase
@@ -545,20 +558,25 @@ export default function SettingsPage() {
       if (!serverSettings && !prefs) return;
       // An authoritative read may not replace controls the player touched
       // while it was in flight.
-      if (hasChangesRef.current || readTableSettingIntent(ownerId, 'account-form')) return;
+      if (!canHydrate()) return;
       const base = serverSettings
         ? fromTableSettings(tableSettingsRef.current, serverSettings)
         : settingsRef.current;
       const next = prefs
         ? {
             ...base,
-            tournamentReminders: prefs.tournament_reminders ?? base.tournamentReminders,
             friendAlerts: prefs.friend_activity ?? base.friendAlerts,
             clubActivity: prefs.club_updates ?? base.clubActivity,
           }
         : base;
-      writeSettingsPageCache(ownerId, next as unknown as Record<string, unknown>);
-      setSettings(next);
+      const hydrated = {
+        ...next,
+        tournamentReminders:
+          livePrefs.get('tournament_starting') ??
+          (!mutedStarts && (prefs?.tournament_reminders ?? base.tournamentReminders)),
+      };
+      writeSettingsPageCache(ownerId, hydrated as unknown as Record<string, unknown>);
+      setSettings(hydrated);
     });
     // Also hydrate canonical per-type push mutes so Settings can re-enable
     // anything muted from NotificationsPage / NotificationDropdown.
@@ -570,13 +588,19 @@ export default function SettingsPage() {
         .then((muted) => {
           if (!mounted || (readLocalSession()?.userId && readLocalSession()?.userId !== ownerId))
             return;
+          for (const [key, enabled] of livePrefs) {
+            if (enabled) muted.delete(key);
+            else muted.add(key);
+          }
+          mutedStarts = muted.has('tournament_starting');
           setMutedPushTypes(muted);
-          if (!hasChangesRef.current && !readTableSettingIntent(ownerId, 'account-form')) {
+          if (canHydrate()) {
+            if (mutedStarts) cacheReminder(false);
             setSettings((prev) => ({
               ...prev,
               settlementAlerts: !muted.has('cashier') && prev.settlementAlerts,
               achievementNotifications: !muted.has('achievement') && prev.achievementNotifications,
-              tournamentReminders: !muted.has('tournament_starting') && prev.tournamentReminders,
+              tournamentReminders: !mutedStarts && prev.tournamentReminders,
               friendAlerts: !muted.has('friend_request') && prev.friendAlerts,
               clubActivity: !muted.has('club_announcement') && prev.clubActivity,
             }));
@@ -590,6 +614,16 @@ export default function SettingsPage() {
       typeof masterBus.subscribe === 'function'
         ? masterBus.subscribe('NOTIFICATION_PREFS_CHANGED', (event) => {
             if (event?.payload?.userId !== ownerId || !event?.payload?.key) return;
+            const { key, enabled } = event.payload;
+            livePrefs.set(key, enabled);
+            if (
+              key === 'tournament_starting' &&
+              !hasChangesRef.current &&
+              !readTableSettingIntent(ownerId, 'account-form')
+            ) {
+              cacheReminder(enabled);
+              setSettings((prev) => ({ ...prev, tournamentReminders: enabled }));
+            }
             setMutedPushTypes((prev) => {
               const next = new Set(prev);
               if (event.payload.enabled) next.delete(event.payload.key);
@@ -1421,6 +1455,8 @@ export default function SettingsPage() {
         if (pushUpdates.length > 0) {
           const local = readLocalSession();
           const token = local && local.userId === ownerId ? local.accessToken : null;
+          if (!token && keys.includes('tournamentReminders'))
+            throw new Error('Sign In To Sync Tournament Reminders');
           if (token) {
             const pushResults = await Promise.allSettled(
               pushUpdates.map(async ([typeKey, enabledVal]) => {
@@ -1744,7 +1780,10 @@ export default function SettingsPage() {
           <div className={`${styles.settingRow} arena-ledger-row`}>
             <div className={styles.settingInfo}>
               <span className={styles.settingLabel}>Tournament Reminders</span>
-              <span className={styles.settingDesc}>Notify Before Registered Tournaments Start</span>
+              <span className={styles.settingDesc}>
+                Start Alerts At 15 And 2 Minutes For Registered Events. Also Controls Late
+                Registration Alerts. Requires Push On This Device.
+              </span>
             </div>
             <Toggle
               checked={settings.tournamentReminders}

@@ -1,0 +1,116 @@
+-- Loaded after the baseline artwork and private entry migrations in a disposable fixture.
+SET test.live='false';
+ALTER TABLE public.clubs ADD COLUMN owner_id uuid;
+CREATE TABLE public.unions(id uuid PRIMARY KEY,owner_id uuid);
+CREATE TABLE public.club_members(club_id uuid,user_id uuid,role text,status text);
+CREATE TABLE public.union_admins(union_id uuid,user_id uuid);
+CREATE TABLE public.profiles(id uuid PRIMARY KEY,display_name text,username text);
+CREATE OR REPLACE FUNCTION public.fn_can_manage_tournament_schedule(uuid,uuid,uuid) RETURNS bool LANGUAGE sql AS $$
+ SELECT CASE WHEN $1 IS NULL THEN
+    EXISTS(SELECT FROM public.clubs WHERE id=$2 AND owner_id=$3) OR
+    EXISTS(SELECT FROM public.club_members WHERE club_id=$2 AND user_id=$3 AND role='admin' AND status='active')
+ ELSE EXISTS(SELECT FROM public.unions WHERE id=$1 AND owner_id=$3) OR
+    EXISTS(SELECT FROM public.union_admins WHERE union_id=$1 AND user_id=$3) END
+$$;
+\ir ../../supabase/migrations/20261216175525_lock_scoped_mtt_branding_defaults.sql
+SET test.live='true';
+DO $$
+DECLARE
+ club uuid:=gen_random_uuid(); league uuid:=gen_random_uuid(); admin uuid:=gen_random_uuid();
+ other uuid:=gen_random_uuid(); league_owner uuid:=gen_random_uuid(); series uuid:=gen_random_uuid();
+ first_id uuid:=gen_random_uuid(); child uuid:=gen_random_uuid(); direct uuid:=gen_random_uuid();
+ art jsonb:='{"theme":"major"}'; alt jsonb:='{"theme":"nightly"}'; snapshot jsonb; patch jsonb; save jsonb;
+BEGIN
+ ASSERT NOT has_function_privilege('authenticated','smarter_private.mtt_artwork_write()','EXECUTE');
+ ASSERT NOT has_function_privilege('authenticated','smarter_private.mtt_schedule_artwork_write()','EXECUTE');
+ ASSERT NOT has_function_privilege('authenticated','smarter_private.enforce_mtt_branding(uuid,uuid,text,jsonb)','EXECUTE');
+ ASSERT NOT has_table_privilege('authenticated','smarter_private.mtt_branding_policies','SELECT');
+ ASSERT NOT has_function_privilege('anon','public.mtt_branding_policy(uuid,uuid,jsonb)','EXECUTE');
+ INSERT INTO public.clubs(id,owner_id) VALUES(club,club);
+ INSERT INTO public.clubs VALUES(league,league,true,admin);
+ INSERT INTO public.unions VALUES(league,league_owner);
+ INSERT INTO public.club_members VALUES(club,admin,'admin','active'),(club,other,'admin','active');
+ INSERT INTO public.union_admins VALUES(league,admin);
+ PERFORM set_config('test.actor',club::text,true);
+ snapshot:=public.mtt_branding_policy(club,NULL);
+ ASSERT snapshot->>'owner'='true' AND jsonb_array_length(snapshot->'staff')=2;
+ patch:=jsonb_build_object('version','0','defaultVersion','0','locked',true,'editors',jsonb_build_array(admin));
+ BEGIN
+   PERFORM public.mtt_branding_policy(club,NULL,patch);
+   RAISE EXCEPTION 'lock without saved default accepted';
+ EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='invalid_branding_policy'; END;
+ save:=jsonb_build_object('action','save','kind','default','id',club,'name','Default','version','0','art',art);
+ INSERT INTO tournaments(id,club_id) VALUES(first_id,club);
+ INSERT INTO tournament_schedules(id,club_id,config) VALUES(series,club,jsonb_build_object('type','mtt','mttArtwork',alt));
+ PERFORM public.manage_mtt_branding(club,NULL,save);
+ BEGIN
+   PERFORM public.mtt_branding_policy(club,NULL,patch);
+   RAISE EXCEPTION 'stale default accepted';
+ EXCEPTION WHEN raise_exception THEN ASSERT SQLERRM='branding_policy_stale'; END;
+ snapshot:=public.mtt_branding_policy(club,NULL);
+ patch:=patch||jsonb_build_object('defaultVersion',snapshot->>'defaultVersion');
+ BEGIN
+   PERFORM public.mtt_branding_policy(club,NULL,patch||jsonb_build_object('editors',jsonb_build_array(gen_random_uuid())));
+   RAISE EXCEPTION 'outsider allowed';
+ EXCEPTION WHEN invalid_parameter_value THEN ASSERT SQLERRM='invalid_branding_editor'; END;
+ snapshot:=public.mtt_branding_policy(club,NULL,patch);
+ ASSERT snapshot->>'locked'='true' AND snapshot#>>'{history,0,previous,locked}'='false';
+ ASSERT snapshot#>>'{history,0,actorId}'=club::text;
+ BEGIN
+   PERFORM public.mtt_branding_policy(club,NULL,patch);
+   RAISE EXCEPTION 'stale policy accepted';
+ EXCEPTION WHEN raise_exception THEN ASSERT SQLERRM='branding_policy_stale'; END;
+ BEGIN
+   PERFORM public.manage_mtt_branding(club,NULL,save||jsonb_build_object('version',snapshot->>'defaultVersion','art',alt));
+   RAISE EXCEPTION 'edited locked default';
+ EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='branding_default_locked'; END;
+ PERFORM set_config('test.actor',other::text,true);
+ ASSERT public.mtt_branding_policy(club,NULL) @> '{"owner":false,"canEdit":false,"staff":[],"history":[]}';
+ BEGIN
+   PERFORM public.set_mtt_artwork(first_id,art,'{}');
+   RAISE EXCEPTION 'restricted manager edited event';
+ EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='branding_editor_restricted'; END;
+ PERFORM set_config('test.actor',admin::text,true);
+ BEGIN
+   PERFORM public.mtt_branding_policy(club,NULL,patch);
+   RAISE EXCEPTION 'nonowner changed policy';
+ EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='owner_only'; END;
+ BEGIN
+   PERFORM public.mtt_branding_policy(league,league,patch);
+   RAISE EXCEPTION 'club owner changed union policy';
+ EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='owner_only'; END;
+ BEGIN
+   PERFORM public.set_mtt_artwork(first_id,alt,'{}');
+   RAISE EXCEPTION 'editor bypassed locked event';
+ EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='branding_default_locked'; END;
+ BEGIN
+   UPDATE tournament_schedules SET config=jsonb_build_object('mttArtwork','{}'::jsonb) WHERE id=series;
+   RAISE EXCEPTION 'schedule bypassed lock';
+ EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='branding_default_locked'; END;
+ PERFORM public.set_mtt_artwork(first_id,art,'{}');
+ UPDATE club_members SET status='removed' WHERE user_id=admin;
+ BEGIN
+   PERFORM public.mtt_branding_policy(club,NULL);
+   RAISE EXCEPTION 'inactive editor retained authority';
+ EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='not_authorised'; END;
+ PERFORM set_config('test.actor',league_owner::text,true);
+ ASSERT public.mtt_branding_policy(league,league)->>'owner'='true';
+ BEGIN
+   PERFORM public.mtt_branding_policy(club,league);
+   RAISE EXCEPTION 'foreign host accepted';
+ EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='not_authorised'; END;
+ PERFORM set_config('test.actor',club::text,true);
+ INSERT INTO tournaments(id,club_id,schedule_id) VALUES(child,club,series);
+ ASSERT (SELECT mtt_artwork=art AND guaranteed_prize=700 AND buy_in_amount=35 FROM tournaments WHERE id=child);
+ BEGIN
+   INSERT INTO tournaments(id,club_id) VALUES(direct,club);
+   INSERT INTO smarter_private.tournament_create_receipts VALUES(direct,club,club,jsonb_build_object('mttArtwork',alt));
+   RAISE EXCEPTION 'creation receipt bypassed lock';
+ EXCEPTION WHEN insufficient_privilege THEN ASSERT SQLERRM='branding_default_locked'; END;
+ ASSERT NOT EXISTS(SELECT FROM tournaments WHERE id=direct);
+ snapshot:=public.mtt_branding_policy(club,NULL,patch||jsonb_build_object('version',snapshot->>'version','locked',false,'editors',NULL));
+ ASSERT snapshot#>>'{history,0,previous,locked}'='true';
+ INSERT INTO tournaments(id,club_id,schedule_id) VALUES(direct,club,series);
+ ASSERT (SELECT mtt_artwork=alt FROM tournaments WHERE id=direct);
+ ASSERT (SELECT mtt_artwork=art FROM tournaments WHERE id=child);
+END $$;

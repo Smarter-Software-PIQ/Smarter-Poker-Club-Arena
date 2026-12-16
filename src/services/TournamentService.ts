@@ -1,3 +1,4 @@
+import { mttCreateRefusal } from './mttCreateRefusal';
 import { readMttArtworkProjection } from '../services/readMttArtworkProjection';
 import { tournamentEntryWindowOpen, tournamentInPlay } from '../utils/tournamentEntryWindow';
 import { isRetiredTournament } from '../lib/retiredTournamentVisibility';
@@ -1555,6 +1556,11 @@ class TournamentService {
      */
     if (rpcError) {
       reportError(rpcError, 'TournamentService.createTournament_rpc');
+      if (rpcResult === null && !request.tournamentId) {
+        const reason = mttCreateRefusal('event', request.payload, rpcError);
+        if (reason) throw new TournamentCreateRefusedError(reason);
+      }
+
       if (rpcError.code === 'PGRST202')
         throw new Error(
           'Safe Tournament Creation Is Not Available Yet. The Original Request Is Retained.'

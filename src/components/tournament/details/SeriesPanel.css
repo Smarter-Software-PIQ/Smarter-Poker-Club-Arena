@@ -1,6 +1,5 @@
 .dov .mtt-series {
   flex: none;
-  border-radius: 12px;
   background: #071426;
   border: 1px solid #6d879f;
   color: #eff7ff;
@@ -20,8 +19,8 @@
 .mtt-series summary {
   cursor: pointer;
   font-weight: 700;
-  background: linear-gradient(#193d6c, #081b33);
-  border-radius: inherit;
+  background: #123259;
+  border-bottom: 1px solid #4579a8;
 }
 .mtt-series summary::after {
   content: '+';
@@ -74,7 +73,7 @@
 .mtt-series__event .mtt-scene-copy {
   text-shadow: 0 1px 4px black;
   gap: 3px;
-  background: linear-gradient(transparent, #020a17e6 75%);
+  background: #020a1744;
 }
 .mtt-series__event strong {
   font-size: clamp(16px, 5cqi, 24px);

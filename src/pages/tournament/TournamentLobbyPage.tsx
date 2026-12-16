@@ -1,3 +1,4 @@
+import { publicMttThumbnail } from '../../components/tournament/mttThumbnail';
 import { PreferenceSaveStatus } from '../../components/common/PreferenceSaveStatus';
 import { useMyTournamentBoard, type MyEntry } from './useMyTournamentBoard';
 import { tournamentSeatNavigationOptions } from '../../utils/tournamentEntryNavigation';
@@ -1079,7 +1080,14 @@ function TournamentLobbyBoard() {
       start.getTime() > Date.now();
     const title = mttTitle(tournament, tournament.name);
     const exportStart = (reminder: boolean) => {
-      const file = calendarEntry(tournament, title, tournament.startTime, reminder);
+      const file = calendarEntry(
+        tournament,
+        title,
+        tournament.startTime,
+        reminder,
+        new Date(),
+        publicMttThumbnail(tournament, true)
+      );
       if (!file) {
         toast.error('Refresh To Check The Start Time');
         return;
@@ -1241,7 +1249,7 @@ function TournamentLobbyBoard() {
               </time>
               <p>Import The File Into Your Calendar. Schedule Changes Require A New Download.</p>
               <button type="button" onClick={() => exportStart(false)}>
-                Download .ics
+                Download Calendar File
               </button>
               {start.getTime() - Date.now() > 900000 && (
                 <button type="button" onClick={() => exportStart(true)}>
@@ -1310,6 +1318,9 @@ function TournamentLobbyBoard() {
                   {label}
                 </button>
               ))}
+              <Link to="/settings?tab=notifications" className={styles.smartFilterPill}>
+                Tournament Reminders
+              </Link>
             </nav>
             <PreferenceSaveStatus prefixes={[user.id + ':favorites']} />
             {personal !== 'browse' && (

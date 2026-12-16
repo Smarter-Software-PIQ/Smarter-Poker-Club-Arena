@@ -91,3 +91,44 @@ export function themedCategory(t: Record<string, unknown>) {
   const hour = eventClock(t)?.getUTCHours();
   return hour != null && hour < 9 ? 'Nightly' : 'Daily';
 }
+
+const overlays = [
+  'Sheen',
+  'Clouds',
+  'Diamond',
+  'Halo',
+  'Lightning',
+  'Stardust',
+  'City Lights',
+  'Aurora',
+  'Snow',
+  'Confetti',
+] as const;
+const highlights = ['Title', 'Rim', 'Guarantee'] as const;
+export function motionLayers(n: number) {
+  const overlay = overlays[(n - 1) % overlays.length];
+  const highlight = highlights[Math.floor((n - 1) / overlays.length)];
+  return overlay && highlight
+    ? { overlay, highlight, label: overlay + ' · ' + highlight }
+    : undefined;
+}
+export function automaticMotion(status: string, t: Record<string, unknown>) {
+  if (status === 'completed' || status === 'final_table') return 20;
+  if (!['registering', 'running', 'late_reg'].includes(status)) return 0;
+  const family = themedCategory(t);
+  switch (family) {
+    case 'Nightly':
+      return 7;
+    case 'Mystery':
+      return 14;
+    case 'Turbo':
+    case 'Hyper':
+      return 15;
+    case 'High Roller':
+      return 3;
+    case 'Championship':
+      return 26;
+    default:
+      return 1;
+  }
+}

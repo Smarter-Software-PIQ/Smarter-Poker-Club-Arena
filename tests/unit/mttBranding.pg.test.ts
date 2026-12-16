@@ -80,7 +80,17 @@ it('installs the exact migration and proves financial isolation, permissions, ve
     started = true;
     const options = ['-X', '-qAt', '-v', 'ON_ERROR_STOP=1'];
     run('psql', [...options, '-f', script]);
+    run('psql', [...options, '-f', resolve(__dirname, '../sql/mtt-branding-policy.psql')]);
+    run('psql', [...options, '-f', resolve(__dirname, '../sql/mtt-week.psql')]);
     const sources = [
+      resolve(
+        __dirname,
+        '../../supabase/migrations/20261216175850_duplicate_reviewed_mtt_weekly_schedules_as_paused_copies.sql'
+      ),
+      resolve(
+        __dirname,
+        '../../supabase/migrations/20261216175525_lock_scoped_mtt_branding_defaults.sql'
+      ),
       migration,
       resolve(
         __dirname,

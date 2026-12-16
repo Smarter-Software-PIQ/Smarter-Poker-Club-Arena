@@ -18,6 +18,7 @@
  * are plain authenticated selects (RLS allows read only).
  */
 
+import { mttCreateRefusal } from './mttCreateRefusal';
 import { supabase, getAuthUser } from '../lib/supabase';
 import {
   withTournamentScheduleCreateIntent,
@@ -180,6 +181,11 @@ class TournamentScheduleService {
         : await supabase.rpc('fn_upsert_tournament_schedule', { p_schedule: payload });
       if (error) {
         reportError(error, 'TournamentScheduleService.upsert');
+        if (data === null && requestId) {
+          const reason = mttCreateRefusal('schedule', payload.config, error);
+          if (reason) throw new ScheduleCreateRefusedError(reason);
+        }
+
         if (requestId && error.code === 'PGRST202')
           throw new Error(
             'Safe Schedule Creation Is Not Available Yet. The Original Request Is Retained.'

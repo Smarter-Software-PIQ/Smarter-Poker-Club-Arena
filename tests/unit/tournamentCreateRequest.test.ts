@@ -476,3 +476,63 @@ it('refuses incompatible private request terms before any create', async () => {
   ).rejects.toThrow('Private Entry');
   expect(db.rpc).not.toHaveBeenCalled();
 });
+
+it.each([
+  [
+    '42501',
+    'private_mtt_creation_unavailable',
+    { isPrivate: true, mttEntryHash: 'a'.repeat(64) },
+    'Private Entry Is Unavailable',
+  ],
+  ['42501', 'branding_default_locked', { mttArtwork: { theme: 'major' } }, 'Clear All Artwork'],
+  ['42501', 'branding_editor_restricted', { mttArtwork: { theme: 'major' } }, 'Clear All Artwork'],
+  ['22023', 'invalid_mtt_artwork', { mttArtwork: { theme: 'major' } }, 'Clear All Artwork'],
+  [
+    '22023',
+    'private_mtt_cannot_receive_satellites',
+    { satelliteTarget: { tournamentId: club, seatsAwarded: 1 } },
+    'Satellite Target',
+  ],
+] as const)(
+  'allows correction after an insert trigger rolls back creation (%s %s)',
+  async (code, message, terms, help) => {
+    const db = authority(false);
+    db.rpc.mockReturnValueOnce(builder({ data: null, error: { code, message } }) as never);
+    await expect(
+      tournamentService.createTournament(club, { ...config(), ...terms })
+    ).rejects.toThrow(help);
+    sessionStorage.clear();
+    await tournamentService.createTournament(club, { ...config(), name: 'Corrected Event' });
+    expect(db.rpc.mock.calls[1]).toEqual([
+      'fn_create_tournament_request',
+      expect.objectContaining({
+        p_config: expect.objectContaining({ name: 'Corrected Event', isPrivate: false }),
+      }),
+    ]);
+    expect(db.accepted.size).toBe(1);
+  }
+);
+
+it.each([
+  ['42501', 'private_mtt_invalid_request', null],
+  ['P0001', 'private_mtt_creation_unconfirmed', null],
+  ['57014', 'private_mtt_creation_unavailable', null],
+  ['42501', 'branding_default_locked', null],
+  ['42501', 'private_mtt_creation_unavailable', { success: true }],
+] as const)(
+  'retains the original request on ambiguous or unrelated errors (%s %s)',
+  async (code, message, data) => {
+    const db = authority(false);
+    db.rpc.mockReturnValueOnce(builder({ data, error: { code, message } }) as never);
+    await expect(
+      tournamentService.createTournament(club, {
+        ...config(),
+        isPrivate: true,
+        mttEntryHash: 'a'.repeat(64),
+      })
+    ).rejects.toThrow();
+    sessionStorage.clear();
+    await tournamentService.createTournament(club, config());
+    expect(db.rpc.mock.calls[1]).toEqual(db.rpc.mock.calls[0]);
+  }
+);

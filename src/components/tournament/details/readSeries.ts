@@ -132,7 +132,7 @@ export async function readSeries(
   const events = data
     .slice(0, PAGE_SIZE)
     .filter((e) => visible(e) && e.schedule_id === scope.schedule_id && !isSatelliteEvent(e));
-  const completed = events
+  let completed = events
     .filter((e) => e.status === 'COMPLETED')
     .reverse()
     .map((e) => e.id);
@@ -141,23 +141,63 @@ export async function readSeries(
     .map((e) => e.id);
   const ids = targets.join(',');
   const [results, qualifiers] = await Promise.allSettled([
-    completed.length
-      ? runWithRequestDeadline(
-          async (s) => {
-            // This view preserves closed-account redaction and the viewer's roster permissions.
-            const r = await supabase
-              .from('tournament_players_public')
-              .select('tournament_id,user_id,username,position', { count: 'exact' })
-              .in('tournament_id', completed)
-              .in('position', [1, 2, 3])
-              .abortSignal(s);
-            if (r.error || !Array.isArray(r.data) || r.count !== r.data.length)
-              throw new Error('Incomplete podiums');
-            return summarizeSeries(completed, r.data as Finish[]);
-          },
-          { signal }
-        )
-      : Promise.resolve(summarizeSeries([], [])),
+    runWithRequestDeadline(
+      async (s) => {
+        // An event page is a display boundary only. Rank the whole month and
+        // refuse incomplete reads instead of issuing a partial leaderboard.
+        if (page > 0 || data!.length > PAGE_SIZE) {
+          const query = supabase
+            .from('tournaments')
+            .select(
+              'id,club_id,union_id,schedule_id,is_private,status,tournament_type,variant,format_contract,satellite_target_id,satellite_target',
+              { count: 'exact' }
+            )
+            .eq('club_id', scope.club_id)
+            .eq('is_private', false)
+            .eq('schedule_id', scope.schedule_id)
+            .eq('status', 'COMPLETED')
+            .in('tournament_type', ['MTT', 'XMTT'])
+            .gte('start_time', start.toISOString())
+            .lt('start_time', end.toISOString())
+            .order('start_time', { ascending: false })
+            .order('id')
+            .limit(500);
+          const month = await (
+            scope.union_id === null
+              ? query.is('union_id', null)
+              : query.eq('union_id', scope.union_id)
+          ).abortSignal(s);
+          if (month.error || !Array.isArray(month.data) || month.count !== month.data.length)
+            throw new Error('Incomplete series');
+          const all = (month.data as unknown as SeriesEvent[])
+            .filter(
+              (e) =>
+                visible(e) &&
+                e.schedule_id === scope.schedule_id &&
+                e.status === 'COMPLETED' &&
+                !isSatelliteEvent(e)
+            )
+            .map((e) => e.id);
+          if (completed.some((id) => !all.includes(id)) || new Set(all).size !== all.length)
+            throw new Error('Series changed');
+          completed = all;
+        }
+        const finishes: Finish[] = [];
+        for (let offset = 0; offset < completed.length; offset += PAGE_SIZE) {
+          const r = await supabase
+            .from('tournament_players_public')
+            .select('tournament_id,user_id,username,position', { count: 'exact' })
+            .in('tournament_id', completed.slice(offset, offset + PAGE_SIZE))
+            .in('position', [1, 2, 3])
+            .abortSignal(s);
+          if (r.error || !Array.isArray(r.data) || r.count !== r.data.length)
+            throw new Error('Incomplete podiums');
+          finishes.push(...(r.data as Finish[]));
+        }
+        return summarizeSeries(completed, finishes);
+      },
+      { signal }
+    ),
     ids
       ? runWithRequestDeadline(
           async (s) => {

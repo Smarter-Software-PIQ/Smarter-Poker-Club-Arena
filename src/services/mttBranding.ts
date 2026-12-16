@@ -22,6 +22,7 @@ export type BrandingItem = {
   intervalMinutes?: number | null;
   active?: boolean;
   status?: string;
+  satelliteLink?: 'review' | 'conflict' | 'linked' | null;
 };
 export type BrandingChange = Pick<BrandingItem, 'kind' | 'id' | 'art' | 'version'> & {
   actorId: string | null;
@@ -32,7 +33,13 @@ export type BrandingSnapshot = {
   items: BrandingItem[];
   history: BrandingChange[];
   /** Staff-only linked alerts. This is not a reconciliation result. */
-  health?: { openTournamentAlerts: number; missedScheduleAlerts: number; asOf: string } | null;
+  health?: {
+    entryAlerts?: number;
+    overlayAlerts?: number;
+    openTournamentAlerts: number;
+    missedScheduleAlerts: number;
+    asOf: string;
+  } | null;
 };
 
 async function request(scope: BrandingScope, action: Record<string, unknown>) {

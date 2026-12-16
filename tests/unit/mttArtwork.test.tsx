@@ -80,3 +80,46 @@ describe('scheduled event artwork', () => {
     expect(html).not.toMatch(/evil.example|<script>|NaN|Guaranteed|0 Chips/);
   });
 });
+
+it('keeps the featured layer independent from the scene on every surface', async () => {
+  const { featuredObjects, objectName } =
+    await import('../../src/components/tournament/mttObjects');
+  expect(featuredObjects).toHaveLength(100);
+  expect(new Set(featuredObjects).size).toBe(100);
+  expect(new Set(featuredObjects.map((_, i) => objectName(i))).size).toBe(100);
+  for (const variant of ['card', 'details', 'signup'] as const) {
+    for (const feature of [1, 100]) {
+      const html = renderToStaticMarkup(
+        <MttArtwork
+          variant={variant}
+          tournament={{ name: 'Series', mtt_artwork: { theme: 'major', feature } }}
+        />
+      );
+      expect(html).toContain(featuredObjects[feature - 1]);
+      expect(html).toContain('data-theme="major"');
+    }
+    expect(
+      renderToStaticMarkup(
+        <MttArtwork
+          variant={variant}
+          tournament={{ name: 'Series', mtt_artwork: { feature: 101 } }}
+        />
+      )
+    ).not.toContain('mtt-medallion');
+  }
+});
+
+import { motionLayers, automaticMotion } from '../../src/components/tournament/mttStyles';
+it('pairs ten scene effects with distinct highlights and keeps off explicit', () => {
+  const labels = Array.from({ length: 30 }, (_, i) => motionLayers(i + 1)?.label);
+  expect(labels).not.toContain(undefined);
+  expect(new Set(labels).size).toBe(30);
+  expect(motionLayers(0)).toBeUndefined();
+  expect(motionLayers(31)).toBeUndefined();
+  expect(automaticMotion('cancelled', {})).toBe(0);
+  expect(automaticMotion('break', {})).toBe(0);
+  expect(motionLayers(automaticMotion('completed', {}))?.overlay).toBe('Confetti');
+  expect(motionLayers(automaticMotion('running', { name: 'Hyper Turbo' }))?.overlay).toBe(
+    'Lightning'
+  );
+});
