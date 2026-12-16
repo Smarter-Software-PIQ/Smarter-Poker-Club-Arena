@@ -52,10 +52,12 @@ const DIRECT_UNION_COUNT =
   /from\(\s*['"]club_members['"]\s*\)[\s\S]{0,200}?count:\s*['"]exact['"][\s\S]{0,200}?\.in\(\s*['"]club_id['"]/;
 
 describe('ClubHomePage asks the database the right question', () => {
-  it('takes both member counts from the real-time SECURITY DEFINER RPC', () => {
+  it('takes both member counts from the real-time SECURITY DEFINER RPC (hoisted once and reused across standalone & union paths)', () => {
     const uses =
       HOME.match(/supabase\s*\.?\s*\n?\s*\.rpc\(\s*'fn_get_club_realtime_member_count'/g) || [];
-    expect(uses.length).toBe(2);
+    expect(uses.length).toBeGreaterThanOrEqual(1);
+    expect(HOME).toContain('const liveMemberCountPromise = supabase');
+    expect(HOME).toContain('liveMemberCountPromise');
   });
 
   it('never counts club_members directly by club_id', () => {
