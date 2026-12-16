@@ -121,7 +121,7 @@ describe('LAW: Wave 6C DB audit hardening, Option A horse auth, stats retention,
       postImages.map((p: { normalizedSig: string; md5: string }) => [p.normalizedSig, p.md5])
     ).toEqual(
       expect.arrayContaining([
-        ['public.fn_horse_diamond_spins(uuid,text,jsonb)', '8f12c14072e848f1069b33e10ae5f072'],
+        ['public.fn_horse_diamond_spins(uuid,text,jsonb)', 'de6567e171c22de0fce22441706e2f3c'],
         ['public.fn_caller_session_is_live()', '24d15724852b977820858d7f53760670'],
         ['public.ca_roll_hand_stats_forward()', '5715ffe6bf95331d41f2f2100f8dc4f8'],
         ['public.fn_ca_table_stall_watch_tick(bigint)', '1022c3130e511be461f42081fe286452'],

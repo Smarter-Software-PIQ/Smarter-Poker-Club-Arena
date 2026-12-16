@@ -81,7 +81,7 @@
 -- @replaces-md5: public.ca_roll_hand_stats_forward()=3ef21209aa82894251c48f979ce071ab
 -- @replaces-md5: public.fn_ca_table_stall_watch_tick(bigint)=b9ea228e49fbe79328565997eb3a4d3f
 -- @probe-exempt: public.fn_ca_table_stall_watch_tick calls extensions.http_get('https://engine.smarter.poker/metrics') outside the transaction when not frozen
--- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_horse_diamond_spins(uuid,text,jsonb)'::regprocedure)) = '8f12c14072e848f1069b33e10ae5f072' AND md5(pg_get_functiondef('public.fn_caller_session_is_live()'::regprocedure)) = '24d15724852b977820858d7f53760670' AND md5(pg_get_functiondef('public.ca_roll_hand_stats_forward()'::regprocedure)) = '5715ffe6bf95331d41f2f2100f8dc4f8' AND md5(pg_get_functiondef('public.fn_ca_table_stall_watch_tick(bigint)'::regprocedure)) = '1022c3130e511be461f42081fe286452' AND NOT has_function_privilege('anon', 'public.fn_horse_diamond_spins(uuid,text,jsonb)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_horse_diamond_spins(uuid,text,jsonb)', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_horse_diamond_spins(uuid,text,jsonb)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_caller_session_is_live()', 'EXECUTE') AND has_function_privilege('authenticated', 'public.fn_caller_session_is_live()', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_caller_session_is_live()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.ca_roll_hand_stats_forward()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.ca_roll_hand_stats_forward()', 'EXECUTE') AND has_function_privilege('service_role', 'public.ca_roll_hand_stats_forward()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_table_stall_watch_tick(bigint)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_table_stall_watch_tick(bigint)', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_ca_table_stall_watch_tick(bigint)', 'EXECUTE') AND (SELECT count(*) = 2 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE i.indisvalid AND i.indisready AND i.indislive AND ((n.nspname = 'public' AND c.relname = 'idx_tournament_players_active_table_seat') OR (n.nspname = 'smarter_private' AND c.relname = 'idx_f06_attempts_active_dest_chair'))) AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname IN ('idx_horse_capture_unfinished_order', 'idx_cron_execution_log_job_started')) AND has_table_privilege('anon', 'public.tournament_players_public', 'SELECT') AND has_table_privilege('authenticated', 'public.tournament_players_public', 'SELECT') AND has_table_privilege('service_role', 'public.tournament_players_public', 'SELECT') AND (SELECT 'security_invoker=false' = ANY(coalesce(c.reloptions, ARRAY[]::text[])) FROM pg_catalog.pg_class c WHERE c.oid = 'public.tournament_players_public'::regclass) AND position('fn_ca_can_read_tournament_roster' IN pg_get_viewdef('public.tournament_players_public'::regclass, true)) = 0 AND (SELECT count(*) = 4 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE ((n.nspname = 'smarter_private' AND c.relname IN ('f06_attempts', 'f06_operations')) OR (n.nspname = 'public' AND c.relname IN ('tournament_payouts', 'tournament_rake_settlements'))) AND c.reloptions @> ARRAY['autovacuum_vacuum_scale_factor=0.02', 'autovacuum_vacuum_threshold=200', 'autovacuum_analyze_scale_factor=0.01', 'autovacuum_analyze_threshold=100', 'autovacuum_vacuum_cost_delay=2']) AND (CASE WHEN to_regclass('cron.job') IS NULL THEN true ELSE (SELECT count(*) = 3 FROM cron.job WHERE active AND ((jobname = 'rake-bbj-invariant-audit-hourly' AND schedule = '9 * * * *') OR (jobname = 'club-tournament-leaderboard-fold' AND schedule = '24,54 * * * *') OR (jobname = 'retention-sweep' AND schedule = '33 * * * *'))) END))
+-- @live-proof: (SELECT md5(pg_get_functiondef('public.fn_horse_diamond_spins(uuid,text,jsonb)'::regprocedure)) = 'de6567e171c22de0fce22441706e2f3c' AND md5(pg_get_functiondef('public.fn_caller_session_is_live()'::regprocedure)) = '24d15724852b977820858d7f53760670' AND md5(pg_get_functiondef('public.ca_roll_hand_stats_forward()'::regprocedure)) = '5715ffe6bf95331d41f2f2100f8dc4f8' AND md5(pg_get_functiondef('public.fn_ca_table_stall_watch_tick(bigint)'::regprocedure)) = '1022c3130e511be461f42081fe286452' AND NOT has_function_privilege('anon', 'public.fn_horse_diamond_spins(uuid,text,jsonb)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_horse_diamond_spins(uuid,text,jsonb)', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_horse_diamond_spins(uuid,text,jsonb)', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_caller_session_is_live()', 'EXECUTE') AND has_function_privilege('authenticated', 'public.fn_caller_session_is_live()', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_caller_session_is_live()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.ca_roll_hand_stats_forward()', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.ca_roll_hand_stats_forward()', 'EXECUTE') AND has_function_privilege('service_role', 'public.ca_roll_hand_stats_forward()', 'EXECUTE') AND NOT has_function_privilege('anon', 'public.fn_ca_table_stall_watch_tick(bigint)', 'EXECUTE') AND NOT has_function_privilege('authenticated', 'public.fn_ca_table_stall_watch_tick(bigint)', 'EXECUTE') AND has_function_privilege('service_role', 'public.fn_ca_table_stall_watch_tick(bigint)', 'EXECUTE') AND (SELECT count(*) = 2 FROM pg_catalog.pg_index i JOIN pg_catalog.pg_class c ON c.oid = i.indexrelid JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE i.indisvalid AND i.indisready AND i.indislive AND ((n.nspname = 'public' AND c.relname = 'idx_tournament_players_active_table_seat') OR (n.nspname = 'smarter_private' AND c.relname = 'idx_f06_attempts_active_dest_chair'))) AND NOT EXISTS (SELECT 1 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE n.nspname = 'public' AND c.relname IN ('idx_horse_capture_unfinished_order', 'idx_cron_execution_log_job_started')) AND has_table_privilege('anon', 'public.tournament_players_public', 'SELECT') AND has_table_privilege('authenticated', 'public.tournament_players_public', 'SELECT') AND has_table_privilege('service_role', 'public.tournament_players_public', 'SELECT') AND (SELECT 'security_invoker=false' = ANY(coalesce(c.reloptions, ARRAY[]::text[])) FROM pg_catalog.pg_class c WHERE c.oid = 'public.tournament_players_public'::regclass) AND position('fn_ca_can_read_tournament_roster' IN pg_get_viewdef('public.tournament_players_public'::regclass, true)) = 0 AND (SELECT count(*) = 4 FROM pg_catalog.pg_class c JOIN pg_catalog.pg_namespace n ON n.oid = c.relnamespace WHERE ((n.nspname = 'smarter_private' AND c.relname IN ('f06_attempts', 'f06_operations')) OR (n.nspname = 'public' AND c.relname IN ('tournament_payouts', 'tournament_rake_settlements'))) AND c.reloptions @> ARRAY['autovacuum_vacuum_scale_factor=0.02', 'autovacuum_vacuum_threshold=200', 'autovacuum_analyze_scale_factor=0.01', 'autovacuum_analyze_threshold=100', 'autovacuum_vacuum_cost_delay=2']) AND (CASE WHEN to_regclass('cron.job') IS NULL THEN true ELSE (SELECT count(*) = 3 FROM cron.job WHERE active AND ((jobname = 'rake-bbj-invariant-audit-hourly' AND schedule = '9 * * * *') OR (jobname = 'club-tournament-leaderboard-fold' AND schedule = '24,54 * * * *') OR (jobname = 'retention-sweep' AND schedule = '33 * * * *'))) END))
 
 -- Pre-transaction concurrent partial index preamble (non-blocking)
 CREATE INDEX CONCURRENTLY IF NOT EXISTS idx_tournament_players_active_table_seat
@@ -158,7 +158,10 @@ DECLARE
                      jsonb_build_object('sub', p_horse_id)::text, true);
   PERFORM set_config('request.jwt.claim.sub', p_horse_id::text, true);
   PERFORM set_config('request.jwt.claim.role', '', true);$o1$;
-  v_new constant text := $n1$  PERFORM set_config('request.jwt.claims',
+  v_new constant text := $n1$  -- Role stays 'authenticated' (never empty) so maintenance-boundary and
+  -- freeze guards see a valid caller role; fn_caller_session_is_live() gates
+  -- the no-browser-session horse path strictly via PG_CONTEXT + is_horse.
+  PERFORM set_config('request.jwt.claims',
                      jsonb_build_object('sub', p_horse_id, 'role', 'authenticated')::text, true);
   PERFORM set_config('request.jwt.claim.sub', p_horse_id::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);$n1$;
@@ -169,7 +172,7 @@ BEGIN
     FROM pg_catalog.pg_proc p
    WHERE p.oid = v_sig;
 
-  IF md5(v_def) = '8f12c14072e848f1069b33e10ae5f072' THEN
+  IF md5(v_def) = 'de6567e171c22de0fce22441706e2f3c' THEN
     RETURN; -- already installed
   END IF;
   IF md5(v_def) IS DISTINCT FROM '1990b9ed604cf7779f53f8ccba2ee849' THEN
@@ -205,14 +208,10 @@ DECLARE
   v_claims jsonb;
   v_sid    uuid;
   v_stack  text;$n2a$;
-  v_old_body constant text := $o2b$  IF public.fn_caller_is_engine() THEN
-    RETURN true;
-  END IF;$o2b$;
-  v_new_body constant text := $n2b$  IF public.fn_caller_is_engine() THEN
-    RETURN true;
-  END IF;
-
-  -- Engine-only door (fn_horse_diamond_spins) impersonates a verified horse
+  v_old_body constant text := $o2b$  -- Malformed or absent claims are not a crash, they are a refusal.
+  BEGIN
+    v_claims := current_setting('request.jwt.claims', true)::jsonb;$o2b$;
+  v_new_body constant text := $n2b$  -- Engine-only door (fn_horse_diamond_spins) impersonates a verified horse
   -- as role='authenticated' with no browser auth.sessions row. PG_CONTEXT
   -- cannot be forged by anon/authenticated because they have no EXECUTE on
   -- fn_horse_diamond_spins.
@@ -224,7 +223,11 @@ DECLARE
         WHERE p.id = auth.uid() AND p.is_horse IS TRUE
      ) THEN
     RETURN true;
-  END IF;$n2b$;
+  END IF;
+
+  -- Malformed or absent claims are not a crash, they are a refusal.
+  BEGIN
+    v_claims := current_setting('request.jwt.claims', true)::jsonb;$n2b$;
   v_hits_decl integer;
   v_hits_body integer;
 BEGIN
@@ -714,7 +717,7 @@ DECLARE
   v_base_cols text[];
   v_view_cols text[];
 BEGIN
-  IF v_spins IS DISTINCT FROM '8f12c14072e848f1069b33e10ae5f072' THEN
+  IF v_spins IS DISTINCT FROM 'de6567e171c22de0fce22441706e2f3c' THEN
     RAISE EXCEPTION 'postimage of fn_horse_diamond_spins drifted: got %', v_spins
       USING ERRCODE = '55000';
   END IF;
@@ -801,21 +804,20 @@ BEGIN
     NULL;
   END;
 
-  -- Locate a real horse profile so the probe tests the authentic horse path.
+  -- Locate a real horse profile when present (production & seeded PG17 tests).
+  -- Schema-only rehearsal databases have 0 profile rows; still exercise the
+  -- bare-JWT session refusal, maintenance boundary, and non-horse refusal there.
   SELECT p.id INTO v_horse_id
     FROM public.profiles p
    WHERE p.is_horse IS TRUE
    LIMIT 1;
-  IF v_horse_id IS NULL THEN
-    RAISE EXCEPTION 'wave6c probe requires at least one horse profile';
-  END IF;
 
   -- 11b. A bare authenticated JWT (even for a real horse) with NO session_id
   --      must be refused by fn_caller_session_is_live(), proving browsers
   --      cannot bypass session revocation or forge PG_CONTEXT.
   PERFORM set_config('request.jwt.claims',
-                     jsonb_build_object('sub', v_horse_id, 'role', 'authenticated')::text, true);
-  PERFORM set_config('request.jwt.claim.sub', v_horse_id::text, true);
+                     jsonb_build_object('sub', COALESCE(v_horse_id, gen_random_uuid()), 'role', 'authenticated')::text, true);
+  PERFORM set_config('request.jwt.claim.sub', COALESCE(v_horse_id, gen_random_uuid())::text, true);
   PERFORM set_config('request.jwt.claim.role', 'authenticated', true);
   IF public.fn_caller_session_is_live() IS NOT FALSE THEN
     RAISE EXCEPTION 'fn_caller_session_is_live accepted bare authenticated JWT without session_id';
@@ -825,27 +827,29 @@ BEGIN
   -- (non-null auth.role()) without raising 42501.
   v_boundary := public.fn_active_maintenance_release_boundary();
 
-  -- 11c. An engine call through fn_horse_diamond_spins for a verified horse
-  --      sets role='authenticated' (not NULL), passes fn_caller_session_is_live()
-  --      via PG_CONTEXT inside fn_crash_cashout without 28000 or 42501, and
-  --      restores the engine's prior JWT claims on return.
+  -- 11c. When a horse profile exists, prove the engine call through
+  --      fn_horse_diamond_spins sets role='authenticated' (not NULL), passes
+  --      fn_caller_session_is_live() via PG_CONTEXT inside fn_crash_cashout
+  --      without 28000 or 42501, and restores the engine's prior JWT claims.
   PERFORM set_config('request.jwt.claims',
                      jsonb_build_object('role', 'service_role')::text, true);
   PERFORM set_config('request.jwt.claim.sub', '', true);
   PERFORM set_config('request.jwt.claim.role', 'service_role', true);
 
-  v_res := public.fn_horse_diamond_spins(
-    v_horse_id,
-    'crash_cashout',
-    jsonb_build_object('round_id', gen_random_uuid(), 'multiplier_cents', 150)
-  );
-  IF COALESCE((v_res->>'ok')::boolean, true) IS NOT FALSE
-     OR v_res->>'error' IS DISTINCT FROM 'That Round Could Not Be Found' THEN
-    RAISE EXCEPTION 'fn_horse_diamond_spins active horse probe unexpected result: %', v_res;
-  END IF;
-  IF current_setting('request.jwt.claim.role', true) IS DISTINCT FROM 'service_role' THEN
-    RAISE EXCEPTION 'fn_horse_diamond_spins failed to restore caller role: got %',
-      current_setting('request.jwt.claim.role', true);
+  IF v_horse_id IS NOT NULL THEN
+    v_res := public.fn_horse_diamond_spins(
+      v_horse_id,
+      'crash_cashout',
+      jsonb_build_object('round_id', gen_random_uuid(), 'multiplier_cents', 150)
+    );
+    IF COALESCE((v_res->>'ok')::boolean, true) IS NOT FALSE
+       OR v_res->>'error' IS DISTINCT FROM 'That Round Could Not Be Found' THEN
+      RAISE EXCEPTION 'fn_horse_diamond_spins active horse probe unexpected result: %', v_res;
+    END IF;
+    IF current_setting('request.jwt.claim.role', true) IS DISTINCT FROM 'service_role' THEN
+      RAISE EXCEPTION 'fn_horse_diamond_spins failed to restore caller role: got %',
+        current_setting('request.jwt.claim.role', true);
+    END IF;
   END IF;
 
   -- 11d. Non-horse UUID is still refused by fn_horse_diamond_spins.
