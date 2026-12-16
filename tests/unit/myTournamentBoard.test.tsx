@@ -119,3 +119,21 @@ it('uses the existing favorite revision and scopes occupied seats to the player 
   await act(async () => result.current.toggle('event'));
   expect(fixture.toggle).toHaveBeenCalledWith('viewer', 'tournament', 'event', false, 7);
 });
+it('refreshes a visible ticket board on a ticket transfer without refreshing favorites', async () => {
+  const events = [event];
+  const { result, unmount } = renderHook(() => useMyTournamentBoard('viewer', events, true, []));
+  await waitFor(() => expect(result.current.tickets?.size).toBe(0));
+  fixture.held = [{ id: 'ticket', value: 15 }];
+  fixture.select.mockResolvedValue({ id: 'ticket' });
+  act(() => {
+    window.dispatchEvent(new Event('cashier-tickets-changed'));
+  });
+  await waitFor(() => expect(result.current.tickets?.get('event')).toBe('Entry'));
+  fixture.held = [];
+  act(() => {
+    window.dispatchEvent(new Event('cashier-tickets-changed'));
+  });
+  await waitFor(() => expect(result.current.tickets?.size).toBe(0));
+  expect(fixture.fetch).toHaveBeenCalledTimes(1);
+  unmount();
+});

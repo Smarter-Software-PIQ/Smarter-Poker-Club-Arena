@@ -150,3 +150,27 @@ describe('recurring event series', () => {
     await waitFor(() => expect(screen.getByText(/No Public Events/)).toBeVisible());
   });
 });
+
+it('keeps standings across page boundaries without ranking an incomplete month', async () => {
+  const events = Array.from({ length: 25 }, (_, i) => ({ ...completed, id: id(100 + i) }));
+  const winners = events.map((e) => ({ ...win, tournament_id: e.id }));
+  const month = answer(events);
+  from
+    .mockReturnValueOnce(answer(events))
+    .mockReturnValueOnce(month)
+    .mockReturnValueOnce(answer([]))
+    .mockReturnValueOnce(answer(winners.slice(0, 24)))
+    .mockReturnValueOnce(answer(winners.slice(24)))
+    .mockReturnValueOnce(answer(events.slice(24)))
+    .mockReturnValueOnce(answer(events, 26))
+    .mockReturnValueOnce(answer([]));
+  render(<SeriesPanel tournament={tournament} />);
+  fireEvent.click(screen.getByText(/Series Schedule/));
+  expect(await screen.findByText('25 Wins · 25 Top Three')).toBeVisible();
+  expect(month.eq).toHaveBeenCalledWith('schedule_id', tournament.schedule_id);
+  expect(month.eq).toHaveBeenCalledWith('is_private', false);
+  expect(month.is).toHaveBeenCalledWith('union_id', null);
+  fireEvent.click(screen.getByText('More Events'));
+  expect(await screen.findByText('Standings Unavailable.')).toBeVisible();
+  expect(screen.queryByText(/25 Wins/)).toBeNull();
+});

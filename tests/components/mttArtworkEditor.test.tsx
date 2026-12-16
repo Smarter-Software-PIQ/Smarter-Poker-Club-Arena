@@ -123,3 +123,18 @@ it('uses the verified upload UUID for a club code and keeps the selected art in 
     Array.from(container.querySelectorAll('.mtt-scene img'), (el) => el.getAttribute('src'))
   ).toEqual([imageUrl, imageUrl, imageUrl]);
 });
+
+it('can remove every custom layer to inherit the default after a branding refusal', async () => {
+  const onChange = vi.fn();
+  const { container } = render(
+    <MttArtworkEditor
+      tournament={tournament}
+      value={{ theme: 'major', feature: 52, frame: 6, includeGuarantee: true }}
+      onChange={onChange}
+      onBusy={vi.fn()}
+    />
+  );
+  fireEvent.click(container.querySelector('summary')!);
+  fireEvent.click(await screen.findByRole('button', { name: 'Clear All Artwork' }));
+  expect(onChange).toHaveBeenCalledWith({});
+});

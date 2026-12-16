@@ -109,4 +109,30 @@ CREATE TRIGGER guard_mtt_entry_destination BEFORE INSERT OR UPDATE OF satellite_
 FOR EACH ROW EXECUTE FUNCTION smarter_private.guard_mtt_entry_destination();
 CREATE TRIGGER require_mtt_entry_access BEFORE INSERT OR UPDATE OF user_id,tournament_id ON public.tournament_players
 FOR EACH ROW EXECUTE FUNCTION smarter_private.require_mtt_entry_access();
+-- @probe-for: public.create_private_mtt_request
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.create_private_mtt_request(gen_random_uuid(),'{}'::jsonb,gen_random_uuid(),gen_random_uuid());
+    RAISE EXCEPTION 'unauthenticated operation accepted';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM <> 'private_mtt_invalid_request' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
+-- @probe-for: public.mtt_entry_access
+DO $probe$
+BEGIN
+  BEGIN
+    PERFORM public.mtt_entry_access(gen_random_uuid(),NULL);
+    RAISE EXCEPTION 'unauthenticated operation accepted';
+  EXCEPTION WHEN insufficient_privilege THEN
+    IF SQLERRM <> 'not_authenticated' THEN RAISE; END IF;
+  END;
+  RAISE EXCEPTION 'probe-unwind';
+EXCEPTION WHEN raise_exception THEN
+  IF SQLERRM <> 'probe-unwind' THEN RAISE; END IF;
+END $probe$;
 COMMIT;

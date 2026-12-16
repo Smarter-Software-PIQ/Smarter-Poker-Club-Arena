@@ -2288,7 +2288,7 @@ export default function TableConfigPage({
                 when the capability registry says the platform runs multi-day
                 events; until then the honest status stays. There is no Total
                 Days field: the number of days is the number of rows. */}
-            {multiDayGate === 'available' || config.multiDayMtt ? (
+            {multiDayGate === 'available' ? (
               <>
                 <Toggle
                   label="Multi-Day MTT"
@@ -2296,7 +2296,7 @@ export default function TableConfigPage({
                   onChange={(v) => updateConfig('multiDayMtt', v)}
                   tooltip="The Event Bags At The End Of A Level And Resumes On A Later Day At The Time You Set"
                 />
-                {config.multiDayMtt && multiDayGate === 'available' && (
+                {config.multiDayMtt && (
                   <DayScheduleEditor
                     value={stagePlan}
                     onChange={setStagePlan}
@@ -2314,6 +2314,14 @@ export default function TableConfigPage({
                   </HelpPopover>
                 </span>
                 <span className="toggle-status off">NOT AVAILABLE YET</span>
+                {config.multiDayMtt && (
+                  <button
+                    type="button"
+                    onClick={() => setConfig((prev) => ({ ...prev, multiDayMtt: false }))}
+                  >
+                    Remove Multi-Day Plan
+                  </button>
+                )}
               </div>
             )}
             <NumberField

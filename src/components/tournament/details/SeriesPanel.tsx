@@ -174,7 +174,7 @@ function SeriesPage({
   if (snapshot === undefined) return <p role="status">Loading Series…</p>;
   if (!snapshot) return <div role="alert">Series Unavailable. {refresh}</div>;
   const { results, events, qualifiers, completed } = snapshot;
-  const hasPages = page > 0 || snapshot.more;
+
   const leader = results?.standings[0];
   return (
     <>
@@ -189,8 +189,8 @@ function SeriesPage({
               Rules. Satellites Link To The Events They Qualify For.
             </p>
             <p>
-              Standings Count Recorded Wins, Then Top-Three Finishes, For Completed Events Shown{' '}
-              {hasPages ? 'On This Page' : 'This Month'}. Equal Records Share A Place.
+              Standings Count Recorded Wins, Then Top-Three Finishes, For Completed Events This
+              Month. Equal Records Share A Place.
             </p>
             <h4>Standings</h4>
             {!results ? (

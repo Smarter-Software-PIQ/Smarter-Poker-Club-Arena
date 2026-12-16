@@ -302,7 +302,9 @@ BEGIN
     -- settlement/reconciliation from a presentation request. Non-staff get null.
     IF public.fn_is_platform_admin() IS TRUE THEN
       SELECT jsonb_build_object('asOf',statement_timestamp(),
-        'openTournamentAlerts',count(t.id),'missedScheduleAlerts',count(s.id))
+        'openTournamentAlerts',count(t.id),'missedScheduleAlerts',count(s.id),
+        'entryAlerts',count(t.id) FILTER(WHERE a.source ~* '(registration|register|(^|[._:])entry([._:]|$))'),
+        'overlayAlerts',count(t.id) FILTER(WHERE a.source LIKE 'HorseOverlayGuard.%'))
       INTO health
       FROM public.financial_alerts a
       LEFT JOIN public.tournaments t ON t.id=CASE
@@ -322,7 +324,18 @@ BEGIN
       WITH items(kind,id,name,artwork,schedule_id,start_time,facts) AS (
         SELECT 'event',t.id,t.name,t.mtt_artwork,t.schedule_id,t.start_time,
           jsonb_build_object('guaranteedPrize',t.guaranteed_prize,'buyInAmount',t.buy_in_amount,
-            'buyInFee',t.buy_in_fee,'gameType',t.game_type,'isPrivate',t.is_private,'status',t.status,'active',true)
+            'buyInFee',t.buy_in_fee,'gameType',t.game_type,
+            -- Never disclose a different scope's target identity or its state.
+            'satelliteLink',CASE WHEN t.satellite_target_id IS NOT NULL OR t.satellite_target IS NOT NULL
+                OR lower(t.variant::text)='satellite' OR t.format_contract::text='seat-first-satellite-v1' THEN
+              CASE WHEN t.satellite_target_id IS NOT NULL AND t.satellite_target IS NOT NULL
+                  AND t.satellite_target_id<>t.satellite_target THEN 'conflict'
+              WHEN EXISTS(SELECT 1 FROM public.tournaments dest WHERE dest.id=COALESCE(t.satellite_target_id,t.satellite_target)
+                AND dest.id<>t.id AND dest.club_id=p_club AND dest.union_id IS NOT DISTINCT FROM p_union
+                AND upper(dest.status::text) NOT IN ('CANCELLED','CANCELED','ABORTED','COMPLETED','COMPLETING')
+                AND dest.start_time>t.start_time) THEN 'linked'
+              ELSE 'review' END END,
+            'isPrivate',t.is_private,'status',t.status,'active',true)
         FROM public.tournaments t
         WHERE t.club_id=p_club AND t.union_id IS NOT DISTINCT FROM p_union
           AND t.tournament_type::text IN ('MTT','XMTT')

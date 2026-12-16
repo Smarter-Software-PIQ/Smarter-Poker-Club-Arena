@@ -132,6 +132,7 @@ const ALIASES: Record<string, string> = {
   tournament_resumed: 'tournament_starting',
   tournament_cash: 'tournament_starting',
   tournament_reminder_15m: 'tournament_starting',
+  tournament_reminder_2m: 'tournament_starting',
   trivia_nightly_reminder: 'tournament_starting',
   trivia_round_open: 'tournament_starting',
   trivia_nightly_invite: 'nightly_invites',

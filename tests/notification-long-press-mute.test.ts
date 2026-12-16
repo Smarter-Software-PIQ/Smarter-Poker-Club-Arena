@@ -12,6 +12,12 @@ const read = (rel: string) => fs.readFileSync(path.join(ROOT, rel), 'utf8');
 
 describe('Club Arena long-press notification type mute', () => {
   it('resolves production notification types to canonical push-types keys and labels', () => {
+    for (const type of ['tournament_reminder_15m', 'tournament_reminder_2m']) {
+      expect(resolveNotificationMuteTarget({ type })).toEqual({
+        key: 'tournament_starting',
+        label: 'Tournament Starting',
+      });
+    }
     expect(resolveNotificationMuteTarget({ type: 'club_invite_joined' })).toEqual({
       key: 'club_announcement',
       label: 'Club Announcements',

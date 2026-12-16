@@ -351,5 +351,9 @@ it('does not downgrade a staged draft to one day when readiness is lost', async 
   expect(toast.error).toHaveBeenCalledWith(expect.stringMatching(/Multi-Day Play Is Unavailable/));
   expect(create).not.toHaveBeenCalled();
   expect(upsert).not.toHaveBeenCalled();
-  expect(screen.getByRole('switch', { name: 'Multi-Day MTT' })).toBeChecked();
+  expect(screen.queryByRole('switch', { name: 'Multi-Day MTT' })).toBeNull();
+  const remove = screen.getByRole('button', { name: 'Remove Multi-Day Plan' });
+  fireEvent.click(remove);
+  expect(screen.queryByRole('button', { name: 'Remove Multi-Day Plan' })).toBeNull();
+  expect(create).not.toHaveBeenCalled();
 });

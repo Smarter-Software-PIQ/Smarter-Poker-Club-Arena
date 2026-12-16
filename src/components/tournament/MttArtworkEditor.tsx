@@ -1,3 +1,5 @@
+import { motionLayers } from './mttStyles';
+import { featuredObjects, objectName } from './mttObjects';
 import { useUserStore } from '../../stores/useUserStore';
 import { mttTitle } from '../../utils/mttTitle';
 import { useEffect, useRef, useState } from 'react';
@@ -275,6 +277,11 @@ export function MttArtworkEditor({
             >
               Automatic Artwork
             </button>
+            {Object.keys(value).length > 0 && (
+              <button type="button" onClick={() => onChange({})}>
+                Clear All Artwork
+              </button>
+            )}
             {warning && (
               <p role="alert">
                 Check The Title Against The Current Guarantee. Enable Automatic Guarantee Text To
@@ -343,6 +350,31 @@ export function MttArtworkEditor({
             </label>
             <details>
               <summary>Design Layers</summary>
+              <details className="mtt-objects">
+                <summary>
+                  Featured Object · {value.feature ? objectName(value.feature - 1) : 'None'}
+                </summary>
+                <button
+                  type="button"
+                  onClick={() => onChange(artworkDraft({ ...value, feature: undefined }))}
+                >
+                  Remove Object
+                </button>
+                <div className="mtt-objects-grid">
+                  {featuredObjects.map((src, i) => (
+                    <button
+                      key={src}
+                      type="button"
+                      title={objectName(i)}
+                      aria-label={objectName(i)}
+                      aria-pressed={value.feature === i + 1}
+                      onClick={() => onChange(artworkDraft({ ...value, feature: i + 1 }))}
+                    >
+                      <img src={src} alt="" loading="lazy" decoding="async" />
+                    </button>
+                  ))}
+                </div>
+              </details>
               <div className="mtt-style-controls">
                 <label>
                   Artwork Rotation
@@ -371,6 +403,7 @@ export function MttArtworkEditor({
                   </select>
                 </label>
                 {(Object.keys(controls) as (keyof typeof controls)[]).map((field) => {
+                  if (field === 'feature') return null;
                   const [min, max] = controls[field];
                   const n =
                     value[field] ?? (field === 'scale' ? 100 : field === 'focal' ? 32 : min);
@@ -381,13 +414,15 @@ export function MttArtworkEditor({
                           frame: 'Frame',
                           light: 'Lighting',
                           typeface: 'Title Style',
-                          feature: 'Featured Medallion',
                           focal: 'Image Position',
                           scale: 'Title Size',
                           motion: 'Motion (0 Is Off)',
                         }[field]
                       }{' '}
-                      · {value[field] ?? 'Auto'}
+                      ·{' '}
+                      {field === 'motion' && value.motion
+                        ? motionLayers(value.motion)?.label
+                        : (value[field] ?? 'Auto')}
                       <input
                         type="range"
                         min={min}

@@ -146,6 +146,10 @@ it('changes the registration batch when the viewer changes', async () => {
   const view = render(<Page />);
   await settle();
   expect(screen.getByTestId('event')).toHaveTextContent('club-a:true');
+  expect(screen.getByRole('link', { name: 'Tournament Reminders' })).toHaveAttribute(
+    'href',
+    '/settings?tab=notifications'
+  );
   state.user = 'viewer-b';
   view.rerender(<Page />);
   await settle();

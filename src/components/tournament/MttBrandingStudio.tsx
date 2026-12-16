@@ -1,4 +1,8 @@
-import { useRef, useState } from 'react';
+import { MttScheduleCopy } from './MttScheduleCopy';
+import { MttBrandingPolicy } from './MttBrandingPolicy';
+import type { BrandingPolicy } from '../../services/mttBrandingPolicy';
+import { useUserStore } from '../../stores/useUserStore';
+import { useMemo, useRef, useState } from 'react';
 import {
   applyBranding,
   brandingTargets,
@@ -10,87 +14,28 @@ import {
 } from '../../services/mttBranding';
 import { resolveClubUUID } from '../../utils/clubIdResolver';
 import { artworkDraft, type MttArtworkDraft } from '../../lib/mttArtworkDraft';
-import { MttArtwork, resolveMttTheme } from './MttArtwork';
+import { MttArtwork } from './MttArtwork';
+import { key, studioEvent } from './mttStudioInspection';
+import { useStudioInspection } from './useStudioInspection';
 import { MttArtworkEditor } from './MttArtworkEditor';
 import { MttExport, ScheduleExport } from './MttExport';
 import './MttBrandingStudio.css';
 
 const days = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
-const key = (row: BrandingItem) => row.kind + ':' + row.id;
-export function studioEvent(
-  row: BrandingItem,
-  club_id: string,
-  art = row.art,
-  union_id?: string | null
-) {
-  return {
-    ...row,
-    club_id,
-    union_id,
-    is_private: row.isPrivate,
-    mtt_artwork: art,
-    buy_in_amount: row.buyInAmount,
-    buy_in_fee: row.buyInFee,
-    guaranteed_prize: row.guaranteedPrize,
-    game_type: row.gameType,
-    start_time: row.startTime,
-  };
-}
-export function studioIssues(items: BrandingItem[]) {
-  const concerns = new Map<string, string[]>(),
-    slots = new Map<string, string>(),
-    images = new Map<string, string>();
-  const flag = (k: string, text: string) =>
-    concerns.set(k, [...new Set([...(concerns.get(k) ?? []), text])]);
-  for (const row of items) {
-    const k = key(row);
-    if (!row.name.trim()) flag(k, 'Missing Name');
-    if (row.kind === 'event' && (!row.startTime || !Number.isFinite(Date.parse(row.startTime))))
-      flag(k, 'Check Start Time');
-    if (row.kind === 'schedule' && !row.active) flag(k, 'Paused');
-    if (row.kind === 'schedule' && !row.wallTimes?.length && !row.intervalMinutes)
-      flag(k, 'Missing Start Times');
-    const title = row.name.match(/([\d,.]+)\s*([km])(?:\s*gtd)?(?:\s*\([^)]+\))?$/i);
-    if (
-      !row.art.includeGuarantee &&
-      title &&
-      row.guaranteedPrize != null &&
-      Number(title[1].replace(/,/g, '')) * (title[2].toLowerCase() === 'm' ? 1e6 : 1000) !==
-        row.guaranteedPrize
-    )
-      flag(k, 'Check Title Amount');
-    const image = row.art.imageUrl ?? resolveMttTheme(studioEvent(row, '')).id;
-    const nameslot = [
-      row.name.toLowerCase(),
-      row.startTime,
-      row.daysOfWeek,
-      row.wallTimes,
-      row.timeZone,
-    ].join('|');
-    for (const [map, value, label] of [
-      [slots, nameslot, 'Same Name And Time'],
-      [images, image, 'Shared Image'],
-    ] as const) {
-      const other = map.get(value);
-      if (other) {
-        flag(k, label);
-        flag(other, label);
-      }
-      map.set(value, k);
-    }
-  }
-  return concerns;
-}
-export function MttBrandingStudio({
-  clubId,
-  unionId,
-  onSaved,
-}: {
+type StudioProps = {
   clubId: string;
   unionId?: string | null;
   onSaved?: (items: BrandingItem[]) => void;
-}) {
+};
+
+export function MttBrandingStudio(props: StudioProps) {
+  const viewer = useUserStore((state) => state.user?.id);
+  return <ScopedStudio key={JSON.stringify([props.clubId, props.unionId, viewer])} {...props} />;
+}
+
+function ScopedStudio({ clubId, unionId, onSaved }: StudioProps) {
   const [snapshot, setSnapshot] = useState<BrandingSnapshot | null>(null);
+  const [policy, setPolicy] = useState<BrandingPolicy | null>(null);
   const [scope, setScope] = useState<BrandingScope | null>(null);
   const [selection, setSelection] = useState<string[]>([]);
   const [day, setDay] = useState('');
@@ -101,8 +46,26 @@ export function MttBrandingStudio({
     [uploading, setUploading] = useState(false);
   const lock = useRef(false);
   const items = snapshot?.items ?? [];
-  const targets = items.filter((item) => item.kind === 'schedule' || item.kind === 'event');
-  const issues = studioIssues(targets);
+  const board = useRef<HTMLDivElement>(null);
+  const [revision, setRevision] = useState(0);
+  const [prioritize, setPrioritize] = useState(false);
+  const targets = useMemo(
+    () => snapshot?.items.filter((item) => item.kind === 'event' || item.kind === 'schedule') ?? [],
+    [snapshot]
+  );
+  const previews = useMemo(
+    () => targets.map((row) => (selection.includes(key(row)) ? { ...row, art: draft } : row)),
+    [targets, selection, draft]
+  );
+  const { issues, checked, measured } = useStudioInspection(
+    previews,
+    snapshot ? scope : null,
+    board,
+    day
+  );
+  const alerts = new Map<string, number>();
+  for (const labels of issues.values())
+    for (const label of labels) alerts.set(label, (alerts.get(label) ?? 0) + 1);
   const filtered = targets.filter(
     (item) =>
       !day ||
@@ -110,6 +73,7 @@ export function MttBrandingStudio({
         ? item.daysOfWeek?.includes(Number(day))
         : new Date(item.startTime ?? '').getDay() === Number(day))
   );
+  if (prioritize) filtered.sort((a, b) => Number(issues.has(key(b))) - Number(issues.has(key(a))));
   const selected = targets.filter((item) => selection.includes(key(item)));
   const anchor = selected[0] ?? filtered[0];
   const defaults = items.find((item) => item.kind === 'default');
@@ -128,7 +92,10 @@ export function MttBrandingStudio({
         await write(context);
       }
       const next = await loadBranding(context);
+      setPolicy(null);
       setSnapshot(next);
+      // A deliberate library reload retries failed images, including a repaired URL.
+      setRevision((value) => value + 1);
       setScope(context);
       setSelection([]);
       if (write) {
@@ -166,6 +133,14 @@ export function MttBrandingStudio({
         <p role="status">{busy ? 'Checking Current Records…' : status}</p>
         {scope && snapshot && (
           <>
+            <MttBrandingPolicy
+              key={revision}
+              scope={scope}
+              defaultVersion={defaults?.version ?? '0'}
+              disabled={blocked}
+              onChange={setPolicy}
+            />
+            <MttScheduleCopy scope={scope} />
             <h3>Schedule Health</h3>
             <ScheduleExport
               events={targets
@@ -175,16 +150,63 @@ export function MttBrandingStudio({
             <p>
               {targets.length} Editable Events And Schedules · {issues.size} To Review
             </p>
+            <section className="mtt-studio-inspection" aria-label="Artwork Inspection">
+              <strong>
+                {selection.length
+                  ? 'Including ' +
+                    selection.length +
+                    (selection.length === 1 ? ' Draft Preview' : ' Draft Previews')
+                  : 'Saved Artwork'}
+              </strong>
+              <p role="status">
+                {checked === undefined
+                  ? 'Checking Images…'
+                  : checked +
+                    (checked === 1 ? ' Unique Image Checked' : ' Unique Images Checked')}{' '}
+                · {measured} Of {filtered.length} Shown Layouts Measured
+              </p>
+              {alerts.size > 0 && (
+                <ul>
+                  {Array.from(alerts, ([label, count]) => (
+                    <li key={label}>
+                      {label} <strong>{count}</strong>
+                    </li>
+                  ))}
+                </ul>
+              )}
+              <p>
+                Shared Images May Be Intentional For A Series. Crop, Brightness And Detail Warnings
+                Are Estimates. Check Each Flagged Preview Before Publishing.
+              </p>
+              <button
+                type="button"
+                disabled={blocked}
+                aria-pressed={prioritize}
+                onClick={() => setPrioritize(!prioritize)}
+              >
+                Show Review Items First
+              </button>
+            </section>
             {snapshot.health ? (
               <p>
                 Linked Open Alerts Only · {snapshot.health.openTournamentAlerts} Tournament ·{' '}
                 {snapshot.health.missedScheduleAlerts} Schedule ·{' '}
+                {snapshot.health.entryAlerts != null && snapshot.health.overlayAlerts != null && (
+                  <>
+                    {snapshot.health.entryAlerts} Entry Or Registration ·{' '}
+                    {snapshot.health.overlayAlerts} Overlay ·{' '}
+                  </>
+                )}
                 {new Date(snapshot.health.asOf).toLocaleString()}. Full Reconciliation Requires The
                 Financial Console.
               </p>
             ) : (
               <p>Financial Alerts Unavailable For This Session.</p>
             )}
+            <p>
+              Check Satellite Links Outside This Scope Manually. Unreported Failures And Downloaded
+              Files Cannot Be Checked Here.
+            </p>
             <p>
               Event Days Use Local Time. Recurring Rules Use The Schedule Time Zone. Completed And
               Protected Events Stay Unchanged.
@@ -216,9 +238,9 @@ export function MttBrandingStudio({
             <button type="button" disabled={blocked} onClick={() => setSelection([])}>
               Clear Selection
             </button>
-            <div className="mtt-studio-board">
+            <div className="mtt-studio-board" ref={board}>
               {filtered.map((row) => (
-                <article key={key(row)}>
+                <article key={revision + key(row)} data-preview={key(row)}>
                   <label>
                     <input
                       type="checkbox"
@@ -247,14 +269,22 @@ export function MttBrandingStudio({
                     {row.startTime
                       ? new Date(row.startTime).toLocaleString()
                       : [
-                          row.daysOfWeek?.map((i) => days[i].slice(0, 3)).join(' '),
+                          row.daysOfWeek
+                            ?.map((i) => days[i]?.slice(0, 3) ?? 'Unknown Day')
+                            .join(' '),
                           row.wallTimes?.join(', '),
                           row.timeZone,
                         ]
                           .filter(Boolean)
                           .join(' · ')}
                   </p>
-                  <p>{issues.get(key(row))?.join(' · ')}</p>
+                  {issues.has(key(row)) && (
+                    <ul className="mtt-studio-findings" aria-label="Review Findings">
+                      {issues.get(key(row))?.map((label) => (
+                        <li key={label}>{label}</li>
+                      ))}
+                    </ul>
+                  )}
                   <button
                     type="button"
                     disabled={blocked}
@@ -320,7 +350,7 @@ export function MttBrandingStudio({
             </label>
             <button
               type="button"
-              disabled={blocked || !name.trim()}
+              disabled={blocked || !policy?.canEdit || !name.trim()}
               onClick={() => void run((s) => saveDesign(s, name, draft))}
             >
               Save New Design
@@ -328,7 +358,7 @@ export function MttBrandingStudio({
             {defaults && (
               <button
                 type="button"
-                disabled={blocked}
+                disabled={blocked || !policy?.canEdit || policy.locked}
                 onClick={() => void run((s) => saveDesign(s, defaults.name, draft, defaults))}
               >
                 Set Default For New Events
@@ -337,7 +367,13 @@ export function MttBrandingStudio({
             <p>Selected Cards Preview The Draft. Review The Selection Before Applying.</p>
             <button
               type="button"
-              disabled={blocked || !selected.length || selected.length > 250}
+              disabled={
+                blocked ||
+                !policy?.canEdit ||
+                policy.locked ||
+                !selected.length ||
+                selected.length > 250
+              }
               onClick={() => void run((s) => applyBranding(s, selected, draft))}
             >
               Apply Artwork To {selected.length} Selected

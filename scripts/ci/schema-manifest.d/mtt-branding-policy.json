@@ -1,0 +1,23 @@
+{
+  "_owner": "Migration 20261216175525. Owner controls for tournament branding.",
+  "tables": ["smarter_private.mtt_branding_policies"],
+  "functions": [
+    "mtt_branding_policy",
+    "smarter_private.mtt_branding_owner",
+    "smarter_private.enforce_mtt_branding",
+    "smarter_private.guard_mtt_design"
+  ],
+  "columns": {
+    "smarter_private.mtt_branding_policies": [
+      "id",
+      "club_id",
+      "union_id",
+      "actor_id",
+      "changed_at",
+      "previous",
+      "locked",
+      "editors",
+      "default_version"
+    ]
+  }
+}

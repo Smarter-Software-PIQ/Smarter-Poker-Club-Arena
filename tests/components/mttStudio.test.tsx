@@ -2,11 +2,8 @@ import { afterEach, expect, it, vi } from 'vitest';
 import { cleanup, render, screen, fireEvent } from '@testing-library/react';
 import * as clubs from '../../src/utils/clubIdResolver';
 import * as service from '../../src/services/mttBranding';
-import {
-  MttBrandingStudio,
-  studioEvent,
-  studioIssues,
-} from '../../src/components/tournament/MttBrandingStudio';
+import { MttBrandingStudio } from '../../src/components/tournament/MttBrandingStudio';
+import { studioEvent, studioIssues } from '../../src/components/tournament/mttStudioInspection';
 import {
   MttExport,
   publicSchedule,
@@ -15,6 +12,19 @@ import {
   renderSchedule,
 } from '../../src/components/tournament/MttExport';
 import { MttArtworkEditButton } from '../../src/components/tournament/MttArtworkEditor';
+vi.mock('../../src/services/mttBrandingPolicy', () => ({
+  brandingPolicy: async () => ({
+    version: '0',
+    defaultVersion: '1',
+    hasDefault: true,
+    canEdit: true,
+    locked: false,
+    editors: null,
+    owner: false,
+    staff: [],
+    history: [],
+  }),
+}));
 const clubId = '11111111-1111-4111-8111-111111111111';
 const row: service.BrandingItem = {
   kind: 'event',

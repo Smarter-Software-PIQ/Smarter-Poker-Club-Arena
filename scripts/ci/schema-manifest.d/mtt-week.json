@@ -1,0 +1,20 @@
+{
+  "_owner": "Migration 20261216175850. Copy weekly rules and record confirmed, scoped activation.",
+  "functions": ["copy_mtt_week", "smarter_private.mtt_week_eligible"],
+  "tables": ["smarter_private.mtt_week_copies"],
+  "columns": {
+    "smarter_private.mtt_week_copies": [
+      "schedule_id",
+      "source_id",
+      "club_id",
+      "union_id",
+      "copied_by",
+      "copied_at",
+      "copied_version",
+      "activated_by",
+      "activated_at",
+      "previous_times",
+      "active_times"
+    ]
+  }
+}

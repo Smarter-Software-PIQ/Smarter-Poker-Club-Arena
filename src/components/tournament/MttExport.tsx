@@ -1,3 +1,4 @@
+import { featuredObjects } from './mttObjects';
 import { tournamentRowUnitCents } from './details/types';
 import { moneyAdjectiveAtUnit } from '../../utils/format';
 import { useEffect, useRef, useState } from 'react';
@@ -144,6 +145,11 @@ export async function renderPromo(t: Event, format: Format) {
       logo.width * k,
       logo.height * k
     );
+  }
+  if (design.feature) {
+    const emblem = await loadImage(featuredObjects[design.feature - 1]);
+    const size = u * 0.27;
+    ctx.drawImage(emblem, (width - size) / 2, height * 0.32 - size / 2, size, size);
   }
   const [name, prize, game, time] = promoLines(t);
   draw(name.toUpperCase(), 0.55, 0.094, rim);
@@ -305,6 +311,12 @@ export async function renderSchedule(rows: Event[], span: 1 | 7, page: number) {
       loadImage(artworkImage(t, artworkDraft(t.mtt_artwork).imageUrl) ?? resolveMttTheme(t).src)
     )
   );
+  const emblems = await Promise.all(
+    visible.map((t) => {
+      const n = artworkDraft(t.mtt_artwork).feature;
+      return n ? loadImage(featuredObjects[n - 1]) : null;
+    })
+  );
   visible.forEach((row, i) => {
     const x = 32 + tile * (i % columns),
       y = 108 + Math.floor(i / columns) * h;
@@ -328,6 +340,8 @@ export async function renderSchedule(rows: Event[], span: 1 | 7, page: number) {
     bg.addColorStop(0.5, '#0a1930');
     ctx.fillStyle = bg;
     ctx.fillRect(x, y, w, h);
+    const emblem = emblems[i];
+    if (emblem) ctx.drawImage(emblem, x + w * 0.15 - h * 0.35, y + h * 0.11, h * 0.7, h * 0.7);
     ctx.strokeStyle = '#adcdeb';
     ctx.lineWidth = 4;
     ctx.strokeRect(x, y, w, h - 10);

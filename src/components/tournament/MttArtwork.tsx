@@ -1,7 +1,16 @@
+import { featuredObjects } from './mttObjects';
 import { tournamentRowUnitCents } from './details/types';
 import { moneyWordAtUnit } from '../../utils/format';
 import { artworkDraft } from '../../lib/mttArtworkDraft';
-import { categories, sceneStyle, themedCategory, eventClock, sceneSeed } from './mttStyles';
+import {
+  automaticMotion,
+  motionLayers,
+  categories,
+  sceneStyle,
+  themedCategory,
+  eventClock,
+  sceneSeed,
+} from './mttStyles';
 import { mttTitle } from '../../utils/mttTitle';
 export { mttTitle };
 import { DEFAULT_SUPABASE_ORIGIN } from '../../lib/storageUrl';
@@ -157,6 +166,7 @@ export function MttArtwork({
     theme = resolveMttTheme(t),
     title = mttTitle(t);
   const art = artworkDraft(t.mtt_artwork ?? t.mttArtwork);
+  const feature = art.feature && featuredObjects[art.feature - 1];
   const custom = artworkImage(t, art.imageUrl);
   const [failed, setFailed] = useState<string[]>([]);
   const fail = (src: string) => setFailed((prev) => (prev.includes(src) ? prev : [...prev, src]));
@@ -167,20 +177,36 @@ export function MttArtwork({
   const [visible, setVisible] = useState(false);
   const date = eventClock(t);
   const status = t.on_break ? 'break' : String(t.status ?? '').toLowerCase();
-  const motion = art.motion ?? (status === 'running' || status === 'registering' ? 1 : 0);
+  const motion = ['break', 'cancelled', 'canceled'].includes(status)
+    ? 0
+    : (art.motion ?? automaticMotion(status, t));
+  const layers = visible ? motionLayers(motion) : undefined;
   useEffect(() => {
+    setVisible(false);
     const el = ref.current;
     if (
       !motion ||
       !el ||
       typeof IntersectionObserver === 'undefined' ||
       navigator.hardwareConcurrency <= 2 ||
-      window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+      (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData
     )
       return;
-    const observer = new IntersectionObserver(([state]) => setVisible(state.isIntersecting));
+    const preference = window.matchMedia?.('(prefers-reduced-motion: reduce)');
+    let intersecting = false;
+    const update = () => setVisible(intersecting && !preference?.matches && !document.hidden);
+    const observer = new IntersectionObserver(([state]) => {
+      intersecting = state.isIntersecting;
+      update();
+    });
+    preference?.addEventListener?.('change', update);
+    document.addEventListener('visibilitychange', update);
     observer.observe(el);
-    return () => observer.disconnect();
+    return () => {
+      preference?.removeEventListener?.('change', update);
+      document.removeEventListener('visibilitychange', update);
+      observer.disconnect();
+    };
   }, [motion]);
   const guarantee = Number(t.guaranteed_prize ?? t.guaranteedPrize);
   const game = gameTypeLabel(String(t.game_type ?? t.gameType ?? ''));
@@ -205,9 +231,7 @@ export function MttArtwork({
       ref={ref}
       data-stage={status}
       style={sceneStyle(art, date, status)}
-      data-motion={
-        motion && visible ? ['glint', 'glow', 'spark'][Math.floor((motion - 1) / 10)] : undefined
-      }
+      data-motion={layers?.highlight}
       data-frame={art.frame ?? (art.accent ? 1 : undefined)}
       data-light={art.light}
       data-season={art.rotation === 'season' || undefined}
@@ -225,14 +249,17 @@ export function MttArtwork({
           </span>
         ) : null;
       })}
-      {art.feature && (
-        <span
-          className="mtt-medallion"
-          aria-hidden="true"
-          style={{ backgroundImage: 'url(' + MTT_THEMES[art.feature - 1]?.src + ')' }}
-        />
+      {feature && !failed.includes(feature) && (
+        <span className="mtt-medallion" aria-hidden="true">
+          <img
+            alt=""
+            src={feature}
+            loading={variant === 'card' ? 'lazy' : 'eager'}
+            decoding="async"
+            onError={() => fail(feature)}
+          />
+        </span>
       )}
-
       {url && !failed.includes(url) && (
         <img
           key={url}
@@ -244,6 +271,7 @@ export function MttArtwork({
           onError={() => fail(url)}
         />
       )}
+      {layers && <span aria-hidden="true" className="mtt-overlay" data-effect={layers.overlay} />}
       <span className="mtt-scene-copy">
         {children ?? (
           <>

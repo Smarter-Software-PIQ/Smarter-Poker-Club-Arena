@@ -21,7 +21,7 @@ CREATE TABLE public.tournament_schedules (id uuid PRIMARY KEY, club_id uuid, uni
  days_of_week integer[] DEFAULT '{0,3}',start_times_utc text[] DEFAULT '{09:00}', time_zone text, interval_minutes integer);
 CREATE TABLE public.tournaments (id uuid PRIMARY KEY, club_id uuid, union_id uuid, schedule_id uuid,
  tournament_type text default 'MTT', status text default 'REGISTERING', buy_in_amount numeric default 35,name text DEFAULT 'Event',start_time timestamptz DEFAULT now(),
- guaranteed_prize numeric DEFAULT 700,buy_in_fee numeric DEFAULT 3.5,game_type text DEFAULT 'NLH',is_private boolean DEFAULT false);
+ guaranteed_prize numeric DEFAULT 700,buy_in_fee numeric DEFAULT 3.5,game_type text DEFAULT 'NLH',satellite_target_id uuid,satellite_target uuid,variant text,format_contract text,is_private boolean DEFAULT false);
 CREATE TABLE smarter_private.tournament_create_receipts (tournament_id uuid PRIMARY KEY, club_id uuid, actor_id uuid, payload jsonb);
 INSERT INTO tournaments(id,club_id) VALUES('00000000-0000-0000-0000-000000000003','00000000-0000-0000-0000-000000000001');
 \ir ../../supabase/migrations/20261216160236_scope_mtt_artwork_to_tournament_and_schedule.sql
@@ -215,7 +215,7 @@ BEGIN
  snapshot:=public.manage_mtt_branding(club,league,load_request);
  ASSERT snapshot->'health'='null'::jsonb;
  INSERT INTO public.financial_alerts VALUES
-    ('Tournament.alert',false,jsonb_build_object('tournament_id',booking,'private_data','hidden')),
+    ('fn_uncollected_entry_check',false,jsonb_build_object('tournament_id',booking,'private_data','hidden')),
     ('Tournament.alert',true,jsonb_build_object('tournament_id',booking)),
     ('Tournament.alert',false,jsonb_build_object('tournament_id',solo)),
     ('Tournament.alert',false,'{"tournament_id":"malformed"}'),
@@ -224,6 +224,11 @@ BEGIN
  snapshot:=public.manage_mtt_branding(club,league,load_request);
  ASSERT snapshot->'health' @> '{"openTournamentAlerts":1,"missedScheduleAlerts":1}'::jsonb;
  ASSERT snapshot::text NOT LIKE '%private_data%';
+ ASSERT snapshot->'health' @> '{"entryAlerts":1,"overlayAlerts":0}'::jsonb;
+ UPDATE tournaments SET variant='satellite',satellite_target_id=solo WHERE id=booking;
+ ASSERT EXISTS(SELECT FROM jsonb_array_elements(public.manage_mtt_branding(club,league,load_request)->'items') r
+    WHERE r->>'id'=booking::text AND r->>'satelliteLink'='review' AND r::text NOT LIKE '%'||solo::text||'%');
+ UPDATE tournaments SET variant=NULL,satellite_target_id=NULL WHERE id=booking;
  PERFORM set_config('test.staff','false',false);
  ASSERT NOT EXISTS(SELECT FROM jsonb_array_elements(snapshot->'history') r WHERE r->>'id'=solo::text);
  ASSERT EXISTS(SELECT FROM jsonb_array_elements(snapshot->'items') r WHERE r->>'name'='Night');
@@ -310,7 +315,7 @@ BEGIN
 END $$;
 
 -- The private entry door shares the original creation receipt, never the artwork.
-ALTER TABLE public.tournaments ADD satellite_target_id uuid, ADD satellite_target uuid;
+
 CREATE TABLE public.tournament_players(tournament_id uuid, user_id uuid);
 CREATE FUNCTION public.fn_ca_house_board_allows_automation(uuid) RETURNS boolean LANGUAGE sql AS $$ SELECT false $$;
 CREATE FUNCTION public.fn_create_tournament_request(p_club_id uuid,p_config jsonb,p_request_id uuid,p_actor_id uuid)
@@ -322,6 +327,7 @@ BEGIN
   END IF;
   RETURN jsonb_build_object('success',true,'tournament_id',p_request_id);
 END $$;
+SET test.live='false';
 \ir ../../supabase/migrations/20261216174519_scoped_mtt_private_entry_access.sql
 SET test.live='true';
 SET test.actor='00000000-0000-0000-0000-000000000001';
