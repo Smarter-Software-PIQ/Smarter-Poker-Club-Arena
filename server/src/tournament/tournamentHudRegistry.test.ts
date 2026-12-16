@@ -360,7 +360,7 @@ describe('Item #14b: tournamentHudRegistry — shared public tournament_hud_snap
       tableId: 'tbl-1',
       tableInfo: { tournament_id: 't-engine' },
       hub: { hasSubscribers: () => true },
-      lastActionAcceptedAtMs: Date.now(),
+      lastActionAcceptedAtMs: 1_700_000_000_000,
       broadcastCurrentState: broadcastMock,
     });
     expect(broadcastMock).not.toHaveBeenCalled();
