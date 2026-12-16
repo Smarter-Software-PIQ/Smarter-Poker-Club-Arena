@@ -404,8 +404,14 @@ export function readCachedSettings(userId: string | null | undefined): UserTable
  * is never served a stale row. There is no TTL to tune and no invalidation to
  * forget, because nothing is retained.
  */
-const settingsRowQuery = (userId: string) =>
-  supabase.from('user_table_settings').select('*').eq('user_id', userId).maybeSingle();
+const settingsRowQuery = (userId: string, signal?: AbortSignal) => {
+  const base = supabase.from('user_table_settings').select('*').eq('user_id', userId);
+  const withSignal =
+    signal && typeof (base as { abortSignal?: unknown }).abortSignal === 'function'
+      ? (base as unknown as { abortSignal: (s: AbortSignal) => typeof base }).abortSignal(signal)
+      : base;
+  return withSignal.maybeSingle();
+};
 
 type SettingsRowResult = Awaited<ReturnType<typeof settingsRowQuery>>;
 
@@ -413,29 +419,48 @@ const settingsReadRevisions = new WeakMap<Promise<SettingsRowResult>, number>();
 const inFlightSettingsReads = new Map<string, Promise<SettingsRowResult>>();
 export const SETTINGS_READ_TIMEOUT_MS = 8_000;
 
-export function fetchUserTableSettingsRow(userId: string): Promise<SettingsRowResult> {
-  const existing = inFlightSettingsReads.get(userId);
-  if (existing) return existing;
+function isTransientPostgresReadError(err: unknown): boolean {
+  if (!err || typeof err !== 'object') return false;
+  const code = String((err as { code?: unknown }).code ?? '');
+  return code === '57014' || code === '55P03';
+}
 
+function runSingleSettingsReadAttempt(userId: string): Promise<SettingsRowResult> {
+  const controller = new AbortController();
   // `Promise.resolve` because a PostgREST builder is a THENABLE, not a Promise:
   // it has `.then` but no `.catch`/`.finally`, so it cannot be stored or awaited
   // as one. Resolving it once gives a real Promise that many callers can await.
-  const request = Promise.resolve(settingsRowQuery(userId));
+  const request = Promise.resolve(settingsRowQuery(userId, controller.signal));
   let timeoutId: ReturnType<typeof setTimeout> | undefined;
   const timeout = new Promise<never>((_, reject) => {
     timeoutId = setTimeout(() => {
+      controller.abort();
       reject(new Error(`User table settings read timed out after ${SETTINGS_READ_TIMEOUT_MS} ms.`));
     }, SETTINGS_READ_TIMEOUT_MS);
   });
 
-  const p = Promise.race([request, timeout]).then(
+  return Promise.race([request, timeout]).finally(() => {
+    if (timeoutId) clearTimeout(timeoutId);
+  });
+}
+
+export function fetchUserTableSettingsRow(userId: string): Promise<SettingsRowResult> {
+  const existing = inFlightSettingsReads.get(userId);
+  if (existing) return existing;
+
+  const p = (async (): Promise<SettingsRowResult> => {
+    const first = await runSingleSettingsReadAttempt(userId);
+    if (first?.error && isTransientPostgresReadError(first.error)) {
+      await new Promise((r) => setTimeout(r, 250));
+      return await runSingleSettingsReadAttempt(userId);
+    }
+    return first;
+  })().then(
     (res) => {
-      if (timeoutId) clearTimeout(timeoutId);
       inFlightSettingsReads.delete(userId);
       return res;
     },
     (err) => {
-      if (timeoutId) clearTimeout(timeoutId);
       // Drop the entry on rejection too, or one network blip would wedge every
       // future mount onto a permanently failed promise.
       inFlightSettingsReads.delete(userId);
