@@ -6,6 +6,7 @@ import {
   CRITICAL_EMBED_PROBES,
   PROBE_LATENCY_WARN_MS,
 } from '../../scripts/ops/postgrest-embed-smoke.mjs';
+import { sliceMethod } from '../helpers/sourceWindow';
 
 const ROOT = resolve(import.meta.dirname, '../..');
 const readSrc = (rel: string) => readFileSync(resolve(ROOT, rel), 'utf8');
@@ -16,9 +17,7 @@ describe('Wave 21A: permanent prevention laws (TablePage hero-seat race, core sm
     expect(src).toContain(
       'if (leftSeatPendingRef.current && !lightningObserver) {\n      setAppliedExitSnapshot(null);\n    } else {\n      setAppliedExitSnapshot({ snapshot: engineSnapshot, tableId, userId });\n    }'
     );
-    const reloadIdx = src.indexOf('const reloadRoster = async () => {');
-    expect(reloadIdx).toBeGreaterThan(-1);
-    const reloadWindow = src.slice(reloadIdx, reloadIdx + 4500);
+    const reloadWindow = sliceMethod(src, 'const reloadRoster = async () => {');
     const engineGuards =
       reloadWindow.match(/if \(cancelled \|\| engineSnapshotRef\.current !== null\) return;/g) ??
       [];
