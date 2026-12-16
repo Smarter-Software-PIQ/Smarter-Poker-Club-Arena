@@ -2736,23 +2736,68 @@ test.describe('embedded mobile action-row geometry', () => {
         });
 });
 
+// The HUD uses Roboto Condensed and the actual seat components use Inter.
+// These are the exact public production Latin font bytes, with source URLs,
+// SHA256 and SIL licenses beside them. Geometry must not use a smaller system
+// fallback, or require live DNS/account access to the production asset host.
+let cobaltFonts: string | undefined;
+const cobaltFontCss = (): string =>
+  (cobaltFonts ??= [
+    ['Inter', 'inter-latin.woff2'],
+    ['Roboto Condensed', 'roboto-condensed-latin.woff2'],
+  ]
+    .map(
+      ([family, file]) =>
+        `@font-face { font-family: '${family}'; font-style: normal; font-weight: 100 900; font-display: block; src: url(data:font/woff2;base64,${readFileSync(tableArtFixture('fonts/' + file)).toString('base64')}) format('woff2'); }`
+    )
+    .join('\n'));
+const loadCobaltFonts = (page: import('@playwright/test').Page) =>
+  page.evaluate(async () => {
+    for (const family of ['Inter', 'Roboto Condensed']) {
+      const faces = await document.fonts.load(`800 20px "${family}"`);
+      if (!faces.length) throw new Error(`${family} production face missing`);
+    }
+    await document.fonts.ready;
+    await new Promise<void>((done) =>
+      requestAnimationFrame(() => requestAnimationFrame(() => done()))
+    );
+  });
+
 // Dan 2026-12-14 approved the Cobalt dashboard and asked the seated table to
 // use the room returned by its collapse toggle. Exercise the actual HUD,
 // persisted preference, action components and table cascade together: merely
 // changing a fixture's data attribute would not prove the user's button works.
 test.describe('Cobalt tournament dock reclaims the seated table', () => {
   test.describe.configure({ mode: 'default' });
-  for (const [width, height, bottomInset] of [
+  for (const [width, height, bottomInset, physicalPhone = false] of [
     [375, 667, 0],
     [393, 852, 34],
+    [393, 852, 34, true],
     [768, 1024, 20],
     [1280, 800, 0],
     [1280, 450, 0],
-  ])
-    test(`Cobalt collapse returns table space at ${width}x${height}`, async ({
-      page,
+  ] as const)
+    test(`Cobalt collapse returns table space at ${width}x${height}${physicalPhone ? ' physical phone' : ''}`, async ({
+      page: nativePage,
+      browser,
+      browserName,
     }, testInfo) => {
       test.setTimeout(60_000);
+      test.skip(
+        physicalPhone && browserName === 'firefox',
+        'Firefox does not emulate the mobile viewport; its native and canonical desktop cases remain covered.'
+      );
+      const phoneContext = physicalPhone
+        ? await browser.newContext({
+            viewport: { width, height },
+            screen: { width, height },
+            isMobile: true,
+            hasTouch: true,
+          })
+        : undefined;
+      const page = phoneContext ? await phoneContext.newPage() : nativePage;
+      const layoutBottomInset = physicalPhone ? (bottomInset * 600) / width : bottomInset;
+      const paintedSafeInset = Math.max(width <= 480 ? 12 : 0, layoutBottomInset);
       const built = await esbuild({
         stdin: {
           resolveDir: ROOT,
@@ -2766,16 +2811,21 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
             import { subscribeTournamentDock, tournamentDockCollapsed, toggleTournamentDockCollapsed } from './src/lib/tournamentDockStore';
             import { useUserStore } from './src/stores/useUserStore';
             import { useDesktopTableFit } from './src/hooks/useDesktopTableFit';
+            import { useTableEnvironment } from './src/hooks/useTableEnvironment';
             import { Review } from './tests/e2e/support/portraitRailScene';
             useUserStore.getState().setUser({ id: 'cobalt-hero', username: 'KingFish' });
+            function PhoneEnvironment({ pageRef }) {
+              useTableEnvironment('cobalt-fixture', pageRef);
+              return null;
+            }
             function Scene() {
               const collapsed = useSyncExternalStore(subscribeTournamentDock, tournamentDockCollapsed);
               const pageRef = useRef(null);
               const desktop = innerWidth >= 1024;
               const desktopFit = useDesktopTableFit(pageRef, !desktop);
-              return <Review pageRootRef={pageRef} desktopFit={desktop ? desktopFit : undefined} tournamentDockCollapsed={collapsed} tournamentDock={
+              return <>{${physicalPhone} && <PhoneEnvironment pageRef={pageRef} />}<Review pageRootRef={pageRef} desktopFit={desktop ? desktopFit : undefined} tournamentDockCollapsed={collapsed} tournamentDock={
                 <TournamentHUD tournamentId="cobalt-tournament" collapsed={collapsed} onToggleCollapsed={toggleTournamentDockCollapsed} />
-              } />;
+              } /></>;
             }
             createRoot(document.getElementById('root')).render(<ToastProvider><Scene /></ToastProvider>);
           `,
@@ -2823,7 +2873,8 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
           'src/components/table/TableVisualHotfix.css',
         ]),
       ];
-      const actualCss = applyInsets(sheets.map(readStyle).join('\n'), 0, bottomInset);
+      const actualCss =
+        cobaltFontCss() + applyInsets(sheets.map(readStyle).join('\n'), 0, layoutBottomInset);
       const now = Date.now();
       const tournament = {
         id: 'cobalt-tournament',
@@ -2860,7 +2911,7 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
         if (url.hostname === 'cobalt.fixture' && url.pathname === '/')
           return route.fulfill({
             contentType: 'text/html',
-            body: `<html data-tournament="true" data-seats="9" data-cards="2" data-revealed="false" data-action="${width <= 480 ? 'none' : 'preflop'}" data-jackpot="none"><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>${actualCss}\n:root{--mtt-ticker-h:0px;--sp-tabbar-inset:0px}</style></head><body><div id="root"></div></body></html>`,
+            body: `<html data-tournament="true" data-seats="9" data-names="KingFish,VeryLongPlayerAlias12345,YoungDan,LOUAce,CHIMania,Big Blind,slc_elena,TonySr,Burls" data-cards="2" data-revealed="false" data-action="${width <= 480 ? 'none' : 'preflop'}" data-jackpot="none"><head><meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover"><style>${actualCss}\n:root{--mtt-ticker-h:0px;--sp-tabbar-inset:0px}</style></head><body><div id="root"></div></body></html>`,
           });
         if (url.pathname === '/rest/v1/tournaments') return route.fulfill({ json: tournament });
         if (url.pathname === '/rest/v1/tournament_players_public')
@@ -2911,6 +2962,16 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
       await page.addScriptTag({
         content: built.outputFiles.find((file) => file.path.endsWith('.js'))!.text,
       });
+      await loadCobaltFonts(page);
+      if (physicalPhone) {
+        await page.waitForFunction(
+          () =>
+            document.documentElement.clientWidth === 600 &&
+            parseFloat(
+              getComputedStyle(document.documentElement).getPropertyValue('--sp-table-menu-scale')
+            ) > 1
+        );
+      }
       await expect(
         page.getByRole('button', { name: 'Hide Tournament Info', exact: true })
       ).toBeVisible();
@@ -3087,28 +3148,106 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
                 : [];
             });
           });
-          const level = document.querySelector('.tournament-dock__seg--level');
-          const headerMetadataOverflow =
-            level && getComputedStyle(level).position === 'absolute'
-              ? [level, document.querySelector('.tournament-dock__footer')]
-                  .filter((element): element is Element => element !== null)
-                  .flatMap((element) => {
-                    const header = document
-                      .querySelector('.tournament-dock__line')!
-                      .getBoundingClientRect();
-                    const text = document.createRange();
-                    text.selectNodeContents(element);
-                    const rect = text.getBoundingClientRect();
-                    return rect.left < header.left ||
-                      rect.right > dock.right - 44 ||
-                      rect.top < header.top ||
-                      rect.bottom > header.bottom
-                      ? [{ text: element.textContent, box: rect.toJSON(), header: header.toJSON() }]
-                      : [];
-                  })
+          // Metadata must stay in its actual shallow heading/footer bands.
+          // The collapse button now covers the whole dock; its transparent hit
+          // target is not the old 44px-tall painted header.
+          const headerMetadataOverflow = [
+            ...document.querySelectorAll(
+              '.tournament-dock__status, .tournament-dock__seg--level, .tournament-dock__footer'
+            ),
+          ].flatMap((element) => {
+            const range = document.createRange();
+            range.selectNodeContents(element);
+            const rect = range.getBoundingClientRect();
+            const band = element.getBoundingClientRect();
+            return rect.left < band.left - 1 ||
+              rect.right > band.right + 1 ||
+              rect.top < band.top - 1 ||
+              rect.bottom > band.bottom + 1
+              ? [{ text: element.textContent, box: rect.toJSON(), band: band.toJSON() }]
               : [];
+          });
+          const nameCanvas = document.createElement('canvas').getContext('2d')!;
+          const plateReadouts = [...document.querySelectorAll('.seat > .seat__info')].map(
+            (plate) => {
+              const seat = plate.closest('.seat')!;
+              const style = getComputedStyle(plate);
+              const name = plate.querySelector('.seat__name')!;
+              const stack = plate.querySelector('.seat__stack')!;
+              const nameText = name.querySelector('.seat__name-text') ?? name;
+              const nameRange = document.createRange();
+              nameRange.selectNodeContents(nameText);
+              const nameEm = nameRange.getBoundingClientRect();
+              const textStyle = getComputedStyle(nameText);
+              nameCanvas.font = `${textStyle.fontStyle} ${textStyle.fontWeight} ${textStyle.fontSize} ${textStyle.fontFamily}`;
+              const glyph = nameCanvas.measureText(nameText.textContent ?? '');
+              const fontHeight = glyph.fontBoundingBoxAscent + glyph.fontBoundingBoxDescent;
+              if (!(fontHeight > 0 && Number.isFinite(fontHeight)))
+                throw new Error('The loaded player font must expose measurable glyph bounds');
+              // DOM Range includes the whole font em box, even above the
+              // actual letters. Keep its strict horizontal fit; use the
+              // browser's font/glyph ascent and descent for painted vertical
+              // bounds. Scaling comes from that same em box, so the desktop
+              // transform and physical-phone viewport are both respected.
+              const glyphScale = nameEm.height / fontHeight;
+              const baseline = nameEm.top + glyph.fontBoundingBoxAscent * glyphScale;
+              const nameInk = {
+                left: nameEm.left,
+                right: nameEm.right,
+                top: baseline - glyph.actualBoundingBoxAscent * glyphScale,
+                bottom: baseline + glyph.actualBoundingBoxDescent * glyphScale,
+              };
+              const ancestors = [];
+              for (
+                let parent: Element | null = plate;
+                parent && !parent.classList.contains('table-page');
+                parent = parent.parentElement
+              ) {
+                const computed = getComputedStyle(parent);
+                if (computed.opacity !== '1' || computed.filter !== 'none')
+                  ancestors.push({
+                    selector: parent.className,
+                    opacity: Number(computed.opacity),
+                    filter: computed.filter,
+                  });
+              }
+              return {
+                name: name.textContent,
+                hero: seat.classList.contains('seat--hero'),
+                folded: seat.classList.contains('seat--folded'),
+                plate: plate.getBoundingClientRect().toJSON(),
+                radius: style.borderRadius,
+                padding: style.padding,
+                opacity: style.opacity,
+                visibility: style.visibility,
+                effectiveOpacity: ancestors.reduce((alpha, parent) => alpha * parent.opacity, 1),
+                ancestorTreatment: ancestors,
+                nameBox: name.getBoundingClientRect().toJSON(),
+                nameEm: nameEm.toJSON(),
+                nameInk,
+                nameFont: getComputedStyle(name).fontSize,
+                nameLine: getComputedStyle(name).lineHeight,
+                stackFont: getComputedStyle(stack).fontSize,
+                stackLine: getComputedStyle(stack).lineHeight,
+              };
+            }
+          );
           return {
             headerMetadataOverflow,
+            plateReadouts,
+            expectedFolded: (document.documentElement.dataset.folded || '')
+              .split(',')
+              .filter(Boolean)
+              .map(Number),
+            collapsed:
+              document.querySelector('.tournament-dock')!.getAttribute('data-collapsed') === 'true',
+            viewportWidth: document.documentElement.clientWidth,
+            viewportHeight: innerHeight,
+            viewportScale: visualViewport?.scale ?? 1,
+            phoneMenuScale:
+              parseFloat(
+                getComputedStyle(document.documentElement).getPropertyValue('--sp-table-menu-scale')
+              ) || 1,
             opponentPeerCollisions,
             stageScale: stage ? new DOMMatrixReadOnly(getComputedStyle(stage).transform).a : 1,
             canonicalStage: Boolean(stage),
@@ -3172,6 +3311,7 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
                   : [];
               }
             ),
+            clockFont: fontOf('.tournament-dock__value--clock'),
             blindsFont: fontOf(
               '.tournament-dock__seg--blinds .tournament-dock__value .tournament-dock__fit-text'
             ),
@@ -3180,11 +3320,35 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
               document.querySelector('.tournament-dock__line')!.getBoundingClientRect().bottom,
               ...visibleValues.map((value) => value.bottom)
             ),
+            hiddenFigures: [...document.querySelectorAll('.tournament-dock__value')].flatMap(
+              (value) => {
+                const style = getComputedStyle(value);
+                return style.visibility !== 'visible' ||
+                  style.display === 'none' ||
+                  style.clipPath !== 'none' ||
+                  parseFloat(style.opacity) < 1
+                  ? [
+                      {
+                        text: value.textContent,
+                        visibility: style.visibility,
+                        display: style.display,
+                        clip: style.clipPath,
+                        opacity: style.opacity,
+                      },
+                    ]
+                  : [];
+              }
+            ),
             sectionOverflow: [
               ...document.querySelectorAll(
                 '.tournament-dock__primary .tournament-dock__label, .tournament-dock__primary .tournament-dock__value, .tournament-dock__standings .tournament-dock__label, .tournament-dock__standings .tournament-dock__value'
               ),
             ].flatMap((value) => {
+              if (
+                value.matches('.tournament-dock__seg--clock > .tournament-dock__label') &&
+                getComputedStyle(value).clipPath === 'inset(50%)'
+              )
+                return [];
               const level = value.closest('.tournament-dock__seg--level');
               const section = (
                 level && getComputedStyle(level).position === 'absolute'
@@ -3226,66 +3390,166 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
         });
       };
       const assertClear = (bounds: Awaited<ReturnType<typeof measure>>) => {
-        expect(bounds.buttonsTop, 'hero plate clears actions').toBeGreaterThanOrEqual(
-          bounds.hero.bottom + 1
-        );
-        expect(bounds.buttonsTop, 'hero cards clear actions').toBeGreaterThanOrEqual(
-          bounds.cardsBottom + 1
-        );
-        expect(
-          bounds.dock.top - bounds.buttonsBottom,
-          'two rendered pixels separate the action and dashboard chrome'
-        ).toBeCloseTo(2, 1);
-        expect(bounds.dock.bottom, 'dashboard stays on the bottom safe edge').toBeCloseTo(
-          height,
-          0
-        );
-        expect(
-          bounds.contentBottom,
-          'dashboard figures clear the home indicator'
-        ).toBeLessThanOrEqual(height - bottomInset);
-        expect(bounds.contentsFit, 'all dashboard values fit inside its frame').toBe(true);
-        if (width <= 480 || bounds.canonicalStage)
-          expect(
-            bounds.boardCollisions,
-            'board cards clear player plates and action pills'
-          ).toEqual([]);
-        for (const card of bounds.boardCards)
-          expect(card.width / card.height, 'board cards keep their undistorted aspect').toBeCloseTo(
-            64 / 92,
-            2
+        try {
+          expect(bounds.buttonsTop, 'hero plate clears actions').toBeGreaterThanOrEqual(
+            bounds.hero.bottom + 1
           );
-        expect(bounds.sectionOverflow, 'primary and standings text stay in their own rows').toEqual(
-          []
-        );
-        expect(
-          bounds.headerMetadataOverflow,
-          'short-header details fit and clear the44px close-button footprint'
-        ).toEqual([]);
-        if (bounds.blindsFont !== null)
-          expect(bounds.blindsFont, 'ordinary blind values remain readable').toBeGreaterThanOrEqual(
-            20
+          expect(bounds.buttonsTop, 'hero cards clear actions').toBeGreaterThanOrEqual(
+            bounds.cardsBottom + 1
           );
-        if (bounds.averageFont !== null)
           expect(
-            bounds.averageFont,
-            'ordinary average stack remains readable'
-          ).toBeGreaterThanOrEqual(22);
-        expect(
-          bounds.opponentControlCollisions,
-          'every opponent nameplate and action caption stays clear of actual controls and HUD tools'
-        ).toEqual([]);
-        if (width <= 480)
+            (bounds.dock.top - bounds.buttonsBottom) * bounds.viewportScale,
+            'two rendered pixels separate the action and dashboard chrome'
+          ).toBeCloseTo(2, 1);
+          expect(bounds.dock.bottom, 'dashboard stays on the bottom safe edge').toBeCloseTo(
+            bounds.viewportHeight - paintedSafeInset,
+            0
+          );
           expect(
-            bounds.opponentPeerCollisions,
-            'every player nameplate stays clear of other painted portraits'
+            bounds.contentBottom,
+            'dashboard figures clear the home indicator'
+          ).toBeLessThanOrEqual(bounds.viewportHeight - paintedSafeInset + 1 / 64);
+          expect(bounds.contentsFit, 'all dashboard values fit inside its frame').toBe(true);
+          expect(bounds.hiddenFigures, 'live numeric figures remain visibly painted').toEqual([]);
+          if (width <= 480 || bounds.canonicalStage)
+            expect(
+              bounds.boardCollisions,
+              'board cards clear player plates and action pills'
+            ).toEqual([]);
+          for (const card of bounds.boardCards)
+            expect(
+              card.width / card.height,
+              'board cards keep their undistorted aspect'
+            ).toBeCloseTo(64 / 92, 2);
+          expect(
+            bounds.sectionOverflow,
+            'primary and standings text stay in their own rows'
           ).toEqual([]);
-        expect(bounds.pageWidth).toBeLessThanOrEqual(width);
-        if (bounds.canonicalStage)
           expect(
-            bounds.canvas.width / bounds.stageScale,
-            'the readable wide dashboard preserves the canonical 400px felt floor'
-          ).toBeGreaterThanOrEqual(400);
+            bounds.headerMetadataOverflow,
+            'heading and footer text remain contained in their own painted bands'
+          ).toEqual([]);
+          // The approved complete tracker is exactly one existing action button
+          // high. Native short phones use the compact 16px figures; the real
+          // 600px phone layout preserves 23px blinds and 20px standings.
+          const tallPhone = physicalPhone || (width <= 480 && height >= 701);
+          const shortPhone = width <= 480 && height <= 700;
+          const genericFigureFloor = Math.min(
+            23,
+            Math.max(16, (bounds.buttonsHeight[0] / bounds.stageScale) * 0.33)
+          );
+          if (bounds.blindsFont !== null)
+            expect(
+              bounds.blindsFont,
+              'ordinary blind values remain readable'
+            ).toBeGreaterThanOrEqual(
+              tallPhone ? 23 : shortPhone ? 16 : Math.min(20, genericFigureFloor) - 0.05
+            );
+          if (bounds.averageFont !== null)
+            expect(
+              bounds.averageFont,
+              'ordinary average stack remains readable'
+            ).toBeGreaterThanOrEqual(tallPhone ? 20 : shortPhone ? 16 : genericFigureFloor - 0.05);
+          expect(
+            bounds.dock.height,
+            'the complete frame uses only its approved painted height'
+          ).toBeCloseTo(bounds.collapsed ? 44 * bounds.stageScale : bounds.buttonsHeight[0], 1);
+          const heroPlate = bounds.plateReadouts.find((plate) => plate.hero)!;
+          expect(bounds.plateReadouts).toHaveLength(9);
+          expect(
+            bounds.plateReadouts.flatMap((plate, index) => (plate.folded ? [index] : [])),
+            'the requested folded-state witnesses actually render'
+          ).toEqual(bounds.expectedFolded);
+          for (const plate of bounds.plateReadouts) {
+            for (const dimension of ['width', 'height'] as const)
+              expect(
+                plate.plate[dimension],
+                `${plate.name}: ${dimension} matches the hero`
+              ).toBeCloseTo(heroPlate.plate[dimension], 1);
+            for (const attribute of [
+              'radius',
+              'padding',
+              'nameFont',
+              'nameLine',
+              'stackFont',
+              'stackLine',
+            ] as const)
+              expect(plate[attribute], `${plate.name}: ${attribute} matches the hero`).toBe(
+                heroPlate[attribute]
+              );
+            expect(plate.visibility, `${plate.name}: readout stays visible`).toBe('visible');
+            expect(
+              plate.opacity,
+              `${plate.name}: plate does not add another layer of fold dimming`
+            ).toBe('1');
+            expect(
+              plate.effectiveOpacity,
+              `${plate.name}: rendered fold treatment stays legible (${JSON.stringify(plate.ancestorTreatment)})`
+            ).toBeGreaterThanOrEqual(plate.folded ? 0.75 : 1);
+            expect(
+              plate.ancestorTreatment.filter((ancestor) => ancestor.filter !== 'none'),
+              `${plate.name}: no ancestor filter obscures the readout`
+            ).toEqual([]);
+            expect(
+              plate.nameInk.left,
+              `${plate.name}: fitted name stays inside its content box`
+            ).toBeGreaterThanOrEqual(plate.nameBox.left - 1);
+            expect(
+              plate.nameInk.right,
+              `${plate.name}: fitted name stays inside its content box`
+            ).toBeLessThanOrEqual(plate.nameBox.right + 1);
+            expect(
+              plate.nameInk.top,
+              `${plate.name}: fitted name stays inside its content box`
+            ).toBeGreaterThanOrEqual(plate.nameBox.top - 1);
+            expect(
+              plate.nameInk.bottom,
+              `${plate.name}: fitted name stays inside its content box`
+            ).toBeLessThanOrEqual(plate.nameBox.bottom + 1);
+            expect(
+              plate.nameInk.left,
+              `${plate.name}: name remains inside the plate`
+            ).toBeGreaterThanOrEqual(plate.plate.left);
+            expect(
+              plate.nameInk.right,
+              `${plate.name}: name remains inside the plate`
+            ).toBeLessThanOrEqual(plate.plate.right);
+            expect(
+              plate.nameInk.top,
+              `${plate.name}: glyphs remain inside the plate`
+            ).toBeGreaterThanOrEqual(plate.plate.top);
+            expect(
+              plate.nameInk.bottom,
+              `${plate.name}: glyphs remain inside the plate`
+            ).toBeLessThanOrEqual(plate.plate.bottom);
+          }
+          expect(
+            bounds.opponentControlCollisions,
+            'every opponent nameplate and action caption stays clear of actual controls and HUD tools'
+          ).toEqual([]);
+          if (width <= 480)
+            expect(
+              bounds.opponentPeerCollisions,
+              'every player nameplate stays clear of other painted portraits'
+            ).toEqual([]);
+          expect(bounds.pageWidth).toBeLessThanOrEqual(bounds.viewportWidth);
+          if (physicalPhone) {
+            expect(bounds.viewportWidth).toBe(600);
+            expect(bounds.viewportScale).toBeCloseTo(width / 600, 3);
+            expect(bounds.phoneMenuScale).toBeCloseTo(600 / width, 3);
+          }
+          if (bounds.canonicalStage)
+            expect(
+              bounds.canvas.width / bounds.stageScale,
+              'the readable wide dashboard preserves the canonical 400px felt floor'
+            ).toBeGreaterThanOrEqual(400);
+        } catch (error) {
+          testInfo.annotations.push({
+            type: 'cobalt-geometry-failure',
+            description: JSON.stringify(bounds),
+          });
+          throw error;
+        }
       };
       const assertStableOpponents = (
         next: Awaited<ReturnType<typeof measure>>,
@@ -3348,17 +3612,14 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
       const collapsed = await measure();
       assertClear(collapsed);
       const releasedDockHeight = expanded.dock.height - collapsed.dock.height;
-      if (expanded.canonicalStage)
-        expect(
-          releasedDockHeight / expanded.stageScale,
-          'collapse releases the full wide-desktop data row'
-        ).toBeCloseTo(71, 1);
-      else if (width <= 480 && height <= 700)
-        expect(
-          releasedDockHeight,
-          'collapse releases the complete readable short-phone data row'
-        ).toBeCloseTo(76, 1);
-      else expect(releasedDockHeight, 'collapse releases substantial room').toBeGreaterThan(80);
+      expect(
+        releasedDockHeight,
+        'collapse returns exactly the expanded action height minus the 44px closed strip'
+      ).toBeCloseTo(expanded.buttonsHeight[0] - 44 * expanded.stageScale, 1);
+      expect(
+        releasedDockHeight,
+        'the compact strip still returns all available room'
+      ).toBeGreaterThan(0);
       expect(
         collapsed.buttonsTop - expanded.buttonsTop,
         'controls use the full height released by the dashboard'
@@ -3371,7 +3632,14 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
       await testInfo.attach('Cobalt collapsed', { path: collapsedImage, contentType: 'image/png' });
       testInfo.annotations.push({
         type: 'geometry',
-        description: JSON.stringify({ width, height, bottomInset, expanded, collapsed }),
+        description: JSON.stringify({
+          width,
+          height,
+          bottomInset,
+          physicalPhone,
+          expanded,
+          collapsed,
+        }),
       });
       for (const state of ['facing-bet', 'active', 'flop', 'preflop']) {
         await page.evaluate((next) => {
@@ -3474,7 +3742,63 @@ test.describe('Cobalt tournament dock reclaims the seated table', () => {
           1
         );
       }
+      if (expanded.canonicalStage) {
+        // An explicit Text Size preference changes typography, never the
+        // action-height artwork, its reserve, or the amount of table space.
+        const standard = await measure();
+        for (const preference of ['large', 'xlarge']) {
+          await page.locator('.table-page').evaluate((element, value) => {
+            (element as HTMLElement).dataset.desktopFontScale = value;
+          }, preference);
+          const enlarged = await measure();
+          assertClear(enlarged);
+          expect(enlarged.dock.width, `${preference}: tracker width stays fixed`).toBeCloseTo(
+            standard.dock.width,
+            1
+          );
+          expect(
+            enlarged.dock.height,
+            `${preference}: tracker paint stays one action high`
+          ).toBeCloseTo(standard.dock.height, 1);
+          expect(
+            enlarged.canvas.height,
+            `${preference}: typography does not take table space`
+          ).toBeCloseTo(standard.canvas.height, 1);
+          expect(
+            enlarged.buttonsTop,
+            `${preference}: actions keep their fixed dock offset`
+          ).toBeCloseTo(standard.buttonsTop, 1);
+          expect(
+            enlarged.averageFont!,
+            `${preference}: the existing user preference enlarges stats`
+          ).toBeGreaterThan(standard.averageFont!);
+          expect(
+            enlarged.averageFont!,
+            `${preference}: stats stay bounded by available body height`
+          ).toBeLessThanOrEqual(24.5 + 0.01);
+          expect(
+            enlarged.clockFont!,
+            `${preference}: the user preference enlarges the numeric clock`
+          ).toBeGreaterThan(standard.clockFont!);
+          expect(
+            enlarged.clockFont!,
+            `${preference}: clock stays bounded by the action height`
+          ).toBeLessThanOrEqual(70 * 0.52);
+          testInfo.annotations.push({
+            type: 'cobalt-desktop-text-size',
+            description: JSON.stringify({ preference, width, height, standard, enlarged }),
+          });
+        }
+        await page.locator('.table-page').evaluate((element) => {
+          (element as HTMLElement).dataset.desktopFontScale = 'standard';
+        });
+        const standardAgain = await measure();
+        assertClear(standardAgain);
+        expect(standardAgain.averageFont).toBe(standard.averageFont);
+        expect(standardAgain.clockFont).toBe(standard.clockFont);
+      }
       expect(errors).toEqual([]);
+      await phoneContext?.close();
     });
 });
 
@@ -3530,21 +3854,7 @@ test('Max desktop Cobalt keeps Last Hand and satellite wording inside the 640px 
       'process.env.NODE_ENV': '"test"',
     },
   });
-  // Use the same intended public Inter face as the other table geometry cases.
-  const fontSheet = await page.request.get('https://ca-static.smarter.poker/fonts/fonts.css');
-  expect(fontSheet.ok()).toBe(true);
-  const inter = [...(await fontSheet.text()).matchAll(/@font-face\s*\{[^}]+\}/g)]
-    .map((match) => match[0])
-    .find((face) => face.includes("font-family: 'Inter'") && face.includes('U+0000-00FF'))!;
-  expect(inter).toBeTruthy();
-  const fontPath = /url\(([^)]+)\)/.exec(inter)![1];
-  const fontResponse = await page.request.get(
-    new URL(fontPath.replace('/hub/club-arena/', '/'), 'https://ca-static.smarter.poker').href
-  );
-  expect(fontResponse.ok()).toBe(true);
-  const fontFace = inter
-    .replace(/font-weight:\s*\d+;/, 'font-weight: 100 900;')
-    .replace(fontPath, `data:font/woff2;base64,${(await fontResponse.body()).toString('base64')}`);
+  const fontFace = cobaltFontCss();
   const styles =
     fontFace +
     css +
@@ -3556,11 +3866,16 @@ test('Max desktop Cobalt keeps Last Hand and satellite wording inside the 640px 
   await page.routeWebSocket('**/*', (socket) => socket.close());
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
-    if (url.hostname === 'cobalt-max.fixture')
+    if (url.hostname === 'cobalt-max.fixture' && url.pathname === '/')
       return route.fulfill({
         contentType: 'text/html',
         body: `<html data-satellite="${satellite}"><head><style>${styles}</style></head><body><div id="root"></div></body></html>`,
       });
+    if (url.pathname.startsWith('/assets/club-buttons/')) {
+      const art = resolve(ROOT, 'public', url.pathname.slice(1));
+      expect(art.startsWith(resolve(ROOT, 'public/assets/club-buttons') + '/')).toBe(true);
+      return route.fulfill({ body: readFileSync(art), contentType: 'image/webp' });
+    }
     if (url.pathname === '/rest/v1/tournaments')
       return route.fulfill({
         json: {
@@ -3622,71 +3937,105 @@ test('Max desktop Cobalt keeps Last Hand and satellite wording inside the 640px 
     await expect(page.locator('.tournament-dock__standings')).toContainText(
       satellite ? 'Off The Seats' : 'Paid'
     );
-    await page.evaluate(async () => {
-      const faces = await document.fonts.load('800 20px Inter');
-      if (!faces.length) throw new Error('Inter Face Missing');
-      await document.fonts.ready;
-      await new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve)));
-    });
-    const metrics = await page.evaluate(() => {
-      const scale = new DOMMatrixReadOnly(
-        getComputedStyle(document.querySelector('.table-page__stage')!).transform
-      ).a;
-      const section = document
-        .querySelector('.tournament-dock__standings')!
-        .getBoundingClientRect();
-      const clock = document.querySelector<HTMLElement>('.tournament-dock__value--clock')!;
-      const text = [
-        ...document.querySelectorAll<HTMLElement>(
-          '.tournament-dock__label, .tournament-dock__value'
-        ),
-      ];
-      const overflows = text.flatMap((element) => {
-        const cell = element.closest('.tournament-dock__seg')!.getBoundingClientRect();
-        const box = element.getBoundingClientRect();
-        return element.scrollWidth > element.clientWidth + 1 ||
-          box.left < cell.left - 1 ||
-          box.right > cell.right + 1 ||
-          box.top < cell.top - 1 ||
-          box.bottom > cell.bottom + 1
-          ? [element.textContent]
-          : [];
+    await loadCobaltFonts(page);
+    const readMetrics = () =>
+      page.evaluate(() => {
+        const scale = new DOMMatrixReadOnly(
+          getComputedStyle(document.querySelector('.table-page__stage')!).transform
+        ).a;
+        const section = document
+          .querySelector('.tournament-dock__standings')!
+          .getBoundingClientRect();
+        const clock = document.querySelector<HTMLElement>('.tournament-dock__value--clock')!;
+        const text = [
+          ...document.querySelectorAll<HTMLElement>(
+            '.tournament-dock__label, .tournament-dock__value'
+          ),
+        ];
+        const overflows = text.flatMap((element) => {
+          // This semantic label is clipped for screen readers; it paints no row.
+          if (
+            element.matches('.tournament-dock__seg--clock > .tournament-dock__label') &&
+            getComputedStyle(element).clipPath === 'inset(50%)'
+          )
+            return [];
+          const cell = element.closest('.tournament-dock__seg')!.getBoundingClientRect();
+          const box = element.getBoundingClientRect();
+          const style = getComputedStyle(element);
+          return style.clipPath !== 'none' ||
+            style.visibility !== 'visible' ||
+            style.display === 'none' ||
+            Number(style.opacity) < 1 ||
+            element.scrollWidth > element.clientWidth + 1 ||
+            box.left < cell.left - 1 ||
+            box.right > cell.right + 1 ||
+            box.top < cell.top - 1 ||
+            box.bottom > cell.bottom + 1
+            ? [
+                {
+                  text: element.textContent,
+                  cell: cell.toJSON(),
+                  box: box.toJSON(),
+                  visibility: style.visibility,
+                  clip: style.clipPath,
+                },
+              ]
+            : [];
+        });
+        const sat = document.querySelector<HTMLElement>(
+          '.tournament-dock__seg--satellite .tournament-dock__value'
+        );
+        return {
+          stageWidth: (document.querySelector('.table-page__stage') as HTMLElement).clientWidth,
+          paintedWidth:
+            document.querySelector('.tournament-dock')!.getBoundingClientRect().width / scale,
+          userTextMultiplier: parseFloat(
+            getComputedStyle(document.querySelector('.table-page')!).getPropertyValue(
+              '--sp-desktop-user-text-mult'
+            )
+          ),
+          paintedHeight:
+            document.querySelector('.tournament-dock')!.getBoundingClientRect().height / scale,
+          rowHeight:
+            document.querySelector('.tournament-dock__row')!.getBoundingClientRect().height / scale,
+          clockFont: parseFloat(getComputedStyle(clock).fontSize),
+          overflows,
+          blindsFont: parseFloat(
+            getComputedStyle(
+              document.querySelector(
+                '.tournament-dock__seg--blinds .tournament-dock__value .tournament-dock__fit-text'
+              )!
+            ).fontSize
+          ),
+          averageFont: parseFloat(
+            getComputedStyle(
+              document.querySelector('.tournament-dock__seg--chips .tournament-dock__fit-text')!
+            ).fontSize
+          ),
+          satellite: sat
+            ? {
+                text: sat.textContent,
+                font: parseFloat(
+                  getComputedStyle(sat.querySelector('.tournament-dock__fit-text')!).fontSize
+                ),
+                height: sat.getBoundingClientRect().height / scale,
+                sectionHeight: section.height / scale,
+              }
+            : null,
+        };
       });
-      const sat = document.querySelector<HTMLElement>(
-        '.tournament-dock__seg--satellite .tournament-dock__value'
-      );
-      return {
-        stageWidth: (document.querySelector('.table-page__stage') as HTMLElement).clientWidth,
-        rowHeight:
-          document.querySelector('.tournament-dock__row')!.getBoundingClientRect().height / scale,
-        clockFont: parseFloat(getComputedStyle(clock).fontSize),
-        overflows,
-        blindsFont: parseFloat(
-          getComputedStyle(
-            document.querySelector(
-              '.tournament-dock__seg--blinds .tournament-dock__value .tournament-dock__fit-text'
-            )!
-          ).fontSize
-        ),
-        averageFont: parseFloat(
-          getComputedStyle(
-            document.querySelector('.tournament-dock__seg--chips .tournament-dock__fit-text')!
-          ).fontSize
-        ),
-        satellite: sat
-          ? {
-              text: sat.textContent,
-              font: parseFloat(
-                getComputedStyle(sat.querySelector('.tournament-dock__fit-text')!).fontSize
-              ),
-              height: sat.getBoundingClientRect().height / scale,
-              sectionHeight: section.height / scale,
-            }
-          : null,
-      };
+    const metrics = await readMetrics();
+    testInfo.annotations.push({
+      type: 'cobalt-max-measurement',
+      description: JSON.stringify({ isSatellite: satellite, ...metrics }),
     });
     expect(metrics.stageWidth).toBe(640);
-    expect(metrics.rowHeight).toBeCloseTo(71, 1);
+    expect(
+      metrics.paintedHeight,
+      'the whole max-stage tracker is one existing action button high'
+    ).toBeCloseTo(70, 1);
+    expect(metrics.rowHeight).toBeGreaterThan(0);
+    expect(metrics.rowHeight).toBeLessThan(metrics.paintedHeight);
     expect(metrics.clockFont).toBeGreaterThanOrEqual(24);
     expect(metrics.clockFont).toBeLessThanOrEqual(29);
     expect(metrics.blindsFont).toBeGreaterThanOrEqual(20);
@@ -3694,8 +4043,8 @@ test('Max desktop Cobalt keeps Last Hand and satellite wording inside the 640px 
     expect(metrics.overflows).toEqual([]);
     if (satellite) {
       expect(metrics.satellite!.text).toBe('19 Seats · 3 Off The Seats');
-      expect(metrics.satellite!.font).toBe(16);
-      expect(metrics.satellite!.height).toBeLessThanOrEqual(36);
+      expect(metrics.satellite!.font).toBe(12);
+      expect(metrics.satellite!.height).toBeLessThanOrEqual(metrics.satellite!.sectionHeight);
       await expect(page.locator('.tournament-dock__standings')).not.toContainText('Paid');
     }
     testInfo.annotations.push({
@@ -3707,6 +4056,48 @@ test('Max desktop Cobalt keeps Last Hand and satellite wording inside the 640px 
         satellite ? 'cobalt-max-satellite.png' : 'cobalt-max-last-hand.png'
       ),
     });
+    for (const [preference, multiplier] of [
+      ['large', 1.12],
+      ['xlarge', 1.24],
+    ] as const) {
+      await page.locator('.table-page').evaluate((element, value) => {
+        (element as HTMLElement).dataset.desktopFontScale = value;
+      }, preference);
+      await loadCobaltFonts(page);
+      const enlarged = await readMetrics();
+      expect(enlarged.userTextMultiplier).toBeCloseTo(multiplier, 2);
+      expect(
+        enlarged.paintedWidth,
+        `${preference}: preference does not change tracker width`
+      ).toBeCloseTo(metrics.paintedWidth, 1);
+      expect(
+        enlarged.paintedHeight,
+        `${preference}: preference does not change the action-height frame`
+      ).toBeCloseTo(metrics.paintedHeight, 1);
+      expect(
+        enlarged.rowHeight,
+        `${preference}: preference does not change the data-row reserve`
+      ).toBeCloseTo(metrics.rowHeight, 1);
+      expect(enlarged.averageFont, `${preference}: stats visibly grow`).toBeGreaterThan(
+        metrics.averageFont
+      );
+      expect(enlarged.averageFont).toBeLessThanOrEqual(24.5 + 0.01);
+      expect(enlarged.clockFont, `${preference}: Last Hand visibly grows`).toBeGreaterThan(
+        metrics.clockFont
+      );
+      expect(enlarged.clockFont, 'word clock remains inside the primary cell').toBeLessThanOrEqual(
+        70 * 0.41 + 0.01
+      );
+      expect(enlarged.overflows).toEqual([]);
+      if (satellite) {
+        expect(enlarged.satellite!.text).toBe('19 Seats · 3 Off The Seats');
+        expect(enlarged.satellite!.height).toBeLessThanOrEqual(enlarged.satellite!.sectionHeight);
+      }
+      testInfo.annotations.push({
+        type: 'cobalt-max-text-size',
+        description: JSON.stringify({ satellite, preference, ...enlarged }),
+      });
+    }
   }
 });
 
@@ -3748,22 +4139,7 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
       'process.env.NODE_ENV': '"test"',
     },
   });
-  // Use the same intended public Inter face as the other table geometry cases.
-  const fontSheet = await page.request.get('https://ca-static.smarter.poker/fonts/fonts.css');
-  expect(fontSheet.ok()).toBe(true);
-  const inter = [...(await fontSheet.text()).matchAll(/@font-face\s*\{[^}]+\}/g)]
-    .map((match) => match[0])
-    .find((face) => face.includes("font-family: 'Inter'") && face.includes('U+0000-00FF'))!;
-  expect(inter).toBeTruthy();
-  const fontPath = /url\(([^)]+)\)/.exec(inter)![1];
-  const fontResponse = await page.request.get(
-    new URL(fontPath.replace('/hub/club-arena/', '/'), 'https://ca-static.smarter.poker').href
-  );
-  expect(fontResponse.ok()).toBe(true);
-  const fontFace = inter
-    .replace(/font-weight:\s*\d+;/, 'font-weight: 100 900;')
-    .replace(fontPath, `data:font/woff2;base64,${(await fontResponse.body()).toString('base64')}`);
-
+  const fontFace = cobaltFontCss();
   const styles =
     fontFace +
     css +
@@ -3774,11 +4150,16 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
   await page.routeWebSocket('**/*', (socket) => socket.close());
   await page.route('**/*', (route) => {
     const url = new URL(route.request().url());
-    if (url.hostname === 'cobalt-narrow.fixture')
+    if (url.hostname === 'cobalt-narrow.fixture' && url.pathname === '/')
       return route.fulfill({
         contentType: 'text/html',
         body: `<html><head><meta name="viewport" content="width=device-width,initial-scale=1"><style>${styles}</style></head><body><div id="root"></div></body></html>`,
       });
+    if (url.pathname.startsWith('/assets/club-buttons/')) {
+      const art = resolve(ROOT, 'public', url.pathname.slice(1));
+      expect(art.startsWith(resolve(ROOT, 'public/assets/club-buttons') + '/')).toBe(true);
+      return route.fulfill({ body: readFileSync(art), contentType: 'image/webp' });
+    }
     if (url.pathname === '/rest/v1/tournaments')
       return route.fulfill({
         json: {
@@ -3813,14 +4194,10 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
   await page.addScriptTag({ content: built.outputFiles[0].text });
   await expect(page.locator('.tournament-dock__value--clock')).toHaveText('Last Hand');
   await expect(page.locator('.tournament-dock__status')).toHaveText('Late Reg Open Through Add-On');
-  await page.evaluate(async () => {
-    const faces = await document.fonts.load('800 29px Inter');
-    if (!faces.length) throw new Error('Inter Face Missing');
-    await document.fonts.ready;
-    await new Promise<void>((done) =>
-      requestAnimationFrame(() => requestAnimationFrame(() => done()))
-    );
-  });
+  await loadCobaltFonts(page);
+  await expect(page.locator('.tournament-dock__seg--clock > .tournament-dock__label')).toHaveText(
+    'Resumes'
+  );
   const read = () =>
     page.evaluate(() => {
       const box = (selector: string) =>
@@ -3835,7 +4212,12 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
       ];
       const text = selectors.flatMap((selector) => {
         const node = document.querySelector(selector);
-        if (!node) return [];
+        if (
+          !node ||
+          (node.matches('.tournament-dock__seg--clock > .tournament-dock__label') &&
+            getComputedStyle(node).clipPath === 'inset(50%)')
+        )
+          return [];
         const range = document.createRange();
         range.selectNodeContents(node);
         return [
@@ -3853,6 +4235,9 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
         Math.min(a.right, b.right) - Math.max(a.left, b.left) > 0.5 &&
         Math.min(a.bottom, b.bottom) - Math.max(a.top, b.top) > 0.5;
       const close = box('.tournament-dock__close');
+      const closeGlyph = document.createRange();
+      closeGlyph.selectNodeContents(document.querySelector('.tournament-dock__close > span')!);
+      const closePaint = closeGlyph.getBoundingClientRect();
       const dock = box('.tournament-dock');
       const header = box('.tournament-dock__line');
       const collisions = text.flatMap((a, index) =>
@@ -3871,16 +4256,19 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
             r.right > dock.right ||
             r.top < dock.top ||
             r.bottom > dock.bottom ||
-            overlaps(r, close)
+            overlaps(r, closePaint)
         )
           ? [item.text]
           : []
       );
       const headerOverflow = text
         .filter((item) => item.selector !== '.tournament-dock__value--clock')
-        .flatMap((item) =>
-          item.rects.some((r) => r.top < header.top || r.bottom > header.bottom) ? [item.text] : []
-        );
+        .flatMap((item) => {
+          const band = document.querySelector(item.selector)!.getBoundingClientRect();
+          return item.rects.some((r) => r.top < band.top - 1 || r.bottom > band.bottom + 1)
+            ? [item.text]
+            : [];
+        });
       const cellOverflow = [
         '.tournament-dock__value--clock',
         '.tournament-dock__seg--blinds .tournament-dock__fit-text',
@@ -3905,6 +4293,17 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
         overflow,
         headerOverflow,
         cellOverflow,
+        hiddenFigures: [...document.querySelectorAll('.tournament-dock__value')].flatMap(
+          (element) => {
+            const style = getComputedStyle(element);
+            return style.clipPath !== 'none' ||
+              style.visibility !== 'visible' ||
+              style.display === 'none' ||
+              Number(style.opacity) < 1
+              ? [element.textContent]
+              : [];
+          }
+        ),
         rowHeight:
           document.querySelector('.tournament-dock__row')?.getBoundingClientRect().height ?? 0,
         blindsFont: parseFloat(
@@ -3923,17 +4322,26 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
       };
     });
   const expanded = await read();
-  expect(expanded.header.height).toBe(44);
-  expect(expanded.rowHeight).toBe(76);
+  testInfo.annotations.push({
+    type: 'cobalt-narrow-expanded-measurement',
+    description: JSON.stringify(expanded),
+  });
+  expect(expanded.dock.height, 'the full 320px tracker matches its existing 48px action art').toBe(
+    48
+  );
+  expect(expanded.header.height, 'the complete dock is an accessible collapse hit target').toBe(48);
+  expect(expanded.rowHeight).toBeGreaterThan(0);
+  expect(expanded.rowHeight).toBeLessThan(expanded.dock.height);
   expect(expanded.close.width).toBe(44);
   expect(expanded.close.height).toBe(44);
-  expect(expanded.text.find((item) => item.text === 'Last Hand')!.font).toBe(29);
-  expect(expanded.blindsFont).toBeGreaterThanOrEqual(20);
-  expect(expanded.averageFont).toBeGreaterThanOrEqual(22);
+  expect(expanded.text.find((item) => item.text === 'Last Hand')!.font).toBe(14);
+  expect(expanded.blindsFont).toBeGreaterThanOrEqual(15);
+  expect(expanded.averageFont).toBeGreaterThanOrEqual(15);
   expect(expanded.collisions).toEqual([]);
   expect(expanded.overflow).toEqual([]);
   expect(expanded.headerOverflow).toEqual([]);
   expect(expanded.cellOverflow).toEqual([]);
+  expect(expanded.hiddenFigures).toEqual([]);
   await page
     .locator('.tournament-dock')
     .screenshot({ path: testInfo.outputPath('cobalt-320-long-banner-last-hand.png') });
@@ -3946,11 +4354,13 @@ test('320px Cobalt keeps its long banner, clock label and Last Hand readable', a
   expect(collapsed.headerOverflow).toEqual([]);
   await page.getByRole('button', { name: 'Show Tournament Info', exact: true }).click();
   const restored = await read();
-  expect(restored.rowHeight).toBe(76);
+  expect(restored.rowHeight).toBe(expanded.rowHeight);
+  expect(restored.dock.height).toBe(expanded.dock.height);
   expect(restored.collisions).toEqual([]);
   expect(restored.overflow).toEqual([]);
   expect(restored.headerOverflow).toEqual([]);
   expect(restored.cellOverflow).toEqual([]);
+  expect(restored.hiddenFigures).toEqual([]);
   testInfo.annotations.push({
     type: 'cobalt-narrow-typography',
     description: JSON.stringify({ expanded, collapsed, restored }),

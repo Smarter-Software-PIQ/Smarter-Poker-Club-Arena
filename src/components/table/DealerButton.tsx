@@ -424,6 +424,8 @@ export interface DealerButtonProps {
    *  when omitted; distinguishes Hero occupant when Desktop Preferred Seat moves
    *  Hero to a non-bottom slot). */
   heroVisualIndex?: number;
+  /** Tournament identity plates use the hero-sized shared footprint. */
+  tournament?: boolean;
 }
 
 /**
@@ -438,6 +440,7 @@ export function DealerButton({
   scalerSize: propScalerSize = null,
   stageWidth,
   heroVisualIndex,
+  tournament = false,
 }: DealerButtonProps) {
   // COMPETITOR-PARITY 2026-08-19: one very soft felt 'tock' as the puck lands
   // on its new seat. Skipped on first mount — only actual moves speak. The
@@ -591,6 +594,9 @@ export function DealerButton({
       : seatPodPx(effectiveStageW, dealerIsHeroOccupant, scalerSize?.w, {
           seats: seatPositions.length,
           canvasHeightPx: scalerSize?.h,
+          tournament,
+          portraitViewport: scalerSize?.portraitViewport,
+          landscape: scalerSize?.landscape,
         }),
     // Dan 2026-09-07, item 10: the whole ring, so the search can refuse any
     // position that reads as another player's button. This component is

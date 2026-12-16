@@ -50,6 +50,11 @@
  * numeric input is that transform's own viewport-only fit.scale, published by
  * useDesktopTableFit. It never measures the dock, controls or a hand state.
  * The exception below requires that exact owner, output and sole CSS consumer.
+ * Owner update, 2026-12-15: the same rendered gap also compensates for the
+ * phone's existing desktop-width viewport. The existing menu-scale producer
+ * is its inverse zoom, derived only from the layout width and device width.
+ * Its separate exception pins that owner, guarded write, removal and both
+ * known readers; no live control measurement or hand state is admitted.
  *
  * IF THIS FAILS, DO NOT SATISFY IT BY RENAMING THINGS. It is telling you the
  * table will resize under a player mid-hand. Reserve for the maximum, in CSS,
@@ -142,7 +147,40 @@ function isDesktopViewportScale(prop: string, written: Map<string, string[]>): b
     stage.includes('transform: `scale(${fit.scale})`') &&
     /\},\s*\[fit\.active, fit\.stageWidthPx, fit\.stageHeightPx, fit\.scale\]\)/.test(stage) &&
     (ALL_CSS.match(/var\(\s*--sp-desktop-fit-scale\b/g) ?? []).length === 1 &&
-    ALL_CSS.includes('--sp-tdock-gap: calc(2px / var(--sp-desktop-fit-scale, 1))')
+    /--sp-tdock-gap:\s*calc\(\s*2px\s*\*\s*var\(--sp-table-menu-scale,\s*1\)\s*\/\s*var\(--sp-desktop-fit-scale,\s*1\)\s*\)/.test(
+      ALL_CSS
+    )
+  );
+}
+
+function isPhoneViewportScale(prop: string, written: Map<string, string[]>): boolean {
+  if (prop !== '--sp-table-menu-scale') return false;
+  const owner = 'src/hooks/useTableEnvironment.ts';
+  const writers = written.get(prop);
+  if (writers?.length !== 1 || writers[0] !== owner) return false;
+  const hook = code(resolve(ROOT, owner));
+  const writerStart = hook.indexOf('function writeTableViewport() {');
+  const writer = hook.slice(writerStart, hook.indexOf('if (viewportHolders === 0)', writerStart));
+  const menuCss = read('src/components/table/TableMenu.css').replace(/\/\*[\s\S]*?\*\//g, '');
+  const dockCss = read('src/components/tournament/TournamentHUD.css').replace(
+    /\/\*[\s\S]*?\*\//g,
+    ''
+  );
+  return (
+    writerStart >= 0 &&
+    /const phoneWidth = desktopLayoutHolders > 0 \? devicePortraitPhoneWidth\(\) : null;/.test(
+      writer
+    ) &&
+    /if \(phoneWidth && viewportHolders > 0\) \{\s*const menuScale = PHONE_TABLE_LAYOUT_WIDTH_PX \/ phoneWidth;\s*rootStyle\.setProperty\('--sp-table-menu-scale', String\(menuScale\)\);/.test(
+      writer
+    ) &&
+    /\} else \{\s*rootStyle\.removeProperty\('--sp-table-menu-scale'\);/.test(writer) &&
+    (hook.match(/setProperty\(\s*['"`]--sp-table-menu-scale['"`]/g) ?? []).length === 1 &&
+    (ALL_CSS.match(/var\(\s*--sp-table-menu-scale\b/g) ?? []).length === 2 &&
+    /--menu-scale:\s*var\(--sp-table-menu-scale,\s*1\)/.test(menuCss) &&
+    /--sp-tdock-gap:\s*calc\(\s*2px\s*\*\s*var\(--sp-table-menu-scale,\s*1\)\s*\/\s*var\(--sp-desktop-fit-scale,\s*1\)\s*\)/.test(
+      dockCss
+    )
   );
 }
 
@@ -227,7 +265,7 @@ describe('the felt reserves stay fixed through hand and action states', () => {
       { selector: '.table-page--tournament', value: 'var(--sp-tdock-expanded)' },
       {
         selector: ".table-page--tournament[data-tdock='collapsed']",
-        value: 'calc(var(--sp-tdock-line-h) + var(--sp-tdock-safe) + 4px)',
+        value: 'calc(var(--sp-tdock-collapsed) + var(--sp-tdock-safe))',
       },
       { selector: ".table-page--tournament[data-tdock='closed']", value: '0px' },
     ]);
@@ -350,6 +388,32 @@ describe("the felt's geometry is declared, never measured", () => {
     expect(dependencies('--sp-tdock-gap').has('--sp-desktop-fit-scale')).toBe(true);
   });
 
+  it('allows the existing phone inverse zoom only from its guarded viewport owner', () => {
+    const written = jsWrittenProperties();
+    expect(isPhoneViewportScale('--sp-table-menu-scale', written)).toBe(true);
+    expect(dependencies('--sp-tdock-gap').has('--sp-table-menu-scale')).toBe(true);
+    expect(isPhoneViewportScale('--sp-action-h', written)).toBe(false);
+    expect(isPhoneViewportScale('--sp-table-menu-width', written)).toBe(false);
+    expect(isPhoneViewportScale('--sp-desktop-fit-scale', written)).toBe(false);
+    expect(
+      isPhoneViewportScale(
+        '--sp-table-menu-scale',
+        new Map([['--sp-table-menu-scale', ['src/hooks/useDesktopTableFit.ts']]])
+      )
+    ).toBe(false);
+    expect(
+      isPhoneViewportScale(
+        '--sp-table-menu-scale',
+        new Map([
+          [
+            '--sp-table-menu-scale',
+            ['src/hooks/useTableEnvironment.ts', 'src/components/table/ActionPanel.tsx'],
+          ],
+        ])
+      )
+    ).toBe(false);
+  });
+
   it('resolves --sp-table-bottom without live measurements beyond the owned viewport scale', () => {
     const deps = dependencies('--sp-table-bottom');
     // Sanity: the walk found the real graph, not an empty one.
@@ -358,7 +422,8 @@ describe("the felt's geometry is declared, never measured", () => {
 
     const written = jsWrittenProperties();
     const offenders = [...deps].filter(
-      (p) => written.has(p) && !isDesktopViewportScale(p, written)
+      (p) =>
+        written.has(p) && !isDesktopViewportScale(p, written) && !isPhoneViewportScale(p, written)
     );
     expect(
       offenders.map((p) => `${p} (written by ${written.get(p)!.join(', ')})`),
@@ -371,7 +436,8 @@ describe("the felt's geometry is declared, never measured", () => {
     const written = jsWrittenProperties();
     for (const root of ['--sp-table-h', '--sp-page-h', '--sp-table-top']) {
       const offenders = [...dependencies(root)].filter(
-        (p) => written.has(p) && !isDesktopViewportScale(p, written)
+        (p) =>
+          written.has(p) && !isDesktopViewportScale(p, written) && !isPhoneViewportScale(p, written)
       );
       expect(offenders, `${root} depends on a JavaScript-written property`).toEqual([]);
     }
@@ -382,7 +448,8 @@ describe("the felt's geometry is declared, never measured", () => {
     // and down the screen with the bar before 2026-08-27.
     const written = jsWrittenProperties();
     const offenders = [...dependencies('--sp-hud-line')].filter(
-      (p) => written.has(p) && !isDesktopViewportScale(p, written)
+      (p) =>
+        written.has(p) && !isDesktopViewportScale(p, written) && !isPhoneViewportScale(p, written)
     );
     expect(offenders, '--sp-hud-line depends on a JavaScript-written property').toEqual([]);
   });

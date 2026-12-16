@@ -34,6 +34,12 @@ import {
 } from './breakScreenCopy';
 import { hasShareSheet, shareButtonLabel, shareLink, tournamentShareUrl } from '../../lib/share';
 import { useTournamentSenderInviteCode } from '../../hooks/useSenderInviteCode';
+import {
+  TournamentCobaltBrand,
+  TournamentCobaltCloseArt,
+  TournamentCobaltFrame,
+  TournamentCobaltHeaderArt,
+} from '../tournament/TournamentCobaltFrame';
 import '../tournament/TournamentCobalt.css';
 import './TournamentBreakScreen.css';
 
@@ -170,9 +176,9 @@ function safeWholeChips(value: number | null | undefined): number {
 
 function TournamentBreakBrand() {
   return (
-    <span className="break-screen__brand" aria-label="Smarter.Poker">
-      <span>Smarter.</span>
-      <span className="break-screen__brand-poker">Poker</span>
+    <span className="break-screen__brand">
+      <TournamentCobaltBrand />
+      <TournamentCobaltHeaderArt />
     </span>
   );
 }
@@ -622,6 +628,7 @@ export function TournamentBreakScreen({
         className={`break-screen__minimized tournament-cobalt break-screen__minimized--notice${tableAnchor ? ' break-screen__minimized--on-table' : ''}`}
         role="status"
       >
+        <TournamentCobaltFrame variant="break" />
         <span className="break-screen__mini-face">
           <TournamentBreakBrand />
           <span className="break-screen__mini-badge">
@@ -654,6 +661,7 @@ export function TournamentBreakScreen({
         onClick={() => setMinimized(false)}
         aria-label="Open Break Screen"
       >
+        <TournamentCobaltFrame variant="break" />
         <span className="break-screen__mini-face">
           <TournamentBreakBrand />
           <span className="break-screen__mini-title">Add-On Break</span>
@@ -677,6 +685,7 @@ export function TournamentBreakScreen({
         onClick={() => setMinimized(false)}
         aria-label="Open Break Screen"
       >
+        <TournamentCobaltFrame variant="break" />
         <span className="break-screen__mini-face">
           <TournamentBreakBrand />
           <span className="break-screen__mini-title">
@@ -709,6 +718,7 @@ export function TournamentBreakScreen({
             className="break-screen__addon-btn break-screen__mini-addon-btn"
             onClick={onAddOn}
           >
+            <TournamentCobaltFrame variant="silver" />
             Add On
           </button>
         </div>
@@ -730,6 +740,7 @@ export function TournamentBreakScreen({
       }}
     >
       <div className="break-screen__frame">
+        <TournamentCobaltFrame variant="break" />
         <div className="break-screen__content">
           <TournamentBreakBrand />
           <button
@@ -737,7 +748,9 @@ export function TournamentBreakScreen({
             className="break-screen__close"
             aria-label="Close"
             onClick={() => setMinimized(true)}
-          />
+          >
+            <TournamentCobaltCloseArt />
+          </button>
           <header className="break-screen__header">
             <h1 id="break-title" className="break-screen__title">
               {breakConsoleTitle(!!addOnNotice, extendedForDailyUpdate)}
@@ -773,7 +786,7 @@ export function TournamentBreakScreen({
                   {addOnNotice
                     ? countingDown
                       ? 'Add-On Closes In'
-                      : 'Last Hand Before The Add-On Period'
+                      : 'Finishing Current Hands'
                     : countingDown
                       ? breakCountdownLabel(extendedForDailyUpdate)
                       : breakWaitingLabel(tablesFinishing)}
@@ -804,14 +817,13 @@ export function TournamentBreakScreen({
               </div>
               <div className="break-screen__next-level">
                 <span className="break-screen__section-title">
-                  Coming Next: Level{' '}
+                  Next: Level{' '}
                   {currentLevel == null
                     ? factsPending && !factsFailed
                       ? '...'
                       : 'N/A'
                     : currentLevel + 1}
                 </span>
-                <span className="break-screen__blind-label">Blinds</span>
                 <span
                   className="break-screen__blind-value"
                   title={
@@ -845,17 +857,25 @@ export function TournamentBreakScreen({
                 <div className="break-screen__stat">
                   <span className="break-screen__stat-label">Add-On Cost</span>
                   <span className="break-screen__stat-value">
-                    {Number.isFinite(addOnNotice.cost)
-                      ? addOnNotice.cost.toLocaleString('en-US')
-                      : '--'}
+                    <span>
+                      {Number.isFinite(addOnNotice.cost)
+                        ? addOnNotice.cost.toLocaleString('en-US')
+                        : '--'}
+                    </span>
+                    {addOnNotice.asset && (
+                      <span className="break-screen__cost-unit">
+                        {' '}
+                        {addOnNotice.asset === 'diamonds'
+                          ? addOnNotice.cost === 1
+                            ? 'Diamond'
+                            : 'Diamonds'
+                          : addOnNotice.cost === 1
+                            ? 'Chip'
+                            : 'Chips'}
+                      </span>
+                    )}
                   </span>
-                  <span className="break-screen__stat-sub">
-                    {addOnNotice.asset === 'diamonds'
-                      ? 'Diamonds Total'
-                      : addOnNotice.asset === 'chips'
-                        ? 'Chips Total'
-                        : 'Total Cost'}
-                  </span>
+                  {!addOnNotice.asset && <span className="break-screen__stat-sub">Total Cost</span>}
                 </div>
                 <div className="break-screen__stat">
                   <span className="break-screen__stat-label">Chips Received</span>
@@ -869,18 +889,15 @@ export function TournamentBreakScreen({
                   >
                     {formatStack(addOnNotice.chips)}
                   </span>
-                  <span className="break-screen__stat-sub">
-                    {countingDown ? 'All Tables Paused' : 'Finishing Current Hands'}
-                  </span>
                 </div>
                 <div className="break-screen__stat" aria-live="polite" aria-atomic="true">
                   <span className="break-screen__stat-label">Add-Ons Taken</span>
                   <span className="break-screen__stat-value" aria-label="Players Who Took Add-On">
                     {currentFacts ? currentFacts.addOnsTaken.toLocaleString('en-US') : unknownValue}
                   </span>
-                  <span className="break-screen__stat-sub">
-                    {addOnFeedFailed ? 'Live Updates Unavailable' : 'Across All Tables'}
-                  </span>
+                  {addOnFeedFailed && (
+                    <span className="break-screen__stat-sub">Live Updates Unavailable</span>
+                  )}
                 </div>
               </div>
             )}
@@ -897,17 +914,33 @@ export function TournamentBreakScreen({
                 className="break-screen__addon-btn"
                 onClick={onAddOn}
                 disabled={!countingDown}
+                aria-label={countingDown ? 'Add On Now' : 'Add-On Opens When Every Table Finishes'}
               >
-                <span>
-                  {countingDown ? 'Add On Now' : 'Add-On Opens When Every Table Finishes'}
-                </span>
+                <TournamentCobaltFrame variant="silver" />
+                <span>{countingDown ? 'Add On Now' : 'Waiting For All Tables'}</span>
+              </button>
+            )}
+            {addOnNotice && !onAddOn && (
+              <div className="break-screen__waiting">
+                <TournamentCobaltFrame variant="silver" />
+                <span>{countingDown ? 'All Tables Paused' : 'Waiting For All Tables'}</span>
+              </div>
+            )}
+            {!addOnNotice && (
+              <button
+                type="button"
+                className="break-screen__view-table"
+                onClick={() => setMinimized(true)}
+              >
+                <TournamentCobaltFrame variant="silver" />
+                View Table
               </button>
             )}
 
             <p className="break-screen__resume-note" role="status">
               {!countingDown
                 ? addOnNotice
-                  ? 'The 60-Second Add-On Starts When Every Table Finishes'
+                  ? '60-Second Add-On Starts When All Tables Finish'
                   : 'Break Starts When Every Table Finishes'
                 : waitingForResume
                   ? 'Waiting For Play To Resume'
@@ -921,11 +954,6 @@ export function TournamentBreakScreen({
                   {factsPending && playersRemainingProp === undefined
                     ? unknownValue
                     : playersRemaining}
-                </span>
-                <span className="break-screen__stat-sub">
-                  {factsPending && totalPlayersProp === undefined
-                    ? 'Remaining'
-                    : `Of ${totalPlayers}`}
                 </span>
               </div>
               <div className="break-screen__stat">
@@ -942,15 +970,6 @@ export function TournamentBreakScreen({
                     ? unknownValue
                     : formatStack(averageStack)}
                 </span>
-                <span className="break-screen__stat-sub">
-                  {factsPending && averageStackProp === undefined
-                    ? 'Chips'
-                    : !knownBigBlind
-                      ? 'N/A'
-                      : avgStackBb !== null
-                        ? `${avgStackBb.toLocaleString('en-US')} BB`
-                        : '--'}
-                </span>
               </div>
               <div className="break-screen__stat">
                 <span className="break-screen__stat-label">Prize Pool</span>
@@ -966,100 +985,128 @@ export function TournamentBreakScreen({
                     ? unknownValue
                     : formatStack(prizePool)}
                 </span>
-                <span className="break-screen__stat-sub">
-                  {currency ? titleCase(currency) + ' Total' : 'Total Chips'}
-                </span>
               </div>
             </div>
 
             {myPlayer && (
-              <div className="break-screen__my-position">
-                <span className="break-screen__section-title">Your Status</span>
+              <div className="break-screen__my-position" role="group" aria-label="Your Status">
+                <TournamentCobaltFrame variant="status" />
                 <span className="break-screen__my-rank">
                   <span className="break-screen__hero-label">Your Rank</span>#
-                  {Number.isFinite(myPlayer.rank) ? Math.trunc(myPlayer.rank) : '--'}{' '}
-                  <small>Of {playersRemaining}</small>
+                  {Number.isFinite(myPlayer.rank) ? Math.trunc(myPlayer.rank) : '--'}
                 </span>
                 <span
                   className="break-screen__my-stack"
                   title={myPlayerStack !== null ? myPlayerStack.toLocaleString('en-US') : undefined}
                 >
                   <span className="break-screen__hero-label">Your Stack</span>
-                  {myPlayerStack !== null ? formatStack(myPlayerStack) : '--'}{' '}
-                  <small>
+                  {myPlayerStack !== null ? formatStack(myPlayerStack) : '--'}
+                </span>
+              </div>
+            )}
+
+            <details className="break-screen__details">
+              <summary className="break-screen__details-toggle">
+                Player Stats &amp; Chip Leaders
+              </summary>
+              <div className="break-screen__context" aria-label="Tournament Field Details">
+                <div>
+                  <span className="break-screen__stat-label">Players</span>
+                  <span className="break-screen__stat-sub">
+                    {factsPending && totalPlayersProp === undefined
+                      ? 'Remaining'
+                      : `Of ${totalPlayers}`}
+                  </span>
+                </div>
+                <div>
+                  <span className="break-screen__stat-label">Avg Stack</span>
+                  <span className="break-screen__stat-sub">
+                    {factsPending && averageStackProp === undefined
+                      ? 'Chips'
+                      : !knownBigBlind
+                        ? 'N/A'
+                        : avgStackBb !== null
+                          ? `${avgStackBb.toLocaleString('en-US')} BB`
+                          : '--'}
+                  </span>
+                </div>
+                <div>
+                  <span className="break-screen__stat-label">Prize Pool</span>
+                  <span className="break-screen__stat-sub">
+                    {currency ? titleCase(currency) + ' Total' : 'Total Chips'}
+                  </span>
+                </div>
+              </div>
+              {myPlayer && (
+                <div className="break-screen__hero-context">
+                  <span className="break-screen__stat-sub">
+                    Your Rank: #{Number.isFinite(myPlayer.rank) ? Math.trunc(myPlayer.rank) : '--'}{' '}
+                    Of {playersRemaining}
+                  </span>
+                  <span className="break-screen__stat-sub" aria-label="Your Stack In Big Blinds">
                     {!knownBigBlind
                       ? 'N/A'
                       : myPlayerBb !== null
                         ? `${myPlayerBb.toLocaleString('en-US')} BB`
                         : '--'}
-                  </small>
-                </span>
-              </div>
-            )}
+                  </span>
+                </div>
+              )}
+              {tournamentId && heroUserId && currentFacts?.heroIsEntrant && (
+                <TournamentHourVpip tournamentId={tournamentId} userId={heroUserId} />
+              )}
 
-            {tournamentId && heroUserId && currentFacts?.heroIsEntrant && (
-              <TournamentHourVpip tournamentId={tournamentId} userId={heroUserId} />
-            )}
-
-            <section className="break-screen__leaders" aria-label="Chip Leaders">
-              <div className="break-screen__leader-heading">
-                <h2 className="break-screen__section-title">Chip Leaders</h2>
-                <span className="break-screen__stat-sub">Chips</span>
-              </div>
-              <ol className="break-screen__leader-list">
-                {topPlayers.length > 0 ? (
-                  topPlayers.slice(0, 5).map((player) => (
-                    <li
-                      key={player.playerId}
-                      className={`break-screen__leader ${player.isCurrentUser ? 'break-screen__leader--me' : ''}`}
-                    >
-                      <span className="break-screen__leader-rank">{player.rank}</span>
-                      <span className="break-screen__leader-player">
-                        {player.avatar ? (
-                          <img
-                            className="break-screen__leader-avatar"
-                            src={player.avatar}
-                            alt=""
-                            loading="lazy"
-                          />
-                        ) : null}
-                        <span className="break-screen__leader-name">{player.playerName}</span>
-                        {player.isCurrentUser && <span className="break-screen__you">You</span>}
-                      </span>
-                      <span
-                        className="break-screen__leader-stack"
-                        title={
-                          Number.isFinite(player.stack)
-                            ? Math.trunc(player.stack).toLocaleString('en-US')
-                            : undefined
-                        }
+              <section className="break-screen__leaders" aria-label="Chip Leaders">
+                <div className="break-screen__leader-heading">
+                  <h2 className="break-screen__section-title">Chip Leaders</h2>
+                  <span className="break-screen__stat-sub">Chips</span>
+                </div>
+                <ol className="break-screen__leader-list">
+                  {topPlayers.length > 0 ? (
+                    topPlayers.slice(0, 5).map((player) => (
+                      <li
+                        key={player.playerId}
+                        className={`break-screen__leader ${player.isCurrentUser ? 'break-screen__leader--me' : ''}`}
                       >
-                        {Number.isFinite(player.stack)
-                          ? formatStack(Math.trunc(player.stack))
-                          : '--'}
-                      </span>
+                        <span className="break-screen__leader-rank">{player.rank}</span>
+                        <span className="break-screen__leader-player">
+                          {player.avatar ? (
+                            <img
+                              className="break-screen__leader-avatar"
+                              src={player.avatar}
+                              alt=""
+                              loading="lazy"
+                            />
+                          ) : null}
+                          <span className="break-screen__leader-name">{player.playerName}</span>
+                          {player.isCurrentUser && <span className="break-screen__you">You</span>}
+                        </span>
+                        <span
+                          className="break-screen__leader-stack"
+                          title={
+                            Number.isFinite(player.stack)
+                              ? Math.trunc(player.stack).toLocaleString('en-US')
+                              : undefined
+                          }
+                        >
+                          {Number.isFinite(player.stack)
+                            ? formatStack(Math.trunc(player.stack))
+                            : '--'}
+                        </span>
+                      </li>
+                    ))
+                  ) : (
+                    <li className="break-screen__leaders-empty" role="status">
+                      {factsFailed
+                        ? 'Standings Unavailable'
+                        : factsPending
+                          ? 'Loading Standings'
+                          : 'Standings Update During The Break'}
                     </li>
-                  ))
-                ) : (
-                  <li className="break-screen__leaders-empty" role="status">
-                    {factsFailed
-                      ? 'Standings Unavailable'
-                      : factsPending
-                        ? 'Loading Standings'
-                        : 'Standings Update During The Break'}
-                  </li>
-                )}
-              </ol>
-            </section>
-            {!addOnNotice && (
-              <button
-                type="button"
-                className="break-screen__view-table"
-                onClick={() => setMinimized(true)}
-              >
-                View Table
-              </button>
-            )}
+                  )}
+                </ol>
+              </section>
+            </details>
           </div>
         </div>
       </div>

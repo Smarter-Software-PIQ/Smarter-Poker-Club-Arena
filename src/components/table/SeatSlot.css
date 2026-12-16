@@ -5022,7 +5022,7 @@
 .table-page--tournament[data-seats='9'][data-hero='false'] .seat-wrapper--cap .seat {
   --seat-plate-min-width: clamp(62px, calc(var(--table-w, 360px) * 0.2), 96px);
 }
-.seat-wrapper--top .seat__info {
+:where(.table-page:not(.table-page--tournament)) .seat-wrapper--top .seat__info {
   min-height: clamp(30px, calc(var(--table-w, 360px) * 0.09), 42px);
   padding-block: 3px;
 }
@@ -5119,20 +5119,35 @@
     );
     --seat-avatar-base: var(--seat-avatar-full);
   }
-  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'])
+  .table-page:where(:not(.table-page--tournament)):where(
+      [data-seats='7'],
+      [data-seats='8'],
+      [data-seats='9'],
+      [data-seats='10']
+    )
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat__info {
     min-height: 36px;
     padding: 2px 4px;
   }
-  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'])
+  .table-page:where(:not(.table-page--tournament)):where(
+      [data-seats='7'],
+      [data-seats='8'],
+      [data-seats='9'],
+      [data-seats='10']
+    )
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat__name {
     font-size: 0.875rem;
     /* The old 11px line at 1.3: the dense plate keeps its height. */
     line-height: 0.89375rem;
   }
-  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'])
+  .table-page:where(:not(.table-page--tournament)):where(
+      [data-seats='7'],
+      [data-seats='8'],
+      [data-seats='9'],
+      [data-seats='10']
+    )
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat__stack {
     font-size: 1rem;
@@ -5178,7 +5193,12 @@
     --seat-avatar-full: 32px;
     --seat-avatar-base: 32px;
   }
-  .table-page:where([data-seats='7'], [data-seats='8'], [data-seats='9'], [data-seats='10'])
+  .table-page:where(:not(.table-page--tournament)):where(
+      [data-seats='7'],
+      [data-seats='8'],
+      [data-seats='9'],
+      [data-seats='10']
+    )
     .seat-wrapper:not(.seat-wrapper--hero)
     .seat__info {
     min-height: 32px;
@@ -6523,4 +6543,64 @@
 .seat__name,
 .seat__stack {
   min-width: 0;
+}
+
+/* Tournament names and stacks use the hero's complete plate (Dan 2026-12-15).
+   Derive its width from the full-size reference slot, not the smaller dense-ring
+   opponent avatar. Artwork, private cards and their own sizing tokens stay
+   unchanged. seatPodPx mirrors the shared pod width and the normal plate height. */
+.table-page--tournament .table-scaler {
+  --sp-tournament-reference-avatar: clamp(50px, calc(var(--table-w, 360px) * 0.158), 124px);
+  --sp-tournament-reference-hero-ratio: 1.3333;
+  --sp-tournament-reference-min-width: clamp(66px, calc(var(--table-w, 360px) * 0.235), 112px);
+  --sp-tournament-seat-width: max(
+    var(--sp-tournament-reference-min-width),
+    calc(var(--sp-tournament-reference-avatar) * var(--sp-tournament-reference-hero-ratio) * 8 / 7)
+  );
+  --sp-tournament-plate-width: min(
+    var(--sp-tournament-seat-width),
+    max(
+      100px,
+      calc(var(--sp-tournament-reference-avatar) * var(--sp-tournament-reference-hero-ratio) * 0.95)
+    )
+  );
+}
+
+@media (min-width: 481px) and (max-width: 640px) and (orientation: portrait) {
+  .table-page--tournament:not(.table-page--desktop-stage)[data-seats='6'] .table-scaler {
+    --sp-tournament-reference-hero-ratio: 1;
+  }
+}
+
+/* The wide desktop table already uses a height-based hero reference. */
+.table-page--tournament.table-page--desktop-landscape .table-scaler {
+  --sp-tournament-reference-avatar: clamp(
+    52px,
+    min(calc(var(--table-w, 1040px) * 0.084), calc(var(--table-h, 650px) * 0.132)),
+    86px
+  );
+  --sp-tournament-reference-min-width: clamp(72px, calc(var(--table-h, 650px) * 0.155), 104px);
+}
+
+.table-page.table-page--tournament .seat-wrapper .seat:not(.seat--empty) {
+  width: var(--sp-tournament-seat-width) !important;
+}
+
+.table-page.table-page--tournament .seat-wrapper .seat:not(.seat--empty) > .seat__info {
+  width: var(--sp-tournament-plate-width);
+}
+
+/* Fitting a long player name changes its ink size, never its reserved line. */
+.table-page--tournament .seat__name {
+  min-block-size: 1lh;
+  display: grid;
+  align-items: center;
+}
+
+/* A fold remains visible in the existing avatar, cards and action treatment.
+   The identifying readout stays legible; confirmed fold-identity hiding still
+   owns visibility and inertness on this same plate. */
+.table-page.table-page--tournament .seat-wrapper .seat.seat--folded > .seat__info {
+  opacity: 1;
+  filter: none;
 }

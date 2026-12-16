@@ -1,6 +1,5 @@
-/* The approved Cobalt dashboard and every tournament-break state share one
-   source-owned navy, silver and cyan family. Content remains live DOM text;
-   the complete frame stays in place while the body scrolls on short screens. */
+/* The approved artwork paints the chrome. Live tournament facts occupy its
+   glass; only the content scrolls when the viewport cannot fit the full card. */
 .break-screen {
   position: fixed;
   inset: 0;
@@ -15,9 +14,10 @@
 }
 .break-screen__frame {
   position: relative;
+  isolation: isolate;
   container-type: inline-size;
   display: flex;
-  width: min(560px, 100%);
+  width: min(523px, 100%);
   max-height: 100%;
   min-height: 0;
 }
@@ -28,55 +28,26 @@
   width: 100%;
   max-height: 100%;
   min-height: 0;
-  padding: clamp(12px, 3.6cqw, 20px);
+  padding: 3cqw 4.4cqw 3.5cqw;
   pointer-events: auto;
   color: var(--cobalt-text, #f4f7fb);
   isolation: isolate;
 }
-.break-screen__content,
-.break-screen__minimized {
-  border: 1px solid transparent;
-  border-radius: var(--cobalt-radius, 12px);
-  background:
-    var(--cobalt-surface, linear-gradient(#041522, #041522)) padding-box,
-    var(--cobalt-frame, linear-gradient(135deg, #f4f7fb, #4e667a)) border-box;
-  box-shadow:
-    inset 0 0 0 1px var(--cobalt-line, #27799c),
-    inset 0 1px 0 #f4f7fb,
-    inset 0 -1px 0 #050607,
-    0 8px 24px rgb(0 0 0 / 45%);
-}
-.break-screen__content::before,
-.break-screen__minimized::before {
-  content: '';
-  position: absolute;
-  inset: 4px;
-  z-index: -1;
-  pointer-events: none;
-  box-sizing: border-box;
-  border: 1px solid var(--cobalt-line, #27799c);
-  border-radius: calc(var(--cobalt-radius, 12px) - 4px);
-}
 .break-screen__brand {
+  position: relative;
   display: flex;
   flex-shrink: 0;
   align-items: center;
   justify-content: center;
-  min-height: 44px;
-  margin-bottom: 2cqw;
-  padding: 0 44px 2cqw;
-  border-bottom: 1px solid var(--cobalt-line, #27799c);
-  background: var(--cobalt-header, #0c3554);
-  color: var(--cobalt-text, #f4f7fb);
-  font:
-    800 clamp(20px, 5.8cqw, 32px)/1 'Roboto Condensed',
-    Inter,
-    sans-serif;
-  letter-spacing: -0.025em;
-  white-space: nowrap;
+  min-height: 9.3cqw;
+  padding-bottom: 3cqw;
+  margin-inline: -2cqw;
 }
-.break-screen__brand-poker {
-  color: var(--cobalt-accent, #45adff);
+.break-screen__brand .tournament-cobalt__brand {
+  width: 56.5%;
+}
+.break-screen__brand .tournament-cobalt__header-art {
+  height: 3cqw;
 }
 .break-screen__header {
   position: relative;
@@ -84,15 +55,15 @@
   grid-template-columns: minmax(0, 1fr) auto;
   align-items: center;
   gap: 2cqw;
-  padding-block: 1cqw 2cqw;
+  padding-block: 1.6cqw 1.4cqw;
   flex-shrink: 0;
-  border-bottom: 1px solid var(--cobalt-line, #27799c);
+  border-bottom: 1px solid var(--cobalt-silver, #8eabbf);
 }
 .break-screen__title {
   margin: 0;
   color: var(--cobalt-text, #f4f7fb);
   font:
-    800 clamp(23px, 6.6cqw, 37px)/1.05 'Roboto Condensed',
+    800 clamp(25px, 8cqw, 44px)/1.05 'Roboto Condensed',
     Inter,
     sans-serif;
   text-shadow: 0 1px #050607;
@@ -109,10 +80,10 @@
 }
 .break-screen__event {
   margin: 0;
-  padding-block: 2.2cqw;
-  border-bottom: 1px solid var(--cobalt-line, #27799c);
+  padding-block: 1.6cqw;
+  border-bottom: 1px solid var(--cobalt-silver, #8eabbf);
   font:
-    700 clamp(16px, 4.5cqw, 25px)/1.2 'Roboto Condensed',
+    700 clamp(16px, 4.9cqw, 27px)/1.2 'Roboto Condensed',
     Inter,
     sans-serif;
   overflow-wrap: anywhere;
@@ -122,7 +93,8 @@
   grid-template-columns: repeat(2, minmax(0, 1fr));
   align-items: center;
   gap: 3cqw;
-  padding-block: 3cqw;
+  padding-block: 2.7cqw;
+  flex-shrink: 0;
 }
 .break-screen__timer-container,
 .break-screen__next-level {
@@ -133,23 +105,23 @@
 }
 .break-screen__next-level {
   padding-left: 2cqw;
-  border-left: 1px solid var(--cobalt-line, #27799c);
+  border-left: 1px solid var(--cobalt-accent, #74dfff);
 }
 .break-screen__time-label,
-.break-screen__blind-label,
 .break-screen__stat-label,
 .break-screen__stat-sub,
 .break-screen__resume-note,
 .break-screen__ante {
   color: var(--cobalt-muted, #b8c8d8);
   font:
-    400 clamp(11px, 2.85cqw, 16px)/1.3 Inter,
+    400 clamp(11px, 3.35cqw, 18px)/1.2 'Roboto Condensed',
+    Inter,
     sans-serif;
 }
 .break-screen__stat-label {
   color: var(--cobalt-accent, #45adff);
   font:
-    700 clamp(13px, 3.5cqw, 20px)/1.2 'Roboto Condensed',
+    700 clamp(13px, 3.9cqw, 22px)/1.15 'Roboto Condensed',
     Inter,
     sans-serif;
 }
@@ -157,25 +129,33 @@
   order: 1;
   margin-top: 1cqw;
 }
+.break-screen__time-label,
+.break-screen__resume-note,
+.break-screen__ante {
+  font:
+    400 clamp(12px, 3.8cqw, 20px)/1.2 Inter,
+    sans-serif;
+  letter-spacing: normal;
+}
 .break-screen__time {
   font:
-    800 clamp(48px, 14.2cqw, 80px)/1.1 'Roboto Condensed',
+    800 clamp(36px, 10cqw, 56px)/1.1 'Roboto Condensed',
     Inter,
     sans-serif;
   letter-spacing: -0.025em;
   font-variant-numeric: tabular-nums;
 }
 .break-screen__time--waiting {
-  padding-block: 2.9cqw;
-  font-size: clamp(24px, 7cqw, 39px);
+  padding-block: 1cqw;
+  font-size: clamp(28px, 8.2cqw, 46px);
   letter-spacing: -0.02em;
   white-space: nowrap;
 }
 .break-screen__progress {
   order: 2;
   width: 94%;
-  height: 4px;
-  margin-top: 1.2cqw;
+  height: 2px;
+  margin-top: 1cqw;
   overflow: hidden;
   fill: none;
   stroke-width: 4;
@@ -193,12 +173,14 @@
     sans-serif;
 }
 .break-screen__next-level .break-screen__section-title {
-  margin-bottom: 1.5cqw;
+  margin-bottom: 0.6cqw;
+  font-size: clamp(16px, 4.9cqw, 27px);
+  font-weight: 800;
 }
 .break-screen__blind-value {
   color: var(--cobalt-text, #f4f7fb);
   font:
-    700 clamp(22px, 6cqw, 34px)/1.2 'Roboto Condensed',
+    800 clamp(23px, 7.2cqw, 40px)/1.15 'Roboto Condensed',
     Inter,
     sans-serif;
   white-space: nowrap;
@@ -216,8 +198,8 @@
 .break-screen__stats {
   display: grid;
   grid-template-columns: repeat(3, minmax(0, 1fr));
-  padding-block: 2.8cqw;
-  border-top: 1px solid var(--cobalt-line, #27799c);
+  padding-block: 2.5cqw;
+  border-top: 1px solid var(--cobalt-silver, #8eabbf);
 }
 .break-screen__stat {
   min-width: 0;
@@ -228,19 +210,25 @@
   padding-inline: 0.7cqw;
 }
 .break-screen__stat + .break-screen__stat {
-  border-left: 1px solid var(--cobalt-line, #27799c);
+  border-left: 1px solid var(--cobalt-accent, #74dfff);
 }
 .break-screen__stat-value {
   color: var(--cobalt-text, #f4f7fb);
   font:
-    800 clamp(22px, 6.8cqw, 38px)/1.1 'Roboto Condensed',
+    800 clamp(25px, 8cqw, 44px)/1.1 'Roboto Condensed',
     Inter,
     sans-serif;
   font-variant-numeric: tabular-nums;
   overflow-wrap: anywhere;
 }
 .break-screen__stats--addon {
-  border-bottom: 1px solid var(--cobalt-line, #27799c);
+  border-bottom: 1px solid var(--cobalt-silver, #8eabbf);
+}
+.break-screen__stats--addon .break-screen__stat-value {
+  font-size: clamp(21px, 6.6cqw, 37px);
+}
+.break-screen__cost-unit {
+  font-size: 0.86em;
 }
 .break-screen__my-position,
 .break-screen__vpip {
@@ -252,25 +240,33 @@
   border-top: 1px solid var(--cobalt-line, #27799c);
 }
 .break-screen__my-position {
-  gap: 1.5cqw 3cqw;
-  margin-block: 1cqw 3cqw;
-  padding: 2.5cqw 3cqw;
-  border: 1px solid var(--cobalt-line, #27799c);
-  border-radius: calc(var(--cobalt-radius, 12px) - 4px);
-}
-.break-screen__my-position > .break-screen__section-title {
-  grid-column: 1 / -1;
-  text-align: left;
+  position: relative;
+  isolation: isolate;
+  gap: 2cqw;
+  margin-block: 1cqw 0;
+  padding: 2.5cqw;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
 }
 .break-screen__my-position > .break-screen__my-stack {
-  border-left: 1px solid var(--cobalt-line, #27799c);
+  padding-left: 2cqw;
+  border-left: 1px solid var(--cobalt-accent, #74dfff);
+}
+.break-screen__my-position > .break-screen__my-rank,
+.break-screen__my-position > .break-screen__my-stack {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 0 1.5cqw;
+  font-weight: 800;
 }
 .break-screen__hero-label {
   display: block;
-  margin-bottom: 0.6cqw;
+  margin-bottom: 0;
   color: var(--cobalt-accent, #45adff);
   font:
-    700 clamp(12px, 3.2cqw, 18px)/1.2 'Roboto Condensed',
+    700 clamp(12px, 3.8cqw, 21px)/1.2 'Roboto Condensed',
     Inter,
     sans-serif;
 }
@@ -284,7 +280,7 @@
 .break-screen__my-stack {
   color: var(--cobalt-text, #f4f7fb);
   font:
-    700 clamp(18px, 5cqw, 28px)/1.15 'Roboto Condensed',
+    700 clamp(18px, 5.7cqw, 32px)/1.15 'Roboto Condensed',
     Inter,
     sans-serif;
   font-variant-numeric: tabular-nums;
@@ -300,6 +296,61 @@
 }
 .break-screen__leaders {
   padding-top: 2.5cqw;
+  border-top: 1px solid var(--cobalt-line, #27799c);
+}
+.break-screen__details {
+  margin-top: 0.6cqw;
+  text-align: left;
+}
+.break-screen__details-toggle {
+  min-height: 28px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 1.5cqw;
+  color: var(--cobalt-accent, #74dfff);
+  cursor: pointer;
+  touch-action: manipulation;
+  list-style: none;
+  font:
+    700 clamp(12px, 3.1cqw, 17px)/1.2 'Roboto Condensed',
+    Inter,
+    sans-serif;
+}
+.break-screen__details-toggle::-webkit-details-marker {
+  display: none;
+}
+.break-screen__details-toggle::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+}
+.break-screen__details[open] > .break-screen__details-toggle::after {
+  transform: translateY(2px) rotate(225deg);
+}
+.break-screen__context {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 2cqw;
+  padding-block: 2cqw;
+  border-top: 1px solid var(--cobalt-line, #27799c);
+  text-align: center;
+}
+.break-screen__context > div {
+  display: flex;
+  flex-direction: column;
+  gap: 1cqw;
+}
+.break-screen__hero-context {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 2cqw;
+  padding-block: 2cqw;
   border-top: 1px solid var(--cobalt-line, #27799c);
 }
 .break-screen__leader-heading {
@@ -373,14 +424,13 @@
     400 clamp(12px, 3cqw, 16px)/1.4 Inter,
     sans-serif;
 }
-/* The live controls use the same Cobalt tokens as the dashboard. */
+/* Each live control sits above its approved artwork and owns its hit target. */
 .break-screen__share,
-.break-screen__view-table,
 .break-screen__close {
-  border: 1px solid var(--cobalt-silver, #b8c8d8);
-  border-radius: calc(var(--cobalt-radius, 12px) - 4px);
-  background: var(--cobalt-surface, #041522);
-  box-shadow: inset 0 1px 0 rgb(244 247 251 / 30%);
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   color: var(--cobalt-text, #f4f7fb);
   min-height: 44px;
   padding: 4px 12px;
@@ -392,67 +442,52 @@
     sans-serif;
 }
 .break-screen__share {
-  min-width: 64px;
+  min-width: 52px;
+  min-height: 36px;
+  padding-inline: 0;
   color: var(--cobalt-accent, #45adff);
 }
 .break-screen__close {
   position: absolute;
-  top: 8px;
-  right: 8px;
+  top: 2cqw;
+  right: 2cqw;
   width: 44px;
   height: 44px;
   padding: 0;
-  border-radius: 50%;
 }
-.break-screen__close::before,
-.break-screen__close::after {
-  content: '';
-  position: absolute;
-  top: 50%;
-  left: 50%;
-  width: 18px;
-  height: 2px;
-  background: var(--cobalt-accent, #45adff);
-  transform: translate(-50%, -50%) rotate(45deg);
-}
-.break-screen__close::after {
-  transform: translate(-50%, -50%) rotate(-45deg);
-}
-.break-screen__view-table {
-  display: block;
-  width: 72%;
-  margin: 3cqw auto 0;
-  font-size: clamp(17px, 4.2cqw, 24px);
-}
-.break-screen__addon-btn {
+.break-screen__addon-btn,
+.break-screen__view-table,
+.break-screen__waiting {
+  position: relative;
+  isolation: isolate;
   display: flex;
   align-items: center;
   justify-content: center;
-  width: 100%;
-  min-height: 48px;
-  margin: 2cqw auto 0;
-  padding: 2cqw 3cqw;
-  border: 1px solid var(--cobalt-silver, #b8c8d8);
-  border-radius: calc(var(--cobalt-radius, 12px) - 4px);
-  background: var(--cobalt-header, #0c3554);
+  width: 92%;
+  min-height: max(48px, 12cqw);
+  margin: 2.5cqw auto 0;
+  padding: 2cqw 4cqw;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
   color: var(--cobalt-text, #f4f7fb);
-  box-shadow:
-    inset 0 1px 0 rgb(244 247 251 / 45%),
-    inset 0 -2px 0 rgb(0 0 0 / 40%);
+  box-shadow: none;
   cursor: pointer;
   touch-action: manipulation;
   font:
-    800 clamp(19px, 4.7cqw, 27px)/1.1 'Roboto Condensed',
+    800 clamp(19px, 5.5cqw, 30px)/1.1 'Roboto Condensed',
     Inter,
     sans-serif;
   text-align: center;
   overflow-wrap: anywhere;
 }
 .break-screen__addon-btn:disabled {
-  background: #192434;
-  color: var(--cobalt-muted, #b8c8d8);
+  color: var(--cobalt-text, #f4f7fb);
   cursor: default;
-  font-size: clamp(14px, 3.6cqw, 20px);
+  opacity: 1;
+}
+.break-screen__waiting {
+  cursor: default;
 }
 .break-screen__addon-btn:active:enabled,
 .break-screen__share:active,
@@ -465,7 +500,8 @@
 .break-screen__share:focus-visible,
 .break-screen__view-table:focus-visible,
 .break-screen__close:focus-visible,
-.break-screen__minimized:focus-visible {
+.break-screen__minimized:focus-visible,
+.break-screen__details-toggle:focus-visible {
   outline: 2px solid var(--cobalt-accent, #45adff);
   outline-offset: 2px;
 }
@@ -495,6 +531,10 @@
   container-type: inline-size;
   isolation: isolate;
   padding: 0;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
   color: var(--cobalt-text, #f4f7fb);
   cursor: pointer;
   touch-action: manipulation;
@@ -509,15 +549,17 @@
   flex-direction: column;
   align-items: center;
   gap: 1.6cqw;
-  padding: 4cqw 6cqw;
+  padding: 6cqw 7cqw;
   text-align: center;
 }
 .break-screen__mini-face .break-screen__brand {
   width: 100%;
   min-height: 0;
   margin-bottom: 0.5cqw;
-  padding: 1cqw 0 2cqw;
-  font-size: clamp(15px, 6.5cqw, 20px);
+  padding: 1cqw 0 4cqw;
+}
+.break-screen__mini-face .tournament-cobalt__brand {
+  width: 78%;
 }
 .break-screen__mini-title {
   color: var(--cobalt-text, #f4f7fb);
@@ -617,7 +659,6 @@
     flex-shrink: 0;
   }
   .break-screen__resumption {
-    order: -1;
     padding-block: 4px;
   }
   .break-screen__time {
