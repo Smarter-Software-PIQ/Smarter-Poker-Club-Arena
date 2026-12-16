@@ -549,6 +549,12 @@ export function registerCompactLobbyRowsCases() {
           });
           expect(bounds).toEqual({ clean: true, inside: true, touch: true });
         }
+        const late = table.locator('tr[data-id="long-pko"] [data-clock-tone="late"]');
+        await expect(late).toContainText('Late Reg Ends');
+        await expect(late.locator('.premium-lobby-clock__value')).toHaveCSS(
+          'color',
+          'rgb(255, 91, 110)'
+        );
         const main = table.locator('tr[data-id="daily-main"]');
         await expect(main.locator('.lt-seats__num')).toHaveText('1,598');
         const toggle = main.locator('.premium-lobby-start-toggle');

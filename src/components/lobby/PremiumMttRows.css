@@ -1567,8 +1567,14 @@
     italic 900 clamp(15px, 4.4cqw, 28px)/1.1 Arial,
     sans-serif;
   margin: 0;
-  color: #ffdb7d;
   font-variant-numeric: tabular-nums;
+}
+.has-premium-chassis
+  tr[data-mtt-artwork]
+  + tr[data-id]
+  .premium-lobby-clock:not([data-clock-tone='late'])
+  .premium-lobby-clock__value {
+  color: #ffdb7d;
 }
 .has-premium-chassis
   tbody
