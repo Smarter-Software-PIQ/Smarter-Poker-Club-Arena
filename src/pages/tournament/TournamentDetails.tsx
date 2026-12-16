@@ -118,6 +118,7 @@ import { normaliseTabId, tabsFor } from '../../components/tournament/details/typ
 import { playableLevelSeconds } from '../../utils/tournamentPlayableClock';
 import { blindLevelMinutes } from '../../components/lobby/tournamentFigures';
 import { reportError } from '../../utils/errorReporter';
+import { reportSlowLoadIfNeeded } from '../../utils/slowLoadMonitor';
 import { warmTable } from '../../services/tableWarmup';
 import { platformFrozenMessage } from '../../utils/platformFrozen';
 import { formatBuyIn, lobbyBuyInLabel } from '../../utils/buyIn';
@@ -1036,6 +1037,7 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
     getIsMounted = () => isOwner() && (!callerIsMounted || callerIsMounted());
     if (!opts?.quiet && !owner.hasSnapshot && getIsMounted()) setIsLoading(true);
     const readSnapshot = async () => {
+      const loadStartedAtMs = Date.now();
       let complete = true;
       owner.tournamentPatches = [];
       owner.entryPatches = [];
@@ -1255,6 +1257,10 @@ const TournamentDetailsBody = memo(function TournamentDetailsBody({
           owner.hasSnapshot = true;
           setSnapshotReady(true);
           setLoadError(null);
+          reportSlowLoadIfNeeded('TournamentDetails.loadTournament', loadStartedAtMs, undefined, {
+            tournamentId,
+            quiet: Boolean(opts?.quiet),
+          });
         } else {
           setLoadError(
             owner.hasSnapshot
