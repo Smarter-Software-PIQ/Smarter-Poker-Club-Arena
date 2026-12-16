@@ -6,6 +6,7 @@ import { readCommittedSeatStacks } from './committedSeatStackRead.js';
 import { loadSeatedPlayers, readCommittedSeatOccupancy } from '../services/supabase.js';
 import { unadoptedSeatAnswer } from './ArrivalSitOutIntents.js';
 import { requestSeatDeparture, type AdminDepartureAuthority } from '../services/supabase/seats.js';
+import { runOutsideBackgroundDbLane } from '../services/supabase/backgroundDatabaseBulkhead.js';
 /**
  * ServerTableEngine, layer 2/8 — buy-ins, cash-outs, sit-out/leave, admin locks, BB entry.
  *
@@ -98,36 +99,39 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
   protected readDiamondAddonReceipt = readDiamondAddonReceipt;
 
   public async addChips(userId: string, amount: number, opId?: string): Promise<AddChipsResult> {
-    if (isMaintenanceFrozen())
-      return { success: false, error: 'Scheduled maintenance is in progress' };
-    if (!this.seatedPlayers.find((p) => p.user_id === userId))
-      return { success: false, error: 'Player not seated' };
-    if (!Number.isFinite(amount) || amount <= 0) return { success: false, error: 'Invalid amount' };
-    const operationId = opId || randomUUID();
-    const key = `${userId}:${operationId}`;
-    const existing = this.addChipsInFlight.get(key);
-    if (existing) {
-      if (existing.amount !== amount)
-        return {
-          success: false,
-          error: 'Top-Up Operation Was Reused With A Different Amount.',
-          code: 'OPERATION_CONFLICT',
-        };
-      return existing.operation;
-    }
-    const previous = this.addChipsUserTail.get(userId);
-    const operation = (previous ? previous.catch(() => undefined) : Promise.resolve()).then(() =>
-      this.addChipsOnce(userId, amount, operationId)
-    );
-    this.addChipsInFlight.set(key, { amount, operation });
-    this.addChipsUserTail.set(userId, operation);
-    try {
-      return await operation;
-    } finally {
-      if (this.addChipsInFlight.get(key)?.operation === operation)
-        this.addChipsInFlight.delete(key);
-      if (this.addChipsUserTail.get(userId) === operation) this.addChipsUserTail.delete(userId);
-    }
+    return await runOutsideBackgroundDbLane(async () => {
+      if (isMaintenanceFrozen())
+        return { success: false, error: 'Scheduled maintenance is in progress' };
+      if (!this.seatedPlayers.find((p) => p.user_id === userId))
+        return { success: false, error: 'Player not seated' };
+      if (!Number.isFinite(amount) || amount <= 0)
+        return { success: false, error: 'Invalid amount' };
+      const operationId = opId || randomUUID();
+      const key = `${userId}:${operationId}`;
+      const existing = this.addChipsInFlight.get(key);
+      if (existing) {
+        if (existing.amount !== amount)
+          return {
+            success: false,
+            error: 'Top-Up Operation Was Reused With A Different Amount.',
+            code: 'OPERATION_CONFLICT',
+          };
+        return existing.operation;
+      }
+      const previous = this.addChipsUserTail.get(userId);
+      const operation = (previous ? previous.catch(() => undefined) : Promise.resolve()).then(() =>
+        this.addChipsOnce(userId, amount, operationId)
+      );
+      this.addChipsInFlight.set(key, { amount, operation });
+      this.addChipsUserTail.set(userId, operation);
+      try {
+        return await operation;
+      } finally {
+        if (this.addChipsInFlight.get(key)?.operation === operation)
+          this.addChipsInFlight.delete(key);
+        if (this.addChipsUserTail.get(userId) === operation) this.addChipsUserTail.delete(userId);
+      }
+    });
   }
 
   /**
@@ -1761,9 +1765,11 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
     sitOut: boolean,
     proof?: { completedLightningOccupancyId?: string; requestedByClient?: boolean }
   ): { success: boolean; error?: string; code?: string; willFoldNextHand: boolean } {
-    const refusal = this.sitOutRefusal(userId, sitOut, proof);
-    if (refusal) return refusal;
-    return this.applySitOut(userId, sitOut, proof);
+    return runOutsideBackgroundDbLane(() => {
+      const refusal = this.sitOutRefusal(userId, sitOut, proof);
+      if (refusal) return refusal;
+      return this.applySitOut(userId, sitOut, proof);
+    });
   }
 
   private sitOutRefusal(
@@ -1924,39 +1930,41 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
 
   /** Leave prevents another deal now, but the hand folds only on this seat's turn. */
   protected foldLeaverNow(userId: string): boolean {
-    const hc = this.handController;
-    if (!hc) return false;
-    const state = hc.getState();
-    const seatPlayer = state.players.find((p) => p.user_id === userId);
-    if (!seatPlayer || seatPlayer.is_folded) return false;
-    if (seatPlayer.is_all_in) return true;
-    let leavers = this.leaveFoldControllers.get(hc);
-    if (!leavers) {
-      leavers = new Set<string>();
-      this.leaveFoldControllers.set(hc, leavers);
-    }
-    leavers.add(userId);
-    let folded = false;
-    if (seatPlayer.seat === state.currentPlayerSeat) {
-      const { accepted } = this.runTimedPerformAction({
-        userId,
-        action: 'fold',
-        run: () => hc.performAction(seatPlayer.seat, 'fold', undefined, 'forced') === true,
-        onError: (err) => {
-          console.warn(`[ServerTableEngine:${this.tableId}] Fold on leave threw: ${err}`);
-        },
-      });
-      folded = accepted;
-    }
-    if (folded) {
-      console.log(`[ServerTableEngine:${this.tableId}] Player ${userId} folded on leave`);
-      return false;
-    }
-    this.preActionEngine.setPreAction(this.tableId, userId, 'auto_fold');
-    console.log(
-      `[ServerTableEngine:${this.tableId}] Player ${userId} could not fold yet - auto_fold queued`
-    );
-    return true;
+    return runOutsideBackgroundDbLane(() => {
+      const hc = this.handController;
+      if (!hc) return false;
+      const state = hc.getState();
+      const seatPlayer = state.players.find((p) => p.user_id === userId);
+      if (!seatPlayer || seatPlayer.is_folded) return false;
+      if (seatPlayer.is_all_in) return true;
+      let leavers = this.leaveFoldControllers.get(hc);
+      if (!leavers) {
+        leavers = new Set<string>();
+        this.leaveFoldControllers.set(hc, leavers);
+      }
+      leavers.add(userId);
+      let folded = false;
+      if (seatPlayer.seat === state.currentPlayerSeat) {
+        const { accepted } = this.runTimedPerformAction({
+          userId,
+          action: 'fold',
+          run: () => hc.performAction(seatPlayer.seat, 'fold', undefined, 'forced') === true,
+          onError: (err) => {
+            console.warn(`[ServerTableEngine:${this.tableId}] Fold on leave threw: ${err}`);
+          },
+        });
+        folded = accepted;
+      }
+      if (folded) {
+        console.log(`[ServerTableEngine:${this.tableId}] Player ${userId} folded on leave`);
+        return false;
+      }
+      this.preActionEngine.setPreAction(this.tableId, userId, 'auto_fold');
+      console.log(
+        `[ServerTableEngine:${this.tableId}] Player ${userId} could not fold yet - auto_fold queued`
+      );
+      return true;
+    });
   }
 
   /**
@@ -2311,151 +2319,160 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
     code?: 'LEAVE_LOCKED' | 'STALE_OCCUPANCY' | 'LIGHTNING_HAND_IN_PROGRESS';
     stay_remaining_ms?: number;
   }> {
-    this.noteExternalLeaveSignal();
-    // A chair shown before the hand boundary is not left behind (SeatArrivalDisplay).
-    if (this.seatArrivals.forget(userId)) {
-      this.broadcastCurrentState().catch((err) =>
-        reportError(err, `ServerTableEngine.${this.tableId}.seat_arrival_leave_broadcast_failed`)
-      );
-    }
-    const weeklyMutation = this.weeklyHandPause.enterMutation();
-    if (!weeklyMutation)
-      return { success: false, error: 'Weekly Accounting Pause', immediate: false };
-    try {
-      // Capture legacy internal callers' target before joining the boundary.
-      // A queued leave must not acquire the identity of a subsequent rejoin.
-      const requestedPlayer = this.seatedPlayers.find((p) => p.user_id === userId);
-      if (opts.occupancyId === undefined && requestedPlayer?.occupancy_id) {
-        opts = {
-          ...opts,
-          occupancyId: requestedPlayer.occupancy_id,
-          seatNumber: requestedPlayer.seat_number,
-        };
+    return await runOutsideBackgroundDbLane(async () => {
+      this.noteExternalLeaveSignal();
+      // A chair shown before the hand boundary is not left behind (SeatArrivalDisplay).
+      if (this.seatArrivals.forget(userId)) {
+        this.broadcastCurrentState().catch((err) =>
+          reportError(err, `ServerTableEngine.${this.tableId}.seat_arrival_leave_broadcast_failed`)
+        );
       }
-      const releaseSeatBoundary = await this.acquireSeatBoundary();
+      const weeklyMutation = this.weeklyHandPause.enterMutation();
+      if (!weeklyMutation)
+        return { success: false, error: 'Weekly Accounting Pause', immediate: false };
       try {
-        // ═══════════════════════════════════════════════════════════════════════
-        // LEAVE MEANS NOW, AND THE AVATAR FINISHES ITS ACTION FIRST
-        // (Dan 2026-10-25, binding, replaces the 2026-08-26 all-in refusal).
-        //
-        // Dan: "IF A USER CLICKS LEAVE GAME, IT NEEDS TO LEAVE GAME RIGHT AWAY,
-        // NOT THE NEXT HAND OR IN A COUPLE HANDS, LEAVE NOW, EVEN IF ITS IN THE
-        // MIDDLE OF A HAND." And: "AVATARS SHOULD NOT LEAVE THE TABLE UNTIL
-        // AFTER THEIR ACTION IS COMPLETED."
-        //
-        // The 2026-08-26 rule ("a player can never leave the table while they
-        // are all in. they must wait for the hand to be finished") REFUSED the
-        // leave, so the all-in player was sent to the lobby with the seat still
-        // live and was dealt the next hand, and the hand after that. Both rules
-        // are kept by splitting the player from the seat:
-        //
-        //   - the PLAYER leaves now: the leave is accepted and recorded as the
-        //     durable departure request, every time, mid-hand included;
-        //   - the SEAT finishes what it owes. A player who can still fold is
-        //     folded at once (out of turn if need be, below). An all-in seat
-        //     cannot fold, so it stays in the hand, is never shown as sitting
-        //     out while the hand is live, and is cashed out by settlement the
-        //     moment that hand is over. It is never dealt another hand.
-        //
-        // This sits before the roster lookup and the cash/tournament split
-        // because `leaveTable` is the single chokepoint for HTTP /leave, the
-        // admin kick and the horse rotator; horses and people get the same door.
-        // ═══════════════════════════════════════════════════════════════════════
-        const originalPlayer = this.seatedPlayers.find((p) => p.user_id === userId);
-        const scoped = opts.occupancyId !== undefined || opts.seatNumber !== undefined;
-        const stale = () => ({
-          success: false,
-          immediate: false,
-          code: 'STALE_OCCUPANCY' as const,
-          error: 'This Request Belongs To A Previous Seat.',
-        });
-        if (
-          scoped &&
-          (typeof opts.occupancyId !== 'string' ||
-            !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
-              opts.occupancyId
-            ) ||
-            !Number.isInteger(opts.seatNumber) ||
-            (originalPlayer &&
-              (originalPlayer.occupancy_id !== opts.occupancyId ||
-                originalPlayer.seat_number !== opts.seatNumber)))
-        )
-          return stale();
-
-        const liveHand = this.handController?.getState();
-        const liveSelf = liveHand?.players.find((p) => p.user_id === userId);
-        const leavingWhileAllIn = Boolean(liveSelf?.is_all_in && !liveSelf.is_folded);
-        if (leavingWhileAllIn) {
-          console.log(
-            `[ServerTableEngine:${this.tableId}] ${userId} leaving while all-in - the seat finishes the hand, then cashes out`
-          );
+        // Capture legacy internal callers' target before joining the boundary.
+        // A queued leave must not acquire the identity of a subsequent rejoin.
+        const requestedPlayer = this.seatedPlayers.find((p) => p.user_id === userId);
+        if (opts.occupancyId === undefined && requestedPlayer?.occupancy_id) {
+          opts = {
+            ...opts,
+            occupancyId: requestedPlayer.occupancy_id,
+            seatNumber: requestedPlayer.seat_number,
+          };
         }
-
-        if (opts.admin) {
-          if (!opts.forced || !scoped) return stale();
-          try {
-            await requestSeatDeparture(
-              userId,
-              this.tableId,
-              opts.seatNumber!,
-              opts.occupancyId!,
-              'forced',
-              opts.admin
-            );
-          } catch {
-            return {
-              success: false,
-              immediate: false,
-              error: 'Could Not Confirm The Administrative Request. Please Try Again.',
-            };
-          }
+        const releaseSeatBoundary = await this.acquireSeatBoundary();
+        try {
+          // ═══════════════════════════════════════════════════════════════════════
+          // LEAVE MEANS NOW, AND THE AVATAR FINISHES ITS ACTION FIRST
+          // (Dan 2026-10-25, binding, replaces the 2026-08-26 all-in refusal).
+          //
+          // Dan: "IF A USER CLICKS LEAVE GAME, IT NEEDS TO LEAVE GAME RIGHT AWAY,
+          // NOT THE NEXT HAND OR IN A COUPLE HANDS, LEAVE NOW, EVEN IF ITS IN THE
+          // MIDDLE OF A HAND." And: "AVATARS SHOULD NOT LEAVE THE TABLE UNTIL
+          // AFTER THEIR ACTION IS COMPLETED."
+          //
+          // The 2026-08-26 rule ("a player can never leave the table while they
+          // are all in. they must wait for the hand to be finished") REFUSED the
+          // leave, so the all-in player was sent to the lobby with the seat still
+          // live and was dealt the next hand, and the hand after that. Both rules
+          // are kept by splitting the player from the seat:
+          //
+          //   - the PLAYER leaves now: the leave is accepted and recorded as the
+          //     durable departure request, every time, mid-hand included;
+          //   - the SEAT finishes what it owes. A player who can still fold is
+          //     folded at once (out of turn if need be, below). An all-in seat
+          //     cannot fold, so it stays in the hand, is never shown as sitting
+          //     out while the hand is live, and is cashed out by settlement the
+          //     moment that hand is over. It is never dealt another hand.
+          //
+          // This sits before the roster lookup and the cash/tournament split
+          // because `leaveTable` is the single chokepoint for HTTP /leave, the
+          // admin kick and the horse rotator; horses and people get the same door.
+          // ═══════════════════════════════════════════════════════════════════════
+          const originalPlayer = this.seatedPlayers.find((p) => p.user_id === userId);
+          const scoped = opts.occupancyId !== undefined || opts.seatNumber !== undefined;
+          const stale = () => ({
+            success: false,
+            immediate: false,
+            code: 'STALE_OCCUPANCY' as const,
+            error: 'This Request Belongs To A Previous Seat.',
+          });
           if (
-            this.seatedPlayers.some(
-              (p) => p.user_id === userId && p.occupancy_id !== opts.occupancyId
-            )
+            scoped &&
+            (typeof opts.occupancyId !== 'string' ||
+              !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(
+                opts.occupancyId
+              ) ||
+              !Number.isInteger(opts.seatNumber) ||
+              (originalPlayer &&
+                (originalPlayer.occupancy_id !== opts.occupancyId ||
+                  originalPlayer.seat_number !== opts.seatNumber)))
           )
             return stale();
-        }
 
-        const player = this.seatedPlayers.find((p) => p.user_id === userId);
-        if (!player) {
-          if (scoped) {
-            if (liveSelf)
+          const liveHand = this.handController?.getState();
+          const liveSelf = liveHand?.players.find((p) => p.user_id === userId);
+          const leavingWhileAllIn = Boolean(liveSelf?.is_all_in && !liveSelf.is_folded);
+          if (leavingWhileAllIn) {
+            console.log(
+              `[ServerTableEngine:${this.tableId}] ${userId} leaving while all-in - the seat finishes the hand, then cashes out`
+            );
+          }
+
+          if (opts.admin) {
+            if (!opts.forced || !scoped) return stale();
+            try {
+              await requestSeatDeparture(
+                userId,
+                this.tableId,
+                opts.seatNumber!,
+                opts.occupancyId!,
+                'forced',
+                opts.admin
+              );
+            } catch {
               return {
                 success: false,
                 immediate: false,
-                error: 'Your Hand Must Finish Before Cashout.',
+                error: 'Could Not Confirm The Administrative Request. Please Try Again.',
               };
-            // A bound reserved-seat departure is completed by this engine.
-            // Never refresh its identity from a newly occupied seat.
-            while (this.postHandTasksPromise) {
-              const pending = this.postHandTasksPromise;
-              await pending;
-              if (this.postHandTasksPromise === pending) break;
             }
-            if (this.isTournamentTable()) return stale();
-            // A reserved seat can be absent from the in-memory roster. Do
-            // not let that fallback bypass the Horse profit floor. Wait for
-            // its actual roster/session to be available before cashing it out.
             if (
-              !opts.forced &&
-              horseCashGameAllowed(this.tableInfo ?? {}, Date.now()) &&
-              this.tableInfo?.game_variant === 'plo5' &&
-              Number(this.tableInfo.small_blind) === 2 &&
-              Number(this.tableInfo.big_blind) === 5
-            ) {
-              try {
-                const { data: profile, error } = await supabase
-                  .from('profiles')
-                  .select('is_horse')
-                  .eq('id', userId)
-                  .maybeSingle();
-                if (
-                  error ||
-                  !profile ||
-                  (profile.is_horse !== null && typeof profile.is_horse !== 'boolean') ||
-                  profile.is_horse === true
-                ) {
+              this.seatedPlayers.some(
+                (p) => p.user_id === userId && p.occupancy_id !== opts.occupancyId
+              )
+            )
+              return stale();
+          }
+
+          const player = this.seatedPlayers.find((p) => p.user_id === userId);
+          if (!player) {
+            if (scoped) {
+              if (liveSelf)
+                return {
+                  success: false,
+                  immediate: false,
+                  error: 'Your Hand Must Finish Before Cashout.',
+                };
+              // A bound reserved-seat departure is completed by this engine.
+              // Never refresh its identity from a newly occupied seat.
+              while (this.postHandTasksPromise) {
+                const pending = this.postHandTasksPromise;
+                await pending;
+                if (this.postHandTasksPromise === pending) break;
+              }
+              if (this.isTournamentTable()) return stale();
+              // A reserved seat can be absent from the in-memory roster. Do
+              // not let that fallback bypass the Horse profit floor. Wait for
+              // its actual roster/session to be available before cashing it out.
+              if (
+                !opts.forced &&
+                horseCashGameAllowed(this.tableInfo ?? {}, Date.now()) &&
+                this.tableInfo?.game_variant === 'plo5' &&
+                Number(this.tableInfo.small_blind) === 2 &&
+                Number(this.tableInfo.big_blind) === 5
+              ) {
+                try {
+                  const { data: profile, error } = await supabase
+                    .from('profiles')
+                    .select('is_horse')
+                    .eq('id', userId)
+                    .maybeSingle();
+                  if (
+                    error ||
+                    !profile ||
+                    (profile.is_horse !== null && typeof profile.is_horse !== 'boolean') ||
+                    profile.is_horse === true
+                  ) {
+                    recordHorsePlo5Departure('unverified_roster');
+                    return {
+                      success: false,
+                      immediate: false,
+                      error: 'The Session Could Not Be Verified. Please Retry.',
+                    };
+                  }
+                } catch {
                   recordHorsePlo5Departure('unverified_roster');
                   return {
                     success: false,
@@ -2463,442 +2480,438 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
                     error: 'The Session Could Not Be Verified. Please Retry.',
                   };
                 }
-              } catch {
-                recordHorsePlo5Departure('unverified_roster');
+              }
+              const replacement = this.seatedPlayers.find((p) => p.user_id === userId);
+              if (
+                replacement &&
+                (replacement.occupancy_id !== opts.occupancyId ||
+                  replacement.seat_number !== opts.seatNumber)
+              )
+                return stale();
+              const out: { locked: number | null; failed: string | null; lightning: boolean } = {
+                locked: null,
+                failed: null,
+                lightning: false,
+              };
+              await atomicCashout(userId, this.tableId, opts.seatNumber!, {
+                occupancyId: opts.occupancyId,
+                leaveMode: opts.forced ? 'forced' : 'voluntary',
+                onLocked: (ms) => {
+                  out.locked = ms;
+                },
+                onFailed: (message) => {
+                  out.failed = message;
+                },
+                onLightningHandInProgress: () => {
+                  out.lightning = true;
+                },
+              });
+              if (out.lightning) {
+                this.clearCashoutOutcomeUnconfirmed(opts.occupancyId);
+                return this.queueDepartureBehindLightningHand(
+                  userId,
+                  opts.seatNumber!,
+                  opts.occupancyId!,
+                  opts.forced ? 'forced' : 'voluntary',
+                  opts.admin
+                );
+              }
+              if (out.locked !== null) {
+                this.clearCashoutOutcomeUnconfirmed(opts.occupancyId);
+                // HIT AND RUN: the database still holds hands owed in profit.
+                const hands = this.chipContinuity.leaveLock(userId, Infinity).handsRemaining;
                 return {
                   success: false,
                   immediate: false,
-                  error: 'The Session Could Not Be Verified. Please Retry.',
+                  code: 'LEAVE_LOCKED',
+                  needs_confirmation: true,
+                  hands_remaining: hands,
+                  stay_remaining_ms: out.locked,
+                  error: hands > 0 ? handsLeftLabel(hands) : leaveLabel(out.locked),
                 };
               }
+              if (out.failed !== null) {
+                this.markCashoutOutcomeUnconfirmed(opts.occupancyId);
+                return {
+                  success: false,
+                  immediate: false,
+                  error: 'The Cashout Was Not Confirmed. Please Try Again.',
+                };
+              }
+              this.clearCashoutOutcomeUnconfirmed(opts.occupancyId);
+              return { success: true, immediate: true };
             }
-            const replacement = this.seatedPlayers.find((p) => p.user_id === userId);
+
+            // Without the original occupancy, a delayed internal request could
+            // target a replacement seat. Neither a fresh lookup nor a browser
+            // handoff can establish that the requested cashout committed.
+            return {
+              success: false,
+              immediate: false,
+              code: 'STALE_OCCUPANCY',
+              error: 'Original Seat Identity Is Required. Please Refresh The Table.',
+            };
+          }
+
+          if (this.isTournamentTable()) {
+            // In tournaments, leaving the table NEVER cashes out or clears the seat.
+            // The player is auto-folded if mid-hand, marked sitting_out in table_seats
+            // and disconnectEngine, and continues to be dealt in / blinded out until
+            // they return and sit down or run out of chips.
+            if (!player.occupancy_id)
+              return {
+                success: false,
+                immediate: false,
+                error: 'Your Seat Identity Could Not Be Verified.',
+              };
+            const releaseInputFence = this.fenceLeaveInput(userId);
+            try {
+              if (!opts.admin)
+                await requestSeatDeparture(
+                  userId,
+                  this.tableId,
+                  player.seat_number,
+                  player.occupancy_id,
+                  opts.forced ? 'forced' : 'voluntary'
+                );
+            } catch {
+              releaseInputFence();
+              return {
+                success: false,
+                immediate: false,
+                error: 'Could Not Confirm Your Leave Request. Please Try Again.',
+              };
+            }
             if (
-              replacement &&
-              (replacement.occupancy_id !== opts.occupancyId ||
-                replacement.seat_number !== opts.seatNumber)
+              this.seatedPlayers.some(
+                (p) => p.user_id === userId && p.occupancy_id !== player.occupancy_id
+              )
             )
               return stale();
-            const out: { locked: number | null; failed: string | null; lightning: boolean } = {
-              locked: null,
-              failed: null,
-              lightning: false,
-            };
-            await atomicCashout(userId, this.tableId, opts.seatNumber!, {
-              occupancyId: opts.occupancyId,
-              leaveMode: opts.forced ? 'forced' : 'voluntary',
-              onLocked: (ms) => {
-                out.locked = ms;
-              },
-              onFailed: (message) => {
-                out.failed = message;
-              },
-              onLightningHandInProgress: () => {
-                out.lightning = true;
-              },
-            });
-            if (out.lightning) {
-              this.clearCashoutOutcomeUnconfirmed(opts.occupancyId);
-              return this.queueDepartureBehindLightningHand(
-                userId,
-                opts.seatNumber!,
-                opts.occupancyId!,
-                opts.forced ? 'forced' : 'voluntary',
-                opts.admin
-              );
-            }
-            if (out.locked !== null) {
-              this.clearCashoutOutcomeUnconfirmed(opts.occupancyId);
-              // HIT AND RUN: the database still holds hands owed in profit.
-              const hands = this.chipContinuity.leaveLock(userId, Infinity).handsRemaining;
-              return {
-                success: false,
-                immediate: false,
-                code: 'LEAVE_LOCKED',
-                needs_confirmation: true,
-                hands_remaining: hands,
-                stay_remaining_ms: out.locked,
-                error: hands > 0 ? handsLeftLabel(hands) : leaveLabel(out.locked),
-              };
-            }
-            if (out.failed !== null) {
-              this.markCashoutOutcomeUnconfirmed(opts.occupancyId);
-              return {
-                success: false,
-                immediate: false,
-                error: 'The Cashout Was Not Confirmed. Please Try Again.',
-              };
-            }
-            this.clearCashoutOutcomeUnconfirmed(opts.occupancyId);
-            return { success: true, immediate: true };
-          }
-
-          // Without the original occupancy, a delayed internal request could
-          // target a replacement seat. Neither a fresh lookup nor a browser
-          // handoff can establish that the requested cashout committed.
-          return {
-            success: false,
-            immediate: false,
-            code: 'STALE_OCCUPANCY',
-            error: 'Original Seat Identity Is Required. Please Refresh The Table.',
-          };
-        }
-
-        if (this.isTournamentTable()) {
-          // In tournaments, leaving the table NEVER cashes out or clears the seat.
-          // The player is auto-folded if mid-hand, marked sitting_out in table_seats
-          // and disconnectEngine, and continues to be dealt in / blinded out until
-          // they return and sit down or run out of chips.
-          if (!player.occupancy_id)
-            return {
-              success: false,
-              immediate: false,
-              error: 'Your Seat Identity Could Not Be Verified.',
-            };
-          const releaseInputFence = this.fenceLeaveInput(userId);
-          try {
-            if (!opts.admin)
-              await requestSeatDeparture(
-                userId,
-                this.tableId,
-                player.seat_number,
-                player.occupancy_id,
-                opts.forced ? 'forced' : 'voluntary'
-              );
-          } catch {
-            releaseInputFence();
-            return {
-              success: false,
-              immediate: false,
-              error: 'Could Not Confirm Your Leave Request. Please Try Again.',
-            };
-          }
-          if (
-            this.seatedPlayers.some(
-              (p) => p.user_id === userId && p.occupancy_id !== player.occupancy_id
-            )
-          )
-            return stale();
-          // Fold now (out of turn if need be); the sit-out is applied only once
-          // this seat has nothing left to do in the live hand (see foldLeaverNow).
-          this.sitOutLeaver(userId, this.foldLeaverNow(userId));
-          /* The other devices have to be told here too (2026-09-05). The cash
+            // Fold now (out of turn if need be); the sit-out is applied only once
+            // this seat has nothing left to do in the live hand (see foldLeaverNow).
+            this.sitOutLeaver(userId, this.foldLeaverNow(userId));
+            /* The other devices have to be told here too (2026-09-05). The cash
          mid-hand branch below re-broadcasts and this one did not, so a
          tournament player who sat out from one device left every other client -
          including their own second screen - holding a snapshot in which they
          were still active. The seat legitimately stays theirs (a tournament
          sit-out is blinded off by design); what changes is that everyone can
          now see that it is sitting out. */
-          this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
-          return { success: true, immediate: true, tournament: true };
-        }
-
-        // Owner November 2: a forbidden cash game must release its Horses;
-        // the older profit preference cannot keep them playing banned stakes.
-        // Normal occupancy, settlement and atomic cashout checks still apply.
-        // Owner 2026-10-29: a Horse in 2/5 PLO5 does not voluntarily
-        // rack up below 3.5 buy-ins of PROFIT. This shared door covers the
-        // rotator, Stable Hand yields and tournament-driven departures alike.
-        // System eviction/closure remains available; no player money is locked
-        // in the database. Reloads belong to the session cost, never profit.
-        if (
-          !opts.forced &&
-          player.is_horse === true &&
-          horseCashGameAllowed(this.tableInfo ?? {}, Date.now()) &&
-          this.tableInfo?.game_variant === 'plo5' &&
-          Number(this.tableInfo.small_blind) === 2 &&
-          Number(this.tableInfo.big_blind) === 5
-        ) {
-          const held = {
-            success: false,
-            immediate: false,
-            error: 'Continue Playing Until Session Profit Reaches 3.5 Buy-Ins.',
-          };
-          // The roster contains the previous settlement during a hand. Never
-          // book that old win while the current pot can still change it.
-          if (liveSelf) {
-            recordHorsePlo5Departure('in_hand');
-            return held;
+            this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
+            return { success: true, immediate: true, tournament: true };
           }
-          try {
-            const { data: session, error } = await supabase
-              .from('cash_player_session')
-              .select('baseline')
-              .eq('player_id', userId)
-              .eq('table_id', this.tableId)
-              .is('closed_at', null)
-              .maybeSingle();
-            const invested = Number(session?.baseline);
-            const stack = Number(player.stack);
-            // Integer chip cents keep the exact threshold inclusive. Unknown
-            // cost is a reason to stay, never permission to guess a profit.
-            if (error || !Number.isFinite(invested) || invested <= 0 || !Number.isFinite(stack)) {
-              recordHorsePlo5Departure('unknown_investment');
+
+          // Owner November 2: a forbidden cash game must release its Horses;
+          // the older profit preference cannot keep them playing banned stakes.
+          // Normal occupancy, settlement and atomic cashout checks still apply.
+          // Owner 2026-10-29: a Horse in 2/5 PLO5 does not voluntarily
+          // rack up below 3.5 buy-ins of PROFIT. This shared door covers the
+          // rotator, Stable Hand yields and tournament-driven departures alike.
+          // System eviction/closure remains available; no player money is locked
+          // in the database. Reloads belong to the session cost, never profit.
+          if (
+            !opts.forced &&
+            player.is_horse === true &&
+            horseCashGameAllowed(this.tableInfo ?? {}, Date.now()) &&
+            this.tableInfo?.game_variant === 'plo5' &&
+            Number(this.tableInfo.small_blind) === 2 &&
+            Number(this.tableInfo.big_blind) === 5
+          ) {
+            const held = {
+              success: false,
+              immediate: false,
+              error: 'Continue Playing Until Session Profit Reaches 3.5 Buy-Ins.',
+            };
+            // The roster contains the previous settlement during a hand. Never
+            // book that old win while the current pot can still change it.
+            if (liveSelf) {
+              recordHorsePlo5Departure('in_hand');
               return held;
             }
-            // A hand can start during the investment read. Its hold is not
-            // evidence of a settled below-profit decision.
+            try {
+              const { data: session, error } = await supabase
+                .from('cash_player_session')
+                .select('baseline')
+                .eq('player_id', userId)
+                .eq('table_id', this.tableId)
+                .is('closed_at', null)
+                .maybeSingle();
+              const invested = Number(session?.baseline);
+              const stack = Number(player.stack);
+              // Integer chip cents keep the exact threshold inclusive. Unknown
+              // cost is a reason to stay, never permission to guess a profit.
+              if (error || !Number.isFinite(invested) || invested <= 0 || !Number.isFinite(stack)) {
+                recordHorsePlo5Departure('unknown_investment');
+                return held;
+              }
+              // A hand can start during the investment read. Its hold is not
+              // evidence of a settled below-profit decision.
+              if (this.handController?.getState().players.some((p) => p.user_id === userId)) {
+                recordHorsePlo5Departure('in_hand');
+                return held;
+              }
+              if (Math.round(stack * 100) * 2 < Math.round(invested * 100) * 9) {
+                recordHorsePlo5Departure('below_profit_floor');
+                return held;
+              }
+            } catch (err) {
+              recordHorsePlo5Departure('unknown_investment');
+              reportError(err, 'HorseCashDeparture.sessionRead');
+              return held;
+            }
+            if (this.seatedPlayers.find((p) => p.user_id === userId) !== player) return stale();
             if (this.handController?.getState().players.some((p) => p.user_id === userId)) {
               recordHorsePlo5Departure('in_hand');
               return held;
             }
-            if (Math.round(stack * 100) * 2 < Math.round(invested * 100) * 9) {
-              recordHorsePlo5Departure('below_profit_floor');
-              return held;
-            }
-          } catch (err) {
-            recordHorsePlo5Departure('unknown_investment');
-            reportError(err, 'HorseCashDeparture.sessionRead');
-            return held;
+            recordHorsePlo5Departure('eligible');
           }
-          if (this.seatedPlayers.find((p) => p.user_id === userId) !== player) return stale();
-          if (this.handController?.getState().players.some((p) => p.user_id === userId)) {
-            recordHorsePlo5Departure('in_hand');
-            return held;
-          }
-          recordHorsePlo5Departure('eligible');
-        }
 
-        // ═══════════════════════════════════════════════════════════════════════
-        // CHIP CONTINUITY (Operation Table Stakes, Slice 0 - OPORD 1.3 s6.4, I5).
-        //
-        // A cash player ahead of the money they put in stays seated until the
-        // stay clock reaches zero. This is the synchronous answer from the
-        // engine's mirror of cash_player_session; the database asks the same
-        // question again under the seat lock inside atomic_seat_cashout_locked
-        // (p_leave_mode = 'voluntary'), so a stale mirror cannot let anyone out
-        // and a forged cash-out cannot get past the door either (A0.16).
-        //
-        // Mid-hand the mirror holds the state as of the last settlement - the
-        // roster stack is the pre-hand stack - which is the only honest number
-        // before the pot is awarded. The settlement re-check covers the rest.
-        //
-        // The label is the ONLY copy: "Leave Available In M:SS". No reason, no
-        // essay, no forbidden words (section 6.1).
-        // ═══════════════════════════════════════════════════════════════════════
-        // HIT AND RUN (owner 2026-11-06): the mirror says hands are still
-        // owed in profit. Ask first; a confirmed leave is blinded off. A
-        // Lightning anchor's count moves at every Lightning settlement (a
-        // database trigger), which this engine's mirror does not see, so it
-        // is read fresh first.
-        if (
-          !opts.forced &&
-          (this.isLightningAnchorNow() ||
-            this.chipContinuity.leaveLock(userId, this.handCountStack(userId, player.stack)).locked)
-        ) {
-          await this.chipContinuity.evaluate([
-            { user_id: userId, active: this.isContinuityActive(userId) },
-          ]);
-          if (this.seatedPlayers.find((p) => p.user_id === userId) !== player) return stale();
-        }
-        if (!opts.forced) {
-          const lock = this.chipContinuity.leaveLock(
-            userId,
-            this.handCountStack(userId, player.stack)
-          );
-          if (lock.locked) {
-            if (this.leaveHeldByClock.has(userId))
-              return this.holdLockedLeave(userId, lock.handsRemaining);
-            if (opts.confirmHandCount !== true) {
-              console.log(
-                `[ServerTableEngine:${this.tableId}] leave for ${userId} needs confirmation - ${lock.handsRemaining} hands owed in profit`
-              );
-              return this.handCountConfirmationRequired(userId, lock.handsRemaining);
-            }
-            return this.holdLockedLeave(userId, lock.handsRemaining);
-          }
-        }
-
-        // Phase X5 (2026-04-29) — Bible V8 §1.16 seat_left discrete event so
-        // every connected client (including spectators) can re-render the
-        // empty seat without diffing the next state snapshot.
-        // CHIP CONTINUITY (2026-09-04): emitted only once the seat has actually
-        // left - immediately on the mid-hand path (the player is folded out and
-        // the seat is out of play), and AFTER the database has accepted the
-        // cash-out on the between-hands path. It used to go out before the
-        // cash-out, so a refusal at the door left every client showing an empty
-        // chair with a player still in it.
-        const emitSeatLeft = () =>
-          this.hub?.emitEvent(this.tableId, {
-            type: 'seat_left',
-            table_id: this.tableId,
-            seat: player.seat_number,
-            user_id: userId,
-            mid_hand: this.handController !== null,
-            timestamp: Date.now(),
-          });
-
-        // Dan 2026-08-25, BINDING: "LEAVE TABLE SHOULD ALWAYS OVERRIDE ANYTHING
-        // ELSE... LEAVE TABLE IS LIKE THE RESET BUTTON, CLEARS EVERYTHING FROM THAT
-        // TABLE." And: "if you are SITTING OUT but click LEAVE TABLE, it doesn't
-        // leave the table, it silently fails."
-        //
-        // THE BUG WAS THIS BRANCH. It asked "is a hand running AT THIS TABLE", not
-        // "is THIS PLAYER in that hand". A sitting-out player is excluded from the
-        // deal, so they took the mid-hand path anyway: the auto-fold was skipped
-        // (there is no enginePlayer for them), and the seat was merely flagged
-        // leave_pending. That flag is only ever processed by processLeavePending at
-        // SETTLEMENT — so if no hand completed afterwards (the table dropped below
-        // the minimum to deal, or the hand died on the safety timeout, which skips
-        // settlement) the row was never touched again. The player was gone from the
-        // UI, still in the seat, chips still on the table. It could sit like that
-        // forever, and nothing swept it.
-        //
-        // Every participant in this live hand waits for settlement, including a
-        // folded player. Folding removes winning eligibility, not the committed
-        // contribution or the need to persist the final stack. A player who was
-        // not dealt into this hand can still leave immediately.
-        const handState = this.handController?.getState();
-        const playerInLiveHand = handState?.players.find((p) => p.user_id === userId);
-
-        if (this.handController !== null && playerInLiveHand) {
-          // A deferred acknowledgement requires a durable request for this exact
-          // occupancy. Database refusal must reach the caller before success events.
-          if (!player.occupancy_id)
-            return {
-              success: false,
-              immediate: false,
-              error: 'Your Seat Identity Could Not Be Verified.',
-            };
-          const releaseInputFence = this.fenceLeaveInput(userId);
-          try {
-            if (!opts.admin)
-              await requestSeatDeparture(
-                userId,
-                this.tableId,
-                player.seat_number,
-                player.occupancy_id,
-                opts.forced ? 'forced' : 'voluntary'
-              );
-          } catch {
-            releaseInputFence();
-            return {
-              success: false,
-              immediate: false,
-              error: 'Could Not Confirm Your Leave Request. Please Try Again.',
-            };
-          }
+          // ═══════════════════════════════════════════════════════════════════════
+          // CHIP CONTINUITY (Operation Table Stakes, Slice 0 - OPORD 1.3 s6.4, I5).
+          //
+          // A cash player ahead of the money they put in stays seated until the
+          // stay clock reaches zero. This is the synchronous answer from the
+          // engine's mirror of cash_player_session; the database asks the same
+          // question again under the seat lock inside atomic_seat_cashout_locked
+          // (p_leave_mode = 'voluntary'), so a stale mirror cannot let anyone out
+          // and a forged cash-out cannot get past the door either (A0.16).
+          //
+          // Mid-hand the mirror holds the state as of the last settlement - the
+          // roster stack is the pre-hand stack - which is the only honest number
+          // before the pot is awarded. The settlement re-check covers the rest.
+          //
+          // The label is the ONLY copy: "Leave Available In M:SS". No reason, no
+          // essay, no forbidden words (section 6.1).
+          // ═══════════════════════════════════════════════════════════════════════
+          // HIT AND RUN (owner 2026-11-06): the mirror says hands are still
+          // owed in profit. Ask first; a confirmed leave is blinded off. A
+          // Lightning anchor's count moves at every Lightning settlement (a
+          // database trigger), which this engine's mirror does not see, so it
+          // is read fresh first.
           if (
-            this.seatedPlayers.some(
-              (p) => p.user_id === userId && p.occupancy_id !== player.occupancy_id
-            )
-          )
-            return stale();
-          // The hand may finish while the database acknowledges the request.
-          // foldLeaverNow reads the CURRENT controller, never the snapshot above.
-          const stillLive = this.foldLeaverNow(userId);
-          player.leave_pending = true;
-          // CHIP CONTINUITY: a forced (kick) exit overrides any prior Hit-and-Run
-          // blind-off hold immediately so a transient settlement cash-out failure
-          // can never deal an admin-kicked seat into the next hand.
-          if (opts.forced) {
-            this.leaveHeldByClock.delete(userId);
-            this.lightningBlindOffDbSyncPending?.delete(userId);
+            !opts.forced &&
+            (this.isLightningAnchorNow() ||
+              this.chipContinuity.leaveLock(userId, this.handCountStack(userId, player.stack))
+                .locked)
+          ) {
+            await this.chipContinuity.evaluate([
+              { user_id: userId, active: this.isContinuityActive(userId) },
+            ]);
+            if (this.seatedPlayers.find((p) => p.user_id === userId) !== player) return stale();
+          }
+          if (!opts.forced) {
+            const lock = this.chipContinuity.leaveLock(
+              userId,
+              this.handCountStack(userId, player.stack)
+            );
+            if (lock.locked) {
+              if (this.leaveHeldByClock.has(userId))
+                return this.holdLockedLeave(userId, lock.handsRemaining);
+              if (opts.confirmHandCount !== true) {
+                console.log(
+                  `[ServerTableEngine:${this.tableId}] leave for ${userId} needs confirmation - ${lock.handsRemaining} hands owed in profit`
+                );
+                return this.handCountConfirmationRequired(userId, lock.handsRemaining);
+              }
+              return this.holdLockedLeave(userId, lock.handsRemaining);
+            }
           }
 
-          emitSeatLeft();
+          // Phase X5 (2026-04-29) — Bible V8 §1.16 seat_left discrete event so
+          // every connected client (including spectators) can re-render the
+          // empty seat without diffing the next state snapshot.
+          // CHIP CONTINUITY (2026-09-04): emitted only once the seat has actually
+          // left - immediately on the mid-hand path (the player is folded out and
+          // the seat is out of play), and AFTER the database has accepted the
+          // cash-out on the between-hands path. It used to go out before the
+          // cash-out, so a refusal at the door left every client showing an empty
+          // chair with a player still in it.
+          const emitSeatLeft = () =>
+            this.hub?.emitEvent(this.tableId, {
+              type: 'seat_left',
+              table_id: this.tableId,
+              seat: player.seat_number,
+              user_id: userId,
+              mid_hand: this.handController !== null,
+              timestamp: Date.now(),
+            });
 
-          // Out of the next deal. Applied now only if this seat's part in the
-          // live hand is over; an all-in seat is sat out at settlement instead,
-          // so watchers never see it go grey while its hand is still running.
-          this.sitOutLeaver(userId, stillLive);
+          // Dan 2026-08-25, BINDING: "LEAVE TABLE SHOULD ALWAYS OVERRIDE ANYTHING
+          // ELSE... LEAVE TABLE IS LIKE THE RESET BUTTON, CLEARS EVERYTHING FROM THAT
+          // TABLE." And: "if you are SITTING OUT but click LEAVE TABLE, it doesn't
+          // leave the table, it silently fails."
+          //
+          // THE BUG WAS THIS BRANCH. It asked "is a hand running AT THIS TABLE", not
+          // "is THIS PLAYER in that hand". A sitting-out player is excluded from the
+          // deal, so they took the mid-hand path anyway: the auto-fold was skipped
+          // (there is no enginePlayer for them), and the seat was merely flagged
+          // leave_pending. That flag is only ever processed by processLeavePending at
+          // SETTLEMENT — so if no hand completed afterwards (the table dropped below
+          // the minimum to deal, or the hand died on the safety timeout, which skips
+          // settlement) the row was never touched again. The player was gone from the
+          // UI, still in the seat, chips still on the table. It could sit like that
+          // forever, and nothing swept it.
+          //
+          // Every participant in this live hand waits for settlement, including a
+          // folded player. Folding removes winning eligibility, not the committed
+          // contribution or the need to persist the final stack. A player who was
+          // not dealt into this hand can still leave immediately.
+          const handState = this.handController?.getState();
+          const playerInLiveHand = handState?.players.find((p) => p.user_id === userId);
 
-          /* THE OTHER DEVICES HAVE TO BE TOLD (Dan 2026-09-05). This branch emitted
+          if (this.handController !== null && playerInLiveHand) {
+            // A deferred acknowledgement requires a durable request for this exact
+            // occupancy. Database refusal must reach the caller before success events.
+            if (!player.occupancy_id)
+              return {
+                success: false,
+                immediate: false,
+                error: 'Your Seat Identity Could Not Be Verified.',
+              };
+            const releaseInputFence = this.fenceLeaveInput(userId);
+            try {
+              if (!opts.admin)
+                await requestSeatDeparture(
+                  userId,
+                  this.tableId,
+                  player.seat_number,
+                  player.occupancy_id,
+                  opts.forced ? 'forced' : 'voluntary'
+                );
+            } catch {
+              releaseInputFence();
+              return {
+                success: false,
+                immediate: false,
+                error: 'Could Not Confirm Your Leave Request. Please Try Again.',
+              };
+            }
+            if (
+              this.seatedPlayers.some(
+                (p) => p.user_id === userId && p.occupancy_id !== player.occupancy_id
+              )
+            )
+              return stale();
+            // The hand may finish while the database acknowledges the request.
+            // foldLeaverNow reads the CURRENT controller, never the snapshot above.
+            const stillLive = this.foldLeaverNow(userId);
+            player.leave_pending = true;
+            // CHIP CONTINUITY: a forced (kick) exit overrides any prior Hit-and-Run
+            // blind-off hold immediately so a transient settlement cash-out failure
+            // can never deal an admin-kicked seat into the next hand.
+            if (opts.forced) {
+              this.leaveHeldByClock.delete(userId);
+              this.lightningBlindOffDbSyncPending?.delete(userId);
+            }
+
+            emitSeatLeft();
+
+            // Out of the next deal. Applied now only if this seat's part in the
+            // live hand is over; an all-in seat is sat out at settlement instead,
+            // so watchers never see it go grey while its hand is still running.
+            this.sitOutLeaver(userId, stillLive);
+
+            /* THE OTHER DEVICES HAVE TO BE TOLD (Dan 2026-09-05). This branch emitted
          `seat_left` and then stopped: no state re-broadcast, so every connected
          client kept the snapshot in which this player was still in the hand.
          Between-hands leaves have always re-broadcast (see both calls below);
          the deferred path is the one a player actually hits when they leave
          mid-hand, and it was the silent one. */
-          this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
+            this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
 
-          return { success: true, immediate: false };
-        } else if (
-          this.inCompletionPresentation(userId) &&
-          player.occupancy_id &&
-          !opts.forced &&
-          !opts.admin
-        ) {
-          // A SEAT STAYS UNTIL ITS POT HAS BEEN PUSHED (2026-11-15): see
-          // completionPresentation. The leave is accepted and durable now; the
-          // chair, and the pot flying to it, stay until the hold ends. The hold
-          // is recorded BEFORE the durable write, so a settlement sweep that
-          // reads the new leave_pending row can never cash this seat out early.
-          const presentation = this.completionPresentation;
-          presentation?.deferred.set(userId, { occupancyId: player.occupancy_id, written: false });
-          // And no seat move may carry it away while the request is in flight.
-          // Undone below only if THIS call added it: settlement may hold it too.
-          const addedHold = !this.heldDepartures.has(player.occupancy_id);
-          this.noteHeldDeparture(userId, player.occupancy_id);
-          try {
-            await requestSeatDeparture(
-              userId,
-              this.tableId,
-              player.seat_number,
-              player.occupancy_id,
-              'voluntary'
-            );
-          } catch {
-            presentation?.deferred.delete(userId);
-            if (addedHold) this.heldDepartures.delete(player.occupancy_id);
-            return {
-              success: false,
-              immediate: false,
-              error: 'Could Not Confirm Your Leave Request. Please Try Again.',
-            };
-          }
-          if (
-            this.seatedPlayers.some(
-              (p) => p.user_id === userId && p.occupancy_id !== player.occupancy_id
-            )
+            return { success: true, immediate: false };
+          } else if (
+            this.inCompletionPresentation(userId) &&
+            player.occupancy_id &&
+            !opts.forced &&
+            !opts.admin
           ) {
-            presentation?.deferred.delete(userId);
-            if (addedHold) this.heldDepartures.delete(player.occupancy_id);
-            return stale();
-          }
-          player.leave_pending = true;
-          const entry = presentation?.deferred.get(userId);
-          if (entry) entry.written = true;
-          if (this.completionPresentation !== presentation || !presentation) {
-            // The hold ended while the request was being written.
-            this.disconnectEngine.sitOut(this.tableId, userId, 'voluntary');
-          }
-          console.log(
-            `[ServerTableEngine:${this.tableId}] ${userId} leaving while the hand they played is still being presented - the seat stays until the pot is pushed, then cashes out`
-          );
-          return { success: true, immediate: false };
-        } else {
-          // Between hands: remove immediately via atomic cashout.
-          // AUDIT FIX 2026-07-19: the hand controller is nulled at HAND_COMPLETE
-          // BEFORE postHandTasks (which commits the accepted hand) finishes. A leave arriving
-          // in that window would take this branch and cash out the STALE pre-hand
-          // seat stack — the pot won vanishes (or a bust is refunded). Wait for any
-          // in-flight settlement to persist the final stack first.
-          // CHIP CONTINUITY (2026-09-04): the answer to POST /leave IS the
-          // database's answer. This used to reply `success: true` and cash out in
-          // the background; when the door refused (mirror empty after a restart,
-          // a settlement landing between the check and the cash-out) the client
-          // had already navigated away from a seat still holding its chips. Now
-          // the cash-out is awaited, a refusal is returned as a refusal, and the
-          // seat_left event follows the money, not the request.
-          //
-          // Voluntary leaves go through atomicCashoutVoluntary (the clock-guarded
-          // door). A forced exit (admin kick) goes through atomicCashout with
-          // leaveMode 'forced': a system exit the clock never blocks, which still
-          // closes the session and writes the rejoin floor.
-          //
-          // There is NO markSeatAsLeft fallback on either path any more - it is the
-          // same RPC and would fail for the same reason, and the old fallback then
-          // tore down the player's engine registrations while they were still in
-          // the chair.
-          while (this.postHandTasksPromise) {
-            // Settlement can append its stack/bank tasks while this leave is
-            // waiting. Re-read the barrier before spending the seat balance.
-            const pending = this.postHandTasksPromise;
-            await pending;
-            if (this.postHandTasksPromise === pending) break;
-          }
+            // A SEAT STAYS UNTIL ITS POT HAS BEEN PUSHED (2026-11-15): see
+            // completionPresentation. The leave is accepted and durable now; the
+            // chair, and the pot flying to it, stay until the hold ends. The hold
+            // is recorded BEFORE the durable write, so a settlement sweep that
+            // reads the new leave_pending row can never cash this seat out early.
+            const presentation = this.completionPresentation;
+            presentation?.deferred.set(userId, {
+              occupancyId: player.occupancy_id,
+              written: false,
+            });
+            // And no seat move may carry it away while the request is in flight.
+            // Undone below only if THIS call added it: settlement may hold it too.
+            const addedHold = !this.heldDepartures.has(player.occupancy_id);
+            this.noteHeldDeparture(userId, player.occupancy_id);
+            try {
+              await requestSeatDeparture(
+                userId,
+                this.tableId,
+                player.seat_number,
+                player.occupancy_id,
+                'voluntary'
+              );
+            } catch {
+              presentation?.deferred.delete(userId);
+              if (addedHold) this.heldDepartures.delete(player.occupancy_id);
+              return {
+                success: false,
+                immediate: false,
+                error: 'Could Not Confirm Your Leave Request. Please Try Again.',
+              };
+            }
+            if (
+              this.seatedPlayers.some(
+                (p) => p.user_id === userId && p.occupancy_id !== player.occupancy_id
+              )
+            ) {
+              presentation?.deferred.delete(userId);
+              if (addedHold) this.heldDepartures.delete(player.occupancy_id);
+              return stale();
+            }
+            player.leave_pending = true;
+            const entry = presentation?.deferred.get(userId);
+            if (entry) entry.written = true;
+            if (this.completionPresentation !== presentation || !presentation) {
+              // The hold ended while the request was being written.
+              this.disconnectEngine.sitOut(this.tableId, userId, 'voluntary');
+            }
+            console.log(
+              `[ServerTableEngine:${this.tableId}] ${userId} leaving while the hand they played is still being presented - the seat stays until the pot is pushed, then cashes out`
+            );
+            return { success: true, immediate: false };
+          } else {
+            // Between hands: remove immediately via atomic cashout.
+            // AUDIT FIX 2026-07-19: the hand controller is nulled at HAND_COMPLETE
+            // BEFORE postHandTasks (which commits the accepted hand) finishes. A leave arriving
+            // in that window would take this branch and cash out the STALE pre-hand
+            // seat stack — the pot won vanishes (or a bust is refunded). Wait for any
+            // in-flight settlement to persist the final stack first.
+            // CHIP CONTINUITY (2026-09-04): the answer to POST /leave IS the
+            // database's answer. This used to reply `success: true` and cash out in
+            // the background; when the door refused (mirror empty after a restart,
+            // a settlement landing between the check and the cash-out) the client
+            // had already navigated away from a seat still holding its chips. Now
+            // the cash-out is awaited, a refusal is returned as a refusal, and the
+            // seat_left event follows the money, not the request.
+            //
+            // Voluntary leaves go through atomicCashoutVoluntary (the clock-guarded
+            // door). A forced exit (admin kick) goes through atomicCashout with
+            // leaveMode 'forced': a system exit the clock never blocks, which still
+            // closes the session and writes the rejoin floor.
+            //
+            // There is NO markSeatAsLeft fallback on either path any more - it is the
+            // same RPC and would fail for the same reason, and the old fallback then
+            // tore down the player's engine registrations while they were still in
+            // the chair.
+            while (this.postHandTasksPromise) {
+              // Settlement can append its stack/bank tasks while this leave is
+              // waiting. Re-read the barrier before spending the seat balance.
+              const pending = this.postHandTasksPromise;
+              await pending;
+              if (this.postHandTasksPromise === pending) break;
+            }
 
-          /* A SEAT WHOSE CHIPS ARE IN A LIVE LIGHTNING HAND IS NOT CASHED OUT
+            /* A SEAT WHOSE CHIPS ARE IN A LIVE LIGHTNING HAND IS NOT CASHED OUT
            (Lightning Phase 6 remediation, 2026-10-01). Its stack is out at
            another table's hand until that hand settles, so the leave is
            recorded as the durable leave_pending request - exactly what the
@@ -2907,162 +2920,164 @@ export abstract class ServerTableEngineSeating extends ServerTableEngineBase {
            Asked first, rather than learned from a refused cash-out. If the
            question cannot be answered the cash-out is attempted as before
            and the database guard still decides. */
-          if (player.occupancy_id && (await this.inLiveLightningHand(userId))) {
-            return this.queueDepartureBehindLightningHand(
-              userId,
-              player.seat_number,
-              player.occupancy_id,
-              opts.forced ? 'forced' : 'voluntary',
-              opts.admin
-            );
-          }
+            if (player.occupancy_id && (await this.inLiveLightningHand(userId))) {
+              return this.queueDepartureBehindLightningHand(
+                userId,
+                player.seat_number,
+                player.occupancy_id,
+                opts.forced ? 'forced' : 'voluntary',
+                opts.admin
+              );
+            }
 
-          const teardown = () => {
-            if (
-              this.seatedPlayers.some(
-                (p) => p.user_id === userId && p.occupancy_id !== player.occupancy_id
+            const teardown = () => {
+              if (
+                this.seatedPlayers.some(
+                  (p) => p.user_id === userId && p.occupancy_id !== player.occupancy_id
+                )
               )
-            )
-              return false;
-            this.disconnectEngine.unregisterPlayer(this.tableId, userId);
-            this.forgetTimeBank(userId);
-            this.straddleEngine.removePlayer(this.tableId, userId);
-            this.preActionEngine.removePlayer(this.tableId, userId);
-            this.leaveHeldByClock.delete(userId);
-            this.chipContinuity.forget(userId);
-            this.lastAddOnAdjustedByUser.delete(userId);
-            this.seatedPlayers = this.seatedPlayers.filter(
-              (p) => p.user_id !== userId || p.occupancy_id !== player.occupancy_id
-            );
-            return true;
-          };
-
-          if (opts.forced) {
-            const out: { failed: string | null; lightning: boolean } = {
-              failed: null,
-              lightning: false,
+                return false;
+              this.disconnectEngine.unregisterPlayer(this.tableId, userId);
+              this.forgetTimeBank(userId);
+              this.straddleEngine.removePlayer(this.tableId, userId);
+              this.preActionEngine.removePlayer(this.tableId, userId);
+              this.leaveHeldByClock.delete(userId);
+              this.chipContinuity.forget(userId);
+              this.lastAddOnAdjustedByUser.delete(userId);
+              this.seatedPlayers = this.seatedPlayers.filter(
+                (p) => p.user_id !== userId || p.occupancy_id !== player.occupancy_id
+              );
+              return true;
             };
-            await atomicCashout(userId, this.tableId, player.seat_number, {
-              occupancyId: player.occupancy_id,
-              leaveMode: 'forced',
-              onFailed: (m) => {
-                out.failed = m;
-              },
-              onLightningHandInProgress: () => {
-                out.lightning = true;
-              },
-            });
-            if (out.lightning) {
-              this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
-              // atomicCashout refuses before the RPC without an occupancy, so
-              // this cannot be reached without one; the guard keeps a refused
-              // exit from ever falling through to the success path below.
-              if (!player.occupancy_id)
+
+            if (opts.forced) {
+              const out: { failed: string | null; lightning: boolean } = {
+                failed: null,
+                lightning: false,
+              };
+              await atomicCashout(userId, this.tableId, player.seat_number, {
+                occupancyId: player.occupancy_id,
+                leaveMode: 'forced',
+                onFailed: (m) => {
+                  out.failed = m;
+                },
+                onLightningHandInProgress: () => {
+                  out.lightning = true;
+                },
+              });
+              if (out.lightning) {
+                this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
+                // atomicCashout refuses before the RPC without an occupancy, so
+                // this cannot be reached without one; the guard keeps a refused
+                // exit from ever falling through to the success path below.
+                if (!player.occupancy_id)
+                  return {
+                    success: false,
+                    error:
+                      'Could Not Remove The Player Right Now. Their Chips Are Still In The Seat.',
+                    immediate: false,
+                  };
+                return this.queueDepartureBehindLightningHand(
+                  userId,
+                  player.seat_number,
+                  player.occupancy_id,
+                  'forced',
+                  opts.admin
+                );
+              }
+              if (out.failed !== null) {
+                this.markCashoutOutcomeUnconfirmed(player.occupancy_id);
+                console.warn(
+                  `[ServerTableEngine:${this.tableId}] forced cash-out failed for ${userId} - seat preserved: ${out.failed}`
+                );
                 return {
                   success: false,
                   error:
                     'Could Not Remove The Player Right Now. Their Chips Are Still In The Seat.',
                   immediate: false,
                 };
+              }
+              this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
+              console.log(
+                `[ServerTableEngine:${this.tableId}] Player ${userId} removed (forced, between hands)`
+              );
+              if (teardown()) {
+                emitSeatLeft();
+                this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
+                this.wakeClusterGame('seat_left');
+              }
+              return { success: true, immediate: true };
+            }
+
+            const res = await atomicCashoutVoluntary(
+              userId,
+              this.tableId,
+              player.seat_number,
+              player.occupancy_id
+            );
+            if (res.ok) {
+              this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
+              console.log(
+                `[ServerTableEngine:${this.tableId}] Player ${userId} left table immediately (between hands)`
+              );
+              if (teardown()) {
+                emitSeatLeft();
+                this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
+                this.wakeClusterGame('seat_left');
+              }
+              return { success: true, immediate: true };
+            }
+            if (res.code === 'LIGHTNING_HAND_IN_PROGRESS' && player.occupancy_id) {
+              this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
               return this.queueDepartureBehindLightningHand(
                 userId,
                 player.seat_number,
                 player.occupancy_id,
-                'forced',
-                opts.admin
+                'voluntary'
               );
             }
-            if (out.failed !== null) {
-              this.markCashoutOutcomeUnconfirmed(player.occupancy_id);
-              console.warn(
-                `[ServerTableEngine:${this.tableId}] forced cash-out failed for ${userId} - seat preserved: ${out.failed}`
+            if (res.code === 'LEAVE_LOCKED') {
+              this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
+              // The mirror was behind the database (empty after a restart, or a
+              // settlement landed between the check above and the door). The
+              // player is still seated, still in; the mirror adopts the
+              // database's count and the same hit-and-run choice applies.
+              this.chipContinuity.noteRefusal(userId, res.stayRemainingMs);
+              await this.chipContinuity.evaluate([
+                { user_id: userId, active: this.isContinuityActive(userId) },
+              ]);
+              const hands = Math.max(
+                1,
+                this.chipContinuity.leaveLock(userId, this.handCountStack(userId, player.stack))
+                  .handsRemaining
               );
-              return {
-                success: false,
-                error: 'Could Not Remove The Player Right Now. Their Chips Are Still In The Seat.',
-                immediate: false,
-              };
+              console.log(
+                `[ServerTableEngine:${this.tableId}] leave refused at the door for ${userId} - ${hands} hands owed in profit`
+              );
+              if (opts.confirmHandCount !== true)
+                return this.handCountConfirmationRequired(userId, hands);
+              return this.holdLockedLeave(userId, hands);
             }
-            this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
-            console.log(
-              `[ServerTableEngine:${this.tableId}] Player ${userId} removed (forced, between hands)`
+            // Transport or database failure: quarantine this occupancy from being
+            // dealt while an in-flight DB commit may still stamp left_at (2026-12-15).
+            this.markCashoutOutcomeUnconfirmed(player.occupancy_id);
+            console.warn(
+              `[ServerTableEngine:${this.tableId}] voluntary cash-out failed for ${userId} - seat preserved: ${'message' in res ? res.message : res.code}`
             );
-            if (teardown()) {
-              emitSeatLeft();
-              this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
-              this.wakeClusterGame('seat_left');
-            }
-            return { success: true, immediate: true };
+            return {
+              success: false,
+              error:
+                'Could Not Leave The Table Right Now. Your Chips Are Still In Your Seat. Please Try Again.',
+              immediate: false,
+            };
           }
-
-          const res = await atomicCashoutVoluntary(
-            userId,
-            this.tableId,
-            player.seat_number,
-            player.occupancy_id
-          );
-          if (res.ok) {
-            this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
-            console.log(
-              `[ServerTableEngine:${this.tableId}] Player ${userId} left table immediately (between hands)`
-            );
-            if (teardown()) {
-              emitSeatLeft();
-              this.detachTableWork('broadcastCurrentState', this.broadcastCurrentState());
-              this.wakeClusterGame('seat_left');
-            }
-            return { success: true, immediate: true };
-          }
-          if (res.code === 'LIGHTNING_HAND_IN_PROGRESS' && player.occupancy_id) {
-            this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
-            return this.queueDepartureBehindLightningHand(
-              userId,
-              player.seat_number,
-              player.occupancy_id,
-              'voluntary'
-            );
-          }
-          if (res.code === 'LEAVE_LOCKED') {
-            this.clearCashoutOutcomeUnconfirmed(player.occupancy_id);
-            // The mirror was behind the database (empty after a restart, or a
-            // settlement landed between the check above and the door). The
-            // player is still seated, still in; the mirror adopts the
-            // database's count and the same hit-and-run choice applies.
-            this.chipContinuity.noteRefusal(userId, res.stayRemainingMs);
-            await this.chipContinuity.evaluate([
-              { user_id: userId, active: this.isContinuityActive(userId) },
-            ]);
-            const hands = Math.max(
-              1,
-              this.chipContinuity.leaveLock(userId, this.handCountStack(userId, player.stack))
-                .handsRemaining
-            );
-            console.log(
-              `[ServerTableEngine:${this.tableId}] leave refused at the door for ${userId} - ${hands} hands owed in profit`
-            );
-            if (opts.confirmHandCount !== true)
-              return this.handCountConfirmationRequired(userId, hands);
-            return this.holdLockedLeave(userId, hands);
-          }
-          // Transport or database failure: quarantine this occupancy from being
-          // dealt while an in-flight DB commit may still stamp left_at (2026-12-15).
-          this.markCashoutOutcomeUnconfirmed(player.occupancy_id);
-          console.warn(
-            `[ServerTableEngine:${this.tableId}] voluntary cash-out failed for ${userId} - seat preserved: ${'message' in res ? res.message : res.code}`
-          );
-          return {
-            success: false,
-            error:
-              'Could Not Leave The Table Right Now. Your Chips Are Still In Your Seat. Please Try Again.',
-            immediate: false,
-          };
+        } finally {
+          releaseSeatBoundary();
         }
       } finally {
-        releaseSeatBoundary();
+        weeklyMutation();
       }
-    } finally {
-      weeklyMutation();
-    }
+    });
   }
 
   /**

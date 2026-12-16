@@ -1911,6 +1911,28 @@ export class HorseDecisionWorkerRuntime {
   }
 
   receive(message: HorseDecisionWorkerRequest): void {
+    const rawMsg = message as unknown as { type?: unknown; requestId?: unknown };
+    if (rawMsg.type === 'JOURNAL_MIGRATE_AUTO_VACUUM') {
+      // Production worker threads (worker.ts) intercept JOURNAL_MIGRATE_AUTO_VACUUM
+      // before delegating to HorseDecisionWorkerRuntime and run the SQLite
+      // auto_vacuum migration against the shard archive. In-process runtimes
+      // without a worker-owned journal archive answer cleanly with no_archive
+      // instead of falling into the poker-decision path and crashing the shard.
+      const requestId = typeof rawMsg.requestId === 'string' ? rawMsg.requestId : '';
+      this.send({
+        type: 'JOURNAL_MIGRATE_AUTO_VACUUM_ACK',
+        requestId,
+        result: {
+          migrated: false,
+          reason: 'no_archive',
+          autoVacuumMode: 0,
+          freelistBytesBefore: 0,
+          freelistBytesAfter: 0,
+        },
+      } as unknown as HorseDecisionWorkerResponse);
+      return;
+    }
+
     if (message.type === 'PREWARM_STREET') {
       if (!this.accepting || this.stopped || this.pendingRequestIds.size > 0) return;
       this.operation = this.operation

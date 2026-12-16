@@ -1860,6 +1860,7 @@ export class HorseDecisionJournalStore extends LegacyHorseJournalStore {
    */
   migrateLegacyAutoVacuumIfNeeded(options?: {
     minFreelistBytes?: number;
+    freeBytesAt?: (dir: string) => number;
   }): HorseJournalAutoVacuumMigrationResult {
     if (!this.archive || !this.catalog) {
       return {
@@ -1916,12 +1917,19 @@ export class HorseDecisionJournalStore extends LegacyHorseJournalStore {
     }
     const liveCatalogBytes = Math.max(0, catalogBytes - freelistBytesBefore);
     const diskFloorBytes = this.archive.diskFloorBytes ?? 0;
-    const requiredFreeBytes = liveCatalogBytes * 2 + diskFloorBytes;
-    const freeBytesAt = (dir: string): number => {
-      const fs = statfsSync(dir);
-      const bytes = Number(fs.bavail) * Number(fs.bsize);
-      return Number.isFinite(bytes) && bytes >= 0 ? bytes : -1;
-    };
+    // Under PRAGMA journal_mode=DELETE, SQLite writes a rollback journal in
+    // archive.directory that can reach the full pre-vacuum catalogBytes during
+    // VACUUM (even when liveCatalogBytes is small), while tmpdir() holds the
+    // compacted copy. Require headroom for both.
+    const requiredArchiveFreeBytes = Math.max(catalogBytes, liveCatalogBytes * 2) + diskFloorBytes;
+    const requiredTmpFreeBytes = liveCatalogBytes * 2 + diskFloorBytes;
+    const freeBytesAt =
+      options?.freeBytesAt ??
+      ((dir: string): number => {
+        const fs = statfsSync(dir);
+        const bytes = Number(fs.bavail) * Number(fs.bsize);
+        return Number.isFinite(bytes) && bytes >= 0 ? bytes : -1;
+      });
     let archiveFree = -1;
     let tmpFree = -1;
     try {
@@ -1936,7 +1944,7 @@ export class HorseDecisionJournalStore extends LegacyHorseJournalStore {
         freelistBytesAfter: freelistBytesBefore,
       };
     }
-    if (archiveFree < requiredFreeBytes || tmpFree < requiredFreeBytes) {
+    if (archiveFree < requiredArchiveFreeBytes || tmpFree < requiredTmpFreeBytes) {
       return {
         migrated: false,
         reason: 'insufficient_disk_headroom',

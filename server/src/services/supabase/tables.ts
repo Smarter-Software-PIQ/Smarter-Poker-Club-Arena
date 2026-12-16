@@ -205,9 +205,20 @@ export function resetKillColumnsAbsentReportForTests(): void {
   killColumnsAbsentReported = false;
 }
 
+class TournamentTableNotFoundError extends Error {
+  readonly leaderTableId: string;
+  constructor(tableId: string, tournamentId: string) {
+    super(`Tournament table ${tableId} not found in ${tournamentId}`);
+    this.leaderTableId = tableId;
+  }
+}
+
 const inFlightTournamentBlinds = new Map<
   string,
-  Promise<{ small_blind: number; big_blind: number; ante: number }>
+  {
+    leaderTableId: string;
+    promise: Promise<{ small_blind: number; big_blind: number; ante: number }>;
+  }
 >();
 
 /**
@@ -216,12 +227,29 @@ const inFlightTournamentBlinds = new Map<
  * repeats the admission read. Keep a fresh read, bound to the same event;
  * concurrent reads for the same tournament coalesce onto one in-flight query
  * so multi-table MTTs do not stampede the DB with redundant blind selects.
+ *
+ * If the coalesced leader table is breaking/deleted (`data === null`), ONLY
+ * that tableId receives the not-found error; healthy peer tables in the same
+ * tournament fall through to read their own live table row instead of being
+ * poisoned by the broken table.
  */
 export async function loadTournamentBlinds(tableId: string, tournamentId: string) {
-  const existing = inFlightTournamentBlinds.get(tournamentId);
-  if (existing) {
-    const shared = await existing;
-    return { ...shared };
+  const failedLeaders = new Set<string>();
+  for (;;) {
+    const existing = inFlightTournamentBlinds.get(tournamentId);
+    if (existing && !failedLeaders.has(existing.leaderTableId)) {
+      try {
+        const shared = await existing.promise;
+        return { ...shared };
+      } catch (err) {
+        if (err instanceof TournamentTableNotFoundError && existing.leaderTableId !== tableId) {
+          failedLeaders.add(existing.leaderTableId);
+          continue;
+        }
+        throw err;
+      }
+    }
+    break;
   }
   const pending = (async () => {
     const { data, error } = await supabase
@@ -231,15 +259,16 @@ export async function loadTournamentBlinds(tableId: string, tournamentId: string
       .eq('tournament_id', tournamentId)
       .maybeSingle();
     if (error) throw new Error(`Failed to load tournament blinds ${tableId}: ${error.message}`);
-    if (!data) throw new Error(`Tournament table ${tableId} not found in ${tournamentId}`);
+    if (!data) throw new TournamentTableNotFoundError(tableId, tournamentId);
     return data as { small_blind: number; big_blind: number; ante: number };
   })();
-  inFlightTournamentBlinds.set(tournamentId, pending);
+  const entry = { leaderTableId: tableId, promise: pending };
+  inFlightTournamentBlinds.set(tournamentId, entry);
   try {
     const resolved = await pending;
     return { ...resolved };
   } finally {
-    if (inFlightTournamentBlinds.get(tournamentId) === pending) {
+    if (inFlightTournamentBlinds.get(tournamentId) === entry) {
       inFlightTournamentBlinds.delete(tournamentId);
     }
   }

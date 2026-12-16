@@ -42,6 +42,10 @@ export function publishTournamentLevel(
       big_blind: blinds.big_blind,
       ante: blinds.ante,
     });
+  } else {
+    // Omitted or invalid blinds must clear any cached entry so tables never
+    // read stale pre-break or Day-1 blinds from the shared registry.
+    blindsByTournament.delete(tournamentId);
   }
 }
 
@@ -64,6 +68,8 @@ export function publishTournamentBlinds(
       big_blind: blinds.big_blind,
       ante: blinds.ante,
     });
+  } else {
+    blindsByTournament.delete(tournamentId);
   }
 }
 

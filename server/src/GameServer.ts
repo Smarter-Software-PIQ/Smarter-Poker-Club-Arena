@@ -117,7 +117,10 @@ import {
   eventDatabaseBulkhead,
   eventDbBulkheadPrometheusLines,
 } from './services/supabase/eventDatabaseBulkhead.js';
-import { backgroundDatabaseBulkhead } from './services/supabase/backgroundDatabaseBulkhead.js';
+import {
+  backgroundDatabaseBulkhead,
+  backgroundDbBulkheadPrometheusLines,
+} from './services/supabase/backgroundDatabaseBulkhead.js';
 import { gapBalancePrometheusLines } from './observability/gapBalanceMetrics.js';
 import {
   F06DrainedCustodyUnprovenError,
@@ -7638,6 +7641,8 @@ export class GameServer {
       // Per-event & fleet database concurrency protection (PR #11926). Read by
       // EventDbBulkheadSaturated / EventDbBulkheadOpen in alert-rules.yml.
       ...eventDbBulkheadPrometheusLines(),
+      // ── BACKGROUND SWEEP DATABASE BULKHEAD (Wave 5B/6B) ──────────────
+      ...backgroundDbBulkheadPrometheusLines(),
       // ── TOURNAMENT GAP-BALANCE PARK & BOUNDARY-PLAN TELEMETRY ────────
       ...(() => {
         let parked = 0;
@@ -16552,16 +16557,24 @@ export class GameServer {
         }
         const m = manager(unit);
         if (m) {
-          const engines = [...managerTables(m)];
-          if (engines.length <= 2) {
-            for (const engine of engines) engine.resumeFromMaintenance();
+          const entries = m
+            .getTableIds()
+            .map((id) => ({ id, engine: this.tableEngines.get(id) }))
+            .filter(
+              (entry): entry is { id: string; engine: ServerTableEngine } =>
+                entry.engine !== undefined
+            );
+          if (entries.length <= 2) {
+            for (const { engine } of entries) engine.resumeFromMaintenance();
           } else {
-            engines[0]!.resumeFromMaintenance();
-            for (let i = 1; i < engines.length; i += 1) {
-              const engine = engines[i]!;
+            entries[0]!.engine.resumeFromMaintenance();
+            for (let i = 1; i < entries.length; i += 1) {
+              const { id: tableId, engine } = entries[i]!;
               const delayMs = Math.min(1_200, i * 25);
               const timer = setTimeout(() => {
                 if (!this.running || isMaintenanceFrozen()) return;
+                if (this.tournamentEngines.get(unit.key) !== m || !m.isRunning()) return;
+                if (this.tableEngines.get(tableId) !== engine || !engine.isRunning()) return;
                 engine.resumeFromMaintenance();
               }, delayMs);
               timer.unref?.();

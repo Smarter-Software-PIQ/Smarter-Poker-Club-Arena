@@ -5655,7 +5655,31 @@ export abstract class TournamentManagerBase {
             // re-measure against what it committed.
             this.pendingBreakResumeClock = null;
             this.currentLevel = committed.current_level;
-            publishTournamentLevel(this.tournamentId, this.currentLevel);
+            const resyncedState = this.tournamentCache?.blind_level_state;
+            const resyncedEntry = Array.isArray(this.tournamentCache?.blind_structure)
+              ? this.tournamentCache.blind_structure[this.currentLevel]
+              : undefined;
+            const resyncedBlinds =
+              resyncedState && resyncedState.index === this.currentLevel
+                ? {
+                    small_blind: Number(resyncedState.small_blind),
+                    big_blind: Number(resyncedState.big_blind),
+                    ante: Number(resyncedState.ante ?? 0),
+                  }
+                : resyncedEntry && !resyncedEntry.isBreak
+                  ? {
+                      small_blind: Math.min(
+                        Number(resyncedEntry.smallBlind ?? resyncedEntry.small_blind),
+                        10_000_000
+                      ),
+                      big_blind: Math.min(
+                        Number(resyncedEntry.bigBlind ?? resyncedEntry.big_blind),
+                        10_000_000
+                      ),
+                      ante: Math.min(Number(resyncedEntry.ante ?? 0), 10_000_000),
+                    }
+                  : null;
+            publishTournamentLevel(this.tournamentId, this.currentLevel, resyncedBlinds);
             this.breakReleaseRefusals = 0;
           }
         }
@@ -7165,6 +7189,7 @@ export abstract class TournamentManagerBase {
       'TournamentManagerBase.handForHand_resume',
       {
         canStillResume: () =>
+          this.handForHandActive &&
           !this.successorDrainRequested &&
           !this.isOnBreak() &&
           !this.mysteryActivationBoundaryPending,
@@ -7255,6 +7280,7 @@ export abstract class TournamentManagerBase {
 
   /** Stop hand-for-hand and cancel the one causal next-hand re-pause. */
   protected stopHandForHandSync(): void {
+    this.resumeStaggerEpoch += 1;
     this.recordHandForHand(false);
     this.handForHandTableIds.clear();
     // Bubble burst calls this and then resumes
@@ -9318,7 +9344,26 @@ export abstract class TournamentManagerBase {
       // arming the Level-0 blind clock so Level-0 hands immediately grant each
       // player's free level time bank.
       this.currentLevel = tournament.current_level || 0;
-      publishTournamentLevel(this.tournamentId, this.currentLevel);
+      let startLevel: any = null;
+      try {
+        startLevel = this.resolveCommittedBlindLevel(tournament, this.currentLevel);
+      } catch {
+        startLevel = null;
+      }
+      publishTournamentLevel(
+        this.tournamentId,
+        this.currentLevel,
+        startLevel && !startLevel.isBreak
+          ? {
+              small_blind: Math.min(
+                Number(startLevel.smallBlind ?? startLevel.small_blind),
+                10_000_000
+              ),
+              big_blind: Math.min(Number(startLevel.bigBlind ?? startLevel.big_blind), 10_000_000),
+              ante: Math.min(Number(startLevel.ante ?? 0), 10_000_000),
+            }
+          : null
+      );
 
       // Start table engines
       this.assertLifecycleCurrent(lifecycle);
@@ -9796,7 +9841,29 @@ export abstract class TournamentManagerBase {
       // Publish the durable blind level before launching or rebuilding any
       // resumed dealer so the first resumed hand grants the level time bank.
       this.currentLevel = tournament.current_level || 0;
-      publishTournamentLevel(this.tournamentId, this.currentLevel);
+      let resumeOpeningLevel: any = null;
+      try {
+        resumeOpeningLevel = this.resolveCommittedBlindLevel(tournament, this.currentLevel);
+      } catch {
+        resumeOpeningLevel = null;
+      }
+      publishTournamentLevel(
+        this.tournamentId,
+        this.currentLevel,
+        resumeOpeningLevel && !resumeOpeningLevel.isBreak
+          ? {
+              small_blind: Math.min(
+                Number(resumeOpeningLevel.smallBlind ?? resumeOpeningLevel.small_blind),
+                10_000_000
+              ),
+              big_blind: Math.min(
+                Number(resumeOpeningLevel.bigBlind ?? resumeOpeningLevel.big_blind),
+                10_000_000
+              ),
+              ante: Math.min(Number(resumeOpeningLevel.ante ?? 0), 10_000_000),
+            }
+          : null
+      );
 
       /**
        * Dan 2026-08-19: TOURNAMENTS RUN. THEY DO NOT CANCEL.
@@ -9927,7 +9994,34 @@ export abstract class TournamentManagerBase {
 
       // Restore blind level
       this.currentLevel = tournament.current_level || 0;
-      publishTournamentLevel(this.tournamentId, this.currentLevel);
+      let restoredPublishLevel: any = null;
+      try {
+        restoredPublishLevel =
+          typeof this.resolveCommittedBlindLevel === 'function'
+            ? this.resolveCommittedBlindLevel(tournament, this.currentLevel)
+            : Array.isArray(tournament?.blind_structure)
+              ? tournament.blind_structure[this.currentLevel]
+              : null;
+      } catch {
+        restoredPublishLevel = null;
+      }
+      publishTournamentLevel(
+        this.tournamentId,
+        this.currentLevel,
+        restoredPublishLevel && !restoredPublishLevel.isBreak
+          ? {
+              small_blind: Math.min(
+                Number(restoredPublishLevel.smallBlind ?? restoredPublishLevel.small_blind),
+                10_000_000
+              ),
+              big_blind: Math.min(
+                Number(restoredPublishLevel.bigBlind ?? restoredPublishLevel.big_blind),
+                10_000_000
+              ),
+              ante: Math.min(Number(restoredPublishLevel.ante ?? 0), 10_000_000),
+            }
+          : null
+      );
       // Reset hand-for-hand state on resume so it can be triggered again
       this.handForHandActive = false;
       this.handForHandAnnounced = false;
@@ -10785,7 +10879,21 @@ export abstract class TournamentManagerBase {
         const resumedLevel = Number(completed.data.current_level ?? nextIndex);
         if (Number.isSafeInteger(resumedLevel) && resumedLevel >= 0) {
           this.currentLevel = resumedLevel;
-          publishTournamentLevel(this.tournamentId, this.currentLevel);
+          const resumedStageLevel =
+            resumedLevel === firstLevel.index
+              ? firstLevel
+              : this.stageFirstLevel(tournament.blind_structure, resumedLevel);
+          publishTournamentLevel(
+            this.tournamentId,
+            this.currentLevel,
+            resumedStageLevel
+              ? {
+                  small_blind: resumedStageLevel.small_blind,
+                  big_blind: resumedStageLevel.big_blind,
+                  ante: resumedStageLevel.ante,
+                }
+              : null
+          );
         }
         console.log(
           `[Tournament:${this.tournamentId.slice(0, 8)}] DAY ${target.stageNo} RESUMED - ${Number(completed.data.players ?? 0).toLocaleString()} players at level ${String(completed.data.current_level ?? nextIndex)}`

@@ -331,4 +331,37 @@ describe('a whole table shares bounded reads and exact seat choices', () => {
     );
     expect(clusterGets).toHaveLength(1);
   });
+
+  it('re-syncs table_seats.auto_rebuy on a cached cluster hit (allKnown === true) whenever localRows shows a flag mismatch (Wave 6B)', async () => {
+    wholeGame(24);
+    wallets.invalidateHorseTopUpClusterCache('game');
+
+    // First call populates cluster cache and writes table-0's initial flags (deleting table-0 from tablesWithPendingWrites).
+    const first = await wallets.readHorseTopUpBatch('table-0', () => true, 200, 'game');
+    expect(first?.size).toBe(6);
+
+    // Simulate a known horse on table-0 having its seat auto_rebuy reset/drifted out of sync with the cached plan.
+    const table0Seats = seats.filter((s) => s.table_id === 'table-0');
+    const chosenSeat = table0Seats.find((s) => first!.get(s.user_id)?.autoTopUp === true);
+    expect(chosenSeat).toBeDefined();
+    chosenSeat.auto_rebuy = false;
+
+    requests.length = 0;
+    const second = await wallets.readHorseTopUpBatch('table-0', () => true, 200, 'game');
+    expect(second?.get(chosenSeat.user_id)?.autoTopUp).toBe(true);
+
+    // Fast path stayed on table_id (no cluster JOIN), yet still issued PATCH to fix the drifted auto_rebuy flag.
+    const clusterGets = requests.filter(
+      (r) =>
+        r.method === 'GET' &&
+        r.url.pathname.endsWith('table_seats') &&
+        r.url.searchParams.get('table.cluster_id') === 'eq.game'
+    );
+    expect(clusterGets).toHaveLength(0);
+    const patches = requests.filter(
+      (r) => r.method === 'PATCH' && r.url.pathname.endsWith('table_seats')
+    );
+    expect(patches.length).toBeGreaterThanOrEqual(1);
+    expect(chosenSeat.auto_rebuy).toBe(true);
+  });
 });

@@ -136,11 +136,13 @@ type UndiciDispatcherCtor = new (opts: {
   connections: number;
 }) => unknown;
 
+const UNDICI_GLOBAL_DISPATCHER_SYMBOL = Symbol.for('undici.globalDispatcher.1');
+
 export function createSupabaseKeepAliveDispatcher(
   globalObj: Record<PropertyKey, unknown> = globalThis as unknown as Record<PropertyKey, unknown>
 ): unknown | undefined {
   try {
-    const existing = globalObj[Symbol.for('undici.globalDispatcher.1')] as
+    const existing = globalObj[UNDICI_GLOBAL_DISPATCHER_SYMBOL] as
       | { constructor?: unknown }
       | undefined;
     const ctor = existing?.constructor;
@@ -209,11 +211,28 @@ function readPoolStatsLike(value: unknown): SupabaseKeepAlivePoolStats | null {
   };
 }
 
+function readUndiciClientsMap(dispatcher: object): Map<unknown, unknown> | null {
+  try {
+    const clientsSymbol = Object.getOwnPropertySymbols(dispatcher).find(
+      (sym) => sym.description === 'clients'
+    );
+    if (!clientsSymbol) return null;
+    const value = (dispatcher as Record<PropertyKey, unknown>)[clientsSymbol];
+    return value instanceof Map ? value : null;
+  } catch {
+    return null;
+  }
+}
+
 /**
  * Safely read live HTTP/TLS keep-alive pool statistics from the shared undici
- * dispatcher (`dispatcher?.stats`) for `/health` observability. Returns `null`
- * before the dispatcher is initialized or when the runtime dispatcher exposes
- * no `.stats` object.
+ * dispatcher for `/health` observability.
+ *
+ * Supports both undici v7+ (`dispatcher.stats`, Node 24+) and undici v6.x
+ * (Node 22 production, where `Agent.prototype.stats` is undefined and per-origin
+ * `Pool` instances live in the `Map<string, Pool>` stored under `Symbol(clients)`
+ * with per-pool `pool.stats`). Always returns `{ active: true, ... }` once the
+ * dispatcher is active even when no origin pools have been opened yet.
  */
 export function getSupabaseKeepAliveStats(
   dispatcherOverride?: unknown
@@ -222,13 +241,6 @@ export function getSupabaseKeepAliveStats(
     dispatcherOverride !== undefined ? dispatcherOverride : sharedSupabaseDispatcher
   ) as { stats?: unknown } | undefined;
   if (!dispatcher || typeof dispatcher !== 'object') return null;
-  let raw: unknown;
-  try {
-    raw = dispatcher.stats;
-  } catch {
-    return null;
-  }
-  if (!raw || typeof raw !== 'object') return null;
   const origins: Record<string, SupabaseKeepAlivePoolStats> = {};
   const totals: SupabaseKeepAlivePoolStats = {
     connected: 0,
@@ -238,22 +250,54 @@ export function getSupabaseKeepAliveStats(
     running: 0,
     size: 0,
   };
-  const direct = readPoolStatsLike(raw);
-  if (direct) {
-    origins.default = direct;
-    Object.assign(totals, direct);
-  } else {
-    for (const [origin, entry] of Object.entries(raw as Record<string, unknown>)) {
-      const parsed = readPoolStatsLike(entry);
-      if (!parsed) continue;
-      origins[origin] = parsed;
-      totals.connected += parsed.connected;
-      totals.free += parsed.free;
-      totals.pending += parsed.pending;
-      totals.queued += parsed.queued;
-      totals.running += parsed.running;
-      totals.size += parsed.size;
+  const addOrigin = (origin: string, parsed: SupabaseKeepAlivePoolStats): void => {
+    origins[origin] = parsed;
+    totals.connected += parsed.connected;
+    totals.free += parsed.free;
+    totals.pending += parsed.pending;
+    totals.queued += parsed.queued;
+    totals.running += parsed.running;
+    totals.size += parsed.size;
+  };
+  let raw: unknown;
+  try {
+    raw = dispatcher.stats;
+  } catch {
+    raw = undefined;
+  }
+  if (raw && typeof raw === 'object') {
+    const direct = readPoolStatsLike(raw);
+    if (direct) {
+      addOrigin('default', direct);
+    } else {
+      for (const [origin, entry] of Object.entries(raw as Record<string, unknown>)) {
+        const parsed = readPoolStatsLike(entry);
+        if (parsed) addOrigin(origin, parsed);
+      }
     }
+    return {
+      active: true,
+      keepAliveTimeoutMs: SUPABASE_KEEP_ALIVE_TIMEOUT_MS,
+      keepAliveMaxTimeoutMs: SUPABASE_KEEP_ALIVE_MAX_TIMEOUT_MS,
+      maxConnections: SUPABASE_MAX_CONNECTIONS,
+      origins,
+      totals,
+    };
+  }
+  const clientsMap = readUndiciClientsMap(dispatcher);
+  if (!clientsMap) return null;
+  for (const [originKey, pool] of clientsMap.entries()) {
+    if (!pool || typeof pool !== 'object') continue;
+    let poolRaw: unknown;
+    try {
+      poolRaw = (pool as { stats?: unknown }).stats;
+    } catch {
+      continue;
+    }
+    const parsed = readPoolStatsLike(poolRaw);
+    if (!parsed) continue;
+    const origin = typeof originKey === 'string' ? originKey : String(originKey);
+    addOrigin(origin, parsed);
   }
   return {
     active: true,
@@ -265,19 +309,27 @@ export function getSupabaseKeepAliveStats(
   };
 }
 
+function hasUndiciGlobalDispatcher(
+  globalObj: Record<PropertyKey, unknown> = globalThis as unknown as Record<PropertyKey, unknown>
+): boolean {
+  return globalObj[UNDICI_GLOBAL_DISPATCHER_SYMBOL] !== undefined;
+}
+
 function resolveSupabaseKeepAliveDispatcher(): unknown | undefined {
   if (process.env.VITEST) return undefined;
   if (sharedSupabaseDispatcher !== undefined) return sharedSupabaseDispatcher;
+  if (supabaseDispatcherAttempted) return undefined;
+  // Node initializes `undici.globalDispatcher.1` lazily on the first `fetch()`.
+  // Never latch `supabaseDispatcherAttempted` before undici has initialized, so
+  // the post-fetch hook or the next call can construct the shared Agent once
+  // the global dispatcher exists.
+  if (!hasUndiciGlobalDispatcher()) return undefined;
+  supabaseDispatcherAttempted = true;
   const created = createSupabaseKeepAliveDispatcher();
   if (created !== undefined) {
     sharedSupabaseDispatcher = created;
-    supabaseDispatcherAttempted = true;
     return sharedSupabaseDispatcher;
   }
-  // Node initializes `undici.globalDispatcher.1` lazily on the first `fetch()`.
-  // Allow one retry on the next call once the global dispatcher exists, then
-  // stop probing if running in a runtime without undici.
-  if (supabaseDispatcherAttempted) return undefined;
   return undefined;
 }
 
@@ -499,7 +551,8 @@ function createBoundedServiceClient(
               if (
                 !process.env.VITEST &&
                 sharedSupabaseDispatcher === undefined &&
-                !supabaseDispatcherAttempted
+                !supabaseDispatcherAttempted &&
+                hasUndiciGlobalDispatcher()
               ) {
                 // Node initializes `undici.globalDispatcher.1` synchronously inside the
                 // first `fetch()` call, before returning its Promise. Construct the shared
