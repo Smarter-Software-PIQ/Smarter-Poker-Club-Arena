@@ -551,6 +551,7 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
       // first broadcast observed the whole gap between hands. That is not
       // act-to-broadcast latency. Disarm the clock here; the sample is void.
       this.lastActionAcceptedAtMs = 0;
+      this.lastContinuationPersistCompletedAtMs = 0;
       this.publishIdleState();
       return Promise.resolve();
     }
@@ -558,11 +559,24 @@ export class ServerTableEngine extends ServerTableEngineHandEvents {
     // ── ADDITIVE observability (#5): observe action→broadcast latency (cheap, always) ──
     if (this.lastActionAcceptedAtMs > 0) {
       try {
-        const actMs = Date.now() - this.lastActionAcceptedAtMs;
+        const nowMs = Date.now();
+        const actMs = Math.max(0, nowMs - this.lastActionAcceptedAtMs);
+        // On F06 tournament hands, `handContinuation.persist()` durably writes
+        // the action to Postgres before dispatching events to WS subscribers.
+        // Separate that DB persist duration from WS broadcast latency so
+        // healthy <1ms WS broadcasts stop tripping §9.1 PERF WARNING spam,
+        // while keeping total player-felt latency in `poker_act_to_broadcast_ms`
+        // and continuation DB latency in `poker_hand_continuation_persist_ms`.
+        const continuationPersistedSinceAction =
+          Boolean(this.handContinuation) &&
+          (this.lastContinuationPersistCompletedAtMs ?? 0) >= this.lastActionAcceptedAtMs;
+        const wsBroadcastMs = continuationPersistedSinceAction
+          ? Math.max(0, nowMs - (this.lastContinuationPersistCompletedAtMs ?? 0))
+          : actMs;
         if (this.actionPerformanceInFlight) {
-          this.lastActionBroadcastMs = actMs;
+          this.lastActionBroadcastMs = wsBroadcastMs;
         } else {
-          this.attachActionBroadcastLatency(actMs);
+          this.attachActionBroadcastLatency(wsBroadcastMs);
         }
         EngineMetrics.actToBroadcastLatency.observe(actMs, {
           table_id: this.tableId,

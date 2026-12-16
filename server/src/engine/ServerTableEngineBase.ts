@@ -171,6 +171,7 @@ import {
   supabase,
   atomicCashout,
   processLeavePending,
+  invalidateHorseTopUpClusterCache,
 } from '../services/supabase.js';
 import {
   collectNitEnforce,
@@ -786,6 +787,10 @@ export abstract class ServerTableEngineBase {
   protected lastActionAcceptedAtMs: number = 0;
   /** Most recent sync broadcast latency captured during an action's performAction() call. */
   protected lastActionBroadcastMs: number | null = null;
+  /** Wall-clock ms spent in the most recent F06 handContinuation.persist() call. */
+  protected lastContinuationPersistMs: number | null = null;
+  /** Epoch ms when the most recent F06 handContinuation.persist() finished. */
+  protected lastContinuationPersistCompletedAtMs: number = 0;
   /** True while performAction() is executing synchronously so sync broadcasts don't attach to a prior action. */
   protected actionPerformanceInFlight: boolean = false;
   /** Epoch ms of the most recent internal action timing recorded directly on the engine. */
@@ -2875,6 +2880,13 @@ export abstract class ServerTableEngineBase {
   private pauseReadyCallback: ((tableId: string) => void) | null = null;
   // Hand-for-hand pause: set by tournament manager, checked between hands
   protected handForHandPaused: boolean = false;
+  /**
+   * Causal Hand-for-Hand one-hand release flag (Wave 4B): set by
+   * `resumeDealingForOneHand()` and consumed at the exact moment the released
+   * hand starts (`controllerForHand.start()`), eliminating the 500ms wall-clock
+   * `handForHandRePauseTimer` race when bulkhead contention delays deal setup.
+   */
+  protected armPauseOnNextHandStart: boolean = false;
   /** Wall-clock when the current by-design pause began; 0 when not paused. */
   protected pausedSinceMs: number = 0;
   /** Last time the paused-too-long alarm fired, so it reports once per window. */
@@ -7278,6 +7290,9 @@ export abstract class ServerTableEngineBase {
     this.timeBankMeta.delete(userId);
   }
 
+  /** Tracks horse user_ids last adopted in this table's roster to invalidate cluster top-up cache on joins/leaves. */
+  private seatedHorseIds = new Set<string>();
+
   /** Retire departed/replaced cash stays; return only replacements for arrival detection. */
   protected adoptSeatRoster(nextRoster: SeatedPlayer[]): string[] {
     if (!this.lifecycleCanMutate()) return [];
@@ -7286,6 +7301,19 @@ export abstract class ServerTableEngineBase {
     this.reconcileUnconfirmedCashoutsWithLoadedSeats(nextRoster);
     this.hasLoadedSeatRoster = true;
     this.syncSeatAliases();
+    if (!this.isTournamentTable() && this.tableInfo?.cluster_id) {
+      const nextHorseIds = new Set<string>();
+      let changed = false;
+      for (const p of nextRoster) {
+        if (!p.is_horse) continue;
+        nextHorseIds.add(p.user_id);
+        if (!this.seatedHorseIds.has(p.user_id)) changed = true;
+      }
+      if (changed || nextHorseIds.size !== this.seatedHorseIds.size) {
+        this.seatedHorseIds = nextHorseIds;
+        invalidateHorseTopUpClusterCache(this.tableInfo.cluster_id);
+      }
+    }
     // OPPONENT HUD (2026-11-20, lane OPPONENT-HUD; owner 3:20 PM: "AS SOON AS A PLAYER JOINS A TABLE ... AS WELL AS
     // WHEN THEY MOVE TABLES"): every seated player's lifetime profile is warmed now, ahead of his first hand. Fire and
     // forget; PLO4/PLO5 cash and tournaments; never throws. A player arriving by a table move (a cash seat-move or a
@@ -7523,6 +7551,8 @@ export abstract class ServerTableEngineBase {
   protected clusterLightningEnabled: boolean | null = null;
   /** When the halt poll itself last ran; its slow cadence is kept on its own clock. */
   private lastDealingHaltPollAtMs = 0;
+  /** When refreshRakeConfig last started reading dealing_halted_at/dealing_halted_reason (Wave 4B). */
+  private lastRakeHaltRefreshAtMs = 0;
   /** The poll's embedded Cluster read failed once; fall back to the two columns. */
   private dealingHaltEmbedUnavailable = false;
   /** Rate limit for the halt poll's and the acknowledgement's failure lines. */
@@ -7571,6 +7601,12 @@ export abstract class ServerTableEngineBase {
     const haltedAt = halted ? String(fresh.dealing_halted_at) : null;
     // Any successful read of the columns is as fresh as the halt poll's own.
     this.lastDealingHaltReadAtMs = Date.now();
+    if (this.clusterLightningEnabled !== null) {
+      this.lastDealingHaltPollAtMs = Math.max(
+        this.lastDealingHaltPollAtMs,
+        this.lastDealingHaltReadAtMs
+      );
+    }
     const haltedAtChanged = haltedAt !== this.dealingHaltedAt;
     this.dealingHaltedAt = haltedAt;
     // A cleared halt owes no acknowledgement, and the next halt owes its own.
@@ -7672,6 +7708,16 @@ export abstract class ServerTableEngineBase {
       this.clusterLightningEnabled = cachedLightning;
     }
     const fast = this.dealingHaltLock || this.clusterLightningEnabled === true;
+    // Wave 4B: refreshRakeConfig() ALREADY selects dealing_halted_at & dealing_halted_reason.
+    // Skip a duplicate refreshDealingHalt() query on the same tick when refreshRakeConfig just
+    // refreshed them and clusterLightningEnabled is already known.
+    if (
+      this.clusterLightningEnabled !== null &&
+      !this.dealingHaltLock &&
+      now - this.lastRakeHaltRefreshAtMs < DEALING_HALT_TTL_MS
+    ) {
+      return;
+    }
     if (fast) {
       if (now - this.lastDealingHaltReadAtMs < DEALING_HALT_TTL_MS) return;
     } else if (now - this.lastDealingHaltPollAtMs < DEALING_HALT_SLOW_TTL_MS) {
@@ -8072,6 +8118,37 @@ export abstract class ServerTableEngineBase {
    * engine outside one) if the roster shows any `leave_pending` seat at all.
    * Deferrals for occupancies no longer seated are forgotten here.
    */
+  /** Monotonic generation bumped on every external leaveTable() call (Wave 4B). */
+  protected leaveSignalGeneration = 0;
+  /** True when postHandTasks already swept leave_pending for the just-finished cash hand. */
+  protected postHandLeaveSweepCleanForNextHand = false;
+  protected lastPostHandLeaveSweepSignalGen = -1;
+
+  protected noteExternalLeaveSignal(): void {
+    this.leaveSignalGeneration++;
+    this.postHandLeaveSweepCleanForNextHand = false;
+  }
+
+  protected markPostHandLeaveSweepClean(signalGenAtSweepStart: number): void {
+    if (this.leaveSignalGeneration === signalGenAtSweepStart) {
+      this.postHandLeaveSweepCleanForNextHand = true;
+      this.lastPostHandLeaveSweepSignalGen = signalGenAtSweepStart;
+    } else {
+      this.postHandLeaveSweepCleanForNextHand = false;
+    }
+  }
+
+  protected canSkipRedundantPreDealLeaveSweep(): boolean {
+    if (this.isTournamentTable() || this.dealingHaltLock) return false;
+    if (!this.postHandLeaveSweepCleanForNextHand) return false;
+    if (this.leaveSignalGeneration !== this.lastPostHandLeaveSweepSignalGen) return false;
+    if (this.seatedPlayers.some((p) => p.leave_pending === true)) return false;
+    if ((this.lightningDeferredLeaves?.size ?? 0) > 0) return false;
+    if (this.leaveHeldByClock.size > 0) return false;
+    if (this.heldDepartures.size > 0) return false;
+    return true;
+  }
+
   protected shouldSweepQueuedLeaves(): boolean {
     if (!(this.lightningDeferredLeaves instanceof Map)) this.lightningDeferredLeaves = new Map();
     for (const [userId, occupancyId] of [...this.lightningDeferredLeaves]) {
@@ -9790,6 +9867,9 @@ export abstract class ServerTableEngineBase {
     maxWaitMs?: number,
     opts?: { beforeNextHand?: boolean; untilResumed?: boolean }
   ): void {
+    if (opts?.beforeNextHand || opts?.untilResumed) {
+      this.armPauseOnNextHandStart = false;
+    }
     const raisedExplicitResume = Boolean(opts?.untilResumed) && !this.pauseRequiresExplicitResume;
     this.handForHandPaused = true;
     this.pauseMaxWaitMs = maxWaitMs && maxWaitMs > 0 ? maxWaitMs : null;
@@ -11656,6 +11736,7 @@ export abstract class ServerTableEngineBase {
 
   /** Resume dealing (all tables finished their hand-for-hand hand) */
   resumeDealing(): void {
+    this.armPauseOnNextHandStart = false;
     this.handForHandPaused = false;
     /**
      * THE CLAIM DIES WITH THE RELEASE (2026-09-28).
@@ -11705,6 +11786,20 @@ export abstract class ServerTableEngineBase {
     // hand-for-hand pause gets its own short safety window rather than
     // inheriting a multi-minute one.
     this.releasePauseGate();
+  }
+
+  /**
+   * Causal Hand-for-Hand release for exactly ONE hand (Wave 4B): releases the
+   * pause gate immediately without a 500ms wall-clock re-pause timer, and arms
+   * `pauseAfterHand()` to fire automatically when the released hand actually
+   * starts (`controllerForHand.start()`). Prevents tables slowed >500ms by
+   * bulkhead load from re-parking before dealing their H4H round hand.
+   */
+  resumeDealingForOneHand(): void {
+    this.resumeDealing();
+    if (!this.isHandForHandReleaseBlocked()) {
+      this.armPauseOnNextHandStart = true;
+    }
   }
 
   /** Check if engine is currently waiting for hand-for-hand resume */
@@ -13652,6 +13747,7 @@ export abstract class ServerTableEngineBase {
     const now = Date.now();
     if (!force && now - this.lastRakeRefreshAtMs < RAKE_CONFIG_TTL_MS) return;
     this.lastRakeRefreshAtMs = now;
+    this.lastRakeHaltRefreshAtMs = now;
     try {
       // Sequenced BEFORE the request goes out: this read carries the halt
       // columns too, and a late answer must not overrule a newer one.
@@ -14090,6 +14186,10 @@ export abstract class ServerTableEngineBase {
    * which is the state a crash would actually need.
    */
   protected requestSnapshot(): void {
+    // Wave 4B: F06 tournament hands already persist their authoritative recovery
+    // capsule on every batch via `this.handContinuation` (`fn_f06_retain_hand_continuation`),
+    // so skip redundant mid-hand `save_hand_state_snapshot` writes on F06 hands.
+    if (this.handContinuation !== null) return;
     this.snapshotDirty = true;
     const since = Date.now() - this.lastSnapshotAtMs;
     if (since >= ServerTableEngineBase.SNAPSHOT_MIN_INTERVAL_MS) {

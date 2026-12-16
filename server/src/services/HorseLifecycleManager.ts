@@ -27,6 +27,10 @@ const MONITORING_INTERVAL = 60000; // 60 seconds between checks
 const STUCK_HORSE_THRESHOLD_HOURS = 2; // Consider horse stuck after 2 hours
 const STALE_SNG_THRESHOLD_HOURS = 2; // Cancel SNGs older than 2 hours that never started
 const STALE_SEAT_THRESHOLD_HOURS = 4; // Cleanup table_seats older than 4 hours
+/** Run the full-platform stale-seat scan on a bounded 30-minute cadence instead of every 60s. */
+export const STALE_SEATS_INTERVAL_MS = 30 * 60_000;
+/** Repeat identical slow-filling SNG observation logs at most once per hour. */
+const STALE_SNG_LOG_REPEAT_MS = 60 * 60_000;
 // SWEEP #4: a table that has not produced a hand in this many minutes is treated as
 // dead/abandoned; only then may a >4h seat be force-cashed. Guards against reaping
 // active cash players and against converting live tournament chips to wallet chips.
@@ -67,6 +71,9 @@ export class HorseLifecycleManager {
   private readonly lifecycleJobs = new Set<Promise<unknown>>();
   private lifecycleGeneration = 0;
   private stopOperation: Promise<void> | null = null;
+  private lastStaleSeatsSweepAtMs = 0;
+  private lastStaleSngSignature: string | null = null;
+  private lastStaleSngLoggedAtMs = 0;
 
   // ─────────────────────────────────────────────────────────────────────────
   // START / STOP
@@ -172,11 +179,16 @@ export class HorseLifecycleManager {
     const canContinue = () => this.lifecycleIsCurrent(generation) && !isMaintenanceFrozen();
     if (!canContinue()) return;
     try {
+      const now = Date.now();
+      const shouldSweepStaleSeats =
+        this.lastStaleSeatsSweepAtMs === 0 ||
+        now - this.lastStaleSeatsSweepAtMs >= STALE_SEATS_INTERVAL_MS;
+      if (shouldSweepStaleSeats) this.lastStaleSeatsSweepAtMs = now;
       await Promise.all([
         this.cleanupFinishedTournaments(canContinue),
         this.detectStuckHorses(canContinue),
         this.cleanupStaleSNGs(canContinue),
-        this.cleanupStaleSeats(canContinue),
+        shouldSweepStaleSeats ? this.cleanupStaleSeats(canContinue) : Promise.resolve(),
       ]);
     } catch (err) {
       reportError(err, 'Lifecycle.Maintenance_cycle_error');
@@ -324,33 +336,65 @@ export class HorseLifecycleManager {
 
       if (stuckHorses.length === 0) return;
 
+      // Batch active-seat and active-tournament checks via chunked `.in('user_id', batch)`
+      // reads instead of 2xN sequential per-horse DB queries (Wave 4B).
+      const stuckIds = stuckHorses.map((h) => h.id);
+      const activeSeatsRead = await selectInChunks<{ user_id: string }>(
+        stuckIds,
+        (batch) =>
+          canContinue()
+            ? supabase
+                .from('table_seats')
+                .select('user_id')
+                .in('user_id', batch)
+                .is('left_at', null)
+            : Promise.resolve({
+                data: null,
+                error: { message: 'Lifecycle scan ownership withdrawn' },
+              }),
+        'HorseLifecycle.stuckHorseSeats'
+      );
+      if (!canContinue()) return;
+      if (!activeSeatsRead.complete) {
+        console.warn(
+          '[HorseLifecycle] stuck-horse active-seat read incomplete - retrying next pass'
+        );
+        return;
+      }
+      const seatedUserIds = new Set(activeSeatsRead.rows.map((r) => r.user_id));
+      const unseatedHorses = stuckHorses.filter((h) => !seatedUserIds.has(h.id));
+      if (unseatedHorses.length === 0) return;
+
+      const activeTourneyRead = await selectInChunks<{ user_id: string }>(
+        unseatedHorses.map((h) => h.id),
+        (batch) =>
+          canContinue()
+            ? supabase
+                .from('tournament_players')
+                .select('user_id')
+                .in('user_id', batch)
+                .in('status', ['registered', 'playing'])
+            : Promise.resolve({
+                data: null,
+                error: { message: 'Lifecycle scan ownership withdrawn' },
+              }),
+        'HorseLifecycle.stuckHorseTournaments'
+      );
+      if (!canContinue()) return;
+      if (!activeTourneyRead.complete) {
+        console.warn(
+          '[HorseLifecycle] stuck-horse active-tournament read incomplete - retrying next pass'
+        );
+        return;
+      }
+      const tournamentUserIds = new Set(activeTourneyRead.rows.map((r) => r.user_id));
+
       let forcedResets = 0;
 
-      for (const horse of stuckHorses) {
+      for (const horse of unseatedHorses) {
         if (!canContinue()) return;
+        if (tournamentUserIds.has(horse.id)) continue; // Still in tournament
         try {
-          // Check if horse has active seat
-          const { data: activeSeats } = await supabase
-            .from('table_seats')
-            .select('table_id')
-            .eq('user_id', horse.id)
-            .is('left_at', null)
-            .limit(1);
-
-          if (!canContinue()) return;
-          if (activeSeats && activeSeats.length > 0) continue; // Still has active seat
-
-          // Check if in active tournament
-          const { data: activeTournaments } = await supabase
-            .from('tournament_players')
-            .select('tournament_id')
-            .eq('user_id', horse.id)
-            .in('status', ['registered', 'playing'])
-            .limit(1);
-
-          if (!canContinue()) return;
-          if (activeTournaments && activeTournaments.length > 0) continue; // Still in tournament
-
           // Calculate how long stuck
           const stuckSinceMs = Date.now() - new Date(horse.updated_at).getTime();
           const stuckSinceHours = stuckSinceMs / (60 * 60 * 1000);
@@ -567,7 +611,24 @@ export class HorseLifecycleManager {
         .lt('created_at', thresholdTime);
 
       if (!canContinue()) return;
-      if (!staleSNGs || staleSNGs.length === 0) return;
+      if (!staleSNGs || staleSNGs.length === 0) {
+        this.lastStaleSngSignature = null;
+        return;
+      }
+
+      const sngSignature = staleSNGs
+        .map((s: { id: string }) => s.id)
+        .sort()
+        .join(',');
+      const nowMs = Date.now();
+      if (
+        sngSignature === this.lastStaleSngSignature &&
+        nowMs - this.lastStaleSngLoggedAtMs < STALE_SNG_LOG_REPEAT_MS
+      ) {
+        return;
+      }
+      this.lastStaleSngSignature = sngSignature;
+      this.lastStaleSngLoggedAtMs = nowMs;
 
       /**
        * Dan 2026-08-19: TOURNAMENTS RUN. THEY DO NOT CANCEL.

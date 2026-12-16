@@ -18,6 +18,7 @@ describe('a whole table shares bounded reads and exact seat choices', () => {
   let failure: string | null;
   let incompleteWrite: boolean;
   beforeEach(() => {
+    wallets.invalidateHorseTopUpClusterCache();
     failure = null;
     incompleteWrite = false;
     requests = [];
@@ -255,5 +256,39 @@ describe('a whole table shares bounded reads and exact seat choices', () => {
     expect(batch?.size).toBe(6);
     expect([...batch!.values()].filter((s) => s.autoTopUp)).toHaveLength(5);
     expect(seats.filter((s) => s.table_id !== 'table-0').every((s) => !s.auto_rebuy)).toBe(true);
+  });
+  it('reuses the per-cluster 60s TTL rebalance plan so subsequent hands query only table_id without 4-table cluster JOINs', async () => {
+    wholeGame();
+    // First call populates the cluster cache via full cluster JOIN
+    const first = await wallets.readHorseTopUpBatch('table-0', () => true, 200, 'game');
+    expect(first?.size).toBe(6);
+    const clusterGetsBefore = requests.filter(
+      (r) =>
+        r.method === 'GET' &&
+        r.url.pathname.endsWith('table_seats') &&
+        r.url.searchParams.get('table.cluster_id') === 'eq.game'
+    );
+    expect(clusterGetsBefore).toHaveLength(1);
+
+    // Subsequent calls within 60s TTL query ONLY table_id (no cluster JOIN)
+    requests.length = 0;
+    const second = await wallets.readHorseTopUpBatch('table-1', () => true, 200, 'game');
+    expect(second?.size).toBe(6);
+    const secondReads = requests.filter(
+      (r) => r.method === 'GET' && r.url.pathname.endsWith('table_seats')
+    );
+    expect(secondReads).toHaveLength(1);
+    expect(secondReads[0].url.searchParams.get('table_id')).toBe('eq.table-1');
+    expect(secondReads[0].url.searchParams.get('table.cluster_id')).toBeNull();
+
+    // Explicit invalidation forces a fresh cluster-wide rebalance on the next call
+    wallets.invalidateHorseTopUpClusterCache('game');
+    requests.length = 0;
+    await wallets.readHorseTopUpBatch('table-1', () => true, 200, 'game');
+    const afterInvalidate = requests.filter(
+      (r) => r.method === 'GET' && r.url.pathname.endsWith('table_seats')
+    );
+    expect(afterInvalidate).toHaveLength(1);
+    expect(afterInvalidate[0].url.searchParams.get('table.cluster_id')).toBe('eq.game');
   });
 });

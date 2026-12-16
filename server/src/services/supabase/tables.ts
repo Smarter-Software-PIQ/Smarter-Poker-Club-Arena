@@ -205,22 +205,44 @@ export function resetKillColumnsAbsentReportForTests(): void {
   killColumnsAbsentReported = false;
 }
 
+const inFlightTournamentBlinds = new Map<
+  string,
+  Promise<{ small_blind: number; big_blind: number; ante: number }>
+>();
+
 /**
  * The pre-deal tournament refresh consumes only these three values. Loading
  * the full table configuration and club relation on every hand needlessly
  * repeats the admission read. Keep a fresh read, bound to the same event;
- * this is not a cache and cannot carry a prior event's blinds into a deal.
+ * concurrent reads for the same tournament coalesce onto one in-flight query
+ * so multi-table MTTs do not stampede the DB with redundant blind selects.
  */
 export async function loadTournamentBlinds(tableId: string, tournamentId: string) {
-  const { data, error } = await supabase
-    .from('tables')
-    .select('small_blind, big_blind, ante')
-    .eq('id', tableId)
-    .eq('tournament_id', tournamentId)
-    .maybeSingle();
-  if (error) throw new Error(`Failed to load tournament blinds ${tableId}: ${error.message}`);
-  if (!data) throw new Error(`Tournament table ${tableId} not found in ${tournamentId}`);
-  return data;
+  const existing = inFlightTournamentBlinds.get(tournamentId);
+  if (existing) {
+    const shared = await existing;
+    return { ...shared };
+  }
+  const pending = (async () => {
+    const { data, error } = await supabase
+      .from('tables')
+      .select('small_blind, big_blind, ante')
+      .eq('id', tableId)
+      .eq('tournament_id', tournamentId)
+      .maybeSingle();
+    if (error) throw new Error(`Failed to load tournament blinds ${tableId}: ${error.message}`);
+    if (!data) throw new Error(`Tournament table ${tableId} not found in ${tournamentId}`);
+    return data as { small_blind: number; big_blind: number; ante: number };
+  })();
+  inFlightTournamentBlinds.set(tournamentId, pending);
+  try {
+    const resolved = await pending;
+    return { ...resolved };
+  } finally {
+    if (inFlightTournamentBlinds.get(tournamentId) === pending) {
+      inFlightTournamentBlinds.delete(tournamentId);
+    }
+  }
 }
 
 /**

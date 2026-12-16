@@ -1302,6 +1302,53 @@ export abstract class TournamentManagerBase {
   private breakReleaseRefusals = 0;
   // Hand-for-hand sync
   protected handForHandRePauseTimer: NodeJS.Timeout | null = null;
+  /** Deterministic bounded per-table resume stagger (Wave 4B) to prevent bulkhead thundering herds. */
+  protected static readonly RESUME_STAGGER_STEP_MS = 25;
+  protected static readonly RESUME_STAGGER_MAX_MS = 1_200;
+  private resumeStaggerEpoch = 0;
+
+  /**
+   * Release a set of tables with a deterministic bounded stagger (25ms/table, capped at 1,200ms)
+   * so 40-table MTTs do not slam 200 simultaneous RPCs into EventDbBulkhead on the exact same ms.
+   * Bypassed for <= 2 tables to keep small/head-to-head and 2-table deterministic unit tests instant.
+   */
+  protected resumeTableEnginesStaggered(
+    engines: Iterable<ServerTableEngine>,
+    errorContext: string,
+    opts: {
+      canStillResume?: () => boolean;
+      invoke?: (engine: ServerTableEngine) => void;
+    } = {}
+  ): void {
+    const list = [...engines];
+    if (list.length === 0) return;
+    const invoke = opts.invoke ?? ((engine: ServerTableEngine) => engine.resumeDealing());
+    const callEngine = (engine: ServerTableEngine) => {
+      try {
+        invoke(engine);
+      } catch (err) {
+        reportError(err, errorContext);
+      }
+    };
+    if (list.length <= 2) {
+      for (const engine of list) callEngine(engine);
+      return;
+    }
+    const epoch = ++this.resumeStaggerEpoch;
+    callEngine(list[0]!);
+    for (let i = 1; i < list.length; i += 1) {
+      const engine = list[i]!;
+      const delayMs = Math.min(
+        TournamentManagerBase.RESUME_STAGGER_MAX_MS,
+        i * TournamentManagerBase.RESUME_STAGGER_STEP_MS
+      );
+      this.setLifecycleTimeout(() => {
+        if (!this.running || this.resumeStaggerEpoch !== epoch) return;
+        if (opts.canStillResume && !opts.canStillResume()) return;
+        callEngine(engine);
+      }, delayMs);
+    }
+  }
   // Late reg finalization
   protected prizePoolFinalized: boolean = false;
   /** Database-authoritative entry-window state; never inferred from host time. */
@@ -4975,6 +5022,7 @@ export abstract class TournamentManagerBase {
 
   /** Synchronized break: pause blind timer and broadcast break event */
   async pauseForBreak(breakDurationMs: number): Promise<void> {
+    this.resumeStaggerEpoch++;
     const lifecycle = this.captureLifecycleToken();
     if (!lifecycle || !this.lifecycleIsCurrent(lifecycle) || this.onBreak) return;
     /**
@@ -5848,11 +5896,27 @@ export abstract class TournamentManagerBase {
       !this.mysteryActivationBoundaryPending &&
       !this.stageEndPause
     ) {
-      for (const engine of this.tableEngines.values()) {
-        try {
-          engine.resumeDealing();
-        } catch (err) {
-          reportError(err, 'TournamentManagerBase.resumeFromBreak_resume_engine');
+      if (this.tableEngines.size > 2 && typeof this.resumeTableEnginesStaggered === 'function') {
+        this.resumeTableEnginesStaggered(
+          this.tableEngines.values(),
+          'TournamentManagerBase.resumeFromBreak_resume_engine',
+          {
+            canStillResume: () =>
+              !this.successorDrainRequested &&
+              !this.onBreak &&
+              !this.handForHandActive &&
+              !this.addOnBreakActive &&
+              !this.mysteryActivationBoundaryPending &&
+              !this.stageEndPause,
+          }
+        );
+      } else {
+        for (const engine of this.tableEngines.values()) {
+          try {
+            engine.resumeDealing();
+          } catch (err) {
+            reportError(err, 'TournamentManagerBase.resumeFromBreak_resume_engine');
+          }
         }
       }
     }
@@ -7090,18 +7154,29 @@ export abstract class TournamentManagerBase {
       `[Tournament:${this.tournamentId.slice(0, 8)}] Hand-for-hand: all ${engines.length} tables done - resuming for next hand`
     );
     if (this.successorDrainRequested) return;
-    for (const engine of engines) engine!.resumeDealing();
-
     if (this.handForHandRePauseTimer) {
       this.clearLifecycleTimeout(this.handForHandRePauseTimer);
-    }
-    this.handForHandRePauseTimer = this.setLifecycleTimeout(() => {
       this.handForHandRePauseTimer = null;
-      // Bubble burst and manager stop are terminal for this exact re-pause.
-      // A break starting during this delay retains its longer pause budget.
-      if (!this.running || !this.handForHandActive || this.isOnBreak()) return;
-      for (const engine of this.tableEngines.values()) engine.pauseAfterHand();
-    }, 500);
+    }
+    // Wave 4B: Use causal one-hand release (`resumeDealingForOneHand`) + bounded
+    // multi-table stagger instead of the racy 500ms wall-clock `handForHandRePauseTimer`.
+    this.resumeTableEnginesStaggered(
+      engines.filter((engine): engine is ServerTableEngine => Boolean(engine)),
+      'TournamentManagerBase.handForHand_resume',
+      {
+        canStillResume: () =>
+          !this.successorDrainRequested &&
+          !this.isOnBreak() &&
+          !this.mysteryActivationBoundaryPending,
+        invoke: (engine) => {
+          if (typeof engine.resumeDealingForOneHand === 'function') {
+            engine.resumeDealingForOneHand();
+          } else {
+            engine.resumeDealing();
+          }
+        },
+      }
+    );
   }
 
   /**
@@ -13314,7 +13389,11 @@ export abstract class TournamentManagerBase {
         );
       }
       this.currentLevel = nextLevel;
-      publishTournamentLevel(this.tournamentId, this.currentLevel);
+      publishTournamentLevel(this.tournamentId, this.currentLevel, {
+        small_blind: smallBlind,
+        big_blind: bigBlind,
+        ante,
+      });
       this.blindTimerStartedAt = levelStartedAt;
       if (this.tournamentCache) {
         this.tournamentCache.current_level = nextLevel;
@@ -13715,6 +13794,7 @@ export abstract class TournamentManagerBase {
   }
 
   private async beginAddOnBreak(endMs: number): Promise<void> {
+    this.resumeStaggerEpoch++;
     const lifecycle = this.captureLifecycleToken();
     if (
       !lifecycle ||
@@ -13835,13 +13915,19 @@ export abstract class TournamentManagerBase {
       !this.mysteryActivationBoundaryPending &&
       !this.stageEndPause
     ) {
-      for (const engine of this.tableEngines.values()) {
-        try {
-          engine.resumeDealing();
-        } catch (error) {
-          reportError(error, 'TournamentManagerBase.addon_break_resume');
+      this.resumeTableEnginesStaggered(
+        this.tableEngines.values(),
+        'TournamentManagerBase.addon_break_resume',
+        {
+          canStillResume: () =>
+            !this.successorDrainRequested &&
+            !this.onBreak &&
+            !this.addOnBreakActive &&
+            !this.handForHandActive &&
+            !this.mysteryActivationBoundaryPending &&
+            !this.stageEndPause,
         }
-      }
+      );
     }
 
     if (ownsLevelClock && !this.onBreak && !this.stageEndPause) {
@@ -13909,10 +13995,24 @@ export abstract class TournamentManagerBase {
       try {
         // The absolute hold was placed for the deadline that no longer exists.
         engine.releaseDealingHold(heldUntilMs);
-        if (releasePause) engine.resumeDealing();
       } catch (error) {
         reportError(error, 'TournamentManagerBase.addon_break_withdraw_resume');
       }
+    }
+    if (releasePause) {
+      this.resumeTableEnginesStaggered(
+        this.tableEngines.values(),
+        'TournamentManagerBase.addon_break_withdraw_resume',
+        {
+          canStillResume: () =>
+            !this.successorDrainRequested &&
+            !this.onBreak &&
+            !this.addOnBreakActive &&
+            !this.handForHandActive &&
+            !this.mysteryActivationBoundaryPending &&
+            !this.stageEndPause,
+        }
+      );
     }
 
     if (ownsLevelClock && !this.onBreak && !this.stageEndPause) {

@@ -395,7 +395,7 @@ const isoTime = (ms: number | null): string | null => {
  * fsynced commit ACK retires a record. Missing ACK or capacity produces a gap;
  * it never blocks gameplay, invents an empty journal or claims full coverage. */
 export class HorseDecisionJournalPublisher {
-  private readonly queue: HorseJournalRecord[] = [];
+  private readonly queue: Array<{ record: HorseJournalRecord; bytes: number }> = [];
   private queuedBytes = 0;
   private sequence = 0;
   private mode: 'starting' | 'ready' | 'paused' | 'recovering' | 'failed' | 'stopped' = 'starting';
@@ -714,7 +714,10 @@ export class HorseDecisionJournalPublisher {
   private probe(): void {
     if (this.mode !== 'paused' || !this.worker || this.stopping || !this.queue.length) return;
     try {
-      this.worker.postMessage({ type: 'PROBE', records: this.queue.slice(0, 16) });
+      this.worker.postMessage({
+        type: 'PROBE',
+        records: this.queue.slice(0, 16).map((entry) => entry.record),
+      });
     } catch {
       this.recover();
     }
@@ -823,7 +826,7 @@ export class HorseDecisionJournalPublisher {
         this.count('queue_capacity');
         return;
       }
-      this.queue.push(record);
+      this.queue.push({ record, bytes });
       this.queuedBytes += bytes;
       this.count('enqueued');
       this.dispatch();
@@ -879,7 +882,10 @@ export class HorseDecisionJournalPublisher {
       this.inFlight = Math.min(16, this.queue.length);
       this.lastProgress = this.now();
       try {
-        this.worker.postMessage({ type: 'APPEND', records: this.queue.slice(0, this.inFlight) });
+        this.worker.postMessage({
+          type: 'APPEND',
+          records: this.queue.slice(0, this.inFlight).map((entry) => entry.record),
+        });
       } catch {
         this.recover();
       }
@@ -978,8 +984,8 @@ export class HorseDecisionJournalPublisher {
       message.receipts.some(
         (receipt: any, index: number) =>
           !receipt ||
-          receipt.eventId !== this.queue[index]?.eventId ||
-          receipt.sha256 !== this.queue[index]?.sha256 ||
+          receipt.eventId !== this.queue[index]?.record.eventId ||
+          receipt.sha256 !== this.queue[index]?.record.sha256 ||
           !['recorded', 'replayed'].includes(receipt.status)
       )
     ) {
@@ -995,11 +1001,11 @@ export class HorseDecisionJournalPublisher {
     }
     for (let i = 0; i < this.inFlight; i++) {
       const head = this.queue.shift()!;
-      this.queuedBytes -= Buffer.byteLength(horseJournalJson(head));
+      this.queuedBytes = Math.max(0, this.queuedBytes - head.bytes);
       this.count(message.receipts[i].status);
       // Phase 15.1: a plan receipt is durable accepted intent only from here,
       // the writer's exact fsynced ACK; enqueue never counts.
-      if (head.kind === 'plan_receipt') {
+      if (head.record.kind === 'plan_receipt') {
         try {
           this.noteFire('phase15_plan_receipt_durable');
         } catch {
@@ -1231,16 +1237,16 @@ function combinedRelayedHealth(): HorseJournalHealth {
       freshest[key as keyof HorseJournalHealth],
     ])
   );
-  const catalogByteSamples = reports
-    .map((h) => h.catalogBytes)
-    .filter((v): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0);
-  const totalCatalogBytes =
-    catalogByteSamples.length > 0 ? catalogByteSamples.reduce((sum, n) => sum + n, 0) : null;
-  const freelistByteSamples = reports
-    .map((h) => h.freelistBytes)
-    .filter((v): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0);
-  const totalFreelistBytes =
-    freelistByteSamples.length > 0 ? freelistByteSamples.reduce((sum, n) => sum + n, 0) : null;
+  const sumNonNegativeInt = (pick: (h: HorseJournalHealth) => number | null): number | null => {
+    const samples = reports
+      .map(pick)
+      .filter((v): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0);
+    return samples.length > 0 ? samples.reduce((sum, n) => sum + n, 0) : null;
+  };
+  const totalCatalogBytes = sumNonNegativeInt((h) => h.catalogBytes);
+  const totalFreelistBytes = sumNonNegativeInt((h) => h.freelistBytes);
+  const totalMaxCatalogBytes = sumNonNegativeInt((h) => h.maxCatalogBytes);
+  const totalAppliedMaxCatalogBytes = sumNonNegativeInt((h) => h.appliedMaxCatalogBytes);
   const { capture: _capture, ...modeFields } = worst;
   void _capture;
   return withCapture({
@@ -1248,6 +1254,8 @@ function combinedRelayedHealth(): HorseJournalHealth {
     ...stats,
     catalogBytes: totalCatalogBytes,
     freelistBytes: totalFreelistBytes,
+    maxCatalogBytes: totalMaxCatalogBytes,
+    appliedMaxCatalogBytes: totalAppliedMaxCatalogBytes,
     queued: reports.reduce((n, h) => n + h.queued, 0),
     reportAgeMs: Math.max(...reports.map((h) => h.reportAgeMs ?? 0)),
     publishers: { total: reports.length, byMode },

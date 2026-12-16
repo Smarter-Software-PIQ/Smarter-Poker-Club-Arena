@@ -6932,7 +6932,8 @@ export class GameServer {
       memory: buildMemoryHealthBreakdown(
         processMemoryHealth(),
         liveHorseDecision.workers,
-        journalCatalogBytes
+        journalCatalogBytes,
+        equityWorkers.workerMemory
       ),
       // Phase 6: what the process is DOING about that memory (soft: no new
       // cash tables + journal ring bounded; hard: controlled hand-off).
@@ -16513,7 +16514,23 @@ export class GameServer {
           return;
         }
         const m = manager(unit);
-        if (m) for (const engine of managerTables(m)) engine.resumeFromMaintenance();
+        if (m) {
+          const engines = [...managerTables(m)];
+          if (engines.length <= 2) {
+            for (const engine of engines) engine.resumeFromMaintenance();
+          } else {
+            engines[0]!.resumeFromMaintenance();
+            for (let i = 1; i < engines.length; i += 1) {
+              const engine = engines[i]!;
+              const delayMs = Math.min(1_200, i * 25);
+              const timer = setTimeout(() => {
+                if (!this.running || isMaintenanceFrozen()) return;
+                engine.resumeFromMaintenance();
+              }, delayMs);
+              timer.unref?.();
+            }
+          }
+        }
       },
 
       boundaryState: (unit) => {

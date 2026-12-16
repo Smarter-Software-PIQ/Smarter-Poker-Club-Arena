@@ -724,7 +724,8 @@ export async function horseSpinPass(isCurrent: () => boolean = () => true): Prom
     } catch (err) {
       status.errors += 1;
       reportError(err, 'HorseDiamondSpins.step');
-      wait = 5 * 60_000;
+      const errMessage = err instanceof Error ? err.message : String(err ?? '');
+      wait = backoffForRefusal(errMessage) ?? 5 * 60_000;
     }
     nextActionAt.set(listed.horseId, doors.now() + wait);
   }

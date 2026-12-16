@@ -774,6 +774,33 @@ export class EngineTelemetry {
       { hands: number; actions: number; proc: number; bcast: number }
     >(),
   };
+  /**
+   * Process-wide cache hit/miss counters for singleton engine caches
+   * (`tokenCache`, `TableStateHub` zero-diff hits, `ownPublicHistory`), folded
+   * into `poker_cache_hit_ratio` alongside any per-engine counts.
+   */
+  private static readonly processCacheCounters = {
+    hits: 0,
+    misses: 0,
+  };
+
+  /** Record a hit on a process-wide engine cache. */
+  static recordCacheHit(): void {
+    EngineTelemetry.processCacheCounters.hits++;
+  }
+
+  /** Record a miss on a process-wide engine cache. */
+  static recordCacheMiss(): void {
+    EngineTelemetry.processCacheCounters.misses++;
+  }
+
+  /** Read-only snapshot of process-wide cache counters (for tests & diagnostics). */
+  static getProcessCacheStats(): { hits: number; misses: number } {
+    return {
+      hits: EngineTelemetry.processCacheCounters.hits,
+      misses: EngineTelemetry.processCacheCounters.misses,
+    };
+  }
 
   /**
    * Bank one engine's increase into the process-wide monotonic totals.
@@ -810,6 +837,17 @@ export class EngineTelemetry {
     EngineTelemetry.fleetCounters.processingViolations = 0;
     EngineTelemetry.fleetCounters.broadcastViolations = 0;
     EngineTelemetry.fleetCounters.seen = new WeakMap();
+    EngineTelemetry.processCacheCounters.hits = 0;
+    EngineTelemetry.processCacheCounters.misses = 0;
+  }
+
+  /** Append recent broadcast latencies within `cutoff` to `out` for pooled fleet p95. */
+  private collectRecentBroadcastSamples(cutoff: number, out: number[]): void {
+    for (let i = 0; i < this.actionTimingsCount; i++) {
+      const entry = this.actionTimingsRing[i];
+      if (!entry || entry.timestamp < cutoff || entry.broadcastMs === null) continue;
+      out.push(entry.broadcastMs);
+    }
   }
 
   /**
@@ -868,14 +906,15 @@ export class EngineTelemetry {
     let activePlayers = 0;
     let handsPerHourWeighted = 0;
     let handDurationWeighted = 0;
-    let cacheHits = 0;
-    let cacheMisses = 0;
+    let cacheHits = EngineTelemetry.processCacheCounters.hits;
+    let cacheMisses = EngineTelemetry.processCacheCounters.misses;
     let processingWeighted = 0;
     let broadcastWeighted = 0;
     let actionCount = 0;
     let broadcastCount = 0;
     let p95Processing = 0;
-    let p95Broadcast = 0;
+    const fleetBroadcastCutoff = Date.now() - ACTION_TIMING_WINDOW_MS;
+    const pooledBroadcastSamples: number[] = [];
     const tableLines: string[] = [];
 
     for (const e of engines) {
@@ -901,8 +940,27 @@ export class EngineTelemetry {
       actionCount += p.actionCount;
       broadcastCount += p.broadcastCount;
       p95Processing = Math.max(p95Processing, p.p95ProcessingMs);
-      p95Broadcast = Math.max(p95Broadcast, p.p95BroadcastMs);
+      e.collectRecentBroadcastSamples(fleetBroadcastCutoff, pooledBroadcastSamples);
       tableLines.push(...e.getPrometheusTableLines());
+    }
+
+    // Pooled fleet P95 broadcast latency (replaces Math.max of per-table P95s,
+    // which turned a single slow outlier on one quiet table into the fleet P95).
+    const MAX_POOLED_P95_SAMPLES = 16_384;
+    let p95Broadcast = 0;
+    if (pooledBroadcastSamples.length > 0) {
+      let sampleForSort = pooledBroadcastSamples;
+      if (pooledBroadcastSamples.length > MAX_POOLED_P95_SAMPLES) {
+        const stride = Math.ceil(pooledBroadcastSamples.length / MAX_POOLED_P95_SAMPLES);
+        sampleForSort = [];
+        for (let i = 0; i < pooledBroadcastSamples.length; i += stride) {
+          sampleForSort.push(pooledBroadcastSamples[i]);
+        }
+      }
+      sampleForSort.sort((a, b) => a - b);
+      const rank = Math.ceil(0.95 * sampleForSort.length);
+      const idx = Math.min(Math.max(rank - 1, 0), sampleForSort.length - 1);
+      p95Broadcast = sampleForSort[idx] ?? 0;
     }
 
     /* ── A SCRAPE IS NOT A STALL (2026-09-11) ────────────────────────────────
@@ -1040,7 +1098,7 @@ export class EngineTelemetry {
       ),
       ...g(
         'poker_broadcast_latency_p95_ms',
-        'Worst per-table P95 broadcast latency',
+        'Pooled fleet P95 broadcast latency (ms)',
         'gauge',
         p95Broadcast
       ),

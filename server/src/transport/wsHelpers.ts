@@ -326,6 +326,86 @@ export function runReauthSweep<W, C extends ReauthableConnection>(
 }
 
 /**
+ * Bounded permessage-deflate options shared by EngineWebSocketServer and
+ * ChannelWebSocketServer: skips small frames (<512 B such as PING/PONG and
+ * tiny DELTAs) and disables context takeover so zlib windows are not retained
+ * per socket (~0 per-connection native heap growth).
+ */
+export const WS_PER_MESSAGE_DEFLATE = {
+  threshold: 512,
+  serverNoContextTakeover: true,
+  clientNoContextTakeover: true,
+} as const;
+
+/**
+ * Scale the per-sweep re-auth budget proportionally with live socket count so
+ * a large fleet still completes its re-auth cycle within `intervalMs` without
+ * creating a thundering herd or letting revoked sessions lag for tens of
+ * minutes behind a fixed 20-per-sweep cap.
+ */
+export function scaledReauthMaxPerSweep(
+  connectionCount: number,
+  intervalMs: number,
+  heartbeatIntervalMs: number,
+  baseMaxPerSweep: number
+): number {
+  const sweepsPerInterval = Math.max(1, Math.floor(intervalMs / Math.max(1, heartbeatIntervalMs)));
+  return Math.max(baseMaxPerSweep, Math.ceil(Math.max(0, connectionCount) / sweepsPerInterval));
+}
+
+/**
+ * `Map<W, C>` subclass with an O(1) secondary `Map<userId, Set<W>>` index so
+ * `socketsHeldBy(this.connections, userId)` and per-user disconnect checks
+ * never linearly scan all live sockets. Automatically stays consistent even if
+ * callers mutate `set`/`delete`/`clear` directly.
+ */
+export class UserSocketMap<W, C extends { userId: string }> extends Map<W, C> {
+  private readonly byUser = new Map<string, Set<W>>();
+
+  private untrack(userId: string, ws: W): void {
+    const held = this.byUser.get(userId);
+    if (!held) return;
+    held.delete(ws);
+    if (held.size === 0) this.byUser.delete(userId);
+  }
+
+  override set(ws: W, conn: C): this {
+    const prev = super.get(ws);
+    if (prev && prev.userId !== conn.userId) {
+      this.untrack(prev.userId, ws);
+    }
+    super.set(ws, conn);
+    let held = this.byUser.get(conn.userId);
+    if (!held) {
+      held = new Set<W>();
+      this.byUser.set(conn.userId, held);
+    }
+    held.add(ws);
+    return this;
+  }
+
+  override delete(ws: W): boolean {
+    const prev = super.get(ws);
+    if (!prev) return false;
+    this.untrack(prev.userId, ws);
+    return super.delete(ws);
+  }
+
+  override clear(): void {
+    this.byUser.clear();
+    super.clear();
+  }
+
+  countForUser(userId: string): number {
+    return this.byUser.get(userId)?.size ?? 0;
+  }
+
+  socketsForUser(userId: string): ReadonlySet<W> | undefined {
+    return this.byUser.get(userId);
+  }
+}
+
+/**
  * How many sockets one account already holds in this map.
  *
  * The caller refuses the ARRIVING socket when this reaches the cap - never
@@ -336,6 +416,9 @@ export function socketsHeldBy<W, C extends { userId: string }>(
   connections: Map<W, C>,
   userId: string
 ): number {
+  if (connections instanceof UserSocketMap) {
+    return connections.countForUser(userId);
+  }
   let held = 0;
   for (const c of connections.values()) {
     if (c.userId === userId) held++;

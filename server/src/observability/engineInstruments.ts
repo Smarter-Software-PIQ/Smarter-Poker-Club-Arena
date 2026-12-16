@@ -46,7 +46,14 @@ export const metricsRegistry = defaults.registry;
 export const handsTotal: Counter = defaults.handsTotal;
 export const actToBroadcastLatency: Histogram = defaults.actToBroadcastLatency;
 export const handDuration: Histogram = defaults.handDuration;
-export const rpcTotal: Counter = defaults.rpcTotal;
+/* `poker_rpc_total` and `poker_rpc_errors_total` live on `alwaysOnRegistry`
+   with bounded `method` / `rpc_group` labels so `/metrics` always reports true
+   DB RPC volume alongside error counts. `handleMetrics` renders the always-on
+   text first and drops any duplicate family from the gated `metricsRegistry`. */
+export const rpcTotal: Counter = alwaysOnRegistry.counter(
+  'poker_rpc_total',
+  'Total Supabase/PostgREST HTTP/RPC requests dispatched (label: method)'
+);
 /* `poker_rpc_errors_total` IS READ BY AN ALERT (`DatabaseRpcErrorsElevated`,
    and the `sp:db_error:rate10m` SLO), so it cannot live on the flag-gated
    registry - see the note above the always-on BBJ counters. `method` is a
@@ -59,6 +66,133 @@ export const rpcErrorsTotal: Counter = alwaysOnRegistry.counter(
   'Engine RPC calls that failed (label: method)'
 );
 const rpcErrorsTotalAlwaysOn = rpcErrorsTotal;
+
+/** Closed, bounded-cardinality RPC groups for `poker_db_rpc_duration_ms` and `poker_rpc_total`. */
+export const DB_RPC_GROUPS = [
+  'f06_continuation',
+  'f06_lifecycle',
+  'hand_commit',
+  'tournament_move',
+  'tournament_rebuy',
+  'wallet_seat',
+  'rpc_other',
+  'rest_table',
+  'auth',
+  'other',
+] as const;
+export type DbRpcGroup = (typeof DB_RPC_GROUPS)[number];
+
+const F06_CONTINUATION_RPCS = new Set([
+  'fn_f06_retain_hand_continuation',
+  'fn_f06_claim_hand_continuation',
+  'fn_f06_claim_legacy_river_continuation',
+]);
+const F06_LIFECYCLE_RPCS = new Set([
+  'fn_f06_allocate_hand_number',
+  'fn_f06_hand_number_state',
+  'fn_f06_allocate_original_intent',
+  'fn_f06_begin_hand',
+  'fn_f06_begin_hand_with_intent',
+  'fn_f06_finish_hand',
+  'fn_f06_finish_original_no_start',
+  'fn_f06_cancel_prepared_hand',
+  'fn_f06_cancel_retained_prepared_hand',
+  'fn_next_hand_number',
+]);
+const HAND_COMMIT_RPCS = new Set([
+  'fn_ca_process_hand_post_commit_obligations',
+  'record_hand_history',
+  'insert_hole_cards',
+  'save_hand_state_snapshot',
+  'complete_hand_snapshot',
+]);
+const TOURNAMENT_MOVE_RPCS = new Set(['fn_move_tournament_player', 'fn_cash_seat_moves_pending']);
+const TOURNAMENT_REBUY_RPCS = new Set([
+  'process_tournament_rebuy',
+  'fn_decline_tournament_rebuy',
+  'fn_ca_resolve_unbound_pending_addons',
+  'atomic_table_addon',
+]);
+const WALLET_SEAT_RPCS = new Set([
+  'atomic_table_buyin',
+  'fn_horse_fund_from_treasury',
+  'fn_time_bank_allowance_v2',
+  'fn_time_bank_allowance',
+  'fn_consume_time_bank',
+  'fn_nit_status',
+  'fn_ca_operator_floor_state',
+  'fn_cash_hourly_table_close',
+]);
+
+/** Classify a Supabase/PostgREST fetch target into a bounded `rpc_group` label. */
+export function classifyDbRpcGroup(input: string | URL | Request): DbRpcGroup {
+  const raw =
+    typeof input === 'string'
+      ? input
+      : input instanceof URL
+        ? input.href
+        : typeof Request !== 'undefined' && input instanceof Request
+          ? input.url
+          : String(input);
+  let pathname: string;
+  try {
+    pathname = new URL(raw).pathname;
+  } catch {
+    pathname = raw.split('?')[0] ?? raw;
+  }
+  const rpcIdx = pathname.indexOf('/rest/v1/rpc/');
+  if (rpcIdx >= 0) {
+    const rpcName = pathname
+      .slice(rpcIdx + '/rest/v1/rpc/'.length)
+      .split('/')[0]
+      .toLowerCase();
+    if (
+      F06_CONTINUATION_RPCS.has(rpcName) ||
+      rpcName.startsWith('fn_ca_retain_hand_') ||
+      rpcName.startsWith('fn_ca_resume_hand_')
+    ) {
+      return 'f06_continuation';
+    }
+    if (F06_LIFECYCLE_RPCS.has(rpcName)) return 'f06_lifecycle';
+    if (
+      HAND_COMMIT_RPCS.has(rpcName) ||
+      rpcName.startsWith('fn_ca_commit_hand_') ||
+      rpcName.startsWith('fn_ca_insert_hand_') ||
+      rpcName.startsWith('fn_ca_settle_hand_') ||
+      rpcName.startsWith('fn_lightning_')
+    ) {
+      return 'hand_commit';
+    }
+    if (TOURNAMENT_MOVE_RPCS.has(rpcName) || rpcName.startsWith('fn_execute_cash_seat_move')) {
+      return 'tournament_move';
+    }
+    if (TOURNAMENT_REBUY_RPCS.has(rpcName)) return 'tournament_rebuy';
+    if (WALLET_SEAT_RPCS.has(rpcName)) return 'wallet_seat';
+    return 'rpc_other';
+  }
+  if (pathname.includes('/rest/v1/')) return 'rest_table';
+  if (pathname.includes('/auth/v1/')) return 'auth';
+  return 'other';
+}
+
+export const dbRpcDurationMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_db_rpc_duration_ms',
+  'Supabase/PostgREST HTTP/RPC attempt duration (ms), bounded by rpc_group',
+  [5, 10, 25, 50, 100, 200, 500, 1000, 2000, 5000]
+);
+
+/** Record one Supabase HTTP/RPC attempt into `poker_db_rpc_duration_ms` and `poker_rpc_total`. Never throws. */
+export function recordDbRpcAttempt(input: string | URL | Request, durationMs: number): void {
+  try {
+    const rpcGroup = classifyDbRpcGroup(input);
+    rpcTotal.inc(1, { method: rpcGroup });
+    if (Number.isFinite(durationMs) && durationMs >= 0) {
+      dbRpcDurationMs.observe(durationMs, { rpc_group: rpcGroup });
+    }
+  } catch {
+    /* metrics must never affect DB requests */
+  }
+}
 export const wsReconnectsTotal: Counter = defaults.wsReconnectsTotal;
 export const eventLoopLag: Histogram = defaults.eventLoopLag;
 
@@ -297,6 +431,13 @@ export const settlementStepSlow = alwaysOnRegistry.counter(
 export const actToBroadcastFleet: Histogram = alwaysOnRegistry.histogram(
   'poker_act_to_broadcast_ms',
   'Latency from a player action being accepted to the new state reaching every seat (ms). audience=human when a human is seated at the table, else horse; format=cash|spin|hu_sng|sng|mtt'
+);
+
+/** F06 tournament hand-continuation persistence latency (ms), separated from WS broadcast latency. */
+export const handContinuationPersistMs: Histogram = alwaysOnRegistry.histogram(
+  'poker_hand_continuation_persist_ms',
+  'F06 tournament hand-continuation DB persistence duration (ms), separated from WS broadcast latency (label: format)',
+  [10, 25, 50, 100, 200, 350, 500, 1000, 2000, 5000]
 );
 
 /**
@@ -1384,6 +1525,7 @@ export const NEXT_HAND_GAP_TRACKED_PHASES: ReadonlySet<string> = new Set([
   'refresh_blinds',
   'operator_floor_boundary',
   'announce_seat_moves',
+  'seat_move_defer_backoff',
   'nit_boundary',
   'dealing',
   'waiting_for_players',
