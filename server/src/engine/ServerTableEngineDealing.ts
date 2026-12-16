@@ -2772,6 +2772,7 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
       const haltedSweep = leaveSweepCanRace && Boolean(this.dealingHaltLock);
       if (leaveSweepCanRace) {
         if (haltedSweep) this.queuedLeaveProbeDone = true;
+        const knownLeaving = this.confirmedKnownLeavingSeats();
         const launchedSweep = runWithEventDbPriority('high', () => {
           rawSweep = processLeavePending(
             this.tableId,
@@ -2791,7 +2792,8 @@ export abstract class ServerTableEngineDealing extends ServerTableEngineRunout {
             (_userId, occupancyId) => {
               if (haltedSweep) this.queuedLeaveProbeDone = false;
               this.markCashoutOutcomeUnconfirmed(occupancyId);
-            }
+            },
+            ...(knownLeaving.length > 0 ? [knownLeaving] : [])
           );
           return rawSweep;
         });

@@ -1919,7 +1919,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       this.tableInfo?.cluster_id,
       maximumCash
     );
-    if (!batch || !this.lifecycleCanMutate()) return;
+    if (!batch || isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
+    // Wave 7B: Pre-compute all qualifying (horse, amount) tuples synchronously,
+    // dispatch autoRebuyHorse concurrently across disjoint per-user DB locks,
+    // and apply authoritative stacks + add_on_applied events in deterministic
+    // seat order only while lifecycleCanMutate() remains true.
+    const qualifying: Array<{ horse: SeatedPlayer; amount: number }> = [];
     for (const horse of players) {
       if (!horse.is_horse || horsesReloadedThisHand.has(horse.user_id)) continue;
       if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
@@ -1952,14 +1957,26 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
         }
         continue;
       }
-      const funding = await autoRebuyHorse(
-        this.tableId,
-        horse.user_id,
+      qualifying.push({ horse, amount });
+    }
+    if (qualifying.length === 0 || isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
+    const clubId = this.tableInfo?.club_id || '';
+    const fundedResults = await Promise.all(
+      qualifying.map(async ({ horse, amount }) => ({
+        horse,
         amount,
-        this.tableInfo?.club_id || '',
-        handNumber,
-        'topup'
-      );
+        funding: await autoRebuyHorse(
+          this.tableId,
+          horse.user_id,
+          amount,
+          clubId,
+          handNumber,
+          'topup'
+        ),
+      }))
+    );
+    if (!this.lifecycleCanMutate()) return;
+    for (const { horse, amount, funding } of fundedResults) {
       if (!this.lifecycleCanMutate()) return;
       if (funding.status === 'pending') {
         this.requestPendingAddOnSweep();
@@ -2385,6 +2402,11 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             EngineMetrics.settlementStepCount.inc(1, labels);
             EngineMetrics.settlementStepDuration.inc(elapsed, labels);
             EngineMetrics.settlementStepSlow.inc(elapsed >= 1000 ? 1 : 0, labels);
+            EngineMetrics.observeSettlementStepDuration(
+              this.isTournamentTable() ? 'tournament' : 'cash',
+              stepName,
+              elapsed
+            );
           } catch {
             /* Metrics must never interrupt settlement or error recovery. */
           }
@@ -4391,10 +4413,15 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
             if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
           }
         }
+        // Wave 7B: Partition stop-loss exits vs rebuy candidates synchronously,
+        // dispatch wallet sizing + autoRebuyHorse concurrently across multi-bust
+        // horses, then apply authoritative stack/counter updates and seat releases
+        // in deterministic seat order guarded by lifecycleCanMutate().
+        const stopLossHorses: SeatedPlayer[] = [];
+        const rebuyCandidates: Array<{ horse: SeatedPlayer; currentRebuys: number }> = [];
         for (const horse of bustHorses) {
           if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
           const currentRebuys = this.horseRebuys.get(horse.user_id) || 0;
-
           /**
            * Stop-loss. This was a hard-coded `>= 2` for every horse alike;
            * it is now the temperament's own figure, and `standard` - six in
@@ -4403,62 +4430,69 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
            * it. A nit gives up a buy-in earlier, a gambler one later.
            */
           if (atRebuyStopLoss(horse.user_id, currentRebuys, this.tableInfo)) {
-            /* One door out for a busted seat (releaseBustedSeat, 10.5): the
-               money path, then `seat_left`, then the trackers. This branch
-               used to call markSeatAsLeft by hand and emit nothing, so a
-               busted horse's chair cleared on clients only when a snapshot
-               happened to be diffed - a tell against the human exit. */
-            const released = await this.releaseBustedSeat(horse, 'busted_stop_loss');
-            if (!this.lifecycleCanMutate()) return;
-            if (!released) continue;
-            this.horseRebuys.delete(horse.user_id);
-            console.log(
-              `[ServerTableEngine:${this.tableId}] Stop-Loss: Horse ${horse.username} reached the stop-loss and has been removed.`
-            );
-            continue;
+            stopLossHorses.push(horse);
+          } else {
+            rebuyCandidates.push({ horse, currentRebuys });
           }
+        }
+        if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
+        const clubId = this.tableInfo?.club_id || '';
+        const rebuyOutcomes = await Promise.all(
+          rebuyCandidates.map(async ({ horse, currentRebuys }) => {
+            /**
+             * WHETHER, and HOW MUCH. `bigBlind * 100` ignored the table's own
+             * limits and the horse's roll both; a horse that can no longer
+             * afford this stake now stands up instead of reloading it forever.
+             * Zero is a decision to leave and takes the same branch a failed
+             * funding call already took. The chips still come from the club
+             * treasury - this changes the answer, not the source.
+             */
+            const hasPrefetchedWalletBalance =
+              prefetchedBustBalances !== null && prefetchedBustBalances.has(horse.user_id);
+            const rebuyAmount = await horseRebuyAmount({
+              clubId,
+              tableId: this.tableId,
+              userId: horse.user_id,
+              bigBlind: Number(this.tableInfo?.big_blind) || 0,
+              smallBlind: Number(this.tableInfo?.small_blind) || 0,
+              variant: this.tableInfo?.game_variant,
+              minBuyIn: this.tableInfo?.min_buy_in as number | null | undefined,
+              maxBuyIn: this.tableInfo?.max_buy_in as number | null | undefined,
+              rebuysTaken: currentRebuys,
+              ...(hasPrefetchedWalletBalance
+                ? {
+                    hasPrefetchedWalletBalance: true,
+                    prefetchedWalletBalance: prefetchedBustBalances!.get(horse.user_id),
+                  }
+                : {}),
+            });
+            if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) {
+              return { horse, currentRebuys, rebuyAmount, funding: null };
+            }
+            const funding =
+              rebuyAmount > 0
+                ? await autoRebuyHorse(
+                    this.tableId,
+                    horse.user_id,
+                    rebuyAmount,
+                    clubId,
+                    snap.handNumber
+                  )
+                : ({ status: 'declined' } as const);
+            return { horse, currentRebuys, rebuyAmount, funding };
+          })
+        );
+        if (!this.lifecycleCanMutate()) return;
 
-          /**
-           * WHETHER, and HOW MUCH. `bigBlind * 100` ignored the table's own
-           * limits and the horse's roll both; a horse that can no longer
-           * afford this stake now stands up instead of reloading it forever.
-           * Zero is a decision to leave and takes the same branch a failed
-           * funding call already took. The chips still come from the club
-           * treasury - this changes the answer, not the source.
-           */
-          const hasPrefetchedWalletBalance =
-            prefetchedBustBalances !== null && prefetchedBustBalances.has(horse.user_id);
-          const rebuyAmount = await horseRebuyAmount({
-            clubId: this.tableInfo?.club_id || '',
-            tableId: this.tableId,
-            userId: horse.user_id,
-            bigBlind: Number(this.tableInfo?.big_blind) || 0,
-            smallBlind: Number(this.tableInfo?.small_blind) || 0,
-            variant: this.tableInfo?.game_variant,
-            minBuyIn: this.tableInfo?.min_buy_in as number | null | undefined,
-            maxBuyIn: this.tableInfo?.max_buy_in as number | null | undefined,
-            rebuysTaken: currentRebuys,
-            ...(hasPrefetchedWalletBalance
-              ? {
-                  hasPrefetchedWalletBalance: true,
-                  prefetchedWalletBalance: prefetchedBustBalances!.get(horse.user_id),
-                }
-              : {}),
-          });
-          if (isMaintenanceFrozen() || !this.lifecycleCanMutate()) return;
-          const funding =
-            rebuyAmount > 0
-              ? await autoRebuyHorse(
-                  this.tableId,
-                  horse.user_id,
-                  rebuyAmount,
-                  this.tableInfo?.club_id || '',
-                  snap.handNumber
-                )
-              : { status: 'declined' as const };
+        const unfundedReleases: Array<{
+          horse: SeatedPlayer;
+          reason: 'busted_stop_loss' | 'busted_unfunded';
+        }> = stopLossHorses.map((horse) => ({ horse, reason: 'busted_stop_loss' }));
+        for (const { horse, currentRebuys, rebuyAmount, funding } of rebuyOutcomes) {
           if (!this.lifecycleCanMutate()) return;
+          if (!funding) continue;
           // An unreadable response may follow a committed transfer. Preserve the seat.
-          if (funding.status === 'unknown') return;
+          if (funding.status === 'unknown') continue;
           // A rebuy already pending on the ledger is this bust's rebuy: keep the
           // seat and let the sweep deliver it (2026-11-30, one rebuy per bust).
           if (funding.status === 'pending') {
@@ -4474,12 +4508,33 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
               `[ServerTableEngine:${this.tableId}] Auto-rebuy: ${horse.username} -> ${rebuyAmount} chips (Rebuy #${currentRebuys + 1})`
             );
           } else {
-            const released = await this.releaseBustedSeat(horse, 'busted_unfunded');
-            if (!this.lifecycleCanMutate()) return;
+            unfundedReleases.push({ horse, reason: 'busted_unfunded' });
+          }
+        }
+        if (unfundedReleases.length > 0 && this.lifecycleCanMutate()) {
+          /* One door out for a busted seat (releaseBustedSeat, 10.5): the
+             money path, then `seat_left`, then the trackers. This branch
+             used to call markSeatAsLeft by hand and emit nothing, so a
+             busted horse's chair cleared on clients only when a snapshot
+             happened to be diffed - a tell against the human exit. */
+          const releaseResults = await Promise.all(
+            unfundedReleases.map(async ({ horse, reason }) => ({
+              horse,
+              reason,
+              released:
+                reason === 'busted_stop_loss'
+                  ? await this.releaseBustedSeat(horse, 'busted_stop_loss')
+                  : await this.releaseBustedSeat(horse, 'busted_unfunded'),
+            }))
+          );
+          if (!this.lifecycleCanMutate()) return;
+          for (const { horse, reason, released } of releaseResults) {
             if (!released) continue;
             this.horseRebuys.delete(horse.user_id);
             console.log(
-              `[ServerTableEngine:${this.tableId}] Horse ${horse.username} left - insufficient funds`
+              reason === 'busted_stop_loss'
+                ? `[ServerTableEngine:${this.tableId}] Stop-Loss: Horse ${horse.username} reached the stop-loss and has been removed.`
+                : `[ServerTableEngine:${this.tableId}] Horse ${horse.username} left - insufficient funds`
             );
           }
         }
@@ -4770,12 +4825,20 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
     await runStep('table_unlock', true, async () => {
       if (previousRecount) await previousRecount;
       if (!this.lifecycleCanMutate()) return;
+      // Wave 7B: When held departures are pending for the next-hand boundary,
+      // skip the redundant recount write here so table_unlock does not contend
+      // on the tables(id) row lock with the imminent departure sweep (which
+      // updates tables.current_players authoritatively in its own transaction).
+      const skipRecountForHeldDepartures =
+        !this.isTournamentTable() && Boolean(dealReady) && (this.heldDepartures?.size ?? 0) > 0;
       // Fresh authoritative recount, with no update request when the stored
       // summary already agrees. Unavailable reads stay unknown, never zero,
       // and a generation that loses lifecycle authority cannot repair or emit.
-      const finalCount = await runWithEventDbPriority('high', () =>
-        reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate())
-      );
+      const finalCount = skipRecountForHeldDepartures
+        ? null
+        : await runWithEventDbPriority('high', () =>
+            reconcileTableSeatCount(this.tableId, () => this.lifecycleCanMutate())
+          );
       if (!this.lifecycleCanMutate()) return;
 
       // Phase X5 (2026-04-28): emit table_unlocked event paired with the
@@ -5002,8 +5065,12 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
       }
     } finally {
       // Whatever happened, no deferred exit leaves a seat-move block behind.
-      for (const horse of due)
-        if (horse.occupancy_id) this.heldDepartures.delete(horse.occupancy_id);
+      for (const horse of due) {
+        if (horse.occupancy_id) {
+          this.heldDepartures.delete(horse.occupancy_id);
+          this.confirmedHeldLeavePending?.delete(horse.occupancy_id);
+        }
+      }
     }
   }
 
@@ -5063,6 +5130,7 @@ export abstract class ServerTableEngineSettlement extends ServerTableEngineDeali
           (userId, occupancyId) => {
             if (!this.holdsSeatForPresentation(userId)) return false;
             this.noteHeldDeparture(userId, occupancyId);
+            this.confirmedHeldLeavePending?.add(occupancyId);
             return true;
           },
           (_userId, occupancyId) => this.markCashoutOutcomeUnconfirmed(occupancyId)

@@ -16,6 +16,7 @@ import {
   SUPABASE_MAX_CONNECTIONS,
   createSupabaseKeepAliveDispatcher,
   getSupabaseKeepAliveStats,
+  warmSupabaseKeepAlivePool,
 } from './client.js';
 import { bindToProcessRoot } from './dataActorContext.js';
 
@@ -440,5 +441,64 @@ describe('BackgroundDatabaseBulkhead (Wave 5B)', () => {
     const singletonLines = backgroundDbBulkheadPrometheusLines().join('\n');
     expect(singletonLines).toContain('# TYPE poker_background_db_bulkhead_in_flight gauge');
     expect(singletonLines).toContain('poker_background_db_bulkhead_max_in_flight 4');
+  });
+
+  it('warmSupabaseKeepAlivePool pre-warms undici dispatcher and fires concurrent HEAD probes under a 2s budget without ever throwing (Wave 7B)', async () => {
+    const calls: Array<{ url: string; method: string; hasDispatcher: boolean }> = [];
+    const fakeDispatcher = { tag: 'warm-agent' };
+    let resolveSecondWave!: () => void;
+    const secondWaveGate = new Promise<void>((r) => {
+      resolveSecondWave = r;
+    });
+    let secondWaveStarted = 0;
+
+    const fakeFetch = vi.fn(async (input: any, init: any = {}) => {
+      const hasDispatcher = init.dispatcher === fakeDispatcher;
+      calls.push({ url: String(input), method: String(init.method), hasDispatcher });
+      if (hasDispatcher) {
+        secondWaveStarted += 1;
+        if (secondWaveStarted === 3) resolveSecondWave();
+        await secondWaveGate;
+      }
+      return new Response(null, { status: 200 });
+    });
+
+    // Default VITEST guard skips network calls cleanly.
+    await warmSupabaseKeepAlivePool(4, { fetchFn: fakeFetch as unknown as typeof fetch });
+    expect(fakeFetch).not.toHaveBeenCalled();
+
+    // Explicit opt-in runs 1 cold init HEAD + 3 concurrent warm HEAD probes on dispatcher.
+    await warmSupabaseKeepAlivePool(4, {
+      url: 'https://example.supabase.co',
+      fetchFn: fakeFetch as unknown as typeof fetch,
+      resolveDispatcher: () => fakeDispatcher,
+      skipVitestGuard: true,
+    });
+    expect(calls).toHaveLength(4);
+    expect(calls[0]).toEqual({
+      url: 'https://example.supabase.co/rest/v1/',
+      method: 'HEAD',
+      hasDispatcher: false,
+    });
+    expect(calls.slice(1)).toEqual([
+      { url: 'https://example.supabase.co/rest/v1/', method: 'HEAD', hasDispatcher: true },
+      { url: 'https://example.supabase.co/rest/v1/', method: 'HEAD', hasDispatcher: true },
+      { url: 'https://example.supabase.co/rest/v1/', method: 'HEAD', hasDispatcher: true },
+    ]);
+
+    // Invalid URL and throwing fetch never reject or throw.
+    await expect(
+      warmSupabaseKeepAlivePool(4, { url: 'not-a-valid-url', skipVitestGuard: true })
+    ).resolves.toBeUndefined();
+    await expect(
+      warmSupabaseKeepAlivePool(4, {
+        url: 'https://example.supabase.co',
+        fetchFn: (async () => {
+          throw new Error('network down');
+        }) as unknown as typeof fetch,
+        resolveDispatcher: () => fakeDispatcher,
+        skipVitestGuard: true,
+      })
+    ).resolves.toBeUndefined();
   });
 });

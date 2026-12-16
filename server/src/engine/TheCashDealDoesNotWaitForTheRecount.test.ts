@@ -685,4 +685,16 @@ describe('4. the deferred tail conserves, serializes, retries once and fails who
     expect(engine.hasSettlementInFlight()).toBe(false);
     expect(engine.tableUnlockTail).toBeNull();
   });
+
+  it('Wave 7B: skips redundant reconcileTableSeatCount when heldDepartures are pending at dealReady', async () => {
+    const { engine, players } = cashTable();
+    engine.heldDepartures = new Set(['occ-held-1']);
+    await engine.postHandTasks(players, 1);
+    await engine.tableUnlockTail;
+    await flush();
+    expect(mocks.recount).not.toHaveBeenCalled();
+    expect(unlocked(engine)).toEqual([9459700]);
+    expect(engine.hasSettlementInFlight()).toBe(false);
+    expect(engine.tableUnlockTail).toBeNull();
+  });
 });

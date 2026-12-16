@@ -13,6 +13,7 @@ import { isMaximumHorseCashStake } from '../HorseBehavior.js';
 import { v5 as uuidv5 } from 'uuid';
 import {
   MAXIMUM_CASH_AUTO_TOP_UP_SHARE,
+  PLO5_AUTO_TOP_UP_SHARE,
   balancedHorseAutoTopUps,
   isPlo5Variant,
 } from '../HorseTopUpStyle.js';
@@ -475,21 +476,45 @@ export async function readHorseTopUpBatch(
         if (localRoster.error || !localRoster.data || !canMutate() || isMaintenanceFrozen())
           return null;
         const localRows = localRoster.data as unknown as Seat[];
-        // If any seated horse on this table was not part of the cached cohort,
-        // invalidate and fall through to a fresh cluster-wide quota rebalance.
-        const allKnown = localRows.every((seat) => cachedPlan!.knownUserIds.has(seat.user_id));
-        if (allKnown) {
-          seats = localRows;
-          chosen = cachedPlan.chosen;
-          const hasFlagMismatch = localRows.some(
-            (seat) => (seat.auto_rebuy === true) !== chosen!.has(seat.user_id)
-          );
-          shouldWriteTableFlags =
-            cachedPlan.tablesWithPendingWrites.has(tableId) || hasFlagMismatch;
-        } else {
-          clusterTopUpPlanCache.delete(clusterKey!);
-          cachedPlan = null;
+        // Wave 7B: When 1+ new horses sit down within the 60s cluster TTL,
+        // update cachedPlan incrementally in memory using the deterministic
+        // share rule instead of invalidating the cluster cache and firing a
+        // 20-page cluster JOIN scan on the hot settlement path. Full rescans
+        // still run on TTL expiry (or explicit cache invalidation).
+        const unknownSeats = localRows.filter(
+          (seat) => !cachedPlan!.knownUserIds.has(seat.user_id)
+        );
+        if (unknownSeats.length > 0) {
+          const uniqueNew = new Map<string, boolean>();
+          for (const seat of unknownSeats) {
+            if (seat.user_id) {
+              uniqueNew.set(
+                seat.user_id,
+                (uniqueNew.get(seat.user_id) ?? false) || seat.auto_rebuy === true
+              );
+            }
+          }
+          if (uniqueNew.size > 0) {
+            const share = maximumCash ? MAXIMUM_CASH_AUTO_TOP_UP_SHARE : PLO5_AUTO_TOP_UP_SHARE;
+            const totalAfter = cachedPlan.knownUserIds.size + uniqueNew.size;
+            const targetChosen = Math.round(totalAfter * share);
+            const slotsAvailable = Math.max(0, targetChosen - cachedPlan.chosen.size);
+            if (slotsAvailable > 0) {
+              const newPicked = balancedHorseAutoTopUps(
+                [...uniqueNew].map(([userId, autoTopUp]) => ({ userId, autoTopUp })),
+                Math.min(1, slotsAvailable / uniqueNew.size)
+              );
+              for (const id of newPicked) cachedPlan.chosen.add(id);
+            }
+            for (const userId of uniqueNew.keys()) cachedPlan.knownUserIds.add(userId);
+          }
         }
+        seats = localRows;
+        chosen = cachedPlan.chosen;
+        const hasFlagMismatch = localRows.some(
+          (seat) => (seat.auto_rebuy === true) !== chosen!.has(seat.user_id)
+        );
+        shouldWriteTableFlags = cachedPlan.tablesWithPendingWrites.has(tableId) || hasFlagMismatch;
       }
 
       if (!seats || !chosen) {
@@ -575,22 +600,35 @@ export async function readHorseTopUpBatch(
       const out = new Map<string, HorseTopUpContext>();
       if (!seats.length) return out;
       if (shouldWriteTableFlags) {
-        for (const enabled of [false, true]) {
-          const ids = seats
-            .filter(
-              (s) => chosen!.has(s.user_id) === enabled && (s.auto_rebuy === true) !== enabled
-            )
-            .map((s) => s.id);
-          if (!ids.length) continue;
+        // Wave 7B: Parallelize the disjoint [false, true] auto_rebuy PATCHes
+        // via Promise.all so a mixed table sync costs 1 RTT instead of 2.
+        const flagBatches = ([false, true] as const)
+          .map((enabled) => ({
+            enabled,
+            ids: seats!
+              .filter(
+                (s) => chosen!.has(s.user_id) === enabled && (s.auto_rebuy === true) !== enabled
+              )
+              .map((s) => s.id),
+          }))
+          .filter((b) => b.ids.length > 0);
+        if (flagBatches.length > 0) {
           if (!canMutate() || isMaintenanceFrozen()) return null;
-          const updated = await supabase
-            .from('table_seats')
-            .update({ auto_rebuy: enabled })
-            .eq('table_id', tableId)
-            .in('id', ids)
-            .is('left_at', null)
-            .select('id');
-          if (updated.error || !updated.data || updated.data.length !== ids.length) return null;
+          const results = await Promise.all(
+            flagBatches.map(async ({ enabled, ids }) => ({
+              expected: ids.length,
+              updated: await supabase
+                .from('table_seats')
+                .update({ auto_rebuy: enabled })
+                .eq('table_id', tableId)
+                .in('id', ids)
+                .is('left_at', null)
+                .select('id'),
+            }))
+          );
+          for (const { updated, expected } of results) {
+            if (updated.error || !updated.data || updated.data.length !== expected) return null;
+          }
         }
         if (cachedPlan) cachedPlan.tablesWithPendingWrites.delete(tableId);
       }
@@ -604,11 +642,13 @@ export async function readHorseTopUpBatch(
           sittingOut: seat.is_sitting_out === true,
           leaving: seat.leave_pending === true,
         });
-      // A full or busted stack cannot need an optional live-stack top-up. The
-      // quota still applies, but no wallet/session reads are owed on this hand.
+      // A full, busted, sitting-out, leaving, or clubless stack cannot need an
+      // optional live-stack top-up. Skip club_members + cash_player_session
+      // queries completely when zero local horses qualify.
       const eligibleSeats = seats.filter(
         (seat) =>
           chosen.has(seat.user_id) &&
+          Boolean(seat.club_id) &&
           Number.isFinite(Number(seat.stack)) &&
           Number(seat.stack) > 0 &&
           Number(seat.stack) < maxBuyIn &&

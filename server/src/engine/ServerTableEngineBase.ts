@@ -8178,10 +8178,41 @@ export abstract class ServerTableEngineBase {
    * out. When that cash-out lands, releaseDepartedSeats announces it.
    */
   protected heldDepartures: Map<string, { userId: string; seatNumber: number }> = new Map();
+  /**
+   * Occupancies in `heldDepartures` whose `leave_pending = true` flag is
+   * confirmed durable in the database (either `requestSeatDeparture` resolved
+   * or settlement's `readLeavePendingSeats` observed the row). Safe to hand to
+   * `processLeavePending(..., knownLeavingSeats)` once the presentation hold
+   * has ended so their cashout starts immediately in parallel with the DB read.
+   */
+  protected confirmedHeldLeavePending: Set<string> = new Set();
+
+  protected confirmedKnownLeavingSeats(): Array<{
+    user_id: string;
+    occupancy_id: string;
+    seat_number: number;
+  }> {
+    if (this.isInCompletionPresentationHold() || this.heldDepartures.size === 0) return [];
+    const known: Array<{ user_id: string; occupancy_id: string; seat_number: number }> = [];
+    for (const [occupancyId, held] of this.heldDepartures) {
+      if (!this.confirmedHeldLeavePending.has(occupancyId)) continue;
+      const seated = this.seatedPlayers.find(
+        (p) => p.occupancy_id === occupancyId && p.user_id === held.userId
+      );
+      if (!seated) continue;
+      known.push({
+        user_id: held.userId,
+        occupancy_id: occupancyId,
+        seat_number: held.seatNumber,
+      });
+    }
+    return known;
+  }
 
   protected releaseDepartedSeats(departed: Array<{ userId: string; occupancyId: string }>): void {
     let announced = false;
     for (const { userId: leftUserId, occupancyId } of departed) {
+      this.confirmedHeldLeavePending?.delete(occupancyId);
       const held = this.heldDepartures?.get(occupancyId);
       if (held && held.userId === leftUserId) {
         this.heldDepartures.delete(occupancyId);
@@ -14699,6 +14730,18 @@ export abstract class ServerTableEngineBase {
 
       const departed = new Set<string>();
       let evicted = 0;
+
+      // Wave 7B: Pre-validate eligible seats synchronously, batch any required
+      // chipContinuity refresh into one evaluate() call, then dispatch disjoint
+      // seat cashouts in parallel via Promise.allSettled instead of serial awaits.
+      type EvictionCandidate = {
+        userId: string;
+        seated: SeatedPlayer;
+        awayBlindEvict: boolean;
+        nitEvict: boolean;
+        abandonedEvict: boolean;
+      };
+      const candidates: EvictionCandidate[] = [];
       for (const userId of evictable) {
         if (this.terminal || isMaintenanceFrozen()) break;
         const seated = originalOccupancies.get(userId);
@@ -14722,9 +14765,8 @@ export abstract class ServerTableEngineBase {
         // Folding removes winning eligibility, not a participant's unsettled
         // contribution. Every live-hand participant waits for settlement.
         if (evictSelf) continue;
-        // Presence can change while an eligibility read or an earlier
-        // player's cashout is awaited. Recheck this original occupant now,
-        // without charging another orbit.
+        // Presence can change while an eligibility read is awaited. Recheck
+        // this original occupant now, without charging another orbit.
         const stillTimedOut = this.disconnectEngine
           .tickSitOutsAndCollectEvictions(this.tableId, [userId], { countOrbit: false })
           .includes(userId);
@@ -14745,24 +14787,47 @@ export abstract class ServerTableEngineBase {
           !stillTimedOut &&
           abandonedEvictSet.has(userId) &&
           stillAbandoned;
-        // HIT AND RUN (owner 2026-11-06): a sit-out, away or abandoned seat
-        // that still owes hands in profit is not cashed out by the clock - that
-        // would be the hit and run itself. It is blinded off for the hands it
-        // owes, exactly as a confirmed early leave is. The VPIP boot (Dan
-        // 2026-09-05) stays a system exit with its two-hour bar.
-        // ENGINE REPLACEMENT (2026-11-11): an empty mirror is not an answer.
-        // Ask the database for this seat's session before a clock cashes out
-        // a seat that may still owe hands; if it cannot answer, the system
-        // exit proceeds as before, so no seat is ever held on a guess.
+        candidates.push({ userId, seated, awayBlindEvict, nitEvict, abandonedEvict });
+      }
+      if (candidates.length === 0 || this.terminal || isMaintenanceFrozen()) return;
+
+      // HIT AND RUN (owner 2026-11-06): a sit-out, away or abandoned seat
+      // that still owes hands in profit is not cashed out by the clock - that
+      // would be the hit and run itself. It is blinded off for the hands it
+      // owes, exactly as a confirmed early leave is. The VPIP boot (Dan
+      // 2026-09-05) stays a system exit with its two-hour bar.
+      // ENGINE REPLACEMENT (2026-11-11): an empty mirror is not an answer.
+      // Ask the database for each candidate's session before a clock cashes
+      // out a seat that may still owe hands; if it cannot answer, the system
+      // exit proceeds as before, so no seat is ever held on a guess.
+      const needsContinuityRefresh: Array<{ user_id: string; active: false }> = [];
+      for (const { userId, seated, nitEvict } of candidates) {
         if (
           !nitEvict &&
           (!this.chipContinuity.row(userId) ||
             this.isLightningAnchorNow() ||
             this.chipContinuity.leaveLock(userId, this.handCountStack(userId, seated.stack)).locked)
         ) {
-          await this.chipContinuity.evaluate([{ user_id: userId, active: false }]);
-          if (!this.lifecycleCanMutate()) return;
+          needsContinuityRefresh.push({ user_id: userId, active: false });
         }
+      }
+      if (needsContinuityRefresh.length > 0) {
+        await this.chipContinuity.evaluate(needsContinuityRefresh);
+        if (!this.lifecycleCanMutate() || this.terminal || isMaintenanceFrozen()) return;
+      }
+
+      const toEvict: EvictionCandidate[] = [];
+      for (const candidate of candidates) {
+        const { userId, seated, nitEvict, awayBlindEvict, abandonedEvict } = candidate;
+        if (
+          !this.seatedPlayers.some(
+            (p) =>
+              p.user_id === userId &&
+              p.occupancy_id === seated.occupancy_id &&
+              p.seat_number === seated.seat_number
+          )
+        )
+          continue;
         const evictLock = nitEvict
           ? null
           : this.chipContinuity.leaveLock(userId, this.handCountStack(userId, seated.stack));
@@ -14783,60 +14848,75 @@ export abstract class ServerTableEngineBase {
                 ? `[ServerTableEngine:${this.tableId}] evicting ${userId} - gone for 5 minutes with nobody behind the seat`
                 : `[ServerTableEngine:${this.tableId}] evicting ${userId} - sat out past the 2-orbit / 5-minute limit`
         );
-        try {
+        toEvict.push(candidate);
+      }
+
+      const cashoutOutcomes = await Promise.allSettled(
+        toEvict.map(async (candidate) => {
+          const { userId, seated, nitEvict } = candidate;
           // BOOTED FOR LOW VPIP = BARRED FOR TWO HOURS (Dan 2026-09-05): the
           // database writes the bar from this leave mode; every other eviction
           // stays a plain system exit.
           let cashoutRefused = false;
-          await atomicCashout(userId, this.tableId, seated.seat_number, {
-            occupancyId: seated.occupancy_id,
-            ...(nitEvict ? { leaveMode: 'vpip_evicted' as const } : {}),
-            onLocked: () => {
-              cashoutRefused = true;
-              this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
-            },
-            onLightningHandInProgress: () => {
-              cashoutRefused = true;
-              this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
-            },
-          });
-          if (cashoutRefused) continue;
-          this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
-          if (
-            this.seatedPlayers.some(
-              (p) => p.user_id === userId && p.occupancy_id !== seated.occupancy_id
-            )
+          try {
+            await atomicCashout(userId, this.tableId, seated.seat_number, {
+              occupancyId: seated.occupancy_id,
+              ...(nitEvict ? { leaveMode: 'vpip_evicted' as const } : {}),
+              onLocked: () => {
+                cashoutRefused = true;
+                this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
+              },
+              onLightningHandInProgress: () => {
+                cashoutRefused = true;
+                this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
+              },
+            });
+            if (cashoutRefused) return { candidate, confirmed: false };
+            this.clearCashoutOutcomeUnconfirmed(seated.occupancy_id);
+            return { candidate, confirmed: true };
+          } catch (err) {
+            this.markCashoutOutcomeUnconfirmed(seated.occupancy_id);
+            reportError(err, 'ServerTableEngine.' + this.tableId + '.sitout_evict_cashout');
+            // Keep the roster and tracking until the next pass confirms departure.
+            // Retrying through a different helper would discard the eviction mode.
+            return { candidate, confirmed: false };
+          }
+        })
+      );
+
+      for (const settled of cashoutOutcomes) {
+        if (settled.status !== 'fulfilled' || !settled.value.confirmed) continue;
+        const { userId, seated, awayBlindEvict, nitEvict, abandonedEvict } =
+          settled.value.candidate;
+        if (
+          this.seatedPlayers.some(
+            (p) => p.user_id === userId && p.occupancy_id !== seated.occupancy_id
           )
-            continue;
-          departed.add(seated.occupancy_id!);
-          evicted++;
-          this.hub?.emitEvent(this.tableId, {
-            type: 'seat_left',
-            table_id: this.tableId,
-            seat: seated.seat_number,
-            user_id: userId,
-            mid_hand: false,
-            reason: awayBlindEvict
-              ? 'away_blind_cap'
-              : nitEvict
-                ? 'nit_game_vpip'
-                : abandonedEvict
-                  ? 'abandoned_seat'
-                  : 'sit_out_timeout',
-            timestamp: Date.now(),
-          });
-          this.disconnectEngine.unregisterPlayer(this.tableId, userId);
-          this.forgetTimeBank(userId);
-          this.straddleEngine.removePlayer(this.tableId, userId);
-          this.preActionEngine.removePlayer(this.tableId, userId);
-          this.leaveHeldByClock.delete(userId);
-          this.chipContinuity.forget(userId);
-        } catch (err) {
-          this.markCashoutOutcomeUnconfirmed(seated.occupancy_id);
-          reportError(err, 'ServerTableEngine.' + this.tableId + '.sitout_evict_cashout');
-          // Keep the roster and tracking until the next pass confirms departure.
-          // Retrying through a different helper would discard the eviction mode.
-        }
+        )
+          continue;
+        departed.add(seated.occupancy_id!);
+        evicted++;
+        this.hub?.emitEvent(this.tableId, {
+          type: 'seat_left',
+          table_id: this.tableId,
+          seat: seated.seat_number,
+          user_id: userId,
+          mid_hand: false,
+          reason: awayBlindEvict
+            ? 'away_blind_cap'
+            : nitEvict
+              ? 'nit_game_vpip'
+              : abandonedEvict
+                ? 'abandoned_seat'
+                : 'sit_out_timeout',
+          timestamp: Date.now(),
+        });
+        this.disconnectEngine.unregisterPlayer(this.tableId, userId);
+        this.forgetTimeBank(userId);
+        this.straddleEngine.removePlayer(this.tableId, userId);
+        this.preActionEngine.removePlayer(this.tableId, userId);
+        this.leaveHeldByClock.delete(userId);
+        this.chipContinuity.forget(userId);
       }
       this.seatedPlayers = this.seatedPlayers.filter(
         (p) => !p.occupancy_id || !departed.has(p.occupancy_id)

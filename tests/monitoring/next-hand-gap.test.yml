@@ -1,0 +1,132 @@
+# EngineNextHandGapP95Elevated / EngineNextHandGapPhaseSlow / EngineSettlementStepSlowP95 (Wave 7B).
+# Proves: cold boot (-1) and healthy latencies stay quiet, cash (>2000ms) and
+# tournament (>2500ms) elevated p95 fire as warning, intentional wait/rest/pause
+# phases are excluded, low-sample (<10) spikes stay quiet, slow settlement steps
+# (>1500ms p95 with >=10 samples) fire as warning, and maintenance breaks suppress all three.
+rule_files:
+  - ../../infra/monitoring/alert-rules.yml
+evaluation_interval: 15s
+tests:
+  - name: cold boot (-1) and healthy cash/tournament gaps never fire
+    interval: 15s
+    input_series:
+      - series: 'poker_next_hand_gap_p95_ms{job="engine_game_server",mode="cash"}'
+        values: '-1x20 1200x40'
+      - series: 'poker_next_hand_gap_p95_ms{job="engine_game_server",mode="tournament"}'
+        values: '-1x20 2200x40'
+      - series: 'poker_maintenance_break_active{job="engine_game_server"}'
+        values: '0x60'
+    alert_rule_test:
+      - alertname: EngineNextHandGapP95Elevated
+        eval_time: 12m
+        exp_alerts: []
+
+  - name: elevated cash p95 fires EngineNextHandGapP95Elevated after 5m and maintenance break suppresses
+    interval: 15s
+    input_series:
+      - series: 'poker_next_hand_gap_p95_ms{job="engine_game_server",mode="cash"}'
+        values: '1200x4 2300x40'
+      - series: 'poker_next_hand_gap_p95_ms{job="engine_game_server",mode="tournament"}'
+        values: '2200x44'
+      - series: 'poker_maintenance_break_active{job="engine_game_server"}'
+        values: '0x44'
+    alert_rule_test:
+      - alertname: EngineNextHandGapP95Elevated
+        eval_time: 5m
+        exp_alerts: []
+      - alertname: EngineNextHandGapP95Elevated
+        eval_time: 6m15s
+        exp_alerts:
+          - exp_labels:
+              job: engine_game_server
+              mode: cash
+              severity: warning
+              component: engine
+            exp_annotations:
+              summary: 'Engine cash between-hand gap p95 is elevated (2300 ms)'
+              description: |
+                Rolling 10-minute p95 live between-hand gap exceeded 2000 ms (cash) or
+                2500 ms (tournament) for 5 minutes outside a maintenance break. Inspect
+                poker_next_hand_gap_phase_ms, poker_settlement_step_duration_ms, and
+                /health nextHandGap.slowest to isolate the slow phase.
+              runbook: 'docs/runbooks/engine-and-realtime-diagnostics.md'
+
+  - name: maintenance break suppresses EngineNextHandGapP95Elevated
+    interval: 15s
+    input_series:
+      - series: 'poker_next_hand_gap_p95_ms{job="engine_game_server",mode="cash"}'
+        values: '2800x44'
+      - series: 'poker_next_hand_gap_p95_ms{job="engine_game_server",mode="tournament"}'
+        values: '3200x44'
+      - series: 'poker_maintenance_break_active{job="engine_game_server"}'
+        values: '1x44'
+    alert_rule_test:
+      - alertname: EngineNextHandGapP95Elevated
+        eval_time: 8m
+        exp_alerts: []
+
+  - name: slow non-wait loop phase with >=10 samples fires EngineNextHandGapPhaseSlow while intentional rest stays quiet
+    interval: 15s
+    input_series:
+      - series: 'poker_next_hand_gap_phase_ms_bucket{mode="cash",phase="load_next_hand_inputs",le="1000"}'
+        values: '0+0x60'
+      - series: 'poker_next_hand_gap_phase_ms_bucket{mode="cash",phase="load_next_hand_inputs",le="2000"}'
+        values: '0+1x60'
+      - series: 'poker_next_hand_gap_phase_ms_bucket{mode="cash",phase="load_next_hand_inputs",le="+Inf"}'
+        values: '0+1x60'
+      - series: 'poker_next_hand_gap_phase_ms_bucket{mode="cash",phase="next_hand_rest",le="1000"}'
+        values: '0+0x60'
+      - series: 'poker_next_hand_gap_phase_ms_bucket{mode="cash",phase="next_hand_rest",le="2000"}'
+        values: '0+1x60'
+      - series: 'poker_next_hand_gap_phase_ms_bucket{mode="cash",phase="next_hand_rest",le="+Inf"}'
+        values: '0+1x60'
+      - series: 'poker_maintenance_break_active{job="engine_game_server"}'
+        values: '0x60'
+    alert_rule_test:
+      - alertname: EngineNextHandGapPhaseSlow
+        eval_time: 12m
+        exp_alerts:
+          - exp_labels:
+              mode: cash
+              phase: load_next_hand_inputs
+              severity: warning
+              component: engine
+            exp_annotations:
+              summary: 'Engine cash loop phase load_next_hand_inputs p95 exceeded 1500 ms'
+              description: |
+                Between-hand loop phase load_next_hand_inputs (mode=cash)
+                exceeded 1500 ms at p95 across at least 10 samples in 5 minutes outside
+                a maintenance break. Intentional rest/wait/pause phases are excluded.
+                Inspect /health nextHandGap.slowest and DB/event-loop telemetry.
+              runbook: 'docs/runbooks/engine-and-realtime-diagnostics.md'
+
+  - name: slow settlement step with >=10 samples fires EngineSettlementStepSlowP95
+    interval: 15s
+    input_series:
+      - series: 'poker_settlement_step_duration_ms_bucket{mode="cash",step="horse_top_ups",le="1000"}'
+        values: '0+0x60'
+      - series: 'poker_settlement_step_duration_ms_bucket{mode="cash",step="horse_top_ups",le="2000"}'
+        values: '0+1x60'
+      - series: 'poker_settlement_step_duration_ms_bucket{mode="cash",step="horse_top_ups",le="+Inf"}'
+        values: '0+1x60'
+      - series: 'poker_next_hand_gap_p95_ms{job="engine_game_server",mode="cash"}'
+        values: '1200x60'
+      - series: 'poker_maintenance_break_active{job="engine_game_server"}'
+        values: '0x60'
+    alert_rule_test:
+      - alertname: EngineSettlementStepSlowP95
+        eval_time: 12m
+        exp_alerts:
+          - exp_labels:
+              mode: cash
+              step: horse_top_ups
+              severity: warning
+              component: engine
+            exp_annotations:
+              summary: 'Engine settlement step p95 exceeded 1500 ms (cash / horse_top_ups)'
+              description: |
+                Settlement step horse_top_ups (mode=cash) exceeded
+                1500 ms at p95 across at least 10 samples in 5 minutes outside a
+                maintenance break. Check poker_db_rpc_duration_ms, PostgREST pool
+                saturation, and /health backgroundDbBulkhead / eventDbBulkhead.
+              runbook: 'docs/runbooks/engine-and-realtime-diagnostics.md'

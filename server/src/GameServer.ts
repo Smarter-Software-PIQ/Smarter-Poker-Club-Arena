@@ -488,6 +488,7 @@ import { createLeaseHandoffStore } from './handoff/leaseHandoffStore.js';
 import {
   getSupabaseKeepAliveStats,
   supabase as rollingHandoffDatabase,
+  warmSupabaseKeepAlivePool,
 } from './services/supabase/client.js';
 import {
   launchSeatingBudgetMs,
@@ -5398,6 +5399,9 @@ export class GameServer {
       console.log('[GameServer] HANDOFF SUCCESSOR in maintenance or test mode: staying inert.');
       return;
     }
+    // Wave 7B: Pre-warm 4 TLS keep-alive sockets on sharedSupabaseDispatcher
+    // before leadership claim / table thaw (strict 2s cap, never throws).
+    await warmSupabaseKeepAlivePool(4);
     const endLeadershipPhase = this.bootTimeline.begin('leadership_claim');
     // A successor neither claims nor renews here (claimLeadershipAsHandoffSuccessor
     // decides that, strictly); a takeover was just granted the row.

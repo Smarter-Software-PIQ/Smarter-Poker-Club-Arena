@@ -333,6 +333,86 @@ function resolveSupabaseKeepAliveDispatcher(): unknown | undefined {
   return undefined;
 }
 
+export const SUPABASE_KEEP_ALIVE_WARM_TIMEOUT_MS = 2_000;
+
+export interface WarmSupabaseKeepAlivePoolOptions {
+  /** Override base URL for unit testing; defaults to process SUPABASE_URL. */
+  url?: string;
+  /** Override fetch implementation for unit testing. */
+  fetchFn?: typeof fetch;
+  /** Override timeout budget (ms); defaults to 2,000 ms. */
+  timeoutMs?: number;
+  /** Override dispatcher resolution for unit testing. */
+  resolveDispatcher?: () => unknown | undefined;
+  /** Allow exercising the warm-up sequence inside Vitest. */
+  skipVitestGuard?: boolean;
+}
+
+/**
+ * Boot-time HTTP/TLS keep-alive pool pre-warm (Wave 7B, 2026-12-16).
+ *
+ * Fires 1 lightweight `HEAD /rest/v1/` probe to trigger Node's lazy undici
+ * global dispatcher initialization, initializes `sharedSupabaseDispatcher` via
+ * `resolveSupabaseKeepAliveDispatcher()`, then opens `Math.max(1, connections - 1)`
+ * concurrent warm TLS keep-alive sockets on that dispatcher under a strict
+ * 2,000 ms deadline. Strictly best-effort: never throws and never blocks boot.
+ */
+export async function warmSupabaseKeepAlivePool(
+  connections = 4,
+  opts?: WarmSupabaseKeepAlivePoolOptions
+): Promise<void> {
+  if (!opts?.skipVitestGuard && process.env.VITEST) return;
+  const rawUrl = opts?.url !== undefined ? opts.url : process.env.SUPABASE_URL || SUPABASE_URL;
+  if (!rawUrl || typeof rawUrl !== 'string') return;
+  let targetUrl: string;
+  try {
+    const parsed = new URL(rawUrl);
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return;
+    targetUrl = new URL('/rest/v1/', parsed).toString();
+  } catch {
+    return;
+  }
+
+  const fetchFn = opts?.fetchFn ?? fetch;
+  const count = Math.max(1, Math.min(SUPABASE_MAX_CONNECTIONS, Math.floor(connections) || 4));
+  const timeoutMs =
+    typeof opts?.timeoutMs === 'number' && Number.isFinite(opts.timeoutMs) && opts.timeoutMs > 0
+      ? opts.timeoutMs
+      : SUPABASE_KEEP_ALIVE_WARM_TIMEOUT_MS;
+  const headers: Record<string, string> = EFFECTIVE_SERVICE_ROLE_KEY
+    ? { apikey: EFFECTIVE_SERVICE_ROLE_KEY }
+    : {};
+
+  try {
+    const signal = AbortSignal.timeout(timeoutMs);
+    const probe = async (dispatcher?: unknown): Promise<void> => {
+      try {
+        const res = await fetchFn(targetUrl, {
+          method: 'HEAD',
+          headers,
+          signal,
+          ...(dispatcher !== undefined ? { dispatcher } : {}),
+        } as RequestInit);
+        void res?.body?.cancel?.().catch(() => {});
+      } catch {
+        /* best-effort warm-up: ignore transport/timeout errors */
+      }
+    };
+
+    // Probe 1 initializes Node's lazy `undici.globalDispatcher.1`.
+    await probe();
+    if (signal.aborted) return;
+
+    const dispatcher = opts?.resolveDispatcher
+      ? opts.resolveDispatcher()
+      : resolveSupabaseKeepAliveDispatcher();
+    const parallelProbes = Math.max(1, count - 1);
+    await Promise.allSettled(Array.from({ length: parallelProbes }, () => probe(dispatcher)));
+  } catch {
+    /* strictly best-effort: never throw or block boot */
+  }
+}
+
 function preserveResponseMetadata(buffered: Response, original: Response): Response {
   const clone = buffered.clone.bind(buffered);
   Object.defineProperties(buffered, {
