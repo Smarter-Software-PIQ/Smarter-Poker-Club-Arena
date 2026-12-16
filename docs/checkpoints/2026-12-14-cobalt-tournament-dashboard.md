@@ -28,6 +28,8 @@ The interrupted authorization was recovered on December 15 at approximately 21:4
 
 The maintained policy reader was freshly emitted and fully read at `2026-12-16T03:43:58.500Z`, version 2.9, with the unchanged manifest hash above. The owned source remains `665b650f3e3cf8993fd422d37acb1d033eb5d09d` beneath checkpoint head `e2805c22ceb505213d7f0810fb00c90790565770`; only this delivery record changed after the completed source qualification. The normal push helper, a new protected PR, hosted checks, squash merge, the existing publisher, both live client identities and applicable live-table proof are next. No new PR, publication or production parity is claimed yet.
 
+The first authenticated normal push at head `30c9f73140c356215eb49571d2ac184421103749` passed the full client compiler and all 127 selected files / 5,988 tests. It exited 1 because the partial checkout omitted tracked `infra/monitoring` files and their repo-relative runbooks. Those exact baseline files were materialized through Git with no source changes; the original monitoring guard then passed all seven rule files, metric producers, runbook paths and delivery routes. The separate 12-dependency warning belongs to the unused server package; the root client dependency probe reports zero missing and the actual client checks ran. The failed push log and real policy receipt are retained; the corrected normal push remains required.
+
 ## Assignment And Authority
 
 Owner: this Codex task, workspace `ba6d3c15851d`, lane `club-arena-client`.
