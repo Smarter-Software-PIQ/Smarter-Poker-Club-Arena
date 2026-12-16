@@ -413,6 +413,7 @@ BEGIN
   END IF;
   RETURN v_result;
 END $fn$;
+REVOKE ALL ON FUNCTION public.fn_admin_remove_tournament_player(uuid,uuid) FROM PUBLIC,anon,authenticated;
 -- @probe-for: public.fn_admin_remove_tournament_player
 DO $probe$
 BEGIN
