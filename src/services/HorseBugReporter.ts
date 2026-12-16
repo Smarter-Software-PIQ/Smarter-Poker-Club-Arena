@@ -21,7 +21,7 @@
 
 import { supabase } from '../lib/supabase';
 import { masterBus } from '../core/MasterBus';
-import { reportError } from '../utils/errorReporter';
+import { isBenignResizeObserverMessage, reportError } from '../utils/errorReporter';
 
 // ═══════════════════════════════════════════════════════════════════════════════
 // TYPES
@@ -329,6 +329,8 @@ class HorseBugReporterService {
       // filing the bug fails, that failure goes to the ORIGINAL console.error
       // and stops there; re-raising here would re-enter window.onerror.
       try {
+        const msg = event.message || safeReason(event.error, 'message');
+        if (isBenignResizeObserverMessage(msg)) return;
         this.report({
           horseName: 'GLOBAL',
           horseId: 'system',

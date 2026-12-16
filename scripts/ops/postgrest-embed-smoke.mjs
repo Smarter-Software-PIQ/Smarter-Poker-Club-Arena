@@ -10,6 +10,14 @@
  *   SUPABASE_URL=https://... SUPABASE_ANON_KEY=... node scripts/ops/postgrest-embed-smoke.mjs
  */
 import { pathToFileURL } from 'node:url';
+import { supabaseServerHeaders } from '../ci/supabase-auth-headers.mjs';
+
+export function buildEmbedProbeHeaders(apiKey) {
+  if (apiKey.startsWith('sb_publishable_')) {
+    return { apikey: apiKey };
+  }
+  return supabaseServerHeaders(apiKey);
+}
 
 export const CRITICAL_EMBED_PROBES = [
   {
@@ -61,10 +69,7 @@ async function main() {
   let failed = false;
   for (const probe of CRITICAL_EMBED_PROBES) {
     const res = await fetch(`${baseUrl}${probe.path}`, {
-      headers: {
-        apikey: apiKey,
-        Authorization: `Bearer ${apiKey}`,
-      },
+      headers: buildEmbedProbeHeaders(apiKey),
       signal: AbortSignal.timeout(15_000),
     });
     const text = await res.text();

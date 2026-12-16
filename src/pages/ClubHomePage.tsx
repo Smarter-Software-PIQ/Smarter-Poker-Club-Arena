@@ -2830,6 +2830,7 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       (!callerIsMounted || callerIsMounted());
     // Only show loading spinner on initial load (no cached data), not background refreshes
     if (!hasDataRef.current && (!getIsMounted || getIsMounted())) setLoading(true);
+    const loadStartedAtMs = Date.now();
 
     try {
       if (getIsMounted && !getIsMounted()) return;
@@ -3303,7 +3304,6 @@ const ClubHomePageContent = memo(function ClubHomePageContent({
       let unionClubIds: string[] = [resolvedId];
       /* What clubData.member_count ends up measured from on THIS load; the
          level-up celebration refuses to compare across a failed read. */
-      const loadStartedAtMs = Date.now();
       let memberCountSource: ClubMemberCountSource = 'row';
       let unionMemberCountPromise: PromiseLike<{ data: unknown; error: unknown }> | null = null;
       let tournamentScopeConfirmed = false;

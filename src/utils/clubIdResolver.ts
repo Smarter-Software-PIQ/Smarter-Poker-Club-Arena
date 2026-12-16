@@ -247,6 +247,8 @@ export async function resolveClubUUID(clubIdParam: string, signal?: AbortSignal)
     const query = supabase.from('clubs').select('id').eq(filter.column, filter.value);
     const { data, error } = await (signal ? query.abortSignal(signal) : query).maybeSingle();
 
+    if (signal?.aborted) return clubIdParam;
+
     /* A FAILED READ IS NOT "NO SUCH CLUB". The error used to be dropped, so an
        RLS refusal, a PostgREST 400 or a dropped connection was indistinguishable
        from a club that does not exist - and the fallback below then handed a
@@ -277,9 +279,12 @@ export async function resolveClubUUID(clubIdParam: string, signal?: AbortSignal)
         const formerClubId = await readFormerSlugClubId(clubIdParam, signal);
         if (formerClubId) return formerClubId;
       } catch (formerError) {
+        if (signal?.aborted) return clubIdParam;
         reportError(formerError, 'clubIdResolver.formerSlug', { clubIdParam });
       }
     }
+
+    if (signal?.aborted) return clubIdParam;
 
     // Fallback: return as-is (will fail downstream, but that's the existing behavior)
     console.warn(`[clubIdResolver] Could not resolve club UUID for: ${clubIdParam}`);
