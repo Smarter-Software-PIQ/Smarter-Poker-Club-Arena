@@ -164,7 +164,8 @@ describe('a scheduled satellite nobody entered, as the lobby shows it', () => {
     const page = read('src/pages/tournament/TournamentLobbyPage.tsx');
     expect(page).toMatch(/'TournamentLobbyPage:status',\s*'upcoming'/);
     expect(
-      page.split(".in('status', ['ANNOUNCED', 'REGISTERING', 'RUNNING', 'BAGGED'])").length
+      page.split(".in('status', ['ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'BAGGED'])")
+        .length
     ).toBe(3);
     expect(page).toContain(
       "const completed = statusFilter === 'upcoming' ? [] : completedRes.data || [];"

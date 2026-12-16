@@ -4,6 +4,7 @@ import { tournamentSeatNavigationOptions } from '../../utils/tournamentEntryNavi
 import { mttTitle } from '../../utils/mttTitle';
 import {
   calendarEntry,
+  activeLobbyTableId,
   speedLabel,
   defaultLobbyLimits,
   missingMttArtworkColumn,
@@ -11,7 +12,7 @@ import {
 } from '@/utils/mttLobbySelection';
 import { isRetiredTournament } from '../../lib/retiredTournamentVisibility';
 import { usePlayerPreference } from '../../hooks/usePlayerPreference';
-import type { TournamentEntryWindowRow } from '../../utils/tournamentEntryWindow';
+import { tournamentInPlay, type TournamentEntryWindowRow } from '../../utils/tournamentEntryWindow';
 import {
   isUnlimitedTournamentFormat,
   getTournamentFormatKind,
@@ -105,7 +106,14 @@ interface Tournament extends TournamentEntryWindowRow {
   totalRake: number;
   guaranteedPrize: number;
   startTime: string;
-  status: 'ANNOUNCED' | 'REGISTERING' | 'RUNNING' | 'BAGGED' | 'COMPLETED' | 'CANCELLED';
+  status:
+    | 'ANNOUNCED'
+    | 'REGISTERING'
+    | 'LATE_REG'
+    | 'RUNNING'
+    | 'BAGGED'
+    | 'COMPLETED'
+    | 'CANCELLED';
   currentPlayers: number;
   maxPlayers: number | null;
   startingChips: number;
@@ -471,7 +479,7 @@ function TournamentLobbyBoard() {
         .from('tournaments')
         .select(fields)
         // BAGGED: a multi-day event between days stays on the board.
-        .in('status', ['ANNOUNCED', 'REGISTERING', 'RUNNING', 'BAGGED'])
+        .in('status', ['ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'BAGGED'])
         .lte('start_time', seventyTwoHoursOut)
         .order('is_pinned', { ascending: false })
         .order('start_time', { ascending: true })
@@ -482,7 +490,7 @@ function TournamentLobbyBoard() {
         .from('tournaments')
         .select(fields)
         .eq('is_pinned', true)
-        .in('status', ['ANNOUNCED', 'REGISTERING', 'RUNNING', 'BAGGED'])
+        .in('status', ['ANNOUNCED', 'REGISTERING', 'LATE_REG', 'RUNNING', 'BAGGED'])
         .gt('start_time', seventyTwoHoursOut)
         .order('start_time', { ascending: true })
         .limit(50);
@@ -582,7 +590,7 @@ function TournamentLobbyBoard() {
           playerWindow === 'results'
             ? ['COMPLETED']
             : playerWindow === 'live'
-              ? ['RUNNING', 'BAGGED']
+              ? ['LATE_REG', 'RUNNING', 'BAGGED']
               : ['ANNOUNCED', 'REGISTERING'];
         const q = applyScope(
           supabase
@@ -645,7 +653,7 @@ function TournamentLobbyBoard() {
         let q = supabase
           .from('tournaments')
           .select(fields)
-          .eq('status', 'RUNNING')
+          .in('status', ['LATE_REG', 'RUNNING'])
           .order('start_time', { ascending: true })
           .limit(50);
         q = applyScope(q).abortSignal(signal);
@@ -908,9 +916,10 @@ function TournamentLobbyBoard() {
     user?.id,
     tournaments,
     ticketView,
-    tournaments.flatMap((t) =>
-      t.status === 'RUNNING' && t.personalEntry?.table_id ? [t.personalEntry.table_id] : []
-    )
+    tournaments.flatMap((t) => {
+      const table = activeLobbyTableId(t.status, t.personalEntry);
+      return table ? [table] : [];
+    })
   );
   const games = [...new Set(tournaments.map((t) => t.gameType))].sort();
   const speeds = [...new Set(tournaments.map(speedLabel).filter(Boolean))].sort();
@@ -940,7 +949,7 @@ function TournamentLobbyBoard() {
       if (
         personal === 'live' &&
         (!t.isRegistered ||
-          !['RUNNING', 'BAGGED'].includes(t.status) ||
+          !['LATE_REG', 'RUNNING', 'BAGGED'].includes(t.status) ||
           t.personalEntry?.status === 'eliminated')
       )
         return false;
@@ -989,6 +998,7 @@ function TournamentLobbyBoard() {
       if (!a.isPinned && b.isPinned) return 1;
       // Then by status priority: RUNNING > REGISTERING > ANNOUNCED > COMPLETED
       const statusPriority: Record<string, number> = {
+        LATE_REG: 0,
         RUNNING: 0,
         // Multi-day, between days: under way, just below the events dealing.
         BAGGED: 1,
@@ -1054,14 +1064,11 @@ function TournamentLobbyBoard() {
   const upcomingCount = tournaments.filter((t) =>
     ['ANNOUNCED', 'REGISTERING'].includes(t.status)
   ).length;
-  const runningCount = tournaments.filter((t) => t.status === 'RUNNING').length;
+  const runningCount = tournaments.filter((t) => tournamentInPlay(t.status)).length;
 
   const renderTournamentCard = (tournament: Tournament) => {
     const entry = tournament.personalEntry;
-    const table =
-      tournament.status === 'RUNNING' && entry && ['playing', 'registered'].includes(entry.status)
-        ? entry.table_id
-        : null;
+    const table = activeLobbyTableId(tournament.status, entry);
     const seat = table ? mine.seats.get(table) : null;
     const saved = mine.favorites?.ids.includes(tournament.id);
     const start = new Date(tournament.startTime);
@@ -1122,7 +1129,7 @@ function TournamentLobbyBoard() {
                   ? 'registering'
                   : tournament.status === 'REGISTERING'
                     ? 'registering'
-                    : tournament.status === 'RUNNING'
+                    : tournamentInPlay(tournament.status)
                       ? 'running'
                       : tournament.status === 'BAGGED'
                         ? 'bagged'

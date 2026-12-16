@@ -1,12 +1,25 @@
 import { describe, expect, it } from 'vitest';
 import {
   calendarEntry,
+  activeLobbyTableId,
   defaultLobbyLimits,
   missingMttArtworkColumn,
   withinLobbyLimits,
 } from '../../src/utils/mttLobbySelection';
 
 describe('MTT lobby selection', () => {
+  it('keeps late registration seats reachable without offering a stale or eliminated seat', () => {
+    const seat = { status: 'playing', table_id: 'my-table' };
+    for (const status of ['RUNNING', 'LATE_REG']) {
+      expect(activeLobbyTableId(status, seat)).toBe('my-table');
+      expect(activeLobbyTableId(status, { ...seat, status: 'registered' })).toBe('my-table');
+      expect(activeLobbyTableId(status, { ...seat, status: 'eliminated' })).toBeNull();
+      expect(activeLobbyTableId(status, { ...seat, table_id: null })).toBeNull();
+      expect(activeLobbyTableId(status)).toBeNull();
+    }
+    for (const status of ['REGISTERING', 'BAGGED', 'COMPLETED', 'CANCELLED'])
+      expect(activeLobbyTableId(status, seat)).toBeNull();
+  });
   const event = { isRegistered: true, buyIn: 35, guaranteedPrize: 35000, startingChips: 15000 };
   const limits = { mine: true, maxBuyIn: '35', minGuarantee: '35000', minStack: '15000' };
   it('applies inclusive bounds and excludes unknown or absent registrations only in My Tournaments', () => {

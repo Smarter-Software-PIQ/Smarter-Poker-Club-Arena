@@ -1,3 +1,14 @@
+import { tournamentInPlay } from './tournamentEntryWindow';
+
+export function activeLobbyTableId(
+  status: string,
+  entry?: { status: string; table_id: string | null }
+) {
+  return tournamentInPlay(status) && entry && ['playing', 'registered'].includes(entry.status)
+    ? entry.table_id
+    : null;
+}
+
 // A schema cache refresh can lag behind the deploy. Only a missing artwork
 // column warrants a retry without that column. Never retry auth/scope failures.
 export function missingMttArtworkColumn(error: unknown): boolean {
