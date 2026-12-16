@@ -85,3 +85,57 @@ it('mounts the game drawer outside the page stacking context and preserves Close
   fireEvent.click(screen.getByRole('button', { name: 'Close Game Lobby', exact: true }));
   expect(onClose).toHaveBeenCalledOnce();
 });
+
+describe.each([
+  ['spin-v1', 'spin', 3, 'Join Spin', true],
+  ['sng-v1', 'sng', 2, 'Take Seat', true],
+  ['sng-v1', 'sng', 6, 'Register', false],
+  ['seat-first-satellite-v1', 'sng', 2, 'Take Seat', true],
+  ['mtt-v1', 'mtt', 100, 'Register', false],
+] as const)('%s %s capacity %i selected game', (contract, kind, capacity, action, seatFirst) => {
+  it('shows one priced action and only invokes the correct handler on click', () => {
+    const raw = {
+      id: 'showcase',
+      format_contract: contract,
+      name: 'Deep Stack PLO5',
+      status: 'REGISTERING',
+      tournament_type: kind === 'mtt' ? 'SATELLITE' : kind.toUpperCase(),
+      variant: kind === 'spin' ? 'spin' : 'nlh',
+      current_players: 0,
+      max_players: capacity,
+      buy_in_amount: 9.5,
+      buy_in_fee: 0.5,
+      starting_chips: 1000,
+    } as LobbyTournamentRow;
+    const onSpinJoin = vi.fn(),
+      onRegister = vi.fn();
+    render(
+      <MemoryRouter>
+        <GameLobbyPanel
+          entry={tournamentEntry(raw, kind)}
+          clubId="club"
+          currentUserId="user"
+          waitlisted={false}
+          seated={false}
+          registered={false}
+          busy={false}
+          onClose={vi.fn()}
+          onJoinTable={vi.fn()}
+          onWaitlistToggle={vi.fn()}
+          onRegister={onRegister}
+          onUnregister={vi.fn()}
+          onSpinJoin={onSpinJoin}
+        />
+      </MemoryRouter>
+    );
+    expect(onSpinJoin).not.toHaveBeenCalled();
+    expect(onRegister).not.toHaveBeenCalled();
+    expect(screen.getByRole('button', { name: 'Invite' })).toBeEnabled();
+    expect(screen.getByRole('button', { name: 'Details' })).toBeEnabled();
+    if (kind === 'mtt' || contract === 'seat-first-satellite-v1')
+      expect(screen.getByRole('note', { name: 'Ticket Destination' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: action + ' • 10 Chips' }));
+    expect(onSpinJoin).toHaveBeenCalledTimes(seatFirst ? 1 : 0);
+    expect(onRegister).toHaveBeenCalledTimes(seatFirst ? 0 : 1);
+  });
+});

@@ -10,7 +10,7 @@ export function registerGameLobbyCardCases() {
     { width: 375, height: 812 },
     { width: 812, height: 375 },
   ]) {
-    for (const kind of ['cash', 'cash-full', 'cash-nlh', 'mtt', 'spin', 'sng']) {
+    for (const kind of ['cash', 'cash-full', 'cash-nlh', 'mtt', 'spin', 'sng', 'satellite']) {
       test(`selected ${kind} card survives overflowing details at ${viewport.width}px`, async ({
         page,
       }) => {
@@ -180,6 +180,13 @@ export function registerGameLobbyCardCases() {
             ])
           );
           await expect(page.getByTestId('fixture-join-table-calls')).toHaveText('[]');
+        }
+        if (kind === 'spin' || kind === 'sng' || kind === 'satellite') {
+          await expect(card.locator('[data-zone=primaryAction]')).toContainText('11 Chips');
+          await expect(card.locator('.es-invite')).toBeVisible();
+          await expect(card.locator('.es-banner h2')).toHaveCSS('text-shadow', 'none');
+          await page.locator('.es-details summary').click();
+          await expect(page.locator('.es-details')).toHaveAttribute('open', '');
         }
         const scroll = page.locator('.glp__scroll');
         await scroll.evaluate((el) => {
