@@ -3255,6 +3255,33 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
     }
   }
 
+  /**
+   * Bound how long the elimination sweep awaits an in-flight horse rebuy RPC
+   * before yielding so parked gap-balance tables and downstream sweep stages
+   * never freeze behind a 10–17 s serialized rebuy convoy (2026-12-16).
+   * Does not invent or alter any rebuy decision grace; the purchase continues
+   * in `horseRebuyPending` and wakes a fresh sweep on settlement.
+   */
+  private async awaitHorseRebuyPurchaseWithinSweepBudget(
+    pendingPurchase: Promise<'purchased' | 'declined' | 'unresolved'>
+  ): Promise<'purchased' | 'declined' | 'unresolved' | 'timed_out'> {
+    const budgetMs = this.shouldYieldSweepForParkedBoundaryBalance()
+      ? TournamentManagerEliminations.HORSE_REBUY_SWEEP_WAIT_PARKED_MS
+      : TournamentManagerEliminations.HORSE_REBUY_SWEEP_WAIT_MS;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    try {
+      return await Promise.race([
+        pendingPurchase,
+        new Promise<'timed_out'>((resolve) => {
+          timer = setTimeout(() => resolve('timed_out'), budgetMs);
+          (timer as { unref?: () => void }).unref?.();
+        }),
+      ]);
+    } finally {
+      if (timer !== undefined) clearTimeout(timer);
+    }
+  }
+
   private async tryTournamentRebuys(
     bustedUserIds: string[],
     bustHandNumbers: ReadonlyMap<string, number>,
@@ -3502,30 +3529,11 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
           }
           return;
         }
-        const awaitPurchaseBounded = async (
-          pendingPurchase: Promise<'purchased' | 'declined' | 'unresolved'>
-        ): Promise<'purchased' | 'declined' | 'unresolved' | 'timed_out'> => {
-          const budgetMs = this.shouldYieldSweepForParkedBoundaryBalance()
-            ? TournamentManagerEliminations.HORSE_REBUY_SWEEP_WAIT_PARKED_MS
-            : TournamentManagerEliminations.HORSE_REBUY_SWEEP_WAIT_MS;
-          let timer: ReturnType<typeof setTimeout> | undefined;
-          try {
-            return await Promise.race([
-              pendingPurchase,
-              new Promise<'timed_out'>((resolve) => {
-                timer = setTimeout(() => resolve('timed_out'), budgetMs);
-                (timer as { unref?: () => void }).unref?.();
-              }),
-            ]);
-          } finally {
-            if (timer !== undefined) clearTimeout(timer);
-          }
-        };
         const prior = pending.get(key);
         if (prior) {
           diagnostic('purchase_pending');
           if (waitForPurchases) {
-            const priorOutcome = await awaitPurchaseBounded(prior);
+            const priorOutcome = await this.awaitHorseRebuyPurchaseWithinSweepBudget(prior);
             if (priorOutcome === 'purchased') {
               answered.add(h.id);
               rebought.add(h.id);
@@ -3662,7 +3670,7 @@ export abstract class TournamentManagerEliminations extends TournamentManagerBas
         // so parked gap-balance tables never stall for 10–19 s (2026-12-16);
         // the purchase continues in horseRebuyPending and wakes the sweep on settlement.
         if (waitForPurchases) {
-          const outcome = await awaitPurchaseBounded(purchase);
+          const outcome = await this.awaitHorseRebuyPurchaseWithinSweepBudget(purchase);
           if (outcome === 'timed_out') {
             void purchase.then(() => {
               if (this.running && !isMaintenanceFrozen()) this.requestEliminationSweep();

@@ -136,7 +136,7 @@ describe('Wave 4B engine capacity, journal, memory, cash, tournament, WS & obser
     const elim = read('server/src/tournament/TournamentManagerEliminations.ts');
     expect(elim).toContain('static readonly HORSE_REBUY_SWEEP_WAIT_MS = 1_000;');
     expect(elim).toContain('static readonly HORSE_REBUY_SWEEP_WAIT_PARKED_MS = 350;');
-    expect(elim).toContain('const awaitPurchaseBounded = async (');
+    expect(elim).toContain('private async awaitHorseRebuyPurchaseWithinSweepBudget(');
 
     const imgArchive = read('server/scripts/engine-image-archive.py');
     expect(imgArchive).toContain("'MALLOC_ARENA_MAX'");
