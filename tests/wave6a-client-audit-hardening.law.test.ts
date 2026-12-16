@@ -67,6 +67,7 @@ describe('Wave 6A Client Law: audit fixes, wiring repairs & regression hardening
     const tp = read('src/pages/TablePage.tsx');
     expect(tp).toContain('TIME_BANK_DIAMOND_COST_CACHE_TTL_MS = 300_000');
     expect(tp).toContain('wireTimeBankCacheBusInvalidators(timeBankCache, masterBus)');
+    expect(tp).toContain('queueMicrotask(ensureTimeBankCacheBusInvalidators)');
     expect(tp).toContain("payload.category === 'time_bank' || payload.category === 'vip'");
     expect(tp).toContain('holeCardsUnavailableRetryTimerRef');
     expect(tp).toContain('allInEquitiesClearTimerRef');
@@ -136,12 +137,14 @@ describe('Wave 6A Client Law: audit fixes, wiring repairs & regression hardening
     expect(ach).toContain('_dbWriteDisabledUntilMs');
     expect(ach).not.toContain('private _dbWriteDisabled = false');
     expect(ach).toContain("masterBus.subscribe('AUTH_STATE_CHANGED'");
+    expect(ach).toContain('queueMicrotask(ensureAchievementServiceBusInvalidators)');
 
     const trig = read('src/services/AchievementTriggerService.ts');
     expect(trig).toContain('handCompleteQueueByUser');
     expect(trig).toContain('resolveCurrentWins');
     expect(trig).toContain('fn_bump_friend_challenge_progress');
     expect(trig).toContain('.catch(() => {})');
+    expect(trig).toContain('queueMicrotask(ensureAchievementTriggerBusInvalidators)');
 
     const cashStats = read('src/components/table/PlayerCashStats.tsx');
     expect(cashStats).toContain('HAND_COMPLETED_SETTLE_MS = 450');
@@ -155,6 +158,7 @@ describe('Wave 6A Client Law: audit fixes, wiring repairs & regression hardening
 
     const reader = read('src/services/readTournamentStandings.ts');
     expect(reader).toContain("masterBus.subscribe('AUTH_STATE_CHANGED'");
+    expect(reader).toContain('queueMicrotask(ensureTournamentStandingsBusInvalidators)');
     expect(reader).toContain('inFlightStandings.clear();');
     const fetchPages = sliceBlockAfter(reader, 'for (let attempt = 0; attempt < 2; attempt += 1)');
     expect(fetchPages).toContain('try {\n        const query = buildPageQuery();');

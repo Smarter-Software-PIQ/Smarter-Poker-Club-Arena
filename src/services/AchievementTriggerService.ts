@@ -554,10 +554,15 @@ export function __resetAchievementTriggerCacheForTests(): void {
   achievementTriggerService.clearSessionCaches();
 }
 
-if (typeof masterBus?.subscribe === 'function') {
+let achievementTriggerBusWired = false;
+export function ensureAchievementTriggerBusInvalidators(): void {
+  if (achievementTriggerBusWired) return;
+  if (typeof masterBus?.subscribe !== 'function') return;
+  achievementTriggerBusWired = true;
   masterBus.subscribe('AUTH_STATE_CHANGED', () => {
     achievementTriggerService.clearSessionCaches();
   });
 }
+queueMicrotask(ensureAchievementTriggerBusInvalidators);
 
 export default achievementTriggerService;

@@ -31,7 +31,11 @@ interface InFlightStandingsEntry {
 const IN_FLIGHT_DEDUP_TTL_MS = 10_000;
 const inFlightStandings = new Map<string, InFlightStandingsEntry>();
 
-if (typeof masterBus?.subscribe === 'function') {
+let standingsBusWired = false;
+function ensureTournamentStandingsBusInvalidators(): void {
+  if (standingsBusWired) return;
+  if (typeof masterBus?.subscribe !== 'function') return;
+  standingsBusWired = true;
   masterBus.subscribe('AUTH_STATE_CHANGED', () => {
     for (const entry of inFlightStandings.values()) {
       entry.controller.abort();
@@ -39,6 +43,7 @@ if (typeof masterBus?.subscribe === 'function') {
     inFlightStandings.clear();
   });
 }
+queueMicrotask(ensureTournamentStandingsBusInvalidators);
 
 export function waitForTransientReadRetry(ms: number, signal?: AbortSignal): Promise<void> {
   if (signal?.aborted) {

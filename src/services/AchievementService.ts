@@ -775,9 +775,14 @@ class AchievementServiceClass {
 
 export const achievementService = new AchievementServiceClass();
 
-if (typeof masterBus?.subscribe === 'function') {
+let achievementServiceBusWired = false;
+export function ensureAchievementServiceBusInvalidators(): void {
+  if (achievementServiceBusWired) return;
+  if (typeof masterBus?.subscribe !== 'function') return;
+  achievementServiceBusWired = true;
   masterBus.subscribe('AUTH_STATE_CHANGED', () => {
     sessionCacheByUser.clear();
     achievementService.resetDbWriteCooldown();
   });
 }
+queueMicrotask(ensureAchievementServiceBusInvalidators);

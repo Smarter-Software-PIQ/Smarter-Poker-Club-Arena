@@ -1894,9 +1894,16 @@ const {
   readDiamondCost: readCachedTimeBankDiamondCost,
 } = timeBankCache;
 
-// Module-level MasterBus invalidators cover VIP upgrades, off-table time-bank
-// purchases, and logout/account switches even when no TablePage is mounted.
-wireTimeBankCacheBusInvalidators(timeBankCache, masterBus);
+// Deferred microtask registration avoids circular ESM TDZ against masterBus
+// during bundle evaluation while still wiring module-level invalidators for VIP
+// upgrades, off-table time-bank purchases, and logout/account switches.
+let timeBankCacheBusWired = false;
+function ensureTimeBankCacheBusInvalidators(): void {
+  if (timeBankCacheBusWired) return;
+  timeBankCacheBusWired = true;
+  wireTimeBankCacheBusInvalidators(timeBankCache, masterBus);
+}
+queueMicrotask(ensureTimeBankCacheBusInvalidators);
 
 const TablePage = memo(function TablePage(props: TablePageProps = {}) {
   return (

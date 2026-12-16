@@ -43,6 +43,7 @@ const readCode = (p: string): string =>
   stripComments(readFileSync(resolve(__dirname, '../..', p), 'utf8'));
 
 const TABLE_PAGE = readCode('src/pages/TablePage.tsx');
+const TIME_BANK_CACHE = readCode('src/lib/timeBankCache.ts');
 const SEAT_SLOT = readCode('src/components/table/SeatSlot.tsx');
 // Lightning Phase 6 (2026-09-27): the snapshot scrub lives in the shared projection.
 const ENGINE =
@@ -217,7 +218,10 @@ describe('the time bank counter tracks the engine instead of drifting', () => {
     expect(TABLE_PAGE, 'null means "not loaded yet", not "you have none"').toMatch(
       /useState<number \| null>\(null\)/
     );
-    expect(TABLE_PAGE, 'nothing reads the purchase ledger').toMatch(/fn_time_bank_allowance/);
+    expect(TABLE_PAGE, 'TablePage must use the shared timeBankCache ledger reader').toContain(
+      'createTimeBankCache('
+    );
+    expect(TIME_BANK_CACHE, 'nothing reads the purchase ledger').toMatch(/fn_time_bank_allowance/);
   });
 
   it('treats a snapshot with no figure as no news, not as zero', () => {
