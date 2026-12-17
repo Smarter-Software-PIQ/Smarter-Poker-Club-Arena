@@ -49,7 +49,13 @@ const SPOTS: Spot[] = JSON.parse(
 );
 
 /** Prize equity of h: f[S] = P(the first |S| places are exactly S); a zero stack takes the bottom places. */
-function independentEquity(st: number[], pay: number[], h: number, aliveBefore: number, bustPays: boolean): number {
+function independentEquity(
+  st: number[],
+  pay: number[],
+  h: number,
+  aliveBefore: number,
+  bustPays: boolean
+): number {
   if (!(st[h]! > 0)) return bustPays ? (pay[aliveBefore - 1] ?? 0) : 0;
   const idx = st.map((_, k) => k).filter((k) => st[k]! > 0);
   const n = idx.length;
@@ -107,7 +113,7 @@ const pct = (pay: number[]) => {
 /** Deterministic generator (no global random draw). */
 function lcg(seed: number) {
   let x = seed >>> 0;
-  return () => ((x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 2 ** 32);
+  return () => (x = (Math.imul(x, 1664525) + 1013904223) >>> 0) / 2 ** 32;
 }
 function generated(count: number) {
   const rnd = lcg(20261217);
@@ -152,7 +158,10 @@ describe('LAW: the pairwise prize factor is exact Malmuth-Harville against that 
         const engine = withIcmBustPaysPlace(bustPays, () =>
           pairwiseBubbleFactor(s.stacks.slice(), pay, s.hero, s.opp, risk)
         );
-        worst = Math.max(worst, Math.abs(engine - independentFactor(s.stacks, pay, s.hero, s.opp, risk, bustPays)));
+        worst = Math.max(
+          worst,
+          Math.abs(engine - independentFactor(s.stacks, pay, s.hero, s.opp, risk, bustPays))
+        );
       }
       expect(worst).toBeLessThan(1e-9);
     });
@@ -161,9 +170,25 @@ describe('LAW: the pairwise prize factor is exact Malmuth-Harville against that 
       let worst = 0;
       for (const s of generated(400)) {
         const engine = withIcmBustPaysPlace(bustPays, () =>
-          pairwiseBubbleFactor(s.stacks.slice(), s.pay.slice(), s.hero, s.opp, s.risk, undefined, s.foldCost)
+          pairwiseBubbleFactor(
+            s.stacks.slice(),
+            s.pay.slice(),
+            s.hero,
+            s.opp,
+            s.risk,
+            undefined,
+            s.foldCost
+          )
         );
-        const exact = independentFactor(s.stacks, s.pay, s.hero, s.opp, s.risk, bustPays, s.foldCost);
+        const exact = independentFactor(
+          s.stacks,
+          s.pay,
+          s.hero,
+          s.opp,
+          s.risk,
+          bustPays,
+          s.foldCost
+        );
         worst = Math.max(worst, Math.abs(engine - exact));
       }
       expect(worst).toBeLessThan(1e-9);
@@ -201,7 +226,13 @@ describe('LAW: the pairwise prize factor is exact Malmuth-Harville against that 
       for (const bustPays of [true, false]) {
         const got = withIcmBustPaysPlace(bustPays, () =>
           withOpponentPrizeEquity(true, () =>
-            opponentPayJumpFactor(gs, uid(s.hero + 1), hero, { userId: uid(s.opp + 1), chips: opp }, risk)
+            opponentPayJumpFactor(
+              gs,
+              uid(s.hero + 1),
+              hero,
+              { userId: uid(s.opp + 1), chips: opp },
+              risk
+            )
           )
         );
         const exact = independentFactor(s.stacks, pay, s.hero, s.opp, risk, bustPays);
